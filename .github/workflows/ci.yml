@@ -1,5 +1,6 @@
 # The core and its bindings, on every OS: the core's own tests (against the Java driver's output),
-# then every binding replaying the same conformance traces.
+# then every binding replaying the same conformance traces, and each package loading its library
+# on its own.
 name: CI
 
 on:
@@ -9,8 +10,8 @@ on:
   workflow_dispatch:
 
 jobs:
-  core-and-java:
-    name: core and Java (${{ matrix.os }})
+  core-and-bindings:
+    name: core, Java, Python (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -22,38 +23,76 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install the pinned toolchain
         run: rustup toolchain install && rustc --version
       - name: Test the core, and replay the traces through the C ABI
         run: cargo test --release
       - name: Build the shared library
         run: cargo build --release
-      - uses: actions/setup-java@v4
+
+      - uses: actions/setup-java@v6
         with:
           distribution: corretto
           java-version: '11'
-      - name: Replay the traces through the Java binding, and load it from its jar
+      - name: Java - replay the traces, and load the core from the jar alone
         working-directory: bindings/java
         run: ./gradlew test checkJar --console=plain
-      - name: Keep this platform's library, in its JNA folder
-        uses: actions/upload-artifact@v4
+      - name: Java - keep this platform's library, in its JNA folder
+        uses: actions/upload-artifact@v7
         with:
           name: native-${{ matrix.os }}
           path: bindings/java/build/resources/main/
 
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Python - replay the traces
+        working-directory: bindings/python
+        run: |
+          python -m pip install pytest
+          python -m pytest -q
+      - name: Python - build a wheel with this platform's library, and load it on its own
+        working-directory: bindings/python
+        run: |
+          mkdir -p src/shimmer_protocol_core/lib
+          for f in shimmer_protocol.dll libshimmer_protocol.so libshimmer_protocol.dylib; do
+            if [ -f "../../target/release/$f" ]; then cp "../../target/release/$f" src/shimmer_protocol_core/lib/; fi
+          done
+          python -m pip wheel . -w dist --no-deps
+          python -m venv "$RUNNER_TEMP/wheel-check"
+          py="$RUNNER_TEMP/wheel-check/bin/python"; [ -x "$py" ] || py="$RUNNER_TEMP/wheel-check/Scripts/python"
+          "$py" -m pip install dist/*.whl
+          cd "$RUNNER_TEMP" && "$py" -m shimmer_protocol_core
+      - uses: actions/upload-artifact@v7
+        with:
+          name: python-wheel-${{ matrix.os }}
+          path: bindings/python/dist/*.whl
+      - name: Python - the oldest supported version (3.9)
+        if: runner.os == 'Linux'
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.9'
+      - name: Python - replay the traces on 3.9
+        if: runner.os == 'Linux'
+        working-directory: bindings/python
+        run: |
+          python --version
+          python -m pip install pytest
+          python -m pytest -q
+
   java-jar:
     name: Java jar, every platform
-    needs: core-and-java
+    needs: core-and-bindings
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           pattern: native-*
           merge-multiple: true
           path: natives
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: corretto
           java-version: '11'
@@ -63,7 +102,7 @@ jobs:
           ls -R ../../natives
           ./gradlew jar checkJar -Pnatives=../../natives --console=plain
           unzip -l build/libs/*.jar | grep -E 'shimmer_protocol'
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: shimmer-protocol-core-java
           path: bindings/java/build/libs/*.jar
@@ -72,8 +111,8 @@ jobs:
     name: WebAssembly (Node)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - name: Install the pinned toolchain
@@ -87,7 +126,7 @@ jobs:
     name: iOS and Android (compile)
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install the pinned toolchain
         run: rustup toolchain install && rustup target add aarch64-apple-ios aarch64-linux-android
       - name: Compile for iOS

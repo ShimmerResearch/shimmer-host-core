@@ -25,6 +25,7 @@ The traces in `traces/` are written by the core's Rust tests (`tests/protocol.rs
 |---|---|
 | C ABI (Rust, as a C host would) | `tests/abi.rs` |
 | Java (JNA) | `bindings/java/src/test/java/com/shimmerresearch/protocolcore/TraceReplayTest.java` |
+| Python (ctypes) | `bindings/python/tests/test_traces.py` |
 | WebAssembly (Node) | `run_traces.mjs` |
 
 For each `call` line: make that call, then collect what it produced in the trace's form, and

@@ -1,0 +1,40 @@
+"""The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.1.3, and Shimmer3R) and the
+device model behind it, from the protocol core: the one implementation every platform uses.
+
+    from shimmer_protocol_core import LogAndStreamProtocolCore
+
+    with LogAndStreamProtocolCore() as p:
+        out = p.connect()                 # once the link is open
+        out = p.receive(notification)     # every chunk of bytes from the device
+        out = p.tick()                    # when p.next_deadline is due
+        # out.writes: send each to the device, in order; out.events: states, samples, errors
+
+The transport (BLE, serial) is the host's; see examples/stream_ble.py for one over bleak.
+"""
+
+from .protocol import (
+    Channel,
+    Event,
+    EventType,
+    Format,
+    LogAndStreamProtocolCore,
+    Output,
+    State,
+    core_version,
+    monotonic_ms,
+    wall_ms,
+)
+
+__all__ = [
+    "Channel",
+    "Event",
+    "EventType",
+    "Format",
+    "LogAndStreamProtocolCore",
+    "Output",
+    "State",
+    "core_version",
+    "monotonic_ms",
+    "wall_ms",
+]
+__version__ = "0.1.0"

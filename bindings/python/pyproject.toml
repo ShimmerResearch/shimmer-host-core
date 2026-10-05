@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=64", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "shimmer-protocol-core"
+version = "0.1.0"
+description = "The Shimmer LogAndStream protocol and device model, from the shared protocol core"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = []
+
+[project.optional-dependencies]
+# For examples/stream_ble.py only; the package itself needs nothing.
+ble = ["bleak>=0.22"]
+test = ["pytest>=7"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+# A wheel carries the platform's library here (copied in before building; see README.md).
+shimmer_protocol_core = ["lib/*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

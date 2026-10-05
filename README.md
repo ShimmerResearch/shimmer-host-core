@@ -37,6 +37,7 @@ is the reference: the core's tests require its results to the last bit (DEV-1134
 | `tests/` | Against the Java driver's output (`tests/data/`), and writing the traces |
 | `conformance/` | The traces, their format, and the WebAssembly interpreter |
 | `bindings/java/` | The Java binding (JNA), Java 8 bytecode, with the native libraries in its jar |
+| `bindings/python/` | The Python binding (ctypes), Python 3.9 on, a wheel per platform; a bleak example |
 | `tools/live/` | The core over BLE on Windows, with the Java driver's transport (development tool) |
 
 ## Status
@@ -68,11 +69,17 @@ Bindings, each replaying all 21 traces identically:
 |---|---|
 | C ABI, called as a C host would (`tests/abi.rs`) | Windows, macOS, Linux |
 | Java (JNA), also loaded from its jar alone | Windows, macOS, Linux |
+| Python (ctypes), also installed from its wheel alone; 3.13, and 3.9 | Windows, macOS, Linux |
 | WebAssembly, in Node (`conformance/run_traces.mjs`) | Linux |
 
-The iOS and Android static libraries compile. Live on Windows (`tools/live`, over the
-`shimmerble` transport): Shimmer3R-2F31, handshake 750 ms, 517 samples in 10 s, none missing; at
-rest |accel| 9.65 m/s^2 on its nominal calibration, gyro within 0.03 deg/s of zero.
+The iOS and Android static libraries compile.
+
+Live on Windows, streaming 10 s at 51.2 Hz with none missing by device timestamp, both devices,
+through the Rust host (`tools/live`, over the Java driver's `shimmerble` transport) and the Python
+binding (`bindings/python/examples/stream_ble.py`, over bleak): Shimmer3R-2F31 (about 517 samples,
+handshake 750 ms) and Shimmer3-3E36 (about 520, 900 ms). At rest the Shimmer3R reads 9.64-9.67
+m/s^2 and the Shimmer3 11.25-11.28: both units hold only nominal calibration, and the Java driver
+reads the same.
 
 ## Build and test
 
@@ -101,7 +108,7 @@ When the core's behaviour changes on purpose, regenerate the traces with
 
 1. Use the Java binding from the Java driver's side: run it on a real device through the Java BLE
    transport, beside the Java `LogAndStreamProtocol`.
-2. More bindings on the same ABI: Python (ctypes), C# (P/Invoke), Android (the Java binding, with a
-   library per ABI), Swift.
+2. More bindings on the same ABI: C# (P/Invoke), Android (the Java binding, with a library per
+   ABI), Swift; and publishing the packages (the jar, the wheels).
 3. Decode the remaining channels (wide-range accel, ADCs, GSR, ExG, pressure), each checked against
    a Java export; then configuration writes.
