@@ -9,8 +9,8 @@ use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
 use common::*;
-use shimmer_protocol::model::Sample;
-use shimmer_protocol::protocol::{Event, LogAndStreamProtocol, Output, State, SET_RWC_COMMAND};
+use shimmer_protocol::model::{Format, Sample};
+use shimmer_protocol::protocol::{Event, Output, State, SET_RWC_COMMAND};
 
 const START_MS: u64 = 1790960000000; // the Java replay's origin
 
@@ -68,9 +68,10 @@ struct Replay {
 }
 
 impl Replay {
-    /// Connects, starts streaming once ready, and runs until the recording is exhausted.
-    fn run(entries: Vec<Entry>) -> (Replay, LogAndStreamProtocol) {
-        let mut p = LogAndStreamProtocol::new();
+    /// Connects, starts streaming once ready, and runs until the recording is exhausted. With a
+    /// name, the run is kept as a conformance trace.
+    fn run(entries: Vec<Entry>, trace: Option<&str>) -> (Replay, Traced) {
+        let mut p = trace.map_or_else(Traced::untraced, Traced::new);
         let mut r = Replay {
             responder: SessionResponder {
                 entries,
@@ -149,8 +150,14 @@ impl Replay {
     }
 }
 
-fn check_session(session: &str, reference: &str, expected_samples: usize, initialised: &str) {
-    let (r, p) = Replay::run(load_session(session));
+fn check_session(
+    session: &str,
+    trace: &str,
+    reference: &str,
+    expected_samples: usize,
+    initialised: &str,
+) {
+    let (r, p) = Replay::run(load_session(session), Some(trace));
 
     assert_eq!(r.errors(), Vec::<String>::new());
     assert_eq!(p.state(), State::Streaming);
@@ -169,6 +176,7 @@ fn check_session(session: &str, reference: &str, expected_samples: usize, initia
 fn shimmer3r_handshake_completes_and_streams_the_same_samples_as_java() {
     check_session(
         SHIMMER3R_SESSION,
+        "shimmer3r_session",
         SHIMMER3R_REFERENCE,
         493,
         "Shimmer3R LogAndStream v1.1.16, 51.2 Hz, packet size 23",
@@ -179,6 +187,7 @@ fn shimmer3r_handshake_completes_and_streams_the_same_samples_as_java() {
 fn shimmer3_handshake_completes_and_streams_the_same_samples_as_java() {
     check_session(
         SHIMMER3_SESSION,
+        "shimmer3_session",
         SHIMMER3_REFERENCE,
         414,
         "Shimmer3 LogAndStream v1.1.3, 51.2 Hz, packet size 23",
@@ -205,8 +214,8 @@ fn how_the_bytes_are_split_makes_no_difference() {
             }
         })
         .collect();
-    let (whole, _) = Replay::run(entries);
-    let (one_byte_at_a_time, _) = Replay::run(split);
+    let (whole, _) = Replay::run(entries, None);
+    let (one_byte_at_a_time, _) = Replay::run(split, None);
 
     assert_eq!(one_byte_at_a_time.errors(), Vec::<String>::new());
     assert_eq!(one_byte_at_a_time.timestamps, whole.timestamps);
@@ -227,8 +236,11 @@ fn a_corrupted_packet_is_dropped_and_decoding_resumes() {
         .unwrap();
     corrupted_entries[third_rx].data[5] ^= 0xFF;
 
-    let (clean, _) = Replay::run(entries);
-    let (corrupted, _) = Replay::run(corrupted_entries);
+    let (clean, _) = Replay::run(entries, None);
+    let (corrupted, _) = Replay::run(
+        corrupted_entries,
+        Some("shimmer3r_session_corrupted_packet"),
+    );
 
     assert_eq!(corrupted.errors(), Vec::<String>::new());
     assert_eq!(
@@ -249,27 +261,30 @@ fn a_corrupted_packet_is_dropped_and_decoding_resumes() {
 /// Every channel, raw and calibrated, of every sample: equal to the last bit to the Java decoder's
 /// for the same recording, not just close. That includes the gyro after its on-the-fly offset
 /// recalibration (from sample 51 on), and the PC-clock channels, whose equality shows the replay
-/// itself runs exactly as the Java one.
+/// itself runs exactly as the Java one. The columns themselves (names, formats, units, order) are
+/// the Java export's.
 fn check_values(session: &str, reference: &str) {
-    let (r, _) = Replay::run(load_session(session));
+    let (r, p) = Replay::run(load_session(session), None);
     let java = java_reference(reference);
     assert_eq!(r.samples.len(), java.rows.len());
 
-    let mut names: Vec<&str> = r.samples[0].readings.iter().map(|x| x.name).collect();
-    let mut java_names: Vec<&str> = java.columns.iter().map(|(c, _, _)| c.as_str()).collect();
-    names.sort();
-    java_names.sort();
-    java_names.dedup();
-    assert_eq!(names, java_names, "the same channels");
+    let columns: Vec<(String, String, String)> = p
+        .channels()
+        .iter()
+        .map(|c| {
+            let format = if c.format == Format::Calibrated {
+                "CAL"
+            } else {
+                "UNCAL"
+            };
+            (c.name.to_string(), format.to_string(), c.units.to_string())
+        })
+        .collect();
+    assert_eq!(columns, java.columns, "the same columns, in the same order");
 
     for (i, (sample, expected)) in r.samples.iter().zip(&java.rows).enumerate() {
-        for ((channel, format, units), &want) in java.columns.iter().zip(expected) {
-            let reading = sample.reading(channel).unwrap();
-            let got = if format == "CAL" {
-                reading.cal
-            } else {
-                reading.uncal.unwrap()
-            };
+        for (c, (&got, &want)) in sample.values.iter().zip(expected).enumerate() {
+            let (channel, format, _) = &java.columns[c];
             assert!(
                 same(got, want),
                 "sample {}, {} {}: {} != {}",
@@ -279,9 +294,6 @@ fn check_values(session: &str, reference: &str) {
                 got,
                 want
             );
-            if format == "CAL" {
-                assert_eq!(reading.units, units, "{}", channel);
-            }
         }
     }
 }

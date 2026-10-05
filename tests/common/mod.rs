@@ -4,17 +4,17 @@
 use std::fs;
 use std::path::PathBuf;
 
-pub const SHIMMER3R_SESSION: &str =
-    "ShimmerDriverPC/src/test/resources/protocol/shimmer3r_2f31_handshake_stream10s.bytes.log";
-pub const SHIMMER3_SESSION: &str =
-    "ShimmerDriverPC/src/test/resources/protocol/shimmer3_3e36_handshake_stream10s.bytes.log";
-pub const SHIMMER3R_REFERENCE: &str = "python/tests/data/java_reference.csv";
-pub const SHIMMER3_REFERENCE: &str = "python/tests/data/java_reference_shimmer3.csv";
+pub mod trace;
+#[allow(unused_imports)]
+pub use trace::*;
+
+pub const SHIMMER3R_SESSION: &str = "tests/data/shimmer3r_2f31_handshake_stream10s.bytes.log";
+pub const SHIMMER3_SESSION: &str = "tests/data/shimmer3_3e36_handshake_stream10s.bytes.log";
+pub const SHIMMER3R_REFERENCE: &str = "tests/data/java_shimmer3r_session.csv";
+pub const SHIMMER3_REFERENCE: &str = "tests/data/java_shimmer3_session.csv";
 
 fn repo(path: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("..")
-        .join(path)
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(path)
 }
 
 #[derive(Debug, Clone, PartialEq)]

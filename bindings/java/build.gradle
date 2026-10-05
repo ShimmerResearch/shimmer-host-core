@@ -1,0 +1,72 @@
+// The Java binding of the protocol core: a thin wrapper over its C ABI
+// (include/shimmer_protocol.h), reached through JNA. Needs the core's shared library: build it
+// with `cargo build --release` at the repository root first.
+plugins {
+    id 'java-library'
+}
+
+group = 'com.shimmerresearch'
+version = '0.1.0'
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    // Apache-2.0 (dual-licensed with LGPL-2.1).
+    api 'net.java.dev.jna:jna:5.17.0'
+    testImplementation 'junit:junit:4.13.2'
+}
+
+// Java 8 bytecode, as the Java driver's (ShimmerDriverPC), so MATLAB can load it too.
+tasks.withType(JavaCompile).configureEach {
+    options.release = 8
+    options.encoding = 'UTF-8'
+}
+
+def coreRoot = file('../..')
+// Where the shared library is: the core's release build, unless -PnativeDir=<dir> says otherwise.
+def nativeDir = project.hasProperty('nativeDir') ? file(project.property('nativeDir')) : new File(coreRoot, 'target/release')
+def nativeNames = ['shimmer_protocol.dll', 'libshimmer_protocol.so', 'libshimmer_protocol.dylib']
+
+// JNA's folder for this platform (com.sun.jna.Platform.RESOURCE_PREFIX), e.g. win32-x86-64.
+def jnaPrefix() {
+    def os = System.getProperty('os.name').toLowerCase()
+    def arch = System.getProperty('os.arch').toLowerCase()
+    def a = arch in ['amd64', 'x86_64'] ? 'x86-64' : arch in ['aarch64', 'arm64'] ? 'aarch64' : arch
+    return os.contains('win') ? "win32-${a}" : os.contains('mac') ? "darwin-${a}" : "linux-${a}"
+}
+
+// The jar carries the native libraries in JNA's platform folders, where JNA finds them. With
+// -Pnatives=<dir> holding one such folder per platform (as CI assembles), all of them; otherwise
+// this machine's.
+processResources {
+    if (project.hasProperty('natives')) {
+        from(file(project.property('natives')))
+    } else {
+        from(nativeDir) {
+            include nativeNames
+            into jnaPrefix()
+        }
+    }
+}
+
+test {
+    systemProperty 'jna.library.path', nativeDir.absolutePath
+    systemProperty 'shimmer.traces', new File(coreRoot, 'conformance/traces').absolutePath
+    inputs.dir new File(coreRoot, 'conformance/traces')
+    inputs.files fileTree(nativeDir) { include nativeNames }
+    testLogging {
+        events = ['failed']
+        exceptionFormat = 'full'
+    }
+}
+
+// The jar on its own: JNA must find the native library inside it, with no jna.library.path.
+tasks.register('checkJar', JavaExec) {
+    group = 'verification'
+    description = 'Loads the core from the built jar alone and connects a protocol'
+    dependsOn jar
+    classpath = files(jar.archiveFile) + configurations.runtimeClasspath
+    mainClass = 'com.shimmerresearch.protocolcore.CoreInfo'
+}

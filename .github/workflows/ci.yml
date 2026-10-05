@@ -1,0 +1,96 @@
+# The core and its bindings, on every OS: the core's own tests (against the Java driver's output),
+# then every binding replaying the same conformance traces.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  core-and-java:
+    name: core and Java (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # Linux on 22.04, not latest: the library needs a glibc at least as old as the one it was
+        # built against, and the multi-platform jar carries this build.
+        os: [windows-latest, macos-latest, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned toolchain
+        run: rustup toolchain install && rustc --version
+      - name: Test the core, and replay the traces through the C ABI
+        run: cargo test --release
+      - name: Build the shared library
+        run: cargo build --release
+      - uses: actions/setup-java@v4
+        with:
+          distribution: corretto
+          java-version: '11'
+      - name: Replay the traces through the Java binding, and load it from its jar
+        working-directory: bindings/java
+        run: ./gradlew test checkJar --console=plain
+      - name: Keep this platform's library, in its JNA folder
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-${{ matrix.os }}
+          path: bindings/java/build/resources/main/
+
+  java-jar:
+    name: Java jar, every platform
+    needs: core-and-java
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: native-*
+          merge-multiple: true
+          path: natives
+      - uses: actions/setup-java@v4
+        with:
+          distribution: corretto
+          java-version: '11'
+      - name: Build the jar with every platform's library, and load it
+        working-directory: bindings/java
+        run: |
+          ls -R ../../natives
+          ./gradlew jar checkJar -Pnatives=../../natives --console=plain
+          unzip -l build/libs/*.jar | grep -E 'shimmer_protocol'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shimmer-protocol-core-java
+          path: bindings/java/build/libs/*.jar
+
+  wasm:
+    name: WebAssembly (Node)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install the pinned toolchain
+        run: rustup toolchain install && rustup target add wasm32-unknown-unknown
+      - name: Build
+        run: cargo build --release --target wasm32-unknown-unknown
+      - name: Replay the traces
+        run: node conformance/run_traces.mjs
+
+  mobile:
+    name: iOS and Android (compile)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned toolchain
+        run: rustup toolchain install && rustup target add aarch64-apple-ios aarch64-linux-android
+      - name: Compile for iOS
+        run: cargo rustc --lib --release --target aarch64-apple-ios --crate-type staticlib
+      - name: Compile for Android
+        run: cargo rustc --lib --release --target aarch64-linux-android --crate-type staticlib

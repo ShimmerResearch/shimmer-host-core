@@ -1,0 +1,18 @@
+[package]
+name = "shimmer-protocol-live"
+version = "0.1.0"
+edition = "2021"
+description = "The protocol core driving a real Shimmer over BLE on Windows (development tool)"
+publish = false
+
+# Not part of CI. The BLE transport is the Java driver's (ShimmerBLENativeLib, DEV-1132), found
+# where the team's layout puts that repository (C:\dev\java\Shimmer-Java-Android-API). Once DEV-1132
+# is merged this becomes a git dependency.
+[dependencies]
+shimmer-protocol = { path = "../.." }
+shimmerble = { path = "../../../java/Shimmer-Java-Android-API/ShimmerBLENativeLib" }
+uuid = "1"
+
+[profile.release]
+codegen-units = 1
+lto = true

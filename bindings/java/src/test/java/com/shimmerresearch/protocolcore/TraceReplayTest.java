@@ -1,0 +1,155 @@
+package com.shimmerresearch.protocolcore;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.List;
+
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.junit.runners.Parameterized;
+import org.junit.runners.Parameterized.Parameters;
+
+/**
+ * Every conformance trace (conformance/traces, see conformance/README.md) replayed through the Java
+ * binding: each call made through {@link LogAndStreamProtocolCore}, and what it produced written
+ * back in the trace's form, must be the trace's lines exactly. Values are compared as their IEEE
+ * bits.
+ */
+@RunWith(Parameterized.class)
+public class TraceReplayTest {
+
+	static final String HEADER = "shimmer-protocol-trace\t1";
+
+	@Parameters(name = "{0}")
+	public static Collection<Object[]> traces() {
+		File dir = new File(System.getProperty("shimmer.traces", "../../conformance/traces"));
+		File[] files = dir.listFiles((d, name) -> name.endsWith(".trace"));
+		assertTrue("no traces in " + dir.getAbsolutePath(), files != null && files.length > 0);
+		Arrays.sort(files);
+		List<Object[]> traces = new ArrayList<Object[]>();
+		for (File f : files) {
+			traces.add(new Object[] { f.getName(), f });
+		}
+		return traces;
+	}
+
+	private final String mName;
+	private final File mFile;
+
+	public TraceReplayTest(String name, File file) {
+		mName = name;
+		mFile = file;
+	}
+
+	@Test
+	public void replaysIdentically() throws IOException {
+		List<String> lines = Files.readAllLines(mFile.toPath(), StandardCharsets.UTF_8);
+		assertEquals(mName, HEADER, lines.get(0));
+		try (LogAndStreamProtocolCore p = new LogAndStreamProtocolCore()) {
+			int i = 1;
+			while (i < lines.size()) {
+				String[] call = lines.get(i).split("\t", -1);
+				assertEquals(mName + " line " + (i + 1), "call", call[0]);
+				long mono = Long.parseLong(call[2]);
+				long wall = Long.parseLong(call[3]);
+				CoreOutput out;
+				switch (call[1]) {
+				case "connect":
+					out = p.connect(mono, wall);
+					break;
+				case "receive":
+					out = p.receive(unhex(call[4]), mono, wall);
+					break;
+				case "tick":
+					out = p.tick(mono, wall);
+					break;
+				case "start":
+					out = p.startStreaming(mono, wall);
+					break;
+				case "stop":
+					out = p.stopStreaming(mono, wall);
+					break;
+				case "linklost":
+					out = p.linkLost(call[4], mono, wall);
+					break;
+				default:
+					throw new AssertionError(mName + " line " + (i + 1) + ": unknown call " + call[1]);
+				}
+				int end = i + 1;
+				while (end < lines.size() && !lines.get(end).startsWith("call\t")) {
+					end++;
+				}
+				assertEquals(mName + ": the output of the call on line " + (i + 1), lines.subList(i + 1, end), traceLines(out, p));
+				i = end;
+			}
+		}
+	}
+
+	/** A call's output in the trace's form: writes, events, the next deadline. */
+	static List<String> traceLines(CoreOutput out, LogAndStreamProtocolCore p) {
+		List<String> lines = new ArrayList<String>();
+		for (byte[] w : out.getWrites()) {
+			lines.add("write\t" + hex(w));
+		}
+		for (CoreEvent e : out.getEvents()) {
+			switch (e.type) {
+			case STATE_CHANGED:
+				lines.add("event\tstate\t" + e.state);
+				break;
+			case INITIALISED:
+				lines.add("event\tinitialised\t" + e.message);
+				for (CoreChannel c : p.getChannels()) {
+					String format = c.format == CoreChannel.Format.CALIBRATED ? "CAL" : "UNCAL";
+					lines.add("channel\t" + format + "\t" + c.units + "\t" + c.name);
+				}
+				break;
+			case SAMPLE:
+				StringBuilder values = new StringBuilder();
+				for (double v : e.values) {
+					if (values.length() > 0) {
+						values.append(' ');
+					}
+					values.append(String.format("%016x", Double.doubleToRawLongBits(v)));
+				}
+				lines.add("event\tsample\t" + hex(e.packet) + "\t" + values);
+				break;
+			case ERROR:
+				lines.add("event\terror\t" + e.message);
+				break;
+			case DISCARDED:
+				lines.add("event\tdiscarded\t" + e.message);
+				break;
+			case LINK_LOST:
+				lines.add("event\tlinklost\t" + e.message);
+				break;
+			}
+		}
+		long deadline = p.nextDeadline();
+		lines.add("deadline\t" + (deadline == Long.MAX_VALUE ? "none" : Long.toString(deadline)));
+		return lines;
+	}
+
+	static String hex(byte[] bytes) {
+		StringBuilder sb = new StringBuilder();
+		for (byte b : bytes) {
+			sb.append(String.format("%02x", b & 0xFF));
+		}
+		return sb.toString();
+	}
+
+	static byte[] unhex(String text) {
+		byte[] bytes = new byte[text.length() / 2];
+		for (int i = 0; i < bytes.length; i++) {
+			bytes[i] = (byte) Integer.parseInt(text.substring(2 * i, 2 * i + 2), 16);
+		}
+		return bytes;
+	}
+}

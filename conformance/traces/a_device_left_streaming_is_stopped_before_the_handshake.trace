@@ -1,0 +1,21 @@
+shimmer-protocol-trace	1
+call	connect	1000	1790960000000
+event	state	CONNECTING
+deadline	1300
+call	receive	1010	1790960000010	00123456ff0078
+write	20
+deadline	1310
+call	receive	1100	1790960000100	00123456ff0078
+deadline	1400
+call	tick	1399	1790960000399
+deadline	1400
+call	tick	1400	1790960000400
+write	8b00
+event	discarded	the device was already streaming; stopped it and dropped 14 byte(s)
+deadline	3400
+call	receive	1410	1790960000410	ff
+write	3f
+deadline	3410
+call	receive	1420	1790960000420	ff250a
+write	2e
+deadline	3420

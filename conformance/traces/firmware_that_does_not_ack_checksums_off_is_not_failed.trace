@@ -1,0 +1,15 @@
+shimmer-protocol-trace	1
+call	connect	1000	1790960000000
+event	state	CONNECTING
+deadline	1300
+call	receive	1010	1790960000010	00123456ff0078
+write	20
+deadline	1310
+call	tick	1310	1790960000310
+write	8b00
+event	discarded	the device was already streaming; stopped it and dropped 7 byte(s)
+deadline	3310
+call	tick	3310	1790960002310
+write	3f
+event	discarded	no ACK to SET_CRC_OFF within 2000 ms; carrying on
+deadline	5310

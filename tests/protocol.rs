@@ -1,8 +1,12 @@
 //! The protocol state machine on hand-written bytes: framing, failure paths and the hardware
 //! differences a good recording never exercises. A port of the Java API_00028_LogAndStreamProtocolTest.
+//! Each test also keeps its calls and their output as a conformance trace, under its own name.
 
+mod common;
+
+use common::Traced;
 use shimmer_protocol::protocol::{
-    Event, LogAndStreamProtocol, Output, State, DEFAULT_TIMEOUT_MS, SETTLE_GIVE_UP_MS, SETTLE_MS,
+    Event, Output, State, DEFAULT_TIMEOUT_MS, SETTLE_GIVE_UP_MS, SETTLE_MS,
 };
 
 const T0: u64 = 1790960000000;
@@ -41,7 +45,7 @@ fn discarded(out: &Output) -> Vec<String> {
 }
 
 /// Connects on a quiet link and starts the handshake, as the host's first due tick does.
-fn connect(p: &mut LogAndStreamProtocol) -> Output {
+fn connect(p: &mut Traced) -> Output {
     assert!(
         p.connect(T0).writes.is_empty(),
         "nothing is written until the link is quiet"
@@ -63,7 +67,10 @@ fn command_after_the_config_bytes(
     internal: u8,
     board: [u8; 3],
 ) -> Vec<u8> {
-    let mut p = LogAndStreamProtocol::new();
+    let mut p = Traced::new(&format!(
+        "pressure_coefficients_hw{}_v1_{}_{}_sr{}_{}_{}",
+        hardware, minor, internal, board[0], board[1], board[2]
+    ));
     connect(&mut p);
     let mut t = T1;
     t += 10;
@@ -89,7 +96,7 @@ fn command_after_the_config_bytes(
 
 #[test]
 fn connect_waits_for_a_quiet_link_then_asks_for_the_hardware_version() {
-    let mut p = LogAndStreamProtocol::new();
+    let mut p = Traced::new("connect_waits_for_a_quiet_link_then_asks_for_the_hardware_version");
     assert!(p.connect(T0).writes.is_empty());
     assert_eq!(p.next_deadline(), Some(T1));
     assert!(p.tick(T1 - 1).is_empty());
@@ -104,7 +111,7 @@ fn connect_waits_for_a_quiet_link_then_asks_for_the_hardware_version() {
 
 #[test]
 fn a_device_left_streaming_is_stopped_before_the_handshake() {
-    let mut p = LogAndStreamProtocol::new();
+    let mut p = Traced::new("a_device_left_streaming_is_stopped_before_the_handshake");
     p.connect(T0);
 
     assert_eq!(
@@ -136,7 +143,7 @@ fn a_device_left_streaming_is_stopped_before_the_handshake() {
 
 #[test]
 fn firmware_that_does_not_ack_checksums_off_is_not_failed() {
-    let mut p = LogAndStreamProtocol::new();
+    let mut p = Traced::new("firmware_that_does_not_ack_checksums_off_is_not_failed");
     p.connect(T0);
     p.receive(STREAM_BYTES, T0 + 10);
     let quiet = T0 + 10 + SETTLE_MS;
@@ -152,7 +159,7 @@ fn firmware_that_does_not_ack_checksums_off_is_not_failed() {
 
 #[test]
 fn a_device_that_does_not_stop_streaming_fails_the_connection() {
-    let mut p = LogAndStreamProtocol::new();
+    let mut p = Traced::new("a_device_that_does_not_stop_streaming_fails_the_connection");
     p.connect(T0);
     let give_up = T0 + SETTLE_GIVE_UP_MS;
     let mut t = T0 + 10;
@@ -171,7 +178,7 @@ fn a_device_that_does_not_stop_streaming_fails_the_connection() {
 
 #[test]
 fn a_lost_link_ends_the_protocol() {
-    let mut p = LogAndStreamProtocol::new();
+    let mut p = Traced::new("a_lost_link_ends_the_protocol");
     connect(&mut p);
 
     let out = p.link_lost("device switched off", T1 + 10);
@@ -195,7 +202,7 @@ fn a_lost_link_ends_the_protocol() {
 
 #[test]
 fn a_shimmer3_is_accepted() {
-    let mut p = LogAndStreamProtocol::new();
+    let mut p = Traced::new("a_shimmer3_is_accepted");
     connect(&mut p);
 
     let out = p.receive(&[0xFF, 0x25, 0x03], T1 + 10);
@@ -205,7 +212,7 @@ fn a_shimmer3_is_accepted() {
 
 #[test]
 fn shimmer3_firmware_older_than_v1_1_3_is_refused() {
-    let mut p = LogAndStreamProtocol::new();
+    let mut p = Traced::new("shimmer3_firmware_older_than_v1_1_3_is_refused");
     connect(&mut p);
     p.receive(&[0xFF, 0x25, 0x03], T1 + 10);
 
@@ -217,7 +224,7 @@ fn shimmer3_firmware_older_than_v1_1_3_is_refused() {
 
 #[test]
 fn shimmer3_firmware_v1_1_3_is_accepted() {
-    let mut p = LogAndStreamProtocol::new();
+    let mut p = Traced::new("shimmer3_firmware_v1_1_3_is_accepted");
     connect(&mut p);
     p.receive(&[0xFF, 0x25, 0x03], T1 + 10);
 
@@ -260,7 +267,7 @@ fn a_shimmer3r_with_a_bmp581_on_v1_1_6_is_not_asked_for_pressure_coefficients() 
 
 #[test]
 fn an_ack_and_its_response_may_arrive_separately() {
-    let mut p = LogAndStreamProtocol::new();
+    let mut p = Traced::new("an_ack_and_its_response_may_arrive_separately");
     connect(&mut p);
 
     assert!(p.receive(&[0xFF], T1 + 10).writes.is_empty());
@@ -271,7 +278,7 @@ fn an_ack_and_its_response_may_arrive_separately() {
 
 #[test]
 fn bytes_before_the_ack_are_dropped_and_reported() {
-    let mut p = LogAndStreamProtocol::new();
+    let mut p = Traced::new("bytes_before_the_ack_are_dropped_and_reported");
     connect(&mut p);
 
     let out = p.receive(&[0x12, 0x34, 0xFF, 0x25, 0x0A], T1 + 10);
@@ -282,7 +289,7 @@ fn bytes_before_the_ack_are_dropped_and_reported() {
 
 #[test]
 fn a_command_with_no_reply_times_out() {
-    let mut p = LogAndStreamProtocol::new();
+    let mut p = Traced::new("a_command_with_no_reply_times_out");
     connect(&mut p);
 
     assert!(p.tick(T1 + DEFAULT_TIMEOUT_MS - 1).is_empty());
@@ -296,7 +303,7 @@ fn a_command_with_no_reply_times_out() {
 
 #[test]
 fn a_device_that_is_neither_a_shimmer3_nor_a_shimmer3r_is_refused() {
-    let mut p = LogAndStreamProtocol::new();
+    let mut p = Traced::new("a_device_that_is_neither_a_shimmer3_nor_a_shimmer3r_is_refused");
     connect(&mut p);
 
     let out = p.receive(&[0xFF, 0x25, 0x01], T1 + 10); // hardware version 1 is a Shimmer2R
@@ -308,7 +315,7 @@ fn a_device_that_is_neither_a_shimmer3_nor_a_shimmer3r_is_refused() {
 
 #[test]
 fn an_unexpected_response_fails_the_handshake() {
-    let mut p = LogAndStreamProtocol::new();
+    let mut p = Traced::new("an_unexpected_response_fails_the_handshake");
     connect(&mut p);
 
     // A firmware version response where the hardware version was asked for.
@@ -320,7 +327,7 @@ fn an_unexpected_response_fails_the_handshake() {
 
 #[test]
 fn starting_to_stream_before_the_handshake_is_refused() {
-    let mut p = LogAndStreamProtocol::new();
+    let mut p = Traced::new("starting_to_stream_before_the_handshake_is_refused");
     connect(&mut p);
     p.receive(SHIMMER3R_VERSION_REPLY, T1 + 10);
 

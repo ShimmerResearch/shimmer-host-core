@@ -7,8 +7,10 @@
 //! bytes to write (one entry per write) and the events to deliver. Nothing here blocks, sleeps,
 //! starts a thread or calls back into the host.
 //!
-//! Times are wall-clock milliseconds: SET_RWC sends the clock to the device. The handshake starts
-//! only once the link has been quiet for `SETTLE_MS`, so that a device an earlier session left
+//! Every call takes the time on two clocks (`Time`): timeouts run on a monotonic clock, so that a
+//! change to the PC's clock (an NTP step, say) cannot fire or stall them, while the device's clock
+//! (SET_RWC) and each sample's PC timestamp come from the wall clock. The handshake starts only
+//! once the link has been quiet for `SETTLE_MS`, so that a device an earlier session left
 //! streaming can be stopped, and its checksums turned off, first. One object serves one link:
 //! after `link_lost` it stays DISCONNECTED.
 
@@ -16,7 +18,7 @@ use std::collections::VecDeque;
 
 use crate::crc::crc;
 use crate::framing::{Frame, StreamFramer};
-use crate::model::{DeviceModel, Sample};
+use crate::model::{Channel, DeviceModel, Sample};
 
 pub const ACK: u8 = 0xFF;
 pub const INQUIRY_COMMAND: u8 = 0x01;
@@ -159,10 +161,35 @@ impl Command {
     }
 }
 
+/// When a call is made, on the two clocks the protocol needs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Time {
+    /// Milliseconds on a clock that never jumps (Rust's `Instant`, Java's `System.nanoTime`, the
+    /// browser's `performance.now`), from any origin: what timeouts and `next_deadline` use.
+    pub monotonic_ms: u64,
+    /// Milliseconds since the Unix epoch: the time set on the device (SET_RWC), and each
+    /// sample's PC timestamp.
+    pub wall_ms: u64,
+}
+
+impl Time {
+    pub fn new(monotonic_ms: u64, wall_ms: u64) -> Self {
+        Time {
+            monotonic_ms,
+            wall_ms,
+        }
+    }
+
+    /// Both clocks at the same reading, as when replaying a recording on a simulated clock.
+    pub fn both(ms: u64) -> Self {
+        Time::new(ms, ms)
+    }
+}
+
 /// The device clock for a wall-clock time: 32768 Hz ticks, 8 bytes, LSB first.
-pub fn rtc_bytes(now_ms: u64) -> [u8; 8] {
+pub fn rtc_bytes(wall_ms: u64) -> [u8; 8] {
     // As UtilShimmer: (long) (milliseconds * 32.768), so truncated.
-    ((now_ms as f64 * 32.768) as i64).to_le_bytes()
+    ((wall_ms as f64 * 32.768) as i64).to_le_bytes()
 }
 
 pub struct LogAndStreamProtocol {
@@ -235,7 +262,14 @@ impl LogAndStreamProtocol {
         &self.model
     }
 
-    /// When the host should next call `tick`, or None if nothing is pending.
+    /// The channels of every sample, in the order of `Sample::values`; known once the handshake
+    /// has read the device's channel list (from INITIALISED on), and fixed from then on.
+    pub fn channels(&self) -> &[Channel] {
+        self.model.channels()
+    }
+
+    /// When the host should next call `tick`, on the monotonic clock, or None if nothing is
+    /// pending.
     pub fn next_deadline(&self) -> Option<u64> {
         if self.settling {
             return Some(self.quiet_at.min(self.settle_give_up_at));
@@ -247,7 +281,7 @@ impl LogAndStreamProtocol {
 
     /// Call once the link is open. The handshake itself starts from `tick` once the link has been
     /// quiet for `SETTLE_MS`, so this returns no writes.
-    pub fn connect(&mut self, now_ms: u64) -> Output {
+    pub fn connect(&mut self, now: Time) -> Output {
         let mut out = Output::default();
         if self.link_lost {
             out.events.push(Event::Error(
@@ -260,14 +294,14 @@ impl LogAndStreamProtocol {
         }
         self.set_state(State::Connecting, &mut out);
         self.settling = true;
-        self.quiet_at = now_ms + SETTLE_MS;
-        self.settle_give_up_at = now_ms + SETTLE_GIVE_UP_MS;
+        self.quiet_at = now.monotonic_ms + SETTLE_MS;
+        self.settle_give_up_at = now.monotonic_ms + SETTLE_GIVE_UP_MS;
         out
     }
 
     /// The host lost the link. DISCONNECTED for good: later bytes, ticks and stream requests are
     /// ignored, and `connect` reports an error.
-    pub fn link_lost(&mut self, reason: &str, _now_ms: u64) -> Output {
+    pub fn link_lost(&mut self, reason: &str, _now: Time) -> Output {
         let mut out = Output::default();
         if self.link_lost {
             return out;
@@ -285,7 +319,7 @@ impl LogAndStreamProtocol {
         out
     }
 
-    pub fn start_streaming(&mut self, now_ms: u64) -> Output {
+    pub fn start_streaming(&mut self, now: Time) -> Output {
         let out = Output::default();
         if self.link_lost {
             return out;
@@ -301,11 +335,11 @@ impl LogAndStreamProtocol {
             "START_STREAMING",
             vec![START_STREAMING_COMMAND],
         ));
-        self.send_next(now_ms, &mut out);
+        self.send_next(now, &mut out);
         out
     }
 
-    pub fn stop_streaming(&mut self, now_ms: u64) -> Output {
+    pub fn stop_streaming(&mut self, now: Time) -> Output {
         let out = Output::default();
         if self.link_lost {
             return out;
@@ -318,18 +352,18 @@ impl LogAndStreamProtocol {
         self.set_state(State::Stopping, &mut out);
         self.queue
             .push_back(Command::ack("STOP_STREAMING", vec![STOP_STREAMING_COMMAND]));
-        self.send_next(now_ms, &mut out);
+        self.send_next(now, &mut out);
         out
     }
 
     /// Bytes received from the device, in the order they arrived.
-    pub fn receive(&mut self, data: &[u8], now_ms: u64) -> Output {
+    pub fn receive(&mut self, data: &[u8], now: Time) -> Output {
         let mut out = Output::default();
         if matches!(self.state, State::Disconnected | State::Failed) {
             return out;
         }
         if self.settling {
-            self.settle_on(data, now_ms, &mut out);
+            self.settle_on(data, now, &mut out);
             return out;
         }
         self.rx.extend_from_slice(data);
@@ -338,9 +372,9 @@ impl LogAndStreamProtocol {
                 break;
             }
             let progressed = if matches!(self.state, State::Streaming | State::Stopping) {
-                self.receive_streaming(now_ms, &mut out)
+                self.receive_streaming(now, &mut out)
             } else {
-                self.receive_response(now_ms, &mut out)
+                self.receive_response(now, &mut out)
             };
             if !progressed {
                 break;
@@ -350,12 +384,12 @@ impl LogAndStreamProtocol {
     }
 
     /// Starts the handshake once the link is quiet, and fires a command timeout if one is due.
-    pub fn tick(&mut self, now_ms: u64) -> Output {
+    pub fn tick(&mut self, now: Time) -> Output {
         let mut out = Output::default();
         if self.settling {
-            if now_ms >= self.quiet_at {
-                self.start_handshake(now_ms, &mut out);
-            } else if now_ms >= self.settle_give_up_at {
+            if now.monotonic_ms >= self.quiet_at {
+                self.start_handshake(now, &mut out);
+            } else if now.monotonic_ms >= self.settle_give_up_at {
                 return self.failed(
                     out,
                     format!(
@@ -367,7 +401,7 @@ impl LogAndStreamProtocol {
             return out;
         }
         let due = match (&self.in_flight, self.deadline) {
-            (Some(cmd), Some(deadline)) if now_ms >= deadline => {
+            (Some(cmd), Some(deadline)) if now.monotonic_ms >= deadline => {
                 Some((cmd.name.clone(), cmd.timeout_ms, cmd.optional))
             }
             _ => None,
@@ -378,7 +412,7 @@ impl LogAndStreamProtocol {
             if optional {
                 out.events
                     .push(Event::Discarded(format!("{}; carrying on", why)));
-                self.complete(now_ms, &mut out);
+                self.complete(now, &mut out);
             } else {
                 return self.failed(out, why);
             }
@@ -389,16 +423,16 @@ impl LogAndStreamProtocol {
     // --- Settling: a device left streaming by an earlier session -------------------------------
 
     /// Bytes before the handshake can only be a stream left running: stop it, then wait for quiet.
-    fn settle_on(&mut self, data: &[u8], now_ms: u64, out: &mut Output) {
+    fn settle_on(&mut self, data: &[u8], now: Time, out: &mut Output) {
         self.settle_bytes += data.len();
-        self.quiet_at = now_ms + SETTLE_MS;
+        self.quiet_at = now.monotonic_ms + SETTLE_MS;
         if !self.stop_sent {
             self.stop_sent = true;
             out.writes.push(vec![STOP_STREAMING_COMMAND]);
         }
     }
 
-    fn start_handshake(&mut self, now_ms: u64, out: &mut Output) {
+    fn start_handshake(&mut self, now: Time, out: &mut Output) {
         self.settling = false;
         if self.settle_bytes > 0 {
             out.events.push(Event::Discarded(format!(
@@ -425,12 +459,12 @@ impl LogAndStreamProtocol {
             FW_VERSION_RESPONSE,
             Reply::FirmwareVersion,
         ));
-        self.send_next(now_ms, out);
+        self.send_next(now, out);
     }
 
     // --- Commands and responses -----------------------------------------------------------------
 
-    fn send_next(&mut self, now_ms: u64, out: &mut Output) {
+    fn send_next(&mut self, now: Time, out: &mut Output) {
         if self.in_flight.is_some() || self.state == State::Failed {
             return;
         }
@@ -442,7 +476,7 @@ impl LogAndStreamProtocol {
         if data[0] == SET_RWC_COMMAND {
             // Stamped when sent, not when queued.
             data = std::iter::once(SET_RWC_COMMAND)
-                .chain(rtc_bytes(now_ms))
+                .chain(rtc_bytes(now.wall_ms))
                 .collect();
         } else if data[0] == SET_CRC_COMMAND {
             // The device answers SET_CRC already in the new mode.
@@ -453,13 +487,13 @@ impl LogAndStreamProtocol {
                 framer.expect_ack();
             }
         }
-        self.deadline = Some(now_ms + cmd.timeout_ms);
+        self.deadline = Some(now.monotonic_ms + cmd.timeout_ms);
         self.ack_seen = false;
         self.in_flight = Some(cmd);
         out.writes.push(data);
     }
 
-    fn complete(&mut self, now_ms: u64, out: &mut Output) {
+    fn complete(&mut self, now: Time, out: &mut Output) {
         let done = self.in_flight.take().expect("a command in flight");
         self.deadline = None;
         if done.data[0] == START_STREAMING_COMMAND {
@@ -475,7 +509,7 @@ impl LogAndStreamProtocol {
             }
             self.set_state(State::Ready, out);
         }
-        self.send_next(now_ms, out);
+        self.send_next(now, out);
     }
 
     fn on_queue_empty(&mut self, out: &mut Output) {
@@ -515,7 +549,7 @@ impl LogAndStreamProtocol {
     }
 
     /// Not streaming: an ACK, then the expected response (if any), then the checksum.
-    fn receive_response(&mut self, now_ms: u64, out: &mut Output) -> bool {
+    fn receive_response(&mut self, now: Time, out: &mut Output) -> bool {
         let Some(cmd) = self.in_flight.clone() else {
             // Nothing was asked for. Unsolicited bytes are not handled yet; drop them.
             self.dropped += self.rx.len();
@@ -540,7 +574,7 @@ impl LogAndStreamProtocol {
                 self.check_response_crc(&framed, 1, &cmd.name, out);
                 self.rx.drain(..1 + self.crc_bytes);
                 self.report_dropped(out);
-                self.complete(now_ms, out);
+                self.complete(now, out);
                 return true;
             }
             self.rx.drain(..1);
@@ -572,15 +606,15 @@ impl LogAndStreamProtocol {
             .collect();
         self.check_response_crc(&framed, 2 + length, &cmd.name, out);
         self.rx.drain(..1 + length + self.crc_bytes);
-        self.handle_reply(cmd.reply, &payload, now_ms, out);
+        self.handle_reply(cmd.reply, &payload, now, out);
         if self.state != State::Failed {
-            self.complete(now_ms, out);
+            self.complete(now, out);
         }
         true
     }
 
     /// Streaming: data packets through the framer, plus the ACK of STOP_STREAMING.
-    fn receive_streaming(&mut self, now_ms: u64, out: &mut Output) -> bool {
+    fn receive_streaming(&mut self, now: Time, out: &mut Output) -> bool {
         let bytes = std::mem::take(&mut self.rx);
         let Some(framer) = self.framer.as_mut() else {
             return false;
@@ -590,14 +624,14 @@ impl LogAndStreamProtocol {
             match frame {
                 Frame::Packet(packet) => out
                     .events
-                    .push(Event::Sample(self.model.decode(&packet, now_ms))),
+                    .push(Event::Sample(self.model.decode(&packet, now.wall_ms))),
                 Frame::Dropped(n) => out.events.push(Event::Discarded(format!(
                     "{} unexpected byte(s) dropped",
                     n
                 ))),
                 Frame::Ack => {
                     // STOP_STREAMING's: complete it, which hands the bytes after it back to rx.
-                    self.complete(now_ms, out);
+                    self.complete(now, out);
                     return true;
                 }
             }
@@ -633,7 +667,7 @@ impl LogAndStreamProtocol {
 
     // --- Handshake steps ------------------------------------------------------------------------
 
-    fn handle_reply(&mut self, reply: Reply, payload: &[u8], _now_ms: u64, out: &mut Output) {
+    fn handle_reply(&mut self, reply: Reply, payload: &[u8], _now: Time, out: &mut Output) {
         match reply {
             Reply::Ack => {}
             Reply::HardwareVersion => {

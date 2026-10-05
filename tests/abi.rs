@@ -1,0 +1,205 @@
+//! The C ABI (include/shimmer_protocol.h), called as a C host would: every conformance trace is
+//! replayed through it and must come out the same, line for line. This is the reference trace
+//! interpreter that each language's binding mirrors (see conformance/README.md).
+
+mod common;
+
+use std::ffi::{CStr, CString};
+use std::fs;
+
+use common::{hex, TRACE_HEADER};
+use shimmer_protocol::ffi::*;
+
+fn unhex(text: &str) -> Vec<u8> {
+    (0..text.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
+        .collect()
+}
+
+fn text(ptr: *const std::ffi::c_char) -> String {
+    assert!(!ptr.is_null());
+    unsafe { CStr::from_ptr(ptr) }.to_str().unwrap().to_string()
+}
+
+const STATES: [&str; 7] = [
+    "DISCONNECTED",
+    "CONNECTING",
+    "READY",
+    "STARTING",
+    "STREAMING",
+    "STOPPING",
+    "FAILED",
+];
+
+/// Everything one call produced, in the trace's form: writes, events, the next deadline.
+fn drain(p: *mut ShimmerProtocol) -> Vec<String> {
+    let mut lines = Vec::new();
+    unsafe {
+        loop {
+            let mut len = 0;
+            let w = shimmer_protocol_next_write(p, &mut len);
+            if w.is_null() {
+                break;
+            }
+            lines.push(format!(
+                "write\t{}",
+                hex(std::slice::from_raw_parts(w, len as usize))
+            ));
+        }
+        loop {
+            match shimmer_protocol_next_event(p) {
+                SHIMMER_EVENT_NONE => break,
+                SHIMMER_EVENT_STATE_CHANGED => {
+                    let state = shimmer_protocol_event_state(p);
+                    lines.push(format!("event\tstate\t{}", STATES[state as usize]));
+                }
+                SHIMMER_EVENT_INITIALISED => {
+                    lines.push(format!(
+                        "event\tinitialised\t{}",
+                        text(shimmer_protocol_event_text(p))
+                    ));
+                    for i in 0..shimmer_protocol_channel_count(p) {
+                        let format =
+                            ["CAL", "UNCAL"][shimmer_protocol_channel_format(p, i) as usize];
+                        let units = text(shimmer_protocol_channel_units(p, i));
+                        let name = text(shimmer_protocol_channel_name(p, i));
+                        lines.push(format!("channel\t{}\t{}\t{}", format, units, name));
+                    }
+                }
+                SHIMMER_EVENT_SAMPLE => {
+                    let (mut count, mut len) = (0, 0);
+                    let values = shimmer_protocol_event_values(p, &mut count);
+                    let packet = shimmer_protocol_event_packet(p, &mut len);
+                    let values: Vec<String> = std::slice::from_raw_parts(values, count as usize)
+                        .iter()
+                        .map(|v| format!("{:016x}", v.to_bits()))
+                        .collect();
+                    let packet = hex(std::slice::from_raw_parts(packet, len as usize));
+                    lines.push(format!("event\tsample\t{}\t{}", packet, values.join(" ")));
+                }
+                kind => {
+                    let name = match kind {
+                        SHIMMER_EVENT_ERROR => "error",
+                        SHIMMER_EVENT_DISCARDED => "discarded",
+                        SHIMMER_EVENT_LINK_LOST => "linklost",
+                        _ => panic!("unknown event kind {}", kind),
+                    };
+                    lines.push(format!(
+                        "event\t{}\t{}",
+                        name,
+                        text(shimmer_protocol_event_text(p))
+                    ));
+                }
+            }
+        }
+        lines.push(match shimmer_protocol_next_deadline(p) {
+            -1 => "deadline\tnone".to_string(),
+            d => format!("deadline\t{}", d),
+        });
+    }
+    lines
+}
+
+/// Replays one trace: each call is made through the ABI, and what it produced must be the
+/// trace's lines up to the next call.
+fn replay(name: &str, trace: &str) {
+    let lines: Vec<&str> = trace.lines().collect();
+    assert_eq!(lines[0], TRACE_HEADER, "{}", name);
+    let p = shimmer_protocol_new();
+    let mut i = 1;
+    while i < lines.len() {
+        let call: Vec<&str> = lines[i].split('\t').collect();
+        assert_eq!(call[0], "call", "{} line {}", name, i + 1);
+        let (mono, wall): (u64, u64) = (call[2].parse().unwrap(), call[3].parse().unwrap());
+        let rc = unsafe {
+            match call[1] {
+                "connect" => shimmer_protocol_connect(p, mono, wall),
+                "receive" => {
+                    let data = unhex(call[4]);
+                    shimmer_protocol_receive(p, data.as_ptr(), data.len() as u32, mono, wall)
+                }
+                "tick" => shimmer_protocol_tick(p, mono, wall),
+                "start" => shimmer_protocol_start_streaming(p, mono, wall),
+                "stop" => shimmer_protocol_stop_streaming(p, mono, wall),
+                "linklost" => {
+                    let reason = CString::new(call[4]).unwrap();
+                    shimmer_protocol_link_lost(p, reason.as_ptr(), mono, wall)
+                }
+                other => panic!("{} line {}: unknown call {}", name, i + 1, other),
+            }
+        };
+        assert_eq!(rc, SHIMMER_OK, "{} line {}", name, i + 1);
+        let end = (i + 1..lines.len())
+            .find(|&j| lines[j].starts_with("call\t"))
+            .unwrap_or(lines.len());
+        let got = drain(p);
+        let expected: Vec<String> = lines[i + 1..end].iter().map(|l| l.to_string()).collect();
+        assert_eq!(
+            got,
+            expected,
+            "{}: the output of the call on line {}",
+            name,
+            i + 1
+        );
+        i = end;
+    }
+    unsafe { shimmer_protocol_free(p) };
+}
+
+#[test]
+fn every_trace_replays_identically_through_the_c_abi() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("conformance/traces");
+    let mut replayed = 0;
+    for entry in fs::read_dir(&dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_some_and(|e| e == "trace") {
+            let trace = fs::read_to_string(&path).unwrap();
+            replay(path.file_name().unwrap().to_str().unwrap(), &trace);
+            replayed += 1;
+        }
+    }
+    assert!(replayed >= 20, "only {} traces", replayed);
+}
+
+#[test]
+fn the_abi_reports_its_version() {
+    assert_eq!(shimmer_abi_version(), 1);
+    assert_eq!(text(shimmer_version()), env!("CARGO_PKG_VERSION"));
+}
+
+#[test]
+fn null_pointers_are_refused_not_dereferenced() {
+    let null = std::ptr::null_mut();
+    let mut len = 7;
+    unsafe {
+        assert_eq!(shimmer_protocol_connect(null, 0, 0), SHIMMER_ERROR_ARGUMENT);
+        assert_eq!(
+            shimmer_protocol_receive(null, std::ptr::null(), 0, 0, 0),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(shimmer_protocol_state(null), SHIMMER_ERROR_ARGUMENT);
+        assert_eq!(shimmer_protocol_next_deadline(null), -1);
+        assert!(shimmer_protocol_next_write(null, &mut len).is_null());
+        assert_eq!(len, 0);
+        assert_eq!(shimmer_protocol_next_event(null), SHIMMER_EVENT_NONE);
+        shimmer_protocol_free(null);
+
+        let p = shimmer_protocol_new();
+        assert_eq!(
+            shimmer_protocol_receive(p, std::ptr::null(), 3, 0, 0),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_protocol_receive(p, std::ptr::null(), 0, 0, 0),
+            SHIMMER_OK
+        );
+        assert!(shimmer_protocol_next_write(p, std::ptr::null_mut()).is_null());
+        assert!(
+            shimmer_protocol_channel_name(p, 0).is_null(),
+            "no channels before the handshake"
+        );
+        assert_eq!(shimmer_protocol_channel_format(p, 0), -1);
+        shimmer_protocol_free(p);
+    }
+}

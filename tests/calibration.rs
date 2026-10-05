@@ -1,8 +1,8 @@
 //! Calibration the recorded devices never exercise (theirs is nominal): a crafted calibration dump
 //! with real offsets, uneven sensitivities and off-diagonal alignment, a duplicate record, an
 //! all-0xFF record and an unknown sensor, decoded from synthetic packets. The inputs and the Java
-//! decoder's outputs come from python/tests/data/java_calibration_reference.txt, written by the
-//! Java API_00030_PythonReferenceTest. A port of python/tests/test_calibration.py.
+//! decoder's outputs come from tests/data/java_shimmer3r_calibration_dump.txt, written by the
+//! Java API_00030_PythonReferenceTest. A port of the Python port's test_calibration.py.
 //!
 //! And for a Shimmer3, its default calibrations, its older sensors and a calibration dump, in four
 //! cases written by the Java API_00031_Shimmer3DecodeReferenceTest.
@@ -12,10 +12,10 @@ mod common;
 use common::*;
 use shimmer_protocol::calibration::RADIO_DUMP;
 use shimmer_protocol::model::{
-    DeviceModel, SENSOR_LIS2MDL_MAG, SENSOR_LSM6DSV_ACCEL_LN, SENSOR_LSM6DSV_GYRO,
+    DeviceModel, Format, SENSOR_LIS2MDL_MAG, SENSOR_LSM6DSV_ACCEL_LN, SENSOR_LSM6DSV_GYRO,
 };
 
-const REFERENCE: &str = "python/tests/data/java_calibration_reference.txt";
+const REFERENCE: &str = "tests/data/java_shimmer3r_calibration_dump.txt";
 const START_MS: u64 = 1790960000000;
 
 fn hex(text: &str) -> Vec<u8> {
@@ -117,7 +117,7 @@ fn calibrated_values_are_identical_to_the_java_decoder() {
     for (i, (packet, expected)) in c.rows.iter().enumerate() {
         let sample = m.decode(packet, START_MS + 20 * i as u64);
         for (channel, &want) in c.channels.iter().zip(expected) {
-            let got = sample.get(channel).unwrap();
+            let got = sample.values[m.channel_index(channel, Format::Calibrated).unwrap()];
             assert!(
                 same(got, want),
                 "packet {}, {}: {} != {}",
@@ -141,7 +141,7 @@ fn not_decoded(channel: &str) -> bool {
 /// none); then synthetic packets carrying temperature and pressure before the gyro and mag, so
 /// that the Shimmer3's channel sizes decide where those are read. Every channel compared.
 fn check_shimmer3(case: &str) {
-    let text = repo_text(&format!("ShimmerProtocolCore/tests/data/java_{}.txt", case));
+    let text = repo_text(&format!("tests/data/java_{}.txt", case));
     let lines: Vec<&str> = text.lines().collect();
     let input = |i: usize| hex(lines[i].split(',').nth(1).unwrap());
     let mut m = DeviceModel::new();
@@ -159,27 +159,35 @@ fn check_shimmer3(case: &str) {
         .skip(1)
         .map(|c| c.split('|').collect())
         .collect();
-    let decoded: Vec<&Vec<&str>> = columns.iter().filter(|c| !not_decoded(c[0])).collect();
-    assert_eq!(decoded.len(), 31);
+    let decoded: Vec<Vec<&str>> = columns
+        .iter()
+        .filter(|c| !not_decoded(c[0]))
+        .cloned()
+        .collect();
+    let ours: Vec<Vec<&str>> = m
+        .channels()
+        .iter()
+        .map(|c| {
+            let format = if c.format == Format::Calibrated {
+                "CAL"
+            } else {
+                "UNCAL"
+            };
+            vec![c.name, format, c.units]
+        })
+        .collect();
+    assert_eq!(
+        ours, decoded,
+        "the Java's columns, in its order, but for those not decoded yet"
+    );
     for (i, row) in lines[5..].iter().enumerate() {
         let mut fields = row.split(',');
         let sample = m.decode(&hex(fields.next().unwrap()), START_MS + 20 * i as u64);
-        let mut names: Vec<&str> = sample.readings.iter().map(|r| r.name).collect();
-        let mut java_names: Vec<&str> = decoded.iter().map(|c| c[0]).collect();
-        names.sort();
-        java_names.sort();
-        java_names.dedup();
-        assert_eq!(names, java_names, "the same channels");
-        for (column, value) in columns.iter().zip(fields) {
-            if not_decoded(column[0]) {
-                continue;
-            }
-            let reading = sample.reading(column[0]).unwrap();
-            let got = if column[1] == "CAL" {
-                reading.cal
-            } else {
-                reading.uncal.unwrap()
-            };
+        let wanted = columns
+            .iter()
+            .zip(fields)
+            .filter(|(c, _)| !not_decoded(c[0]));
+        for ((column, value), &got) in wanted.zip(&sample.values) {
             let want = java_double(value);
             assert!(
                 same(got, want),
@@ -191,9 +199,6 @@ fn check_shimmer3(case: &str) {
                 got,
                 want
             );
-            if column[1] == "CAL" {
-                assert_eq!(reading.units, column[2], "{}", column[0]);
-            }
         }
     }
 }

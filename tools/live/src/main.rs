@@ -2,7 +2,7 @@
 //! (`shimmerble`, DEV-1132). This is the whole host: one thread that passes received bytes in,
 //! sends the writes out, and ticks the protocol when its deadline is due.
 //!
-//!   cargo run --release --example live -- <device name> [seconds to stream] [device ID]
+//!   cd tools/live && cargo run --release -- <device name> [seconds to stream] [device ID]
 //!
 //! A device ID (the Bluetooth address on Windows) skips the scan, for a device this PC still
 //! holds connected, which does not advertise.
@@ -10,7 +10,8 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use shimmer_protocol::protocol::{Event, LogAndStreamProtocol, Output, State};
+use shimmer_protocol::model::{Channel, Format};
+use shimmer_protocol::protocol::{Event, LogAndStreamProtocol, Output, State, Time};
 use shimmerble::engine::{BleCore, Event as BleEvent};
 use uuid::Uuid;
 
@@ -33,11 +34,12 @@ fn profile(name: &str) -> Option<(Uuid, Uuid, Uuid)> {
     }
 }
 
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_millis() as u64
+/// Monotonic time since the program started, and the wall clock.
+fn now() -> Time {
+    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    let monotonic = START.get_or_init(Instant::now).elapsed().as_millis() as u64;
+    let wall = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as u64;
+    Time::new(monotonic, wall)
 }
 
 #[derive(Default)]
@@ -57,7 +59,7 @@ struct Run {
 }
 
 /// Sends the protocol's writes to the device and handles its events.
-fn apply(core: &BleCore, handle: i64, out: Output, run: &mut Run) {
+fn apply(core: &BleCore, handle: i64, out: Output, run: &mut Run, channels: &[Channel]) {
     for w in out.writes {
         if let Err(e) = core.write(handle, &w) {
             run.error = Some(format!("write failed: {}", e));
@@ -72,11 +74,11 @@ fn apply(core: &BleCore, handle: i64, out: Output, run: &mut Run) {
                 let lag = t0.elapsed().as_secs_f64() * 1000.0 - device_ms;
                 run.worst_lag_ms = run.worst_lag_ms.max(lag);
                 run.timestamps.push(s.timestamp_ticks);
-                if let (Some(x), Some(y), Some(z)) = (
-                    s.get("Accel_LN_X"),
-                    s.get("Accel_LN_Y"),
-                    s.get("Accel_LN_Z"),
-                ) {
+                let accel = |axis: &str| {
+                    let index = channels.iter().position(|c| c.name == axis && c.format == Format::Calibrated);
+                    index.map(|i| s.values[i])
+                };
+                if let (Some(x), Some(y), Some(z)) = (accel("Accel_LN_X"), accel("Accel_LN_Y"), accel("Accel_LN_Z")) {
                     run.accel_magnitudes.push((x * x + y * y + z * z).sqrt());
                 }
                 run.last = Some(s);
@@ -139,7 +141,8 @@ fn main() {
     let mut protocol = LogAndStreamProtocol::new();
     let mut run = Run::default();
     let handshake_started = Instant::now();
-    apply(&core, handle, protocol.connect(now_ms()), &mut run);
+    let out = protocol.connect(now());
+    apply(&core, handle, out, &mut run, protocol.channels());
     let mut streaming_since: Option<Instant> = None;
     let mut stop_requested: Option<Instant> = None;
     loop {
@@ -164,20 +167,20 @@ fn main() {
                 if run.recent.len() > 8 {
                     run.recent.pop_front();
                 }
-                let out = protocol.receive(&data, now_ms());
-                apply(&core, handle, out, &mut run);
+                let out = protocol.receive(&data, now());
+                apply(&core, handle, out, &mut run, protocol.channels());
             }
             Some(BleEvent::Disconnected { handle: h, reason }) if h == handle => {
-                let out = protocol.link_lost(&reason, now_ms());
-                apply(&core, handle, out, &mut run);
+                let out = protocol.link_lost(&reason, now());
+                apply(&core, handle, out, &mut run, protocol.channels());
                 break;
             }
             _ => {}
         }
-        let now = now_ms();
-        if protocol.next_deadline().is_some_and(|d| now >= d) {
-            let out = protocol.tick(now);
-            apply(&core, handle, out, &mut run);
+        let t = now();
+        if protocol.next_deadline().is_some_and(|d| t.monotonic_ms >= d) {
+            let out = protocol.tick(t);
+            apply(&core, handle, out, &mut run, protocol.channels());
         }
         match protocol.state() {
             State::Failed => break,
@@ -188,8 +191,8 @@ fn main() {
                     handshake_started.elapsed().as_millis()
                 );
                 streaming_since = Some(Instant::now()); // replaced once STREAMING is reached
-                let out = protocol.start_streaming(now_ms());
-                apply(&core, handle, out, &mut run);
+                let out = protocol.start_streaming(now());
+                apply(&core, handle, out, &mut run, protocol.channels());
             }
             State::Streaming if stop_requested.is_none() => {
                 if run.timestamps.is_empty() {
@@ -202,8 +205,8 @@ fn main() {
                         "  backlog when stopping: worst {:.0} ms so far",
                         run.worst_lag_ms
                     );
-                    let out = protocol.stop_streaming(now_ms());
-                    apply(&core, handle, out, &mut run);
+                    let out = protocol.stop_streaming(now());
+                    apply(&core, handle, out, &mut run, protocol.channels());
                 }
             }
             State::Ready if stop_requested.is_some() => break,
@@ -237,13 +240,20 @@ fn main() {
         run.discards
     );
     if let Some(last) = &run.last {
-        let channels: Vec<String> = last
-            .readings
+        // The sensor channels: those with a raw value, calibrated.
+        let channels = protocol.channels();
+        let shown: Vec<String> = channels
             .iter()
-            .filter(|r| r.uncal.is_some() && r.name != "Clock 3_LSB")
-            .map(|r| format!("{} {:.3} {}", r.name, r.cal, r.units))
+            .zip(&last.values)
+            .enumerate()
+            .filter(|(i, (c, _))| {
+                c.format == Format::Calibrated
+                    && c.name != "Clock 3_LSB"
+                    && channels.get(i + 1).is_some_and(|n| n.name == c.name && n.format == Format::Raw)
+            })
+            .map(|(_, (c, v))| format!("{} {:.3} {}", c.name, v, c.units))
             .collect();
-        println!("last sample: {}", channels.join(", "));
+        println!("last sample: {}", shown.join(", "));
     }
     if !run.accel_magnitudes.is_empty() {
         let n = run.accel_magnitudes.len() as f64;

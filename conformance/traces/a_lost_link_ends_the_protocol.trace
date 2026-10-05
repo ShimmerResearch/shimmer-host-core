@@ -1,0 +1,20 @@
+shimmer-protocol-trace	1
+call	connect	1000	1790960000000
+event	state	CONNECTING
+deadline	1300
+call	tick	1300	1790960000300
+write	3f
+deadline	3300
+call	linklost	1310	1790960000310	device switched off
+event	linklost	device switched off
+event	state	DISCONNECTED
+deadline	none
+call	receive	1320	1790960000320	ff250a
+deadline	none
+call	linklost	1330	1790960000330	again
+deadline	none
+call	start	1340	1790960000340
+deadline	none
+call	connect	1350	1790960000350
+event	error	this link was lost; use a new LogAndStreamProtocol for a new connection
+deadline	none

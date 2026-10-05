@@ -1,0 +1,67 @@
+# Conformance traces
+
+How every binding shows it drives the core exactly as the core itself does, on every OS.
+
+A trace records a run of the protocol: every call made into it, with the time on both clocks, and
+everything that call produced (the writes, the events with every sample value to the last bit, the
+next deadline). A binding passes when replaying each trace through its own API reproduces every
+line exactly. The traces are the specification of the interface's behaviour; the C header
+(`include/shimmer_protocol.h`) is the specification of its form.
+
+The traces in `traces/` are written by the core's Rust tests (`tests/protocol.rs`,
+`tests/replay.rs`), which also check the core against the Java driver's own output (see
+`tests/data/README.md`). They are regenerated, when the core's behaviour changes on purpose, with
+`SHIMMER_UPDATE_TRACES=1 cargo test`; otherwise those tests fail if a trace differs.
+
+| Trace | What it covers |
+|---|---|
+| `shimmer3r_session`, `shimmer3_session` | A whole recorded session replayed: the handshake against the real device's replies, then 10 s of streaming; every sample's 31 values |
+| `shimmer3r_session_corrupted_packet` | The same Shimmer3R session with one byte of the stream corrupted: one packet dropped and reported, decoding resumes |
+| the others | One each per protocol test: settling, a device left streaming, timeouts, unsupported hardware and firmware, the BMP581 rule, a lost link, misuse |
+
+## Replaying
+
+| Binding | Interpreter |
+|---|---|
+| C ABI (Rust, as a C host would) | `tests/abi.rs` |
+| Java (JNA) | `bindings/java/src/test/java/com/shimmerresearch/protocolcore/TraceReplayTest.java` |
+| WebAssembly (Node) | `run_traces.mjs` |
+
+For each `call` line: make that call, then collect what it produced in the trace's form, and
+compare it with the lines up to the next `call` line. One protocol object serves the whole trace.
+
+## Format, version 1
+
+UTF-8 text, LF line endings. The first line is `shimmer-protocol-trace<TAB>1`. Every other line is
+fields separated by tabs (text fields contain no tabs or newlines). Bytes are lowercase hex, two
+digits each, no separators. Times are decimal milliseconds.
+
+**Calls.** `call  <op>  <monotonic_ms>  <wall_ms>  [argument]`:
+
+| op | The call | argument |
+|---|---|---|
+| `connect` | `shimmer_protocol_connect` | |
+| `receive` | `shimmer_protocol_receive` | the bytes, hex |
+| `tick` | `shimmer_protocol_tick` | |
+| `start` | `shimmer_protocol_start_streaming` | |
+| `stop` | `shimmer_protocol_stop_streaming` | |
+| `linklost` | `shimmer_protocol_link_lost` | the reason, text (possibly empty) |
+
+The two clocks have different origins (monotonic time starts at 1000), so a binding that swapped
+them fails.
+
+**What a call produced**, in this order:
+
+1. Each write, in order: `write  <bytes>`.
+2. Each event, in order:
+   - `event  state  <STATE>`, with the state's name: DISCONNECTED, CONNECTING, READY, STARTING,
+     STREAMING, STOPPING or FAILED.
+   - `event  initialised  <text>`, followed by the channel list, one line per channel in order:
+     `channel  <CAL|UNCAL>  <units>  <name>`.
+   - `event  sample  <packet>  <values>`: the data packet as received (hex), then every value, in
+     channel order, as the 16 lowercase hex digits of its IEEE 754 bits, separated by spaces.
+     Values are compared by their bits, so NaN, infinities and the sign of zero all count.
+   - `event  error  <text>`, `event  discarded  <text>`, `event  linklost  <text>`.
+3. The next deadline afterwards: `deadline  <monotonic_ms>`, or `deadline  none`.
+
+Event texts are the core's, in English, and are compared exactly.

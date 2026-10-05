@@ -1,0 +1,4 @@
+# Data the tests and every binding read byte for byte: LF everywhere.
+tests/data/** text eol=lf
+conformance/** text eol=lf
+*.bat text eol=crlf

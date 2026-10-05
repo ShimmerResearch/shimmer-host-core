@@ -1,0 +1,13 @@
+shimmer-protocol-trace	1
+call	connect	1000	1790960000000
+event	state	CONNECTING
+deadline	1300
+call	tick	1300	1790960000300
+write	3f
+deadline	3300
+call	receive	1310	1790960000310	ff2503
+write	2e
+deadline	3310
+call	receive	1320	1790960000320	ff2f030001000103
+write	660300
+deadline	3320

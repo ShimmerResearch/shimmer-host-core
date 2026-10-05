@@ -55,34 +55,30 @@ pub enum Imu {
     Shimmer3,
 }
 
-/// One channel of one sample: the calibrated value and its units, and the raw value.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Reading {
+/// Calibrated, or as the device sent it: the Java ObjectCluster's CAL and UNCAL.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Format {
+    Calibrated,
+    Raw,
+}
+
+/// One column of every sample: a channel in one format, with its units. Names and units are the
+/// Java driver's, and the columns come in its order: each channel calibrated, then raw.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Channel {
     pub name: &'static str,
-    pub cal: f64,
+    pub format: Format,
     pub units: &'static str,
-    pub uncal: Option<f64>,
 }
 
 /// One decoded data packet: its device timestamp, the PC time it arrived, its raw bytes (without
-/// header and checksum), and its channels.
+/// header and checksum), and one value per channel, in the order of `DeviceModel::channels`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Sample {
     pub timestamp_ticks: u32,
     pub pc_time_ms: u64,
     pub packet: Vec<u8>,
-    pub readings: Vec<Reading>,
-}
-
-impl Sample {
-    pub fn reading(&self, name: &str) -> Option<&Reading> {
-        self.readings.iter().find(|r| r.name == name)
-    }
-
-    /// The calibrated value of a channel, e.g. `sample.get("Accel_LN_X")`.
-    pub fn get(&self, name: &str) -> Option<f64> {
-        self.reading(name).map(|r| r.cal)
-    }
+    pub values: Vec<f64>,
 }
 
 // --- Packet layout (ShimmerObject.interpretDataPacketFormat, UtilParseData.parseData) ----------
@@ -171,11 +167,25 @@ fn channel_kind(imu: Imu, id: u8) -> Option<Kind> {
     })
 }
 
-// Channel IDs that are decoded.
-const ACCEL_LN: [u8; 3] = [0x00, 0x01, 0x02];
+// The decoded channels: the inertial sensors, in the Java's order, by their channel IDs; and the
+// battery.
+type Inertial = ([u8; 3], [&'static str; 3], &'static str);
+const INERTIAL: [Inertial; 3] = [
+    (
+        [0x00, 0x01, 0x02],
+        ["Accel_LN_X", "Accel_LN_Y", "Accel_LN_Z"],
+        "m/(s^2)",
+    ),
+    ([0x0A, 0x0B, 0x0C], ["Gyro_X", "Gyro_Y", "Gyro_Z"], "deg/s"),
+    (
+        [0x07, 0x08, 0x09],
+        ["Mag_X", "Mag_Y", "Mag_Z"],
+        "local_flux",
+    ),
+];
+const ACCEL_LN: usize = 0;
+const GYRO: usize = 1;
 const BATTERY: u8 = 0x03;
-const MAG: [u8; 3] = [0x07, 0x08, 0x09];
-const GYRO: [u8; 3] = [0x0A, 0x0B, 0x0C];
 
 // --- Calibration defaults (the sensor classes) -------------------------------------------------
 
@@ -361,6 +371,10 @@ pub struct DeviceModel {
     gyro_on_the_fly: GyroOnTheFly,
     /// (channel ID, type, offset) of each channel after the 3-byte timestamp.
     layout: Vec<(u8, Kind, usize)>,
+    channels: Vec<Channel>,
+    /// Which of INERTIAL are decoded, and whether the battery is; fixed with `channels`.
+    decoded: [bool; 3],
+    decoded_battery: bool,
     battery_percentage: f64,
     stream: StreamState,
 }
@@ -710,6 +724,91 @@ impl DeviceModel {
             }
         }
         self.packet_size = offset;
+        self.update_channels();
+    }
+
+    /// The columns of every sample, in the Java driver's order (see `Channel`); empty until the
+    /// inquiry reply.
+    pub fn channels(&self) -> &[Channel] {
+        &self.channels
+    }
+
+    /// Where a channel is in `Sample::values`.
+    pub fn channel_index(&self, name: &str, format: Format) -> Option<usize> {
+        self.channels
+            .iter()
+            .position(|c| c.name == name && c.format == format)
+    }
+
+    /// The calibration an inertial sensor is decoded with: its sensor ID and range.
+    fn inertial_calibration(&self, group: usize) -> (u16, u8) {
+        let r3 = self.imu == Imu::Shimmer3R;
+        match group {
+            ACCEL_LN if r3 => (SENSOR_LSM6DSV_ACCEL_LN, self.accel_range_in_use()),
+            ACCEL_LN => (SENSOR_ANALOG_ACCEL, self.accel_range_in_use()),
+            GYRO if r3 => (SENSOR_LSM6DSV_GYRO, self.gyro_range),
+            GYRO => (SENSOR_MPU9X50_GYRO, self.gyro_range),
+            _ if r3 => (SENSOR_LIS2MDL_MAG, self.mag_range_in_use()),
+            _ => (SENSOR_LSM303_MAG, self.mag_range_in_use()),
+        }
+    }
+
+    /// The channels a packet decodes to, once the packet layout is known: buildMsg's, in its
+    /// order. The ranges, and so the calibrations, are settled by then.
+    fn update_channels(&mut self) {
+        fn both(
+            c: &mut Vec<Channel>,
+            name: &'static str,
+            units: &'static str,
+            raw_units: &'static str,
+        ) {
+            c.push(Channel {
+                name,
+                format: Format::Calibrated,
+                units,
+            });
+            c.push(Channel {
+                name,
+                format: Format::Raw,
+                units: raw_units,
+            });
+        }
+        let mut c = Vec::new();
+        both(&mut c, "Clock 3_LSB", "Ticks", "Ticks");
+        both(&mut c, "Timestamp", "ms", "Ticks");
+        for (group, (ids, names, units)) in INERTIAL.iter().enumerate() {
+            let (sensor_id, range) = self.inertial_calibration(group);
+            let in_packet = ids
+                .iter()
+                .all(|id| self.layout.iter().any(|(i, _, _)| i == id));
+            self.decoded[group] = in_packet && self.calibration(sensor_id, range).is_some();
+            if self.decoded[group] {
+                for name in names {
+                    both(&mut c, name, units, "no_units");
+                }
+            }
+        }
+        self.decoded_battery = self.layout.iter().any(|(i, _, _)| *i == BATTERY);
+        if self.decoded_battery {
+            both(&mut c, "Battery", "mV", "no_units");
+        }
+        // The channels the Java adds to every Bluetooth packet.
+        for (name, units) in [
+            ("Batt_Percentage", "%"),
+            ("Packet_Reception_Rate_Current", "%"),
+            ("Packet_Reception_Rate_Trial", "%"),
+            ("System_Timestamp", "ms"),
+            ("Event_Marker", "no_units"),
+            ("System_Timestamp_Plot", "ms"),
+            ("System_Timestamp_Plot_Zeroed", "ms"),
+        ] {
+            c.push(Channel {
+                name,
+                format: Format::Calibrated,
+                units,
+            });
+        }
+        self.channels = c;
     }
 
     // --- Streaming -----------------------------------------------------------------------------
@@ -747,104 +846,63 @@ impl DeviceModel {
         ])
     }
 
-    /// ShimmerObject.buildMsg (Bluetooth), then SystemTimestampPlot.
+    /// ShimmerObject.buildMsg (Bluetooth), then SystemTimestampPlot: one value per channel.
     pub fn decode(&mut self, packet: &[u8], pc_time_ms: u64) -> Sample {
         let timestamp_ticks = packet[0] as u32 | (packet[1] as u32) << 8 | (packet[2] as u32) << 16;
-        let mut r = Vec::new();
-        let mut push = |name, cal, units, uncal| {
-            r.push(Reading {
-                name,
-                cal,
-                units,
-                uncal,
-            })
-        };
+        let mut v = Vec::with_capacity(self.channels.len());
 
         let ticks = timestamp_ticks as f64;
-        push("Clock 3_LSB", ticks, "Ticks", Some(ticks));
+        v.extend([ticks, ticks]); // Clock 3_LSB
         let unwrapped = self.unwrap(ticks);
         let ms = unwrapped / RTC_HZ * 1000.0;
         self.stream.received_overall += 1;
         if !self.stream.rejected {
             self.trial_packet_loss(ms);
         }
-        push("Timestamp", ms, "ms", Some(ticks));
+        v.extend([ms, ticks]); // Timestamp
 
-        let (accel, gyro, mag) = match self.imu {
-            Imu::Shimmer3R => (
-                SENSOR_LSM6DSV_ACCEL_LN,
-                SENSOR_LSM6DSV_GYRO,
-                SENSOR_LIS2MDL_MAG,
-            ),
-            _ => (SENSOR_ANALOG_ACCEL, SENSOR_MPU9X50_GYRO, SENSOR_LSM303_MAG),
-        };
-        let inertial = [
-            (
-                ACCEL_LN,
-                ["Accel_LN_X", "Accel_LN_Y", "Accel_LN_Z"],
-                "m/(s^2)",
-                accel,
-                self.accel_range_in_use(),
-            ),
-            (
-                GYRO,
-                ["Gyro_X", "Gyro_Y", "Gyro_Z"],
-                "deg/s",
-                gyro,
-                self.gyro_range,
-            ),
-            (
-                MAG,
-                ["Mag_X", "Mag_Y", "Mag_Z"],
-                "local_flux",
-                mag,
-                self.mag_range_in_use(),
-            ),
-        ];
         let mut gyro_values = None;
-        for (ids, names, units, sensor_id, range) in inertial {
-            let (Some(u), Some(calibration)) =
-                (self.raw3(packet, ids), self.calibration(sensor_id, range))
-            else {
+        for (group, (ids, _, _)) in INERTIAL.iter().enumerate() {
+            if !self.decoded[group] {
                 continue;
-            };
-            let cal = calibration.apply(u);
-            for axis in 0..3 {
-                push(names[axis], cal[axis], units, Some(u[axis]));
             }
-            if ids == GYRO {
+            let (sensor_id, range) = self.inertial_calibration(group);
+            let u = self.raw3(packet, *ids).unwrap_or([f64::NAN; 3]);
+            let cal = self
+                .calibration(sensor_id, range)
+                .map_or([f64::NAN; 3], |c| c.apply(u));
+            for axis in 0..3 {
+                v.extend([cal[axis], u[axis]]);
+            }
+            if group == GYRO {
                 gyro_values = Some((cal, u));
             }
         }
-        if let Some(battery) = self.raw(packet, BATTERY) {
+        if self.decoded_battery {
+            let battery = self.raw(packet, BATTERY).unwrap_or(f64::NAN);
             // SensorADC.calibrateU12AdcValueToMillivolts: 3 V reference, then the x2 divider.
             let mv = (battery - 0.0) * ((3000.0 / 1.0) / 4095.0) * 2.0;
-            push("Battery", mv, "mV", Some(battery));
+            v.extend([mv, battery]);
             self.battery_percentage = battery_percentage(mv / 1000.0);
         }
 
         let s = &mut self.stream;
-        push("Batt_Percentage", self.battery_percentage, "%", None);
-        push("Packet_Reception_Rate_Current", 0.0, "%", None); // set only by a manager's timer
-        push("Packet_Reception_Rate_Trial", s.reception_trial, "%", None);
-        push("System_Timestamp", pc_time_ms as f64, "ms", None);
-        push("Event_Marker", -1.0, "no_units", None);
+        v.push(self.battery_percentage);
+        v.push(0.0); // Packet_Reception_Rate_Current: set only by a manager's timer
+        v.push(s.reception_trial);
+        v.push(pc_time_ms as f64); // System_Timestamp
+        v.push(-1.0); // Event_Marker
         let offset = *s.first_offset.get_or_insert(pc_time_ms as f64 - ms);
         let plot = ms + offset;
         let first_plot = *s.first_plot.get_or_insert(plot);
-        push("System_Timestamp_Plot", plot, "ms", None);
-        push(
-            "System_Timestamp_Plot_Zeroed",
-            plot - first_plot,
-            "ms",
-            None,
-        );
+        v.extend([plot, plot - first_plot]); // System_Timestamp_Plot, and zeroed
+        debug_assert_eq!(v.len(), self.channels.len());
 
         // ShimmerDevice.processData, which buildMsg ends with: the enabled algorithms.
         if let (true, Some((cal, uncal))) = (self.gyro_on_the_fly_enabled(), gyro_values) {
-            let range = self.gyro_range;
+            let (sensor_id, range) = self.inertial_calibration(GYRO);
             let mut otf = std::mem::take(&mut self.gyro_on_the_fly);
-            if let Some(calibration) = self.calibration_mut(gyro, range) {
+            if let Some(calibration) = self.calibration_mut(sensor_id, range) {
                 otf.update(calibration, cal, uncal);
             }
             self.gyro_on_the_fly = otf;
@@ -853,7 +911,7 @@ impl DeviceModel {
             timestamp_ticks,
             pc_time_ms,
             packet: packet.to_vec(),
-            readings: r,
+            values: v,
         }
     }
 
