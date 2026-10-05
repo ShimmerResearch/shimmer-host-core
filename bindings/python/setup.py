@@ -1,6 +1,8 @@
 """The wheel carries a native library, so it is tagged for one platform (py3-none-<platform>)
 rather than as pure Python. Everything else is in pyproject.toml."""
 
+from platform import machine
+
 from setuptools import setup
 from setuptools.dist import Distribution
 
@@ -19,8 +21,11 @@ class PlatformDistribution(Distribution):
 
 class PlatformWheel(bdist_wheel):
     def get_tag(self):
-        # Any Python 3, no Python ABI (ctypes), this platform.
+        # Any Python 3, no Python ABI (ctypes), this platform. A universal2 Python (macOS) would
+        # tag the wheel universal2, but the library is built for one architecture: this one's.
         _, _, platform = super().get_tag()
+        if platform.endswith("_universal2"):
+            platform = platform[: -len("universal2")] + machine()
         return "py3", "none", platform
 
 
