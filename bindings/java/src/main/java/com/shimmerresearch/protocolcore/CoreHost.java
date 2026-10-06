@@ -1,0 +1,216 @@
+package com.shimmerresearch.protocolcore;
+
+import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.TimeUnit;
+import java.util.function.LongSupplier;
+
+/**
+ * Runs a {@link LogAndStreamProtocolCore} for an application, so that a transport only moves
+ * bytes. The protocol core's counterpart of the Java driver's ProtocolHost.
+ * <p>
+ * Every call into the protocol happens on one thread, so the protocol needs no lock, and a
+ * {@link #TICK_MS} timer drives its timeouts. Events reach the {@link Listener} in order on a
+ * second thread, so a slow listener (a plot, a file) never holds up the bytes arriving.
+ * <p>
+ * A transport needs only this: open the link, call {@link #connect()}, pass every notification
+ * to {@link #onBytes}, report a lost link with {@link #onLinkLost}, and implement
+ * {@link Transport#write}. Any thread may call this class. {@link #close()} it when done: that
+ * also frees the protocol.
+ */
+public final class CoreHost implements AutoCloseable {
+
+	/** The link to the device. */
+	public interface Transport {
+		/**
+		 * Sends one write to the device, without waiting for a response. Called on the host's
+		 * protocol thread, one write at a time and in order.
+		 */
+		void write(byte[] bytes) throws Exception;
+	}
+
+	/** Receives the protocol's events, in order, on the host's event thread. */
+	public interface Listener {
+		void onEvent(CoreEvent event);
+	}
+
+	public static final long TICK_MS = 20;
+
+	private final LogAndStreamProtocolCore mProtocol = new LogAndStreamProtocolCore();
+	private final Transport mTransport;
+	private final Listener mListener;
+	private final LongSupplier mMonotonicMs;
+	private final LongSupplier mWallMs;
+	private final ScheduledExecutorService mProtocolThread;
+	private final ExecutorService mEventThread;
+	private ScheduledFuture<?> mTicker;
+
+	// Copies for other threads, refreshed after every call into the protocol.
+	private volatile LogAndStreamProtocolCore.State mState = LogAndStreamProtocolCore.State.DISCONNECTED;
+	private volatile double mSamplingRate = Double.NaN;
+	private volatile List<CoreChannel> mChannels = Collections.emptyList();
+	private volatile boolean mClosed = false;
+
+	public CoreHost(Transport transport, Listener listener) {
+		this(transport, listener, LogAndStreamProtocolCore::monotonicNowMs, System::currentTimeMillis);
+	}
+
+	/** With the clocks given, for tests: monotonic milliseconds, and wall-clock milliseconds. */
+	public CoreHost(Transport transport, Listener listener, LongSupplier monotonicMs, LongSupplier wallMs) {
+		mTransport = transport;
+		mListener = listener;
+		mMonotonicMs = monotonicMs;
+		mWallMs = wallMs;
+		mProtocolThread = Executors.newSingleThreadScheduledExecutor(daemon("CoreHost-protocol"));
+		mEventThread = Executors.newSingleThreadExecutor(daemon("CoreHost-events"));
+	}
+
+	/** Call once the link is open. Starts the handshake and the timeout timer. */
+	public void connect() {
+		post(() -> {
+			apply(mProtocol.connect(mMonotonicMs.getAsLong(), mWallMs.getAsLong()));
+			mTicker = mProtocolThread.scheduleAtFixedRate(this::tick, TICK_MS, TICK_MS, TimeUnit.MILLISECONDS);
+		});
+	}
+
+	/** Bytes from the device, in the order they arrived. The array is copied. */
+	public void onBytes(byte[] bytes) {
+		byte[] copy = bytes.clone();
+		post(() -> apply(mProtocol.receive(copy, mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
+	}
+
+	/** The transport lost the link. The protocol ends DISCONNECTED. */
+	public void onLinkLost(String reason) {
+		post(() -> {
+			stopTicker();
+			apply(mProtocol.linkLost(reason, mMonotonicMs.getAsLong(), mWallMs.getAsLong()));
+		});
+	}
+
+	public void startStreaming() {
+		post(() -> apply(mProtocol.startStreaming(mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
+	}
+
+	public void stopStreaming() {
+		post(() -> apply(mProtocol.stopStreaming(mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
+	}
+
+	/**
+	 * Stops both threads and frees the protocol. Events already queued are still delivered;
+	 * nothing reaches the protocol afterwards. Does not close the transport.
+	 */
+	@Override
+	public void close() {
+		if (mClosed) {
+			return;
+		}
+		mClosed = true;
+		mProtocolThread.shutdownNow();
+		boolean idle = false;
+		try {
+			// Only once no call into the protocol is in progress can it be freed.
+			idle = mProtocolThread.awaitTermination(1, TimeUnit.SECONDS);
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+		}
+		if (idle) {
+			mProtocol.close();
+		}
+		// Otherwise (close() called from the protocol thread itself, or a call that never ends) the
+		// protocol is leaked rather than freed while it may still be in use.
+		mEventThread.shutdown();
+	}
+
+	public LogAndStreamProtocolCore.State getState() {
+		return mState;
+	}
+
+	public double getSamplingRate() {
+		return mSamplingRate;
+	}
+
+	/** See {@link LogAndStreamProtocolCore#getChannels()}: known from INITIALISED on. */
+	public List<CoreChannel> getChannels() {
+		return mChannels;
+	}
+
+	// --- On the protocol thread ----------------------------------------------------------------
+
+	private void tick() {
+		long now = mMonotonicMs.getAsLong();
+		if (now >= mProtocol.nextDeadline()) {
+			apply(mProtocol.tick(now, mWallMs.getAsLong()));
+		}
+	}
+
+	private void apply(CoreOutput out) {
+		List<CoreEvent> events = out.getEvents();
+		for (byte[] write : out.getWrites()) {
+			try {
+				mTransport.write(write);
+			} catch (Exception e) {
+				// The command's timeout reports the consequence; this says why.
+				events = withError(events, "write failed: " + e.getMessage());
+			}
+		}
+		mState = mProtocol.getState();
+		mSamplingRate = mProtocol.getSamplingRate();
+		mChannels = mProtocol.getChannels();
+		if (events.isEmpty()) {
+			return;
+		}
+		final List<CoreEvent> toDeliver = events;
+		try {
+			mEventThread.execute(() -> {
+				for (CoreEvent e : toDeliver) {
+					try {
+						mListener.onEvent(e);
+					} catch (RuntimeException listenerFailed) {
+						// One failing listener call must not stop the events after it.
+						listenerFailed.printStackTrace();
+					}
+				}
+			});
+		} catch (RejectedExecutionException closed) {
+			// close() was called.
+		}
+	}
+
+	private static List<CoreEvent> withError(List<CoreEvent> events, String message) {
+		List<CoreEvent> more = new java.util.ArrayList<CoreEvent>(events);
+		more.add(new CoreEvent(CoreEvent.Type.ERROR, null, message, null, null));
+		return more;
+	}
+
+	private void stopTicker() {
+		if (mTicker != null) {
+			mTicker.cancel(false);
+			mTicker = null;
+		}
+	}
+
+	private void post(Runnable task) {
+		if (mClosed) {
+			return;
+		}
+		try {
+			mProtocolThread.execute(task);
+		} catch (RejectedExecutionException closed) {
+			// close() raced with this call.
+		}
+	}
+
+	private static ThreadFactory daemon(String name) {
+		return r -> {
+			Thread t = new Thread(r, name);
+			t.setDaemon(true);
+			return t;
+		};
+	}
+}
