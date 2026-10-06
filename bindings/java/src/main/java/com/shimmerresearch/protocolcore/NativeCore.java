@@ -1,6 +1,10 @@
 package com.shimmerresearch.protocolcore;
 
+import java.io.File;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
+import java.util.Map;
 
 import com.sun.jna.Library;
 import com.sun.jna.Native;
@@ -76,19 +80,42 @@ interface NativeCore extends Library {
 	int EVENT_DISCARDED = 5;
 	int EVENT_LINK_LOST = 6;
 
-	/** The library, loaded once: from jna.library.path, or from this jar's platform folder. */
+	/**
+	 * The library, loaded once. Looked for, in order: where SHIMMER_PROTOCOL_LIBRARY says (the file,
+	 * or a directory holding it); where JNA looks (jna.library.path, then this jar's platform
+	 * folder); and, when these classes are a checkout's build output rather than a jar (an IDE),
+	 * that checkout's release build (target/release), as the Python binding does.
+	 */
 	final class Holder {
+		// Before LIB: static fields are set in the order they are written.
+		private static final Map<String, Object> OPTIONS = Collections.<String, Object>singletonMap(
+				Library.OPTION_STRING_ENCODING, "UTF-8");
+
 		static final NativeCore LIB = load();
 
 		private static NativeCore load() {
-			NativeCore lib;
-			try {
-				lib = Native.load(LIBRARY, NativeCore.class,
-						Collections.singletonMap(Library.OPTION_STRING_ENCODING, "UTF-8"));
-			} catch (UnsatisfiedLinkError e) {
+			NativeCore lib = null;
+			List<String> tried = new ArrayList<String>();
+			String override = System.getenv("SHIMMER_PROTOCOL_LIBRARY");
+			if (override != null && !override.isEmpty()) {
+				File f = new File(override);
+				lib = loadFrom(f.isDirectory() ? new File(f, fileName()) : f, tried);
+			} else {
+				try {
+					lib = Native.load(LIBRARY, NativeCore.class, OPTIONS);
+				} catch (UnsatisfiedLinkError e) {
+					tried.add("jna.library.path and this jar (" + e.getMessage() + ")");
+					File checkout = checkoutBuild();
+					if (checkout != null) {
+						lib = loadFrom(checkout, tried);
+					}
+				}
+			}
+			if (lib == null) {
 				throw new UnsatisfiedLinkError("the protocol core's library (" + LIBRARY + ") was not found for "
-						+ com.sun.jna.Platform.RESOURCE_PREFIX + ": build it with 'cargo build --release' and set"
-						+ " jna.library.path to target/release, or use a jar that carries it (" + e.getMessage() + ")");
+						+ com.sun.jna.Platform.RESOURCE_PREFIX + ": build it with 'cargo build --release', and set"
+						+ " SHIMMER_PROTOCOL_LIBRARY or jna.library.path to target/release, or use a jar that carries"
+						+ " it. Tried: " + tried);
 			}
 			int abi = lib.shimmer_abi_version();
 			if (abi != ABI_VERSION) {
@@ -96,6 +123,43 @@ interface NativeCore extends Library {
 						+ ", this binding needs " + ABI_VERSION);
 			}
 			return lib;
+		}
+
+		private static NativeCore loadFrom(File file, List<String> tried) {
+			if (!file.isFile()) {
+				tried.add(file + " (no such file)");
+				return null;
+			}
+			try {
+				return Native.load(file.getAbsolutePath(), NativeCore.class, OPTIONS);
+			} catch (UnsatisfiedLinkError e) {
+				tried.add(file + " (" + e.getMessage() + ")");
+				return null;
+			}
+		}
+
+		/** The library's file name on this platform, e.g. shimmer_protocol.dll. */
+		private static String fileName() {
+			return System.mapLibraryName(LIBRARY);
+		}
+
+		/**
+		 * The release build of the checkout these classes were compiled in (an IDE's output folder,
+		 * e.g. bindings/java/bin/main), found by walking up from it; null for a jar or if none.
+		 */
+		private static File checkoutBuild() {
+			try {
+				File dir = new File(NativeCore.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+				for (int up = 0; dir != null && dir.isDirectory() && up < 8; up++, dir = dir.getParentFile()) {
+					File candidate = new File(dir, "target" + File.separator + "release" + File.separator + fileName());
+					if (candidate.isFile()) {
+						return candidate;
+					}
+				}
+			} catch (Exception | LinkageError e) {
+				// No code source (an unusual class loader): nothing to walk up from.
+			}
+			return null;
 		}
 	}
 }

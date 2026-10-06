@@ -18,7 +18,13 @@ dependencies {
     testImplementation 'junit:junit:4.13.2'
 }
 
-// Java 8 bytecode, as the Java driver's (ShimmerDriverPC), so MATLAB can load it too.
+// Java 8 bytecode, as the Java driver's (ShimmerDriverPC), so MATLAB can load it too. Declared
+// both ways: Gradle compiles with options.release, and Eclipse (Buildship) sets its compiler from
+// the compatibility; without it, Eclipse compiles for its own default JDK.
+java {
+    sourceCompatibility = JavaVersion.VERSION_1_8
+    targetCompatibility = JavaVersion.VERSION_1_8
+}
 tasks.withType(JavaCompile).configureEach {
     options.release = 8
     options.encoding = 'UTF-8'
