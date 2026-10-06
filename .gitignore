@@ -2,3 +2,8 @@ target/
 build/
 .gradle/
 *.class
+# An IDE's own files (Eclipse/Buildship generates these on import).
+.classpath
+.project
+.settings/
+bin/
