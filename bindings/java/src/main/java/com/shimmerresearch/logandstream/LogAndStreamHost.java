@@ -1,4 +1,4 @@
-package com.shimmerresearch.protocolcore;
+package com.shimmerresearch.logandstream;
 
 import java.util.Collections;
 import java.util.List;
@@ -12,8 +12,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
 
 /**
- * Runs a {@link LogAndStreamProtocolCore} for an application, so that a transport only moves
- * bytes. The protocol core's counterpart of the Java driver's ProtocolHost.
+ * Runs a {@link LogAndStreamProtocol} for an application, so that a transport only moves
+ * bytes.
  * <p>
  * Every call into the protocol happens on one thread, so the protocol needs no lock, and a
  * {@link #TICK_MS} timer drives its timeouts. Events reach the {@link Listener} in order on a
@@ -24,7 +24,7 @@ import java.util.function.LongSupplier;
  * {@link Transport#write}. Any thread may call this class. {@link #close()} it when done: that
  * also frees the protocol.
  */
-public final class CoreHost implements AutoCloseable {
+public final class LogAndStreamHost implements AutoCloseable {
 
 	/** The link to the device. */
 	public interface Transport {
@@ -37,12 +37,12 @@ public final class CoreHost implements AutoCloseable {
 
 	/** Receives the protocol's events, in order, on the host's event thread. */
 	public interface Listener {
-		void onEvent(CoreEvent event);
+		void onEvent(Event event);
 	}
 
 	public static final long TICK_MS = 20;
 
-	private final LogAndStreamProtocolCore mProtocol = new LogAndStreamProtocolCore();
+	private final LogAndStreamProtocol mProtocol = new LogAndStreamProtocol();
 	private final Transport mTransport;
 	private final Listener mListener;
 	private final LongSupplier mMonotonicMs;
@@ -52,23 +52,23 @@ public final class CoreHost implements AutoCloseable {
 	private ScheduledFuture<?> mTicker;
 
 	// Copies for other threads, refreshed after every call into the protocol.
-	private volatile LogAndStreamProtocolCore.State mState = LogAndStreamProtocolCore.State.DISCONNECTED;
+	private volatile LogAndStreamProtocol.State mState = LogAndStreamProtocol.State.DISCONNECTED;
 	private volatile double mSamplingRate = Double.NaN;
-	private volatile List<CoreChannel> mChannels = Collections.emptyList();
+	private volatile List<Channel> mChannels = Collections.emptyList();
 	private volatile boolean mClosed = false;
 
-	public CoreHost(Transport transport, Listener listener) {
-		this(transport, listener, LogAndStreamProtocolCore::monotonicNowMs, System::currentTimeMillis);
+	public LogAndStreamHost(Transport transport, Listener listener) {
+		this(transport, listener, LogAndStreamProtocol::monotonicNowMs, System::currentTimeMillis);
 	}
 
 	/** With the clocks given, for tests: monotonic milliseconds, and wall-clock milliseconds. */
-	public CoreHost(Transport transport, Listener listener, LongSupplier monotonicMs, LongSupplier wallMs) {
+	public LogAndStreamHost(Transport transport, Listener listener, LongSupplier monotonicMs, LongSupplier wallMs) {
 		mTransport = transport;
 		mListener = listener;
 		mMonotonicMs = monotonicMs;
 		mWallMs = wallMs;
-		mProtocolThread = Executors.newSingleThreadScheduledExecutor(daemon("CoreHost-protocol"));
-		mEventThread = Executors.newSingleThreadExecutor(daemon("CoreHost-events"));
+		mProtocolThread = Executors.newSingleThreadScheduledExecutor(daemon("LogAndStreamHost-protocol"));
+		mEventThread = Executors.newSingleThreadExecutor(daemon("LogAndStreamHost-events"));
 	}
 
 	/** Call once the link is open. Starts the handshake and the timeout timer. */
@@ -101,6 +101,11 @@ public final class CoreHost implements AutoCloseable {
 		post(() -> apply(mProtocol.stopStreaming(mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
 	}
 
+	/** See {@link LogAndStreamProtocol#startDataRateTest}. */
+	public void startDataRateTest(int durationMs) {
+		post(() -> apply(mProtocol.startDataRateTest(durationMs, mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
+	}
+
 	/**
 	 * Stops both threads and frees the protocol. Events already queued are still delivered;
 	 * nothing reaches the protocol afterwards. Does not close the transport.
@@ -127,7 +132,7 @@ public final class CoreHost implements AutoCloseable {
 		mEventThread.shutdown();
 	}
 
-	public LogAndStreamProtocolCore.State getState() {
+	public LogAndStreamProtocol.State getState() {
 		return mState;
 	}
 
@@ -135,8 +140,8 @@ public final class CoreHost implements AutoCloseable {
 		return mSamplingRate;
 	}
 
-	/** See {@link LogAndStreamProtocolCore#getChannels()}: known from INITIALISED on. */
-	public List<CoreChannel> getChannels() {
+	/** See {@link LogAndStreamProtocol#getChannels()}: known from INITIALISED on. */
+	public List<Channel> getChannels() {
 		return mChannels;
 	}
 
@@ -149,8 +154,8 @@ public final class CoreHost implements AutoCloseable {
 		}
 	}
 
-	private void apply(CoreOutput out) {
-		List<CoreEvent> events = out.getEvents();
+	private void apply(Output out) {
+		List<Event> events = out.getEvents();
 		for (byte[] write : out.getWrites()) {
 			try {
 				mTransport.write(write);
@@ -165,10 +170,10 @@ public final class CoreHost implements AutoCloseable {
 		if (events.isEmpty()) {
 			return;
 		}
-		final List<CoreEvent> toDeliver = events;
+		final List<Event> toDeliver = events;
 		try {
 			mEventThread.execute(() -> {
-				for (CoreEvent e : toDeliver) {
+				for (Event e : toDeliver) {
 					try {
 						mListener.onEvent(e);
 					} catch (RuntimeException listenerFailed) {
@@ -182,9 +187,9 @@ public final class CoreHost implements AutoCloseable {
 		}
 	}
 
-	private static List<CoreEvent> withError(List<CoreEvent> events, String message) {
-		List<CoreEvent> more = new java.util.ArrayList<CoreEvent>(events);
-		more.add(new CoreEvent(CoreEvent.Type.ERROR, null, message, null, null));
+	private static List<Event> withError(List<Event> events, String message) {
+		List<Event> more = new java.util.ArrayList<Event>(events);
+		more.add(new Event(Event.Type.ERROR, null, message, null, null));
 		return more;
 	}
 

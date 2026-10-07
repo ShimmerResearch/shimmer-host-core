@@ -33,6 +33,26 @@ const SR_EXG_UNIFIED: u8 = 47;
 const SR_GSR_UNIFIED: u8 = 48;
 const SR_BR_AMP_UNIFIED: u8 = 49;
 
+/// The boards' names (ShimmerVerDetails.mMapOfShimmerHardware), for the Shimmer3 family's SR
+/// numbers only, as shimmer-web-sdk shows them.
+const SR_BOARD_NAMES: [(u8, &str); 15] = [
+    (8, "Bridge Amplifier+"),
+    (9, "Span"),
+    (14, "GSR+"),
+    (31, "IMU"),
+    (36, "PROTO3 Mini"),
+    (37, "ECG/EMG"),
+    (38, "PROTO3 Deluxe"),
+    (41, "Base15U"),
+    (42, "Base6U"),
+    (44, "200g Accel"),
+    (46, "GPS"),
+    (47, "ECG/EMG/Resp"),
+    (48, "GSR+"),
+    (49, "Bridge Amplifier+"),
+    (55, "High-g Accel"),
+];
+
 // Calibration sensor IDs (Configuration.Shimmer3.SENSOR_ID), as the calibration dump names them.
 pub const SENSOR_ANALOG_ACCEL: u16 = 2; // Shimmer3: KXRB5-2042 or KXTC9-2050
 pub const SENSOR_MPU9X50_GYRO: u16 = 30;
@@ -440,6 +460,24 @@ impl DeviceModel {
         }
     }
 
+    /// The hardware as Shimmer's labels and shimmer-capture-web name it, e.g. "Shimmer3R GSR+
+    /// (SR48-8-1)": the platform, the expansion board's name, and its SR code (id, revision,
+    /// special revision). An unnamed board shows only its code; an unprogrammed one (all 0x00 or
+    /// all 0xFF) leaves just the platform.
+    pub fn hardware_text(&self) -> String {
+        let platform = self.device_name();
+        let [id, rev, special] = self.expansion_board;
+        if [id, rev, special] == [0x00; 3] || [id, rev, special] == [0xFF; 3] {
+            return platform.to_string();
+        }
+        match SR_BOARD_NAMES.iter().find(|(code, _)| *code == id) {
+            Some((_, name)) => format!("{} {} (SR{}-{}-{})", platform, name, id, rev, special),
+            None => format!("{} (SR{}-{}-{})", platform, id, rev, special),
+        }
+    }
+
+    /// The firmware as its release tags spell the version, e.g. "LogAndStream v1.01.016" (the
+    /// Java's firmware label and getFirmwareVersionParsedVersionNumberFilled).
     pub fn firmware_version_text(&self) -> String {
         let (major, minor, internal) = self.firmware_version;
         let label = if self.firmware_identifier == LOGANDSTREAM {
@@ -447,10 +485,10 @@ impl DeviceModel {
         } else {
             format!("firmware ID {}", self.firmware_identifier)
         };
-        format!("{} v{}.{}.{}", label, major, minor, internal)
+        format!("{} v{}.{:02}.{:03}", label, major, minor, internal)
     }
 
-    /// None if supported, otherwise why not. Shimmer3 needs LogAndStream v1.1.3 or later; every
+    /// None if supported, otherwise why not. Shimmer3 needs LogAndStream v1.01.003 or later; every
     /// Shimmer3R LogAndStream release is supported.
     pub fn unsupported_firmware(&self) -> Option<String> {
         if self.firmware_identifier != LOGANDSTREAM {
@@ -461,7 +499,7 @@ impl DeviceModel {
         }
         if self.hardware_version == SHIMMER_3 && !self.firmware_at_least((1, 1, 3)) {
             return Some(format!(
-                "Shimmer3 firmware {} is older than LogAndStream v1.1.3; update the firmware",
+                "Shimmer3 firmware {} is older than LogAndStream v1.01.003; update the firmware",
                 self.firmware_version_text()
             ));
         }

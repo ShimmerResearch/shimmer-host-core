@@ -9,7 +9,7 @@ line exactly. The traces are the specification of the interface's behaviour; the
 (`include/shimmer_protocol.h`) is the specification of its form.
 
 The traces in `traces/` are written by the core's Rust tests (`tests/protocol.rs`,
-`tests/replay.rs`), which also check the core against the Java driver's own output (see
+`tests/replay.rs`, `tests/data_rate.rs`), which also check the core against the Java driver's own output (see
 `tests/data/README.md`). They are regenerated, when the core's behaviour changes on purpose, with
 `SHIMMER_UPDATE_TRACES=1 cargo test`; otherwise those tests fail if a trace differs.
 
@@ -17,6 +17,7 @@ The traces in `traces/` are written by the core's Rust tests (`tests/protocol.rs
 |---|---|
 | `shimmer3r_session`, `shimmer3_session` | A whole recorded session replayed: the handshake against the real device's replies, then 10 s of streaming; every sample's 31 values |
 | `shimmer3r_session_corrupted_packet` | The same Shimmer3R session with one byte of the stream corrupted: one packet dropped and reported, decoding resumes |
+| `data_rate_test*` | The data-rate test after the recorded Shimmer3R handshake (`tests/data_rate.rs`): a whole run and hand-back, a refusal, a stop's ACK that looks like test data, a lost link, a device that does not stop, an unanswered start, and misuse |
 | the others | One each per protocol test: settling, a device left streaming, timeouts, unsupported hardware and firmware, the BMP581 rule, a lost link, misuse |
 
 ## Replaying
@@ -24,7 +25,7 @@ The traces in `traces/` are written by the core's Rust tests (`tests/protocol.rs
 | Binding | Interpreter |
 |---|---|
 | C ABI (Rust, as a C host would) | `tests/abi.rs` |
-| Java (JNA) | `bindings/java/src/test/java/com/shimmerresearch/protocolcore/TraceReplayTest.java` |
+| Java (JNA) | `bindings/java/src/test/java/com/shimmerresearch/logandstream/TraceReplayTest.java` |
 | Python (ctypes) | `bindings/python/tests/test_traces.py` |
 | WebAssembly (Node) | `run_traces.mjs` |
 
@@ -46,6 +47,7 @@ digits each, no separators. Times are decimal milliseconds.
 | `tick` | `shimmer_protocol_tick` | |
 | `start` | `shimmer_protocol_start_streaming` | |
 | `stop` | `shimmer_protocol_stop_streaming` | |
+| `ratetest` | `shimmer_protocol_start_data_rate_test` | the duration, decimal milliseconds |
 | `linklost` | `shimmer_protocol_link_lost` | the reason, text (possibly empty) |
 
 The two clocks have different origins (monotonic time starts at 1000), so a binding that swapped
@@ -56,13 +58,15 @@ them fails.
 1. Each write, in order: `write  <bytes>`.
 2. Each event, in order:
    - `event  state  <STATE>`, with the state's name: DISCONNECTED, CONNECTING, READY, STARTING,
-     STREAMING, STOPPING or FAILED.
+     STREAMING, STOPPING, FAILED or TESTING.
    - `event  initialised  <text>`, followed by the channel list, one line per channel in order:
      `channel  <CAL|UNCAL>  <units>  <name>`.
    - `event  sample  <packet>  <values>`: the data packet as received (hex), then every value, in
      channel order, as the 16 lowercase hex digits of its IEEE 754 bits, separated by spaces.
      Values are compared by their bits, so NaN, infinities and the sign of zero all count.
    - `event  error  <text>`, `event  discarded  <text>`, `event  linklost  <text>`.
+   - `event  rateprogress  <values>` and `event  rateresult  <values>  <text>`: the seven values
+     of the data-rate events, as a sample's are written.
 3. The next deadline afterwards: `deadline  <monotonic_ms>`, or `deadline  none`.
 
 Event texts are the core's, in English, and are compared exactly.

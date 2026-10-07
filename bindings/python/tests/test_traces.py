@@ -1,5 +1,5 @@
 """Every conformance trace (conformance/traces; see conformance/README.md) replayed through the
-Python binding: each call made through LogAndStreamProtocolCore, and what it produced written back
+Python binding: each call made through LogAndStreamProtocol, and what it produced written back
 in the trace's form, must be the trace's lines exactly. Values are compared as their IEEE bits."""
 
 from __future__ import annotations
@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from shimmer_protocol_core import EventType, Format, LogAndStreamProtocolCore
+from shimmer_protocol_core import EventType, Format, LogAndStreamProtocol
 
 TRACES = Path(__file__).resolve().parents[3] / "conformance" / "traces"
 HEADER = "shimmer-protocol-trace\t1"
@@ -19,7 +19,7 @@ def bits(value: float) -> str:
     return f"{struct.unpack('<Q', struct.pack('<d', value))[0]:016x}"
 
 
-def trace_lines(out, p: LogAndStreamProtocolCore) -> list[str]:
+def trace_lines(out, p: LogAndStreamProtocol) -> list[str]:
     """A call's output in the trace's form: writes, events, the next deadline."""
     lines = [f"write\t{w.hex()}" for w in out.writes]
     for e in out.events:
@@ -32,6 +32,10 @@ def trace_lines(out, p: LogAndStreamProtocolCore) -> list[str]:
                 lines.append(f"channel\t{fmt}\t{c.units}\t{c.name}")
         elif e.type is EventType.SAMPLE:
             lines.append(f"event\tsample\t{e.packet.hex()}\t{' '.join(bits(v) for v in e.values)}")
+        elif e.type is EventType.DATA_RATE_PROGRESS:
+            lines.append(f"event\trateprogress\t{' '.join(bits(v) for v in e.values)}")
+        elif e.type is EventType.DATA_RATE_RESULT:
+            lines.append(f"event\trateresult\t{' '.join(bits(v) for v in e.values)}\t{e.message}")
         else:
             name = {EventType.ERROR: "error", EventType.DISCARDED: "discarded", EventType.LINK_LOST: "linklost"}
             lines.append(f"event\t{name[e.type]}\t{e.message}")
@@ -46,6 +50,7 @@ CALLS = {
     "tick": lambda p, m, w, arg: p.tick(m, w),
     "start": lambda p, m, w, arg: p.start_streaming(m, w),
     "stop": lambda p, m, w, arg: p.stop_streaming(m, w),
+    "ratetest": lambda p, m, w, arg: p.start_data_rate_test(int(arg), m, w),
     "linklost": lambda p, m, w, arg: p.link_lost(arg, m, w),
 }
 
@@ -54,7 +59,7 @@ CALLS = {
 def test_replays_identically(trace: Path) -> None:
     lines = trace.read_text(encoding="utf-8").splitlines()
     assert lines[0] == HEADER
-    with LogAndStreamProtocolCore() as p:
+    with LogAndStreamProtocol() as p:
         i = 1
         while i < len(lines):
             fields = lines[i].split("\t")

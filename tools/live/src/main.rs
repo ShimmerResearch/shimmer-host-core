@@ -2,16 +2,19 @@
 //! (`shimmerble`, DEV-1132). This is the whole host: one thread that passes received bytes in,
 //! sends the writes out, and ticks the protocol when its deadline is due.
 //!
-//!   cd tools/live && cargo run --release -- <device name> [seconds to stream] [device ID]
+//!   cd tools/live && cargo run --release -- <device name> [seconds] [device ID] [--rate-test]
 //!
 //! A device ID (the Bluetooth address on Windows) skips the scan, for a device this PC still
-//! holds connected, which does not advertise.
+//! holds connected, which does not advertise. With --rate-test it runs the firmware's data-rate
+//! test for the seconds given instead of streaming, and prints what arrived after the stop.
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use shimmer_protocol::model::{Channel, Format};
-use shimmer_protocol::protocol::{Event, LogAndStreamProtocol, Output, State, Time};
+use shimmer_protocol::protocol::{
+    DataRate, Event, LogAndStreamProtocol, Output, State, Time, SET_DATA_RATE_TEST,
+};
 use shimmerble::engine::{BleCore, Event as BleEvent};
 use uuid::Uuid;
 
@@ -56,11 +59,17 @@ struct Run {
     accel_magnitudes: Vec<f64>,
     /// The last sample's calibrated channels, printed at the end.
     last: Option<shimmer_protocol::model::Sample>,
+    /// When the data-rate test's stop was sent, and how the test ended.
+    rate_stop_sent: Option<Instant>,
+    rate_result: Option<(DataRate, bool, String)>,
 }
 
 /// Sends the protocol's writes to the device and handles its events.
 fn apply(core: &BleCore, handle: i64, out: Output, run: &mut Run, channels: &[Channel]) {
     for w in out.writes {
+        if w == [SET_DATA_RATE_TEST, 0] {
+            run.rate_stop_sent = Some(Instant::now());
+        }
         if let Err(e) = core.write(handle, &w) {
             run.error = Some(format!("write failed: {}", e));
         }
@@ -95,13 +104,24 @@ fn apply(core: &BleCore, handle: i64, out: Output, run: &mut Run, channels: &[Ch
                 println!("  ERROR: {}", m);
                 run.error = Some(m);
             }
+            Event::DataRateProgress(rate) => println!("  so far: {}", rate.summary()),
+            Event::DataRateResult {
+                rate,
+                complete,
+                message,
+            } => {
+                println!("  result: {}", message);
+                run.rate_result = Some((rate, complete, message));
+            }
             other => println!("  {:?}", other),
         }
     }
 }
 
 fn main() {
-    let args: Vec<String> = std::env::args().collect();
+    let mut args: Vec<String> = std::env::args().collect();
+    let rate_test = args.iter().any(|a| a == "--rate-test");
+    args.retain(|a| a != "--rate-test");
     let name = args.get(1).map(String::as_str).unwrap_or("Shimmer3R");
     let seconds: u64 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(10);
     let core = BleCore::new().expect("BLE adapter");
@@ -148,7 +168,7 @@ fn main() {
     loop {
         match core.next_event(TICK) {
             Some(BleEvent::Bytes { handle: h, data }) if h == handle => {
-                if let Some(stop) = stop_requested {
+                if let Some(stop) = stop_requested.or(run.rate_stop_sent) {
                     let tail: Vec<String> = data
                         .iter()
                         .rev()
@@ -191,9 +211,14 @@ fn main() {
                     handshake_started.elapsed().as_millis()
                 );
                 streaming_since = Some(Instant::now()); // replaced once STREAMING is reached
-                let out = protocol.start_streaming(now());
+                let out = if rate_test {
+                    protocol.start_data_rate_test(seconds * 1000, now())
+                } else {
+                    protocol.start_streaming(now())
+                };
                 apply(&core, handle, out, &mut run, protocol.channels());
             }
+            State::Ready if run.rate_result.is_some() => break,
             State::Streaming if stop_requested.is_none() => {
                 if run.timestamps.is_empty() {
                     streaming_since = Some(Instant::now());
@@ -214,6 +239,21 @@ fn main() {
         }
     }
     core.disconnect(handle);
+
+    if rate_test {
+        match (&run.error, &run.rate_result) {
+            (None, Some((_, true, message))) => println!("PASS: {}", message),
+            (Some(e), _) => {
+                println!("FAILED: {}", e);
+                std::process::exit(1);
+            }
+            (None, result) => {
+                println!("FAILED: {:?}", result.as_ref().map(|r| &r.2));
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
 
     // Report: samples, and gaps in the device timestamps (each packet is 32768 / rate ticks).
     let streamed = match (streaming_since, stop_requested) {

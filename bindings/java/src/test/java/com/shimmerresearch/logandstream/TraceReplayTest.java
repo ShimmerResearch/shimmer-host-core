@@ -1,4 +1,4 @@
-package com.shimmerresearch.protocolcore;
+package com.shimmerresearch.logandstream;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
@@ -19,7 +19,7 @@ import org.junit.runners.Parameterized.Parameters;
 
 /**
  * Every conformance trace (conformance/traces, see conformance/README.md) replayed through the Java
- * binding: each call made through {@link LogAndStreamProtocolCore}, and what it produced written
+ * binding: each call made through {@link LogAndStreamProtocol}, and what it produced written
  * back in the trace's form, must be the trace's lines exactly. Values are compared as their IEEE
  * bits.
  */
@@ -53,14 +53,14 @@ public class TraceReplayTest {
 	public void replaysIdentically() throws IOException {
 		List<String> lines = Files.readAllLines(mFile.toPath(), StandardCharsets.UTF_8);
 		assertEquals(mName, HEADER, lines.get(0));
-		try (LogAndStreamProtocolCore p = new LogAndStreamProtocolCore()) {
+		try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
 			int i = 1;
 			while (i < lines.size()) {
 				String[] call = lines.get(i).split("\t", -1);
 				assertEquals(mName + " line " + (i + 1), "call", call[0]);
 				long mono = Long.parseLong(call[2]);
 				long wall = Long.parseLong(call[3]);
-				CoreOutput out;
+				Output out;
 				switch (call[1]) {
 				case "connect":
 					out = p.connect(mono, wall);
@@ -76,6 +76,9 @@ public class TraceReplayTest {
 					break;
 				case "stop":
 					out = p.stopStreaming(mono, wall);
+					break;
+				case "ratetest":
+					out = p.startDataRateTest(Integer.parseInt(call[4]), mono, wall);
 					break;
 				case "linklost":
 					out = p.linkLost(call[4], mono, wall);
@@ -94,32 +97,31 @@ public class TraceReplayTest {
 	}
 
 	/** A call's output in the trace's form: writes, events, the next deadline. */
-	static List<String> traceLines(CoreOutput out, LogAndStreamProtocolCore p) {
+	static List<String> traceLines(Output out, LogAndStreamProtocol p) {
 		List<String> lines = new ArrayList<String>();
 		for (byte[] w : out.getWrites()) {
 			lines.add("write\t" + hex(w));
 		}
-		for (CoreEvent e : out.getEvents()) {
+		for (Event e : out.getEvents()) {
 			switch (e.type) {
 			case STATE_CHANGED:
 				lines.add("event\tstate\t" + e.state);
 				break;
 			case INITIALISED:
 				lines.add("event\tinitialised\t" + e.message);
-				for (CoreChannel c : p.getChannels()) {
-					String format = c.format == CoreChannel.Format.CALIBRATED ? "CAL" : "UNCAL";
+				for (Channel c : p.getChannels()) {
+					String format = c.format == Channel.Format.CALIBRATED ? "CAL" : "UNCAL";
 					lines.add("channel\t" + format + "\t" + c.units + "\t" + c.name);
 				}
 				break;
 			case SAMPLE:
-				StringBuilder values = new StringBuilder();
-				for (double v : e.values) {
-					if (values.length() > 0) {
-						values.append(' ');
-					}
-					values.append(String.format("%016x", Double.doubleToRawLongBits(v)));
-				}
-				lines.add("event\tsample\t" + hex(e.packet) + "\t" + values);
+				lines.add("event\tsample\t" + hex(e.packet) + "\t" + bits(e.values));
+				break;
+			case DATA_RATE_PROGRESS:
+				lines.add("event\trateprogress\t" + bits(e.values));
+				break;
+			case DATA_RATE_RESULT:
+				lines.add("event\trateresult\t" + bits(e.values) + "\t" + e.message);
 				break;
 			case ERROR:
 				lines.add("event\terror\t" + e.message);
@@ -135,6 +137,18 @@ public class TraceReplayTest {
 		long deadline = p.nextDeadline();
 		lines.add("deadline\t" + (deadline == Long.MAX_VALUE ? "none" : Long.toString(deadline)));
 		return lines;
+	}
+
+	/** Doubles as the 16 hex digits of their IEEE bits, separated by spaces. */
+	static String bits(double[] values) {
+		StringBuilder sb = new StringBuilder();
+		for (double v : values) {
+			if (sb.length() > 0) {
+				sb.append(' ');
+			}
+			sb.append(String.format("%016x", Double.doubleToRawLongBits(v)));
+		}
+		return sb.toString();
 	}
 
 	static String hex(byte[] bytes) {

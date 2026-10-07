@@ -16,7 +16,7 @@ const { instance } = await WebAssembly.instantiate(await readFile(wasmPath), {})
 const x = instance.exports;
 
 const HEADER = "shimmer-protocol-trace\t1";
-const STATES = ["DISCONNECTED", "CONNECTING", "READY", "STARTING", "STREAMING", "STOPPING", "FAILED"];
+const STATES = ["DISCONNECTED", "CONNECTING", "READY", "STARTING", "STREAMING", "STOPPING", "FAILED", "TESTING"];
 const KINDS = { 4: "error", 5: "discarded", 6: "linklost" };
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -61,11 +61,24 @@ function call(p, op, mono, wall, arg) {
       return x.shimmer_protocol_start_streaming(p, mono, wall);
     case "stop":
       return x.shimmer_protocol_stop_streaming(p, mono, wall);
+    case "ratetest":
+      return x.shimmer_protocol_start_data_rate_test(p, Number(arg), mono, wall);
     case "linklost":
       return withBytes(encoder.encode(arg + "\0"), (ptr) => x.shimmer_protocol_link_lost(p, ptr, mono, wall));
     default:
       throw new Error(`unknown call ${op}`);
   }
+}
+
+/** The current event's values, as the 16 hex digits of their IEEE bits, separated by spaces. */
+function valueBits(p) {
+  const values = x.shimmer_protocol_event_values(p, scratch);
+  const count = lengthOut();
+  const bits = [];
+  for (let i = 0; i < count; i++) {
+    bits.push(view().getBigUint64(values + 8 * i, true).toString(16).padStart(16, "0"));
+  }
+  return bits.join(" ");
 }
 
 /** Everything one call produced, in the trace's form: writes, events, the next deadline. */
@@ -86,14 +99,13 @@ function drain(p) {
         lines.push(`channel\t${format}\t${units}\t${text(x.shimmer_protocol_channel_name(p, i))}`);
       }
     } else if (kind === 3) {
-      const values = x.shimmer_protocol_event_values(p, scratch);
-      const count = lengthOut();
-      const bits = [];
-      for (let i = 0; i < count; i++) {
-        bits.push(view().getBigUint64(values + 8 * i, true).toString(16).padStart(16, "0"));
-      }
+      const bits = valueBits(p);
       const packet = x.shimmer_protocol_event_packet(p, scratch);
-      lines.push(`event\tsample\t${hex(memory().slice(packet, packet + lengthOut()))}\t${bits.join(" ")}`);
+      lines.push(`event\tsample\t${hex(memory().slice(packet, packet + lengthOut()))}\t${bits}`);
+    } else if (kind === 7) {
+      lines.push(`event\trateprogress\t${valueBits(p)}`);
+    } else if (kind === 8) {
+      lines.push(`event\trateresult\t${valueBits(p)}\t${text(x.shimmer_protocol_event_text(p))}`);
     } else if (KINDS[kind]) {
       lines.push(`event\t${KINDS[kind]}\t${text(x.shimmer_protocol_event_text(p))}`);
     } else {

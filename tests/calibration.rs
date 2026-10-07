@@ -136,7 +136,7 @@ fn not_decoded(channel: &str) -> bool {
 }
 
 /// A Shimmer3 case from tests/data, written by the Java API_00031_Shimmer3DecodeReferenceTest:
-/// a Shimmer3 on LogAndStream v1.1.3 with the recorded device's config bytes (InfoMem
+/// a Shimmer3 on LogAndStream v1.01.003 with the recorded device's config bytes (InfoMem
 /// calibration blanked), an expansion board that picks its sensors, and a calibration dump (or
 /// none); then synthetic packets carrying temperature and pressure before the gyro and mag, so
 /// that the Shimmer3's channel sizes decide where those are read. Every channel compared.

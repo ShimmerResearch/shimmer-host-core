@@ -218,7 +218,7 @@ fn shimmer3_firmware_older_than_v1_1_3_is_refused() {
 
     let out = p.receive(&version_reply(1, 1, 2), T1 + 20);
 
-    assert!(errors(&out)[0].contains("older than LogAndStream v1.1.3"));
+    assert!(errors(&out)[0].contains("older than LogAndStream v1.01.003"));
     assert_eq!(p.state(), State::Failed);
 }
 
@@ -246,22 +246,22 @@ fn a_shimmer3r_with_a_bmp581_on_v1_1_6_is_not_asked_for_pressure_coefficients() 
     assert_eq!(
         command_after_the_config_bytes(10, 1, 6, bmp581_board)[0],
         0x9A,
-        "v1.1.6, BMP581: skipped"
+        "v1.01.006, BMP581: skipped"
     );
     assert_eq!(
         command_after_the_config_bytes(10, 1, 7, bmp581_board)[0],
         0xA7,
-        "v1.1.7, BMP581: asked"
+        "v1.01.007, BMP581: asked"
     );
     assert_eq!(
         command_after_the_config_bytes(10, 1, 6, bmp390_board)[0],
         0xA7,
-        "v1.1.6, BMP390: asked"
+        "v1.01.006, BMP390: asked"
     );
     assert_eq!(
         command_after_the_config_bytes(3, 1, 3, bmp390_board)[0],
         0xA7,
-        "Shimmer3 v1.1.3: asked"
+        "Shimmer3 v1.01.003: asked"
     );
 }
 

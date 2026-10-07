@@ -1,4 +1,4 @@
-package com.shimmerresearch.protocolcore;
+package com.shimmerresearch.logandstream;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -10,20 +10,20 @@ import java.util.Arrays;
 import org.junit.Test;
 
 /** The Java binding's own behaviour, beyond what the traces cover. */
-public class LogAndStreamProtocolCoreTest {
+public class LogAndStreamProtocolTest {
 
 	private static final long MONO = 1000;
 	private static final long WALL = 1790960000000L;
 
 	@Test
 	public void theLibraryIsTheVersionThisBindingWasBuiltFor() {
-		assertEquals("0.1.0", LogAndStreamProtocolCore.coreVersion());
+		assertEquals("0.1.0", LogAndStreamProtocol.coreVersion());
 	}
 
 	@Test
 	public void aNewProtocolIsDisconnectedWithNothingPending() {
-		try (LogAndStreamProtocolCore p = new LogAndStreamProtocolCore()) {
-			assertEquals(LogAndStreamProtocolCore.State.DISCONNECTED, p.getState());
+		try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
+			assertEquals(LogAndStreamProtocol.State.DISCONNECTED, p.getState());
 			assertEquals(Long.MAX_VALUE, p.nextDeadline());
 			assertTrue(Double.isNaN(p.getSamplingRate()));
 			assertTrue(p.getChannels().isEmpty());
@@ -32,8 +32,8 @@ public class LogAndStreamProtocolCoreTest {
 
 	@Test
 	public void theHandshakeStartsOnTheMonotonicClock() {
-		try (LogAndStreamProtocolCore p = new LogAndStreamProtocolCore()) {
-			CoreOutput out = p.connect(MONO, WALL);
+		try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
+			Output out = p.connect(MONO, WALL);
 			assertTrue(out.getWrites().isEmpty());
 			assertEquals(MONO + 300, p.nextDeadline());
 			// The wall clock jumping a day ahead does not start it early.
@@ -46,7 +46,7 @@ public class LogAndStreamProtocolCoreTest {
 
 	@Test
 	public void aClosedProtocolRefusesCalls() {
-		LogAndStreamProtocolCore p = new LogAndStreamProtocolCore();
+		LogAndStreamProtocol p = new LogAndStreamProtocol();
 		p.close();
 		p.close(); // a second close does nothing
 		try {
@@ -59,13 +59,13 @@ public class LogAndStreamProtocolCoreTest {
 
 	@Test
 	public void aLinkLostReasonComesBackAsGiven() {
-		try (LogAndStreamProtocolCore p = new LogAndStreamProtocolCore()) {
+		try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
 			p.connect(MONO, WALL);
 			String reason = "déconnecté: 设备已关闭";
-			CoreOutput out = p.linkLost(reason, MONO + 10, WALL + 10);
-			assertEquals(CoreEvent.Type.LINK_LOST, out.getEvents().get(0).type);
+			Output out = p.linkLost(reason, MONO + 10, WALL + 10);
+			assertEquals(Event.Type.LINK_LOST, out.getEvents().get(0).type);
 			assertEquals(reason, out.getEvents().get(0).message);
-			assertEquals(LogAndStreamProtocolCore.State.DISCONNECTED, p.getState());
+			assertEquals(LogAndStreamProtocol.State.DISCONNECTED, p.getState());
 			assertFalse(out.getEvents().isEmpty());
 		}
 	}

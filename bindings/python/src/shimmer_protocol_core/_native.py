@@ -13,7 +13,7 @@ import sys
 from ctypes import POINTER, c_char_p, c_double, c_int32, c_int64, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 
-ABI_VERSION = 1
+ABI_VERSION = 2
 
 OK = 0
 ERROR_ARGUMENT = -1
@@ -26,6 +26,8 @@ EVENT_SAMPLE = 3
 EVENT_ERROR = 4
 EVENT_DISCARDED = 5
 EVENT_LINK_LOST = 6
+EVENT_DATA_RATE_PROGRESS = 7
+EVENT_DATA_RATE_RESULT = 8
 
 if sys.platform == "win32":
     LIBRARY = "shimmer_protocol.dll"
@@ -48,6 +50,7 @@ _SIGNATURES = {
     "shimmer_protocol_tick": (c_int32, [_PROTOCOL, *_TIME]),
     "shimmer_protocol_start_streaming": (c_int32, [_PROTOCOL, *_TIME]),
     "shimmer_protocol_stop_streaming": (c_int32, [_PROTOCOL, *_TIME]),
+    "shimmer_protocol_start_data_rate_test": (c_int32, [_PROTOCOL, c_uint32, *_TIME]),
     "shimmer_protocol_link_lost": (c_int32, [_PROTOCOL, c_char_p, *_TIME]),
     "shimmer_protocol_state": (c_int32, [_PROTOCOL]),
     "shimmer_protocol_next_deadline": (c_int64, [_PROTOCOL]),
@@ -88,13 +91,16 @@ def load() -> ctypes.CDLL:
             + ". Build it with 'cargo build --release', or set SHIMMER_PROTOCOL_LIBRARY."
         )
     lib = ctypes.CDLL(str(path))
+    # The version first: a library of another version may lack functions this binding declares.
+    lib.shimmer_abi_version.restype = c_uint32
+    lib.shimmer_abi_version.argtypes = []
+    abi = lib.shimmer_abi_version()
+    if abi != ABI_VERSION:
+        raise OSError(f"{path} has ABI version {abi}; this binding needs {ABI_VERSION}")
     for name, (restype, argtypes) in _SIGNATURES.items():
         f = getattr(lib, name)
         f.restype = restype
         f.argtypes = argtypes
-    abi = lib.shimmer_abi_version()
-    if abi != ABI_VERSION:
-        raise OSError(f"{path} has ABI version {abi}; this binding needs {ABI_VERSION}")
     lib.path = path
     return lib
 

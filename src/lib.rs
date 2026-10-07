@@ -5,9 +5,10 @@
 //! Linux, Android, iOS and WebAssembly. Each platform supplies only its transport and its clocks.
 //! Other languages use it through the C ABI (`ffi`, declared in include/shimmer_protocol.h).
 //!
-//! `protocol` is the state machine (handshake, commands, timeouts, streaming); `model` the device
-//! behind it (identity, firmware rules, configuration, calibration, decoding) for Shimmer3 and
-//! Shimmer3R. The Java driver is the reference: the tests require identical results.
+//! `protocol` is the state machine (handshake, commands, timeouts, streaming, the data-rate
+//! test); `framing` splits the streams into packets; `model` is the device behind it (identity,
+//! firmware rules, configuration, calibration, decoding) for Shimmer3 and Shimmer3R. The Java
+//! driver is the reference: the tests require identical results.
 
 pub mod calibration;
 pub mod crc;

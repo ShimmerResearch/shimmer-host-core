@@ -1,18 +1,18 @@
-package com.shimmerresearch.protocolcore;
+package com.shimmerresearch.logandstream;
 
 import java.util.Collections;
 import java.util.List;
 
 /**
  * What one call produced: the bytes the host must write to the device, one entry per write, and
- * the events to deliver, both in order. As the Java driver's ProtocolOutput.
+ * the events to deliver, both in order.
  */
-public final class CoreOutput {
+public final class Output {
 
 	private final List<byte[]> mWrites;
-	private final List<CoreEvent> mEvents;
+	private final List<Event> mEvents;
 
-	CoreOutput(List<byte[]> writes, List<CoreEvent> events) {
+	Output(List<byte[]> writes, List<Event> events) {
 		mWrites = Collections.unmodifiableList(writes);
 		mEvents = Collections.unmodifiableList(events);
 	}
@@ -21,7 +21,7 @@ public final class CoreOutput {
 		return mWrites;
 	}
 
-	public List<CoreEvent> getEvents() {
+	public List<Event> getEvents() {
 		return mEvents;
 	}
 

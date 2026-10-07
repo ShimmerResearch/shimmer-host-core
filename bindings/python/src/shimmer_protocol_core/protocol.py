@@ -19,6 +19,8 @@ class State(enum.IntEnum):
     STREAMING = 4
     STOPPING = 5
     FAILED = 6
+    TESTING = 7
+    """The data-rate test is running (``LogAndStreamProtocol.start_data_rate_test``)."""
 
 
 class EventType(enum.Enum):
@@ -34,6 +36,11 @@ class EventType(enum.Enum):
     """Bytes were dropped, or something was ignored, for information; see ``message``."""
     LINK_LOST = _native.EVENT_LINK_LOST
     """The host reported that the link to the device was lost; see ``message`` for why."""
+    DATA_RATE_PROGRESS = _native.EVENT_DATA_RATE_PROGRESS
+    """The data-rate test so far, every 250 ms while it measures; see ``data_rate``."""
+    DATA_RATE_RESULT = _native.EVENT_DATA_RATE_RESULT
+    """How the data-rate test ended; every test ends with exactly one. See ``data_rate``, and
+    ``message`` for the figures or why it ended early."""
 
 
 class Format(enum.Enum):
@@ -54,16 +61,45 @@ class Channel:
 
 
 @dataclass(frozen=True)
+class DataRate:
+    """What the firmware's data-rate test measured, so far or in the end."""
+
+    bytes: int
+    """Bytes received from the device's start ACK to the end of the test, whole packets or not."""
+    elapsed_ms: int
+    """Over how long, on the monotonic clock."""
+    kib_per_s: float
+    """Kibibytes per second (bytes / 1024 per second), as shimmer-capture-web reports it."""
+    packets: int
+    """Whole test packets among those bytes."""
+    missing_packets: int
+    """Packets missing between them, by their counters."""
+    dropped_bytes: int
+    """Bytes not in a whole test packet: a lost byte makes the rest of its packet unusable."""
+    complete: bool
+    """In a result, whether the test measured for its whole duration and the device then stopped;
+    if not, the event's ``message`` says why. Always False in progress."""
+
+    @classmethod
+    def from_values(cls, v: Sequence[float]) -> "DataRate":
+        """From the event's seven values, in the C ABI's order."""
+        return cls(int(v[0]), int(v[1]), v[2], int(v[3]), int(v[4]), int(v[5]), v[6] != 0)
+
+
+@dataclass(frozen=True)
 class Event:
     type: EventType
     state: Optional[State] = None
     """STATE_CHANGED's new state."""
     message: Optional[str] = None
-    """The text of INITIALISED, ERROR, DISCARDED and LINK_LOST."""
+    """The text of INITIALISED, ERROR, DISCARDED, LINK_LOST and DATA_RATE_RESULT."""
     values: Optional[Sequence[float]] = None
-    """A SAMPLE's values, one per channel, in the order of ``LogAndStreamProtocolCore.channels``."""
+    """A SAMPLE's values, one per channel, in the order of ``LogAndStreamProtocol.channels``;
+    the data-rate events' seven figures, as the C ABI gives them (see ``data_rate``)."""
     packet: Optional[bytes] = None
     """A SAMPLE's data packet as received, without its header and checksum."""
+    data_rate: Optional[DataRate] = None
+    """DATA_RATE_PROGRESS's and DATA_RATE_RESULT's figures."""
 
 
 @dataclass(frozen=True)
@@ -93,8 +129,8 @@ def core_version() -> str:
     return _native.lib().shimmer_version().decode()
 
 
-class LogAndStreamProtocolCore:
-    """The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.1.3, and Shimmer3R) and the
+class LogAndStreamProtocol:
+    """The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) and the
     device model behind it: the protocol core every platform uses, here through its C ABI.
 
     The host owns the transport and the clocks. It calls ``connect()`` once the link is open,
@@ -145,6 +181,20 @@ class LogAndStreamProtocolCore:
     ) -> Output:
         return self._call(self._lib.shimmer_protocol_stop_streaming, monotonic_ms, wall_ms)
 
+    def start_data_rate_test(
+        self, duration_ms: int, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Runs the firmware's data-rate test for ``duration_ms``, from READY: the device sends test
+        packets as fast as the link carries them, and the core counts what arrives, to measure the
+        link itself. The state is TESTING meanwhile. DATA_RATE_PROGRESS events come every 250 ms,
+        then exactly one DATA_RATE_RESULT, and the state is READY again. The device refuses the
+        test while it is logging to its SD card: a result that is not complete."""
+        return self._call(
+            lambda p, m, w: self._lib.shimmer_protocol_start_data_rate_test(p, duration_ms, m, w),
+            monotonic_ms,
+            wall_ms,
+        )
+
     def link_lost(
         self, reason: str, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
     ) -> Output:
@@ -194,7 +244,7 @@ class LogAndStreamProtocolCore:
             self._lib.shimmer_protocol_free(self._p)
             self._p = None
 
-    def __enter__(self) -> "LogAndStreamProtocolCore":
+    def __enter__(self) -> "LogAndStreamProtocol":
         return self
 
     def __exit__(self, *exc) -> None:
@@ -208,7 +258,7 @@ class LogAndStreamProtocolCore:
 
     def _protocol(self) -> int:
         if not self._p:
-            raise ValueError("this LogAndStreamProtocolCore is closed")
+            raise ValueError("this LogAndStreamProtocol is closed")
         return self._p
 
     @staticmethod
@@ -251,6 +301,16 @@ class LogAndStreamProtocolCore:
             values = tuple(values[: n.value])
             packet = lib.shimmer_protocol_event_packet(p, ctypes.byref(n))
             return Event(EventType.SAMPLE, values=values, packet=ctypes.string_at(packet, n.value))
+        if kind in (_native.EVENT_DATA_RATE_PROGRESS, _native.EVENT_DATA_RATE_RESULT):
+            values = lib.shimmer_protocol_event_values(p, ctypes.byref(n))
+            values = tuple(values[: n.value])
+            result = kind == _native.EVENT_DATA_RATE_RESULT
+            return Event(
+                EventType(kind),
+                message=lib.shimmer_protocol_event_text(p).decode("utf-8") if result else None,
+                values=values,
+                data_rate=DataRate.from_values(values),
+            )
         if kind == _native.EVENT_INITIALISED:
             self._channels = self._read_channels(p)
         try:

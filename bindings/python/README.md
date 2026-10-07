@@ -1,13 +1,13 @@
 # shimmer-protocol-core for Python
 
-The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.1.3, and Shimmer3R) and the device
+The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) and the device
 model behind it, from the protocol core: the same implementation as every other language, loaded
 with `ctypes` through its C ABI (`include/shimmer_protocol.h`). No dependencies; Python 3.9 on.
 
 ```python
-from shimmer_protocol_core import EventType, LogAndStreamProtocolCore
+from shimmer_protocol_core import EventType, LogAndStreamProtocol
 
-with LogAndStreamProtocolCore() as p:
+with LogAndStreamProtocol() as p:
     out = p.connect()                    # once the link is open
     out = p.receive(notification)        # every chunk of bytes from the device, in order
     if p.next_deadline is not None and monotonic_ms() >= p.next_deadline:

@@ -33,6 +33,7 @@ pub fn state_name(state: State) -> &'static str {
         State::Streaming => "STREAMING",
         State::Stopping => "STOPPING",
         State::Failed => "FAILED",
+        State::Testing => "TESTING",
     }
 }
 
@@ -41,6 +42,18 @@ fn format_name(format: Format) -> &'static str {
         Format::Calibrated => "CAL",
         Format::Raw => "UNCAL",
     }
+}
+
+/// Doubles as the 16 hex digits of their IEEE bits, separated by spaces.
+pub fn bits(values: &[f64]) -> String {
+    let mut text = String::new();
+    for (i, v) in values.iter().enumerate() {
+        if i > 0 {
+            text.push(' ');
+        }
+        let _ = write!(text, "{:016x}", v.to_bits());
+    }
+    text
 }
 
 /// The lines for one call's output: writes, then events, then the next deadline.
@@ -64,18 +77,28 @@ pub fn output_lines(out: &Output, p: &LogAndStreamProtocol) -> Vec<String> {
                 }
             }
             Event::Sample(s) => {
-                let mut values = String::new();
-                for (i, v) in s.values.iter().enumerate() {
-                    if i > 0 {
-                        values.push(' ');
-                    }
-                    let _ = write!(values, "{:016x}", v.to_bits());
-                }
-                lines.push(format!("event\tsample\t{}\t{}", hex(&s.packet), values));
+                lines.push(format!(
+                    "event\tsample\t{}\t{}",
+                    hex(&s.packet),
+                    bits(&s.values)
+                ));
             }
             Event::Error(text) => lines.push(format!("event\terror\t{}", text)),
             Event::Discarded(text) => lines.push(format!("event\tdiscarded\t{}", text)),
             Event::LinkLost(text) => lines.push(format!("event\tlinklost\t{}", text)),
+            Event::DataRateProgress(rate) => lines.push(format!(
+                "event\trateprogress\t{}",
+                bits(&rate.values(false))
+            )),
+            Event::DataRateResult {
+                rate,
+                complete,
+                message,
+            } => lines.push(format!(
+                "event\trateresult\t{}\t{}",
+                bits(&rate.values(*complete)),
+                message
+            )),
         }
     }
     lines.push(match p.next_deadline() {
@@ -176,6 +199,12 @@ impl Traced {
     pub fn stop_streaming(&mut self, t: u64) -> Output {
         let out = self.p.stop_streaming(time(t));
         self.record(Self::call_line("stop", time(t)), out)
+    }
+
+    pub fn start_data_rate_test(&mut self, duration_ms: u64, t: u64) -> Output {
+        let out = self.p.start_data_rate_test(duration_ms, time(t));
+        let call = format!("{}\t{}", Self::call_line("ratetest", time(t)), duration_ms);
+        self.record(call, out)
     }
 
     pub fn link_lost(&mut self, reason: &str, t: u64) -> Output {

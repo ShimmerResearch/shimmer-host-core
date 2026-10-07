@@ -1,4 +1,4 @@
-package com.shimmerresearch.protocolcore;
+package com.shimmerresearch.logandstream;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -8,10 +8,9 @@ import com.sun.jna.Pointer;
 import com.sun.jna.ptr.IntByReference;
 
 /**
- * The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.1.3, and Shimmer3R) and the
+ * The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) and the
  * device model behind it, from the protocol core: the same implementation every platform uses,
- * here through its C ABI. It has the shape of the Java driver's LogAndStreamProtocol, so either can
- * sit behind the same host.
+ * here through its C ABI.
  * <p>
  * The host owns the transport and the clocks. It calls {@link #connect} once the link is open,
  * passes every received chunk to {@link #receive}, and calls {@link #tick} when
@@ -24,25 +23,27 @@ import com.sun.jna.ptr.IntByReference;
  * <p>
  * Not thread-safe: one thread at a time. One object serves one link; {@link #close()} it when done.
  */
-public final class LogAndStreamProtocolCore implements AutoCloseable {
+public final class LogAndStreamProtocol implements AutoCloseable {
 
 	public enum State {
-		DISCONNECTED, CONNECTING, READY, STARTING, STREAMING, STOPPING, FAILED
+		DISCONNECTED, CONNECTING, READY, STARTING, STREAMING, STOPPING, FAILED,
+		/** The data-rate test is running ({@link LogAndStreamProtocol#startDataRateTest}). */
+		TESTING
 	}
 
 	private static final State[] STATES = State.values();
 
-	private final NativeCore mLib = NativeCore.Holder.LIB;
+	private final NativeLibrary mLib = NativeLibrary.Holder.LIB;
 	private Pointer mProtocol;
-	private List<CoreChannel> mChannels = Collections.emptyList();
+	private List<Channel> mChannels = Collections.emptyList();
 
-	public LogAndStreamProtocolCore() {
+	public LogAndStreamProtocol() {
 		mProtocol = mLib.shimmer_protocol_new();
 	}
 
 	/** The core library's version, e.g. "0.1.0". */
 	public static String coreVersion() {
-		return NativeCore.Holder.LIB.shimmer_version();
+		return NativeLibrary.Holder.LIB.shimmer_version();
 	}
 
 	/** Milliseconds on a clock that never jumps, for the {@code monotonicMs} arguments. */
@@ -53,35 +54,48 @@ public final class LogAndStreamProtocolCore implements AutoCloseable {
 	// --- Calls from the host ---------------------------------------------------------------------
 
 	/** Call once the link is open. The handshake starts from {@link #tick} once the link is quiet. */
-	public CoreOutput connect(long monotonicMs, long wallMs) {
+	public Output connect(long monotonicMs, long wallMs) {
 		check(mLib.shimmer_protocol_connect(protocol(), monotonicMs, wallMs));
 		return drain();
 	}
 
 	/** Bytes received from the device, in the order they arrived. */
-	public CoreOutput receive(byte[] bytes, long monotonicMs, long wallMs) {
+	public Output receive(byte[] bytes, long monotonicMs, long wallMs) {
 		check(mLib.shimmer_protocol_receive(protocol(), bytes, bytes.length, monotonicMs, wallMs));
 		return drain();
 	}
 
 	/** Starts the handshake once the link is quiet, and fires a command timeout if one is due. */
-	public CoreOutput tick(long monotonicMs, long wallMs) {
+	public Output tick(long monotonicMs, long wallMs) {
 		check(mLib.shimmer_protocol_tick(protocol(), monotonicMs, wallMs));
 		return drain();
 	}
 
-	public CoreOutput startStreaming(long monotonicMs, long wallMs) {
+	public Output startStreaming(long monotonicMs, long wallMs) {
 		check(mLib.shimmer_protocol_start_streaming(protocol(), monotonicMs, wallMs));
 		return drain();
 	}
 
-	public CoreOutput stopStreaming(long monotonicMs, long wallMs) {
+	public Output stopStreaming(long monotonicMs, long wallMs) {
 		check(mLib.shimmer_protocol_stop_streaming(protocol(), monotonicMs, wallMs));
 		return drain();
 	}
 
+	/**
+	 * Runs the firmware's data-rate test for {@code durationMs}, from {@link State#READY}: the device
+	 * sends test packets as fast as the link carries them, and the core counts what arrives, to
+	 * measure the link itself. The state is {@link State#TESTING} meanwhile.
+	 * {@link Event.Type#DATA_RATE_PROGRESS} events come every 250 ms, then exactly one
+	 * {@link Event.Type#DATA_RATE_RESULT}, and the state is READY again. The device refuses the
+	 * test while it is logging to its SD card: a result that is not complete.
+	 */
+	public Output startDataRateTest(int durationMs, long monotonicMs, long wallMs) {
+		check(mLib.shimmer_protocol_start_data_rate_test(protocol(), durationMs, monotonicMs, wallMs));
+		return drain();
+	}
+
 	/** The host lost the link. The protocol then stays {@link State#DISCONNECTED}. */
-	public CoreOutput linkLost(String reason, long monotonicMs, long wallMs) {
+	public Output linkLost(String reason, long monotonicMs, long wallMs) {
 		check(mLib.shimmer_protocol_link_lost(protocol(), reason, monotonicMs, wallMs));
 		return drain();
 	}
@@ -109,17 +123,17 @@ public final class LogAndStreamProtocolCore implements AutoCloseable {
 	}
 
 	/**
-	 * The columns of every sample, in the order of {@link CoreEvent#values}; known from the
+	 * The columns of every sample, in the order of {@link Event#values}; known from the
 	 * INITIALISED event on, and fixed from then on. Empty before.
 	 */
-	public List<CoreChannel> getChannels() {
+	public List<Channel> getChannels() {
 		return mChannels;
 	}
 
-	/** Where a channel is in {@link CoreEvent#values}, or -1. */
-	public int channelIndex(String name, CoreChannel.Format format) {
+	/** Where a channel is in {@link Event#values}, or -1. */
+	public int channelIndex(String name, Channel.Format format) {
 		for (int i = 0; i < mChannels.size(); i++) {
-			CoreChannel c = mChannels.get(i);
+			Channel c = mChannels.get(i);
 			if (c.name.equals(name) && c.format == format) {
 				return i;
 			}
@@ -140,13 +154,13 @@ public final class LogAndStreamProtocolCore implements AutoCloseable {
 
 	private Pointer protocol() {
 		if (mProtocol == null) {
-			throw new IllegalStateException("this LogAndStreamProtocolCore is closed");
+			throw new IllegalStateException("this LogAndStreamProtocol is closed");
 		}
 		return mProtocol;
 	}
 
 	private static void check(int code) {
-		if (code == NativeCore.ERROR_INTERNAL) {
+		if (code == NativeLibrary.ERROR_INTERNAL) {
 			throw new IllegalStateException("the protocol core failed internally; this protocol can no longer be used");
 		}
 		if (code < 0) {
@@ -155,50 +169,56 @@ public final class LogAndStreamProtocolCore implements AutoCloseable {
 	}
 
 	/** Everything the last call produced: every write, then every event. */
-	private CoreOutput drain() {
+	private Output drain() {
 		Pointer p = protocol();
 		IntByReference len = new IntByReference();
 		List<byte[]> writes = new ArrayList<byte[]>();
 		for (Pointer w = mLib.shimmer_protocol_next_write(p, len); w != null; w = mLib.shimmer_protocol_next_write(p, len)) {
 			writes.add(w.getByteArray(0, len.getValue()));
 		}
-		List<CoreEvent> events = new ArrayList<CoreEvent>();
-		for (int kind = mLib.shimmer_protocol_next_event(p); kind != NativeCore.EVENT_NONE; kind = mLib.shimmer_protocol_next_event(p)) {
+		List<Event> events = new ArrayList<Event>();
+		for (int kind = mLib.shimmer_protocol_next_event(p); kind != NativeLibrary.EVENT_NONE; kind = mLib.shimmer_protocol_next_event(p)) {
 			events.add(event(p, kind, len));
 		}
-		return new CoreOutput(writes, events);
+		return new Output(writes, events);
 	}
 
-	private CoreEvent event(Pointer p, int kind, IntByReference len) {
+	private Event event(Pointer p, int kind, IntByReference len) {
 		switch (kind) {
-		case NativeCore.EVENT_STATE_CHANGED:
-			return new CoreEvent(CoreEvent.Type.STATE_CHANGED, STATES[mLib.shimmer_protocol_event_state(p)], null, null, null);
-		case NativeCore.EVENT_INITIALISED:
+		case NativeLibrary.EVENT_STATE_CHANGED:
+			return new Event(Event.Type.STATE_CHANGED, STATES[mLib.shimmer_protocol_event_state(p)], null, null, null);
+		case NativeLibrary.EVENT_INITIALISED:
 			mChannels = readChannels(p);
-			return new CoreEvent(CoreEvent.Type.INITIALISED, null, text(mLib.shimmer_protocol_event_text(p)), null, null);
-		case NativeCore.EVENT_SAMPLE:
+			return new Event(Event.Type.INITIALISED, null, text(mLib.shimmer_protocol_event_text(p)), null, null);
+		case NativeLibrary.EVENT_SAMPLE:
 			Pointer values = mLib.shimmer_protocol_event_values(p, len);
 			double[] v = values.getDoubleArray(0, len.getValue());
 			Pointer packet = mLib.shimmer_protocol_event_packet(p, len);
-			return new CoreEvent(CoreEvent.Type.SAMPLE, null, null, v, packet.getByteArray(0, len.getValue()));
-		case NativeCore.EVENT_ERROR:
-			return new CoreEvent(CoreEvent.Type.ERROR, null, text(mLib.shimmer_protocol_event_text(p)), null, null);
-		case NativeCore.EVENT_DISCARDED:
-			return new CoreEvent(CoreEvent.Type.DISCARDED, null, text(mLib.shimmer_protocol_event_text(p)), null, null);
-		case NativeCore.EVENT_LINK_LOST:
-			return new CoreEvent(CoreEvent.Type.LINK_LOST, null, text(mLib.shimmer_protocol_event_text(p)), null, null);
+			return new Event(Event.Type.SAMPLE, null, null, v, packet.getByteArray(0, len.getValue()));
+		case NativeLibrary.EVENT_ERROR:
+			return new Event(Event.Type.ERROR, null, text(mLib.shimmer_protocol_event_text(p)), null, null);
+		case NativeLibrary.EVENT_DISCARDED:
+			return new Event(Event.Type.DISCARDED, null, text(mLib.shimmer_protocol_event_text(p)), null, null);
+		case NativeLibrary.EVENT_LINK_LOST:
+			return new Event(Event.Type.LINK_LOST, null, text(mLib.shimmer_protocol_event_text(p)), null, null);
+		case NativeLibrary.EVENT_DATA_RATE_PROGRESS:
+		case NativeLibrary.EVENT_DATA_RATE_RESULT:
+			double[] figures = mLib.shimmer_protocol_event_values(p, len).getDoubleArray(0, len.getValue());
+			boolean result = kind == NativeLibrary.EVENT_DATA_RATE_RESULT;
+			return new Event(result ? Event.Type.DATA_RATE_RESULT : Event.Type.DATA_RATE_PROGRESS, null,
+					result ? text(mLib.shimmer_protocol_event_text(p)) : null, figures, null, new DataRate(figures));
 		default:
 			throw new IllegalStateException("unknown event kind " + kind + " from the protocol core");
 		}
 	}
 
-	private List<CoreChannel> readChannels(Pointer p) {
+	private List<Channel> readChannels(Pointer p) {
 		int count = mLib.shimmer_protocol_channel_count(p);
-		List<CoreChannel> channels = new ArrayList<CoreChannel>(count);
+		List<Channel> channels = new ArrayList<Channel>(count);
 		for (int i = 0; i < count; i++) {
-			CoreChannel.Format format = mLib.shimmer_protocol_channel_format(p, i) == 0 ? CoreChannel.Format.CALIBRATED
-					: CoreChannel.Format.RAW;
-			channels.add(new CoreChannel(text(mLib.shimmer_protocol_channel_name(p, i)), format,
+			Channel.Format format = mLib.shimmer_protocol_channel_format(p, i) == 0 ? Channel.Format.CALIBRATED
+					: Channel.Format.RAW;
+			channels.add(new Channel(text(mLib.shimmer_protocol_channel_name(p, i)), format,
 					text(mLib.shimmer_protocol_channel_units(p, i))));
 		}
 		return Collections.unmodifiableList(channels);

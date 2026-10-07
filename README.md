@@ -1,7 +1,7 @@
 # shimmer-protocol-core
 
 One implementation of the Shimmer LogAndStream protocol and the device model behind it, for every
-platform and language, instead of a hand port per API. It covers Shimmer3 (LogAndStream v1.1.3
+platform and language, instead of a hand port per API. It covers Shimmer3 (LogAndStream v1.01.003
 onwards) and Shimmer3R. The core has no I/O, no threads, no clock and no dependencies, so the same
 code builds for Windows, macOS, Linux, Android, iOS and WebAssembly. Each platform supplies only its
 transport (its BLE or serial stack) and its clocks; each language binds one C interface.
@@ -12,8 +12,13 @@ is the reference: the core's tests require its results to the last bit (DEV-1134
 ## Design
 
 - **I/O-free state machine.** The host calls `connect`, `receive` (with every chunk of bytes),
-  `tick` (when `next_deadline` is due), and `start`/`stop_streaming`; each call returns the bytes to
-  write and the events to deliver. Nothing blocks or calls back into the host.
+  `tick` (when `next_deadline` is due), `start`/`stop_streaming` and `start_data_rate_test`; each
+  call returns the bytes to write and the events to deliver. Nothing blocks or calls back into the
+  host.
+- **One protocol, as the firmware has it.** Streaming and the data-rate test are modes of the one
+  LogAndStream session, as they are in the firmware's command handler (`log-and-stream-common`,
+  `Comms/shimmer_bt_uart.c`): the opcodes are listed together in `protocol.rs`, and only the way
+  each mode's bytes are cut into packets lives apart, in `framing.rs`.
 - **Two clocks.** Every call takes a monotonic time, which the timeouts use, and the wall-clock
   time, which sets the device's clock and stamps each sample, so that a change to the PC's clock
   cannot fire or stall a timeout.
@@ -30,9 +35,9 @@ is the reference: the core's tests require its results to the last bit (DEV-1134
 
 | Path | What it is |
 |---|---|
-| `src/protocol.rs` | The state machine: handshake, commands, timeouts, a device left streaming, link loss |
+| `src/protocol.rs` | The state machine: handshake, commands, timeouts, a device left streaming, link loss, the data-rate test |
 | `src/model.rs`, `src/calibration.rs` | The device: identity and firmware rules, configuration, packet layout, calibration, decoding |
-| `src/framing.rs`, `src/crc.rs` | The data stream: packets, checksums, resynchronising after corruption |
+| `src/framing.rs`, `src/crc.rs` | The streams: data packets and the data-rate test's packets, checksums, resynchronising after corruption |
 | `src/ffi.rs`, `include/shimmer_protocol.h` | The C ABI |
 | `tests/` | Against the Java driver's output (`tests/data/`), and writing the traces |
 | `conformance/` | The traces, their format, and the WebAssembly interpreter |
@@ -63,7 +68,15 @@ battery fit, and the LSM303DLHC quirk (the driver decodes that mag with its rang
 whatever range is configured, because `SensorLSM303DLHC.setLSM303MagRange` updates the wide-range
 accel's calibration in use instead).
 
-Bindings, each replaying all 21 traces identically:
+**The data-rate test** (SET_DATA_RATE_TEST, the firmware's throughput test): from READY, the
+device sends counter packets as fast as the link carries them for a given time, and the core
+reports the rate (KiB/s, as shimmer-capture-web does), the packets missing by their counters, and
+the bytes not in a whole packet, then hands the link back READY. Its rules, above all finding the
+stop's ACK in a stream that the stop cuts mid-packet, are shimmer-web-sdk's
+`Shimmer3RClient.runDataRateTest`, which were worked out on the bench; the cases that decide them
+are traces.
+
+Bindings, each replaying all 28 traces identically:
 
 | Binding | Where it runs in CI |
 |---|---|
@@ -80,6 +93,11 @@ binding (`bindings/python/examples/stream_ble.py`, over bleak): Shimmer3R-2F31 (
 handshake 750 ms) and Shimmer3-3E36 (about 520, 900 ms). At rest the Shimmer3R reads 9.64-9.67
 m/s^2 and the Shimmer3 11.25-11.28: both units hold only nominal calibration, and the Java driver
 reads the same.
+
+The data-rate test, live on Windows over `shimmerble`, 5 s each, none missing:
+Shimmer3R-2F31 88.4 KiB/s (MTU 517); Shimmer3-3E36 3.06 KiB/s (MTU 160), where about 1.2 KB was
+still arriving 350 ms after the stop. Run it with `cargo run --release -- <name> 5 --rate-test` in
+`tools/live`.
 
 ## Build and test
 
@@ -106,9 +124,7 @@ When the core's behaviour changes on purpose, regenerate the traces with
 
 ## Next
 
-1. Use the Java binding from the Java driver's side: run it on a real device through the Java BLE
-   transport, beside the Java `LogAndStreamProtocol`.
-2. More bindings on the same ABI: C# (P/Invoke), Android (the Java binding, with a library per
+1. More bindings on the same ABI: C# (P/Invoke), Android (the Java binding, with a library per
    ABI), Swift; and publishing the packages (the jar, the wheels).
-3. Decode the remaining channels (wide-range accel, ADCs, GSR, ExG, pressure), each checked against
-   a Java export; then configuration writes.
+2. Decode the remaining channels (wide-range accel, ADCs, GSR, ExG, pressure), each checked against
+   an export from the Java driver (see `tests/data/README.md`); then configuration writes.

@@ -10,52 +10,9 @@ use std::collections::BinaryHeap;
 
 use common::*;
 use shimmer_protocol::model::{Format, Sample};
-use shimmer_protocol::protocol::{Event, Output, State, SET_RWC_COMMAND};
+use shimmer_protocol::protocol::{Event, Output, State};
 
 const START_MS: u64 = 1790960000000; // the Java replay's origin
-
-/// Answers each write with the RX entries recorded after the same command.
-struct SessionResponder {
-    entries: Vec<Entry>,
-    cursor: usize,
-    unanswered: Vec<Vec<u8>>,
-}
-
-impl SessionResponder {
-    fn same_command(recorded: &[u8], written: &[u8]) -> bool {
-        // The clock in SET_RWC always differs.
-        !recorded.is_empty()
-            && !written.is_empty()
-            && recorded[0] == written[0]
-            && (written[0] == SET_RWC_COMMAND || recorded == written)
-    }
-
-    fn answer_at(&self, tx: usize) -> (u64, Vec<Entry>) {
-        let rx = self.entries[tx + 1..]
-            .iter()
-            .take_while(|e| !e.tx)
-            .cloned()
-            .collect();
-        (self.entries[tx].time_ms, rx)
-    }
-
-    fn answer(&mut self, written: &[u8]) -> Option<(u64, Vec<Entry>)> {
-        if let Some(next) = (self.cursor..self.entries.len()).find(|&i| self.entries[i].tx) {
-            if Self::same_command(&self.entries[next].data, written) {
-                let answer = self.answer_at(next);
-                self.cursor = next + 1 + answer.1.len();
-                return Some(answer);
-            }
-        }
-        if let Some(i) = (0..self.entries.len())
-            .find(|&i| self.entries[i].tx && Self::same_command(&self.entries[i].data, written))
-        {
-            return Some(self.answer_at(i));
-        }
-        self.unanswered.push(written.to_vec());
-        None
-    }
-}
 
 struct Replay {
     responder: SessionResponder,
@@ -73,11 +30,7 @@ impl Replay {
     fn run(entries: Vec<Entry>, trace: Option<&str>) -> (Replay, Traced) {
         let mut p = trace.map_or_else(Traced::untraced, Traced::new);
         let mut r = Replay {
-            responder: SessionResponder {
-                entries,
-                cursor: 0,
-                unanswered: Vec::new(),
-            },
+            responder: SessionResponder::new(entries),
             now: START_MS,
             order: 0,
             pending: BinaryHeap::new(),
@@ -179,7 +132,7 @@ fn shimmer3r_handshake_completes_and_streams_the_same_samples_as_java() {
         "shimmer3r_session",
         SHIMMER3R_REFERENCE,
         493,
-        "Shimmer3R LogAndStream v1.1.16, 51.2 Hz, packet size 23",
+        "Shimmer3R GSR+ (SR48-8-1), LogAndStream v1.01.016, 51.2 Hz, packet size 23",
     );
 }
 
@@ -190,7 +143,7 @@ fn shimmer3_handshake_completes_and_streams_the_same_samples_as_java() {
         "shimmer3_session",
         SHIMMER3_REFERENCE,
         414,
-        "Shimmer3 LogAndStream v1.1.3, 51.2 Hz, packet size 23",
+        "Shimmer3 GSR+ (SR48-4-2), LogAndStream v1.01.003, 51.2 Hz, packet size 23",
     );
 }
 

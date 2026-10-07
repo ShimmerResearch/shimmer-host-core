@@ -1,4 +1,4 @@
-package com.shimmerresearch.protocolcore;
+package com.shimmerresearch.logandstream;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
@@ -21,11 +21,10 @@ import org.junit.After;
 import org.junit.Test;
 
 /**
- * {@link CoreHost} with real threads and clocks, over a transport that answers from the recorded
- * Shimmer3R session (its conformance trace): what a new radio gets for free. A port of the Java
- * driver's API_00029_ProtocolHostTest.
+ * {@link LogAndStreamHost} with real threads and clocks, over a transport that answers from the recorded
+ * Shimmer3R session (its conformance trace): what a new radio gets for free.
  */
-public class CoreHostTest {
+public class LogAndStreamHostTest {
 
 	private static final long WAIT_MS = 10000;
 	private static final File TRACE = new File(System.getProperty("shimmer.traces", "../../conformance/traces"),
@@ -43,12 +42,12 @@ public class CoreHostTest {
 	}
 
 	/** Answers each write with the RX entries recorded after the same write, on a radio thread. */
-	private static final class RecordedDevice implements CoreHost.Transport {
+	private static final class RecordedDevice implements LogAndStreamHost.Transport {
 		final List<Entry> entries = new ArrayList<Entry>();
 		final List<String> writeThreads = Collections.synchronizedList(new ArrayList<String>());
 		final List<String> unanswered = Collections.synchronizedList(new ArrayList<String>());
 		final ExecutorService radio = Executors.newSingleThreadExecutor();
-		volatile CoreHost host;
+		volatile LogAndStreamHost host;
 		int cursor = 0;
 
 		RecordedDevice(List<String> trace) {
@@ -90,20 +89,48 @@ public class CoreHostTest {
 		}
 	}
 
-	private static final class Recorder implements CoreHost.Listener {
-		final List<CoreEvent> events = Collections.synchronizedList(new ArrayList<CoreEvent>());
+	/**
+	 * The recorded device, which also runs the data-rate test: it answers the start with its ACK and
+	 * 200 test packets, and the stop with its ACK (the session has one checksum byte, so 0xFF 0xF4).
+	 */
+	private static final class RateTestDevice implements LogAndStreamHost.Transport {
+		final RecordedDevice recorded;
+
+		RateTestDevice(RecordedDevice recorded) {
+			this.recorded = recorded;
+		}
+
+		@Override
+		public void write(byte[] bytes) {
+			if (bytes[0] != (byte) 0xA4) {
+				recorded.write(bytes);
+				return;
+			}
+			byte[] reply = new byte[bytes[1] == 1 ? 2 + 5 * 200 : 2];
+			reply[0] = (byte) 0xFF;
+			reply[1] = (byte) 0xF4;
+			for (int i = 0; 2 + 5 * i < reply.length; i++) {
+				reply[2 + 5 * i] = (byte) 0xA5;
+				reply[3 + 5 * i] = (byte) i; // counters 0 to 199: only the low byte is not 0
+			}
+			recorded.radio.execute(() -> recorded.host.onBytes(reply));
+		}
+	}
+
+	private static final class Recorder implements LogAndStreamHost.Listener {
+		final List<Event> events = Collections.synchronizedList(new ArrayList<Event>());
 		final List<String> threads = Collections.synchronizedList(new ArrayList<String>());
 
 		@Override
-		public void onEvent(CoreEvent event) {
+		public void onEvent(Event event) {
 			threads.add(Thread.currentThread().getName());
 			events.add(event);
 		}
 
-		List<CoreEvent> ofType(CoreEvent.Type type) {
-			List<CoreEvent> found = new ArrayList<CoreEvent>();
+		List<Event> ofType(Event.Type type) {
+			List<Event> found = new ArrayList<Event>();
 			synchronized (events) {
-				for (CoreEvent e : events) {
+				for (Event e : events) {
 					if (e.type == type) {
 						found.add(e);
 					}
@@ -114,11 +141,11 @@ public class CoreHostTest {
 	}
 
 	private RecordedDevice mDevice;
-	private CoreHost mHost;
+	private LogAndStreamHost mHost;
 
-	private CoreHost start(CoreHost.Listener listener) throws IOException {
+	private LogAndStreamHost start(LogAndStreamHost.Listener listener) throws IOException {
 		mDevice = new RecordedDevice(Files.readAllLines(TRACE.toPath(), StandardCharsets.UTF_8));
-		mHost = new CoreHost(mDevice, listener);
+		mHost = new LogAndStreamHost(mDevice, listener);
 		mDevice.host = mHost;
 		mHost.connect();
 		return mHost;
@@ -145,22 +172,22 @@ public class CoreHostTest {
 			}
 		}
 		Recorder recorder = new Recorder();
-		CoreHost host = start(recorder);
+		LogAndStreamHost host = start(recorder);
 
-		waitUntil(() -> !recorder.ofType(CoreEvent.Type.INITIALISED).isEmpty());
-		assertEquals(LogAndStreamProtocolCore.State.READY, host.getState());
+		waitUntil(() -> !recorder.ofType(Event.Type.INITIALISED).isEmpty());
+		assertEquals(LogAndStreamProtocol.State.READY, host.getState());
 		assertEquals(51.2, host.getSamplingRate(), 1e-9);
 		host.startStreaming();
-		waitUntil(() -> recorder.ofType(CoreEvent.Type.SAMPLE).size() >= expected.size());
+		waitUntil(() -> recorder.ofType(Event.Type.SAMPLE).size() >= expected.size());
 
-		assertEquals(Collections.emptyList(), recorder.ofType(CoreEvent.Type.ERROR));
-		assertEquals(LogAndStreamProtocolCore.State.STREAMING, host.getState());
+		assertEquals(Collections.emptyList(), recorder.ofType(Event.Type.ERROR));
+		assertEquals(LogAndStreamProtocol.State.STREAMING, host.getState());
 		assertEquals(Collections.emptyList(), mDevice.unanswered);
-		List<CoreEvent> samples = recorder.ofType(CoreEvent.Type.SAMPLE);
+		List<Event> samples = recorder.ofType(Event.Type.SAMPLE);
 		assertEquals(expected.size(), samples.size());
-		List<CoreChannel> channels = host.getChannels();
+		List<Channel> channels = host.getChannels();
 		for (int i = 0; i < expected.size(); i++) {
-			CoreEvent sample = samples.get(i);
+			Event sample = samples.get(i);
 			assertEquals("sample " + i + " packet", expected.get(i)[0], TraceReplayTest.hex(sample.packet));
 			String[] bits = expected.get(i)[1].split(" ");
 			for (int c = 0; c < channels.size(); c++) {
@@ -172,51 +199,73 @@ public class CoreHostTest {
 			}
 		}
 		// One thread talks to the device and another delivers events.
-		assertEquals(Collections.singleton("CoreHost-protocol"), new HashSet<String>(mDevice.writeThreads));
-		assertEquals(Collections.singleton("CoreHost-events"), new HashSet<String>(recorder.threads));
+		assertEquals(Collections.singleton("LogAndStreamHost-protocol"), new HashSet<String>(mDevice.writeThreads));
+		assertEquals(Collections.singleton("LogAndStreamHost-events"), new HashSet<String>(recorder.threads));
+	}
+
+	@Test
+	public void theHostRunsADataRateTestOnItsOwnClockAndHandsTheLinkBack() throws Exception {
+		mDevice = new RecordedDevice(Files.readAllLines(TRACE.toPath(), StandardCharsets.UTF_8));
+		Recorder recorder = new Recorder();
+		mHost = new LogAndStreamHost(new RateTestDevice(mDevice), recorder);
+		mDevice.host = mHost;
+		mHost.connect();
+		waitUntil(() -> !recorder.ofType(Event.Type.INITIALISED).isEmpty());
+
+		mHost.startDataRateTest(300);
+		waitUntil(() -> !recorder.ofType(Event.Type.DATA_RATE_RESULT).isEmpty());
+
+		Event result = recorder.ofType(Event.Type.DATA_RATE_RESULT).get(0);
+		assertTrue(result.message, result.dataRate.complete);
+		assertEquals(1000, result.dataRate.bytes);
+		assertEquals(200, result.dataRate.packets);
+		assertEquals(0, result.dataRate.missingPackets);
+		assertTrue("measured for the test's duration", result.dataRate.elapsedMs >= 300);
+		waitUntil(() -> mHost.getState() == LogAndStreamProtocol.State.READY);
+		assertEquals(Collections.emptyList(), mDevice.unanswered);
 	}
 
 	@Test
 	public void aLostLinkIsDeliveredAndEndsTheSession() throws Exception {
 		Recorder recorder = new Recorder();
-		CoreHost host = start(recorder);
-		waitUntil(() -> !recorder.ofType(CoreEvent.Type.INITIALISED).isEmpty());
+		LogAndStreamHost host = start(recorder);
+		waitUntil(() -> !recorder.ofType(Event.Type.INITIALISED).isEmpty());
 		int writesBefore = mDevice.writeThreads.size();
 
 		host.onLinkLost("device switched off");
-		waitUntil(() -> host.getState() == LogAndStreamProtocolCore.State.DISCONNECTED
-				&& !recorder.ofType(CoreEvent.Type.LINK_LOST).isEmpty());
+		waitUntil(() -> host.getState() == LogAndStreamProtocol.State.DISCONNECTED
+				&& !recorder.ofType(Event.Type.LINK_LOST).isEmpty());
 		host.startStreaming();
 		Thread.sleep(200);
 
-		assertEquals("device switched off", recorder.ofType(CoreEvent.Type.LINK_LOST).get(0).message);
-		CoreEvent secondLast = recorder.events.get(recorder.events.size() - 2);
-		CoreEvent last = recorder.events.get(recorder.events.size() - 1);
-		assertEquals(CoreEvent.Type.LINK_LOST, secondLast.type);
-		assertEquals(LogAndStreamProtocolCore.State.DISCONNECTED, last.state);
+		assertEquals("device switched off", recorder.ofType(Event.Type.LINK_LOST).get(0).message);
+		Event secondLast = recorder.events.get(recorder.events.size() - 2);
+		Event last = recorder.events.get(recorder.events.size() - 1);
+		assertEquals(Event.Type.LINK_LOST, secondLast.type);
+		assertEquals(LogAndStreamProtocol.State.DISCONNECTED, last.state);
 		assertEquals("nothing is written after the link is lost", writesBefore, mDevice.writeThreads.size());
 	}
 
 	@Test
 	public void aListenerThatThrowsDoesNotStopLaterEvents() throws Exception {
 		Recorder recorder = new Recorder();
-		CoreHost host = start(event -> {
+		LogAndStreamHost host = start(event -> {
 			recorder.onEvent(event);
-			if (event.type == CoreEvent.Type.STATE_CHANGED) {
+			if (event.type == Event.Type.STATE_CHANGED) {
 				throw new IllegalStateException("thrown on purpose by the test listener");
 			}
 		});
 
-		waitUntil(() -> !recorder.ofType(CoreEvent.Type.INITIALISED).isEmpty());
+		waitUntil(() -> !recorder.ofType(Event.Type.INITIALISED).isEmpty());
 
-		assertEquals(LogAndStreamProtocolCore.State.READY, host.getState());
+		assertEquals(LogAndStreamProtocol.State.READY, host.getState());
 	}
 
 	@Test
 	public void aClosedHostIgnoresLaterCalls() throws Exception {
 		Recorder recorder = new Recorder();
-		CoreHost host = start(recorder);
-		waitUntil(() -> !recorder.ofType(CoreEvent.Type.INITIALISED).isEmpty());
+		LogAndStreamHost host = start(recorder);
+		waitUntil(() -> !recorder.ofType(Event.Type.INITIALISED).isEmpty());
 
 		host.close();
 		host.close(); // a second close does nothing
@@ -224,8 +273,8 @@ public class CoreHostTest {
 		host.startStreaming();
 		Thread.sleep(100);
 
-		assertTrue(recorder.ofType(CoreEvent.Type.ERROR).isEmpty());
-		assertArrayEquals(new Object[0], recorder.ofType(CoreEvent.Type.SAMPLE).toArray());
+		assertTrue(recorder.ofType(Event.Type.ERROR).isEmpty());
+		assertArrayEquals(new Object[0], recorder.ofType(Event.Type.SAMPLE).toArray());
 	}
 
 	private static void waitUntil(BooleanSupplier condition) throws InterruptedException {

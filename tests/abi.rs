@@ -7,7 +7,7 @@ mod common;
 use std::ffi::{CStr, CString};
 use std::fs;
 
-use common::{hex, TRACE_HEADER};
+use common::{bits, hex, TRACE_HEADER};
 use shimmer_protocol::ffi::*;
 
 fn unhex(text: &str) -> Vec<u8> {
@@ -22,7 +22,7 @@ fn text(ptr: *const std::ffi::c_char) -> String {
     unsafe { CStr::from_ptr(ptr) }.to_str().unwrap().to_string()
 }
 
-const STATES: [&str; 7] = [
+const STATES: [&str; 8] = [
     "DISCONNECTED",
     "CONNECTING",
     "READY",
@@ -30,7 +30,14 @@ const STATES: [&str; 7] = [
     "STREAMING",
     "STOPPING",
     "FAILED",
+    "TESTING",
 ];
+
+unsafe fn values(p: *mut ShimmerProtocol) -> Vec<f64> {
+    let mut count = 0;
+    let values = shimmer_protocol_event_values(p, &mut count);
+    std::slice::from_raw_parts(values, count as usize).to_vec()
+}
 
 /// Everything one call produced, in the trace's form: writes, events, the next deadline.
 fn drain(p: *mut ShimmerProtocol) -> Vec<String> {
@@ -68,15 +75,21 @@ fn drain(p: *mut ShimmerProtocol) -> Vec<String> {
                     }
                 }
                 SHIMMER_EVENT_SAMPLE => {
-                    let (mut count, mut len) = (0, 0);
-                    let values = shimmer_protocol_event_values(p, &mut count);
+                    let mut len = 0;
+                    let sample = bits(&values(p));
                     let packet = shimmer_protocol_event_packet(p, &mut len);
-                    let values: Vec<String> = std::slice::from_raw_parts(values, count as usize)
-                        .iter()
-                        .map(|v| format!("{:016x}", v.to_bits()))
-                        .collect();
                     let packet = hex(std::slice::from_raw_parts(packet, len as usize));
-                    lines.push(format!("event\tsample\t{}\t{}", packet, values.join(" ")));
+                    lines.push(format!("event\tsample\t{}\t{}", packet, sample));
+                }
+                SHIMMER_EVENT_DATA_RATE_PROGRESS => {
+                    lines.push(format!("event\trateprogress\t{}", bits(&values(p))));
+                }
+                SHIMMER_EVENT_DATA_RATE_RESULT => {
+                    lines.push(format!(
+                        "event\trateresult\t{}\t{}",
+                        bits(&values(p)),
+                        text(shimmer_protocol_event_text(p))
+                    ));
                 }
                 kind => {
                     let name = match kind {
@@ -122,6 +135,9 @@ fn replay(name: &str, trace: &str) {
                 "tick" => shimmer_protocol_tick(p, mono, wall),
                 "start" => shimmer_protocol_start_streaming(p, mono, wall),
                 "stop" => shimmer_protocol_stop_streaming(p, mono, wall),
+                "ratetest" => {
+                    shimmer_protocol_start_data_rate_test(p, call[4].parse().unwrap(), mono, wall)
+                }
                 "linklost" => {
                     let reason = CString::new(call[4]).unwrap();
                     shimmer_protocol_link_lost(p, reason.as_ptr(), mono, wall)
@@ -164,7 +180,7 @@ fn every_trace_replays_identically_through_the_c_abi() {
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_abi_version(), 1);
+    assert_eq!(shimmer_abi_version(), 2);
     assert_eq!(text(shimmer_version()), env!("CARGO_PKG_VERSION"));
 }
 

@@ -1,7 +1,7 @@
-package com.shimmerresearch.protocolcore;
+package com.shimmerresearch.logandstream;
 
-/** Something the protocol reports. The same events as the Java driver's ProtocolEvent. */
-public final class CoreEvent {
+/** Something the protocol reports. */
+public final class Event {
 
 	public enum Type {
 		/** The state changed; see {@link #state}. */
@@ -15,28 +15,44 @@ public final class CoreEvent {
 		/** Bytes were dropped, or something was ignored, for information; see {@link #message}. */
 		DISCARDED,
 		/** The host reported that the link to the device was lost; see {@link #message} for why. */
-		LINK_LOST
+		LINK_LOST,
+		/** The data-rate test so far, every 250 ms while it measures; see {@link #dataRate}. */
+		DATA_RATE_PROGRESS,
+		/**
+		 * How the data-rate test ended; every test ends with exactly one. See {@link #dataRate}, and
+		 * {@link #message} for the figures or why it ended early.
+		 */
+		DATA_RATE_RESULT
 	}
 
 	public final Type type;
 	/** STATE_CHANGED's new state; null for other events. */
-	public final LogAndStreamProtocolCore.State state;
-	/** The text of INITIALISED, ERROR, DISCARDED and LINK_LOST; null for others. */
+	public final LogAndStreamProtocol.State state;
+	/** The text of INITIALISED, ERROR, DISCARDED, LINK_LOST and DATA_RATE_RESULT; null for others. */
 	public final String message;
 	/**
 	 * A SAMPLE's values, one per channel in the order of
-	 * {@link LogAndStreamProtocolCore#getChannels()}; null for other events.
+	 * {@link LogAndStreamProtocol#getChannels()}; the data-rate events' seven figures, as the C
+	 * ABI gives them (see {@link #dataRate}); null for other events.
 	 */
 	public final double[] values;
 	/** A SAMPLE's data packet as received, without its header and checksum; null for others. */
 	public final byte[] packet;
+	/** DATA_RATE_PROGRESS's and DATA_RATE_RESULT's figures; null for others. */
+	public final DataRate dataRate;
 
-	CoreEvent(Type type, LogAndStreamProtocolCore.State state, String message, double[] values, byte[] packet) {
+	Event(Type type, LogAndStreamProtocol.State state, String message, double[] values, byte[] packet) {
+		this(type, state, message, values, packet, null);
+	}
+
+	Event(Type type, LogAndStreamProtocol.State state, String message, double[] values, byte[] packet,
+			DataRate dataRate) {
 		this.type = type;
 		this.state = state;
 		this.message = message;
 		this.values = values;
 		this.packet = packet;
+		this.dataRate = dataRate;
 	}
 
 	@Override
@@ -46,6 +62,8 @@ public final class CoreEvent {
 			return type + " " + state;
 		case SAMPLE:
 			return type + " (" + values.length + " values)";
+		case DATA_RATE_PROGRESS:
+			return type + " " + dataRate;
 		default:
 			return type + " " + message;
 		}

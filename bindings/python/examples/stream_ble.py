@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from bleak import BleakClient, BleakScanner
 from bleak.backends.device import BLEDevice
 
-from shimmer_protocol_core import EventType, Format, LogAndStreamProtocolCore, State, monotonic_ms
+from shimmer_protocol_core import EventType, Format, LogAndStreamProtocol, State, monotonic_ms
 
 
 @dataclass(frozen=True)
@@ -128,7 +128,7 @@ async def stream(target: str, seconds: float) -> bool:
                 if e.type in (EventType.ERROR, EventType.LINK_LOST):
                     failure = e.message
 
-    with LogAndStreamProtocolCore() as p:
+    with LogAndStreamProtocol() as p:
         await apply(p.connect())
         streaming_since = stop_sent = None
         while failure is None:
@@ -159,7 +159,7 @@ async def stream(target: str, seconds: float) -> bool:
     return ok
 
 
-def report(p: LogAndStreamProtocolCore, samples: list[tuple[float, ...]], seconds: float) -> None:
+def report(p: LogAndStreamProtocol, samples: list[tuple[float, ...]], seconds: float) -> None:
     if not samples:
         return
     ticks = [s[p.channel_index("Timestamp", Format.RAW)] for s in samples]

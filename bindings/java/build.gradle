@@ -74,5 +74,5 @@ tasks.register('checkJar', JavaExec) {
     description = 'Loads the core from the built jar alone and connects a protocol'
     dependsOn jar
     classpath = files(jar.archiveFile) + configurations.runtimeClasspath
-    mainClass = 'com.shimmerresearch.protocolcore.CoreInfo'
+    mainClass = 'com.shimmerresearch.logandstream.LibraryInfo'
 }

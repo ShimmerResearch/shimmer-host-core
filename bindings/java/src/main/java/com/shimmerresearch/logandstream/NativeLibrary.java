@@ -1,4 +1,4 @@
-package com.shimmerresearch.protocolcore;
+package com.shimmerresearch.logandstream;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -16,7 +16,7 @@ import com.sun.jna.ptr.IntByReference;
  * uint64_t is long; a protocol is an opaque Pointer. Strings from the core are read as UTF-8 from
  * the returned pointers; the one string passed in (link_lost's reason) is encoded as UTF-8 by JNA.
  */
-interface NativeCore extends Library {
+interface NativeLibrary extends Library {
 
 	String LIBRARY = "shimmer_protocol";
 
@@ -37,6 +37,8 @@ interface NativeCore extends Library {
 	int shimmer_protocol_start_streaming(Pointer protocol, long monotonicMs, long wallMs);
 
 	int shimmer_protocol_stop_streaming(Pointer protocol, long monotonicMs, long wallMs);
+
+	int shimmer_protocol_start_data_rate_test(Pointer protocol, int durationMs, long monotonicMs, long wallMs);
 
 	int shimmer_protocol_link_lost(Pointer protocol, String reason, long monotonicMs, long wallMs);
 
@@ -66,7 +68,7 @@ interface NativeCore extends Library {
 
 	Pointer shimmer_protocol_event_packet(Pointer protocol, IntByReference len);
 
-	int ABI_VERSION = 1;
+	int ABI_VERSION = 2;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;
@@ -79,6 +81,8 @@ interface NativeCore extends Library {
 	int EVENT_ERROR = 4;
 	int EVENT_DISCARDED = 5;
 	int EVENT_LINK_LOST = 6;
+	int EVENT_DATA_RATE_PROGRESS = 7;
+	int EVENT_DATA_RATE_RESULT = 8;
 
 	/**
 	 * The library, loaded once. Looked for, in order: where SHIMMER_PROTOCOL_LIBRARY says (the file,
@@ -91,10 +95,10 @@ interface NativeCore extends Library {
 		private static final Map<String, Object> OPTIONS = Collections.<String, Object>singletonMap(
 				Library.OPTION_STRING_ENCODING, "UTF-8");
 
-		static final NativeCore LIB = load();
+		static final NativeLibrary LIB = load();
 
-		private static NativeCore load() {
-			NativeCore lib = null;
+		private static NativeLibrary load() {
+			NativeLibrary lib = null;
 			List<String> tried = new ArrayList<String>();
 			String override = System.getenv("SHIMMER_PROTOCOL_LIBRARY");
 			if (override != null && !override.isEmpty()) {
@@ -102,7 +106,7 @@ interface NativeCore extends Library {
 				lib = loadFrom(f.isDirectory() ? new File(f, fileName()) : f, tried);
 			} else {
 				try {
-					lib = Native.load(LIBRARY, NativeCore.class, OPTIONS);
+					lib = Native.load(LIBRARY, NativeLibrary.class, OPTIONS);
 				} catch (UnsatisfiedLinkError e) {
 					tried.add("jna.library.path and this jar (" + e.getMessage() + ")");
 					File checkout = checkoutBuild();
@@ -125,13 +129,13 @@ interface NativeCore extends Library {
 			return lib;
 		}
 
-		private static NativeCore loadFrom(File file, List<String> tried) {
+		private static NativeLibrary loadFrom(File file, List<String> tried) {
 			if (!file.isFile()) {
 				tried.add(file + " (no such file)");
 				return null;
 			}
 			try {
-				return Native.load(file.getAbsolutePath(), NativeCore.class, OPTIONS);
+				return Native.load(file.getAbsolutePath(), NativeLibrary.class, OPTIONS);
 			} catch (UnsatisfiedLinkError e) {
 				tried.add(file + " (" + e.getMessage() + ")");
 				return null;
@@ -149,7 +153,7 @@ interface NativeCore extends Library {
 		 */
 		private static File checkoutBuild() {
 			try {
-				File dir = new File(NativeCore.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+				File dir = new File(NativeLibrary.class.getProtectionDomain().getCodeSource().getLocation().toURI());
 				for (int up = 0; dir != null && dir.isDirectory() && up < 8; up++, dir = dir.getParentFile()) {
 					File candidate = new File(dir, "target" + File.separator + "release" + File.separator + fileName());
 					if (candidate.isFile()) {

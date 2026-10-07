@@ -22,8 +22,8 @@ use std::ptr;
 use crate::model::Format;
 use crate::protocol::{Event, LogAndStreamProtocol, Output, State, Time};
 
-/// Raised whenever the interface changes in a way a binding would notice.
-pub const ABI_VERSION: u32 = 1;
+/// Raised whenever the interface changes in a way a binding would notice. 2: the data-rate test.
+pub const ABI_VERSION: u32 = 2;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null protocol or pointer.
@@ -38,6 +38,8 @@ pub const SHIMMER_EVENT_SAMPLE: i32 = 3;
 pub const SHIMMER_EVENT_ERROR: i32 = 4;
 pub const SHIMMER_EVENT_DISCARDED: i32 = 5;
 pub const SHIMMER_EVENT_LINK_LOST: i32 = 6;
+pub const SHIMMER_EVENT_DATA_RATE_PROGRESS: i32 = 7;
+pub const SHIMMER_EVENT_DATA_RATE_RESULT: i32 = 8;
 
 /// One link's protocol, and what it has produced but the host has not yet drained.
 pub struct ShimmerProtocol {
@@ -47,6 +49,8 @@ pub struct ShimmerProtocol {
     current_write: Vec<u8>,
     current_event: Option<Event>,
     current_text: Option<CString>,
+    /// A data-rate event's figures, as `DataRate::values`.
+    current_rate: [f64; 7],
     /// The channels' names and units, NUL-terminated.
     channel_strings: Vec<(CString, CString)>,
     poisoned: bool,
@@ -65,6 +69,7 @@ fn state_code(state: State) -> i32 {
         State::Streaming => 4,
         State::Stopping => 5,
         State::Failed => 6,
+        State::Testing => 7,
     }
 }
 
@@ -156,6 +161,7 @@ pub extern "C" fn shimmer_protocol_new() -> *mut ShimmerProtocol {
         current_write: Vec::new(),
         current_event: None,
         current_text: None,
+        current_rate: [0.0; 7],
         channel_strings: Vec::new(),
         poisoned: false,
     }))
@@ -233,6 +239,20 @@ pub extern "C" fn shimmer_protocol_stop_streaming(
     input(p, |p| p.stop_streaming(Time::new(monotonic_ms, wall_ms)))
 }
 
+/// Runs the firmware's data-rate test for `duration_ms`, from READY: DATA_RATE_PROGRESS events
+/// while it runs, then one DATA_RATE_RESULT, and READY again.
+#[no_mangle]
+pub extern "C" fn shimmer_protocol_start_data_rate_test(
+    p: *mut ShimmerProtocol,
+    duration_ms: u32,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    input(p, |p| {
+        p.start_data_rate_test(duration_ms as u64, Time::new(monotonic_ms, wall_ms))
+    })
+}
+
 /// The host lost the link; `reason` is UTF-8 (null for none). The protocol stays DISCONNECTED.
 ///
 /// # Safety
@@ -256,8 +276,8 @@ pub unsafe extern "C" fn shimmer_protocol_link_lost(
 
 // --- Queries ----------------------------------------------------------------------------------
 
-/// DISCONNECTED 0, CONNECTING 1, READY 2, STARTING 3, STREAMING 4, STOPPING 5, FAILED 6; or an
-/// error code.
+/// DISCONNECTED 0, CONNECTING 1, READY 2, STARTING 3, STREAMING 4, STOPPING 5, FAILED 6, TESTING 7;
+/// or an error code.
 #[no_mangle]
 pub extern "C" fn shimmer_protocol_state(p: *mut ShimmerProtocol) -> i32 {
     if p.is_null() {
@@ -354,10 +374,21 @@ pub extern "C" fn shimmer_protocol_next_event(p: *mut ShimmerProtocol) -> i32 {
         p.current_event = p.events.pop_front();
         p.current_text = match &p.current_event {
             Some(
-                Event::Initialised(t) | Event::Error(t) | Event::Discarded(t) | Event::LinkLost(t),
+                Event::Initialised(t)
+                | Event::Error(t)
+                | Event::Discarded(t)
+                | Event::LinkLost(t)
+                | Event::DataRateResult { message: t, .. },
             ) => Some(c_string(t)),
             _ => None,
         };
+        match &p.current_event {
+            Some(Event::DataRateProgress(rate)) => p.current_rate = rate.values(false),
+            Some(Event::DataRateResult { rate, complete, .. }) => {
+                p.current_rate = rate.values(*complete)
+            }
+            _ => {}
+        }
         match &p.current_event {
             None => SHIMMER_EVENT_NONE,
             Some(Event::StateChanged(_)) => SHIMMER_EVENT_STATE_CHANGED,
@@ -366,6 +397,8 @@ pub extern "C" fn shimmer_protocol_next_event(p: *mut ShimmerProtocol) -> i32 {
             Some(Event::Error(_)) => SHIMMER_EVENT_ERROR,
             Some(Event::Discarded(_)) => SHIMMER_EVENT_DISCARDED,
             Some(Event::LinkLost(_)) => SHIMMER_EVENT_LINK_LOST,
+            Some(Event::DataRateProgress(_)) => SHIMMER_EVENT_DATA_RATE_PROGRESS,
+            Some(Event::DataRateResult { .. }) => SHIMMER_EVENT_DATA_RATE_RESULT,
         }
     })
 }
@@ -380,7 +413,8 @@ pub extern "C" fn shimmer_protocol_event_state(p: *mut ShimmerProtocol) -> i32 {
 }
 
 /// The current event's text, UTF-8: INITIALISED's summary, ERROR's and DISCARDED's message,
-/// LINK_LOST's reason. Null for other events.
+/// LINK_LOST's reason, DATA_RATE_RESULT's figures or why the test ended early. Null for other
+/// events.
 #[no_mangle]
 pub extern "C" fn shimmer_protocol_event_text(p: *mut ShimmerProtocol) -> *const c_char {
     with(p, ptr::null(), |p| {
@@ -388,8 +422,9 @@ pub extern "C" fn shimmer_protocol_event_text(p: *mut ShimmerProtocol) -> *const
     })
 }
 
-/// The current SAMPLE event's values, one per channel in channel order, `count` of them; null
-/// for other events.
+/// The current event's values, `count` of them; null for events without. A SAMPLE's are one per
+/// channel, in channel order. DATA_RATE_PROGRESS's and DATA_RATE_RESULT's are seven: bytes, elapsed
+/// ms, KiB/s, packets, missing packets, dropped bytes, and complete (1 or 0; always 0 in progress).
 ///
 /// # Safety
 /// `count` must be a valid pointer.
@@ -406,6 +441,10 @@ pub unsafe extern "C" fn shimmer_protocol_event_values(
         Some(Event::Sample(s)) => {
             *count = s.values.len() as u32;
             s.values.as_ptr()
+        }
+        Some(Event::DataRateProgress(_) | Event::DataRateResult { .. }) => {
+            *count = p.current_rate.len() as u32;
+            p.current_rate.as_ptr()
         }
         _ => ptr::null(),
     })

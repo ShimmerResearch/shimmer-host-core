@@ -1,8 +1,12 @@
 //! The recorded sessions and the Java reference exports, shared by the integration tests.
 #![allow(dead_code)]
 
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
 use std::fs;
 use std::path::PathBuf;
+
+use shimmer_protocol::protocol::{Output, State, SET_RWC_COMMAND};
 
 pub mod trace;
 #[allow(unused_imports)]
@@ -55,6 +59,101 @@ pub fn load_session(path: &str) -> Vec<Entry> {
         });
     }
     entries
+}
+
+/// Answers each write with the RX entries recorded after the same command.
+pub struct SessionResponder {
+    pub entries: Vec<Entry>,
+    pub cursor: usize,
+    pub unanswered: Vec<Vec<u8>>,
+}
+
+impl SessionResponder {
+    pub fn new(entries: Vec<Entry>) -> Self {
+        SessionResponder {
+            entries,
+            cursor: 0,
+            unanswered: Vec::new(),
+        }
+    }
+
+    fn same_command(recorded: &[u8], written: &[u8]) -> bool {
+        // The clock in SET_RWC always differs.
+        !recorded.is_empty()
+            && !written.is_empty()
+            && recorded[0] == written[0]
+            && (written[0] == SET_RWC_COMMAND || recorded == written)
+    }
+
+    fn answer_at(&self, tx: usize) -> (u64, Vec<Entry>) {
+        let rx = self.entries[tx + 1..]
+            .iter()
+            .take_while(|e| !e.tx)
+            .cloned()
+            .collect();
+        (self.entries[tx].time_ms, rx)
+    }
+
+    /// When the recorded command was sent, and the notifications that followed it.
+    pub fn answer(&mut self, written: &[u8]) -> Option<(u64, Vec<Entry>)> {
+        if let Some(next) = (self.cursor..self.entries.len()).find(|&i| self.entries[i].tx) {
+            if Self::same_command(&self.entries[next].data, written) {
+                let answer = self.answer_at(next);
+                self.cursor = next + 1 + answer.1.len();
+                return Some(answer);
+            }
+        }
+        if let Some(i) = (0..self.entries.len())
+            .find(|&i| self.entries[i].tx && Self::same_command(&self.entries[i].data, written))
+        {
+            return Some(self.answer_at(i));
+        }
+        self.unanswered.push(written.to_vec());
+        None
+    }
+}
+
+/// Connects at `start_ms` and runs the handshake against a recorded session, answering each write
+/// as recorded and delayed as recorded, until the protocol is READY; returns the time then.
+pub fn handshake(p: &mut Traced, session: &str, start_ms: u64) -> u64 {
+    let mut responder = SessionResponder::new(load_session(session));
+    let mut pending: BinaryHeap<Reverse<(u64, u64, Vec<u8>)>> = BinaryHeap::new();
+    let mut order = 0;
+    let mut now = start_ms;
+    let mut answer = |out: Output, now: u64, pending: &mut BinaryHeap<_>| {
+        for w in out.writes {
+            if let Some((tx_time, rx)) = responder.answer(&w) {
+                for e in rx {
+                    order += 1;
+                    pending.push(Reverse((
+                        now + e.time_ms.saturating_sub(tx_time),
+                        order,
+                        e.data,
+                    )));
+                }
+            }
+        }
+    };
+    let out = p.connect(now);
+    answer(out, now, &mut pending);
+    while p.state() != State::Ready {
+        assert_ne!(p.state(), State::Failed, "the recorded handshake failed");
+        let next_delivery = pending.peek().map(|Reverse((t, _, _))| *t);
+        let out = match (next_delivery, p.next_deadline()) {
+            (Some(t), d) if d.is_none_or(|d| t <= d) => {
+                let Reverse((when, _, data)) = pending.pop().unwrap();
+                now = now.max(when);
+                p.receive(&data, now)
+            }
+            (_, Some(d)) => {
+                now = d;
+                p.tick(now)
+            }
+            _ => panic!("the handshake stalled"),
+        };
+        answer(out, now, &mut pending);
+    }
+    now
 }
 
 /// The notifications that answer START_STREAMING: every RX after its TX, up to the next TX.

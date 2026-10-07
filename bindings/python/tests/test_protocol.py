@@ -9,7 +9,7 @@ import pytest
 
 from shimmer_protocol_core import (
     EventType,
-    LogAndStreamProtocolCore,
+    LogAndStreamProtocol,
     State,
     core_version,
     monotonic_ms,
@@ -25,7 +25,7 @@ def test_the_library_is_the_version_this_binding_was_built_for() -> None:
 
 
 def test_a_new_protocol_is_disconnected_with_nothing_pending() -> None:
-    with LogAndStreamProtocolCore() as p:
+    with LogAndStreamProtocol() as p:
         assert p.state is State.DISCONNECTED
         assert p.next_deadline is None
         assert math.isnan(p.sampling_rate)
@@ -33,7 +33,7 @@ def test_a_new_protocol_is_disconnected_with_nothing_pending() -> None:
 
 
 def test_the_handshake_starts_on_the_monotonic_clock() -> None:
-    with LogAndStreamProtocolCore() as p:
+    with LogAndStreamProtocol() as p:
         assert not p.connect(MONO, WALL).writes
         assert p.next_deadline == MONO + 300
         # The wall clock jumping a day ahead does not start it early.
@@ -42,7 +42,7 @@ def test_the_handshake_starts_on_the_monotonic_clock() -> None:
 
 
 def test_the_clocks_default_to_now() -> None:
-    with LogAndStreamProtocolCore() as p:
+    with LogAndStreamProtocol() as p:
         before = monotonic_ms()
         p.connect()
         assert before + 300 <= p.next_deadline <= monotonic_ms() + 300
@@ -50,7 +50,7 @@ def test_the_clocks_default_to_now() -> None:
 
 
 def test_a_closed_protocol_refuses_calls() -> None:
-    p = LogAndStreamProtocolCore()
+    p = LogAndStreamProtocol()
     p.close()
     p.close()  # a second close does nothing
     with pytest.raises(ValueError, match="closed"):
@@ -58,7 +58,7 @@ def test_a_closed_protocol_refuses_calls() -> None:
 
 
 def test_a_link_lost_reason_comes_back_as_given() -> None:
-    with LogAndStreamProtocolCore() as p:
+    with LogAndStreamProtocol() as p:
         p.connect(MONO, WALL)
         reason = "déconnecté: 设备已关闭"
         out = p.link_lost(reason, MONO + 10, WALL + 10)
@@ -68,7 +68,7 @@ def test_a_link_lost_reason_comes_back_as_given() -> None:
 
 
 def test_receive_takes_any_bytes_like_object() -> None:
-    with LogAndStreamProtocolCore() as p:
+    with LogAndStreamProtocol() as p:
         p.connect(MONO, WALL)
         # A device left streaming: stopped once, whatever the bytes arrive as.
         assert p.receive(bytearray([0x00, 0x12]), MONO + 10, WALL + 10).writes == [b"\x20"]

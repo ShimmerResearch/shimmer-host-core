@@ -64,7 +64,7 @@ write	8f3719c1f05f350000
 deadline	5197
 call	receive	3286	1790960002286	fff4
 event	state	READY
-event	initialised	Shimmer3R LogAndStream v1.1.16, 51.2 Hz, packet size 23
+event	initialised	Shimmer3R GSR+ (SR48-8-1), LogAndStream v1.01.016, 51.2 Hz, packet size 23
 channel	CAL	Ticks	Clock 3_LSB
 channel	UNCAL	Ticks	Clock 3_LSB
 channel	CAL	ms	Timestamp

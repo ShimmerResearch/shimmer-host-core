@@ -1,6 +1,6 @@
 //! The LogAndStream firmware's Bluetooth protocol as an I/O-free state machine, for Shimmer3
-//! (LogAndStream v1.1.3 onwards) and Shimmer3R. A port of the Java `LogAndStreamProtocol`
-//! (DEV-1134); keep them in step.
+//! (LogAndStream v1.01.003 onwards) and Shimmer3R. Ported from the Java state machine written for
+//! DEV-1134 (since removed), and checked against the Java driver's own decoder (tests/data).
 //!
 //! The host owns the transport and the clock. It calls `connect`, passes every received chunk to
 //! `receive`, and calls `tick` when `next_deadline` is due. Each call returns an `Output`: the
@@ -13,14 +13,21 @@
 //! once the link has been quiet for `SETTLE_MS`, so that a device an earlier session left
 //! streaming can be stopped, and its checksums turned off, first. One object serves one link:
 //! after `link_lost` it stays DISCONNECTED.
+//!
+//! Besides streaming, a READY device can run the firmware's data-rate test
+//! (`start_data_rate_test`): another mode of the same session, with its own packets
+//! (`framing::DataRateFramer`), which measures the link and then hands it back READY.
 
 use std::collections::VecDeque;
 
 use crate::crc::crc;
-use crate::framing::{Frame, StreamFramer};
+use crate::framing::{DataRateFramer, Frame, StreamFramer};
 use crate::model::{Channel, DeviceModel, Sample};
 
 pub const ACK: u8 = 0xFF;
+/// The firmware's refusal, sent in place of the ACK: for instance to a command blocked while the
+/// device is sensing.
+pub const NACK_COMMAND_PROCESSED: u8 = 0xFE;
 pub const INQUIRY_COMMAND: u8 = 0x01;
 pub const INQUIRY_RESPONSE: u8 = 0x02;
 pub const START_STREAMING_COMMAND: u8 = 0x07;
@@ -37,6 +44,8 @@ pub const GET_INFOMEM_COMMAND: u8 = 0x8E;
 pub const SET_RWC_COMMAND: u8 = 0x8F;
 pub const RSP_CALIB_DUMP_COMMAND: u8 = 0x99;
 pub const GET_CALIB_DUMP_COMMAND: u8 = 0x9A;
+pub const SET_DATA_RATE_TEST: u8 = 0xA4;
+pub const DATA_RATE_TEST_RESPONSE: u8 = 0xA5;
 pub const PRESSURE_CALIBRATION_COEFFICIENTS_RESPONSE: u8 = 0xA6;
 pub const GET_PRESSURE_CALIBRATION_COEFFICIENTS_COMMAND: u8 = 0xA7;
 
@@ -47,6 +56,11 @@ pub const DEFAULT_TIMEOUT_MS: u64 = 2000;
 pub const LONG_TIMEOUT_MS: u64 = 5000;
 pub const SETTLE_MS: u64 = 300;
 pub const SETTLE_GIVE_UP_MS: u64 = 3000;
+/// How often a running data-rate test reports its progress.
+pub const DATA_RATE_PROGRESS_MS: u64 = 250;
+/// How long the link must be quiet after the data-rate test's stop before it is handed back, so
+/// that no test byte still on its way reaches the next command's reply.
+pub const DATA_RATE_QUIET_MS: u64 = 150;
 const MEM_CHUNK: usize = 128;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,6 +72,8 @@ pub enum State {
     Streaming,
     Stopping,
     Failed,
+    /// The data-rate test is running, from its start command until the link is handed back.
+    Testing,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -72,6 +88,70 @@ pub enum Event {
     Discarded(String),
     /// The host reported that the link to the device was lost.
     LinkLost(String),
+    /// The data-rate test so far, every `DATA_RATE_PROGRESS_MS` while it measures.
+    DataRateProgress(DataRate),
+    /// How a data-rate test ended; every test ends with exactly one. `complete` if it measured for
+    /// its whole duration and the device then stopped. The message gives the figures, or why the
+    /// test ended early (refused, unanswered, the link lost).
+    DataRateResult {
+        rate: DataRate,
+        complete: bool,
+        message: String,
+    },
+}
+
+/// What a data-rate test measured, so far or in the end.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DataRate {
+    /// Bytes received from the device's start ACK to the end of the test, whole packets or not.
+    pub bytes: u64,
+    /// Over how long, on the monotonic clock.
+    pub elapsed_ms: u64,
+    /// Whole test packets among those bytes.
+    pub packets: u64,
+    /// Packets missing between them, by their counters.
+    pub missing_packets: u64,
+    /// Bytes not in a whole test packet: a lost byte makes the rest of its packet unusable.
+    pub dropped_bytes: u64,
+}
+
+impl DataRate {
+    /// Kibibytes per second (bytes / 1024 per second), as shimmer-web-sdk and shimmer-capture-web
+    /// report it; 0 over no time.
+    pub fn kib_per_s(&self) -> f64 {
+        if self.elapsed_ms == 0 {
+            0.0
+        } else {
+            self.bytes as f64 / 1024.0 / (self.elapsed_ms as f64 / 1000.0)
+        }
+    }
+
+    /// The figures as the C ABI gives them, in this order: bytes, elapsed ms, KiB/s, packets,
+    /// missing packets, dropped bytes, and complete (1 or 0).
+    pub fn values(&self, complete: bool) -> [f64; 7] {
+        [
+            self.bytes as f64,
+            self.elapsed_ms as f64,
+            self.kib_per_s(),
+            self.packets as f64,
+            self.missing_packets as f64,
+            self.dropped_bytes as f64,
+            if complete { 1.0 } else { 0.0 },
+        ]
+    }
+
+    /// One line, e.g. "12500 bytes in 5000 ms, 2.44 KiB/s: 2500 packets, 0 missing, 0 bytes dropped".
+    pub fn summary(&self) -> String {
+        format!(
+            "{} bytes in {} ms, {:.2} KiB/s: {} packets, {} missing, {} bytes dropped",
+            self.bytes,
+            self.elapsed_ms,
+            self.kib_per_s(),
+            self.packets,
+            self.missing_packets,
+            self.dropped_bytes
+        )
+    }
 }
 
 /// What one call produced: the bytes to write, one entry per write, and the events.
@@ -161,6 +241,105 @@ impl Command {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TestPhase {
+    /// SET_DATA_RATE_TEST(1) sent; its ACK is awaited as any command's is.
+    Starting,
+    Measuring,
+    /// SET_DATA_RATE_TEST(0) sent: the last test bytes, then its ACK.
+    Stopping,
+}
+
+/// A data-rate test, from its start command until the link is handed back.
+struct DataRateTest {
+    duration_ms: u64,
+    phase: TestPhase,
+    started_at: u64,
+    next_progress_at: u64,
+    stop_sent_at: u64,
+    last_rx_at: u64,
+    bytes: u64,
+    elapsed_ms: u64,
+    framer: DataRateFramer,
+    /// Why it ended before measuring for its whole duration.
+    failure: Option<String>,
+}
+
+impl DataRateTest {
+    fn new(duration_ms: u64, crc_bytes: usize) -> Self {
+        DataRateTest {
+            duration_ms,
+            phase: TestPhase::Starting,
+            started_at: 0,
+            next_progress_at: 0,
+            stop_sent_at: 0,
+            last_rx_at: 0,
+            bytes: 0,
+            elapsed_ms: 0,
+            framer: DataRateFramer::new(crc_bytes),
+            failure: None,
+        }
+    }
+
+    /// Past the start ACK: the device's bytes are the test's, not replies.
+    fn is_running(&self) -> bool {
+        self.phase != TestPhase::Starting
+    }
+
+    fn rate(&self) -> DataRate {
+        let (packets, missing_packets, dropped_bytes) = self.framer.counts();
+        DataRate {
+            bytes: self.bytes,
+            elapsed_ms: self.elapsed_ms,
+            packets,
+            missing_packets,
+            dropped_bytes,
+        }
+    }
+
+    /// While measuring, the time measured so far runs to `now_ms`.
+    fn measure_until(&mut self, now_ms: u64) {
+        if self.phase == TestPhase::Measuring {
+            self.elapsed_ms = now_ms.saturating_sub(self.started_at);
+        }
+    }
+
+    /// Why the test is ending early; the first reason given is kept.
+    fn fail(&mut self, why: String, now_ms: Option<u64>) {
+        if let Some(now_ms) = now_ms {
+            self.measure_until(now_ms);
+        }
+        self.failure.get_or_insert(why);
+    }
+
+    /// Measuring ends; the caller sends the stop.
+    fn stop(&mut self, now_ms: u64) {
+        self.measure_until(now_ms);
+        self.phase = TestPhase::Stopping;
+        self.stop_sent_at = now_ms;
+        self.last_rx_at = now_ms;
+        self.framer.stop();
+    }
+
+    fn deadline(&self) -> Option<u64> {
+        match self.phase {
+            TestPhase::Starting => None,
+            TestPhase::Measuring => Some(
+                self.next_progress_at
+                    .min(self.started_at + self.duration_ms),
+            ),
+            TestPhase::Stopping => {
+                let timeout = self.stop_sent_at + DEFAULT_TIMEOUT_MS;
+                Some(if self.framer.ends_in_ack() {
+                    (self.last_rx_at + DATA_RATE_QUIET_MS).min(timeout)
+                } else {
+                    timeout
+                })
+            }
+        }
+    }
+}
+
 /// When a call is made, on the two clocks the protocol needs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Time {
@@ -215,6 +394,8 @@ pub struct LogAndStreamProtocol {
     config_length: usize,
     calib_dump: Vec<u8>,
     calib_dump_length: Option<usize>,
+
+    test: Option<DataRateTest>,
 }
 
 impl Default for LogAndStreamProtocol {
@@ -246,6 +427,7 @@ impl LogAndStreamProtocol {
             config_length: 0,
             calib_dump: Vec::new(),
             calib_dump_length: None,
+            test: None,
         }
     }
 
@@ -274,6 +456,9 @@ impl LogAndStreamProtocol {
         if self.settling {
             return Some(self.quiet_at.min(self.settle_give_up_at));
         }
+        if let Some(deadline) = self.test.as_ref().and_then(DataRateTest::deadline) {
+            return Some(deadline);
+        }
         self.in_flight.as_ref().and(self.deadline)
     }
 
@@ -301,10 +486,14 @@ impl LogAndStreamProtocol {
 
     /// The host lost the link. DISCONNECTED for good: later bytes, ticks and stream requests are
     /// ignored, and `connect` reports an error.
-    pub fn link_lost(&mut self, reason: &str, _now: Time) -> Output {
+    pub fn link_lost(&mut self, reason: &str, now: Time) -> Output {
         let mut out = Output::default();
         if self.link_lost {
             return out;
+        }
+        if let Some(test) = self.test.as_mut() {
+            test.fail("the link was lost".into(), Some(now.monotonic_ms));
+            self.end_data_rate_test(false, &mut out);
         }
         self.link_lost = true;
         self.settling = false;
@@ -356,6 +545,31 @@ impl LogAndStreamProtocol {
         out
     }
 
+    /// Runs the firmware's data-rate test (SET_DATA_RATE_TEST) for `duration_ms`, from READY. The
+    /// device sends test packets as fast as the link carries them, and the core counts what
+    /// arrives. Progress comes as `DataRateProgress` events every `DATA_RATE_PROGRESS_MS`, and the
+    /// outcome as one `DataRateResult`, after which the state is READY again. The device refuses
+    /// the test while it is logging to its SD card: a `DataRateResult` that is not complete.
+    pub fn start_data_rate_test(&mut self, duration_ms: u64, now: Time) -> Output {
+        let out = Output::default();
+        if self.link_lost {
+            return out;
+        }
+        if self.state != State::Ready {
+            let why = format!("start_data_rate_test() called in state {:?}", self.state);
+            return self.failed(out, why);
+        }
+        let mut out = out;
+        self.test = Some(DataRateTest::new(duration_ms, self.crc_bytes));
+        self.set_state(State::Testing, &mut out);
+        self.queue.push_back(Command::ack(
+            "SET_DATA_RATE_TEST",
+            vec![SET_DATA_RATE_TEST, 1],
+        ));
+        self.send_next(now, &mut out);
+        out
+    }
+
     /// Bytes received from the device, in the order they arrived.
     pub fn receive(&mut self, data: &[u8], now: Time) -> Output {
         let mut out = Output::default();
@@ -373,6 +587,8 @@ impl LogAndStreamProtocol {
             }
             let progressed = if matches!(self.state, State::Streaming | State::Stopping) {
                 self.receive_streaming(now, &mut out)
+            } else if self.test.as_ref().is_some_and(DataRateTest::is_running) {
+                self.receive_data_rate(now)
             } else {
                 self.receive_response(now, &mut out)
             };
@@ -383,7 +599,8 @@ impl LogAndStreamProtocol {
         out
     }
 
-    /// Starts the handshake once the link is quiet, and fires a command timeout if one is due.
+    /// Starts the handshake once the link is quiet, fires a command timeout if one is due, and
+    /// moves the data-rate test on.
     pub fn tick(&mut self, now: Time) -> Output {
         let mut out = Output::default();
         if self.settling {
@@ -400,6 +617,9 @@ impl LogAndStreamProtocol {
             }
             return out;
         }
+        if self.test.as_ref().is_some_and(DataRateTest::is_running) {
+            return self.tick_data_rate(now, out);
+        }
         let due = match (&self.in_flight, self.deadline) {
             (Some(cmd), Some(deadline)) if now.monotonic_ms >= deadline => {
                 Some((cmd.name.clone(), cmd.timeout_ms, cmd.optional))
@@ -409,7 +629,15 @@ impl LogAndStreamProtocol {
         if let Some((name, timeout_ms, optional)) = due {
             let waited_for = if self.ack_seen { "response" } else { "ACK" };
             let why = format!("no {} to {} within {} ms", waited_for, name, timeout_ms);
-            if optional {
+            if let Some(test) = self.test.as_mut() {
+                // The data-rate test's start: stop the test anyway, in case the device did start
+                // it, and hand the link back once it is quiet.
+                self.in_flight = None;
+                self.deadline = None;
+                test.fail(why, Some(now.monotonic_ms));
+                test.stop(now.monotonic_ms);
+                out.writes.push(vec![SET_DATA_RATE_TEST, 0]);
+            } else if optional {
                 out.events
                     .push(Event::Discarded(format!("{}; carrying on", why)));
                 self.complete(now, &mut out);
@@ -500,6 +728,13 @@ impl LogAndStreamProtocol {
             self.model.streaming_started();
             self.framer = Some(StreamFramer::new(self.model.packet_size, self.crc_bytes));
             self.set_state(State::Streaming, out);
+        } else if done.data[0] == SET_DATA_RATE_TEST {
+            if let Some(test) = self.test.as_mut() {
+                // The firmware starts sending test packets only once this ACK is queued.
+                test.phase = TestPhase::Measuring;
+                test.started_at = now.monotonic_ms;
+                test.next_progress_at = now.monotonic_ms + DATA_RATE_PROGRESS_MS;
+            }
         } else if done.data[0] == STOP_STREAMING_COMMAND {
             self.model.streaming_stopped();
             // What the framer had not framed is no longer stream: back to the reply buffer.
@@ -517,8 +752,8 @@ impl LogAndStreamProtocol {
             self.set_state(State::Ready, out);
             let m = &self.model;
             out.events.push(Event::Initialised(format!(
-                "{} {}, {} Hz, packet size {}",
-                m.device_name(),
+                "{}, {}, {} Hz, packet size {}",
+                m.hardware_text(),
                 m.firmware_version_text(),
                 m.sampling_rate,
                 m.packet_size
@@ -558,13 +793,23 @@ impl LogAndStreamProtocol {
             return false;
         };
         if !self.ack_seen {
-            let Some(ack) = self.rx.iter().position(|&b| b == ACK) else {
+            // Only the data-rate test's start is expected to be refused, so only there is 0xFE a
+            // NACK rather than a stray byte.
+            let refusable = cmd.data[0] == SET_DATA_RATE_TEST;
+            let Some(ack) = self
+                .rx
+                .iter()
+                .position(|&b| b == ACK || (refusable && b == NACK_COMMAND_PROCESSED))
+            else {
                 self.dropped += self.rx.len();
                 self.rx.clear();
                 return false;
             };
             self.dropped += ack;
             self.rx.drain(..ack);
+            if self.rx[0] == NACK_COMMAND_PROCESSED {
+                return self.data_rate_test_refused(now, out);
+            }
             if cmd.response_code.is_none() {
                 // ACK only: the ACK and its checksum.
                 if self.rx.len() < 1 + self.crc_bytes {
@@ -638,6 +883,106 @@ impl LogAndStreamProtocol {
         }
         false
     }
+
+    // --- The data-rate test -----------------------------------------------------------------
+
+    /// The device refused the test's start: its NACK (with its checksum) ends the test.
+    fn data_rate_test_refused(&mut self, now: Time, out: &mut Output) -> bool {
+        if self.rx.len() < 1 + self.crc_bytes {
+            return false;
+        }
+        self.rx.drain(..1 + self.crc_bytes);
+        self.report_dropped(out);
+        self.in_flight = None;
+        self.deadline = None;
+        if let Some(test) = self.test.as_mut() {
+            let why = "the device refused the data-rate test (NACK): it does not run while the \
+                       device is streaming or logging";
+            test.fail(why.into(), Some(now.monotonic_ms));
+        }
+        self.end_data_rate_test(true, out);
+        true
+    }
+
+    /// While the test runs, every byte is the test's, until the link is handed back.
+    fn receive_data_rate(&mut self, now: Time) -> bool {
+        let bytes = std::mem::take(&mut self.rx);
+        if let Some(test) = self.test.as_mut() {
+            test.last_rx_at = now.monotonic_ms;
+            if test.phase == TestPhase::Measuring {
+                test.measure_until(now.monotonic_ms);
+                test.bytes += bytes.len() as u64;
+            }
+            test.framer.push(&bytes);
+        }
+        false
+    }
+
+    fn tick_data_rate(&mut self, now: Time, mut out: Output) -> Output {
+        let Some(test) = self.test.as_mut() else {
+            return out;
+        };
+        let t = now.monotonic_ms;
+        match test.phase {
+            TestPhase::Starting => {}
+            TestPhase::Measuring => {
+                test.measure_until(t);
+                if t >= test.started_at + test.duration_ms {
+                    test.stop(t);
+                    out.writes.push(vec![SET_DATA_RATE_TEST, 0]);
+                } else if t >= test.next_progress_at {
+                    // A late tick skips the reports it missed.
+                    let periods = (t - test.started_at) / DATA_RATE_PROGRESS_MS + 1;
+                    test.next_progress_at = test.started_at + periods * DATA_RATE_PROGRESS_MS;
+                    out.events.push(Event::DataRateProgress(test.rate()));
+                }
+            }
+            TestPhase::Stopping => {
+                let quiet = t >= test.last_rx_at + DATA_RATE_QUIET_MS;
+                if quiet && test.framer.ends_in_ack() {
+                    self.end_data_rate_test(true, &mut out);
+                } else if t >= test.stop_sent_at + DEFAULT_TIMEOUT_MS {
+                    if !quiet {
+                        let why = format!(
+                            "the device did not stop the data-rate test within {} ms",
+                            DEFAULT_TIMEOUT_MS
+                        );
+                        return self.failed(out, why);
+                    }
+                    out.events.push(Event::Discarded(format!(
+                        "no ACK to the data-rate test's stop could be told apart within {} ms; \
+                         carrying on",
+                        DEFAULT_TIMEOUT_MS
+                    )));
+                    self.end_data_rate_test(true, &mut out);
+                }
+            }
+        }
+        out
+    }
+
+    /// Reports the test's outcome and, with `hand_back`, returns the link to READY.
+    fn end_data_rate_test(&mut self, hand_back: bool, out: &mut Output) {
+        let Some(test) = self.test.take() else {
+            return;
+        };
+        let rate = test.rate();
+        let (complete, message) = match &test.failure {
+            None => (true, rate.summary()),
+            Some(why) if rate.bytes == 0 => (false, why.clone()),
+            Some(why) => (false, format!("{}; before that, {}", why, rate.summary())),
+        };
+        out.events.push(Event::DataRateResult {
+            rate,
+            complete,
+            message,
+        });
+        if hand_back {
+            self.set_state(State::Ready, out);
+        }
+    }
+
+    // --- Replies ------------------------------------------------------------------------------
 
     fn check_response_crc(&self, framed: &[u8], covered: usize, name: &str, out: &mut Output) {
         // Replies' checksums are reported, not enforced: the Java driver does not check them.
@@ -818,6 +1163,10 @@ impl LogAndStreamProtocol {
     }
 
     fn failed(&mut self, mut out: Output, why: String) -> Output {
+        if let Some(test) = self.test.as_mut() {
+            test.fail(why.clone(), None);
+            self.end_data_rate_test(false, &mut out);
+        }
         self.settling = false;
         self.in_flight = None;
         self.deadline = None;
