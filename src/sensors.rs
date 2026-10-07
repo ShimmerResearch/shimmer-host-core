@@ -1,0 +1,337 @@
+//! The non-inertial sensors' conversions, as the Java sensor classes compute them, expression for
+//! expression so the doubles come out identical: the microcontroller's ADC (SensorADC), the GSR+
+//! front end (SensorGSR), the ADS1292R ExG chips (SensorEXG), the skin temperature probe
+//! (SensorBridgeAmp) and the BMP390 pressure sensor (CalibDetailsBmp390). The inertial sensors are
+//! in `calibration`.
+
+/// SensorADC.calibrateU12AdcValueToMillivolts with the MSP430's and the Shimmer3R's properties
+/// (MICROCONTROLLER_ADC_PROPERTIES.SHIMMER2R3_3V0: offset 0, 3 V reference, gain 1). The Java
+/// decodes a Shimmer3R's ADCs as 12-bit too.
+pub fn adc_millivolts(raw: f64) -> f64 {
+    (raw - 0.0) * ((3000.0 / 1.0) / 4095.0)
+}
+
+/// SensorADC.calibrateU12AdcValueToVolts, with the same properties.
+fn adc_volts(raw: f64) -> f64 {
+    (raw - 0.0) * ((3.0 / 1.0) / 4095.0)
+}
+
+/// SensorBridgeAmp.calibratePhillipsSkinTemperatureData: degrees Celsius.
+pub fn skin_temperature(raw: f64) -> f64 {
+    let x = (200.0 * raw) / ((10.1) * 3000.0 - raw);
+    -27.42 * x.ln() + 56.502
+}
+
+// --- GSR (SensorGSR) ----------------------------------------------------------------------------
+
+/// The GSR range setting that lets the firmware switch ranges itself; the range each sample was
+/// measured on is then in its top two bits.
+pub const GSR_AUTO_RANGE: u8 = 4;
+/// The feedback resistor of each range, kOhm.
+const GSR_REF_RESISTORS_KOHMS: [f64; 4] = [40.2, 287.0, 1000.0, 3300.0];
+/// The resistance each fixed range can report, kOhm; in auto-range only the lowest bound applies.
+const GSR_RESISTANCE_MIN_MAX_KOHMS: [[f64; 2]; 4] =
+    [[8.0, 63.0], [63.0, 220.0], [220.0, 680.0], [680.0, 4700.0]];
+/// The first code above the amplifier's 0.5 V reference: a code below it is an open circuit.
+pub const GSR_UNCAL_LIMIT_RANGE3: f64 = 683.0;
+const GSR_AMPLIFIER_REF_VOLTAGE: f64 = 0.5;
+
+/// One GSR sample: the range it was measured on, its 12-bit code, and the code decoded (raised to
+/// the open-circuit limit on range 3, as the conductance channel's raw value shows it).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Gsr {
+    pub range: u8,
+    pub code: f64,
+    pub code_decoded: f64,
+    pub kohms: f64,
+    pub microsiemens: f64,
+}
+
+/// ShimmerObject.buildMsg's GSR: the code and range from the 16-bit word, then
+/// calibrateGsrDataToKOhmsWithOpenCircuitLimit (DEV-1070: any code below the reference is open,
+/// decoded as range 3 at the limit), nudgeGsrResistance, and the conductance.
+pub fn gsr(word: f64, range_setting: u8) -> Gsr {
+    let word = word as i64;
+    let code = (word & 4095) as f64;
+    let range = if range_setting == GSR_AUTO_RANGE {
+        ((49152 & word) >> 14) as u8
+    } else {
+        range_setting
+    };
+    let code_decoded = if range == 3 && code < GSR_UNCAL_LIMIT_RANGE3 {
+        GSR_UNCAL_LIMIT_RANGE3
+    } else {
+        code
+    };
+    let kohms = if code_decoded < GSR_UNCAL_LIMIT_RANGE3 {
+        gsr_amplifier_kohms(GSR_UNCAL_LIMIT_RANGE3, 3)
+    } else {
+        gsr_amplifier_kohms(code_decoded, range)
+    };
+    let kohms = if range_setting == GSR_AUTO_RANGE {
+        java_max(GSR_RESISTANCE_MIN_MAX_KOHMS[0][0], kohms)
+    } else {
+        // UtilShimmer.nudgeDouble
+        let [min, max] = GSR_RESISTANCE_MIN_MAX_KOHMS[range_setting as usize];
+        java_max(min, java_min(max, kohms))
+    };
+    Gsr {
+        range,
+        code,
+        code_decoded,
+        kohms,
+        microsiemens: (1.0 / kohms) * 1000.0,
+    }
+}
+
+/// SensorGSR.calibrateGsrDataToKOhmsUsingAmplifierEq: R = Rf / (V/Vref - 1).
+fn gsr_amplifier_kohms(code: f64, range: u8) -> f64 {
+    let r_feedback = GSR_REF_RESISTORS_KOHMS[range as usize];
+    let volts = adc_volts(code);
+    r_feedback / ((volts / GSR_AMPLIFIER_REF_VOLTAGE) - 1.0)
+}
+
+/// Math.max, which, unlike f64::max, passes NaN through.
+fn java_max(a: f64, b: f64) -> f64 {
+    if a.is_nan() || b.is_nan() {
+        f64::NAN
+    } else {
+        a.max(b)
+    }
+}
+
+fn java_min(a: f64, b: f64) -> f64 {
+    if a.is_nan() || b.is_nan() {
+        f64::NAN
+    } else {
+        a.min(b)
+    }
+}
+
+// --- ExG (ShimmerObject's ExG configuration checks, SensorEXG) ---------------------------------
+
+/// The ADS1292R's settings that the decode depends on, from its ten registers (CONFIG1 first).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ExgChip {
+    pub registers: [u8; 10],
+}
+
+impl ExgChip {
+    /// CH1SET / CH2SET bits 0-3: what the channel's inputs are connected to.
+    fn input(&self, channel: usize) -> u8 {
+        self.registers[3 + channel] & 0x0F
+    }
+
+    /// CH1SET / CH2SET bits 4-6, as SensorEXG.convertEXGGainSettingToValue reads them; -1 if invalid.
+    pub fn gain(&self, channel: usize) -> i32 {
+        match (self.registers[3 + channel] >> 4) & 0x07 {
+            0 => 6,
+            1 => 1,
+            2 => 2,
+            3 => 3,
+            4 => 4,
+            5 => 8,
+            6 => 12,
+            _ => -1,
+        }
+    }
+}
+
+const EXG_NORMAL: u8 = 0;
+const EXG_SHORTED: u8 = 1;
+const EXG_TEST_SIGNAL: u8 = 5;
+const EXG_RLDIN_TO_NEG: u8 = 7;
+const EXG_ROUTE_CH3_TO_CH1: u8 = 9;
+
+/// How the ExG chips are configured, as ShimmerObject.isEXGUsingDefault*Configuration decide it;
+/// the channels are named for it. Respiration is ECG with chip 2's respiration circuitry on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExgMode {
+    Ecg,
+    Respiration,
+    Emg,
+    TestSignal,
+    ThreeUnipolar,
+    Custom,
+}
+
+/// The mode, from both chips' registers and which of their channels are logged or streamed
+/// (`enabled`: chip 1 24-bit, chip 2 24-bit, chip 1 16-bit, chip 2 16-bit).
+pub fn exg_mode(chips: &[ExgChip; 2], enabled: [bool; 4]) -> ExgMode {
+    let [c1, c2] = chips;
+    let [e1_24, e2_24, e1_16, e2_16] = enabled;
+    let inputs = [c1.input(0), c1.input(1), c2.input(0), c2.input(1)];
+    let both = (e1_16 && e2_16) || (e1_24 && e2_24);
+    let chip1_only = (e1_16 && !e2_16) || (e1_24 && !e2_24);
+    let respiration =
+        both && (c2.registers[8] >> 6) & 0x01 == 1 && (c2.registers[8] >> 7) & 0x01 == 1;
+    let ecg = both && inputs == [EXG_NORMAL, EXG_NORMAL, EXG_NORMAL, EXG_RLDIN_TO_NEG];
+    // In the precedence buildMsg gives them: ECG or respiration first.
+    if respiration {
+        ExgMode::Respiration
+    } else if ecg {
+        ExgMode::Ecg
+    } else if chip1_only && inputs == [EXG_ROUTE_CH3_TO_CH1, EXG_NORMAL, EXG_SHORTED, EXG_SHORTED] {
+        ExgMode::Emg
+    } else if both && inputs == [EXG_TEST_SIGNAL; 4] {
+        ExgMode::TestSignal
+    } else if both
+        && inputs
+            == [
+                EXG_RLDIN_TO_NEG,
+                EXG_RLDIN_TO_NEG,
+                EXG_SHORTED,
+                EXG_RLDIN_TO_NEG,
+            ]
+    {
+        ExgMode::ThreeUnipolar
+    } else {
+        ExgMode::Custom
+    }
+}
+
+/// buildMsg's millivolts per count: ((2.42 * 1000) / gain) / (2^23 - 1) for 24-bit data, and with
+/// twice the gain over 2^15 - 1 for 16-bit.
+pub fn exg_millivolts_per_count(gain: i32, sixteen_bit: bool) -> f64 {
+    if sixteen_bit {
+        ((2.42 * 1000.0) / ((gain * 2) as f64)) / (2f64.powi(15) - 1.0)
+    } else {
+        ((2.42 * 1000.0) / gain as f64) / (2f64.powi(23) - 1.0)
+    }
+}
+
+// --- BMP390 (CalibDetailsBmp390) ---------------------------------------------------------------
+
+/// The BMP390's trimming coefficients, quantised as Bosch's BMP3 API does.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Bmp390 {
+    t: [f64; 3],
+    p: [f64; 11],
+}
+
+const BMP3_MIN_PRES: f64 = 30000.0;
+const BMP3_MAX_PRES: f64 = 125000.0;
+const BMP3_MIN_TEMP: f64 = -40.0;
+const BMP3_MAX_TEMP: f64 = 85.0;
+
+impl Bmp390 {
+    /// CalibDetailsBmp390.parseCalParamByteArray: the 21 bytes of registers 0x31-0x45. None for
+    /// all 0xFF or all zeros, which the Java ignores. `record` may run longer, as the SD header's
+    /// does; the Java checks the whole of it.
+    pub fn parse(record: &[u8]) -> Option<Self> {
+        if record.len() < 21 || record.iter().all(|&b| b == 0xFF) || record.iter().all(|&b| b == 0)
+        {
+            return None;
+        }
+        let r = record;
+        let u16le = |i: usize| (r[i + 1] as i32) << 8 | r[i] as i32;
+        let i16le = |i: usize| u16le(i) as i16 as f64;
+        let i8 = |i: usize| r[i] as i8 as f64;
+        Some(Bmp390 {
+            t: [
+                i16le(0) / 0.00390625,
+                i16le(2) / 1073741824.0,
+                i8(4) / 281474976710656.0,
+            ],
+            p: [
+                (i16le(5) - 16384.0) / 1048576.0,
+                (i16le(7) - 16384.0) / 536870912.0,
+                i8(9) / 4294967296.0,
+                i8(10) / 137438953472.0,
+                u16le(11) as f64 / 0.125,
+                u16le(13) as f64 / 64.0,
+                i8(15) / 256.0,
+                i8(16) / 32768.0,
+                i16le(17) / 281474976710656.0,
+                i8(19) / 281474976710656.0,
+                i8(20) / 36893488147419103232.0,
+            ],
+        })
+    }
+
+    /// CalibDetailsBmp390.calibratePressureSensorData: (pressure in Pa, temperature in deg C).
+    pub fn compensate(&self, up: f64, ut: f64) -> (f64, f64) {
+        let [t1, t2, t3] = self.t;
+        let [p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11] = self.p;
+        let partial_t1 = ut - t1;
+        let partial_t2 = partial_t1 * t2;
+        // As the Java's two ifs: clamped, and NaN passes through.
+        let t_lin =
+            (partial_t2 + (partial_t1 * partial_t1) * t3).clamp(BMP3_MIN_TEMP, BMP3_MAX_TEMP);
+        let partial_data1 = p6 * t_lin;
+        let partial_data2 = p7 * math_pow(t_lin, 2);
+        let partial_data3 = p8 * math_pow(t_lin, 3);
+        let partial_out1 = p5 + partial_data1 + partial_data2 + partial_data3;
+        let partial_data1 = p2 * t_lin;
+        let partial_data2 = p3 * math_pow(t_lin, 2);
+        let partial_data3 = p4 * math_pow(t_lin, 3);
+        let partial_out2 = up * (p1 + partial_data1 + partial_data2 + partial_data3);
+        let partial_data1 = math_pow(up, 2);
+        let partial_data2 = p9 + p10 * t_lin;
+        let partial_data3 = partial_data1 * partial_data2;
+        let partial_data4 = partial_data3 + math_pow(up, 3) * p11;
+        let pressure =
+            (partial_out1 + partial_out2 + partial_data4).clamp(BMP3_MIN_PRES, BMP3_MAX_PRES);
+        (pressure, t_lin)
+    }
+}
+
+/// Math.pow(x, n) for n = 2, 3, 4, rounded once, as Math.pow is. Some fits cancel terms of some
+/// 10^5 down to a percentage, so a power rounded twice, as `powf` or repeated multiplication may
+/// give, moves the result by about 1e-10. The square is kept exactly as a double-double (hi + lo)
+/// and multiplied out with fused multiply-adds.
+pub fn math_pow(x: f64, n: u32) -> f64 {
+    let hi = x * x;
+    let lo = x.mul_add(x, -hi);
+    match n {
+        2 => hi,
+        3 => {
+            let p = hi * x;
+            p + (hi.mul_add(x, -p) + lo * x)
+        }
+        4 => {
+            let p = hi * hi;
+            p + (hi.mul_add(hi, -p) + 2.0 * hi * lo)
+        }
+        _ => unreachable!("only squares, cubes and fourth powers"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// CalibDetailsBmp390.main's worked example, and what the Java prints for it.
+    #[test]
+    fn bmp390_matches_the_java_example() {
+        let coefficients = [
+            0xE7, 0x6B, 0xF0, 0x4A, 0xF9, 0xAB, 0x1C, 0x9B, 0x15, 0x06, 0x01, 0xD2, 0x49, 0x18,
+            0x5F, 0x03, 0xFA, 0x3A, 0x0F, 0x07, 0xF5,
+        ];
+        let b = Bmp390::parse(&coefficients).unwrap();
+        assert_eq!(b.t[0], 27623.0 / 0.00390625);
+        let (pressure, temperature) = b.compensate(0x640D00 as f64, 0x7FBA00 as f64);
+        assert!((80000.0..110000.0).contains(&pressure), "{}", pressure);
+        assert!((15.0..35.0).contains(&temperature), "{}", temperature);
+    }
+
+    #[test]
+    fn gsr_auto_range_takes_the_range_from_the_word() {
+        let g = gsr((2 << 14 | 2000) as f64, GSR_AUTO_RANGE);
+        assert_eq!((g.range, g.code), (2, 2000.0));
+        // An open circuit on range 0 reads as range 3 at the limit, not as the 8 kOhm floor.
+        let open = gsr(100.0, GSR_AUTO_RANGE);
+        assert_eq!(open.range, 0);
+        assert_eq!(open.kohms, gsr_amplifier_kohms(683.0, 3));
+        assert!(open.kohms > 4000000.0);
+    }
+
+    #[test]
+    fn exg_gain_codes() {
+        let mut chip = ExgChip::default();
+        chip.registers[3] = 0x15;
+        chip.registers[4] = 0x60;
+        assert_eq!((chip.gain(0), chip.gain(1)), (1, 12));
+        assert_eq!((chip.input(0), chip.input(1)), (5, 0));
+    }
+}

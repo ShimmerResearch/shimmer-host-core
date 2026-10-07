@@ -4,13 +4,16 @@
 //!
 //! Ported from the Java `LogAndStreamModel` and the driver code it reuses: ShimmerVerObject,
 //! ShimmerObject (configuration, inquiry, packet layout, buildMsg), ShimmerDevice (calibration
-//! dump), TimestampUnwrap, SystemTimestampPlot, and the sensor classes (LSM6DSV and LIS2MDL on a
-//! Shimmer3R; KXRB5-2042 or KXTC9-2050, MPU9150 or MPU9250, LSM303DLHC or LSM303AHTR on a
-//! Shimmer3). The arithmetic follows the Java expression for expression, so the doubles come out
-//! identical.
+//! dump), TimestampUnwrap, SystemTimestampPlot, and the sensor classes (LSM6DSV, LIS2DW12 and
+//! LIS2MDL on a Shimmer3R; KXRB5-2042 or KXTC9-2050, MPU9150 or MPU9250, LSM303DLHC or LSM303AHTR
+//! on a Shimmer3; and, in `sensors`, the ADC, GSR+, ExG and BMP390). The arithmetic follows the
+//! Java expression for expression, so the doubles come out identical.
 //!
-//! Decoded: the timestamp, low-noise accel, gyro, mag, battery, and the per-packet channels the
-//! Java adds (battery %, reception rates, system timestamps, event marker). Other channels are
+//! Decoded: the timestamp, low-noise and wide-range accel, gyro, mag, battery, the ADCs (named for
+//! the PPG, resistance amplifier or skin temperature probe they carry), ExG, GSR, BMP390 pressure
+//! and temperature, the firmware's heart rate, and the per-packet channels the Java adds (battery
+//! %, reception rates, system timestamps, event marker). Other channels (a Shimmer3's BMP180 or
+//! BMP280, the BMP581, the bridge amplifier, the Shimmer3R's high-g accel and second mag) are
 //! parsed for their size, so the packet layout stays right, but not decoded.
 //!
 //! The same device can instead be configured from an SD data file's header and decode its records
@@ -18,6 +21,10 @@
 //! the same channels, with the SD file's clocks in place of the Bluetooth-only ones.
 
 use crate::calibration::{GyroOnTheFly, KinematicCalibration, INFOMEM, RADIO_DUMP, SD_HEADER};
+use crate::sensors::{
+    adc_millivolts, exg_millivolts_per_count, exg_mode, gsr, math_pow, skin_temperature, Bmp390,
+    ExgChip, ExgMode,
+};
 
 pub const SHIMMER_3: u8 = 3; // ShimmerVerDetails.HW_ID
 pub const SHIMMER_3R: u8 = 10;
@@ -60,10 +67,19 @@ const SR_BOARD_NAMES: [(u8, &str); 15] = [
 // Calibration sensor IDs (Configuration.Shimmer3.SENSOR_ID), as the calibration dump names them.
 pub const SENSOR_ANALOG_ACCEL: u16 = 2; // Shimmer3: KXRB5-2042 or KXTC9-2050
 pub const SENSOR_MPU9X50_GYRO: u16 = 30;
+pub const SENSOR_LSM303_ACCEL: u16 = 31; // the wide-range accel: LSM303DLHC or LSM303AHTR
 pub const SENSOR_LSM303_MAG: u16 = 32;
 pub const SENSOR_LSM6DSV_ACCEL_LN: u16 = 37; // Shimmer3R
 pub const SENSOR_LSM6DSV_GYRO: u16 = 38;
+pub const SENSOR_LIS2DW12_ACCEL_WR: u16 = 39;
 pub const SENSOR_LIS2MDL_MAG: u16 = 42;
+
+/// The pressure sensors (ShimmerObject.PRESSURE_SENSOR_ID), as the coefficients reply and the SD
+/// header number them.
+pub const PRESSURE_SENSOR_BMP180: u8 = 0;
+pub const PRESSURE_SENSOR_BMP280: u8 = 1;
+pub const PRESSURE_SENSOR_BMP390: u8 = 2;
+pub const PRESSURE_SENSOR_BMP581: u8 = 3;
 
 /// Which inertial sensors the device carries, from its hardware and expansion board.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -191,13 +207,18 @@ fn channel_kind(imu: Imu, id: u8) -> Option<Kind> {
     })
 }
 
-// The decoded channels: the inertial sensors, in the Java's order, by their channel IDs; and the
-// battery.
+// The decoded channels by their channel IDs: the inertial sensors, in the Java's order; the
+// battery; the ADCs; ExG; pressure; GSR; and the firmware's heart rate.
 type Inertial = ([u8; 3], [&'static str; 3], &'static str);
-const INERTIAL: [Inertial; 3] = [
+const INERTIAL: [Inertial; 4] = [
     (
         [0x00, 0x01, 0x02],
         ["Accel_LN_X", "Accel_LN_Y", "Accel_LN_Z"],
+        "m/(s^2)",
+    ),
+    (
+        [0x04, 0x05, 0x06],
+        ["Accel_WR_X", "Accel_WR_Y", "Accel_WR_Z"],
         "m/(s^2)",
     ),
     ([0x0A, 0x0B, 0x0C], ["Gyro_X", "Gyro_Y", "Gyro_Z"], "deg/s"),
@@ -208,14 +229,81 @@ const INERTIAL: [Inertial; 3] = [
     ),
 ];
 const ACCEL_LN: usize = 0;
-const GYRO: usize = 1;
-const MAG: usize = 2;
+const ACCEL_WR: usize = 1;
+const GYRO: usize = 2;
+const MAG: usize = 3;
 const BATTERY: u8 = 0x03;
+
+/// The ADCs in buildMsg's order: channel ID, then the Shimmer3's name and the Shimmer3R's.
+const ADCS: [(u8, &str, &str); 7] = [
+    (0x0D, "Ext_Exp_A7", "Ext_Exp_A0"),
+    (0x0E, "Ext_Exp_A6", "Ext_Exp_A1"),
+    (0x0F, "Ext_Exp_A15", "Ext_Exp_A2"),
+    (0x10, "Int_Exp_A1", "Int_Exp_A3"),
+    (0x11, "Int_Exp_A12", "Int_Exp_A0"),
+    (0x12, "Int_Exp_A13", "Int_Exp_A1"),
+    (0x13, "Int_Exp_A14", "Int_Exp_A2"),
+];
+const TEMPERATURE: u8 = 0x1A;
+const PRESSURE: u8 = 0x1B;
+const GSR: u8 = 0x1C;
+/// The firmware's heart rate from ECG, which only a Shimmer3's SD data files carry (see
+/// sd_layout_shimmer3).
+const HEART_RATE: u8 = 0xE6;
+/// Each ExG chip's status, then its two channels: 24-bit, then 16-bit.
+const EXG_IDS: [[u8; 3]; 4] = [
+    [0x1D, 0x1E, 0x1F],
+    [0x20, 0x21, 0x22],
+    [0x1D, 0x23, 0x24],
+    [0x20, 0x25, 0x26],
+];
+
+// Derived sensors (Configuration.Shimmer3.DerivedSensorsBitMask) that rename an ADC.
+const DERIVED_RES_AMP: u64 = 1 << 0;
+const DERIVED_SKIN_TEMP: u64 = 1 << 1;
+const DERIVED_PPG_12_13: u64 = 1 << 2;
+const DERIVED_PPG1_12_13: u64 = 1 << 3;
+const DERIVED_PPG2_1_14: u64 = 1 << 4;
+
+/// How an ADC is calibrated.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AdcUnit {
+    Millivolts,
+    SkinTemperature,
+}
+
+/// One ExG chip's channels at one resolution, as buildMsg names them for the mode: the status,
+/// then each channel decoded, with its millivolts per count.
+#[derive(Debug, Clone, PartialEq)]
+struct ExgDecode {
+    status: (u8, &'static str),
+    channels: Vec<(u8, &'static str, f64)>,
+}
+
+/// What a packet decodes to beyond the clocks, fixed with the channels: each group's channels, in
+/// buildMsg's order.
+#[derive(Debug, Default, Clone, PartialEq)]
+struct Decoding {
+    inertial: [bool; 4],
+    battery: bool,
+    adcs: Vec<(u8, &'static str, AdcUnit)>,
+    exg: Vec<ExgDecode>,
+    /// The BMP390's names: pressure, then temperature.
+    pressure: Option<(&'static str, &'static str)>,
+    gsr: bool,
+    heart_rate: bool,
+    ecg_ll_la: Option<ExgDifference>,
+}
+
+/// ECG LL-LA, chip 1's two channels' difference: its name, and each channel's ID with its
+/// millivolts per count.
+type ExgDifference = (&'static str, (u8, f64), (u8, f64));
 
 // --- Calibration defaults (the sensor classes) -------------------------------------------------
 
 const LSM6DSV_ALIGNMENT: [[i8; 3]; 3] = [[-1, 0, 0], [0, 1, 0], [0, 0, -1]];
 const LIS2MDL_ALIGNMENT: [[i8; 3]; 3] = [[-1, 0, 0], [0, -1, 0], [0, 0, -1]];
+const LIS2DW12_ALIGNMENT: [[i8; 3]; 3] = [[0, -1, 0], [-1, 0, 0], [0, 0, -1]];
 const KIONIX_ALIGNMENT: [[i8; 3]; 3] = [[0, -1, 0], [-1, 0, 0], [0, 0, -1]];
 const MPU9X50_ALIGNMENT: [[i8; 3]; 3] = [[0, -1, 0], [-1, 0, 0], [0, 0, -1]];
 const LSM303AH_ALIGNMENT: [[i8; 3]; 3] = [[0, -1, 0], [1, 0, 0], [0, 0, -1]];
@@ -242,6 +330,10 @@ fn default_calibrations(imu: Imu) -> Vec<((u16, u8), KinematicCalibration)> {
             }
             let k = KinematicCalibration::new(zero, same(667.0), LIS2MDL_ALIGNMENT, 1.0);
             c.push(((SENSOR_LIS2MDL_MAG, 0), k));
+            for (r, s) in [1671.0, 836.0, 418.0, 209.0].into_iter().enumerate() {
+                let k = KinematicCalibration::new(zero, same(s), LIS2DW12_ALIGNMENT, 1.0);
+                c.push(((SENSOR_LIS2DW12_ACCEL_WR, r as u8), k)); // ±2/4/8/16 g
+            }
         }
         Imu::Shimmer3NewImu | Imu::Shimmer3 => {
             let new = imu == Imu::Shimmer3NewImu;
@@ -256,7 +348,16 @@ fn default_calibrations(imu: Imu) -> Vec<((u16, u8), KinematicCalibration)> {
             if new {
                 let k = KinematicCalibration::new(zero, same(667.0), LSM303AH_ALIGNMENT, 1.0);
                 c.push(((SENSOR_LSM303_MAG, 0), k));
+                // The LSM303AHTR's range settings run ±2, 16, 4, 8 g.
+                for (r, s) in [(0, 1671.0), (2, 836.0), (3, 418.0), (1, 209.0)] {
+                    let k = KinematicCalibration::new(zero, same(s), LSM303AH_ALIGNMENT, 1.0);
+                    c.push(((SENSOR_LSM303_ACCEL, r), k));
+                }
             } else {
+                for (r, s) in [1631.0, 815.0, 408.0, 135.0].into_iter().enumerate() {
+                    let k = KinematicCalibration::new(zero, same(s), LSM303DLHC_ALIGNMENT, 1.0);
+                    c.push(((SENSOR_LSM303_ACCEL, r as u8), k)); // ±2/4/8/16 g
+                }
                 let dlhc = [
                     [1100.0, 1100.0, 980.0], // ±1.3 Ga (range 1)
                     [855.0, 855.0, 760.0],
@@ -324,27 +425,6 @@ fn unwrap(
     (candidate, (candidate / max_ticks).floor(), false)
 }
 
-/// Math.pow(x, n) for n = 2, 3, 4, rounded once, as Math.pow is. The fit below cancels terms of
-/// some 10^5 down to a percentage, so a power rounded twice, as `powf` or repeated multiplication
-/// may give, moves the result by about 1e-10. The square is kept exactly as a double-double
-/// (hi + lo) and multiplied out with fused multiply-adds.
-fn pow(x: f64, n: u32) -> f64 {
-    let hi = x * x;
-    let lo = x.mul_add(x, -hi);
-    match n {
-        2 => hi,
-        3 => {
-            let p = hi * x;
-            p + (hi.mul_add(x, -p) + lo * x)
-        }
-        4 => {
-            let p = hi * hi;
-            p + (hi.mul_add(hi, -p) + 2.0 * hi * lo)
-        }
-        _ => unreachable!("only the battery fit's powers"),
-    }
-}
-
 /// ShimmerBattStatusDetails.calculateBattPercentage: a 4th-order fit, clamped to 0..100.
 fn battery_percentage(mut volts: f64) -> f64 {
     if volts > (4.167 + 0.2) {
@@ -352,8 +432,8 @@ fn battery_percentage(mut volts: f64) -> f64 {
     } else if volts < (3.2 - 0.2) {
         volts = 3.2;
     }
-    let pct = (1109.739792 * pow(volts, 4)) - (17167.12674 * pow(volts, 3))
-        + (99232.71686 * pow(volts, 2))
+    let pct = (1109.739792 * math_pow(volts, 4)) - (17167.12674 * math_pow(volts, 3))
+        + (99232.71686 * math_pow(volts, 2))
         - (253825.397 * volts)
         + 242266.0527;
     // As Java's ifs: NaN passes through.
@@ -475,6 +555,53 @@ fn sd_layout_shimmer3(enabled: u32, new_imu: bool) -> Vec<(u8, Kind)> {
     layout
 }
 
+/// Ten ExG registers, CONFIG1 first.
+fn exg_chip(registers: &[u8]) -> ExgChip {
+    let mut chip = ExgChip::default();
+    chip.registers.copy_from_slice(&registers[..10]);
+    chip
+}
+
+/// The channels buildMsg decodes from one ExG chip in a mode, by channel (0 or 1), in its order.
+/// A three-unipolar chip 1 is named as custom; in ECG chip 2's first channel is not decoded, and
+/// in respiration it comes second, as respiration.
+fn exg_channel_names(chip: usize, mode: ExgMode, sixteen_bit: bool) -> Vec<(usize, &'static str)> {
+    use ExgMode::*;
+    let n = |bit24: &'static str, bit16: &'static str| if sixteen_bit { bit16 } else { bit24 };
+    match (chip, mode) {
+        (0, Ecg | Respiration) => vec![
+            (0, n("ECG_LL-RA_24BIT", "ECG_LL-RA_16BIT")),
+            (1, n("ECG_LA-RA_24BIT", "ECG_LA-RA_16BIT")),
+        ],
+        (0, Emg) => vec![
+            (0, n("EMG_CH1_24BIT", "EMG_CH1_16BIT")),
+            (1, n("EMG_CH2_24BIT", "EMG_CH2_16BIT")),
+        ],
+        (0, TestSignal) => vec![
+            (0, n("Test_CHIP1_CH1_24BIT", "Test_CHIP1_CH1_16BIT")),
+            (1, n("Test_CHIP1_CH2_24BIT", "Test_CHIP1_CH2_16BIT")),
+        ],
+        (0, ThreeUnipolar | Custom) => vec![
+            (0, n("ExG1_CH1_24BIT", "ExG1_CH1_16BIT")),
+            (1, n("ExG1_CH2_24BIT", "ExG1_CH2_16BIT")),
+        ],
+        (_, Ecg) => vec![(1, n("ECG_Vx-RL_24BIT", "ECG_Vx-RL_16BIT"))],
+        (_, Respiration) => vec![
+            (1, n("ECG_Vx-RL_24BIT", "ECG_Vx-RL_16BIT")),
+            (0, n("ECG_RESP_24BIT", "ECG_RESP_16BIT")),
+        ],
+        (_, TestSignal) => vec![
+            (0, n("Test_CHIP2_CH1_24BIT", "Test_CHIP2_CH1_16BIT")),
+            (1, n("Test_CHIP2_CH2_24BIT", "Test_CHIP2_CH2_16BIT")),
+        ],
+        (_, ThreeUnipolar) => vec![(1, n("ExG2_CH2_24BIT", "ExG2_CH2_16BIT"))],
+        (_, Emg | Custom) => vec![
+            (0, n("ExG2_CH1_24BIT", "ExG2_CH1_16BIT")),
+            (1, n("ExG2_CH2_24BIT", "ExG2_CH2_16BIT")),
+        ],
+    }
+}
+
 /// UtilParseData's "u72", an SD sync offset: a sign byte (1 negative; 0xFF, as 0, positive), then
 /// a 60-bit magnitude, LSB first. All ones means there was no offset (NaN).
 fn sd_sync_offset(b: &[u8]) -> f64 {
@@ -511,14 +638,27 @@ pub struct DeviceModel {
 
     pub accel_range: u8,
     pub gyro_range: u8,
+    /// The wide-range accel's range setting (LSM303 or LIS2DW12).
+    pub wr_accel_range: u8,
+    /// The GSR range setting: 0-3, or 4 for auto-range.
+    pub gsr_range: u8,
+    /// The derived sensors (Configuration.Shimmer3.DerivedSensorsBitMask), first three bytes.
+    pub derived_sensors: u64,
+    /// The ADS1292R ExG chips' registers.
+    pub exg_chips: [ExgChip; 2],
     calibrations: Vec<((u16, u8), KinematicCalibration)>,
     gyro_on_the_fly: GyroOnTheFly,
+    /// The BMP390's coefficients, once read.
+    bmp390: Option<Bmp390>,
+    /// The pressure sensor a Shimmer3R named in its coefficients reply.
+    pressure_sensor_in_band: Option<u8>,
+    /// SDH_PRESSURE_SENSOR_ID, from firmware that records it.
+    pressure_sensor_sd_header: Option<u8>,
     /// (channel ID, type, offset) of each channel after the 3-byte timestamp.
     layout: Vec<(u8, Kind, usize)>,
     channels: Vec<Channel>,
-    /// Which of INERTIAL are decoded, and whether the battery is; fixed with `channels`.
-    decoded: [bool; 3],
-    decoded_battery: bool,
+    /// What each packet decodes to; fixed with `channels`.
+    decoding: Decoding,
     battery_percentage: f64,
     stream: StreamState,
     sd: SdClock,
@@ -754,6 +894,16 @@ impl DeviceModel {
         if !self.config_valid() {
             return; // the Java falls back to its default configuration
         }
+        // Config setup bytes 0 and 3, the ExG chips' registers, and the derived sensors, which
+        // count only if their first two bytes are not 0xFF.
+        self.wr_accel_range = (config[6] >> 2) & 0x03;
+        self.gsr_range = (config[9] >> 1) & 0x07;
+        self.exg_chips = [exg_chip(&config[10..20]), exg_chip(&config[20..30])];
+        self.derived_sensors = if config[31] != 0xFF && config[32] != 0xFF {
+            config[31] as u64 | (config[32] as u64) << 8 | (config[33] as u64) << 16
+        } else {
+            0
+        };
         let (accel, gyro, mag) = match self.imu {
             Imu::Unknown => return,
             Imu::Shimmer3R => {
@@ -775,10 +925,12 @@ impl DeviceModel {
             self.gyro_range,
             self.mag_range_in_use(),
         );
+        let (wr_accel, wr_accel_range) = self.inertial_calibration(ACCEL_WR);
         for (sensor_id, range, record) in [
             (accel, accel_range, 34..55),
             (gyro, gyro_range, 55..76),
             (mag, mag_range, 76..97),
+            (wr_accel, wr_accel_range, 97..118),
         ] {
             if let Some(c) = self.calibration_mut(sensor_id, range) {
                 c.parse(&config[record], INFOMEM);
@@ -822,13 +974,83 @@ impl DeviceModel {
             .map(|(_, c)| c)
     }
 
-    /// Kept for when pressure is decoded; only an empty reply is rejected.
+    /// PRESSURE_CALIBRATION_COEFFICIENTS_RESPONSE: the sensor ID, then its coefficients
+    /// (ShimmerBluetooth.processPressureCalibCoefficientsResponse). A Shimmer3R's reply names its
+    /// sensor, which overrides the SR-number rule; a BMP390's coefficients are applied. A
+    /// Shimmer3's are kept, since its BMP180 and BMP280 are not decoded yet.
     pub fn apply_pressure_coefficients(&mut self, payload: &[u8]) -> Option<String> {
         if payload.is_empty() {
             return Some("zero length, no sensor ID".to_string());
         }
         self.pressure_coefficients = payload.to_vec();
+        let (sensor, coefficients) = (payload[0], &payload[1..]);
+        let expected = match sensor {
+            PRESSURE_SENSOR_BMP180 => 22,
+            PRESSURE_SENSOR_BMP280 => 24,
+            PRESSURE_SENSOR_BMP390 => 21,
+            PRESSURE_SENSOR_BMP581 => 0, // self-compensating
+            _ => return Some(format!("unknown sensor ID {}", sensor)),
+        };
+        if coefficients.len() != expected {
+            return Some(format!(
+                "sensor ID {} with {} coefficient bytes, expected {}",
+                sensor,
+                coefficients.len(),
+                expected
+            ));
+        }
+        if self.hardware_version == SHIMMER_3R {
+            if sensor != PRESSURE_SENSOR_BMP390 && sensor != PRESSURE_SENSOR_BMP581 {
+                return Some(format!(
+                    "a Shimmer3R carries a BMP390 or BMP581, not sensor ID {}",
+                    sensor
+                ));
+            }
+            self.pressure_sensor_in_band = Some(sensor);
+            if sensor == PRESSURE_SENSOR_BMP390 {
+                if let Some(b) = Bmp390::parse(coefficients) {
+                    self.bmp390 = Some(b);
+                }
+            }
+            self.update_channels();
+        }
         None
+    }
+
+    /// The pressure sensor fitted, as the Java decides it: on a Shimmer3R the sensor named in-band,
+    /// then the SD header's, then the SR-number rule (isSupportedBmp581); on a Shimmer3 the SD
+    /// header's, then the IMU generation (isSupportedBmp280). None if the SD header says the
+    /// sensor is not fitted or not one this platform carries, when the Java leaves pressure
+    /// uncalibrated.
+    pub fn pressure_sensor(&self) -> Option<u8> {
+        let r3 = self.hardware_version == SHIMMER_3R;
+        if let (true, Some(sensor)) = (r3, self.pressure_sensor_in_band) {
+            return Some(sensor);
+        }
+        if let Some(value) = self.pressure_sensor_sd_header {
+            // SdHeaderPressureSensorId: 0xFE not fitted; bits 0-6 the sensor, bit 7 inferred.
+            let sensor = value & 0x7F;
+            let handled = if r3 {
+                sensor == PRESSURE_SENSOR_BMP390 || sensor == PRESSURE_SENSOR_BMP581
+            } else {
+                sensor == PRESSURE_SENSOR_BMP180 || sensor == PRESSURE_SENSOR_BMP280
+            };
+            return (value != 0xFE && handled).then_some(sensor);
+        }
+        Some(if r3 && self.is_bmp581_per_sr_number() {
+            PRESSURE_SENSOR_BMP581
+        } else if r3 {
+            PRESSURE_SENSOR_BMP390
+        } else if self.imu == Imu::Shimmer3NewImu {
+            PRESSURE_SENSOR_BMP280
+        } else {
+            PRESSURE_SENSOR_BMP180
+        })
+    }
+
+    /// ShimmerDevice.isSupportedDerivedSensors, for the firmware this core reads.
+    fn supports_derived_sensors(&self) -> bool {
+        self.hardware_version == SHIMMER_3R || self.firmware_at_least((0, 3, 17))
     }
 
     /// ShimmerDevice.calibByteDumpParse: after the length (2 bytes) and version (8 bytes),
@@ -875,6 +1097,8 @@ impl DeviceModel {
         if self.hardware_version == SHIMMER_3R {
             self.gyro_range += (((settings >> 34) & 0x01) as u8) << 2;
         }
+        self.wr_accel_range = ((settings >> 2) & 0x03) as u8;
+        self.gsr_range = ((settings >> 25) & 0x07) as u8;
         let count = inquiry[self.inquiry_channel_count_index()] as usize;
         let start = self.inquiry_settings_length();
         self.apply_channel_ids(&inquiry[start..start + count]);
@@ -953,17 +1177,36 @@ impl DeviceModel {
             tcxo: (h[17] >> 4) & 0x01 != 0,
         };
 
-        // The ranges, then each sensor's calibration at its range. The header's blocks run
-        // wide-range accel (76), gyro (97), mag (118), low-noise accel (139): not InfoMem's order.
+        // The ranges, the derived sensors and the ExG chips' registers; then each sensor's
+        // calibration at its range. The header's blocks run wide-range accel (76), gyro (97), mag
+        // (118), low-noise accel (139): not InfoMem's order.
+        self.wr_accel_range = (h[8] >> 2) & 0x03;
         self.gyro_range = h[10] & 0x03;
         if self.imu == Imu::Shimmer3R {
             self.gyro_range |= ((h[12] >> 2) & 0x01) << 2;
         }
-        for (group, at) in [(ACCEL_LN, 139), (GYRO, 97), (MAG, 118)] {
+        self.gsr_range = (h[11] >> 1) & 0x07;
+        self.derived_sensors = h[40] as u64 | (h[41] as u64) << 8 | (h[42] as u64) << 16;
+        self.exg_chips = [exg_chip(&h[56..66]), exg_chip(&h[66..76])];
+        for (group, at) in [(ACCEL_WR, 76), (GYRO, 97), (MAG, 118), (ACCEL_LN, 139)] {
             let (sensor_id, range) = self.inertial_calibration(group);
             if let Some(c) = self.calibration_mut(sensor_id, range) {
                 c.parse(&h[at..at + 21], SD_HEADER);
             }
+        }
+        // SdHeaderPressureSensorId: trusted from LogAndStream v1.01.018 on a Shimmer3R and
+        // v1.01.006 on a Shimmer3; 0xFF, the header's fill, means not recorded.
+        let records_sensor = if self.imu == Imu::Shimmer3R {
+            self.firmware_at_least((1, 1, 18))
+        } else {
+            self.firmware_at_least((1, 1, 6))
+        };
+        self.pressure_sensor_sd_header = (records_sensor && h[224] != 0xFF).then_some(h[224]);
+        // The coefficients block (160) is read as 24 bytes, its last two only for a BMP280.
+        if self.pressure_sensor() == Some(PRESSURE_SENSOR_BMP390) {
+            let mut coefficients = [0u8; 24];
+            coefficients[..22].copy_from_slice(&h[160..182]);
+            self.bmp390 = Bmp390::parse(&coefficients);
         }
 
         if self.imu == Imu::Shimmer3R {
@@ -1004,6 +1247,8 @@ impl DeviceModel {
         match group {
             ACCEL_LN if r3 => (SENSOR_LSM6DSV_ACCEL_LN, self.accel_range_in_use()),
             ACCEL_LN => (SENSOR_ANALOG_ACCEL, self.accel_range_in_use()),
+            ACCEL_WR if r3 => (SENSOR_LIS2DW12_ACCEL_WR, self.wr_accel_range),
+            ACCEL_WR => (SENSOR_LSM303_ACCEL, self.wr_accel_range),
             GYRO if r3 => (SENSOR_LSM6DSV_GYRO, self.gyro_range),
             GYRO => (SENSOR_MPU9X50_GYRO, self.gyro_range),
             _ if r3 => (SENSOR_LIS2MDL_MAG, self.mag_range_in_use()),
@@ -1043,22 +1288,54 @@ impl DeviceModel {
                 both(&mut c, "Offset", "no_units", "no_units");
             }
         }
-        for (group, (ids, names, units)) in INERTIAL.iter().enumerate() {
-            let (sensor_id, range) = self.inertial_calibration(group);
-            let in_packet = ids
-                .iter()
-                .all(|id| self.layout.iter().any(|(i, _, _)| i == id));
-            self.decoded[group] = in_packet && self.calibration(sensor_id, range).is_some();
-            if self.decoded[group] {
+        let d = self.decoding();
+        for (group, (_, names, units)) in INERTIAL.iter().enumerate() {
+            if d.inertial[group] {
                 for name in names {
                     both(&mut c, name, units, "no_units");
                 }
             }
         }
-        self.decoded_battery = self.layout.iter().any(|(i, _, _)| *i == BATTERY);
-        if self.decoded_battery {
+        if d.battery {
             both(&mut c, "Battery", "mV", "no_units");
         }
+        for &(_, name, unit) in &d.adcs {
+            let units = match unit {
+                AdcUnit::Millivolts => "mV",
+                AdcUnit::SkinTemperature => "Degrees Celsius",
+            };
+            both(&mut c, name, units, "no_units");
+        }
+        for chip in &d.exg {
+            both(&mut c, chip.status.1, "no_units", "no_units");
+            for &(_, name, _) in &chip.channels {
+                both(&mut c, name, "mV", "no_units");
+            }
+        }
+        if let Some((pressure, temperature)) = d.pressure {
+            both(&mut c, pressure, "kPa", "no_units");
+            both(&mut c, temperature, "Degrees Celsius", "no_units");
+        }
+        if d.gsr {
+            both(&mut c, "GSR_Range", "no_units", "no_units");
+            both(&mut c, "GSR_Skin_Resistance", "kOhms", "no_units");
+            both(&mut c, "GSR_Skin_Conductance", "uS", "no_units");
+        }
+        // Calibrated only, as the Java adds them.
+        let calibrated = |c: &mut Vec<Channel>, name, units| {
+            c.push(Channel {
+                name,
+                format: Format::Calibrated,
+                units,
+            })
+        };
+        if d.heart_rate {
+            calibrated(&mut c, "ECGtoHR_FW", "BPM");
+        }
+        if let Some((name, _, _)) = d.ecg_ll_la {
+            calibrated(&mut c, name, "mV");
+        }
+        self.decoding = d;
         if self.source == Source::SdDataFile {
             self.channels = c;
             return;
@@ -1132,30 +1409,7 @@ impl DeviceModel {
         }
         v.extend([ms, ticks]); // Timestamp
 
-        let mut gyro_values = None;
-        for (group, (ids, _, _)) in INERTIAL.iter().enumerate() {
-            if !self.decoded[group] {
-                continue;
-            }
-            let (sensor_id, range) = self.inertial_calibration(group);
-            let u = self.raw3(packet, *ids).unwrap_or([f64::NAN; 3]);
-            let cal = self
-                .calibration(sensor_id, range)
-                .map_or([f64::NAN; 3], |c| c.apply(u));
-            for axis in 0..3 {
-                v.extend([cal[axis], u[axis]]);
-            }
-            if group == GYRO {
-                gyro_values = Some((cal, u));
-            }
-        }
-        if self.decoded_battery {
-            let battery = self.raw(packet, BATTERY).unwrap_or(f64::NAN);
-            // SensorADC.calibrateU12AdcValueToMillivolts: 3 V reference, then the x2 divider.
-            let mv = (battery - 0.0) * ((3000.0 / 1.0) / 4095.0) * 2.0;
-            v.extend([mv, battery]);
-            self.battery_percentage = battery_percentage(mv / 1000.0);
-        }
+        let gyro_values = self.decode_sensors(packet, &mut v);
 
         let s = &mut self.stream;
         v.push(self.battery_percentage);
@@ -1214,24 +1468,7 @@ impl DeviceModel {
             v.extend([f64::NAN, offset.map_or(f64::NAN, sd_sync_offset)]);
         }
 
-        for (group, (ids, _, _)) in INERTIAL.iter().enumerate() {
-            if !self.decoded[group] {
-                continue;
-            }
-            let (sensor_id, range) = self.inertial_calibration(group);
-            let u = self.raw3(record, *ids).unwrap_or([f64::NAN; 3]);
-            let cal = self
-                .calibration(sensor_id, range)
-                .map_or([f64::NAN; 3], |c| c.apply(u));
-            for axis in 0..3 {
-                v.extend([cal[axis], u[axis]]);
-            }
-        }
-        if self.decoded_battery {
-            let battery = self.raw(record, BATTERY).unwrap_or(f64::NAN);
-            let mv = (battery - 0.0) * ((3000.0 / 1.0) / 4095.0) * 2.0;
-            v.extend([mv, battery]);
-        }
+        self.decode_sensors(record, &mut v);
         debug_assert_eq!(v.len(), self.channels.len());
         Some(Sample {
             timestamp_ticks,
@@ -1239,6 +1476,188 @@ impl DeviceModel {
             packet: record.to_vec(),
             values: v,
         })
+    }
+
+    /// What a packet decodes to, from its layout and the configuration: buildMsg's sensor
+    /// sections, in its order.
+    fn decoding(&self) -> Decoding {
+        let has = |id: u8| self.layout.iter().any(|(i, _, _)| *i == id);
+        let r3 = self.hardware_version == SHIMMER_3R;
+        let pick = |shimmer3: &'static str, shimmer3r: &'static str| {
+            if r3 {
+                shimmer3r
+            } else {
+                shimmer3
+            }
+        };
+        let mut d = Decoding::default();
+        for (group, (ids, _, _)) in INERTIAL.iter().enumerate() {
+            let (sensor_id, range) = self.inertial_calibration(group);
+            d.inertial[group] =
+                ids.iter().all(|&id| has(id)) && self.calibration(sensor_id, range).is_some();
+        }
+        d.battery = has(BATTERY);
+
+        // The ADCs, renamed for the derived sensor on them.
+        let derived = self.derived_sensors;
+        let renames = self.supports_derived_sensors();
+        for &(id, shimmer3, shimmer3r) in &ADCS {
+            if !has(id) {
+                continue;
+            }
+            let mut name = pick(shimmer3, shimmer3r);
+            if renames {
+                let is = |bit: u64| derived & bit != 0;
+                name = match id {
+                    0x10 if is(DERIVED_PPG2_1_14) => pick("PPG2_A1", "PPG2_A3"),
+                    0x10 if is(DERIVED_RES_AMP) => "Resistance_Amp",
+                    0x10 if is(DERIVED_SKIN_TEMP) => "Skin_Temperature",
+                    0x11 if is(DERIVED_PPG_12_13) => pick("PPG_A12", "PPG_A0"),
+                    0x11 if is(DERIVED_PPG1_12_13) => pick("PPG1_A12", "PPG1_A0"),
+                    0x12 if is(DERIVED_PPG_12_13) => pick("PPG_A13", "PPG_A1"),
+                    0x12 if is(DERIVED_PPG1_12_13) => pick("PPG1_A13", "PPG1_A1"),
+                    0x13 if is(DERIVED_PPG2_1_14) => pick("PPG2_A14", "PPG2_A2"),
+                    _ => name,
+                };
+            }
+            // A1's calibration follows the skin temperature bit, whatever its name.
+            let unit = if id == 0x10 && derived & DERIVED_SKIN_TEMP != 0 {
+                AdcUnit::SkinTemperature
+            } else {
+                AdcUnit::Millivolts
+            };
+            d.adcs.push((id, name, unit));
+        }
+
+        // ExG: chip 1 then chip 2, 24-bit then 16-bit, named for the mode.
+        let enabled = EXG_IDS.map(|ids| has(ids[1]) && has(ids[2]));
+        let mode = exg_mode(&self.exg_chips, enabled);
+        for (section, ids) in EXG_IDS.iter().enumerate() {
+            if !enabled[section] || !has(ids[0]) {
+                continue;
+            }
+            let (chip, sixteen_bit) = (section % 2, section >= 2);
+            let gains = [0, 1]
+                .map(|ch| exg_millivolts_per_count(self.exg_chips[chip].gain(ch), sixteen_bit));
+            let status = if chip == 0 {
+                "ECG_EMG_Status1"
+            } else {
+                "ECG_EMG_Status2"
+            };
+            d.exg.push(ExgDecode {
+                status: (ids[0], status),
+                channels: exg_channel_names(chip, mode, sixteen_bit)
+                    .into_iter()
+                    .map(|(ch, name)| (ids[1 + ch], name, gains[ch]))
+                    .collect(),
+            });
+        }
+        if matches!(mode, ExgMode::Ecg | ExgMode::Respiration) {
+            let chip1 = |section: usize, name| {
+                let ids = EXG_IDS[section];
+                let sixteen_bit = section >= 2;
+                let f =
+                    |ch: usize| exg_millivolts_per_count(self.exg_chips[0].gain(ch), sixteen_bit);
+                (name, (ids[1], f(0)), (ids[2], f(1)))
+            };
+            d.ecg_ll_la = if enabled[2] {
+                Some(chip1(2, "ECG_LL-LA_16BIT"))
+            } else if enabled[0] {
+                Some(chip1(0, "ECG_LL-LA_24BIT"))
+            } else {
+                None
+            };
+        }
+
+        if has(PRESSURE)
+            && has(TEMPERATURE)
+            && self.pressure_sensor() == Some(PRESSURE_SENSOR_BMP390)
+        {
+            d.pressure = Some(("Pressure_BMP390", "Temperature_BMP390"));
+        }
+        d.gsr = has(GSR);
+        d.heart_rate = has(HEART_RATE);
+        d
+    }
+
+    /// buildMsg's sensor sections, after the clocks, for each channel in `decoding`: calibrated,
+    /// then raw. Returns the gyro's values, for its on-the-fly calibration.
+    fn decode_sensors(&mut self, packet: &[u8], v: &mut Vec<f64>) -> Option<([f64; 3], [f64; 3])> {
+        let d = std::mem::take(&mut self.decoding);
+        let raw = |id: u8| self.raw(packet, id).unwrap_or(f64::NAN);
+        let mut gyro_values = None;
+        for (group, (ids, _, _)) in INERTIAL.iter().enumerate() {
+            if !d.inertial[group] {
+                continue;
+            }
+            let (sensor_id, range) = self.inertial_calibration(group);
+            let u = self.raw3(packet, *ids).unwrap_or([f64::NAN; 3]);
+            let cal = self
+                .calibration(sensor_id, range)
+                .map_or([f64::NAN; 3], |c| c.apply(u));
+            for axis in 0..3 {
+                v.extend([cal[axis], u[axis]]);
+            }
+            if group == GYRO {
+                gyro_values = Some((cal, u));
+            }
+        }
+        let mut battery_volts = None;
+        if d.battery {
+            let battery = raw(BATTERY);
+            // SensorADC.calibrateU12AdcValueToMillivolts: 3 V reference, then the x2 divider.
+            let mv = adc_millivolts(battery) * 2.0;
+            v.extend([mv, battery]);
+            battery_volts = Some(mv / 1000.0);
+        }
+        for &(id, _, unit) in &d.adcs {
+            let u = raw(id);
+            let cal = match unit {
+                AdcUnit::Millivolts => adc_millivolts(u),
+                AdcUnit::SkinTemperature => skin_temperature(u),
+            };
+            v.extend([cal, u]);
+        }
+        for chip in &d.exg {
+            let status = raw(chip.status.0);
+            v.extend([status, status]);
+            for &(id, _, millivolts_per_count) in &chip.channels {
+                let u = raw(id);
+                v.extend([u * millivolts_per_count, u]);
+            }
+        }
+        if d.pressure.is_some() {
+            let (up, ut) = (raw(PRESSURE), raw(TEMPERATURE));
+            let (pa, celsius) = self
+                .bmp390
+                .map_or((f64::NAN, f64::NAN), |b| b.compensate(up, ut));
+            v.extend([pa / 1000.0, up, celsius, ut]);
+        }
+        if d.gsr {
+            let g = gsr(raw(GSR), self.gsr_range);
+            let range = g.range as f64;
+            v.extend([
+                range,
+                range,
+                g.kohms,
+                g.code,
+                g.microsiemens,
+                g.code_decoded,
+            ]);
+        }
+        if d.heart_rate {
+            // SensorECGToHRFw.INVALID_HR_SUBSTITUTE for the firmware's "none" (255).
+            let bpm = raw(HEART_RATE);
+            v.push(if bpm == 255.0 { -1.0 } else { bpm });
+        }
+        if let Some((_, (id1, f1), (id2, f2))) = d.ecg_ll_la {
+            v.push(raw(id1) * f1 - raw(id2) * f2);
+        }
+        if let Some(volts) = battery_volts {
+            self.battery_percentage = battery_percentage(volts);
+        }
+        self.decoding = d;
+        gyro_values
     }
 
     fn unwrap(&mut self, ticks: f64) -> f64 {

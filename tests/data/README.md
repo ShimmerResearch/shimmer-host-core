@@ -29,3 +29,9 @@ The SD recordings and their exports were made by Shimmer and first committed to 
 pyshimmer branch `DEV-1035_shimmer3r-sd-reader` (commits `59dff2d` and `1fdf592`, 2026-09-18),
 where the exports were gzipped. They are Shimmer's own files; nothing else from pyshimmer is
 used here.
+
+The exports predate DEV-1070 (2026-09-26), which changed how the driver decodes a GSR code below
+the amplifier's 0.5 V reference: an open circuit, now decoded as range 3 at its limit on every
+range, where ranges 0-2 used to give a negative resistance floored to 8 kOhm (125 uS). Six samples
+are affected, four in `shimmer3_gsr_ppg` and two in `shimmer3r_bmp390_gsr`; the tests
+check those against the rule as it is now, and every other value against the exports.

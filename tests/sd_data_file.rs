@@ -1,8 +1,12 @@
 //! SD data files, read as Consensys imports them (the Java ShimmerSDLog): three files logged on
 //! supported firmware, and their Consensys exports (see tests/data/README.md). The exports hold
-//! the calibrated channels only, at full double precision, so the values are compared bit for
-//! bit. So far the core decodes the clocks of these files; their sensors (wide-range accel, GSR,
-//! PPG, pressure, ExG) are sized, so every record is framed right, but not yet decoded.
+//! the calibrated channels only, at full double precision, so every one is compared bit for bit:
+//! the clock, wide-range accel (LSM303AHTR, LIS2DW12), GSR, PPG, BMP390 pressure and temperature,
+//! and 24-bit ExG.
+//!
+//! One deliberate difference: the exports were made on 2026-09-18, before DEV-1070 changed how the
+//! driver decodes a GSR code below the amplifier's reference (an open circuit). Those rows are
+//! checked against the rule as it is now; see `gsr_open_circuit_rows_follow_dev_1070`.
 
 mod common;
 
@@ -10,6 +14,7 @@ use common::*;
 use shimmer_logandstream::model::Format;
 use shimmer_logandstream::protocol::Event;
 use shimmer_logandstream::sd_data_file::SdDataFile;
+use shimmer_logandstream::sensors::{gsr, GSR_AUTO_RANGE};
 
 const FILES: [(&str, &str); 3] = [
     (
@@ -79,8 +84,33 @@ fn others(events: &[Event]) -> Vec<&Event> {
         .collect()
 }
 
+/// The channel a Consensys column holds. Consensys names a few by their database handle.
+fn channel_of(column: &str) -> &str {
+    let name = column.strip_suffix("_CAL").expect("a calibrated column");
+    match name {
+        "Timestamp_Unix" => "RealTime",
+        "LIS2DW12_ACC_X" => "Accel_WR_X",
+        "LIS2DW12_ACC_Y" => "Accel_WR_Y",
+        "LIS2DW12_ACC_Z" => "Accel_WR_Z",
+        "BMP390_Pressure" => "Pressure_BMP390",
+        "BMP390_Temperature" => "Temperature_BMP390",
+        _ => name,
+    }
+}
+
+/// Whether a record's GSR code is one DEV-1070 decodes differently: below the reference on a
+/// range other than 3.
+fn gsr_open_circuit(sd: &SdDataFile, sample: &[f64]) -> bool {
+    let code = sd.model().channel_index("GSR_Skin_Resistance", Format::Raw);
+    let range = sd.model().channel_index("GSR_Range", Format::Raw);
+    match (code, range) {
+        (Some(code), Some(range)) => sample[code] < 683.0 && sample[range] != 3.0,
+        _ => false,
+    }
+}
+
 #[test]
-fn every_record_is_read_and_its_real_time_is_consensys_to_the_bit() {
+fn every_record_and_every_channel_is_consensys_to_the_bit() {
     for (name, summary) in FILES {
         let (sd, events, samples) = read(&file(name), 1 << 16);
         let (columns, rows) = export(name);
@@ -93,22 +123,72 @@ fn every_record_is_read_and_its_real_time_is_consensys_to_the_bit() {
             "{}: one sample per exported row",
             name
         );
-        assert_eq!(columns[0], "Timestamp_Unix_CAL");
-        let real_time = sd
-            .model()
-            .channel_index("RealTime", Format::Calibrated)
-            .unwrap();
-        for (i, (sample, row)) in samples.iter().zip(&rows).enumerate() {
-            assert!(
-                same(sample[real_time], row[0]),
-                "{} row {}: {} != {}",
-                name,
-                i,
-                sample[real_time],
-                row[0]
-            );
+
+        // The same calibrated channels as the export, but for the device's own clocks.
+        let mut ours: Vec<&str> = sd
+            .channels()
+            .iter()
+            .filter(|c| c.format == Format::Calibrated)
+            .map(|c| c.name)
+            .filter(|n| *n != "Clock 3_LSB" && *n != "Timestamp")
+            .collect();
+        let mut theirs: Vec<&str> = columns.iter().map(|c| channel_of(c)).collect();
+        ours.sort();
+        theirs.sort();
+        assert_eq!(ours, theirs, "{}: the exported channels", name);
+
+        let gsr_columns = ["GSR_Skin_Resistance", "GSR_Skin_Conductance"];
+        for (c, column) in columns.iter().enumerate() {
+            let channel = channel_of(column);
+            let at = sd
+                .model()
+                .channel_index(channel, Format::Calibrated)
+                .unwrap();
+            for (i, (sample, row)) in samples.iter().zip(&rows).enumerate() {
+                if gsr_columns.contains(&channel) && gsr_open_circuit(&sd, sample) {
+                    continue; // DEV-1070
+                }
+                assert!(
+                    same(sample[at], row[c]),
+                    "{} row {}, {}: {} != {}",
+                    name,
+                    i,
+                    channel,
+                    sample[at],
+                    row[c]
+                );
+            }
         }
     }
+}
+
+/// The rows the exports predate DEV-1070 for: a code below 683 on ranges 0-2 used to give a
+/// negative resistance, floored to 8 kOhm (125 uS, the most the device can report). Now it is an
+/// open circuit, decoded as range 3 at the limit, as range 3 itself always was. The range channel
+/// still reports the range the sample was measured on.
+#[test]
+fn gsr_open_circuit_rows_follow_dev_1070() {
+    let mut changed = 0;
+    for name in ["shimmer3_gsr_ppg", "shimmer3r_bmp390_gsr"] {
+        let (sd, _, samples) = read(&file(name), 1 << 16);
+        let (columns, rows) = export(name);
+        let column = |n: &str| columns.iter().position(|c| channel_of(c) == n).unwrap();
+        let index = |n: &str| sd.model().channel_index(n, Format::Calibrated).unwrap();
+        let open = gsr((3 << 14 | 682) as f64, GSR_AUTO_RANGE);
+        for (sample, row) in samples.iter().zip(&rows) {
+            if !gsr_open_circuit(&sd, sample) {
+                continue;
+            }
+            changed += 1;
+            assert_eq!(row[column("GSR_Skin_Resistance")], 8.0, "{}", name);
+            assert_eq!(row[column("GSR_Skin_Conductance")], 125.0, "{}", name);
+            assert_eq!(sample[index("GSR_Skin_Resistance")], open.kohms, "{}", name);
+            assert_eq!(sample[index("GSR_Skin_Conductance")], open.microsiemens);
+            assert_eq!(sample[index("GSR_Range")], row[column("GSR_Range")]);
+        }
+        assert_eq!(gsr(0.0, GSR_AUTO_RANGE).kohms, open.kohms);
+    }
+    assert!(changed > 0, "the recordings start with the electrodes off");
 }
 
 #[test]
@@ -133,7 +213,7 @@ fn the_clocks_start_at_the_headers_initial_timestamp() {
         );
         let names: Vec<&str> = sd.channels().iter().map(|c| c.name).collect();
         assert_eq!(
-            names,
+            names[..6],
             [
                 "Clock 3_LSB",
                 "Clock 3_LSB",
@@ -142,7 +222,7 @@ fn the_clocks_start_at_the_headers_initial_timestamp() {
                 "RealTime",
                 "RealTime"
             ],
-            "{}: only the clocks are decoded so far",
+            "{}: the clocks come first",
             name
         );
     }

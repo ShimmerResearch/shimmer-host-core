@@ -36,7 +36,8 @@ is the reference: the core's tests require its results to the last bit (DEV-1134
 | Path | What it is |
 |---|---|
 | `src/protocol.rs` | The state machine: handshake, commands, timeouts, a device left streaming, link loss, the data-rate test |
-| `src/model.rs`, `src/calibration.rs` | The device: identity and firmware rules, configuration, packet layout, calibration, decoding |
+| `src/model.rs`, `src/calibration.rs`, `src/sensors.rs` | The device: identity and firmware rules, configuration, packet layout, calibration, decoding |
+| `src/sd_data_file.rs` | The files the firmware logs to its SD card, read as Consensys imports them |
 | `src/framing.rs`, `src/crc.rs` | The streams: data packets and the data-rate test's packets, checksums, resynchronising after corruption |
 | `src/ffi.rs`, `include/shimmer_logandstream.h` | The C ABI |
 | `tests/` | Against the Java driver's output (`tests/data/`), and writing the traces |
@@ -48,11 +49,21 @@ is the reference: the core's tests require its results to the last bit (DEV-1134
 
 ## Status
 
-Decoded: the timestamp, low-noise accel, gyro (with its on-the-fly offset recalibration), mag and
-battery, and the channels the Java adds to every packet (battery %, reception rate, system
-timestamps), for the Shimmer3R (LSM6DSV, LIS2MDL) and both Shimmer3 sensor generations
-(KXTC9-2050, MPU9250, LSM303AHTR; KXRB5-2042, MPU9150, LSM303DLHC). Other channels are sized, so
-the packet layout is right, but not decoded yet. Configuration is read, not written.
+Decoded: the timestamp, low-noise and wide-range accel, gyro (with its on-the-fly offset
+recalibration), mag, battery, the ADCs (named for the PPG, resistance amplifier or skin
+temperature probe on them), ExG (named for the chips' mode, with ECG LL-LA), GSR (range, skin
+resistance, skin conductance), BMP390 pressure and temperature, and the channels the Java adds to
+every packet (battery %, reception rate, system timestamps), for the Shimmer3R (LSM6DSV, LIS2DW12,
+LIS2MDL) and both Shimmer3 sensor generations (KXTC9-2050, MPU9250, LSM303AHTR; KXRB5-2042,
+MPU9150, LSM303DLHC). Still only sized, so the packet layout is right but the values are not
+decoded: a Shimmer3's BMP180 or BMP280, the BMP581, the bridge amplifier, and the Shimmer3R's
+high-g accel and second mag. Configuration is read, not written.
+
+**SD data files** (`SdDataFile`): the files the firmware logs to its SD card, read as Consensys
+imports them (the Java `ShimmerSDLog`), from the same firmware: the header configures the device,
+then each record decodes to the same channels as a streamed packet, with the SD clocks (real time
+from the RTC offset) in place of the Bluetooth-only channels. The host passes the bytes in, in any
+chunks. SD sync framing is read too, but no recording uses it yet.
 
 Checked against the Java driver, every value to the last bit:
 
@@ -62,7 +73,14 @@ Checked against the Java driver, every value to the last bit:
   of every sample equals the Java decoder's (493 and 414 samples); also split one byte at a time,
   or corrupted;
 - calibration the recordings never exercise: a crafted Shimmer3R calibration dump, and four
-  Shimmer3 cases (each sensor generation at its defaults and with a dump).
+  Shimmer3 cases (each sensor generation at its defaults and with a dump);
+- three SD data files (a Shimmer3 GSR+, a Shimmer3R GSR+ with BMP390, a Shimmer3R ExG in test
+  signal mode): all 9,983 records, every channel of their Consensys exports. Six GSR samples are
+  checked against DEV-1070's open-circuit rule instead, which the exports predate.
+
+The wide-range accel, ADC, ExG, GSR and BMP390 decoders have so far been checked only through SD
+data files; a streamed recording with those sensors would check the Bluetooth configuration path
+(InfoMem, the inquiry, the coefficients reply) as well.
 
 Two things the Java does are kept so that the values match: Math.pow's single rounding in the
 battery fit, and the LSM303DLHC quirk (the driver decodes that mag with its range-1 calibration
@@ -136,5 +154,9 @@ When the core's behaviour changes on purpose, regenerate the traces with
    ShimmerBluetooth driver, as the desktop capture example does.
 2. More bindings on the same ABI: C# (P/Invoke), Swift; and publishing the packages (the jar, the
    wheels, the AAR).
-3. Decode the remaining channels (wide-range accel, ADCs, GSR, ExG, pressure), each checked against
-   an export from the Java driver (see `tests/data/README.md`); then configuration writes.
+3. Decode the remaining channels (a Shimmer3's BMP180 and BMP280, the BMP581, the bridge
+   amplifier, the Shimmer3R's high-g accel and second mag), each checked against an export from the
+   Java driver (see `tests/data/README.md`); then configuration writes.
+4. SD data files through the C ABI and the bindings, with conformance files of their expected
+   output; a session's several files (`000`, `001`, ...); and SD sync alignment, once there is a
+   recording that uses it.
