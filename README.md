@@ -97,7 +97,10 @@ reads the same.
 The data-rate test, live on Windows over `shimmerble`, 5 s each, none missing:
 Shimmer3R-2F31 88.4 KiB/s (MTU 517); Shimmer3-3E36 3.06 KiB/s (MTU 160), where about 1.2 KB was
 still arriving 350 ms after the stop. Run it with `cargo run --release -- <name> 5 --rate-test` in
-`tools/ble-device-test`.
+`tools/ble-device-test`. Through the Python binding over bleak
+(`examples/stream_ble.py <name> 5 --rate-test`): 85.3 and 5.30 KiB/s. The Shimmer3's difference is
+the subscription: bleak takes its data characteristic's notifications, while btleplug on Windows
+takes its indications, each acknowledged before the next can be sent.
 
 ## Build and test
 
