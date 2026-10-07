@@ -9,10 +9,10 @@ from pathlib import Path
 
 import pytest
 
-from shimmer_protocol_core import EventType, Format, LogAndStreamProtocol
+from shimmer_logandstream import EventType, Format, LogAndStreamProtocol
 
 TRACES = Path(__file__).resolve().parents[3] / "conformance" / "traces"
-HEADER = "shimmer-protocol-trace\t1"
+HEADER = "shimmer-logandstream-trace\t1"
 
 
 def bits(value: float) -> str:

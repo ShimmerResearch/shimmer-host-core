@@ -3,9 +3,9 @@ requires = ["setuptools>=64", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "shimmer-protocol-core"
+name = "shimmer-logandstream"
 version = "0.1.0"
-description = "The Shimmer LogAndStream protocol and device model, from the shared protocol core"
+description = "The Shimmer LogAndStream protocol and device model, from the library every language shares"
 readme = "README.md"
 requires-python = ">=3.9"
 dependencies = []
@@ -20,7 +20,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 # A wheel carries the platform's library here (copied in before building; see README.md).
-shimmer_protocol_core = ["lib/*"]
+shimmer_logandstream = ["lib/*"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

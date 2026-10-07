@@ -1,5 +1,6 @@
 /*
- * shimmer_protocol.h: the C interface to the Shimmer protocol core (ABI version 2).
+ * shimmer_logandstream.h: the C interface to shimmer-logandstream, the Shimmer LogAndStream library
+ * (ABI version 2).
  *
  * The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) as an
  * I/O-free state machine, with the device model behind it: configuration, calibration and
@@ -43,21 +44,21 @@
  *
  * Memory. The protocol owns everything it returns. A returned pointer stays valid until the next
  * call that replaces it (next_write for a write; next_event for an event's text, values and
- * packet) or until shimmer_protocol_free. Copy what you keep.
+ * packet) or until shimmer_logandstream_free. Copy what you keep.
  *
  * Lengths, counts and indices are uint32_t, the same width on every platform.
  *
  * Threads. A protocol is not thread-safe: call it from one thread at a time. Separate protocols
  * are independent.
  *
- * Errors. Input calls and shimmer_protocol_state return SHIMMER_OK (0) or a negative code. A
+ * Errors. Input calls and shimmer_logandstream_state return SHIMMER_OK (0) or a negative code. A
  * protocol failure (a timeout, an unsupported device) is not an error code: it is an ERROR event
  * and the FAILED state. SHIMMER_ERROR_INTERNAL means a bug in the core; that protocol refuses all
  * further calls (queries return their "none" value). No panic or exception crosses this interface.
  */
 
-#ifndef SHIMMER_PROTOCOL_H
-#define SHIMMER_PROTOCOL_H
+#ifndef SHIMMER_LOGANDSTREAM_H
+#define SHIMMER_LOGANDSTREAM_H
 
 #include <stdint.h>
 
@@ -65,13 +66,13 @@
 extern "C" {
 #endif
 
-#define SHIMMER_PROTOCOL_ABI_VERSION 2
+#define SHIMMER_LOGANDSTREAM_ABI_VERSION 2
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null protocol or pointer */
 #define SHIMMER_ERROR_INTERNAL (-2) /* a bug in the core; the protocol can no longer be used */
 
-/* States, as returned by shimmer_protocol_state and shimmer_protocol_event_state. */
+/* States, as returned by shimmer_logandstream_state and shimmer_logandstream_event_state. */
 #define SHIMMER_STATE_DISCONNECTED 0
 #define SHIMMER_STATE_CONNECTING 1 /* the handshake is in progress */
 #define SHIMMER_STATE_READY 2      /* configured, not streaming */
@@ -81,7 +82,7 @@ extern "C" {
 #define SHIMMER_STATE_FAILED 6
 #define SHIMMER_STATE_TESTING 7 /* the data-rate test is running */
 
-/* Events, as returned by shimmer_protocol_next_event. */
+/* Events, as returned by shimmer_logandstream_next_event. */
 #define SHIMMER_EVENT_NONE 0
 #define SHIMMER_EVENT_STATE_CHANGED 1 /* event_state: the new state */
 #define SHIMMER_EVENT_INITIALISED 2   /* event_text: a summary; the channels are known */
@@ -92,55 +93,72 @@ extern "C" {
 #define SHIMMER_EVENT_DATA_RATE_PROGRESS 7 /* event_values: the data-rate test so far (see above) */
 #define SHIMMER_EVENT_DATA_RATE_RESULT 8   /* event_values, event_text: how the test ended */
 
-/* Channel formats, as returned by shimmer_protocol_channel_format. */
+/* Channel formats, as returned by shimmer_logandstream_channel_format. */
 #define SHIMMER_FORMAT_CALIBRATED 0
 #define SHIMMER_FORMAT_RAW 1 /* as the device sent it */
 
-typedef struct ShimmerProtocol ShimmerProtocol;
+typedef struct ShimmerLogAndStream ShimmerLogAndStream;
 
 /* The library */
-uint32_t shimmer_abi_version(void); /* SHIMMER_PROTOCOL_ABI_VERSION of the library loaded */
-const char *shimmer_version(void);  /* the core's version, e.g. "0.1.0" */
-/* A buffer in the library's memory, for hosts that must place input there (WebAssembly). */
-uint8_t *shimmer_buffer_alloc(uint32_t len);
-void shimmer_buffer_free(uint8_t *buffer, uint32_t len); /* the same len; NULL is ignored */
+/* SHIMMER_LOGANDSTREAM_ABI_VERSION of the library loaded */
+uint32_t shimmer_logandstream_abi_version(void);
+/* The library's version, e.g. "0.1.0" */
+const char *shimmer_logandstream_version(void);
+/* A buffer in the library's memory, for hosts that must place input there (WebAssembly). Free it
+ * with the same len; NULL is ignored. */
+uint8_t *shimmer_logandstream_buffer_alloc(uint32_t len);
+void shimmer_logandstream_buffer_free(uint8_t *buffer, uint32_t len);
 
 /* A protocol's life */
-ShimmerProtocol *shimmer_protocol_new(void);
-void shimmer_protocol_free(ShimmerProtocol *protocol); /* NULL is ignored */
+ShimmerLogAndStream *shimmer_logandstream_new(void);
+void shimmer_logandstream_free(ShimmerLogAndStream *protocol); /* NULL is ignored */
 
 /* Input */
-int32_t shimmer_protocol_connect(ShimmerProtocol *protocol, uint64_t monotonic_ms, uint64_t wall_ms);
-int32_t shimmer_protocol_receive(ShimmerProtocol *protocol, const uint8_t *data, uint32_t len,
-                                 uint64_t monotonic_ms, uint64_t wall_ms);
-int32_t shimmer_protocol_tick(ShimmerProtocol *protocol, uint64_t monotonic_ms, uint64_t wall_ms);
-int32_t shimmer_protocol_start_streaming(ShimmerProtocol *protocol, uint64_t monotonic_ms, uint64_t wall_ms);
-int32_t shimmer_protocol_stop_streaming(ShimmerProtocol *protocol, uint64_t monotonic_ms, uint64_t wall_ms);
-int32_t shimmer_protocol_start_data_rate_test(ShimmerProtocol *protocol, uint32_t duration_ms, uint64_t monotonic_ms,
-                                              uint64_t wall_ms);
+int32_t shimmer_logandstream_connect(ShimmerLogAndStream *protocol, uint64_t monotonic_ms,
+                                     uint64_t wall_ms);
+int32_t shimmer_logandstream_receive(ShimmerLogAndStream *protocol, const uint8_t *data, uint32_t len,
+                                     uint64_t monotonic_ms, uint64_t wall_ms);
+int32_t shimmer_logandstream_tick(ShimmerLogAndStream *protocol, uint64_t monotonic_ms,
+                                  uint64_t wall_ms);
+int32_t shimmer_logandstream_start_streaming(ShimmerLogAndStream *protocol, uint64_t monotonic_ms,
+                                             uint64_t wall_ms);
+int32_t shimmer_logandstream_stop_streaming(ShimmerLogAndStream *protocol, uint64_t monotonic_ms,
+                                            uint64_t wall_ms);
+int32_t shimmer_logandstream_start_data_rate_test(ShimmerLogAndStream *protocol, uint32_t duration_ms,
+                                                  uint64_t monotonic_ms, uint64_t wall_ms);
 /* reason: UTF-8, NULL-terminated, or NULL */
-int32_t shimmer_protocol_link_lost(ShimmerProtocol *protocol, const char *reason, uint64_t monotonic_ms,
-                                   uint64_t wall_ms);
+int32_t shimmer_logandstream_link_lost(ShimmerLogAndStream *protocol, const char *reason,
+                                       uint64_t monotonic_ms, uint64_t wall_ms);
 
 /* Queries */
-int32_t shimmer_protocol_state(ShimmerProtocol *protocol);
-int64_t shimmer_protocol_next_deadline(ShimmerProtocol *protocol); /* monotonic ms, or -1: none */
-double shimmer_protocol_sampling_rate(ShimmerProtocol *protocol);  /* Hz; NaN before the handshake */
-uint32_t shimmer_protocol_channel_count(ShimmerProtocol *protocol); /* 0 before the channel list */
-const char *shimmer_protocol_channel_name(ShimmerProtocol *protocol, uint32_t i);  /* NULL if out of range */
-const char *shimmer_protocol_channel_units(ShimmerProtocol *protocol, uint32_t i); /* NULL if out of range */
-int32_t shimmer_protocol_channel_format(ShimmerProtocol *protocol, uint32_t i);    /* -1 if out of range */
+int32_t shimmer_logandstream_state(ShimmerLogAndStream *protocol);
+/* Monotonic ms, or -1: none */
+int64_t shimmer_logandstream_next_deadline(ShimmerLogAndStream *protocol);
+/* Hz; NaN before the handshake */
+double shimmer_logandstream_sampling_rate(ShimmerLogAndStream *protocol);
+/* 0 before the channel list */
+uint32_t shimmer_logandstream_channel_count(ShimmerLogAndStream *protocol);
+/* NULL, or -1 for the format, if i is out of range */
+const char *shimmer_logandstream_channel_name(ShimmerLogAndStream *protocol, uint32_t i);
+const char *shimmer_logandstream_channel_units(ShimmerLogAndStream *protocol, uint32_t i);
+int32_t shimmer_logandstream_channel_format(ShimmerLogAndStream *protocol, uint32_t i);
 
 /* Output: writes first, then events */
-const uint8_t *shimmer_protocol_next_write(ShimmerProtocol *protocol, uint32_t *len); /* NULL: none */
-int32_t shimmer_protocol_next_event(ShimmerProtocol *protocol); /* makes it current; NONE: none */
-int32_t shimmer_protocol_event_state(ShimmerProtocol *protocol);                   /* -1: not STATE_CHANGED */
-const char *shimmer_protocol_event_text(ShimmerProtocol *protocol);                /* NULL: no text */
-const double *shimmer_protocol_event_values(ShimmerProtocol *protocol, uint32_t *count); /* NULL: none */
-const uint8_t *shimmer_protocol_event_packet(ShimmerProtocol *protocol, uint32_t *len);  /* NULL: not SAMPLE */
+/* The next write, or NULL: none */
+const uint8_t *shimmer_logandstream_next_write(ShimmerLogAndStream *protocol, uint32_t *len);
+/* Makes the next event current and returns its kind; SHIMMER_EVENT_NONE: none */
+int32_t shimmer_logandstream_next_event(ShimmerLogAndStream *protocol);
+/* -1: not STATE_CHANGED */
+int32_t shimmer_logandstream_event_state(ShimmerLogAndStream *protocol);
+/* NULL: no text */
+const char *shimmer_logandstream_event_text(ShimmerLogAndStream *protocol);
+/* NULL: no values */
+const double *shimmer_logandstream_event_values(ShimmerLogAndStream *protocol, uint32_t *count);
+/* NULL: not SAMPLE */
+const uint8_t *shimmer_logandstream_event_packet(ShimmerLogAndStream *protocol, uint32_t *len);
 
 #ifdef __cplusplus
 }
 #endif
 
-#endif /* SHIMMER_PROTOCOL_H */
+#endif /* SHIMMER_LOGANDSTREAM_H */

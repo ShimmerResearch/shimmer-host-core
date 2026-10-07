@@ -10,8 +10,8 @@
 mod common;
 
 use common::*;
-use shimmer_protocol::calibration::RADIO_DUMP;
-use shimmer_protocol::model::{
+use shimmer_logandstream::calibration::RADIO_DUMP;
+use shimmer_logandstream::model::{
     DeviceModel, Format, SENSOR_LIS2MDL_MAG, SENSOR_LSM6DSV_ACCEL_LN, SENSOR_LSM6DSV_GYRO,
 };
 

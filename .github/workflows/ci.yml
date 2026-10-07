@@ -55,15 +55,15 @@ jobs:
       - name: Python - build a wheel with this platform's library, and load it on its own
         working-directory: bindings/python
         run: |
-          mkdir -p src/shimmer_protocol_core/lib
-          for f in shimmer_protocol.dll libshimmer_protocol.so libshimmer_protocol.dylib; do
-            if [ -f "../../target/release/$f" ]; then cp "../../target/release/$f" src/shimmer_protocol_core/lib/; fi
+          mkdir -p src/shimmer_logandstream/lib
+          for f in shimmer_logandstream.dll libshimmer_logandstream.so libshimmer_logandstream.dylib; do
+            if [ -f "../../target/release/$f" ]; then cp "../../target/release/$f" src/shimmer_logandstream/lib/; fi
           done
           python -m pip wheel . -w dist --no-deps
           python -m venv "$RUNNER_TEMP/wheel-check"
           py="$RUNNER_TEMP/wheel-check/bin/python"; [ -x "$py" ] || py="$RUNNER_TEMP/wheel-check/Scripts/python"
           "$py" -m pip install dist/*.whl
-          cd "$RUNNER_TEMP" && "$py" -m shimmer_protocol_core
+          cd "$RUNNER_TEMP" && "$py" -m shimmer_logandstream
       - uses: actions/upload-artifact@v7
         with:
           name: python-wheel-${{ matrix.os }}
@@ -101,10 +101,10 @@ jobs:
         run: |
           ls -R ../../natives
           ./gradlew jar checkJar -Pnatives=../../natives --console=plain
-          unzip -l build/libs/*.jar | grep -E 'shimmer_protocol'
+          unzip -l build/libs/*.jar | grep -E 'shimmer_logandstream'
       - uses: actions/upload-artifact@v7
         with:
-          name: shimmer-protocol-core-java
+          name: shimmer-logandstream-java
           path: bindings/java/build/libs/*.jar
 
   wasm:

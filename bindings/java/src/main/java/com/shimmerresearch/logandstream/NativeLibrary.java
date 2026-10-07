@@ -12,61 +12,62 @@ import com.sun.jna.Pointer;
 import com.sun.jna.ptr.IntByReference;
 
 /**
- * The C ABI, as declared in include/shimmer_protocol.h, mapped one to one. uint32_t is int,
+ * The C ABI, as declared in include/shimmer_logandstream.h, mapped one to one. uint32_t is int,
  * uint64_t is long; a protocol is an opaque Pointer. Strings from the core are read as UTF-8 from
  * the returned pointers; the one string passed in (link_lost's reason) is encoded as UTF-8 by JNA.
  */
 interface NativeLibrary extends Library {
 
-	String LIBRARY = "shimmer_protocol";
+	String LIBRARY = "shimmer_logandstream";
 
-	int shimmer_abi_version();
+	int shimmer_logandstream_abi_version();
 
-	String shimmer_version();
+	String shimmer_logandstream_version();
 
-	Pointer shimmer_protocol_new();
+	Pointer shimmer_logandstream_new();
 
-	void shimmer_protocol_free(Pointer protocol);
+	void shimmer_logandstream_free(Pointer protocol);
 
-	int shimmer_protocol_connect(Pointer protocol, long monotonicMs, long wallMs);
+	int shimmer_logandstream_connect(Pointer protocol, long monotonicMs, long wallMs);
 
-	int shimmer_protocol_receive(Pointer protocol, byte[] data, int len, long monotonicMs, long wallMs);
+	int shimmer_logandstream_receive(Pointer protocol, byte[] data, int len, long monotonicMs, long wallMs);
 
-	int shimmer_protocol_tick(Pointer protocol, long monotonicMs, long wallMs);
+	int shimmer_logandstream_tick(Pointer protocol, long monotonicMs, long wallMs);
 
-	int shimmer_protocol_start_streaming(Pointer protocol, long monotonicMs, long wallMs);
+	int shimmer_logandstream_start_streaming(Pointer protocol, long monotonicMs, long wallMs);
 
-	int shimmer_protocol_stop_streaming(Pointer protocol, long monotonicMs, long wallMs);
+	int shimmer_logandstream_stop_streaming(Pointer protocol, long monotonicMs, long wallMs);
 
-	int shimmer_protocol_start_data_rate_test(Pointer protocol, int durationMs, long monotonicMs, long wallMs);
+	int shimmer_logandstream_start_data_rate_test(Pointer protocol, int durationMs, long monotonicMs,
+			long wallMs);
 
-	int shimmer_protocol_link_lost(Pointer protocol, String reason, long monotonicMs, long wallMs);
+	int shimmer_logandstream_link_lost(Pointer protocol, String reason, long monotonicMs, long wallMs);
 
-	int shimmer_protocol_state(Pointer protocol);
+	int shimmer_logandstream_state(Pointer protocol);
 
-	long shimmer_protocol_next_deadline(Pointer protocol);
+	long shimmer_logandstream_next_deadline(Pointer protocol);
 
-	double shimmer_protocol_sampling_rate(Pointer protocol);
+	double shimmer_logandstream_sampling_rate(Pointer protocol);
 
-	int shimmer_protocol_channel_count(Pointer protocol);
+	int shimmer_logandstream_channel_count(Pointer protocol);
 
-	Pointer shimmer_protocol_channel_name(Pointer protocol, int i);
+	Pointer shimmer_logandstream_channel_name(Pointer protocol, int i);
 
-	Pointer shimmer_protocol_channel_units(Pointer protocol, int i);
+	Pointer shimmer_logandstream_channel_units(Pointer protocol, int i);
 
-	int shimmer_protocol_channel_format(Pointer protocol, int i);
+	int shimmer_logandstream_channel_format(Pointer protocol, int i);
 
-	Pointer shimmer_protocol_next_write(Pointer protocol, IntByReference len);
+	Pointer shimmer_logandstream_next_write(Pointer protocol, IntByReference len);
 
-	int shimmer_protocol_next_event(Pointer protocol);
+	int shimmer_logandstream_next_event(Pointer protocol);
 
-	int shimmer_protocol_event_state(Pointer protocol);
+	int shimmer_logandstream_event_state(Pointer protocol);
 
-	Pointer shimmer_protocol_event_text(Pointer protocol);
+	Pointer shimmer_logandstream_event_text(Pointer protocol);
 
-	Pointer shimmer_protocol_event_values(Pointer protocol, IntByReference count);
+	Pointer shimmer_logandstream_event_values(Pointer protocol, IntByReference count);
 
-	Pointer shimmer_protocol_event_packet(Pointer protocol, IntByReference len);
+	Pointer shimmer_logandstream_event_packet(Pointer protocol, IntByReference len);
 
 	int ABI_VERSION = 2;
 
@@ -85,7 +86,7 @@ interface NativeLibrary extends Library {
 	int EVENT_DATA_RATE_RESULT = 8;
 
 	/**
-	 * The library, loaded once. Looked for, in order: where SHIMMER_PROTOCOL_LIBRARY says (the file,
+	 * The library, loaded once. Looked for, in order: where SHIMMER_LOGANDSTREAM_LIBRARY says (the file,
 	 * or a directory holding it); where JNA looks (jna.library.path, then this jar's platform
 	 * folder); and, when these classes are a checkout's build output rather than a jar (an IDE),
 	 * that checkout's release build (target/release), as the Python binding does.
@@ -100,7 +101,7 @@ interface NativeLibrary extends Library {
 		private static NativeLibrary load() {
 			NativeLibrary lib = null;
 			List<String> tried = new ArrayList<String>();
-			String override = System.getenv("SHIMMER_PROTOCOL_LIBRARY");
+			String override = System.getenv("SHIMMER_LOGANDSTREAM_LIBRARY");
 			if (override != null && !override.isEmpty()) {
 				File f = new File(override);
 				lib = loadFrom(f.isDirectory() ? new File(f, fileName()) : f, tried);
@@ -116,14 +117,14 @@ interface NativeLibrary extends Library {
 				}
 			}
 			if (lib == null) {
-				throw new UnsatisfiedLinkError("the protocol core's library (" + LIBRARY + ") was not found for "
+				throw new UnsatisfiedLinkError("the shimmer-logandstream library (" + LIBRARY + ") was not found for "
 						+ com.sun.jna.Platform.RESOURCE_PREFIX + ": build it with 'cargo build --release', and set"
-						+ " SHIMMER_PROTOCOL_LIBRARY or jna.library.path to target/release, or use a jar that carries"
+						+ " SHIMMER_LOGANDSTREAM_LIBRARY or jna.library.path to target/release, or use a jar that carries"
 						+ " it. Tried: " + tried);
 			}
-			int abi = lib.shimmer_abi_version();
+			int abi = lib.shimmer_logandstream_abi_version();
 			if (abi != ABI_VERSION) {
-				throw new UnsatisfiedLinkError("the protocol core's library has ABI version " + abi
+				throw new UnsatisfiedLinkError("the shimmer-logandstream library has ABI version " + abi
 						+ ", this binding needs " + ABI_VERSION);
 			}
 			return lib;
@@ -142,7 +143,7 @@ interface NativeLibrary extends Library {
 			}
 		}
 
-		/** The library's file name on this platform, e.g. shimmer_protocol.dll. */
+		/** The library's file name on this platform, e.g. shimmer_logandstream.dll. */
 		private static String fileName() {
 			return System.mapLibraryName(LIBRARY);
 		}

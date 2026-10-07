@@ -24,7 +24,7 @@ import java.util.function.LongSupplier;
  * {@link Transport#write}. Any thread may call this class. {@link #close()} it when done: that
  * also frees the protocol.
  */
-public final class LogAndStreamHost implements AutoCloseable {
+public final class LogAndStreamSession implements AutoCloseable {
 
 	/** The link to the device. */
 	public interface Transport {
@@ -57,18 +57,18 @@ public final class LogAndStreamHost implements AutoCloseable {
 	private volatile List<Channel> mChannels = Collections.emptyList();
 	private volatile boolean mClosed = false;
 
-	public LogAndStreamHost(Transport transport, Listener listener) {
+	public LogAndStreamSession(Transport transport, Listener listener) {
 		this(transport, listener, LogAndStreamProtocol::monotonicNowMs, System::currentTimeMillis);
 	}
 
 	/** With the clocks given, for tests: monotonic milliseconds, and wall-clock milliseconds. */
-	public LogAndStreamHost(Transport transport, Listener listener, LongSupplier monotonicMs, LongSupplier wallMs) {
+	public LogAndStreamSession(Transport transport, Listener listener, LongSupplier monotonicMs, LongSupplier wallMs) {
 		mTransport = transport;
 		mListener = listener;
 		mMonotonicMs = monotonicMs;
 		mWallMs = wallMs;
-		mProtocolThread = Executors.newSingleThreadScheduledExecutor(daemon("LogAndStreamHost-protocol"));
-		mEventThread = Executors.newSingleThreadExecutor(daemon("LogAndStreamHost-events"));
+		mProtocolThread = Executors.newSingleThreadScheduledExecutor(daemon("LogAndStreamSession-protocol"));
+		mEventThread = Executors.newSingleThreadExecutor(daemon("LogAndStreamSession-events"));
 	}
 
 	/** Call once the link is open. Starts the handshake and the timeout timer. */

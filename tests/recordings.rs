@@ -5,14 +5,14 @@
 mod common;
 
 use common::*;
-use shimmer_protocol::framing::{Frame, StreamFramer};
+use shimmer_logandstream::framing::{DataPacketFramer, Frame};
 
 /// Both devices' default configuration: 3-byte timestamp + 10 channels x 2 bytes; checksums on.
 const PACKET_SIZE: usize = 23;
 const CRC_BYTES: usize = 1;
 
 fn frame(notifications: &[Vec<u8>]) -> (Vec<u32>, usize) {
-    let mut framer = StreamFramer::new(PACKET_SIZE, CRC_BYTES);
+    let mut framer = DataPacketFramer::new(PACKET_SIZE, CRC_BYTES);
     framer.expect_ack(); // START_STREAMING's ACK comes first
     let mut timestamps = Vec::new();
     let mut dropped = 0;

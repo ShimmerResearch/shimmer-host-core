@@ -1,7 +1,8 @@
 """The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) and the
-device model behind it, from the protocol core: the one implementation every platform uses.
+device model behind it, from the shimmer-logandstream library: the one implementation every
+platform uses.
 
-    from shimmer_protocol_core import LogAndStreamProtocol
+    from shimmer_logandstream import LogAndStreamProtocol
 
     with LogAndStreamProtocol() as p:
         out = p.connect()                 # once the link is open
@@ -21,7 +22,7 @@ from .protocol import (
     LogAndStreamProtocol,
     Output,
     State,
-    core_version,
+    library_version,
     monotonic_ms,
     wall_ms,
 )
@@ -35,7 +36,7 @@ __all__ = [
     "LogAndStreamProtocol",
     "Output",
     "State",
-    "core_version",
+    "library_version",
     "monotonic_ms",
     "wall_ms",
 ]

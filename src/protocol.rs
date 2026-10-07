@@ -21,7 +21,7 @@
 use std::collections::VecDeque;
 
 use crate::crc::crc;
-use crate::framing::{DataRateFramer, Frame, StreamFramer};
+use crate::framing::{DataPacketFramer, DataRateFramer, Frame};
 use crate::model::{Channel, DeviceModel, Sample};
 
 pub const ACK: u8 = 0xFF;
@@ -375,7 +375,7 @@ pub struct LogAndStreamProtocol {
     model: DeviceModel,
     queue: VecDeque<Command>,
     rx: Vec<u8>,
-    framer: Option<StreamFramer>,
+    framer: Option<DataPacketFramer>,
     state: State,
     in_flight: Option<Command>,
     ack_seen: bool,
@@ -726,7 +726,10 @@ impl LogAndStreamProtocol {
         self.deadline = None;
         if done.data[0] == START_STREAMING_COMMAND {
             self.model.streaming_started();
-            self.framer = Some(StreamFramer::new(self.model.packet_size, self.crc_bytes));
+            self.framer = Some(DataPacketFramer::new(
+                self.model.packet_size,
+                self.crc_bytes,
+            ));
             self.set_state(State::Streaming, out);
         } else if done.data[0] == SET_DATA_RATE_TEST {
             if let Some(test) = self.test.as_mut() {

@@ -1,9 +1,9 @@
-//! The Shimmer LogAndStream protocol core: one implementation of the protocol and the device
-//! model behind it, for every platform and language.
+//! shimmer-logandstream, the Shimmer LogAndStream library: one implementation of the protocol and
+//! the device model behind it, for every platform and language.
 //!
 //! No I/O, no threads, no clock and no dependencies, so the same code builds for Windows, macOS,
 //! Linux, Android, iOS and WebAssembly. Each platform supplies only its transport and its clocks.
-//! Other languages use it through the C ABI (`ffi`, declared in include/shimmer_protocol.h).
+//! Other languages use it through the C ABI (`ffi`, declared in include/shimmer_logandstream.h).
 //!
 //! `protocol` is the state machine (handshake, commands, timeouts, streaming, the data-rate
 //! test); `framing` splits the streams into packets; `model` is the device behind it (identity,

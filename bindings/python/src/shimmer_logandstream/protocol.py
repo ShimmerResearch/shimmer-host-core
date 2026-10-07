@@ -1,4 +1,4 @@
-"""The Shimmer LogAndStream protocol, from the protocol core through its C ABI."""
+"""The Shimmer LogAndStream protocol, from the shimmer-logandstream library through its C ABI."""
 
 from __future__ import annotations
 
@@ -124,14 +124,14 @@ def wall_ms() -> int:
     return time.time_ns() // 1_000_000
 
 
-def core_version() -> str:
+def library_version() -> str:
     """The core library's version, e.g. "0.1.0"."""
-    return _native.lib().shimmer_version().decode()
+    return _native.lib().shimmer_logandstream_version().decode()
 
 
 class LogAndStreamProtocol:
     """The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) and the
-    device model behind it: the protocol core every platform uses, here through its C ABI.
+    device model behind it: the shimmer-logandstream library every platform uses, here through its C ABI.
 
     The host owns the transport and the clocks. It calls ``connect()`` once the link is open,
     passes every received chunk to ``receive()``, and calls ``tick()`` when ``next_deadline`` is
@@ -146,7 +146,7 @@ class LogAndStreamProtocol:
 
     def __init__(self) -> None:
         self._lib = _native.lib()
-        self._p = self._lib.shimmer_protocol_new()
+        self._p = self._lib.shimmer_logandstream_new()
         self._channels: tuple[Channel, ...] = ()
         self._len = ctypes.c_uint32()
 
@@ -154,7 +154,7 @@ class LogAndStreamProtocol:
 
     def connect(self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None) -> Output:
         """Call once the link is open. The handshake starts from ``tick()`` once it is quiet."""
-        return self._call(self._lib.shimmer_protocol_connect, monotonic_ms, wall_ms)
+        return self._call(self._lib.shimmer_logandstream_connect, monotonic_ms, wall_ms)
 
     def receive(
         self, data: bytes, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
@@ -162,24 +162,24 @@ class LogAndStreamProtocol:
         """Bytes received from the device, in the order they arrived."""
         data = bytes(data)
         return self._call(
-            lambda p, m, w: self._lib.shimmer_protocol_receive(p, data, len(data), m, w),
+            lambda p, m, w: self._lib.shimmer_logandstream_receive(p, data, len(data), m, w),
             monotonic_ms,
             wall_ms,
         )
 
     def tick(self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None) -> Output:
         """Starts the handshake once the link is quiet, and fires a command timeout if one is due."""
-        return self._call(self._lib.shimmer_protocol_tick, monotonic_ms, wall_ms)
+        return self._call(self._lib.shimmer_logandstream_tick, monotonic_ms, wall_ms)
 
     def start_streaming(
         self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
     ) -> Output:
-        return self._call(self._lib.shimmer_protocol_start_streaming, monotonic_ms, wall_ms)
+        return self._call(self._lib.shimmer_logandstream_start_streaming, monotonic_ms, wall_ms)
 
     def stop_streaming(
         self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
     ) -> Output:
-        return self._call(self._lib.shimmer_protocol_stop_streaming, monotonic_ms, wall_ms)
+        return self._call(self._lib.shimmer_logandstream_stop_streaming, monotonic_ms, wall_ms)
 
     def start_data_rate_test(
         self, duration_ms: int, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
@@ -190,7 +190,7 @@ class LogAndStreamProtocol:
         then exactly one DATA_RATE_RESULT, and the state is READY again. The device refuses the
         test while it is logging to its SD card: a result that is not complete."""
         return self._call(
-            lambda p, m, w: self._lib.shimmer_protocol_start_data_rate_test(p, duration_ms, m, w),
+            lambda p, m, w: self._lib.shimmer_logandstream_start_data_rate_test(p, duration_ms, m, w),
             monotonic_ms,
             wall_ms,
         )
@@ -201,7 +201,7 @@ class LogAndStreamProtocol:
         """The host lost the link. The protocol then stays DISCONNECTED."""
         encoded = reason.encode("utf-8")
         return self._call(
-            lambda p, m, w: self._lib.shimmer_protocol_link_lost(p, encoded, m, w),
+            lambda p, m, w: self._lib.shimmer_logandstream_link_lost(p, encoded, m, w),
             monotonic_ms,
             wall_ms,
         )
@@ -210,20 +210,20 @@ class LogAndStreamProtocol:
 
     @property
     def state(self) -> State:
-        code = self._lib.shimmer_protocol_state(self._protocol())
+        code = self._lib.shimmer_logandstream_state(self._protocol())
         self._check(code)
         return State(code)
 
     @property
     def next_deadline(self) -> Optional[int]:
         """When to call ``tick()`` next, on the monotonic clock; None if nothing is pending."""
-        deadline = self._lib.shimmer_protocol_next_deadline(self._protocol())
+        deadline = self._lib.shimmer_logandstream_next_deadline(self._protocol())
         return None if deadline < 0 else deadline
 
     @property
     def sampling_rate(self) -> float:
         """The sampling rate in Hz, from the handshake; NaN before."""
-        return self._lib.shimmer_protocol_sampling_rate(self._protocol())
+        return self._lib.shimmer_logandstream_sampling_rate(self._protocol())
 
     @property
     def channels(self) -> tuple[Channel, ...]:
@@ -241,7 +241,7 @@ class LogAndStreamProtocol:
     def close(self) -> None:
         """Frees the core's protocol. Further calls raise; closing again does nothing."""
         if self._p:
-            self._lib.shimmer_protocol_free(self._p)
+            self._lib.shimmer_logandstream_free(self._p)
             self._p = None
 
     def __enter__(self) -> "LogAndStreamProtocol":
@@ -264,9 +264,11 @@ class LogAndStreamProtocol:
     @staticmethod
     def _check(code: int) -> None:
         if code == _native.ERROR_INTERNAL:
-            raise RuntimeError("the protocol core failed internally; this protocol can no longer be used")
+            raise RuntimeError(
+                "the shimmer-logandstream library failed internally; this protocol can no longer be used"
+            )
         if code < 0:
-            raise ValueError(f"the protocol core refused the call ({code})")
+            raise ValueError(f"the shimmer-logandstream library refused the call ({code})")
 
     def _call(self, f, monotonic: Optional[int], wall: Optional[int]) -> Output:
         p = self._protocol()
@@ -280,13 +282,13 @@ class LogAndStreamProtocol:
         lib, n = self._lib, self._len
         writes = []
         while True:
-            w = lib.shimmer_protocol_next_write(p, ctypes.byref(n))
+            w = lib.shimmer_logandstream_next_write(p, ctypes.byref(n))
             if not w:
                 break
             writes.append(ctypes.string_at(w, n.value))
         events = []
         while True:
-            kind = lib.shimmer_protocol_next_event(p)
+            kind = lib.shimmer_logandstream_next_event(p)
             if kind == _native.EVENT_NONE:
                 break
             events.append(self._event(p, kind))
@@ -295,19 +297,19 @@ class LogAndStreamProtocol:
     def _event(self, p: int, kind: int) -> Event:
         lib, n = self._lib, self._len
         if kind == _native.EVENT_STATE_CHANGED:
-            return Event(EventType.STATE_CHANGED, state=State(lib.shimmer_protocol_event_state(p)))
+            return Event(EventType.STATE_CHANGED, state=State(lib.shimmer_logandstream_event_state(p)))
         if kind == _native.EVENT_SAMPLE:
-            values = lib.shimmer_protocol_event_values(p, ctypes.byref(n))
+            values = lib.shimmer_logandstream_event_values(p, ctypes.byref(n))
             values = tuple(values[: n.value])
-            packet = lib.shimmer_protocol_event_packet(p, ctypes.byref(n))
+            packet = lib.shimmer_logandstream_event_packet(p, ctypes.byref(n))
             return Event(EventType.SAMPLE, values=values, packet=ctypes.string_at(packet, n.value))
         if kind in (_native.EVENT_DATA_RATE_PROGRESS, _native.EVENT_DATA_RATE_RESULT):
-            values = lib.shimmer_protocol_event_values(p, ctypes.byref(n))
+            values = lib.shimmer_logandstream_event_values(p, ctypes.byref(n))
             values = tuple(values[: n.value])
             result = kind == _native.EVENT_DATA_RATE_RESULT
             return Event(
                 EventType(kind),
-                message=lib.shimmer_protocol_event_text(p).decode("utf-8") if result else None,
+                message=lib.shimmer_logandstream_event_text(p).decode("utf-8") if result else None,
                 values=values,
                 data_rate=DataRate.from_values(values),
             )
@@ -316,16 +318,18 @@ class LogAndStreamProtocol:
         try:
             event_type = EventType(kind)
         except ValueError:
-            raise RuntimeError(f"unknown event kind {kind} from the protocol core") from None
-        return Event(event_type, message=lib.shimmer_protocol_event_text(p).decode("utf-8"))
+            raise RuntimeError(
+                f"unknown event kind {kind} from the shimmer-logandstream library"
+            ) from None
+        return Event(event_type, message=lib.shimmer_logandstream_event_text(p).decode("utf-8"))
 
     def _read_channels(self, p: int) -> tuple[Channel, ...]:
         lib = self._lib
         return tuple(
             Channel(
-                name=lib.shimmer_protocol_channel_name(p, i).decode("utf-8"),
-                format=Format(lib.shimmer_protocol_channel_format(p, i)),
-                units=lib.shimmer_protocol_channel_units(p, i).decode("utf-8"),
+                name=lib.shimmer_logandstream_channel_name(p, i).decode("utf-8"),
+                format=Format(lib.shimmer_logandstream_channel_format(p, i)),
+                units=lib.shimmer_logandstream_channel_units(p, i).decode("utf-8"),
             )
-            for i in range(lib.shimmer_protocol_channel_count(p))
+            for i in range(lib.shimmer_logandstream_channel_count(p))
         )

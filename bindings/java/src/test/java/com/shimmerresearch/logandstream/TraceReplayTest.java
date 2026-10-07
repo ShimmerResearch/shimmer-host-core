@@ -26,7 +26,7 @@ import org.junit.runners.Parameterized.Parameters;
 @RunWith(Parameterized.class)
 public class TraceReplayTest {
 
-	static final String HEADER = "shimmer-protocol-trace\t1";
+	static final String HEADER = "shimmer-logandstream-trace\t1";
 
 	@Parameters(name = "{0}")
 	public static Collection<Object[]> traces() {

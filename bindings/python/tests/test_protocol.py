@@ -7,11 +7,11 @@ import time
 
 import pytest
 
-from shimmer_protocol_core import (
+from shimmer_logandstream import (
     EventType,
     LogAndStreamProtocol,
     State,
-    core_version,
+    library_version,
     monotonic_ms,
     wall_ms,
 )
@@ -21,7 +21,7 @@ WALL = 1790960000000
 
 
 def test_the_library_is_the_version_this_binding_was_built_for() -> None:
-    assert core_version() == "0.1.0"
+    assert library_version() == "0.1.0"
 
 
 def test_a_new_protocol_is_disconnected_with_nothing_pending() -> None:

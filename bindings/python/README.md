@@ -1,11 +1,11 @@
-# shimmer-protocol-core for Python
+# shimmer-logandstream for Python
 
 The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) and the device
-model behind it, from the protocol core: the same implementation as every other language, loaded
-with `ctypes` through its C ABI (`include/shimmer_protocol.h`). No dependencies; Python 3.9 on.
+model behind it, from the shimmer-logandstream library: the same implementation as every other language, loaded
+with `ctypes` through its C ABI (`include/shimmer_logandstream.h`). No dependencies; Python 3.9 on.
 
 ```python
-from shimmer_protocol_core import EventType, LogAndStreamProtocol
+from shimmer_logandstream import EventType, LogAndStreamProtocol
 
 with LogAndStreamProtocol() as p:
     out = p.connect()                    # once the link is open
@@ -33,7 +33,7 @@ python examples/stream_ble.py Shimmer3R-2F31 10
 
 ## Develop and test
 
-The package looks for the core's library in `SHIMMER_PROTOCOL_LIBRARY` (the file or its
+The package looks for the library in `SHIMMER_LOGANDSTREAM_LIBRARY` (the file or its
 directory), then inside the package (`lib/`, where a wheel carries it), then in this checkout's
 `target/release`.
 
@@ -44,7 +44,7 @@ python -m pip install pytest
 python -m pytest                       # every conformance trace, and the API
 ```
 
-A wheel is one platform's: copy that platform's library into `src/shimmer_protocol_core/lib/`, then
+A wheel is one platform's: copy that platform's library into `src/shimmer_logandstream/lib/`, then
 `python -m pip wheel . -w dist --no-deps` (tagged `py3-none-<platform>`). CI builds one per OS and
-loads each from a clean environment (`python -m shimmer_protocol_core` prints which library it
+loads each from a clean environment (`python -m shimmer_logandstream` prints which library it
 loaded).

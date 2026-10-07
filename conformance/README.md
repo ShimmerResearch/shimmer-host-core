@@ -6,7 +6,7 @@ A trace records a run of the protocol: every call made into it, with the time on
 everything that call produced (the writes, the events with every sample value to the last bit, the
 next deadline). A binding passes when replaying each trace through its own API reproduces every
 line exactly. The traces are the specification of the interface's behaviour; the C header
-(`include/shimmer_protocol.h`) is the specification of its form.
+(`include/shimmer_logandstream.h`) is the specification of its form.
 
 The traces in `traces/` are written by the core's Rust tests (`tests/protocol.rs`,
 `tests/replay.rs`, `tests/data_rate.rs`), which also check the core against the Java driver's own output (see
@@ -34,7 +34,7 @@ compare it with the lines up to the next `call` line. One protocol object serves
 
 ## Format, version 1
 
-UTF-8 text, LF line endings. The first line is `shimmer-protocol-trace<TAB>1`. Every other line is
+UTF-8 text, LF line endings. The first line is `shimmer-logandstream-trace<TAB>1`. Every other line is
 fields separated by tabs (text fields contain no tabs or newlines). Bytes are lowercase hex, two
 digits each, no separators. Times are decimal milliseconds.
 
@@ -42,13 +42,13 @@ digits each, no separators. Times are decimal milliseconds.
 
 | op | The call | argument |
 |---|---|---|
-| `connect` | `shimmer_protocol_connect` | |
-| `receive` | `shimmer_protocol_receive` | the bytes, hex |
-| `tick` | `shimmer_protocol_tick` | |
-| `start` | `shimmer_protocol_start_streaming` | |
-| `stop` | `shimmer_protocol_stop_streaming` | |
-| `ratetest` | `shimmer_protocol_start_data_rate_test` | the duration, decimal milliseconds |
-| `linklost` | `shimmer_protocol_link_lost` | the reason, text (possibly empty) |
+| `connect` | `shimmer_logandstream_connect` | |
+| `receive` | `shimmer_logandstream_receive` | the bytes, hex |
+| `tick` | `shimmer_logandstream_tick` | |
+| `start` | `shimmer_logandstream_start_streaming` | |
+| `stop` | `shimmer_logandstream_stop_streaming` | |
+| `ratetest` | `shimmer_logandstream_start_data_rate_test` | the duration, decimal milliseconds |
+| `linklost` | `shimmer_logandstream_link_lost` | the reason, text (possibly empty) |
 
 The two clocks have different origins (monotonic time starts at 1000), so a binding that swapped
 them fails.

@@ -1,8 +1,9 @@
-//! The Rust protocol core driving a real Shimmer3 or Shimmer3R over the Windows BLE transport
+//! shimmer-logandstream driving a real Shimmer3 or Shimmer3R over the Windows BLE transport
 //! (`shimmerble`, DEV-1132). This is the whole host: one thread that passes received bytes in,
 //! sends the writes out, and ticks the protocol when its deadline is due.
 //!
-//!   cd tools/live && cargo run --release -- <device name> [seconds] [device ID] [--rate-test]
+//!   cd tools/ble-device-test
+//!   cargo run --release -- <device name> [seconds] [device ID] [--rate-test]
 //!
 //! A device ID (the Bluetooth address on Windows) skips the scan, for a device this PC still
 //! holds connected, which does not advertise. With --rate-test it runs the firmware's data-rate
@@ -11,8 +12,8 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use shimmer_protocol::model::{Channel, Format};
-use shimmer_protocol::protocol::{
+use shimmer_logandstream::model::{Channel, Format};
+use shimmer_logandstream::protocol::{
     DataRate, Event, LogAndStreamProtocol, Output, State, Time, SET_DATA_RATE_TEST,
 };
 use shimmerble::engine::{BleCore, Event as BleEvent};
@@ -58,7 +59,7 @@ struct Run {
     /// |accel| in m/s^2 of each sample with low-noise accel: about 9.81 at rest.
     accel_magnitudes: Vec<f64>,
     /// The last sample's calibrated channels, printed at the end.
-    last: Option<shimmer_protocol::model::Sample>,
+    last: Option<shimmer_logandstream::model::Sample>,
     /// When the data-rate test's stop was sent, and how the test ended.
     rate_stop_sent: Option<Instant>,
     rate_result: Option<(DataRate, bool, String)>,

@@ -21,10 +21,10 @@ import org.junit.After;
 import org.junit.Test;
 
 /**
- * {@link LogAndStreamHost} with real threads and clocks, over a transport that answers from the recorded
+ * {@link LogAndStreamSession} with real threads and clocks, over a transport that answers from the recorded
  * Shimmer3R session (its conformance trace): what a new radio gets for free.
  */
-public class LogAndStreamHostTest {
+public class LogAndStreamSessionTest {
 
 	private static final long WAIT_MS = 10000;
 	private static final File TRACE = new File(System.getProperty("shimmer.traces", "../../conformance/traces"),
@@ -42,12 +42,12 @@ public class LogAndStreamHostTest {
 	}
 
 	/** Answers each write with the RX entries recorded after the same write, on a radio thread. */
-	private static final class RecordedDevice implements LogAndStreamHost.Transport {
+	private static final class RecordedDevice implements LogAndStreamSession.Transport {
 		final List<Entry> entries = new ArrayList<Entry>();
 		final List<String> writeThreads = Collections.synchronizedList(new ArrayList<String>());
 		final List<String> unanswered = Collections.synchronizedList(new ArrayList<String>());
 		final ExecutorService radio = Executors.newSingleThreadExecutor();
-		volatile LogAndStreamHost host;
+		volatile LogAndStreamSession host;
 		int cursor = 0;
 
 		RecordedDevice(List<String> trace) {
@@ -93,7 +93,7 @@ public class LogAndStreamHostTest {
 	 * The recorded device, which also runs the data-rate test: it answers the start with its ACK and
 	 * 200 test packets, and the stop with its ACK (the session has one checksum byte, so 0xFF 0xF4).
 	 */
-	private static final class RateTestDevice implements LogAndStreamHost.Transport {
+	private static final class RateTestDevice implements LogAndStreamSession.Transport {
 		final RecordedDevice recorded;
 
 		RateTestDevice(RecordedDevice recorded) {
@@ -117,7 +117,7 @@ public class LogAndStreamHostTest {
 		}
 	}
 
-	private static final class Recorder implements LogAndStreamHost.Listener {
+	private static final class Recorder implements LogAndStreamSession.Listener {
 		final List<Event> events = Collections.synchronizedList(new ArrayList<Event>());
 		final List<String> threads = Collections.synchronizedList(new ArrayList<String>());
 
@@ -141,11 +141,11 @@ public class LogAndStreamHostTest {
 	}
 
 	private RecordedDevice mDevice;
-	private LogAndStreamHost mHost;
+	private LogAndStreamSession mHost;
 
-	private LogAndStreamHost start(LogAndStreamHost.Listener listener) throws IOException {
+	private LogAndStreamSession start(LogAndStreamSession.Listener listener) throws IOException {
 		mDevice = new RecordedDevice(Files.readAllLines(TRACE.toPath(), StandardCharsets.UTF_8));
-		mHost = new LogAndStreamHost(mDevice, listener);
+		mHost = new LogAndStreamSession(mDevice, listener);
 		mDevice.host = mHost;
 		mHost.connect();
 		return mHost;
@@ -172,7 +172,7 @@ public class LogAndStreamHostTest {
 			}
 		}
 		Recorder recorder = new Recorder();
-		LogAndStreamHost host = start(recorder);
+		LogAndStreamSession host = start(recorder);
 
 		waitUntil(() -> !recorder.ofType(Event.Type.INITIALISED).isEmpty());
 		assertEquals(LogAndStreamProtocol.State.READY, host.getState());
@@ -199,15 +199,15 @@ public class LogAndStreamHostTest {
 			}
 		}
 		// One thread talks to the device and another delivers events.
-		assertEquals(Collections.singleton("LogAndStreamHost-protocol"), new HashSet<String>(mDevice.writeThreads));
-		assertEquals(Collections.singleton("LogAndStreamHost-events"), new HashSet<String>(recorder.threads));
+		assertEquals(Collections.singleton("LogAndStreamSession-protocol"), new HashSet<String>(mDevice.writeThreads));
+		assertEquals(Collections.singleton("LogAndStreamSession-events"), new HashSet<String>(recorder.threads));
 	}
 
 	@Test
 	public void theHostRunsADataRateTestOnItsOwnClockAndHandsTheLinkBack() throws Exception {
 		mDevice = new RecordedDevice(Files.readAllLines(TRACE.toPath(), StandardCharsets.UTF_8));
 		Recorder recorder = new Recorder();
-		mHost = new LogAndStreamHost(new RateTestDevice(mDevice), recorder);
+		mHost = new LogAndStreamSession(new RateTestDevice(mDevice), recorder);
 		mDevice.host = mHost;
 		mHost.connect();
 		waitUntil(() -> !recorder.ofType(Event.Type.INITIALISED).isEmpty());
@@ -228,7 +228,7 @@ public class LogAndStreamHostTest {
 	@Test
 	public void aLostLinkIsDeliveredAndEndsTheSession() throws Exception {
 		Recorder recorder = new Recorder();
-		LogAndStreamHost host = start(recorder);
+		LogAndStreamSession host = start(recorder);
 		waitUntil(() -> !recorder.ofType(Event.Type.INITIALISED).isEmpty());
 		int writesBefore = mDevice.writeThreads.size();
 
@@ -249,7 +249,7 @@ public class LogAndStreamHostTest {
 	@Test
 	public void aListenerThatThrowsDoesNotStopLaterEvents() throws Exception {
 		Recorder recorder = new Recorder();
-		LogAndStreamHost host = start(event -> {
+		LogAndStreamSession host = start(event -> {
 			recorder.onEvent(event);
 			if (event.type == Event.Type.STATE_CHANGED) {
 				throw new IllegalStateException("thrown on purpose by the test listener");
@@ -264,7 +264,7 @@ public class LogAndStreamHostTest {
 	@Test
 	public void aClosedHostIgnoresLaterCalls() throws Exception {
 		Recorder recorder = new Recorder();
-		LogAndStreamHost host = start(recorder);
+		LogAndStreamSession host = start(recorder);
 		waitUntil(() -> !recorder.ofType(Event.Type.INITIALISED).isEmpty());
 
 		host.close();

@@ -1,4 +1,4 @@
-//! The C ABI (include/shimmer_protocol.h), called as a C host would: every conformance trace is
+//! The C ABI (include/shimmer_logandstream.h), called as a C host would: every conformance trace is
 //! replayed through it and must come out the same, line for line. This is the reference trace
 //! interpreter that each language's binding mirrors (see conformance/README.md).
 
@@ -8,7 +8,7 @@ use std::ffi::{CStr, CString};
 use std::fs;
 
 use common::{bits, hex, TRACE_HEADER};
-use shimmer_protocol::ffi::*;
+use shimmer_logandstream::ffi::*;
 
 fn unhex(text: &str) -> Vec<u8> {
     (0..text.len())
@@ -33,19 +33,19 @@ const STATES: [&str; 8] = [
     "TESTING",
 ];
 
-unsafe fn values(p: *mut ShimmerProtocol) -> Vec<f64> {
+unsafe fn values(p: *mut ShimmerLogAndStream) -> Vec<f64> {
     let mut count = 0;
-    let values = shimmer_protocol_event_values(p, &mut count);
+    let values = shimmer_logandstream_event_values(p, &mut count);
     std::slice::from_raw_parts(values, count as usize).to_vec()
 }
 
 /// Everything one call produced, in the trace's form: writes, events, the next deadline.
-fn drain(p: *mut ShimmerProtocol) -> Vec<String> {
+fn drain(p: *mut ShimmerLogAndStream) -> Vec<String> {
     let mut lines = Vec::new();
     unsafe {
         loop {
             let mut len = 0;
-            let w = shimmer_protocol_next_write(p, &mut len);
+            let w = shimmer_logandstream_next_write(p, &mut len);
             if w.is_null() {
                 break;
             }
@@ -55,29 +55,29 @@ fn drain(p: *mut ShimmerProtocol) -> Vec<String> {
             ));
         }
         loop {
-            match shimmer_protocol_next_event(p) {
+            match shimmer_logandstream_next_event(p) {
                 SHIMMER_EVENT_NONE => break,
                 SHIMMER_EVENT_STATE_CHANGED => {
-                    let state = shimmer_protocol_event_state(p);
+                    let state = shimmer_logandstream_event_state(p);
                     lines.push(format!("event\tstate\t{}", STATES[state as usize]));
                 }
                 SHIMMER_EVENT_INITIALISED => {
                     lines.push(format!(
                         "event\tinitialised\t{}",
-                        text(shimmer_protocol_event_text(p))
+                        text(shimmer_logandstream_event_text(p))
                     ));
-                    for i in 0..shimmer_protocol_channel_count(p) {
+                    for i in 0..shimmer_logandstream_channel_count(p) {
                         let format =
-                            ["CAL", "UNCAL"][shimmer_protocol_channel_format(p, i) as usize];
-                        let units = text(shimmer_protocol_channel_units(p, i));
-                        let name = text(shimmer_protocol_channel_name(p, i));
+                            ["CAL", "UNCAL"][shimmer_logandstream_channel_format(p, i) as usize];
+                        let units = text(shimmer_logandstream_channel_units(p, i));
+                        let name = text(shimmer_logandstream_channel_name(p, i));
                         lines.push(format!("channel\t{}\t{}\t{}", format, units, name));
                     }
                 }
                 SHIMMER_EVENT_SAMPLE => {
                     let mut len = 0;
                     let sample = bits(&values(p));
-                    let packet = shimmer_protocol_event_packet(p, &mut len);
+                    let packet = shimmer_logandstream_event_packet(p, &mut len);
                     let packet = hex(std::slice::from_raw_parts(packet, len as usize));
                     lines.push(format!("event\tsample\t{}\t{}", packet, sample));
                 }
@@ -88,7 +88,7 @@ fn drain(p: *mut ShimmerProtocol) -> Vec<String> {
                     lines.push(format!(
                         "event\trateresult\t{}\t{}",
                         bits(&values(p)),
-                        text(shimmer_protocol_event_text(p))
+                        text(shimmer_logandstream_event_text(p))
                     ));
                 }
                 kind => {
@@ -101,12 +101,12 @@ fn drain(p: *mut ShimmerProtocol) -> Vec<String> {
                     lines.push(format!(
                         "event\t{}\t{}",
                         name,
-                        text(shimmer_protocol_event_text(p))
+                        text(shimmer_logandstream_event_text(p))
                     ));
                 }
             }
         }
-        lines.push(match shimmer_protocol_next_deadline(p) {
+        lines.push(match shimmer_logandstream_next_deadline(p) {
             -1 => "deadline\tnone".to_string(),
             d => format!("deadline\t{}", d),
         });
@@ -119,7 +119,7 @@ fn drain(p: *mut ShimmerProtocol) -> Vec<String> {
 fn replay(name: &str, trace: &str) {
     let lines: Vec<&str> = trace.lines().collect();
     assert_eq!(lines[0], TRACE_HEADER, "{}", name);
-    let p = shimmer_protocol_new();
+    let p = shimmer_logandstream_new();
     let mut i = 1;
     while i < lines.len() {
         let call: Vec<&str> = lines[i].split('\t').collect();
@@ -127,20 +127,23 @@ fn replay(name: &str, trace: &str) {
         let (mono, wall): (u64, u64) = (call[2].parse().unwrap(), call[3].parse().unwrap());
         let rc = unsafe {
             match call[1] {
-                "connect" => shimmer_protocol_connect(p, mono, wall),
+                "connect" => shimmer_logandstream_connect(p, mono, wall),
                 "receive" => {
                     let data = unhex(call[4]);
-                    shimmer_protocol_receive(p, data.as_ptr(), data.len() as u32, mono, wall)
+                    shimmer_logandstream_receive(p, data.as_ptr(), data.len() as u32, mono, wall)
                 }
-                "tick" => shimmer_protocol_tick(p, mono, wall),
-                "start" => shimmer_protocol_start_streaming(p, mono, wall),
-                "stop" => shimmer_protocol_stop_streaming(p, mono, wall),
-                "ratetest" => {
-                    shimmer_protocol_start_data_rate_test(p, call[4].parse().unwrap(), mono, wall)
-                }
+                "tick" => shimmer_logandstream_tick(p, mono, wall),
+                "start" => shimmer_logandstream_start_streaming(p, mono, wall),
+                "stop" => shimmer_logandstream_stop_streaming(p, mono, wall),
+                "ratetest" => shimmer_logandstream_start_data_rate_test(
+                    p,
+                    call[4].parse().unwrap(),
+                    mono,
+                    wall,
+                ),
                 "linklost" => {
                     let reason = CString::new(call[4]).unwrap();
-                    shimmer_protocol_link_lost(p, reason.as_ptr(), mono, wall)
+                    shimmer_logandstream_link_lost(p, reason.as_ptr(), mono, wall)
                 }
                 other => panic!("{} line {}: unknown call {}", name, i + 1, other),
             }
@@ -160,7 +163,7 @@ fn replay(name: &str, trace: &str) {
         );
         i = end;
     }
-    unsafe { shimmer_protocol_free(p) };
+    unsafe { shimmer_logandstream_free(p) };
 }
 
 #[test]
@@ -180,8 +183,11 @@ fn every_trace_replays_identically_through_the_c_abi() {
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_abi_version(), 2);
-    assert_eq!(text(shimmer_version()), env!("CARGO_PKG_VERSION"));
+    assert_eq!(shimmer_logandstream_abi_version(), 2);
+    assert_eq!(
+        text(shimmer_logandstream_version()),
+        env!("CARGO_PKG_VERSION")
+    );
 }
 
 #[test]
@@ -189,33 +195,36 @@ fn null_pointers_are_refused_not_dereferenced() {
     let null = std::ptr::null_mut();
     let mut len = 7;
     unsafe {
-        assert_eq!(shimmer_protocol_connect(null, 0, 0), SHIMMER_ERROR_ARGUMENT);
         assert_eq!(
-            shimmer_protocol_receive(null, std::ptr::null(), 0, 0, 0),
+            shimmer_logandstream_connect(null, 0, 0),
             SHIMMER_ERROR_ARGUMENT
         );
-        assert_eq!(shimmer_protocol_state(null), SHIMMER_ERROR_ARGUMENT);
-        assert_eq!(shimmer_protocol_next_deadline(null), -1);
-        assert!(shimmer_protocol_next_write(null, &mut len).is_null());
+        assert_eq!(
+            shimmer_logandstream_receive(null, std::ptr::null(), 0, 0, 0),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(shimmer_logandstream_state(null), SHIMMER_ERROR_ARGUMENT);
+        assert_eq!(shimmer_logandstream_next_deadline(null), -1);
+        assert!(shimmer_logandstream_next_write(null, &mut len).is_null());
         assert_eq!(len, 0);
-        assert_eq!(shimmer_protocol_next_event(null), SHIMMER_EVENT_NONE);
-        shimmer_protocol_free(null);
+        assert_eq!(shimmer_logandstream_next_event(null), SHIMMER_EVENT_NONE);
+        shimmer_logandstream_free(null);
 
-        let p = shimmer_protocol_new();
+        let p = shimmer_logandstream_new();
         assert_eq!(
-            shimmer_protocol_receive(p, std::ptr::null(), 3, 0, 0),
+            shimmer_logandstream_receive(p, std::ptr::null(), 3, 0, 0),
             SHIMMER_ERROR_ARGUMENT
         );
         assert_eq!(
-            shimmer_protocol_receive(p, std::ptr::null(), 0, 0, 0),
+            shimmer_logandstream_receive(p, std::ptr::null(), 0, 0, 0),
             SHIMMER_OK
         );
-        assert!(shimmer_protocol_next_write(p, std::ptr::null_mut()).is_null());
+        assert!(shimmer_logandstream_next_write(p, std::ptr::null_mut()).is_null());
         assert!(
-            shimmer_protocol_channel_name(p, 0).is_null(),
+            shimmer_logandstream_channel_name(p, 0).is_null(),
             "no channels before the handshake"
         );
-        assert_eq!(shimmer_protocol_channel_format(p, 0), -1);
-        shimmer_protocol_free(p);
+        assert_eq!(shimmer_logandstream_channel_format(p, 0), -1);
+        shimmer_logandstream_free(p);
     }
 }

@@ -1,6 +1,6 @@
 //! The framers for the two modes in which the device sends a stream rather than replies.
 //!
-//! `StreamFramer` splits the bytes a streaming Shimmer sends into data packets: a port of the
+//! `DataPacketFramer` splits the bytes a streaming Shimmer sends into data packets: a port of the
 //! streaming half of the Java `LogAndStreamProtocol.receive`. Bytes may arrive in any chunks. A
 //! packet is `[0x00][packet_size bytes][checksum]`; with checksums on, a packet whose checksum
 //! does not match is skipped one byte at a time until the stream lines up again, and with them
@@ -26,7 +26,7 @@ pub enum Frame {
     Dropped(usize),
 }
 
-pub struct StreamFramer {
+pub struct DataPacketFramer {
     packet_size: usize,
     crc_bytes: usize,
     rx: Vec<u8>,
@@ -34,10 +34,10 @@ pub struct StreamFramer {
     ack_expected: bool,
 }
 
-impl StreamFramer {
+impl DataPacketFramer {
     /// `packet_size` excludes the header byte and checksum; `crc_bytes` is 0, 1 or 2.
     pub fn new(packet_size: usize, crc_bytes: usize) -> Self {
-        StreamFramer {
+        DataPacketFramer {
             packet_size,
             crc_bytes,
             rx: Vec::new(),
@@ -286,7 +286,7 @@ mod tests {
     #[test]
     fn a_packet_split_anywhere_comes_out_whole() {
         let bytes: Vec<u8> = [packet(4, 0x11, true), packet(4, 0x22, true)].concat();
-        let mut f = StreamFramer::new(4, 1);
+        let mut f = DataPacketFramer::new(4, 1);
         let frames: Vec<Frame> = bytes.iter().flat_map(|b| f.push(&[*b])).collect();
         assert_eq!(
             frames,
@@ -299,7 +299,7 @@ mod tests {
         let mut bad = packet(4, 0x11, true);
         bad[2] ^= 0xFF;
         let bytes: Vec<u8> = [bad, packet(4, 0x22, true)].concat();
-        let frames = StreamFramer::new(4, 1).push(&bytes);
+        let frames = DataPacketFramer::new(4, 1).push(&bytes);
         assert_eq!(
             frames,
             vec![Frame::Dropped(6), Frame::Packet(vec![0x22; 4])]
@@ -309,7 +309,7 @@ mod tests {
     #[test]
     fn without_checksums_the_next_header_confirms_a_packet() {
         let bytes: Vec<u8> = [packet(4, 0x11, false), packet(4, 0x22, false), vec![ACK]].concat();
-        let mut f = StreamFramer::new(4, 0);
+        let mut f = DataPacketFramer::new(4, 0);
         f.expect_ack();
         let frames = f.push(&bytes);
         assert_eq!(

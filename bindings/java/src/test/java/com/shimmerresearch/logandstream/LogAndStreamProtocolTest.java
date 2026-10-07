@@ -17,7 +17,7 @@ public class LogAndStreamProtocolTest {
 
 	@Test
 	public void theLibraryIsTheVersionThisBindingWasBuiltFor() {
-		assertEquals("0.1.0", LogAndStreamProtocol.coreVersion());
+		assertEquals("0.1.0", LogAndStreamProtocol.libraryVersion());
 	}
 
 	@Test

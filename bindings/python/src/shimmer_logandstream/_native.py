@@ -1,0 +1,116 @@
+"""The C ABI (include/shimmer_logandstream.h), loaded with ctypes and given its exact signatures.
+
+The library is looked for, in order: where SHIMMER_LOGANDSTREAM_LIBRARY says (the file, or a directory
+holding it); inside this package (a wheel carries it in ``lib/``); and, in a checkout of the
+repository, the core's release build (``target/release``).
+"""
+
+from __future__ import annotations
+
+import ctypes
+import os
+import sys
+from ctypes import POINTER, c_char_p, c_double, c_int32, c_int64, c_uint32, c_uint64, c_void_p
+from pathlib import Path
+
+ABI_VERSION = 2
+
+OK = 0
+ERROR_ARGUMENT = -1
+ERROR_INTERNAL = -2
+
+EVENT_NONE = 0
+EVENT_STATE_CHANGED = 1
+EVENT_INITIALISED = 2
+EVENT_SAMPLE = 3
+EVENT_ERROR = 4
+EVENT_DISCARDED = 5
+EVENT_LINK_LOST = 6
+EVENT_DATA_RATE_PROGRESS = 7
+EVENT_DATA_RATE_RESULT = 8
+
+if sys.platform == "win32":
+    LIBRARY = "shimmer_logandstream.dll"
+elif sys.platform == "darwin":
+    LIBRARY = "libshimmer_logandstream.dylib"
+else:
+    LIBRARY = "libshimmer_logandstream.so"
+
+_PROTOCOL = c_void_p
+_TIME = [c_uint64, c_uint64]  # monotonic_ms, wall_ms
+
+# name: (restype, argtypes)
+_SIGNATURES = {
+    "shimmer_logandstream_abi_version": (c_uint32, []),
+    "shimmer_logandstream_version": (c_char_p, []),
+    "shimmer_logandstream_new": (_PROTOCOL, []),
+    "shimmer_logandstream_free": (None, [_PROTOCOL]),
+    "shimmer_logandstream_connect": (c_int32, [_PROTOCOL, *_TIME]),
+    "shimmer_logandstream_receive": (c_int32, [_PROTOCOL, c_char_p, c_uint32, *_TIME]),
+    "shimmer_logandstream_tick": (c_int32, [_PROTOCOL, *_TIME]),
+    "shimmer_logandstream_start_streaming": (c_int32, [_PROTOCOL, *_TIME]),
+    "shimmer_logandstream_stop_streaming": (c_int32, [_PROTOCOL, *_TIME]),
+    "shimmer_logandstream_start_data_rate_test": (c_int32, [_PROTOCOL, c_uint32, *_TIME]),
+    "shimmer_logandstream_link_lost": (c_int32, [_PROTOCOL, c_char_p, *_TIME]),
+    "shimmer_logandstream_state": (c_int32, [_PROTOCOL]),
+    "shimmer_logandstream_next_deadline": (c_int64, [_PROTOCOL]),
+    "shimmer_logandstream_sampling_rate": (c_double, [_PROTOCOL]),
+    "shimmer_logandstream_channel_count": (c_uint32, [_PROTOCOL]),
+    "shimmer_logandstream_channel_name": (c_char_p, [_PROTOCOL, c_uint32]),
+    "shimmer_logandstream_channel_units": (c_char_p, [_PROTOCOL, c_uint32]),
+    "shimmer_logandstream_channel_format": (c_int32, [_PROTOCOL, c_uint32]),
+    "shimmer_logandstream_next_write": (c_void_p, [_PROTOCOL, POINTER(c_uint32)]),
+    "shimmer_logandstream_next_event": (c_int32, [_PROTOCOL]),
+    "shimmer_logandstream_event_state": (c_int32, [_PROTOCOL]),
+    "shimmer_logandstream_event_text": (c_char_p, [_PROTOCOL]),
+    "shimmer_logandstream_event_values": (POINTER(c_double), [_PROTOCOL, POINTER(c_uint32)]),
+    "shimmer_logandstream_event_packet": (c_void_p, [_PROTOCOL, POINTER(c_uint32)]),
+}
+
+
+def _candidates() -> list[Path]:
+    paths = []
+    env = os.environ.get("SHIMMER_LOGANDSTREAM_LIBRARY")
+    if env:
+        p = Path(env)
+        paths.append(p / LIBRARY if p.is_dir() else p)
+    here = Path(__file__).resolve().parent
+    paths.append(here / "lib" / LIBRARY)
+    # bindings/python/src/shimmer_logandstream/ -> the repository root
+    paths.append(here.parents[3] / "target" / "release" / LIBRARY)
+    return paths
+
+
+def load() -> ctypes.CDLL:
+    tried = _candidates()
+    path = next((p for p in tried if p.is_file()), None)
+    if path is None:
+        raise OSError(
+            f"the shimmer-logandstream library ({LIBRARY}) was not found; looked in: "
+            + ", ".join(str(p) for p in tried)
+            + ". Build it with 'cargo build --release', or set SHIMMER_LOGANDSTREAM_LIBRARY."
+        )
+    lib = ctypes.CDLL(str(path))
+    # The version first: a library of another version may lack functions this binding declares.
+    lib.shimmer_logandstream_abi_version.restype = c_uint32
+    lib.shimmer_logandstream_abi_version.argtypes = []
+    abi = lib.shimmer_logandstream_abi_version()
+    if abi != ABI_VERSION:
+        raise OSError(f"{path} has ABI version {abi}; this binding needs {ABI_VERSION}")
+    for name, (restype, argtypes) in _SIGNATURES.items():
+        f = getattr(lib, name)
+        f.restype = restype
+        f.argtypes = argtypes
+    lib.path = path
+    return lib
+
+
+_lib: ctypes.CDLL | None = None
+
+
+def lib() -> ctypes.CDLL:
+    """The library, loaded on first use."""
+    global _lib
+    if _lib is None:
+        _lib = load()
+    return _lib

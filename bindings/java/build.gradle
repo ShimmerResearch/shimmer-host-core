@@ -1,5 +1,5 @@
-// The Java binding of the protocol core: a thin wrapper over its C ABI
-// (include/shimmer_protocol.h), reached through JNA. Needs the core's shared library: build it
+// The Java binding of shimmer-logandstream: a thin wrapper over its C ABI
+// (include/shimmer_logandstream.h), reached through JNA. Needs the core's shared library: build it
 // with `cargo build --release` at the repository root first.
 plugins {
     id 'java-library'
@@ -33,7 +33,7 @@ tasks.withType(JavaCompile).configureEach {
 def coreRoot = file('../..')
 // Where the shared library is: the core's release build, unless -PnativeDir=<dir> says otherwise.
 def nativeDir = project.hasProperty('nativeDir') ? file(project.property('nativeDir')) : new File(coreRoot, 'target/release')
-def nativeNames = ['shimmer_protocol.dll', 'libshimmer_protocol.so', 'libshimmer_protocol.dylib']
+def nativeNames = ['shimmer_logandstream.dll', 'libshimmer_logandstream.so', 'libshimmer_logandstream.dylib']
 
 // JNA's folder for this platform (com.sun.jna.Platform.RESOURCE_PREFIX), e.g. win32-x86-64.
 def jnaPrefix() {
@@ -74,5 +74,5 @@ tasks.register('checkJar', JavaExec) {
     description = 'Loads the core from the built jar alone and connects a protocol'
     dependsOn jar
     classpath = files(jar.archiveFile) + configurations.runtimeClasspath
-    mainClass = 'com.shimmerresearch.logandstream.LibraryInfo'
+    mainClass = 'com.shimmerresearch.logandstream.NativeLibraryCheck'
 }

@@ -9,8 +9,8 @@ use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
 use common::*;
-use shimmer_protocol::model::{Format, Sample};
-use shimmer_protocol::protocol::{Event, Output, State};
+use shimmer_logandstream::model::{Format, Sample};
+use shimmer_logandstream::protocol::{Event, Output, State};
 
 const START_MS: u64 = 1790960000000; // the Java replay's origin
 

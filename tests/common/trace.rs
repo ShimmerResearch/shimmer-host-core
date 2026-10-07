@@ -6,10 +6,10 @@ use std::fs;
 use std::ops::Deref;
 use std::path::PathBuf;
 
-use shimmer_protocol::model::Format;
-use shimmer_protocol::protocol::{Event, LogAndStreamProtocol, Output, State, Time};
+use shimmer_logandstream::model::Format;
+use shimmer_logandstream::protocol::{Event, LogAndStreamProtocol, Output, State, Time};
 
-pub const TRACE_HEADER: &str = "shimmer-protocol-trace\t1";
+pub const TRACE_HEADER: &str = "shimmer-logandstream-trace\t1";
 
 /// The tests keep one clock, the wall clock. The monotonic clock is derived from it with a
 /// different origin, so that a trace tells the two apart: a binding that swapped them would

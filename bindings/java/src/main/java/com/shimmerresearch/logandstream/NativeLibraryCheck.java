@@ -1,18 +1,19 @@
 package com.shimmerresearch.logandstream;
 
 /**
- * Prints which protocol core this binding loads, and from where:
- * {@code java -cp shimmer-protocol-core.jar:jna.jar com.shimmerresearch.logandstream.LibraryInfo}.
+ * Prints which shimmer-logandstream library this binding loads, and from where:
+ * {@code java -cp shimmer-logandstream.jar:jna.jar com.shimmerresearch.logandstream.NativeLibraryCheck}.
  * Exits non-zero if the library cannot be loaded or used.
  */
-public final class LibraryInfo {
+public final class NativeLibraryCheck {
 
-	private LibraryInfo() {
+	private NativeLibraryCheck() {
 	}
 
 	public static void main(String[] args) {
 		System.out.println("platform: " + com.sun.jna.Platform.RESOURCE_PREFIX);
-		System.out.println("core: " + LogAndStreamProtocol.coreVersion() + ", ABI " + NativeLibrary.ABI_VERSION);
+		System.out.println("library: shimmer-logandstream " + LogAndStreamProtocol.libraryVersion() + ", ABI "
+				+ NativeLibrary.ABI_VERSION);
 		try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
 			p.connect(LogAndStreamProtocol.monotonicNowMs(), System.currentTimeMillis());
 			System.out.println("a protocol connects: " + p.getState());

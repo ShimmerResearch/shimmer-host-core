@@ -1,4 +1,4 @@
-# shimmer-protocol-core
+# shimmer-logandstream
 
 One implementation of the Shimmer LogAndStream protocol and the device model behind it, for every
 platform and language, instead of a hand port per API. It covers Shimmer3 (LogAndStream v1.01.003
@@ -25,7 +25,7 @@ is the reference: the core's tests require its results to the last bit (DEV-1134
 - **Samples are numbers.** When the handshake completes, the core declares the channels (the Java
   driver's names, units and order, each calibrated and then raw). Each sample is then one double
   per channel, the same in every language.
-- **One C ABI** (`include/shimmer_protocol.h`) for every language. Writes and events are drained by
+- **One C ABI** (`include/shimmer_logandstream.h`) for every language. Writes and events are drained by
   polling, so there are no callbacks and no shared structs; panics never cross it; lengths are
   `uint32_t` everywhere; the ABI has a version.
 - **Conformance traces** (`conformance/`): recorded runs of the core, every call and everything it
@@ -38,12 +38,12 @@ is the reference: the core's tests require its results to the last bit (DEV-1134
 | `src/protocol.rs` | The state machine: handshake, commands, timeouts, a device left streaming, link loss, the data-rate test |
 | `src/model.rs`, `src/calibration.rs` | The device: identity and firmware rules, configuration, packet layout, calibration, decoding |
 | `src/framing.rs`, `src/crc.rs` | The streams: data packets and the data-rate test's packets, checksums, resynchronising after corruption |
-| `src/ffi.rs`, `include/shimmer_protocol.h` | The C ABI |
+| `src/ffi.rs`, `include/shimmer_logandstream.h` | The C ABI |
 | `tests/` | Against the Java driver's output (`tests/data/`), and writing the traces |
 | `conformance/` | The traces, their format, and the WebAssembly interpreter |
 | `bindings/java/` | The Java binding (JNA), Java 8 bytecode, with the native libraries in its jar |
 | `bindings/python/` | The Python binding (ctypes), Python 3.9 on, a wheel per platform; a bleak example |
-| `tools/live/` | The core over BLE on Windows, with the Java driver's transport (development tool) |
+| `tools/ble-device-test/` | The core over BLE on Windows, with the Java driver's transport (development tool) |
 
 ## Status
 
@@ -88,7 +88,7 @@ Bindings, each replaying all 28 traces identically:
 The iOS and Android static libraries compile.
 
 Live on Windows, streaming 10 s at 51.2 Hz with none missing by device timestamp, both devices,
-through the Rust host (`tools/live`, over the Java driver's `shimmerble` transport) and the Python
+through the Rust host (`tools/ble-device-test`, over the Java driver's `shimmerble` transport) and the Python
 binding (`bindings/python/examples/stream_ble.py`, over bleak): Shimmer3R-2F31 (about 517 samples,
 handshake 750 ms) and Shimmer3-3E36 (about 520, 900 ms). At rest the Shimmer3R reads 9.64-9.67
 m/s^2 and the Shimmer3 11.25-11.28: both units hold only nominal calibration, and the Java driver
@@ -97,7 +97,7 @@ reads the same.
 The data-rate test, live on Windows over `shimmerble`, 5 s each, none missing:
 Shimmer3R-2F31 88.4 KiB/s (MTU 517); Shimmer3-3E36 3.06 KiB/s (MTU 160), where about 1.2 KB was
 still arriving 350 ms after the stop. Run it with `cargo run --release -- <name> 5 --rate-test` in
-`tools/live`.
+`tools/ble-device-test`.
 
 ## Build and test
 

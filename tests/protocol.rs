@@ -5,7 +5,7 @@
 mod common;
 
 use common::Traced;
-use shimmer_protocol::protocol::{
+use shimmer_logandstream::protocol::{
     Event, Output, State, DEFAULT_TIMEOUT_MS, SETTLE_GIVE_UP_MS, SETTLE_MS,
 };
 
