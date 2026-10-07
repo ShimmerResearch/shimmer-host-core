@@ -12,8 +12,12 @@
 //! Decoded: the timestamp, low-noise accel, gyro, mag, battery, and the per-packet channels the
 //! Java adds (battery %, reception rates, system timestamps, event marker). Other channels are
 //! parsed for their size, so the packet layout stays right, but not decoded.
+//!
+//! The same device can instead be configured from an SD data file's header and decode its records
+//! (`apply_sd_header`, `decode_sd_record`), as the Java ShimmerSDLog does with buildMsg's SD path:
+//! the same channels, with the SD file's clocks in place of the Bluetooth-only ones.
 
-use crate::calibration::{GyroOnTheFly, KinematicCalibration, INFOMEM, RADIO_DUMP};
+use crate::calibration::{GyroOnTheFly, KinematicCalibration, INFOMEM, RADIO_DUMP, SD_HEADER};
 
 pub const SHIMMER_3: u8 = 3; // ShimmerVerDetails.HW_ID
 pub const SHIMMER_3R: u8 = 10;
@@ -205,6 +209,7 @@ const INERTIAL: [Inertial; 3] = [
 ];
 const ACCEL_LN: usize = 0;
 const GYRO: usize = 1;
+const MAG: usize = 2;
 const BATTERY: u8 = 0x03;
 
 // --- Calibration defaults (the sensor classes) -------------------------------------------------
@@ -369,6 +374,124 @@ struct StreamState {
     first_plot: Option<f64>,
 }
 
+/// Where the samples come from: streamed over Bluetooth, or read from an SD data file.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Source {
+    #[default]
+    Bluetooth,
+    SdDataFile,
+}
+
+/// An SD data file's clocks, from its header (ShimmerSDLog.processSDLogHeader).
+#[derive(Debug, Default)]
+struct SdClock {
+    /// SDH_INITIAL_TIMESTAMP: where the first record sits, in 32768 Hz ticks.
+    initial_ticks: u64,
+    /// SDH_RTC_DIFF, read as the Java reads it, an 8-byte offset to real-world time. On a
+    /// Shimmer3R the field holds the initial timestamp's top three bytes instead, and adding it
+    /// completes that timestamp, so the sum is right on both.
+    rtc_difference_ticks: u64,
+    /// The first record's own timestamp, deducted so that the Timestamp channel starts at the
+    /// initial timestamp.
+    first_ticks: Option<f64>,
+    /// SD sync (SDH_TRIAL_CONFIG0): every block of records starts with the node's 9-byte offset.
+    sync: bool,
+    /// The TCXO (SDH_TRIAL_CONFIG1), which the real-time clock channel is scaled by.
+    tcxo: bool,
+}
+
+/// The SD header's sensor bits (ShimmerObject.SDLogHeader), as many as LogAndStream logs.
+const SD_ACCEL_LN: u32 = 1 << 7;
+const SD_GYRO: u32 = 1 << 6;
+const SD_MAG: u32 = 1 << 5;
+const SD_EXG1_24BIT: u32 = 1 << 4;
+const SD_EXG2_24BIT: u32 = 1 << 3;
+const SD_GSR: u32 = 1 << 2;
+const SD_EXT_EXP_A7: u32 = 1 << 1;
+const SD_EXT_EXP_A6: u32 = 1 << 0;
+const SD_BRIDGE_AMP: u32 = 1 << 15;
+const SD_ECG_TO_HR_FW: u32 = 1 << 14;
+const SD_BATTERY: u32 = 1 << 13;
+const SD_ACCEL_WR: u32 = 1 << 12;
+const SD_EXT_EXP_A15: u32 = 1 << 11;
+const SD_INT_EXP_A1: u32 = 1 << 10;
+const SD_INT_EXP_A12: u32 = 1 << 9;
+const SD_INT_EXP_A13: u32 = 1 << 8;
+const SD_INT_EXP_A14: u32 = 1 << 23;
+const SD_ACCEL_MPU: u32 = 1 << 22;
+const SD_MAG_MPU: u32 = 1 << 21;
+const SD_EXG1_16BIT: u32 = 1 << 20;
+const SD_EXG2_16BIT: u32 = 1 << 19;
+const SD_BMPX80: u32 = 1 << 18;
+
+/// A Shimmer3's records are not self-describing: ShimmerSDLog.interpretdatapacketformat builds
+/// their layout from the enabled sensors, in this fixed order, with these types. Channel IDs are
+/// the inquiry's, so that the decoder finds them; the MPU9150's and the firmware heart rate, which
+/// the inquiry has no IDs for and nothing decodes, take IDs of their own (0xE0 on).
+fn sd_layout_shimmer3(enabled: u32, new_imu: bool) -> Vec<(u8, Kind)> {
+    use Kind::*;
+    let groups: [(u32, &[(u8, Kind)]); 21] = [
+        (SD_ACCEL_LN, &[(0x00, U12), (0x01, U12), (0x02, U12)]),
+        (SD_BATTERY, &[(0x03, U12)]),
+        (SD_EXT_EXP_A7, &[(0x0D, U12)]),
+        (SD_EXT_EXP_A6, &[(0x0E, U12)]),
+        (SD_EXT_EXP_A15, &[(0x0F, U12)]),
+        (SD_INT_EXP_A12, &[(0x11, U12)]),
+        (SD_INT_EXP_A13, &[(0x12, U12)]),
+        (SD_INT_EXP_A14, &[(0x13, U12)]),
+        (SD_BRIDGE_AMP, &[(0x27, U12), (0x28, U12)]), // high, then low
+        (SD_GSR, &[(0x1C, U16)]),
+        (SD_INT_EXP_A1, &[(0x10, U12)]),
+        (SD_GYRO, &[(0x0A, I16R), (0x0B, I16R), (0x0C, I16R)]),
+        (SD_ACCEL_WR, &[(0x04, I16), (0x05, I16), (0x06, I16)]),
+        (SD_MAG, &[]), // below: its order and type depend on the sensor
+        (SD_ACCEL_MPU, &[(0xE0, I16R), (0xE1, I16R), (0xE2, I16R)]),
+        (SD_MAG_MPU, &[(0xE3, I16), (0xE4, I16), (0xE5, I16)]),
+        (SD_BMPX80, &[(0x1A, U16R), (0x1B, U24R)]), // temperature, then pressure
+        (SD_EXG1_24BIT, &[(0x1D, U8), (0x1E, I24R), (0x1F, I24R)]),
+        (SD_EXG2_24BIT, &[(0x20, U8), (0x21, I24R), (0x22, I24R)]),
+        (SD_EXG1_16BIT, &[(0x1D, U8), (0x23, I16R), (0x24, I16R)]),
+        (SD_EXG2_16BIT, &[(0x20, U8), (0x25, I16R), (0x26, I16R)]),
+    ];
+    let mut layout = Vec::new();
+    for (bit, channels) in groups {
+        if enabled & bit == 0 {
+            continue;
+        }
+        if bit == SD_MAG {
+            // The LSM303AHTR logs X, Y, Z little-endian; the LSM303DLHC X, Z, Y big-endian.
+            layout.extend(if new_imu {
+                [(0x07, I16), (0x08, I16), (0x09, I16)]
+            } else {
+                [(0x07, I16R), (0x09, I16R), (0x08, I16R)]
+            });
+        } else {
+            layout.extend_from_slice(channels);
+        }
+    }
+    if enabled & SD_ECG_TO_HR_FW != 0 {
+        layout.push((0xE6, U8));
+    }
+    layout
+}
+
+/// UtilParseData's "u72", an SD sync offset: a sign byte (1 negative; 0xFF, as 0, positive), then
+/// a 60-bit magnitude, LSB first. All ones means there was no offset (NaN).
+fn sd_sync_offset(b: &[u8]) -> f64 {
+    let negative = b[0] == 1;
+    let magnitude = (1..9).fold(0i64, |v, i| {
+        let byte = if i == 8 { b[i] & 0x0F } else { b[i] };
+        v | (byte as i64) << (8 * (i - 1))
+    });
+    if magnitude == (1 << 60) - 1 {
+        f64::NAN
+    } else if negative {
+        -(magnitude as f64)
+    } else {
+        magnitude as f64
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct DeviceModel {
     pub hardware_version: u8,
@@ -384,6 +507,7 @@ pub struct DeviceModel {
     pub channel_ids: Vec<u8>,
     pub packet_size: usize,
     pub streaming: bool,
+    pub source: Source,
 
     pub accel_range: u8,
     pub gyro_range: u8,
@@ -397,6 +521,7 @@ pub struct DeviceModel {
     decoded_battery: bool,
     battery_percentage: f64,
     stream: StreamState,
+    sd: SdClock,
 }
 
 impl DeviceModel {
@@ -752,17 +877,112 @@ impl DeviceModel {
         }
         let count = inquiry[self.inquiry_channel_count_index()] as usize;
         let start = self.inquiry_settings_length();
-        self.channel_ids = inquiry[start..start + count].to_vec();
+        self.apply_channel_ids(&inquiry[start..start + count]);
+        self.update_channels();
+    }
+
+    /// The packet layout from a channel list (ShimmerObject.interpretDataPacketFormat).
+    fn apply_channel_ids(&mut self, ids: &[u8]) {
+        self.channel_ids = ids.to_vec();
+        let layout = ids
+            .iter()
+            .filter_map(|&id| channel_kind(self.imu, id).map(|kind| (id, kind)))
+            .collect();
+        self.set_layout(layout);
+    }
+
+    /// Each channel's offset, after the 3-byte timestamp, and the packet size.
+    fn set_layout(&mut self, channels: Vec<(u8, Kind)>) {
         self.layout.clear();
         let mut offset = 3;
-        for &id in &self.channel_ids {
-            if let Some(kind) = channel_kind(self.imu, id) {
-                self.layout.push((id, kind, offset));
-                offset += kind.size();
-            }
+        for (id, kind) in channels {
+            self.layout.push((id, kind, offset));
+            offset += kind.size();
         }
         self.packet_size = offset;
+    }
+
+    // --- SD data files -------------------------------------------------------------------------
+
+    /// The header size of an SD data file from this hardware: SD_HEAD_SIZE.
+    pub fn sd_header_size(hardware_version: u8) -> usize {
+        if hardware_version == SHIMMER_3R {
+            384
+        } else {
+            256
+        }
+    }
+
+    /// Configures the device from an SD data file's header, as ShimmerSDLog.processSDLogHeader
+    /// does, so far as decoding depends on it: identity, the firmware gate, the sampling rate,
+    /// the clocks, ranges and calibration, and the record layout. Err if the file is not one this
+    /// core reads.
+    pub fn apply_sd_header(&mut self, h: &[u8]) -> Result<(), String> {
+        let hardware = (h[30] as u16) << 8 | h[31] as u16;
+        if hardware > u8::MAX as u16 {
+            return Err(format!("the SD header gives hardware version {}", hardware));
+        }
+        self.apply_hardware_version(hardware as u8);
+        if !self.is_supported_hardware() {
+            return Err(format!(
+                "SD data file from hardware version {}, not a Shimmer3 or Shimmer3R",
+                hardware
+            ));
+        }
+        // Identifier and major version big-endian here, little-endian in FW_VERSION_RESPONSE.
+        self.apply_firmware_version(&[h[35], h[34], h[37], h[36], h[38], h[39]]);
+        if let Some(why) = self.unsupported_firmware() {
+            return Err(why);
+        }
+        self.apply_expansion_board(&h[214..217]);
+        self.source = Source::SdDataFile;
+        self.stream = StreamState {
+            start_ms: -1.0,
+            ..Default::default()
+        };
+
+        // Worked out before the TCXO flag is read, so from the 32768 Hz clock whatever it says.
+        let divider = h[0] as u32 | (h[1] as u32) << 8;
+        self.sampling_rate = CLOCK_HZ / divider as f64;
+        let initial = [h[251], h[255], h[254], h[253], h[252]]; // most significant first
+        self.sd = SdClock {
+            initial_ticks: initial.iter().fold(0u64, |v, &b| v << 8 | b as u64),
+            rtc_difference_ticks: u64::from_be_bytes(h[44..52].try_into().unwrap()),
+            first_ticks: None,
+            sync: (h[16] >> 2) & 0x01 != 0,
+            tcxo: (h[17] >> 4) & 0x01 != 0,
+        };
+
+        // The ranges, then each sensor's calibration at its range. The header's blocks run
+        // wide-range accel (76), gyro (97), mag (118), low-noise accel (139): not InfoMem's order.
+        self.gyro_range = h[10] & 0x03;
+        if self.imu == Imu::Shimmer3R {
+            self.gyro_range |= ((h[12] >> 2) & 0x01) << 2;
+        }
+        for (group, at) in [(ACCEL_LN, 139), (GYRO, 97), (MAG, 118)] {
+            let (sensor_id, range) = self.inertial_calibration(group);
+            if let Some(c) = self.calibration_mut(sensor_id, range) {
+                c.parse(&h[at..at + 21], SD_HEADER);
+            }
+        }
+
+        if self.imu == Imu::Shimmer3R {
+            // A Shimmer3R's header lists the channels, as the inquiry does.
+            let count = h[314] as usize;
+            self.apply_channel_ids(&h[315..315 + count]);
+        } else {
+            // LogAndStream logs no MPL channels: their bits are cleared (parseEnabledDerivedSensorsForMaps).
+            let enabled = h[3] as u32 | (h[4] as u32) << 8 | ((h[5] & !0x02) as u32) << 16;
+            self.channel_ids.clear();
+            self.set_layout(sd_layout_shimmer3(enabled, self.imu == Imu::Shimmer3NewImu));
+        }
         self.update_channels();
+        Ok(())
+    }
+
+    /// Whether each block of records in the file starts with a 9-byte sync offset.
+    pub fn sd_sync(&self) -> bool {
+        self.sd.sync
     }
 
     /// The columns of every sample, in the Java driver's order (see `Channel`); empty until the
@@ -814,6 +1034,15 @@ impl DeviceModel {
         let mut c = Vec::new();
         both(&mut c, "Clock 3_LSB", "Ticks", "Ticks");
         both(&mut c, "Timestamp", "ms", "Ticks");
+        if self.source == Source::SdDataFile {
+            // ShimmerObject.parseTimestampShimmer3 for SD, then the sync offset buildMsg adds.
+            if self.sd.rtc_difference_ticks != 0 {
+                both(&mut c, "RealTime", "ms", "Ticks");
+            }
+            if self.sd.sync {
+                both(&mut c, "Offset", "no_units", "no_units");
+            }
+        }
         for (group, (ids, names, units)) in INERTIAL.iter().enumerate() {
             let (sensor_id, range) = self.inertial_calibration(group);
             let in_packet = ids
@@ -829,6 +1058,10 @@ impl DeviceModel {
         self.decoded_battery = self.layout.iter().any(|(i, _, _)| *i == BATTERY);
         if self.decoded_battery {
             both(&mut c, "Battery", "mV", "no_units");
+        }
+        if self.source == Source::SdDataFile {
+            self.channels = c;
+            return;
         }
         // The channels the Java adds to every Bluetooth packet.
         for (name, units) in [
@@ -951,6 +1184,61 @@ impl DeviceModel {
             packet: packet.to_vec(),
             values: v,
         }
+    }
+
+    /// ShimmerObject.buildMsg (SD) on one record of an SD data file: the timestamp, then the
+    /// record's channels, in the record's layout. `offset` is the 9-byte sync offset that leads
+    /// the record if it starts a block. None for a record the firmware never stamped, which the
+    /// Java drops (ShimmerSDLog.readPacketMsg).
+    pub fn decode_sd_record(&mut self, record: &[u8], offset: Option<&[u8]>) -> Option<Sample> {
+        let timestamp_ticks = record[0] as u32 | (record[1] as u32) << 8 | (record[2] as u32) << 16;
+        let ticks = timestamp_ticks as f64;
+        let mut v = Vec::with_capacity(self.channels.len());
+        v.extend([ticks, ticks]); // Clock 3_LSB
+
+        let first = *self.sd.first_ticks.get_or_insert(ticks);
+        let unwrapped = self.unwrap(ticks);
+        if self.stream.rejected {
+            return None;
+        }
+        // As parseTimestampShimmer3, expression for expression.
+        let mut timestamp = unwrapped + self.sd.initial_ticks as f64;
+        timestamp -= first;
+        v.extend([timestamp / RTC_HZ * 1000.0, timestamp]);
+        if self.sd.rtc_difference_ticks != 0 {
+            let rtc = timestamp + self.sd.rtc_difference_ticks as f64;
+            let clock = if self.sd.tcxo { TCXO_HZ } else { CLOCK_HZ };
+            v.extend([rtc / clock * 1000.0, rtc]);
+        }
+        if self.sd.sync {
+            v.extend([f64::NAN, offset.map_or(f64::NAN, sd_sync_offset)]);
+        }
+
+        for (group, (ids, _, _)) in INERTIAL.iter().enumerate() {
+            if !self.decoded[group] {
+                continue;
+            }
+            let (sensor_id, range) = self.inertial_calibration(group);
+            let u = self.raw3(record, *ids).unwrap_or([f64::NAN; 3]);
+            let cal = self
+                .calibration(sensor_id, range)
+                .map_or([f64::NAN; 3], |c| c.apply(u));
+            for axis in 0..3 {
+                v.extend([cal[axis], u[axis]]);
+            }
+        }
+        if self.decoded_battery {
+            let battery = self.raw(record, BATTERY).unwrap_or(f64::NAN);
+            let mv = (battery - 0.0) * ((3000.0 / 1.0) / 4095.0) * 2.0;
+            v.extend([mv, battery]);
+        }
+        debug_assert_eq!(v.len(), self.channels.len());
+        Some(Sample {
+            timestamp_ticks,
+            pc_time_ms: 0,
+            packet: record.to_vec(),
+            values: v,
+        })
     }
 
     fn unwrap(&mut self, ticks: f64) -> f64 {

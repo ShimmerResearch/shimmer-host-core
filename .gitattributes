@@ -1,4 +1,6 @@
 # Data the tests and every binding read byte for byte: LF everywhere.
 tests/data/** text eol=lf
+# Except the SD recordings, which are binary files from a card.
+tests/data/**/*.bin binary
 conformance/** text eol=lf
 *.bat text eol=crlf

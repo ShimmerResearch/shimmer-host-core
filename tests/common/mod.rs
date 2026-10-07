@@ -230,3 +230,7 @@ pub fn same(a: f64, b: f64) -> bool {
 pub fn repo_text(path: &str) -> String {
     fs::read_to_string(repo(path)).expect(path)
 }
+
+pub fn repo_bytes(path: &str) -> Vec<u8> {
+    fs::read(repo(path)).expect(path)
+}

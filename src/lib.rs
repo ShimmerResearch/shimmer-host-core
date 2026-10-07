@@ -6,9 +6,10 @@
 //! Other languages use it through the C ABI (`ffi`, declared in include/shimmer_logandstream.h).
 //!
 //! `protocol` is the state machine (handshake, commands, timeouts, streaming, the data-rate
-//! test); `framing` splits the streams into packets; `model` is the device behind it (identity,
-//! firmware rules, configuration, calibration, decoding) for Shimmer3 and Shimmer3R. The Java
-//! driver is the reference: the tests require identical results.
+//! test); `sd_data_file` reads the files the firmware logs to its SD card; `framing` splits the
+//! streams into packets; `model` is the device behind them (identity, firmware rules,
+//! configuration, calibration, decoding) for Shimmer3 and Shimmer3R. The Java driver is the
+//! reference: the tests require identical results.
 
 pub mod calibration;
 pub mod crc;
@@ -16,3 +17,4 @@ pub mod ffi;
 pub mod framing;
 pub mod model;
 pub mod protocol;
+pub mod sd_data_file;

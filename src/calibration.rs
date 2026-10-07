@@ -98,6 +98,7 @@ fn precision(scale: f64) -> usize {
 
 /// Calibration read sources, lowest priority first (CalibDetails.CALIB_READ_SOURCE).
 pub const UNKNOWN: u8 = 0;
+pub const SD_HEADER: u8 = 1;
 pub const INFOMEM: u8 = 3;
 pub const RADIO_DUMP: u8 = 4;
 
