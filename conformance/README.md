@@ -28,6 +28,7 @@ The traces in `traces/` are written by the core's Rust tests (`tests/protocol.rs
 | Java (JNA) | `bindings/java/src/test/java/com/shimmerresearch/logandstream/TraceReplayTest.java` |
 | Python (ctypes) | `bindings/python/tests/test_traces.py` |
 | WebAssembly (Node) | `run_traces.mjs` |
+| Android (the Java binding, on an emulator or device) | `bindings/android/src/androidTest/java/com/shimmerresearch/logandstream/AndroidTraceReplayTest.java`, through the Java's replay |
 
 For each `call` line: make that call, then collect what it produced in the trace's form, and
 compare it with the lines up to the next `call` line. One protocol object serves the whole trace.

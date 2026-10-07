@@ -1,0 +1,75 @@
+// The Android binding of shimmer-logandstream: the Java binding's own sources (../java) and the
+// library built for each Android ABI with cargo-ndk, as an AAR. JNA reaches the library as on the
+// desktop, through its Android build. Needs the Android SDK (ANDROID_HOME, or sdk.dir in
+// local.properties) with the NDK version below, and cargo-ndk (`cargo install cargo-ndk`).
+plugins {
+    id 'com.android.library' version '8.10.1'
+}
+
+group = 'com.shimmerresearch'
+version = '0.1.0'
+
+def coreRoot = file('../..')
+def jniLibsDir = layout.buildDirectory.dir('jniLibs').get().asFile
+// The ABIs, as cargo-ndk and jniLibs name them. 32-bit x86 is left out: no current device uses it.
+def abis = ['arm64-v8a', 'armeabi-v7a', 'x86_64']
+// java.util.function, which LogAndStreamSession uses, arrived in Android 7.0.
+def minApi = 24
+
+android {
+    namespace 'com.shimmerresearch.logandstream'
+    compileSdk 35
+    // r28 onwards links 64-bit libraries for 16 KB pages, as Google Play requires.
+    ndkVersion '30.0.16248370'
+
+    defaultConfig {
+        minSdk minApi
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+        // The trace replay only: the desktop tests are compiled in for the replay they share,
+        // but read files a device does not have.
+        testInstrumentationRunnerArguments class: 'com.shimmerresearch.logandstream.AndroidTraceReplayTest'
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    sourceSets {
+        main {
+            java.srcDirs = ['../java/src/main/java']
+            jniLibs.srcDirs = [jniLibsDir]
+        }
+        androidTest {
+            java.srcDirs = ['src/androidTest/java', '../java/src/test/java']
+            // The conformance traces, under traces/ in the test app's assets.
+            assets.srcDirs = [new File(coreRoot, 'conformance')]
+        }
+    }
+}
+
+dependencies {
+    // JNA's Android build, with its own native dispatch library for each ABI. Apache-2.0.
+    api 'net.java.dev.jna:jna:5.17.0@aar'
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
+    androidTestImplementation 'junit:junit:4.13.2'
+}
+
+// The library for each ABI, into build/jniLibs/<abi>/, where the AAR takes it from.
+def cargoNdk = tasks.register('cargoNdk', Exec) {
+    description = 'Builds shimmer-logandstream for each Android ABI with cargo-ndk'
+    workingDir coreRoot
+    def cargo = new File(System.getProperty('user.home'), '.cargo/bin/cargo' + (org.gradle.internal.os.OperatingSystem.current().isWindows() ? '.exe' : ''))
+    executable cargo.exists() ? cargo.absolutePath : 'cargo'
+    args(['ndk'] + abis.collectMany { ['-t', it] } + ['--platform', "${minApi}", '-o', jniLibsDir.absolutePath, 'build', '--release', '--lib'])
+    inputs.dir(new File(coreRoot, 'src'))
+    inputs.file(new File(coreRoot, 'Cargo.toml'))
+    outputs.dir(jniLibsDir)
+    doFirst {
+        environment 'ANDROID_NDK_HOME', android.ndkDirectory.absolutePath
+    }
+}
+tasks.named('preBuild') {
+    dependsOn cargoNdk
+}
