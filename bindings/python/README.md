@@ -28,7 +28,8 @@ Linux):
 
 ```
 pip install bleak
-python examples/stream_ble.py Shimmer3R-2F31 10
+python examples/stream_ble.py Shimmer3R-2F31 10              # stream for 10 s
+python examples/stream_ble.py Shimmer3R-2F31 5 --rate-test   # the firmware's throughput test
 ```
 
 ## Develop and test

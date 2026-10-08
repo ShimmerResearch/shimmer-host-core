@@ -43,6 +43,7 @@ is the reference: the core's tests require its results to the last bit (DEV-1134
 | `conformance/` | The traces, their format, and the WebAssembly interpreter |
 | `bindings/java/` | The Java binding (JNA), Java 8 bytecode, with the native libraries in its jar |
 | `bindings/python/` | The Python binding (ctypes), Python 3.9 on, a wheel per platform; a bleak example |
+| `bindings/android/` | The Java binding as an Android library (AAR), Android 7.0 on, with the library for each ABI; LogAndStream Capture, an example app (`capture/`) |
 | `tools/ble-device-test/` | The core over BLE on Windows, with the Java driver's transport (development tool) |
 
 ## Status
@@ -84,8 +85,10 @@ Bindings, each replaying all 28 traces identically:
 | Java (JNA), also loaded from its jar alone | Windows, macOS, Linux |
 | Python (ctypes), also installed from its wheel alone; 3.13, and 3.9 | Windows, macOS, Linux |
 | WebAssembly, in Node (`conformance/run_traces.mjs`) | Linux |
+| Android: the Java binding in the AAR, on an emulator (`bindings/android`) | Linux (Android 14, x86_64) |
 
-The iOS and Android static libraries compile.
+The iOS static library compiles. Locally, the AAR's traces also replay identically on an Android
+16 (x86_64) emulator on Windows.
 
 Live on Windows, streaming 10 s at 51.2 Hz with none missing by device timestamp, both devices,
 through the Rust host (`tools/ble-device-test`, over the Java driver's `shimmerble` transport) and the Python
@@ -97,7 +100,10 @@ reads the same.
 The data-rate test, live on Windows over `shimmerble`, 5 s each, none missing:
 Shimmer3R-2F31 88.4 KiB/s (MTU 517); Shimmer3-3E36 3.06 KiB/s (MTU 160), where about 1.2 KB was
 still arriving 350 ms after the stop. Run it with `cargo run --release -- <name> 5 --rate-test` in
-`tools/ble-device-test`.
+`tools/ble-device-test`. Through the Python binding over bleak
+(`examples/stream_ble.py <name> 5 --rate-test`): 85.3 and 5.30 KiB/s. The Shimmer3's difference is
+the subscription: bleak takes its data characteristic's notifications, while btleplug on Windows
+takes its indications, each acknowledged before the next can be sent.
 
 ## Build and test
 
@@ -114,8 +120,10 @@ rustup target add wasm32-unknown-unknown
 cargo build --release --target wasm32-unknown-unknown
 node conformance/run_traces.mjs
 
-rustup target add aarch64-linux-android aarch64-apple-ios
-cargo rustc --lib --release --target aarch64-linux-android --crate-type staticlib
+cd bindings/android && ./gradlew assembleRelease   # the AAR; see bindings/android/README.md
+./gradlew connectedDebugAndroidTest                 # the traces, on an emulator or device
+
+rustup target add aarch64-apple-ios
 cargo rustc --lib --release --target aarch64-apple-ios --crate-type staticlib
 ```
 
@@ -124,7 +132,9 @@ When the core's behaviour changes on purpose, regenerate the traces with
 
 ## Next
 
-1. More bindings on the same ABI: C# (P/Invoke), Android (the Java binding, with a library per
-   ABI), Swift; and publishing the packages (the jar, the wheels).
-2. Decode the remaining channels (wide-range accel, ADCs, GSR, ExG, pressure), each checked against
+1. Android over a real device: the AAR behind ShimmerAndroidAPI's Bluetooth transport, beside its
+   ShimmerBluetooth driver, as the desktop capture example does.
+2. More bindings on the same ABI: C# (P/Invoke), Swift; and publishing the packages (the jar, the
+   wheels, the AAR).
+3. Decode the remaining channels (wide-range accel, ADCs, GSR, ExG, pressure), each checked against
    an export from the Java driver (see `tests/data/README.md`); then configuration writes.

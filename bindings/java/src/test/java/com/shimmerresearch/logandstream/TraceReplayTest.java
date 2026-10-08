@@ -51,13 +51,21 @@ public class TraceReplayTest {
 
 	@Test
 	public void replaysIdentically() throws IOException {
-		List<String> lines = Files.readAllLines(mFile.toPath(), StandardCharsets.UTF_8);
-		assertEquals(mName, HEADER, lines.get(0));
+		replay(mName, Files.readAllLines(mFile.toPath(), StandardCharsets.UTF_8));
+	}
+
+	/**
+	 * Replays one trace's lines: each call made through {@link LogAndStreamProtocol}, and what it
+	 * produced must be the trace's lines exactly. Shared with the Android binding's test, which
+	 * reads the same traces from its assets.
+	 */
+	static void replay(String name, List<String> lines) {
+		assertEquals(name, HEADER, lines.get(0));
 		try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
 			int i = 1;
 			while (i < lines.size()) {
 				String[] call = lines.get(i).split("\t", -1);
-				assertEquals(mName + " line " + (i + 1), "call", call[0]);
+				assertEquals(name + " line " + (i + 1), "call", call[0]);
 				long mono = Long.parseLong(call[2]);
 				long wall = Long.parseLong(call[3]);
 				Output out;
@@ -84,13 +92,13 @@ public class TraceReplayTest {
 					out = p.linkLost(call[4], mono, wall);
 					break;
 				default:
-					throw new AssertionError(mName + " line " + (i + 1) + ": unknown call " + call[1]);
+					throw new AssertionError(name + " line " + (i + 1) + ": unknown call " + call[1]);
 				}
 				int end = i + 1;
 				while (end < lines.size() && !lines.get(end).startsWith("call\t")) {
 					end++;
 				}
-				assertEquals(mName + ": the output of the call on line " + (i + 1), lines.subList(i + 1, end), traceLines(out, p));
+				assertEquals(name + ": the output of the call on line " + (i + 1), lines.subList(i + 1, end), traceLines(out, p));
 				i = end;
 			}
 		}

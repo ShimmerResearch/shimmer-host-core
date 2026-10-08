@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What LiveDeviceTest needs to scan for and connect to a Shimmer. Up to Android 11, scanning
+     needs location; from Android 12, BLUETOOTH_SCAN and BLUETOOTH_CONNECT. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+
+    <application>
+        <!-- LiveDeviceTest's screen: with location allowed only while in use, Android delivers
+             scan results only to an app with a screen in the foreground. -->
+        <activity
+            android:name="com.shimmerresearch.logandstream.LiveDeviceTest$Screen"
+            android:exported="false" />
+    </application>
+</manifest>

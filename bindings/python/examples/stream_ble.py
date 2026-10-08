@@ -4,6 +4,10 @@ host, about a hundred lines. Works wherever bleak does (Windows, macOS, Linux).
     pip install bleak            (or: pip install -e .[ble])
     python examples/stream_ble.py Shimmer3R-2F31 10
     python examples/stream_ble.py Shimmer3-3E36 10
+    python examples/stream_ble.py Shimmer3R-2F31 5 --rate-test
+
+With --rate-test it runs the firmware's data-rate (throughput) test for the seconds given instead
+of streaming.
 
 The device is found by the start of its advertised name, or given by address (on macOS, its
 CoreBluetooth UUID). On Windows, a device the PC still holds connected (left open by a process
@@ -101,7 +105,7 @@ async def open_link(device, profile: Profile, on_bytes, on_lost) -> BleakClient:
         await asyncio.sleep(5)
 
 
-async def stream(target: str, seconds: float) -> bool:
+async def stream(target: str, seconds: float, rate_test: bool = False) -> bool:
     device = await find(target)
     name = getattr(device, "name", None) or target
     profile = SHIMMER3R if "Shimmer3R" in name else SHIMMER3
@@ -113,14 +117,21 @@ async def stream(target: str, seconds: float) -> bool:
 
     samples: list[tuple[float, ...]] = []
     failure = None
+    rate = None  # the data-rate test's result
 
     async def apply(out) -> None:
-        nonlocal failure
+        nonlocal failure, rate
         for w in out.writes:
             await client.write_gatt_char(profile.write, w, response=False)
         for e in out.events:
             if e.type is EventType.SAMPLE:
                 samples.append(e.values)
+            elif e.type is EventType.DATA_RATE_PROGRESS:
+                r = e.data_rate
+                print(f"  so far: {r.bytes} bytes in {r.elapsed_ms} ms, {r.kib_per_s:.2f} KiB/s")
+            elif e.type is EventType.DATA_RATE_RESULT:
+                print(f"  result: {e.message}")
+                rate = e.data_rate
             elif e.type is EventType.STATE_CHANGED:
                 print(f"  {e.state.name}")
             else:
@@ -146,15 +157,23 @@ async def stream(target: str, seconds: float) -> bool:
             if p.state is State.READY and streaming_since is None:
                 print(f"handshake done in {monotonic_ms() - started} ms: {p.sampling_rate} Hz")
                 streaming_since = monotonic_ms()
-                await apply(p.start_streaming())
+                if rate_test:
+                    await apply(p.start_data_rate_test(int(seconds * 1000)))
+                else:
+                    await apply(p.start_streaming())
+            elif p.state is State.READY and rate is not None:
+                break
             elif p.state is State.STREAMING and not stop_sent and monotonic_ms() - streaming_since >= seconds * 1000:
                 stop_sent = True
                 await apply(p.stop_streaming())
             elif p.state is State.READY and stop_sent:
                 break
         await client.disconnect()
-        report(p, samples, seconds)
-        ok = failure is None and p.state is State.READY and bool(samples)
+        if rate_test:
+            ok = failure is None and rate is not None and rate.complete
+        else:
+            report(p, samples, seconds)
+            ok = failure is None and p.state is State.READY and bool(samples)
     print("PASS" if ok else f"FAILED: {failure or p.state.name}")
     return ok
 
@@ -185,5 +204,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("device", help="the start of its advertised name, or its address")
     parser.add_argument("seconds", type=float, nargs="?", default=10)
+    parser.add_argument("--rate-test", action="store_true", help="run the throughput test instead of streaming")
     args = parser.parse_args()
-    sys.exit(0 if asyncio.run(stream(args.device, args.seconds)) else 1)
+    sys.exit(0 if asyncio.run(stream(args.device, args.seconds, args.rate_test)) else 1)

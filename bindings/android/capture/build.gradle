@@ -1,0 +1,34 @@
+// LogAndStream Capture: an example app over the Android binding (the project above), one Shimmer
+// over Android's own Bluetooth, the way shimmer-capture-web does it in a browser.
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.shimmerresearch.logandstream.capture'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.shimmerresearch.logandstream.capture'
+        minSdk 24
+        // 34, not 35: Android 15 draws an app that targets 35 edge to edge, under the status
+        // and navigation bars, which this plain layout does not allow for.
+        targetSdk 34
+        versionCode 1
+        versionName '0.1.0'
+        // The library's ABIs. JNA's AAR also carries armeabi, mips and x86, which no current
+        // phone uses.
+        ndk {
+            abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}
+
+dependencies {
+    implementation project(':')
+}
