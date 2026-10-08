@@ -192,17 +192,22 @@ jobs:
       - name: Test on macOS (the traces, the protocol, the session)
         working-directory: bindings/swift
         run: swift test
+      - name: Build ble-device-test (the binding over CoreBluetooth, on a Mac)
+        working-directory: bindings/swift/ble-device-test
+        run: swift build
       - name: Test on an iOS simulator
         working-directory: bindings/swift
         # The newest iPhone simulator the runner has, whatever Xcode names its iPhones.
         run: |
+          set -o pipefail
           udid=$(xcrun simctl list devices available --json | python3 -c '
           import json, sys
           runtimes = json.load(sys.stdin)["devices"]
           print(next(d["udid"] for r in sorted(runtimes, reverse=True) if "iOS" in r
                      for d in runtimes[r] if d["name"].startswith("iPhone")))')
           echo "simulator $udid"
-          xcodebuild test -scheme ShimmerLogAndStream -destination "id=$udid" -quiet
+          xcodebuild test -scheme ShimmerLogAndStream -destination "id=$udid" 2>&1 \
+            | grep -E "Test Case .*(passed|failed)|Executed [0-9]+ test|error:|\*\* TEST"
       - uses: actions/upload-artifact@v7
         with:
           name: CShimmerLogAndStream.xcframework
