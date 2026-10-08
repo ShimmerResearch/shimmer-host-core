@@ -6,6 +6,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeTrue;
 
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -61,9 +62,11 @@ import androidx.test.platform.app.InstrumentationRegistry;
  * </pre>
  *
  * mode is stream (the default) or rate; priority is high (the default), balanced or low_power; phy
- * 2m asks for the 2M PHY (otherwise the link keeps the PHY it has). The connection interval and the
- * PHY the link settles on are reported with the result. The figures come back as
- * INSTRUMENTATION_STATUS lines.
+ * 2m asks for the 2M PHY (otherwise the link keeps the PHY it has); interval asks for a connection
+ * interval in ms (e.g. 7.5) through Android's hidden requestLeConnectionUpdate, which Android allows
+ * this test app because it targets API 24 (with a target above 27, add --no-hidden-api-checks to the
+ * am instrument command). The connection interval and the PHY the link settles on are reported with
+ * the result. The figures come back as INSTRUMENTATION_STATUS lines.
  * Meanwhile the test shows a screen ({@link Screen}), keeping the display on: with location allowed
  * only while the app is in use, Android delivers scan results only to an app in the foreground.
  */
@@ -122,6 +125,7 @@ public class LiveDeviceTest {
 	private static final class Link extends BluetoothGattCallback implements LogAndStreamSession.Transport {
 		final BlockingQueue<String> steps = new LinkedBlockingQueue<String>();
 		final Semaphore writeDone = new Semaphore(0);
+		final Semaphore connectionUpdated = new Semaphore(0);
 		volatile LogAndStreamSession session;
 		volatile int mtu = 23;
 		volatile String interval = "not reported";
@@ -156,6 +160,7 @@ public class LiveDeviceTest {
 			this.interval = String.format(Locale.ROOT, "%.2f ms, latency %d, supervision timeout %d ms",
 					interval * 1.25, latency, timeout * 10);
 			Log.i(TAG, "connection interval " + this.interval + ", status " + status);
+			connectionUpdated.release();
 		}
 
 		@Override
@@ -256,21 +261,22 @@ public class LiveDeviceTest {
 		int seconds = Integer.parseInt(mArgs.getString("seconds", "rate".equals(mode) ? "5" : "10"));
 		String priority = mArgs.getString("priority", "high");
 		boolean phy2m = "2m".equals(mArgs.getString("phy"));
+		String intervalMs = mArgs.getString("interval");
 
 		Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
 		Context context = instrumentation.getTargetContext();
 		sScreen = (Screen) instrumentation.startActivitySync(
 				new Intent(context, Screen.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
 		try {
-			run(context, name, mode, seconds, priority, phy2m);
+			run(context, name, mode, seconds, priority, phy2m, intervalMs);
 		} finally {
 			sScreen.finish();
 			sScreen = null;
 		}
 	}
 
-	private void run(Context context, String name, String mode, int seconds, String priority, boolean phy2m)
-			throws Exception {
+	private void run(Context context, String name, String mode, int seconds, String priority, boolean phy2m,
+			String intervalMs) throws Exception {
 		BluetoothAdapter adapter = ((BluetoothManager) context.getSystemService(Context.BLUETOOTH_SERVICE)).getAdapter();
 		assumeTrue("Bluetooth is off", adapter != null && adapter.isEnabled());
 
@@ -305,7 +311,13 @@ public class LiveDeviceTest {
 				}
 				link.next("PHY");
 			}
+			link.connectionUpdated.drainPermits();
 			assertTrue(link.gatt.requestConnectionPriority(connectionPriority(priority)));
+			if (intervalMs != null) {
+				// The controller runs one connection update at a time: let the priority's land first.
+				link.connectionUpdated.tryAcquire(3, TimeUnit.SECONDS);
+				requestInterval(link, Double.parseDouble(intervalMs));
+			}
 			report("link", device.getName() + " connected in " + (System.currentTimeMillis() - started) + " ms, MTU "
 					+ link.mtu + ", notifications, " + priority + " priority, PHY " + link.phy);
 
@@ -338,6 +350,22 @@ public class LiveDeviceTest {
 			link.gatt.disconnect();
 			link.gatt.close();
 		}
+	}
+
+	/**
+	 * Asks for a connection interval through BluetoothGatt.requestLeConnectionUpdate, which Android
+	 * 8 on has but hides from the SDK. The public API's shortest is high priority's 11.25-15 ms.
+	 */
+	private static void requestInterval(Link link, double ms) throws Exception {
+		int units = (int) Math.round(ms / 1.25);
+		Method update = BluetoothGatt.class.getMethod("requestLeConnectionUpdate", int.class, int.class, int.class,
+				int.class, int.class, int.class);
+		link.connectionUpdated.drainPermits();
+		// The interval in 1.25 ms units, no latency, a 5 s supervision timeout in 10 ms units, and
+		// no preference for the connection event's length.
+		assertTrue("requestLeConnectionUpdate refused", (Boolean) update.invoke(link.gatt, units, units, 0, 500, 0, 0));
+		boolean updated = link.connectionUpdated.tryAcquire(5, TimeUnit.SECONDS);
+		report("interval", "asked for " + ms + " ms, " + (updated ? "now " + link.interval : "no update within 5 s"));
 	}
 
 	private static String phyName(int phy) {

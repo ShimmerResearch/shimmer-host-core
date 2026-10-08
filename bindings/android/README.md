@@ -49,8 +49,10 @@ adb shell am instrument -w -r -e class com.shimmerresearch.logandstream.LiveDevi
 ```
 
 `mode` is `stream` or `rate`, `priority` is `high` (the default), `balanced` or `low_power`, and
-`-e phy 2m` asks for the 2M PHY. The results come back as `INSTRUMENTATION_STATUS` lines, with the
-connection interval and the PHY the link settled on. Install
+`-e phy 2m` asks for the 2M PHY. `-e interval 7.5` asks for a connection interval in ms through
+Android's hidden `requestLeConnectionUpdate`, below the 11.25-15 ms that high priority asks for.
+The results come back as `INSTRUMENTATION_STATUS` lines, with the connection interval and the PHY
+the link settled on. Install
 with `adb install` rather than Gradle's `connectedDebugAndroidTest`, which uninstalls the test app
 after every run.
 
@@ -66,6 +68,8 @@ Measured on a Xiaomi Redmi Note 10 Pro (Android 11), 5 s data-rate tests:
 |---|---|---|
 | Shimmer3R-2F31 (LogAndStream v1.01.018) | high (15 ms), 1M | 73.0 and 74.4 KiB/s, none missing |
 | Shimmer3R-2F31 | high (15 ms), 2M asked for and given | 11.3 and 11.4 KiB/s, none missing |
+| Shimmer3R-2F31 | 7.5 ms asked for and given, 1M | 55.9, 56.9 and 58.5 KiB/s, none missing |
+| Shimmer3R-2F31 | 7.5 ms asked for and given, 2M | 22.0, 22.2 and 22.7 KiB/s, none missing |
 | Shimmer3-3E36 (LogAndStream v1.01.005) | high (15 ms) | fails, 3 of 3 runs |
 | Shimmer3-3E36 | balanced (45 ms) | 13.9 and 14.6 KiB/s, none missing |
 | Shimmer3-3E36 | low_power (120 ms, latency 2) | 4.45 KiB/s, none missing |
@@ -78,6 +82,8 @@ its firmware or its RN4678, not for the library.
 
 On Windows the same Shimmer3R runs on the 2M PHY at a 7.5 ms interval (read from the live link
 through WinRT, the stack Chrome, bleak and btleplug all use there), where it measures 80-88 KiB/s.
-So the Shimmer3R handles 2M well; on this phone it is six times slower on 2M than on 1M, at the
-15 ms interval that is the shortest the phone gave at high priority. The test therefore leaves the
-PHY alone unless asked.
+So the Shimmer3R handles 2M well, and the limit on this phone is the phone's. Matching Windows'
+7.5 ms does not help: on 2M the phone takes about 170 bytes per connection event whatever the
+interval, so halving it only doubles 11 KiB/s to 22, and on 1M it is slower at 7.5 ms than at 15.
+Hinting a connection event as long as the interval (the hidden call's last two arguments) changed
+nothing. High priority on 1M, the test's default, is this phone's fastest.
