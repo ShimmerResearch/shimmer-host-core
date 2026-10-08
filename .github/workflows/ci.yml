@@ -140,7 +140,8 @@ jobs:
         # older NDKs are not used here.
         run: |
           df -h /
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost             /opt/hostedtoolcache/CodeQL "$ANDROID_HOME/ndk"
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost \
+            /opt/hostedtoolcache/CodeQL "$ANDROID_HOME/ndk"
           df -h /
       - name: Install the pinned toolchain, the Android targets and cargo-ndk
         run: |
