@@ -63,7 +63,8 @@ high-g accel and second mag. Configuration is read, not written.
 imports them (the Java `ShimmerSDLog`), from the same firmware: the header configures the device,
 then each record decodes to the same channels as a streamed packet, with the SD clocks (real time
 from the RTC offset) in place of the Bluetooth-only channels. The host passes the bytes in, in any
-chunks. SD sync framing is read too, but no recording uses it yet.
+chunks. A file logged with SD sync (nodes synchronised while logging) is refused: SD sync is
+not supported, and Consensys imports those files.
 
 Checked against the Java driver, every value to the last bit:
 
@@ -158,5 +159,4 @@ When the core's behaviour changes on purpose, regenerate the traces with
    amplifier, the Shimmer3R's high-g accel and second mag), each checked against an export from the
    Java driver (see `tests/data/README.md`); then configuration writes.
 4. SD data files through the C ABI and the bindings, with conformance files of their expected
-   output; a session's several files (`000`, `001`, ...); and SD sync alignment, once there is a
-   recording that uses it.
+   output; and a session's several files (`000`, `001`, ...).

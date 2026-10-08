@@ -11,16 +11,14 @@
 //!
 //! The header is 256 bytes from a Shimmer3 and 384 from a Shimmer3R; its hardware version, in the
 //! first 256, says which. A record is a Bluetooth data packet without its header byte and
-//! checksum. When the trial uses SD sync, the records come in blocks of up to 512 bytes, each led
-//! by the node's 9-byte sync offset.
+//! checksum.
+//!
+//! A file logged with SD sync (several nodes synchronised while logging, which interleaves an
+//! offset with the records) is refused with an ERROR: this library does not support SD sync, and
+//! Consensys imports those files.
 
 use crate::model::{Channel, DeviceModel};
 use crate::protocol::Event;
-
-/// SD_WRITE_BUF_SIZE: the records are written in blocks no larger than this.
-const SD_BLOCK_BYTES: usize = 512;
-/// A block's sync offset, when the trial uses SD sync.
-const SD_SYNC_OFFSET_BYTES: usize = 9;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Stage {
@@ -33,9 +31,6 @@ pub struct SdDataFile {
     model: DeviceModel,
     stage: Stage,
     rx: Vec<u8>,
-    /// With sync: whole records per block, and how many of the current block have been read.
-    records_per_block: usize,
-    in_block: usize,
     records: u64,
     dropped_records: u64,
 }
@@ -52,8 +47,6 @@ impl SdDataFile {
             model: DeviceModel::new(),
             stage: Stage::Header,
             rx: Vec::new(),
-            records_per_block: 0,
-            in_block: 0,
             records: 0,
             dropped_records: 0,
         }
@@ -90,20 +83,11 @@ impl SdDataFile {
             return events;
         }
         let mut at = 0;
-        loop {
-            let offset_bytes = if self.model.sd_sync() && self.in_block == 0 {
-                SD_SYNC_OFFSET_BYTES
-            } else {
-                0
-            };
-            let end = at + offset_bytes + self.model.packet_size;
-            if end > self.rx.len() {
-                break;
-            }
-            let offset = (offset_bytes > 0).then(|| &self.rx[at..at + offset_bytes]);
-            let record = &self.rx[at + offset_bytes..end];
+        while at + self.model.packet_size <= self.rx.len() {
+            let end = at + self.model.packet_size;
+            let record = &self.rx[at..end];
             self.records += 1;
-            match self.model.decode_sd_record(record, offset) {
+            match self.model.decode_sd_record(record) {
                 Some(sample) => events.push(Event::Sample(sample)),
                 None => {
                     self.dropped_records += 1;
@@ -112,9 +96,6 @@ impl SdDataFile {
                         self.records
                     )));
                 }
-            }
-            if self.model.sd_sync() {
-                self.in_block = (self.in_block + 1) % self.records_per_block;
             }
             at = end;
         }
@@ -163,19 +144,14 @@ impl SdDataFile {
             events.push(Event::Error(why));
             return false;
         }
-        let record = self.model.packet_size;
-        if self.model.sd_sync() {
-            self.records_per_block = (SD_BLOCK_BYTES - SD_SYNC_OFFSET_BYTES) / record;
-        }
         self.stage = Stage::Records;
         let m = &self.model;
         events.push(Event::Initialised(format!(
-            "{}, {}, {} Hz, SD data file, records of {} bytes{}",
+            "{}, {}, {} Hz, SD data file, records of {} bytes",
             m.hardware_text(),
             m.firmware_version_text(),
             m.sampling_rate,
-            record,
-            if m.sd_sync() { ", SD sync" } else { "" }
+            m.packet_size
         )));
         true
     }

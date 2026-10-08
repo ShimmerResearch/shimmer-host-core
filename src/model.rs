@@ -462,6 +462,11 @@ pub enum Source {
     SdDataFile,
 }
 
+/// Why a file logged with SD sync is refused. Synchronising several nodes' logs is not released in
+/// this library; Consensys imports these files.
+pub const SD_SYNC_NOT_SUPPORTED: &str = "this SD data file was logged with SD sync (nodes \
+    synchronised while logging), which this library does not support; import it with Consensys";
+
 /// An SD data file's clocks, from its header (ShimmerSDLog.processSDLogHeader).
 #[derive(Debug, Default)]
 struct SdClock {
@@ -474,8 +479,6 @@ struct SdClock {
     /// The first record's own timestamp, deducted so that the Timestamp channel starts at the
     /// initial timestamp.
     first_ticks: Option<f64>,
-    /// SD sync (SDH_TRIAL_CONFIG0): every block of records starts with the node's 9-byte offset.
-    sync: bool,
     /// The TCXO (SDH_TRIAL_CONFIG1), which the real-time clock channel is scaled by.
     tcxo: bool,
 }
@@ -599,23 +602,6 @@ fn exg_channel_names(chip: usize, mode: ExgMode, sixteen_bit: bool) -> Vec<(usiz
             (0, n("ExG2_CH1_24BIT", "ExG2_CH1_16BIT")),
             (1, n("ExG2_CH2_24BIT", "ExG2_CH2_16BIT")),
         ],
-    }
-}
-
-/// UtilParseData's "u72", an SD sync offset: a sign byte (1 negative; 0xFF, as 0, positive), then
-/// a 60-bit magnitude, LSB first. All ones means there was no offset (NaN).
-fn sd_sync_offset(b: &[u8]) -> f64 {
-    let negative = b[0] == 1;
-    let magnitude = (1..9).fold(0i64, |v, i| {
-        let byte = if i == 8 { b[i] & 0x0F } else { b[i] };
-        v | (byte as i64) << (8 * (i - 1))
-    });
-    if magnitude == (1 << 60) - 1 {
-        f64::NAN
-    } else if negative {
-        -(magnitude as f64)
-    } else {
-        magnitude as f64
     }
 }
 
@@ -1140,7 +1126,7 @@ impl DeviceModel {
     /// Configures the device from an SD data file's header, as ShimmerSDLog.processSDLogHeader
     /// does, so far as decoding depends on it: identity, the firmware gate, the sampling rate,
     /// the clocks, ranges and calibration, and the record layout. Err if the file is not one this
-    /// core reads.
+    /// core reads, including one logged with SD sync, which is not supported.
     pub fn apply_sd_header(&mut self, h: &[u8]) -> Result<(), String> {
         let hardware = (h[30] as u16) << 8 | h[31] as u16;
         if hardware > u8::MAX as u16 {
@@ -1158,6 +1144,11 @@ impl DeviceModel {
         if let Some(why) = self.unsupported_firmware() {
             return Err(why);
         }
+        // SDH_TIME_SYNC (SDH_TRIAL_CONFIG0 bit 2): the nodes synchronised while logging, and
+        // every 512-byte block of records starts with the node's offset.
+        if (h[16] >> 2) & 0x01 != 0 {
+            return Err(SD_SYNC_NOT_SUPPORTED.to_string());
+        }
         self.apply_expansion_board(&h[214..217]);
         self.source = Source::SdDataFile;
         self.stream = StreamState {
@@ -1173,7 +1164,6 @@ impl DeviceModel {
             initial_ticks: initial.iter().fold(0u64, |v, &b| v << 8 | b as u64),
             rtc_difference_ticks: u64::from_be_bytes(h[44..52].try_into().unwrap()),
             first_ticks: None,
-            sync: (h[16] >> 2) & 0x01 != 0,
             tcxo: (h[17] >> 4) & 0x01 != 0,
         };
 
@@ -1221,11 +1211,6 @@ impl DeviceModel {
         }
         self.update_channels();
         Ok(())
-    }
-
-    /// Whether each block of records in the file starts with a 9-byte sync offset.
-    pub fn sd_sync(&self) -> bool {
-        self.sd.sync
     }
 
     /// The columns of every sample, in the Java driver's order (see `Channel`); empty until the
@@ -1280,12 +1265,9 @@ impl DeviceModel {
         both(&mut c, "Clock 3_LSB", "Ticks", "Ticks");
         both(&mut c, "Timestamp", "ms", "Ticks");
         if self.source == Source::SdDataFile {
-            // ShimmerObject.parseTimestampShimmer3 for SD, then the sync offset buildMsg adds.
+            // ShimmerObject.parseTimestampShimmer3 for SD.
             if self.sd.rtc_difference_ticks != 0 {
                 both(&mut c, "RealTime", "ms", "Ticks");
-            }
-            if self.sd.sync {
-                both(&mut c, "Offset", "no_units", "no_units");
             }
         }
         let d = self.decoding();
@@ -1441,10 +1423,9 @@ impl DeviceModel {
     }
 
     /// ShimmerObject.buildMsg (SD) on one record of an SD data file: the timestamp, then the
-    /// record's channels, in the record's layout. `offset` is the 9-byte sync offset that leads
-    /// the record if it starts a block. None for a record the firmware never stamped, which the
-    /// Java drops (ShimmerSDLog.readPacketMsg).
-    pub fn decode_sd_record(&mut self, record: &[u8], offset: Option<&[u8]>) -> Option<Sample> {
+    /// record's channels, in the record's layout. None for a record the firmware never stamped,
+    /// which the Java drops (ShimmerSDLog.readPacketMsg).
+    pub fn decode_sd_record(&mut self, record: &[u8]) -> Option<Sample> {
         let timestamp_ticks = record[0] as u32 | (record[1] as u32) << 8 | (record[2] as u32) << 16;
         let ticks = timestamp_ticks as f64;
         let mut v = Vec::with_capacity(self.channels.len());
@@ -1463,9 +1444,6 @@ impl DeviceModel {
             let rtc = timestamp + self.sd.rtc_difference_ticks as f64;
             let clock = if self.sd.tcxo { TCXO_HZ } else { CLOCK_HZ };
             v.extend([rtc / clock * 1000.0, rtc]);
-        }
-        if self.sd.sync {
-            v.extend([f64::NAN, offset.map_or(f64::NAN, sd_sync_offset)]);
         }
 
         self.decode_sensors(record, &mut v);

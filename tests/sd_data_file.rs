@@ -11,7 +11,7 @@
 mod common;
 
 use common::*;
-use shimmer_logandstream::model::Format;
+use shimmer_logandstream::model::{Format, SD_SYNC_NOT_SUPPORTED};
 use shimmer_logandstream::protocol::Event;
 use shimmer_logandstream::sd_data_file::SdDataFile;
 use shimmer_logandstream::sensors::{gsr, GSR_AUTO_RANGE};
@@ -285,45 +285,15 @@ fn shimmer3_firmware_older_than_v1_01_003_is_refused() {
     );
 }
 
-/// SD sync, which none of the recordings uses: the documented framing, on a file made from a real
-/// header. Every block of up to 512 bytes starts with a 9-byte offset; records never straddle.
+/// SD sync (nodes synchronised while logging) is not supported: a file logged with it is refused,
+/// before any record is read, and pointed to Consensys.
 #[test]
-fn with_sd_sync_every_block_starts_with_its_offset() {
-    let real = file("shimmer3_gsr_ppg");
-    let record = 13;
-    let mut bytes = real[..256].to_vec();
+fn a_file_logged_with_sd_sync_is_refused() {
+    let mut bytes = file("shimmer3_gsr_ppg");
     bytes[16] |= 0x04; // SDH_TIME_SYNC
-    let per_block = (512 - 9) / record; // 38
-    let records: Vec<&[u8]> = real[256..].chunks(record).take(per_block * 2 + 5).collect();
-    for (i, r) in records.iter().enumerate() {
-        if i % per_block == 0 {
-            // Block 0: +1234 ticks; block 1: -56; block 2: none recorded.
-            bytes.extend(match i / per_block {
-                0 => [0, 0xD2, 0x04, 0, 0, 0, 0, 0, 0],
-                1 => [1, 56, 0, 0, 0, 0, 0, 0, 0],
-                _ => [0xFF; 9],
-            });
-        }
-        bytes.extend_from_slice(r);
-    }
-    let (sd, events, samples) = read(&bytes, 100);
+    let (_, events, samples) = read(&bytes, 100);
 
-    assert!(matches!(&events[0], Event::Initialised(m) if m.ends_with(", SD sync")));
-    assert_eq!(others(&events), Vec::<&Event>::new());
-    assert_eq!(samples.len(), records.len());
-    let offset = sd.model().channel_index("Offset", Format::Raw).unwrap();
-    let offsets: Vec<f64> = samples.iter().map(|s| s[offset]).collect();
-    assert_eq!(offsets[0], 1234.0);
-    assert_eq!(offsets[per_block], -56.0);
-    assert!(offsets[2 * per_block].is_nan());
-    assert!(
-        offsets[1].is_nan(),
-        "only a block's first record carries one"
-    );
-    // The records themselves are those of the file without sync.
-    let (_, _, plain) = read(&real, 1 << 16);
-    let ticks = sd.model().channel_index("Timestamp", Format::Raw).unwrap();
-    for (i, s) in samples.iter().enumerate() {
-        assert_eq!(s[ticks], plain[i][ticks], "record {}", i);
-    }
+    assert!(samples.is_empty());
+    assert!(matches!(&events[..], [Event::Error(m)] if m == SD_SYNC_NOT_SUPPORTED));
+    assert!(SD_SYNC_NOT_SUPPORTED.contains("import it with Consensys"));
 }
