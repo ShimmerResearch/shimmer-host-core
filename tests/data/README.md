@@ -16,6 +16,8 @@ the tests require this core to reproduce the driver's results exactly, to the la
 | `sd/shimmer3r_imu_gsr_bmp390_13min.bin` | An SD data file (`000`) from a Shimmer3R with a GSR+ board (SR48-8-1), LogAndStream v1.01.018, 51.2 Hz, 761 s: low-noise accel at ±16 g, wide-range accel at ±8 g, gyro at range 5, mag, BMP390, PPG and auto-range GSR. One timestamp wrap (record 17467), no samples missing, the gyro's on-the-fly calibration on | Logged by `Shimmer_2F31` on 2026-10-08 |
 | `sd/shimmer3r_imu_gsr_bmp390_13min.consensys.csv` | What ConsensysPRO v2.2.11 stored when it imported that file, raw and calibrated: a sample of 1,702 of its 38,954 rows (the first 300, every 32nd, 50 either side of the wrap, the last 100), every value exact | `tools/consensys_db_reference.py`, from the Consensys database |
 | `sd/shimmer3r_imu_gsr_bmp390_13min.consensys.fnv` | An FNV-1a 64 hash of every 64 rows of the same, so that the tests check every value of every row | The same |
+| `sd/shimmer3_imu_gsr_bmp280_15min.bin` | An SD data file (`000`) from a Shimmer3 with a GSR+ board (SR48-4-2), LogAndStream v1.01.005, 102.4 Hz, 917 s, its clock never set (no real-time channel): low-noise accel, wide-range accel at ±16 g, gyro at ±2000 dps, mag, battery, BMP280, PPG and auto-range GSR, the gyro's on-the-fly calibration on. One timestamp wrap (record 47971), and four gaps where the firmware dropped samples (6, 12, 12 and 8 before records 1, 13991, 63134 and 83475) | Logged by `Shimmer_3E36` on 2026-10-08 |
+| `sd/shimmer3_imu_gsr_bmp280_15min.consensys.csv`, `.consensys.fnv` | As for the Shimmer3R recording: 2,068 of its 93,994 rows (every 62nd, and the rows around the wrap and the gaps), and every 64 rows' hash | `tools/consensys_db_reference.py`, from the Consensys database |
 | `java_shimmer3r_calibration_dump.txt` | A crafted Shimmer3R calibration dump (real offsets, uneven sensitivities, off-diagonal alignment, a duplicate, an all-0xFF and an unknown record) and the decoder's output for synthetic packets | `API_00030_PythonReferenceTest` (there `java_calibration_reference.txt`) |
 | `java_shimmer3_*.txt` | Four Shimmer3 cases the recordings never exercise: each sensor generation at its defaults and with a calibration dump, with temperature and pressure in the packet | `API_00031_Shimmer3DecodeReferenceTest` |
 
@@ -45,7 +47,7 @@ its first record's own counter time; the exports pinned the first record to the 
 real-time clock is therefore the first record's lead earlier (-297, 1,733 and 1,679 ticks), which
 the tests allow for exactly.
 
-The 13-minute recording is checked against the database Consensys imports a file into
+The two long recordings are checked against the database Consensys imports a file into
 (`Shimmer_Workspace/Database/<trial>/<trial>.db`) rather than an export: it holds the raw values as
 well as the calibrated ones, every one as the Java decoder produced it. The whole table is 21 MB as
 text, so `tools/consensys_db_reference.py` writes a sample of its rows and a hash of every block of

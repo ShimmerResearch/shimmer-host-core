@@ -1,10 +1,11 @@
 //! SD data files, read as Consensys imports them (the Java ShimmerSDLog), every value compared bit
 //! for bit (see tests/data/README.md):
 //!
-//! - a 13-minute Shimmer3R recording with every inertial sensor at a range other than its
-//!   default, GSR, PPG and BMP390, checked raw and calibrated, every record, against the database
-//!   ConsensysPRO v2.2.11 imported it into. It crosses a timestamp wrap, and the gyro's on-the-fly
-//!   offset calibration acts on it;
+//! - two long recordings, a Shimmer3R's (13 minutes) and a Shimmer3's (15 minutes, 102.4 Hz, its
+//!   clock never set), with every inertial sensor, GSR, PPG and pressure, checked raw and
+//!   calibrated, every record, against the database ConsensysPRO v2.2.11 imported each into. Each
+//!   crosses a timestamp wrap, the gyro's on-the-fly offset calibration acts on both, and the
+//!   Shimmer3's has gaps where the firmware dropped samples;
 //! - three short files (wide-range accel, GSR, PPG, BMP390, 24-bit ExG) and their Consensys
 //!   exports, which hold the calibrated channels only.
 //!
@@ -41,12 +42,38 @@ const FILES: [(&str, &str, i64); 3] = [
     ),
 ];
 
-/// The recording checked against Consensys's database, and its lead.
-const RECORDING: (&str, &str, i64) = (
-    "shimmer3r_imu_gsr_bmp390_13min",
-    "Shimmer3R GSR+ (SR48-8-1), LogAndStream v1.01.018, 51.2 Hz, SD data file, records of 37 bytes",
-    1414,
-);
+/// A recording checked against Consensys's database (see tests/data/README.md).
+struct Recording {
+    name: &'static str,
+    summary: &'static str,
+    /// DEV-1095: how far the first record was sampled from the header's initial timestamp.
+    lead: i64,
+    /// Ticks from one sample to the next.
+    period: f64,
+    /// Where the records' 24-bit timestamps wrap.
+    wraps: &'static [usize],
+    /// Where the firmware dropped samples: the record after the gap, and how many are missing.
+    gaps: &'static [(usize, u32)],
+}
+
+const RECORDINGS: [Recording; 2] = [
+    Recording {
+        name: "shimmer3r_imu_gsr_bmp390_13min",
+        summary: "Shimmer3R GSR+ (SR48-8-1), LogAndStream v1.01.018, 51.2 Hz, SD data file, records of 37 bytes",
+        lead: 1414,
+        period: 640.0,
+        wraps: &[17467],
+        gaps: &[],
+    },
+    Recording {
+        name: "shimmer3_imu_gsr_bmp280_15min",
+        summary: "Shimmer3 GSR+ (SR48-4-2), LogAndStream v1.01.005, 102.4 Hz, SD data file, records of 38 bytes",
+        lead: -1814,
+        period: 320.0,
+        wraps: &[47971],
+        gaps: &[(1, 6), (13991, 12), (63134, 12), (83475, 8)],
+    },
+];
 
 fn file(name: &str) -> Vec<u8> {
     repo_bytes(&format!("tests/data/sd/{}.bin", name))
@@ -113,6 +140,22 @@ fn channel_of_handle(name: &str) -> &str {
         "Timestamp_Unix" | "Real_Time_Clock" => "RealTime",
         "TimeStamp" => "Timestamp",
         "Clock_3_LSB" => "Clock 3_LSB",
+        "KXTC9_2050_X" => "Accel_LN_X",
+        "KXTC9_2050_Y" => "Accel_LN_Y",
+        "KXTC9_2050_Z" => "Accel_LN_Z",
+        "LSM303AHTR_ACC_X" => "Accel_WR_X",
+        "LSM303AHTR_ACC_Y" => "Accel_WR_Y",
+        "LSM303AHTR_ACC_Z" => "Accel_WR_Z",
+        "MPU9250_GYRO_X" => "Gyro_X",
+        "MPU9250_GYRO_Y" => "Gyro_Y",
+        "MPU9250_GYRO_Z" => "Gyro_Z",
+        "LSM303AHTR_MAG_X" => "Mag_X",
+        "LSM303AHTR_MAG_Y" => "Mag_Y",
+        "LSM303AHTR_MAG_Z" => "Mag_Z",
+        "F5437a_Int_A2_Battery" => "Battery",
+        "F5437a_PPG_A13" => "PPG_A13",
+        "BMP280_Pressure" => "Pressure_BMP280",
+        "BMP280_Temperature" => "Temperature_BMP280",
         "LSM6DSV_X" => "Accel_LN_X",
         "LSM6DSV_Y" => "Accel_LN_Y",
         "LSM6DSV_Z" => "Accel_LN_Z",
@@ -247,7 +290,8 @@ fn gsr_open_circuit_rows_follow_dev_1070() {
 /// The leads here are those of the recordings, worked out from their bytes.
 #[test]
 fn each_file_starts_at_its_first_records_own_time() {
-    for (name, _, lead) in FILES.into_iter().chain([RECORDING]) {
+    let recordings = RECORDINGS.iter().map(|r| (r.name, r.summary, r.lead));
+    for (name, _, lead) in FILES.into_iter().chain(recordings) {
         let (sd, _, samples) = read(&file(name), 1 << 16);
         let ticks = sd.model().channel_index("Timestamp", Format::Raw).unwrap();
         let ms = sd
@@ -269,20 +313,40 @@ fn each_file_starts_at_its_first_records_own_time() {
             name
         );
         let names: Vec<&str> = sd.channels().iter().map(|c| c.name).collect();
+        let clock_set = sd.model().channel_index("RealTime", Format::Raw).is_some();
+        let clocks = ["Clock 3_LSB", "Clock 3_LSB", "Timestamp", "Timestamp"];
+        let real_time = ["RealTime", "RealTime"];
+        let expected: Vec<&str> = if clock_set {
+            clocks.iter().chain(&real_time).copied().collect()
+        } else {
+            clocks.to_vec()
+        };
         assert_eq!(
-            names[..6],
-            [
-                "Clock 3_LSB",
-                "Clock 3_LSB",
-                "Timestamp",
-                "Timestamp",
-                "RealTime",
-                "RealTime"
-            ],
+            names[..expected.len()],
+            expected[..],
             "{}: the clocks come first",
             name
         );
     }
+}
+
+/// A Shimmer3 whose clock was never set logs an RTC difference of 0, and its file has no
+/// real-time channel, as in the Java (isRtcDifferenceSet); Consensys stores none either.
+#[test]
+fn a_file_from_a_device_whose_clock_was_never_set_has_no_real_time() {
+    let name = "shimmer3_imu_gsr_bmp280_15min";
+    assert_eq!(file(name)[44..52], [0; 8]);
+    let (sd, _, _) = read(&file(name), 1 << 16);
+    assert!(sd.model().channel_index("RealTime", Format::Raw).is_none());
+    assert!(sd
+        .model()
+        .channel_index("RealTime", Format::Calibrated)
+        .is_none());
+    let reference = database_reference(name);
+    assert!(!reference
+        .columns
+        .iter()
+        .any(|(n, _)| n == "Real_Time_Clock"));
 }
 
 #[test]
@@ -426,19 +490,25 @@ fn fnv1a(mut hash: u64, bytes: &[u8]) -> u64 {
     hash
 }
 
-/// The 13-minute Shimmer3R recording, every value of every record, raw and calibrated, equal to
-/// what ConsensysPRO v2.2.11 stored when it imported the file: the sampled rows value by value,
-/// and every row through its block's hash. Read 509 bytes at a time, so that the chunks cut
-/// records and blocks anywhere.
+/// The long recordings, every value of every record, raw and calibrated, equal to what
+/// ConsensysPRO v2.2.11 stored when it imported each file: the sampled rows value by value, and
+/// every row through its block's hash. Read 509 bytes at a time, so that the chunks cut records
+/// anywhere.
 #[test]
-fn a_13_minute_recording_is_consensys_to_the_bit_raw_and_calibrated() {
-    let (name, summary, _) = RECORDING;
+fn long_recordings_are_consensys_to_the_bit_raw_and_calibrated() {
+    for recording in &RECORDINGS {
+        check_against_database(recording);
+    }
+}
+
+fn check_against_database(recording: &Recording) {
+    let (name, summary) = (recording.name, recording.summary);
     let reference = database_reference(name);
     let (sd, events, samples) = read(&file(name), 509);
 
-    assert_eq!(events[0], Event::Initialised(summary.into()));
-    assert_eq!(others(&events), Vec::<&Event>::new());
-    assert_eq!(samples.len(), reference.row_count);
+    assert_eq!(events[0], Event::Initialised(summary.into()), "{}", name);
+    assert_eq!(others(&events), Vec::<&Event>::new(), "{}", name);
+    assert_eq!(samples.len(), reference.row_count, "{}", name);
 
     // Every channel, raw and calibrated, is in the database.
     let at: Vec<usize> = reference
@@ -456,7 +526,8 @@ fn a_13_minute_recording_is_consensys_to_the_bit_raw_and_calibrated() {
     assert_eq!(
         covered.len(),
         sd.channels().len(),
-        "every channel is compared"
+        "{}: every channel is compared",
+        name
     );
 
     for (row, expected) in &reference.rows {
@@ -464,7 +535,8 @@ fn a_13_minute_recording_is_consensys_to_the_bit_raw_and_calibrated() {
             let got = samples[*row][i];
             assert!(
                 same(got, want),
-                "row {}, {} {:?}: {} != {}",
+                "{} row {}, {} {:?}: {} != {}",
+                name,
                 row,
                 reference.columns[c].0,
                 reference.columns[c].1,
@@ -487,35 +559,39 @@ fn a_13_minute_recording_is_consensys_to_the_bit_raw_and_calibrated() {
         assert_eq!(
             hash,
             want,
-            "rows {}..{} differ from Consensys",
+            "{}: rows {}..{} differ from Consensys",
+            name,
             start,
             start + reference.block_rows
         );
     }
 }
 
-/// The recording crosses one wrap of the records' 24-bit timestamps, at record 17467, and the
-/// timeline runs on through it a sample period at a time: every record is 640 ticks after the one
-/// before, at 51.2 Hz.
+/// Each recording crosses a wrap of the records' 24-bit timestamps, and the timeline runs on
+/// through it a sample period at a time, but where the firmware dropped samples, which shows as
+/// the missing periods.
 #[test]
-fn a_timestamp_wrap_is_unwrapped() {
-    let (name, _, _) = RECORDING;
-    let (sd, _, samples) = read(&file(name), 1 << 16);
-    let clock = sd
-        .model()
-        .channel_index("Clock 3_LSB", Format::Raw)
-        .unwrap();
-    let ticks = sd.model().channel_index("Timestamp", Format::Raw).unwrap();
-    let wraps: Vec<usize> = (1..samples.len())
-        .filter(|&i| samples[i][clock] < samples[i - 1][clock])
-        .collect();
-    assert_eq!(wraps, [17467]);
-    for i in 1..samples.len() {
-        assert_eq!(
-            samples[i][ticks] - samples[i - 1][ticks],
-            640.0,
-            "record {}",
-            i
-        );
+fn timestamp_wraps_are_unwrapped_and_gaps_kept() {
+    for r in &RECORDINGS {
+        let (sd, _, samples) = read(&file(r.name), 1 << 16);
+        let clock = sd
+            .model()
+            .channel_index("Clock 3_LSB", Format::Raw)
+            .unwrap();
+        let ticks = sd.model().channel_index("Timestamp", Format::Raw).unwrap();
+        let wraps: Vec<usize> = (1..samples.len())
+            .filter(|&i| samples[i][clock] < samples[i - 1][clock])
+            .collect();
+        assert_eq!(wraps, r.wraps, "{}", r.name);
+        for i in 1..samples.len() {
+            let missing = r.gaps.iter().find(|g| g.0 == i).map_or(0, |g| g.1);
+            assert_eq!(
+                samples[i][ticks] - samples[i - 1][ticks],
+                r.period * (1 + missing) as f64,
+                "{} record {}",
+                r.name,
+                i
+            );
+        }
     }
 }

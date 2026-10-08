@@ -6,14 +6,14 @@
 //! ShimmerObject (configuration, inquiry, packet layout, buildMsg), ShimmerDevice (calibration
 //! dump), TimestampUnwrap, SystemTimestampPlot, and the sensor classes (LSM6DSV, LIS2DW12 and
 //! LIS2MDL on a Shimmer3R; KXRB5-2042 or KXTC9-2050, MPU9150 or MPU9250, LSM303DLHC or LSM303AHTR
-//! on a Shimmer3; and, in `sensors`, the ADC, GSR+, ExG and BMP390). The arithmetic follows the
-//! Java expression for expression, so the doubles come out identical.
+//! on a Shimmer3; and, in `sensors`, the ADC, GSR+, ExG, BMP280 and BMP390). The arithmetic
+//! follows the Java expression for expression, so the doubles come out identical.
 //!
 //! Decoded: the timestamp, low-noise and wide-range accel, gyro, mag, battery, the ADCs (named for
-//! the PPG, resistance amplifier or skin temperature probe they carry), ExG, GSR, BMP390 pressure
-//! and temperature, the firmware's heart rate, and the per-packet channels the Java adds (battery
-//! %, reception rates, system timestamps, event marker). Other channels (a Shimmer3's BMP180 or
-//! BMP280, the BMP581, the bridge amplifier, the Shimmer3R's high-g accel and second mag) are
+//! the PPG, resistance amplifier or skin temperature probe they carry), ExG, GSR, BMP280 and BMP390
+//! pressure and temperature, the firmware's heart rate, and the per-packet channels the Java adds
+//! (battery %, reception rates, system timestamps, event marker). Other channels (a Shimmer3's
+//! BMP180, the BMP581, the bridge amplifier, the Shimmer3R's high-g accel and second mag) are
 //! parsed for their size, so the packet layout stays right, but not decoded.
 //!
 //! The same device can instead be configured from an SD data file's header and decode its records
@@ -22,8 +22,8 @@
 
 use crate::calibration::{GyroOnTheFly, KinematicCalibration, INFOMEM, RADIO_DUMP, SD_HEADER};
 use crate::sensors::{
-    adc_millivolts, exg_millivolts_per_count, exg_mode, gsr, math_pow, skin_temperature, Bmp390,
-    ExgChip, ExgMode,
+    adc_millivolts, exg_millivolts_per_count, exg_mode, gsr, math_pow, skin_temperature, Bmp280,
+    Bmp390, ExgChip, ExgMode,
 };
 
 pub const SHIMMER_3: u8 = 3; // ShimmerVerDetails.HW_ID
@@ -289,8 +289,8 @@ struct Decoding {
     battery: bool,
     adcs: Vec<(u8, &'static str, AdcUnit)>,
     exg: Vec<ExgDecode>,
-    /// The BMP390's names: pressure, then temperature.
-    pressure: Option<(&'static str, &'static str)>,
+    /// The pressure sensor, and its channels' names: pressure, then temperature.
+    pressure: Option<(u8, &'static str, &'static str)>,
     gsr: bool,
     heart_rate: bool,
     ecg_ll_la: Option<ExgDifference>,
@@ -659,6 +659,8 @@ pub struct DeviceModel {
     pub exg_chips: [ExgChip; 2],
     calibrations: Vec<((u16, u8), KinematicCalibration)>,
     gyro_on_the_fly: GyroOnTheFly,
+    /// A Shimmer3's BMP280 coefficients, the defaults until read.
+    bmp280: Bmp280,
     /// The BMP390's coefficients, once read.
     bmp390: Option<Bmp390>,
     /// The pressure sensor a Shimmer3R named in its coefficients reply.
@@ -808,6 +810,7 @@ impl DeviceModel {
         };
         self.imu = imu;
         self.calibrations = default_calibrations(imu);
+        self.bmp280 = Bmp280::default();
     }
 
     /// ShimmerObject.isSupportedNewImuSensors, for a Shimmer3.
@@ -989,7 +992,8 @@ impl DeviceModel {
     /// PRESSURE_CALIBRATION_COEFFICIENTS_RESPONSE: the sensor ID, then its coefficients
     /// (ShimmerBluetooth.processPressureCalibCoefficientsResponse). A Shimmer3R's reply names its
     /// sensor, which overrides the SR-number rule; a BMP390's coefficients are applied. A
-    /// Shimmer3's are kept, since its BMP180 and BMP280 are not decoded yet.
+    /// Shimmer3's are applied if they are for the sensor it carries; its BMP180 is not decoded
+    /// yet.
     pub fn apply_pressure_coefficients(&mut self, payload: &[u8]) -> Option<String> {
         if payload.is_empty() {
             return Some("zero length, no sensor ID".to_string());
@@ -1025,6 +1029,12 @@ impl DeviceModel {
                 }
             }
             self.update_channels();
+        } else if sensor == PRESSURE_SENSOR_BMP280
+            && self.pressure_sensor() == Some(PRESSURE_SENSOR_BMP280)
+        {
+            if let Some(b) = Bmp280::parse(coefficients) {
+                self.bmp280 = b;
+            }
         }
         None
     }
@@ -1229,11 +1239,18 @@ impl DeviceModel {
             self.firmware_at_least((1, 1, 6))
         };
         self.pressure_sensor_sd_header = (records_sensor && h[224] != 0xFF).then_some(h[224]);
-        // The coefficients block (160) is read as 24 bytes, its last two only for a BMP280.
-        if self.pressure_sensor() == Some(PRESSURE_SENSOR_BMP390) {
-            let mut coefficients = [0u8; 24];
-            coefficients[..22].copy_from_slice(&h[160..182]);
-            self.bmp390 = Bmp390::parse(&coefficients);
+        // The coefficients block (160) is read as 24 bytes, its last two from 222 for a BMP280.
+        let mut coefficients = [0u8; 24];
+        coefficients[..22].copy_from_slice(&h[160..182]);
+        match self.pressure_sensor() {
+            Some(PRESSURE_SENSOR_BMP390) => self.bmp390 = Bmp390::parse(&coefficients),
+            Some(PRESSURE_SENSOR_BMP280) => {
+                coefficients[22..].copy_from_slice(&h[222..224]);
+                if let Some(b) = Bmp280::parse(&coefficients) {
+                    self.bmp280 = b;
+                }
+            }
+            _ => {}
         }
 
         if self.imu == Imu::Shimmer3R {
@@ -1331,7 +1348,7 @@ impl DeviceModel {
                 both(&mut c, name, "mV", "no_units");
             }
         }
-        if let Some((pressure, temperature)) = d.pressure {
+        if let Some((_, pressure, temperature)) = d.pressure {
             both(&mut c, pressure, "kPa", "no_units");
             both(&mut c, temperature, "Degrees Celsius", "no_units");
         }
@@ -1581,11 +1598,20 @@ impl DeviceModel {
             };
         }
 
-        if has(PRESSURE)
-            && has(TEMPERATURE)
-            && self.pressure_sensor() == Some(PRESSURE_SENSOR_BMP390)
-        {
-            d.pressure = Some(("Pressure_BMP390", "Temperature_BMP390"));
+        if has(PRESSURE) && has(TEMPERATURE) {
+            d.pressure = match self.pressure_sensor() {
+                Some(PRESSURE_SENSOR_BMP280) => Some((
+                    PRESSURE_SENSOR_BMP280,
+                    "Pressure_BMP280",
+                    "Temperature_BMP280",
+                )),
+                Some(PRESSURE_SENSOR_BMP390) => Some((
+                    PRESSURE_SENSOR_BMP390,
+                    "Pressure_BMP390",
+                    "Temperature_BMP390",
+                )),
+                _ => None,
+            };
         }
         d.gsr = has(GSR);
         d.heart_rate = has(HEART_RATE);
@@ -1638,11 +1664,14 @@ impl DeviceModel {
                 v.extend([u * millivolts_per_count, u]);
             }
         }
-        if d.pressure.is_some() {
+        if let Some((sensor, _, _)) = d.pressure {
             let (up, ut) = (raw(PRESSURE), raw(TEMPERATURE));
-            let (pa, celsius) = self
-                .bmp390
-                .map_or((f64::NAN, f64::NAN), |b| b.compensate(up, ut));
+            let (pa, celsius) = if sensor == PRESSURE_SENSOR_BMP280 {
+                self.bmp280.compensate(up, ut)
+            } else {
+                self.bmp390
+                    .map_or((f64::NAN, f64::NAN), |b| b.compensate(up, ut))
+            };
             v.extend([pa / 1000.0, up, celsius, ut]);
         }
         if d.gsr {

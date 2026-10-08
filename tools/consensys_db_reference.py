@@ -7,8 +7,9 @@ its rows; the File_System table says which rows came from which import, by its b
 whole recording is too large to commit as text, so this writes two files from it:
 
   <name>.consensys.csv  a sample of the rows, both tables side by side, every value exact
-                        (Python's repr round-trips a double): the start, every 32nd row, the rows
-                        around each timestamp wrap, and the end;
+                        (Python's repr round-trips a double): the start, about 1,500 rows evenly
+                        spread (every 32nd row or sparser), the rows around each timestamp wrap
+                        and each gap the firmware left, and the end;
   <name>.consensys.fnv  an FNV-1a 64 hash of every block of 64 rows, so that the tests check
                         every value of every row while the sample keeps a failure readable.
 
@@ -22,7 +23,8 @@ import sqlite3
 import struct
 import sys
 
-SAMPLE_EVERY = 32
+SAMPLE_EVERY_AT_LEAST = 32
+SAMPLE_ROWS = 1500
 HASH_BLOCK = 64
 FNV_OFFSET = 0xCBF29CE484222325
 FNV_PRIME = 0x100000001B3
@@ -59,13 +61,20 @@ def main(db, mac, backup_folder, sd_file, out):
     assert len(cal) == len(uncal)
     rows = [[float(v) for v in a + b] for a, b in zip(cal, uncal)]
 
-    # The rows around each wrap of the records' own 24-bit timestamps.
+    # The rows around each wrap of the records' own 24-bit timestamps, and around each gap: a
+    # step longer than the usual one, where the firmware dropped samples.
     clock = columns.index("Clock_3_LSB") + len(columns)  # its raw value
     wraps = [i for i in range(1, len(rows)) if rows[i][clock] < rows[i - 1][clock]]
+    steps = [(rows[i][clock] - rows[i - 1][clock]) % (1 << 24) for i in range(1, len(rows))]
+    usual = max(set(steps), key=steps.count)
+    gaps = [i + 1 for i, step in enumerate(steps) if step != usual]
+    every = max(SAMPLE_EVERY_AT_LEAST, len(rows) // SAMPLE_ROWS)
     sampled = set(range(0, min(300, len(rows))))
-    sampled |= set(range(0, len(rows), SAMPLE_EVERY))
+    sampled |= set(range(0, len(rows), every))
     for w in wraps:
         sampled |= set(range(max(0, w - 50), min(len(rows), w + 50)))
+    for g in gaps:
+        sampled |= set(range(max(0, g - 10), min(len(rows), g + 10)))
     sampled |= set(range(max(0, len(rows) - 100), len(rows)))
 
     header = [f"{col}|CAL" for col in columns] + [f"{col}|UNCAL" for col in columns]
@@ -83,7 +92,10 @@ def main(db, mac, backup_folder, sd_file, out):
             f.write(f"{start},{h:016x}\n")
     with open(sd_file, "rb") as src, open(out + ".bin", "wb") as dst:
         dst.write(src.read())
-    print(f"{len(rows)} rows, {len(columns)} columns, {len(sampled)} sampled, wraps at {wraps}")
+    print(
+        f"{len(rows)} rows, {len(columns)} columns, {len(sampled)} sampled (every {every}), "
+        f"wraps at {wraps}, gaps at {gaps}"
+    )
 
 
 if __name__ == "__main__":

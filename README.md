@@ -50,22 +50,22 @@ is the reference: the core's tests require its results to the last bit (DEV-1134
 ## Status
 
 Decoded: the timestamp, low-noise and wide-range accel, gyro (with its on-the-fly offset
-recalibration), mag, battery, the ADCs (named for the PPG, resistance amplifier or skin
-temperature probe on them), ExG (named for the chips' mode, with ECG LL-LA), GSR (range, skin
-resistance, skin conductance), BMP390 pressure and temperature, and the channels the Java adds to
-every packet (battery %, reception rate, system timestamps), for the Shimmer3R (LSM6DSV, LIS2DW12,
-LIS2MDL) and both Shimmer3 sensor generations (KXTC9-2050, MPU9250, LSM303AHTR; KXRB5-2042,
-MPU9150, LSM303DLHC). Still only sized, so the packet layout is right but the values are not
-decoded: a Shimmer3's BMP180 or BMP280, the BMP581, the bridge amplifier, and the Shimmer3R's
-high-g accel and second mag. Configuration is read, not written.
+recalibration), mag, battery, the ADCs (named for the PPG, resistance amplifier or skin temperature
+probe on them), ExG (named for the chips' mode, with ECG LL-LA), GSR (range, skin resistance, skin
+conductance), BMP280 and BMP390 pressure and temperature, and the channels the Java adds to every
+packet (battery %, reception rate, system timestamps), for the Shimmer3R (LSM6DSV, LIS2DW12,
+LIS2MDL) and both Shimmer3 sensor generations (KXTC9-2050, MPU9250, LSM303AHTR; KXRB5-2042, MPU9150,
+LSM303DLHC). Still only sized, so the packet layout is right but the values are not decoded: a
+Shimmer3's BMP180, the BMP581, the bridge amplifier, and the Shimmer3R's high-g accel and second
+mag. Configuration is read, not written.
 
 **SD data files** (`SdDataFile`): the files the firmware logs to its SD card, read as Consensys
 imports them (the Java `ShimmerSDLog`), from the same firmware: the header configures the device,
 then each record decodes to the same channels as a streamed packet, with the SD clocks (real time
 from the RTC offset) in place of the Bluetooth-only channels, and the gyro's on-the-fly offset
-calibration runs as it does when streaming. Each file starts at its first record's own counter
-time (DEV-1095). The host passes the bytes in, in any chunks. A file logged with SD sync (nodes synchronised while logging) is refused: SD sync is
-not supported, and Consensys imports those files.
+calibration runs as it does when streaming. Each file starts at its first record's own counter time
+(DEV-1095). The host passes the bytes in, in any chunks. A file logged with SD sync (nodes
+synchronised while logging) is refused: SD sync is not supported, and Consensys imports those files.
 
 Checked against the Java driver, every value to the last bit:
 
@@ -75,19 +75,22 @@ Checked against the Java driver, every value to the last bit:
   of every sample equals the Java decoder's (493 and 414 samples); also split one byte at a time,
   or corrupted;
 - calibration the recordings never exercise: a crafted Shimmer3R calibration dump, and four
-  Shimmer3 cases (each sensor generation at its defaults and with a dump);
-- a 13-minute Shimmer3R SD recording (every inertial sensor at a range other than its default,
-  GSR, PPG, BMP390): all 38,954 records, every channel raw and calibrated, against the database
-  ConsensysPRO v2.2.11 imported it into; through a timestamp wrap and the gyro's on-the-fly
-  calibration;
+  Shimmer3 cases (each sensor generation at its defaults and with a dump, the newer one's BMP280
+  at its default coefficients);
+- two long SD recordings, every channel raw and calibrated against the database ConsensysPRO
+  v2.2.11 imported each into: a Shimmer3R (13 minutes, every inertial sensor at a range other than
+  its default, GSR, PPG, BMP390; 38,954 records) and a Shimmer3 (15 minutes at 102.4 Hz, its clock
+  never set, inertial sensors, battery, GSR, PPG, BMP280; 93,994 records, with four gaps where the
+  firmware dropped samples). Both cross a timestamp wrap, with the gyro's on-the-fly calibration on;
 - three short SD data files (a Shimmer3 GSR+, a Shimmer3R GSR+ with BMP390, a Shimmer3R ExG in
   test signal mode): all 9,983 records, every channel of their Consensys exports. The exports
   predate DEV-1070 and DEV-1095, so six GSR samples and the real-time clock are checked against
   those rules as they are now.
 
 The wide-range accel, ADC, ExG, GSR and BMP390 decoders have so far been checked only through SD
-data files; a streamed recording with those sensors would check the Bluetooth configuration path
-(InfoMem, the inquiry, the coefficients reply) as well.
+data files, and the BMP280 through them and the Shimmer3 cases above; a streamed recording with
+those sensors would check the Bluetooth configuration path (InfoMem, the inquiry, the coefficients
+reply) as well.
 
 Two things the Java does are kept so that the values match: Math.pow's single rounding in the
 battery fit, and the LSM303DLHC quirk (the driver decodes that mag with its range-1 calibration
@@ -161,7 +164,7 @@ When the core's behaviour changes on purpose, regenerate the traces with
    ShimmerBluetooth driver, as the desktop capture example does.
 2. More bindings on the same ABI: C# (P/Invoke), Swift; and publishing the packages (the jar, the
    wheels, the AAR).
-3. Decode the remaining channels (a Shimmer3's BMP180 and BMP280, the BMP581, the bridge
+3. Decode the remaining channels (a Shimmer3's BMP180, the BMP581, the bridge
    amplifier, the Shimmer3R's high-g accel and second mag), each checked against an export from the
    Java driver (see `tests/data/README.md`); then configuration writes.
 4. SD data files through the C ABI and the bindings, with conformance files of their expected

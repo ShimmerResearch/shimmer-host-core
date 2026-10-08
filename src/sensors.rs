@@ -1,8 +1,8 @@
 //! The non-inertial sensors' conversions, as the Java sensor classes compute them, expression for
 //! expression so the doubles come out identical: the microcontroller's ADC (SensorADC), the GSR+
 //! front end (SensorGSR), the ADS1292R ExG chips (SensorEXG), the skin temperature probe
-//! (SensorBridgeAmp) and the BMP390 pressure sensor (CalibDetailsBmp390). The inertial sensors are
-//! in `calibration`.
+//! (SensorBridgeAmp) and the BMP280 and BMP390 pressure sensors (SensorBMP280, CalibDetailsBmp280,
+//! CalibDetailsBmp390). The inertial sensors are in `calibration`.
 
 /// SensorADC.calibrateU12AdcValueToMillivolts with the MSP430's and the Shimmer3R's properties
 /// (MICROCONTROLLER_ADC_PROPERTIES.SHIMMER2R3_3V0: offset 0, 3 V reference, gain 1). The Java
@@ -197,6 +197,84 @@ pub fn exg_millivolts_per_count(gain: i32, sixteen_bit: bool) -> f64 {
         ((2.42 * 1000.0) / ((gain * 2) as f64)) / (2f64.powi(15) - 1.0)
     } else {
         ((2.42 * 1000.0) / gain as f64) / (2f64.powi(23) - 1.0)
+    }
+}
+
+// --- BMP280 (SensorBMP280, CalibDetailsBmp280) ------------------------------------------------
+
+/// The BMP280's trimming coefficients, dig_T1 to dig_P9: Bosch's defaults until the device's are
+/// read, as the Java starts with.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Bmp280 {
+    t: [f64; 3],
+    p: [f64; 9],
+}
+
+impl Default for Bmp280 {
+    /// CalibDetailsBmp280.DEFAULT_COMPENSATION_VALUES.
+    fn default() -> Self {
+        Bmp280 {
+            t: [27504.0, 26435.0, -1000.0],
+            p: [
+                36477.0, -10685.0, 3024.0, 2855.0, 140.0, -7.0, 15500.0, -14600.0, 6000.0,
+            ],
+        }
+    }
+}
+
+impl Bmp280 {
+    /// CalibDetailsBmp280.parseCalParamByteArray: 24 bytes, little-endian, dig_T1 and dig_P1
+    /// unsigned and the rest signed. None for all 0xFF or all zeros, which the Java ignores.
+    pub fn parse(record: &[u8]) -> Option<Self> {
+        if record.len() < 24 || record.iter().all(|&b| b == 0xFF) || record.iter().all(|&b| b == 0)
+        {
+            return None;
+        }
+        let u16le = |i: usize| u16::from_le_bytes([record[2 * i], record[2 * i + 1]]);
+        let word = |i: usize| match i {
+            0 | 3 => u16le(i) as f64,
+            _ => u16le(i) as i16 as f64,
+        };
+        Some(Bmp280 {
+            t: [word(0), word(1), word(2)],
+            p: [
+                word(3),
+                word(4),
+                word(5),
+                word(6),
+                word(7),
+                word(8),
+                word(9),
+                word(10),
+                word(11),
+            ],
+        })
+    }
+
+    /// SensorBMP280.calibratePressureSensorData: the 16-bit temperature and 24-bit pressure words
+    /// brought to the sensor's 20 bits, then CalibDetailsBmp280's double-precision compensation
+    /// (Bosch's): (pressure in Pa, temperature in deg C).
+    pub fn compensate(&self, up: f64, ut: f64) -> (f64, f64) {
+        let [t1, t2, t3] = self.t;
+        let [p1, p2, p3, p4, p5, p6, p7, p8, p9] = self.p;
+        let adc_t = ut * 16.0; // UT * Math.pow(2, 4)
+        let adc_p = up / 16.0;
+        let var1 = ((adc_t) / 16384.0 - t1 / 1024.0) * t2;
+        let var2 = (((adc_t) / 131072.0 - t1 / 8192.0) * (adc_t / 131072.0 - t1 / 8192.0)) * t3;
+        let t_fine = var1 + var2;
+        let temperature = t_fine / 5120.0;
+        let var1 = (t_fine / 2.0) - 64000.0;
+        let var2 = var1 * var1 * p6 / 32768.0;
+        let var2 = var2 + var1 * p5 * 2.0;
+        let var2 = (var2 / 4.0) + (p4 * 65536.0);
+        let var1 = (p3 * var1 * var1 / 524288.0 + p2 * var1) / 524288.0;
+        let var1 = (1.0 + var1 / 32768.0) * p1;
+        let p = 1048576.0 - adc_p;
+        let p = (p - (var2 / 4096.0)) * 6250.0 / var1;
+        let var1 = p9 * p * p / 2147483648.0;
+        let var2 = p * p8 / 32768.0;
+        let p = p + (var1 + var2 + p7) / 16.0;
+        (p, temperature)
     }
 }
 

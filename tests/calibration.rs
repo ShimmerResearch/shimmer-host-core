@@ -130,9 +130,10 @@ fn calibrated_values_are_identical_to_the_java_decoder() {
     }
 }
 
-/// What the Java decodes that this model does not yet (it sizes them, but does not decode them).
+/// What the Java decodes that this model does not yet (it sizes them, but does not decode them):
+/// the older sensors' BMP180. The newer sensors' BMP280 is decoded, at its default coefficients.
 fn not_decoded(channel: &str) -> bool {
-    channel.starts_with("Pressure_BMP") || channel.starts_with("Temperature_BMP")
+    channel == "Pressure_BMP180" || channel == "Temperature_BMP180"
 }
 
 /// A Shimmer3 case from tests/data, written by the Java API_00031_Shimmer3DecodeReferenceTest:
