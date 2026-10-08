@@ -134,6 +134,14 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      - name: Free disk space for the emulator
+        # The emulator wants 7.4 GB free for its data partition, whatever size the AVD gives it,
+        # and after the build the runner has 4-6 GB. The runner's .NET, Haskell, Boost, CodeQL and
+        # older NDKs are not used here.
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost             /opt/hostedtoolcache/CodeQL "$ANDROID_HOME/ndk"
+          df -h /
       - name: Install the pinned toolchain, the Android targets and cargo-ndk
         run: |
           rustup toolchain install
@@ -163,8 +171,6 @@ jobs:
           api-level: 34
           arch: x86_64
           target: google_apis
-          # The default data partition needs more free disk than the runner has left by now.
-          disk-size: 2G
           script: cd bindings/android && ./gradlew connectedDebugAndroidTest --console=plain
 
   ios:
