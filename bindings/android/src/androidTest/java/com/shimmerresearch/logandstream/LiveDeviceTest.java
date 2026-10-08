@@ -36,6 +36,7 @@ import android.app.Activity;
 import android.app.Instrumentation;
 import android.content.Context;
 import android.content.Intent;
+import android.os.Build;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.WindowManager;
@@ -59,9 +60,10 @@ import androidx.test.platform.app.InstrumentationRegistry;
  *     com.shimmerresearch.logandstream.test/androidx.test.runner.AndroidJUnitRunner
  * </pre>
  *
- * mode is stream (the default) or rate; priority is high (the default), balanced or low_power, and
- * the connection interval the link settles on is reported with the result. The figures come back
- * as INSTRUMENTATION_STATUS lines.
+ * mode is stream (the default) or rate; priority is high (the default), balanced or low_power; phy
+ * 2m asks for the 2M PHY (otherwise the link keeps the PHY it has). The connection interval and the
+ * PHY the link settles on are reported with the result. The figures come back as
+ * INSTRUMENTATION_STATUS lines.
  * Meanwhile the test shows a screen ({@link Screen}), keeping the display on: with location allowed
  * only while the app is in use, Android delivers scan results only to an app in the foreground.
  */
@@ -123,6 +125,7 @@ public class LiveDeviceTest {
 		volatile LogAndStreamSession session;
 		volatile int mtu = 23;
 		volatile String interval = "not reported";
+		volatile String phy = "not reported";
 		BluetoothGatt gatt;
 		BluetoothGattCharacteristic writeChar;
 
@@ -153,6 +156,17 @@ public class LiveDeviceTest {
 			this.interval = String.format(Locale.ROOT, "%.2f ms, latency %d, supervision timeout %d ms",
 					interval * 1.25, latency, timeout * 10);
 			Log.i(TAG, "connection interval " + this.interval + ", status " + status);
+		}
+
+		@Override
+		public void onPhyUpdate(BluetoothGatt g, int txPhy, int rxPhy, int status) {
+			onPhyRead(g, txPhy, rxPhy, status);
+		}
+
+		@Override
+		public void onPhyRead(BluetoothGatt g, int txPhy, int rxPhy, int status) {
+			phy = txPhy == rxPhy ? phyName(txPhy) : phyName(txPhy) + " out, " + phyName(rxPhy) + " in";
+			steps.add("phy " + status);
 		}
 
 		@Override
@@ -241,20 +255,22 @@ public class LiveDeviceTest {
 		String mode = mArgs.getString("mode", "stream");
 		int seconds = Integer.parseInt(mArgs.getString("seconds", "rate".equals(mode) ? "5" : "10"));
 		String priority = mArgs.getString("priority", "high");
+		boolean phy2m = "2m".equals(mArgs.getString("phy"));
 
 		Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
 		Context context = instrumentation.getTargetContext();
 		sScreen = (Screen) instrumentation.startActivitySync(
 				new Intent(context, Screen.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
 		try {
-			run(context, name, mode, seconds, priority);
+			run(context, name, mode, seconds, priority, phy2m);
 		} finally {
 			sScreen.finish();
 			sScreen = null;
 		}
 	}
 
-	private void run(Context context, String name, String mode, int seconds, String priority) throws Exception {
+	private void run(Context context, String name, String mode, int seconds, String priority, boolean phy2m)
+			throws Exception {
 		BluetoothAdapter adapter = ((BluetoothManager) context.getSystemService(Context.BLUETOOTH_SERVICE)).getAdapter();
 		assumeTrue("Bluetooth is off", adapter != null && adapter.isEnabled());
 
@@ -280,9 +296,18 @@ public class LiveDeviceTest {
 			cccd.setValue(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE);
 			assertTrue(link.gatt.writeDescriptor(cccd));
 			assertEquals("subscribed 0", link.next("subscription"));
+			if (Build.VERSION.SDK_INT >= 26) {
+				if (phy2m) {
+					link.gatt.setPreferredPhy(BluetoothDevice.PHY_LE_2M_MASK, BluetoothDevice.PHY_LE_2M_MASK,
+							BluetoothDevice.PHY_OPTION_NO_PREFERRED);
+				} else {
+					link.gatt.readPhy();
+				}
+				link.next("PHY");
+			}
 			assertTrue(link.gatt.requestConnectionPriority(connectionPriority(priority)));
 			report("link", device.getName() + " connected in " + (System.currentTimeMillis() - started) + " ms, MTU "
-					+ link.mtu + ", notifications, " + priority + " priority");
+					+ link.mtu + ", notifications, " + priority + " priority, PHY " + link.phy);
 
 			try (LogAndStreamSession session = new LogAndStreamSession(link, events)) {
 				link.session = session;
@@ -294,7 +319,7 @@ public class LiveDeviceTest {
 					session.startDataRateTest(seconds * 1000);
 					waitUntil(seconds * 1000L + 15000, () -> events.rateResult != null || events.error != null);
 					assertNull(events.error, events.error);
-					report("result", events.rateResult.message + "; connection interval " + link.interval);
+					report("result", events.rateResult.message + "; connection interval " + link.interval + ", PHY " + link.phy);
 					assertTrue(events.rateResult.message, events.rateResult.dataRate.complete);
 				} else {
 					session.startStreaming();
@@ -303,7 +328,8 @@ public class LiveDeviceTest {
 					session.stopStreaming();
 					waitUntil(10000, () -> session.getState() == LogAndStreamProtocol.State.READY);
 					assertNull(events.error, events.error);
-					report("result", streamSummary(session, events.samples, seconds) + "; connection interval " + link.interval);
+					report("result", streamSummary(session, events.samples, seconds) + "; connection interval " + link.interval
+							+ ", PHY " + link.phy);
 					assertTrue("no samples", !events.samples.isEmpty());
 				}
 			}
@@ -311,6 +337,19 @@ public class LiveDeviceTest {
 			link.session = null;
 			link.gatt.disconnect();
 			link.gatt.close();
+		}
+	}
+
+	private static String phyName(int phy) {
+		switch (phy) {
+		case BluetoothDevice.PHY_LE_1M:
+			return "1M";
+		case BluetoothDevice.PHY_LE_2M:
+			return "2M";
+		case BluetoothDevice.PHY_LE_CODED:
+			return "coded";
+		default:
+			return "PHY " + phy;
 		}
 	}
 

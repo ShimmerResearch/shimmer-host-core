@@ -48,9 +48,9 @@ adb install -r -t build/outputs/apk/androidTest/debug/shimmer-logandstream-andro
 adb shell am instrument -w -r -e class com.shimmerresearch.logandstream.LiveDeviceTest -e device Shimmer3R-2F31 -e mode stream -e seconds 10 com.shimmerresearch.logandstream.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-`mode` is `stream` or `rate`, and `priority` is `high` (the default), `balanced` or `low_power`.
-The results come back as `INSTRUMENTATION_STATUS` lines, with the connection interval the link
-settled on. Install
+`mode` is `stream` or `rate`, `priority` is `high` (the default), `balanced` or `low_power`, and
+`-e phy 2m` asks for the 2M PHY. The results come back as `INSTRUMENTATION_STATUS` lines, with the
+connection interval and the PHY the link settled on. Install
 with `adb install` rather than Gradle's `connectedDebugAndroidTest`, which uninstalls the test app
 after every run.
 
@@ -62,9 +62,10 @@ app's Other permissions > Display pop-up windows while running in the background
 
 Measured on a Xiaomi Redmi Note 10 Pro (Android 11), 5 s data-rate tests:
 
-| Device | Priority (connection interval) | Data-rate test |
+| Device | Priority (connection interval), PHY | Data-rate test |
 |---|---|---|
-| Shimmer3R-2F31 (LogAndStream v1.01.018) | high | 73.0 KiB/s, none missing |
+| Shimmer3R-2F31 (LogAndStream v1.01.018) | high (15 ms), 1M | 73.0 and 74.4 KiB/s, none missing |
+| Shimmer3R-2F31 | high (15 ms), 2M asked for and given | 11.3 and 11.4 KiB/s, none missing |
 | Shimmer3-3E36 (LogAndStream v1.01.005) | high (15 ms) | fails, 3 of 3 runs |
 | Shimmer3-3E36 | balanced (45 ms) | 13.9 and 14.6 KiB/s, none missing |
 | Shimmer3-3E36 | low_power (120 ms, latency 2) | 4.45 KiB/s, none missing |
@@ -74,3 +75,7 @@ in sequence, and the link times out about 3.5 s later (GATT status 8). Streaming
 clean at high priority (none missing in 10 s), as is the Shimmer3R at every rate it was tried.
 So it is the Shimmer3 at a high sustained rate over a short connection interval: a question for
 its firmware or its RN4678, not for the library.
+
+The Shimmer3R is six times slower on the 2M PHY than on 1M, which is the wrong way round: 2M halves
+the air time of each packet. So the test leaves the PHY alone unless asked; whether the Shimmer3R's
+radio or this phone's is the cause, a second phone would tell.
