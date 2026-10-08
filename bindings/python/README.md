@@ -23,6 +23,23 @@ Every call takes the time on two clocks, `monotonic_ms` (timeouts) and `wall_ms`
 clock, the samples' PC timestamps), and both default to now. A protocol serves one link and is not
 thread-safe; in asyncio, call it from the event loop.
 
+The files the same firmware logs to its SD card are read by `SdDataFile`, as Consensys imports them,
+in chunks so that a long file need not be held in memory:
+
+```python
+from shimmer_logandstream import EventType, SdDataFile, SdDataFileError
+
+with SdDataFile() as f, open("000", "rb") as file:
+    while chunk := file.read(1 << 16):
+        for e in f.receive(chunk):       # INITIALISED, then a SAMPLE per record
+            if e.type is EventType.SAMPLE:
+                t = e.values[f.channel_index("Timestamp")]
+    f.finish()                           # DISCARDED, if the file ends inside a record
+```
+
+A file it does not read raises `SdDataFileError`: unsupported hardware or firmware, a header cut
+short, or a file logged with SD sync, which is not supported (Consensys imports those).
+
 The transport is the host's. `examples/stream_ble.py` is a whole host over bleak (Windows, macOS,
 Linux):
 

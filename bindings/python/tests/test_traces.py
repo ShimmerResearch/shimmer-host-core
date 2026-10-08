@@ -1,6 +1,7 @@
 """Every conformance trace (conformance/traces; see conformance/README.md) replayed through the
-Python binding: each call made through LogAndStreamProtocol, and what it produced written back
-in the trace's form, must be the trace's lines exactly. Values are compared as their IEEE bits."""
+Python binding: each call made through LogAndStreamProtocol, or for an SD trace through SdDataFile,
+and what it produced written back in the trace's form, must be the trace's lines exactly. Values
+are compared as their IEEE bits."""
 
 from __future__ import annotations
 
@@ -9,10 +10,11 @@ from pathlib import Path
 
 import pytest
 
-from shimmer_logandstream import EventType, Format, LogAndStreamProtocol
+from shimmer_logandstream import EventType, Format, LogAndStreamProtocol, SdDataFile, SdDataFileError
 
 TRACES = Path(__file__).resolve().parents[3] / "conformance" / "traces"
 HEADER = "shimmer-logandstream-trace\t1"
+SD_HEADER = "shimmer-logandstream-sd-trace\t1"
 
 
 def bits(value: float) -> str:
@@ -22,12 +24,21 @@ def bits(value: float) -> str:
 def trace_lines(out, p: LogAndStreamProtocol) -> list[str]:
     """A call's output in the trace's form: writes, events, the next deadline."""
     lines = [f"write\t{w.hex()}" for w in out.writes]
-    for e in out.events:
+    lines += event_lines(out.events, p.channels)
+    deadline = p.next_deadline
+    lines.append("deadline\tnone" if deadline is None else f"deadline\t{deadline}")
+    return lines
+
+
+def event_lines(events, channels) -> list[str]:
+    """Events in the trace's form; INITIALISED is followed by the channel list."""
+    lines = []
+    for e in events:
         if e.type is EventType.STATE_CHANGED:
             lines.append(f"event\tstate\t{e.state.name}")
         elif e.type is EventType.INITIALISED:
             lines.append(f"event\tinitialised\t{e.message}")
-            for c in p.channels:
+            for c in channels:
                 fmt = "CAL" if c.format is Format.CALIBRATED else "UNCAL"
                 lines.append(f"channel\t{fmt}\t{c.units}\t{c.name}")
         elif e.type is EventType.SAMPLE:
@@ -39,8 +50,6 @@ def trace_lines(out, p: LogAndStreamProtocol) -> list[str]:
         else:
             name = {EventType.ERROR: "error", EventType.DISCARDED: "discarded", EventType.LINK_LOST: "linklost"}
             lines.append(f"event\t{name[e.type]}\t{e.message}")
-    deadline = p.next_deadline
-    lines.append("deadline\tnone" if deadline is None else f"deadline\t{deadline}")
     return lines
 
 
@@ -58,6 +67,9 @@ CALLS = {
 @pytest.mark.parametrize("trace", sorted(TRACES.glob("*.trace")), ids=lambda t: t.stem)
 def test_replays_identically(trace: Path) -> None:
     lines = trace.read_text(encoding="utf-8").splitlines()
+    if lines[0] == SD_HEADER:
+        replay_sd_data_file(lines)
+        return
     assert lines[0] == HEADER
     with LogAndStreamProtocol() as p:
         i = 1
@@ -73,5 +85,31 @@ def test_replays_identically(trace: Path) -> None:
             i = end
 
 
+def replay_sd_data_file(lines: list[str]) -> None:
+    """An SD trace through SdDataFile. An ERROR is raised as SdDataFileError, and written back as
+    the trace's error line."""
+    with SdDataFile() as f:
+        i = 1
+        while i < len(lines):
+            fields = lines[i].split("\t")
+            assert fields[0] == "call", f"line {i + 1}"
+            error = None
+            try:
+                events = f.receive(bytes.fromhex(fields[2])) if fields[1] == "receive" else f.finish()
+            except SdDataFileError as e:
+                events, error = e.events_before, str(e)
+            got = event_lines(events, f.channels)
+            if error is not None:
+                got.append(f"event\terror\t{error}")
+            got.append(f"records\t{f.records}\t{f.dropped_records}")
+            end = i + 1
+            while end < len(lines) and not lines[end].startswith("call\t"):
+                end += 1
+            assert got == lines[i + 1 : end], f"the output of the call on line {i + 1}"
+            i = end
+
+
 def test_there_are_traces() -> None:
-    assert len(list(TRACES.glob("*.trace"))) >= 20
+    traces = list(TRACES.glob("*.trace"))
+    assert len(traces) >= 20
+    assert len([t for t in traces if t.name.startswith("sd_")]) >= 7

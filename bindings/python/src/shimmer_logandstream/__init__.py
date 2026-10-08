@@ -11,6 +11,9 @@ platform uses.
         # out.writes: send each to the device, in order; out.events: states, samples, errors
 
 The transport (BLE, serial) is the host's; see examples/stream_ble.py for one over bleak.
+
+The files the same firmware logs to its SD card are read by ``SdDataFile``, as Consensys imports
+them; a file it does not read (one logged with SD sync, for one) raises ``SdDataFileError``.
 """
 
 from .protocol import (
@@ -26,6 +29,7 @@ from .protocol import (
     monotonic_ms,
     wall_ms,
 )
+from .sd_data_file import SdDataFile, SdDataFileError
 
 __all__ = [
     "Channel",
@@ -35,6 +39,8 @@ __all__ = [
     "Format",
     "LogAndStreamProtocol",
     "Output",
+    "SdDataFile",
+    "SdDataFileError",
     "State",
     "library_version",
     "monotonic_ms",

@@ -4,13 +4,14 @@ How every binding shows it drives the core exactly as the core itself does, on e
 
 A trace records a run of the protocol: every call made into it, with the time on both clocks, and
 everything that call produced (the writes, the events with every sample value to the last bit, the
-next deadline). A binding passes when replaying each trace through its own API reproduces every
+next deadline). An SD trace records the same of an SD data file's reader: every chunk of the file
+passed in, and the events each produced. A binding passes when replaying each trace through its own API reproduces every
 line exactly. The traces are the specification of the interface's behaviour; the C header
 (`include/shimmer_logandstream.h`) is the specification of its form.
 
 The traces in `traces/` are written by the core's Rust tests (`tests/protocol.rs`,
-`tests/replay.rs`, `tests/data_rate.rs`), which also check the core against the Java driver's own output (see
-`tests/data/README.md`). They are regenerated, when the core's behaviour changes on purpose, with
+`tests/replay.rs`, `tests/data_rate.rs`, `tests/sd_data_file.rs`), which also check the core
+against the Java driver's own output (see `tests/data/README.md`). They are regenerated, when the core's behaviour changes on purpose, with
 `SHIMMER_UPDATE_TRACES=1 cargo test`; otherwise those tests fail if a trace differs.
 
 | Trace | What it covers |
@@ -19,6 +20,9 @@ The traces in `traces/` are written by the core's Rust tests (`tests/protocol.rs
 | `shimmer3r_session_corrupted_packet` | The same Shimmer3R session with one byte of the stream corrupted: one packet dropped and reported, decoding resumes |
 | `data_rate_test*` | The data-rate test after the recorded Shimmer3R handshake (`tests/data_rate.rs`): a whole run and hand-back, a refusal, a stop's ACK that looks like test data, a lost link, a device that does not stop, an unanswered start, and misuse |
 | the others | One each per protocol test: settling, a device left streaming, timeouts, unsupported hardware and firmware, the BMP581 rule, a lost link, misuse |
+| `sd_shimmer3r_imu_gsr_bmp390`, `sd_shimmer3_imu_gsr_bmp280`, `sd_shimmer3r_exg_24bit` | SD data files: the header and first 200 records of three recordings, 4 KiB at a time; every sample's values (up to 42) |
+| `sd_a_record_never_stamped_and_bytes_left_over` | A record dropped, and bytes at the end that are not a record |
+| `sd_a_file_logged_with_sd_sync_is_refused`, `sd_shimmer3_firmware_older_than_v1_01_003_is_refused`, `sd_a_file_cut_inside_its_header` | Files the library does not read: one ERROR, then nothing |
 
 ## Replaying
 
@@ -31,7 +35,8 @@ The traces in `traces/` are written by the core's Rust tests (`tests/protocol.rs
 | Android (the Java binding, on an emulator or device) | `bindings/android/src/androidTest/java/com/shimmerresearch/logandstream/AndroidTraceReplayTest.java`, through the Java's replay |
 
 For each `call` line: make that call, then collect what it produced in the trace's form, and
-compare it with the lines up to the next `call` line. One protocol object serves the whole trace.
+compare it with the lines up to the next `call` line. One protocol object serves the whole trace;
+for an SD trace (its first line says so, below), one SD data file reader.
 
 ## Format, version 1
 
@@ -71,3 +76,17 @@ them fails.
 3. The next deadline afterwards: `deadline  <monotonic_ms>`, or `deadline  none`.
 
 Event texts are the core's, in English, and are compared exactly.
+
+## SD traces, version 1
+
+The same, but for an SD data file's reader (ABI 3). The first line is
+`shimmer-logandstream-sd-trace<TAB>1`, and the file name starts with `sd_`.
+
+**Calls.** `call  receive  <bytes>` (`shimmer_logandstream_sd_data_file_receive`, the next chunk of
+the file, hex) and `call  finish` (`shimmer_logandstream_sd_data_file_finish`). No clocks: a file
+has none.
+
+**What a call produced:** each event, in order, as above (`initialised` with its channel list,
+`sample` with the record and its values, `error`, `discarded`); then the records read so far and
+those dropped, `records  <records>  <dropped>` (`sd_data_file_records`,
+`sd_data_file_dropped_records`).

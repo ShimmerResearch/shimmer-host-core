@@ -1,15 +1,18 @@
-//! Conformance traces (see conformance/README.md): every call into the protocol and everything it
-//! produced, recorded by the Rust tests and replayed by every binding.
+//! Conformance traces (see conformance/README.md): every call into the protocol, or into an SD data
+//! file's reader, and everything it produced, recorded by the Rust tests and replayed by every
+//! binding.
 
 use std::fmt::Write as _;
 use std::fs;
 use std::ops::Deref;
 use std::path::PathBuf;
 
-use shimmer_logandstream::model::Format;
+use shimmer_logandstream::model::{Channel, Format};
 use shimmer_logandstream::protocol::{Event, LogAndStreamProtocol, Output, State, Time};
+use shimmer_logandstream::sd_data_file::SdDataFile;
 
 pub const TRACE_HEADER: &str = "shimmer-logandstream-trace\t1";
+pub const SD_TRACE_HEADER: &str = "shimmer-logandstream-sd-trace\t1";
 
 /// The tests keep one clock, the wall clock. The monotonic clock is derived from it with a
 /// different origin, so that a trace tells the two apart: a binding that swapped them would
@@ -62,12 +65,34 @@ pub fn output_lines(out: &Output, p: &LogAndStreamProtocol) -> Vec<String> {
     for w in &out.writes {
         lines.push(format!("write\t{}", hex(w)));
     }
-    for e in &out.events {
+    event_lines(&out.events, p.channels(), &mut lines);
+    lines.push(match p.next_deadline() {
+        Some(d) => format!("deadline\t{}", d),
+        None => "deadline\tnone".to_string(),
+    });
+    lines
+}
+
+/// The lines for an SD data file's call: its events, then the records read so far.
+pub fn sd_output_lines(events: &[Event], file: &SdDataFile) -> Vec<String> {
+    let mut lines = Vec::new();
+    event_lines(events, file.channels(), &mut lines);
+    lines.push(format!(
+        "records\t{}\t{}",
+        file.records(),
+        file.dropped_records()
+    ));
+    lines
+}
+
+/// Events, as both kinds of trace write them; INITIALISED is followed by the channel list.
+fn event_lines(events: &[Event], channels: &[Channel], lines: &mut Vec<String>) {
+    for e in events {
         match e {
             Event::StateChanged(s) => lines.push(format!("event\tstate\t{}", state_name(*s))),
             Event::Initialised(text) => {
                 lines.push(format!("event\tinitialised\t{}", text));
-                for c in p.channels() {
+                for c in channels {
                     lines.push(format!(
                         "channel\t{}\t{}\t{}",
                         format_name(c.format),
@@ -101,11 +126,6 @@ pub fn output_lines(out: &Output, p: &LogAndStreamProtocol) -> Vec<String> {
             )),
         }
     }
-    lines.push(match p.next_deadline() {
-        Some(d) => format!("deadline\t{}", d),
-        None => "deadline\tnone".to_string(),
-    });
-    lines
 }
 
 pub fn trace_path(name: &str) -> PathBuf {
@@ -117,7 +137,11 @@ pub fn trace_path(name: &str) -> PathBuf {
 
 /// Compares a recorded trace with its file, or with SHIMMER_UPDATE_TRACES set, rewrites the file.
 pub fn check_trace(name: &str, lines: &[String]) {
-    let text = format!("{}\n{}\n", TRACE_HEADER, lines.join("\n"));
+    check_trace_with_header(TRACE_HEADER, name, lines)
+}
+
+fn check_trace_with_header(header: &str, name: &str, lines: &[String]) {
+    let text = format!("{}\n{}\n", header, lines.join("\n"));
     let path = trace_path(name);
     if std::env::var_os("SHIMMER_UPDATE_TRACES").is_some() {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -230,6 +254,53 @@ impl Drop for Traced {
     fn drop(&mut self) {
         if !std::thread::panicking() && !self.name.is_empty() {
             check_trace(&self.name, &self.lines);
+        }
+    }
+}
+
+/// An SD data file's reader, recording every call and what it produced; checks the trace when
+/// dropped (unless the test already failed).
+pub struct TracedSdDataFile {
+    file: SdDataFile,
+    name: String,
+    lines: Vec<String>,
+}
+
+impl TracedSdDataFile {
+    pub fn new(name: &str) -> Self {
+        TracedSdDataFile {
+            file: SdDataFile::new(),
+            name: name.to_string(),
+            lines: Vec::new(),
+        }
+    }
+
+    pub fn receive(&mut self, data: &[u8]) -> Vec<Event> {
+        let events = self.file.receive(data);
+        self.lines.push(format!("call\treceive\t{}", hex(data)));
+        self.lines.extend(sd_output_lines(&events, &self.file));
+        events
+    }
+
+    pub fn finish(&mut self) -> Vec<Event> {
+        let events = self.file.finish();
+        self.lines.push("call\tfinish".to_string());
+        self.lines.extend(sd_output_lines(&events, &self.file));
+        events
+    }
+}
+
+impl Deref for TracedSdDataFile {
+    type Target = SdDataFile;
+    fn deref(&self) -> &SdDataFile {
+        &self.file
+    }
+}
+
+impl Drop for TracedSdDataFile {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            check_trace_with_header(SD_TRACE_HEADER, &self.name, &self.lines);
         }
     }
 }

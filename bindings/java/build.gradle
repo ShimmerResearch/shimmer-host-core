@@ -60,6 +60,7 @@ processResources {
 test {
     systemProperty 'jna.library.path', nativeDir.absolutePath
     systemProperty 'shimmer.traces', new File(coreRoot, 'conformance/traces').absolutePath
+    systemProperty 'shimmer.sd', new File(coreRoot, 'tests/data/sd').absolutePath
     inputs.dir new File(coreRoot, 'conformance/traces')
     inputs.files fileTree(nativeDir) { include nativeNames }
     testLogging {

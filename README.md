@@ -66,6 +66,8 @@ from the RTC offset) in place of the Bluetooth-only channels, and the gyro's on-
 calibration runs as it does when streaming. Each file starts at its first record's own counter time
 (DEV-1095). The host passes the bytes in, in any chunks. A file logged with SD sync (nodes
 synchronised while logging) is refused: SD sync is not supported, and Consensys imports those files.
+Through the C ABI (version 3) and in every binding: `SdDataFile` in Java and Python, where a file it
+does not read is thrown as `SdDataFileException` (Java) or raised as `SdDataFileError` (Python).
 
 Checked against the Java driver, every value to the last bit:
 
@@ -105,7 +107,7 @@ stop's ACK in a stream that the stop cuts mid-packet, are shimmer-web-sdk's
 `Shimmer3RClient.runDataRateTest`, which were worked out on the bench; the cases that decide them
 are traces.
 
-Bindings, each replaying all 28 traces identically:
+Bindings, each replaying all 35 traces identically (28 of the protocol, 7 of SD data files):
 
 | Binding | Where it runs in CI |
 |---|---|
@@ -115,8 +117,8 @@ Bindings, each replaying all 28 traces identically:
 | WebAssembly, in Node (`conformance/run_traces.mjs`) | Linux |
 | Android: the Java binding in the AAR, on an emulator (`bindings/android`) | Linux (Android 14, x86_64) |
 
-The iOS static library compiles. Locally, the AAR's traces also replay identically on an Android
-16 (x86_64) emulator on Windows.
+The iOS static library compiles. Locally, the AAR's 28 protocol traces also replay identically on an
+Android 16 (x86_64) emulator on Windows; the SD traces have run there only in CI.
 
 Live on Windows, streaming 10 s at 51.2 Hz with none missing by device timestamp, both devices,
 through the Rust host (`tools/ble-device-test`, over the Java driver's `shimmerble` transport) and the Python
@@ -167,5 +169,4 @@ When the core's behaviour changes on purpose, regenerate the traces with
 3. Decode the remaining channels (a Shimmer3's BMP180, the BMP581, the bridge
    amplifier, the Shimmer3R's high-g accel and second mag), each checked against an export from the
    Java driver (see `tests/data/README.md`); then configuration writes.
-4. SD data files through the C ABI and the bindings, with conformance files of their expected
-   output; and a session's several files (`000`, `001`, ...).
+4. SD data files: a session's several files (`000`, `001`, ...), read as one.

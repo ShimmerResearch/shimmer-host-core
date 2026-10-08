@@ -13,7 +13,7 @@ import sys
 from ctypes import POINTER, c_char_p, c_double, c_int32, c_int64, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 
-ABI_VERSION = 2
+ABI_VERSION = 3
 
 OK = 0
 ERROR_ARGUMENT = -1
@@ -37,6 +37,7 @@ else:
     LIBRARY = "libshimmer_logandstream.so"
 
 _PROTOCOL = c_void_p
+_FILE = c_void_p  # an SD data file's reader
 _TIME = [c_uint64, c_uint64]  # monotonic_ms, wall_ms
 
 # name: (restype, argtypes)
@@ -65,6 +66,22 @@ _SIGNATURES = {
     "shimmer_logandstream_event_text": (c_char_p, [_PROTOCOL]),
     "shimmer_logandstream_event_values": (POINTER(c_double), [_PROTOCOL, POINTER(c_uint32)]),
     "shimmer_logandstream_event_packet": (c_void_p, [_PROTOCOL, POINTER(c_uint32)]),
+    # SD data files (ABI 3)
+    "shimmer_logandstream_sd_data_file_new": (_FILE, []),
+    "shimmer_logandstream_sd_data_file_free": (None, [_FILE]),
+    "shimmer_logandstream_sd_data_file_receive": (c_int32, [_FILE, c_char_p, c_uint32]),
+    "shimmer_logandstream_sd_data_file_finish": (c_int32, [_FILE]),
+    "shimmer_logandstream_sd_data_file_sampling_rate": (c_double, [_FILE]),
+    "shimmer_logandstream_sd_data_file_records": (c_uint32, [_FILE]),
+    "shimmer_logandstream_sd_data_file_dropped_records": (c_uint32, [_FILE]),
+    "shimmer_logandstream_sd_data_file_channel_count": (c_uint32, [_FILE]),
+    "shimmer_logandstream_sd_data_file_channel_name": (c_char_p, [_FILE, c_uint32]),
+    "shimmer_logandstream_sd_data_file_channel_units": (c_char_p, [_FILE, c_uint32]),
+    "shimmer_logandstream_sd_data_file_channel_format": (c_int32, [_FILE, c_uint32]),
+    "shimmer_logandstream_sd_data_file_next_event": (c_int32, [_FILE]),
+    "shimmer_logandstream_sd_data_file_event_text": (c_char_p, [_FILE]),
+    "shimmer_logandstream_sd_data_file_event_values": (POINTER(c_double), [_FILE, POINTER(c_uint32)]),
+    "shimmer_logandstream_sd_data_file_event_packet": (c_void_p, [_FILE, POINTER(c_uint32)]),
 }
 
 

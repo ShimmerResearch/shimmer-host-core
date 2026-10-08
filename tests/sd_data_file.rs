@@ -595,3 +595,80 @@ fn timestamp_wraps_are_unwrapped_and_gaps_kept() {
         }
     }
 }
+
+// --- Conformance traces (conformance/README.md): what every binding must reproduce -------------
+
+/// A recording's header and its first `records` records.
+fn head(name: &str, records: usize) -> Vec<u8> {
+    let bytes = file(name);
+    let header = shimmer_logandstream::model::DeviceModel::sd_header_size(bytes[31]);
+    let mut probe = SdDataFile::new();
+    probe.receive(&bytes[..header]);
+    bytes[..header + records * probe.model().packet_size].to_vec()
+}
+
+/// Feeds `bytes` to a traced reader in chunks of `chunk`, then finishes; the samples.
+fn trace(name: &str, bytes: &[u8], chunk: usize) -> Vec<Event> {
+    let mut f = TracedSdDataFile::new(name);
+    let mut events = Vec::new();
+    for part in bytes.chunks(chunk) {
+        events.extend(f.receive(part));
+    }
+    events.extend(f.finish());
+    events
+}
+
+#[test]
+fn traces_of_three_recordings() {
+    for (trace_name, name) in [
+        ("sd_shimmer3r_imu_gsr_bmp390", RECORDINGS[0].name),
+        ("sd_shimmer3_imu_gsr_bmp280", RECORDINGS[1].name),
+        ("sd_shimmer3r_exg_24bit", "shimmer3r_exg_24bit"),
+    ] {
+        let events = trace(trace_name, &head(name, 200), 4096);
+        let samples = events
+            .iter()
+            .filter(|e| matches!(e, Event::Sample(_)))
+            .count();
+        assert_eq!(samples, 200, "{}", trace_name);
+    }
+}
+
+#[test]
+fn trace_of_a_record_never_stamped_and_bytes_left_over() {
+    let mut bytes = head("shimmer3_gsr_ppg", 40);
+    bytes[256 + 10 * 13..256 + 10 * 13 + 3].fill(0);
+    bytes.extend([1, 2, 3, 4, 5]);
+    let events = trace("sd_a_record_never_stamped_and_bytes_left_over", &bytes, 333);
+    let others: Vec<&Event> = others(&events);
+    assert!(
+        matches!(&others[..], [Event::Discarded(a), Event::Discarded(b)]
+        if a.contains("record 11") && b.contains("5 byte(s)"))
+    );
+}
+
+#[test]
+fn traces_of_files_this_library_does_not_read() {
+    let mut sync = head("shimmer3_gsr_ppg", 10);
+    sync[16] |= 0x04; // SDH_TIME_SYNC
+    let mut old_firmware = head("shimmer3_gsr_ppg", 10);
+    old_firmware[38] = 1; // v1.01.002
+    old_firmware[39] = 2;
+    let cut = file("shimmer3r_exg_24bit")[..300].to_vec();
+    for (trace_name, bytes) in [
+        ("sd_a_file_logged_with_sd_sync_is_refused", sync),
+        (
+            "sd_shimmer3_firmware_older_than_v1_01_003_is_refused",
+            old_firmware,
+        ),
+        ("sd_a_file_cut_inside_its_header", cut),
+    ] {
+        let events = trace(trace_name, &bytes, 1 << 16);
+        assert!(
+            matches!(&events[..], [Event::Error(_)]),
+            "{}: {:?}",
+            trace_name,
+            events
+        );
+    }
+}

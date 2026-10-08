@@ -1,10 +1,11 @@
 /*
  * shimmer_logandstream.h: the C interface to shimmer-logandstream, the Shimmer LogAndStream library
- * (ABI version 2).
+ * (ABI version 3).
  *
  * The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) as an
  * I/O-free state machine, with the device model behind it: configuration, calibration and
- * decoding. Every language binds this one interface; the core itself is Rust (src/ffi.rs).
+ * decoding; and a reader for the files the same firmware logs to its SD card (see "SD data files"
+ * below). Every language binds this one interface; the core itself is Rust (src/ffi.rs).
  *
  * The host owns the transport and the clocks. It creates one protocol per link and calls:
  *
@@ -42,19 +43,34 @@
  * device then stopped, else 0; always 0 in progress). DATA_RATE_RESULT's event_text gives the
  * figures, or why the test ended early: the device refuses it (a NACK) while logging to its SD card.
  *
- * Memory. The protocol owns everything it returns. A returned pointer stays valid until the next
+ * SD data files. A ShimmerSdDataFile reads one file a LogAndStream device logged to its SD card
+ * (000, 001, ... in a session's folder), as Consensys imports it: the header configures the
+ * device, then every record decodes to the same channels as a streamed packet, with the SD
+ * clocks in place of the Bluetooth-only channels. The host passes the file's bytes in order, in
+ * chunks of any size (sd_data_file_receive), then calls sd_data_file_finish at the end, and after
+ * each call drains the events (sd_data_file_next_event and its event_ accessors): INITIALISED
+ * once the header is read, when the channels are known; a SAMPLE per record; DISCARDED for a
+ * record the firmware never stamped, or bytes at the end that are not a whole record; and ERROR
+ * for a file this library does not read: one from unsupported hardware or firmware, one whose
+ * header is cut short, and one logged with SD sync (several nodes synchronised while logging),
+ * which is not supported; Consensys imports those. After an ERROR the reader takes nothing more.
+ * A SAMPLE's event_packet is the record as the file holds it. One reader per file: each file of
+ * a session carries its own header and clocks.
+ *
+ * Memory. A handle owns everything it returns. A returned pointer stays valid until the next
  * call that replaces it (next_write for a write; next_event for an event's text, values and
- * packet) or until shimmer_logandstream_free. Copy what you keep.
+ * packet) or until the handle is freed. Copy what you keep.
  *
  * Lengths, counts and indices are uint32_t, the same width on every platform.
  *
- * Threads. A protocol is not thread-safe: call it from one thread at a time. Separate protocols
- * are independent.
+ * Threads. A handle is not thread-safe: call it from one thread at a time. Separate handles are
+ * independent.
  *
  * Errors. Input calls and shimmer_logandstream_state return SHIMMER_OK (0) or a negative code. A
  * protocol failure (a timeout, an unsupported device) is not an error code: it is an ERROR event
- * and the FAILED state. SHIMMER_ERROR_INTERNAL means a bug in the core; that protocol refuses all
- * further calls (queries return their "none" value). No panic or exception crosses this interface.
+ * and the FAILED state; a file this library does not read is an ERROR event too.
+ * SHIMMER_ERROR_INTERNAL means a bug in the core; that handle refuses all further calls (queries
+ * return their "none" value). No panic or exception crosses this interface.
  */
 
 #ifndef SHIMMER_LOGANDSTREAM_H
@@ -66,11 +82,11 @@
 extern "C" {
 #endif
 
-#define SHIMMER_LOGANDSTREAM_ABI_VERSION 2
+#define SHIMMER_LOGANDSTREAM_ABI_VERSION 3
 
 #define SHIMMER_OK 0
-#define SHIMMER_ERROR_ARGUMENT (-1) /* a null protocol or pointer */
-#define SHIMMER_ERROR_INTERNAL (-2) /* a bug in the core; the protocol can no longer be used */
+#define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
+#define SHIMMER_ERROR_INTERNAL (-2) /* a bug in the core; the handle can no longer be used */
 
 /* States, as returned by shimmer_logandstream_state and shimmer_logandstream_event_state. */
 #define SHIMMER_STATE_DISCONNECTED 0
@@ -98,6 +114,7 @@ extern "C" {
 #define SHIMMER_FORMAT_RAW 1 /* as the device sent it */
 
 typedef struct ShimmerLogAndStream ShimmerLogAndStream;
+typedef struct ShimmerSdDataFile ShimmerSdDataFile;
 
 /* The library */
 /* SHIMMER_LOGANDSTREAM_ABI_VERSION of the library loaded */
@@ -156,6 +173,32 @@ const char *shimmer_logandstream_event_text(ShimmerLogAndStream *protocol);
 const double *shimmer_logandstream_event_values(ShimmerLogAndStream *protocol, uint32_t *count);
 /* NULL: not SAMPLE */
 const uint8_t *shimmer_logandstream_event_packet(ShimmerLogAndStream *protocol, uint32_t *len);
+
+/* SD data files (ABI 3) */
+ShimmerSdDataFile *shimmer_logandstream_sd_data_file_new(void);
+void shimmer_logandstream_sd_data_file_free(ShimmerSdDataFile *file); /* NULL is ignored */
+/* The file's next bytes, in order */
+int32_t shimmer_logandstream_sd_data_file_receive(ShimmerSdDataFile *file, const uint8_t *data,
+                                                  uint32_t len);
+/* The end of the file */
+int32_t shimmer_logandstream_sd_data_file_finish(ShimmerSdDataFile *file);
+/* Hz; NaN before the header */
+double shimmer_logandstream_sd_data_file_sampling_rate(ShimmerSdDataFile *file);
+/* Records read so far, including those dropped; and those dropped */
+uint32_t shimmer_logandstream_sd_data_file_records(ShimmerSdDataFile *file);
+uint32_t shimmer_logandstream_sd_data_file_dropped_records(ShimmerSdDataFile *file);
+/* 0 before the header; as for a protocol's channels */
+uint32_t shimmer_logandstream_sd_data_file_channel_count(ShimmerSdDataFile *file);
+const char *shimmer_logandstream_sd_data_file_channel_name(ShimmerSdDataFile *file, uint32_t i);
+const char *shimmer_logandstream_sd_data_file_channel_units(ShimmerSdDataFile *file, uint32_t i);
+int32_t shimmer_logandstream_sd_data_file_channel_format(ShimmerSdDataFile *file, uint32_t i);
+/* As for a protocol's events: INITIALISED, SAMPLE, ERROR, DISCARDED; NONE when drained */
+int32_t shimmer_logandstream_sd_data_file_next_event(ShimmerSdDataFile *file);
+const char *shimmer_logandstream_sd_data_file_event_text(ShimmerSdDataFile *file);
+const double *shimmer_logandstream_sd_data_file_event_values(ShimmerSdDataFile *file,
+                                                             uint32_t *count);
+const uint8_t *shimmer_logandstream_sd_data_file_event_packet(ShimmerSdDataFile *file,
+                                                              uint32_t *len);
 
 #ifdef __cplusplus
 }

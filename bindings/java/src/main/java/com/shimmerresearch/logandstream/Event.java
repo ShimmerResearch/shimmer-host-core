@@ -1,14 +1,17 @@
 package com.shimmerresearch.logandstream;
 
-/** Something the protocol reports. */
+/** Something the protocol, or an SD data file's reader, reports. */
 public final class Event {
 
 	public enum Type {
 		/** The state changed; see {@link #state}. */
 		STATE_CHANGED,
-		/** The handshake finished: the device is configured and ready to stream; see {@link #message}. */
+		/**
+		 * The handshake finished: the device is configured and ready to stream; or an SD data
+		 * file's header was read. The channels are known from now on. See {@link #message}.
+		 */
 		INITIALISED,
-		/** One decoded data packet; see {@link #values} and {@link #packet}. */
+		/** One decoded data packet, or SD data file record; see {@link #values} and {@link #packet}. */
 		SAMPLE,
 		/** The protocol failed, for instance a command timed out; see {@link #message}. */
 		ERROR,
@@ -32,11 +35,15 @@ public final class Event {
 	public final String message;
 	/**
 	 * A SAMPLE's values, one per channel in the order of
-	 * {@link LogAndStreamProtocol#getChannels()}; the data-rate events' seven figures, as the C
+	 * {@link LogAndStreamProtocol#getChannels()} or {@link SdDataFile#getChannels()}; the data-rate
+	 * events' seven figures, as the C
 	 * ABI gives them (see {@link #dataRate}); null for other events.
 	 */
 	public final double[] values;
-	/** A SAMPLE's data packet as received, without its header and checksum; null for others. */
+	/**
+	 * A SAMPLE's data packet as received, without its header and checksum, or its record as the SD
+	 * data file holds it; null for others.
+	 */
 	public final byte[] packet;
 	/** DATA_RATE_PROGRESS's and DATA_RATE_RESULT's figures; null for others. */
 	public final DataRate dataRate;

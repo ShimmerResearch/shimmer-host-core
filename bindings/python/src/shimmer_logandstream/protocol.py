@@ -27,9 +27,10 @@ class EventType(enum.Enum):
     STATE_CHANGED = _native.EVENT_STATE_CHANGED
     """The state changed; see ``state``."""
     INITIALISED = _native.EVENT_INITIALISED
-    """The handshake finished: the device is configured and ready to stream; see ``message``."""
+    """The handshake finished: the device is configured and ready to stream; or an SD data file's
+    header was read. The channels are known from now on. See ``message``."""
     SAMPLE = _native.EVENT_SAMPLE
-    """One decoded data packet; see ``values`` and ``packet``."""
+    """One decoded data packet, or SD data file record; see ``values`` and ``packet``."""
     ERROR = _native.EVENT_ERROR
     """The protocol failed, for instance a command timed out; see ``message``."""
     DISCARDED = _native.EVENT_DISCARDED
@@ -94,10 +95,12 @@ class Event:
     message: Optional[str] = None
     """The text of INITIALISED, ERROR, DISCARDED, LINK_LOST and DATA_RATE_RESULT."""
     values: Optional[Sequence[float]] = None
-    """A SAMPLE's values, one per channel, in the order of ``LogAndStreamProtocol.channels``;
-    the data-rate events' seven figures, as the C ABI gives them (see ``data_rate``)."""
+    """A SAMPLE's values, one per channel, in the order of ``LogAndStreamProtocol.channels`` or
+    ``SdDataFile.channels``; the data-rate events' seven figures, as the C ABI gives them (see
+    ``data_rate``)."""
     packet: Optional[bytes] = None
-    """A SAMPLE's data packet as received, without its header and checksum."""
+    """A SAMPLE's data packet as received, without its header and checksum, or its record as the
+    SD data file holds it."""
     data_rate: Optional[DataRate] = None
     """DATA_RATE_PROGRESS's and DATA_RATE_RESULT's figures."""
 

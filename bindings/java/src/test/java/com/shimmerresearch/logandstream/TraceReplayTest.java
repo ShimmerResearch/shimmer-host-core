@@ -19,14 +19,15 @@ import org.junit.runners.Parameterized.Parameters;
 
 /**
  * Every conformance trace (conformance/traces, see conformance/README.md) replayed through the Java
- * binding: each call made through {@link LogAndStreamProtocol}, and what it produced written
- * back in the trace's form, must be the trace's lines exactly. Values are compared as their IEEE
- * bits.
+ * binding: each call made through {@link LogAndStreamProtocol}, or for an SD trace through
+ * {@link SdDataFile}, and what it produced written back in the trace's form, must be the trace's
+ * lines exactly. Values are compared as their IEEE bits.
  */
 @RunWith(Parameterized.class)
 public class TraceReplayTest {
 
 	static final String HEADER = "shimmer-logandstream-trace\t1";
+	static final String SD_HEADER = "shimmer-logandstream-sd-trace\t1";
 
 	@Parameters(name = "{0}")
 	public static Collection<Object[]> traces() {
@@ -60,6 +61,10 @@ public class TraceReplayTest {
 	 * reads the same traces from its assets.
 	 */
 	static void replay(String name, List<String> lines) {
+		if (lines.get(0).equals(SD_HEADER)) {
+			replaySdDataFile(name, lines);
+			return;
+		}
 		assertEquals(name, HEADER, lines.get(0));
 		try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
 			int i = 1;
@@ -104,20 +109,71 @@ public class TraceReplayTest {
 		}
 	}
 
+	/**
+	 * Replays an SD trace through {@link SdDataFile}. An ERROR is thrown as
+	 * {@link SdDataFileException}, and written back as the trace's error line.
+	 */
+	static void replaySdDataFile(String name, List<String> lines) {
+		try (SdDataFile f = new SdDataFile()) {
+			int i = 1;
+			while (i < lines.size()) {
+				String[] call = lines.get(i).split("\t", -1);
+				assertEquals(name + " line " + (i + 1), "call", call[0]);
+				List<Event> events;
+				String error = null;
+				try {
+					switch (call[1]) {
+					case "receive":
+						events = f.receive(unhex(call[2]));
+						break;
+					case "finish":
+						events = f.finish();
+						break;
+					default:
+						throw new AssertionError(name + " line " + (i + 1) + ": unknown call " + call[1]);
+					}
+				} catch (SdDataFileException e) {
+					events = e.getEventsBefore();
+					error = e.getMessage();
+				}
+				int end = i + 1;
+				while (end < lines.size() && !lines.get(end).startsWith("call\t")) {
+					end++;
+				}
+				List<String> got = new ArrayList<String>();
+				eventLines(events, f.getChannels(), got);
+				if (error != null) {
+					got.add("event\terror\t" + error);
+				}
+				got.add("records\t" + f.getRecords() + "\t" + f.getDroppedRecords());
+				assertEquals(name + ": the output of the call on line " + (i + 1), lines.subList(i + 1, end), got);
+				i = end;
+			}
+		}
+	}
+
 	/** A call's output in the trace's form: writes, events, the next deadline. */
 	static List<String> traceLines(Output out, LogAndStreamProtocol p) {
 		List<String> lines = new ArrayList<String>();
 		for (byte[] w : out.getWrites()) {
 			lines.add("write\t" + hex(w));
 		}
-		for (Event e : out.getEvents()) {
+		eventLines(out.getEvents(), p.getChannels(), lines);
+		long deadline = p.nextDeadline();
+		lines.add("deadline\t" + (deadline == Long.MAX_VALUE ? "none" : Long.toString(deadline)));
+		return lines;
+	}
+
+	/** Events in the trace's form; INITIALISED is followed by the channel list. */
+	static void eventLines(List<Event> events, List<Channel> channels, List<String> lines) {
+		for (Event e : events) {
 			switch (e.type) {
 			case STATE_CHANGED:
 				lines.add("event\tstate\t" + e.state);
 				break;
 			case INITIALISED:
 				lines.add("event\tinitialised\t" + e.message);
-				for (Channel c : p.getChannels()) {
+				for (Channel c : channels) {
 					String format = c.format == Channel.Format.CALIBRATED ? "CAL" : "UNCAL";
 					lines.add("channel\t" + format + "\t" + c.units + "\t" + c.name);
 				}
@@ -142,9 +198,6 @@ public class TraceReplayTest {
 				break;
 			}
 		}
-		long deadline = p.nextDeadline();
-		lines.add("deadline\t" + (deadline == Long.MAX_VALUE ? "none" : Long.toString(deadline)));
-		return lines;
 	}
 
 	/** Doubles as the 16 hex digits of their IEEE bits, separated by spaces. */

@@ -13,7 +13,7 @@ import com.sun.jna.ptr.IntByReference;
 
 /**
  * The C ABI, as declared in include/shimmer_logandstream.h, mapped one to one. uint32_t is int,
- * uint64_t is long; a protocol is an opaque Pointer. Strings from the core are read as UTF-8 from
+ * uint64_t is long; a protocol, and an SD data file's reader, is an opaque Pointer. Strings from the core are read as UTF-8 from
  * the returned pointers; the one string passed in (link_lost's reason) is encoded as UTF-8 by JNA.
  */
 interface NativeLibrary extends Library {
@@ -69,7 +69,39 @@ interface NativeLibrary extends Library {
 
 	Pointer shimmer_logandstream_event_packet(Pointer protocol, IntByReference len);
 
-	int ABI_VERSION = 2;
+	// SD data files (ABI 3)
+
+	Pointer shimmer_logandstream_sd_data_file_new();
+
+	void shimmer_logandstream_sd_data_file_free(Pointer file);
+
+	int shimmer_logandstream_sd_data_file_receive(Pointer file, byte[] data, int len);
+
+	int shimmer_logandstream_sd_data_file_finish(Pointer file);
+
+	double shimmer_logandstream_sd_data_file_sampling_rate(Pointer file);
+
+	int shimmer_logandstream_sd_data_file_records(Pointer file);
+
+	int shimmer_logandstream_sd_data_file_dropped_records(Pointer file);
+
+	int shimmer_logandstream_sd_data_file_channel_count(Pointer file);
+
+	Pointer shimmer_logandstream_sd_data_file_channel_name(Pointer file, int i);
+
+	Pointer shimmer_logandstream_sd_data_file_channel_units(Pointer file, int i);
+
+	int shimmer_logandstream_sd_data_file_channel_format(Pointer file, int i);
+
+	int shimmer_logandstream_sd_data_file_next_event(Pointer file);
+
+	Pointer shimmer_logandstream_sd_data_file_event_text(Pointer file);
+
+	Pointer shimmer_logandstream_sd_data_file_event_values(Pointer file, IntByReference count);
+
+	Pointer shimmer_logandstream_sd_data_file_event_packet(Pointer file, IntByReference len);
+
+	int ABI_VERSION = 3;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;

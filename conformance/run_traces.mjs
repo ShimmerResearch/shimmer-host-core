@@ -1,5 +1,6 @@
 // Replays every conformance trace through the core built as WebAssembly, calling its C ABI as a
-// browser or Node host would (see README.md). Build first:
+// browser or Node host would (see README.md): the protocol's through a protocol, and the SD data
+// files' through a reader. Build first:
 //
 //   cargo build --release --target wasm32-unknown-unknown
 //   node conformance/run_traces.mjs [path/to/shimmer_logandstream.wasm]
@@ -16,6 +17,7 @@ const { instance } = await WebAssembly.instantiate(await readFile(wasmPath), {})
 const x = instance.exports;
 
 const HEADER = "shimmer-logandstream-trace\t1";
+const SD_HEADER = "shimmer-logandstream-sd-trace\t1";
 const STATES = ["DISCONNECTED", "CONNECTING", "READY", "STARTING", "STREAMING", "STOPPING", "FAILED", "TESTING"];
 const KINDS = { 4: "error", 5: "discarded", 6: "linklost" };
 const encoder = new TextEncoder();
@@ -71,8 +73,8 @@ function call(p, op, mono, wall, arg) {
 }
 
 /** The current event's values, as the 16 hex digits of their IEEE bits, separated by spaces. */
-function valueBits(p) {
-  const values = x.shimmer_logandstream_event_values(p, scratch);
+function valueBits(p, eventValues = x.shimmer_logandstream_event_values) {
+  const values = eventValues(p, scratch);
   const count = lengthOut();
   const bits = [];
   for (let i = 0; i < count; i++) {
@@ -146,12 +148,77 @@ function replay(name, trace) {
   }
 }
 
+/** What one call into an SD data file's reader produced: its events, then the records so far. */
+function sdDrain(f) {
+  const lines = [];
+  for (let kind = x.shimmer_logandstream_sd_data_file_next_event(f); kind !== 0; kind = x.shimmer_logandstream_sd_data_file_next_event(f)) {
+    if (kind === 2) {
+      lines.push(`event\tinitialised\t${text(x.shimmer_logandstream_sd_data_file_event_text(f))}`);
+      const count = x.shimmer_logandstream_sd_data_file_channel_count(f);
+      for (let i = 0; i < count; i++) {
+        const format = x.shimmer_logandstream_sd_data_file_channel_format(f, i) === 0 ? "CAL" : "UNCAL";
+        const units = text(x.shimmer_logandstream_sd_data_file_channel_units(f, i));
+        lines.push(`channel\t${format}\t${units}\t${text(x.shimmer_logandstream_sd_data_file_channel_name(f, i))}`);
+      }
+    } else if (kind === 3) {
+      const bits = valueBits(f, x.shimmer_logandstream_sd_data_file_event_values);
+      const record = x.shimmer_logandstream_sd_data_file_event_packet(f, scratch);
+      lines.push(`event\tsample\t${hex(memory().slice(record, record + lengthOut()))}\t${bits}`);
+    } else if (kind === 4 || kind === 5) {
+      lines.push(`event\t${KINDS[kind]}\t${text(x.shimmer_logandstream_sd_data_file_event_text(f))}`);
+    } else {
+      throw new Error(`an SD data file has no event kind ${kind}`);
+    }
+  }
+  const records = x.shimmer_logandstream_sd_data_file_records(f);
+  const dropped = x.shimmer_logandstream_sd_data_file_dropped_records(f);
+  lines.push(`records\t${records}\t${dropped}`);
+  return lines;
+}
+
+function sdReplay(name, trace) {
+  const lines = trace.split("\n").filter((l, i, all) => l !== "" || i < all.length - 1);
+  if (lines[0] !== SD_HEADER) throw new Error(`${name}: not a version 1 SD trace`);
+  const f = x.shimmer_logandstream_sd_data_file_new();
+  try {
+    for (let i = 1; i < lines.length; ) {
+      const [kind, op, arg] = lines[i].split("\t");
+      if (kind !== "call") throw new Error(`${name} line ${i + 1}: expected a call`);
+      let rc;
+      if (op === "receive") {
+        rc = withBytes(unhex(arg), (ptr, len) => x.shimmer_logandstream_sd_data_file_receive(f, ptr, len));
+      } else if (op === "finish") {
+        rc = x.shimmer_logandstream_sd_data_file_finish(f);
+      } else {
+        throw new Error(`${name} line ${i + 1}: unknown call ${op}`);
+      }
+      if (rc !== 0) throw new Error(`${name} line ${i + 1}: ${op} returned ${rc}`);
+      let end = i + 1;
+      while (end < lines.length && !lines[end].startsWith("call\t")) end++;
+      const got = sdDrain(f);
+      const expected = lines.slice(i + 1, end);
+      for (let j = 0; j < Math.max(got.length, expected.length); j++) {
+        if (got[j] !== expected[j]) {
+          throw new Error(
+            `${name}: the output of the call on line ${i + 1} differs at line ${i + 2 + j}:\n` +
+              `  expected ${JSON.stringify(expected[j])}\n  got      ${JSON.stringify(got[j])}`,
+          );
+        }
+      }
+      i = end;
+    }
+  } finally {
+    x.shimmer_logandstream_sd_data_file_free(f);
+  }
+}
+
 const dir = new URL("traces/", here);
 const names = (await readdir(dir)).filter((n) => n.endsWith(".trace")).sort();
 let failed = 0;
 for (const name of names) {
   try {
-    replay(name, await readFile(new URL(name, dir), "utf8"));
+    const trace = await readFile(new URL(name, dir), "utf8");
+    (trace.startsWith(SD_HEADER) ? sdReplay : replay)(name, trace);
   } catch (e) {
     failed++;
     console.error(`FAIL ${e.message}`);
