@@ -163,6 +163,8 @@ jobs:
           api-level: 34
           arch: x86_64
           target: google_apis
+          # The default data partition needs more free disk than the runner has left by now.
+          disk-size: 2G
           script: cd bindings/android && ./gradlew connectedDebugAndroidTest --console=plain
 
   ios:
