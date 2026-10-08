@@ -39,7 +39,7 @@ replay as the desktop's `TraceReplayTest`.
 ## On a real Shimmer
 
 `LiveDeviceTest` runs the library against a real Shimmer3 or Shimmer3R over Android's own
-Bluetooth: it scans by name, connects with MTU 517, subscribes to notifications, asks for a high
+Bluetooth: it scans by name, connects with MTU 517, subscribes to notifications, asks for a
 connection priority, and streams or runs the firmware's data-rate test. It runs only when asked for:
 
 ```
@@ -48,7 +48,9 @@ adb install -r -t build/outputs/apk/androidTest/debug/shimmer-logandstream-andro
 adb shell am instrument -w -r -e class com.shimmerresearch.logandstream.LiveDeviceTest -e device Shimmer3R-2F31 -e mode stream -e seconds 10 com.shimmerresearch.logandstream.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-`mode` is `stream` or `rate`. The results come back as `INSTRUMENTATION_STATUS` lines. Install
+`mode` is `stream` or `rate`, and `priority` is `high` (the default), `balanced` or `low_power`.
+The results come back as `INSTRUMENTATION_STATUS` lines, with the connection interval the link
+settled on. Install
 with `adb install` rather than Gradle's `connectedDebugAndroidTest`, which uninstalls the test app
 after every run.
 
@@ -58,6 +60,17 @@ while in use, Android hands scan results only to an app in the foreground. On Xi
 Developer options > Install via USB, then Play Protect's More details > Install anyway, and the
 app's Other permissions > Display pop-up windows while running in the background.
 
-Measured on a Xiaomi Redmi Note 10 Pro (Android 11): the Shimmer3R streams with none missing and
-runs the data-rate test at 73.0 KiB/s; the Shimmer3 streams at 102.4 Hz with none missing, but in
-the data-rate test it stops sending within half a second and the link times out (GATT status 8).
+Measured on a Xiaomi Redmi Note 10 Pro (Android 11), 5 s data-rate tests:
+
+| Device | Priority (connection interval) | Data-rate test |
+|---|---|---|
+| Shimmer3R-2F31 (LogAndStream v1.01.018) | high | 73.0 KiB/s, none missing |
+| Shimmer3-3E36 (LogAndStream v1.01.005) | high (15 ms) | fails, 3 of 3 runs |
+| Shimmer3-3E36 | balanced (45 ms) | 13.9 and 14.6 KiB/s, none missing |
+| Shimmer3-3E36 | low_power (120 ms, latency 2) | 4.45 KiB/s, none missing |
+
+At high priority the Shimmer3 sends at about 28 KiB/s, stops within 0.3-0.75 s with every packet
+in sequence, and the link times out about 3.5 s later (GATT status 8). Streaming at 102.4 Hz is
+clean at high priority (none missing in 10 s), as is the Shimmer3R at every rate it was tried.
+So it is the Shimmer3 at a high sustained rate over a short connection interval: a question for
+its firmware or its RN4678, not for the library.

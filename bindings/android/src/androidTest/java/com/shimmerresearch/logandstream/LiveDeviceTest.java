@@ -9,6 +9,7 @@ import static org.junit.Assume.assumeTrue;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -45,9 +46,9 @@ import androidx.test.platform.app.InstrumentationRegistry;
 /**
  * The library against a real Shimmer3 or Shimmer3R, over Android's own Bluetooth: the Android
  * counterpart of the Python binding's examples/stream_ble.py. It scans for the device by name,
- * connects with an MTU of 517, subscribes to notifications (not indications) and asks for a high
- * connection priority, then streams, or runs the firmware's data-rate test, through
- * {@link LogAndStreamSession}.
+ * connects with an MTU of 517, subscribes to notifications (not indications) and asks for a
+ * connection priority (high unless told otherwise), then streams, or runs the firmware's data-rate
+ * test, through {@link LogAndStreamSession}.
  * <p>
  * Runs only when asked for, with the device's name, the bluetooth permissions granted (see
  * README.md), and the device on and connected to nothing else:
@@ -58,7 +59,9 @@ import androidx.test.platform.app.InstrumentationRegistry;
  *     com.shimmerresearch.logandstream.test/androidx.test.runner.AndroidJUnitRunner
  * </pre>
  *
- * mode is stream (the default) or rate. The figures come back as INSTRUMENTATION_STATUS lines.
+ * mode is stream (the default) or rate; priority is high (the default), balanced or low_power, and
+ * the connection interval the link settles on is reported with the result. The figures come back
+ * as INSTRUMENTATION_STATUS lines.
  * Meanwhile the test shows a screen ({@link Screen}), keeping the display on: with location allowed
  * only while the app is in use, Android delivers scan results only to an app in the foreground.
  */
@@ -119,6 +122,7 @@ public class LiveDeviceTest {
 		final Semaphore writeDone = new Semaphore(0);
 		volatile LogAndStreamSession session;
 		volatile int mtu = 23;
+		volatile String interval = "not reported";
 		BluetoothGatt gatt;
 		BluetoothGattCharacteristic writeChar;
 
@@ -139,6 +143,16 @@ public class LiveDeviceTest {
 		public void onMtuChanged(BluetoothGatt g, int mtu, int status) {
 			this.mtu = mtu;
 			steps.add("mtu " + mtu);
+		}
+
+		/**
+		 * Android 8 on calls this when the connection parameters change. It is hidden from the SDK,
+		 * so it cannot be marked as an override, but it is called on any subclass that has it.
+		 */
+		public void onConnectionUpdated(BluetoothGatt g, int interval, int latency, int timeout, int status) {
+			this.interval = String.format(Locale.ROOT, "%.2f ms, latency %d, supervision timeout %d ms",
+					interval * 1.25, latency, timeout * 10);
+			Log.i(TAG, "connection interval " + this.interval + ", status " + status);
 		}
 
 		@Override
@@ -226,20 +240,21 @@ public class LiveDeviceTest {
 		assumeTrue("no device given (-e device <name>)", name != null);
 		String mode = mArgs.getString("mode", "stream");
 		int seconds = Integer.parseInt(mArgs.getString("seconds", "rate".equals(mode) ? "5" : "10"));
+		String priority = mArgs.getString("priority", "high");
 
 		Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
 		Context context = instrumentation.getTargetContext();
 		sScreen = (Screen) instrumentation.startActivitySync(
 				new Intent(context, Screen.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
 		try {
-			run(context, name, mode, seconds);
+			run(context, name, mode, seconds, priority);
 		} finally {
 			sScreen.finish();
 			sScreen = null;
 		}
 	}
 
-	private void run(Context context, String name, String mode, int seconds) throws Exception {
+	private void run(Context context, String name, String mode, int seconds, String priority) throws Exception {
 		BluetoothAdapter adapter = ((BluetoothManager) context.getSystemService(Context.BLUETOOTH_SERVICE)).getAdapter();
 		assumeTrue("Bluetooth is off", adapter != null && adapter.isEnabled());
 
@@ -265,9 +280,9 @@ public class LiveDeviceTest {
 			cccd.setValue(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE);
 			assertTrue(link.gatt.writeDescriptor(cccd));
 			assertEquals("subscribed 0", link.next("subscription"));
-			link.gatt.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH);
+			assertTrue(link.gatt.requestConnectionPriority(connectionPriority(priority)));
 			report("link", device.getName() + " connected in " + (System.currentTimeMillis() - started) + " ms, MTU "
-					+ link.mtu + ", notifications, high priority");
+					+ link.mtu + ", notifications, " + priority + " priority");
 
 			try (LogAndStreamSession session = new LogAndStreamSession(link, events)) {
 				link.session = session;
@@ -279,7 +294,7 @@ public class LiveDeviceTest {
 					session.startDataRateTest(seconds * 1000);
 					waitUntil(seconds * 1000L + 15000, () -> events.rateResult != null || events.error != null);
 					assertNull(events.error, events.error);
-					report("result", events.rateResult.message);
+					report("result", events.rateResult.message + "; connection interval " + link.interval);
 					assertTrue(events.rateResult.message, events.rateResult.dataRate.complete);
 				} else {
 					session.startStreaming();
@@ -288,7 +303,7 @@ public class LiveDeviceTest {
 					session.stopStreaming();
 					waitUntil(10000, () -> session.getState() == LogAndStreamProtocol.State.READY);
 					assertNull(events.error, events.error);
-					report("result", streamSummary(session, events.samples, seconds));
+					report("result", streamSummary(session, events.samples, seconds) + "; connection interval " + link.interval);
 					assertTrue("no samples", !events.samples.isEmpty());
 				}
 			}
@@ -296,6 +311,19 @@ public class LiveDeviceTest {
 			link.session = null;
 			link.gatt.disconnect();
 			link.gatt.close();
+		}
+	}
+
+	private static int connectionPriority(String priority) {
+		switch (priority) {
+		case "high":
+			return BluetoothGatt.CONNECTION_PRIORITY_HIGH;
+		case "balanced":
+			return BluetoothGatt.CONNECTION_PRIORITY_BALANCED;
+		case "low_power":
+			return BluetoothGatt.CONNECTION_PRIORITY_LOW_POWER;
+		default:
+			throw new IllegalArgumentException("priority is high, balanced or low_power, not " + priority);
 		}
 	}
 
