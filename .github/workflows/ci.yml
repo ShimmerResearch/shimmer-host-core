@@ -178,12 +178,32 @@ jobs:
           target: google_apis
           script: cd bindings/android && ./gradlew :connectedDebugAndroidTest --console=plain
 
-  ios:
-    name: iOS (compile)
+  swift:
+    name: Swift (macOS, and traces on an iOS simulator)
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Install the pinned toolchain
-        run: rustup toolchain install && rustup target add aarch64-apple-ios
-      - name: Compile for iOS
-        run: cargo rustc --lib --release --target aarch64-apple-ios --crate-type staticlib
+      - name: Install the pinned toolchain and the Apple targets
+        run: |
+          rustup toolchain install
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
+      - name: Build the XCFramework (macOS, iOS, the iOS simulator)
+        run: bindings/swift/build-xcframework.sh
+      - name: Test on macOS (the traces, the protocol, the session)
+        working-directory: bindings/swift
+        run: swift test
+      - name: Test on an iOS simulator
+        working-directory: bindings/swift
+        # The newest iPhone simulator the runner has, whatever Xcode names its iPhones.
+        run: |
+          udid=$(xcrun simctl list devices available --json | python3 -c '
+          import json, sys
+          runtimes = json.load(sys.stdin)["devices"]
+          print(next(d["udid"] for r in sorted(runtimes, reverse=True) if "iOS" in r
+                     for d in runtimes[r] if d["name"].startswith("iPhone")))')
+          echo "simulator $udid"
+          xcodebuild test -scheme ShimmerLogAndStream -destination "id=$udid" -quiet
+      - uses: actions/upload-artifact@v7
+        with:
+          name: CShimmerLogAndStream.xcframework
+          path: bindings/swift/CShimmerLogAndStream.xcframework

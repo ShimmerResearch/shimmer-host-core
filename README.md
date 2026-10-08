@@ -44,6 +44,7 @@ is the reference: the core's tests require its results to the last bit (DEV-1134
 | `bindings/java/` | The Java binding (JNA), Java 8 bytecode, with the native libraries in its jar |
 | `bindings/python/` | The Python binding (ctypes), Python 3.9 on, a wheel per platform; a bleak example |
 | `bindings/android/` | The Java binding as an Android library (AAR), Android 7.0 on, with the library for each ABI; LogAndStream Capture, an example app (`capture/`) |
+| `bindings/swift/` | The Swift binding, a Swift package, macOS 11 and iOS 13 on, over the library as an XCFramework |
 | `tools/ble-device-test/` | The core over BLE on Windows, with the Java driver's transport (development tool) |
 
 ## Status
@@ -86,9 +87,9 @@ Bindings, each replaying all 28 traces identically:
 | Python (ctypes), also installed from its wheel alone; 3.13, and 3.9 | Windows, macOS, Linux |
 | WebAssembly, in Node (`conformance/run_traces.mjs`) | Linux |
 | Android: the Java binding in the AAR, on an emulator (`bindings/android`) | Linux (Android 14, x86_64) |
+| Swift, over the library as an XCFramework (`bindings/swift`) | macOS, and an iOS simulator |
 
-The iOS static library compiles. Locally, the AAR's traces also replay identically on an Android
-16 (x86_64) emulator on Windows.
+Locally, the AAR's traces also replay identically on an Android 16 (x86_64) emulator on Windows.
 
 Live on Windows, streaming 10 s at 51.2 Hz with none missing by device timestamp, both devices,
 through the Rust host (`tools/ble-device-test`, over the Java driver's `shimmerble` transport) and the Python
@@ -121,10 +122,10 @@ cargo build --release --target wasm32-unknown-unknown
 node conformance/run_traces.mjs
 
 cd bindings/android && ./gradlew assembleRelease   # the AAR; see bindings/android/README.md
-./gradlew connectedDebugAndroidTest                 # the traces, on an emulator or device
+./gradlew :connectedDebugAndroidTest                # the traces, on an emulator or device
 
-rustup target add aarch64-apple-ios
-cargo rustc --lib --release --target aarch64-apple-ios --crate-type staticlib
+bindings/swift/build-xcframework.sh   # on a Mac: the library for macOS, iOS and the iOS simulator
+cd bindings/swift && swift test       # the Swift binding; see bindings/swift/README.md
 ```
 
 When the core's behaviour changes on purpose, regenerate the traces with
@@ -134,7 +135,7 @@ When the core's behaviour changes on purpose, regenerate the traces with
 
 1. Android over a real device: the AAR behind ShimmerAndroidAPI's Bluetooth transport, beside its
    ShimmerBluetooth driver, as the desktop capture example does.
-2. More bindings on the same ABI: C# (P/Invoke), Swift; and publishing the packages (the jar, the
-   wheels, the AAR).
+2. Swift over a real device: CoreBluetooth, on a Mac and then an iPhone. Then C# (P/Invoke) on the
+   same ABI, and publishing the packages (the jar, the wheels, the AAR, the Swift package).
 3. Decode the remaining channels (wide-range accel, ADCs, GSR, ExG, pressure), each checked against
    an export from the Java driver (see `tests/data/README.md`); then configuration writes.

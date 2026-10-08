@@ -10,3 +10,9 @@ bin/
 
 # The Android SDK location, which Android builds write for this machine.
 local.properties
+
+# Swift: SwiftPM's and Xcode's package files, and the library the package links, which
+# bindings/swift/build-xcframework.sh builds.
+.build/
+.swiftpm/
+bindings/swift/CShimmerLogAndStream.xcframework/
