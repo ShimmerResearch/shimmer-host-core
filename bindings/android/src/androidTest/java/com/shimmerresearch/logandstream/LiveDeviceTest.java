@@ -1,0 +1,368 @@
+package com.shimmerresearch.logandstream;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assume.assumeTrue;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
+
+import org.junit.Test;
+
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothDevice;
+import android.bluetooth.BluetoothGatt;
+import android.bluetooth.BluetoothGattCallback;
+import android.bluetooth.BluetoothGattCharacteristic;
+import android.bluetooth.BluetoothGattDescriptor;
+import android.bluetooth.BluetoothGattService;
+import android.bluetooth.BluetoothManager;
+import android.bluetooth.BluetoothProfile;
+import android.bluetooth.le.BluetoothLeScanner;
+import android.bluetooth.le.ScanCallback;
+import android.bluetooth.le.ScanResult;
+import android.bluetooth.le.ScanSettings;
+import android.app.Activity;
+import android.app.Instrumentation;
+import android.content.Context;
+import android.content.Intent;
+import android.os.Bundle;
+import android.util.Log;
+import android.view.WindowManager;
+import android.widget.TextView;
+
+import androidx.test.platform.app.InstrumentationRegistry;
+
+/**
+ * The library against a real Shimmer3 or Shimmer3R, over Android's own Bluetooth: the Android
+ * counterpart of the Python binding's examples/stream_ble.py. It scans for the device by name,
+ * connects with an MTU of 517, subscribes to notifications (not indications) and asks for a high
+ * connection priority, then streams, or runs the firmware's data-rate test, through
+ * {@link LogAndStreamSession}.
+ * <p>
+ * Runs only when asked for, with the device's name, the bluetooth permissions granted (see
+ * README.md), and the device on and connected to nothing else:
+ *
+ * <pre>
+ * adb shell am instrument -w -r -e class com.shimmerresearch.logandstream.LiveDeviceTest \
+ *     -e device Shimmer3R-2F31 -e mode stream -e seconds 10 \
+ *     com.shimmerresearch.logandstream.test/androidx.test.runner.AndroidJUnitRunner
+ * </pre>
+ *
+ * mode is stream (the default) or rate. The figures come back as INSTRUMENTATION_STATUS lines.
+ * Meanwhile the test shows a screen ({@link Screen}), keeping the display on: with location allowed
+ * only while the app is in use, Android delivers scan results only to an app in the foreground.
+ */
+public class LiveDeviceTest {
+
+	/** What the test is doing, on the phone's screen, which it keeps on. */
+	public static class Screen extends Activity {
+		private TextView mText;
+
+		@Override
+		protected void onCreate(Bundle state) {
+			super.onCreate(state);
+			getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+			mText = new TextView(this);
+			mText.setPadding(48, 96, 48, 48);
+			mText.setTextSize(18);
+			mText.setText("shimmer-logandstream: live device test");
+			setContentView(mText);
+		}
+
+		void show(String line) {
+			runOnUiThread(() -> mText.append("\n\n" + line));
+		}
+	}
+
+	private static volatile Screen sScreen;
+
+	private static final String TAG = "LogAndStreamLive";
+	private static final UUID CCCD = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb");
+	private static final long STEP_TIMEOUT_MS = 20000;
+
+	/** The device's serial service over BLE, by its advertised name. */
+	private static final class Profile {
+		final UUID service;
+		final UUID write;
+		final UUID notify;
+
+		Profile(String service, String write, String notify) {
+			this.service = UUID.fromString(service);
+			this.write = UUID.fromString(write);
+			this.notify = UUID.fromString(notify);
+		}
+
+		static Profile of(String name) {
+			if (name.contains("Shimmer3R")) {
+				String ca102 = "65333333-a115-11e2-9e9a-0800200ca102";
+				return new Profile("65333333-a115-11e2-9e9a-0800200ca100", ca102, ca102);
+			}
+			// The Shimmer3's RN4678. Its data characteristic offers notifications and indications.
+			return new Profile("49535343-fe7d-4ae5-8fa9-9fafd205e455", "49535343-8841-43f4-a8d4-ecbe34729bb3",
+					"49535343-1e4d-4bd9-ba61-23c647249616");
+		}
+	}
+
+	/** One GATT link, its steps run one at a time; each callback's outcome lands in a queue. */
+	private static final class Link extends BluetoothGattCallback implements LogAndStreamSession.Transport {
+		final BlockingQueue<String> steps = new LinkedBlockingQueue<String>();
+		final Semaphore writeDone = new Semaphore(0);
+		volatile LogAndStreamSession session;
+		volatile int mtu = 23;
+		BluetoothGatt gatt;
+		BluetoothGattCharacteristic writeChar;
+
+		@Override
+		public void onConnectionStateChange(BluetoothGatt g, int status, int newState) {
+			if (newState == BluetoothProfile.STATE_CONNECTED) {
+				steps.add("connected");
+			} else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+				steps.add("disconnected " + status);
+				LogAndStreamSession s = session;
+				if (s != null) {
+					s.onLinkLost("disconnected, GATT status " + status);
+				}
+			}
+		}
+
+		@Override
+		public void onMtuChanged(BluetoothGatt g, int mtu, int status) {
+			this.mtu = mtu;
+			steps.add("mtu " + mtu);
+		}
+
+		@Override
+		public void onServicesDiscovered(BluetoothGatt g, int status) {
+			steps.add("services " + status);
+		}
+
+		@Override
+		public void onDescriptorWrite(BluetoothGatt g, BluetoothGattDescriptor d, int status) {
+			steps.add("subscribed " + status);
+		}
+
+		@Override
+		public void onCharacteristicWrite(BluetoothGatt g, BluetoothGattCharacteristic c, int status) {
+			writeDone.release();
+		}
+
+		@Override
+		@SuppressWarnings("deprecation") // the form Android 11 calls
+		public void onCharacteristicChanged(BluetoothGatt g, BluetoothGattCharacteristic c) {
+			LogAndStreamSession s = session;
+			if (s != null) {
+				s.onBytes(c.getValue());
+			}
+		}
+
+		/** On the session's protocol thread, one at a time: Android runs one GATT operation at once. */
+		@Override
+		@SuppressWarnings("deprecation")
+		public void write(byte[] bytes) throws Exception {
+			writeChar.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE);
+			writeChar.setValue(bytes);
+			if (!gatt.writeCharacteristic(writeChar)) {
+				throw new IllegalStateException("writeCharacteristic refused");
+			}
+			if (!writeDone.tryAcquire(2, TimeUnit.SECONDS)) {
+				throw new IllegalStateException("no write callback within 2 s");
+			}
+		}
+
+		String next(String what) throws InterruptedException {
+			String step = steps.poll(STEP_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+			assertNotNull("no " + what + " within " + STEP_TIMEOUT_MS + " ms", step);
+			return step;
+		}
+	}
+
+	/** What the session reported. */
+	private static final class Events implements LogAndStreamSession.Listener {
+		final List<double[]> samples = Collections.synchronizedList(new ArrayList<double[]>());
+		volatile String initialised;
+		volatile String error;
+		volatile Event rateResult;
+
+		@Override
+		public void onEvent(Event e) {
+			switch (e.type) {
+			case INITIALISED:
+				initialised = e.message;
+				break;
+			case SAMPLE:
+				samples.add(e.values);
+				break;
+			case ERROR:
+			case LINK_LOST:
+				error = e.type + ": " + e.message;
+				break;
+			case DATA_RATE_PROGRESS:
+				Log.i(TAG, "so far: " + e.dataRate);
+				break;
+			case DATA_RATE_RESULT:
+				rateResult = e;
+				break;
+			default:
+				break;
+			}
+		}
+	}
+
+	private final Bundle mArgs = InstrumentationRegistry.getArguments();
+
+	@Test
+	public void runsOnARealDevice() throws Exception {
+		String name = mArgs.getString("device");
+		assumeTrue("no device given (-e device <name>)", name != null);
+		String mode = mArgs.getString("mode", "stream");
+		int seconds = Integer.parseInt(mArgs.getString("seconds", "rate".equals(mode) ? "5" : "10"));
+
+		Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
+		Context context = instrumentation.getTargetContext();
+		sScreen = (Screen) instrumentation.startActivitySync(
+				new Intent(context, Screen.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+		try {
+			run(context, name, mode, seconds);
+		} finally {
+			sScreen.finish();
+			sScreen = null;
+		}
+	}
+
+	private void run(Context context, String name, String mode, int seconds) throws Exception {
+		BluetoothAdapter adapter = ((BluetoothManager) context.getSystemService(Context.BLUETOOTH_SERVICE)).getAdapter();
+		assumeTrue("Bluetooth is off", adapter != null && adapter.isEnabled());
+
+		report("scan", "looking for " + name + "*");
+		BluetoothDevice device = scan(adapter, name);
+		Link link = new Link();
+		Events events = new Events();
+		long started = System.currentTimeMillis();
+		link.gatt = device.connectGatt(context, false, link, BluetoothDevice.TRANSPORT_LE);
+		try {
+			assertEquals("connected", link.next("connection"));
+			link.gatt.requestMtu(517);
+			link.next("MTU");
+			assertTrue(link.gatt.discoverServices());
+			assertEquals("services 0", link.next("services"));
+			Profile profile = Profile.of(device.getName());
+			BluetoothGattService service = link.gatt.getService(profile.service);
+			assertNotNull("no serial service on " + device.getName(), service);
+			link.writeChar = service.getCharacteristic(profile.write);
+			BluetoothGattCharacteristic notifyChar = service.getCharacteristic(profile.notify);
+			assertTrue(link.gatt.setCharacteristicNotification(notifyChar, true));
+			BluetoothGattDescriptor cccd = notifyChar.getDescriptor(CCCD);
+			cccd.setValue(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE);
+			assertTrue(link.gatt.writeDescriptor(cccd));
+			assertEquals("subscribed 0", link.next("subscription"));
+			link.gatt.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH);
+			report("link", device.getName() + " connected in " + (System.currentTimeMillis() - started) + " ms, MTU "
+					+ link.mtu + ", notifications, high priority");
+
+			try (LogAndStreamSession session = new LogAndStreamSession(link, events)) {
+				link.session = session;
+				session.connect();
+				waitUntil(30000, () -> events.initialised != null || events.error != null);
+				assertNull(events.error, events.error);
+				report("device", events.initialised);
+				if ("rate".equals(mode)) {
+					session.startDataRateTest(seconds * 1000);
+					waitUntil(seconds * 1000L + 15000, () -> events.rateResult != null || events.error != null);
+					assertNull(events.error, events.error);
+					report("result", events.rateResult.message);
+					assertTrue(events.rateResult.message, events.rateResult.dataRate.complete);
+				} else {
+					session.startStreaming();
+					waitUntil(10000, () -> session.getState() == LogAndStreamProtocol.State.STREAMING);
+					Thread.sleep(seconds * 1000L);
+					session.stopStreaming();
+					waitUntil(10000, () -> session.getState() == LogAndStreamProtocol.State.READY);
+					assertNull(events.error, events.error);
+					report("result", streamSummary(session, events.samples, seconds));
+					assertTrue("no samples", !events.samples.isEmpty());
+				}
+			}
+		} finally {
+			link.session = null;
+			link.gatt.disconnect();
+			link.gatt.close();
+		}
+	}
+
+	private static BluetoothDevice scan(BluetoothAdapter adapter, String name) throws InterruptedException {
+		BlockingQueue<BluetoothDevice> found = new LinkedBlockingQueue<BluetoothDevice>();
+		ScanCallback callback = new ScanCallback() {
+			@Override
+			public void onScanResult(int type, ScanResult result) {
+				String n = result.getScanRecord() != null ? result.getScanRecord().getDeviceName() : null;
+				if (n == null) {
+					n = result.getDevice().getName();
+				}
+				if (n != null && n.startsWith(name)) {
+					found.add(result.getDevice());
+				}
+			}
+		};
+		BluetoothLeScanner scanner = adapter.getBluetoothLeScanner();
+		scanner.startScan(null, new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(),
+				callback);
+		try {
+			BluetoothDevice device = found.poll(STEP_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+			assertNotNull("no device named " + name + "* advertising within " + STEP_TIMEOUT_MS + " ms", device);
+			return device;
+		} finally {
+			scanner.stopScan(callback);
+		}
+	}
+
+	/** Samples, and those missing by the device's timestamps (each packet is 32768 / rate ticks). */
+	private static String streamSummary(LogAndStreamSession session, List<double[]> samples, int seconds) {
+		List<Channel> channels = session.getChannels();
+		int ts = -1;
+		for (int i = 0; i < channels.size(); i++) {
+			if (channels.get(i).name.equals("Timestamp") && channels.get(i).format == Channel.Format.RAW) {
+				ts = i;
+			}
+		}
+		long perPacket = Math.round(32768 / session.getSamplingRate());
+		long missing = 0;
+		synchronized (samples) {
+			for (int i = 1; i < samples.size() && ts >= 0; i++) {
+				long step = ((long) samples.get(i)[ts] - (long) samples.get(i - 1)[ts]) & 0xFFFFFF;
+				if (step > perPacket) {
+					missing += step / perPacket - 1;
+				}
+			}
+		}
+		return samples.size() + " samples in about " + seconds + " s at " + session.getSamplingRate() + " Hz; "
+				+ missing + " missing by device timestamp";
+	}
+
+	private static void report(String key, String value) {
+		Log.i(TAG, key + ": " + value);
+		Screen screen = sScreen;
+		if (screen != null) {
+			screen.show(key + ": " + value);
+		}
+		Bundle b = new Bundle();
+		b.putString(key, value);
+		InstrumentationRegistry.getInstrumentation().sendStatus(0, b);
+	}
+
+	private static void waitUntil(long timeoutMs, BooleanSupplier condition) throws InterruptedException {
+		long deadline = System.currentTimeMillis() + timeoutMs;
+		while (!condition.getAsBoolean() && System.currentTimeMillis() < deadline) {
+			Thread.sleep(20);
+		}
+	}
+}
