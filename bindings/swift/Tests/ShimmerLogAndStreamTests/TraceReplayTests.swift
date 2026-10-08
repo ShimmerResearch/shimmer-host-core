@@ -1,24 +1,35 @@
 import ShimmerLogAndStream
 import XCTest
 
-/// Every conformance trace (conformance/traces, see conformance/README.md) replayed through the
-/// Swift binding: each call made through `LogAndStreamProtocol`, and what it produced written back
-/// in the trace's form, must be the trace's lines exactly. Values are compared as their IEEE bits.
+/// Every conformance trace of the protocol (conformance/traces, see conformance/README.md) replayed
+/// through the Swift binding: each call made through `LogAndStreamProtocol`, and what it produced
+/// written back in the trace's form, must be the trace's lines exactly. Values are compared as their
+/// IEEE bits. The SD data file traces, which share the folder, are not the protocol's: this binding
+/// does not read SD data files yet.
 final class TraceReplayTests: XCTestCase {
 
+    /// The first line of an SD data file trace.
+    static let sdHeader = "shimmer-logandstream-sd-trace\t1"
+
     func testThereAreTraces() throws {
-        XCTAssertFalse(try Traces.files().isEmpty, "no traces in \(Traces.directory.path)")
+        let protocolTraces = try Traces.files().filter { try Traces.lines($0).first != Self.sdHeader }
+        XCTAssertFalse(protocolTraces.isEmpty, "no protocol traces in \(Traces.directory.path)")
     }
 
     func testEveryTraceReplaysIdentically() throws {
-        let files = try Traces.files()
+        var replayed = 0
         var failures: [String] = []
-        for file in files {
-            if let failure = try replay(file.lastPathComponent, try Traces.lines(file)) {
+        for file in try Traces.files() {
+            let lines = try Traces.lines(file)
+            if lines.first == Self.sdHeader {
+                continue
+            }
+            replayed += 1
+            if let failure = try replay(file.lastPathComponent, lines) {
                 failures.append(failure)
             }
         }
-        XCTAssertEqual(failures, [], "\(failures.count) of \(files.count) traces differ")
+        XCTAssertEqual(failures, [], "\(failures.count) of \(replayed) traces differ")
     }
 
     /// Replays one trace; nil if it reproduces exactly, else where it first differs.
