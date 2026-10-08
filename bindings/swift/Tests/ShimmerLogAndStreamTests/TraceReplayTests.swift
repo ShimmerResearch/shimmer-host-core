@@ -59,7 +59,8 @@ final class TraceReplayTests: XCTestCase {
             let expected = Array(lines[(i + 1)..<end])
             let actual = Traces.lines(out, p)
             if actual != expected {
-                let at = zip(expected, actual).firstIndex { $0 != $1 } ?? min(expected.count, actual.count)
+                let common = min(expected.count, actual.count)
+                let at = (0..<common).first { expected[$0] != actual[$0] } ?? common
                 let want = at < expected.count ? expected[at] : "(nothing)"
                 let got = at < actual.count ? actual[at] : "(nothing)"
                 return "\(name): the output of the call on line \(i + 1), at line \(i + 2 + at): expected \(want), got \(got)"
