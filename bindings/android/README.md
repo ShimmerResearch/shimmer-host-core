@@ -29,12 +29,30 @@ Google Play requires.
 With an emulator or a device connected (`adb devices`):
 
 ```
-./gradlew connectedDebugAndroidTest
+./gradlew :connectedDebugAndroidTest
 ```
 
 This replays every conformance trace (`../../conformance/traces`, packaged as the test app's
 assets) through the binding on the device, with the library built for its ABI, through the same
 replay as the desktop's `TraceReplayTest`.
+
+## LogAndStream Capture, the example app
+
+`capture/` is an app over this library: one Shimmer3 or Shimmer3R over Android's own Bluetooth,
+the way shimmer-capture-web does it in a browser. It scans, connects (MTU 517, notifications, the
+connection priority and PHY chosen on screen, which can change while connected), shows the device
+and the link (MTU, connection interval, PHY), streams with a live plot of a chosen channel and the
+samples missing by device timestamp, and runs the firmware's data-rate test. The library runs the
+protocol; the app's `GattLink` only moves bytes between `BluetoothGatt` and `LogAndStreamSession`.
+
+```
+./gradlew :capture:assembleDebug
+adb install -r capture/build/outputs/apk/debug/capture-debug.apk
+```
+
+CI builds the same APK on every push (the `logandstream-capture-apk` artifact). The app asks for
+the Bluetooth permissions itself before it first scans: location up to Android 11 (with location
+turned on), Nearby devices from Android 12.
 
 ## On a real Shimmer
 

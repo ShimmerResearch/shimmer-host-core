@@ -43,7 +43,7 @@ is the reference: the core's tests require its results to the last bit (DEV-1134
 | `conformance/` | The traces, their format, and the WebAssembly interpreter |
 | `bindings/java/` | The Java binding (JNA), Java 8 bytecode, with the native libraries in its jar |
 | `bindings/python/` | The Python binding (ctypes), Python 3.9 on, a wheel per platform; a bleak example |
-| `bindings/android/` | The Java binding as an Android library (AAR), Android 7.0 on, with the library for each ABI |
+| `bindings/android/` | The Java binding as an Android library (AAR), Android 7.0 on, with the library for each ABI; LogAndStream Capture, an example app (`capture/`) |
 | `tools/ble-device-test/` | The core over BLE on Windows, with the Java driver's transport (development tool) |
 
 ## Status

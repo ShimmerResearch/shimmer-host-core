@@ -4,6 +4,8 @@
 // local.properties) with the NDK version below, and cargo-ndk (`cargo install cargo-ndk`).
 plugins {
     id 'com.android.library' version '8.10.1'
+    // For the example app, capture/.
+    id 'com.android.application' version '8.10.1' apply false
 }
 
 group = 'com.shimmerresearch'
