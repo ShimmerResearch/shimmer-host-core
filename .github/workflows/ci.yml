@@ -140,7 +140,11 @@ jobs:
           rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
           cargo install cargo-ndk --locked
       - name: Install the NDK the build names
-        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;30.0.16248370" > /dev/null
+        # The runner's SDK licences are already accepted. No `yes |` in front: once sdkmanager
+        # exits, yes fails on the broken pipe, and pipefail fails the step.
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;30.0.16248370" > /dev/null
+          ls "$ANDROID_HOME/ndk"
       - name: Build the AAR (cargo-ndk builds the library for each ABI)
         working-directory: bindings/android
         run: ./gradlew assembleRelease --console=plain
