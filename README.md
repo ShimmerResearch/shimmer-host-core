@@ -62,8 +62,9 @@ high-g accel and second mag. Configuration is read, not written.
 **SD data files** (`SdDataFile`): the files the firmware logs to its SD card, read as Consensys
 imports them (the Java `ShimmerSDLog`), from the same firmware: the header configures the device,
 then each record decodes to the same channels as a streamed packet, with the SD clocks (real time
-from the RTC offset) in place of the Bluetooth-only channels. The host passes the bytes in, in any
-chunks. A file logged with SD sync (nodes synchronised while logging) is refused: SD sync is
+from the RTC offset) in place of the Bluetooth-only channels, and the gyro's on-the-fly offset
+calibration runs as it does when streaming. Each file starts at its first record's own counter
+time (DEV-1095). The host passes the bytes in, in any chunks. A file logged with SD sync (nodes synchronised while logging) is refused: SD sync is
 not supported, and Consensys imports those files.
 
 Checked against the Java driver, every value to the last bit:
@@ -75,9 +76,14 @@ Checked against the Java driver, every value to the last bit:
   or corrupted;
 - calibration the recordings never exercise: a crafted Shimmer3R calibration dump, and four
   Shimmer3 cases (each sensor generation at its defaults and with a dump);
-- three SD data files (a Shimmer3 GSR+, a Shimmer3R GSR+ with BMP390, a Shimmer3R ExG in test
-  signal mode): all 9,983 records, every channel of their Consensys exports. Six GSR samples are
-  checked against DEV-1070's open-circuit rule instead, which the exports predate.
+- a 13-minute Shimmer3R SD recording (every inertial sensor at a range other than its default,
+  GSR, PPG, BMP390): all 38,954 records, every channel raw and calibrated, against the database
+  ConsensysPRO v2.2.11 imported it into; through a timestamp wrap and the gyro's on-the-fly
+  calibration;
+- three short SD data files (a Shimmer3 GSR+, a Shimmer3R GSR+ with BMP390, a Shimmer3R ExG in
+  test signal mode): all 9,983 records, every channel of their Consensys exports. The exports
+  predate DEV-1070 and DEV-1095, so six GSR samples and the real-time clock are checked against
+  those rules as they are now.
 
 The wide-range accel, ADC, ExG, GSR and BMP390 decoders have so far been checked only through SD
 data files; a streamed recording with those sensors would check the Bluetooth configuration path

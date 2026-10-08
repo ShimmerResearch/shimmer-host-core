@@ -264,6 +264,7 @@ const DERIVED_SKIN_TEMP: u64 = 1 << 1;
 const DERIVED_PPG_12_13: u64 = 1 << 2;
 const DERIVED_PPG1_12_13: u64 = 1 << 3;
 const DERIVED_PPG2_1_14: u64 = 1 << 4;
+const DERIVED_GYRO_ON_THE_FLY_CAL: u64 = 1 << 29;
 
 /// How an ADC is calibrated.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -467,6 +468,29 @@ pub enum Source {
 pub const SD_SYNC_NOT_SUPPORTED: &str = "this SD data file was logged with SD sync (nodes \
     synchronised while logging), which this library does not support; import it with Consensys";
 
+/// SdTimestampAnchor.firstTsOffsetFromInitialTsTicks (DEV-1095): what to deduct from each record's
+/// unwrapped timestamp, with the header's initial timestamp added, so that the records land on
+/// their own counter time. The header holds the RTC when the file was created, not the first
+/// record's time, so the first record's full counter value is rebuilt from the header's high bits
+/// and the record's 24-bit timestamp: the header value moved by the signed, wrap-corrected distance
+/// between their low bits. A zero initial timestamp, or a distance over 10 s, keeps the earlier
+/// rule, which pins the first record to the header time.
+fn sd_file_anchor(initial_ticks: u64, first_raw_ticks: f64) -> f64 {
+    const MAX_LEAD_TICKS: i64 = 10 * 32768;
+    if initial_ticks == 0 {
+        return first_raw_ticks;
+    }
+    let max = TICKS_MAX_3_BYTE as i64;
+    let half = max / 2;
+    let low = (initial_ticks as i64).rem_euclid(max);
+    let lead = (first_raw_ticks as i64 - low + half).rem_euclid(max) - half;
+    if lead.abs() > MAX_LEAD_TICKS {
+        first_raw_ticks
+    } else {
+        first_raw_ticks - lead as f64
+    }
+}
+
 /// An SD data file's clocks, from its header (ShimmerSDLog.processSDLogHeader).
 #[derive(Debug, Default)]
 struct SdClock {
@@ -476,8 +500,8 @@ struct SdClock {
     /// Shimmer3R the field holds the initial timestamp's top three bytes instead, and adding it
     /// completes that timestamp, so the sum is right on both.
     rtc_difference_ticks: u64,
-    /// The first record's own timestamp, deducted so that the Timestamp channel starts at the
-    /// initial timestamp.
+    /// What each record's unwrapped timestamp, with the initial timestamp added, has deducted
+    /// from it: set by the first record (`sd_file_anchor`).
     first_ticks: Option<f64>,
     /// The TCXO (SDH_TRIAL_CONFIG1), which the real-time clock channel is scaled by.
     tcxo: bool,
@@ -628,7 +652,8 @@ pub struct DeviceModel {
     pub wr_accel_range: u8,
     /// The GSR range setting: 0-3, or 4 for auto-range.
     pub gsr_range: u8,
-    /// The derived sensors (Configuration.Shimmer3.DerivedSensorsBitMask), first three bytes.
+    /// The derived sensors (Configuration.Shimmer3.DerivedSensorsBitMask): bytes 0-3 from
+    /// InfoMem (31-33, 118), bytes 0-7 from an SD header (40-42, 217-221).
     pub derived_sensors: u64,
     /// The ADS1292R ExG chips' registers.
     pub exg_chips: [ExgChip; 2],
@@ -859,13 +884,10 @@ impl DeviceModel {
         self.config.len() >= CONFIG_BYTE_LENGTH && self.config[..6] != [0xFF; 6]
     }
 
-    /// Derived sensor bit 29 (GYRO_ON_THE_FLY_CAL): derived-sensors byte 3 (byte 118), bit 5. The
-    /// derived bytes count only if the first two are not 0xFF (parseEnabledDerivedSensorsForMaps).
+    /// Derived sensor bit 29 (GYRO_ON_THE_FLY_CAL), which the Java runs over Bluetooth and on SD
+    /// import alike.
     pub fn gyro_on_the_fly_enabled(&self) -> bool {
-        self.config_valid()
-            && self.config[31] != 0xFF
-            && self.config[32] != 0xFF
-            && self.config[118] & 0x20 != 0
+        self.derived_sensors & DERIVED_GYRO_ON_THE_FLY_CAL != 0
     }
 
     /// Experiment config byte 1 (byte 218), bit 4.
@@ -877,6 +899,7 @@ impl DeviceModel {
     /// depends on: the ranges, then each sensor's calibration at its current range.
     pub fn apply_config_bytes(&mut self, config: &[u8]) {
         self.config = config.to_vec();
+        self.derived_sensors = 0;
         if !self.config_valid() {
             return; // the Java falls back to its default configuration
         }
@@ -886,7 +909,10 @@ impl DeviceModel {
         self.gsr_range = (config[9] >> 1) & 0x07;
         self.exg_chips = [exg_chip(&config[10..20]), exg_chip(&config[20..30])];
         self.derived_sensors = if config[31] != 0xFF && config[32] != 0xFF {
-            config[31] as u64 | (config[32] as u64) << 8 | (config[33] as u64) << 16
+            config[31] as u64
+                | (config[32] as u64) << 8
+                | (config[33] as u64) << 16
+                | (config[118] as u64) << 24
         } else {
             0
         };
@@ -1176,7 +1202,18 @@ impl DeviceModel {
             self.gyro_range |= ((h[12] >> 2) & 0x01) << 2;
         }
         self.gsr_range = (h[11] >> 1) & 0x07;
+        // Derived bytes 3-7 from LogAndStream v0.7.1 on (isSupportedEightByteDerivedSensors).
         self.derived_sensors = h[40] as u64 | (h[41] as u64) << 8 | (h[42] as u64) << 16;
+        if self.firmware_at_least((0, 7, 1)) {
+            for (i, &b) in h[217..222].iter().enumerate() {
+                self.derived_sensors |= (b as u64) << (24 + 8 * i);
+            }
+        }
+        // The gyro's on-the-fly offset calibration starts afresh for each file.
+        self.gyro_on_the_fly = GyroOnTheFly::default();
+        if self.gyro_on_the_fly_enabled() {
+            self.gyro_on_the_fly.set_window(self.sampling_rate);
+        }
         self.exg_chips = [exg_chip(&h[56..66]), exg_chip(&h[66..76])];
         for (group, at) in [(ACCEL_WR, 76), (GYRO, 97), (MAG, 118), (ACCEL_LN, 139)] {
             let (sensor_id, range) = self.inertial_calibration(group);
@@ -1405,15 +1442,7 @@ impl DeviceModel {
         v.extend([plot, plot - first_plot]); // System_Timestamp_Plot, and zeroed
         debug_assert_eq!(v.len(), self.channels.len());
 
-        // ShimmerDevice.processData, which buildMsg ends with: the enabled algorithms.
-        if let (true, Some((cal, uncal))) = (self.gyro_on_the_fly_enabled(), gyro_values) {
-            let (sensor_id, range) = self.inertial_calibration(GYRO);
-            let mut otf = std::mem::take(&mut self.gyro_on_the_fly);
-            if let Some(calibration) = self.calibration_mut(sensor_id, range) {
-                otf.update(calibration, cal, uncal);
-            }
-            self.gyro_on_the_fly = otf;
-        }
+        self.run_algorithms(gyro_values);
         Sample {
             timestamp_ticks,
             pc_time_ms,
@@ -1431,7 +1460,11 @@ impl DeviceModel {
         let mut v = Vec::with_capacity(self.channels.len());
         v.extend([ticks, ticks]); // Clock 3_LSB
 
-        let first = *self.sd.first_ticks.get_or_insert(ticks);
+        let initial = self.sd.initial_ticks;
+        let first = *self
+            .sd
+            .first_ticks
+            .get_or_insert_with(|| sd_file_anchor(initial, ticks));
         let unwrapped = self.unwrap(ticks);
         if self.stream.rejected {
             return None;
@@ -1446,8 +1479,9 @@ impl DeviceModel {
             v.extend([rtc / clock * 1000.0, rtc]);
         }
 
-        self.decode_sensors(record, &mut v);
+        let gyro_values = self.decode_sensors(record, &mut v);
         debug_assert_eq!(v.len(), self.channels.len());
+        self.run_algorithms(gyro_values);
         Some(Sample {
             timestamp_ticks,
             pc_time_ms: 0,
@@ -1636,6 +1670,19 @@ impl DeviceModel {
         }
         self.decoding = d;
         gyro_values
+    }
+
+    /// ShimmerDevice.processData, which buildMsg ends with: the enabled algorithms. The gyro's
+    /// on-the-fly offset calibration takes effect from the next sample.
+    fn run_algorithms(&mut self, gyro_values: Option<([f64; 3], [f64; 3])>) {
+        if let (true, Some((cal, uncal))) = (self.gyro_on_the_fly_enabled(), gyro_values) {
+            let (sensor_id, range) = self.inertial_calibration(GYRO);
+            let mut otf = std::mem::take(&mut self.gyro_on_the_fly);
+            if let Some(calibration) = self.calibration_mut(sensor_id, range) {
+                otf.update(calibration, cal, uncal);
+            }
+            self.gyro_on_the_fly = otf;
+        }
     }
 
     fn unwrap(&mut self, ticks: f64) -> f64 {

@@ -12,7 +12,10 @@ the tests require this core to reproduce the driver's results exactly, to the la
 | `sd/shimmer3_gsr_ppg.bin` | An SD data file (`000`) from a Shimmer3 with a GSR+ board (SR48-4-2), LogAndStream v1.01.004, 51.2 Hz: wide-range accel, GSR and PPG; 88 s | Logged by the device Consensys names `Shimmer_3E36` |
 | `sd/shimmer3r_bmp390_gsr.bin` | The same from a Shimmer3R with a GSR+ board (SR48-8-1), LogAndStream v1.01.014: LIS2DW12 accel, GSR, PPG and BMP390 pressure; 57 s | Logged by `Shimmer_86F8` |
 | `sd/shimmer3r_exg_24bit.bin` | The same from a Shimmer3R with an ExG board (SR47-8-1), LogAndStream v1.01.015: LIS2DW12 accel and 24-bit ExG; 50 s | Logged by `Shimmer_9A3F` |
-| `sd/*.consensys.csv` | Each file as Consensys imports and exports it: the calibrated channels, tab-separated, every value at full double precision | Consensys, from Shimmer's own `ShimmerSDLog` |
+| `sd/*.consensys.csv` | For the three files above: each as Consensys imports and exports it, the calibrated channels, tab-separated, every value at full double precision | Consensys, from Shimmer's own `ShimmerSDLog` |
+| `sd/shimmer3r_imu_gsr_bmp390_13min.bin` | An SD data file (`000`) from a Shimmer3R with a GSR+ board (SR48-8-1), LogAndStream v1.01.018, 51.2 Hz, 761 s: low-noise accel at ±16 g, wide-range accel at ±8 g, gyro at range 5, mag, BMP390, PPG and auto-range GSR. One timestamp wrap (record 17467), no samples missing, the gyro's on-the-fly calibration on | Logged by `Shimmer_2F31` on 2026-10-08 |
+| `sd/shimmer3r_imu_gsr_bmp390_13min.consensys.csv` | What ConsensysPRO v2.2.11 stored when it imported that file, raw and calibrated: a sample of 1,702 of its 38,954 rows (the first 300, every 32nd, 50 either side of the wrap, the last 100), every value exact | `tools/consensys_db_reference.py`, from the Consensys database |
+| `sd/shimmer3r_imu_gsr_bmp390_13min.consensys.fnv` | An FNV-1a 64 hash of every 64 rows of the same, so that the tests check every value of every row | The same |
 | `java_shimmer3r_calibration_dump.txt` | A crafted Shimmer3R calibration dump (real offsets, uneven sensitivities, off-diagonal alignment, a duplicate, an all-0xFF and an unknown record) and the decoder's output for synthetic packets | `API_00030_PythonReferenceTest` (there `java_calibration_reference.txt`) |
 | `java_shimmer3_*.txt` | Four Shimmer3 cases the recordings never exercise: each sensor generation at its defaults and with a calibration dump, with temperature and pressure in the packet | `API_00031_Shimmer3DecodeReferenceTest` |
 
@@ -35,3 +38,16 @@ the amplifier's 0.5 V reference: an open circuit, now decoded as range 3 at its 
 range, where ranges 0-2 used to give a negative resistance floored to 8 kOhm (125 uS). Six samples
 are affected, four in `shimmer3_gsr_ppg` and two in `shimmer3r_bmp390_gsr`; the tests
 check those against the rule as it is now, and every other value against the exports.
+
+The three exports also predate DEV-1095 (2026-09-29). The header's initial timestamp is when the
+file was created, not when its first record was sampled, and the driver now places each file on
+its first record's own counter time; the exports pinned the first record to the header time. Their
+real-time clock is therefore the first record's lead earlier (-297, 1,733 and 1,679 ticks), which
+the tests allow for exactly.
+
+The 13-minute recording is checked against the database Consensys imports a file into
+(`Shimmer_Workspace/Database/<trial>/<trial>.db`) rather than an export: it holds the raw values as
+well as the calibrated ones, every one as the Java decoder produced it. The whole table is 21 MB as
+text, so `tools/consensys_db_reference.py` writes a sample of its rows and a hash of every block of
+rows; it takes the rows of one import, by its backup folder, since each import appends to the
+database.
