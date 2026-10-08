@@ -76,6 +76,8 @@ clean at high priority (none missing in 10 s), as is the Shimmer3R at every rate
 So it is the Shimmer3 at a high sustained rate over a short connection interval: a question for
 its firmware or its RN4678, not for the library.
 
-The Shimmer3R is six times slower on the 2M PHY than on 1M, which is the wrong way round: 2M halves
-the air time of each packet. So the test leaves the PHY alone unless asked; whether the Shimmer3R's
-radio or this phone's is the cause, a second phone would tell.
+On Windows the same Shimmer3R runs on the 2M PHY at a 7.5 ms interval (read from the live link
+through WinRT, the stack Chrome, bleak and btleplug all use there), where it measures 80-88 KiB/s.
+So the Shimmer3R handles 2M well; on this phone it is six times slower on 2M than on 1M, at the
+15 ms interval that is the shortest the phone gave at high priority. The test therefore leaves the
+PHY alone unless asked.
