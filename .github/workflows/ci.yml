@@ -68,6 +68,17 @@ jobs:
         with:
           name: python-wheel-${{ matrix.os }}
           path: bindings/python/dist/*.whl
+      - name: Python - LogAndStream Capture starts and draws, off-screen, with no device
+        working-directory: bindings/python
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo apt-get update -q
+            sudo apt-get install -yq libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3
+          fi
+          python -m pip install -e ".[capture]"
+          python examples/capture --self-test
       - name: Python - the oldest supported version (3.9)
         if: runner.os == 'Linux'
         uses: actions/setup-python@v7

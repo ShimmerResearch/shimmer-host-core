@@ -43,7 +43,7 @@ is the reference: the core's tests require its results to the last bit (DEV-1134
 | `tests/` | Against the Java driver's output (`tests/data/`), and writing the traces |
 | `conformance/` | The traces, their format, and the WebAssembly interpreter |
 | `bindings/java/` | The Java binding (JNA), Java 8 bytecode, with the native libraries in its jar |
-| `bindings/python/` | The Python binding (ctypes), Python 3.9 on, a wheel per platform; a bleak example |
+| `bindings/python/` | The Python binding (ctypes), Python 3.9 on, a wheel per platform; a bleak example, and LogAndStream Capture (BLE and Bluetooth Classic) |
 | `bindings/android/` | The Java binding as an Android library (AAR), Android 7.0 on, with the library for each ABI; LogAndStream Capture, an example app (`capture/`) |
 | `tools/ble-device-test/` | The core over BLE on Windows, with the Java driver's transport (development tool) |
 
@@ -143,6 +143,12 @@ still arriving 350 ms after the stop. Run it with `cargo run --release -- <name>
 (`examples/stream_ble.py <name> 5 --rate-test`): 85.3 and 5.30 KiB/s. The Shimmer3's difference is
 the subscription: bleak takes its data characteristic's notifications, while btleplug on Windows
 takes its indications, each acknowledged before the next can be sent.
+
+Over Bluetooth Classic (the serial port Windows makes for a paired device), with nothing changed: a
+Shimmer3R (ECG/EMG/Resp, LogAndStream v1.01.021) streamed 10 s with none missing, and ran the
+data-rate test at 55.6 KiB/s, against 15.6 KiB/s over BLE on the same unit. LogAndStream Capture
+(`bindings/python/examples/capture`) streams several devices at once over either: a Shimmer3R over
+BLE and another over Classic, 15 s at 51.2 Hz each, none missing, each CSV row for row as received.
 
 ## Build and test
 
