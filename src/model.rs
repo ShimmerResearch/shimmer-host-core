@@ -426,6 +426,9 @@ fn unwrap(
     (candidate, (candidate / max_ticks).floor(), false)
 }
 
+/// ShimmerBattStatusDetails.BATTERY_ERROR_VOLTAGE: above it, a reading is not a battery's.
+const BATTERY_ERROR_VOLTS: f64 = 4.5;
+
 /// ShimmerBattStatusDetails.calculateBattPercentage: a 4th-order fit, clamped to 0..100.
 fn battery_percentage(mut volts: f64) -> f64 {
     if volts > (4.167 + 0.2) {
@@ -1415,6 +1418,26 @@ impl DeviceModel {
 
     pub fn streaming_stopped(&mut self) {
         self.streaming = false;
+    }
+
+    /// GET_VBATT's reply, as the Java driver's new ShimmerBattStatusDetails reads it: the
+    /// battery's ADC counts to volts (SensorADC.calibrateU12AdcValueToMillivolts with a 3.0 V
+    /// reference, then the driver's divider of 1.988), then the charge fit. Above 4.5 V the reading
+    /// is not a battery's, and the percentage is unknown (-1). A packet that carries the battery
+    /// voltage updates the percentage again, so the latest of the two wins, as in the Java.
+    pub fn apply_battery_status(&mut self, adc: u16) {
+        let millivolts = (f64::from(adc) - 0.0) * ((3000.0 / 1.0) / 4095.0);
+        let volts = (millivolts * 1.988) / 1000.0;
+        self.battery_percentage = if volts <= BATTERY_ERROR_VOLTS {
+            battery_percentage(volts)
+        } else {
+            -1.0
+        };
+    }
+
+    /// The battery's charge in percent, as the Batt_Percentage channel reports it; -1 if unknown.
+    pub fn battery_percentage(&self) -> f64 {
+        self.battery_percentage
     }
 
     fn raw(&self, packet: &[u8], id: u8) -> Option<f64> {

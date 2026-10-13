@@ -4,12 +4,14 @@
 //! streaming half of the Java `LogAndStreamProtocol.receive`. Bytes may arrive in any chunks. A
 //! packet is `[0x00][packet_size bytes][checksum]`; with checksums on, a packet whose checksum
 //! does not match is skipped one byte at a time until the stream lines up again, and with them
-//! off, the byte after a packet must start the next one (0x00 or an ACK).
+//! off, the byte after a packet must start the next one (0x00 or an ACK). A command answered while
+//! the device streams arrives between packets as an in-stream reply,
+//! `[ACK][0x8A][opcode][payload][checksum]` (the firmware's INSTREAM_CMD_RESPONSE).
 //!
 //! `DataRateFramer` does the same for the data-rate test's packets (SET_DATA_RATE_TEST).
 
 use crate::crc::crc;
-use crate::protocol::DATA_RATE_TEST_RESPONSE;
+use crate::protocol::{DATA_RATE_TEST_RESPONSE, INSTREAM_CMD_RESPONSE, VBATT_RESPONSE};
 
 pub const DATA_PACKET: u8 = 0x00;
 pub const ACK: u8 = 0xFF;
@@ -22,6 +24,8 @@ pub enum Frame {
     Packet(Vec<u8>),
     /// The acknowledgement the caller said to expect, such as STOP_STREAMING's.
     Ack,
+    /// An in-stream reply: the nested response opcode, and its payload without the checksum.
+    InStream { opcode: u8, payload: Vec<u8> },
     /// Bytes dropped to resynchronise, reported before the frame that followed them.
     Dropped(usize),
 }
@@ -32,6 +36,17 @@ pub struct DataPacketFramer {
     rx: Vec<u8>,
     dropped: usize,
     ack_expected: bool,
+    /// In-stream replies asked for and not yet framed.
+    in_stream_expected: usize,
+}
+
+/// The payload length of each in-stream reply the framer recognises, by its nested opcode. A
+/// status push (0x71) is not among them: its length depends on the firmware.
+fn in_stream_payload_length(opcode: u8) -> Option<usize> {
+    match opcode {
+        VBATT_RESPONSE => Some(3), // [adc LSB][adc MSB][charger status]
+        _ => None,
+    }
 }
 
 impl DataPacketFramer {
@@ -43,12 +58,25 @@ impl DataPacketFramer {
             rx: Vec::new(),
             dropped: 0,
             ack_expected: false,
+            in_stream_expected: 0,
         }
     }
 
     /// The next ACK in the stream answers a command (START_ or STOP_STREAMING), not noise.
     pub fn expect_ack(&mut self) {
         self.ack_expected = true;
+    }
+
+    /// A command was sent whose reply comes in-stream. Until it arrives, an ACK that ends the bytes
+    /// so far may be the start of that reply rather than STOP_STREAMING's ACK, so it waits for
+    /// the byte after it.
+    pub fn expect_in_stream_reply(&mut self) {
+        self.in_stream_expected += 1;
+    }
+
+    /// The replies asked for are no longer awaited (they did not come in time).
+    pub fn stop_expecting_in_stream_replies(&mut self) {
+        self.in_stream_expected = 0;
     }
 
     /// Bytes received from the device, in the order they arrived.
@@ -87,6 +115,43 @@ impl DataPacketFramer {
                 self.report_dropped(&mut out);
                 out.push(Frame::Packet(payload));
                 at += 1 + size + self.crc_bytes;
+            } else if rest[0] == ACK && rest.len() >= 2 && rest[1] == INSTREAM_CMD_RESPONSE {
+                // With checksums on, STOP_STREAMING's ACK is [ACK][0xF4...], so 0x8A after an ACK
+                // is always an in-stream reply.
+                if rest.len() < 3 {
+                    break;
+                }
+                let Some(length) = in_stream_payload_length(rest[2]) else {
+                    // A reply of unknown length, such as a status push: noise to the framer.
+                    at += 1;
+                    self.dropped += 1;
+                    continue;
+                };
+                let framed = 3 + length;
+                if rest.len() < framed + self.crc_bytes {
+                    break;
+                }
+                if self.crc_bytes > 0 {
+                    let expected = crc(&rest[..framed]);
+                    if rest[framed] != expected[0]
+                        || (self.crc_bytes == 2 && rest[framed + 1] != expected[1])
+                    {
+                        at += 1;
+                        self.dropped += 1;
+                        continue;
+                    }
+                }
+                let frame = Frame::InStream {
+                    opcode: rest[2],
+                    payload: rest[3..framed].to_vec(),
+                };
+                self.in_stream_expected = self.in_stream_expected.saturating_sub(1);
+                self.report_dropped(&mut out);
+                out.push(frame);
+                at += framed + self.crc_bytes;
+            } else if rest[0] == ACK && rest.len() < 2 && self.in_stream_expected > 0 {
+                // Perhaps the start of the reply asked for: wait for the byte after it.
+                break;
             } else if rest[0] == ACK && self.ack_expected {
                 if rest.len() < 1 + self.crc_bytes {
                     break;
@@ -291,6 +356,104 @@ mod tests {
         assert_eq!(
             frames,
             vec![Frame::Packet(vec![0x11; 4]), Frame::Packet(vec![0x22; 4])]
+        );
+    }
+
+    fn battery_reply(with_crc: bool) -> Vec<u8> {
+        let mut r = vec![ACK, INSTREAM_CMD_RESPONSE, VBATT_RESPONSE, 0x30, 0x0B, 0x40];
+        if with_crc {
+            let c = crc(&r);
+            r.push(c[0]);
+        }
+        r
+    }
+
+    fn battery_frame() -> Frame {
+        Frame::InStream {
+            opcode: VBATT_RESPONSE,
+            payload: vec![0x30, 0x0B, 0x40],
+        }
+    }
+
+    #[test]
+    fn an_in_stream_reply_between_packets_is_framed_on_its_own() {
+        for with_crc in [true, false] {
+            let bytes: Vec<u8> = [
+                packet(4, 0x11, with_crc),
+                battery_reply(with_crc),
+                packet(4, 0x22, with_crc),
+                packet(4, 0x33, with_crc),
+            ]
+            .concat();
+            let mut f = DataPacketFramer::new(4, with_crc as usize);
+            f.expect_in_stream_reply();
+            let frames: Vec<Frame> = bytes.iter().flat_map(|b| f.push(&[*b])).collect();
+            // Without checksums, the last packet waits for the header after it.
+            let mut expected = vec![
+                Frame::Packet(vec![0x11; 4]),
+                battery_frame(),
+                Frame::Packet(vec![0x22; 4]),
+            ];
+            if with_crc {
+                expected.push(Frame::Packet(vec![0x33; 4]));
+            }
+            assert_eq!(frames, expected, "checksums {}", with_crc);
+        }
+    }
+
+    #[test]
+    fn with_a_bad_checksum_an_in_stream_reply_is_dropped() {
+        let mut reply = battery_reply(true);
+        reply[4] ^= 0x01;
+        let bytes: Vec<u8> = [packet(4, 0x11, true), reply, packet(4, 0x22, true)].concat();
+        let frames = DataPacketFramer::new(4, 1).push(&bytes);
+        assert_eq!(
+            frames,
+            vec![
+                Frame::Packet(vec![0x11; 4]),
+                Frame::Dropped(7),
+                Frame::Packet(vec![0x22; 4])
+            ]
+        );
+    }
+
+    #[test]
+    fn without_checksums_a_last_ack_waits_while_a_reply_is_expected() {
+        // STOP_STREAMING has been sent, and GET_VBATT's reply is still to come: a lone 0xFF at
+        // the end may start either.
+        let mut f = DataPacketFramer::new(4, 0);
+        f.expect_ack();
+        f.expect_in_stream_reply();
+        let frames = f.push(&[packet(4, 0x11, false), vec![ACK]].concat());
+        assert_eq!(frames, vec![Frame::Packet(vec![0x11; 4])]);
+        // It was the reply's, and the stop's ACK follows.
+        assert_eq!(f.push(&battery_reply(false)[1..]), vec![battery_frame()]);
+        assert_eq!(f.push(&[ACK]), vec![Frame::Ack]);
+    }
+
+    #[test]
+    fn a_reply_no_longer_expected_frees_a_last_ack() {
+        let mut f = DataPacketFramer::new(4, 0);
+        f.expect_ack();
+        f.expect_in_stream_reply();
+        assert_eq!(f.push(&[ACK]), vec![]);
+        f.stop_expecting_in_stream_replies();
+        assert_eq!(f.push(&[]), vec![Frame::Ack]);
+    }
+
+    #[test]
+    fn an_in_stream_reply_of_unknown_length_is_noise() {
+        // A status push, [ACK][0x8A][0x71][status...]: its length depends on the firmware.
+        let push = [ACK, INSTREAM_CMD_RESPONSE, 0x71, 0x25, 0x00];
+        let bytes: Vec<u8> = [packet(4, 0x11, true), push.to_vec(), packet(4, 0x22, true)].concat();
+        let frames = DataPacketFramer::new(4, 1).push(&bytes);
+        assert_eq!(
+            frames,
+            vec![
+                Frame::Packet(vec![0x11; 4]),
+                Frame::Dropped(5),
+                Frame::Packet(vec![0x22; 4])
+            ]
         );
     }
 

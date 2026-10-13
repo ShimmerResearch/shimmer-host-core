@@ -10,7 +10,7 @@ use std::collections::BinaryHeap;
 
 use common::*;
 use shimmer_logandstream::model::{Format, Sample};
-use shimmer_logandstream::protocol::{Event, Output, State};
+use shimmer_logandstream::protocol::{Event, Output, State, GET_VBATT_COMMAND};
 
 const START_MS: u64 = 1790960000000; // the Java replay's origin
 
@@ -28,10 +28,14 @@ impl Replay {
     /// Connects, starts streaming once ready, and runs until the recording is exhausted. With a
     /// name, the run is kept as a conformance trace.
     fn run(entries: Vec<Entry>, trace: Option<&str>) -> (Replay, Traced) {
+        Self::run_from(entries, trace, START_MS)
+    }
+
+    fn run_from(entries: Vec<Entry>, trace: Option<&str>, start_ms: u64) -> (Replay, Traced) {
         let mut p = trace.map_or_else(Traced::untraced, Traced::new);
         let mut r = Replay {
             responder: SessionResponder::new(entries),
-            now: START_MS,
+            now: start_ms,
             order: 0,
             pending: BinaryHeap::new(),
             events: Vec::new(),
@@ -50,6 +54,9 @@ impl Replay {
             }
             let next_delivery = r.pending.peek().map(|Reverse((t, _, _))| *t);
             match (next_delivery, p.next_deadline()) {
+                // The recording is used up. While streaming, a deadline remains (the next battery
+                // read), but it is past the end of the recording.
+                (None, _) if p.state() == State::Streaming => break,
                 (None, None) => break,
                 (Some(t), d) if d.is_none_or(|d| t <= d) => {
                     let Reverse((when, _, data)) = r.pending.pop().unwrap();
@@ -217,7 +224,9 @@ fn a_corrupted_packet_is_dropped_and_decoding_resumes() {
 /// itself runs exactly as the Java one. The columns themselves (names, formats, units, order) are
 /// the Java export's.
 fn check_values(session: &str, reference: &str) {
-    let (r, p) = Replay::run(load_session(session), None);
+    let entries = load_session(session);
+    let earlier = battery_round_trip(&entries);
+    let (r, p) = Replay::run_from(entries, None, START_MS - earlier);
     let java = java_reference(reference);
     assert_eq!(r.samples.len(), java.rows.len());
 
@@ -249,6 +258,18 @@ fn check_values(session: &str, reference: &str) {
             );
         }
     }
+}
+
+/// The Java reference was replayed through a handshake that did not read the battery, so it was
+/// READY sooner by GET_VBATT's round trip. Starting this replay that much earlier lines the PC
+/// clocks up again, to the millisecond.
+fn battery_round_trip(entries: &[Entry]) -> u64 {
+    let tx = entries
+        .iter()
+        .position(|e| e.tx && e.data == [GET_VBATT_COMMAND])
+        .expect("the recording reads the battery");
+    let reply = entries[tx + 1..].iter().find(|e| !e.tx).unwrap();
+    reply.time_ms - entries[tx].time_ms
 }
 
 #[test]

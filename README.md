@@ -43,7 +43,7 @@ is the reference: the core's tests require its results to the last bit (DEV-1134
 | `tests/` | Against the Java driver's output (`tests/data/`), and writing the traces |
 | `conformance/` | The traces, their format, and the WebAssembly interpreter |
 | `bindings/java/` | The Java binding (JNA), Java 8 bytecode, with the native libraries in its jar |
-| `bindings/python/` | The Python binding (ctypes), Python 3.9 on, a wheel per platform; a bleak example |
+| `bindings/python/` | The Python binding (ctypes), Python 3.9 on, a wheel per platform; a bleak example, and LogAndStream Capture (BLE and Bluetooth Classic) |
 | `bindings/android/` | The Java binding as an Android library (AAR), Android 7.0 on, with the library for each ABI; LogAndStream Capture, an example app (`capture/`) |
 | `tools/ble-device-test/` | The core over BLE on Windows, with the Java driver's transport (development tool) |
 
@@ -107,7 +107,15 @@ stop's ACK in a stream that the stop cuts mid-packet, are shimmer-web-sdk's
 `Shimmer3RClient.runDataRateTest`, which were worked out on the bench; the cases that decide them
 are traces.
 
-Bindings, each replaying all 35 traces identically (28 of the protocol, 7 of SD data files):
+**The battery**: as the Java driver does, the core reads it with GET_VBATT in the handshake and
+every minute after (the driver's TIMER_READ_BATT_STATUS_PERIOD), and Batt_Percentage reports it,
+converted as `ShimmerBattStatusDetails` converts it: checked against the Java on 20 ADC values, to
+the last bit. A Shimmer3R's packets often carry no battery voltage, so until now it reported none.
+The reply is always in-stream, `[ACK][0x8A][0x94][adc u16][charger status]`, so while streaming it
+is taken from among the data packets. Other in-stream replies, such as the status the firmware
+pushes when the device is docked, are still dropped as noise.
+
+Bindings, each replaying all 38 traces identically (31 of the protocol, 7 of SD data files):
 
 | Binding | Where it runs in CI |
 |---|---|
@@ -117,8 +125,9 @@ Bindings, each replaying all 35 traces identically (28 of the protocol, 7 of SD 
 | WebAssembly, in Node (`conformance/run_traces.mjs`) | Linux |
 | Android: the Java binding in the AAR, on an emulator (`bindings/android`) | Linux (Android 14, x86_64) |
 
-The iOS static library compiles. Locally, the AAR's 28 protocol traces also replay identically on an
-Android 16 (x86_64) emulator on Windows; the SD traces have run there only in CI.
+The iOS static library compiles. Locally, the AAR's protocol traces (the 28 there were before the
+battery reads) also replay identically on an Android 16 (x86_64) emulator on Windows; the SD traces
+have run there only in CI.
 
 Live on Windows, streaming 10 s at 51.2 Hz with none missing by device timestamp, both devices,
 through the Rust host (`tools/ble-device-test`, over the Java driver's `shimmerble` transport) and the Python
@@ -134,6 +143,12 @@ still arriving 350 ms after the stop. Run it with `cargo run --release -- <name>
 (`examples/stream_ble.py <name> 5 --rate-test`): 85.3 and 5.30 KiB/s. The Shimmer3's difference is
 the subscription: bleak takes its data characteristic's notifications, while btleplug on Windows
 takes its indications, each acknowledged before the next can be sent.
+
+Over Bluetooth Classic (the serial port Windows makes for a paired device), with nothing changed: a
+Shimmer3R (ECG/EMG/Resp, LogAndStream v1.01.021) streamed 10 s with none missing, and ran the
+data-rate test at 55.6 KiB/s, against 15.6 KiB/s over BLE on the same unit. LogAndStream Capture
+(`bindings/python/examples/capture`) streams several devices at once over either: a Shimmer3R over
+BLE and another over Classic, 15 s at 51.2 Hz each, none missing, each CSV row for row as received.
 
 ## Build and test
 

@@ -49,6 +49,35 @@ python examples/stream_ble.py Shimmer3R-2F31 10              # stream for 10 s
 python examples/stream_ble.py Shimmer3R-2F31 5 --rate-test   # the firmware's throughput test
 ```
 
+**LogAndStream Capture** (`examples/capture`) is a Shimmer Capture-style app over the same
+binding: several Shimmer3 and Shimmer3R devices at once, each over BLE (bleak) or Bluetooth Classic
+(the serial port the operating system makes for a paired device: a COM port on Windows,
+`/dev/cu.<name>` on macOS, `/dev/rfcomm<n>` on Linux once bound). The protocol is the same on both;
+only the transport differs.
+
+```
+pip install -e .[capture]
+python examples/capture
+```
+
+For testing a link, each device's row shows its configured and received rate, samples missing by
+gaps in the device's own timestamps, reception beside the protocol's own PRR, the arrival delay
+(which grows when a link falls behind), time since the last sample, the battery, link losses and
+errors, and the firmware's data-rate test; the Reception tab charts reception, received rate and
+delay each second. "Stream for" stops streaming after a set time, each device can log to its own
+CSV file, and "Copy summary" puts every device's figures and this machine's details on the
+clipboard.
+
+On Windows 11 it asks for a short BLE connection interval (Windows' throughput-optimized
+parameters, 7.5-15 ms), as the Java driver's native BLE library does for the Shimmer3; untick
+"Short BLE interval" to compare. On the interval Windows chose itself, a Shimmer3R's samples at
+51.2 Hz arrived up to 270 ms late; with the request, at most 31 ms.
+
+It has run against devices on Windows only. CI starts it on Windows, macOS and Linux with no
+device, off-screen (`python examples/capture --self-test`), so a start-up failure on any of them is
+caught. On macOS, allow the terminal under Privacy & Security > Bluetooth; on Linux, bind a paired
+device's port first (`sudo rfcomm bind 0 <address>`), as a user in the `dialout` group.
+
 ## Develop and test
 
 The package looks for the library in `SHIMMER_LOGANDSTREAM_LIBRARY` (the file or its

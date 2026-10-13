@@ -55,14 +55,17 @@ deadline	7808
 call	receive	2892	1790960001892	ff997980010000000000000003
 deadline	7808
 call	receive	3014	1790960002014	4403440344009c009c000000009c27000215000000000000000000000000000001a201a201a2009c009c000000009c27000315000000000000000000000000000000d100d100d1009c009c000000009c2a0000150000000000000000000000000000029b029b029b9c0000009c0000009cad
+write	95
+deadline	5014
+call	receive	3119	1790960002119	ff8a94300b408e
 write	01
-deadline	5014
-call	receive	3076	1790960002076	ff02800202050d080000000a01
-deadline	5014
-call	receive	3197	1790960002197	0708090a0b0c000102030c
-write	8f3719c1f05f350000
-deadline	5197
-call	receive	3286	1790960002286	fff4
+deadline	5119
+call	receive	3181	1790960002181	ff02800202050d080000000a01
+deadline	5119
+call	receive	3302	1790960002302	0708090a0b0c000102030c
+write	8fa726c1f05f350000
+deadline	5302
+call	receive	3391	1790960002391	fff4
 event	state	READY
 event	initialised	Shimmer3R GSR+ (SR48-8-1), LogAndStream v1.01.016, 51.2 Hz, packet size 23
 channel	CAL	Ticks	Clock 3_LSB
@@ -96,12 +99,12 @@ channel	CAL	ms	System_Timestamp
 channel	CAL	no_units	Event_Marker
 channel	CAL	ms	System_Timestamp_Plot
 channel	CAL	ms	System_Timestamp_Plot_Zeroed
-deadline	none
-call	ratetest	3286	1790960002286	5000
+deadline	63391
+call	ratetest	3391	1790960002391	5000
 write	a401
 event	state	TESTING
-deadline	5286
-call	receive	3326	1790960002326	fec5
+deadline	5391
+call	receive	3431	1790960002431	fec5
 event	rateresult	0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000	the device refused the data-rate test (NACK): it does not run while the device is streaming or logging
 event	state	READY
-deadline	none
+deadline	63391
