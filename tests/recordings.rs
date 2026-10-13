@@ -31,7 +31,7 @@ fn frame(notifications: &[Vec<u8>]) -> (Vec<u32>, usize) {
                     timestamps.push(p[0] as u32 | (p[1] as u32) << 8 | (p[2] as u32) << 16)
                 }
                 Frame::Dropped(d) => dropped += d,
-                Frame::Ack => {}
+                Frame::Ack | Frame::InStream { .. } => {}
             }
         }
     }

@@ -107,7 +107,15 @@ stop's ACK in a stream that the stop cuts mid-packet, are shimmer-web-sdk's
 `Shimmer3RClient.runDataRateTest`, which were worked out on the bench; the cases that decide them
 are traces.
 
-Bindings, each replaying all 35 traces identically (28 of the protocol, 7 of SD data files):
+**The battery**: as the Java driver does, the core reads it with GET_VBATT in the handshake and
+every minute after (the driver's TIMER_READ_BATT_STATUS_PERIOD), and Batt_Percentage reports it,
+converted as `ShimmerBattStatusDetails` converts it: checked against the Java on 20 ADC values, to
+the last bit. A Shimmer3R's packets often carry no battery voltage, so until now it reported none.
+The reply is always in-stream, `[ACK][0x8A][0x94][adc u16][charger status]`, so while streaming it
+is taken from among the data packets. Other in-stream replies, such as the status the firmware
+pushes when the device is docked, are still dropped as noise.
+
+Bindings, each replaying all 38 traces identically (31 of the protocol, 7 of SD data files):
 
 | Binding | Where it runs in CI |
 |---|---|
@@ -117,8 +125,9 @@ Bindings, each replaying all 35 traces identically (28 of the protocol, 7 of SD 
 | WebAssembly, in Node (`conformance/run_traces.mjs`) | Linux |
 | Android: the Java binding in the AAR, on an emulator (`bindings/android`) | Linux (Android 14, x86_64) |
 
-The iOS static library compiles. Locally, the AAR's 28 protocol traces also replay identically on an
-Android 16 (x86_64) emulator on Windows; the SD traces have run there only in CI.
+The iOS static library compiles. Locally, the AAR's protocol traces (the 28 there were before the
+battery reads) also replay identically on an Android 16 (x86_64) emulator on Windows; the SD traces
+have run there only in CI.
 
 Live on Windows, streaming 10 s at 51.2 Hz with none missing by device timestamp, both devices,
 through the Rust host (`tools/ble-device-test`, over the Java driver's `shimmerble` transport) and the Python

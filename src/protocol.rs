@@ -38,10 +38,15 @@ pub const FW_VERSION_RESPONSE: u8 = 0x2F;
 pub const GET_SHIMMER_VERSION_COMMAND_NEW: u8 = 0x3F;
 pub const DAUGHTER_CARD_ID_RESPONSE: u8 = 0x65;
 pub const GET_DAUGHTER_CARD_ID_COMMAND: u8 = 0x66;
+/// Wraps a reply the firmware may send while data packets flow: `[ACK][0x8A][opcode][payload]`.
+pub const INSTREAM_CMD_RESPONSE: u8 = 0x8A;
 pub const SET_CRC_COMMAND: u8 = 0x8B;
 pub const INFOMEM_RESPONSE: u8 = 0x8D;
 pub const GET_INFOMEM_COMMAND: u8 = 0x8E;
 pub const SET_RWC_COMMAND: u8 = 0x8F;
+/// `[adc LSB][adc MSB][charger status]`, always in-stream: `[ACK][0x8A][0x94][3 bytes]`.
+pub const VBATT_RESPONSE: u8 = 0x94;
+pub const GET_VBATT_COMMAND: u8 = 0x95;
 pub const RSP_CALIB_DUMP_COMMAND: u8 = 0x99;
 pub const GET_CALIB_DUMP_COMMAND: u8 = 0x9A;
 pub const SET_DATA_RATE_TEST: u8 = 0xA4;
@@ -62,6 +67,11 @@ pub const DATA_RATE_PROGRESS_MS: u64 = 250;
 /// that no test byte still on its way reaches the next command's reply.
 pub const DATA_RATE_QUIET_MS: u64 = 150;
 const MEM_CHUNK: usize = 128;
+/// How often the battery is read once the device is ready, streaming or not: the Java driver's
+/// TIMER_READ_BATT_STATUS_PERIOD.
+pub const BATTERY_READ_PERIOD_MS: u64 = 60_000;
+/// While another command holds the link, how long a due battery read waits before trying again.
+const BATTERY_RETRY_MS: u64 = 1000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum State {
@@ -179,6 +189,8 @@ enum Reply {
     PressureCoefficients,
     CalibDump,
     Inquiry,
+    /// GET_VBATT's: `[0x94][adc LSB][adc MSB][charger status]` inside INSTREAM_CMD_RESPONSE.
+    Battery,
 }
 
 #[derive(Debug, Clone)]
@@ -396,6 +408,11 @@ pub struct LogAndStreamProtocol {
     calib_dump_length: Option<usize>,
 
     test: Option<DataRateTest>,
+
+    /// When the battery is next read; from READY on.
+    next_battery_read_at: Option<u64>,
+    /// When a battery read was sent while streaming, until its in-stream reply arrives.
+    battery_asked_at: Option<u64>,
 }
 
 impl Default for LogAndStreamProtocol {
@@ -428,6 +445,8 @@ impl LogAndStreamProtocol {
             calib_dump: Vec::new(),
             calib_dump_length: None,
             test: None,
+            next_battery_read_at: None,
+            battery_asked_at: None,
         }
     }
 
@@ -451,7 +470,7 @@ impl LogAndStreamProtocol {
     }
 
     /// When the host should next call `tick`, on the monotonic clock, or None if nothing is
-    /// pending.
+    /// pending. Once the device is ready, the next battery read is always pending.
     pub fn next_deadline(&self) -> Option<u64> {
         if self.settling {
             return Some(self.quiet_at.min(self.settle_give_up_at));
@@ -459,7 +478,16 @@ impl LogAndStreamProtocol {
         if let Some(deadline) = self.test.as_ref().and_then(DataRateTest::deadline) {
             return Some(deadline);
         }
-        self.in_flight.as_ref().and(self.deadline)
+        let command = self.in_flight.as_ref().and(self.deadline);
+        let battery = match self.state {
+            State::Ready | State::Streaming => self.next_battery_read_at,
+            _ => None,
+        };
+        let battery_reply = self.battery_asked_at.map(|t| t + DEFAULT_TIMEOUT_MS);
+        [command, battery, battery_reply]
+            .into_iter()
+            .flatten()
+            .min()
     }
 
     // --- Calls from the host -------------------------------------------------------------------
@@ -497,6 +525,8 @@ impl LogAndStreamProtocol {
         }
         self.link_lost = true;
         self.settling = false;
+        self.next_battery_read_at = None;
+        self.battery_asked_at = None;
         self.in_flight = None;
         self.deadline = None;
         self.queue.clear();
@@ -645,6 +675,7 @@ impl LogAndStreamProtocol {
                 return self.failed(out, why);
             }
         }
+        self.read_battery_if_due(now, &mut out);
         out
     }
 
@@ -697,7 +728,7 @@ impl LogAndStreamProtocol {
             return;
         }
         let Some(cmd) = self.queue.pop_front() else {
-            self.on_queue_empty(out);
+            self.on_queue_empty(now, out);
             return;
         };
         let mut data = cmd.data.clone();
@@ -750,8 +781,9 @@ impl LogAndStreamProtocol {
         self.send_next(now, out);
     }
 
-    fn on_queue_empty(&mut self, out: &mut Output) {
+    fn on_queue_empty(&mut self, now: Time, out: &mut Output) {
         if self.state == State::Connecting {
+            self.next_battery_read_at = Some(now.monotonic_ms + BATTERY_READ_PERIOD_MS);
             self.set_state(State::Ready, out);
             let m = &self.model;
             out.events.push(Event::Initialised(format!(
@@ -776,6 +808,7 @@ impl LogAndStreamProtocol {
                 length_prefixed(1)
             }
             Reply::CalibDump => length_prefixed(3),
+            Reply::Battery => Some(4),
             Reply::Inquiry => {
                 let settings = self.model.inquiry_settings_length();
                 if self.rx.len() < start + settings {
@@ -877,6 +910,13 @@ impl LogAndStreamProtocol {
                     "{} unexpected byte(s) dropped",
                     n
                 ))),
+                Frame::InStream { opcode, payload } => {
+                    if opcode == VBATT_RESPONSE {
+                        self.battery_asked_at = None;
+                        self.model
+                            .apply_battery_status(u16::from_le_bytes([payload[0], payload[1]]));
+                    }
+                }
                 Frame::Ack => {
                     // STOP_STREAMING's: complete it, which hands the bytes after it back to rx.
                     self.complete(now, out);
@@ -1062,6 +1102,17 @@ impl LogAndStreamProtocol {
             }
             Reply::CalibDump => self.on_calib_dump(payload),
             Reply::Inquiry => self.model.apply_inquiry(payload),
+            Reply::Battery => {
+                if payload[0] == VBATT_RESPONSE {
+                    self.model
+                        .apply_battery_status(u16::from_le_bytes([payload[1], payload[2]]));
+                } else {
+                    out.events.push(Event::Discarded(format!(
+                        "GET_VBATT answered with in-stream response 0x{:02X}, not 0x{:02X}",
+                        payload[0], VBATT_RESPONSE
+                    )));
+                }
+            }
         }
     }
 
@@ -1099,6 +1150,7 @@ impl LogAndStreamProtocol {
         self.calib_dump.clear();
         self.calib_dump_length = None;
         self.queue.push_back(Self::calib_dump_read(0, MEM_CHUNK));
+        self.queue.push_back(Self::battery_read());
         self.queue.push_back(Command::reply(
             "INQUIRY",
             vec![INQUIRY_COMMAND],
@@ -1107,6 +1159,60 @@ impl LogAndStreamProtocol {
         ));
         self.queue
             .push_back(Command::ack("SET_RWC", vec![SET_RWC_COMMAND]));
+    }
+
+    /// GET_VBATT, which every supported firmware answers (Shimmer3 from LogAndStream v0.5.9). If
+    /// an answer does not come, carry on: the battery is only reported.
+    fn battery_read() -> Command {
+        let mut cmd = Command::reply(
+            "GET_VBATT",
+            vec![GET_VBATT_COMMAND],
+            INSTREAM_CMD_RESPONSE,
+            Reply::Battery,
+        );
+        cmd.optional = true;
+        cmd
+    }
+
+    /// Reads the battery every BATTERY_READ_PERIOD_MS once ready, as the Java driver's timer
+    /// does: as a command when the link is free, or, while streaming, by sending GET_VBATT and
+    /// taking its in-stream reply from among the data packets.
+    fn read_battery_if_due(&mut self, now: Time, out: &mut Output) {
+        if self
+            .battery_asked_at
+            .is_some_and(|asked| now.monotonic_ms >= asked + DEFAULT_TIMEOUT_MS)
+        {
+            // Its reply never came. Stop waiting for it, and let the framer frame what it held
+            // back meanwhile: an ACK at the end of the bytes, which may be STOP_STREAMING's.
+            self.battery_asked_at = None;
+            if let Some(framer) = self.framer.as_mut() {
+                framer.stop_expecting_in_stream_replies();
+                self.receive_streaming(now, out);
+            }
+        }
+        let Some(due) = self.next_battery_read_at else {
+            return;
+        };
+        if now.monotonic_ms < due {
+            return;
+        }
+        match self.state {
+            State::Ready if self.in_flight.is_none() && self.queue.is_empty() => {
+                self.next_battery_read_at = Some(now.monotonic_ms + BATTERY_READ_PERIOD_MS);
+                self.queue.push_back(Self::battery_read());
+                self.send_next(now, out);
+            }
+            State::Streaming if self.in_flight.is_none() => {
+                self.next_battery_read_at = Some(now.monotonic_ms + BATTERY_READ_PERIOD_MS);
+                if let Some(framer) = self.framer.as_mut() {
+                    framer.expect_in_stream_reply();
+                }
+                self.battery_asked_at = Some(now.monotonic_ms);
+                out.writes.push(vec![GET_VBATT_COMMAND]);
+            }
+            // Another command, the data-rate test or a change of state holds the link.
+            _ => self.next_battery_read_at = Some(now.monotonic_ms + BATTERY_RETRY_MS),
+        }
     }
 
     fn calib_dump_read(address: usize, size: usize) -> Command {
