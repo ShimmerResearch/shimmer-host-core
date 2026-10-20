@@ -1,0 +1,320 @@
+//! Configuration writes (DEV-1256): what a change makes of the configuration bytes (InfoMem), as
+//! the Java driver derives it.
+//!
+//! A change is edited into the bytes the device holds, as the handshake read them: only the fields
+//! it owns change, each as the driver sets it, and every other byte stays as the device has it.
+//! The driver itself regenerates the whole image from its model when it writes (configBytesGenerate),
+//! which also rewrites fields a change has nothing to do with: reserved bytes to 0, a board's
+//! absent ExG registers cleared, the derived channels rebuilt. The reference,
+//! tests/data/java_config_sampling_rate.txt, is checked on the fields each change owns.
+//!
+//! The firmware stores each sensor's own output rate independently of the sampling rate, and
+//! nothing in the protocol couples them: a sensor slower than the sampling rate repeats its
+//! readings, and one left powered down sends zeros, both in packets that pass every check. So a
+//! new sampling rate re-derives every sensor's rate, as setShimmerAndSensorsSamplingRate does
+//! (log-and-stream-common docs/SHIMMER3_CONFIGURATION_INFOMEM.md §10.6).
+
+use crate::model::{DeviceModel, Imu};
+
+/// The sampling clock: the rate is 32768 Hz over the stored divider.
+const SAMPLING_CLOCK_HZ: f64 = 32768.0;
+/// ShimmerObject.calcMaxSamplingRate, for a Shimmer3 or Shimmer3R.
+const MAX_SAMPLING_RATE_HZ: f64 = 2048.0;
+
+// Configuration bytes (log-and-stream-common docs/SHIMMER3_CONFIGURATION_INFOMEM.md §2).
+const SENSORS_0: usize = 3;
+const SENSORS_1: usize = 4;
+const SENSORS_2: usize = 5;
+/// Wide-range accel: rate in bits 7-4, range 3-2, low-power mode 1, high-resolution mode 0.
+const SETUP_0: usize = 6;
+/// The gyro's rate: the MPU9x50's divider, or the LSM6DSV's code (gyro and low-noise accel).
+const SETUP_1: usize = 7;
+/// Mag: range in bits 7-5, rate 4-2; gyro range 1-0.
+const SETUP_2: usize = 8;
+const EXG_CHIP_1_CONFIG1: usize = 10;
+const EXG_CHIP_2_CONFIG1: usize = 20;
+/// Shimmer3R: the ADXL371's rate in bits 7-6.
+const SETUP_4: usize = 130;
+/// Shimmer3R: the LIS3MDL's rate in bits 5-0.
+const SETUP_5: usize = 131;
+
+// Enable bits.
+const LN_ACCEL: (usize, u8) = (SENSORS_0, 0x80);
+const GYRO: (usize, u8) = (SENSORS_0, 0x40);
+const MAG: (usize, u8) = (SENSORS_0, 0x20);
+const WR_ACCEL: (usize, u8) = (SENSORS_1, 0x10);
+const ALT_ACCEL: (usize, u8) = (SENSORS_2, 0x40);
+const ALT_MAG: (usize, u8) = (SENSORS_2, 0x20);
+
+/// Java's Math.round: halves round up.
+fn java_round(x: f64) -> f64 {
+    (x + 0.5).floor()
+}
+
+/// The rate the driver sets when asked for `rate` (ShimmerDevice.correctSamplingRate): clamped to
+/// 1-2048 Hz, the clock divided by the next divider up if that is within 0.05 of exact, else by the
+/// one below, then rounded to two decimals. Below about 18 Hz that rounding moves the divider the
+/// driver writes (13.1072 Hz, divider 2500, becomes 13.11 Hz, divider 2499), as it does here.
+pub fn corrected_sampling_rate(rate: f64) -> f64 {
+    let rate = rate.clamp(1.0, MAX_SAMPLING_RATE_HZ);
+    let ticks = SAMPLING_CLOCK_HZ / rate;
+    let divider = if ticks.ceil() - ticks < 0.05 {
+        ticks.ceil()
+    } else {
+        ticks.floor()
+    };
+    java_round(SAMPLING_CLOCK_HZ / divider * 100.0) / 100.0
+}
+
+/// The divider the driver writes for a rate it set (ShimmerDevice.convertSamplingRateFreqToBytes).
+fn sampling_rate_divider(rate: f64) -> u16 {
+    java_round(SAMPLING_CLOCK_HZ / rate) as u16
+}
+
+fn set_bits(config: &mut [u8], index: usize, mask: u8, shift: u32, value: u8) {
+    config[index] = (config[index] & !(mask << shift)) | ((value & mask) << shift);
+}
+
+impl DeviceModel {
+    /// The configuration bytes with the sampling rate set as the driver's
+    /// writeShimmerAndSensorsSamplingRate sets it: the rate corrected (`corrected_sampling_rate`),
+    /// and every sensor's own rate re-derived from it. None until the configuration has been read.
+    pub fn config_with_sampling_rate(&self, rate: f64) -> Option<Vec<u8>> {
+        if self.config.len() < SETUP_5 + 1 || !self.is_supported_hardware() {
+            return None;
+        }
+        let rate = corrected_sampling_rate(rate);
+        let mut config = self.config.clone();
+        let [lsb, msb] = sampling_rate_divider(rate).to_le_bytes();
+        config[0] = lsb;
+        config[1] = msb;
+        let on = |(index, mask): (usize, u8)| self.config[index] & mask != 0;
+        match self.imu {
+            Imu::Shimmer3R => {
+                // LSM6DSV: one rate for the gyro and the low-noise accel.
+                let lp = self.config[SETUP_1] == 1;
+                config[SETUP_1] = match (on(GYRO) || on(LN_ACCEL), lp) {
+                    (false, _) => 0,
+                    (true, true) => 1,
+                    (true, false) => lsm6dsv_rate(rate),
+                };
+                // LIS2DW12.
+                let lp = self.config[SETUP_0] & 0x02 != 0;
+                let code = match (on(WR_ACCEL), lp) {
+                    (false, _) => 0,
+                    (true, true) => 1,
+                    (true, false) => lis2dw12_rate(rate),
+                };
+                set_bits(&mut config, SETUP_0, 0x0F, 4, code);
+                // LIS2MDL.
+                let lp = (self.config[SETUP_2] >> 2) & 0x07 == 0;
+                let code = if on(MAG) && !lp {
+                    lis2mdl_rate(rate)
+                } else {
+                    0
+                };
+                set_bits(&mut config, SETUP_2, 0x07, 2, code);
+                if self.has_high_g_accel() {
+                    let code = if on(ALT_ACCEL) { adxl371_rate(rate) } else { 0 };
+                    set_bits(&mut config, SETUP_4, 0x03, 6, code);
+                }
+                if self.has_alt_mag() {
+                    let lp = self.config[SETUP_5] & 0x3F == LIS3MDL_LOW_POWER;
+                    let code = match (on(ALT_MAG), lp) {
+                        (false, _) => 0,
+                        (true, true) => LIS3MDL_LOW_POWER,
+                        (true, false) => lis3mdl_rate(rate),
+                    };
+                    set_bits(&mut config, SETUP_5, 0x3F, 0, code);
+                }
+            }
+            Imu::Shimmer3 | Imu::Shimmer3NewImu => {
+                let older = self.imu == Imu::Shimmer3;
+                // LSM303: the driver takes both parts out of low-power mode, and the accel into
+                // high-resolution mode, whenever it sets the rate.
+                let code = match (on(WR_ACCEL), older) {
+                    (false, _) => 0,
+                    (true, true) => lsm303dlhc_accel_rate(rate),
+                    (true, false) => lsm303ah_accel_rate(rate),
+                };
+                set_bits(&mut config, SETUP_0, 0x0F, 4, code);
+                set_bits(&mut config, SETUP_0, 0x03, 0, 0x01);
+                let code = match (on(MAG), older) {
+                    (false, _) => 0,
+                    (true, true) => lsm303dlhc_mag_rate(rate),
+                    (true, false) => lsm303ah_mag_rate(rate),
+                };
+                set_bits(&mut config, SETUP_2, 0x07, 2, code);
+                config[SETUP_1] = if on(GYRO) { mpu9x50_rate(rate) } else { 0xFF };
+                if self.has_exg_board() {
+                    let code = exg_rate(rate);
+                    set_bits(&mut config, EXG_CHIP_1_CONFIG1, 0x07, 0, code);
+                    set_bits(&mut config, EXG_CHIP_2_CONFIG1, 0x07, 0, code);
+                }
+            }
+            Imu::Unknown => return None,
+        }
+        Some(config)
+    }
+}
+
+/// The first code whose rate is at least `rate`, from a ladder of (rate, code); else `top`.
+fn ladder(rate: f64, steps: &[(f64, u8)], top: u8) -> u8 {
+    steps
+        .iter()
+        .find(|(limit, _)| rate <= *limit)
+        .map_or(top, |&(_, code)| code)
+}
+
+/// The same with each limit exclusive.
+fn ladder_below(rate: f64, steps: &[(f64, u8)], top: u8) -> u8 {
+    steps
+        .iter()
+        .find(|(limit, _)| rate < *limit)
+        .map_or(top, |&(_, code)| code)
+}
+
+/// SensorLSM6DSV: its ODR code (1 is 1.875 Hz, which is also its low-power mode).
+fn lsm6dsv_rate(rate: f64) -> u8 {
+    ladder(
+        rate,
+        &[
+            (7.5, 2),
+            (30.0, 4),
+            (60.0, 5),
+            (120.0, 6),
+            (240.0, 7),
+            (480.0, 8),
+            (960.0, 9),
+            (1920.0, 10),
+            (3840.0, 11),
+        ],
+        12,
+    )
+}
+
+/// SensorLIS2DW12 (1 is 12.5 Hz in high-performance mode, 1.6 Hz in low power).
+fn lis2dw12_rate(rate: f64) -> u8 {
+    ladder(
+        rate,
+        &[
+            (12.5, 1),
+            (25.0, 3),
+            (50.0, 4),
+            (100.0, 5),
+            (200.0, 6),
+            (400.0, 7),
+            (800.0, 8),
+        ],
+        9,
+    )
+}
+
+/// SensorLIS2MDL: 10, 20, 50 or 100 Hz.
+fn lis2mdl_rate(rate: f64) -> u8 {
+    ladder(rate, &[(10.0, 0), (20.0, 1), (50.0, 2)], 3)
+}
+
+/// SensorADXL371: 320, 640, 1280 or 2560 Hz.
+fn adxl371_rate(rate: f64) -> u8 {
+    ladder(rate, &[(320.0, 0), (640.0, 1), (1280.0, 2)], 3)
+}
+
+/// SensorLIS3MDL's low-power rate, which its low-power mode also reads back from.
+const LIS3MDL_LOW_POWER: u8 = 0x08;
+
+/// SensorLIS3MDL: a mode and a rate in one code.
+fn lis3mdl_rate(rate: f64) -> u8 {
+    match rate {
+        r if r > 560.0 => 0x01,
+        r if r > 300.0 => 0x11,
+        r if r > 155.0 => 0x21,
+        r if r > 50.0 => 0x31,
+        r if r > 20.0 => 0x3E,
+        r if r > 10.0 => 0x3A,
+        _ => LIS3MDL_LOW_POWER,
+    }
+}
+
+/// SensorLSM303DLHC's accel.
+fn lsm303dlhc_accel_rate(rate: f64) -> u8 {
+    ladder(
+        rate,
+        &[
+            (1.0, 1),
+            (10.0, 2),
+            (25.0, 3),
+            (50.0, 4),
+            (100.0, 5),
+            (200.0, 6),
+            (400.0, 7),
+        ],
+        9,
+    )
+}
+
+/// SensorLSM303DLHC's mag.
+fn lsm303dlhc_mag_rate(rate: f64) -> u8 {
+    ladder(
+        rate,
+        &[
+            (0.75, 0),
+            (1.0, 1),
+            (3.0, 2),
+            (7.5, 3),
+            (15.0, 4),
+            (30.0, 5),
+            (75.0, 6),
+        ],
+        7,
+    )
+}
+
+/// SensorLSM303AH's accel.
+fn lsm303ah_accel_rate(rate: f64) -> u8 {
+    ladder_below(
+        rate,
+        &[
+            (12.5, 1),
+            (25.0, 2),
+            (50.0, 3),
+            (100.0, 4),
+            (200.0, 5),
+            (400.0, 6),
+            (800.0, 7),
+            (1600.0, 8),
+            (3200.0, 9),
+        ],
+        10,
+    )
+}
+
+/// SensorLSM303AH's mag.
+fn lsm303ah_mag_rate(rate: f64) -> u8 {
+    ladder_below(rate, &[(10.0, 0), (20.0, 1), (50.0, 2)], 3)
+}
+
+/// SensorMPU9X50: the gyro's sample-rate divider off its 8 kHz output (the driver's low-pass
+/// filter is off on LogAndStream), at most 255.
+fn mpu9x50_rate(rate: f64) -> u8 {
+    let rate = rate.clamp(4.0, 8000.0);
+    (8000.0 / rate - 1.0).floor().min(255.0) as u8
+}
+
+/// ShimmerObject.setExGRateFromFreq: the ADS1292R's data rate, which a Shimmer3 ties to the
+/// sampling rate (a Shimmer3R does not).
+fn exg_rate(rate: f64) -> u8 {
+    ladder(
+        rate,
+        &[
+            (125.0, 0),
+            (250.0, 1),
+            (500.0, 2),
+            (1000.0, 3),
+            (2000.0, 4),
+            (4000.0, 5),
+            (8000.0, 6),
+        ],
+        2,
+    )
+}
