@@ -22,6 +22,20 @@ fn with_crc(frame: &[u8]) -> Vec<u8> {
     v
 }
 
+/// A data packet of the recorded Shimmer3R's 23 bytes, with its checksum.
+fn packet(fill: u8) -> Vec<u8> {
+    let mut p = vec![0x00];
+    p.extend(std::iter::repeat_n(fill, 23));
+    with_crc(&p)
+}
+
+fn samples(out: &Output) -> usize {
+    out.events
+        .iter()
+        .filter(|e| matches!(e, Event::Sample(_)))
+        .count()
+}
+
 fn discarded(out: &Output) -> Vec<&str> {
     out.events
         .iter()
@@ -101,6 +115,29 @@ fn a_late_status_reply_is_not_taken_for_the_start_ack() {
 
     p.receive(&ACK, start + 60);
     assert_eq!(p.state(), State::Streaming);
+}
+
+#[test]
+fn a_late_status_reply_while_streaming_is_not_taken_for_a_packet() {
+    let mut p = Traced::new("status_read_late_reply_while_streaming");
+    let t0 = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
+    let asked = t0 + STATUS_READ_PERIOD_MS;
+    p.tick(asked);
+    p.tick(asked + DEFAULT_TIMEOUT_MS); // given up
+    let start = asked + DEFAULT_TIMEOUT_MS + 100;
+    p.start_streaming(start);
+    p.receive(&ACK, start + 20);
+    assert_eq!(p.state(), State::Streaming);
+
+    // A packet, then the status read's late reply with its ACK last in the chunk, then a packet.
+    let late = with_crc(&[0xFF, 0x8A, 0x71, 0x24, 0x00]);
+    let first = p.receive(&[packet(0x11), late[..1].to_vec()].concat(), start + 40);
+    let second = p.receive(&[late[1..].to_vec(), packet(0x22)].concat(), start + 50);
+
+    for out in [&first, &second] {
+        assert_eq!(samples(out), 1);
+        assert!(discarded(out).is_empty(), "{:?}", out.events);
+    }
 }
 
 #[test]

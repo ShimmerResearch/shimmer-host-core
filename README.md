@@ -112,8 +112,9 @@ every minute after (the driver's TIMER_READ_BATT_STATUS_PERIOD), and Batt_Percen
 converted as `ShimmerBattStatusDetails` converts it: checked against the Java on 20 ADC values, to
 the last bit. A Shimmer3R's packets often carry no battery voltage, so until now it reported none.
 The reply is always in-stream, `[ACK][0x8A][0x94][adc u16][charger status]`, so while streaming it
-is taken from among the data packets. Other in-stream replies, such as the status the firmware
-pushes when the device is docked, are still dropped as noise.
+is taken from among the data packets. So is a status frame (below), which the firmware also pushes
+unasked when its state changes (docked, the button, a low-battery stop); other in-stream replies
+are dropped as noise.
 
 **Keeping the link awake**: while READY, once the link has carried nothing for 5 s, the core sends
 GET_STATUS, as the Java driver reads the status every 5 s while not streaming (its
@@ -125,9 +126,12 @@ slow. The reply, `[ACK][0x8A][0x71][status]` (one status byte on a Shimmer3, two
 from LogAndStream v1.00.024), is taken in; the status itself (docked, sensing, logging) is not
 reported yet. An in-stream frame that the command awaiting its reply did not ask for, such as a
 late reply to a status or battery read already given up, or a status the firmware pushed, is
-dropped whole: its 0xFF is never taken for that command's ACK, as the firmware documents.
+dropped whole: its 0xFF is never taken for that command's ACK, as the firmware documents. While
+streaming, the framer knows a status frame's length too, so one pushed, or a late reply, is
+framed between packets rather than dropped byte by byte, where a Shimmer3R's second status byte,
+usually 0x00, could pass for a packet's header.
 
-Bindings, each replaying all 49 traces identically (42 of the protocol, 7 of SD data files):
+Bindings, each replaying all 50 traces identically (43 of the protocol, 7 of SD data files):
 
 | Binding | Where it runs in CI |
 |---|---|

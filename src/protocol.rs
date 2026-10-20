@@ -817,10 +817,10 @@ impl LogAndStreamProtocol {
         self.late_reply = done.sent_again.then(|| done.clone());
         if done.data[0] == START_STREAMING_COMMAND {
             self.model.streaming_started();
-            self.framer = Some(DataPacketFramer::new(
-                self.model.packet_size,
-                self.crc_bytes,
-            ));
+            self.framer = Some(
+                DataPacketFramer::new(self.model.packet_size, self.crc_bytes)
+                    .with_status_bytes(self.model.status_byte_count()),
+            );
             self.set_state(State::Streaming, out);
         } else if done.data[0] == SET_DATA_RATE_TEST {
             if let Some(test) = self.test.as_mut() {
@@ -1051,6 +1051,8 @@ impl LogAndStreamProtocol {
                     n
                 ))),
                 Frame::InStream { opcode, payload } => {
+                    // A status frame (pushed, or a late reply to GET_STATUS) is taken in whole;
+                    // the status itself is not reported yet.
                     if opcode == VBATT_RESPONSE {
                         self.battery_asked_at = None;
                         self.model
