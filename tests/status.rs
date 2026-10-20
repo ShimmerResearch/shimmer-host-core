@@ -79,6 +79,69 @@ fn an_unanswered_status_read_is_given_up_without_an_error() {
 }
 
 #[test]
+fn a_late_status_reply_is_not_taken_for_the_start_ack() {
+    let mut p = Traced::new("status_read_late_reply_before_the_start_ack");
+    let t0 = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
+    let asked = t0 + STATUS_READ_PERIOD_MS;
+    p.tick(asked);
+    p.tick(asked + DEFAULT_TIMEOUT_MS); // given up
+    let start = asked + DEFAULT_TIMEOUT_MS + 100;
+    assert_eq!(p.start_streaming(start).writes, vec![vec![0x07]]);
+
+    // The status read's reply, late, ahead of START_STREAMING's ACK, and cut after its own ACK:
+    // that 0xFF is not START_STREAMING's.
+    let late = with_crc(&[0xFF, 0x8A, 0x71, 0x24, 0x00]);
+    assert!(p.receive(&late[..1], start + 40).is_empty());
+    let out = p.receive(&late[1..], start + 50);
+    assert_eq!(
+        discarded(&out),
+        vec!["in-stream response 0x71 dropped while START_STREAMING's reply was awaited"]
+    );
+    assert_eq!(p.state(), State::Starting);
+
+    p.receive(&ACK, start + 60);
+    assert_eq!(p.state(), State::Streaming);
+}
+
+#[test]
+fn a_late_battery_reply_is_not_taken_for_the_status_reply() {
+    let mut p = Traced::new("status_read_late_battery_reply_first");
+    let t0 = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
+    let asked = t0 + STATUS_READ_PERIOD_MS;
+    p.tick(asked);
+    let battery = with_crc(&[0xFF, 0x8A, 0x94, 0x8C, 0x0A, 0xC0]);
+    let status = with_crc(&[0xFF, 0x8A, 0x71, 0x24, 0x00]);
+
+    let out = p.receive(&[battery, status].concat(), asked + 30);
+
+    assert_eq!(
+        discarded(&out),
+        vec!["in-stream response 0x94 dropped while GET_STATUS's reply was awaited"]
+    );
+    assert_eq!(
+        p.next_deadline(),
+        Some(asked + 30 + STATUS_READ_PERIOD_MS),
+        "the status reply taken"
+    );
+}
+
+#[test]
+fn the_status_read_waits_5_s_from_the_data_rate_tests_stop() {
+    // An unanswered start, then the stop, which goes out at once rather than as a command, and no
+    // answer to that either: READY again 2 s later, and kept awake from the stop.
+    let mut p = Traced::new("status_read_after_an_unanswered_data_rate_test");
+    let t0 = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
+    p.start_data_rate_test(1000, t0);
+    let stopped = t0 + DEFAULT_TIMEOUT_MS;
+    assert_eq!(p.tick(stopped).writes, vec![vec![0xA4, 0x00]]);
+
+    p.tick(stopped + DEFAULT_TIMEOUT_MS);
+
+    assert_eq!(p.state(), State::Ready);
+    assert_eq!(p.next_deadline(), Some(stopped + STATUS_READ_PERIOD_MS));
+}
+
+#[test]
 fn the_status_is_not_read_while_streaming() {
     let mut p = Traced::new("status_read_not_while_streaming");
     let t0 = handshake(&mut p, SHIMMER3R_SESSION, START_MS);

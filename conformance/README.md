@@ -21,7 +21,7 @@ against the Java driver's own output (see `tests/data/README.md`). They are rege
 | `shimmer3r_session_corrupted_packet` | The same Shimmer3R session with one byte of the stream corrupted: one packet dropped and reported, decoding resumes |
 | `data_rate_test*` | The data-rate test after the recorded Shimmer3R handshake (`tests/data_rate.rs`): a whole run and hand-back, a refusal, a stop's ACK that looks like test data, a lost link, a device that does not stop, an unanswered start, and misuse |
 | `battery_read_*` | The battery read after the recorded Shimmer3R handshake (`tests/battery.rs`): a minute in READY, while streaming, and a reply that never comes |
-| `status_read_*` | Keeping a READY link awake with GET_STATUS (`tests/status.rs`): every 5 s of quiet, a Shimmer3's one status byte, an unanswered read, none while streaming |
+| `status_read_*` | Keeping a READY link awake with GET_STATUS (`tests/status.rs`): every 5 s of quiet, a Shimmer3's one status byte, an unanswered read, none while streaming, 5 s from a data-rate test's stop; and late in-stream replies dropped rather than taken for another command's ACK or reply |
 | the others | One each per protocol test: settling, a device left streaming, timeouts, the first command sent again, with a late reply to it or a late ACK before it, unsupported hardware and firmware, the BMP581 rule, a lost link, misuse |
 | `sd_shimmer3r_imu_gsr_bmp390`, `sd_shimmer3_imu_gsr_bmp280`, `sd_shimmer3r_exg_24bit` | SD data files: the header and first 200 records of three recordings, 4 KiB at a time; every sample's values (up to 42) |
 | `sd_a_record_never_stamped_and_bytes_left_over` | A record dropped, and bytes at the end that are not a record |

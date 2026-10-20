@@ -704,6 +704,7 @@ impl LogAndStreamProtocol {
                 self.deadline = None;
                 test.fail(why, Some(now.monotonic_ms));
                 test.stop(now.monotonic_ms);
+                self.last_traffic_at = now.monotonic_ms;
                 out.writes.push(vec![SET_DATA_RATE_TEST, 0]);
             } else if optional {
                 out.events
@@ -726,6 +727,7 @@ impl LogAndStreamProtocol {
         self.quiet_at = now.monotonic_ms + SETTLE_MS;
         if !self.stop_sent {
             self.stop_sent = true;
+            self.last_traffic_at = now.monotonic_ms;
             out.writes.push(vec![STOP_STREAMING_COMMAND]);
         }
     }
@@ -905,6 +907,13 @@ impl LogAndStreamProtocol {
             if self.rx[0] == NACK_COMMAND_PROCESSED {
                 return self.data_rate_test_refused(now, out);
             }
+            if self.rx.get(1) == Some(&INSTREAM_CMD_RESPONSE) {
+                match self.foreign_in_stream(&cmd, 1) {
+                    Some(true) => return self.drop_in_stream_frame(&cmd.name, out),
+                    Some(false) => {}
+                    None => return false,
+                }
+            }
             if cmd.response_code.is_none() {
                 // ACK only: the ACK and its checksum.
                 if self.rx.len() < 1 + self.crc_bytes {
@@ -923,6 +932,13 @@ impl LogAndStreamProtocol {
         }
         if self.rx.is_empty() {
             return false;
+        }
+        if self.rx[0] == INSTREAM_CMD_RESPONSE {
+            match self.foreign_in_stream(&cmd, 0) {
+                Some(true) => return self.drop_in_stream_frame(&cmd.name, out),
+                Some(false) => {}
+                None => return false,
+            }
         }
         let code = cmd.response_code.unwrap();
         if self.rx[0] != code {
@@ -975,6 +991,45 @@ impl LogAndStreamProtocol {
         out.events.push(Event::Discarded(format!(
             "a second reply to {}, which was sent again; dropped",
             late.name
+        )));
+        true
+    }
+
+    /// Whether the in-stream frame whose 0x8A is at `at` in `rx` is not the reply `cmd` awaits:
+    /// a status the firmware pushed, or a late reply to a battery or status read given up.
+    /// None until its opcode has arrived.
+    fn foreign_in_stream(&self, cmd: &Command, at: usize) -> Option<bool> {
+        let expected = match cmd.reply {
+            Reply::Battery => VBATT_RESPONSE,
+            Reply::Status => STATUS_RESPONSE,
+            _ => return Some(true),
+        };
+        self.rx.get(at + 1).map(|&opcode| opcode != expected)
+    }
+
+    /// Drops an in-stream frame, `[ACK][0x8A][opcode][payload][checksum]`, that is not the reply
+    /// awaited: its ACK is never a command's (as the firmware documents), so it goes whole, from
+    /// the ACK at the start of `rx`, or from the 0x8A once `ack_seen`. A response whose length
+    /// is not known goes up to its opcode, and the rest as stray bytes.
+    fn drop_in_stream_frame(&mut self, awaiting: &str, out: &mut Output) -> bool {
+        let at = usize::from(!self.ack_seen);
+        let Some(&opcode) = self.rx.get(at + 1) else {
+            return false;
+        };
+        let payload = match opcode {
+            VBATT_RESPONSE => Some(3),
+            STATUS_RESPONSE => Some(self.model.status_byte_count()),
+            _ => None,
+        };
+        let length = at + 2 + payload.map_or(0, |n| n + self.crc_bytes);
+        if self.rx.len() < length {
+            return false;
+        }
+        self.rx.drain(..length);
+        self.ack_seen = false;
+        out.events.push(Event::Discarded(format!(
+            "in-stream response 0x{:02X} dropped while {}'s reply was awaited",
+            opcode, awaiting
         )));
         true
     }
@@ -1057,6 +1112,7 @@ impl LogAndStreamProtocol {
                 test.measure_until(t);
                 if t >= test.started_at + test.duration_ms {
                     test.stop(t);
+                    self.last_traffic_at = t;
                     out.writes.push(vec![SET_DATA_RATE_TEST, 0]);
                 } else if t >= test.next_progress_at {
                     // A late tick skips the reports it missed.
@@ -1187,24 +1243,11 @@ impl LogAndStreamProtocol {
             }
             Reply::CalibDump => self.on_calib_dump(payload),
             Reply::Inquiry => self.model.apply_inquiry(payload),
-            Reply::Battery => {
-                if payload[0] == VBATT_RESPONSE {
-                    self.model
-                        .apply_battery_status(u16::from_le_bytes([payload[1], payload[2]]));
-                } else {
-                    out.events.push(Event::Discarded(format!(
-                        "GET_VBATT answered with in-stream response 0x{:02X}, not 0x{:02X}",
-                        payload[0], VBATT_RESPONSE
-                    )));
-                }
-            }
+            // In-stream replies: their opcode was checked on arrival (foreign_in_stream).
+            Reply::Battery => self
+                .model
+                .apply_battery_status(u16::from_le_bytes([payload[1], payload[2]])),
             // The status itself (docked, sensing, logging) is not reported yet.
-            Reply::Status if payload[0] != STATUS_RESPONSE => {
-                out.events.push(Event::Discarded(format!(
-                    "GET_STATUS answered with in-stream response 0x{:02X}, not 0x{:02X}",
-                    payload[0], STATUS_RESPONSE
-                )));
-            }
             Reply::Status => {}
         }
     }
@@ -1301,6 +1344,7 @@ impl LogAndStreamProtocol {
                     framer.expect_in_stream_reply();
                 }
                 self.battery_asked_at = Some(now.monotonic_ms);
+                self.last_traffic_at = now.monotonic_ms;
                 out.writes.push(vec![GET_VBATT_COMMAND]);
             }
             // Another command, the data-rate test or a change of state holds the link.
