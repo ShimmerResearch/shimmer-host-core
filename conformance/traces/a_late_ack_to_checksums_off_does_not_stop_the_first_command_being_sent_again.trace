@@ -1,0 +1,24 @@
+shimmer-logandstream-trace	1
+call	connect	1000	1790960000000
+event	state	CONNECTING
+deadline	1300
+call	receive	1010	1790960000010	00123456ff0078
+write	20
+deadline	1310
+call	tick	1310	1790960000310
+write	8b00
+event	discarded	the device was already streaming; stopped it and dropped 7 byte(s)
+deadline	3310
+call	tick	3310	1790960002310
+write	3f
+event	discarded	no ACK to SET_CRC_OFF within 2000 ms; carrying on
+deadline	5310
+call	receive	3320	1790960002320	ff
+deadline	5310
+call	tick	5310	1790960004310
+write	3f
+event	discarded	no response to GET_SHIMMER_VERSION within 2000 ms; asking again
+deadline	7310
+call	receive	5320	1790960004320	ff250a
+write	2e
+deadline	7320
