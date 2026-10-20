@@ -38,6 +38,9 @@ pub const FW_VERSION_RESPONSE: u8 = 0x2F;
 pub const GET_SHIMMER_VERSION_COMMAND_NEW: u8 = 0x3F;
 pub const DAUGHTER_CARD_ID_RESPONSE: u8 = 0x65;
 pub const GET_DAUGHTER_CARD_ID_COMMAND: u8 = 0x66;
+/// The status bytes, always in-stream: `[ACK][0x8A][0x71][1 or 2 bytes]`.
+pub const STATUS_RESPONSE: u8 = 0x71;
+pub const GET_STATUS_COMMAND: u8 = 0x72;
 /// Wraps a reply the firmware may send while data packets flow: `[ACK][0x8A][opcode][payload]`.
 pub const INSTREAM_CMD_RESPONSE: u8 = 0x8A;
 pub const SET_CRC_COMMAND: u8 = 0x8B;
@@ -72,6 +75,11 @@ const MEM_CHUNK: usize = 128;
 pub const BATTERY_READ_PERIOD_MS: u64 = 60_000;
 /// While another command holds the link, how long a due battery read waits before trying again.
 const BATTERY_RETRY_MS: u64 = 1000;
+/// How long a READY link may carry nothing before GET_STATUS is sent to keep it awake: the Java
+/// driver's TIMER_READ_STATUS_PERIOD, at which it reads the status while not streaming. A
+/// Bluetooth Classic link left quiet for 10-20 s answers its next command only after about 1.8 s
+/// (Windows, a Shimmer3 and a Shimmer3R alike), close to DEFAULT_TIMEOUT_MS; BLE does not slow.
+pub const STATUS_READ_PERIOD_MS: u64 = 5000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum State {
@@ -191,6 +199,8 @@ enum Reply {
     Inquiry,
     /// GET_VBATT's: `[0x94][adc LSB][adc MSB][charger status]` inside INSTREAM_CMD_RESPONSE.
     Battery,
+    /// GET_STATUS's: `[0x71][status bytes]` inside INSTREAM_CMD_RESPONSE.
+    Status,
 }
 
 #[derive(Debug, Clone)]
@@ -429,6 +439,8 @@ pub struct LogAndStreamProtocol {
     next_battery_read_at: Option<u64>,
     /// When a battery read was sent while streaming, until its in-stream reply arrives.
     battery_asked_at: Option<u64>,
+    /// When the link last carried anything, either way: a READY link is kept awake from it.
+    last_traffic_at: u64,
 }
 
 impl Default for LogAndStreamProtocol {
@@ -464,6 +476,7 @@ impl LogAndStreamProtocol {
             test: None,
             next_battery_read_at: None,
             battery_asked_at: None,
+            last_traffic_at: 0,
         }
     }
 
@@ -487,7 +500,8 @@ impl LogAndStreamProtocol {
     }
 
     /// When the host should next call `tick`, on the monotonic clock, or None if nothing is
-    /// pending. Once the device is ready, the next battery read is always pending.
+    /// pending. Once the device is ready, the next battery read is always pending, and while it
+    /// is READY with the link free, the next status read.
     pub fn next_deadline(&self) -> Option<u64> {
         if self.settling {
             return Some(self.quiet_at.min(self.settle_give_up_at));
@@ -501,7 +515,9 @@ impl LogAndStreamProtocol {
             _ => None,
         };
         let battery_reply = self.battery_asked_at.map(|t| t + DEFAULT_TIMEOUT_MS);
-        [command, battery, battery_reply]
+        let status = (self.state == State::Ready && self.in_flight.is_none())
+            .then_some(self.last_traffic_at + STATUS_READ_PERIOD_MS);
+        [command, battery, battery_reply, status]
             .into_iter()
             .flatten()
             .min()
@@ -623,6 +639,9 @@ impl LogAndStreamProtocol {
         if matches!(self.state, State::Disconnected | State::Failed) {
             return out;
         }
+        if !data.is_empty() {
+            self.last_traffic_at = now.monotonic_ms;
+        }
         if self.settling {
             self.settle_on(data, now, &mut out);
             return out;
@@ -695,6 +714,7 @@ impl LogAndStreamProtocol {
             }
         }
         self.read_battery_if_due(now, &mut out);
+        self.read_status_if_due(now, &mut out);
         out
     }
 
@@ -772,6 +792,7 @@ impl LogAndStreamProtocol {
             }
         }
         self.deadline = Some(now.monotonic_ms + cmd.timeout_ms);
+        self.last_traffic_at = now.monotonic_ms;
         self.ack_seen = false;
         self.in_flight = Some(cmd);
         out.writes.push(data);
@@ -846,6 +867,7 @@ impl LogAndStreamProtocol {
             }
             Reply::CalibDump => length_prefixed(3),
             Reply::Battery => Some(4),
+            Reply::Status => Some(1 + self.model.status_byte_count()),
             Reply::Inquiry => {
                 let settings = self.model.inquiry_settings_length();
                 if self.rx.len() < start + settings {
@@ -1176,6 +1198,14 @@ impl LogAndStreamProtocol {
                     )));
                 }
             }
+            // The status itself (docked, sensing, logging) is not reported yet.
+            Reply::Status if payload[0] != STATUS_RESPONSE => {
+                out.events.push(Event::Discarded(format!(
+                    "GET_STATUS answered with in-stream response 0x{:02X}, not 0x{:02X}",
+                    payload[0], STATUS_RESPONSE
+                )));
+            }
+            Reply::Status => {}
         }
     }
 
@@ -1276,6 +1306,26 @@ impl LogAndStreamProtocol {
             // Another command, the data-rate test or a change of state holds the link.
             _ => self.next_battery_read_at = Some(now.monotonic_ms + BATTERY_RETRY_MS),
         }
+    }
+
+    /// Keeps a READY link awake, as the Java driver's status timer does: GET_STATUS once the link
+    /// has carried nothing for STATUS_READ_PERIOD_MS. If its answer does not come, carry on.
+    fn read_status_if_due(&mut self, now: Time, out: &mut Output) {
+        if self.state != State::Ready
+            || self.in_flight.is_some()
+            || now.monotonic_ms < self.last_traffic_at + STATUS_READ_PERIOD_MS
+        {
+            return;
+        }
+        let mut cmd = Command::reply(
+            "GET_STATUS",
+            vec![GET_STATUS_COMMAND],
+            INSTREAM_CMD_RESPONSE,
+            Reply::Status,
+        );
+        cmd.optional = true;
+        self.queue.push_back(cmd);
+        self.send_next(now, out);
     }
 
     fn calib_dump_read(address: usize, size: usize) -> Command {

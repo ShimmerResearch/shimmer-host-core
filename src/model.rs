@@ -733,6 +733,16 @@ impl DeviceModel {
         self.hardware_version == SHIMMER_3 || self.hardware_version == SHIMMER_3R
     }
 
+    /// How many status bytes GET_STATUS answers with: two on a Shimmer3R from LogAndStream
+    /// v1.00.024 (the second, USB plugged in), one on earlier ones and on a Shimmer3.
+    pub fn status_byte_count(&self) -> usize {
+        if self.hardware_version == SHIMMER_3R && self.firmware_at_least((1, 0, 24)) {
+            2
+        } else {
+            1
+        }
+    }
+
     pub fn device_name(&self) -> &'static str {
         if self.hardware_version == SHIMMER_3R {
             "Shimmer3R"

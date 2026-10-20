@@ -99,7 +99,7 @@ channel	CAL	ms	System_Timestamp
 channel	CAL	no_units	Event_Marker
 channel	CAL	ms	System_Timestamp_Plot
 channel	CAL	ms	System_Timestamp_Plot_Zeroed
-deadline	63391
+deadline	8391
 call	ratetest	3391	1790960002391	1000
 write	a401
 event	state	TESTING
@@ -137,7 +137,7 @@ deadline	4631
 call	tick	4631	1790960003631
 event	rateresult	4072c00000000000 408f400000000000 3fd2c00000000000 404e000000000000 0000000000000000 0000000000000000 3ff0000000000000	300 bytes in 1000 ms, 0.29 KiB/s: 60 packets, 0 missing, 0 bytes dropped
 event	state	READY
-deadline	63391
+deadline	9481
 call	start	5051	1790960004051
 write	07
 event	state	STARTING

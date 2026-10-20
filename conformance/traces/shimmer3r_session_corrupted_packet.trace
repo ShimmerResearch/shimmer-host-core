@@ -99,7 +99,7 @@ channel	CAL	ms	System_Timestamp
 channel	CAL	no_units	Event_Marker
 channel	CAL	ms	System_Timestamp_Plot
 channel	CAL	ms	System_Timestamp_Plot_Zeroed
-deadline	63391
+deadline	8391
 call	start	3391	1790960002391
 write	07
 event	state	STARTING

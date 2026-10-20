@@ -99,7 +99,7 @@ channel	CAL	ms	System_Timestamp
 channel	CAL	no_units	Event_Marker
 channel	CAL	ms	System_Timestamp_Plot
 channel	CAL	ms	System_Timestamp_Plot_Zeroed
-deadline	63391
+deadline	8391
 call	ratetest	3391	1790960002391	1000
 write	a401
 event	state	TESTING
@@ -112,4 +112,4 @@ deadline	5571
 call	tick	5571	1790960004571
 event	rateresult	0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000	no ACK to SET_DATA_RATE_TEST within 2000 ms
 event	state	READY
-deadline	63391
+deadline	10421
