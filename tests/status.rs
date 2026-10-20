@@ -9,6 +9,7 @@ mod common;
 
 use common::*;
 use shimmer_logandstream::crc::crc;
+use shimmer_logandstream::model::DeviceModel;
 use shimmer_logandstream::protocol::{
     Event, Output, State, DEFAULT_TIMEOUT_MS, GET_STATUS_COMMAND, STATUS_READ_PERIOD_MS,
 };
@@ -44,6 +45,20 @@ fn discarded(out: &Output) -> Vec<&str> {
             _ => None,
         })
         .collect()
+}
+
+#[test]
+fn a_shimmer3r_sends_two_status_bytes_from_logandstream_v1_00_024() {
+    let count = |hardware: u8, minor: u8, internal: u8| {
+        let mut m = DeviceModel::new();
+        m.apply_hardware_version(hardware);
+        m.apply_firmware_version(&[3, 0, 1, 0, minor, internal]); // LogAndStream v1.minor.internal
+        m.status_byte_count()
+    };
+    assert_eq!(count(10, 0, 23), 1, "Shimmer3R v1.00.023");
+    assert_eq!(count(10, 0, 24), 2, "Shimmer3R v1.00.024");
+    assert_eq!(count(10, 1, 21), 2, "Shimmer3R v1.01.021");
+    assert_eq!(count(3, 1, 21), 1, "Shimmer3, whatever its firmware");
 }
 
 #[test]
