@@ -202,6 +202,12 @@ struct Command {
     timeout_ms: u64,
     /// If it times out, carry on rather than fail.
     optional: bool,
+    /// If it times out with nothing at all received, send it again, up to this many times, before
+    /// failing. Only for a command with a response, followed by one with a different response:
+    /// that is how a late reply to the first sending is told from the next command's.
+    retries: u8,
+    /// It was sent again, so a second reply to it may still come.
+    sent_again: bool,
 }
 
 impl Command {
@@ -213,6 +219,8 @@ impl Command {
             reply: Reply::Ack,
             timeout_ms: DEFAULT_TIMEOUT_MS,
             optional: false,
+            retries: 0,
+            sent_again: false,
         }
     }
 
@@ -224,6 +232,8 @@ impl Command {
             reply,
             timeout_ms: DEFAULT_TIMEOUT_MS,
             optional: false,
+            retries: 0,
+            sent_again: false,
         }
     }
 
@@ -249,6 +259,8 @@ impl Command {
             reply,
             timeout_ms: LONG_TIMEOUT_MS,
             optional: false,
+            retries: 0,
+            sent_again: false,
         }
     }
 }
@@ -390,6 +402,9 @@ pub struct LogAndStreamProtocol {
     framer: Option<DataPacketFramer>,
     state: State,
     in_flight: Option<Command>,
+    /// The last command completed, if it was sent again: a second reply to it may still arrive
+    /// where the next command's is awaited, and is then dropped. Until the next command completes.
+    late_reply: Option<Command>,
     ack_seen: bool,
     deadline: Option<u64>,
     crc_bytes: usize,
@@ -430,6 +445,7 @@ impl LogAndStreamProtocol {
             framer: None,
             state: State::Disconnected,
             in_flight: None,
+            late_reply: None,
             ack_seen: false,
             deadline: None,
             crc_bytes: 0,
@@ -652,14 +668,16 @@ impl LogAndStreamProtocol {
         }
         let due = match (&self.in_flight, self.deadline) {
             (Some(cmd), Some(deadline)) if now.monotonic_ms >= deadline => {
-                Some((cmd.name.clone(), cmd.timeout_ms, cmd.optional))
+                Some((cmd.name.clone(), cmd.timeout_ms, cmd.optional, cmd.retries))
             }
             _ => None,
         };
-        if let Some((name, timeout_ms, optional)) = due {
+        if let Some((name, timeout_ms, optional, retries)) = due {
             let waited_for = if self.ack_seen { "response" } else { "ACK" };
             let why = format!("no {} to {} within {} ms", waited_for, name, timeout_ms);
-            if let Some(test) = self.test.as_mut() {
+            if retries > 0 && !self.ack_seen {
+                self.send_again(why, now, &mut out);
+            } else if let Some(test) = self.test.as_mut() {
                 // The data-rate test's start: stop the test anyway, in case the device did start
                 // it, and hand the link back once it is quiet.
                 self.in_flight = None;
@@ -706,12 +724,18 @@ impl LogAndStreamProtocol {
             off.optional = true;
             self.queue.push_back(off);
         }
-        self.queue.push_back(Command::reply(
+        let mut version = Command::reply(
             "GET_SHIMMER_VERSION",
             vec![GET_SHIMMER_VERSION_COMMAND_NEW],
             GET_SHIMMER_VERSION_RESPONSE,
             Reply::HardwareVersion,
-        ));
+        );
+        // The first write on a new link can go unanswered when the radio is busy with another:
+        // on Windows, a Shimmer3R's first over BLE while a Shimmer3 held a Classic link, once in
+        // two runs. The Java driver also asks again when this command goes unanswered (with the
+        // deprecated GET_SHIMMER_VERSION) rather than give up.
+        version.retries = 1;
+        self.queue.push_back(version);
         self.queue.push_back(Command::reply(
             "GET_FW_VERSION",
             vec![GET_FW_VERSION_COMMAND],
@@ -752,9 +776,21 @@ impl LogAndStreamProtocol {
         out.writes.push(data);
     }
 
+    /// The command in flight went unanswered: send it again, counting the retry.
+    fn send_again(&mut self, why: String, now: Time, out: &mut Output) {
+        let mut cmd = self.in_flight.take().expect("a command in flight");
+        cmd.retries -= 1;
+        cmd.sent_again = true;
+        out.events
+            .push(Event::Discarded(format!("{}; asking again", why)));
+        self.queue.push_front(cmd);
+        self.send_next(now, out);
+    }
+
     fn complete(&mut self, now: Time, out: &mut Output) {
         let done = self.in_flight.take().expect("a command in flight");
         self.deadline = None;
+        self.late_reply = done.sent_again.then(|| done.clone());
         if done.data[0] == START_STREAMING_COMMAND {
             self.model.streaming_started();
             self.framer = Some(DataPacketFramer::new(
@@ -867,6 +903,13 @@ impl LogAndStreamProtocol {
         }
         let code = cmd.response_code.unwrap();
         if self.rx[0] != code {
+            if let Some(late) = self
+                .late_reply
+                .clone()
+                .filter(|late| late.response_code == Some(self.rx[0]))
+            {
+                return self.drop_late_reply(&late, out);
+            }
             let why = format!(
                 "expected response 0x{:02X} to {}, got 0x{:02X}",
                 code, cmd.name, self.rx[0]
@@ -891,6 +934,25 @@ impl LogAndStreamProtocol {
         if self.state != State::Failed {
             self.complete(now, out);
         }
+        true
+    }
+
+    /// The second reply to a command that was sent again, after its ACK, where the next command's
+    /// reply is awaited: the device answered both sendings. Drops it, ACK and all.
+    fn drop_late_reply(&mut self, late: &Command, out: &mut Output) -> bool {
+        let Some(length) = self.reply_length(late.reply, 1) else {
+            return false;
+        };
+        if self.rx.len() < 1 + length + self.crc_bytes {
+            return false;
+        }
+        self.rx.drain(..1 + length + self.crc_bytes);
+        self.ack_seen = false;
+        self.late_reply = None;
+        out.events.push(Event::Discarded(format!(
+            "a second reply to {}, which was sent again; dropped",
+            late.name
+        )));
         true
     }
 

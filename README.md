@@ -115,7 +115,7 @@ The reply is always in-stream, `[ACK][0x8A][0x94][adc u16][charger status]`, so 
 is taken from among the data packets. Other in-stream replies, such as the status the firmware
 pushes when the device is docked, are still dropped as noise.
 
-Bindings, each replaying all 38 traces identically (31 of the protocol, 7 of SD data files):
+Bindings, each replaying all 41 traces identically (34 of the protocol, 7 of SD data files):
 
 | Binding | Where it runs in CI |
 |---|---|
@@ -149,6 +149,22 @@ Shimmer3R (ECG/EMG/Resp, LogAndStream v1.01.021) streamed 10 s with none missing
 data-rate test at 55.6 KiB/s, against 15.6 KiB/s over BLE on the same unit. LogAndStream Capture
 (`bindings/python/examples/capture`) streams several devices at once over either: a Shimmer3R over
 BLE and another over Classic, 15 s at 51.2 Hz each, none missing, each CSV row for row as received.
+
+A Shimmer3 over Classic too (Shimmer3-3E36: GSR+, LogAndStream v1.01.005, an RN4678 module, so BLE
+as well): 10 s at 256 Hz with none missing, and the data-rate test at 33.8 KiB/s, against 5.3 KiB/s
+over BLE through bleak. Right after it was paired, it answered nothing over Classic for a few
+minutes, and BLE was unreliable meanwhile; from then on both worked every time. In LogAndStream
+Capture beside a Shimmer3R over BLE, both at 256 Hz for 15 s, the Shimmer3R lost no samples (each
+within 45 ms) while the Shimmer3 lost 2, 12 and 86 in three runs (97.7-99.9% reception, up to
+458 ms late), and with both running the data-rate test at once, Classic carried 11.9-13.3 KiB/s
+and BLE 59.3-59.7 KiB/s: on this PC's shared radio, Classic gets the smaller share.
+
+There, once in two runs, the Shimmer3R's first command over BLE (GET_SHIMMER_VERSION) went
+unanswered for its 2 s, and the connection failed. The handshake now sends that command once more
+before it fails, as the Java driver also asks again (with the older GET_SHIMMER_VERSION) rather
+than give up. If the first sending's reply was only late, the device answers both: the first
+reply is taken, and the second, arriving where the next command's is awaited, is dropped (the
+traces `the_first_command_*` and `a_late_reply_to_the_first_command_*`).
 
 ## Build and test
 

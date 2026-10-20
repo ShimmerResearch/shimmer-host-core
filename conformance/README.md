@@ -19,7 +19,7 @@ against the Java driver's own output (see `tests/data/README.md`). They are rege
 | `shimmer3r_session`, `shimmer3_session` | A whole recorded session replayed: the handshake against the real device's replies, then 10 s of streaming; every sample's 31 values |
 | `shimmer3r_session_corrupted_packet` | The same Shimmer3R session with one byte of the stream corrupted: one packet dropped and reported, decoding resumes |
 | `data_rate_test*` | The data-rate test after the recorded Shimmer3R handshake (`tests/data_rate.rs`): a whole run and hand-back, a refusal, a stop's ACK that looks like test data, a lost link, a device that does not stop, an unanswered start, and misuse |
-| the others | One each per protocol test: settling, a device left streaming, timeouts, unsupported hardware and firmware, the BMP581 rule, a lost link, misuse |
+| the others | One each per protocol test: settling, a device left streaming, timeouts, the first command sent again and a late reply to it, unsupported hardware and firmware, the BMP581 rule, a lost link, misuse |
 | `sd_shimmer3r_imu_gsr_bmp390`, `sd_shimmer3_imu_gsr_bmp280`, `sd_shimmer3r_exg_24bit` | SD data files: the header and first 200 records of three recordings, 4 KiB at a time; every sample's values (up to 42) |
 | `sd_a_record_never_stamped_and_bytes_left_over` | A record dropped, and bytes at the end that are not a record |
 | `sd_a_file_logged_with_sd_sync_is_refused`, `sd_shimmer3_firmware_older_than_v1_01_003_is_refused`, `sd_a_file_cut_inside_its_header` | Files the library does not read: one ERROR, then nothing |

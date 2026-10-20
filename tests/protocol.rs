@@ -291,14 +291,78 @@ fn bytes_before_the_ack_are_dropped_and_reported() {
 fn a_command_with_no_reply_times_out() {
     let mut p = Traced::new("a_command_with_no_reply_times_out");
     connect(&mut p);
+    let asked = T1 + 10;
+    p.receive(SHIMMER3R_VERSION_REPLY, asked); // GET_FW_VERSION goes out
 
-    assert!(p.tick(T1 + DEFAULT_TIMEOUT_MS - 1).is_empty());
-    let out = p.tick(T1 + DEFAULT_TIMEOUT_MS);
+    assert!(p.tick(asked + DEFAULT_TIMEOUT_MS - 1).is_empty());
+    let out = p.tick(asked + DEFAULT_TIMEOUT_MS);
 
     assert_eq!(errors(&out).len(), 1);
-    assert!(errors(&out)[0].contains("GET_SHIMMER_VERSION"));
+    assert!(errors(&out)[0].contains("no ACK to GET_FW_VERSION"));
+    assert!(out.writes.is_empty(), "not sent again");
     assert_eq!(p.state(), State::Failed);
     assert_eq!(p.next_deadline(), None);
+}
+
+#[test]
+fn the_first_command_is_sent_again_if_unanswered() {
+    let mut p = Traced::new("the_first_command_is_sent_again_if_unanswered");
+    connect(&mut p);
+    let again = T1 + DEFAULT_TIMEOUT_MS;
+
+    let out = p.tick(again);
+
+    assert!(errors(&out).is_empty());
+    assert!(discarded(&out)[0].contains("no ACK to GET_SHIMMER_VERSION"));
+    assert!(discarded(&out)[0].ends_with("asking again"));
+    assert_eq!(out.writes, vec![GET_SHIMMER_VERSION.to_vec()]);
+    assert_eq!(p.state(), State::Connecting);
+    assert_eq!(p.next_deadline(), Some(again + DEFAULT_TIMEOUT_MS));
+    assert_eq!(
+        p.receive(SHIMMER3R_VERSION_REPLY, again + 10).writes,
+        vec![GET_FW_VERSION.to_vec()]
+    );
+}
+
+#[test]
+fn the_first_command_unanswered_twice_fails_the_handshake() {
+    let mut p = Traced::new("the_first_command_unanswered_twice_fails_the_handshake");
+    connect(&mut p);
+    p.tick(T1 + DEFAULT_TIMEOUT_MS);
+
+    let out = p.tick(T1 + 2 * DEFAULT_TIMEOUT_MS);
+
+    assert!(errors(&out)[0].contains("no ACK to GET_SHIMMER_VERSION"));
+    assert!(out.writes.is_empty(), "sent again only once");
+    assert_eq!(p.state(), State::Failed);
+}
+
+#[test]
+fn a_late_reply_to_the_first_command_is_not_taken_for_the_next() {
+    let mut p = Traced::new("a_late_reply_to_the_first_command_is_not_taken_for_the_next");
+    connect(&mut p);
+    p.tick(T1 + DEFAULT_TIMEOUT_MS); // sent again
+    let t = T1 + DEFAULT_TIMEOUT_MS + 10;
+    // The first sending's reply, late, is taken as the reply.
+    assert_eq!(
+        p.receive(SHIMMER3R_VERSION_REPLY, t).writes,
+        vec![GET_FW_VERSION.to_vec()]
+    );
+    // Then the second sending's, split, ahead of GET_FW_VERSION's.
+    let mut rest = SHIMMER3R_VERSION_REPLY.to_vec();
+    rest.extend(version_reply(1, 1, 21));
+    let first = p.receive(&rest[..2], t + 10);
+    assert!(first.writes.is_empty() && errors(&first).is_empty());
+
+    let out = p.receive(&rest[2..], t + 20);
+
+    assert!(errors(&out).is_empty());
+    assert!(discarded(&out)[0].contains("a second reply to GET_SHIMMER_VERSION"));
+    assert_eq!(
+        out.writes[0][0], 0x66,
+        "GET_DAUGHTER_CARD_ID: the handshake carries on"
+    );
+    assert_eq!(p.state(), State::Connecting);
 }
 
 #[test]
