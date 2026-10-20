@@ -202,8 +202,9 @@ struct Command {
     timeout_ms: u64,
     /// If it times out, carry on rather than fail.
     optional: bool,
-    /// If it times out with nothing at all received, send it again, up to this many times, before
-    /// failing. Only for a command with a response, followed by one with a different response:
+    /// If its reply has not come when it times out, send it again, up to this many times, before
+    /// failing; whether an ACK came or not, since a lone ACK may be a late one to the command
+    /// before. Only for a command with a response, followed by one with a different response:
     /// that is how a late reply to the first sending is told from the next command's.
     retries: u8,
     /// It was sent again, so a second reply to it may still come.
@@ -675,7 +676,7 @@ impl LogAndStreamProtocol {
         if let Some((name, timeout_ms, optional, retries)) = due {
             let waited_for = if self.ack_seen { "response" } else { "ACK" };
             let why = format!("no {} to {} within {} ms", waited_for, name, timeout_ms);
-            if retries > 0 && !self.ack_seen {
+            if retries > 0 {
                 self.send_again(why, now, &mut out);
             } else if let Some(test) = self.test.as_mut() {
                 // The data-rate test's start: stop the test anyway, in case the device did start

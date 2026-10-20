@@ -325,6 +325,35 @@ fn the_first_command_is_sent_again_if_unanswered() {
 }
 
 #[test]
+fn a_late_ack_to_checksums_off_does_not_stop_the_first_command_being_sent_again() {
+    let mut p =
+        Traced::new("a_late_ack_to_checksums_off_does_not_stop_the_first_command_being_sent_again");
+    p.connect(T0);
+    p.receive(STREAM_BYTES, T0 + 10);
+    let quiet = T0 + 10 + SETTLE_MS;
+    assert_eq!(p.tick(quiet).writes, vec![SET_CRC_OFF.to_vec()]);
+    let asked = quiet + DEFAULT_TIMEOUT_MS;
+    assert_eq!(
+        p.tick(asked).writes,
+        vec![GET_SHIMMER_VERSION.to_vec()],
+        "SET_CRC_OFF unanswered: carry on"
+    );
+    // SET_CRC_OFF's ACK, late: taken for GET_SHIMMER_VERSION's, whose own reply never comes.
+    p.receive(&[0xFF], asked + 10);
+
+    let out = p.tick(asked + DEFAULT_TIMEOUT_MS);
+
+    assert!(errors(&out).is_empty());
+    assert!(discarded(&out)[0].ends_with("asking again"));
+    assert_eq!(out.writes, vec![GET_SHIMMER_VERSION.to_vec()]);
+    assert_eq!(
+        p.receive(SHIMMER3R_VERSION_REPLY, asked + DEFAULT_TIMEOUT_MS + 10)
+            .writes,
+        vec![GET_FW_VERSION.to_vec()]
+    );
+}
+
+#[test]
 fn the_first_command_unanswered_twice_fails_the_handshake() {
     let mut p = Traced::new("the_first_command_unanswered_twice_fails_the_handshake");
     connect(&mut p);

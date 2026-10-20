@@ -115,7 +115,7 @@ The reply is always in-stream, `[ACK][0x8A][0x94][adc u16][charger status]`, so 
 is taken from among the data packets. Other in-stream replies, such as the status the firmware
 pushes when the device is docked, are still dropped as noise.
 
-Bindings, each replaying all 41 traces identically (34 of the protocol, 7 of SD data files):
+Bindings, each replaying all 42 traces identically (35 of the protocol, 7 of SD data files):
 
 | Binding | Where it runs in CI |
 |---|---|
@@ -162,9 +162,11 @@ and BLE 59.3-59.7 KiB/s: on this PC's shared radio, Classic gets the smaller sha
 There, once in two runs, the Shimmer3R's first command over BLE (GET_SHIMMER_VERSION) went
 unanswered for its 2 s, and the connection failed. The handshake now sends that command once more
 before it fails, as the Java driver also asks again (with the older GET_SHIMMER_VERSION) rather
-than give up. If the first sending's reply was only late, the device answers both: the first
-reply is taken, and the second, arriving where the next command's is awaited, is dropped (the
-traces `the_first_command_*` and `a_late_reply_to_the_first_command_*`).
+than give up. It does so whenever the reply has not come, even after an ACK, which may be a late
+one to the optional SET_CRC_OFF before it. If the first sending's reply was only late, the device
+answers both: the first reply is taken, and the second, arriving where the next command's is
+awaited, is dropped (the traces `the_first_command_*`, `a_late_reply_to_the_first_command_*` and
+`a_late_ack_to_checksums_off_*`).
 
 ## Build and test
 
