@@ -38,6 +38,9 @@ pub const FW_VERSION_RESPONSE: u8 = 0x2F;
 pub const GET_SHIMMER_VERSION_COMMAND_NEW: u8 = 0x3F;
 pub const DAUGHTER_CARD_ID_RESPONSE: u8 = 0x65;
 pub const GET_DAUGHTER_CARD_ID_COMMAND: u8 = 0x66;
+/// The status bytes, always in-stream: `[ACK][0x8A][0x71][1 or 2 bytes]`.
+pub const STATUS_RESPONSE: u8 = 0x71;
+pub const GET_STATUS_COMMAND: u8 = 0x72;
 /// Wraps a reply the firmware may send while data packets flow: `[ACK][0x8A][opcode][payload]`.
 pub const INSTREAM_CMD_RESPONSE: u8 = 0x8A;
 pub const SET_CRC_COMMAND: u8 = 0x8B;
@@ -72,6 +75,11 @@ const MEM_CHUNK: usize = 128;
 pub const BATTERY_READ_PERIOD_MS: u64 = 60_000;
 /// While another command holds the link, how long a due battery read waits before trying again.
 const BATTERY_RETRY_MS: u64 = 1000;
+/// How long a READY link may carry nothing before GET_STATUS is sent to keep it awake: the Java
+/// driver's TIMER_READ_STATUS_PERIOD, at which it reads the status while not streaming. A
+/// Bluetooth Classic link left quiet for 10-20 s answers its next command only after about 1.8 s
+/// (Windows, a Shimmer3 and a Shimmer3R alike), close to DEFAULT_TIMEOUT_MS; BLE does not slow.
+pub const STATUS_READ_PERIOD_MS: u64 = 5000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum State {
@@ -191,6 +199,8 @@ enum Reply {
     Inquiry,
     /// GET_VBATT's: `[0x94][adc LSB][adc MSB][charger status]` inside INSTREAM_CMD_RESPONSE.
     Battery,
+    /// GET_STATUS's: `[0x71][status bytes]` inside INSTREAM_CMD_RESPONSE.
+    Status,
 }
 
 #[derive(Debug, Clone)]
@@ -429,6 +439,8 @@ pub struct LogAndStreamProtocol {
     next_battery_read_at: Option<u64>,
     /// When a battery read was sent while streaming, until its in-stream reply arrives.
     battery_asked_at: Option<u64>,
+    /// When the link last carried anything, either way: a READY link is kept awake from it.
+    last_traffic_at: u64,
 }
 
 impl Default for LogAndStreamProtocol {
@@ -464,6 +476,7 @@ impl LogAndStreamProtocol {
             test: None,
             next_battery_read_at: None,
             battery_asked_at: None,
+            last_traffic_at: 0,
         }
     }
 
@@ -487,7 +500,8 @@ impl LogAndStreamProtocol {
     }
 
     /// When the host should next call `tick`, on the monotonic clock, or None if nothing is
-    /// pending. Once the device is ready, the next battery read is always pending.
+    /// pending. Once the device is ready, the next battery read is always pending, and while it
+    /// is READY with the link free, the next status read.
     pub fn next_deadline(&self) -> Option<u64> {
         if self.settling {
             return Some(self.quiet_at.min(self.settle_give_up_at));
@@ -501,7 +515,9 @@ impl LogAndStreamProtocol {
             _ => None,
         };
         let battery_reply = self.battery_asked_at.map(|t| t + DEFAULT_TIMEOUT_MS);
-        [command, battery, battery_reply]
+        let status = (self.state == State::Ready && self.in_flight.is_none())
+            .then_some(self.last_traffic_at + STATUS_READ_PERIOD_MS);
+        [command, battery, battery_reply, status]
             .into_iter()
             .flatten()
             .min()
@@ -623,6 +639,9 @@ impl LogAndStreamProtocol {
         if matches!(self.state, State::Disconnected | State::Failed) {
             return out;
         }
+        if !data.is_empty() {
+            self.last_traffic_at = now.monotonic_ms;
+        }
         if self.settling {
             self.settle_on(data, now, &mut out);
             return out;
@@ -685,6 +704,7 @@ impl LogAndStreamProtocol {
                 self.deadline = None;
                 test.fail(why, Some(now.monotonic_ms));
                 test.stop(now.monotonic_ms);
+                self.last_traffic_at = now.monotonic_ms;
                 out.writes.push(vec![SET_DATA_RATE_TEST, 0]);
             } else if optional {
                 out.events
@@ -695,6 +715,7 @@ impl LogAndStreamProtocol {
             }
         }
         self.read_battery_if_due(now, &mut out);
+        self.read_status_if_due(now, &mut out);
         out
     }
 
@@ -706,6 +727,7 @@ impl LogAndStreamProtocol {
         self.quiet_at = now.monotonic_ms + SETTLE_MS;
         if !self.stop_sent {
             self.stop_sent = true;
+            self.last_traffic_at = now.monotonic_ms;
             out.writes.push(vec![STOP_STREAMING_COMMAND]);
         }
     }
@@ -772,6 +794,7 @@ impl LogAndStreamProtocol {
             }
         }
         self.deadline = Some(now.monotonic_ms + cmd.timeout_ms);
+        self.last_traffic_at = now.monotonic_ms;
         self.ack_seen = false;
         self.in_flight = Some(cmd);
         out.writes.push(data);
@@ -794,10 +817,10 @@ impl LogAndStreamProtocol {
         self.late_reply = done.sent_again.then(|| done.clone());
         if done.data[0] == START_STREAMING_COMMAND {
             self.model.streaming_started();
-            self.framer = Some(DataPacketFramer::new(
-                self.model.packet_size,
-                self.crc_bytes,
-            ));
+            self.framer = Some(
+                DataPacketFramer::new(self.model.packet_size, self.crc_bytes)
+                    .with_status_bytes(self.model.status_byte_count()),
+            );
             self.set_state(State::Streaming, out);
         } else if done.data[0] == SET_DATA_RATE_TEST {
             if let Some(test) = self.test.as_mut() {
@@ -846,6 +869,7 @@ impl LogAndStreamProtocol {
             }
             Reply::CalibDump => length_prefixed(3),
             Reply::Battery => Some(4),
+            Reply::Status => Some(1 + self.model.status_byte_count()),
             Reply::Inquiry => {
                 let settings = self.model.inquiry_settings_length();
                 if self.rx.len() < start + settings {
@@ -883,6 +907,13 @@ impl LogAndStreamProtocol {
             if self.rx[0] == NACK_COMMAND_PROCESSED {
                 return self.data_rate_test_refused(now, out);
             }
+            if self.rx.get(1) == Some(&INSTREAM_CMD_RESPONSE) {
+                match self.foreign_in_stream(&cmd, 1) {
+                    Some(true) => return self.drop_in_stream_frame(&cmd.name, out),
+                    Some(false) => {}
+                    None => return false,
+                }
+            }
             if cmd.response_code.is_none() {
                 // ACK only: the ACK and its checksum.
                 if self.rx.len() < 1 + self.crc_bytes {
@@ -901,6 +932,13 @@ impl LogAndStreamProtocol {
         }
         if self.rx.is_empty() {
             return false;
+        }
+        if self.rx[0] == INSTREAM_CMD_RESPONSE {
+            match self.foreign_in_stream(&cmd, 0) {
+                Some(true) => return self.drop_in_stream_frame(&cmd.name, out),
+                Some(false) => {}
+                None => return false,
+            }
         }
         let code = cmd.response_code.unwrap();
         if self.rx[0] != code {
@@ -957,6 +995,45 @@ impl LogAndStreamProtocol {
         true
     }
 
+    /// Whether the in-stream frame whose 0x8A is at `at` in `rx` is not the reply `cmd` awaits:
+    /// a status the firmware pushed, or a late reply to a battery or status read given up.
+    /// None until its opcode has arrived.
+    fn foreign_in_stream(&self, cmd: &Command, at: usize) -> Option<bool> {
+        let expected = match cmd.reply {
+            Reply::Battery => VBATT_RESPONSE,
+            Reply::Status => STATUS_RESPONSE,
+            _ => return Some(true),
+        };
+        self.rx.get(at + 1).map(|&opcode| opcode != expected)
+    }
+
+    /// Drops an in-stream frame, `[ACK][0x8A][opcode][payload][checksum]`, that is not the reply
+    /// awaited: its ACK is never a command's (as the firmware documents), so it goes whole, from
+    /// the ACK at the start of `rx`, or from the 0x8A once `ack_seen`. A response whose length
+    /// is not known goes up to its opcode, and the rest as stray bytes.
+    fn drop_in_stream_frame(&mut self, awaiting: &str, out: &mut Output) -> bool {
+        let at = usize::from(!self.ack_seen);
+        let Some(&opcode) = self.rx.get(at + 1) else {
+            return false;
+        };
+        let payload = match opcode {
+            VBATT_RESPONSE => Some(3),
+            STATUS_RESPONSE => Some(self.model.status_byte_count()),
+            _ => None,
+        };
+        let length = at + 2 + payload.map_or(0, |n| n + self.crc_bytes);
+        if self.rx.len() < length {
+            return false;
+        }
+        self.rx.drain(..length);
+        self.ack_seen = false;
+        out.events.push(Event::Discarded(format!(
+            "in-stream response 0x{:02X} dropped while {}'s reply was awaited",
+            opcode, awaiting
+        )));
+        true
+    }
+
     /// Streaming: data packets through the framer, plus the ACK of STOP_STREAMING.
     fn receive_streaming(&mut self, now: Time, out: &mut Output) -> bool {
         let bytes = std::mem::take(&mut self.rx);
@@ -974,6 +1051,8 @@ impl LogAndStreamProtocol {
                     n
                 ))),
                 Frame::InStream { opcode, payload } => {
+                    // A status frame (pushed, or a late reply to GET_STATUS) is taken in whole;
+                    // the status itself is not reported yet.
                     if opcode == VBATT_RESPONSE {
                         self.battery_asked_at = None;
                         self.model
@@ -1035,6 +1114,7 @@ impl LogAndStreamProtocol {
                 test.measure_until(t);
                 if t >= test.started_at + test.duration_ms {
                     test.stop(t);
+                    self.last_traffic_at = t;
                     out.writes.push(vec![SET_DATA_RATE_TEST, 0]);
                 } else if t >= test.next_progress_at {
                     // A late tick skips the reports it missed.
@@ -1165,17 +1245,12 @@ impl LogAndStreamProtocol {
             }
             Reply::CalibDump => self.on_calib_dump(payload),
             Reply::Inquiry => self.model.apply_inquiry(payload),
-            Reply::Battery => {
-                if payload[0] == VBATT_RESPONSE {
-                    self.model
-                        .apply_battery_status(u16::from_le_bytes([payload[1], payload[2]]));
-                } else {
-                    out.events.push(Event::Discarded(format!(
-                        "GET_VBATT answered with in-stream response 0x{:02X}, not 0x{:02X}",
-                        payload[0], VBATT_RESPONSE
-                    )));
-                }
-            }
+            // In-stream replies: their opcode was checked on arrival (foreign_in_stream).
+            Reply::Battery => self
+                .model
+                .apply_battery_status(u16::from_le_bytes([payload[1], payload[2]])),
+            // The status itself (docked, sensing, logging) is not reported yet.
+            Reply::Status => {}
         }
     }
 
@@ -1271,11 +1346,32 @@ impl LogAndStreamProtocol {
                     framer.expect_in_stream_reply();
                 }
                 self.battery_asked_at = Some(now.monotonic_ms);
+                self.last_traffic_at = now.monotonic_ms;
                 out.writes.push(vec![GET_VBATT_COMMAND]);
             }
             // Another command, the data-rate test or a change of state holds the link.
             _ => self.next_battery_read_at = Some(now.monotonic_ms + BATTERY_RETRY_MS),
         }
+    }
+
+    /// Keeps a READY link awake, as the Java driver's status timer does: GET_STATUS once the link
+    /// has carried nothing for STATUS_READ_PERIOD_MS. If its answer does not come, carry on.
+    fn read_status_if_due(&mut self, now: Time, out: &mut Output) {
+        if self.state != State::Ready
+            || self.in_flight.is_some()
+            || now.monotonic_ms < self.last_traffic_at + STATUS_READ_PERIOD_MS
+        {
+            return;
+        }
+        let mut cmd = Command::reply(
+            "GET_STATUS",
+            vec![GET_STATUS_COMMAND],
+            INSTREAM_CMD_RESPONSE,
+            Reply::Status,
+        );
+        cmd.optional = true;
+        self.queue.push_back(cmd);
+        self.send_next(now, out);
     }
 
     fn calib_dump_read(address: usize, size: usize) -> Command {

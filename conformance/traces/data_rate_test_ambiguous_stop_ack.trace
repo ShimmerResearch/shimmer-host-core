@@ -99,7 +99,7 @@ channel	CAL	ms	System_Timestamp
 channel	CAL	no_units	Event_Marker
 channel	CAL	ms	System_Timestamp_Plot
 channel	CAL	ms	System_Timestamp_Plot_Zeroed
-deadline	63391
+deadline	8391
 call	ratetest	3391	1790960002391	500
 write	a401
 event	state	TESTING
@@ -126,4 +126,4 @@ call	tick	5941	1790960004941
 event	discarded	no ACK to the data-rate test's stop could be told apart within 2000 ms; carrying on
 event	rateresult	4093ec0000000000 407f400000000000 4003ec0000000000 406fe00000000000 0000000000000000 0000000000000000 3ff0000000000000	1275 bytes in 500 ms, 2.49 KiB/s: 255 packets, 0 missing, 0 bytes dropped
 event	state	READY
-deadline	63391
+deadline	8961

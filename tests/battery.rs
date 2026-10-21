@@ -10,7 +10,8 @@ use common::*;
 use shimmer_logandstream::crc::crc;
 use shimmer_logandstream::model::DeviceModel;
 use shimmer_logandstream::protocol::{
-    Event, Output, State, BATTERY_READ_PERIOD_MS, DEFAULT_TIMEOUT_MS, GET_VBATT_COMMAND,
+    Event, Output, State, BATTERY_READ_PERIOD_MS, DEFAULT_TIMEOUT_MS, GET_STATUS_COMMAND,
+    GET_VBATT_COMMAND, STATUS_READ_PERIOD_MS,
 };
 
 const START_MS: u64 = 1790960000000;
@@ -111,10 +112,21 @@ fn the_handshake_reads_the_battery() {
     assert_eq!(p.model().battery_percentage(), 100.0);
 }
 
+/// Leaves a READY link idle until `until`, answering the status reads that keep it awake
+/// (tests/status.rs) as the recorded Shimmer3R would.
+fn idle_until(p: &mut Traced, until: u64) {
+    while let Some(d) = p.next_deadline().filter(|&d| d < until) {
+        assert_eq!(p.tick(d).writes, vec![vec![GET_STATUS_COMMAND]]);
+        let out = p.receive(&with_crc(&[0xFF, 0x8A, 0x71, 0x24, 0x00]), d + 20);
+        assert!(out.is_empty(), "{:?}", out.events);
+    }
+}
+
 #[test]
 fn the_battery_is_read_again_every_minute_while_ready() {
     let (mut p, t0) = ready("battery_read_while_ready");
     let due = t0 + BATTERY_READ_PERIOD_MS;
+    idle_until(&mut p, due);
     assert_eq!(p.next_deadline(), Some(due));
     assert!(p.tick(due - 1).is_empty());
 
@@ -128,7 +140,7 @@ fn the_battery_is_read_again_every_minute_while_ready() {
         ADC_2700_PERCENT_BITS
     );
     assert_eq!(p.state(), State::Ready);
-    assert_eq!(p.next_deadline(), Some(due + BATTERY_READ_PERIOD_MS));
+    assert_eq!(p.next_deadline(), Some(due + 90 + STATUS_READ_PERIOD_MS));
 }
 
 #[test]

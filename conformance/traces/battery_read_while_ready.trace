@@ -99,6 +99,61 @@ channel	CAL	ms	System_Timestamp
 channel	CAL	no_units	Event_Marker
 channel	CAL	ms	System_Timestamp_Plot
 channel	CAL	ms	System_Timestamp_Plot_Zeroed
+deadline	8391
+call	tick	8391	1790960007391
+write	72
+deadline	10391
+call	receive	8411	1790960007411	ff8a712400bc
+deadline	13411
+call	tick	13411	1790960012411
+write	72
+deadline	15411
+call	receive	13431	1790960012431	ff8a712400bc
+deadline	18431
+call	tick	18431	1790960017431
+write	72
+deadline	20431
+call	receive	18451	1790960017451	ff8a712400bc
+deadline	23451
+call	tick	23451	1790960022451
+write	72
+deadline	25451
+call	receive	23471	1790960022471	ff8a712400bc
+deadline	28471
+call	tick	28471	1790960027471
+write	72
+deadline	30471
+call	receive	28491	1790960027491	ff8a712400bc
+deadline	33491
+call	tick	33491	1790960032491
+write	72
+deadline	35491
+call	receive	33511	1790960032511	ff8a712400bc
+deadline	38511
+call	tick	38511	1790960037511
+write	72
+deadline	40511
+call	receive	38531	1790960037531	ff8a712400bc
+deadline	43531
+call	tick	43531	1790960042531
+write	72
+deadline	45531
+call	receive	43551	1790960042551	ff8a712400bc
+deadline	48551
+call	tick	48551	1790960047551
+write	72
+deadline	50551
+call	receive	48571	1790960047571	ff8a712400bc
+deadline	53571
+call	tick	53571	1790960052571
+write	72
+deadline	55571
+call	receive	53591	1790960052591	ff8a712400bc
+deadline	58591
+call	tick	58591	1790960057591
+write	72
+deadline	60591
+call	receive	58611	1790960057611	ff8a712400bc
 deadline	63391
 call	tick	63390	1790960062390
 deadline	63391
@@ -106,4 +161,4 @@ call	tick	63391	1790960062391
 write	95
 deadline	65391
 call	receive	63481	1790960062481	ff8a948c0ac0a9
-deadline	123391
+deadline	68481

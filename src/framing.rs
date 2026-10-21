@@ -11,7 +11,9 @@
 //! `DataRateFramer` does the same for the data-rate test's packets (SET_DATA_RATE_TEST).
 
 use crate::crc::crc;
-use crate::protocol::{DATA_RATE_TEST_RESPONSE, INSTREAM_CMD_RESPONSE, VBATT_RESPONSE};
+use crate::protocol::{
+    DATA_RATE_TEST_RESPONSE, INSTREAM_CMD_RESPONSE, STATUS_RESPONSE, VBATT_RESPONSE,
+};
 
 pub const DATA_PACKET: u8 = 0x00;
 pub const ACK: u8 = 0xFF;
@@ -38,15 +40,8 @@ pub struct DataPacketFramer {
     ack_expected: bool,
     /// In-stream replies asked for and not yet framed.
     in_stream_expected: usize,
-}
-
-/// The payload length of each in-stream reply the framer recognises, by its nested opcode. A
-/// status push (0x71) is not among them: its length depends on the firmware.
-fn in_stream_payload_length(opcode: u8) -> Option<usize> {
-    match opcode {
-        VBATT_RESPONSE => Some(3), // [adc LSB][adc MSB][charger status]
-        _ => None,
-    }
+    /// The status bytes in a status frame, if known.
+    status_bytes: Option<usize>,
 }
 
 impl DataPacketFramer {
@@ -59,6 +54,25 @@ impl DataPacketFramer {
             dropped: 0,
             ack_expected: false,
             in_stream_expected: 0,
+            status_bytes: None,
+        }
+    }
+
+    /// How many status bytes a status frame, `[ACK][0x8A][0x71][status]`, carries: one on a
+    /// Shimmer3, two on a Shimmer3R from LogAndStream v1.00.024. The firmware pushes one when its
+    /// state changes unasked (a dock, the button, a low-battery stop), and a GET_STATUS given up
+    /// before streaming started may still be answered. Without it, a status frame is noise.
+    pub fn with_status_bytes(mut self, count: usize) -> Self {
+        self.status_bytes = Some(count);
+        self
+    }
+
+    /// The payload length of each in-stream reply the framer recognises, by its nested opcode.
+    fn in_stream_payload_length(&self, opcode: u8) -> Option<usize> {
+        match opcode {
+            VBATT_RESPONSE => Some(3), // [adc LSB][adc MSB][charger status]
+            STATUS_RESPONSE => self.status_bytes,
+            _ => None,
         }
     }
 
@@ -121,8 +135,8 @@ impl DataPacketFramer {
                 if rest.len() < 3 {
                     break;
                 }
-                let Some(length) = in_stream_payload_length(rest[2]) else {
-                    // A reply of unknown length, such as a status push: noise to the framer.
+                let Some(length) = self.in_stream_payload_length(rest[2]) else {
+                    // A reply of unknown length: noise to the framer.
                     at += 1;
                     self.dropped += 1;
                     continue;
@@ -145,12 +159,19 @@ impl DataPacketFramer {
                     opcode: rest[2],
                     payload: rest[3..framed].to_vec(),
                 };
-                self.in_stream_expected = self.in_stream_expected.saturating_sub(1);
+                if rest[2] != STATUS_RESPONSE {
+                    // A status frame is never the reply asked for while streaming.
+                    self.in_stream_expected = self.in_stream_expected.saturating_sub(1);
+                }
                 self.report_dropped(&mut out);
                 out.push(frame);
                 at += framed + self.crc_bytes;
-            } else if rest[0] == ACK && rest.len() < 2 && self.in_stream_expected > 0 {
-                // Perhaps the start of the reply asked for: wait for the byte after it.
+            } else if rest[0] == ACK
+                && rest.len() < 2
+                && (self.in_stream_expected > 0 || !self.ack_expected)
+            {
+                // Perhaps the start of the reply asked for, or of a status frame pushed unasked:
+                // wait for the byte after it. (STOP_STREAMING's ACK without checksums cannot.)
                 break;
             } else if rest[0] == ACK && self.ack_expected {
                 if rest.len() < 1 + self.crc_bytes {
@@ -392,6 +413,41 @@ mod tests {
             let mut expected = vec![
                 Frame::Packet(vec![0x11; 4]),
                 battery_frame(),
+                Frame::Packet(vec![0x22; 4]),
+            ];
+            if with_crc {
+                expected.push(Frame::Packet(vec![0x33; 4]));
+            }
+            assert_eq!(frames, expected, "checksums {}", with_crc);
+        }
+    }
+
+    #[test]
+    fn a_status_frame_between_packets_is_framed_on_its_own() {
+        // Pushed by the firmware, or a late reply to GET_STATUS; never asked for while streaming.
+        // A Shimmer3R's second status byte is usually 0x00, which would look like a packet's
+        // header if the frame were dropped as noise. Fed one byte at a time.
+        for with_crc in [true, false] {
+            let mut status = vec![ACK, INSTREAM_CMD_RESPONSE, STATUS_RESPONSE, 0x24, 0x00];
+            if with_crc {
+                let c = crc(&status);
+                status.push(c[0]);
+            }
+            let bytes: Vec<u8> = [
+                packet(4, 0x11, with_crc),
+                status,
+                packet(4, 0x22, with_crc),
+                packet(4, 0x33, with_crc),
+            ]
+            .concat();
+            let mut f = DataPacketFramer::new(4, with_crc as usize).with_status_bytes(2);
+            let frames: Vec<Frame> = bytes.iter().flat_map(|b| f.push(&[*b])).collect();
+            let mut expected = vec![
+                Frame::Packet(vec![0x11; 4]),
+                Frame::InStream {
+                    opcode: STATUS_RESPONSE,
+                    payload: vec![0x24, 0x00],
+                },
                 Frame::Packet(vec![0x22; 4]),
             ];
             if with_crc {

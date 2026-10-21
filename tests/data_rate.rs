@@ -9,8 +9,8 @@ mod common;
 use common::*;
 use shimmer_logandstream::crc::crc;
 use shimmer_logandstream::protocol::{
-    DataRate, Event, Output, State, BATTERY_READ_PERIOD_MS, DATA_RATE_PROGRESS_MS,
-    DATA_RATE_QUIET_MS, DEFAULT_TIMEOUT_MS, SETTLE_MS,
+    DataRate, Event, Output, State, DATA_RATE_PROGRESS_MS, DATA_RATE_QUIET_MS, DEFAULT_TIMEOUT_MS,
+    SETTLE_MS, STATUS_READ_PERIOD_MS,
 };
 
 const START_MS: u64 = 1790960000000;
@@ -223,8 +223,9 @@ fn a_refused_data_rate_test_leaves_the_device_ready() {
     assert!(message.contains("refused"), "{}", message);
     assert!(out.writes.is_empty(), "nothing to stop");
     assert_eq!(p.state(), State::Ready);
-    // Nothing pending but the next battery read.
-    assert_eq!(p.next_deadline(), Some(t0 + BATTERY_READ_PERIOD_MS));
+    // Nothing pending but keeping the link awake: a status read 5 s after the NACK, the last
+    // the link carried.
+    assert_eq!(p.next_deadline(), Some(t0 + 40 + STATUS_READ_PERIOD_MS));
 }
 
 #[test]
