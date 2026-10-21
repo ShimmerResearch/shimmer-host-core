@@ -134,6 +134,16 @@ fn event_lines(events: &[Event], channels: &[Channel], lines: &mut Vec<String>) 
                 bits(&[u8::from(*complete) as f64, *sampling_rate]),
                 message
             )),
+            Event::Battery(b) => lines.push(format!(
+                "event\tbattery\t{}\t{}",
+                bits(&b.values()),
+                b.summary()
+            )),
+            Event::Status(st) => lines.push(format!(
+                "event\tstatus\t{}\t{}",
+                bits(&st.values()),
+                st.summary()
+            )),
         }
     }
 }
@@ -250,6 +260,16 @@ impl Traced {
             rate_hz.to_bits()
         );
         self.record(call, out)
+    }
+
+    pub fn read_battery(&mut self, t: u64) -> Output {
+        let out = self.p.read_battery(time(t));
+        self.record(Self::call_line("readbattery", time(t)), out)
+    }
+
+    pub fn read_status(&mut self, t: u64) -> Output {
+        let out = self.p.read_status(time(t));
+        self.record(Self::call_line("readstatus", time(t)), out)
     }
 
     pub fn link_lost(&mut self, reason: &str, t: u64) -> Output {

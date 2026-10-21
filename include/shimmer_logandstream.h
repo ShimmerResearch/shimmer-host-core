@@ -1,6 +1,6 @@
 /*
  * shimmer_logandstream.h: the C interface to shimmer-logandstream, the Shimmer LogAndStream library
- * (ABI version 4).
+ * (ABI version 5).
  *
  * The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) as an
  * I/O-free state machine, with the device model behind it: configuration, calibration and
@@ -15,6 +15,7 @@
  *   start_streaming / stop_streaming
  *   start_data_rate_test
  *   set_sampling_rate
+ *   read_battery / read_status
  *   link_lost       if the link goes; the protocol then stays DISCONNECTED
  *
  * After each of those calls it drains what the call produced: every write, which it sends to the
@@ -57,6 +58,21 @@
  * device then stopped, else 0; always 0 in progress). DATA_RATE_RESULT's event_text gives the
  * figures, or why the test ended early: the device refuses it (a NACK) while logging to its SD card.
  *
+ * The battery and the status. A BATTERY event comes with every reply to GET_VBATT: the handshake
+ * reads the battery, the core reads it again every minute, and read_battery reads it now. A STATUS
+ * event comes with every reply to GET_STATUS (the core sends one while READY whenever the link has
+ * been quiet for 5 s, and read_status sends one now), and whenever the device pushes its status
+ * unasked (a dock, the button). Both replies are in-stream, so while streaming they come among the
+ * packets. read_battery and read_status send at once while READY with the link free or while
+ * streaming; otherwise once the device is READY or streaming again; never twice for one reply
+ * still awaited. A read that goes unanswered while streaming is given up after 2 s with a
+ * DISCARDED. BATTERY's event_values are three doubles: volts, percent (-1 if the reading is not a
+ * battery's) and the charger's status byte (0xC0 suspended, 0x40 fully charged, 0x80 charging,
+ * 0x00 bad battery, as the Java driver reads it). STATUS's are nine, each 1 or 0: docked, sensing,
+ * RTC set, SD logging, streaming, SD card present, SD error, red LED on, and USB plugged in (-1 if
+ * the firmware does not say: only a Shimmer3R from LogAndStream v1.00.024 does). Both have an
+ * event_text summary.
+ *
  * SD data files. A ShimmerSdDataFile reads one file a LogAndStream device logged to its SD card
  * (000, 001, ... in a session's folder), as Consensys imports it: the header configures the
  * device, then every record decodes to the same channels as a streamed packet, with the SD
@@ -96,7 +112,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_LOGANDSTREAM_ABI_VERSION 4
+#define SHIMMER_LOGANDSTREAM_ABI_VERSION 5
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -124,6 +140,8 @@ extern "C" {
 #define SHIMMER_EVENT_DATA_RATE_PROGRESS 7 /* event_values: the data-rate test so far (see above) */
 #define SHIMMER_EVENT_DATA_RATE_RESULT 8   /* event_values, event_text: how the test ended */
 #define SHIMMER_EVENT_CONFIGURATION_RESULT 9 /* event_values, event_text: how a write ended (above) */
+#define SHIMMER_EVENT_BATTERY 10 /* event_values, event_text: the battery (above) */
+#define SHIMMER_EVENT_STATUS 11  /* event_values, event_text: the device's status (above) */
 
 /* Channel formats, as returned by shimmer_logandstream_channel_format. */
 #define SHIMMER_FORMAT_CALIBRATED 0
@@ -161,6 +179,11 @@ int32_t shimmer_logandstream_start_data_rate_test(ShimmerLogAndStream *protocol,
                                                   uint64_t monotonic_ms, uint64_t wall_ms);
 int32_t shimmer_logandstream_set_sampling_rate(ShimmerLogAndStream *protocol, double rate_hz,
                                                uint64_t monotonic_ms, uint64_t wall_ms);
+/* ABI 5 */
+int32_t shimmer_logandstream_read_battery(ShimmerLogAndStream *protocol, uint64_t monotonic_ms,
+                                          uint64_t wall_ms);
+int32_t shimmer_logandstream_read_status(ShimmerLogAndStream *protocol, uint64_t monotonic_ms,
+                                         uint64_t wall_ms);
 /* reason: UTF-8, NULL-terminated, or NULL */
 int32_t shimmer_logandstream_link_lost(ShimmerLogAndStream *protocol, const char *reason,
                                        uint64_t monotonic_ms, uint64_t wall_ms);

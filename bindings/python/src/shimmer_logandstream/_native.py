@@ -13,7 +13,7 @@ import sys
 from ctypes import POINTER, c_char_p, c_double, c_int32, c_int64, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 
-ABI_VERSION = 4
+ABI_VERSION = 5
 
 OK = 0
 ERROR_ARGUMENT = -1
@@ -29,6 +29,8 @@ EVENT_LINK_LOST = 6
 EVENT_DATA_RATE_PROGRESS = 7
 EVENT_DATA_RATE_RESULT = 8
 EVENT_CONFIGURATION_RESULT = 9
+EVENT_BATTERY = 10
+EVENT_STATUS = 11
 
 if sys.platform == "win32":
     LIBRARY = "shimmer_logandstream.dll"
@@ -54,6 +56,8 @@ _SIGNATURES = {
     "shimmer_logandstream_stop_streaming": (c_int32, [_PROTOCOL, *_TIME]),
     "shimmer_logandstream_start_data_rate_test": (c_int32, [_PROTOCOL, c_uint32, *_TIME]),
     "shimmer_logandstream_set_sampling_rate": (c_int32, [_PROTOCOL, c_double, *_TIME]),
+    "shimmer_logandstream_read_battery": (c_int32, [_PROTOCOL, *_TIME]),
+    "shimmer_logandstream_read_status": (c_int32, [_PROTOCOL, *_TIME]),
     "shimmer_logandstream_link_lost": (c_int32, [_PROTOCOL, c_char_p, *_TIME]),
     "shimmer_logandstream_state": (c_int32, [_PROTOCOL]),
     "shimmer_logandstream_next_deadline": (c_int64, [_PROTOCOL]),

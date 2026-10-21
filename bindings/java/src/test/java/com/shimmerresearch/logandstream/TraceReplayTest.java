@@ -96,6 +96,12 @@ public class TraceReplayTest {
 				case "samplingrate":
 					out = p.setSamplingRate(Double.longBitsToDouble(Long.parseUnsignedLong(call[4], 16)), mono, wall);
 					break;
+				case "readbattery":
+					out = p.readBattery(mono, wall);
+					break;
+				case "readstatus":
+					out = p.readStatus(mono, wall);
+					break;
 				case "linklost":
 					out = p.linkLost(call[4], mono, wall);
 					break;
@@ -192,6 +198,12 @@ public class TraceReplayTest {
 				break;
 			case CONFIGURATION_RESULT:
 				lines.add("event\tconfigresult\t" + bits(e.values) + "\t" + e.message);
+				break;
+			case BATTERY:
+				lines.add("event\tbattery\t" + bits(e.values) + "\t" + e.message);
+				break;
+			case STATUS:
+				lines.add("event\tstatus\t" + bits(e.values) + "\t" + e.message);
 				break;
 			case ERROR:
 				lines.add("event\terror\t" + e.message);

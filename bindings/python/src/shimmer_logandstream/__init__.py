@@ -17,8 +17,10 @@ them; a file it does not read (one logged with SD sync, for one) raises ``SdData
 """
 
 from .protocol import (
+    Battery,
     Channel,
     DataRate,
+    DeviceStatus,
     Event,
     EventType,
     Format,
@@ -32,8 +34,10 @@ from .protocol import (
 from .sd_data_file import SdDataFile, SdDataFileError
 
 __all__ = [
+    "Battery",
     "Channel",
     "DataRate",
+    "DeviceStatus",
     "Event",
     "EventType",
     "Format",

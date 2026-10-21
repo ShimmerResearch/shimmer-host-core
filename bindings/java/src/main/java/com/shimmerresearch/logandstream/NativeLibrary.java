@@ -43,6 +43,10 @@ interface NativeLibrary extends Library {
 
 	int shimmer_logandstream_set_sampling_rate(Pointer protocol, double rateHz, long monotonicMs, long wallMs);
 
+	int shimmer_logandstream_read_battery(Pointer protocol, long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_read_status(Pointer protocol, long monotonicMs, long wallMs);
+
 	int shimmer_logandstream_link_lost(Pointer protocol, String reason, long monotonicMs, long wallMs);
 
 	int shimmer_logandstream_state(Pointer protocol);
@@ -103,7 +107,7 @@ interface NativeLibrary extends Library {
 
 	Pointer shimmer_logandstream_sd_data_file_event_packet(Pointer file, IntByReference len);
 
-	int ABI_VERSION = 4;
+	int ABI_VERSION = 5;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;
@@ -119,6 +123,8 @@ interface NativeLibrary extends Library {
 	int EVENT_DATA_RATE_PROGRESS = 7;
 	int EVENT_DATA_RATE_RESULT = 8;
 	int EVENT_CONFIGURATION_RESULT = 9;
+	int EVENT_BATTERY = 10;
+	int EVENT_STATUS = 11;
 
 	/**
 	 * The library, loaded once. Looked for, in order: where SHIMMER_LOGANDSTREAM_LIBRARY says (the file,

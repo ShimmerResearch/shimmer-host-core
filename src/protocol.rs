@@ -17,12 +17,17 @@
 //! Besides streaming, a READY device can run the firmware's data-rate test
 //! (`start_data_rate_test`): another mode of the same session, with its own packets
 //! (`framing::DataRateFramer`), which measures the link and then hands it back READY.
+//!
+//! The battery and the device's status are reported whenever they arrive (`Event::Battery`,
+//! `Event::Status`): read by the core on its own timers, on the host's `read_battery` and
+//! `read_status`, or, for the status, pushed by the firmware unasked. Their replies are always
+//! in-stream, `[ACK][0x8A][opcode][payload]`, so while streaming they come among the packets.
 
 use std::collections::VecDeque;
 
 use crate::crc::crc;
 use crate::framing::{DataPacketFramer, DataRateFramer, Frame};
-use crate::model::{Channel, DeviceModel, Sample};
+use crate::model::{BatteryStatus, Channel, DeviceModel, DeviceStatus, Sample};
 
 pub const ACK: u8 = 0xFF;
 /// The firmware's refusal, sent in place of the ACK: for instance to a command blocked while the
@@ -135,6 +140,13 @@ pub enum Event {
         sampling_rate: f64,
         message: String,
     },
+    /// The battery, from a reply to GET_VBATT: read in the handshake, every
+    /// `BATTERY_READ_PERIOD_MS` after, and on `read_battery`.
+    Battery(BatteryStatus),
+    /// The device's status, from a reply to GET_STATUS (the read that keeps a READY link awake,
+    /// or `read_status`), or pushed by the firmware unasked when its state changes (a dock, the
+    /// button).
+    Status(DeviceStatus),
 }
 
 /// What a data-rate test measured, so far or in the end.
@@ -463,6 +475,10 @@ pub struct LogAndStreamProtocol {
     next_battery_read_at: Option<u64>,
     /// When a battery read was sent while streaming, until its in-stream reply arrives.
     battery_asked_at: Option<u64>,
+    /// The host asked for the status (`read_status`), and it has not been sent yet.
+    status_requested: bool,
+    /// When a status read was sent while streaming, until its in-stream reply arrives.
+    status_asked_at: Option<u64>,
     /// When the link last carried anything, either way: a READY link is kept awake from it.
     last_traffic_at: u64,
 
@@ -517,6 +533,8 @@ impl LogAndStreamProtocol {
             test: None,
             next_battery_read_at: None,
             battery_asked_at: None,
+            status_requested: false,
+            status_asked_at: None,
             last_traffic_at: 0,
             config_write: None,
             held_until: None,
@@ -544,7 +562,8 @@ impl LogAndStreamProtocol {
 
     /// When the host should next call `tick`, on the monotonic clock, or None if nothing is
     /// pending. Once the device is ready, the next battery read is always pending, and while it
-    /// is READY with the link free, the next status read.
+    /// is READY with the link free, the next status read. A read the host asked for that could not
+    /// be sent at once is due as soon as the link is free.
     pub fn next_deadline(&self) -> Option<u64> {
         if self.settling {
             return Some(self.quiet_at.min(self.settle_give_up_at));
@@ -558,12 +577,29 @@ impl LogAndStreamProtocol {
             _ => None,
         };
         let battery_reply = self.battery_asked_at.map(|t| t + DEFAULT_TIMEOUT_MS);
-        let status = (self.state == State::Ready && self.in_flight.is_none())
-            .then_some(self.last_traffic_at + STATUS_READ_PERIOD_MS);
-        [command, battery, battery_reply, status, self.held_until]
-            .into_iter()
-            .flatten()
-            .min()
+        let status_reply = self.status_asked_at.map(|t| t + DEFAULT_TIMEOUT_MS);
+        let link_free =
+            self.in_flight.is_none() && self.queue.is_empty() && self.held_until.is_none();
+        let status = match self.state {
+            State::Ready | State::Streaming if self.status_requested && link_free => {
+                Some(self.last_traffic_at)
+            }
+            State::Ready if self.in_flight.is_none() => {
+                Some(self.last_traffic_at + STATUS_READ_PERIOD_MS)
+            }
+            _ => None,
+        };
+        [
+            command,
+            battery,
+            battery_reply,
+            status,
+            status_reply,
+            self.held_until,
+        ]
+        .into_iter()
+        .flatten()
+        .min()
     }
 
     // --- Calls from the host -------------------------------------------------------------------
@@ -605,6 +641,8 @@ impl LogAndStreamProtocol {
         self.held_until = None;
         self.next_battery_read_at = None;
         self.battery_asked_at = None;
+        self.status_requested = false;
+        self.status_asked_at = None;
         self.in_flight = None;
         self.deadline = None;
         self.queue.clear();
@@ -705,6 +743,57 @@ impl LogAndStreamProtocol {
         }
     }
 
+    /// Reads the battery now, as the Java driver's readBattery: GET_VBATT as a command while READY,
+    /// or, while streaming, sent at once and its reply taken from among the packets. The reply
+    /// comes as an `Event::Battery`. Otherwise it is read once the device is READY or streaming
+    /// again (the handshake reads it anyway). A read already on its way is not asked for twice.
+    pub fn read_battery(&mut self, now: Time) -> Output {
+        let mut out = Output::default();
+        if self.link_lost || self.ignored("read_battery", &mut out) {
+            return out;
+        }
+        let awaited = self.battery_asked_at.is_some() || self.command_awaits(Reply::Battery);
+        if !awaited && self.next_battery_read_at.is_some() {
+            self.next_battery_read_at = Some(now.monotonic_ms);
+            self.read_battery_if_due(now, &mut out);
+        }
+        out
+    }
+
+    /// Reads the device's status now, as the Java driver's readStatusLogAndStream: GET_STATUS as a
+    /// command while READY, or, while streaming, sent at once and its reply taken from among the
+    /// packets. The reply comes as an `Event::Status`. Otherwise it is read once the device is
+    /// READY or streaming again. A read already on its way is not asked for twice.
+    pub fn read_status(&mut self, now: Time) -> Output {
+        let mut out = Output::default();
+        if self.link_lost || self.ignored("read_status", &mut out) {
+            return out;
+        }
+        self.status_requested = true;
+        self.read_status_if_due(now, &mut out);
+        out
+    }
+
+    /// A read asked for where there is no device to read: said, and ignored.
+    fn ignored(&self, call: &str, out: &mut Output) -> bool {
+        let ignored = matches!(self.state, State::Disconnected | State::Failed);
+        if ignored {
+            out.events.push(Event::Discarded(format!(
+                "{}() called in state {:?}; ignored",
+                call, self.state
+            )));
+        }
+        ignored
+    }
+
+    /// Whether a command in flight or queued reads this.
+    fn command_awaits(&self, reply: Reply) -> bool {
+        self.in_flight
+            .iter()
+            .chain(&self.queue)
+            .any(|c| c.reply == reply)
+    }
+
     /// Bytes received from the device, in the order they arrived.
     pub fn receive(&mut self, data: &[u8], now: Time) -> Output {
         let mut out = Output::default();
@@ -793,6 +882,7 @@ impl LogAndStreamProtocol {
                 return self.failed(out, why);
             }
         }
+        self.give_up_in_stream_reads(now, &mut out);
         self.read_battery_if_due(now, &mut out);
         self.read_status_if_due(now, &mut out);
         out
@@ -1137,11 +1227,7 @@ impl LogAndStreamProtocol {
     /// Not streaming: an ACK, then the expected response (if any), then the checksum.
     fn receive_response(&mut self, now: Time, out: &mut Output) -> bool {
         let Some(cmd) = self.in_flight.clone() else {
-            // Nothing was asked for. Unsolicited bytes are not handled yet; drop them.
-            self.dropped += self.rx.len();
-            self.rx.clear();
-            self.report_dropped(out);
-            return false;
+            return self.receive_unasked(out);
         };
         if !self.ack_seen {
             // Only the data-rate test's start and a configuration chunk are expected to be
@@ -1168,7 +1254,7 @@ impl LogAndStreamProtocol {
             }
             if self.rx.get(1) == Some(&INSTREAM_CMD_RESPONSE) {
                 match self.foreign_in_stream(&cmd, 1) {
-                    Some(true) => return self.drop_in_stream_frame(&cmd.name, out),
+                    Some(true) => return self.take_in_stream_frame(&cmd.name, out),
                     Some(false) => {}
                     None => return false,
                 }
@@ -1194,7 +1280,7 @@ impl LogAndStreamProtocol {
         }
         if self.rx[0] == INSTREAM_CMD_RESPONSE {
             match self.foreign_in_stream(&cmd, 0) {
-                Some(true) => return self.drop_in_stream_frame(&cmd.name, out),
+                Some(true) => return self.take_in_stream_frame(&cmd.name, out),
                 Some(false) => {}
                 None => return false,
             }
@@ -1266,11 +1352,12 @@ impl LogAndStreamProtocol {
         self.rx.get(at + 1).map(|&opcode| opcode != expected)
     }
 
-    /// Drops an in-stream frame, `[ACK][0x8A][opcode][payload][checksum]`, that is not the reply
+    /// Takes an in-stream frame, `[ACK][0x8A][opcode][payload][checksum]`, that is not the reply
     /// awaited: its ACK is never a command's (as the firmware documents), so it goes whole, from
-    /// the ACK at the start of `rx`, or from the 0x8A once `ack_seen`. A response whose length
-    /// is not known goes up to its opcode, and the rest as stray bytes.
-    fn drop_in_stream_frame(&mut self, awaiting: &str, out: &mut Output) -> bool {
+    /// the ACK at the start of `rx`, or from the 0x8A once `ack_seen`. A battery or status reply is
+    /// reported (`in_stream_reply`); a response whose length is not known goes up to its opcode,
+    /// and the rest as stray bytes.
+    fn take_in_stream_frame(&mut self, awaiting: &str, out: &mut Output) -> bool {
         let at = usize::from(!self.ack_seen);
         let Some(&opcode) = self.rx.get(at + 1) else {
             return false;
@@ -1284,13 +1371,58 @@ impl LogAndStreamProtocol {
         if self.rx.len() < length {
             return false;
         }
-        self.rx.drain(..length);
+        let frame: Vec<u8> = self.rx.drain(..length).collect();
         self.ack_seen = false;
-        out.events.push(Event::Discarded(format!(
-            "in-stream response 0x{:02X} dropped while {}'s reply was awaited",
-            opcode, awaiting
-        )));
+        match payload {
+            Some(n) => self.in_stream_reply(opcode, &frame[at + 2..at + 2 + n], out),
+            None => out.events.push(Event::Discarded(format!(
+                "in-stream response 0x{:02X} dropped while {}'s reply was awaited",
+                opcode, awaiting
+            ))),
+        }
         true
+    }
+
+    /// Bytes while no command is in flight. A battery or status reply sent unasked (a status the
+    /// firmware pushes when its state changes, or a late reply to a read given up) is taken in and
+    /// reported; anything else is dropped. A lone ACK at the end waits for the byte after it.
+    fn receive_unasked(&mut self, out: &mut Output) -> bool {
+        if self.rx[0] == ACK {
+            match self.rx.get(1) {
+                None => return false,
+                Some(&INSTREAM_CMD_RESPONSE) => match self.rx.get(2) {
+                    None => return false,
+                    Some(&(VBATT_RESPONSE | STATUS_RESPONSE)) => {
+                        self.ack_seen = false;
+                        return self.take_in_stream_frame("no command", out);
+                    }
+                    Some(_) => {}
+                },
+                Some(_) => {}
+            }
+        }
+        self.dropped += self.rx.len();
+        self.rx.clear();
+        self.report_dropped(out);
+        false
+    }
+
+    /// A battery or status reply, asked for or not, however it came: taken in and reported.
+    fn in_stream_reply(&mut self, opcode: u8, payload: &[u8], out: &mut Output) {
+        match opcode {
+            VBATT_RESPONSE => {
+                self.battery_asked_at = None;
+                let battery = BatteryStatus::from_reply(payload);
+                self.model.apply_battery_status(battery.adc);
+                out.events.push(Event::Battery(battery));
+            }
+            STATUS_RESPONSE => {
+                self.status_asked_at = None;
+                out.events
+                    .push(Event::Status(DeviceStatus::from_bytes(payload)));
+            }
+            _ => {}
+        }
     }
 
     /// Streaming: data packets through the framer, plus the ACK of STOP_STREAMING.
@@ -1309,15 +1441,8 @@ impl LogAndStreamProtocol {
                     "{} unexpected byte(s) dropped",
                     n
                 ))),
-                Frame::InStream { opcode, payload } => {
-                    // A status frame (pushed, or a late reply to GET_STATUS) is taken in whole;
-                    // the status itself is not reported yet.
-                    if opcode == VBATT_RESPONSE {
-                        self.battery_asked_at = None;
-                        self.model
-                            .apply_battery_status(u16::from_le_bytes([payload[0], payload[1]]));
-                    }
-                }
+                // A reply asked for, a late one, or a status pushed unasked.
+                Frame::InStream { opcode, payload } => self.in_stream_reply(opcode, &payload, out),
                 Frame::Ack => {
                     // STOP_STREAMING's: complete it, which hands the bytes after it back to rx.
                     self.complete(now, out);
@@ -1504,12 +1629,9 @@ impl LogAndStreamProtocol {
             }
             Reply::CalibDump => self.on_calib_dump(payload),
             Reply::Inquiry => self.model.apply_inquiry(payload),
-            // In-stream replies: their opcode was checked on arrival (foreign_in_stream).
-            Reply::Battery => self
-                .model
-                .apply_battery_status(u16::from_le_bytes([payload[1], payload[2]])),
-            // The status itself (docked, sensing, logging) is not reported yet.
-            Reply::Status => {}
+            // In-stream replies, `[opcode][payload]`: their opcode was checked on arrival
+            // (foreign_in_stream).
+            Reply::Battery | Reply::Status => self.in_stream_reply(payload[0], &payload[1..], out),
         }
     }
 
@@ -1571,22 +1693,36 @@ impl LogAndStreamProtocol {
         cmd
     }
 
-    /// Reads the battery every BATTERY_READ_PERIOD_MS once ready, as the Java driver's timer
-    /// does: as a command when the link is free, or, while streaming, by sending GET_VBATT and
-    /// taking its in-stream reply from among the data packets.
-    fn read_battery_if_due(&mut self, now: Time, out: &mut Output) {
-        if self
-            .battery_asked_at
-            .is_some_and(|asked| now.monotonic_ms >= asked + DEFAULT_TIMEOUT_MS)
-        {
-            // Its reply never came. Stop waiting for it, and let the framer frame what it held
-            // back meanwhile: an ACK at the end of the bytes, which may be STOP_STREAMING's.
-            self.battery_asked_at = None;
-            if let Some(framer) = self.framer.as_mut() {
-                framer.stop_expecting_in_stream_replies();
-                self.receive_streaming(now, out);
+    /// Reads sent while streaming whose replies did not come in time: stop waiting for them, and
+    /// let the framer frame what it held back meanwhile (an ACK at the end of the bytes, which may
+    /// be STOP_STREAMING's).
+    fn give_up_in_stream_reads(&mut self, now: Time, out: &mut Output) {
+        let mut given_up = false;
+        for (asked, opcode, name) in [
+            (&mut self.battery_asked_at, VBATT_RESPONSE, "GET_VBATT"),
+            (&mut self.status_asked_at, STATUS_RESPONSE, "GET_STATUS"),
+        ] {
+            if asked.is_some_and(|t| now.monotonic_ms >= t + DEFAULT_TIMEOUT_MS) {
+                *asked = None;
+                given_up = true;
+                if let Some(framer) = self.framer.as_mut() {
+                    framer.stop_expecting_in_stream_reply(opcode);
+                }
+                out.events.push(Event::Discarded(format!(
+                    "no reply to {} within {} ms while streaming; carrying on",
+                    name, DEFAULT_TIMEOUT_MS
+                )));
             }
         }
+        if given_up && self.framer.is_some() {
+            self.receive_streaming(now, out);
+        }
+    }
+
+    /// Reads the battery every BATTERY_READ_PERIOD_MS once ready, as the Java driver's timer
+    /// does, or sooner when the host asks (`read_battery`): as a command when the link is free, or,
+    /// while streaming, by sending GET_VBATT and taking its in-stream reply from among the packets.
+    fn read_battery_if_due(&mut self, now: Time, out: &mut Output) {
         let Some(due) = self.next_battery_read_at else {
             return;
         };
@@ -1602,7 +1738,7 @@ impl LogAndStreamProtocol {
             State::Streaming if self.in_flight.is_none() => {
                 self.next_battery_read_at = Some(now.monotonic_ms + BATTERY_READ_PERIOD_MS);
                 if let Some(framer) = self.framer.as_mut() {
-                    framer.expect_in_stream_reply();
+                    framer.expect_in_stream_reply(VBATT_RESPONSE);
                 }
                 self.battery_asked_at = Some(now.monotonic_ms);
                 self.last_traffic_at = now.monotonic_ms;
@@ -1613,24 +1749,45 @@ impl LogAndStreamProtocol {
         }
     }
 
-    /// Keeps a READY link awake, as the Java driver's status timer does: GET_STATUS once the link
-    /// has carried nothing for STATUS_READ_PERIOD_MS. If its answer does not come, carry on.
+    /// Reads the status when the host asked (`read_status`), and keeps a READY link awake, as the
+    /// Java driver's status timer does: GET_STATUS once the link has carried nothing for
+    /// STATUS_READ_PERIOD_MS. While READY it goes as a command; if its answer does not come, carry
+    /// on. While streaming, it is sent at once and its reply taken from among the packets.
     fn read_status_if_due(&mut self, now: Time, out: &mut Output) {
-        if self.state != State::Ready
-            || self.in_flight.is_some()
-            || now.monotonic_ms < self.last_traffic_at + STATUS_READ_PERIOD_MS
-        {
+        if self.status_asked_at.is_some() || self.command_awaits(Reply::Status) {
+            // The read on its way answers the host's too.
+            self.status_requested = false;
             return;
         }
-        let mut cmd = Command::reply(
-            "GET_STATUS",
-            vec![GET_STATUS_COMMAND],
-            INSTREAM_CMD_RESPONSE,
-            Reply::Status,
-        );
-        cmd.optional = true;
-        self.queue.push_back(cmd);
-        self.send_next(now, out);
+        let link_free =
+            self.in_flight.is_none() && self.queue.is_empty() && self.held_until.is_none();
+        match self.state {
+            State::Ready if link_free => {
+                let idle = now.monotonic_ms >= self.last_traffic_at + STATUS_READ_PERIOD_MS;
+                if self.status_requested || idle {
+                    self.status_requested = false;
+                    let mut cmd = Command::reply(
+                        "GET_STATUS",
+                        vec![GET_STATUS_COMMAND],
+                        INSTREAM_CMD_RESPONSE,
+                        Reply::Status,
+                    );
+                    cmd.optional = true;
+                    self.queue.push_back(cmd);
+                    self.send_next(now, out);
+                }
+            }
+            State::Streaming if self.status_requested && link_free => {
+                self.status_requested = false;
+                if let Some(framer) = self.framer.as_mut() {
+                    framer.expect_in_stream_reply(STATUS_RESPONSE);
+                }
+                self.status_asked_at = Some(now.monotonic_ms);
+                self.last_traffic_at = now.monotonic_ms;
+                out.writes.push(vec![GET_STATUS_COMMAND]);
+            }
+            _ => {}
+        }
     }
 
     fn calib_dump_read(address: usize, size: usize) -> Command {

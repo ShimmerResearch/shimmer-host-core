@@ -20,8 +20,8 @@ against the Java driver's own output (see `tests/data/README.md`). They are rege
 | `shimmer3r_session`, `shimmer3_session` | A whole recorded session replayed: the handshake against the real device's replies, then 10 s of streaming; every sample's 31 values |
 | `shimmer3r_session_corrupted_packet` | The same Shimmer3R session with one byte of the stream corrupted: one packet dropped and reported, decoding resumes |
 | `data_rate_test*` | The data-rate test after the recorded Shimmer3R handshake (`tests/data_rate.rs`): a whole run and hand-back, a refusal, a stop's ACK that looks like test data, a lost link, a device that does not stop, an unanswered start, and misuse |
-| `battery_read_*` | The battery read after the recorded Shimmer3R handshake (`tests/battery.rs`): a minute in READY, while streaming, and a reply that never comes |
-| `status_read_*` | Keeping a READY link awake with GET_STATUS (`tests/status.rs`): every 5 s of quiet, a Shimmer3's one status byte, an unanswered read, none while streaming, 5 s from a data-rate test's stop; and late in-stream replies dropped rather than taken for another command's ACK or reply, or framed between packets while streaming |
+| `battery_read_*` | The battery read after the recorded Shimmer3R handshake (`tests/battery.rs`), each reply a BATTERY event: a minute in READY, while streaming, a reply that never comes, and `read_battery` while READY and while streaming |
+| `status_read_*`, `status_pushed_*`, `battery_and_status_read_while_streaming` | The status (`tests/status.rs`), each reply a STATUS event. Keeping a READY link awake with GET_STATUS: every 5 s of quiet, a Shimmer3's one status byte, an unanswered read, none while streaming unless asked, 5 s from a data-rate test's stop. `read_status` while READY, while streaming (answered or not), and asked while starting. A status the device pushes unasked, while READY and while streaming. Late in-stream replies reported rather than taken for another command's ACK or reply, or framed between packets while streaming; battery and status replies in either order |
 | `config_sampling_rate_*` | Setting the sampling rate after the recorded Shimmer3R handshake (`tests/config_write.rs`), against a device simulated from the recording: the changed chunk written, the pause, the read-back and INITIALISED again; a rate the device has; a device logging to its SD card refusing it; a lost link; misuse |
 | the others | One each per protocol test: settling, a device left streaming, timeouts, the first command sent again, with a late reply to it or a late ACK before it, unsupported hardware and firmware, the BMP581 rule, a lost link, misuse |
 | `sd_shimmer3r_imu_gsr_bmp390`, `sd_shimmer3_imu_gsr_bmp280`, `sd_shimmer3r_exg_24bit` | SD data files: the header and first 200 records of three recordings, 4 KiB at a time; every sample's values (up to 42) |
@@ -59,6 +59,8 @@ digits each, no separators. Times are decimal milliseconds.
 | `stop` | `shimmer_logandstream_stop_streaming` | |
 | `ratetest` | `shimmer_logandstream_start_data_rate_test` | the duration, decimal milliseconds |
 | `samplingrate` | `shimmer_logandstream_set_sampling_rate` | the rate in Hz, as the 16 lowercase hex digits of its IEEE 754 bits |
+| `readbattery` | `shimmer_logandstream_read_battery` | |
+| `readstatus` | `shimmer_logandstream_read_status` | |
 | `linklost` | `shimmer_logandstream_link_lost` | the reason, text (possibly empty) |
 
 The two clocks have different origins (monotonic time starts at 1000), so a binding that swapped
@@ -80,6 +82,9 @@ them fails.
      of the data-rate events, as a sample's are written.
    - `event  configresult  <values>  <text>`: a configuration write's two values (complete, and
      the sampling rate afterwards), as a sample's are written.
+   - `event  battery  <values>  <text>` and `event  status  <values>  <text>`: the battery's three
+     values and the status's nine (in the C ABI's order, see the header), as a sample's are
+     written, then the summary.
 3. The next deadline afterwards: `deadline  <monotonic_ms>`, or `deadline  none`.
 
 Event texts are the core's, in English, and are compared exactly.

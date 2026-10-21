@@ -48,6 +48,13 @@ class EventType(enum.Enum):
     """How a configuration write ended; every write ends with exactly one. ``values``: complete (1 if
     every change was written, else 0) and the sampling rate afterwards (Hz); ``message``: what was
     written, or why not."""
+    BATTERY = _native.EVENT_BATTERY
+    """The battery, from every reply to GET_VBATT: the handshake's, one a minute after, and
+    ``LogAndStreamProtocol.read_battery``'s. See ``battery``, and ``message`` for a summary."""
+    STATUS = _native.EVENT_STATUS
+    """The device's status, from every reply to GET_STATUS (one whenever a READY link has been
+    quiet for 5 s, and ``LogAndStreamProtocol.read_status``'s), and whenever the device pushes it
+    unasked (a dock, the button). See ``status``, and ``message`` for a summary."""
 
 
 class Format(enum.Enum):
@@ -94,13 +101,51 @@ class DataRate:
 
 
 @dataclass(frozen=True)
+class Battery:
+    """The battery, as the Java driver's ShimmerBattStatusDetails reads GET_VBATT's reply."""
+
+    volts: float
+    percent: float
+    """The charge in percent; -1 if the reading is not a battery's (above 4.5 V)."""
+    charger_status: int
+    """The charger's status byte: 0xC0 suspended, 0x40 fully charged, 0x80 charging, 0x00 bad
+    battery."""
+
+    @classmethod
+    def from_values(cls, v: Sequence[float]) -> "Battery":
+        """From the event's three values, in the C ABI's order."""
+        return cls(v[0], v[1], int(v[2]))
+
+
+@dataclass(frozen=True)
+class DeviceStatus:
+    """The device's status bytes, as the Java driver's parseStatusByte reads them."""
+
+    docked: bool
+    sensing: bool
+    rtc_set: bool
+    sd_logging: bool
+    streaming: bool
+    sd_present: bool
+    sd_error: bool
+    red_led_on: bool
+    usb_plugged_in: Optional[bool]
+    """None when the firmware does not say: only a Shimmer3R from LogAndStream v1.00.024 does."""
+
+    @classmethod
+    def from_values(cls, v: Sequence[float]) -> "DeviceStatus":
+        """From the event's nine values, in the C ABI's order."""
+        return cls(*(x != 0 for x in v[:8]), None if v[8] < 0 else v[8] != 0)
+
+
+@dataclass(frozen=True)
 class Event:
     type: EventType
     state: Optional[State] = None
     """STATE_CHANGED's new state."""
     message: Optional[str] = None
     """The text of INITIALISED, ERROR, DISCARDED, LINK_LOST, DATA_RATE_RESULT and
-    CONFIGURATION_RESULT."""
+    CONFIGURATION_RESULT, and BATTERY's and STATUS's summary."""
     values: Optional[Sequence[float]] = None
     """A SAMPLE's values, one per channel, in the order of ``LogAndStreamProtocol.channels`` or
     ``SdDataFile.channels``; the data-rate events' seven figures, as the C ABI gives them (see
@@ -110,6 +155,10 @@ class Event:
     SD data file holds it."""
     data_rate: Optional[DataRate] = None
     """DATA_RATE_PROGRESS's and DATA_RATE_RESULT's figures."""
+    battery: Optional[Battery] = None
+    """BATTERY's."""
+    status: Optional[DeviceStatus] = None
+    """STATUS's."""
 
 
 @dataclass(frozen=True)
@@ -220,6 +269,22 @@ class LogAndStreamProtocol:
             monotonic_ms,
             wall_ms,
         )
+
+    def read_battery(
+        self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Reads the battery now, as the Java driver's readBattery: a BATTERY event when the reply
+        comes. While streaming, it comes among the packets; in another state than READY or
+        STREAMING, it is read once the device is READY or streaming again. A read already on its
+        way is not asked for twice."""
+        return self._call(self._lib.shimmer_logandstream_read_battery, monotonic_ms, wall_ms)
+
+    def read_status(
+        self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Reads the device's status now, as the Java driver's readStatusLogAndStream: a STATUS
+        event when the reply comes. As ``read_battery``."""
+        return self._call(self._lib.shimmer_logandstream_read_status, monotonic_ms, wall_ms)
 
     def link_lost(
         self, reason: str, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
@@ -345,6 +410,17 @@ class LogAndStreamProtocol:
                 EventType.CONFIGURATION_RESULT,
                 message=lib.shimmer_logandstream_event_text(p).decode("utf-8"),
                 values=tuple(values[: n.value]),
+            )
+        if kind in (_native.EVENT_BATTERY, _native.EVENT_STATUS):
+            values = lib.shimmer_logandstream_event_values(p, ctypes.byref(n))
+            values = tuple(values[: n.value])
+            battery = kind == _native.EVENT_BATTERY
+            return Event(
+                EventType(kind),
+                message=lib.shimmer_logandstream_event_text(p).decode("utf-8"),
+                values=values,
+                battery=Battery.from_values(values) if battery else None,
+                status=None if battery else DeviceStatus.from_values(values),
             )
         if kind == _native.EVENT_INITIALISED:
             self._channels = self._read_channels(p)

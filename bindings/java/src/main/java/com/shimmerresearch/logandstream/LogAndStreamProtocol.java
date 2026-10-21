@@ -111,6 +111,26 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 		return drain();
 	}
 
+	/**
+	 * Reads the battery now, as the Java driver's readBattery: a {@link Event.Type#BATTERY} event when
+	 * the reply comes. While streaming, it comes among the packets; in another state than READY or
+	 * STREAMING, it is read once the device is READY or streaming again. A read already on its way is
+	 * not asked for twice.
+	 */
+	public Output readBattery(long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_read_battery(protocol(), monotonicMs, wallMs));
+		return drain();
+	}
+
+	/**
+	 * Reads the device's status now, as the Java driver's readStatusLogAndStream: a
+	 * {@link Event.Type#STATUS} event when the reply comes. As {@link #readBattery}.
+	 */
+	public Output readStatus(long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_read_status(protocol(), monotonicMs, wallMs));
+		return drain();
+	}
+
 	/** The host lost the link. The protocol then stays {@link State#DISCONNECTED}. */
 	public Output linkLost(String reason, long monotonicMs, long wallMs) {
 		check(mLib.shimmer_logandstream_link_lost(protocol(), reason, monotonicMs, wallMs));
@@ -226,6 +246,11 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 					result ? text(mLib.shimmer_logandstream_event_text(p)) : null, figures, null, new DataRate(figures));
 		case NativeLibrary.EVENT_CONFIGURATION_RESULT:
 			return new Event(Event.Type.CONFIGURATION_RESULT, null, text(mLib.shimmer_logandstream_event_text(p)),
+					mLib.shimmer_logandstream_event_values(p, len).getDoubleArray(0, len.getValue()), null);
+		case NativeLibrary.EVENT_BATTERY:
+		case NativeLibrary.EVENT_STATUS:
+			return new Event(kind == NativeLibrary.EVENT_BATTERY ? Event.Type.BATTERY : Event.Type.STATUS, null,
+					text(mLib.shimmer_logandstream_event_text(p)),
 					mLib.shimmer_logandstream_event_values(p, len).getDoubleArray(0, len.getValue()), null);
 		default:
 			throw new IllegalStateException("unknown event kind " + kind + " from the shimmer-logandstream library");
