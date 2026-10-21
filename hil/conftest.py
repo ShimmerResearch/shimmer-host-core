@@ -1,0 +1,274 @@
+"""The bench, the library under test, and the report.
+
+Each test is one item (@pytest.mark.hil("stream.rest", transports=...)), run once per unit and
+transport the rig lists. An item's status is the worst of its runs, fail > not_covered > pass, as
+in the firmware HIL (log-and-stream-common Test/hil/hil_report.py): a pass on one unit does not hide
+a failure on another. A run the bench cannot make (a transport the unit does not list, a
+combination the rig names as a known issue, a call the library lacks) is not_covered, with why.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import os
+import subprocess
+import sys
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import pytest
+
+try:
+    import tomllib  # Python 3.11+
+except ModuleNotFoundError:  # pragma: no cover
+    import tomli as tomllib
+
+HERE = Path(__file__).resolve().parent
+TRANSPORTS = ("ble", "classic")
+RANK = {"pass": 0, "not_covered": 1, "fail": 2}
+NOT_COVERED = "not_covered: "
+# Between two links, a unit's rest: Windows can hold a closed link for a few seconds, and a
+# Shimmer takes one at a time (the Android HIL rests 10 s). The rig's settle_seconds overrides it.
+SETTLE_S = 8.0
+LIBRARY = {"win32": "shimmer_logandstream.dll", "darwin": "libshimmer_logandstream.dylib"}
+
+
+# --- The bench --------------------------------------------------------------------------------
+
+@dataclass
+class Unit:
+    name: str
+    platform: str
+    mac: str
+    radio: str = ""
+    transports: tuple = ()
+    data_rate_kib_s: dict = field(default_factory=dict)
+    accel_tolerance_ms2: float = 1.0
+    known_issues: dict = field(default_factory=dict)
+
+    def classic_port(self) -> str | None:
+        """The serial port Windows made for this unit's Bluetooth Classic side, found by its MAC
+        in the port's hardware ID, never by COM number."""
+        from serial.tools import list_ports
+
+        for port in list_ports.comports():
+            if f"&{self.mac}_" in (port.hwid or "").upper():
+                return port.device
+        return None
+
+
+def load_rig(path: Path) -> tuple[str, list[Unit], float]:
+    if not path.exists():
+        # No bench: only the tests that need no hardware run (as in CI).
+        return "none", [], 0.0
+    rig = tomllib.loads(path.read_text(encoding="utf-8"))
+    units = []
+    for u in rig.get("unit", []):
+        mac = str(u["mac"]).replace(":", "").upper()
+        if len(mac) != 12:
+            raise pytest.UsageError(f"{path}: unit {u.get('name')}: mac must be 12 hex digits")
+        transports = tuple(u.get("transports", ["classic"]))
+        for t in transports:
+            if t not in TRANSPORTS:
+                raise pytest.UsageError(f"{path}: unit {u['name']}: transport {t!r} is not ble or classic")
+        units.append(Unit(u["name"], u["platform"], mac, u.get("radio", ""), transports,
+                          dict(u.get("data_rate_kib_s", {})), float(u.get("accel_tolerance_ms2", 1.0)),
+                          dict(u.get("known_issues", {}))))
+    return rig.get("bench", "unnamed"), units, float(rig.get("settle_seconds", SETTLE_S))
+
+
+# --- Options, and the library under test ------------------------------------------------------
+
+def pytest_addoption(parser):
+    g = parser.getgroup("hil")
+    g.addoption("--rig", default=os.environ.get("HIL_RIG", str(HERE / "rig.toml")),
+                help="the bench file (default hil/rig.toml, or $HIL_RIG)")
+    g.addoption("--checkout", default=str(HERE.parent),
+                help="the shimmer-logandstream checkout under test: its Python binding, its "
+                     "capture app's links, and its target/release library (default this one)")
+    g.addoption("--unit", action="append", default=[], help="only this unit (repeatable)")
+    g.addoption("--transport", action="append", default=[], help="only ble or classic")
+    g.addoption("--out", default=None, help="where the report goes (default hil/out/<time>)")
+
+
+def pytest_configure(config):
+    config.addinivalue_line("markers", "hil(item, transports=...): a hardware item")
+    checkout = Path(config.getoption("--checkout")).resolve()
+    python = checkout / "bindings" / "python"
+    sys.path[:0] = [str(python / "src"), str(python / "examples" / "capture")]
+    library = checkout / "target" / "release" / LIBRARY.get(sys.platform, "libshimmer_logandstream.so")
+    os.environ.setdefault("SHIMMER_LOGANDSTREAM_LIBRARY", str(library))
+    bench, units, settle_s = load_rig(Path(config.getoption("--rig")))
+    out = Path(config.getoption("--out") or HERE / "out" / dt.datetime.now().strftime("%Y%m%d-%H%M%S"))
+    config.hil = Session(bench, units, checkout, out, settle_s)
+
+
+def pytest_generate_tests(metafunc):
+    if "case" not in metafunc.fixturenames:
+        return
+    hil = metafunc.config.hil
+    marker = metafunc.definition.get_closest_marker("hil")
+    allowed = marker.kwargs.get("transports", TRANSPORTS)
+    only_units = metafunc.config.getoption("--unit")
+    only_transports = metafunc.config.getoption("--transport")
+    cases = [(u, t) for u in hil.units for t in allowed
+             if (not only_units or u.name in only_units) and (not only_transports or t in only_transports)]
+    metafunc.parametrize("case_params", cases, ids=[f"{u.name}-{t}" for u, t in cases])
+
+
+# --- One run of an item -----------------------------------------------------------------------
+
+@dataclass
+class Case:
+    unit: Unit
+    transport: str
+    item: str
+    notes: list = field(default_factory=list)
+    log: list = field(default_factory=list)
+
+    def note(self, text: str) -> None:
+        self.notes.append(text)
+
+    def say(self, text: str) -> None:
+        self.log.append(f"{time.monotonic():.3f}  {text}")
+
+
+@pytest.fixture
+def case(request, case_params):
+    unit, transport = case_params
+    item = request.node.get_closest_marker("hil").args[0]
+    if transport not in unit.transports:
+        pytest.skip(f"{NOT_COVERED}the rig lists no {transport} link for {unit.name}")
+    known = unit.known_issues.get(f"{item}:{transport}") or unit.known_issues.get(item)
+    if known:
+        pytest.skip(f"{NOT_COVERED}{known}")
+    c = Case(unit, transport, item)
+    request.node.hil_case = c
+    yield c
+    time.sleep(request.config.hil.settle_s)  # a unit takes a moment to accept the next link
+
+
+@pytest.fixture
+def host_run(request, case):
+    """Runs `scenario(host)` on a fresh link to the case's unit: opened, handshake done, closed
+    whatever happens. Returns what the scenario returns."""
+    import asyncio
+
+    from host import Host
+
+    hil = request.config.hil
+
+    def run(scenario, timeout_s: float = 240):
+        async def go():
+            h = Host(case.unit, case.transport, case.say)
+            await h.open()
+            hil.identify(case.unit, h.initialised)
+            try:
+                return await asyncio.wait_for(scenario(h), timeout_s)
+            finally:
+                await h.close()
+
+        return asyncio.run(go())
+
+    return run
+
+
+# --- The report -------------------------------------------------------------------------------
+
+class Session:
+    def __init__(self, bench, units, checkout, out, settle_s):
+        self.bench, self.units, self.checkout, self.out = bench, units, checkout, out
+        self.settle_s = settle_s
+        self.items: dict[str, dict] = {}
+        self.identities: dict[str, str] = {}
+        self.started = time.time()
+
+    def identify(self, unit: Unit, initialised: str) -> None:
+        self.identities[unit.name] = initialised
+
+    def record(self, item: str, status: str, note: str) -> None:
+        r = self.items.setdefault(item, {"id": item, "status": "pass", "notes": [], "runs": 0})
+        r["runs"] += 1
+        if RANK[status] > RANK[r["status"]]:
+            r["status"] = status
+        r["notes"].append(note)
+
+    def commit(self) -> str:
+        try:
+            run = lambda *a: subprocess.run(["git", "-C", str(self.checkout), *a], capture_output=True,  # noqa: E731
+                                            text=True, check=True).stdout.strip()
+            return run("rev-parse", "HEAD") + ("+dirty" if run("status", "--porcelain", "--untracked-files=no") else "")
+        except Exception:
+            return "unknown"
+
+    def report(self) -> dict:
+        import shimmer_logandstream as sls
+        from shimmer_logandstream import _native
+
+        return {
+            "schema": "shimmer-logandstream-hil-report/1",
+            "kind": "automated",
+            "subject": "shimmer-logandstream",
+            "commit": self.commit(),
+            "library": {"version": sls.library_version(), "abi": _native.ABI_VERSION,
+                        "path": os.environ.get("SHIMMER_LOGANDSTREAM_LIBRARY")},
+            "bench": self.bench,
+            "operator": os.environ.get("USERNAME") or os.environ.get("USER") or "",
+            "created": dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+            "duration_s": round(time.time() - self.started),
+            "units": [{"name": u.name, "platform": u.platform, "mac": u.mac, "radio": u.radio,
+                       "transports": list(u.transports), "identity": self.identities.get(u.name)}
+                      for u in self.units],
+            "results": [{"id": r["id"], "status": r["status"], "runs": r["runs"],
+                         "note": "; ".join(r["notes"])[:2000]}
+                        for r in sorted(self.items.values(), key=lambda r: r["id"])],
+        }
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item, call):
+    outcome = yield
+    rep = outcome.get_result()
+    marker = item.get_closest_marker("hil")
+    params = getattr(getattr(item, "callspec", None), "params", {})
+    # Without a rig a hardware test has no cases: pytest skips it, and there is nothing to record.
+    if marker is None or not isinstance(params.get("case_params"), tuple):
+        return
+    unit, transport = params["case_params"]
+    where = f"{unit.name} {transport}"
+    case = getattr(item, "hil_case", None)
+    if rep.when == "setup" and rep.skipped:
+        reason = str(rep.longrepr[2]).removeprefix("Skipped: ")
+        item.config.hil.record(marker.args[0], "not_covered", f"{where}: {reason.removeprefix(NOT_COVERED)}")
+    elif rep.when == "call":
+        notes = "; ".join(case.notes) if case else ""
+        if rep.passed:
+            item.config.hil.record(marker.args[0], "pass", f"{where}: {notes}")
+        elif rep.skipped:
+            reason = str(rep.longrepr[2]).removeprefix("Skipped: ")
+            item.config.hil.record(marker.args[0], "not_covered", f"{where}: {reason.removeprefix(NOT_COVERED)}")
+        else:
+            message = call.excinfo.exconly().splitlines()[0] if call.excinfo else "failed"
+            item.config.hil.record(marker.args[0], "fail", f"{where}: {message}{'; ' + notes if notes else ''}")
+    if rep.when == "teardown" and case is not None:
+        logs = item.config.hil.out / "logs"
+        logs.mkdir(parents=True, exist_ok=True)
+        (logs / f"{marker.args[0]}-{unit.name}-{transport}.log").write_text("\n".join(case.log) + "\n",
+                                                                         encoding="utf-8")
+
+
+def pytest_sessionfinish(session):
+    hil = getattr(session.config, "hil", None)
+    if hil is None or not hil.items:
+        return
+    hil.out.mkdir(parents=True, exist_ok=True)
+    report = hil.report()
+    (hil.out / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    tr = session.config.pluginmanager.get_plugin("terminalreporter")
+    if tr:
+        tr.write_sep("=", "shimmer-logandstream HIL")
+        for r in report["results"]:
+            tr.write_line(f"{r['status'].upper():12} {r['id']}")
+        tr.write_line(f"report: {hil.out / 'report.json'}")
