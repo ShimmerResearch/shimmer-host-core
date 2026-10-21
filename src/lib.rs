@@ -12,6 +12,7 @@
 //! reference: the tests require identical results.
 
 pub mod calibration;
+pub mod configure;
 pub mod crc;
 pub mod ffi;
 pub mod framing;

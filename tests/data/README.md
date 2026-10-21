@@ -20,8 +20,18 @@ the tests require this core to reproduce the driver's results exactly, to the la
 | `sd/shimmer3_imu_gsr_bmp280_15min.consensys.csv`, `.consensys.fnv` | As for the Shimmer3R recording: 2,068 of its 93,994 rows (every 62nd, and the rows around the wrap and the gaps), and every 64 rows' hash | `tools/consensys_db_reference.py`, from the Consensys database |
 | `java_shimmer3r_calibration_dump.txt` | A crafted Shimmer3R calibration dump (real offsets, uneven sensitivities, off-diagonal alignment, a duplicate, an all-0xFF and an unknown record) and the decoder's output for synthetic packets | `API_00030_PythonReferenceTest` (there `java_calibration_reference.txt`) |
 | `java_shimmer3_*.txt` | Four Shimmer3 cases the recordings never exercise: each sensor generation at its defaults and with a calibration dump, with temperature and pressure in the packet | `API_00031_Shimmer3DecodeReferenceTest` |
+| `config_write_devices.txt` | The configurations the configuration-write references start from: each recording's own configuration bytes (InfoMem), and variants of it: every inertial sensor and pressure enabled, none enabled, the Shimmer3's on an older-sensor board (SR31-4-0) and an ExG board (SR47-4-0), the Shimmer3R's on a board with the high-g accel and second mag (SR48-8-0) | `tools/config_bytes_from_recording.py`, from the recordings |
+| `java_config_sampling_rate.txt` | For each of those and 36 sampling rates (1-4000 Hz), the rate the Java driver sets and the configuration bytes (0-133) it writes (DEV-1256) | `tools/java-reference/ConfigWriteReference.java`, against Shimmer-Java-Android-API `master` at `667c93c8` |
 
-The `java_*` files were taken from branch `DEV-1134_shimmer3r_protocol_state_machine` at commit
+The configuration-write references come from the driver itself: `ConfigWriteReference` builds a
+`ShimmerPC`'s model as connecting would (versions, expansion board, `configBytesParse`), makes the
+change through the driver's own API, and prints `configBytesGenerate(true)`, the bytes
+`writeConfigBytes` sends. To regenerate them, build `ShimmerDriverPC` (`./gradlew jar`), compile
+and run that class on its runtime classpath, and keep the `REF` lines. The driver regenerates the
+whole image when it writes, where this core edits a change into the bytes the device holds, so
+`tests/config_write.rs` checks each change on the fields it owns.
+
+The `java_*` files above them were taken from branch `DEV-1134_shimmer3r_protocol_state_machine` at commit
 `a109401b`. The Java tests that wrote them replayed each recording through the Java state machine
 written for DEV-1134 on a simulated clock, which made even the PC-timestamp channels repeatable,
 and decoded every packet with the driver's own `buildMsg`. They were removed with that state

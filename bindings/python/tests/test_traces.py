@@ -47,6 +47,8 @@ def event_lines(events, channels) -> list[str]:
             lines.append(f"event\trateprogress\t{' '.join(bits(v) for v in e.values)}")
         elif e.type is EventType.DATA_RATE_RESULT:
             lines.append(f"event\trateresult\t{' '.join(bits(v) for v in e.values)}\t{e.message}")
+        elif e.type is EventType.CONFIGURATION_RESULT:
+            lines.append(f"event\tconfigresult\t{' '.join(bits(v) for v in e.values)}\t{e.message}")
         else:
             name = {EventType.ERROR: "error", EventType.DISCARDED: "discarded", EventType.LINK_LOST: "linklost"}
             lines.append(f"event\t{name[e.type]}\t{e.message}")
@@ -60,6 +62,9 @@ CALLS = {
     "start": lambda p, m, w, arg: p.start_streaming(m, w),
     "stop": lambda p, m, w, arg: p.stop_streaming(m, w),
     "ratetest": lambda p, m, w, arg: p.start_data_rate_test(int(arg), m, w),
+    "samplingrate": lambda p, m, w, arg: p.set_sampling_rate(
+        struct.unpack(">d", bytes.fromhex(arg))[0], m, w
+    ),
     "linklost": lambda p, m, w, arg: p.link_lost(arg, m, w),
 }
 

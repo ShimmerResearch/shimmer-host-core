@@ -28,7 +28,9 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	public enum State {
 		DISCONNECTED, CONNECTING, READY, STARTING, STREAMING, STOPPING, FAILED,
 		/** The data-rate test is running ({@link LogAndStreamProtocol#startDataRateTest}). */
-		TESTING
+		TESTING,
+		/** A configuration is being written and read back ({@link LogAndStreamProtocol#setSamplingRate}). */
+		CONFIGURING
 	}
 
 	private static final State[] STATES = State.values();
@@ -91,6 +93,21 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 */
 	public Output startDataRateTest(int durationMs, long monotonicMs, long wallMs) {
 		check(mLib.shimmer_logandstream_start_data_rate_test(protocol(), durationMs, monotonicMs, wallMs));
+		return drain();
+	}
+
+	/**
+	 * Sets the sampling rate, from {@link State#READY}, as the Java driver's
+	 * writeShimmerAndSensorsSamplingRate does: corrected to a rate the device's clock divides to, with
+	 * every sensor's own rate re-derived so that each enabled sensor keeps up. The changed
+	 * configuration is written, read back and taken in, the state {@link State#CONFIGURING}
+	 * meanwhile; then an {@link Event.Type#INITIALISED} (the channels may have changed: see
+	 * {@link #getChannels()}), exactly one {@link Event.Type#CONFIGURATION_RESULT}, and READY again.
+	 * The device refuses a configuration while it is logging to its SD card: a result that is not
+	 * complete.
+	 */
+	public Output setSamplingRate(double rateHz, long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_set_sampling_rate(protocol(), rateHz, monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -207,6 +224,9 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 			boolean result = kind == NativeLibrary.EVENT_DATA_RATE_RESULT;
 			return new Event(result ? Event.Type.DATA_RATE_RESULT : Event.Type.DATA_RATE_PROGRESS, null,
 					result ? text(mLib.shimmer_logandstream_event_text(p)) : null, figures, null, new DataRate(figures));
+		case NativeLibrary.EVENT_CONFIGURATION_RESULT:
+			return new Event(Event.Type.CONFIGURATION_RESULT, null, text(mLib.shimmer_logandstream_event_text(p)),
+					mLib.shimmer_logandstream_event_values(p, len).getDoubleArray(0, len.getValue()), null);
 		default:
 			throw new IllegalStateException("unknown event kind " + kind + " from the shimmer-logandstream library");
 		}

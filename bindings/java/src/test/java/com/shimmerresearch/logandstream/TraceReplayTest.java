@@ -93,6 +93,9 @@ public class TraceReplayTest {
 				case "ratetest":
 					out = p.startDataRateTest(Integer.parseInt(call[4]), mono, wall);
 					break;
+				case "samplingrate":
+					out = p.setSamplingRate(Double.longBitsToDouble(Long.parseUnsignedLong(call[4], 16)), mono, wall);
+					break;
 				case "linklost":
 					out = p.linkLost(call[4], mono, wall);
 					break;
@@ -186,6 +189,9 @@ public class TraceReplayTest {
 				break;
 			case DATA_RATE_RESULT:
 				lines.add("event\trateresult\t" + bits(e.values) + "\t" + e.message);
+				break;
+			case CONFIGURATION_RESULT:
+				lines.add("event\tconfigresult\t" + bits(e.values) + "\t" + e.message);
 				break;
 			case ERROR:
 				lines.add("event\terror\t" + e.message);

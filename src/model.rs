@@ -39,6 +39,7 @@ const CONFIG_BYTE_START_ADDRESS: usize = 0;
 // Expansion board SR numbers (ShimmerVerDetails.HW_ID_SR_CODES).
 const SR_SHIMMER3: u8 = 31;
 const SR_PROTO3_MINI: u8 = 36;
+const SR_EXG: u8 = 37;
 const SR_PROTO3_DELUXE: u8 = 38;
 const SR_EXG_UNIFIED: u8 = 47;
 const SR_GSR_UNIFIED: u8 = 48;
@@ -741,6 +742,39 @@ impl DeviceModel {
         } else {
             1
         }
+    }
+
+    /// An ExG board: ECG/EMG (SR37) or ECG/EMG/Resp (SR47).
+    pub fn has_exg_board(&self) -> bool {
+        matches!(self.expansion_board[0], SR_EXG | SR_EXG_UNIFIED)
+    }
+
+    /// ShimmerObject.isShimmer3RwithHighGAccelSupport: a Shimmer3R whose board carries the ADXL371.
+    pub fn has_high_g_accel(&self) -> bool {
+        self.hardware_version == SHIMMER_3R
+            && (self.expansion_board[0] == SR_SHIMMER3 || self.has_alt_parts_board())
+    }
+
+    /// ShimmerObject.isShimmer3RwithAltMagSupport: a Shimmer3R whose board carries the LIS3MDL.
+    pub fn has_alt_mag(&self) -> bool {
+        self.hardware_version == SHIMMER_3R
+            && (self.expansion_board == [SR_SHIMMER3, 11, 0] || self.has_alt_parts_board())
+    }
+
+    /// The boards that both of the above list.
+    fn has_alt_parts_board(&self) -> bool {
+        matches!(
+            self.expansion_board,
+            [SR_PROTO3_DELUXE, 4, 0]
+                | [SR_BR_AMP_UNIFIED, 4, 0]
+                | [SR_GSR_UNIFIED, 6, 0]
+                | [SR_GSR_UNIFIED, 7, 0]
+                | [SR_GSR_UNIFIED, 7, 1]
+                | [SR_GSR_UNIFIED, 8, 0]
+                | [SR_EXG_UNIFIED, 7, 0]
+                | [SR_EXG_UNIFIED, 7, 1]
+                | [SR_EXG_UNIFIED, 8, 0]
+        )
     }
 
     pub fn device_name(&self) -> &'static str {

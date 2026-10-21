@@ -44,6 +44,8 @@ pub const GET_STATUS_COMMAND: u8 = 0x72;
 /// Wraps a reply the firmware may send while data packets flow: `[ACK][0x8A][opcode][payload]`.
 pub const INSTREAM_CMD_RESPONSE: u8 = 0x8A;
 pub const SET_CRC_COMMAND: u8 = 0x8B;
+/// `[0x8C][length][offset LSB][offset MSB][bytes]`: a chunk of the configuration (InfoMem).
+pub const SET_INFOMEM_COMMAND: u8 = 0x8C;
 pub const INFOMEM_RESPONSE: u8 = 0x8D;
 pub const GET_INFOMEM_COMMAND: u8 = 0x8E;
 pub const SET_RWC_COMMAND: u8 = 0x8F;
@@ -80,6 +82,12 @@ const BATTERY_RETRY_MS: u64 = 1000;
 /// Bluetooth Classic link left quiet for 10-20 s answers its next command only after about 1.8 s
 /// (Windows, a Shimmer3 and a Shimmer3R alike), close to DEFAULT_TIMEOUT_MS; BLE does not slow.
 pub const STATUS_READ_PERIOD_MS: u64 = 5000;
+/// After the ACK of a configuration chunk that is not the last, how long before the next command,
+/// and after the last: the Java driver's pauses (LiteProtocol DELAY_AFTER_CONFIG_BYTE_WRITE and
+/// DELAY_BETWEEN_CONFIG_BYTE_WRITES), while the firmware rewrites its configuration, calibration
+/// and SD configuration file from the new bytes.
+pub const CONFIG_CHUNK_PAUSE_MS: u64 = 500;
+pub const CONFIG_LAST_CHUNK_PAUSE_MS: u64 = 100;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum State {
@@ -92,6 +100,8 @@ pub enum State {
     Failed,
     /// The data-rate test is running, from its start command until the link is handed back.
     Testing,
+    /// A configuration is being written, read back and taken in, from READY until READY again.
+    Configuring,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -114,6 +124,15 @@ pub enum Event {
     DataRateResult {
         rate: DataRate,
         complete: bool,
+        message: String,
+    },
+    /// How a configuration write ended; every write ends with exactly one. `complete` if every
+    /// change was written; then, or after a refusal, the configuration was read back and taken in,
+    /// and an INITIALISED with the channels as they are now came first. `sampling_rate` is the
+    /// device's afterwards, in Hz. The message says what was written, or why not.
+    ConfigurationResult {
+        complete: bool,
+        sampling_rate: f64,
         message: String,
     },
 }
@@ -219,6 +238,8 @@ struct Command {
     retries: u8,
     /// It was sent again, so a second reply to it may still come.
     sent_again: bool,
+    /// Once it is answered, how long before the next command goes.
+    pause_after_ms: u64,
 }
 
 impl Command {
@@ -232,6 +253,7 @@ impl Command {
             optional: false,
             retries: 0,
             sent_again: false,
+            pause_after_ms: 0,
         }
     }
 
@@ -245,6 +267,7 @@ impl Command {
             optional: false,
             retries: 0,
             sent_again: false,
+            pause_after_ms: 0,
         }
     }
 
@@ -272,6 +295,7 @@ impl Command {
             optional: false,
             retries: 0,
             sent_again: false,
+            pause_after_ms: 0,
         }
     }
 }
@@ -441,6 +465,23 @@ pub struct LogAndStreamProtocol {
     battery_asked_at: Option<u64>,
     /// When the link last carried anything, either way: a READY link is kept awake from it.
     last_traffic_at: u64,
+
+    /// A configuration write, from its first chunk until its result.
+    config_write: Option<ConfigWrite>,
+    /// Until when the next command waits, after a command that pauses the link.
+    held_until: Option<u64>,
+}
+
+/// A configuration write in progress.
+struct ConfigWrite {
+    /// The configuration bytes written, whole.
+    bytes: Vec<u8>,
+    /// The offsets of the chunks sent.
+    chunks: Vec<usize>,
+    /// What was asked for, for the result's message.
+    what: String,
+    /// The device refused a chunk (NACK): the rest were not sent.
+    refused: bool,
 }
 
 impl Default for LogAndStreamProtocol {
@@ -477,6 +518,8 @@ impl LogAndStreamProtocol {
             next_battery_read_at: None,
             battery_asked_at: None,
             last_traffic_at: 0,
+            config_write: None,
+            held_until: None,
         }
     }
 
@@ -517,7 +560,7 @@ impl LogAndStreamProtocol {
         let battery_reply = self.battery_asked_at.map(|t| t + DEFAULT_TIMEOUT_MS);
         let status = (self.state == State::Ready && self.in_flight.is_none())
             .then_some(self.last_traffic_at + STATUS_READ_PERIOD_MS);
-        [command, battery, battery_reply, status]
+        [command, battery, battery_reply, status, self.held_until]
             .into_iter()
             .flatten()
             .min()
@@ -556,8 +599,10 @@ impl LogAndStreamProtocol {
             test.fail("the link was lost".into(), Some(now.monotonic_ms));
             self.end_data_rate_test(false, &mut out);
         }
+        self.end_config_write_unfinished("the link was lost", &mut out);
         self.link_lost = true;
         self.settling = false;
+        self.held_until = None;
         self.next_battery_read_at = None;
         self.battery_asked_at = None;
         self.in_flight = None;
@@ -633,6 +678,33 @@ impl LogAndStreamProtocol {
         out
     }
 
+    /// Sets the sampling rate, from READY, as the Java driver's writeShimmerAndSensorsSamplingRate
+    /// does: the rate corrected to one the device's clock divides to, and every sensor's own rate
+    /// re-derived so that each enabled sensor keeps up (`DeviceModel::config_with_sampling_rate`).
+    /// The changed configuration chunks are written (SET_INFOMEM), then the configuration is read
+    /// back and the device asked for its channels again, as the handshake does: the state is
+    /// CONFIGURING meanwhile. It ends with an INITIALISED and one `ConfigurationResult`, and READY.
+    /// The device refuses a configuration while it is logging to its SD card: a result that is not
+    /// complete.
+    pub fn set_sampling_rate(&mut self, rate_hz: f64, now: Time) -> Output {
+        let out = Output::default();
+        if self.link_lost {
+            return out;
+        }
+        if self.state != State::Ready {
+            let why = format!("set_sampling_rate() called in state {:?}", self.state);
+            return self.failed(out, why);
+        }
+        let what = format!(
+            "sampling rate {} Hz",
+            crate::configure::corrected_sampling_rate(rate_hz)
+        );
+        match self.model.config_with_sampling_rate(rate_hz) {
+            Some(bytes) => self.write_config(bytes, what, now, out),
+            None => self.failed(out, "no configuration to change".into()),
+        }
+    }
+
     /// Bytes received from the device, in the order they arrived.
     pub fn receive(&mut self, data: &[u8], now: Time) -> Output {
         let mut out = Output::default();
@@ -685,6 +757,13 @@ impl LogAndStreamProtocol {
         }
         if self.test.as_ref().is_some_and(DataRateTest::is_running) {
             return self.tick_data_rate(now, out);
+        }
+        if self
+            .held_until
+            .is_some_and(|until| now.monotonic_ms >= until)
+        {
+            self.held_until = None;
+            self.send_next(now, &mut out);
         }
         let due = match (&self.in_flight, self.deadline) {
             (Some(cmd), Some(deadline)) if now.monotonic_ms >= deadline => {
@@ -771,7 +850,7 @@ impl LogAndStreamProtocol {
     // --- Commands and responses -----------------------------------------------------------------
 
     fn send_next(&mut self, now: Time, out: &mut Output) {
-        if self.in_flight.is_some() || self.state == State::Failed {
+        if self.in_flight.is_some() || self.held_until.is_some() || self.state == State::Failed {
             return;
         }
         let Some(cmd) = self.queue.pop_front() else {
@@ -838,21 +917,196 @@ impl LogAndStreamProtocol {
             }
             self.set_state(State::Ready, out);
         }
+        if done.pause_after_ms > 0 {
+            self.held_until = Some(now.monotonic_ms + done.pause_after_ms);
+        }
         self.send_next(now, out);
     }
 
     fn on_queue_empty(&mut self, now: Time, out: &mut Output) {
-        if self.state == State::Connecting {
-            self.next_battery_read_at = Some(now.monotonic_ms + BATTERY_READ_PERIOD_MS);
-            self.set_state(State::Ready, out);
-            let m = &self.model;
-            out.events.push(Event::Initialised(format!(
-                "{}, {}, {} Hz, packet size {}",
-                m.hardware_text(),
-                m.firmware_version_text(),
-                m.sampling_rate,
-                m.packet_size
-            )));
+        match self.state {
+            State::Connecting => {
+                self.next_battery_read_at = Some(now.monotonic_ms + BATTERY_READ_PERIOD_MS);
+                self.set_state(State::Ready, out);
+                out.events.push(self.initialised());
+            }
+            State::Configuring => self.finish_config_write(out),
+            _ => {}
+        }
+    }
+
+    fn initialised(&self) -> Event {
+        let m = &self.model;
+        Event::Initialised(format!(
+            "{}, {}, {} Hz, packet size {}",
+            m.hardware_text(),
+            m.firmware_version_text(),
+            m.sampling_rate,
+            m.packet_size
+        ))
+    }
+
+    // --- Configuration writes ------------------------------------------------------------------
+
+    /// Writes the configuration chunks that differ from the device's, in ascending order as the
+    /// firmware asks (it corrects the whole image after each one), then reads the configuration
+    /// and the calibration dump back and asks for the channels again (INQUIRY), as the handshake
+    /// does: the firmware may have corrected what it was sent, and on a write at offset 0 it
+    /// rebuilds the calibration dump's first half from the configuration.
+    fn write_config(&mut self, bytes: Vec<u8>, what: String, now: Time, mut out: Output) -> Output {
+        let held = &self.model.config;
+        let chunks: Vec<usize> = (0..bytes.len().min(held.len()))
+            .step_by(MEM_CHUNK)
+            .filter(|&at| {
+                let end = (at + MEM_CHUNK).min(bytes.len());
+                bytes[at..end] != held[at..end]
+            })
+            .collect();
+        if chunks.is_empty() {
+            out.events.push(Event::ConfigurationResult {
+                complete: true,
+                sampling_rate: self.model.sampling_rate,
+                message: format!("{}: already the device's; nothing written", what),
+            });
+            return out;
+        }
+        let start = self.model.config_byte_start_address();
+        for (i, &at) in chunks.iter().enumerate() {
+            let end = (at + MEM_CHUNK).min(bytes.len());
+            let address = start + at;
+            let mut data = vec![
+                SET_INFOMEM_COMMAND,
+                (end - at) as u8,
+                (address & 0xFF) as u8,
+                ((address >> 8) & 0xFF) as u8,
+            ];
+            data.extend_from_slice(&bytes[at..end]);
+            let mut cmd = Command::ack(&format!("SET_INFOMEM@{}", address), data);
+            cmd.pause_after_ms = if i + 1 == chunks.len() {
+                CONFIG_LAST_CHUNK_PAUSE_MS
+            } else {
+                CONFIG_CHUNK_PAUSE_MS
+            };
+            self.queue.push_back(cmd);
+        }
+        self.queue_config_refresh();
+        self.config_write = Some(ConfigWrite {
+            bytes,
+            chunks,
+            what,
+            refused: false,
+        });
+        self.set_state(State::Configuring, &mut out);
+        self.send_next(now, &mut out);
+        out
+    }
+
+    /// The handshake's configuration reads, again: the configuration bytes, the calibration dump
+    /// and the inquiry, which gives the channels and the packet size.
+    fn queue_config_refresh(&mut self) {
+        self.config_length = self.model.config_byte_length();
+        self.config.clear();
+        let start = self.model.config_byte_start_address();
+        let mut offset = 0;
+        while offset < self.config_length {
+            let size = MEM_CHUNK.min(self.config_length - offset);
+            self.queue.push_back(Command::mem_read(
+                "GET_INFOMEM",
+                GET_INFOMEM_COMMAND,
+                start + offset,
+                size,
+                INFOMEM_RESPONSE,
+                Reply::ConfigBytes,
+            ));
+            offset += MEM_CHUNK;
+        }
+        self.calib_dump.clear();
+        self.calib_dump_length = None;
+        self.queue.push_back(Self::calib_dump_read(0, MEM_CHUNK));
+        self.queue.push_back(Command::reply(
+            "INQUIRY",
+            vec![INQUIRY_COMMAND],
+            INQUIRY_RESPONSE,
+            Reply::Inquiry,
+        ));
+    }
+
+    /// The device refused a configuration chunk (NACK): it does not take one while it is logging
+    /// to its SD card. The chunks after it are not sent; what the device holds is still read back.
+    fn config_write_refused(&mut self, now: Time, out: &mut Output) -> bool {
+        if self.rx.len() < 1 + self.crc_bytes {
+            return false;
+        }
+        self.rx.drain(..1 + self.crc_bytes);
+        self.report_dropped(out);
+        self.in_flight = None;
+        self.deadline = None;
+        self.queue.retain(|c| c.data[0] != SET_INFOMEM_COMMAND);
+        if let Some(write) = self.config_write.as_mut() {
+            write.refused = true;
+        }
+        self.send_next(now, out);
+        true
+    }
+
+    /// The configuration has been read back and taken in: READY again, the channels as they are
+    /// now, and the result.
+    fn finish_config_write(&mut self, out: &mut Output) {
+        let Some(write) = self.config_write.take() else {
+            return;
+        };
+        self.set_state(State::Ready, out);
+        out.events.push(self.initialised());
+        let message = if write.refused {
+            format!(
+                "{}: refused (NACK); the device does not take a configuration while it is logging \
+                 to its SD card",
+                write.what
+            )
+        } else {
+            // The firmware corrects what it is sent, and owns the MAC address (bytes 224-229)
+            // and its configuration-file flag (byte 230 bit 0).
+            let stored = &self.model.config;
+            let corrected = write
+                .chunks
+                .iter()
+                .flat_map(|&at| at..(at + MEM_CHUNK).min(write.bytes.len()))
+                .filter(|&i| !(224..=229).contains(&i))
+                .filter(|&i| {
+                    let mask = if i == 230 { 0xFE } else { 0xFF };
+                    stored
+                        .get(i)
+                        .is_some_and(|&s| (s ^ write.bytes[i]) & mask != 0)
+                })
+                .count();
+            let mut m = format!(
+                "{}: {} configuration chunk(s) written and read back",
+                write.what,
+                write.chunks.len()
+            );
+            if corrected > 0 {
+                m.push_str(&format!(
+                    "; the device stored {} byte(s) other than written",
+                    corrected
+                ));
+            }
+            m
+        };
+        out.events.push(Event::ConfigurationResult {
+            complete: !write.refused,
+            sampling_rate: self.model.sampling_rate,
+            message,
+        });
+    }
+
+    /// A configuration write that cannot finish (the link lost, the protocol failed): its result.
+    fn end_config_write_unfinished(&mut self, why: &str, out: &mut Output) {
+        if let Some(write) = self.config_write.take() {
+            out.events.push(Event::ConfigurationResult {
+                complete: false,
+                sampling_rate: self.model.sampling_rate,
+                message: format!("{}: not finished; {}", write.what, why),
+            });
         }
     }
 
@@ -890,9 +1144,10 @@ impl LogAndStreamProtocol {
             return false;
         };
         if !self.ack_seen {
-            // Only the data-rate test's start is expected to be refused, so only there is 0xFE a
-            // NACK rather than a stray byte.
-            let refusable = cmd.data[0] == SET_DATA_RATE_TEST;
+            // Only the data-rate test's start and a configuration chunk are expected to be
+            // refused (while the device logs to its SD card), so only there is 0xFE a NACK rather
+            // than a stray byte.
+            let refusable = matches!(cmd.data[0], SET_DATA_RATE_TEST | SET_INFOMEM_COMMAND);
             let Some(ack) = self
                 .rx
                 .iter()
@@ -905,7 +1160,11 @@ impl LogAndStreamProtocol {
             self.dropped += ack;
             self.rx.drain(..ack);
             if self.rx[0] == NACK_COMMAND_PROCESSED {
-                return self.data_rate_test_refused(now, out);
+                return if cmd.data[0] == SET_INFOMEM_COMMAND {
+                    self.config_write_refused(now, out)
+                } else {
+                    self.data_rate_test_refused(now, out)
+                };
             }
             if self.rx.get(1) == Some(&INSTREAM_CMD_RESPONSE) {
                 match self.foreign_in_stream(&cmd, 1) {
@@ -1435,9 +1694,11 @@ impl LogAndStreamProtocol {
             test.fail(why.clone(), None);
             self.end_data_rate_test(false, &mut out);
         }
+        self.end_config_write_unfinished(&why, &mut out);
         self.settling = false;
         self.in_flight = None;
         self.deadline = None;
+        self.held_until = None;
         self.queue.clear();
         out.events.push(Event::Error(why));
         self.set_state(State::Failed, &mut out);

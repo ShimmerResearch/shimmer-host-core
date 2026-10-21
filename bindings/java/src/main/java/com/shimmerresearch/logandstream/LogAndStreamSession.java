@@ -101,6 +101,11 @@ public final class LogAndStreamSession implements AutoCloseable {
 		post(() -> apply(mProtocol.stopStreaming(mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
 	}
 
+	/** See {@link LogAndStreamProtocol#setSamplingRate}. */
+	public void setSamplingRate(double rateHz) {
+		post(() -> apply(mProtocol.setSamplingRate(rateHz, mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
+	}
+
 	/** See {@link LogAndStreamProtocol#startDataRateTest}. */
 	public void startDataRateTest(int durationMs) {
 		post(() -> apply(mProtocol.startDataRateTest(durationMs, mMonotonicMs.getAsLong(), mWallMs.getAsLong())));

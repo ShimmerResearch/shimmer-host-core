@@ -18,7 +18,7 @@ const x = instance.exports;
 
 const HEADER = "shimmer-logandstream-trace\t1";
 const SD_HEADER = "shimmer-logandstream-sd-trace\t1";
-const STATES = ["DISCONNECTED", "CONNECTING", "READY", "STARTING", "STREAMING", "STOPPING", "FAILED", "TESTING"];
+const STATES = ["DISCONNECTED", "CONNECTING", "READY", "STARTING", "STREAMING", "STOPPING", "FAILED", "TESTING", "CONFIGURING"];
 const KINDS = { 4: "error", 5: "discarded", 6: "linklost" };
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -65,6 +65,12 @@ function call(p, op, mono, wall, arg) {
       return x.shimmer_logandstream_stop_streaming(p, mono, wall);
     case "ratetest":
       return x.shimmer_logandstream_start_data_rate_test(p, Number(arg), mono, wall);
+    case "samplingrate": {
+      // The rate travels as its IEEE bits.
+      const bits = new DataView(new ArrayBuffer(8));
+      bits.setBigUint64(0, BigInt("0x" + arg));
+      return x.shimmer_logandstream_set_sampling_rate(p, bits.getFloat64(0), mono, wall);
+    }
     case "linklost":
       return withBytes(encoder.encode(arg + "\0"), (ptr) => x.shimmer_logandstream_link_lost(p, ptr, mono, wall));
     default:
@@ -108,6 +114,8 @@ function drain(p) {
       lines.push(`event\trateprogress\t${valueBits(p)}`);
     } else if (kind === 8) {
       lines.push(`event\trateresult\t${valueBits(p)}\t${text(x.shimmer_logandstream_event_text(p))}`);
+    } else if (kind === 9) {
+      lines.push(`event\tconfigresult\t${valueBits(p)}\t${text(x.shimmer_logandstream_event_text(p))}`);
     } else if (KINDS[kind]) {
       lines.push(`event\t${KINDS[kind]}\t${text(x.shimmer_logandstream_event_text(p))}`);
     } else {
