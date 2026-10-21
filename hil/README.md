@@ -24,6 +24,7 @@ a log per run in `logs/`. It exits non-zero if any run failed.
 | `config.sampling_rate` | Sets 51.2, 256 and 512 Hz with `set_sampling_rate` (DEV-1256), streams 5 s at each, then sets the unit's own rate back | A write does not complete; the unit's rate is not the one asked for; a stream fails the loss, rate or silence checks; its own rate or channels do not come back |
 | `classic.idle_start` | Over Classic: 40 s connected and idle, then START_STREAMING | It takes over 500 ms. A Bluetooth Classic link left quiet answers its next command only after about 1.8 s (Windows), which the library's status poll prevents |
 | `link.data_rate` | The firmware's data-rate test, 5 s | Packets missing or bytes dropped; under 90 % of the unit's baseline, when the rig gives one |
+| `stream.in_stream` | Streams 10 s, and halfway through reads the battery and the status (`read_battery`, `read_status`, DEV-1268), whose replies come among the packets | No battery reply, or one outside 3.0-4.5 V; no status reply, or one that does not say streaming; anything discarded while streaming; the stream fails the checks of `stream.rest` |
 
 An item is the worst of its runs, one per unit and transport: fail, then not_covered, then pass, as
 in the firmware HIL. **What the bench lacks is reported, not failed:** a transport the rig does not

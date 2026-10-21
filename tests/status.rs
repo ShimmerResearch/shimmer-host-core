@@ -1,26 +1,40 @@
-//! Keeping a READY link awake: GET_STATUS once the link has carried nothing for
-//! STATUS_READ_PERIOD_MS, as the Java driver's status timer reads the status while not streaming.
-//! A Bluetooth Classic link left quiet for 10-20 s answers its next command only after about
-//! 1.8 s, close to the 2 s timeout. The reply is in-stream, `[ACK][0x8A][0x71][status bytes]`: two
-//! status bytes on a Shimmer3R from LogAndStream v1.00.024, one on a Shimmer3. Both recorded
+//! The device's status. GET_STATUS keeps a READY link awake once it has carried nothing for
+//! STATUS_READ_PERIOD_MS, as the Java driver's status timer reads the status while not streaming:
+//! a Bluetooth Classic link left quiet for 10-20 s answers its next command only after about
+//! 1.8 s, close to the 2 s timeout. The host can also ask (`read_status`), streaming or not, and
+//! the firmware pushes the status unasked when its state changes (a dock, the button). The reply is
+//! in-stream, `[ACK][0x8A][0x71][status bytes]`: two status bytes on a Shimmer3R from LogAndStream
+//! v1.00.024, one on a Shimmer3. Every status is reported as an `Event::Status`. Both recorded
 //! sessions leave checksums on (one byte).
 
 mod common;
 
 use common::*;
 use shimmer_logandstream::crc::crc;
-use shimmer_logandstream::model::DeviceModel;
+use shimmer_logandstream::model::{DeviceModel, DeviceStatus};
 use shimmer_logandstream::protocol::{
-    Event, Output, State, DEFAULT_TIMEOUT_MS, GET_STATUS_COMMAND, STATUS_READ_PERIOD_MS,
+    Event, Output, State, DEFAULT_TIMEOUT_MS, GET_STATUS_COMMAND, GET_VBATT_COMMAND,
+    STATUS_READ_PERIOD_MS,
 };
 
 const START_MS: u64 = 1790960000000;
 const ACK: [u8; 2] = [0xFF, 0xF4];
+/// The RTC set and an SD card in: what the recorded units answer while not streaming.
+const IDLE: u8 = 0x24;
+/// The same, streaming.
+const STREAMING: u8 = 0x34;
+/// The same, streaming and docked.
+const STREAMING_DOCKED: u8 = 0x35;
 
 fn with_crc(frame: &[u8]) -> Vec<u8> {
     let mut v = frame.to_vec();
     v.push(crc(frame)[0]);
     v
+}
+
+/// A Shimmer3R's status frame (two status bytes; USB not plugged in).
+fn status(byte: u8) -> Vec<u8> {
+    with_crc(&[0xFF, 0x8A, 0x71, byte, 0x00])
 }
 
 /// A data packet of the recorded Shimmer3R's 23 bytes, with its checksum.
@@ -47,6 +61,27 @@ fn discarded(out: &Output) -> Vec<&str> {
         .collect()
 }
 
+/// The status events among `out`'s.
+fn statuses(out: &Output) -> Vec<DeviceStatus> {
+    out.events
+        .iter()
+        .filter_map(|e| match e {
+            Event::Status(s) => Some(*s),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A Shimmer3R streaming from `t0 + 20`.
+fn streaming(trace: &str) -> (Traced, u64) {
+    let mut p = Traced::new(trace);
+    let t0 = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
+    p.start_streaming(t0);
+    p.receive(&ACK, t0 + 20);
+    assert_eq!(p.state(), State::Streaming);
+    (p, t0)
+}
+
 #[test]
 fn a_shimmer3r_sends_two_status_bytes_from_logandstream_v1_00_024() {
     let count = |hardware: u8, minor: u8, internal: u8| {
@@ -62,6 +97,27 @@ fn a_shimmer3r_sends_two_status_bytes_from_logandstream_v1_00_024() {
 }
 
 #[test]
+fn the_status_bits_read_as_the_java_driver_reads_them() {
+    let s = DeviceStatus::from_bytes(&[0xFF, 0x01]);
+    assert_eq!(s.values(), [1.0; 9]);
+    assert_eq!(
+        s.summary(),
+        "docked, sensing, RTC set, SD logging, streaming, SD card present, SD error, red LED on, \
+         USB plugged in"
+    );
+    let s = DeviceStatus::from_bytes(&[STREAMING_DOCKED]);
+    assert!(s.docked && s.rtc_set && s.streaming && s.sd_present);
+    assert!(!s.sensing && !s.sd_logging && !s.sd_error && !s.red_led_on);
+    assert_eq!(s.usb_plugged_in, None, "one status byte: USB not said");
+    assert_eq!(s.values()[8], -1.0);
+    assert_eq!(
+        DeviceStatus::from_bytes(&[0x00, 0x00]).summary(),
+        "USB not plugged in"
+    );
+    assert_eq!(DeviceStatus::from_bytes(&[0x00]).summary(), "nothing set");
+}
+
+#[test]
 fn a_quiet_ready_link_is_kept_awake_with_status_reads() {
     let mut p = Traced::new("status_read_keeps_a_ready_link_awake");
     let t0 = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
@@ -72,9 +128,13 @@ fn a_quiet_ready_link_is_kept_awake_with_status_reads() {
     let out = p.tick(due);
     assert_eq!(out.writes, vec![vec![GET_STATUS_COMMAND]]);
     // LogAndStream v1.01.016: two status bytes (an SD card in, the clock set; USB not plugged).
-    let out = p.receive(&with_crc(&[0xFF, 0x8A, 0x71, 0x24, 0x00]), due + 30);
+    let out = p.receive(&status(IDLE), due + 30);
 
-    assert!(out.is_empty(), "{:?}", out.events);
+    assert_eq!(out.events.len(), 1, "{:?}", out.events);
+    assert_eq!(
+        statuses(&out)[0].summary(),
+        "RTC set, SD card present, USB not plugged in"
+    );
     assert_eq!(p.state(), State::Ready);
     assert_eq!(p.next_deadline(), Some(due + 30 + STATUS_READ_PERIOD_MS));
 }
@@ -86,9 +146,10 @@ fn a_shimmer3_answers_with_one_status_byte() {
     let due = t0 + STATUS_READ_PERIOD_MS;
     assert_eq!(p.tick(due).writes, vec![vec![GET_STATUS_COMMAND]]);
 
-    let out = p.receive(&with_crc(&[0xFF, 0x8A, 0x71, 0x24]), due + 30);
+    let out = p.receive(&with_crc(&[0xFF, 0x8A, 0x71, IDLE]), due + 30);
 
-    assert!(out.is_empty(), "{:?}", out.events);
+    assert_eq!(out.events.len(), 1, "{:?}", out.events);
+    assert_eq!(statuses(&out)[0].usb_plugged_in, None);
     assert_eq!(p.next_deadline(), Some(due + 30 + STATUS_READ_PERIOD_MS));
 }
 
@@ -118,14 +179,12 @@ fn a_late_status_reply_is_not_taken_for_the_start_ack() {
     assert_eq!(p.start_streaming(start).writes, vec![vec![0x07]]);
 
     // The status read's reply, late, ahead of START_STREAMING's ACK, and cut after its own ACK:
-    // that 0xFF is not START_STREAMING's.
-    let late = with_crc(&[0xFF, 0x8A, 0x71, 0x24, 0x00]);
+    // that 0xFF is not START_STREAMING's. The status is reported all the same.
+    let late = status(IDLE);
     assert!(p.receive(&late[..1], start + 40).is_empty());
     let out = p.receive(&late[1..], start + 50);
-    assert_eq!(
-        discarded(&out),
-        vec!["in-stream response 0x71 dropped while START_STREAMING's reply was awaited"]
-    );
+    assert_eq!(out.events.len(), 1, "{:?}", out.events);
+    assert_eq!(statuses(&out)[0], DeviceStatus::from_bytes(&[IDLE, 0x00]));
     assert_eq!(p.state(), State::Starting);
 
     p.receive(&ACK, start + 60);
@@ -145,7 +204,7 @@ fn a_late_status_reply_while_streaming_is_not_taken_for_a_packet() {
     assert_eq!(p.state(), State::Streaming);
 
     // A packet, then the status read's late reply with its ACK last in the chunk, then a packet.
-    let late = with_crc(&[0xFF, 0x8A, 0x71, 0x24, 0x00]);
+    let late = status(IDLE);
     let first = p.receive(&[packet(0x11), late[..1].to_vec()].concat(), start + 40);
     let second = p.receive(&[late[1..].to_vec(), packet(0x22)].concat(), start + 50);
 
@@ -153,6 +212,7 @@ fn a_late_status_reply_while_streaming_is_not_taken_for_a_packet() {
         assert_eq!(samples(out), 1);
         assert!(discarded(out).is_empty(), "{:?}", out.events);
     }
+    assert_eq!(statuses(&second).len(), 1);
 }
 
 #[test]
@@ -162,13 +222,14 @@ fn a_late_battery_reply_is_not_taken_for_the_status_reply() {
     let asked = t0 + STATUS_READ_PERIOD_MS;
     p.tick(asked);
     let battery = with_crc(&[0xFF, 0x8A, 0x94, 0x8C, 0x0A, 0xC0]);
-    let status = with_crc(&[0xFF, 0x8A, 0x71, 0x24, 0x00]);
 
-    let out = p.receive(&[battery, status].concat(), asked + 30);
+    let out = p.receive(&[battery, status(IDLE)].concat(), asked + 30);
 
-    assert_eq!(
-        discarded(&out),
-        vec!["in-stream response 0x94 dropped while GET_STATUS's reply was awaited"]
+    // Both reported, the battery's first.
+    assert!(
+        matches!(out.events[..], [Event::Battery(_), Event::Status(_)]),
+        "{:?}",
+        out.events
     );
     assert_eq!(
         p.next_deadline(),
@@ -194,7 +255,7 @@ fn the_status_read_waits_5_s_from_the_data_rate_tests_stop() {
 }
 
 #[test]
-fn the_status_is_not_read_while_streaming() {
+fn the_status_is_not_read_while_streaming_unless_asked() {
     let mut p = Traced::new("status_read_not_while_streaming");
     let t0 = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
     p.start_streaming(t0 + 10);
@@ -212,4 +273,165 @@ fn the_status_is_not_read_while_streaming() {
         Some(t0 + 20_020 + STATUS_READ_PERIOD_MS),
         "READY again: 5 s after the stop's ACK"
     );
+}
+
+#[test]
+fn the_host_can_read_the_status_while_ready() {
+    let mut p = Traced::new("status_read_on_demand_while_ready");
+    let t0 = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
+    let asked = t0 + 1000;
+
+    let out = p.read_status(asked);
+    assert_eq!(out.writes, vec![vec![GET_STATUS_COMMAND]]);
+    assert!(p.read_status(asked + 10).is_empty(), "not sent twice");
+
+    let out = p.receive(&status(IDLE), asked + 40);
+    assert_eq!(statuses(&out).len(), 1, "{:?}", out.events);
+    assert_eq!(p.state(), State::Ready);
+    assert_eq!(p.next_deadline(), Some(asked + 40 + STATUS_READ_PERIOD_MS));
+}
+
+#[test]
+fn the_host_can_read_the_status_while_streaming() {
+    let (mut p, t0) = streaming("status_read_on_demand_while_streaming");
+    let asked = t0 + 1000;
+
+    let out = p.read_status(asked);
+    assert_eq!(out.writes, vec![vec![GET_STATUS_COMMAND]]);
+    assert!(p.read_status(asked + 5).is_empty(), "not sent twice");
+    assert_eq!(p.next_deadline(), Some(asked + DEFAULT_TIMEOUT_MS));
+
+    // A packet, then the reply cut after its ACK, then the rest and a packet.
+    let reply = status(STREAMING);
+    let first = p.receive(&[packet(0x11), reply[..1].to_vec()].concat(), asked + 40);
+    assert_eq!((samples(&first), first.events.len()), (1, 1));
+    let second = p.receive(&[reply[1..].to_vec(), packet(0x22)].concat(), asked + 45);
+    assert_eq!(samples(&second), 1);
+    let s = statuses(&second);
+    assert_eq!(s.len(), 1, "{:?}", second.events);
+    assert!(s[0].streaming && s[0].rtc_set && s[0].sd_present);
+    assert_eq!(s[0].usb_plugged_in, Some(false));
+    assert!(
+        p.next_deadline() > Some(asked + DEFAULT_TIMEOUT_MS),
+        "no longer awaited"
+    );
+
+    p.stop_streaming(asked + 100);
+    p.receive(&ACK, asked + 120);
+    assert_eq!(p.state(), State::Ready);
+}
+
+#[test]
+fn a_status_read_while_streaming_that_never_comes_is_given_up() {
+    let (mut p, t0) = streaming("status_read_on_demand_while_streaming_unanswered");
+    let asked = t0 + 1000;
+    p.read_status(asked);
+    assert_eq!(p.next_deadline(), Some(asked + DEFAULT_TIMEOUT_MS));
+
+    let out = p.tick(asked + DEFAULT_TIMEOUT_MS);
+
+    assert_eq!(
+        discarded(&out),
+        vec!["no reply to GET_STATUS within 2000 ms while streaming; carrying on"]
+    );
+    assert_eq!(p.state(), State::Streaming);
+    // Asked again, it is sent again.
+    assert_eq!(
+        p.read_status(asked + 2100).writes,
+        vec![vec![GET_STATUS_COMMAND]]
+    );
+    p.stop_streaming(asked + 2200);
+    p.receive(&ACK, asked + 2220);
+    assert_eq!(p.state(), State::Ready);
+}
+
+#[test]
+fn a_status_pushed_while_streaming_is_reported() {
+    let (mut p, t0) = streaming("status_pushed_while_streaming");
+    // Docked while streaming: the firmware pushes its status unasked, between packets.
+    let out = p.receive(
+        &[packet(0x11), status(STREAMING_DOCKED), packet(0x22)].concat(),
+        t0 + 1000,
+    );
+    assert_eq!(samples(&out), 2);
+    let s = statuses(&out);
+    assert_eq!(s.len(), 1, "{:?}", out.events);
+    assert!(s[0].docked && s[0].streaming);
+    assert!(discarded(&out).is_empty());
+}
+
+#[test]
+fn a_status_pushed_while_ready_is_reported() {
+    let mut p = Traced::new("status_pushed_while_ready");
+    let t0 = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
+    // Nothing in flight; the push arrives cut after its ACK.
+    let push = status(IDLE | 0x01);
+    assert!(p.receive(&push[..1], t0 + 1000).is_empty());
+    let out = p.receive(&push[1..], t0 + 1010);
+
+    assert_eq!(out.events.len(), 1, "{:?}", out.events);
+    assert!(statuses(&out)[0].docked);
+    assert_eq!(p.state(), State::Ready);
+    // Other bytes nobody asked for are still dropped.
+    let out = p.receive(&[0x12, 0x34], t0 + 1100);
+    assert_eq!(discarded(&out), vec!["2 unexpected byte(s) dropped"]);
+}
+
+#[test]
+fn a_status_asked_for_while_starting_goes_once_streaming() {
+    let mut p = Traced::new("status_read_asked_while_starting");
+    let t0 = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
+    p.start_streaming(t0);
+    assert!(
+        p.read_status(t0 + 5).writes.is_empty(),
+        "START_STREAMING holds the link"
+    );
+
+    p.receive(&ACK, t0 + 20);
+    assert_eq!(p.state(), State::Streaming);
+    let due = p.next_deadline().expect("due once streaming");
+    assert!(due <= t0 + 20);
+    assert_eq!(p.tick(t0 + 25).writes, vec![vec![GET_STATUS_COMMAND]]);
+    let out = p.receive(&status(STREAMING), t0 + 60);
+    assert_eq!(statuses(&out).len(), 1, "{:?}", out.events);
+}
+
+#[test]
+fn battery_and_status_replies_may_come_in_either_order_while_streaming() {
+    let (mut p, t0) = streaming("battery_and_status_read_while_streaming");
+    let asked = t0 + 1000;
+    assert_eq!(p.read_battery(asked).writes, vec![vec![GET_VBATT_COMMAND]]);
+    assert_eq!(
+        p.read_status(asked + 1).writes,
+        vec![vec![GET_STATUS_COMMAND]]
+    );
+
+    // The status first, then the battery, between packets.
+    let battery = with_crc(&[0xFF, 0x8A, 0x94, 0x8C, 0x0A, 0x40]);
+    let out = p.receive(
+        &[
+            packet(0x11),
+            status(STREAMING),
+            packet(0x22),
+            battery,
+            packet(0x33),
+        ]
+        .concat(),
+        asked + 50,
+    );
+
+    assert_eq!(samples(&out), 3);
+    let others: Vec<&Event> = out
+        .events
+        .iter()
+        .filter(|e| !matches!(e, Event::Sample(_)))
+        .collect();
+    assert!(
+        matches!(others[..], [Event::Status(_), Event::Battery(_)]),
+        "{:?}",
+        others
+    );
+    p.stop_streaming(asked + 100);
+    p.receive(&ACK, asked + 120);
+    assert_eq!(p.state(), State::Ready);
 }

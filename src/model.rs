@@ -445,6 +445,153 @@ fn battery_percentage(mut volts: f64) -> f64 {
     pct.clamp(0.0, 100.0)
 }
 
+/// GET_VBATT's reply, `[adc LSB][adc MSB][charger status]`, as the Java driver's
+/// ShimmerBattStatusDetails reads it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BatteryStatus {
+    pub adc: u16,
+    pub volts: f64,
+    /// The charge in percent; -1 if the reading is not a battery's (above 4.5 V).
+    pub percent: f64,
+    /// The charger's status byte, as the firmware sends it.
+    pub charger_status: u8,
+}
+
+impl BatteryStatus {
+    /// From the reply's three bytes.
+    pub fn from_reply(reply: &[u8]) -> Self {
+        let adc = u16::from_le_bytes([reply[0], reply[1]]);
+        let volts = battery_volts(adc);
+        BatteryStatus {
+            adc,
+            volts,
+            percent: if volts <= BATTERY_ERROR_VOLTS {
+                battery_percentage(volts)
+            } else {
+                -1.0
+            },
+            charger_status: reply[2],
+        }
+    }
+
+    /// ShimmerBattStatusDetails.setChargingStatus's text for the charger's status byte.
+    pub fn charging_text(&self) -> &'static str {
+        if self.volts > BATTERY_ERROR_VOLTS {
+            return "checking";
+        }
+        match self.charger_status {
+            0xC0 => "charging suspended",
+            0x40 => "fully charged",
+            0x80 => "charging",
+            0x00 => "bad battery",
+            0xFF => "unknown",
+            _ => "error",
+        }
+    }
+
+    /// As the C ABI gives them, in this order: volts, percent, and the charger's status byte.
+    pub fn values(&self) -> [f64; 3] {
+        [self.volts, self.percent, f64::from(self.charger_status)]
+    }
+
+    /// One line, e.g. "3.93 V, 76.7 %, charging suspended".
+    pub fn summary(&self) -> String {
+        let percent = if self.percent < 0.0 {
+            "unknown %".to_string()
+        } else {
+            format!("{:.1} %", self.percent)
+        };
+        format!("{:.2} V, {}, {}", self.volts, percent, self.charging_text())
+    }
+}
+
+/// The status bytes of `[ACK][0x8A][0x71][status]`, as the Java driver's
+/// ShimmerBluetooth.parseStatusByte reads them. Every supported firmware (Shimmer3 from
+/// LogAndStream v1.01.003, and Shimmer3R) sends all of the first byte's bits; only a Shimmer3R from
+/// v1.00.024 sends the second byte, with USB.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DeviceStatus {
+    pub docked: bool,
+    pub sensing: bool,
+    pub rtc_set: bool,
+    pub sd_logging: bool,
+    pub streaming: bool,
+    pub sd_present: bool,
+    pub sd_error: bool,
+    pub red_led_on: bool,
+    /// None when the firmware does not say.
+    pub usb_plugged_in: Option<bool>,
+}
+
+impl DeviceStatus {
+    /// From the status bytes, one or two.
+    pub fn from_bytes(status: &[u8]) -> Self {
+        let bit = |n: u8| status[0] & (1 << n) != 0;
+        DeviceStatus {
+            docked: bit(0),
+            sensing: bit(1),
+            rtc_set: bit(2),
+            sd_logging: bit(3),
+            streaming: bit(4),
+            sd_present: bit(5),
+            sd_error: bit(6),
+            red_led_on: bit(7),
+            usb_plugged_in: status.get(1).map(|&b| b & 0x01 != 0),
+        }
+    }
+
+    /// As the C ABI gives them, in this order, each 1 or 0: docked, sensing, RTC set, SD logging,
+    /// streaming, SD card present, SD error, red LED on, and USB plugged in (-1 if not known).
+    pub fn values(&self) -> [f64; 9] {
+        let f = |b: bool| if b { 1.0 } else { 0.0 };
+        [
+            f(self.docked),
+            f(self.sensing),
+            f(self.rtc_set),
+            f(self.sd_logging),
+            f(self.streaming),
+            f(self.sd_present),
+            f(self.sd_error),
+            f(self.red_led_on),
+            self.usb_plugged_in.map_or(-1.0, f),
+        ]
+    }
+
+    /// What is set, e.g. "RTC set, streaming, SD card present, USB not plugged in".
+    pub fn summary(&self) -> String {
+        let mut set: Vec<&str> = [
+            (self.docked, "docked"),
+            (self.sensing, "sensing"),
+            (self.rtc_set, "RTC set"),
+            (self.sd_logging, "SD logging"),
+            (self.streaming, "streaming"),
+            (self.sd_present, "SD card present"),
+            (self.sd_error, "SD error"),
+            (self.red_led_on, "red LED on"),
+        ]
+        .into_iter()
+        .filter_map(|(on, name)| on.then_some(name))
+        .collect();
+        match self.usb_plugged_in {
+            Some(true) => set.push("USB plugged in"),
+            Some(false) => set.push("USB not plugged in"),
+            None => {}
+        }
+        if set.is_empty() {
+            "nothing set".to_string()
+        } else {
+            set.join(", ")
+        }
+    }
+}
+
+/// The battery's ADC counts to volts: SensorADC.calibrateU12AdcValueToMillivolts with a 3.0 V
+/// reference, then the driver's divider of 1.988.
+fn battery_volts(adc: u16) -> f64 {
+    let millivolts = (f64::from(adc) - 0.0) * ((3000.0 / 1.0) / 4095.0);
+    (millivolts * 1.988) / 1000.0
+}
+
 #[derive(Debug, Default)]
 struct StreamState {
     last_unwrapped: f64,
@@ -1470,8 +1617,7 @@ impl DeviceModel {
     /// is not a battery's, and the percentage is unknown (-1). A packet that carries the battery
     /// voltage updates the percentage again, so the latest of the two wins, as in the Java.
     pub fn apply_battery_status(&mut self, adc: u16) {
-        let millivolts = (f64::from(adc) - 0.0) * ((3000.0 / 1.0) / 4095.0);
-        let volts = (millivolts * 1.988) / 1000.0;
+        let volts = battery_volts(adc);
         self.battery_percentage = if volts <= BATTERY_ERROR_VOLTS {
             battery_percentage(volts)
         } else {

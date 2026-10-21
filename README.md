@@ -132,6 +132,16 @@ is taken from among the data packets. So is a status frame (below), which the fi
 unasked when its state changes (docked, the button, a low-battery stop); other in-stream replies
 are dropped as noise.
 
+**The battery and the status, for the host** (DEV-1268, C ABI 5): every battery reply is a BATTERY
+event (volts, percent, the charger's status byte), and every status a STATUS event (docked, sensing,
+RTC set, SD logging, streaming, SD card present, SD error, red LED, and on a Shimmer3R from v1.00.024
+USB), parsed as the Java driver's `ShimmerBattStatusDetails` and `parseStatusByte` parse them,
+however the reply came: to the core's own reads, to the host's, late, or pushed unasked, streaming or
+not. The host can read either now, as the Java driver's `readBattery` and `readStatusLogAndStream`:
+`read_battery` and `read_status` send at once while READY with the link free or while streaming
+(the reply then comes among the packets), and otherwise once the device is READY or streaming again.
+A read that goes unanswered while streaming is given up after 2 s with a DISCARDED.
+
 **Keeping the link awake**: while READY, once the link has carried nothing for 5 s, the core sends
 GET_STATUS, as the Java driver reads the status every 5 s while not streaming (its
 TIMER_READ_STATUS_PERIOD). A Bluetooth Classic link left quiet for 10-20 s answers its next
@@ -139,15 +149,15 @@ command only after about 1.8 s, a Shimmer3 and a Shimmer3R alike (Windows), agai
 command waits: on a Shimmer3 the battery read after a quiet minute came at 2.0 s and was given up,
 and START_STREAMING after 40 s took 1.6-1.9 s. With the reads, it took 40-52 ms. BLE does not
 slow. The reply, `[ACK][0x8A][0x71][status]` (one status byte on a Shimmer3, two on a Shimmer3R
-from LogAndStream v1.00.024), is taken in; the status itself (docked, sensing, logging) is not
-reported yet. An in-stream frame that the command awaiting its reply did not ask for, such as a
-late reply to a status or battery read already given up, or a status the firmware pushed, is
-dropped whole: its 0xFF is never taken for that command's ACK, as the firmware documents. While
+from LogAndStream v1.00.024), is reported as a STATUS event (above). An in-stream frame that the
+command awaiting its reply did not ask for, such as a late reply to a status or battery read already
+given up, or a status the firmware pushed, is taken whole and reported: its 0xFF is never taken for
+that command's ACK, as the firmware documents. While
 streaming, the framer knows a status frame's length too, so one pushed, or a late reply, is
 framed between packets rather than dropped byte by byte, where a Shimmer3R's second status byte,
 usually 0x00, could pass for a packet's header.
 
-Bindings, each replaying all 55 traces identically (48 of the protocol, 7 of SD data files):
+Bindings, each replaying all 64 traces identically (57 of the protocol, 7 of SD data files):
 
 | Binding | Where it runs in CI |
 |---|---|

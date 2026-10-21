@@ -100,6 +100,20 @@ fn drain(p: *mut ShimmerLogAndStream) -> Vec<String> {
                         text(shimmer_logandstream_event_text(p))
                     ));
                 }
+                SHIMMER_EVENT_BATTERY => {
+                    lines.push(format!(
+                        "event\tbattery\t{}\t{}",
+                        bits(&values(p)),
+                        text(shimmer_logandstream_event_text(p))
+                    ));
+                }
+                SHIMMER_EVENT_STATUS => {
+                    lines.push(format!(
+                        "event\tstatus\t{}\t{}",
+                        bits(&values(p)),
+                        text(shimmer_logandstream_event_text(p))
+                    ));
+                }
                 kind => {
                     let name = match kind {
                         SHIMMER_EVENT_ERROR => "error",
@@ -156,6 +170,8 @@ fn replay(name: &str, trace: &str) {
                     mono,
                     wall,
                 ),
+                "readbattery" => shimmer_logandstream_read_battery(p, mono, wall),
+                "readstatus" => shimmer_logandstream_read_status(p, mono, wall),
                 "linklost" => {
                     let reason = CString::new(call[4]).unwrap();
                     shimmer_logandstream_link_lost(p, reason.as_ptr(), mono, wall)
@@ -293,7 +309,7 @@ fn every_trace_replays_identically_through_the_c_abi() {
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_logandstream_abi_version(), 4);
+    assert_eq!(shimmer_logandstream_abi_version(), 5);
     assert_eq!(
         text(shimmer_logandstream_version()),
         env!("CARGO_PKG_VERSION")

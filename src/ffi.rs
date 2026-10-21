@@ -26,8 +26,9 @@ use crate::sd_data_file::SdDataFile;
 
 /// Raised whenever the interface changes in a way a binding would notice. 2: the data-rate test.
 /// 3: SD data files. 4: configuration writes (set_sampling_rate, CONFIGURING, CONFIGURATION_RESULT),
-/// after which the channels may change.
-pub const ABI_VERSION: u32 = 4;
+/// after which the channels may change. 5: the battery and the device's status (read_battery,
+/// read_status, BATTERY, STATUS).
+pub const ABI_VERSION: u32 = 5;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null handle or pointer.
@@ -45,6 +46,8 @@ pub const SHIMMER_EVENT_LINK_LOST: i32 = 6;
 pub const SHIMMER_EVENT_DATA_RATE_PROGRESS: i32 = 7;
 pub const SHIMMER_EVENT_DATA_RATE_RESULT: i32 = 8;
 pub const SHIMMER_EVENT_CONFIGURATION_RESULT: i32 = 9;
+pub const SHIMMER_EVENT_BATTERY: i32 = 10;
+pub const SHIMMER_EVENT_STATUS: i32 = 11;
 
 /// The events a handle has produced but the host has not yet drained, the one made current, and
 /// the channels' names and units, NUL-terminated.
@@ -57,6 +60,10 @@ struct Events {
     current_rate: [f64; 7],
     /// A configuration result's: 1 if complete, else 0; the sampling rate afterwards.
     current_config: [f64; 2],
+    /// A battery event's, as `BatteryStatus::values`.
+    current_battery: [f64; 3],
+    /// A status event's, as `DeviceStatus::values`.
+    current_status: [f64; 9],
     channel_strings: Vec<(CString, CString)>,
 }
 
@@ -85,6 +92,8 @@ impl Events {
                 | Event::DataRateResult { message: t, .. }
                 | Event::ConfigurationResult { message: t, .. },
             ) => Some(c_string(t)),
+            Some(Event::Battery(b)) => Some(c_string(&b.summary())),
+            Some(Event::Status(s)) => Some(c_string(&s.summary())),
             _ => None,
         };
         match &self.current {
@@ -97,6 +106,8 @@ impl Events {
                 sampling_rate,
                 ..
             }) => self.current_config = [u8::from(*complete) as f64, *sampling_rate],
+            Some(Event::Battery(b)) => self.current_battery = b.values(),
+            Some(Event::Status(s)) => self.current_status = s.values(),
             _ => {}
         }
         match &self.current {
@@ -110,6 +121,8 @@ impl Events {
             Some(Event::DataRateProgress(_)) => SHIMMER_EVENT_DATA_RATE_PROGRESS,
             Some(Event::DataRateResult { .. }) => SHIMMER_EVENT_DATA_RATE_RESULT,
             Some(Event::ConfigurationResult { .. }) => SHIMMER_EVENT_CONFIGURATION_RESULT,
+            Some(Event::Battery(_)) => SHIMMER_EVENT_BATTERY,
+            Some(Event::Status(_)) => SHIMMER_EVENT_STATUS,
         }
     }
 
@@ -132,6 +145,14 @@ impl Events {
             Some(Event::ConfigurationResult { .. }) => {
                 *count = self.current_config.len() as u32;
                 self.current_config.as_ptr()
+            }
+            Some(Event::Battery(_)) => {
+                *count = self.current_battery.len() as u32;
+                self.current_battery.as_ptr()
+            }
+            Some(Event::Status(_)) => {
+                *count = self.current_status.len() as u32;
+                self.current_status.as_ptr()
             }
             _ => ptr::null(),
         }
@@ -424,6 +445,28 @@ pub extern "C" fn shimmer_logandstream_set_sampling_rate(
     })
 }
 
+/// Reads the battery now: a BATTERY event when the reply comes. While streaming, the reply comes
+/// among the packets; in another state than READY or STREAMING, it is read once the device is
+/// READY or streaming again. A read already on its way is not asked for twice.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_read_battery(
+    p: *mut ShimmerLogAndStream,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    input(p, |p| p.read_battery(Time::new(monotonic_ms, wall_ms)))
+}
+
+/// Reads the device's status now: a STATUS event when the reply comes. As read_battery.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_read_status(
+    p: *mut ShimmerLogAndStream,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    input(p, |p| p.read_status(Time::new(monotonic_ms, wall_ms)))
+}
+
 /// The host lost the link; `reason` is UTF-8 (null for none). The protocol stays DISCONNECTED.
 ///
 /// # Safety
@@ -447,8 +490,8 @@ pub unsafe extern "C" fn shimmer_logandstream_link_lost(
 
 // --- Queries ----------------------------------------------------------------------------------
 
-/// DISCONNECTED 0, CONNECTING 1, READY 2, STARTING 3, STREAMING 4, STOPPING 5, FAILED 6, TESTING 7;
-/// or an error code.
+/// DISCONNECTED 0, CONNECTING 1, READY 2, STARTING 3, STREAMING 4, STOPPING 5, FAILED 6, TESTING 7,
+/// CONFIGURING 8; or an error code.
 #[no_mangle]
 pub extern "C" fn shimmer_logandstream_state(p: *mut ShimmerLogAndStream) -> i32 {
     if p.is_null() {
@@ -546,8 +589,8 @@ pub extern "C" fn shimmer_logandstream_event_state(p: *mut ShimmerLogAndStream) 
 }
 
 /// The current event's text, UTF-8: INITIALISED's summary, ERROR's and DISCARDED's message,
-/// LINK_LOST's reason, DATA_RATE_RESULT's figures or why the test ended early. Null for other
-/// events.
+/// LINK_LOST's reason, DATA_RATE_RESULT's figures or why the test ended early,
+/// CONFIGURATION_RESULT's message, and BATTERY's and STATUS's summary. Null for other events.
 #[no_mangle]
 pub extern "C" fn shimmer_logandstream_event_text(p: *mut ShimmerLogAndStream) -> *const c_char {
     with(p, ptr::null(), |p| p.events.text())
@@ -556,6 +599,10 @@ pub extern "C" fn shimmer_logandstream_event_text(p: *mut ShimmerLogAndStream) -
 /// The current event's values, `count` of them; null for events without. A SAMPLE's are one per
 /// channel, in channel order. DATA_RATE_PROGRESS's and DATA_RATE_RESULT's are seven: bytes, elapsed
 /// ms, KiB/s, packets, missing packets, dropped bytes, and complete (1 or 0; always 0 in progress).
+/// CONFIGURATION_RESULT's are two: complete (1 or 0) and the sampling rate afterwards. BATTERY's
+/// are three: volts, percent (-1 if not known) and the charger's status byte. STATUS's are nine,
+/// each 1 or 0: docked, sensing, RTC set, SD logging, streaming, SD card present, SD error, red
+/// LED on, and USB plugged in (-1 if the firmware does not say).
 ///
 /// # Safety
 /// `count` must be a valid pointer.

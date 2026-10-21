@@ -71,6 +71,10 @@ function call(p, op, mono, wall, arg) {
       bits.setBigUint64(0, BigInt("0x" + arg));
       return x.shimmer_logandstream_set_sampling_rate(p, bits.getFloat64(0), mono, wall);
     }
+    case "readbattery":
+      return x.shimmer_logandstream_read_battery(p, mono, wall);
+    case "readstatus":
+      return x.shimmer_logandstream_read_status(p, mono, wall);
     case "linklost":
       return withBytes(encoder.encode(arg + "\0"), (ptr) => x.shimmer_logandstream_link_lost(p, ptr, mono, wall));
     default:
@@ -116,6 +120,9 @@ function drain(p) {
       lines.push(`event\trateresult\t${valueBits(p)}\t${text(x.shimmer_logandstream_event_text(p))}`);
     } else if (kind === 9) {
       lines.push(`event\tconfigresult\t${valueBits(p)}\t${text(x.shimmer_logandstream_event_text(p))}`);
+    } else if (kind === 10 || kind === 11) {
+      const name = kind === 10 ? "battery" : "status";
+      lines.push(`event\t${name}\t${valueBits(p)}\t${text(x.shimmer_logandstream_event_text(p))}`);
     } else if (KINDS[kind]) {
       lines.push(`event\t${KINDS[kind]}\t${text(x.shimmer_logandstream_event_text(p))}`);
     } else {

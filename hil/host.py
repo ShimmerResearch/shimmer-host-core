@@ -109,7 +109,8 @@ class Host:
                 self.initialised = e.message
                 self._ts = self.p.channel_index("Timestamp", Format.RAW)
                 self._accel = self._accel_channels()
-            elif e.type in (EventType.ERROR, EventType.DISCARDED):
+            elif e.type.name in ("ERROR", "DISCARDED", "BATTERY", "STATUS"):
+                # By name: an older library under test has no BATTERY or STATUS (DEV-1268).
                 self.say(f"{e.type.name}: {e.message}")
 
     def _accel_channels(self):
@@ -143,12 +144,18 @@ class Host:
 
     # --- What the tests do ---------------------------------------------------------------------
 
-    async def stream_for(self, seconds: float) -> Stream:
+    async def stream_for(self, seconds: float, midway=None) -> Stream:
+        """Streams for `seconds`; `midway`, if given, is awaited with the host halfway through."""
         self.stream = Stream(self.p.sampling_rate)
         await self.apply(self.p.start_streaming())
         if not await self.run(lambda: self.p.state is State.STREAMING, 5):
             raise HostError(f"did not start streaming (state {self.p.state.name})")
-        await self.run(lambda: False, seconds)
+        if midway is None:
+            await self.run(lambda: False, seconds)
+        else:
+            await self.run(lambda: False, seconds / 2)
+            await midway(self)
+            await self.run(lambda: False, seconds / 2)
         await self.apply(self.p.stop_streaming())
         if not await self.run(lambda: self.p.state is State.READY, 10):
             raise HostError(f"did not stop streaming (state {self.p.state.name})")

@@ -49,6 +49,9 @@ def event_lines(events, channels) -> list[str]:
             lines.append(f"event\trateresult\t{' '.join(bits(v) for v in e.values)}\t{e.message}")
         elif e.type is EventType.CONFIGURATION_RESULT:
             lines.append(f"event\tconfigresult\t{' '.join(bits(v) for v in e.values)}\t{e.message}")
+        elif e.type in (EventType.BATTERY, EventType.STATUS):
+            name = e.type.name.lower()
+            lines.append(f"event\t{name}\t{' '.join(bits(v) for v in e.values)}\t{e.message}")
         else:
             name = {EventType.ERROR: "error", EventType.DISCARDED: "discarded", EventType.LINK_LOST: "linklost"}
             lines.append(f"event\t{name[e.type]}\t{e.message}")
@@ -65,6 +68,8 @@ CALLS = {
     "samplingrate": lambda p, m, w, arg: p.set_sampling_rate(
         struct.unpack(">d", bytes.fromhex(arg))[0], m, w
     ),
+    "readbattery": lambda p, m, w, arg: p.read_battery(m, w),
+    "readstatus": lambda p, m, w, arg: p.read_status(m, w),
     "linklost": lambda p, m, w, arg: p.link_lost(arg, m, w),
 }
 

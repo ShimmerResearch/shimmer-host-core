@@ -38,8 +38,8 @@ pub struct DataPacketFramer {
     rx: Vec<u8>,
     dropped: usize,
     ack_expected: bool,
-    /// In-stream replies asked for and not yet framed.
-    in_stream_expected: usize,
+    /// The in-stream replies asked for and not yet framed, by their nested opcode.
+    in_stream_expected: Vec<u8>,
     /// The status bytes in a status frame, if known.
     status_bytes: Option<usize>,
 }
@@ -53,7 +53,7 @@ impl DataPacketFramer {
             rx: Vec::new(),
             dropped: 0,
             ack_expected: false,
-            in_stream_expected: 0,
+            in_stream_expected: Vec::new(),
             status_bytes: None,
         }
     }
@@ -81,16 +81,18 @@ impl DataPacketFramer {
         self.ack_expected = true;
     }
 
-    /// A command was sent whose reply comes in-stream. Until it arrives, an ACK that ends the bytes
-    /// so far may be the start of that reply rather than STOP_STREAMING's ACK, so it waits for
-    /// the byte after it.
-    pub fn expect_in_stream_reply(&mut self) {
-        self.in_stream_expected += 1;
+    /// A command was sent whose reply comes in-stream, with this nested opcode (GET_VBATT's 0x94,
+    /// GET_STATUS's 0x71). Until it arrives, an ACK that ends the bytes so far may be the start of
+    /// that reply rather than STOP_STREAMING's ACK, so it waits for the byte after it.
+    pub fn expect_in_stream_reply(&mut self, opcode: u8) {
+        self.in_stream_expected.push(opcode);
     }
 
-    /// The replies asked for are no longer awaited (they did not come in time).
-    pub fn stop_expecting_in_stream_replies(&mut self) {
-        self.in_stream_expected = 0;
+    /// The reply with this opcode is no longer awaited (it did not come in time).
+    pub fn stop_expecting_in_stream_reply(&mut self, opcode: u8) {
+        if let Some(i) = self.in_stream_expected.iter().position(|&o| o == opcode) {
+            self.in_stream_expected.remove(i);
+        }
     }
 
     /// Bytes received from the device, in the order they arrived.
@@ -159,16 +161,14 @@ impl DataPacketFramer {
                     opcode: rest[2],
                     payload: rest[3..framed].to_vec(),
                 };
-                if rest[2] != STATUS_RESPONSE {
-                    // A status frame is never the reply asked for while streaming.
-                    self.in_stream_expected = self.in_stream_expected.saturating_sub(1);
-                }
+                // The reply asked for, if it was: a status frame may also be pushed unasked.
+                self.stop_expecting_in_stream_reply(rest[2]);
                 self.report_dropped(&mut out);
                 out.push(frame);
                 at += framed + self.crc_bytes;
             } else if rest[0] == ACK
                 && rest.len() < 2
-                && (self.in_stream_expected > 0 || !self.ack_expected)
+                && (!self.in_stream_expected.is_empty() || !self.ack_expected)
             {
                 // Perhaps the start of the reply asked for, or of a status frame pushed unasked:
                 // wait for the byte after it. (STOP_STREAMING's ACK without checksums cannot.)
@@ -407,7 +407,7 @@ mod tests {
             ]
             .concat();
             let mut f = DataPacketFramer::new(4, with_crc as usize);
-            f.expect_in_stream_reply();
+            f.expect_in_stream_reply(VBATT_RESPONSE);
             let frames: Vec<Frame> = bytes.iter().flat_map(|b| f.push(&[*b])).collect();
             // Without checksums, the last packet waits for the header after it.
             let mut expected = vec![
@@ -424,8 +424,7 @@ mod tests {
 
     #[test]
     fn a_status_frame_between_packets_is_framed_on_its_own() {
-        // Pushed by the firmware, or a late reply to GET_STATUS; never asked for while streaming.
-        // A Shimmer3R's second status byte is usually 0x00, which would look like a packet's
+        // Pushed by the firmware unasked, or a late reply to GET_STATUS. A Shimmer3R's second status byte is usually 0x00, which would look like a packet's
         // header if the frame were dropped as noise. Fed one byte at a time.
         for with_crc in [true, false] {
             let mut status = vec![ACK, INSTREAM_CMD_RESPONSE, STATUS_RESPONSE, 0x24, 0x00];
@@ -479,7 +478,7 @@ mod tests {
         // the end may start either.
         let mut f = DataPacketFramer::new(4, 0);
         f.expect_ack();
-        f.expect_in_stream_reply();
+        f.expect_in_stream_reply(VBATT_RESPONSE);
         let frames = f.push(&[packet(4, 0x11, false), vec![ACK]].concat());
         assert_eq!(frames, vec![Frame::Packet(vec![0x11; 4])]);
         // It was the reply's, and the stop's ACK follows.
@@ -491,10 +490,49 @@ mod tests {
     fn a_reply_no_longer_expected_frees_a_last_ack() {
         let mut f = DataPacketFramer::new(4, 0);
         f.expect_ack();
-        f.expect_in_stream_reply();
+        f.expect_in_stream_reply(VBATT_RESPONSE);
         assert_eq!(f.push(&[ACK]), vec![]);
-        f.stop_expecting_in_stream_replies();
+        f.stop_expecting_in_stream_reply(VBATT_RESPONSE);
         assert_eq!(f.push(&[]), vec![Frame::Ack]);
+    }
+
+    #[test]
+    fn a_status_pushed_unasked_does_not_stand_for_the_reply_awaited() {
+        // GET_VBATT's reply and STOP_STREAMING's ACK are both awaited when a status is pushed:
+        // a lone 0xFF after it may still start the battery reply.
+        let mut f = DataPacketFramer::new(4, 0).with_status_bytes(1);
+        f.expect_ack();
+        f.expect_in_stream_reply(VBATT_RESPONSE);
+        let push = [ACK, INSTREAM_CMD_RESPONSE, STATUS_RESPONSE, 0x24];
+        let frames = f.push(&[push.to_vec(), vec![ACK]].concat());
+        assert_eq!(
+            frames,
+            vec![Frame::InStream {
+                opcode: STATUS_RESPONSE,
+                payload: vec![0x24]
+            }]
+        );
+        assert_eq!(f.push(&battery_reply(false)[1..]), vec![battery_frame()]);
+        assert_eq!(f.push(&[ACK]), vec![Frame::Ack]);
+    }
+
+    #[test]
+    fn a_status_asked_for_while_streaming_frees_a_last_ack_once_it_comes() {
+        let mut f = DataPacketFramer::new(4, 0).with_status_bytes(1);
+        f.expect_ack();
+        f.expect_in_stream_reply(STATUS_RESPONSE);
+        let status = [ACK, INSTREAM_CMD_RESPONSE, STATUS_RESPONSE, 0x34];
+        let frames = f.push(&[status.to_vec(), vec![ACK]].concat());
+        assert_eq!(
+            frames,
+            vec![
+                Frame::InStream {
+                    opcode: STATUS_RESPONSE,
+                    payload: vec![0x34]
+                },
+                Frame::Ack
+            ]
+        );
     }
 
     #[test]

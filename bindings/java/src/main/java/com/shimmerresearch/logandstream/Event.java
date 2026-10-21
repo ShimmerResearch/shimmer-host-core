@@ -31,19 +31,35 @@ public final class Event {
 		 * (1 if every change was written, else 0) and the sampling rate afterwards (Hz); {@link #message}:
 		 * what was written, or why not.
 		 */
-		CONFIGURATION_RESULT
+		CONFIGURATION_RESULT,
+		/**
+		 * The battery, from every reply to GET_VBATT: the handshake's, one a minute after, and
+		 * {@link LogAndStreamProtocol#readBattery}'s. See {@link #battery}, and {@link #message} for a
+		 * summary.
+		 */
+		BATTERY,
+		/**
+		 * The device's status, from every reply to GET_STATUS (one whenever a READY link has been quiet
+		 * for 5 s, and {@link LogAndStreamProtocol#readStatus}'s), and whenever the device pushes it
+		 * unasked (a dock, the button). See {@link #status}, and {@link #message} for a summary.
+		 */
+		STATUS
 	}
 
 	public final Type type;
 	/** STATE_CHANGED's new state; null for other events. */
 	public final LogAndStreamProtocol.State state;
-	/** The text of INITIALISED, ERROR, DISCARDED, LINK_LOST, DATA_RATE_RESULT and CONFIGURATION_RESULT; null for others. */
+	/**
+	 * The text of INITIALISED, ERROR, DISCARDED, LINK_LOST, DATA_RATE_RESULT and CONFIGURATION_RESULT,
+	 * and BATTERY's and STATUS's summary; null for others.
+	 */
 	public final String message;
 	/**
 	 * A SAMPLE's values, one per channel in the order of
 	 * {@link LogAndStreamProtocol#getChannels()} or {@link SdDataFile#getChannels()}; the data-rate
 	 * events' seven figures, as the C
-	 * ABI gives them (see {@link #dataRate}); CONFIGURATION_RESULT's two; null for other events.
+	 * ABI gives them (see {@link #dataRate}); CONFIGURATION_RESULT's two; BATTERY's three and STATUS's
+	 * nine (see {@link #battery} and {@link #status}); null for other events.
 	 */
 	public final double[] values;
 	/**
@@ -53,6 +69,10 @@ public final class Event {
 	public final byte[] packet;
 	/** DATA_RATE_PROGRESS's and DATA_RATE_RESULT's figures; null for others. */
 	public final DataRate dataRate;
+	/** BATTERY's; null for others. */
+	public final Battery battery;
+	/** STATUS's; null for others. */
+	public final DeviceStatus status;
 
 	Event(Type type, LogAndStreamProtocol.State state, String message, double[] values, byte[] packet) {
 		this(type, state, message, values, packet, null);
@@ -66,6 +86,8 @@ public final class Event {
 		this.values = values;
 		this.packet = packet;
 		this.dataRate = dataRate;
+		this.battery = type == Type.BATTERY ? new Battery(values) : null;
+		this.status = type == Type.STATUS ? new DeviceStatus(values) : null;
 	}
 
 	@Override
