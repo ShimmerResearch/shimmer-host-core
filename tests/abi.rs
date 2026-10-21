@@ -23,7 +23,7 @@ fn text(ptr: *const std::ffi::c_char) -> String {
     unsafe { CStr::from_ptr(ptr) }.to_str().unwrap().to_string()
 }
 
-const STATES: [&str; 8] = [
+const STATES: [&str; 9] = [
     "DISCONNECTED",
     "CONNECTING",
     "READY",
@@ -32,6 +32,7 @@ const STATES: [&str; 8] = [
     "STOPPING",
     "FAILED",
     "TESTING",
+    "CONFIGURING",
 ];
 
 unsafe fn values(p: *mut ShimmerLogAndStream) -> Vec<f64> {
@@ -92,6 +93,13 @@ fn drain(p: *mut ShimmerLogAndStream) -> Vec<String> {
                         text(shimmer_logandstream_event_text(p))
                     ));
                 }
+                SHIMMER_EVENT_CONFIGURATION_RESULT => {
+                    lines.push(format!(
+                        "event\tconfigresult\t{}\t{}",
+                        bits(&values(p)),
+                        text(shimmer_logandstream_event_text(p))
+                    ));
+                }
                 kind => {
                     let name = match kind {
                         SHIMMER_EVENT_ERROR => "error",
@@ -139,6 +147,12 @@ fn replay(name: &str, trace: &str) {
                 "ratetest" => shimmer_logandstream_start_data_rate_test(
                     p,
                     call[4].parse().unwrap(),
+                    mono,
+                    wall,
+                ),
+                "samplingrate" => shimmer_logandstream_set_sampling_rate(
+                    p,
+                    f64::from_bits(u64::from_str_radix(call[4], 16).unwrap()),
                     mono,
                     wall,
                 ),
@@ -279,7 +293,7 @@ fn every_trace_replays_identically_through_the_c_abi() {
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_logandstream_abi_version(), 3);
+    assert_eq!(shimmer_logandstream_abi_version(), 4);
     assert_eq!(
         text(shimmer_logandstream_version()),
         env!("CARGO_PKG_VERSION")

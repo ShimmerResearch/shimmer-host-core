@@ -37,6 +37,7 @@ pub fn state_name(state: State) -> &'static str {
         State::Stopping => "STOPPING",
         State::Failed => "FAILED",
         State::Testing => "TESTING",
+        State::Configuring => "CONFIGURING",
     }
 }
 
@@ -122,6 +123,15 @@ fn event_lines(events: &[Event], channels: &[Channel], lines: &mut Vec<String>) 
             } => lines.push(format!(
                 "event\trateresult\t{}\t{}",
                 bits(&rate.values(*complete)),
+                message
+            )),
+            Event::ConfigurationResult {
+                complete,
+                sampling_rate,
+                message,
+            } => lines.push(format!(
+                "event\tconfigresult\t{}\t{}",
+                bits(&[u8::from(*complete) as f64, *sampling_rate]),
                 message
             )),
         }
@@ -228,6 +238,17 @@ impl Traced {
     pub fn start_data_rate_test(&mut self, duration_ms: u64, t: u64) -> Output {
         let out = self.p.start_data_rate_test(duration_ms, time(t));
         let call = format!("{}\t{}", Self::call_line("ratetest", time(t)), duration_ms);
+        self.record(call, out)
+    }
+
+    /// The rate travels as its IEEE bits, so that every binding passes the same double.
+    pub fn set_sampling_rate(&mut self, rate_hz: f64, t: u64) -> Output {
+        let out = self.p.set_sampling_rate(rate_hz, time(t));
+        let call = format!(
+            "{}\t{:016x}",
+            Self::call_line("samplingrate", time(t)),
+            rate_hz.to_bits()
+        );
         self.record(call, out)
     }
 

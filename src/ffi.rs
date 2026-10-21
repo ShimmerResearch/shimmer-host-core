@@ -25,8 +25,9 @@ use crate::protocol::{Event, LogAndStreamProtocol, Output, State, Time};
 use crate::sd_data_file::SdDataFile;
 
 /// Raised whenever the interface changes in a way a binding would notice. 2: the data-rate test.
-/// 3: SD data files.
-pub const ABI_VERSION: u32 = 3;
+/// 3: SD data files. 4: configuration writes (set_sampling_rate, CONFIGURING, CONFIGURATION_RESULT),
+/// after which the channels may change.
+pub const ABI_VERSION: u32 = 4;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null handle or pointer.
@@ -43,6 +44,7 @@ pub const SHIMMER_EVENT_DISCARDED: i32 = 5;
 pub const SHIMMER_EVENT_LINK_LOST: i32 = 6;
 pub const SHIMMER_EVENT_DATA_RATE_PROGRESS: i32 = 7;
 pub const SHIMMER_EVENT_DATA_RATE_RESULT: i32 = 8;
+pub const SHIMMER_EVENT_CONFIGURATION_RESULT: i32 = 9;
 
 /// The events a handle has produced but the host has not yet drained, the one made current, and
 /// the channels' names and units, NUL-terminated.
@@ -53,13 +55,17 @@ struct Events {
     current_text: Option<CString>,
     /// A data-rate event's figures, as `DataRate::values`.
     current_rate: [f64; 7],
+    /// A configuration result's: 1 if complete, else 0; the sampling rate afterwards.
+    current_config: [f64; 2],
     channel_strings: Vec<(CString, CString)>,
 }
 
 impl Events {
     fn extend(&mut self, events: Vec<Event>, channels: &[Channel]) {
+        // A configuration write can change the channels without changing how many there are.
+        let initialised = events.iter().any(|e| matches!(e, Event::Initialised(_)));
         self.queue.extend(events);
-        if self.channel_strings.len() != channels.len() {
+        if initialised || self.channel_strings.len() != channels.len() {
             self.channel_strings = channels
                 .iter()
                 .map(|c| (c_string(c.name), c_string(c.units)))
@@ -76,7 +82,8 @@ impl Events {
                 | Event::Error(t)
                 | Event::Discarded(t)
                 | Event::LinkLost(t)
-                | Event::DataRateResult { message: t, .. },
+                | Event::DataRateResult { message: t, .. }
+                | Event::ConfigurationResult { message: t, .. },
             ) => Some(c_string(t)),
             _ => None,
         };
@@ -85,6 +92,11 @@ impl Events {
             Some(Event::DataRateResult { rate, complete, .. }) => {
                 self.current_rate = rate.values(*complete)
             }
+            Some(Event::ConfigurationResult {
+                complete,
+                sampling_rate,
+                ..
+            }) => self.current_config = [u8::from(*complete) as f64, *sampling_rate],
             _ => {}
         }
         match &self.current {
@@ -97,6 +109,7 @@ impl Events {
             Some(Event::LinkLost(_)) => SHIMMER_EVENT_LINK_LOST,
             Some(Event::DataRateProgress(_)) => SHIMMER_EVENT_DATA_RATE_PROGRESS,
             Some(Event::DataRateResult { .. }) => SHIMMER_EVENT_DATA_RATE_RESULT,
+            Some(Event::ConfigurationResult { .. }) => SHIMMER_EVENT_CONFIGURATION_RESULT,
         }
     }
 
@@ -115,6 +128,10 @@ impl Events {
             Some(Event::DataRateProgress(_) | Event::DataRateResult { .. }) => {
                 *count = self.current_rate.len() as u32;
                 self.current_rate.as_ptr()
+            }
+            Some(Event::ConfigurationResult { .. }) => {
+                *count = self.current_config.len() as u32;
+                self.current_config.as_ptr()
             }
             _ => ptr::null(),
         }
@@ -198,6 +215,7 @@ fn state_code(state: State) -> i32 {
         State::Stopping => 5,
         State::Failed => 6,
         State::Testing => 7,
+        State::Configuring => 8,
     }
 }
 
@@ -388,6 +406,21 @@ pub extern "C" fn shimmer_logandstream_start_data_rate_test(
 ) -> i32 {
     input(p, |p| {
         p.start_data_rate_test(duration_ms as u64, Time::new(monotonic_ms, wall_ms))
+    })
+}
+
+/// Sets the sampling rate (Hz), from READY: CONFIGURING while the configuration is written, read
+/// back and taken in, then INITIALISED (the channels may have changed), one CONFIGURATION_RESULT,
+/// and READY again.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_set_sampling_rate(
+    p: *mut ShimmerLogAndStream,
+    rate_hz: f64,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    input(p, |p| {
+        p.set_sampling_rate(rate_hz, Time::new(monotonic_ms, wall_ms))
     })
 }
 

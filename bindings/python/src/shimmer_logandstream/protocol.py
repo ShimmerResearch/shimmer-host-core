@@ -21,6 +21,8 @@ class State(enum.IntEnum):
     FAILED = 6
     TESTING = 7
     """The data-rate test is running (``LogAndStreamProtocol.start_data_rate_test``)."""
+    CONFIGURING = 8
+    """A configuration is being written and read back (``LogAndStreamProtocol.set_sampling_rate``)."""
 
 
 class EventType(enum.Enum):
@@ -42,6 +44,10 @@ class EventType(enum.Enum):
     DATA_RATE_RESULT = _native.EVENT_DATA_RATE_RESULT
     """How the data-rate test ended; every test ends with exactly one. See ``data_rate``, and
     ``message`` for the figures or why it ended early."""
+    CONFIGURATION_RESULT = _native.EVENT_CONFIGURATION_RESULT
+    """How a configuration write ended; every write ends with exactly one. ``values``: complete (1 if
+    every change was written, else 0) and the sampling rate afterwards (Hz); ``message``: what was
+    written, or why not."""
 
 
 class Format(enum.Enum):
@@ -93,7 +99,8 @@ class Event:
     state: Optional[State] = None
     """STATE_CHANGED's new state."""
     message: Optional[str] = None
-    """The text of INITIALISED, ERROR, DISCARDED, LINK_LOST and DATA_RATE_RESULT."""
+    """The text of INITIALISED, ERROR, DISCARDED, LINK_LOST, DATA_RATE_RESULT and
+    CONFIGURATION_RESULT."""
     values: Optional[Sequence[float]] = None
     """A SAMPLE's values, one per channel, in the order of ``LogAndStreamProtocol.channels`` or
     ``SdDataFile.channels``; the data-rate events' seven figures, as the C ABI gives them (see
@@ -194,6 +201,22 @@ class LogAndStreamProtocol:
         test while it is logging to its SD card: a result that is not complete."""
         return self._call(
             lambda p, m, w: self._lib.shimmer_logandstream_start_data_rate_test(p, duration_ms, m, w),
+            monotonic_ms,
+            wall_ms,
+        )
+
+    def set_sampling_rate(
+        self, rate_hz: float, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Sets the sampling rate, from READY, as the Java driver's writeShimmerAndSensorsSamplingRate
+        does: corrected to a rate the device's clock divides to, with every sensor's own rate
+        re-derived so that each enabled sensor keeps up. The changed configuration is written, read
+        back and taken in, the state CONFIGURING meanwhile; then an INITIALISED (the channels may
+        have changed: see ``channels``), exactly one CONFIGURATION_RESULT, and READY again. The
+        device refuses a configuration while it is logging to its SD card: a result that is not
+        complete."""
+        return self._call(
+            lambda p, m, w: self._lib.shimmer_logandstream_set_sampling_rate(p, rate_hz, m, w),
             monotonic_ms,
             wall_ms,
         )
@@ -315,6 +338,13 @@ class LogAndStreamProtocol:
                 message=lib.shimmer_logandstream_event_text(p).decode("utf-8") if result else None,
                 values=values,
                 data_rate=DataRate.from_values(values),
+            )
+        if kind == _native.EVENT_CONFIGURATION_RESULT:
+            values = lib.shimmer_logandstream_event_values(p, ctypes.byref(n))
+            return Event(
+                EventType.CONFIGURATION_RESULT,
+                message=lib.shimmer_logandstream_event_text(p).decode("utf-8"),
+                values=tuple(values[: n.value]),
             )
         if kind == _native.EVENT_INITIALISED:
             self._channels = self._read_channels(p)

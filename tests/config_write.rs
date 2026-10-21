@@ -6,9 +6,15 @@
 
 mod common;
 
-use common::repo_text;
+use common::*;
 use shimmer_logandstream::configure::corrected_sampling_rate;
+use shimmer_logandstream::crc::crc;
 use shimmer_logandstream::model::DeviceModel;
+use shimmer_logandstream::protocol::{
+    Event, Output, State, CONFIG_LAST_CHUNK_PAUSE_MS, SET_INFOMEM_COMMAND,
+};
+
+const START_MS: u64 = 1790960000000;
 
 struct Device {
     name: String,
@@ -116,4 +122,220 @@ fn nothing_is_written_before_the_configuration_is_read() {
     let mut model = DeviceModel::new();
     model.apply_hardware_version(10);
     assert_eq!(model.config_with_sampling_rate(51.2), None);
+}
+
+// --- Writing to a device ---------------------------------------------------------------------
+
+/// The recorded Shimmer3R, answering what a configuration write sends, with checksums on (one
+/// byte) as its handshake leaves them: SET_INFOMEM stores the chunk (or, while it logs to its SD
+/// card, is refused), GET_INFOMEM answers from what it holds, the inquiry from its configuration
+/// and its recorded channels, and anything else as recorded.
+struct Shimmer3R {
+    config: Vec<u8>,
+    recorded: SessionResponder,
+    /// The inquiry reply's tail: channel count, buffer size, the channels.
+    channels: Vec<u8>,
+    logging: bool,
+}
+
+fn framed(mut frame: Vec<u8>) -> Vec<u8> {
+    frame.push(crc(&frame)[0]);
+    frame
+}
+
+impl Shimmer3R {
+    /// After the recorded handshake, holding the configuration the protocol read.
+    fn after(p: &Traced) -> Self {
+        let entries = load_session(SHIMMER3R_SESSION);
+        let inquiry = entries
+            .iter()
+            .skip_while(|e| !(e.tx && e.data == [0x01]))
+            .skip(1)
+            .take_while(|e| !e.tx)
+            .flat_map(|e| e.data.clone())
+            .collect::<Vec<u8>>();
+        Shimmer3R {
+            config: p.model().config.clone(),
+            recorded: SessionResponder::new(entries),
+            channels: inquiry[11..inquiry.len() - 1].to_vec(),
+            logging: false,
+        }
+    }
+
+    fn answer(&mut self, w: &[u8]) -> Vec<u8> {
+        let length = || w[1] as usize;
+        let at = || w[2] as usize | (w[3] as usize) << 8;
+        match w[0] {
+            SET_INFOMEM_COMMAND if self.logging => framed(vec![0xFE]),
+            SET_INFOMEM_COMMAND => {
+                self.config[at()..at() + length()].copy_from_slice(&w[4..4 + length()]);
+                framed(vec![0xFF])
+            }
+            0x8E => {
+                let mut f = vec![0xFF, 0x8D, length() as u8];
+                f.extend_from_slice(&self.config[at()..at() + length()]);
+                framed(f)
+            }
+            0x01 => {
+                let c = &self.config;
+                let mut f = vec![0xFF, 0x02, c[0], c[1]];
+                f.extend_from_slice(&c[6..10]);
+                f.extend_from_slice(&c[130..133]);
+                f.extend_from_slice(&self.channels);
+                framed(f)
+            }
+            _ => match self.recorded.answer(w) {
+                Some((_, entries)) => entries.into_iter().flat_map(|e| e.data).collect(),
+                None => panic!("nothing recorded for {}", hex(w)),
+            },
+        }
+    }
+}
+
+/// Runs the protocol against the device from `out` until it is READY again: each write answered
+/// 20 ms after it, each deadline ticked. The events of every call.
+fn run(p: &mut Traced, device: &mut Shimmer3R, out: Output, start: u64) -> Vec<Event> {
+    let mut events = out.events.clone();
+    let mut pending: Vec<(u64, Vec<u8>)> =
+        out.writes.iter().map(|w| (start + 20, w.clone())).collect();
+    let mut t = start;
+    while p.state() != State::Ready || !pending.is_empty() {
+        assert!(t < start + 10_000, "the write did not finish");
+        let deadline = p.next_deadline();
+        let out = match pending.first() {
+            Some(&(when, _)) if deadline.is_none_or(|d| when <= d) => {
+                let (when, w) = pending.remove(0);
+                t = when;
+                let reply = device.answer(&w);
+                p.receive(&reply, t)
+            }
+            _ => {
+                t = deadline.expect("a deadline while not READY");
+                p.tick(t)
+            }
+        };
+        pending.extend(out.writes.iter().map(|w| (t + 20, w.clone())));
+        events.extend(out.events);
+    }
+    events
+}
+
+fn result(events: &[Event]) -> (bool, f64, String) {
+    let results: Vec<_> = events
+        .iter()
+        .filter_map(|e| match e {
+            Event::ConfigurationResult {
+                complete,
+                sampling_rate,
+                message,
+            } => Some((*complete, *sampling_rate, message.clone())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(results.len(), 1, "exactly one result: {:?}", events);
+    results[0].clone()
+}
+
+#[test]
+fn setting_the_sampling_rate_writes_the_changed_chunk_reads_it_back_and_reinitialises() {
+    let mut p = Traced::new("config_sampling_rate_written");
+    let t0 = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
+    let mut device = Shimmer3R::after(&p);
+    let expected = p.model().config_with_sampling_rate(256.0).unwrap();
+
+    let out = p.set_sampling_rate(256.0, t0 + 10);
+    let mut chunk = vec![SET_INFOMEM_COMMAND, 0x80, 0x00, 0x00];
+    chunk.extend_from_slice(&expected[..128]);
+    assert_eq!(out.writes, vec![chunk], "only the first chunk changed");
+    assert_eq!(p.state(), State::Configuring);
+    // The ACK: the next command waits, as the Java driver waits after the last chunk.
+    let ack = device.answer(&out.writes[0]);
+    let after_ack = p.receive(&ack, t0 + 30);
+    assert!(after_ack.writes.is_empty());
+    assert_eq!(
+        p.next_deadline(),
+        Some(t0 + 30 + CONFIG_LAST_CHUNK_PAUSE_MS)
+    );
+
+    let events = run(&mut p, &mut device, Output::default(), t0 + 30);
+
+    assert!(events.iter().any(|e| matches!(e, Event::Initialised(_))));
+    let (complete, rate, message) = result(&events);
+    assert!(complete, "{}", message);
+    assert_eq!(rate, 256.0);
+    assert_eq!(
+        message,
+        "sampling rate 256 Hz: 1 configuration chunk(s) written and read back"
+    );
+    assert_eq!(p.state(), State::Ready);
+    assert_eq!(p.model().config, expected, "read back");
+    assert_eq!(device.config, expected);
+    assert_eq!(p.sampling_rate(), 256.0);
+}
+
+#[test]
+fn the_device_s_own_sampling_rate_writes_nothing() {
+    let mut p = Traced::new("config_sampling_rate_unchanged");
+    let t0 = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
+
+    let out = p.set_sampling_rate(51.2, t0 + 10);
+
+    assert!(out.writes.is_empty());
+    let (complete, rate, message) = result(&out.events);
+    assert!(complete);
+    assert_eq!(rate, 51.2);
+    assert!(message.ends_with("nothing written"), "{}", message);
+    assert_eq!(p.state(), State::Ready, "never CONFIGURING");
+}
+
+#[test]
+fn a_device_logging_to_its_sd_card_refuses_the_configuration() {
+    let mut p = Traced::new("config_sampling_rate_refused");
+    let t0 = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
+    let held = p.model().config.clone();
+    let mut device = Shimmer3R::after(&p);
+    device.logging = true;
+
+    let out = p.set_sampling_rate(256.0, t0 + 10);
+    let events = run(&mut p, &mut device, out, t0 + 10);
+
+    let (complete, rate, message) = result(&events);
+    assert!(!complete);
+    assert_eq!(rate, 51.2, "unchanged");
+    assert!(message.contains("refused (NACK)"), "{}", message);
+    assert!(events.iter().all(|e| !matches!(e, Event::Error(_))));
+    assert_eq!(p.state(), State::Ready);
+    assert_eq!(p.model().config, held, "read back, unchanged");
+}
+
+#[test]
+fn setting_the_sampling_rate_before_the_handshake_is_refused() {
+    let mut p = Traced::new("config_sampling_rate_before_the_handshake");
+    p.connect(START_MS);
+
+    let out = p.set_sampling_rate(256.0, START_MS + 10);
+
+    assert!(out.writes.is_empty());
+    assert!(out.events.iter().any(|e| matches!(e,
+        Event::Error(m) if m.contains("set_sampling_rate() called in state Connecting"))));
+    assert_eq!(p.state(), State::Failed);
+}
+
+#[test]
+fn a_link_lost_during_a_configuration_write_ends_it_with_a_result() {
+    let mut p = Traced::new("config_sampling_rate_link_lost");
+    let t0 = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
+    p.set_sampling_rate(256.0, t0 + 10);
+
+    let out = p.link_lost("device switched off", t0 + 20);
+
+    let (complete, _, message) = result(&out.events);
+    assert!(!complete);
+    assert!(
+        message.ends_with("not finished; the link was lost"),
+        "{}",
+        message
+    );
+    assert_eq!(p.state(), State::Disconnected);
+    assert_eq!(p.next_deadline(), None);
 }

@@ -1,6 +1,6 @@
 /*
  * shimmer_logandstream.h: the C interface to shimmer-logandstream, the Shimmer LogAndStream library
- * (ABI version 3).
+ * (ABI version 4).
  *
  * The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) as an
  * I/O-free state machine, with the device model behind it: configuration, calibration and
@@ -14,6 +14,7 @@
  *   tick            whenever next_deadline is due
  *   start_streaming / stop_streaming
  *   start_data_rate_test
+ *   set_sampling_rate
  *   link_lost       if the link goes; the protocol then stays DISCONNECTED
  *
  * After each of those calls it drains what the call produced: every write, which it sends to the
@@ -29,9 +30,22 @@
  *                 and it is each sample's PC timestamp.
  *
  * Samples. Once the handshake has read the device's channel list (from the INITIALISED event on),
- * channel_count/_name/_units/_format describe the columns of every sample, and they do not change.
- * A SAMPLE event's values are one double per column, in that order. The names, units and order are
- * the Java driver's (ObjectCluster's channels, each calibrated and then raw).
+ * channel_count/_name/_units/_format describe the columns of every sample. They change only with a
+ * configuration write, which ends with a new INITIALISED: read them again then. A SAMPLE event's
+ * values are one double per column, in that order. The names, units and order are the Java
+ * driver's (ObjectCluster's channels, each calibrated and then raw).
+ *
+ * Configuration writes. From READY, set_sampling_rate sets the sampling rate as the Java driver
+ * does: corrected to a rate the device's clock divides to, with every sensor's own rate re-derived
+ * so that each enabled sensor keeps up. The changed configuration chunks are written
+ * (SET_INFOMEM), then the configuration is read back and the device asked for its channels, as
+ * the handshake does; the state is CONFIGURING meanwhile. It ends with an INITIALISED, then exactly
+ * one CONFIGURATION_RESULT, and READY again (unless the link was lost or the protocol failed; then
+ * the result comes, not complete, before the error or LINK_LOST). The result's event_values are two
+ * doubles, complete (1 if every change was written, else 0) and the sampling rate afterwards in Hz,
+ * and its event_text says what was written, or why not: the device refuses a configuration (a NACK)
+ * while it is logging to its SD card. A rate the device already has writes nothing, and the result
+ * comes at once, with no change of state.
  *
  * The data-rate test. From READY, start_data_rate_test runs the firmware's SET_DATA_RATE_TEST for
  * the given time: the device sends test packets as fast as the link carries them and the core
@@ -82,7 +96,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_LOGANDSTREAM_ABI_VERSION 3
+#define SHIMMER_LOGANDSTREAM_ABI_VERSION 4
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -97,6 +111,7 @@ extern "C" {
 #define SHIMMER_STATE_STOPPING 5
 #define SHIMMER_STATE_FAILED 6
 #define SHIMMER_STATE_TESTING 7 /* the data-rate test is running */
+#define SHIMMER_STATE_CONFIGURING 8 /* a configuration is being written and read back */
 
 /* Events, as returned by shimmer_logandstream_next_event. */
 #define SHIMMER_EVENT_NONE 0
@@ -108,6 +123,7 @@ extern "C" {
 #define SHIMMER_EVENT_LINK_LOST 6     /* event_text: the reason given to link_lost */
 #define SHIMMER_EVENT_DATA_RATE_PROGRESS 7 /* event_values: the data-rate test so far (see above) */
 #define SHIMMER_EVENT_DATA_RATE_RESULT 8   /* event_values, event_text: how the test ended */
+#define SHIMMER_EVENT_CONFIGURATION_RESULT 9 /* event_values, event_text: how a write ended (above) */
 
 /* Channel formats, as returned by shimmer_logandstream_channel_format. */
 #define SHIMMER_FORMAT_CALIBRATED 0
@@ -143,6 +159,8 @@ int32_t shimmer_logandstream_stop_streaming(ShimmerLogAndStream *protocol, uint6
                                             uint64_t wall_ms);
 int32_t shimmer_logandstream_start_data_rate_test(ShimmerLogAndStream *protocol, uint32_t duration_ms,
                                                   uint64_t monotonic_ms, uint64_t wall_ms);
+int32_t shimmer_logandstream_set_sampling_rate(ShimmerLogAndStream *protocol, double rate_hz,
+                                               uint64_t monotonic_ms, uint64_t wall_ms);
 /* reason: UTF-8, NULL-terminated, or NULL */
 int32_t shimmer_logandstream_link_lost(ShimmerLogAndStream *protocol, const char *reason,
                                        uint64_t monotonic_ms, uint64_t wall_ms);

@@ -25,19 +25,25 @@ public final class Event {
 		 * How the data-rate test ended; every test ends with exactly one. See {@link #dataRate}, and
 		 * {@link #message} for the figures or why it ended early.
 		 */
-		DATA_RATE_RESULT
+		DATA_RATE_RESULT,
+		/**
+		 * How a configuration write ended; every write ends with exactly one. {@link #values}: complete
+		 * (1 if every change was written, else 0) and the sampling rate afterwards (Hz); {@link #message}:
+		 * what was written, or why not.
+		 */
+		CONFIGURATION_RESULT
 	}
 
 	public final Type type;
 	/** STATE_CHANGED's new state; null for other events. */
 	public final LogAndStreamProtocol.State state;
-	/** The text of INITIALISED, ERROR, DISCARDED, LINK_LOST and DATA_RATE_RESULT; null for others. */
+	/** The text of INITIALISED, ERROR, DISCARDED, LINK_LOST, DATA_RATE_RESULT and CONFIGURATION_RESULT; null for others. */
 	public final String message;
 	/**
 	 * A SAMPLE's values, one per channel in the order of
 	 * {@link LogAndStreamProtocol#getChannels()} or {@link SdDataFile#getChannels()}; the data-rate
 	 * events' seven figures, as the C
-	 * ABI gives them (see {@link #dataRate}); null for other events.
+	 * ABI gives them (see {@link #dataRate}); CONFIGURATION_RESULT's two; null for other events.
 	 */
 	public final double[] values;
 	/**

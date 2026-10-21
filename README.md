@@ -57,7 +57,22 @@ packet (battery %, reception rate, system timestamps), for the Shimmer3R (LSM6DS
 LIS2MDL) and both Shimmer3 sensor generations (KXTC9-2050, MPU9250, LSM303AHTR; KXRB5-2042, MPU9150,
 LSM303DLHC). Still only sized, so the packet layout is right but the values are not decoded: a
 Shimmer3's BMP180, the BMP581, the bridge amplifier, and the Shimmer3R's high-g accel and second
-mag. Configuration is read, not written.
+mag.
+
+**Configuration writes** (DEV-1256), so far the sampling rate (`set_sampling_rate`): set as the
+Java driver's `writeShimmerAndSensorsSamplingRate` sets it, the rate corrected to one the device's
+clock divides to and every sensor's own rate re-derived so that each enabled sensor keeps up
+(`src/configure.rs`). Where the driver regenerates the whole configuration when it writes, the core
+edits a change into the bytes the device holds, so that nothing else moves; checked against the
+bytes the driver writes for 14 configurations at 36 rates, on the fields the change owns
+(`tests/data/java_config_sampling_rate.txt`, made by `tools/java-reference`). Only the changed
+128-byte chunks are written (SET_INFOMEM), with the driver's pauses after each; then the
+configuration and the calibration dump are read back and the device asked for its channels again,
+as the handshake does. The state is CONFIGURING meanwhile, and a write ends with an INITIALISED (the
+channels may have changed) and one CONFIGURATION_RESULT. A device logging to its SD card refuses the
+write. Live on Windows: a Shimmer3R over BLE set to 51.2 Hz and 512 Hz, and a Shimmer3 over Classic
+likewise, each streamed at the new rate as its own timestamps measure it, then set back. Sensors and
+ranges come next.
 
 **SD data files** (`SdDataFile`): the files the firmware logs to its SD card, read as Consensys
 imports them (the Java `ShimmerSDLog`), from the same firmware: the header configures the device,
@@ -131,7 +146,7 @@ streaming, the framer knows a status frame's length too, so one pushed, or a lat
 framed between packets rather than dropped byte by byte, where a Shimmer3R's second status byte,
 usually 0x00, could pass for a packet's header.
 
-Bindings, each replaying all 50 traces identically (43 of the protocol, 7 of SD data files):
+Bindings, each replaying all 55 traces identically (48 of the protocol, 7 of SD data files):
 
 | Binding | Where it runs in CI |
 |---|---|
@@ -215,7 +230,9 @@ When the core's behaviour changes on purpose, regenerate the traces with
    ShimmerBluetooth driver, as the desktop capture example does.
 2. More bindings on the same ABI: C# (P/Invoke), Swift; and publishing the packages (the jar, the
    wheels, the AAR).
-3. Decode the remaining channels (a Shimmer3's BMP180, the BMP581, the bridge
+3. Configuration writes beyond the sampling rate (DEV-1256): sensors on and off, with the Java
+   driver's conflict and default rules and the expansion board's power, then the ranges.
+4. Decode the remaining channels (a Shimmer3's BMP180, the BMP581, the bridge
    amplifier, the Shimmer3R's high-g accel and second mag), each checked against an export from the
-   Java driver (see `tests/data/README.md`); then configuration writes.
-4. SD data files: a session's several files (`000`, `001`, ...), read as one.
+   Java driver (see `tests/data/README.md`).
+5. SD data files: a session's several files (`000`, `001`, ...), read as one.
