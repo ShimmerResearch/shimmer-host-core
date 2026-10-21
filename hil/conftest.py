@@ -32,6 +32,11 @@ NOT_COVERED = "not_covered: "
 # Between two links, a unit's rest: Windows can hold a closed link for a few seconds, and a
 # Shimmer takes one at a time (the Android HIL rests 10 s). The rig's settle_seconds overrides it.
 SETTLE_S = 8.0
+# How long a unit that stops answering is given to answer again before it is called hung: a
+# Shimmer3R is silent for a minute or two after a switch of radio (DEV-1276), then answers.
+RECOVER_S = 180.0
+# Between rounds of trying a silent unit's links.
+PROBE_EVERY_S = 10.0
 LIBRARY = {"win32": "shimmer_logandstream.dll", "darwin": "libshimmer_logandstream.dylib"}
 
 
@@ -95,7 +100,8 @@ def pytest_addoption(parser):
 
 
 def pytest_configure(config):
-    config.addinivalue_line("markers", "hil(item, transports=...): a hardware item")
+    config.addinivalue_line("markers", "hil(item, transports=..., switch=False): a hardware item; "
+                                       "switch: once per unit, at its switch of radio")
     config.addinivalue_line("markers", "soak: long, opt-in (-m soak); may leave a unit needing a power cycle")
     checkout = Path(config.getoption("--checkout")).resolve()
     python = checkout / "bindings" / "python"
@@ -115,9 +121,35 @@ def pytest_generate_tests(metafunc):
     allowed = marker.kwargs.get("transports", TRANSPORTS)
     only_units = metafunc.config.getoption("--unit")
     only_transports = metafunc.config.getoption("--transport")
-    cases = [(u, t) for u in hil.units for t in allowed
-             if (not only_units or u.name in only_units) and (not only_transports or t in only_transports)]
+    units = [u for u in hil.units if not only_units or u.name in only_units]
+    if marker.kwargs.get("switch"):
+        # Once per unit with two radios, both in the run: the switch to its second.
+        cases = [(u, u.transports[1]) for u in units if len(u.transports) > 1
+                 and (not only_transports or set(u.transports[:2]) <= set(only_transports))]
+    else:
+        cases = [(u, t) for u in units for t in allowed if not only_transports or t in only_transports]
     metafunc.parametrize("case_params", cases, ids=[f"{u.name}-{t}" for u, t in cases])
+
+
+def pytest_collection_modifyitems(config, items):
+    """Runs each unit's items over its first radio, then link.radio_switch, then the rest over its
+    second, in the order the rig lists them. A Shimmer3R does not answer for a minute or two after a
+    switch of radio (DEV-1276), so the suite switches once per unit, where that is measured, rather
+    than at every item."""
+    order = {u.name: i for i, u in enumerate(config.hil.units)}
+    items[:] = [item for _, item in sorted(enumerate(items), key=lambda e: run_order(e[1], e[0], order))]
+
+
+def run_order(item, index: int, order: dict) -> tuple:
+    """Where an item runs: by unit, then radio (the rig's order), the switch first on its radio,
+    then as collected. Items without a unit (the checks that need no hardware) come first."""
+    params = getattr(getattr(item, "callspec", None), "params", {})
+    if not isinstance(params.get("case_params"), tuple):
+        return (-1, 0, 0, index)
+    unit, transport = params["case_params"]
+    radio = unit.transports.index(transport) if transport in unit.transports else len(TRANSPORTS)
+    switch = item.get_closest_marker("hil").kwargs.get("switch", False)
+    return (order.get(unit.name, len(order)), radio, 0 if switch else 1, index)
 
 
 # --- One run of an item -----------------------------------------------------------------------
@@ -183,37 +215,55 @@ def host_run(request, case):
                 return await asyncio.wait_for(scenario(h), timeout_s)
             finally:
                 await h.close()  # even when the handshake failed: an open link holds the port
+                if ready:
+                    hil.last_closed[case.unit.name] = (time.monotonic(), case.transport)
 
-        try:
-            return asyncio.run(go())
-        except HostError as e:
-            # The unit never reached READY: is it this link, or the unit? If it answers on none of
-            # its links, it is hung, and the run before this one is the one to blame.
-            if not ready and not asyncio.run(answers(case.unit, case.say)):
-                raise UnitHung(hil.unit_hung(case.unit, e)) from e
-            raise
-        finally:
-            if ready:
-                hil.last_run[case.unit.name] = (case.item, case.transport)
+        started = time.monotonic()
+        for attempt in (1, 2):
+            try:
+                return asyncio.run(go())
+            except HostError as e:
+                # The unit never reached READY: is it this link, or the unit? Wait for it to answer
+                # on any of its links. If none does in RECOVER_S, it is hung, and the run before
+                # this one is the one to blame; if one does, it was only silent: run this again.
+                if ready or attempt == 2:
+                    raise
+                answered = asyncio.run(wait_for_answer(case.unit, case.say, RECOVER_S))
+                if answered is None:
+                    raise UnitHung(hil.unit_hung(case.unit, e)) from e
+                previous = hil.last_run.get(case.unit.name)
+                after = f" after {previous[0]} over {previous[1]}" if previous else ""
+                case.note(f"the unit did not answer for {answered - started:.0f} s{after}; run again once it did")
+            finally:
+                if ready:
+                    hil.last_run[case.unit.name] = (case.item, case.transport)
 
     return run
 
 
-async def answers(unit, say) -> bool:
-    """Whether the unit completes a handshake on any of its links."""
+async def wait_for_answer(unit, say, within_s: float, transports=None) -> float | None:
+    """Tries the unit's links (or `transports`) in turn, every PROBE_EVERY_S, until one completes a
+    handshake or `within_s` passes. When it answered (time.monotonic()), or None."""
+    import asyncio
+
     from host import Host
 
-    for transport in unit.transports:
-        h = Host(unit, transport, lambda m: say(f"probe {transport}: {m}"))
-        try:
-            await h.open(attempts=2)
-            say(f"probe: {unit.name} answers over {transport}")
-            return True
-        except Exception as e:
-            say(f"probe: no answer over {transport}: {e}")
-        finally:
-            await h.close()
-    return False
+    start = time.monotonic()
+    while True:
+        for transport in transports or unit.transports:
+            h = Host(unit, transport, lambda m, t=transport: say(f"probe {t}: {m}"))
+            try:
+                await h.open(attempts=1)
+                answered = time.monotonic()
+                say(f"probe: {unit.name} answers over {transport}, {answered - start:.0f} s on")
+                return answered
+            except Exception as e:
+                say(f"probe: no answer over {transport}: {e}")
+            finally:
+                await h.close()
+        if time.monotonic() - start >= within_s:
+            return None
+        await asyncio.sleep(PROBE_EVERY_S)
 
 
 # --- The report -------------------------------------------------------------------------------
@@ -224,23 +274,26 @@ class Session:
         self.settle_s = settle_s
         self.items: dict[str, dict] = {}
         self.identities: dict[str, str] = {}
-        # Per unit: the last run that reached READY on it (item, transport), and why a unit no
-        # longer answers.
+        # Per unit: the last run that reached READY on it (item, transport), when that link closed
+        # (time.monotonic(), transport), and why a unit no longer answers.
         self.last_run: dict[str, tuple[str, str]] = {}
+        self.last_closed: dict[str, tuple[float, str]] = {}
         self.unresponsive: dict[str, str] = {}
         self.started = time.time()
 
     def unit_hung(self, unit: Unit, error) -> str:
-        """Marks a unit that answers on none of its links. The last run that reached it fails:
-        the unit stopped answering after it. Returns why, for what is no longer covered."""
+        """Marks a unit that has answered on none of its links for RECOVER_S. The last run that
+        reached it fails: the unit stopped answering after it. Returns why, for what is no longer
+        covered."""
         previous = self.last_run.get(unit.name)
         if previous:
             item, transport = previous
-            why = f"stopped answering on every link after {item} over {transport}; it needs a power cycle"
+            why = (f"stopped answering on every link after {item} over {transport}, and had not "
+                   f"answered again {RECOVER_S:.0f} s later; it needs a power cycle")
             self.record(item, "fail", f"{unit.name} {transport}: the unit stopped answering after this run "
-                                      f"(on every link; it needs a power cycle)")
+                                      f"(on every link, for {RECOVER_S:.0f} s; it needs a power cycle)")
         else:
-            why = f"answered on none of its links before any test (off, or hung): {error}"
+            why = f"answered on none of its links for {RECOVER_S:.0f} s before any test (off, or hung): {error}"
         self.unresponsive[unit.name] = why
         return why
 

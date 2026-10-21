@@ -25,6 +25,7 @@ a log per run in `logs/`. It exits non-zero if any run failed.
 | `classic.idle_start` | Over Classic: 40 s connected and idle, then START_STREAMING | It takes over 500 ms. A Bluetooth Classic link left quiet answers its next command only after about 1.8 s (Windows), which the library's status poll prevents |
 | `link.data_rate` | The firmware's data-rate test, 5 s | Packets missing or bytes dropped; under 90 % of the unit's baseline, when the rig gives one |
 | `stream.in_stream` | Streams 10 s, and halfway through reads the battery and the status (`read_battery`, `read_status`, DEV-1268), whose replies come among the packets | No battery reply, or one outside 3.0-4.5 V; no status reply, or one that does not say streaming; anything discarded while streaming; the stream fails the checks of `stream.rest` |
+| `link.radio_switch` | Once per unit with two radios: after its last link over its first radio, how soon it answers over its second, trying every 10 s | It answers over 30 s after that link closed (a Shimmer3R takes 1-2 min, DEV-1276), or not within 3 min |
 
 An item is the worst of its runs, one per unit and transport: fail, then not_covered, then pass, as
 in the firmware HIL. **What the bench lacks is reported, not failed:** a transport the rig does not
@@ -34,10 +35,16 @@ known issue is `not_covered`, with the reason.
 Every test opens its own link and closes it, so a failure leaves the next test a clean start; a
 unit gets a few seconds' rest between links.
 
-**A unit that stops answering is caught, not waited out.** When a link will not open, the suite
-tries the unit's other links. If none answers, the run before, the last that reached the unit, fails
-("the unit stopped answering after this run; it needs a power cycle"), and the unit's remaining runs
-are `not_covered` instead of each timing out.
+**Each unit switches radio once.** A unit's items run over the first radio the rig lists for it,
+then `link.radio_switch`, then over the second: a Shimmer3R answers on neither radio for a minute or
+two after a switch (DEV-1276), so switching at every item made the suite fail at random, and look as
+if the unit had hung.
+
+**A unit that stops answering is given time, then caught.** When a link will not open, the suite
+tries all the unit's links every 10 s for up to 3 minutes. If one answers, the unit was only silent:
+the run is made again, with a note of how long it was silent. If none does, the run before, the last
+that reached the unit, fails ("the unit stopped answering after this run; it needs a power cycle"),
+and the unit's remaining runs are `not_covered` instead of each timing out.
 
 One opt-in item, left out unless asked for with `-m soak`, as it can leave a unit needing a power
 cycle:
@@ -69,7 +76,10 @@ not covered, with its key, instead of failing the library:
 
 - **DEV-1246**: a Shimmer3 with an RN4678 on LogAndStream v1.1.5 can stop answering every command
   after a BLE configuration write, until it is power-cycled. `config.sampling_rate:ble` on such a
-  unit is left out.
+  unit is left out. It may be DEV-1276 seen early, before the unit had time to answer again.
+- **DEV-1276**: a Shimmer3R (IF820, LogAndStream v1.01.021) answers on neither radio for a minute or
+  two after a switch of radio. `link.radio_switch` measures it and fails until it is fixed; to report
+  it as not covered instead, name `link.radio_switch` in the unit's `known_issues`.
 
 ## Not yet
 
