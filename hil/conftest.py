@@ -91,10 +91,12 @@ def pytest_addoption(parser):
     g.addoption("--unit", action="append", default=[], help="only this unit (repeatable)")
     g.addoption("--transport", action="append", default=[], help="only ble or classic")
     g.addoption("--out", default=None, help="where the report goes (default hil/out/<time>)")
+    g.addoption("--sessions", type=int, default=10, help="soak.config_sessions: how many sessions")
 
 
 def pytest_configure(config):
     config.addinivalue_line("markers", "hil(item, transports=...): a hardware item")
+    config.addinivalue_line("markers", "soak: long, opt-in (-m soak); may leave a unit needing a power cycle")
     checkout = Path(config.getoption("--checkout")).resolve()
     python = checkout / "bindings" / "python"
     sys.path[:0] = [str(python / "src"), str(python / "examples" / "capture")]
@@ -135,10 +137,18 @@ class Case:
         self.log.append(f"{time.monotonic():.3f}  {text}")
 
 
+class UnitHung(Exception):
+    """The unit answers on none of its links: what follows on it is not covered, and the run
+    before it is blamed (Session.unit_hung)."""
+
+
 @pytest.fixture
 def case(request, case_params):
     unit, transport = case_params
     item = request.node.get_closest_marker("hil").args[0]
+    hung = request.config.hil.unresponsive.get(unit.name)
+    if hung:
+        pytest.skip(f"{NOT_COVERED}{unit.name} {hung}")
     if transport not in unit.transports:
         pytest.skip(f"{NOT_COVERED}the rig lists no {transport} link for {unit.name}")
     known = unit.known_issues.get(f"{item}:{transport}") or unit.known_issues.get(item)
@@ -156,23 +166,54 @@ def host_run(request, case):
     whatever happens. Returns what the scenario returns."""
     import asyncio
 
-    from host import Host
+    from host import Host, HostError
 
     hil = request.config.hil
 
     def run(scenario, timeout_s: float = 240):
+        ready = False
+
         async def go():
+            nonlocal ready
             h = Host(case.unit, case.transport, case.say)
             try:
                 await h.open()
+                ready = True
                 hil.identify(case.unit, h.initialised)
                 return await asyncio.wait_for(scenario(h), timeout_s)
             finally:
                 await h.close()  # even when the handshake failed: an open link holds the port
 
-        return asyncio.run(go())
+        try:
+            return asyncio.run(go())
+        except HostError as e:
+            # The unit never reached READY: is it this link, or the unit? If it answers on none of
+            # its links, it is hung, and the run before this one is the one to blame.
+            if not ready and not asyncio.run(answers(case.unit, case.say)):
+                raise UnitHung(hil.unit_hung(case.unit, e)) from e
+            raise
+        finally:
+            if ready:
+                hil.last_run[case.unit.name] = (case.item, case.transport)
 
     return run
+
+
+async def answers(unit, say) -> bool:
+    """Whether the unit completes a handshake on any of its links."""
+    from host import Host
+
+    for transport in unit.transports:
+        h = Host(unit, transport, lambda m: say(f"probe {transport}: {m}"))
+        try:
+            await h.open(attempts=2)
+            say(f"probe: {unit.name} answers over {transport}")
+            return True
+        except Exception as e:
+            say(f"probe: no answer over {transport}: {e}")
+        finally:
+            await h.close()
+    return False
 
 
 # --- The report -------------------------------------------------------------------------------
@@ -183,7 +224,25 @@ class Session:
         self.settle_s = settle_s
         self.items: dict[str, dict] = {}
         self.identities: dict[str, str] = {}
+        # Per unit: the last run that reached READY on it (item, transport), and why a unit no
+        # longer answers.
+        self.last_run: dict[str, tuple[str, str]] = {}
+        self.unresponsive: dict[str, str] = {}
         self.started = time.time()
+
+    def unit_hung(self, unit: Unit, error) -> str:
+        """Marks a unit that answers on none of its links. The last run that reached it fails:
+        the unit stopped answering after it. Returns why, for what is no longer covered."""
+        previous = self.last_run.get(unit.name)
+        if previous:
+            item, transport = previous
+            why = f"stopped answering on every link after {item} over {transport}; it needs a power cycle"
+            self.record(item, "fail", f"{unit.name} {transport}: the unit stopped answering after this run "
+                                      f"(on every link; it needs a power cycle)")
+        else:
+            why = f"answered on none of its links before any test (off, or hung): {error}"
+        self.unresponsive[unit.name] = why
+        return why
 
     def identify(self, unit: Unit, initialised: str) -> None:
         self.identities[unit.name] = initialised
@@ -249,6 +308,9 @@ def pytest_runtest_makereport(item, call):
         elif rep.skipped:
             reason = str(rep.longrepr[2]).removeprefix("Skipped: ")
             item.config.hil.record(marker.args[0], "not_covered", f"{where}: {reason.removeprefix(NOT_COVERED)}")
+        elif call.excinfo is not None and isinstance(call.excinfo.value, UnitHung):
+            # Not this run's doing: the run before it was blamed (Session.unit_hung).
+            item.config.hil.record(marker.args[0], "not_covered", f"{where}: {unit.name} {call.excinfo.value}")
         else:
             message = call.excinfo.exconly().splitlines()[0] if call.excinfo else "failed"
             item.config.hil.record(marker.args[0], "fail", f"{where}: {message}{'; ' + notes if notes else ''}")

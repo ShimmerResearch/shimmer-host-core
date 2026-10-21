@@ -10,6 +10,7 @@ proves the whole host on a real link, against real firmware.
 python -m pytest hil                                      # this checkout's library, every unit and transport
 python -m pytest hil --checkout C:\wt\dev1256-logandstream   # another checkout's
 python -m pytest hil --unit s3r-86f8 --transport ble -k stream
+python -m pytest hil -m soak --sessions 20 --unit s3r-86f8 --transport ble   # the opt-in soak
 ```
 
 Each run prints PASS, FAIL or NOT_COVERED per item and writes `hil/out/<time>/report.json`, with
@@ -32,6 +33,18 @@ known issue is `not_covered`, with the reason.
 Every test opens its own link and closes it, so a failure leaves the next test a clean start; a
 unit gets a few seconds' rest between links.
 
+**A unit that stops answering is caught, not waited out.** When a link will not open, the suite
+tries the unit's other links. If none answers, the run before, the last that reached the unit, fails
+("the unit stopped answering after this run; it needs a power cycle"), and the unit's remaining runs
+are `not_covered` instead of each timing out.
+
+One opt-in item, left out unless asked for with `-m soak`, as it can leave a unit needing a power
+cycle:
+
+| Item | What it does | Fails when |
+|---|---|---|
+| `soak.config_sessions` | `--sessions` (10) back to back: connect, set 51.2 and 512 Hz and stream 3 s at each, set the unit's own rate back, disconnect | A write does not complete, or the unit stops answering (DEV-1246) |
+
 ## Setting up a bench
 
 1. `pip install pytest bleak pyserial` (Python 3.10+; also `tomli` on 3.10).
@@ -45,7 +58,8 @@ unit gets a few seconds' rest between links.
 5. Units lying still for `stream.rest`, and connected to nothing else: a Shimmer holds one link at
    a time, so close Consensys, the Android HIL and the firmware HIL first.
 
-Without a rig file, only the tests that need no hardware run (`test_checks.py`); CI runs those.
+Without a rig file, only the tests that need no hardware run (`test_checks.py`, `test_session.py`);
+CI runs those.
 
 ## Known issues on the bench
 
