@@ -1,0 +1,31 @@
+# The bench, for shimmer-logandstream's hardware-in-the-loop suite (hil/). Copy to hil/rig.toml
+# (git-ignored), or keep it anywhere and point --rig or $HIL_RIG at it.
+#
+# The same format as the firmware HIL's rig.toml (log-and-stream-common Test/hil), so one bench
+# file can serve both: name units by what survives a reboot (the Bluetooth MAC), never by COM
+# number. Keys this suite does not use are ignored, and a few are its own (marked below).
+
+bench = "my-bench"            # appears in the report; one name per physical bench
+# settle_seconds = 8          # rest between two links to a unit (this suite's own key)
+
+[[unit]]
+name = "s3r-86f8"
+platform = "shimmer3r"
+mac = "EC06D80D86F8"           # Bluetooth MAC, 12 hex digits
+radio = "IF820 v1.4.18.18"     # the module build, for the report
+# This suite's own keys:
+transports = ["ble", "classic"]   # which links to test; classic needs the unit paired in Windows
+# data_rate_kib_s = { ble = 55.0, classic = 50.0 }   # baselines for link.data_rate; omit to record only
+# accel_tolerance_ms2 = 1.0       # stream.rest's allowance around 9.81 m/s^2 at rest
+
+[[unit]]
+name = "s3-3e36"
+platform = "shimmer3"
+mac = "E8EB1B713E36"
+radio = "RN4678 v1.23"
+transports = ["classic", "ble"]
+# A unit holding only its default calibration reads 11.25-11.28 m/s^2 at rest (README).
+accel_tolerance_ms2 = 2.0
+# Item and transport -> why it is not tested here. It is reported not_covered with that reason.
+[unit.known_issues]
+"config.sampling_rate:ble" = "DEV-1246: a Shimmer3 (RN4678, LogAndStream v1.1.5) can stop answering after a BLE configuration write"
