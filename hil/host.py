@@ -29,6 +29,7 @@ class Host:
         self.events: list = []
         self.stream: Stream | None = None
         self.initialised: str | None = None
+        self.link = None
         self._accel: tuple[int, int, int] | None = None
         self._ts: int | None = None
 
@@ -45,12 +46,13 @@ class Host:
             raise HostError(f"no Bluetooth serial port for {self.unit.mac}: pair the unit in Windows")
         return Target(name, CLASSIC, port)
 
-    async def open(self, timeout_s: float = 45, retry_after_s: float = 5) -> None:
-        """Opens the link, once more after a pause if it does not open: right after another link
+    async def open(self, timeout_s: float = 45, attempts: int = 3, retry_after_s: float = 3) -> None:
+        """Opens the link, trying again after a pause if it does not open: right after another link
         to the same unit closes, Windows can still hold that one for a few seconds, and a Shimmer
-        takes one link at a time. Then the handshake."""
+        takes one link at a time; and a Shimmer3R's Classic port, free and advertising, can time out
+        once and open on the next try. Then the handshake."""
         loop = asyncio.get_running_loop()
-        for attempt in (1, 2):
+        for attempt in range(1, attempts + 1):
             self.link = make_link(self.target(), lambda m: self.say(f"link: {m}"))
             try:
                 await asyncio.wait_for(self.link.open(
@@ -58,8 +60,9 @@ class Host:
                     lambda why: loop.call_soon_threadsafe(setattr, self, "lost", why)), timeout_s)
                 break
             except (ConnectionError, OSError, asyncio.TimeoutError) as e:
-                if attempt == 2:
-                    raise HostError(f"the {self.transport} link did not open, twice: {e}") from e
+                await self._close_link()
+                if attempt == attempts:
+                    raise HostError(f"the {self.transport} link did not open in {attempts} tries: {e}") from e
                 self.say(f"the link did not open ({e}); again in {retry_after_s:g} s")
                 await asyncio.sleep(retry_after_s)
         await self.apply(self.p.connect())
@@ -68,13 +71,25 @@ class Host:
         self.say(f"READY: {self.initialised}")
 
     async def close(self) -> None:
+        """Stops a stream and closes the link, whatever state open() reached: a link left open
+        holds the unit's port, and the next test's open is then refused."""
         try:
-            if self.p.state is State.STREAMING:
+            if self.link is not None and self.p.state is State.STREAMING:
                 await self.apply(self.p.stop_streaming())
                 await self.run(lambda: self.p.state is not State.STOPPING, 5)
+        except Exception as e:
+            self.say(f"while stopping: {e}")
         finally:
-            await self.link.close()
+            await self._close_link()
             self.p.close()
+
+    async def _close_link(self) -> None:
+        link, self.link = self.link, None
+        if link is not None:
+            try:
+                await link.close()
+            except Exception as e:
+                self.say(f"while closing the link: {e}")
 
     # --- The loop -----------------------------------------------------------------------------
 

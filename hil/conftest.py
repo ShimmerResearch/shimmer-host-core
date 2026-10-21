@@ -163,12 +163,12 @@ def host_run(request, case):
     def run(scenario, timeout_s: float = 240):
         async def go():
             h = Host(case.unit, case.transport, case.say)
-            await h.open()
-            hil.identify(case.unit, h.initialised)
             try:
+                await h.open()
+                hil.identify(case.unit, h.initialised)
                 return await asyncio.wait_for(scenario(h), timeout_s)
             finally:
-                await h.close()
+                await h.close()  # even when the handshake failed: an open link holds the port
 
         return asyncio.run(go())
 
