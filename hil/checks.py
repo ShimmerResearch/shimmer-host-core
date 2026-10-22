@@ -16,12 +16,14 @@ GRAVITY_MS2 = 9.81
 @dataclass
 class Stream:
     """What a stream delivered: every sample's device timestamp (raw ticks), when each arrived
-    (monotonic seconds), and the calibrated accel, where the configuration has one."""
+    (monotonic seconds), the calibrated accel, where the configuration has one, and the library's
+    calibrated timestamp (ms): its own unwrap of the raw ticks."""
 
     rate_hz: float
     ticks: list[float] = field(default_factory=list)
     arrived: list[float] = field(default_factory=list)
     accel: list[tuple[float, float, float]] = field(default_factory=list)
+    calibrated_ms: list[float] = field(default_factory=list)
 
 
 def effective_rate_hz(platform: str, rate_hz: float) -> float:
@@ -69,6 +71,44 @@ def figures(stream, platform: str) -> Figures:
         accel = statistics.fmean(math.sqrt(x * x + y * y + z * z) for x, y, z in stream.accel)
     return Figures(len(stream.ticks), missing, repeated, expected, measured,
                    max(gaps, default=0.0), accel)
+
+
+def wraps(ticks) -> int:
+    """How many times the unit's 3-byte counter wrapped: every 2^24 ticks, 512 s."""
+    return sum(1 for a, b in zip(ticks, ticks[1:]) if b < a)
+
+
+def timeline_faults(stream, max_error_ms: float = 1.0) -> list[str]:
+    """Where the library's calibrated timestamps do not step as the raw ticks do. That is its unwrap
+    of the 3-byte counter, which a wrong rule turns into a 512 s leap or a step back (as DEV-1023
+    and DEV-1274 did in other APIs). Empty if they agree throughout.
+
+    The ticks step by the shorter way round, so a packet a few ticks early (reordered) steps back,
+    as the unwrap takes it. A tick of 0 is a record the firmware never stamped (DEV-1023): the
+    unwrap keeps it at the last time, so the steps into and out of it are not compared."""
+    out = []
+    half = 1 << (TIMESTAMP_BITS - 1)
+    pairs = list(zip(stream.ticks, stream.calibrated_ms))
+    for i, ((ta, ca), (tb, cb)) in enumerate(zip(pairs, pairs[1:]), start=1):
+        if ta == 0 or tb == 0:
+            continue
+        d = (tb - ta) % (1 << TIMESTAMP_BITS)
+        expected = (d - (1 << TIMESTAMP_BITS) if d > half else d) * 1000.0 / TICKS_HZ
+        if abs((cb - ca) - expected) > max_error_ms:
+            out.append(f"sample {i}: the timeline stepped {cb - ca:.3f} ms where the ticks stepped {expected:.3f} ms")
+    if len(out) > 3:
+        out = out[:3] + [f"and {len(out) - 3} more"]
+    return out
+
+
+def missing_near(stream, platform: str, at, within_s: float) -> list[int]:
+    """For each time in `at` (monotonic seconds), the samples missing by the unit's timestamps among
+    those that arrived in the `within_s` after it: what a reply sent among the packets cost."""
+    period = TICKS_HZ / effective_rate_hz(platform, stream.rate_hz)
+    gaps = [(arrived, round(d / period) - 1)
+            for (a, b), arrived in zip(zip(stream.ticks, stream.ticks[1:]), stream.arrived[1:])
+            if (d := (b - a) % (1 << TIMESTAMP_BITS)) > 1.5 * period]
+    return [sum(n for arrived, n in gaps if t <= arrived <= t + within_s) for t in at]
 
 
 def failures(f: Figures, *, max_loss_percent: float = 1.0, rate_tolerance: float = 0.01,

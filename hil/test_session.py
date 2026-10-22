@@ -1,6 +1,7 @@
-"""The report's bookkeeping for a unit that stops answering: no hardware, so these run in CI."""
+"""The report's bookkeeping for a unit that stops answering, and an item's runs: no hardware, so
+these run in CI."""
 
-from conftest import Session, Unit
+from conftest import Session, Unit, cases_for
 
 
 def session():
@@ -25,3 +26,25 @@ def test_a_unit_that_never_answered_blames_no_run():
     why = s.unit_hung(UNIT, "did not open in 3 tries")
     assert s.items == {}
     assert "before any test" in why and "did not open in 3 tries" in why
+
+
+BLE_ONLY = Unit("s3r-2f31", "shimmer3r", "E747AA7D2F31", transports=("ble",))
+
+
+def runs(cases):
+    return [f"{u.name}-{t}" for u, t in cases]
+
+
+def test_an_item_runs_on_every_unit_and_transport():
+    assert runs(cases_for([UNIT, BLE_ONLY], ("ble", "classic"))) == [
+        "s3r-86f8-ble", "s3r-86f8-classic", "s3r-2f31-ble", "s3r-2f31-classic"]
+
+
+def test_an_item_run_once_a_unit_takes_the_first_transport_the_unit_lists():
+    assert runs(cases_for([UNIT, BLE_ONLY], ("classic", "ble"), once_per_unit=True)) == [
+        "s3r-86f8-classic", "s3r-2f31-ble"]
+    # Narrowed to a transport, it runs over that one
+    assert runs(cases_for([UNIT], ("classic", "ble"), only_transports=["ble"], once_per_unit=True)) == [
+        "s3r-86f8-ble"]
+    # A unit that lists none of them still gets its run, to be reported not covered
+    assert runs(cases_for([BLE_ONLY], ("classic",), once_per_unit=True)) == ["s3r-2f31-classic"]
