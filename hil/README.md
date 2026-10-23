@@ -25,9 +25,13 @@ a log per run in `logs/`. It exits non-zero if any run failed.
 | `classic.idle_start` | Over Classic: 40 s connected and idle, then START_STREAMING | It takes over 500 ms. A Bluetooth Classic link left quiet answers its next command only after about 1.8 s (Windows), which the library's status poll prevents |
 | `link.data_rate` | The firmware's data-rate test, 5 s | Packets missing or bytes dropped; under 90 % of the unit's baseline, when the rig gives one |
 | `stream.in_stream` | Streams 10 s, and halfway through reads the battery and the status (`read_battery`, `read_status`, DEV-1268), whose replies come among the packets | No battery reply, or one outside 3.0-4.5 V; no status reply, or one that does not say streaming; anything discarded while streaming; the stream fails the checks of `stream.rest` |
+| `stream.in_stream_overlap` | Streams 20 s, and three times, 5 s apart, asks for the battery and the status together: both commands go out before either reply, as the Java HIL's `inStream` overlaps them (DEV-1262) | A round's two commands do not both go out; a round has no battery reply, one outside 3.0-4.5 V, no status reply, or one that does not say streaming; anything discarded; more than one sample missing where a round's replies came (one is reported, not failed: a Shimmer3 gives up a sample slot to answer, DEV-1297); elsewhere, the checks of `stream.rest` |
+| `link.start_on_connected` | Starts streaming the moment the library says READY, as an app does that starts on that state change, and streams 10 s. The Java driver said CONNECTED with connect commands still queued (DEV-1275); this library says READY only once its handshake queue is empty, and fails the protocol on an earlier `start_streaming` | READY did not come with INITIALISED, or before the channels and rate were known; anything discarded or an error between READY and streaming; the stream fails the checks of `stream.rest` |
+| `link.reconnect_loop` | Connects, streams 5 s and closes, five times, the unit resting between links | A cycle does not connect or stream, or its link does not close cleanly; a cycle's stream fails the checks of `stream.rest` |
+| `stream.rollover` | Streams 10 minutes, past the 512 s wrap of the unit's 3-byte timestamp wherever the stream starts. Once a unit, over Classic if the rig lists it | The checks of `stream.rest`; the counter never wrapped; the library's calibrated timestamps do not step as the raw ticks do (its unwrap: DEV-1023 was the same wrong rule in four APIs). A record the firmware never stamped (a tick of 0) is held at the last time, as the unwrap does, and noted |
 
-An item is the worst of its runs, one per unit and transport: fail, then not_covered, then pass, as
-in the firmware HIL. **What the bench lacks is reported, not failed:** a transport the rig does not
+An item is the worst of its runs, one per unit and transport (`stream.rollover`: one per unit):
+fail, then not_covered, then pass, as in the firmware HIL. **What the bench lacks is reported, not failed:** a transport the rig does not
 list for a unit, a call the library under test does not have, or a combination the rig names as a
 known issue is `not_covered`, with the reason.
 
@@ -73,7 +77,7 @@ not covered, with its key, instead of failing the library:
 
 ## Not yet
 
-A power cut mid-stream through the bench hub (LINK_LOST, then a clean reconnect); a reconnect loop;
-a unit left streaming by a host that died; Classic and BLE units at once; the same items through
+A power cut mid-stream through the bench hub (LINK_LOST, then a clean reconnect); a unit left
+streaming by a host that died; Classic and BLE units at once; the same items through
 the Java binding; a release gate with required items and a commit status, as the Android HIL posts;
 a nightly run; the HIL coverage page (DEV-1203).

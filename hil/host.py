@@ -32,6 +32,7 @@ class Host:
         self.link = None
         self._accel: tuple[int, int, int] | None = None
         self._ts: int | None = None
+        self._ts_ms: int | None = None
 
     # --- The link -----------------------------------------------------------------------------
 
@@ -105,9 +106,12 @@ class Host:
                     self.stream.arrived.append(now)
                     if self._accel:
                         self.stream.accel.append(tuple(e.values[i] for i in self._accel))
+                    if self._ts_ms is not None:
+                        self.stream.calibrated_ms.append(e.values[self._ts_ms])
             elif e.type is EventType.INITIALISED:
                 self.initialised = e.message
                 self._ts = self.p.channel_index("Timestamp", Format.RAW)
+                self._ts_ms = self.p.channel_index("Timestamp", Format.CALIBRATED)
                 self._accel = self._accel_channels()
             elif e.type.name in ("ERROR", "DISCARDED", "BATTERY", "STATUS"):
                 # By name: an older library under test has no BATTERY or STATUS (DEV-1268).

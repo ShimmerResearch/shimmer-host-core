@@ -95,7 +95,7 @@ def pytest_addoption(parser):
 
 
 def pytest_configure(config):
-    config.addinivalue_line("markers", "hil(item, transports=...): a hardware item")
+    config.addinivalue_line("markers", "hil(item, transports=..., once_per_unit=False): a hardware item")
     config.addinivalue_line("markers", "soak: long, opt-in (-m soak); may leave a unit needing a power cycle")
     checkout = Path(config.getoption("--checkout")).resolve()
     python = checkout / "bindings" / "python"
@@ -112,12 +112,25 @@ def pytest_generate_tests(metafunc):
         return
     hil = metafunc.config.hil
     marker = metafunc.definition.get_closest_marker("hil")
-    allowed = marker.kwargs.get("transports", TRANSPORTS)
-    only_units = metafunc.config.getoption("--unit")
-    only_transports = metafunc.config.getoption("--transport")
-    cases = [(u, t) for u in hil.units for t in allowed
-             if (not only_units or u.name in only_units) and (not only_transports or t in only_transports)]
+    cases = cases_for(hil.units, marker.kwargs.get("transports", TRANSPORTS),
+                      metafunc.config.getoption("--unit"), metafunc.config.getoption("--transport"),
+                      marker.kwargs.get("once_per_unit", False))
     metafunc.parametrize("case_params", cases, ids=[f"{u.name}-{t}" for u, t in cases])
+
+
+def cases_for(units, allowed, only_units=(), only_transports=(), once_per_unit=False):
+    """An item's runs, (unit, transport), one per unit and allowed transport. With once_per_unit,
+    one per unit, over the first of `allowed` its rig entry lists: an item that takes ten minutes
+    a run (stream.rollover) proves the same on either link."""
+    cases = [(u, t) for u in units for t in allowed
+             if (not only_units or u.name in only_units) and (not only_transports or t in only_transports)]
+    if once_per_unit:
+        picked = {}
+        for u, t in cases:
+            if u.name not in picked or (t in u.transports and picked[u.name][1] not in u.transports):
+                picked[u.name] = (u, t)
+        cases = list(picked.values())
+    return cases
 
 
 # --- One run of an item -----------------------------------------------------------------------
