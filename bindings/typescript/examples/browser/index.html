@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>LogAndStream over Web Bluetooth</title>
+    <style>
+      :root {
+        --bg: #ffffff;
+        --fg: #1d2330;
+        --muted: #5b6475;
+        --line: #d9dde5;
+        --accent: #1f6feb;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #15181e;
+          --fg: #e6e9ef;
+          --muted: #9aa3b2;
+          --line: #2c323c;
+          --accent: #4c8dff;
+        }
+      }
+      body {
+        margin: 0;
+        padding: 24px 16px;
+        background: var(--bg);
+        color: var(--fg);
+        font: 15px/1.5 system-ui, sans-serif;
+      }
+      main {
+        max-width: 880px;
+        margin: 0 auto;
+      }
+      h1 {
+        font-size: 1.4rem;
+        margin: 0 0 4px;
+      }
+      p.lead {
+        color: var(--muted);
+        margin: 0 0 20px;
+      }
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        align-items: center;
+        margin-bottom: 16px;
+      }
+      button {
+        font: inherit;
+        padding: 8px 14px;
+        border-radius: 6px;
+        border: 1px solid var(--accent);
+        background: var(--accent);
+        color: #fff;
+        cursor: pointer;
+      }
+      button.secondary {
+        background: transparent;
+        color: var(--accent);
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      input[type="number"] {
+        width: 5em;
+        font: inherit;
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        margin: 12px 0;
+        font-variant-numeric: tabular-nums;
+      }
+      th,
+      td {
+        text-align: left;
+        padding: 3px 8px;
+        border-bottom: 1px solid var(--line);
+      }
+      td.value {
+        text-align: right;
+      }
+      pre {
+        background: color-mix(in srgb, var(--fg) 6%, transparent);
+        padding: 12px;
+        border-radius: 6px;
+        max-height: 320px;
+        overflow: auto;
+        white-space: pre-wrap;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>LogAndStream over Web Bluetooth</h1>
+      <p class="lead">
+        A Shimmer3 or Shimmer3R streamed through the shimmer-logandstream library, built as WebAssembly. Chrome or Edge.
+      </p>
+      <div class="controls">
+        <label>Seconds <input id="seconds" type="number" min="1" value="10" /></label>
+        <label><input id="rate-test" type="checkbox" /> Data-rate test instead</label>
+        <button id="connect">Connect and stream</button>
+        <button id="stop" class="secondary" disabled>Stop</button>
+        <button id="csv" class="secondary" disabled>Download CSV</button>
+      </div>
+      <div id="summary"></div>
+      <table id="values" hidden>
+        <thead>
+          <tr><th>Channel</th><th>Value</th><th>Units</th></tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+      <pre id="log"></pre>
+    </main>
+    <script type="module" src="../build/examples/browser/main.js"></script>
+  </body>
+</html>

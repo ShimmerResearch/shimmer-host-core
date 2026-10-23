@@ -1,0 +1,191 @@
+/**
+ * Every conformance trace (conformance/traces; see conformance/README.md) replayed through the
+ * TypeScript binding: each call made through LogAndStreamProtocol, or for an SD trace through
+ * SdDataFile, and what it produced written back in the trace's form, must be the trace's lines
+ * exactly. Values are compared as their IEEE bits.
+ *
+ * The module is target/wasm32-unknown-unknown/release/shimmer_logandstream.wasm (cargo build
+ * --release --target wasm32-unknown-unknown), or the file SHIMMER_LOGANDSTREAM_WASM names.
+ */
+
+import assert from "node:assert/strict";
+import { readFile, readdir } from "node:fs/promises";
+import { test } from "node:test";
+
+import {
+  EventType,
+  Format,
+  LogAndStream,
+  SdDataFile,
+  SdDataFileError,
+  State,
+  nameOf,
+  type Channel,
+  type Event,
+  type LogAndStreamProtocol,
+  type Output,
+} from "../src/index.ts";
+
+const root = new URL("../../../", import.meta.url);
+const TRACES = new URL("conformance/traces/", root);
+const HEADER = "shimmer-logandstream-trace\t1";
+const SD_HEADER = "shimmer-logandstream-sd-trace\t1";
+
+export async function loadLibrary(): Promise<LogAndStream> {
+  const path =
+    process.env.SHIMMER_LOGANDSTREAM_WASM ??
+    new URL("target/wasm32-unknown-unknown/release/shimmer_logandstream.wasm", root);
+  return LogAndStream.load(await readFile(path));
+}
+
+const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString("hex");
+const unhex = (text: string): Uint8Array => new Uint8Array(Buffer.from(text, "hex"));
+
+function bits(value: number): string {
+  const view = new DataView(new ArrayBuffer(8));
+  view.setFloat64(0, value, true);
+  return view.getBigUint64(0, true).toString(16).padStart(16, "0");
+}
+
+const allBits = (values: Float64Array): string => Array.from(values, bits).join(" ");
+
+/** Events in the trace's form; INITIALISED is followed by the channel list. */
+function eventLines(events: readonly Event[], channels: readonly Channel[]): string[] {
+  const lines: string[] = [];
+  for (const e of events) {
+    switch (e.type) {
+      case EventType.STATE_CHANGED:
+        lines.push(`event\tstate\t${nameOf(State, e.state)}`);
+        break;
+      case EventType.INITIALISED:
+        lines.push(`event\tinitialised\t${e.message}`);
+        for (const c of channels) {
+          lines.push(`channel\t${c.format === Format.CALIBRATED ? "CAL" : "UNCAL"}\t${c.units}\t${c.name}`);
+        }
+        break;
+      case EventType.SAMPLE:
+        lines.push(`event\tsample\t${hex(e.packet)}\t${allBits(e.values)}`);
+        break;
+      case EventType.DATA_RATE_PROGRESS:
+        lines.push(`event\trateprogress\t${allBits(e.values)}`);
+        break;
+      case EventType.DATA_RATE_RESULT:
+        lines.push(`event\trateresult\t${allBits(e.values)}\t${e.message}`);
+        break;
+      case EventType.CONFIGURATION_RESULT:
+        lines.push(`event\tconfigresult\t${allBits(e.values)}\t${e.message}`);
+        break;
+      case EventType.BATTERY:
+        lines.push(`event\tbattery\t${allBits(e.values)}\t${e.message}`);
+        break;
+      case EventType.STATUS:
+        lines.push(`event\tstatus\t${allBits(e.values)}\t${e.message}`);
+        break;
+      case EventType.ERROR:
+        lines.push(`event\terror\t${e.message}`);
+        break;
+      case EventType.DISCARDED:
+        lines.push(`event\tdiscarded\t${e.message}`);
+        break;
+      case EventType.LINK_LOST:
+        lines.push(`event\tlinklost\t${e.message}`);
+        break;
+    }
+  }
+  return lines;
+}
+
+/** A call's output in the trace's form: writes, events, the next deadline. */
+function traceLines(out: Output, p: LogAndStreamProtocol): string[] {
+  const lines = out.writes.map((w) => `write\t${hex(w)}`);
+  lines.push(...eventLines(out.events, p.channels));
+  const deadline = p.nextDeadline;
+  lines.push(deadline === null ? "deadline\tnone" : `deadline\t${deadline}`);
+  return lines;
+}
+
+type Call = (p: LogAndStreamProtocol, mono: number, wall: number, arg: string) => Output;
+
+const CALLS: Record<string, Call> = {
+  connect: (p, m, w) => p.connect(m, w),
+  receive: (p, m, w, arg) => p.receive(unhex(arg), m, w),
+  tick: (p, m, w) => p.tick(m, w),
+  start: (p, m, w) => p.startStreaming(m, w),
+  stop: (p, m, w) => p.stopStreaming(m, w),
+  ratetest: (p, m, w, arg) => p.startDataRateTest(Number(arg), m, w),
+  // The rate travels as its IEEE bits, big-endian.
+  samplingrate: (p, m, w, arg) => p.setSamplingRate(new DataView(unhex(arg).buffer).getFloat64(0), m, w),
+  readbattery: (p, m, w) => p.readBattery(m, w),
+  readstatus: (p, m, w) => p.readStatus(m, w),
+  linklost: (p, m, w, arg) => p.linkLost(arg, m, w),
+};
+
+/** The lines from `i + 1` up to the next call. */
+function expectedAfter(lines: string[], i: number): [string[], number] {
+  let end = i + 1;
+  while (end < lines.length && !lines[end]!.startsWith("call\t")) end++;
+  return [lines.slice(i + 1, end), end];
+}
+
+function replay(p: LogAndStreamProtocol, lines: string[]): void {
+  assert.equal(lines[0], HEADER);
+  for (let i = 1; i < lines.length; ) {
+    const [kind, op, mono, wall, arg = ""] = lines[i]!.split("\t");
+    assert.equal(kind, "call", `line ${i + 1}`);
+    const call = CALLS[op!];
+    assert.ok(call, `line ${i + 1}: unknown call ${op}`);
+    // Times fit a double exactly: they are milliseconds.
+    const out = call(p, Number(mono), Number(wall), arg);
+    const [expected, end] = expectedAfter(lines, i);
+    assert.deepEqual(traceLines(out, p), expected, `the output of the call on line ${i + 1}`);
+    i = end;
+  }
+}
+
+/** An SD trace through SdDataFile. An ERROR is thrown as SdDataFileError, and written back as the
+ * trace's error line. */
+function replaySdDataFile(f: SdDataFile, lines: string[]): void {
+  for (let i = 1; i < lines.length; ) {
+    const [kind, op, arg = ""] = lines[i]!.split("\t");
+    assert.equal(kind, "call", `line ${i + 1}`);
+    let events: Event[];
+    let error: string | null = null;
+    try {
+      events = op === "receive" ? f.receive(unhex(arg)) : f.finish();
+    } catch (e) {
+      if (!(e instanceof SdDataFileError)) throw e;
+      events = e.eventsBefore;
+      error = e.message;
+    }
+    const got = eventLines(events, f.channels);
+    if (error !== null) got.push(`event\terror\t${error}`);
+    got.push(`records\t${f.records}\t${f.droppedRecords}`);
+    const [expected, end] = expectedAfter(lines, i);
+    assert.deepEqual(got, expected, `the output of the call on line ${i + 1}`);
+    i = end;
+  }
+}
+
+const lib = await loadLibrary();
+const names = (await readdir(TRACES)).filter((n) => n.endsWith(".trace")).sort();
+
+test("there are traces", () => {
+  assert.ok(names.length >= 20);
+  assert.ok(names.filter((n) => n.startsWith("sd_")).length >= 7);
+});
+
+for (const name of names) {
+  test(name.replace(/\.trace$/, ""), async () => {
+    const text = await readFile(new URL(name, TRACES), "utf8");
+    const lines = text.split("\n");
+    if (lines.at(-1) === "") lines.pop();
+    // One protocol serves the whole trace; for an SD trace, one reader.
+    const handle = lines[0] === SD_HEADER ? lib.sdDataFile() : lib.protocol();
+    try {
+      if (handle instanceof SdDataFile) replaySdDataFile(handle, lines);
+      else replay(handle, lines);
+    } finally {
+      handle.close();
+    }
+  });
+}

@@ -1,0 +1,10 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "types": ["web-bluetooth"],
+    "declaration": false,
+    "rootDir": "..",
+    "outDir": "build"
+  },
+  "include": ["*.ts", "browser/*.ts", "../src"]
+}

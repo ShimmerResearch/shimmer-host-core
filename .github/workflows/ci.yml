@@ -134,6 +134,12 @@ jobs:
         run: cargo build --release --target wasm32-unknown-unknown
       - name: Replay the traces
         run: node conformance/run_traces.mjs
+      - name: TypeScript - install, typecheck, and build the package and the example
+        working-directory: bindings/typescript
+        run: npm ci && npm run typecheck && npm run build && npm run example:build
+      - name: TypeScript - replay the traces through the binding, and test its API
+        working-directory: bindings/typescript
+        run: npm test
 
   android:
     name: Android (AAR, traces on an emulator)
