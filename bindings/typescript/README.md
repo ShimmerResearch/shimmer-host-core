@@ -73,3 +73,13 @@ BLE for 10 s with no samples missing, and run its data-rate test at 76.6 KiB/s. 
 over bleak, because Node has no Web Bluetooth of its own: the `webbluetooth` package's 7.x
 releases are missing a file, and 6.6.0 on Windows reports no names and cannot write to the
 Shimmer3R. It has not yet run from a browser on hardware, nor with a Shimmer3.
+
+## Shimmer Capture, through the core
+
+`examples/capture/` is a copy of the public Shimmer Capture page with its stream moved onto
+this binding: Start stream hands the link to the core, and the SDK takes it back after. It is
+for testing the library behind a full UI before the public page changes. See its README.
+
+```
+npm run example:capture       # then open http://localhost:8129/
+```
