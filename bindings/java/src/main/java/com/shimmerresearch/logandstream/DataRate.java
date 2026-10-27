@@ -11,7 +11,7 @@ public final class DataRate {
 	public final long bytes;
 	/** Over how long, in milliseconds on the monotonic clock. */
 	public final long elapsedMs;
-	/** Kibibytes per second (bytes / 1024 per second), as shimmer-capture-web reports it; 0 over no time. */
+	/** Kibibytes per second (bytes / 1024 per second); 0 over no time. */
 	public final double kibPerSecond;
 	/** Whole test packets among those bytes. */
 	public final long packets;

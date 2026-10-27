@@ -1,7 +1,6 @@
 //! The data-rate test (SET_DATA_RATE_TEST) on a Shimmer3R brought to READY by its recorded
 //! handshake, which leaves the session with one checksum byte, so every ACK here is 0xFF 0xF4.
-//! The cases are shimmer-web-sdk's data-rate-test.test.ts that the protocol (rather than the
-//! framer, see src/framing.rs) decides. Each test also keeps its calls and their output as a
+//! The cases are those that the protocol (rather than the framer, see src/framing.rs) decides. Each test also keeps its calls and their output as a
 //! conformance trace, under its own name.
 
 mod common;

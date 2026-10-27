@@ -47,7 +47,7 @@ const SR_GSR_UNIFIED: u8 = 48;
 const SR_BR_AMP_UNIFIED: u8 = 49;
 
 /// The boards' names (ShimmerVerDetails.mMapOfShimmerHardware), for the Shimmer3 family's SR
-/// numbers only, as shimmer-web-sdk shows them.
+/// numbers only.
 const SR_BOARD_NAMES: [(u8, &str); 15] = [
     (8, "Bridge Amplifier+"),
     (9, "Span"),
@@ -933,7 +933,7 @@ impl DeviceModel {
         }
     }
 
-    /// The hardware as Shimmer's labels and shimmer-capture-web name it, e.g. "Shimmer3R GSR+
+    /// The hardware as Shimmer's labels name it, e.g. "Shimmer3R GSR+
     /// (SR48-8-1)": the platform, the expansion board's name, and its SR code (id, revision,
     /// special revision). An unnamed board shows only its code; an unprogrammed one (all 0x00 or
     /// all 0xFF) leaves just the platform.

@@ -165,8 +165,7 @@ pub struct DataRate {
 }
 
 impl DataRate {
-    /// Kibibytes per second (bytes / 1024 per second), as shimmer-web-sdk and shimmer-capture-web
-    /// report it; 0 over no time.
+    /// Kibibytes per second (bytes / 1024 per second); 0 over no time.
     pub fn kib_per_s(&self) -> f64 {
         if self.elapsed_ms == 0 {
             0.0

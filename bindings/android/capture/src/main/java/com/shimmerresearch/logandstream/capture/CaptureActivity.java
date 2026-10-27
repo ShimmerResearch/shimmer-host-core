@@ -47,8 +47,8 @@ import android.widget.TextView;
 
 /**
  * LogAndStream Capture: one Shimmer3 or Shimmer3R over Android's own Bluetooth, through the
- * shimmer-logandstream library, the way shimmer-capture-web does it in a browser. Scan, connect,
- * stream with a live plot, and run the firmware's data-rate test.
+ * shimmer-logandstream library. Scan, connect, stream with a live plot, and run the firmware's
+ * data-rate test.
  * <p>
  * The library runs the protocol; this app moves bytes ({@link GattLink}) and shows what the
  * session reports. The session's events arrive on its event thread, so whatever touches a view
