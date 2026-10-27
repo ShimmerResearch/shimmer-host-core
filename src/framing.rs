@@ -226,7 +226,7 @@ fn counter_of(bytes: &[u8]) -> u32 {
 /// ACK straight after, and a counter byte can be 0xFF too. But the counters make the stream
 /// predictable: every byte of the next packet is known. So a 0xFF where the next byte of data
 /// could not be 0xFF is the ACK; where it could, the two look alike and `ends_in_ack` says no. The
-/// rules are those shimmer-web-sdk's `Shimmer3RClient.runDataRateTest` worked out on the bench.
+/// rules were worked out on the bench.
 pub struct DataRateFramer {
     /// The ACK as the device sends it in this session: 0xFF and its checksum, if any.
     ack: Vec<u8>,

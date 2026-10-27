@@ -38,8 +38,8 @@ replay as the desktop's `TraceReplayTest`.
 
 ## LogAndStream Capture, the example app
 
-`capture/` is an app over this library: one Shimmer3 or Shimmer3R over Android's own Bluetooth,
-the way shimmer-capture-web does it in a browser. It scans, connects (MTU 517, notifications, the
+`capture/` is an app over this library: one Shimmer3 or Shimmer3R over Android's own Bluetooth.
+It scans, connects (MTU 517, notifications, the
 connection priority and PHY chosen on screen, which can change while connected), shows the device
 and the link (MTU, connection interval, PHY), streams with a live plot of a chosen channel and the
 samples missing by device timestamp, and runs the firmware's data-rate test. The library runs the

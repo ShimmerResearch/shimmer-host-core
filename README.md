@@ -118,11 +118,10 @@ accel's calibration in use instead).
 
 **The data-rate test** (SET_DATA_RATE_TEST, the firmware's throughput test): from READY, the
 device sends counter packets as fast as the link carries them for a given time, and the core
-reports the rate (KiB/s, as shimmer-capture-web does), the packets missing by their counters, and
+reports the rate (KiB/s), the packets missing by their counters, and
 the bytes not in a whole packet, then hands the link back READY. Its rules, above all finding the
-stop's ACK in a stream that the stop cuts mid-packet, are shimmer-web-sdk's
-`Shimmer3RClient.runDataRateTest`, which were worked out on the bench; the cases that decide them
-are traces.
+stop's ACK in a stream that the stop cuts mid-packet, were worked out on the bench; the cases
+that decide them are traces.
 
 **The battery**: as the Java driver does, the core reads it with GET_VBATT in the handshake and
 every minute after (the driver's TIMER_READ_BATT_STATUS_PERIOD), and Batt_Percentage reports it,

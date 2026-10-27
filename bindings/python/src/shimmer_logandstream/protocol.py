@@ -83,7 +83,7 @@ class DataRate:
     elapsed_ms: int
     """Over how long, on the monotonic clock."""
     kib_per_s: float
-    """Kibibytes per second (bytes / 1024 per second), as shimmer-capture-web reports it."""
+    """Kibibytes per second (bytes / 1024 per second)."""
     packets: int
     """Whole test packets among those bytes."""
     missing_packets: int

@@ -1,5 +1,5 @@
 """LogAndStream Capture: Shimmer3 and Shimmer3R devices over BLE or Bluetooth Classic, several at
-once, through shimmer-logandstream, the way Shimmer Capture and shimmer-capture-web do it.
+once, through shimmer-logandstream.
 
     pip install -e .[capture]
     python examples/capture
