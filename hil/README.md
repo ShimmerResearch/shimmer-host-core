@@ -42,10 +42,17 @@ known issue is `not_covered`, with the reason.
 Every test opens its own link and closes it, so a failure leaves the next test a clean start; a
 unit gets a few seconds' rest between links.
 
-**A unit that stops answering is caught, not waited out.** When a link will not open, the suite
-tries the unit's other links. If none answers, the run before, the last that reached the unit, fails
-("the unit stopped answering after this run; it needs a power cycle"), and the unit's remaining runs
-are `not_covered` instead of each timing out.
+**A unit that stops answering is given time, then caught.** When a link will not open, the suite
+tries all the unit's links every 10 s for up to 3 minutes. If one answers, the unit was only silent:
+the run is made again, with a note of how long it was silent. If none does, the run before, the last
+that reached the unit, fails ("the unit stopped answering after this run; it needs a power cycle"),
+and the unit's remaining runs are `not_covered` instead of each timing out.
+
+**One suite per unit at a time.** Another host on the same unit looks like a hung unit. When a second
+HIL held a Shimmer3R over Classic, this suite's Classic port was refused ("Access is denied" is
+Windows saying another process has the port), and its BLE link connected but got no ACK: the unit
+answered over the other suite's Classic link (DEV-1276). Before a run, make sure no other HIL (the
+Java, Android or firmware HIL, or another session's run of this one) is using the units.
 
 One opt-in item, left out unless asked for with `-m soak`, as it can leave a unit needing a power
 cycle:
@@ -81,7 +88,8 @@ not covered, with its key, instead of failing the library:
 
 ## Not yet
 
-A power cut mid-stream through the bench hub (LINK_LOST, then a clean reconnect); a unit left
-streaming by a host that died; Classic and BLE units at once; the same items through
+A lock per unit that every HIL on a bench takes before it opens a link, so that two suites cannot
+share a unit; a power cut mid-stream through the bench hub (LINK_LOST, then a clean reconnect); a
+unit left streaming by a host that died; Classic and BLE units at once; the same items through
 the Java binding; a release gate with required items and a commit status, as the Android HIL posts;
 a nightly run; the HIL coverage page (DEV-1203).
