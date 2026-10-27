@@ -32,6 +32,13 @@ NOT_COVERED = "not_covered: "
 # Between two links, a unit's rest: Windows can hold a closed link for a few seconds, and a
 # Shimmer takes one at a time (the Android HIL rests 10 s). The rig's settle_seconds overrides it.
 SETTLE_S = 8.0
+# How long a unit that stops answering is given to answer again before it is called hung. Another
+# host holding it looks the same from here: a second HIL on the same bench held a Shimmer3R over
+# Classic, so its port was refused, and it answered this suite's BLE commands over that Classic link
+# (DEV-1276), until the other suite let go a minute or two later.
+RECOVER_S = 180.0
+# Between rounds of trying a silent unit's links.
+PROBE_EVERY_S = 10.0
 LIBRARY = {"win32": "shimmer_logandstream.dll", "darwin": "libshimmer_logandstream.dylib"}
 
 
@@ -197,36 +204,52 @@ def host_run(request, case):
             finally:
                 await h.close()  # even when the handshake failed: an open link holds the port
 
-        try:
-            return asyncio.run(go())
-        except HostError as e:
-            # The unit never reached READY: is it this link, or the unit? If it answers on none of
-            # its links, it is hung, and the run before this one is the one to blame.
-            if not ready and not asyncio.run(answers(case.unit, case.say)):
-                raise UnitHung(hil.unit_hung(case.unit, e)) from e
-            raise
-        finally:
-            if ready:
-                hil.last_run[case.unit.name] = (case.item, case.transport)
+        started = time.monotonic()
+        for attempt in (1, 2):
+            try:
+                return asyncio.run(go())
+            except HostError as e:
+                # The unit never reached READY: is it this link, or the unit? Wait for it to answer
+                # on any of its links. If none does in RECOVER_S, it is hung, and the run before
+                # this one is the one to blame; if one does, it was only silent: run this again.
+                if ready or attempt == 2:
+                    raise
+                answered = asyncio.run(wait_for_answer(case.unit, case.say, RECOVER_S))
+                if answered is None:
+                    raise UnitHung(hil.unit_hung(case.unit, e)) from e
+                previous = hil.last_run.get(case.unit.name)
+                after = f" after {previous[0]} over {previous[1]}" if previous else ""
+                case.note(f"the unit did not answer for {answered - started:.0f} s{after}; run again once it did")
+            finally:
+                if ready:
+                    hil.last_run[case.unit.name] = (case.item, case.transport)
 
     return run
 
 
-async def answers(unit, say) -> bool:
-    """Whether the unit completes a handshake on any of its links."""
+async def wait_for_answer(unit, say, within_s: float) -> float | None:
+    """Tries the unit's links in turn, every PROBE_EVERY_S, until one completes a handshake or
+    `within_s` passes. When it answered (time.monotonic()), or None."""
+    import asyncio
+
     from host import Host
 
-    for transport in unit.transports:
-        h = Host(unit, transport, lambda m: say(f"probe {transport}: {m}"))
-        try:
-            await h.open(attempts=2)
-            say(f"probe: {unit.name} answers over {transport}")
-            return True
-        except Exception as e:
-            say(f"probe: no answer over {transport}: {e}")
-        finally:
-            await h.close()
-    return False
+    start = time.monotonic()
+    while True:
+        for transport in unit.transports:
+            h = Host(unit, transport, lambda m, t=transport: say(f"probe {t}: {m}"))
+            try:
+                await h.open(attempts=1)
+                answered = time.monotonic()
+                say(f"probe: {unit.name} answers over {transport}, {answered - start:.0f} s on")
+                return answered
+            except Exception as e:
+                say(f"probe: no answer over {transport}: {e}")
+            finally:
+                await h.close()
+        if time.monotonic() - start >= within_s:
+            return None
+        await asyncio.sleep(PROBE_EVERY_S)
 
 
 # --- The report -------------------------------------------------------------------------------
@@ -244,16 +267,18 @@ class Session:
         self.started = time.time()
 
     def unit_hung(self, unit: Unit, error) -> str:
-        """Marks a unit that answers on none of its links. The last run that reached it fails:
-        the unit stopped answering after it. Returns why, for what is no longer covered."""
+        """Marks a unit that has answered on none of its links for RECOVER_S. The last run that
+        reached it fails: the unit stopped answering after it. Returns why, for what is no longer
+        covered."""
         previous = self.last_run.get(unit.name)
         if previous:
             item, transport = previous
-            why = f"stopped answering on every link after {item} over {transport}; it needs a power cycle"
+            why = (f"stopped answering on every link after {item} over {transport}, and had not "
+                   f"answered again {RECOVER_S:.0f} s later; it needs a power cycle")
             self.record(item, "fail", f"{unit.name} {transport}: the unit stopped answering after this run "
-                                      f"(on every link; it needs a power cycle)")
+                                      f"(on every link, for {RECOVER_S:.0f} s; it needs a power cycle)")
         else:
-            why = f"answered on none of its links before any test (off, or hung): {error}"
+            why = f"answered on none of its links for {RECOVER_S:.0f} s before any test (off, or hung): {error}"
         self.unresponsive[unit.name] = why
         return why
 
