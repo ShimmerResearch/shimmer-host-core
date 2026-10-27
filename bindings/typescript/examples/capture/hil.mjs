@@ -48,6 +48,8 @@ const { values: opts } = parseArgs({
     "chooser-s": { type: "string", default: "30" },
     // Under 90 % of this the data-rate item fails; no floor by default.
     "baseline-kibps": { type: "string" },
+    // A Chrome window rather than headless, to compare the two.
+    headed: { type: "boolean", default: false },
   },
 });
 if (!opts.unit) {
@@ -196,7 +198,7 @@ const profile = join(tmpdir(), `shimmer-web-hil-${process.pid}`);
 start(
   chromePath,
   [
-    "--headless=new",
+    ...(opts.headed ? [] : ["--headless=new"]),
     "--disable-gpu",
     "--no-first-run",
     "--no-default-browser-check",
@@ -368,7 +370,7 @@ async function item(id, needs, body) {
   }
 }
 
-console.log(`${at()} ${browser.Browser} headless; the page at ${BASE}; unit ${opts.unit}`);
+console.log(`${at()} ${browser.Browser} ${opts.headed ? "headed" : "headless"}; the page at ${BASE}; unit ${opts.unit}`);
 await openPage();
 const bt = await evaluate(`({ bluetooth: "bluetooth" in navigator,
   available: navigator.bluetooth ? await navigator.bluetooth.getAvailability() : false })`);
@@ -448,13 +450,16 @@ await item("web.data_rate", ["web.connect"], async () => {
     await until(settled("READY"), 10000, "READY");
   }
   await evaluate(`document.querySelector('.tabs [data-tab="tabTest"]').click(); true`);
+  const mark = await evaluate("bleTap.snapshot()");
   await click("btnRateTest");
   await until(async () => (await page()).dataRate !== null && (await settled("READY")()), 30000, "the test's result");
   const r = (await page()).dataRate;
+  const tap = await evaluate(`bleTap.since(${JSON.stringify(mark)})`);
+  const delivered = `Chrome delivered ${tap.bytes} bytes in ${tap.notifications} notifications (largest ${tap.largest})`;
   const floor = opts["baseline-kibps"] ? 0.9 * Number(opts["baseline-kibps"]) : 0;
   const ok = r.complete && r.kibPerS > floor;
   const expected = (await page()).samplingRate;
-  return { ok, note: `${r.message}${floor ? ` (floor ${floor.toFixed(1)} KiB/s)` : ""}; ${needs(expected)}` };
+  return { ok, note: `${r.message}${floor ? ` (floor ${floor.toFixed(1)} KiB/s)` : ""}; ${delivered}; ${needs(expected)}` };
 });
 
 await item("web.reconnect", ["web.connect"], async () => {
