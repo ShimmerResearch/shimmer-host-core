@@ -1,0 +1,146 @@
+/**
+ * openSerialLink, the Bluetooth Classic link, over a stand-in for a Web Serial port: the handshake
+ * and a stream against the recorded Shimmer3R (TraceSensor behind the port), bytes both ways, a
+ * port that ends, fails, will not open or opens too slowly, and the chooser's options.
+ */
+
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { test } from "node:test";
+
+import {
+  LogAndStream,
+  SHIMMER_SERIAL_REQUEST_OPTIONS,
+  ShimmerSession,
+  State,
+  TraceSensor,
+  openSerialLink,
+  requestSerialPort,
+  type SerialPortLike,
+} from "../src/index.ts";
+
+const root = new URL("../../../", import.meta.url);
+const wasm =
+  process.env.SHIMMER_LOGANDSTREAM_WASM ??
+  new URL("target/wasm32-unknown-unknown/release/shimmer_logandstream.wasm", root);
+const lib = await LogAndStream.load(await readFile(wasm));
+const trace = (name: string) => readFile(new URL(`conformance/traces/${name}.trace`, root), "utf8");
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** A serial port in front of `device`: what is written goes to it, and what it sends comes out. */
+function fakePort(device?: TraceSensor, options: { openMs?: number; failOpen?: boolean } = {}) {
+  let push!: ReadableStreamDefaultController<Uint8Array>;
+  const readable = new ReadableStream<Uint8Array>({ start: (c) => void (push = c) });
+  const written: number[][] = [];
+  const writable = new WritableStream<Uint8Array>({
+    write: async (chunk) => {
+      written.push([...chunk]);
+      await device?.write(chunk.slice());
+    },
+  });
+  let open = false;
+  let closes = 0;
+  const port: SerialPortLike = {
+    get readable() {
+      return open ? readable : null;
+    },
+    get writable() {
+      return open ? writable : null;
+    },
+    async open() {
+      if (options.failOpen) throw new Error("Failed to open serial port.");
+      await sleep(options.openMs ?? 0);
+      open = true;
+    },
+    async close() {
+      closes++;
+      open = false;
+    },
+  };
+  if (device) device.onBytes = (bytes) => push.enqueue(bytes);
+  return {
+    port,
+    written,
+    send: (bytes: number[]) => push.enqueue(new Uint8Array(bytes)),
+    end: () => push.close(),
+    fail: (e: Error) => push.error(e),
+    closes: () => closes,
+  };
+}
+
+test("the handshake and a stream over a serial port, against the recorded Shimmer3R", async () => {
+  const sensor = new TraceSensor([await trace("shimmer3r_session")]);
+  const fake = fakePort(sensor);
+  let samples = 0;
+  const s = new ShimmerSession(lib, await openSerialLink(fake.port), { onSample: () => samples++ });
+  try {
+    await s.start();
+    assert.equal(s.state, State.READY);
+    assert.match(s.identity ?? "", /^Shimmer3R /);
+    await s.startStreaming();
+    await sleep(1000);
+    assert.ok(samples > 20, `${samples} samples in 1 s at ${s.samplingRate} Hz`);
+    await s.stopStreaming();
+    assert.equal(s.state, State.READY);
+  } finally {
+    await s.close();
+  }
+  assert.equal(fake.closes(), 1, "the port closed once");
+});
+
+test("openSerialLink carries bytes both ways, and a port that ends closes the link", async () => {
+  const fake = fakePort();
+  const link = await openSerialLink(fake.port, { name: "Shimmer3-3E36" });
+  assert.equal(link.name, "Shimmer3-3E36");
+  const got: number[][] = [];
+  let closedWith: string | null = null;
+  link.onBytes = (b) => got.push([...b]);
+  link.onClosed = (why) => (closedWith = why);
+  await link.write(new Uint8Array([0x3f]));
+  fake.send([0x25, 0x0a]);
+  await sleep(10);
+  assert.deepEqual(fake.written, [[0x3f]]);
+  assert.deepEqual(got, [[0x25, 0x0a]]);
+  fake.end();
+  await sleep(10);
+  assert.equal(closedWith, "the serial port closed");
+});
+
+test("a port that fails closes the link, saying why", async () => {
+  const fake = fakePort();
+  const link = await openSerialLink(fake.port);
+  let closedWith: string | null = null;
+  link.onClosed = (why) => (closedWith = why);
+  fake.fail(new Error("The device has been lost."));
+  await sleep(10);
+  assert.equal(closedWith, "the serial port failed: The device has been lost.");
+});
+
+test("close() closes the port and does not report a lost link", async () => {
+  const fake = fakePort();
+  const link = await openSerialLink(fake.port);
+  let closedWith: string | null = null;
+  link.onClosed = (why) => (closedWith = why);
+  await link.close();
+  await link.close();
+  await sleep(10);
+  assert.equal(closedWith, null);
+  assert.equal(fake.closes(), 1);
+});
+
+test("a port that will not open, or opens too slowly, is refused and closed", async () => {
+  const refused = fakePort(undefined, { failOpen: true });
+  await assert.rejects(openSerialLink(refused.port), /Failed to open serial port/);
+  assert.equal(refused.closes(), 1);
+  const slow = fakePort(undefined, { openMs: 200 });
+  await assert.rejects(openSerialLink(slow.port, { timeoutMs: 50 }), /did not open within 0.05 s/);
+});
+
+test("requestSerialPort asks for the ports that offer the serial port profile", async () => {
+  await assert.rejects(requestSerialPort(undefined), /no Web Serial/);
+  let asked: unknown = null;
+  const port = fakePort().port;
+  const got = await requestSerialPort({ requestPort: async (o) => ((asked = o), port) });
+  assert.equal(got, port);
+  assert.deepEqual(asked, SHIMMER_SERIAL_REQUEST_OPTIONS);
+});

@@ -1,10 +1,11 @@
 # Shimmer Capture (Rust)
 
-A Shimmer Capture page on this repository's library alone: connect a Shimmer3R or a Shimmer3
-over Web Bluetooth, see the sensor, stream, plot, record to CSV, write the sampling rate and run
-the data-rate test. The protocol, the decoding and the calibration are the library's, built as
-WebAssembly, behind the TypeScript binding's host (`ShimmerSession` and `openBleLink`, in
-`src/ble.ts`). No other Shimmer code runs on the page.
+A Shimmer Capture page on this repository's library alone. It connects a Shimmer3R or a Shimmer3
+over BLE (Web Bluetooth) or Bluetooth Classic (Web Serial). It shows the sensor, streams, plots,
+records to CSV, writes the sampling rate and runs the data-rate test. The protocol, the decoding
+and the calibration are the library's, built as WebAssembly, behind the TypeScript binding's host
+(`ShimmerSession`, with `openBleLink` in `src/ble.ts` and `openSerialLink` in `src/serial.ts`). No
+other Shimmer code runs on the page.
 
 It is here to prove the library behind a real UI, and is a candidate to replace the
 JavaScript pages (webBLEDemos, Shimmer Capture), which are not replaced yet.
@@ -19,8 +20,11 @@ npm ci
 npm run example:capture       # builds the binding, then serves http://localhost:8129/
 ```
 
-Open http://localhost:8129/ in Chrome or Edge, and press **Connect BLE**: the browser's chooser
-lists the Shimmers near the host.
+Open http://localhost:8129/ in Chrome or Edge, and connect a sensor:
+- **Connect BLE:** the browser's chooser lists the Shimmers near the host.
+- **Connect Bluetooth Classic:** pair the Shimmer with the computer first. The chooser then lists
+  the serial ports that offer Bluetooth's serial port profile, and the computer makes the Bluetooth
+  connection as the port opens, which can take some seconds.
 
 `?mock=1` adds **Connect (recorded)**, a sensor that answers from the conformance traces
 (`TraceSensor`): a real Shimmer3R's side of a session (GSR+, LogAndStream v1.01.016, 51.2 Hz),
@@ -50,8 +54,6 @@ driver's (`Accel_LN_X`), and the CSV keeps those names with their formats and un
 
 - **Configuration** beyond the sampling rate: sensors, ranges, calibration, device names. The
   library does not write them yet (DEV-1256).
-- **Bluetooth Classic.** Web Bluetooth is BLE only. Web Serial could carry Classic, over the paired
-  device's serial port, through the same `ShimmerSession` once a `Link` is written for it.
 - **The SD card's files.** The library reads them (`SdDataFile`), but the page has no import yet.
 - **A Shimmer3R's high-g accelerometer and second magnetometer**, which the library does not
   decode yet. Its ExG channels land on the plot's "other" panel.
@@ -193,5 +195,8 @@ An earlier version of this page had `serve.mjs` make the 15 ms request on the pa
 taken out, because a deployed page has no such server. Whatever the firmware's request gets is what
 every web page gets.
 
-Not yet covered: Bluetooth Classic over Web Serial, whose port picker needs its own answer; the
-sampling-rate write, which changes the unit's configuration; and a CI runner with a radio.
+Not yet covered:
+- Bluetooth Classic: the page connects over it, but Web Serial's port chooser has no DevTools
+  answer to drive, as `DeviceAccess` drives the BLE one.
+- The sampling-rate write, which changes the unit's configuration.
+- A CI runner with a radio.
