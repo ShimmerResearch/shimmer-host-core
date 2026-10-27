@@ -32,7 +32,8 @@ pub const LOGANDSTREAM: u16 = 3; // ShimmerVerDetails.FW_ID
 
 const RTC_HZ: f64 = 32768.0; // the packet timestamp's clock
 const CLOCK_HZ: f64 = 32768.0; // the sampling clock, unless the TCXO is in use
-const TCXO_HZ: f64 = 255765.625;
+const TCXO_HZ: f64 = 255765.625; // 16.369 MHz / 64
+const TCXO_20MHZ_HZ: f64 = 312500.0; // 20 MHz / 64, on an SR47-1-1 board
 const CONFIG_BYTE_LENGTH: usize = 384;
 const CONFIG_BYTE_START_ADDRESS: usize = 0;
 
@@ -978,9 +979,14 @@ impl DeviceModel {
         None
     }
 
-    /// ShimmerBluetooth.isBtCrcModeSupported.
+    /// ShimmerBluetooth.isBtCrcModeSupported, except on a Shimmer3R before LogAndStream v1.00.011:
+    /// that firmware turns its checksums off whenever streaming stops (shimmer3r-firmware c8016de3
+    /// took the setBtCrcMode(CRC_OFF) calls out), so a host that turned them on would expect them
+    /// on every reply after the first stop. The Java driver turns them on there too.
     pub fn is_bt_crc_mode_supported(&self) -> bool {
-        self.firmware_version_code >= 8
+        let drops_them_at_stop =
+            self.hardware_version == SHIMMER_3R && !self.firmware_at_least((1, 0, 11));
+        self.firmware_version_code >= 8 && !drops_them_at_stop
     }
 
     /// DAUGHTER_CARD_ID_RESPONSE: the expansion board, which decides a Shimmer3's sensors.
@@ -1090,6 +1096,16 @@ impl DeviceModel {
     /// Experiment config byte 1 (byte 218), bit 4.
     fn uses_tcxo(&self) -> bool {
         self.config_valid() && self.config[218] & 0x10 != 0
+    }
+
+    /// The TCXO's sampling clock, as ShimmerObject.getSamplingClockFreq: 20 MHz / 64 on an SR47-1-1
+    /// board (isTcxoClock20MHz), 16.369 MHz / 64 on every other.
+    fn tcxo_hz(&self) -> f64 {
+        if self.expansion_board == [SR_EXG_UNIFIED, 1, 1] {
+            TCXO_20MHZ_HZ
+        } else {
+            TCXO_HZ
+        }
     }
 
     /// The parts of ShimmerObject.configBytesParse and the sensor classes' parsers that the decode
@@ -1297,7 +1313,11 @@ impl DeviceModel {
     /// INQUIRY_RESPONSE payload: the sampling rate and ranges, then the channel list, which sets
     /// the packet layout (ShimmerObject.interpretInqResponse and interpretDataPacketFormat).
     pub fn apply_inquiry(&mut self, inquiry: &[u8]) {
-        let clock = if self.uses_tcxo() { TCXO_HZ } else { CLOCK_HZ };
+        let clock = if self.uses_tcxo() {
+            self.tcxo_hz()
+        } else {
+            CLOCK_HZ
+        };
         self.sampling_rate = clock / (inquiry[0] as u32 + ((inquiry[1] as u32) << 8)) as f64;
         let settings = u64::from_le_bytes({
             let mut b = [0u8; 8];
@@ -1450,6 +1470,12 @@ impl DeviceModel {
         if self.imu == Imu::Shimmer3R {
             // A Shimmer3R's header lists the channels, as the inquiry does.
             let count = h[314] as usize;
+            if 315 + count > h.len() {
+                return Err(format!(
+                    "the SD header lists {} channels, more than it has room for",
+                    count
+                ));
+            }
             self.apply_channel_ids(&h[315..315 + count]);
         } else {
             // LogAndStream logs no MPL channels: their bits are cleared (parseEnabledDerivedSensorsForMaps).
@@ -1705,7 +1731,11 @@ impl DeviceModel {
         v.extend([timestamp / RTC_HZ * 1000.0, timestamp]);
         if self.sd.rtc_difference_ticks != 0 {
             let rtc = timestamp + self.sd.rtc_difference_ticks as f64;
-            let clock = if self.sd.tcxo { TCXO_HZ } else { CLOCK_HZ };
+            let clock = if self.sd.tcxo {
+                self.tcxo_hz()
+            } else {
+                CLOCK_HZ
+            };
             v.extend([rtc / clock * 1000.0, rtc]);
         }
 

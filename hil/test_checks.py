@@ -1,6 +1,7 @@
 """The stream checks on made-up streams: no hardware, so these run in CI."""
 
-from checks import TICKS_HZ, Figures, Stream, effective_rate_hz, failures, figures
+from checks import (TICKS_HZ, Figures, Stream, effective_rate_hz, failures, figures, missing_near,
+                    timeline_faults, wraps)
 
 
 def stream(rate_hz, ticks, arrived=None, accel=None):
@@ -30,6 +31,37 @@ def test_a_shimmer3r_with_an_odd_divider_samples_a_tick_early():
     assert effective_rate_hz("shimmer3", 250.0) == TICKS_HZ / 131
     ticks = [i * 130 for i in range(50)]
     assert failures(figures(stream(250.0, ticks), "shimmer3r"), accel_tolerance_ms2=None) == []
+
+
+def test_a_stream_past_the_wrap_counts_each_wrap():
+    period = 128
+    ticks = [(i * period) % (1 << 24) for i in range(0, 3 * (1 << 24) // period, 1000)]
+    assert wraps(ticks) == 2
+    assert wraps([0, 128, 256]) == 0
+
+
+def test_the_timeline_steps_as_the_ticks_do_across_the_wrap():
+    start = (1 << 24) - 10 * 128
+    ticks = [(start + i * 128) % (1 << 24) for i in range(20)]
+    s = stream(256.0, ticks)
+    s.calibrated_ms = [(start + i * 128) * 1000.0 / TICKS_HZ for i in range(20)]
+    assert timeline_faults(s) == []
+    s.calibrated_ms[12:] = [ms + 512_000 for ms in s.calibrated_ms[12:]]  # a second wrap counted
+    faults = timeline_faults(s)
+    assert len(faults) == 1 and faults[0].startswith("sample 12: the timeline stepped 512003.906")
+
+
+def test_the_timeline_takes_an_early_packet_and_an_unstamped_record_as_the_unwrap_does():
+    s = stream(256.0, [1000, 1128, 1120, 0, 1384])
+    s.calibrated_ms = [t * 1000.0 / TICKS_HZ for t in (1000, 1128, 1120, 1120, 1384)]
+    assert timeline_faults(s) == []
+
+
+def test_a_sample_skipped_where_a_reply_came_is_counted_there():
+    period = 128
+    ticks = [i * period for i in range(50)] + [(51 + i) * period for i in range(50)]
+    s = stream(256.0, ticks, arrived=[i * 0.01 for i in range(100)])
+    assert missing_near(s, "shimmer3", [0.45, 0.1], within_s=0.1) == [1, 0]
 
 
 def test_each_check_fails_in_its_own_words():
