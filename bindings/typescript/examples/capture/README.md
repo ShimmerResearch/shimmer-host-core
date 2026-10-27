@@ -174,11 +174,24 @@ has two costs on this unit:
 - **The data-rate test:** at 15 ms the link dropped within 2 s, as it does on Android (see
   `bindings/android/README.md`). Streaming at 15 ms is fine.
 
-**The fix that would reach a browser is in the firmware.** A device can ask for an interval itself
-once connected, whatever host it is connected to. Whether Windows grants a request to Chrome's link
-is untested.
-- **Shimmer3R:** asking for 15 ms.
-- **Shimmer3:** something longer, such as 30 ms, given its data-rate failure at 15 ms.
+**The firmware already asks.** The Shimmer3R asks for 7.5 ms with a 1 s supervision timeout
+(`BLE_CONN_INTERVAL_1P25MS 6` in shimmer3r-firmware's `CYW20820.c`, in v1.01.018 to v1.01.023).
+Through most of 2026-10-27 Windows did not apply that request to any link here.
+
+Later the same day it did, with nothing asking on the host. Windows granted the device's 7.5 ms
+and 1 s to Chrome's links, for this page and shimmer-web-sdk's alike:
+
+| Unit | 60 ms (Windows' own) | 15 ms (an app's request) | 7.5 ms (the device's request) |
+|---|---|---|---|
+| Shimmer3R-2F31 | 17-32 KiB/s | 114.6, 116.2 KiB/s | 68.3 KiB/s (66.6 steady) |
+| Shimmer3R-9A3F | not measured | 50.9-54.5 KiB/s | 62.9 KB/s (shimmer-web-sdk's page) |
+
+What changed is not known yet. Neither is how reliably Windows grants the request, nor whether
+7.5 ms or 15 ms suits Windows better: 15 ms was faster on 2F31 and slower on 9A3F.
+
+An earlier version of this page had `serve.mjs` make the 15 ms request on the page's behalf. It was
+taken out, because a deployed page has no such server. Whatever the firmware's request gets is what
+every web page gets.
 
 Not yet covered: Bluetooth Classic over Web Serial, whose port picker needs its own answer; the
 sampling-rate write, which changes the unit's configuration; and a CI runner with a radio.
