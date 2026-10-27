@@ -105,18 +105,34 @@ A later item whose precondition failed is NOT_COVERED rather than failed.
 claim them first. The page has no SD card controls, and the test writes no configuration: the
 unit is left as it was found.
 
-**Results** on 2F31 (Shimmer3R GSR+ SR48-8-1, LogAndStream v1.01.022, 256 Hz, 9-byte packets),
-Chrome 156 headless on Windows 11, 2026-10-27, three runs:
-- **Two runs passed all six items.** The first passed five: `web.stream` failed at 244.1 Hz,
+**Results**, Chrome 156 headless on Windows 11, 2026-10-27.
+
+**Shimmer3R-2F31** (GSR+ SR48-8-1, LogAndStream v1.01.022, 256 Hz, 9-byte packets), four runs:
+- **Three runs passed all six items.** The first passed five: `web.stream` failed at 244.1 Hz,
   with 100.0 % received and nothing discarded. The samples arrived in order, but slower than the
   unit made them, so the stream fell behind. That is not explained yet. The stream needs about
   2.8 KiB/s, well under what the link carried.
 - **Start and stop:** STREAMING 289-343 ms after Start, and READY 255-265 ms after Stop.
 - **Connect:** READY 3.7-4.0 s after the click, including the chooser and the handshake. The same
   again after an 8 s rest, with no failed attempts to open the link.
-- **The data-rate test:** 11.4, 18.9 and 20.7 KiB/s, with no packets missing.
-- **The stream:** 253.8 and 255.4 Hz in the passing runs, 100.0 % received.
+- **The data-rate test:** 11.4, 18.9, 19.8 and 20.7 KiB/s, with no packets missing.
+- **The stream:** 253.8, 255.4 and 255.4 Hz in the passing runs, 100.0 % received.
 
-Not yet covered: Bluetooth Classic over Web Serial, whose port picker needs its own answer; a
-Shimmer3; the sampling-rate write, which changes the unit's configuration; and a CI runner with a
-radio.
+**Shimmer3-3E36** (GSR+ SR48-4-2, LogAndStream v1.01.007, an RN4678 module, 256 Hz), two runs:
+- **Five items passed in each.** `web.stream` failed in both, on loss by the device's timestamps:
+  - over 10 s: 246.2 Hz, 96.6 % received;
+  - over 20 s: 252.6 Hz, 98.5 % received.
+
+  Nothing was discarded. About 80 samples went missing in each, which looks like one gap rather
+  than a steady loss. It is not explained yet. The stream needs about 2.8 KiB/s, and the link
+  carried more.
+- **`web.stop`** was not run, as it needs `web.stream`. But `web.data_rate` stopped the stream
+  first, and the unit was READY again.
+- **The data-rate test:** 6.8 and 5.3 KiB/s. Through bleak it was 5.3 KiB/s.
+- **Connect:** READY 4.7 and 7.8 s after the click. After an 8 s rest: 4.9 and 2.6 s.
+
+Earlier runs of this Shimmer3 at 256 Hz were over Bluetooth Classic, and over BLE only at 51.2 Hz.
+So whether the loss comes from Chrome, from BLE at this rate, or from the unit is open.
+
+Not yet covered: Bluetooth Classic over Web Serial, whose port picker needs its own answer; the
+sampling-rate write, which changes the unit's configuration; and a CI runner with a radio.
