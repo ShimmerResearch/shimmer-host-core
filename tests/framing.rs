@@ -1,23 +1,20 @@
-//! Stream framing, the link checksum (the firmware's BT CRC mode) and bare ACKs: the cases
-//! shimmer-web-sdk records in tests/shimmer3r/stream-crc.test.ts, crc-mode.test.ts,
-//! crc-early-firmware.test.ts, crc-push-overrun.test.ts, stream-bare-ack.test.ts,
-//! ble-stream-alignment.test.ts and tests/core/framing.test.ts (origin/main f7c92d7), ported as
-//! scenarios rather than code. The firmware behaviour they record (what each reply is
-//! checksummed over, what the device sends around a stop or a status push) is the device's, so it
-//! is ported as the device does it. Where the web SDK's client chose differently from the Java
-//! driver, which the core ports, the Java driver's behaviour is asserted, and the test says so.
+//! Stream framing, the link checksum (the firmware's BT CRC mode) and bare ACKs, as scenarios on
+//! the wire. The firmware behaviour they rest on (what each reply is checksummed over, what the
+//! device sends around a stop or a status push) is the device's, so it is scripted as the device
+//! does it. The Java driver is the reference for the host's side: where the host has a choice,
+//! the Java driver's behaviour is asserted and the test says so, and where the core does
+//! otherwise, the test says why.
 //!
 //! Framing alone goes through `DataPacketFramer`. Sessions go through the protocol: against the
 //! recorded Shimmer3R (checksums on, one byte), or against `Firmware`, a device scripted as its
 //! firmware composes what it sends, for the firmware versions the recordings do not cover.
 //!
-//! Not ported, because the core has no such thing: a checksum mode the host chooses (the core
-//! always asks for one byte, as the Java driver does, and never two), so neither host-driven width
-//! changes nor SET_INSTREAM_RESPONSE_ACK_PREFIX_STATE (0xA3), which a two-byte checksum needs on
-//! some releases; SET commands sent mid-stream (setRtcTime, toggleLed, setSamplingRate); SD file
-//! transfer, SD sync and the combined stream-and-log stop; framing by timestamps and the reported
-//! rate. Nor the cases about TypeScript itself: aliasing and copies, type soundness, the
-//! pluggable framer's hooks, and one client object kept across links.
+//! Not covered here, because the core has no such thing: a checksum mode the host chooses (the
+//! core always asks for one byte, as the Java driver does, and never two), so neither host-driven
+//! width changes nor SET_INSTREAM_RESPONSE_ACK_PREFIX_STATE (0xA3), which a two-byte checksum
+//! needs on some releases; commands sent mid-stream to set the clock or the sampling rate, or to
+//! toggle the LED; SD file transfer, SD sync and the combined stream-and-log stop; framing by
+//! timestamps and the reported rate.
 
 mod common;
 
@@ -54,9 +51,8 @@ fn with_crc(bytes: &[u8], crc_bytes: usize) -> Vec<u8> {
     v
 }
 
-/// A packet's `size` bytes after its header: its timestamp, then at-rest inertial data as the web
-/// SDK's tests stream it (accel 100, -50, 16000; gyro 1, -2, 0), whose 0x00 and 0xFF bytes look
-/// like headers and ACKs.
+/// A packet's `size` bytes after its header: its timestamp, then a unit's inertial data at rest
+/// (accel 100, -50, 16000; gyro 1, -2, 0), whose 0x00 and 0xFF bytes look like headers and ACKs.
 fn payload(ts: u32, size: usize) -> Vec<u8> {
     const AT_REST: [u8; 12] = [
         0x64, 0x00, 0xCE, 0xFF, 0x80, 0x3E, 0x01, 0x00, 0xFE, 0xFF, 0x00, 0x00,
@@ -197,8 +193,8 @@ fn streaming(p: &mut Traced) -> u64 {
 
 /// A Shimmer3 or Shimmer3R as its firmware composes what it sends: each reply is one packet,
 /// checksummed over all of it, its ACK included, in the mode in force when it is composed
-/// (ShimBt_sendRsp, as the web SDK's tests record it). SET_CRC switches the mode while the command
-/// is processed, so its own ACK has the new width; a stop's ACK is composed before sensing stops.
+/// (ShimBt_sendRsp). SET_CRC switches the mode while the command is processed, so its own ACK
+/// has the new width; a stop's ACK is composed before sensing stops.
 /// The handshake's replies are the recorded unit's (sent with one checksum byte from SET_CRC on),
 /// except the firmware version, which can be another.
 struct Firmware {
@@ -209,15 +205,15 @@ struct Firmware {
     crc: usize,
     /// Shimmer3R LogAndStream before v1.00.011 turns its CRC off whenever sensing stops, once the
     /// stop's ACK has been composed, and does not say so (S4Sens_stopSensing; removed in
-    /// v1.00.011, as crc-early-firmware.test.ts records).
+    /// v1.00.011).
     clears_crc_at_stop: bool,
     streaming: bool,
     /// Its status bytes: two on a Shimmer3R from LogAndStream v1.00.024, one before and on a
     /// Shimmer3.
     status_bytes: usize,
     /// The stack buffer it builds a status push in: six bytes on a Shimmer3R before v1.00.050,
-    /// 3 + status bytes + 3 from it, seven on a Shimmer3 (crc-push-overrun.test.ts, from the
-    /// firmware source). A push that does not fit hardfaults it, and it sends nothing more.
+    /// 3 + status bytes + 3 from it, seven on a Shimmer3 (from the firmware source). A push that
+    /// does not fit hardfaults it, and it sends nothing more.
     push_buffer: usize,
     hardfaulted: bool,
     /// Commands it never answers, whole.
@@ -437,11 +433,11 @@ fn start_stream_stop(
 
 #[test]
 fn the_packet_boundary_follows_the_checksum_width_on_the_wire() {
-    // stream-crc's frames with a one- and a two-byte checksum, and crc-mode's trailer widths and
-    // its odd and even lengths (the checksum pads an odd length with a zero byte; crc.rs pins the
-    // values to the device's own): the frame grows by the checksum, the payload does not. With a
-    // checksum, a packet is out once its checksum is in; without one, the next header confirms
-    // it, so the last one waits. (The web SDK's parser holds the last back either way.)
+    // Frames with no checksum, a one- and a two-byte one, and payloads of odd and even lengths
+    // (the checksum pads an odd length with a zero byte; crc.rs pins the values to the device's
+    // own): the frame grows by the checksum, the payload does not. With a checksum, a packet is
+    // out once its checksum is in; without one, the next header confirms it, so the last one
+    // waits.
     for crc_bytes in 0..=2 {
         for size in [4, 5, 22, SIZE] {
             let sent = payloads_of(size, 1000, 20, TICKS);
@@ -493,7 +489,7 @@ fn two_checksum_bytes_go_low_byte_first_and_one_byte_mode_sends_the_low_byte_alo
 
 #[test]
 fn a_packet_with_any_one_bit_flipped_is_dropped_and_the_next_one_kept() {
-    // crc-mode's corrupted payload and corrupted checksum, on its own message: 00 11 22 33 44 55.
+    // A corrupted payload and a corrupted checksum, on a short message: 00 11 22 33 44 55.
     let p = vec![0x11, 0x22, 0x33, 0x44, 0x55];
     let next = vec![0x66, 0x77, 0x88, 0x99, 0xAA];
     for crc_bytes in [1, 2] {
@@ -519,9 +515,9 @@ fn a_packet_with_any_one_bit_flipped_is_dropped_and_the_next_one_kept() {
 
 #[test]
 fn garbage_costs_only_its_own_bytes_even_a_header_that_takes_in_the_real_packet() {
-    // framing.test's resynchronising one byte at a time, so that junk cannot swallow what follows
-    // it, and its real packet found inside a rejected one: 00 03 is a header whose packet would
-    // take in the real one's first bytes. Its checksum fails, and the real header is a byte on.
+    // Resynchronising one byte at a time, so that junk cannot swallow what follows it, and a real
+    // packet found inside a rejected one: 00 03 is a header whose packet would take in the real
+    // one's first bytes. Its checksum fails, and the real header is a byte on.
     let real = payload(1000, SIZE);
     let next = payload(1000 + TICKS, SIZE);
     for crc_bytes in [1, 2] {
@@ -544,8 +540,8 @@ fn garbage_costs_only_its_own_bytes_even_a_header_that_takes_in_the_real_packet(
 
 #[test]
 fn one_push_gives_its_frames_in_wire_order_and_keeps_an_incomplete_tail() {
-    // framing.test's several messages from one buffer, its incomplete tail kept, an incomplete
-    // head kept whole, and an empty buffer.
+    // Several messages from one buffer, an incomplete tail kept, an incomplete head kept whole,
+    // and an empty buffer.
     let mut f = DataPacketFramer::new(SIZE, 1);
     assert_eq!(f.push(&[]), vec![]);
     let [a, b, c] = [1000, 1640, 2280].map(|ts| payload(ts, SIZE));
@@ -580,9 +576,9 @@ fn one_push_gives_its_frames_in_wire_order_and_keeps_an_incomplete_tail() {
 
 #[test]
 fn the_stop_ack_ends_the_framing_and_the_bytes_after_it_are_given_back() {
-    // framing.test's gate that stops and leaves the rest buffered, and its rule that a message is
-    // dispatched before the next head is looked at: an ACK changes what the bytes after it mean,
-    // so the framer stops there, and the caller reads them anew.
+    // A message is dispatched before the next head is looked at, and the framing stops at an ACK
+    // and leaves the rest buffered: an ACK changes what the bytes after it mean, so the framer
+    // stops there, and the caller reads them anew.
     for crc_bytes in 0..=2 {
         let a = payload(1000, SIZE);
         let after = vec![0x12, 0x00, 0x34];
@@ -665,10 +661,10 @@ fn a_bare_ack_or_nack_nobody_asked_for_costs_only_its_own_bytes() {
 
 #[test]
 fn the_stop_ack_after_a_packet_ends_the_stream_however_the_reads_cut_it() {
-    // stream-bare-ack's ACK a command waits for mid-stream (setRtcTime's there; STOP_STREAMING's
-    // here, the one command the core sends a streaming device that is answered by an ACK alone):
-    // taken at a packet boundary, also right after the first packet, split across reads, and at
-    // once: nothing comes after it to wait for, and the packet in front of it is out too.
+    // The ACK a command waits for mid-stream (STOP_STREAMING's, the one command the core sends a
+    // streaming device that is answered by an ACK alone): taken at a packet boundary, also right
+    // after the first packet, split across reads, and at once: nothing comes after it to wait
+    // for, and the packet in front of it is out too.
     for crc_bytes in 0..=2 {
         for count in [1, 3] {
             let sent = payloads(1000, count, TICKS);
@@ -702,7 +698,7 @@ fn the_stop_ack_after_a_packet_ends_the_stream_however_the_reads_cut_it() {
 
 #[test]
 fn two_in_stream_replies_at_one_packet_boundary_are_both_taken() {
-    // stream-bare-ack's two replies answered back to back: here the battery's and the status's.
+    // Two replies answered back to back: the battery's and the status's.
     let sent = payloads(1000, 6, TICKS);
     let status = with_crc(
         &[ACK, INSTREAM_CMD_RESPONSE, STATUS_RESPONSE, STREAMING, 0x00],
@@ -738,11 +734,10 @@ fn two_in_stream_replies_at_one_packet_boundary_are_both_taken() {
 
 #[test]
 fn a_corrupted_packet_in_front_of_a_reply_is_dropped_and_the_reply_still_taken() {
-    // The web SDK delivers a packet whose checksum fails, flagged (crcOk false), and counts it.
-    // The Java driver drops it and resynchronises (ShimmerBluetooth.processPacket: checkCrc, then
-    // discardBufferBytesToNextPacket), and so does the core, so every sample it gives is the
-    // device's; the bytes are reported. One byte flipped after the checksum was computed, as a
-    // link fault does.
+    // A packet whose checksum fails is dropped and the stream resynchronised, as the Java driver
+    // does (ShimmerBluetooth.processPacket: checkCrc, then discardBufferBytesToNextPacket), so
+    // every sample the core gives is the device's; the bytes are reported. One byte flipped after
+    // the checksum was computed, as a link fault does.
     let sent = payloads(1000, 5, TICKS);
     let corrupted = |crc_bytes| {
         let mut bad = wire(&sent[2], crc_bytes);
@@ -791,10 +786,9 @@ fn a_corrupted_packet_in_front_of_a_reply_is_dropped_and_the_reply_still_taken()
 
 #[test]
 fn bytes_inside_a_packet_that_look_like_a_reply_are_not_taken_for_one() {
-    // stream-bare-ack's payload bytes that spell a reply, here while STOP_STREAMING's ACK is
-    // awaited: a bare ACK and its checksum (both widths), a NACK, a battery and a status reply. A
-    // packet is taken whole once its header and checksum agree, so what is inside it is never
-    // looked at.
+    // Payload bytes that spell a reply, while STOP_STREAMING's ACK is awaited: a bare ACK and its
+    // checksum (both widths), a NACK, a battery and a status reply. A packet is taken whole once
+    // its header and checksum agree, so what is inside it is never looked at.
     let lookalikes: [&[u8]; 5] = [
         &[0xFF, 0xF4],
         &[0xFF, 0xF4, 0x65],
@@ -834,13 +828,13 @@ fn bytes_inside_a_packet_that_look_like_a_reply_are_not_taken_for_one() {
 
 #[test]
 fn packets_that_come_before_the_start_ack_line_up_on_their_checksums() {
-    // ble-stream-alignment's field finding: the firmware can send packets before START_STREAMING's
-    // ACK, cut anywhere by the notifications, and at-rest data is full of 0xFF (-50 is CE FF).
-    // The core, as the Java driver while it waits for an ACK, takes the first 0xFF for it: here
-    // one inside a packet, so its checksum is a mismatch (reported, not enforced). From there the
-    // stream lines up on the checksums: every whole packet of the burst comes out, and nothing
-    // else (the web SDK asks for most of them). The real ACK, after them, is two stray bytes.
-    let mut p = Traced::new("websdk_packets_before_the_start_ack");
+    // Seen in the field: the firmware can send packets before START_STREAMING's ACK, cut anywhere
+    // by the notifications, and at-rest data is full of 0xFF (-50 is CE FF). The core, as the Java
+    // driver while it waits for an ACK, takes the first 0xFF for it: here one inside a packet, so
+    // its checksum is a mismatch (reported, not enforced). From there the stream lines up on the
+    // checksums: every whole packet of the burst comes out, and nothing else. The real ACK, after
+    // them, is two stray bytes.
+    let mut p = Traced::new("packets_before_the_start_ack");
     let t0 = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
     p.start_streaming(t0);
     let first = wire(&payload(50_000, SIZE), 1);
@@ -891,12 +885,11 @@ fn the_start_ack_alone_or_glued_to_the_first_packet_starts_the_stream() {
 
 #[test]
 fn however_reads_cut_the_stream_and_whatever_its_timestamps_step_by_every_packet_decodes() {
-    // ble-stream-alignment's BLE cases: one packet per notification; notifications of 7, 23, 5, 31
-    // and 11 bytes, which never line up with a packet; and a device streaming at another rate
-    // than its configuration says (every 320 or 160 ticks where the inquiry said 640). The web SDK
-    // finds boundaries from the timestamps and the reported rate, falling back to headers alone
-    // when they disagree. The core, as the Java driver, frames by the packet size and checks each
-    // packet's checksum, so neither plays a part, and no packet comes from the wrong offset.
+    // Over BLE: one packet per notification; notifications of 7, 23, 5, 31 and 11 bytes, which
+    // never line up with a packet; and a device streaming at another rate than its configuration
+    // says (every 320 or 160 ticks where the inquiry said 640). The core, as the Java driver,
+    // frames by the packet size and checks each packet's checksum, so neither the timestamps nor
+    // the reported rate plays a part, and no packet comes from the wrong offset.
     let mut p = Traced::untraced();
     let t = streaming(&mut p);
     let mut first = 1000;
@@ -926,11 +919,10 @@ fn however_reads_cut_the_stream_and_whatever_its_timestamps_step_by_every_packet
 
 #[test]
 fn bytes_after_the_stop_ack_are_not_taken_for_samples() {
-    // ble-stream-alignment parses packets still arriving after a stop, and must align them
-    // afresh. The firmware sends the stop's ACK after the last packet it queued, so nothing
-    // should follow it; the core takes whatever does as stray bytes, as the Java driver clears
-    // its buffer once the stop is answered (ShimmerBluetooth.processNotStreamingWaitForAck), and
-    // the next command is answered as usual.
+    // The firmware sends the stop's ACK after the last packet it queued, so nothing should follow
+    // it; the core takes whatever does as stray bytes, as the Java driver clears its buffer once
+    // the stop is answered (ShimmerBluetooth.processNotStreamingWaitForAck), and the next command
+    // is answered as usual.
     let mut p = Traced::untraced();
     let t = streaming(&mut p);
     p.stop_streaming(t + 100);
@@ -963,10 +955,10 @@ fn bytes_after_the_stop_ack_are_not_taken_for_samples() {
 
 #[test]
 fn a_reply_and_its_ack_are_checksummed_as_one_however_the_reads_cut_them() {
-    // stream-crc: the firmware puts the ACK at the front of a reply with one checksum over both,
-    // which is what makes a checksum safe over a byte stream, and a reply split across reads is
-    // checked whole. The recorded unit's handshake, in reads of 1, 3, 4 or 7 bytes: it asks for
-    // one checksum byte (the Java driver's default, BT_CRC_MODE.ONE_BYTE_CRC), whose ACK already
+    // The firmware puts the ACK at the front of a reply with one checksum over both, which is
+    // what makes a checksum safe over a byte stream, and a reply split across reads is checked
+    // whole. The recorded unit's handshake, in reads of 1, 3, 4 or 7 bytes: it asks for one
+    // checksum byte (the Java driver's default, BT_CRC_MODE.ONE_BYTE_CRC), whose ACK already
     // carries one, and no reply fails its checksum.
     for read in [1, 3, 4, 7] {
         let mut fw = Firmware::shimmer3r(None);
@@ -990,10 +982,10 @@ fn a_reply_and_its_ack_are_checksummed_as_one_however_the_reads_cut_them() {
 
 #[test]
 fn a_reply_whose_checksum_fails_is_taken_and_the_mismatch_reported() {
-    // The web SDK drops such a reply, and the command times out. The Java driver checks no
-    // reply's checksum, only data packets' (ShimmerBluetooth.processInstreamResponse: it "doesn't
-    // currently support checking of CRC bytes on any response other then data packets"); the core
-    // takes the reply as the driver does, and reports the mismatch.
+    // The Java driver checks no reply's checksum, only data packets'
+    // (ShimmerBluetooth.processInstreamResponse: it "doesn't currently support checking of CRC
+    // bytes on any response other then data packets"); the core takes the reply as the driver
+    // does, rather than dropping it and letting the command time out, and reports the mismatch.
     let mut fw = Firmware::shimmer3r(None);
     fw.corrupt = Some((GET_VBATT_COMMAND, 4)); // the ADC's high byte, 0x0B, arrives as 0x0A
     let mut p = Traced::untraced();
@@ -1011,10 +1003,10 @@ fn a_reply_whose_checksum_fails_is_taken_and_the_mismatch_reported() {
 
 #[test]
 fn a_new_link_starts_without_checksums_and_its_handshake_turns_them_on_again() {
-    // stream-crc's reconnects: the firmware turns its CRC off whenever the link drops, so the
-    // next link's first replies carry none. One protocol serves one link, so the next link's
-    // starts with no checksum and none of the last one's bytes (here half a packet), and asks for
-    // the checksum again.
+    // A reconnect: the firmware turns its CRC off whenever the link drops, so the next link's
+    // first replies carry none. One protocol serves one link, so the next link's starts with no
+    // checksum and none of the last one's bytes (here half a packet), and asks for the checksum
+    // again.
     let mut fw = Firmware::shimmer3r(None);
     let mut t = START_MS;
     let mut first = Traced::untraced();
@@ -1048,11 +1040,10 @@ fn a_new_link_starts_without_checksums_and_its_handshake_turns_them_on_again() {
 
 #[test]
 fn a_device_left_streaming_with_checksums_acks_checksums_off_without_one() {
-    // stream-crc's switch to no checksum from one or two bytes, over BLE and a byte stream, and
-    // crc-early-firmware's checksums turned off before any version is read: the firmware applies
-    // SET_CRC before it composes the ACK, so the ACK is bare. Here a device an earlier session
-    // left streaming, with its checksums on: stopped (its ACK in the old width, dropped with the
-    // stream), then SET_CRC_OFF, then the handshake.
+    // A switch to no checksum from one or two bytes, over BLE and a byte stream, made before any
+    // version is read: the firmware applies SET_CRC before it composes the ACK, so the ACK is
+    // bare. Here a device an earlier session left streaming, with its checksums on: stopped (its
+    // ACK in the old width, dropped with the stream), then SET_CRC_OFF, then the handshake.
     for crc_bytes in [1, 2] {
         for read in [0, 3] {
             let mut fw = Firmware::shimmer3r(None);
@@ -1093,15 +1084,15 @@ fn a_device_left_streaming_with_checksums_acks_checksums_off_without_one() {
 
 #[test]
 fn checksums_off_unanswered_by_a_device_that_kept_them_still_reaches_ready() {
-    // stream-crc's switch to no checksum that is never answered, the device keeping its old
-    // width. The core carries on as if it had been taken (firmware too old for SET_CRC never had
-    // a checksum), so each reply until SET_CRC ends in a checksum byte it does not expect: dropped
-    // before the next reply's ACK, and from SET_CRC on, both are in step again.
+    // A switch to no checksum that is never answered, the device keeping its old width. The core
+    // carries on as if it had been taken (firmware too old for SET_CRC never had a checksum), so
+    // each reply until SET_CRC ends in a checksum byte it does not expect: dropped before the next
+    // reply's ACK, and from SET_CRC on, both are in step again.
     let mut fw = Firmware::shimmer3r(None);
     fw.crc = 1;
     fw.streaming = true;
     fw.ignored = vec![vec![SET_CRC_COMMAND, 0]];
-    let mut p = Traced::new("websdk_checksums_off_unanswered");
+    let mut p = Traced::new("checksums_off_unanswered");
     let mut t = START_MS;
     p.connect(t);
     t += 10;
@@ -1169,15 +1160,15 @@ fn stop_and_carry_on(p: &mut Traced, fw: &mut Firmware) {
 
 #[test]
 fn checksums_stay_in_step_across_a_stop_on_firmware_that_keeps_them() {
-    // crc-early-firmware: from Shimmer3R LogAndStream v1.00.011, and on every Shimmer3, the
-    // firmware keeps its CRC when sensing stops, so host and device stay in step through a stop,
-    // the command after it and a second stream, over BLE and a byte stream (3-byte reads).
+    // From Shimmer3R LogAndStream v1.00.011, and on every Shimmer3, the firmware keeps its CRC
+    // when sensing stops, so host and device stay in step through a stop, the command after it
+    // and a second stream, over BLE and a byte stream (3-byte reads).
     let devices: [fn() -> Firmware; 3] = [
         || Firmware::shimmer3r(Some((0, 11))),
         || Firmware::shimmer3r(None),
         Firmware::shimmer3,
     ];
-    let mut trace = Some("websdk_checksums_kept_across_a_stop");
+    let mut trace = Some("checksums_kept_across_a_stop");
     for device in devices {
         for read in [0, 3] {
             let mut fw = device();
@@ -1190,12 +1181,13 @@ fn checksums_stay_in_step_across_a_stop_on_firmware_that_keeps_them() {
 
 #[test]
 fn checksums_on_firmware_that_drops_them_when_streaming_stops_do_not_lose_the_command_after_it() {
-    // crc-early-firmware: Shimmer3R LogAndStream v0.00.002 to v1.00.010 turn the CRC off
-    // whenever sensing stops, unannounced (shimmer3r-firmware c8016de3, first in v1.00.011, took
-    // the setBtCrcMode(CRC_OFF) calls out of s4_sensing.c). The Java driver asks those releases for
-    // a checksum all the same (ShimmerBluetooth.isBtCrcModeSupported: every Shimmer3R LogAndStream)
-    // and would then wait for one on every reply after the first stop. The core, as the web SDK,
-    // does not ask them for one, so the command after the stop and the next stream come through.
+    // Shimmer3R LogAndStream v0.00.002 to v1.00.010 turn the CRC off whenever sensing stops,
+    // unannounced (shimmer3r-firmware c8016de3, first in v1.00.011, took the
+    // setBtCrcMode(CRC_OFF) calls out of s4_sensing.c). The Java driver asks those releases for a
+    // checksum all the same (ShimmerBluetooth.isBtCrcModeSupported: every Shimmer3R LogAndStream)
+    // and would then wait for one on every reply after the first stop. The core, unlike the
+    // driver, does not ask them for one, so the command after the stop and the next stream come
+    // through.
     for version in [(0, 5), (0, 10)] {
         for read in [0, 3] {
             let mut fw = Firmware::shimmer3r(Some(version));
@@ -1209,13 +1201,13 @@ fn checksums_on_firmware_that_drops_them_when_streaming_stops_do_not_lose_the_co
 
 #[test]
 fn on_shimmer3r_v1_00_024_to_v1_00_049_the_one_byte_checksum_keeps_a_status_push_in_its_buffer() {
-    // crc-push-overrun: Shimmer3R LogAndStream v1.00.024 to v1.00.049 build a status push in a
-    // six-byte buffer: the ACK prefix, 0x8A 0x71 and two status bytes take five, so a two-byte
-    // checksum overruns it and the sensor hardfaults. The core asks for one byte only, as the Java
-    // driver does, so a push fits on every release, docked while READY or undocked mid-stream, and
-    // the command after the stop is answered. Either side of that range, and over BLE and a byte
-    // stream (3-byte reads), the same.
-    let mut trace = Some("websdk_status_push_on_v1_00_049");
+    // Shimmer3R LogAndStream v1.00.024 to v1.00.049 build a status push in a six-byte buffer: the
+    // ACK prefix, 0x8A 0x71 and two status bytes take five, so a two-byte checksum overruns it and
+    // the sensor hardfaults. The core asks for one byte only, as the Java driver does, so a push
+    // fits on every release, docked while READY or undocked mid-stream, and the command after the
+    // stop is answered. Either side of that range, and over BLE and a byte stream (3-byte reads),
+    // the same.
+    let mut trace = Some("status_push_on_v1_00_049");
     for version in [(0, 49), (0, 24), (0, 23), (0, 50)] {
         for read in [0, 3] {
             let mut fw = Firmware::shimmer3r(Some(version));

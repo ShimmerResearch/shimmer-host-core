@@ -1,21 +1,19 @@
-//! shimmer-web-sdk's SD data file cases (origin/main f7c92d7: tests/sdlog/header.test.ts,
-//! decode.test.ts and anchor.test.ts) that tests/sd_data_file.rs does not already cover, on files
-//! built here byte by byte from the header layout (log-and-stream-common
-//! docs/SHIMMER3_SD_CARD_FORMAT.md, the Java ShimmerSDLog.processSDLogHeader).
+//! SD data file cases that tests/sd_data_file.rs does not already cover (the header, the records'
+//! decoding, and the time of the first record and across a session's files), on files built here
+//! byte by byte from the header layout (log-and-stream-common docs/SHIMMER3_SD_CARD_FORMAT.md,
+//! the Java ShimmerSDLog.processSDLogHeader).
 //!
-//! The reference is the Java driver, as Consensys imports with it, not the web SDK. Its fixtures
-//! are mostly SDLog firmware, which this library does not read; each case is moved onto the
-//! LogAndStream firmware it supports where the rule it tests applies there. Two web SDK
-//! expectations differ from the Java, and the tests here hold the Java's:
+//! The reference is the Java driver, as Consensys imports with it. Every file read here is from
+//! LogAndStream, the firmware this library supports; it does not read SDLog firmware's. Two cases
+//! hold the Java's behaviour where a simpler reader would go wrong:
 //!
-//! - a record a few ticks behind the one before is reordered (TimestampUnwrap), where the web
-//!   SDK's sdlog/decode.ts still counts any step back as a wrap, as the Java did before its
-//!   timestamp-unwrap fix, and so places it, and every record after it, 512 s late;
-//! - a file with no records, a zero rate divider or no channels is read, where the web SDK
-//!   refuses it.
+//! - a record a few ticks behind the one before is reordered (TimestampUnwrap), not counted as a
+//!   wrap; counting any step back as one, as the Java did before its timestamp-unwrap fix, places
+//!   it, and every record after it, 512 s late;
+//! - a file with no records, a zero rate divider or no channels is read, not refused.
 //!
-//! In one case this library differs from the Java, and the test is ignored until it does not: an
-//! SR47-1-1 board's TCXO runs at 20 MHz (`an_sr47_1_1_boards_tcxo_runs_at_20_mhz`).
+//! An SR47-1-1 board's TCXO runs at 20 MHz, as the Java's isTcxoClock20MHz has it
+//! (`an_sr47_1_1_boards_tcxo_runs_at_20_mhz`).
 
 mod common;
 
@@ -180,7 +178,7 @@ const ACCEL_WR_XYZ: [&str; 3] = ["Accel_WR_X", "Accel_WR_Y", "Accel_WR_Z"];
 const GYRO_XYZ: [&str; 3] = ["Gyro_X", "Gyro_Y", "Gyro_Z"];
 const MAG_XYZ: [&str; 3] = ["Mag_X", "Mag_Y", "Mag_Z"];
 
-// --- header.test.ts ------------------------------------------------------------------------------
+// --- The header ----------------------------------------------------------------------------------
 
 /// The device's identity, rate and settings, and all eight bytes of the derived sensors (40-42,
 /// then 217-221), up to bit 63: every LogAndStream release this library reads writes all eight.
@@ -424,8 +422,8 @@ fn the_shimmer3r_gyro_range_takes_its_third_bit_from_config_setup_byte_4() {
 type RefusedFile<'a> = (&'a str, u8, u8, (u16, u8, u8), &'a str);
 
 /// Files this library does not read, one ERROR each and no records: SDLog firmware (whatever its
-/// version: the web SDK reads it from v0.8.69), LogAndStream before v1.01.003 on a Shimmer3, and
-/// other hardware or firmware.
+/// version, old or new), LogAndStream before v1.01.003 on a Shimmer3, and other hardware or
+/// firmware.
 #[test]
 fn files_from_other_firmware_or_hardware_are_refused() {
     let not_logandstream = "is not LogAndStream";
@@ -484,10 +482,10 @@ fn a_file_that_ends_inside_its_header_is_an_error_at_its_end() {
     }
 }
 
-/// What the web SDK refuses (sdlog/header.ts:345 and :522, sdlog/decode.ts:207), the Java's
-/// ShimmerSDLog reads, and so does this library: a file with no records (INITIALISED, then
-/// nothing), a sampling divider of 0 (an infinite rate, the records still read), and a header that
-/// enables no channels (records of a timestamp alone), on either platform.
+/// Files a stricter reader might refuse, the Java's ShimmerSDLog reads, and so does this library:
+/// a file with no records (INITIALISED, then nothing), a sampling divider of 0 (an infinite rate,
+/// the records still read), and a header that enables no channels (records of a timestamp alone),
+/// on either platform.
 #[test]
 fn an_empty_file_a_zero_divider_and_no_channels_are_read_not_refused() {
     let h = shimmer3((1, 1, 5), GSR, [48, 3, 0]);
@@ -589,7 +587,7 @@ fn the_exg_registers_come_from_the_header_and_name_the_channels() {
     }
 }
 
-// --- The pressure sensor (header.test.ts and decode.test.ts) ------------------------------------
+// --- The pressure sensor -------------------------------------------------------------------------
 
 /// A pressure case: hardware, firmware version, expansion board, the header's pressure byte, and
 /// the sensor the library should take it for.
@@ -761,7 +759,7 @@ fn a_bmp390s_words_are_kept_and_compensated_in_either_channel_order() {
     }
 }
 
-// --- decode.test.ts ------------------------------------------------------------------------------
+// --- Decoding the records ------------------------------------------------------------------------
 
 /// Every type a record's fields are read as, at its limits, with its sign and byte order: i16 and
 /// u14 little-endian, i24 and i16 big-endian (ExG), u24 little-endian (BMP390) on a Shimmer3R;
@@ -872,7 +870,7 @@ fn with_the_tcxo_the_real_time_is_on_the_tcxo_clock_and_the_timestamp_is_not() {
     let fields = [le16(11), le16(101), le16(102), le16(2000)].concat();
     let bytes = file(&h, &[record(100, &fields), record(612, &fields)]);
 
-    let mut f = TracedSdDataFile::new("sd_websdk_tcxo_real_time");
+    let mut f = TracedSdDataFile::new("sd_tcxo_real_time");
     let mut events = f.receive(&bytes);
     events.extend(f.finish());
 
@@ -912,17 +910,15 @@ fn an_sr47_1_1_boards_tcxo_runs_at_20_mhz() {
 
 /// The records' 24-bit timestamps wrap, and a record a few ticks behind the one before (within
 /// eight sample periods) is one the firmware wrote out of order, not a second wrap: the Java's
-/// TimestampUnwrap places it just behind. The web SDK's decoder (sdlog/decode.ts:151-156) takes
-/// any step back for a wrap, as the Java did before its timestamp-unwrap fix, and would place
-/// this record, and every one after it, 512 s late. Its own case is SDLog firmware's 16-bit
-/// timestamps; this is the same sequence on the 24-bit ones.
+/// TimestampUnwrap places it just behind. Taking any step back for a wrap, as the Java did before
+/// its timestamp-unwrap fix, would place this record, and every one after it, 512 s late.
 #[test]
 fn a_record_a_few_ticks_behind_the_one_before_is_reordered_not_a_wrap() {
     let h = shimmer3((1, 1, 5), GSR, [48, 3, 0]);
     let ticks = [TICKS_24 - 6, TICKS_24 - 1, 4, 9, 2, 14];
     let records: Vec<Vec<u8>> = ticks.iter().map(|&t| record(t, &le16(2000))).collect();
 
-    let mut f = TracedSdDataFile::new("sd_websdk_a_record_reordered_after_a_wrap");
+    let mut f = TracedSdDataFile::new("sd_a_record_reordered_after_a_wrap");
     let mut events = f.receive(&file(&h, &records));
     events.extend(f.finish());
 
@@ -956,7 +952,7 @@ fn a_shimmer3r_record_decodes_its_battery_and_auto_range_gsr_past_the_high_g_acc
     ]
     .concat();
 
-    let mut f = TracedSdDataFile::new("sd_websdk_shimmer3r_high_g_read_for_its_size");
+    let mut f = TracedSdDataFile::new("sd_shimmer3r_high_g_read_for_its_size");
     let mut events = f.receive(&file(&h, &[record(7, &fields)]));
     events.extend(f.finish());
 
@@ -991,7 +987,7 @@ fn a_shimmer3r_file_logged_with_sd_sync_is_refused() {
     assert_eq!(events, [Event::Error(SD_SYNC_NOT_SUPPORTED.into())]);
 }
 
-// --- anchor.test.ts, and the time across a session's files (decode.test.ts) -------------------
+// --- The first record's time, and the time across a session's files ------------------------------
 
 /// A Shimmer3's file, GSR only, at 32768 Hz / `divider`, its header's initial timestamp
 /// `initial`, with a record at each of `ticks`.
@@ -1052,9 +1048,10 @@ fn the_first_record_is_placed_on_its_own_counter_time_within_10_s_of_the_header(
 
 /// Each file of a session (000, 001, ...) is read on its own and carries its own header, and each
 /// is placed on its records' own counter time, so the time runs on across a split by exactly one
-/// sample period, wherever each header was written. The first two are the web SDK's own; the
-/// last two the splits of a real Shimmer3R recording at 1024 Hz (files 000 to 001, whose first
-/// records came 5332 and 129 ticks before their headers, and 041 to 042), each file an hour long.
+/// sample period, wherever each header was written. The first two are made up: headers written
+/// at their files' first records, then 5800 and 577 ticks after them; the last two the splits of
+/// a real Shimmer3R recording at 1024 Hz (files 000 to 001, whose first records came 5332 and 129
+/// ticks before their headers, and 041 to 042), each file an hour long.
 #[test]
 fn each_file_of_a_session_is_placed_on_its_records_own_counter_time() {
     let base = 0x12_3456_7000;
@@ -1077,7 +1074,7 @@ fn each_file_of_a_session_is_placed_on_its_records_own_counter_time() {
             32,
         ),
     ];
-    // The real files' first records' own 24-bit timestamps, as the web SDK gives them.
+    // The real files' first records' own 24-bit timestamps.
     assert_eq!(
         [391630111246 % TICKS_24, 391748082254 % TICKS_24],
         [16335374, 88654]

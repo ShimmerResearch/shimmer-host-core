@@ -1,42 +1,27 @@
-//! The status and battery cases of shimmer-web-sdk (origin/main f7c92d7), ported to the library:
-//! tests/shimmer3r/status-width.test.ts, tests/shimmer3r/status-battery.test.ts and
-//! tests/shimmer3/status-battery.test.ts. They record which firmware sends how many status bytes,
-//! how a reply or a push reaches the host (with its ACK, after it, three bytes or one byte per
-//! read), and what may follow it in the same read. The numbers are the Java driver's
-//! (ShimmerBluetooth.parseStatusByte, ShimmerBattStatusDetails), as in tests/status.rs and
-//! tests/battery.rs, whose cases this file does not repeat.
+//! The status and battery cases: which firmware sends how many status bytes, how a reply or a push
+//! reaches the host (with its ACK, after it, three bytes or one byte per read), and what may follow
+//! it in the same read. The numbers are the Java driver's (ShimmerBluetooth.parseStatusByte,
+//! ShimmerBattStatusDetails), as in tests/status.rs and tests/battery.rs, whose cases this file
+//! does not repeat.
 //!
-//! Where the library differs from the web SDK on purpose, a case is ported as the library does it:
-//! the handshake reads both versions, so the status width is known from READY on, and until then
-//! it is one byte, as the Java driver's isSupportedUSBPluggedInStatus says; checksums are on (one
-//! byte) from the handshake's SET_CRC on; the library never turns the firmware's ACK prefix off
-//! (SET_INSTREAM_RESPONSE_ACK_PREFIX_STATE), so every push carries its ACK; every reply, asked
-//! for or not, is an event, and a read already on its way answers a second request for it; and a
-//! read that goes unanswered is given up without an error.
+//! The cases hold the library to its own design: the handshake reads both versions, so the status
+//! width is known from READY on, and until then it is one byte, as the Java driver's
+//! isSupportedUSBPluggedInStatus says; checksums are on (one byte) from the handshake's SET_CRC
+//! on; the library never turns the firmware's ACK prefix off
+//! (SET_INSTREAM_RESPONSE_ACK_PREFIX_STATE), so every push carries its ACK; every reply, asked for
+//! or not, is an event, and a read already on its way answers a second request for it; and a read
+//! that goes unanswered is given up without an error.
 //!
-//! Not ported, as TypeScript's or the SDK's API shape: the on-demand version read
-//! (readDeviceVersion: "caches the answer", "re-reads after a reconnect", "throws when not
-//! connected") and the lazy version reads before a status read ("skips the firmware version on a
-//! Shimmer3", "reads no versions while streaming"), since the handshake reads both once per link
-//! and a new link is a new protocol; parseShimmer3StatusBytes "keeps a copy of the bytes" and
-//! "rejects an empty payload" (a DeviceStatus is a value, made only from the bytes the framer
-//! counted); "survives a throwing handler", both devices (no callbacks: events are returned);
-//! "takes a reply that lands before its write has finished" and "fails at once when its write
-//! fails" (the library does no I/O: a failed write is the host's `link_lost`); and the second
-//! link of "is cancelled at once by a disconnect" (a new protocol object).
-//!
-//! Not ported, as features the library lacks: two-byte checksums ("reads it under a 2-byte link
-//! CRC"; it turns one-byte checksums on, always, so the SDK's CRC-off and one-byte cases are one
-//! case here); a READY device whose versions could not be read ("accepts a one-byte answer over
-//! BLE when the versions cannot be read", "tries the versions again on the next status read after
-//! they failed", "fails a status read over a byte stream at once when the versions cannot be
-//! read", "reads the status over a byte stream once the versions answer again"): the handshake
-//! fails instead; firmware gates on the reads (Shimmer3 "refuses firmware that does not serve
-//! it", "applies its own gate, which differs from the status one"): a Shimmer3 older than
-//! LogAndStream v1.01.003 is refused by the handshake (tests/protocol.rs), and every release it
-//! accepts answers both; sensor setters, and so their NACKs ("rejects a refused command at once",
-//! "rejects a NACK dribbled over a byte stream", "leaves the client usable"): the commands the
-//! library expects refused are covered in tests/data_rate.rs and tests/config_write.rs.
+//! Not covered here, as the library does not have them: version reads on demand or before a
+//! status read (the handshake reads both once per link, and a new link is a new protocol);
+//! two-byte checksums (the library turns one-byte checksums on, always); a READY device whose
+//! versions could not be read (the handshake fails instead); firmware gates on the status and
+//! battery reads (a Shimmer3 older than LogAndStream v1.01.003 is refused by the handshake,
+//! tests/protocol.rs, and every release it accepts answers both); sensor setters, and so their
+//! NACKs (the commands the library expects refused are covered in tests/data_rate.rs and
+//! tests/config_write.rs); and the transport, such as a reply that lands before its write has
+//! finished, or a write that fails (the library does no I/O: a failed write is the host's
+//! `link_lost`).
 //!
 //! Already covered elsewhere: the hardware version read whole and after its ACK (every handshake;
 //! tests/protocol.rs), a push with its ACK prefix while READY (tests/status.rs), and a battery
@@ -163,9 +148,9 @@ fn receive_in(p: &mut Traced, bytes: &[u8], reads: Reads, t: u64) -> Vec<Vec<Eve
         .collect()
 }
 
-/// A firmware release the web SDK's status-width cases name, and how many status bytes it sends,
-/// read off the firmware source: Shimmer3R LogAndStream added the second byte (USB plugged in) in
-/// v1.00.024, and no Shimmer3 release sends it. v1.00.050 only renamed the count.
+/// A firmware release, and how many status bytes it sends, read off the firmware source: Shimmer3R
+/// LogAndStream added the second byte (USB plugged in) in v1.00.024, and no Shimmer3 release sends
+/// it. v1.00.050 only renamed the count.
 #[derive(Clone, Copy, Debug)]
 struct Release {
     name: &'static str,
@@ -408,8 +393,8 @@ fn the_status_width_follows_the_hardware_and_the_firmware_as_the_java_driver_rea
     // Firmware other than LogAndStream (ID 2), and other hardware.
     assert_eq!(count(Some(SHIMMER3R), Some((2, 1, 1, 17))), 1);
     assert_eq!(count(Some(58), Some((3, 1, 1, 17))), 1);
-    // The web SDK has no width until both versions are read. Here it is one until then, as the
-    // Java driver's isSupportedUSBPluggedInStatus says; the handshake reads both before READY.
+    // Until both versions are read the width is one, as the Java driver's
+    // isSupportedUSBPluggedInStatus says; the handshake reads both before READY.
     assert_eq!(count(None, None), 1);
     assert_eq!(count(None, Some((3, 1, 1, 17))), 1);
     assert_eq!(count(Some(SHIMMER3R), None), 1);
@@ -417,9 +402,9 @@ fn the_status_width_follows_the_hardware_and_the_firmware_as_the_java_driver_rea
 
 #[test]
 fn every_release_answers_a_status_read_whole_and_the_next_read_still_works() {
-    // The regression the web SDK guards: sized by the hardware alone, every Shimmer3R status was
-    // two bytes, and against v1.00.023 the second swallowed the checksum and the next reply. Over
-    // a byte stream the whole handshake comes in 3-byte reads too.
+    // The regression this guards against: sized by the hardware alone, every Shimmer3R status would
+    // be two bytes, and against v1.00.023 the second would swallow the checksum and the next reply.
+    // Over a byte stream the whole handshake comes in 3-byte reads too.
     for release in RELEASES {
         for reads in [Reads::Whole, Reads::Of(3)] {
             let what = format!("{} in {:?}", release.name, reads);
@@ -515,13 +500,12 @@ fn every_release_push_is_reported_once_all_of_it_has_come_and_the_next_command_s
 
 #[test]
 fn a_push_during_the_handshake_is_read_by_the_versions_known_so_far() {
-    // The web SDK holds a push that comes before both versions are known until they are, and
-    // then reads it whole. The library reads it at once, as the Java driver does: one status
-    // byte until the firmware version is read (isSupportedUSBPluggedInStatus). So from a release
-    // that sends two, the push before the firmware version loses its USB byte, dropped as a stray
-    // byte, and the handshake goes on; after the firmware version it is read whole. Status 0x25
-    // is also GET_SHIMMER_VERSION_RESPONSE, which a push ahead of that reply must not be taken
-    // for. Checksums are off until SET_CRC, which comes after the versions.
+    // A push that comes before both versions are known is read at once, as the Java driver reads
+    // it: one status byte until the firmware version is read (isSupportedUSBPluggedInStatus). So
+    // from a release that sends two, the push before the firmware version loses its USB byte,
+    // dropped as a stray byte, and the handshake goes on; after the firmware version it is read
+    // whole. Status 0x25 is also GET_SHIMMER_VERSION_RESPONSE, which a push ahead of that reply
+    // must not be taken for. Checksums are off until SET_CRC, which comes after the versions.
     for release in RELEASES {
         for (opcode, at) in [
             (GET_SHIMMER_VERSION_COMMAND_NEW, At::Ahead),
@@ -537,7 +521,7 @@ fn a_push_during_the_handshake_is_read_by_the_versions_known_so_far() {
             let mut entries = release.session();
             put(&mut entries, opcode, at, &push);
             let mut p = if release.hardware == SHIMMER3 && at == At::Ahead {
-                Traced::new("websdk_status_pushed_ahead_of_the_hardware_version")
+                Traced::new("status_pushed_ahead_of_the_hardware_version")
             } else {
                 Traced::untraced()
             };
@@ -619,9 +603,8 @@ fn each_status_bit_reads_as_its_own_field() {
 
 #[test]
 fn a_status_or_battery_reply_is_read_however_it_is_split_and_reported_once() {
-    // The web SDK tells its own answer from a push and reports only the push. Here every reply
-    // is an event, so the point is that the answer is reported once, whole, with nothing left
-    // over to spoil the next command's bare ACK.
+    // Every reply is an event, asked for or not, so the point is that the answer is reported
+    // once, whole, with nothing left over to spoil the next command's bare ACK.
     for (session, status, expected) in [
         (
             SHIMMER3R_SESSION,
@@ -698,7 +681,7 @@ fn a_status_or_battery_reply_is_read_however_it_is_split_and_reported_once() {
 
 #[test]
 fn a_message_behind_a_reply_in_the_same_read_is_left_whole() {
-    let mut p = Traced::new("websdk_replies_and_pushes_in_one_read");
+    let mut p = Traced::new("replies_and_pushes_in_one_read");
     let t = handshake(&mut p, SHIMMER3_SESSION, START_MS);
 
     // The battery reply is fixed-width: a push right behind it is the host's only news that the
@@ -768,9 +751,9 @@ fn a_message_behind_a_reply_in_the_same_read_is_left_whole() {
 #[test]
 fn an_answer_short_of_its_second_status_byte_is_given_up_and_the_next_read_still_works() {
     // A Shimmer3R on LogAndStream v1.00.024 or later sends two status bytes, so one is a message
-    // cut short. The web SDK times out rather than report USB as not said; so does the library,
-    // without an error, as for any status read that goes unanswered.
-    let mut p = Traced::new("websdk_status_answer_short_of_a_byte");
+    // cut short. The library times out rather than report USB as not said, without an error, as
+    // for any status read that goes unanswered.
+    let mut p = Traced::new("status_answer_short_of_a_byte");
     let t = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
     let asked = t + 1000;
     assert_eq!(p.read_status(asked).writes, vec![vec![GET_STATUS_COMMAND]]);
@@ -800,10 +783,9 @@ fn an_answer_short_of_its_second_status_byte_is_given_up_and_the_next_read_still
 
 #[test]
 fn a_read_answered_with_its_ack_alone_is_given_up_without_an_error() {
-    // The web SDK rejects the read, naming the response it wanted. The library carries on: the
-    // status and the battery are only reported. The firmware sends the ACK, the reply and one
-    // checksum over both as one message, so the ACK comes alone, without a checksum of its own,
-    // when the rest is lost.
+    // The library carries on, without an error: the status and the battery are only reported.
+    // The firmware sends the ACK, the reply and one checksum over both as one message, so the ACK
+    // comes alone, without a checksum of its own, when the rest is lost.
     for session in [SHIMMER3R_SESSION, SHIMMER3_SESSION] {
         for (command, name) in [
             (GET_STATUS_COMMAND, "GET_STATUS"),
@@ -838,8 +820,8 @@ fn a_read_answered_with_its_ack_alone_is_given_up_without_an_error() {
 
 #[test]
 fn a_hardware_version_reply_cut_short_is_not_taken_for_a_hardware_version() {
-    // [ACK][0x25] and no version byte: the web SDK refuses it rather than report hardware 0. The
-    // library waits for the byte, asks again when it does not come, and reads the second answer.
+    // [ACK][0x25] and no version byte: not reported as hardware 0. The library waits for the
+    // byte, asks again when it does not come, and reads the second answer.
     let mut p = Traced::untraced();
     p.connect(START_MS);
     let asked = START_MS + SETTLE_MS;
@@ -916,11 +898,10 @@ fn short_push() -> (Vec<u8>, Vec<u8>) {
 
 #[test]
 fn a_push_short_of_a_byte_while_ready_is_not_reported() {
-    // The web SDK drops a push one status byte short rather than report USB as not said. With
+    // A push one status byte short, while READY, must not be reported with USB as not said. With
     // checksums on, the library can tell, as its stream framer does while streaming (above): the
-    // short push should be dropped, and the complete push after it reported. The library takes
-    // the short push and the next push's ACK as one push, reports it with USB not plugged in (the
-    // checksum's bit 0), and drops the rest of the complete push.
+    // short push fails its checksum and is dropped a byte at a time, up to the [ACK][0x8A] that
+    // starts the next push, and the complete push after it is reported.
     let (mut p, t) = ready(SHIMMER3R_SESSION);
     let (whole, short) = short_push();
 
@@ -966,9 +947,8 @@ fn bytes_no_reply_explains_are_dropped_and_the_next_read_still_works() {
 
 #[test]
 fn reads_asked_together_go_once_and_reads_asked_in_turn_each_go() {
-    // The web SDK runs two reads asked together one after the other, each with its own reply.
-    // Here a read already on its way answers the second request too. Nothing else is written: the
-    // versions were read once, by the handshake.
+    // A read already on its way answers a second request for it, so two reads asked together go
+    // once. Nothing else is written: the versions were read once, by the handshake.
     let (mut p, t) = ready(SHIMMER3_SESSION);
     let asked = t + 1000;
     assert_eq!(p.read_status(asked).writes, vec![vec![GET_STATUS_COMMAND]]);
@@ -1010,9 +990,9 @@ fn reads_asked_together_go_once_and_reads_asked_in_turn_each_go() {
 
 #[test]
 fn a_shimmer3_status_is_read_while_it_streams() {
-    // The web SDK refuses a Shimmer3's status read while streaming. The library reads it, as the
-    // Java driver's readStatusLogAndStream does: its one-byte reply comes among the packets.
-    let mut p = Traced::new("websdk_shimmer3_status_read_while_streaming");
+    // A Shimmer3's status is read while it streams, as the Java driver's readStatusLogAndStream
+    // reads it: its one-byte reply comes among the packets.
+    let mut p = Traced::new("shimmer3_status_read_while_streaming");
     let t0 = handshake(&mut p, SHIMMER3_SESSION, START_MS);
     start(&mut p, t0);
     let size = p.model().packet_size;

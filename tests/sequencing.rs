@@ -1,22 +1,12 @@
 //! Command sequencing: late replies after a stop, a link lost with a command pending, how replies
-//! are framed, the version and identity reads, and setting the device's clock. Ported from
-//! shimmer-web-sdk's tests at origin/main f7c92d7:
+//! are framed, the version and identity reads, and setting the device's clock.
 //!
-//! - tests/shimmer3r/stop-stray-ack.test.ts
-//! - tests/shimmer3r/link-reset-pending-ack.test.ts
-//! - tests/shimmer3/link-reset-pending-ack.test.ts
-//! - tests/shimmer3r/protocol.test.ts
-//! - tests/shimmer3/protocol.test.ts
-//! - tests/shimmer3r/identity-reads.test.ts
-//! - tests/shimmer3r/rwc.test.ts
-//!
-//! The web SDK's client writes STOP without waiting for its ACK, and one client object serves one
-//! link after another, so many of its cases are about an ACK or a reply reaching the wrong waiter.
-//! Here one command is in flight at a time, STOP waits for its ACK, reads asked for while STARTING
-//! or STOPPING are deferred, and one protocol object serves one link. Each case is ported as the
-//! scenario the library must survive: the device's bytes in the same order and chunking, plus the
-//! checksum byte the session's checksum mode adds. The tests then assert what the library does.
-//! The cases not ported, and why, are listed at the end of this file.
+//! Many of the cases are about an ACK or a reply that could reach the wrong waiter. One command is
+//! in flight at a time, STOP waits for its ACK, reads asked for while STARTING or STOPPING are
+//! deferred, and one protocol object serves one link. Each case is a scenario the library must
+//! survive: the device's bytes in a given order and chunking, plus the checksum byte the session's
+//! checksum mode adds. The tests then assert what the library does. What is not covered here, and
+//! why, is listed at the end of this file.
 
 mod common;
 
@@ -42,9 +32,9 @@ const GET_INFOMEM: u8 = 0x8E;
 const GET_PRESSURE_COEFFICIENTS: u8 = 0xA7;
 const GET_CALIB_DUMP: u8 = 0x9A;
 const INQUIRY: u8 = 0x01;
-/// The web SDK's classic Shimmer3 INQUIRY_RESPONSE (as Java's ShimmerObject.interpretInqResponse
-/// lays it out): 32768 / 640 = 51.2 Hz; config word 0x05000000, so GSR range 2; three channels,
-/// buffer size 1; gyro X, Y and Z.
+/// A classic Shimmer3 INQUIRY_RESPONSE, as Java's ShimmerObject.interpretInqResponse lays it out:
+/// 32768 / 640 = 51.2 Hz; config word 0x05000000, so GSR range 2; three channels, buffer size 1;
+/// gyro X, Y and Z.
 const SHIMMER3_INQUIRY: [u8; 12] = [
     0x02, 0x80, 0x02, 0x00, 0x00, 0x00, 0x05, 0x03, 0x01, 0x0A, 0x0B, 0x0C,
 ];
@@ -199,7 +189,7 @@ impl Recorded {
     }
 }
 
-/// How the link hands the device's bytes over, as the web SDK's scripted links do.
+/// How the link hands the device's bytes over.
 #[derive(Debug, Clone, Copy)]
 enum Link {
     /// One notification per message.
@@ -231,17 +221,16 @@ fn deliver(p: &mut Traced, link: Link, message: &[u8], t: u64) -> (Output, u64) 
     (all, now)
 }
 
-// --- After a stop (stop-stray-ack.test.ts) ------------------------------------------------------
+// --- After a stop -------------------------------------------------------------------------------
 
 #[test]
 fn reads_asked_for_straight_after_the_stop_go_once_the_stop_is_acked() {
-    // The web SDK's device holds the stop's ACK until the next command is written, which makes a
-    // slow ACK deterministic: its client writes that command without waiting. Here nothing is
-    // written until the stop's ACK has come, so the reads asked for meanwhile wait, and the ACK
-    // can only be the stop's.
+    // A slow ACK to the stop, with reads asked for in the same turn. Nothing is written until the
+    // stop's ACK has come, so the reads wait, and the ACK can only be the stop's. (A device that
+    // holds the stop's ACK until the next command is written is the next test.)
     for link in [Link::Ble, Link::ByteStream] {
         let mut p = match link {
-            Link::Ble => Traced::new("websdk_reads_asked_while_stopping"),
+            Link::Ble => Traced::new("reads_asked_while_stopping"),
             Link::ByteStream => Traced::untraced(),
         };
         let mut seen = Vec::new();
@@ -308,13 +297,13 @@ fn reads_asked_for_straight_after_the_stop_go_once_the_stop_is_acked() {
 
 #[test]
 fn a_stop_whose_ack_never_comes_fails_the_protocol_and_the_reads_asked_meanwhile_never_go() {
-    // The web SDK's scripted device ACKs the stop only once the next command is written. With
-    // the reads waiting for that ACK, that device never sends it: the stop times out. (The Java
-    // driver does not wait for this ACK: it takes the first byte after the stop as the stream's
-    // end, waits 400 ms and clears its buffer, ShimmerBluetooth.java:698-700 and 790-813. The
-    // firmware does ACK the stop, and here a stop not acknowledged is a device in an unknown
-    // state, so the protocol fails.)
-    let mut p = Traced::new("websdk_stop_unacknowledged");
+    // A device that ACKs the stop only once the next command is written. With the reads waiting
+    // for that ACK, that device never sends it: the stop times out. (The Java driver does not
+    // wait for this ACK: it takes the first byte after the stop as the stream's end, waits 400 ms
+    // and clears its buffer, ShimmerBluetooth.java:698-700 and 790-813. The firmware does ACK the
+    // stop, and here a stop not acknowledged is a device in an unknown state, so the protocol
+    // fails.)
+    let mut p = Traced::new("stop_unacknowledged");
     let t0 = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
     p.start_streaming(t0);
     p.receive(&ACK, t0 + 20);
@@ -341,7 +330,7 @@ fn a_stop_whose_ack_never_comes_fails_the_protocol_and_the_reads_asked_meanwhile
     assert_eq!(p.next_deadline(), None);
 }
 
-// --- A link lost with a command pending (link-reset-pending-ack.test.ts, both) -------------------
+// --- A link lost with a command pending ----------------------------------------------------------
 
 /// A protocol whose link is about to drop with a command pending: the time, and the bytes the
 /// old link's transport may still deliver after the drop (the rest of that command's reply).
@@ -446,10 +435,10 @@ fn pending(case: &str) -> (Traced, u64, Vec<u8>) {
 
 #[test]
 fn a_link_lost_with_a_command_pending_leaves_nothing_to_fire_or_answer() {
-    // The web SDK's cases share one client across links, so a command stranded by the drop could
-    // take the next link's ACK and reply. Here the next link gets a protocol object of its own;
-    // what the old one must do is let the command go at the drop: no timeout, write or error
-    // later, and the old transport's late bytes and late disconnect ignored.
+    // The next link gets a protocol object of its own, so a command stranded by the drop cannot
+    // take the next link's ACK and reply. What the old one must do is let the command go at the
+    // drop: no timeout, write or error later, and the old transport's late bytes and late
+    // disconnect ignored.
     for case in [
         "settling a device left streaming",
         "GET_FW_VERSION unanswered",
@@ -481,7 +470,7 @@ fn a_link_lost_with_a_command_pending_leaves_nothing_to_fire_or_answer() {
         );
         if case == "the data-rate test's stop" {
             // It measured for its whole duration, but the device's stop never came: the
-            // figures, not complete (the web SDK's client resolves the test).
+            // figures, not complete.
             match &out.events[0] {
                 Event::DataRateResult {
                     rate,
@@ -522,8 +511,8 @@ fn a_link_lost_with_a_command_pending_leaves_nothing_to_fire_or_answer() {
 
 #[test]
 fn a_reply_completed_by_the_last_chunk_before_the_drop_is_reported_with_that_chunk_only() {
-    // The web SDK delivered such a result after the next link had begun. Here a call's events come
-    // back with the call: the reply's are in the receive's output, and the drop adds only its own.
+    // A call's events come back with the call, so such a result cannot arrive after the next link
+    // has begun: the reply's are in the receive's output, and the drop adds only its own.
     let lost_only = |out: &Output| {
         out.events
             == [
@@ -562,10 +551,10 @@ fn a_reply_completed_by_the_last_chunk_before_the_drop_is_reported_with_that_chu
 
 #[test]
 fn a_stray_inquiry_response_byte_ahead_of_an_ack_is_dropped_not_framed() {
-    // A 0x02 that leaked from a stream, and what follows it, ahead of the ACK. The web SDK framed
-    // it as an INQUIRY_RESPONSE when an inquiry was awaited, taking 9 + count bytes and the ACK
-    // with them. Here a reply is read only from its ACK on, so the bytes before it are dropped:
-    // with the inquiry itself awaited, and with only an ACK awaited.
+    // A 0x02 that leaked from a stream, and what follows it, ahead of the ACK. Framed as an
+    // INQUIRY_RESPONSE, it would take 9 + count bytes and the ACK with them. A reply is read only
+    // from its ACK on, so the bytes before it are dropped: with the inquiry itself awaited, and
+    // with only an ACK awaited.
     for stray in [
         vec![0x02, 0, 0, 0, 0, 0, 0, 3, 0, 0xAA, 0xBB], // three channels
         vec![0x02, 0, 0, 0, 0, 0, 0, 129, 0, 0],        // more channels than there are
@@ -599,7 +588,7 @@ fn a_stray_inquiry_response_byte_ahead_of_an_ack_is_dropped_not_framed() {
     }
 }
 
-// --- How replies are framed and read (shimmer3/protocol.test.ts) --------------------------------
+// --- How replies are framed and read ------------------------------------------------------------
 
 /// A Shimmer3 brought through its recorded handshake, with `inquiry` (INQUIRY_RESPONSE, without
 /// its ACK and checksum) in place of its own reply, to READY.
@@ -638,9 +627,9 @@ fn a_shimmer3_inquiry_reply_is_read_with_its_four_config_bytes() {
 
 #[test]
 fn an_inquiry_reply_cut_short_is_waited_for_and_never_read_as_fewer_channels() {
-    // The web SDK rejects a buffer too short for its header or for the channels it declares,
-    // where it once read zero channels. Here a reply's length comes from its channel count, so a
-    // reply in pieces is waited for, before its count arrives and after, and read whole.
+    // A reply too short for its header or for the channels it declares is never read as fewer
+    // channels. A reply's length comes from its channel count, so a reply in pieces is waited
+    // for, before its count arrives and after, and read whole.
     let reply = with_crc(&[&[0xFF], &SHIMMER3_INQUIRY[..]].concat());
     let mut p = Traced::untraced();
     let (mut d, _, _) = Recorded::connect_until(SHIMMER3_SESSION, &mut p, |w| opcode(w) == INQUIRY);
@@ -661,7 +650,7 @@ fn an_inquiry_reply_cut_short_is_waited_for_and_never_read_as_fewer_channels() {
     // the checksum is read as the third channel, and the byte still missing never comes. The
     // handshake fails at the inquiry's timeout rather than go on with a channel list cut short.
     let short = with_crc(&[&[0xFF], &SHIMMER3_INQUIRY[..11]].concat());
-    let mut p = Traced::new("websdk_inquiry_reply_cut_short");
+    let mut p = Traced::new("inquiry_reply_cut_short");
     let (d, _, _) = Recorded::connect_until(SHIMMER3_SESSION, &mut p, |w| opcode(w) == INQUIRY);
     assert!(p.receive(&short, d.now + 30).is_empty());
     assert_eq!(p.next_deadline(), Some(d.now + DEFAULT_TIMEOUT_MS));
@@ -676,10 +665,10 @@ fn an_inquiry_reply_cut_short_is_waited_for_and_never_read_as_fewer_channels() {
 #[test]
 fn an_in_stream_reply_of_a_kind_this_host_never_asks_for_is_dropped_and_the_reply_behind_it_read() {
     // 0x88 answers GET_DIR, which the host never sends; 0xC5 and 0xC6 are SD-transfer frames.
-    // The web SDK resyncs past them. Here the frame is dropped up to its opcode and said, and the
-    // ACK of the reply awaited behind it still found. (After [ACK][0x8A] the next byte is read as
-    // the opcode whatever it is, as the Java driver's processInstreamResponse reads it,
-    // ShimmerBluetooth.java:1105-1107, so a 0xFF there is not resynced.)
+    // The frame is dropped up to its opcode and said, and the ACK of the reply awaited behind it
+    // still found. (After [ACK][0x8A] the next byte is read as the opcode whatever it is, as the
+    // Java driver's processInstreamResponse reads it, ShimmerBluetooth.java:1105-1107, so a 0xFF
+    // there is not resynced.)
     for sub in [0x88, 0xC5, 0xC6, 0x00] {
         let mut p = Traced::untraced();
         p.connect(START_MS);
@@ -734,10 +723,11 @@ fn the_version_replies_and_the_firmware_gates_read_as_the_java_driver_reads_them
     assert!(!model(2, logandstream(1, 1, 3)).is_supported_hardware());
 
     // A Shimmer3 from LogAndStream v1.01.003, compared major first; a Shimmer3R on every release.
-    // The web SDK gates the battery and status reads at LogAndStream v0.5.9 and v0.5.2; every
+    // The Java driver gates a Shimmer3's status and battery reads at LogAndStream v0.5.2 and
+    // v0.5.9 (ShimmerVerObject.isSupportedBtStatusRequest and isSupportedBtBatteryRequest); every
     // firmware let through here is past both, and runs checksums (version code 8 or more), except
-    // a Shimmer3R before v1.00.011, which turns them off whenever streaming stops (tests/
-    // websdk_framing.rs): there the library, unlike the Java driver, does not ask for them.
+    // a Shimmer3R before v1.00.011, which turns them off whenever streaming stops
+    // (tests/framing.rs): there the library, unlike the Java driver, does not ask for them.
     for (hardware, (major, minor, internal), accepted, checksums) in [
         (3, (1, 1, 3), true, true),
         (3, (1, 1, 5), true, true),
@@ -776,8 +766,8 @@ fn the_version_replies_and_the_firmware_gates_read_as_the_java_driver_reads_them
 
 #[test]
 fn the_firmware_version_code_takes_each_rung_at_the_java_threshold() {
-    // ShimmerVerObject's ladder, for LogAndStream, the only firmware the library takes (the web
-    // SDK's BtStream and SDLog rungs are for firmware refused above).
+    // ShimmerVerObject's ladder, for LogAndStream, the only firmware the library takes (the
+    // BtStream and SDLog rungs are for firmware refused above).
     for (hardware, (major, minor, internal), code) in [
         (3, (0, 16, 6), 9),
         (3, (0, 16, 5), 8),
@@ -800,7 +790,8 @@ fn the_firmware_version_code_takes_each_rung_at_the_java_threshold() {
     }
 }
 
-/// A Shimmer3's model after an inquiry listing `ids` (at 51.2 Hz, with the web SDK's config word).
+/// A Shimmer3's model after an inquiry listing `ids` (at 51.2 Hz, with SHIMMER3_INQUIRY's config
+/// word).
 fn shimmer3_channels(ids: &[u8]) -> DeviceModel {
     let mut m = model(3, logandstream(1, 1, 3));
     let mut inquiry = vec![0x80, 0x02, 0x00, 0x00, 0x00, 0x05, ids.len() as u8, 0x01];
@@ -819,7 +810,7 @@ fn calibrated_names(m: &DeviceModel) -> Vec<&'static str> {
 
 #[test]
 fn a_shimmer3_channel_list_sets_the_packet_layout_as_the_java_driver_does() {
-    // Packet sizes here leave out the 0x00 header byte, which the web SDK's frame sizes count.
+    // Packet sizes here leave out the 0x00 header byte ahead of each packet.
     // Every supported Shimmer3 firmware sends the 3-byte timestamp.
     let m = shimmer3_channels(&[0x00, 0x01, 0x02, 0x1C]);
     assert_eq!(m.packet_size, 3 + 3 * 2 + 2, "accel LN and GSR");
@@ -851,9 +842,9 @@ fn a_shimmer3_channel_list_sets_the_packet_layout_as_the_java_driver_does() {
         ]
     );
 
-    // The web SDK sizes 0x17-0x19 (the alternative mag) on a Shimmer3 too, but the Java driver
-    // sizes them only on a Shimmer3R (ShimmerObject.interpretDataPacketFormat): on a Shimmer3 they
-    // take no bytes. The battery and the bridge amplifier take two each.
+    // 0x17-0x19 (the alternative mag) are sized only on a Shimmer3R, as the Java driver sizes them
+    // (ShimmerObject.interpretDataPacketFormat): on a Shimmer3 they take no bytes. The battery and
+    // the bridge amplifier take two each.
     let m = shimmer3_channels(&[0x03, 0x17, 0x18, 0x19, 0x27, 0x28]);
     assert_eq!(m.packet_size, 3 + 2 + 2 + 2);
     assert!(calibrated_names(&m).contains(&"Battery"));
@@ -864,13 +855,13 @@ fn a_shimmer3_channel_list_sets_the_packet_layout_as_the_java_driver_does() {
     assert_eq!(m.packet_size, 3 + 2 + 2 + 2);
 }
 
-// --- Identity reads (identity-reads.test.ts) -----------------------------------------------------
+// --- Identity reads ------------------------------------------------------------------------------
 
 #[test]
 fn the_expansion_board_is_read_as_three_bytes_at_offset_zero_however_its_reply_is_split() {
-    // The web SDK's readSrBoard, which the handshake does: GET_DAUGHTER_CARD_ID for 3 bytes at
-    // offset 0. Its reply carries its own length, so 2-byte reads (an unframed serial link) are
-    // reassembled. A page erased (0xFF) or never written (0x00) names no board.
+    // The handshake reads the expansion board: GET_DAUGHTER_CARD_ID for 3 bytes at offset 0. Its
+    // reply carries its own length, so 2-byte reads (an unframed serial link) are reassembled. A
+    // page erased (0xFF) or never written (0x00) names no board.
     for (board, hardware) in [
         ([31, 10, 0], "Shimmer3R IMU (SR31-10-0)"),
         ([0xFF, 0xFF, 0xFF], "Shimmer3R"),
@@ -900,13 +891,12 @@ fn the_expansion_board_is_read_as_three_bytes_at_offset_zero_however_its_reply_i
     }
 }
 
-// --- Setting the clock (rwc.test.ts) ------------------------------------------------------------
+// --- Setting the clock --------------------------------------------------------------------------
 
 #[test]
 fn the_clock_is_set_last_in_the_handshake_with_the_time_it_is_sent() {
     // SET_RWC and the PC's time in 32768 Hz ticks, 8 bytes LSB first, truncated as the Java
-    // driver's UtilShimmer.convertMilliSecondsToShimmerRtcDataBytesLSB (and the web SDK's
-    // msToRtcBytesLE) truncate them.
+    // driver's UtilShimmer.convertMilliSecondsToShimmerRtcDataBytesLSB truncates them.
     assert_eq!(
         rtc_bytes(1754820000123),
         [0xBE, 0x0F, 0xD0, 0x36, 0x4C, 0x34, 0x00, 0x00],
@@ -936,43 +926,31 @@ fn the_clock_is_set_last_in_the_handshake_with_the_time_it_is_sent() {
     assert_eq!(initialised(&out.events).len(), 1);
 }
 
-// --- Not ported -----------------------------------------------------------------------------------
+// --- Not covered here ----------------------------------------------------------------------------
 //
-// stop-stray-ack.test.ts: the status read after stopStreamingAndLogging (no start or stop of
-// streaming and logging, START_SDBT/STOP_SDBT); readFwVersion after a stop (no version reads
-// outside the handshake; a late ACK taken for the next command's is covered in tests/protocol.rs);
-// the status width still to learn after a stop (the handshake reads both versions before READY).
+// Features the library does not have: starting and stopping streaming and logging together
+// (START_SDBT/STOP_SDBT); version reads outside the handshake, which reads both versions before
+// READY, so the status width is known after a stop too; on-demand pressure calibration reads;
+// reading the device's clock (GET_RWC), or setting it anywhere but in the handshake; the Bluetooth
+// module's version string (GET_BT_VERSION_STR); a GSR range command; and setting the sensors, ExG
+// presets and registers, separate calibration groups, calibration-dump writes, InfoMem writes
+// other than the sampling rate's (tests/config_write.rs), SD listing and file reads, and the
+// factory test.
 //
-// link-reset-pending-ack.test.ts (Shimmer3R): writes still pending in the transport at the reset,
-// and status or onInquiry callbacks that reconnect or disconnect mid-operation (TypeScript: the
-// library does no I/O and calls nothing back); setSensors, ExG presets and registers, separate
-// calibration groups, calibration-dump writes, InfoMem writes other than the sampling rate's (see
-// tests/config_write.rs), SD listing and file reads, the factory test, and on-demand pressure
-// calibration and version reads (features the library lacks); the next link's state, its status
-// pushes and its version cache (one protocol object per link, so nothing carries over). An
-// in-stream read lost with its link while streaming is tests/websdk_status_battery.rs's.
+// Replies to commands the library does not send (SAMPLING_RATE, the calibration groups, RWC and
+// EXG_REGS) and the ExG firmware gates; and firmware the library refuses: 16-bit timestamps before
+// LogAndStream v0.5.4, and BtStream.
 //
-// link-reset-pending-ack.test.ts (Shimmer3): the same, and setSamplingRate's or setGSRRange's ACK
-// stranded (no GSR range command; a sampling-rate write lost with its link is
-// tests/config_write.rs), a callback that ends the link mid-parse (a chunk's events all come back
-// from its receive call), the stream start's anchor and warnings (TypeScript), and disconnect()
-// against a slow port close (the host owns the transport).
+// The transport: writes still pending when the link drops, and a port slow to close. The library
+// does no I/O; the host owns the transport.
 //
-// shimmer3r/protocol.test.ts: all 12 test the SDK's byte helpers (u16le, sign24, hex2,
-// concatU8...), TypeScript utilities with no counterpart; decoding is held to the Java driver's
-// output in tests/replay.rs and tests/calibration.rs.
+// Anything carried over to the next link, such as its state, its status pushes or its versions:
+// one protocol object serves one link, so nothing carries over.
 //
-// shimmer3/protocol.test.ts: the inquiry decoder's headerless form and its result's shape, the
-// schema's generation, trusted and assumed flags, and the problem sink (TypeScript API); 16-bit
-// timestamps before LogAndStream v0.5.4 and BtStream (firmware the library refuses); the
-// SAMPLING_RATE, calibration-group, RWC and EXG_REGS response lengths and the ExG gates (commands
-// the library does not send); an unknown response opcode, ACK and NACK lengths, and the in-stream
-// status and battery lengths (tests/protocol.rs, tests/status.rs, tests/battery.rs,
-// tests/data_rate.rs and tests/config_write.rs); a status push framed whole so that the ACK
-// behind it survives (the same bytes as tests/websdk_status_battery.rs's push during the
-// handshake).
-//
-// identity-reads.test.ts: the eight readBtModuleVersion cases (no GET_BT_VERSION_STR).
-//
-// rwc.test.ts: the three getRtcTime cases (no GET_RWC); setRtcTime with a non-finite time (the
-// library takes the time as an integer, and sets the clock only in the handshake).
+// Covered elsewhere: a late ACK taken for the next command's (tests/protocol.rs); a sampling-rate
+// write lost with its link (tests/config_write.rs); an in-stream read lost with its link while
+// streaming, and a status push framed whole so that the ACK behind it survives, which is the push
+// during the handshake (tests/status_battery.rs); an unknown response opcode, the ACK and NACK
+// lengths, and the in-stream status and battery lengths (tests/protocol.rs, tests/status.rs,
+// tests/battery.rs, tests/data_rate.rs and tests/config_write.rs); and decoding, held to the Java
+// driver's output (tests/replay.rs and tests/calibration.rs).

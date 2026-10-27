@@ -1,11 +1,10 @@
-//! shimmer-web-sdk's data-rate test cases (tests/shimmer3r/data-rate-test.test.ts, origin/main
-//! f7c92d7) that tests/data_rate.rs and the framer's own tests (src/framing.rs) do not already
-//! cover. As there, a Shimmer3R is brought to READY by its recorded handshake, which leaves the
-//! session with one checksum byte, so every ACK here is 0xFF 0xF4, and test packets carry none.
+//! Data-rate test cases that tests/data_rate.rs and the framer's own tests (src/framing.rs) do not
+//! already cover. As there, a Shimmer3R is brought to READY by its recorded handshake, which leaves
+//! the session with one checksum byte, so every ACK here is 0xFF 0xF4, and test packets carry none.
 //!
-//! The web SDK's client reads a BLE link (bytes in notifications) and a byte-stream link (Classic
-//! SPP, which it reframes) by different paths; this core has one path for both, so each case is
-//! run with the bytes cut as the web SDK cuts them.
+//! A BLE link delivers its bytes in notifications, and a byte-stream link (Classic SPP) in reads
+//! of whatever size; this core has one path for both, so each case is run with the bytes cut as
+//! each link cuts them.
 
 mod common;
 
@@ -135,7 +134,7 @@ fn streams_as_before(p: &mut Traced, t: u64) {
     assert_eq!(ticks, [640, 1280, 1920], "{:?}", out.events);
 }
 
-/// The web SDK's notification sizes: odd, so that packet boundaries drift through every offset.
+/// Notification sizes, all odd, so that packet boundaries drift through every offset.
 const NOTIFY_SIZES: [usize; 6] = [97, 101, 103, 107, 109, 113];
 
 /// On BLE the notifications are cut wherever the module cut them, and while the counter's high
@@ -227,7 +226,7 @@ fn an_earlier_tests_leftovers_before_the_start_ack_never_reach_the_stream_decode
 /// before.
 #[test]
 fn test_bytes_after_the_stop_that_read_as_a_status_push_stay_test_bytes() {
-    let (mut p, t0) = ready("websdk_data_rate_test_status_lookalike_after_the_stop");
+    let (mut p, t0) = ready("data_rate_test_status_lookalike_after_the_stop");
     p.start_data_rate_test(100, t0);
     let started = t0 + 20;
     let stop = started + 100;
@@ -346,9 +345,9 @@ fn the_stop_ack_is_found_wherever_the_stop_cut_the_stream() {
 /// bytes, then the ACK with the session's checksum, for counters that put 0xA5 or 0xFF in each
 /// counter byte, carry across bytes, or both, and every checksum mode. The ACK is taken exactly
 /// where test data could not have put a 0xFF in its place; where it could, data and ACK are the
-/// same bytes, so data is never taken for the ACK. 0xFEA50C, cut after 3, is the web SDK's own
-/// example: the tail ends `a5 0e a5 fe 00 a5 0f a5 fe 00 a5 10 a5 ff`, where a parser that looked
-/// for alignment from the 0xA5 inside a counter once predicted 0xFF at the candidate. This core
+/// same bytes, so data is never taken for the ACK. 0xFEA50C, cut after 3, is the telling case:
+/// the tail ends `a5 0e a5 fe 00 a5 0f a5 fe 00 a5 10 a5 ff`, where a parser that looked for
+/// alignment from the 0xA5 inside a counter would predict 0xFF at the candidate. This core
 /// predicts from the counter it has counted to, which the framer takes up wherever a sequence
 /// starts (counting the packets skipped as missing), so the high counters cost no more than the
 /// low.
