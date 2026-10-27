@@ -1,12 +1,8 @@
 /* =========================================================================
-   Shared design tokens + base components for the webBLEDemos pages.
+   Design tokens and base components for Shimmer Capture (Rust): cards,
+   buttons, tabs, pills, statistics, plots, log lines and toasts.
 
-   Extracted from verisense-device-console/console.css (tokens, cards,
-   buttons, tabs, collapsible groups, dirty fields, log lines, toasts) so
-   every demo in this repo can look like one product without a build step.
-
-   Import from any demo folder:
-       <link rel="stylesheet" href="../common/theme.css" />
+       <link rel="stylesheet" href="./common/theme.css" />
 
    Token layering — three blocks, in this order:
      :root                                    light values (the baseline)
@@ -72,7 +68,7 @@
   --info-bg: #eef4f9;
   --info-border: #c8dbea;
 
-  /* log / terminal surfaces (dark in BOTH themes, as in the console: a
+  /* log / terminal surfaces (dark in BOTH themes: a
      terminal that flips to white is unreadable next to a dark plot and
      breaks the "this is machine output" reading) */
   --log-bg: #10161d;
@@ -527,7 +523,6 @@ label {
 
 /* =========================================================================
    Collapsible groups: <details class="group"><summary>…
-   (console .op-group, renamed for reuse outside the op-config editor)
    ========================================================================= */
 
 details.group {

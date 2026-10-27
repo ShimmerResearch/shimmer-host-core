@@ -1,17 +1,14 @@
-// Serves Shimmer Capture, streaming through this repository's library, on http://localhost:8129/.
+// Serves Shimmer Capture (Rust) on http://localhost:8129/ (Web Bluetooth needs a secure context,
+// which localhost is).
 //
 //   npm run example:capture            (from bindings/typescript; builds the binding first)
 //   PORT=8130 node examples/capture/serve.mjs
 //
-// This folder is the site root, as the page expects. /vendor/logandstream/ is not a copy: its
-// JavaScript is the binding's own build (bindings/typescript/dist) and its module the core's
-// (target/wasm32-unknown-unknown/release/shimmer_logandstream.wasm, or the file
-// SHIMMER_LOGANDSTREAM_WASM names), so the page always runs what this checkout builds.
-//
-// The page streams through the core with ?core=rust; this server adds it to any address that has
-// no `core` of its own, so the core is the default here. ?core=sdk streams through the SDK as
-// the public page does. CAPTURE_CORE_DEFAULT=off leaves addresses alone, for the verification
-// pass, which sets `core` itself where it means to.
+// This folder is the site root, as the page expects, and two paths are not copies:
+// - /vendor/logandstream/ is the binding's own build (bindings/typescript/dist) and the core's
+//   module (target/wasm32-unknown-unknown/release/shimmer_logandstream.wasm, or the file
+//   SHIMMER_LOGANDSTREAM_WASM names), so the page always runs what this checkout builds;
+// - /traces/ is conformance/traces, which the recorded sensor (?mock=1) answers from.
 //
 // Only for trying the page on this machine: it listens on 127.0.0.1 alone.
 
@@ -23,11 +20,11 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL(".", import.meta.url));
 const dist = fileURLToPath(new URL("../../dist/", import.meta.url));
+const traces = fileURLToPath(new URL("../../../../conformance/traces/", import.meta.url));
 const wasm =
   process.env.SHIMMER_LOGANDSTREAM_WASM ??
   fileURLToPath(new URL("../../../../target/wasm32-unknown-unknown/release/shimmer_logandstream.wasm", import.meta.url));
 const port = Number(process.env.PORT ?? 8129);
-const coreDefault = process.env.CAPTURE_CORE_DEFAULT !== "off";
 const TYPES = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -38,7 +35,7 @@ const TYPES = {
   ".md": "text/markdown; charset=utf-8",
   ".svg": "image/svg+xml",
   ".wasm": "application/wasm",
-  ".bin": "application/octet-stream",
+  ".trace": "text/plain; charset=utf-8",
 };
 
 const inside = (file, dir) => file.startsWith(dir.endsWith(sep) ? dir : dir + sep);
@@ -52,17 +49,17 @@ function resolve(path) {
     const file = normalize(join(dist, name));
     return inside(file, dist) ? file : null;
   }
+  const trace = path.match(/^\/traces\/([\w.-]+\.trace)$/);
+  if (trace) {
+    const file = normalize(join(traces, trace[1]));
+    return inside(file, traces) ? file : null;
+  }
   const file = normalize(join(root, path.endsWith("/") ? path + "index.html" : path));
   return inside(file, root) ? file : null;
 }
 
 createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", "http://localhost");
-  if (coreDefault && (url.pathname === "/" || url.pathname === "/index.html") && !url.searchParams.has("core")) {
-    url.searchParams.set("core", "rust");
-    res.writeHead(302, { location: url.pathname + url.search }).end();
-    return;
-  }
   const file = resolve(decodeURIComponent(url.pathname));
   try {
     if (file === null || !(await stat(file)).isFile()) throw new Error("not a file");
@@ -73,5 +70,5 @@ createServer(async (req, res) => {
   res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream", "cache-control": "no-store" });
   createReadStream(file).pipe(res);
 }).listen(port, "127.0.0.1", () => {
-  console.log(`Shimmer Capture, through the core: http://localhost:${port}/  (Ctrl+C to stop)`);
+  console.log(`Shimmer Capture (Rust): http://localhost:${port}/  (?mock=1 for a recorded sensor; Ctrl+C to stop)`);
 });

@@ -1,8 +1,5 @@
 /**
- * Light/dark theme plumbing for the webBLEDemos pages.
- *
- * Extracted from verisense-device-console: the pre-paint bootstrap in
- * `index.html` (L12-36) and the header toggle in `console-ui.js` (L4-22).
+ * Light/dark theme plumbing for Shimmer Capture (Rust).
  *
  * Nothing here touches `document` at import time — the bootstrap is exported
  * as a *string* for the page to inline in <head>, and everything else runs
@@ -96,8 +93,8 @@ export function setTheme(theme) {
 /**
  * Wire a header button as the light/dark toggle.
  *
- * The button's glyph shows the theme the click switches TO, which is the
- * convention the console settled on (a sun on a dark page).
+ * The button's glyph shows the theme the click switches TO (a sun on a dark
+ * page).
  *
  * @param {HTMLElement|string|null} button element, or its id
  * @returns {() => void} detach the listener
@@ -113,11 +110,8 @@ export function initThemeToggle(button) {
     btn.textContent = getTheme() === "dark" ? "☀︎" : "☾︎";
     btn.setAttribute("aria-label", label);
     /* And a tooltip, because the button is a bare glyph: a sun or a moon on
-       its own is a guess until you have clicked it once. The console has had
-       one from the start; these pages had only the aria-label, which a mouse
-       user never sees. Dynamic rather than the console's static "Switch
-       between light and dark theme" — it says which way the click goes, which
-       is the thing the glyph is already trying and failing to say. */
+       its own is a guess until you have clicked it once, and a mouse user
+       never sees the aria-label. It says which way the click goes. */
     btn.title = label;
   };
 

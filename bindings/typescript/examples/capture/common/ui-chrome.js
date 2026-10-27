@@ -1,15 +1,7 @@
 /**
- * Page chrome shared by the webBLEDemos pages: tiny DOM helpers, the event
- * log panel, toasts, declarative control gating, ARIA tabs, downloads and
- * value formatters.
- *
- * Extracted from:
- *   - verisense-device-console/console.js — the log store, severity
- *     classification, rAF-batched flush and sticky tail (L2105-2231),
- *     `formatLogTime` (L2259-2274), the tab wiring (L7777-7817) and the
- *     declarative `data-requires-connection` gating (L1889-1975, simplified).
- *   - verisense-device-console/console-ui.js — `showToast` (L437-455).
- *   - the retired sd-download demo — `$` and `fmtBytes`.
+ * Page chrome for Shimmer Capture (Rust): tiny DOM helpers, the event log
+ * panel, toasts, declarative control gating, ARIA tabs, downloads and value
+ * formatters.
  *
  * Nothing here touches `document` at import time; every function does its
  * DOM work when called.
@@ -87,9 +79,8 @@ export const LOG_MAX_LINES_DEFAULT = 2000;
 /**
  * Severity of a log line, inferred from its text.
  *
- * Regex-based rather than tagged at the call site because most lines come
- * straight from `client.onStatus`, which has no severity of its own — an
- * SDK status string is the only thing there is to classify.
+ * Regex-based, so that a line logged with no severity of its own still gets
+ * one.
  *
  * @param {string} text
  * @returns {"err"|"warn"|"tx"|"rx"|"info"}
@@ -453,17 +444,11 @@ export function showToast(message, kind = "info", opts = {}) {
  *                              one operation at a time and issuing a second
  *                              during a stream can lock it up
  *   data-requires="streaming"  only while streaming (e.g. Stop)
- *   data-requires="recording"  only while logging to the card
+ *   data-requires="recording"  only while recording
  *
- * Optionally add `data-cap="stream|sdbt|infomem|calib|rtc|ranges|exg"`: the
- * control also stays disabled unless `state.caps[cap]` is true. Capability is
- * a floor the connected-state cannot lift, exactly as on the connect buttons
- * — a firmware that cannot do SD-over-Bluetooth should never hand the user a
- * live SD button just because something connected.
- *
- * Simplified from console.js L1889-1975: that version hard-codes an id list
- * and re-applies half a dozen feature gates. Here the markup carries the
- * requirement and the page owns nothing but the state object.
+ * Optionally add `data-cap="<name>"`: the control also stays disabled unless
+ * `state.caps[name]` is true, whatever the connected state. The markup carries
+ * the requirement and the page owns nothing but the state object.
  *
  * @param {HTMLElement|Document} [root=document]
  * @returns {{apply: (state: {
@@ -510,7 +495,7 @@ export function createGate(root = document) {
  * buttons and panels stay a single source of truth.
  *
  * Arrow keys move between tabs (Home/End to the ends), per the WAI-ARIA tabs
- * pattern. Source: console.js L7777-7817.
+ * pattern.
  *
  * @param {HTMLElement|Document} [root=document]
  * @param {{onSelect?: (panelId: string) => void}} [opts]
@@ -600,7 +585,7 @@ export function downloadBlob(filename, blob) {
 }
 
 /**
- * Byte count as B / KB / MB / GB. Source: the retired sd-download demo.
+ * Byte count as B / KB / MB / GB.
  *
  * @param {number|null|undefined} n
  * @returns {string}

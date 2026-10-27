@@ -1,0 +1,494 @@
+/**
+ * A Shimmer3 or Shimmer3R over Web Bluetooth, driven by the protocol: the host a page needs, so
+ * that it handles samples and states rather than bytes and timers.
+ *
+ *     const lib = await LogAndStream.load(fetch("shimmer_logandstream.wasm"));
+ *     const link = await openBleLink(await requestShimmer());   // the browser's chooser
+ *     const session = new ShimmerSession(lib, link, { onSample: (values) => ... });
+ *     await session.start();             // the handshake; READY
+ *     await session.startStreaming();
+ *     await session.stopStreaming();
+ *     await session.close();
+ *
+ * `ShimmerSession` takes any `Link`, so the same host runs over a fake one: `TraceSensor` answers
+ * from a recorded session, for a page with no hardware.
+ */
+
+import type { LogAndStream } from "./library.ts";
+import type { LogAndStreamProtocol } from "./protocol.ts";
+import {
+  EventType,
+  State,
+  monotonicMs,
+  nameOf,
+  type Battery,
+  type Channel,
+  type DataRate,
+  type DeviceStatus,
+  type Event,
+  type Output,
+} from "./types.ts";
+
+// ---------------------------------------------------------------------------
+// The link
+// ---------------------------------------------------------------------------
+
+/** A byte link to a device: all a ShimmerSession needs from a transport. */
+export interface Link {
+  /** The device's name, for showing; its id if it gave none. */
+  readonly name: string;
+  /** Sends one write; the session makes them one at a time, in order. */
+  write(bytes: Uint8Array<ArrayBuffer>): Promise<void>;
+  /** Every chunk the device sends, in order. Set by the session. */
+  onBytes: ((bytes: Uint8Array) => void) | null;
+  /** The link ended without close(): the device or the radio dropped it. Set by the session. */
+  onClosed: ((reason: string) => void) | null;
+  /** Ends the link. onClosed is not called. */
+  close(): Promise<void>;
+}
+
+/** The device's serial service over BLE. */
+export interface GattProfile {
+  readonly service: string;
+  readonly write: string;
+  readonly notify: string;
+}
+
+const CA102 = "65333333-a115-11e2-9e9a-0800200ca102";
+/** Shimmer3R: CA102 offers notify and write without response, and carries both directions. */
+export const SHIMMER3R_GATT: GattProfile = { service: "65333333-a115-11e2-9e9a-0800200ca100", write: CA102, notify: CA102 };
+/** Shimmer3 (RN4678): its data characteristic offers notifications and indications. */
+export const SHIMMER3_GATT: GattProfile = {
+  service: "49535343-fe7d-4ae5-8fa9-9fafd205e455",
+  write: "49535343-8841-43f4-a8d4-ecbe34729bb3",
+  notify: "49535343-1e4d-4bd9-ba61-23c647249616",
+};
+
+/* The part of Web Bluetooth used here, as structural types: the package then needs no Bluetooth
+   typings, and anything shaped like it (a test double, a Node bridge) can stand in. */
+interface GattCharacteristic {
+  readonly value?: DataView | null;
+  startNotifications(): Promise<unknown>;
+  writeValueWithoutResponse(value: Uint8Array<ArrayBuffer>): Promise<void>;
+  addEventListener(type: "characteristicvaluechanged", listener: () => void): void;
+  removeEventListener(type: "characteristicvaluechanged", listener: () => void): void;
+}
+interface GattService {
+  getCharacteristic(uuid: string): Promise<GattCharacteristic>;
+}
+interface GattServer {
+  readonly connected: boolean;
+  connect(): Promise<GattServer>;
+  disconnect(): void;
+  getPrimaryService(uuid: string): Promise<GattService>;
+}
+/** A Bluetooth device, as Web Bluetooth's requestDevice gives it. */
+export interface BleDevice {
+  readonly id: string;
+  readonly name?: string;
+  readonly gatt?: GattServer;
+  addEventListener(type: "gattserverdisconnected", listener: () => void): void;
+  removeEventListener(type: "gattserverdisconnected", listener: () => void): void;
+}
+interface RequestOptions {
+  filters: { namePrefix?: string; name?: string; services?: string[] }[];
+  optionalServices: string[];
+}
+interface BluetoothLike {
+  requestDevice(options: RequestOptions): Promise<BleDevice>;
+}
+
+/** Both devices advertise names starting "Shimmer3", and both services. */
+export const SHIMMER_REQUEST_OPTIONS: RequestOptions = {
+  filters: [{ namePrefix: "Shimmer3" }],
+  optionalServices: [SHIMMER3R_GATT.service, SHIMMER3_GATT.service],
+};
+
+/**
+ * Opens the browser's device chooser for a Shimmer. Call it from a click: Web Bluetooth asks for
+ * a user's gesture. `namePrefix` narrows the chooser to devices whose names start so.
+ */
+export function requestShimmer(
+  namePrefix?: string,
+  bluetooth: BluetoothLike | undefined = (globalThis.navigator as { bluetooth?: BluetoothLike } | undefined)?.bluetooth,
+): Promise<BleDevice> {
+  if (!bluetooth) return Promise.reject(new Error("this browser has no Web Bluetooth: use Chrome or Edge"));
+  return bluetooth.requestDevice(
+    namePrefix ? { ...SHIMMER_REQUEST_OPTIONS, filters: [{ namePrefix }] } : SHIMMER_REQUEST_OPTIONS,
+  );
+}
+
+export interface OpenOptions {
+  /** Attempts to open the link before giving up. */
+  attempts?: number;
+  /** Between attempts. */
+  retryMs?: number;
+  /** Each failed attempt, for a log. */
+  onRetry?: (error: unknown, attempt: number) => void;
+}
+
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Opens `device`'s serial service: whichever of the Shimmer3R's and the Shimmer3's it offers, by
+ * the service rather than the name, which a host is not always given.
+ *
+ * An attempt that fails is closed and tried again. A link reopened soon after the previous one
+ * closed can fail its service discovery ("GATT Server is disconnected"): Web Bluetooth's
+ * disconnect returns before the link is down, and on Windows a Shimmer3R took about 7 s after a
+ * disconnect to take the next link.
+ */
+export async function openBleLink(device: BleDevice, options: OpenOptions = {}): Promise<Link> {
+  const attempts = options.attempts ?? 3;
+  const retryMs = options.retryMs ?? 3000;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await openOnce(device);
+    } catch (e) {
+      if (device.gatt?.connected) device.gatt.disconnect();
+      if (attempt >= attempts) throw e;
+      options.onRetry?.(e, attempt);
+      await sleep(retryMs);
+    }
+  }
+}
+
+/** Web Bluetooth's "no such service": a NotFoundError DOMException. */
+function isNotFound(e: unknown): boolean {
+  return (e as { name?: string } | null)?.name === "NotFoundError";
+}
+
+async function openOnce(device: BleDevice): Promise<Link> {
+  if (!device.gatt) throw new Error(`${device.name ?? device.id} has no GATT server`);
+  const server = await device.gatt.connect();
+  let profile: GattProfile | null = null;
+  let service: GattService | null = null;
+  for (const p of [SHIMMER3R_GATT, SHIMMER3_GATT]) {
+    try {
+      service = await server.getPrimaryService(p.service);
+      profile = p;
+      break;
+    } catch (e) {
+      // Not this device's service: try the other. Anything else (a link still settling) is the
+      // attempt's failure, and the caller retries it.
+      if (!isNotFound(e)) throw e;
+    }
+  }
+  if (!profile || !service) {
+    throw new Error(`${device.name ?? device.id} offers neither the Shimmer3R's nor the Shimmer3's serial service`);
+  }
+  const writeChar = await service.getCharacteristic(profile.write);
+  const notifyChar = profile.notify === profile.write ? writeChar : await service.getCharacteristic(profile.notify);
+
+  let closed = false;
+  const link: Link = {
+    name: device.name || device.id,
+    onBytes: null,
+    onClosed: null,
+    write: (bytes) => writeChar.writeValueWithoutResponse(bytes),
+    async close() {
+      if (closed) return;
+      closed = true;
+      notifyChar.removeEventListener("characteristicvaluechanged", onValue);
+      device.removeEventListener("gattserverdisconnected", onDisconnected);
+      if (server.connected) server.disconnect();
+    },
+  };
+  // Copied at once: the characteristic's value is replaced by the next notification.
+  function onValue(): void {
+    const v = notifyChar.value;
+    if (v && !closed) link.onBytes?.(new Uint8Array(v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength)));
+  }
+  function onDisconnected(): void {
+    if (closed) return;
+    closed = true;
+    notifyChar.removeEventListener("characteristicvaluechanged", onValue);
+    device.removeEventListener("gattserverdisconnected", onDisconnected);
+    link.onClosed?.("the device disconnected");
+  }
+  notifyChar.addEventListener("characteristicvaluechanged", onValue);
+  device.addEventListener("gattserverdisconnected", onDisconnected);
+  try {
+    await notifyChar.startNotifications();
+  } catch (e) {
+    await link.close();
+    throw e;
+  }
+  return link;
+}
+
+// ---------------------------------------------------------------------------
+// The session
+// ---------------------------------------------------------------------------
+
+export interface SessionHandlers {
+  /** Every event, as it happens, before the session acts on it. */
+  onEvent?: (event: Event, session: ShimmerSession) => void;
+  /** Each sample: one value per channel, in the order of `session.channels`. */
+  onSample?: (values: Float64Array, session: ShimmerSession) => void;
+  /** The session ended without close(): the link dropped, or the protocol failed. */
+  onEnded?: (reason: string, session: ShimmerSession) => void;
+}
+
+/** What a configuration write did. */
+export interface ConfigurationResult {
+  /** Every change was written. */
+  readonly complete: boolean;
+  /** The sampling rate afterwards, in Hz. */
+  readonly samplingRate: number;
+  readonly message: string;
+}
+
+/** How a data-rate test ended. */
+export interface DataRateResult extends DataRate {
+  readonly message: string;
+}
+
+/** How long a step may take before the session gives up waiting for it. */
+const HANDSHAKE_MS = 30000;
+const STEP_MS = 10000;
+
+interface Waiter {
+  /** Settles it from an event, or from the state; true when it did. */
+  check(event: Event | null): boolean;
+  fail(error: Error): void;
+}
+
+/**
+ * One device on one link, through the protocol: the handshake, streaming, configuration, the
+ * data-rate test, battery and status, each a promise. It drives the protocol from the link: each
+ * chunk goes to `receive()` as it arrives, each call's writes go out one at a time in order, and
+ * `tick()` runs when the protocol's next deadline is due.
+ */
+export class ShimmerSession {
+  readonly link: Link;
+  readonly protocol: LogAndStreamProtocol;
+  /** The handshake's summary, e.g. "Shimmer3R GSR+ (SR48-8-1), LogAndStream v1.01.022, 256 Hz, packet size 9". */
+  identity: string | null = null;
+  /** The latest battery reading, from the handshake, a read, or the protocol's minute poll. */
+  battery: Battery | null = null;
+  /** The latest status, read or pushed. */
+  status: DeviceStatus | null = null;
+
+  private readonly handlers: SessionHandlers;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private writing: Promise<void> = Promise.resolve();
+  private readonly waiters = new Set<Waiter>();
+  private ended: string | null = null;
+  private closed = false;
+
+  constructor(lib: LogAndStream, link: Link, handlers: SessionHandlers = {}) {
+    this.link = link;
+    this.handlers = handlers;
+    this.protocol = lib.protocol();
+    link.onBytes = (bytes) => {
+      if (!this.closed) this.apply(this.protocol.receive(bytes));
+    };
+    link.onClosed = (reason) => {
+      if (!this.closed) this.apply(this.protocol.linkLost(reason));
+    };
+  }
+
+  get state(): State {
+    return this.protocol.state;
+  }
+
+  get channels(): readonly Channel[] {
+    return this.protocol.channels;
+  }
+
+  get samplingRate(): number {
+    return this.protocol.samplingRate;
+  }
+
+  /** The handshake: resolves once the device is READY. */
+  start(): Promise<void> {
+    return this.step(
+      () => this.waitForState([State.READY], HANDSHAKE_MS, "the handshake"),
+      () => this.protocol.connect(),
+    );
+  }
+
+  /** Resolves once the device is streaming. */
+  startStreaming(): Promise<void> {
+    return this.step(
+      () => this.waitForState([State.STREAMING], STEP_MS, "the stream to start"),
+      () => this.protocol.startStreaming(),
+    );
+  }
+
+  /** Resolves once the device is READY again. */
+  stopStreaming(): Promise<void> {
+    return this.step(
+      () => this.waitForState([State.READY], STEP_MS, "the stream to stop"),
+      () => this.protocol.stopStreaming(),
+    );
+  }
+
+  /** Sets the sampling rate, as the Java driver does; resolves with what was written. */
+  setSamplingRate(rateHz: number): Promise<ConfigurationResult> {
+    return this.step(
+      () =>
+        this.waitForEvent(EventType.CONFIGURATION_RESULT, STEP_MS * 2, "the configuration write", (e) => ({
+          complete: e.values[0] !== 0,
+          samplingRate: e.values[1]!,
+          message: e.message,
+        })),
+      () => this.protocol.setSamplingRate(rateHz),
+    );
+  }
+
+  /** The firmware's data-rate test for `durationMs`; resolves with its result. */
+  dataRateTest(durationMs: number): Promise<DataRateResult> {
+    return this.step(
+      () =>
+        this.waitForEvent(EventType.DATA_RATE_RESULT, durationMs + STEP_MS, "the data-rate test", (e) => ({
+          ...e.dataRate,
+          message: e.message,
+        })),
+      () => this.protocol.startDataRateTest(durationMs),
+    );
+  }
+
+  /** Reads the battery now, also while streaming. */
+  readBattery(): Promise<Battery> {
+    return this.step(
+      () => this.waitForEvent(EventType.BATTERY, STEP_MS, "the battery", (e) => e.battery),
+      () => this.protocol.readBattery(),
+    );
+  }
+
+  /** Reads the device's status now, also while streaming. */
+  readStatus(): Promise<DeviceStatus> {
+    return this.step(
+      () => this.waitForEvent(EventType.STATUS, STEP_MS, "the status", (e) => e.status),
+      () => this.protocol.readStatus(),
+    );
+  }
+
+  /** Ends the session and the link. Anything still awaited is rejected. */
+  async close(): Promise<void> {
+    if (this.closed) return;
+    this.closed = true;
+    clearTimeout(this.timer);
+    this.failWaiters(new Error("the session was closed"));
+    await this.writing;
+    await this.link.close();
+    this.protocol.close();
+  }
+
+  // --- Internals -----------------------------------------------------------------------------
+
+  /** Waits for a step's result, armed before the call that starts it, so no reply can be missed. */
+  private step<T>(waitFor: () => Promise<T>, call: () => Output): Promise<T> {
+    if (this.ended !== null) return Promise.reject(new Error(this.ended));
+    if (this.closed) return Promise.reject(new Error("the session is closed"));
+    const result = waitFor();
+    this.apply(call());
+    return result;
+  }
+
+  /** One call's output: its writes queued, its events handled, the next tick scheduled. */
+  private apply(out: Output): void {
+    for (const w of out.writes) {
+      this.writing = this.writing
+        .then(() => this.link.write(w))
+        .catch((e: unknown) => this.end(`a write failed: ${e instanceof Error ? e.message : String(e)}`));
+    }
+    for (const e of out.events) this.onEvent(e);
+    for (const w of [...this.waiters]) if (w.check(null)) this.waiters.delete(w);
+    if (this.protocol.state === State.FAILED) this.end("the protocol failed");
+    this.schedule();
+  }
+
+  private onEvent(e: Event): void {
+    this.handlers.onEvent?.(e, this);
+    switch (e.type) {
+      case EventType.SAMPLE:
+        this.handlers.onSample?.(e.values, this);
+        break;
+      case EventType.INITIALISED:
+        this.identity = e.message;
+        break;
+      case EventType.BATTERY:
+        this.battery = e.battery;
+        break;
+      case EventType.STATUS:
+        this.status = e.status;
+        break;
+      case EventType.ERROR:
+      case EventType.LINK_LOST:
+        this.end(e.message);
+        return;
+    }
+    for (const w of [...this.waiters]) if (w.check(e)) this.waiters.delete(w);
+  }
+
+  private schedule(): void {
+    clearTimeout(this.timer);
+    if (this.closed) return;
+    const deadline = this.protocol.nextDeadline;
+    if (deadline === null) return;
+    this.timer = setTimeout(() => {
+      if (!this.closed) this.apply(this.protocol.tick());
+    }, Math.max(0, deadline - monotonicMs()));
+  }
+
+  /** The session cannot go on: every wait fails, the link closes, and onEnded hears why. */
+  private end(reason: string): void {
+    if (this.ended !== null || this.closed) return;
+    this.ended = reason;
+    this.failWaiters(new Error(reason));
+    this.handlers.onEnded?.(reason, this);
+    void this.close();
+  }
+
+  private failWaiters(error: Error): void {
+    for (const w of this.waiters) w.fail(error);
+    this.waiters.clear();
+  }
+
+  private waitForState(states: State[], ms: number, what: string): Promise<void> {
+    return this.wait<void>(ms, what, (event, resolve) => {
+      if (event !== null || !states.includes(this.protocol.state)) return false;
+      resolve();
+      return true;
+    });
+  }
+
+  private waitForEvent<K extends Event["type"], T>(
+    type: K,
+    ms: number,
+    what: string,
+    take: (event: Extract<Event, { type: K }>) => T,
+  ): Promise<T> {
+    return this.wait<T>(ms, what, (event, resolve) => {
+      if (event?.type !== type) return false;
+      resolve(take(event as Extract<Event, { type: K }>));
+      return true;
+    });
+  }
+
+  private wait<T>(ms: number, what: string, settle: (event: Event | null, resolve: (value: T) => void) => boolean): Promise<T> {
+    if (this.ended !== null) return Promise.reject(new Error(this.ended));
+    if (this.closed) return Promise.reject(new Error("the session is closed"));
+    return new Promise<T>((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        this.waiters.delete(waiter);
+        reject(new Error(`${what} did not finish within ${ms / 1000} s (the protocol is ${nameOf(State, this.protocol.state)})`));
+      }, ms);
+      const waiter: Waiter = {
+        check: (event) =>
+          settle(event, (value) => {
+            clearTimeout(timeout);
+            resolve(value);
+          }),
+        fail: (error) => {
+          clearTimeout(timeout);
+          reject(error);
+        },
+      };
+      this.waiters.add(waiter);
+    });
+  }
+}
