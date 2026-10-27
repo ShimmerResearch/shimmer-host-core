@@ -1385,26 +1385,61 @@ impl LogAndStreamProtocol {
 
     /// Bytes while no command is in flight. A battery or status reply sent unasked (a status the
     /// firmware pushes when its state changes, or a late reply to a read given up) is taken in and
-    /// reported; anything else is dropped. A lone ACK at the end waits for the byte after it.
+    /// reported; anything else is dropped, up to an `[ACK][0x8A]` that may start such a reply. A
+    /// lone ACK at the end waits for the byte after it.
     fn receive_unasked(&mut self, out: &mut Output) -> bool {
         if self.rx[0] == ACK {
-            match self.rx.get(1) {
-                None => return false,
-                Some(&INSTREAM_CMD_RESPONSE) => match self.rx.get(2) {
-                    None => return false,
-                    Some(&(VBATT_RESPONSE | STATUS_RESPONSE)) => {
-                        self.ack_seen = false;
-                        return self.take_in_stream_frame("no command", out);
-                    }
-                    Some(_) => {}
-                },
-                Some(_) => {}
+            match (self.rx.get(1), self.rx.get(2)) {
+                (None, _) | (Some(&INSTREAM_CMD_RESPONSE), None) => {
+                    self.report_dropped(out);
+                    return false;
+                }
+                (
+                    Some(&INSTREAM_CMD_RESPONSE),
+                    Some(&opcode @ (VBATT_RESPONSE | STATUS_RESPONSE)),
+                ) => {
+                    return self.take_unasked_frame(opcode, out);
+                }
+                _ => {}
             }
         }
-        self.dropped += self.rx.len();
-        self.rx.clear();
+        // Only an ACK with 0x8A after it can start a reply here: any other is noise, and kept it
+        // could pass for the next command's ACK.
+        let skip = (1..self.rx.len())
+            .find(|&i| self.rx[i] == ACK && self.rx.get(i + 1) == Some(&INSTREAM_CMD_RESPONSE))
+            .unwrap_or(self.rx.len());
+        self.dropped += skip;
+        self.rx.drain(..skip);
+        if self.rx.is_empty() {
+            self.report_dropped(out);
+            return false;
+        }
+        true
+    }
+
+    /// A battery or status frame sent unasked, its checksum checked as the streaming framer checks
+    /// it: a frame one byte short would otherwise take the next frame's first byte for its own.
+    /// A frame that fails is dropped a byte at a time until the bytes line up again.
+    fn take_unasked_frame(&mut self, opcode: u8, out: &mut Output) -> bool {
+        let payload = match opcode {
+            VBATT_RESPONSE => 3,
+            _ => self.model.status_byte_count(),
+        };
+        let framed = 3 + payload;
+        if self.rx.len() < framed + self.crc_bytes {
+            self.report_dropped(out);
+            return false;
+        }
+        if self.crc_bytes > 0
+            && self.rx[framed..framed + self.crc_bytes] != crc(&self.rx[..framed])[..self.crc_bytes]
+        {
+            self.dropped += 1;
+            self.rx.drain(..1);
+            return true;
+        }
         self.report_dropped(out);
-        false
+        self.ack_seen = false;
+        self.take_in_stream_frame("no command", out)
     }
 
     /// A battery or status reply, asked for or not, however it came: taken in and reported.
