@@ -32,36 +32,6 @@ runs for the 12 s or so that were recorded.
 - `vendor/logandstream/`: this checkout's own build, the binding's `dist/` and the core's `.wasm`;
 - `traces/`: `conformance/traces`.
 
-## The link speed
-
-The page asks for the BLE link setting with the best throughput, and shows what the link runs
-at. The Sensor link card's **Link now** line gives the connection interval, the PHY, the MTU and
-the supervision timeout. **Link speed** chooses between two settings:
-- **Fast** (the default): Windows' throughput-optimized setting, a 15 ms interval.
-- **Windows' choice:** whatever Windows picks.
-
-A web page can neither read nor set these: Web Bluetooth has no call for either. Left to itself,
-Windows gives Chrome's links 45-60 ms. That caps a Shimmer3R at about 30 KiB/s, where 15 ms gives
-about 115. And at 60 ms a Shimmer3 streaming at 256 Hz drops samples (see the web HIL's results
-below).
-
-So `serve.mjs` does it on the page's behalf, on Windows 11. `/link/` runs `link-helper.ps1`, which
-finds the connected Shimmer by its name and asks Windows for the throughput-optimized parameters
-(`RequestPreferredConnectionParameters`), as the Python host does for itself. It also reads the link
-back (`GetConnectionParameters`, `GetConnectionPhy`, the GATT session's MTU).
-
-It follows these rules:
-- **After the handshake:** the page asks only once the device is READY. A request during service
-  discovery stopped Chrome opening a Shimmer3's link.
-- **Released before disconnecting:** a request held keeps Windows' link up after the page has let
-  it go.
-- **Not for a Shimmer3's data-rate test:** the page goes back to Windows' choice for that test, and
-  to Fast after it. The Shimmer3's RN4678 drops the link in that test at 15 ms, as it does on
-  Android.
-
-Where the page cannot reach the helper, the card says so: on another OS, or with the page served by
-anything else. A page served from the web never has it.
-
 ## What is where
 
 | File | What it does |
@@ -70,8 +40,7 @@ anything else. A page served from the web never has it.
 | `app.js` | The page's logic: a link, a `ShimmerSession`, and what it reports |
 | `common/plot.js`, `theme.js`, `theme.css`, `ui-chrome.js` | The plot, the event log, the theme and the tabs |
 | `common/vendor/chart.umd.min.js` | Chart.js 4.5.1, which the plot draws with |
-| `serve.mjs` | The local server, and on Windows the link's settings (`/link/`) |
-| `link-helper.ps1` | Asks Windows for the link's settings on the page's behalf, and reads them |
+| `serve.mjs` | The local server |
 | `verify.mjs` | The page in a headless Chrome, against the recorded sensor |
 
 The plot groups the library's channels into panels by their names, which are the Java
