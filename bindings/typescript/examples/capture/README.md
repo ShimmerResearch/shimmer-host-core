@@ -127,7 +127,7 @@ and the page's `capture` handle (`app.js`).
 | `web.battery_status` | Read battery, then Read status | No battery reading or no status within 10 s |
 | `web.stream` | Start stream, then `--seconds` of it. Its note accounts for the bytes: what Chrome delivered, counted beneath the page's code, against the samples decoded; and where samples went missing by the device's timestamps (`capture.gaps`) | The samples arrive more than 2 % off the configured rate; under 99 % of the samples due received (the library's `Packet_Reception_Rate_Trial`, by the device's timestamps); anything discarded |
 | `web.stop` | Stop stream | Not READY within 10 s |
-| `web.data_rate` | The firmware's throughput test, 5 s. Its note gives the bytes and notifications Chrome delivered | Not complete; under 90 % of `--baseline-kibps`, when given |
+| `web.data_rate` | The firmware's throughput test, 5 s. Its note gives the average (the library's, as every host reports it), the steady rate from 1 s in, and the bytes and notifications Chrome delivered | Not complete; under 90 % of `--baseline-kibps`, when given |
 | `web.reconnect` | Disconnect, an 8 s rest, then Connect BLE again | The chooser or the handshake fails |
 | `web.page_errors` | Only when the page threw | Any uncaught exception |
 

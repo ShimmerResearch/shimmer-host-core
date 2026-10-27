@@ -459,7 +459,8 @@ await item("web.data_rate", ["web.connect"], async () => {
   const floor = opts["baseline-kibps"] ? 0.9 * Number(opts["baseline-kibps"]) : 0;
   const ok = r.complete && r.kibPerS > floor;
   const expected = (await page()).samplingRate;
-  return { ok, note: `${r.message}${floor ? ` (floor ${floor.toFixed(1)} KiB/s)` : ""}; ${delivered}; ${needs(expected)}` };
+  const steady = r.steadyKibPerS === null ? "" : `; steady ${r.steadyKibPerS.toFixed(2)} KiB/s from 1 s in`;
+  return { ok, note: `${r.message}${steady}${floor ? ` (floor ${floor.toFixed(1)} KiB/s)` : ""}; ${delivered}; ${needs(expected)}` };
 });
 
 await item("web.reconnect", ["web.connect"], async () => {

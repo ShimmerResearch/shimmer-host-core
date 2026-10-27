@@ -164,7 +164,10 @@ const checks = [
     "runs the data-rate test",
     async () => {
       await click("btnRateTest");
-      await waitFor(`/KiB\\/s, \\d+ packets/.test(document.getElementById("rateTestPill").textContent)`, 20000, "the test's result");
+      await waitFor(`/KiB\\/s average.*, \\d+ packets, \\d+ missing/.test(document.getElementById("rateTestPill").textContent)`, 20000, "the test's result");
+      const r = await evaluate(`capture.dataRate`);
+      // The recording's packets all come in its first second, so its steady rate is 0: worked out is enough.
+      check(r.seconds === 5 && typeof r.steadyKibPerS === "number", `the test's figures: ${JSON.stringify(r)}`);
       await waitFor(idle("READY"), 5000, "READY");
     },
   ],

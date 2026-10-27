@@ -45,7 +45,10 @@ const MOCK_TRACES = [
   "config_sampling_rate_written",
   "data_rate_test",
 ];
-const DATA_RATE_TEST_MS = 5000;
+/** The data-rate test's steady rate starts this far in, past the link's first second. */
+const STEADY_FROM_MS = 1000;
+/** The data-rate test in progress: where its steady rate starts counting. */
+let rateTest = null;
 /** Opening a BLE link soon after the last one closed can fail; see openBleLink. */
 const OPEN_ATTEMPTS = 4;
 const RETRY_MS = 3000;
@@ -297,9 +300,14 @@ function onEvent(e, s) {
       if (stream) stream.discarded++;
       log.warn(`discarded: ${e.message}`);
       break;
-    case EventType.DATA_RATE_PROGRESS:
-      $("rateTestPill").textContent = `${e.dataRate.kibPerS.toFixed(1)} KiB/s so far, ${e.dataRate.packets} packets`;
+    case EventType.DATA_RATE_PROGRESS: {
+      const d = e.dataRate;
+      if (rateTest && !rateTest.from && d.elapsedMs >= STEADY_FROM_MS) rateTest.from = { bytes: d.bytes, elapsedMs: d.elapsedMs };
+      const steady = steadyKibPerS(d);
+      $("rateTestPill").textContent =
+        `${d.kibPerS.toFixed(1)} KiB/s average so far${Number.isFinite(steady) ? `, ${steady.toFixed(1)} steady` : ""}, ${d.packets} packets`;
       break;
+    }
     case EventType.ERROR:
       log.error(`the library failed: ${e.message}`);
       break;
@@ -604,8 +612,17 @@ $("btnRate").addEventListener("click", () =>
   }),
 );
 
+/** KiB/s from STEADY_FROM_MS into the test to `d`; NaN before there is a second of it. */
+function steadyKibPerS(d) {
+  const from = rateTest?.from;
+  if (!from || d.elapsedMs - from.elapsedMs < 1000) return NaN;
+  return (d.bytes - from.bytes) / 1024 / ((d.elapsedMs - from.elapsedMs) / 1000);
+}
+
 $("btnRateTest").addEventListener("click", () =>
   step("the data-rate test", async (s) => {
+    const seconds = Number($("selRateTestS").value);
+    rateTest = { from: null };
     $("rateTestPill").textContent = "measuring…";
     $("rateTestPill").className = "pill";
     // A Shimmer3's RN4678 drops the link in this test at 15 ms (as on Android): Windows' choice
@@ -618,15 +635,21 @@ $("btnRateTest").addEventListener("click", () =>
     }
     let r;
     try {
-      r = await s.dataRateTest(DATA_RATE_TEST_MS);
+      r = await s.dataRateTest(seconds * 1000);
     } finally {
       if (relax && session === s) await linkMode("fast");
     }
-    lastDataRate = r;
+    const steady = steadyKibPerS(r);
+    rateTest = null;
+    lastDataRate = { ...r, seconds, steadyKibPerS: Number.isFinite(steady) ? steady : null };
     $("rateTestPill").textContent =
-      `${r.kibPerS.toFixed(1)} KiB/s, ${r.packets} packets, ${r.missingPackets} missing, ${r.droppedBytes} bytes dropped`;
+      `${r.kibPerS.toFixed(1)} KiB/s average${Number.isFinite(steady) ? `, ${steady.toFixed(1)} steady` : ""}, ` +
+      `${r.packets} packets, ${r.missingPackets} missing, ${r.droppedBytes} bytes dropped`;
     $("rateTestPill").className = "pill" + (r.complete && !r.missingPackets && !r.droppedBytes ? " on" : " warn");
-    log.log(`data-rate test: ${r.message}`);
+    log.log(
+      `data-rate test, ${seconds} s: ${r.message}` +
+        `${Number.isFinite(steady) ? `; steady ${steady.toFixed(2)} KiB/s from ${STEADY_FROM_MS / 1000} s in` : ""}`,
+    );
   }),
 );
 
