@@ -35,7 +35,48 @@ const WASM_URL = new URL(
 /** How long a stop waits for the core to be READY again before closing the link anyway. */
 const STOP_TIMEOUT_MS = 5000;
 
+/* Between one link and the next: Web Bluetooth's disconnect returns before the
+   link is down, Windows can hold a closed link for a few seconds, and a Shimmer
+   takes one link at a time (the HILs rest 8-10 s between sessions). A link
+   opened too soon comes up and drops again, or fails its service discovery
+   with "GATT Server is disconnected". */
+const SETTLE_MS = 2000;
+const RETRY_MS = 3000;
+const OPEN_ATTEMPTS = 4;
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
 let loading = null;
+
+/**
+ * Open a link the previous holder has just closed: wait for it to settle, then
+ * open it, and if that fails close it and try again, a few times.
+ *
+ * @param {() => Promise<void>} open
+ * @param {() => Promise<void>} close undoes a half-open attempt
+ * @param {{warn: Function}} log
+ * @param {string} what for the log, e.g. "opening the link for the core"
+ */
+export async function openSettledLink(open, close, log, what) {
+  await sleep(SETTLE_MS);
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await open();
+      return;
+    } catch (err) {
+      try {
+        await close();
+      } catch {
+        /* already down */
+      }
+      if (attempt >= OPEN_ATTEMPTS) throw err;
+      log.warn(
+        `core: ${what} failed (${err?.message ?? err}); trying again in ${RETRY_MS / 1000} s`,
+      );
+      await sleep(RETRY_MS);
+    }
+  }
+}
 
 /** The core, loaded once per page. */
 export function loadCore() {
@@ -121,6 +162,14 @@ export async function startCoreStream({
   onFrame,
   onEnded,
 }) {
+  /* The SDK client has only just let the link go. Opened before anything below
+     subscribes, so a late drop of the link it closed cannot end this one. */
+  await openSettledLink(
+    () => transport.connect(),
+    () => transport.disconnect(),
+    log,
+    "opening the link for the core",
+  );
   const p = lib.protocol();
   let plan = [];
   let timer;
@@ -249,7 +298,6 @@ export async function startCoreStream({
   }
 
   try {
-    await transport.connect();
     apply(p.connect());
     // The handshake: about a second, more if the device was left streaming.
     await waitFor([State.READY], 20000);

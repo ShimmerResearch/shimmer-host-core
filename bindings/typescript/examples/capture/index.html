@@ -4503,12 +4503,18 @@
        * The SDK client reconnects on the transport the core has closed, and
        * the page reads the sensor again as it does after any connect: the
        * client's own state (its calibration among it) was reset when it let
-       * the link go.
+       * the link go. The core has only just closed the link, so it is
+       * reopened once it has settled, as the core opened it.
        */
       async function takeLinkBack() {
         log.log("core: giving the link back to the SDK");
         try {
-          await client.connect();
+          await coreStreaming.openSettledLink(
+            () => client.connect(),
+            () => client.disconnect(),
+            log,
+            "giving the link back to the SDK",
+          );
           await afterConnect(currentSession);
           log.log("core: the SDK has the link again");
         } catch (err) {
