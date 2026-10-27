@@ -339,7 +339,7 @@ await item("web.stream", ["web.connect"], async () => {
   const problems = [];
   if (p.state !== "STREAMING") problems.push(`the page is ${p.state}`);
   if (!(Math.abs(rate - expected) <= expected * RATE_TOLERANCE)) problems.push(`rate ${rate.toFixed(1)} Hz`);
-  if (!(p.received >= RECEIVED_MIN)) problems.push(`${p.received} % received`);
+  if (!(p.received >= RECEIVED_MIN)) problems.push(`${p.received?.toFixed(1)} % received`);
   if (p.discarded) problems.push(`${p.discarded} discarded`);
   // In order and complete, but slower than the unit makes them: the samples are arriving late.
   const lagging = rate < expected * (1 - RATE_TOLERANCE) && p.received >= RECEIVED_MIN;
