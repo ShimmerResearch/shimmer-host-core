@@ -82,7 +82,7 @@ let lastDataRate = null;
 const kindOf = (c) => (c.format === Format.CALIBRATED ? "cal" : "raw");
 
 /** The plot's view of a session's channels, one field per column, and the x axis. */
-function planStream(channels) {
+function planStream(channels, rateHz) {
   const fields = channels.map((c) => ({ name: c.name, unit: c.units, kind: kindOf(c), value: NaN }));
   const find = (name) => channels.findIndex((c) => c.name === name && c.format === Format.CALIBRATED);
   // Time of day when the library gives the host's plot time, else the device's own clock.
@@ -95,6 +95,12 @@ function planStream(channels) {
     // The share of the samples due since the start that arrived, by the device's timestamps.
     receivedAt: find("Packet_Reception_Rate_Trial"),
     received: NaN,
+    // Where samples went missing, by the device's timestamps: a step longer than one period.
+    deviceAt,
+    periodMs: 1000 / rateHz,
+    lastDeviceMs: NaN,
+    gaps: [],
+    missing: 0,
     samples: 0,
     discarded: 0,
     startedMs: performance.now(),
@@ -207,6 +213,17 @@ function onSample(values, s) {
   if (!st) return;
   st.samples++;
   if (st.receivedAt >= 0) st.received = values[st.receivedAt];
+  if (st.deviceAt >= 0) {
+    const t = values[st.deviceAt];
+    const step = t - st.lastDeviceMs;
+    if (step > st.periodMs * 1.5) {
+      const missing = Math.round(step / st.periodMs) - 1;
+      st.missing += missing;
+      // Kept to the first 100: enough to see the pattern, bounded on a bad link.
+      if (st.gaps.length < 100) st.gaps.push({ atMs: performance.now(), afterSample: st.samples - 1, missing });
+    }
+    st.lastDeviceMs = t;
+  }
   const { fields } = st.frame;
   for (let k = 0; k < fields.length; k++) fields[k].value = values[k];
   if (st.xAt >= 0) plot.push(st.frame, values[st.xAt] / 1000, { unix: st.xIsUnix });
@@ -331,7 +348,7 @@ async function disconnect() {
 }
 
 function beginStream(s) {
-  stream = planStream(s.channels);
+  stream = planStream(s.channels, s.samplingRate);
   plot.setSchema(stream.frame.fields, s.samplingRate);
   plot.setTimeAxis(stream.xIsUnix ? "clock" : "elapsed");
   plot.setKind($("selKind").value);
@@ -515,6 +532,13 @@ globalThis.capture = {
   },
   get discarded() {
     return stream?.discarded ?? 0;
+  },
+  /** Samples missing this stream by the device's timestamps, and where: page time (performance.now) and sample count. */
+  get missing() {
+    return stream?.missing ?? 0;
+  },
+  get gaps() {
+    return stream?.gaps ?? [];
   },
   get samplingRate() {
     return session?.identity ? session.samplingRate : null;

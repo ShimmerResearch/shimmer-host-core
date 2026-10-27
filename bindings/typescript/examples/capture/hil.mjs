@@ -77,6 +77,82 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const started = Date.now();
 const at = () => `${((Date.now() - started) / 1000).toFixed(1).padStart(6)} s`;
 
+/**
+ * Counts what Chrome delivers to the page, beneath all of the page's own code: every
+ * characteristicvaluechanged event on every characteristic the page listens to, with its size and
+ * the silences between them. Installed before the page's scripts on every load, so the page's BLE
+ * wrapper cannot see or change it. With it, a sample the library never decoded can be told apart
+ * from one whose bytes never reached the page.
+ */
+const BLE_TAP = `(() => {
+  const C = globalThis.BluetoothRemoteGATTCharacteristic;
+  if (!C || globalThis.bleTap) return;
+  const tap = { bytes: 0, notifications: 0, largest: 0, lastAtMs: NaN, silences: [] };
+  const tapped = new WeakSet();
+  function count(e) {
+    const v = e.target.value;
+    if (!v) return;
+    const now = performance.now();
+    const quiet = now - tap.lastAtMs;
+    if (quiet > 100 && tap.silences.length < 200) tap.silences.push({ endMs: now, ms: Math.round(quiet) });
+    tap.lastAtMs = now;
+    tap.bytes += v.byteLength;
+    tap.notifications++;
+    if (v.byteLength > tap.largest) tap.largest = v.byteLength;
+  }
+  const add = C.prototype.addEventListener;
+  C.prototype.addEventListener = function (type, listener, options) {
+    if (type === "characteristicvaluechanged" && !tapped.has(this)) {
+      tapped.add(this);
+      add.call(this, type, count);
+    }
+    return add.call(this, type, listener, options);
+  };
+  tap.snapshot = () => ({ bytes: tap.bytes, notifications: tap.notifications, atMs: performance.now() });
+  tap.since = (m) => ({
+    bytes: tap.bytes - m.bytes,
+    notifications: tap.notifications - m.notifications,
+    largest: tap.largest,
+    // Silences that began after the mark: the quiet before the stream's first notification is not one.
+    silences: tap.silences.filter((q) => q.endMs - q.ms >= m.atMs),
+  });
+  globalThis.bleTap = tap;
+})();`;
+
+/**
+ * The stream's bytes, accounted for: what Chrome delivered against what the library decoded, and
+ * the device's gaps against Chrome's silences. `wire` is the bytes per sample the delivered bytes
+ * give; a residual larger than a notification or two means bytes reached the page that did not
+ * become samples.
+ */
+function account(tap, samples, gaps, periodMs) {
+  const wire = Math.round(tap.bytes / samples);
+  const residual = tap.bytes - samples * wire;
+  const tolerance = 2 * Math.max(tap.largest, wire);
+  const missing = gaps.reduce((n, g) => n + g.missing, 0);
+  // A gap the device's timestamps show, right after Chrome went quiet: the link stalled, and the
+  // samples made while it was stalled never came.
+  const afterSilence = gaps.filter((g) => tap.silences.some((q) => Math.abs(q.endMs - g.atMs) < 50)).length;
+  const longest = tap.silences.reduce((m, q) => Math.max(m, q.ms), 0);
+  const verdict =
+    Math.abs(residual) <= tolerance
+      ? `every byte Chrome delivered became samples, so the ${missing} missing never reached the page`
+      : `${residual} bytes reached the page but did not become samples`;
+  return {
+    wire,
+    residual,
+    missing,
+    afterSilence,
+    longestSilenceMs: longest,
+    note:
+      `Chrome delivered ${tap.bytes} bytes in ${tap.notifications} notifications (largest ${tap.largest}), ` +
+      `${samples} samples of ${wire} bytes, residual ${residual}: ${verdict}; ` +
+      `${gaps.length} gap${gaps.length === 1 ? "" : "s"} by the device's timestamps (${gaps.map((g) => g.missing).join(", ") || "none"}), ` +
+      `${afterSilence} right after a silence; Chrome silent over 100 ms ${tap.silences.length} times, longest ${longest} ms ` +
+      `(${Math.round(longest / periodMs)} samples' worth)`,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // The server, Chrome, and the DevTools connection
 // ---------------------------------------------------------------------------
@@ -180,6 +256,7 @@ listeners.add((msg) => {
 await send("Page.enable");
 await send("Runtime.enable");
 await send("DeviceAccess.enable");
+await send("Page.addScriptToEvaluateOnNewDocument", { source: BLE_TAP });
 
 // ---------------------------------------------------------------------------
 // The page, through what it shows and its `capture` handle (app.js)
@@ -331,9 +408,13 @@ await item("web.stream", ["web.connect"], async () => {
   await until(settled("STREAMING"), 15000, "the stream to start");
   const startMs = Date.now() - clicked;
   const first = await page();
+  const mark = await evaluate("bleTap.snapshot()");
   const t0 = Date.now();
   await sleep(SECONDS * 1000);
   const p = await page();
+  const tap = await evaluate(`bleTap.since(${JSON.stringify(mark)})`);
+  const gaps = (await evaluate("capture.gaps")).filter((g) => g.atMs >= mark.atMs);
+  const bytes = account(tap, p.samples - first.samples, gaps, 1000 / p.samplingRate);
   const rate = ((p.samples - first.samples) * 1000) / (Date.now() - t0);
   const expected = p.samplingRate;
   const problems = [];
@@ -348,7 +429,8 @@ await item("web.stream", ["web.connect"], async () => {
     note:
       `${problems.length ? problems.join("; ") + " | " : ""}${p.samples} samples, ${rate.toFixed(1)} Hz over ${SECONDS} s ` +
       `(configured ${expected} Hz), ${p.received?.toFixed(1)} % received, ${p.discarded} discarded; STREAMING ${startMs} ms after Start` +
-      `${lagging ? `; the samples arrive in order but slower than the unit makes them, so the stream fell behind (${needs(expected)})` : ""}`,
+      `${lagging ? `; the samples arrive in order but slower than the unit makes them, so the stream fell behind (${needs(expected)})` : ""}` +
+      `. ${bytes.note}`,
   };
 });
 
