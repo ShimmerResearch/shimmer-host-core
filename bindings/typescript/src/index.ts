@@ -20,6 +20,22 @@ export { ABI_VERSION, LogAndStream, type WasmSource } from "./library.ts";
 export { LogAndStreamProtocol } from "./protocol.ts";
 export { SdDataFile, SdDataFileError } from "./sdDataFile.ts";
 export {
+  SHIMMER3R_GATT,
+  SHIMMER3_GATT,
+  SHIMMER_REQUEST_OPTIONS,
+  ShimmerSession,
+  openBleLink,
+  requestShimmer,
+  type BleDevice,
+  type ConfigurationResult,
+  type DataRateResult,
+  type GattProfile,
+  type Link,
+  type OpenOptions,
+  type SessionHandlers,
+} from "./ble.ts";
+export { TraceSensor, type TraceSensorOptions } from "./traceSensor.ts";
+export {
   EventType,
   Format,
   State,

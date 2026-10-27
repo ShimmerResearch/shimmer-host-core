@@ -206,3 +206,43 @@ jobs:
         run: rustup toolchain install && rustup target add aarch64-apple-ios
       - name: Compile for iOS
         run: cargo rustc --lib --release --target aarch64-apple-ios --crate-type staticlib
+
+  capture:
+    name: Shimmer Capture (Rust) example, against the recorded sensor
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Install the pinned toolchain
+        run: rustup toolchain install && rustup target add wasm32-unknown-unknown
+      - name: Build the module, and the TypeScript binding
+        run: |
+          cargo build --release --target wasm32-unknown-unknown
+          cd bindings/typescript && npm ci && npm run build
+      - name: Setup Chrome
+        id: chrome
+        uses: browser-actions/setup-chrome@v1
+        with:
+          chrome-version: stable
+      - name: The page against the recorded sensor, with the binding served from this checkout's build
+        working-directory: bindings/typescript
+        run: |
+          set -uo pipefail
+          node examples/capture/serve.mjs > "$RUNNER_TEMP/serve.log" 2>&1 &
+          '${{ steps.chrome.outputs.chrome-path }}' --headless=new --no-sandbox --disable-gpu \
+            --disable-dev-shm-usage --no-first-run --no-default-browser-check \
+            --remote-debugging-port=9333 --user-data-dir="$RUNNER_TEMP/chrome" about:blank \
+            > "$RUNNER_TEMP/chrome.log" 2>&1 &
+          for i in $(seq 1 60); do
+            curl -fsS -o /dev/null http://localhost:8129/ && curl -fsS -o /dev/null http://127.0.0.1:9333/json/version && ready=1 && break
+            sleep 1
+          done
+          if [ "${ready:-0}" != "1" ]; then
+            echo "::error::the example's server or Chrome never came up"
+            cat "$RUNNER_TEMP/serve.log" "$RUNNER_TEMP/chrome.log" || true
+            exit 1
+          fi
+          node examples/capture/verify.mjs 9333 || { cat "$RUNNER_TEMP/serve.log"; exit 1; }

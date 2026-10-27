@@ -1,2 +1,4 @@
 node_modules/
 dist/
+# Served from dist/ and target/ by examples/capture/serve.mjs, never copied in.
+examples/capture/vendor/logandstream/

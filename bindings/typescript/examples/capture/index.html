@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f4f6f8" />
+    <title>Shimmer Capture (Rust)</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23fe5000'/%3E%3Cpath d='M2 10.5 L5 10.5 L6.5 5.5 L8 12 L9.5 8 L11 10.5 L14 10.5' fill='none' stroke='white' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"
+    />
+    <!-- Before the first paint, so the page does not flash the wrong theme
+         (common/theme.js THEME_BOOTSTRAP_SNIPPET). -->
+    <script>
+      (function () {
+        var theme = "light";
+        try {
+          var saved = localStorage.getItem("uiTheme");
+          if (saved === "dark" || saved === "light") theme = saved;
+          else if (window.matchMedia("(prefers-color-scheme: dark)").matches) theme = "dark";
+        } catch (e) {}
+        document.documentElement.dataset.theme = theme;
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.content = theme === "dark" ? "#0d1117" : "#f4f6f8";
+      })();
+    </script>
+    <link rel="stylesheet" href="./common/theme.css" />
+    <!-- Defines the global `Chart`, which common/plot.js reads. -->
+    <script src="./common/vendor/chart.umd.min.js"></script>
+    <style>
+      .page-head {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+        flex-wrap: wrap;
+        margin: 4px 0 14px;
+      }
+      .page-head .spacer {
+        flex: 1 1 auto;
+      }
+      .subtitle {
+        color: var(--muted);
+        max-width: 70ch;
+      }
+      .two-up {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+        gap: 12px;
+      }
+      .flags {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 12px;
+      }
+      .flags .on {
+        font-weight: 600;
+      }
+      .flags .off {
+        color: var(--faint);
+      }
+      #log {
+        max-height: 320px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <header class="page-head">
+        <div>
+          <h1>Shimmer Capture (Rust)</h1>
+          <div class="subtitle">
+            Connect, stream, plot and record a Shimmer3R or Shimmer3 over Web
+            Bluetooth, through the shimmer-logandstream library alone: the
+            LogAndStream protocol in Rust, built as WebAssembly. Chrome or Edge.
+          </div>
+        </div>
+        <span class="spacer"></span>
+        <span class="pill" id="libPill">library …</span>
+        <button id="themeBtn" type="button"></button>
+      </header>
+
+      <div class="banner" id="banner"></div>
+
+      <div class="two-up">
+        <div class="card">
+          <div class="card-title">Sensor link</div>
+          <div class="row">
+            <button id="btnBle" class="primary" type="button" disabled>Connect BLE</button>
+            <button id="btnMock" type="button" hidden disabled>Connect (recorded)</button>
+            <button id="btnDisconnect" class="secondary" type="button" disabled>Disconnect</button>
+            <span class="pill" id="statePill">disconnected</span>
+          </div>
+          <div class="field-hint" id="linkHint">
+            The browser's chooser lists the Shimmers near this host. A Shimmer that
+            is connected elsewhere does not advertise, so it is not listed.
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Sensor</div>
+          <div class="kv">
+            <div class="muted">Device</div>
+            <div id="idName" class="mono">–</div>
+            <div class="muted">Hardware</div>
+            <div id="idHw">–</div>
+            <div class="muted">Firmware</div>
+            <div id="idFw">–</div>
+            <div class="muted">Sampling rate</div>
+            <div id="idRate">–</div>
+            <div class="muted">Battery</div>
+            <div id="idBatt">–</div>
+            <div class="muted">Status</div>
+            <div id="idStatus" class="flags">–</div>
+          </div>
+          <div class="row" style="margin-top: 8px">
+            <button id="btnBattery" type="button" data-requires="connected">Read battery</button>
+            <button id="btnStatus" type="button" data-requires="connected">Read status</button>
+          </div>
+        </div>
+      </div>
+
+      <nav class="tabs">
+        <button data-tab="tabStream" class="active" type="button">Stream &amp; record</button>
+        <button data-tab="tabConfig" type="button">Configure</button>
+        <button data-tab="tabTest" type="button">Test</button>
+      </nav>
+
+      <section class="tab active" id="tabStream">
+        <div class="card">
+          <div class="card-title">Stream</div>
+          <div class="row">
+            <button id="btnStreamStart" class="primary" type="button" data-requires="idle">
+              Start stream
+            </button>
+            <button id="btnStreamStop" type="button" data-requires="streaming">Stop stream</button>
+            <label
+              >Window
+              <select id="selWindow">
+                <option value="5">5 s</option>
+                <option value="10" selected>10 s</option>
+                <option value="30">30 s</option>
+              </select></label
+            >
+            <label
+              >Values
+              <select id="selKind">
+                <option value="cal" selected>Calibrated</option>
+                <option value="raw">Raw</option>
+              </select></label
+            >
+            <button id="btnClearPlots" type="button">Clear plots</button>
+          </div>
+          <div id="stats" class="stats"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Record to CSV</div>
+          <div class="row">
+            <button id="btnRecStart" class="primary" type="button" data-requires="streaming">
+              Start recording
+            </button>
+            <button id="btnRecStop" type="button" data-requires="recording">
+              Stop and save
+            </button>
+            <span class="pill" id="recPill">not recording</span>
+          </div>
+          <div class="field-hint">
+            Every channel the library decodes, calibrated and raw, under the Java
+            driver's names and units: a row of names, a row of formats (CAL or RAW)
+            and a row of units, then a row per sample. Held in memory until saved,
+            and saved anyway if the link drops.
+          </div>
+        </div>
+
+        <div id="plots"></div>
+      </section>
+
+      <section class="tab" id="tabConfig">
+        <div class="card">
+          <div class="card-title">Sampling rate</div>
+          <div class="row">
+            <select id="selRate">
+              <option>51.2</option>
+              <option>102.4</option>
+              <option>128</option>
+              <option>204.8</option>
+              <option>256</option>
+              <option>512</option>
+              <option>1024</option>
+            </select>
+            <span>Hz</span>
+            <button id="btnRate" type="button" data-requires="idle">Write</button>
+            <span class="pill" id="ratePill">–</span>
+          </div>
+          <div class="field-hint">
+            Written as the Java driver writes it: the rate is corrected to one the
+            device's clock divides to, and each sensor's own rate is re-derived so
+            that every enabled sensor keeps up. The device refuses while it is
+            logging to its SD card. Sensors and ranges are not configurable here
+            yet: the library does not write them (DEV-1256).
+          </div>
+        </div>
+      </section>
+
+      <section class="tab" id="tabTest">
+        <div class="card">
+          <div class="card-title">Data-rate test</div>
+          <div class="row">
+            <button id="btnRateTest" type="button" data-requires="idle">Run for 5 s</button>
+            <span class="pill" id="rateTestPill">not measured</span>
+          </div>
+          <div class="field-hint">
+            The firmware's own throughput test: the device sends test packets as
+            fast as the link carries them, and the library counts what arrives,
+            missing packets and dropped bytes included.
+          </div>
+        </div>
+      </section>
+
+      <div class="card">
+        <div class="card-title">Event log</div>
+        <div class="log-toolbar row">
+          <input type="search" id="logFilter" placeholder="Filter lines…" autocomplete="off" />
+          <select id="logSeverity" aria-label="Log severity filter">
+            <option value="all">All</option>
+            <option value="err">Errors</option>
+            <option value="warnup">Warnings+</option>
+          </select>
+          <button id="btnLogClear" type="button">Clear</button>
+          <button id="btnLogCopy" type="button">Copy</button>
+          <button id="btnLogDownload" type="button">Download</button>
+          <span class="log-count" id="logCount"></span>
+        </div>
+        <div class="log" id="log"></div>
+      </div>
+    </div>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

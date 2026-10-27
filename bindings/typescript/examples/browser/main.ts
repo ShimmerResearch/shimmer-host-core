@@ -1,7 +1,7 @@
 /** The page in index.html: picks a Shimmer with the browser's chooser, streams, shows the values. */
 
-import { Format, LogAndStream, type LogAndStreamProtocol } from "../../src/index.ts";
-import { REQUEST_OPTIONS, StreamSummary, runSession } from "../shimmer-ble.ts";
+import { Format, LogAndStream, requestShimmer, type BleDevice, type LogAndStreamProtocol } from "../../src/index.ts";
+import { StreamSummary, runSession } from "../shimmer-ble.ts";
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const logEl = $<HTMLPreElement>("log");
@@ -55,11 +55,9 @@ connectButton.addEventListener("click", async () => {
   const rateTest = $<HTMLInputElement>("rate-test").checked;
   // ?name=Shimmer3R-2F31 offers only the devices whose names start so.
   const name = new URLSearchParams(location.search).get("name");
-  let device: BluetoothDevice;
+  let device: BleDevice;
   try {
-    device = await navigator.bluetooth.requestDevice(
-      name ? { ...REQUEST_OPTIONS, filters: [{ namePrefix: name }] } : REQUEST_OPTIONS,
-    );
+    device = await requestShimmer(name ?? undefined);
   } catch (e) {
     log(`No device chosen: ${e instanceof Error ? e.message : String(e)}`);
     return;

@@ -44,7 +44,7 @@ is the reference: the core's tests require its results to the last bit (DEV-1134
 | `conformance/` | The traces, their format, and the WebAssembly interpreter |
 | `bindings/java/` | The Java binding (JNA), Java 8 bytecode, with the native libraries in its jar |
 | `bindings/python/` | The Python binding (ctypes), Python 3.9 on, a wheel per platform; a bleak example, and LogAndStream Capture (BLE and Bluetooth Classic) |
-| `bindings/typescript/` | The TypeScript binding, over the core built as WebAssembly, for browsers and Node; a Web Bluetooth example (`examples/browser/`) |
+| `bindings/typescript/` | The TypeScript binding, over the core built as WebAssembly, for browsers and Node; a host over Web Bluetooth (`ShimmerSession`), and Shimmer Capture on it alone (`examples/capture/`) |
 | `bindings/android/` | The Java binding as an Android library (AAR), Android 7.0 on, with the library for each ABI; LogAndStream Capture, an example app (`capture/`) |
 | `tools/ble-device-test/` | The core over BLE on Windows, with the Java driver's transport (development tool) |
 | `hil/` | Hardware-in-the-loop tests: the Python binding on real Shimmer3 and Shimmer3R units over BLE and Bluetooth Classic, with a report per run (DEV-1259; see `hil/README.md`) |
