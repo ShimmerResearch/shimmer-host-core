@@ -463,7 +463,8 @@ await item("web.data_rate", ["web.connect"], async () => {
 });
 
 await item("web.reconnect", ["web.connect"], async () => {
-  await disconnect();
+  // A link an earlier item lost has already left the page disconnected.
+  if ((await page()).state !== "DISCONNECTED") await disconnect();
   await sleep(REST_MS);
   const c = await connectBle();
   return {
