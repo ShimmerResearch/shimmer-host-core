@@ -4505,19 +4505,28 @@
        * client's own state (its calibration among it) was reset when it let
        * the link go. The core has only just closed the link, so it is
        * reopened once it has settled, as the core opened it.
+       *
+       * While it retries, the client's disconnect callback is held aside: an
+       * attempt that comes up and drops again fires it, and the page would take
+       * that for a lost sensor and tear the session down under the retries.
        */
       async function takeLinkBack() {
         log.log("core: giving the link back to the SDK");
+        const sdkClient = client;
+        const onDrop = sdkClient.onDisconnect;
+        sdkClient.onDisconnect = null;
         try {
           await coreStreaming.openSettledLink(
-            () => client.connect(),
-            () => client.disconnect(),
+            () => sdkClient.connect(),
+            () => sdkClient.disconnect(),
             log,
             "giving the link back to the SDK",
           );
+          sdkClient.onDisconnect = onDrop;
           await afterConnect(currentSession);
           log.log("core: the SDK has the link again");
         } catch (err) {
+          sdkClient.onDisconnect = onDrop;
           log.error(
             `core: the SDK could not take the link back (${err?.message ?? err}); disconnecting`,
           );

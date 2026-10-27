@@ -39,8 +39,9 @@ const STOP_TIMEOUT_MS = 5000;
    link is down, Windows can hold a closed link for a few seconds, and a Shimmer
    takes one link at a time (the HILs rest 8-10 s between sessions). A link
    opened too soon comes up and drops again, or fails its service discovery
-   with "GATT Server is disconnected". */
-const SETTLE_MS = 2000;
+   with "GATT Server is disconnected". In Chrome on Windows a Shimmer3R took
+   about 7 s after the disconnect to accept the next link (2 s failed). */
+const SETTLE_MS = 5000;
 const RETRY_MS = 3000;
 const OPEN_ATTEMPTS = 4;
 
@@ -54,10 +55,13 @@ let loading = null;
  *
  * @param {() => Promise<void>} open
  * @param {() => Promise<void>} close undoes a half-open attempt
- * @param {{warn: Function}} log
+ * @param {{log: Function, warn: Function}} log
  * @param {string} what for the log, e.g. "opening the link for the core"
  */
 export async function openSettledLink(open, close, log, what) {
+  log.log(
+    `core: ${what} once the closed link has settled (${SETTLE_MS / 1000} s)`,
+  );
   await sleep(SETTLE_MS);
   for (let attempt = 1; ; attempt++) {
     try {
