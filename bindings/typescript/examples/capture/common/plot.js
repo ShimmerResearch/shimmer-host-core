@@ -1,14 +1,11 @@
 /**
- * Live stream plotting for the webBLEDemos pages: one Chart.js line panel per
+ * Live stream plotting for Shimmer Capture (Rust): one Chart.js line panel per
  * sensor group, fed from ring buffers, redrawn on an animation frame at a
  * self-limiting frame rate.
  *
- * Extracted and generalised from:
- *   - video-ppg/index.html — the Chart.js configuration that survives a live
- *     stream (`parsing:false`, `normalized:true`, `animation:false`, linear x,
- *     min-max decimation) at L462-486 and L527-537, and its ~30 fps rAF gate;
- *   - verisense-device-console/console.js — `SHIMMER_TRACE_PALETTE`
- *     (L1383-1394) and `padRange` (L4454).
+ * Panels group the library's channels by name. The names are the Java
+ * driver's (`Accel_LN_X`, `Gyro_X`, `GSR_Skin_Conductance`), each calibrated
+ * (`kind: "cal"`) and raw (`kind: "raw"`).
  *
  * Chart.js is NOT imported. It is read off the global `Chart`, which the page
  * loads first:
@@ -29,8 +26,6 @@ import { onThemeChange } from "./theme.js";
  * indices 0-2). A panel assigns these to its traces in order; any trace beyond
  * the list gets a random (but readable) colour. No sensor group has more than
  * six traces, so the random path is a safety net.
- *
- * Copied verbatim from console.js L1383-1394.
  */
 export const SHIMMER_TRACE_PALETTE = Object.freeze([
   "#F15D22", // Shimmer orange  (241, 93, 34)
@@ -47,32 +42,29 @@ export const SHIMMER_TRACE_PALETTE = Object.freeze([
 export const PLOT_GROUPS = Object.freeze([
   { id: "LN_ACCEL", label: "Low-noise accelerometer" },
   { id: "WR_ACCEL", label: "Wide-range accelerometer" },
-  { id: "HG_ACCEL", label: "High-g accelerometer" },
   { id: "GYRO", label: "Gyroscope" },
   { id: "MAG", label: "Magnetometer" },
-  { id: "ALT_MAG", label: "Alternate magnetometer" },
   { id: "EXG", label: "ExG" },
   { id: "GSR", label: "GSR" },
   { id: "PPG", label: "PPG" },
-  /* Battery, pressure, temperature, the ADC lines and the bridge amplifier
-     used to share OTHER's single y axis. That was tolerable while they were all
-     raw ADC counts; calibrated they are millivolts, kilopascals and degrees
-     Celsius, and one axis cannot show three units. The ADC lines keep a panel
-     between them because they really are the same scale: 0-3000 mV. */
+  /* A panel each, because one axis cannot show three units: millivolts,
+     kilopascals and degrees Celsius. The ADC lines share a panel because they
+     really are the same scale: 0-3000 mV. */
   { id: "BATTERY", label: "Battery" },
   { id: "PRESSURE", label: "Pressure" },
   { id: "TEMPERATURE", label: "Temperature" },
   { id: "ADC", label: "ADC (expansion connector)" },
-  { id: "BRIDGE_AMP", label: "Bridge amplifier" },
   { id: "OTHER", label: "Other channels" },
 ]);
 
 /**
- * Fields that are never a trace. TIMESTAMP is the x axis — `push()` takes the
- * time as its own argument, so plotting it would draw a straight ramp across
- * whichever panel it landed in.
+ * Channels that are never a trace. The times are the x axis — `push()` takes
+ * the time as its own argument, so plotting one would draw a straight ramp
+ * across whichever panel it landed in. The rest are the host's own counters
+ * and the battery's estimate, which are not signals.
  */
-const NOT_A_TRACE = new Set(["TIMESTAMP", "Timestamp_Unix"]);
+const NOT_A_TRACE =
+  /^(Timestamp|System_Timestamp|System_Timestamp_Plot|System_Timestamp_Plot_Zeroed|Packet_Reception_Rate_\w+|Event_Marker|Batt_Percentage|Clock .*)$/;
 
 /**
  * Recorded but not plotted.
@@ -82,9 +74,9 @@ const NOT_A_TRACE = new Set(["TIMESTAMP", "Timestamp_Unix"]);
  * the second is a flat line at the bottom. Both go in the CSV, where an
  * analysis can use them.
  */
-const CSV_ONLY = new Set(["GSR_RESISTANCE", "GSR_RANGE"]);
+const CSV_ONLY = new Set(["GSR_Skin_Resistance", "GSR_Range"]);
 
-/** The SDK's name for "this value has no unit". Never an axis label. */
+/** The library's unit (the Java driver's) for "this value has no unit". Never an axis label. */
 const NO_UNITS = "no_units";
 
 /**
@@ -118,43 +110,31 @@ const MIN_FPS = 5;
 const ASSUMED_RATE_HZ = 128;
 
 /**
- * Which panel a signal belongs in.
+ * Which panel a channel belongs in.
  *
- * @param {string} name e.g. `"LN_ACCEL_X"`, `"Exg1_CH2_24Bit"`
+ * @param {string} name the library's name, e.g. `"Accel_LN_X"`, `"ExG1_CH2_24BIT"`
  * @returns {string} one of the `PLOT_GROUPS` ids
  */
 export function groupForField(name) {
   const n = String(name ?? "");
-  if (n.startsWith("LN_ACCEL")) return "LN_ACCEL";
-  if (n.startsWith("WR_ACCEL")) return "WR_ACCEL";
-  if (n.startsWith("HG_ACCEL")) return "HG_ACCEL";
-  if (n.startsWith("GYRO")) return "GYRO";
-  /* Before MAG, and before the generic prefix tests: the second magnetometer
-     is `ALT_MAG_*`, which `startsWith("MAG")` does not catch and `OTHER` was
-     silently collecting. Its own panel rather than MAG's, because the two
-     parts have different ranges and a Shimmer3R streams both. */
-  if (n.startsWith("ALT_MAG")) return "ALT_MAG";
-  if (n.startsWith("MAG")) return "MAG";
-  if (n === "BATTERY") return "BATTERY";
-  if (n === "PRESSURE") return "PRESSURE";
-  if (n === "TEMPERATURE") return "TEMPERATURE";
-  if (/^(EXT|INT)_(EXP_)?ADC/.test(n)) return "ADC";
-  if (n.startsWith("BRIDGE_AMP")) return "BRIDGE_AMP";
-  // The ExG status byte is a register readback, not a signal, so it is not an
-  // ExG trace — it falls through to OTHER with the rest of the odds and ends.
-  if (
-    (n.startsWith("Exg1_") || n.startsWith("Exg2_")) &&
-    !n.endsWith("_Status")
-  )
-    return "EXG";
-  if (n.startsWith("GSR")) return "GSR";
-  if (n.startsWith("PPG")) return "PPG";
+  if (n.startsWith("Accel_LN_")) return "LN_ACCEL";
+  if (n.startsWith("Accel_WR_")) return "WR_ACCEL";
+  if (n.startsWith("Gyro_")) return "GYRO";
+  if (n.startsWith("Mag_")) return "MAG";
+  if (n === "Battery") return "BATTERY";
+  if (n.startsWith("Pressure_")) return "PRESSURE";
+  if (n.startsWith("Temperature_") || n === "Skin_Temperature") return "TEMPERATURE";
+  if (/^(Int|Ext)_Exp_A\d+$/.test(n)) return "ADC";
+  // The ExG status bytes are register readbacks, not signals, so they fall
+  // through to OTHER with the rest of the odds and ends.
+  if (/^(ExG[12]_CH|Test_CHIP[12]_CH|ECG_|EMG_)/.test(n) && !/_Status\d$/.test(n)) return "EXG";
+  if (n.startsWith("GSR_")) return "GSR";
+  if (/^PPG\d?_A\d+$/.test(n)) return "PPG";
   return "OTHER";
 }
 
 /**
  * Widen a min/max pair by `factor` so a trace never rides the frame edge.
- * Source: console.js L4454.
  *
  * @param {number} minY
  * @param {number} maxY
@@ -472,12 +452,12 @@ export function createStreamPlot(host, opts = {}) {
   }
 
   /**
-   * Declare the signals to plot. Call once per stream, typically from the
-   * first frame: `plot.setSchema(oc.fields, rateHz)`.
+   * Declare the signals to plot. Call once per stream, before its first
+   * sample: `plot.setSchema(fields, rateHz)`.
    *
-   * `fields` may be field objects (`{name, unit, kind}` — an ObjectCluster's
-   * `fields` array) or plain names. Duplicated names with different kinds
-   * collapse into one trace whose kind `setKind()` selects.
+   * `fields` may be field objects (`{name, unit, kind}`, one per channel) or
+   * plain names. Duplicated names with different kinds collapse into one trace
+   * whose kind `setKind()` selects.
    *
    * @param {unknown[]} fields
    * @param {number} [nextRateHz] expected sample rate, used to size the rings
@@ -499,7 +479,7 @@ export function createStreamPlot(host, opts = {}) {
     const byName = new Map();
     for (const f of fields ?? []) {
       const name = typeof f === "string" ? f : f?.name;
-      if (!name || NOT_A_TRACE.has(name) || CSV_ONLY.has(name)) continue;
+      if (!name || NOT_A_TRACE.test(name) || CSV_ONLY.has(name)) continue;
       const kind = typeof f === "string" ? null : (f?.kind ?? null);
       const entry = byName.get(name) ?? { units: new Map(), kinds: new Set() };
       /* Per KIND, because they differ: a raw field is counts and a calibrated
@@ -575,8 +555,7 @@ export function createStreamPlot(host, opts = {}) {
   function push(oc, tSec, opts) {
     if (destroyed || !series.length) return;
     /* Whether these x values are unix seconds is a property of the stream, not
-       of one sample, and only the caller knows it — it depends on whether the
-       client's timeline found an anchor. */
+       of one sample, and only the caller knows it. */
     if (opts && typeof opts.unix === "boolean" && opts.unix !== xIsUnix) {
       xIsUnix = opts.unix;
       applyXAxisTitle();
@@ -753,8 +732,8 @@ export function createStreamPlot(host, opts = {}) {
    * Choose what the x axis reads.
    *
    * @param {"clock"|"elapsed"} mode `clock` = local time of day, which needs
-   *   the frames to carry wall-clock time (the client's stream timeline has to
-   *   have found an anchor); `elapsed` = seconds since this stream's first
+   *   the frames to carry wall-clock time; `elapsed` = seconds since this
+   *   stream's first
    *   sample, which always works.
    * @returns {string} the mode actually applied
    */

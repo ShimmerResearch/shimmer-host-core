@@ -34,6 +34,29 @@ f.finish();   // a file this library does not read throws SdDataFileError
 f.close();
 ```
 
+## A host over Web Bluetooth
+
+The package carries a host too, so that a page handles samples and states rather than bytes and
+timers. `openBleLink` opens a Shimmer3R's or a Shimmer3's serial service, found by its UUID
+rather than its name. It tries again when an attempt fails, as one does while the previous link
+is still closing. `ShimmerSession` drives the protocol over the link, each step a promise:
+
+```ts
+const link = await openBleLink(await requestShimmer());   // from a click: the browser's chooser
+const session = new ShimmerSession(lib, link, { onSample: (values) => show(values) });
+await session.start();                 // the handshake: READY
+await session.startStreaming();
+await session.stopStreaming();
+await session.setSamplingRate(102.4);  // and dataRateTest(ms), readBattery(), readStatus()
+await session.close();
+```
+
+A session takes any `Link` (a name, `write`, `onBytes`, `onClosed` and `close`), so it runs over
+Web Serial or a Node bridge as well. A link that drops, or a protocol that fails, ends the
+session: whatever was awaited rejects, and `onEnded` hears why. `TraceSensor` is a `Link` that
+answers from conformance traces, a real device's side of a recorded session, for a page or a
+test with no hardware (`test/session.test.ts`).
+
 ## Build and test
 
 From the repository's root, the module; then here:
@@ -55,12 +78,9 @@ reproduce it exactly, as every binding does.
 
 ## The example: streaming over Web Bluetooth
 
-`examples/shimmer-ble.ts` is a whole host for a Shimmer3 or Shimmer3R over Web Bluetooth, in
-under three hundred lines. It is driven by the link rather than a loop: each notification goes to
-`receive()` as it arrives, each call's writes go out one at a time in order, and `tick()` runs when
-the next deadline is due. It finds the device's serial service by its UUID, not by its name.
-`examples/browser/` is a page around it: connect with the browser's chooser, stream for a time
-or run the data-rate test, see the calibrated values, and save the samples as CSV.
+`examples/shimmer-ble.ts` runs one session on the host above: connect, stream for a time or run
+the data-rate test, and stop. `examples/browser/` is a page around it: connect with the browser's
+chooser, see the calibrated values, and save the samples as CSV.
 
 ```
 npm run example:browser       # then open http://localhost:8080/browser/ in Chrome or Edge
@@ -68,17 +88,19 @@ npm run example:browser       # then open http://localhost:8080/browser/ in Chro
 
 `?name=Shimmer3R-2F31` on the page's address offers only the devices whose names start so.
 
-On hardware: the example's host has streamed a Shimmer3R (LogAndStream v1.01.022, 256 Hz) over
-BLE for 10 s with no samples missing, and run its data-rate test at 76.6 KiB/s. That ran in Node,
+On hardware: the host `ShimmerSession` replaced, the same protocol calls written out by hand in
+this example, streamed a Shimmer3R (LogAndStream v1.01.022, 256 Hz) over BLE for 10 s with no
+samples missing, and ran its data-rate test at 76.6 KiB/s. That ran in Node,
 over bleak, because Node has no Web Bluetooth of its own: the `webbluetooth` package's 7.x
 releases are missing a file, and 6.6.0 on Windows reports no names and cannot write to the
-Shimmer3R. It has not yet run from a browser on hardware, nor with a Shimmer3.
+Shimmer3R. `ShimmerSession` itself has so far run against the recorded sensor only, and nothing
+here has run with a Shimmer3.
 
-## Shimmer Capture, through the core
+## Shimmer Capture (Rust)
 
-`examples/capture/` is a copy of the public Shimmer Capture page with its stream moved onto
-this binding: Start stream hands the link to the core, and the SDK takes it back after. It is
-for testing the library behind a full UI before the public page changes. See its README.
+`examples/capture/` is a Shimmer Capture page on this binding alone, through `ShimmerSession`:
+connect over BLE, see the sensor, stream, plot, record to CSV, write the sampling rate and run
+the data-rate test. `?mock=1` adds the recorded sensor. See its README.
 
 ```
 npm run example:capture       # then open http://localhost:8129/

@@ -1,0 +1,209 @@
+/**
+ * A Shimmer that answers from conformance traces (conformance/traces): for trying a host, a page
+ * or a test with no hardware on the desk.
+ *
+ * A trace records a real device's side of a session: after each write the protocol made, the
+ * bytes the device sent back, with their times. TraceSensor is a `Link` that does the same: when
+ * the host writes, it finds that write in the traces and sends back what the device sent after
+ * it, at the pace it was sent. A write it has no record of goes unanswered, as a real device
+ * would leave a command it did not understand.
+ *
+ *     const sensor = new TraceSensor([await (await fetch("traces/shimmer3r_session.trace")).text()]);
+ *     const session = new ShimmerSession(lib, sensor);
+ *     await session.start();
+ *
+ * It is not a simulation. It answers what was recorded: the shimmer3r_session trace gives the
+ * whole handshake, then about 12 s of stream after a start, from a real Shimmer3R (GSR+, LogAndStream
+ * v1.01.016, 51.2 Hz). Pass more traces for more answers. A STOP it has no record of is answered
+ * with the ACK a Shimmer3R sends under the 1-byte link CRC the recorded handshake asks for.
+ */
+
+import type { Link } from "./ble.ts";
+
+interface Reply {
+  readonly bytes: Uint8Array<ArrayBuffer>;
+  /** After the write, on the trace's clock. */
+  readonly afterMs: number;
+}
+
+interface Exchange {
+  readonly write: string;
+  readonly replies: Reply[];
+}
+
+const unhex = (text: string): Uint8Array<ArrayBuffer> => {
+  const out = new Uint8Array(text.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(text.slice(2 * i, 2 * i + 2), 16);
+  return out;
+};
+const hex = (bytes: Uint8Array): string => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+
+const START_STREAMING = 0x07;
+const STOP_STREAMING = 0x20;
+const ACK = 0xff;
+const DATA_PACKET = 0x00;
+/** ACK, then the low byte of its CRC-16: the Shimmer3R's reply to a STOP under a 1-byte link CRC. */
+const STOP_REPLY = "fff4";
+
+/** Every write in a trace, with what the device sent after it until the next write. */
+function exchangesOf(trace: string): Exchange[] {
+  const exchanges: Exchange[] = [];
+  let current: { write: string; replies: Reply[]; atMs: number } | null = null;
+  let callMs = 0;
+  for (const line of trace.split("\n")) {
+    const fields = line.split("\t");
+    if (fields[0] === "call") {
+      callMs = Number(fields[2]);
+      if (fields[1] === "receive" && current && fields[4]) {
+        current.replies.push({ bytes: unhex(fields[4]), afterMs: callMs - current.atMs });
+      }
+    } else if (fields[0] === "write" && fields[1]) {
+      current = { write: fields[1], replies: [], atMs: callMs };
+      exchanges.push(current);
+    }
+  }
+  return exchanges;
+}
+
+/**
+ * The length on the wire of the data packets that follow a start: the period at which they begin
+ * with DATA_PACKET. The recording's chunks are the link's, and do not line up with packets.
+ */
+function packetLength(replies: Reply[]): number | null {
+  const lead = replies[0]?.bytes[0] === ACK ? 1 : 0;
+  const data = new Uint8Array(replies.slice(lead).reduce((n, r) => n + r.bytes.length, 0));
+  let at = 0;
+  for (const r of replies.slice(lead)) {
+    data.set(r.bytes, at);
+    at += r.bytes.length;
+  }
+  for (let length = 4; length <= 256; length++) {
+    const packets = Math.floor(data.length / length);
+    if (packets < 20) break;
+    let aligned = true;
+    for (let k = 0; k < Math.min(packets, 200) && aligned; k++) aligned = data[k * length] === DATA_PACKET;
+    if (aligned) return length;
+  }
+  return null;
+}
+
+/** A start's stream, while its replies are being sent. */
+interface Stream {
+  readonly replies: Reply[];
+  /** The leading ACK, which is not stream data. */
+  readonly lead: number;
+  readonly packetBytes: number | null;
+  /** The next reply not yet sent. */
+  next: number;
+  /** Stream bytes sent so far. */
+  sent: number;
+}
+
+export interface TraceSensorOptions {
+  /** The device's name, for showing. */
+  name?: string;
+  /** The least time before a reply, so that none arrives inside the write that asked for it. */
+  minReplyMs?: number;
+}
+
+export class TraceSensor implements Link {
+  readonly name: string;
+  onBytes: ((bytes: Uint8Array) => void) | null = null;
+  onClosed: ((reason: string) => void) | null = null;
+  /** Every write the host made, in order. */
+  readonly writes: Uint8Array[] = [];
+
+  private readonly byWrite = new Map<string, Exchange>();
+  private readonly byOpcode = new Map<number, Exchange>();
+  private readonly minReplyMs: number;
+  private timers = new Set<ReturnType<typeof setTimeout>>();
+  private stream: Stream | null = null;
+  private closed = false;
+
+  /** @param traces the text of each trace, the first taking precedence where two record a write */
+  constructor(traces: string[], options: TraceSensorOptions = {}) {
+    this.name = options.name ?? "Shimmer3R (recorded)";
+    this.minReplyMs = options.minReplyMs ?? 2;
+    for (const trace of traces) {
+      for (const e of exchangesOf(trace)) {
+        if (!this.byWrite.has(e.write)) this.byWrite.set(e.write, e);
+        const opcode = parseInt(e.write.slice(0, 2), 16);
+        if (!this.byOpcode.has(opcode)) this.byOpcode.set(opcode, e);
+      }
+    }
+    if (!this.byOpcode.has(STOP_STREAMING)) {
+      const stop = { write: STOP_STREAMING.toString(16), replies: [{ bytes: unhex(STOP_REPLY), afterMs: 10 }] };
+      this.byOpcode.set(STOP_STREAMING, stop);
+    }
+  }
+
+  async write(bytes: Uint8Array<ArrayBuffer>): Promise<void> {
+    if (this.closed) throw new Error("the link is closed");
+    this.writes.push(bytes.slice());
+    // A write with the time in it (SET_RWC) never matches a recording exactly: then its opcode does.
+    const exchange = this.byWrite.get(hex(bytes)) ?? this.byOpcode.get(bytes[0]!);
+    // A STOP ends the stream being sent, after the packet in flight, as the firmware does: a
+    // packet cut short would swallow the STOP's ACK.
+    const tail = bytes[0] === STOP_STREAMING ? this.endStream() : null;
+    if (tail) this.send(tail, 0);
+    if (!exchange) return;
+    let stream: Stream | null = null;
+    if (bytes[0] === START_STREAMING) {
+      const lead = exchange.replies[0]?.bytes[0] === ACK ? 1 : 0;
+      stream = { replies: exchange.replies, lead, packetBytes: packetLength(exchange.replies), next: 0, sent: 0 };
+      this.stream = stream;
+    }
+    exchange.replies.forEach((reply, i) => {
+      this.send(reply.bytes, reply.afterMs + (tail ? 1 : 0), () => {
+        if (stream && this.stream === stream) {
+          stream.next = i + 1;
+          if (i >= stream.lead) stream.sent += reply.bytes.length;
+        }
+      });
+    });
+  }
+
+  private send(bytes: Uint8Array, afterMs: number, then?: () => void): void {
+    const timer = setTimeout(() => {
+      this.timers.delete(timer);
+      if (this.closed) return;
+      then?.();
+      this.onBytes?.(bytes.slice());
+    }, Math.max(this.minReplyMs, afterMs));
+    this.timers.add(timer);
+  }
+
+  /** Stops the stream being sent; returns what is left of the packet in flight. */
+  private endStream(): Uint8Array | null {
+    const s = this.stream;
+    this.stream = null;
+    this.cancelReplies();
+    if (!s?.packetBytes) return null;
+    let remaining = (s.packetBytes - (s.sent % s.packetBytes)) % s.packetBytes;
+    const tail: number[] = [];
+    for (let i = s.next; i < s.replies.length && remaining > 0; i++) {
+      const b = s.replies[i]!.bytes.subarray(0, remaining);
+      tail.push(...b);
+      remaining -= b.length;
+    }
+    return tail.length ? new Uint8Array(tail) : null;
+  }
+
+  async close(): Promise<void> {
+    this.closed = true;
+    this.cancelReplies();
+  }
+
+  /** The link drops, as a device going out of range would. */
+  drop(reason = "the link dropped"): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.cancelReplies();
+    this.onClosed?.(reason);
+  }
+
+  private cancelReplies(): void {
+    for (const t of this.timers) clearTimeout(t);
+    this.timers.clear();
+  }
+}
