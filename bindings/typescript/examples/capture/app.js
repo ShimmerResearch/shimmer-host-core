@@ -109,6 +109,109 @@ function planStream(channels, rateHz) {
 }
 
 // ---------------------------------------------------------------------------
+// The BLE link's settings. The browser and Windows choose them, and a web page can neither read
+// nor set them. Served by this example's serve.mjs on Windows 11, the page asks the server, which
+// asks Windows on its behalf (link-helper.ps1), and shows what the link runs at.
+//
+// "Fast" is Windows' throughput-optimized setting, a 15 ms interval. Windows otherwise gives
+// Chrome 45-60 ms: about 30 KiB/s from a Shimmer3R where 15 ms gives about 115, and at 256 Hz a
+// Shimmer3 then drops samples. It is asked for once the device is ready: asked for during service
+// discovery, it stopped Chrome opening a Shimmer3's link.
+// ---------------------------------------------------------------------------
+
+/** Whether this page's server can reach the link (serve.mjs on Windows): null until asked. */
+let linkHelper = null;
+/** The link being shown: its device's name, and its latest settings. */
+let linkState = null;
+let linkPoll = 0;
+
+async function linkCall(action, params = {}) {
+  const query = new URLSearchParams(params).toString();
+  const read = action === "available" || action === "settings";
+  const res = await fetch(`./link/${action}${query ? "?" + query : ""}`, { method: read ? "GET" : "POST" });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+function showLink() {
+  const now = $("linkNow");
+  const why = $("linkWhy");
+  $("selLink").disabled = !linkHelper;
+  if (!linkHelper) {
+    now.textContent = "not shown";
+    why.textContent =
+      "The browser and Windows choose this link's settings, and a web page can neither read nor set them. " +
+      "Served by this example's serve.mjs on Windows 11, the page asks for the fast setting itself.";
+    return;
+  }
+  const st = linkState?.settings;
+  if (!linkState || !st) {
+    now.textContent = "–";
+    why.textContent = "";
+    return;
+  }
+  if (!st.ok) {
+    now.textContent = `not read: ${st.error}`;
+    return;
+  }
+  if (!st.connected) {
+    now.textContent = "not connected";
+    return;
+  }
+  const phy = st.phyTx === st.phyRx ? st.phyTx : `${st.phyTx} out, ${st.phyRx} in`;
+  now.textContent = `${st.intervalMs} ms interval, ${phy} PHY, MTU ${st.mtu ?? "?"}, timeout ${st.timeoutMs / 1000} s`;
+  why.textContent =
+    st.asked === "fast"
+      ? "Fast: this page's server holds Windows' throughput-optimized request (15 ms) for the link. Windows may take a second to change it."
+      : "Windows' choice. For Chrome it is often 45-60 ms: about 30 KiB/s from a Shimmer3R, and a Shimmer3 at 256 Hz drops samples.";
+}
+
+async function linkStart(s) {
+  if (!linkHelper) return showLink();
+  linkState = { name: s.link.name, settings: null };
+  linkState.settings = await linkCall("open", { name: linkState.name }).catch((e) => ({ ok: false, error: e.message }));
+  if (linkState.settings.ok) await linkMode($("selLink").value);
+  else log.warn(`link: its settings cannot be read: ${linkState.settings.error}`);
+  showLink();
+  clearInterval(linkPoll);
+  linkPoll = setInterval(linkRead, 2000);
+}
+
+async function linkMode(mode) {
+  const l = linkState;
+  if (!l) return;
+  const st = await linkCall("mode", { name: l.name, mode }).catch((e) => ({ ok: false, error: e.message }));
+  if (linkState !== l) return;
+  l.settings = st;
+  if (!st.ok) log.warn(`link: ${st.error}`);
+  else if (mode === "fast") log.log(`link: asked Windows for its 15 ms throughput setting (${st.requestStatus})`);
+  else log.log("link: Windows chooses the interval");
+  showLink();
+}
+
+async function linkRead() {
+  const l = linkState;
+  if (!l) return;
+  const st = await linkCall("settings", { name: l.name }).catch((e) => ({ ok: false, error: e.message }));
+  if (linkState !== l) return;
+  const before = l.settings;
+  l.settings = st;
+  if (st.ok && st.connected && (before?.intervalMs !== st.intervalMs || before?.phyTx !== st.phyTx || before?.mtu !== st.mtu)) {
+    log.log(`link: ${st.intervalMs} ms interval, ${st.phyTx} PHY, MTU ${st.mtu}`);
+  }
+  showLink();
+}
+
+/** Releases the request before the page lets the link go: a request held keeps Windows' link up. */
+async function linkStop() {
+  clearInterval(linkPoll);
+  const l = linkState;
+  linkState = null;
+  showLink();
+  if (l) await Promise.race([linkCall("close", { name: l.name }).catch(() => {}), new Promise((r) => setTimeout(r, 3000))]);
+}
+
+// ---------------------------------------------------------------------------
 // The page's state
 // ---------------------------------------------------------------------------
 
@@ -286,6 +389,8 @@ async function connect(open, how) {
     await s.start();
     showSensor();
     $("selRate").value = String(s.samplingRate);
+    if (how === "BLE") await linkStart(s);
+    else $("linkNow").textContent = "a recorded sensor: no radio link";
   } catch (e) {
     if (s === session) {
       log.error(`the handshake failed: ${e instanceof Error ? e.message : String(e)}`);
@@ -324,6 +429,7 @@ async function openRecorded() {
 async function finish() {
   const s = session;
   session = null;
+  await linkStop();
   if (recorder) saveRecording("the session ended");
   endStream();
   showSensor();
@@ -502,7 +608,20 @@ $("btnRateTest").addEventListener("click", () =>
   step("the data-rate test", async (s) => {
     $("rateTestPill").textContent = "measuring…";
     $("rateTestPill").className = "pill";
-    const r = await s.dataRateTest(DATA_RATE_TEST_MS);
+    // A Shimmer3's RN4678 drops the link in this test at 15 ms (as on Android): Windows' choice
+    // for the test, and fast again after it.
+    const relax = /^Shimmer3 /.test(s.identity ?? "") && linkState?.settings?.asked === "fast";
+    if (relax) {
+      log.log("link: Windows' choice for the data-rate test, as a Shimmer3 drops the link in it at 15 ms");
+      await linkMode("default");
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+    let r;
+    try {
+      r = await s.dataRateTest(DATA_RATE_TEST_MS);
+    } finally {
+      if (relax && session === s) await linkMode("fast");
+    }
     lastDataRate = r;
     $("rateTestPill").textContent =
       `${r.kibPerS.toFixed(1)} KiB/s, ${r.packets} packets, ${r.missingPackets} missing, ${r.droppedBytes} bytes dropped`;
@@ -511,6 +630,7 @@ $("btnRateTest").addEventListener("click", () =>
   }),
 );
 
+$("selLink").addEventListener("change", (e) => linkMode(e.target.value));
 $("selWindow").addEventListener("change", (e) => plot.setWindow(Number(e.target.value)));
 $("selKind").addEventListener("change", (e) => plot.setKind(e.target.value));
 $("btnClearPlots").addEventListener("click", () => plot.clear({ keepOrigin: true }));
@@ -552,6 +672,10 @@ globalThis.capture = {
   get dataRate() {
     return lastDataRate;
   },
+  /** The BLE link's settings as last read, or null where the page cannot read them. */
+  get link() {
+    return linkState?.settings ?? null;
+  },
 };
 
 // ---------------------------------------------------------------------------
@@ -559,6 +683,10 @@ globalThis.capture = {
 // ---------------------------------------------------------------------------
 
 if (params.get("mock") === "1") $("btnMock").hidden = false;
+linkHelper = await linkCall("available")
+  .then((a) => a.available === true)
+  .catch(() => false);
+showLink();
 if (!globalThis.navigator?.bluetooth) {
   $("banner").className = "banner warn";
   $("banner").textContent =

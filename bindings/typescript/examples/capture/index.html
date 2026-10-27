@@ -94,6 +94,20 @@
             The browser's chooser lists the Shimmers near this host. A Shimmer that
             is connected elsewhere does not advertise, so it is not listed.
           </div>
+          <div class="row" style="margin-top: 10px">
+            <label
+              >Link speed
+              <select id="selLink">
+                <option value="fast" selected>Fast: ask Windows for a 15 ms interval</option>
+                <option value="default">Windows' choice</option>
+              </select></label
+            >
+          </div>
+          <div class="kv" style="margin-top: 6px">
+            <div class="muted">Link now</div>
+            <div id="linkNow">–</div>
+          </div>
+          <div class="field-hint" id="linkWhy"></div>
         </div>
 
         <div class="card">
