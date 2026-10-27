@@ -45,7 +45,10 @@ const MOCK_TRACES = [
   "config_sampling_rate_written",
   "data_rate_test",
 ];
-const DATA_RATE_TEST_MS = 5000;
+/** The data-rate test's steady rate starts this far in, past the link's first second. */
+const STEADY_FROM_MS = 1000;
+/** The data-rate test in progress: where its steady rate starts counting. */
+let rateTest = null;
 /** Opening a BLE link soon after the last one closed can fail; see openBleLink. */
 const OPEN_ATTEMPTS = 4;
 const RETRY_MS = 3000;
@@ -76,11 +79,13 @@ let busy = false;
 let stream = null;
 /** @type {{ channels: readonly {name: string, format: number, units: string}[], rows: Float64Array[], startedMs: number, device: string } | null} */
 let recorder = null;
+/** The last data-rate test's result, for a test driving the page. */
+let lastDataRate = null;
 
 const kindOf = (c) => (c.format === Format.CALIBRATED ? "cal" : "raw");
 
 /** The plot's view of a session's channels, one field per column, and the x axis. */
-function planStream(channels) {
+function planStream(channels, rateHz) {
   const fields = channels.map((c) => ({ name: c.name, unit: c.units, kind: kindOf(c), value: NaN }));
   const find = (name) => channels.findIndex((c) => c.name === name && c.format === Format.CALIBRATED);
   // Time of day when the library gives the host's plot time, else the device's own clock.
@@ -90,6 +95,15 @@ function planStream(channels) {
     frame: { fields },
     xAt: unixAt >= 0 ? unixAt : deviceAt,
     xIsUnix: unixAt >= 0,
+    // The share of the samples due since the start that arrived, by the device's timestamps.
+    receivedAt: find("Packet_Reception_Rate_Trial"),
+    received: NaN,
+    // Where samples went missing, by the device's timestamps: a step longer than one period.
+    deviceAt,
+    periodMs: 1000 / rateHz,
+    lastDeviceMs: NaN,
+    gaps: [],
+    missing: 0,
     samples: 0,
     discarded: 0,
     startedMs: performance.now(),
@@ -183,9 +197,14 @@ function onEvent(e, s) {
       if (stream) stream.discarded++;
       log.warn(`discarded: ${e.message}`);
       break;
-    case EventType.DATA_RATE_PROGRESS:
-      $("rateTestPill").textContent = `${e.dataRate.kibPerS.toFixed(1)} KiB/s so far, ${e.dataRate.packets} packets`;
+    case EventType.DATA_RATE_PROGRESS: {
+      const d = e.dataRate;
+      if (rateTest && !rateTest.from && d.elapsedMs >= STEADY_FROM_MS) rateTest.from = { bytes: d.bytes, elapsedMs: d.elapsedMs };
+      const steady = steadyKibPerS(d);
+      $("rateTestPill").textContent =
+        `${d.kibPerS.toFixed(1)} KiB/s average so far${Number.isFinite(steady) ? `, ${steady.toFixed(1)} steady` : ""}, ${d.packets} packets`;
       break;
+    }
     case EventType.ERROR:
       log.error(`the library failed: ${e.message}`);
       break;
@@ -201,6 +220,18 @@ function onSample(values, s) {
   const st = stream;
   if (!st) return;
   st.samples++;
+  if (st.receivedAt >= 0) st.received = values[st.receivedAt];
+  if (st.deviceAt >= 0) {
+    const t = values[st.deviceAt];
+    const step = t - st.lastDeviceMs;
+    if (step > st.periodMs * 1.5) {
+      const missing = Math.round(step / st.periodMs) - 1;
+      st.missing += missing;
+      // Kept to the first 100: enough to see the pattern, bounded on a bad link.
+      if (st.gaps.length < 100) st.gaps.push({ atMs: performance.now(), afterSample: st.samples - 1, missing });
+    }
+    st.lastDeviceMs = t;
+  }
   const { fields } = st.frame;
   for (let k = 0; k < fields.length; k++) fields[k].value = values[k];
   if (st.xAt >= 0) plot.push(st.frame, values[st.xAt] / 1000, { unix: st.xIsUnix });
@@ -325,7 +356,7 @@ async function disconnect() {
 }
 
 function beginStream(s) {
-  stream = planStream(s.channels);
+  stream = planStream(s.channels, s.samplingRate);
   plot.setSchema(stream.frame.fields, s.samplingRate);
   plot.setTimeAxis(stream.xIsUnix ? "clock" : "elapsed");
   plot.setKind($("selKind").value);
@@ -360,6 +391,7 @@ function showStats() {
     ["Samples", String(st.samples), ""],
     ["Rate", fmtHz(Number.isFinite(st.rate.hz) ? Math.round(st.rate.hz * 10) / 10 : NaN), low ? "warn" : ""],
     ["Expected", fmtHz(expected), ""],
+    ["Received", Number.isFinite(st.received) ? `${st.received.toFixed(1)} %` : "–", st.received < 99 ? "warn" : ""],
     ["Streaming for", fmtDuration(now - st.startedMs), ""],
     ["Discarded", String(st.discarded), st.discarded ? "warn" : ""],
   ];
@@ -474,15 +506,31 @@ $("btnRate").addEventListener("click", () =>
   }),
 );
 
+/** KiB/s from STEADY_FROM_MS into the test to `d`; NaN before there is a second of it. */
+function steadyKibPerS(d) {
+  const from = rateTest?.from;
+  if (!from || d.elapsedMs - from.elapsedMs < 1000) return NaN;
+  return (d.bytes - from.bytes) / 1024 / ((d.elapsedMs - from.elapsedMs) / 1000);
+}
+
 $("btnRateTest").addEventListener("click", () =>
   step("the data-rate test", async (s) => {
+    const seconds = Number($("selRateTestS").value);
+    rateTest = { from: null };
     $("rateTestPill").textContent = "measuring…";
     $("rateTestPill").className = "pill";
-    const r = await s.dataRateTest(DATA_RATE_TEST_MS);
+    const r = await s.dataRateTest(seconds * 1000);
+    const steady = steadyKibPerS(r);
+    rateTest = null;
+    lastDataRate = { ...r, seconds, steadyKibPerS: Number.isFinite(steady) ? steady : null };
     $("rateTestPill").textContent =
-      `${r.kibPerS.toFixed(1)} KiB/s, ${r.packets} packets, ${r.missingPackets} missing, ${r.droppedBytes} bytes dropped`;
+      `${r.kibPerS.toFixed(1)} KiB/s average${Number.isFinite(steady) ? `, ${steady.toFixed(1)} steady` : ""}, ` +
+      `${r.packets} packets, ${r.missingPackets} missing, ${r.droppedBytes} bytes dropped`;
     $("rateTestPill").className = "pill" + (r.complete && !r.missingPackets && !r.droppedBytes ? " on" : " warn");
-    log.log(`data-rate test: ${r.message}`);
+    log.log(
+      `data-rate test, ${seconds} s: ${r.message}` +
+        `${Number.isFinite(steady) ? `; steady ${steady.toFixed(2)} KiB/s from ${STEADY_FROM_MS / 1000} s in` : ""}`,
+    );
   }),
 );
 
@@ -501,11 +549,31 @@ globalThis.capture = {
   get samples() {
     return stream?.samples ?? 0;
   },
+  /** Percent of the samples due that arrived, this stream; null when not streaming. */
+  get received() {
+    return stream && Number.isFinite(stream.received) ? stream.received : null;
+  },
+  get discarded() {
+    return stream?.discarded ?? 0;
+  },
+  /** Samples missing this stream by the device's timestamps, and where: page time (performance.now) and sample count. */
+  get missing() {
+    return stream?.missing ?? 0;
+  },
+  get gaps() {
+    return stream?.gaps ?? [];
+  },
+  get samplingRate() {
+    return session?.identity ? session.samplingRate : null;
+  },
   get recording() {
     return recorder?.rows.length ?? null;
   },
   get busy() {
     return busy;
+  },
+  get dataRate() {
+    return lastDataRate;
   },
 };
 

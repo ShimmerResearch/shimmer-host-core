@@ -206,13 +206,27 @@
         <div class="card">
           <div class="card-title">Data-rate test</div>
           <div class="row">
-            <button id="btnRateTest" type="button" data-requires="idle">Run for 5 s</button>
+            <label
+              >For
+              <select id="selRateTestS">
+                <option value="5" selected>5 s</option>
+                <option value="10">10 s</option>
+                <option value="30">30 s</option>
+              </select></label
+            >
+            <button id="btnRateTest" type="button" data-requires="idle">Run</button>
             <span class="pill" id="rateTestPill">not measured</span>
           </div>
           <div class="field-hint">
             The firmware's own throughput test: the device sends test packets as
             fast as the link carries them, and the library counts what arrives,
             missing packets and dropped bytes included.
+          </div>
+          <div class="field-hint">
+            Two rates. The <b>average</b> is the library's, from the device's start
+            ACK to the end, as every host reports it, so it compares with the HILs'
+            5 s figures. The <b>steady</b> rate leaves out the first second, while
+            the link gets going, so a longer test does not change it much.
           </div>
         </div>
       </section>

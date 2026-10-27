@@ -69,4 +69,129 @@ driver's (`Accel_LN_X`), and the CSV keeps those names with their formats and un
   node examples/capture/verify.mjs 9333
   ```
 
-- **On hardware:** not yet.
+- **On hardware:** the web HIL, below.
+
+## On hardware: the web HIL (DEV-1345)
+
+`hil.mjs` runs the page against a real unit, through Chrome's own Web Bluetooth. Web Bluetooth
+connects only once a person picks the device in Chrome's chooser, so the test answers the chooser
+over the DevTools protocol instead. `DeviceAccess.deviceRequestPrompted` lists the devices it
+found, and `DeviceAccess.selectPrompt` picks the unit named. Headless Chrome on Windows has Web
+Bluetooth and the PC's adapter, so no window opens.
+
+```
+npm run hil:capture -- --unit Shimmer3R-2F31            # from bindings/typescript
+npm run hil:capture -- --unit Shimmer3R-2F31 --seconds 20 --baseline-kibps 15
+npm run hil:capture -- --unit Shimmer3R-2F31 --headed   # a Chrome window, not headless
+```
+
+It starts the example's server and Chrome itself, and runs the items in order. It prints PASS,
+FAIL or NOT_COVERED for each and writes `hil/out/<time>-web/report.json` in the format of the
+Python HIL (`hil/README.md`). It exits non-zero if anything failed. It reads what the page shows,
+and the page's `capture` handle (`app.js`).
+
+| Item | What it does | Fails when |
+|---|---|---|
+| `web.connect` | Connect BLE, the unit picked in the chooser | The chooser does not list the unit within 30 s, or the handshake does not finish within 60 s |
+| `web.battery_status` | Read battery, then Read status | No battery reading or no status within 10 s |
+| `web.stream` | Start stream, then `--seconds` of it. Its note accounts for the bytes: what Chrome delivered, counted beneath the page's code, against the samples decoded; and where samples went missing by the device's timestamps (`capture.gaps`) | The samples arrive more than 2 % off the configured rate; under 99 % of the samples due received (the library's `Packet_Reception_Rate_Trial`, by the device's timestamps); anything discarded |
+| `web.stop` | Stop stream | Not READY within 10 s |
+| `web.data_rate` | The firmware's throughput test, 5 s. Its note gives the average (the library's, as every host reports it), the steady rate from 1 s in, and the bytes and notifications Chrome delivered | Not complete; under 90 % of `--baseline-kibps`, when given |
+| `web.reconnect` | Disconnect, an 8 s rest, then Connect BLE again | The chooser or the handshake fails |
+| `web.page_errors` | Only when the page threw | Any uncaught exception |
+
+A later item whose precondition failed is NOT_COVERED rather than failed.
+
+**The bench.** The unit and the PC's one Bluetooth adapter are shared with the other HILs, so
+claim them first. The page has no SD card controls, and the test writes no configuration: the
+unit is left as it was found.
+
+**Results**, Chrome 156 headless on Windows 11, 2026-10-27.
+
+**Shimmer3R-2F31** (GSR+ SR48-8-1, LogAndStream v1.01.022, 256 Hz, 9-byte packets), four runs:
+- **Three runs passed all six items.** The first passed five: `web.stream` failed at 244.1 Hz,
+  with 100.0 % received and nothing discarded. The samples arrived in order, but slower than the
+  unit made them, so the stream fell behind. That is not explained yet. The stream needs about
+  2.8 KiB/s, well under what the link carried.
+- **Start and stop:** STREAMING 289-343 ms after Start, and READY 255-265 ms after Stop.
+- **Connect:** READY 3.7-4.0 s after the click, including the chooser and the handshake. The same
+  again after an 8 s rest, with no failed attempts to open the link.
+- **The data-rate test:** 11.4, 18.9, 19.8 and 20.7 KiB/s, with no packets missing.
+- **The stream:** 253.8, 255.4 and 255.4 Hz in the passing runs, 100.0 % received.
+
+**Shimmer3-3E36** (GSR+ SR48-4-2, LogAndStream v1.01.007, an RN4678 module, 256 Hz), two runs:
+- **Five items passed in each.** `web.stream` failed in both, on loss by the device's timestamps:
+  - over 10 s: 246.2 Hz, 96.6 % received;
+  - over 20 s: 252.6 Hz, 98.5 % received.
+
+  Nothing was discarded. About 80 samples went missing in each. The cause is the connection
+  interval: see below.
+- **`web.stop`** was not run, as it needs `web.stream`. But `web.data_rate` stopped the stream
+  first, and the unit was READY again.
+- **The data-rate test:** 6.8 and 5.3 KiB/s. Through bleak it was 5.3 KiB/s.
+- **Connect:** READY 4.7 and 7.8 s after the click. After an 8 s rest: 4.9 and 2.6 s.
+
+### The connection interval Windows gives Chrome
+
+**Chrome's links are slow because of the connection interval Windows chooses.** Neither Chrome nor
+our code is the cause. A web page cannot ask for an interval: Web Bluetooth has no call for it.
+- **Chrome's interval:** Windows gives its links 45-60 ms once the services are found.
+- **The Python host's interval:** `bindings/python/examples/capture/links.py` asks Windows 11 for
+  its throughput-optimized parameters (15 ms) and holds the request while connected.
+
+All of the following was read from the live link through WinRT on 2026-10-27
+(`BluetoothLEDevice.GetConnectionParameters` and `GetConnectionPhy`), and checked by having a helper
+process make the same request while Chrome held the link.
+
+**Shimmer3R-2F31.** On 2M PHY with MTU 517, the interval decides the throughput:
+
+| Chrome's link | Data-rate test |
+|---|---|
+| Windows' default, 60 ms | 17-32 KiB/s |
+| With a helper asking for 15 ms | 114.6 and 116.2 KiB/s |
+| bleak, through the Python host | 108-115 KiB/s |
+
+The page and the SDK measured the same at 60 ms: shimmer-web-sdk's page gave 27-32 KB/s in the
+same Chrome, minutes apart.
+
+**Shimmer3-3E36.** On 1M PHY, its RN4678 sends about one notification of up to 154 bytes per
+connection event. At 256 Hz this stream makes 2,816 bytes a second:
+- **45 ms:** an event's worth is 127 bytes, which fits.
+- **60 ms:** it is 169 bytes, which does not. The unit falls behind and drops whole blocks of
+  about an interval's worth (gaps of 16, 32, 47 and 78 samples).
+
+| Host | Interval during the stream | Received |
+|---|---|---|
+| Chrome | 45 ms | 100 % |
+| Chrome | 60 ms | 77.0 %, and 100 % |
+| Chrome, with a helper asking for 15 ms | 15 ms | 100 % |
+| Python | 15 ms | 100 % |
+
+Every byte Chrome delivered became samples, so the missing samples never reached the page. 15 ms
+has two costs on this unit:
+- **Connecting:** a request that landed during Chrome's service discovery stopped Chrome opening the
+  link.
+- **The data-rate test:** at 15 ms the link dropped within 2 s, as it does on Android (see
+  `bindings/android/README.md`). Streaming at 15 ms is fine.
+
+**The firmware already asks.** The Shimmer3R asks for 7.5 ms with a 1 s supervision timeout
+(`BLE_CONN_INTERVAL_1P25MS 6` in shimmer3r-firmware's `CYW20820.c`, in v1.01.018 to v1.01.023).
+Through most of 2026-10-27 Windows did not apply that request to any link here.
+
+Later the same day it did, with nothing asking on the host. Windows granted the device's 7.5 ms
+and 1 s to Chrome's links, for this page and shimmer-web-sdk's alike:
+
+| Unit | 60 ms (Windows' own) | 15 ms (an app's request) | 7.5 ms (the device's request) |
+|---|---|---|---|
+| Shimmer3R-2F31 | 17-32 KiB/s | 114.6, 116.2 KiB/s | 68.3 KiB/s (66.6 steady) |
+| Shimmer3R-9A3F | not measured | 50.9-54.5 KiB/s | 62.9 KB/s (shimmer-web-sdk's page) |
+
+What changed is not known yet. Neither is how reliably Windows grants the request, nor whether
+7.5 ms or 15 ms suits Windows better: 15 ms was faster on 2F31 and slower on 9A3F.
+
+An earlier version of this page had `serve.mjs` make the 15 ms request on the page's behalf. It was
+taken out, because a deployed page has no such server. Whatever the firmware's request gets is what
+every web page gets.
+
+Not yet covered: Bluetooth Classic over Web Serial, whose port picker needs its own answer; the
+sampling-rate write, which changes the unit's configuration; and a CI runner with a radio.
