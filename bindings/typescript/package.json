@@ -22,7 +22,8 @@
     "test": "node --test test/*.test.ts",
     "example:build": "tsc -p examples/tsconfig.json",
     "example:browser": "npm run example:build && node examples/serve.mjs",
-    "example:capture": "npm run build && node examples/capture/serve.mjs"
+    "example:capture": "npm run build && node examples/capture/serve.mjs",
+    "hil:capture": "npm run build && node examples/capture/common/dev/hil.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.18.0",

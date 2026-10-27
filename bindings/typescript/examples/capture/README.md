@@ -72,4 +72,53 @@ Known gaps:
   - afterwards the SDK's own stream gave 730 frames in 3 s, none failing their CRC. So the
     firmware drops the core's link CRC at the disconnect, as the hand-back relies on.
 
-  The page itself has not yet run in a browser on hardware, nor with a Shimmer3.
+  That was before the page ran in a browser on hardware: see below.
+
+## On hardware: the web HIL (DEV-1345)
+
+`common/dev/hil.mjs` runs the page against a real Shimmer3R, through Chrome's own Web Bluetooth.
+Web Bluetooth connects only once a person picks the device in Chrome's chooser, so the test
+answers the chooser over the DevTools protocol instead: `DeviceAccess.deviceRequestPrompted`
+lists the devices it found, and `DeviceAccess.selectPrompt` picks the unit named. Headless Chrome
+on Windows has Web Bluetooth and the PC's adapter, so no window opens.
+
+```
+npm run hil:capture -- --unit Shimmer3R-2F31            # from bindings/typescript
+npm run hil:capture -- --unit Shimmer3R-2F31 --seconds 20 --baseline-kbps 20
+```
+
+It starts the example's server and Chrome itself. It runs the items in order, prints PASS, FAIL
+or NOT_COVERED for each, and writes `hil/out/<time>-web/report.json` in the format of the
+Python HIL (`hil/README.md`). It exits non-zero if anything failed.
+
+| Item | What it does | Fails when |
+|---|---|---|
+| `web.connect` | Connect BLE, the unit picked in the chooser | The chooser does not list the unit within 30 s, or the page does not identify it within 60 s |
+| `web.stream_core` | Start stream: the link handed to the core, `--seconds` of stream | Loss over 1 %, by the stats strip; the rate more than 1 % off the configured one; under 90 % of the frames due |
+| `web.hand_back` | Stop stream: the link given back, the SDK reading the unit again | The SDK does not have the link within 60 s, or the page reports a lost link |
+| `web.data_rate` | The page's throughput test, through the SDK, on the link it took back | No figure; under 90 % of `--baseline-kbps`, when given |
+| `web.reconnect` | Disconnect, an 8 s rest, then Connect BLE again | The chooser or the connect fails |
+| `web.stream_sdk` | The same stream through the SDK (`?core=sdk`), for comparison | As `web.stream_core` |
+
+A later item whose precondition failed is NOT_COVERED rather than failed.
+
+**The bench.** The unit and the PC's one Bluetooth adapter are shared with the other HILs, so
+claim them first. The test never asks the page to log to, read or clear the unit's SD card: a
+unit's card can hold someone's own recordings.
+
+**What it has found.** Its first run found the hand-over's race. Web Bluetooth's disconnect
+returns before the link is down, so a link reopened 2 s later failed its service discovery
+("GATT Server is disconnected"). And the SDK's failed attempt at the hand-back tore the page's
+session down. On 2F31 the link accepts the next connection about 7 s after a disconnect. Hence
+the 5 s settle in `common/core-stream.js`, and the disconnect callback held aside while the
+hand-back retries.
+
+**Results** on 2F31 (Shimmer3R GSR+ SR48-8-1, LogAndStream v1.01.022, 256 Hz), Chrome 156
+headless on Windows 11, 2026-10-27, all six items passing:
+- **Through the core:** 2,461 frames in 10 s, 0.0 % loss.
+- **Through the SDK:** 2,358 frames, 0.0 % loss.
+- **The hand-over:** each direction takes about 8.5 s.
+- **The throughput test:** 21.3 KB/s.
+
+Not yet covered: Classic Bluetooth over Web Serial, whose port picker needs its own answer;
+a Shimmer3; and a CI runner with a radio.
