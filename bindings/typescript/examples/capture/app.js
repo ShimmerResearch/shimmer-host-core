@@ -76,6 +76,8 @@ let busy = false;
 let stream = null;
 /** @type {{ channels: readonly {name: string, format: number, units: string}[], rows: Float64Array[], startedMs: number, device: string } | null} */
 let recorder = null;
+/** The last data-rate test's result, for a test driving the page. */
+let lastDataRate = null;
 
 const kindOf = (c) => (c.format === Format.CALIBRATED ? "cal" : "raw");
 
@@ -90,6 +92,9 @@ function planStream(channels) {
     frame: { fields },
     xAt: unixAt >= 0 ? unixAt : deviceAt,
     xIsUnix: unixAt >= 0,
+    // The share of the samples due since the start that arrived, by the device's timestamps.
+    receivedAt: find("Packet_Reception_Rate_Trial"),
+    received: NaN,
     samples: 0,
     discarded: 0,
     startedMs: performance.now(),
@@ -201,6 +206,7 @@ function onSample(values, s) {
   const st = stream;
   if (!st) return;
   st.samples++;
+  if (st.receivedAt >= 0) st.received = values[st.receivedAt];
   const { fields } = st.frame;
   for (let k = 0; k < fields.length; k++) fields[k].value = values[k];
   if (st.xAt >= 0) plot.push(st.frame, values[st.xAt] / 1000, { unix: st.xIsUnix });
@@ -360,6 +366,7 @@ function showStats() {
     ["Samples", String(st.samples), ""],
     ["Rate", fmtHz(Number.isFinite(st.rate.hz) ? Math.round(st.rate.hz * 10) / 10 : NaN), low ? "warn" : ""],
     ["Expected", fmtHz(expected), ""],
+    ["Received", Number.isFinite(st.received) ? `${st.received.toFixed(1)} %` : "–", st.received < 99 ? "warn" : ""],
     ["Streaming for", fmtDuration(now - st.startedMs), ""],
     ["Discarded", String(st.discarded), st.discarded ? "warn" : ""],
   ];
@@ -479,6 +486,7 @@ $("btnRateTest").addEventListener("click", () =>
     $("rateTestPill").textContent = "measuring…";
     $("rateTestPill").className = "pill";
     const r = await s.dataRateTest(DATA_RATE_TEST_MS);
+    lastDataRate = r;
     $("rateTestPill").textContent =
       `${r.kibPerS.toFixed(1)} KiB/s, ${r.packets} packets, ${r.missingPackets} missing, ${r.droppedBytes} bytes dropped`;
     $("rateTestPill").className = "pill" + (r.complete && !r.missingPackets && !r.droppedBytes ? " on" : " warn");
@@ -501,11 +509,24 @@ globalThis.capture = {
   get samples() {
     return stream?.samples ?? 0;
   },
+  /** Percent of the samples due that arrived, this stream; null when not streaming. */
+  get received() {
+    return stream && Number.isFinite(stream.received) ? stream.received : null;
+  },
+  get discarded() {
+    return stream?.discarded ?? 0;
+  },
+  get samplingRate() {
+    return session?.identity ? session.samplingRate : null;
+  },
   get recording() {
     return recorder?.rows.length ?? null;
   },
   get busy() {
     return busy;
+  },
+  get dataRate() {
+    return lastDataRate;
   },
 };
 

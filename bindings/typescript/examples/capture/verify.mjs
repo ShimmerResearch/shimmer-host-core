@@ -116,6 +116,8 @@ const checks = [
       check(canvases >= 3, `${canvases} plot panels`);
       const shown = await evaluate(`Number(document.querySelector('#stats [data-stat="samples"] .stat-value')?.textContent)`);
       check(shown > 0, `the statistics show ${shown} samples`);
+      const received = await evaluate(`capture.received`);
+      check(received > 99, `${received} % of the samples due were received`);
     },
   ],
   [

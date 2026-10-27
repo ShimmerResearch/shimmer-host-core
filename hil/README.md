@@ -16,8 +16,8 @@ python -m pytest hil -m soak --sessions 20 --unit s3r-86f8 --transport ble   # t
 Each run prints PASS, FAIL or NOT_COVERED per item and writes `hil/out/<time>/report.json`, with
 a log per run in `logs/`. It exits non-zero if any run failed.
 
-The browser pages have their own, in JavaScript: Shimmer Capture in headless Chrome over Web
-Bluetooth (`bindings/typescript/examples/capture/common/dev/hil.mjs`, DEV-1345, `npm run hil:capture`).
+The browser pages have their own, in JavaScript: Shimmer Capture (Rust) in headless Chrome over
+Web Bluetooth (`bindings/typescript/examples/capture/hil.mjs`, DEV-1345, `npm run hil:capture`).
 Its report has this format, in `hil/out/<time>-web/`.
 
 ## What it tests

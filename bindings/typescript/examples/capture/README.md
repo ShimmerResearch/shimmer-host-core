@@ -69,4 +69,54 @@ driver's (`Accel_LN_X`), and the CSV keeps those names with their formats and un
   node examples/capture/verify.mjs 9333
   ```
 
-- **On hardware:** not yet.
+- **On hardware:** the web HIL, below.
+
+## On hardware: the web HIL (DEV-1345)
+
+`hil.mjs` runs the page against a real unit, through Chrome's own Web Bluetooth. Web Bluetooth
+connects only once a person picks the device in Chrome's chooser, so the test answers the chooser
+over the DevTools protocol instead. `DeviceAccess.deviceRequestPrompted` lists the devices it
+found, and `DeviceAccess.selectPrompt` picks the unit named. Headless Chrome on Windows has Web
+Bluetooth and the PC's adapter, so no window opens.
+
+```
+npm run hil:capture -- --unit Shimmer3R-2F31            # from bindings/typescript
+npm run hil:capture -- --unit Shimmer3R-2F31 --seconds 20 --baseline-kibps 15
+```
+
+It starts the example's server and Chrome itself, and runs the items in order. It prints PASS,
+FAIL or NOT_COVERED for each and writes `hil/out/<time>-web/report.json` in the format of the
+Python HIL (`hil/README.md`). It exits non-zero if anything failed. It reads what the page shows,
+and the page's `capture` handle (`app.js`).
+
+| Item | What it does | Fails when |
+|---|---|---|
+| `web.connect` | Connect BLE, the unit picked in the chooser | The chooser does not list the unit within 30 s, or the handshake does not finish within 60 s |
+| `web.battery_status` | Read battery, then Read status | No battery reading or no status within 10 s |
+| `web.stream` | Start stream, then `--seconds` of it | The samples arrive more than 2 % off the configured rate; under 99 % of the samples due received (the library's `Packet_Reception_Rate_Trial`, by the device's timestamps); anything discarded |
+| `web.stop` | Stop stream | Not READY within 10 s |
+| `web.data_rate` | The firmware's throughput test, 5 s | Not complete; under 90 % of `--baseline-kibps`, when given |
+| `web.reconnect` | Disconnect, an 8 s rest, then Connect BLE again | The chooser or the handshake fails |
+| `web.page_errors` | Only when the page threw | Any uncaught exception |
+
+A later item whose precondition failed is NOT_COVERED rather than failed.
+
+**The bench.** The unit and the PC's one Bluetooth adapter are shared with the other HILs, so
+claim them first. The page has no SD card controls, and the test writes no configuration: the
+unit is left as it was found.
+
+**Results** on 2F31 (Shimmer3R GSR+ SR48-8-1, LogAndStream v1.01.022, 256 Hz, 9-byte packets),
+Chrome 156 headless on Windows 11, 2026-10-27, three runs:
+- **Two runs passed all six items.** The first passed five: `web.stream` failed at 244.1 Hz,
+  with 100.0 % received and nothing discarded. The samples arrived in order, but slower than the
+  unit made them, so the stream fell behind. That is not explained yet. The stream needs about
+  2.8 KiB/s, well under what the link carried.
+- **Start and stop:** STREAMING 289-343 ms after Start, and READY 255-265 ms after Stop.
+- **Connect:** READY 3.7-4.0 s after the click, including the chooser and the handshake. The same
+  again after an 8 s rest, with no failed attempts to open the link.
+- **The data-rate test:** 11.4, 18.9 and 20.7 KiB/s, with no packets missing.
+- **The stream:** 253.8 and 255.4 Hz in the passing runs, 100.0 % received.
+
+Not yet covered: Bluetooth Classic over Web Serial, whose port picker needs its own answer; a
+Shimmer3; the sampling-rate write, which changes the unit's configuration; and a CI runner with a
+radio.
