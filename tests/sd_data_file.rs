@@ -406,6 +406,21 @@ fn shimmer3_firmware_older_than_v1_01_003_is_refused() {
     );
 }
 
+#[test]
+fn a_shimmer3r_header_listing_more_channels_than_it_holds_is_an_error() {
+    // Byte 314 counts the channel IDs from byte 315 on. Past the header's end they were read out
+    // of bounds: a panic, which the C ABI turns into a reader that refuses every later call.
+    let mut bytes = file("shimmer3r_exg_24bit");
+    bytes[314] = 0xFF;
+    let (_, events, samples) = read(&bytes, 1 << 16);
+    assert!(samples.is_empty());
+    assert!(
+        matches!(&events[..], [Event::Error(m)] if m.contains("more than it has room for")),
+        "{:?}",
+        events
+    );
+}
+
 /// SD sync (nodes synchronised while logging) is not supported: a file logged with it is refused,
 /// before any record is read, and pointed to Consensys.
 #[test]
