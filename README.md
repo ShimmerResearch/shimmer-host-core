@@ -44,6 +44,7 @@ is the reference: the core's tests require its results to the last bit (DEV-1134
 | `conformance/` | The traces, their format, and the WebAssembly interpreter |
 | `bindings/java/` | The Java binding (JNA), Java 8 bytecode, with the native libraries in its jar |
 | `bindings/python/` | The Python binding (ctypes), Python 3.9 on, a wheel per platform; a bleak example, and LogAndStream Capture (BLE and Bluetooth Classic) |
+| `bindings/typescript/` | The TypeScript binding, over the core built as WebAssembly, for browsers and Node; a Web Bluetooth example (`examples/browser/`) |
 | `bindings/android/` | The Java binding as an Android library (AAR), Android 7.0 on, with the library for each ABI; LogAndStream Capture, an example app (`capture/`) |
 | `tools/ble-device-test/` | The core over BLE on Windows, with the Java driver's transport (development tool) |
 | `hil/` | Hardware-in-the-loop tests: the Python binding on real Shimmer3 and Shimmer3R units over BLE and Bluetooth Classic, with a report per run (DEV-1259; see `hil/README.md`) |
@@ -165,6 +166,7 @@ Bindings, each replaying all 79 traces identically (69 of the protocol, 10 of SD
 | Java (JNA), also loaded from its jar alone | Windows, macOS, Linux |
 | Python (ctypes), also installed from its wheel alone; 3.13, and 3.9 | Windows, macOS, Linux |
 | WebAssembly, in Node (`conformance/run_traces.mjs`) | Linux |
+| TypeScript, over the WebAssembly, in Node (`bindings/typescript`) | Linux |
 | Android: the Java binding in the AAR, on an emulator (`bindings/android`) | Linux (Android 14, x86_64) |
 
 The iOS static library compiles. Locally, the AAR's protocol traces (the 28 there were before the
@@ -224,6 +226,7 @@ cd bindings/java && ./gradlew test checkJar  # the Java binding, against that li
 rustup target add wasm32-unknown-unknown
 cargo build --release --target wasm32-unknown-unknown
 node conformance/run_traces.mjs
+cd bindings/typescript && npm ci && npm test   # the TypeScript binding, against that module
 
 cd bindings/android && ./gradlew assembleRelease   # the AAR; see bindings/android/README.md
 ./gradlew connectedDebugAndroidTest                 # the traces, on an emulator or device
@@ -240,7 +243,7 @@ When the core's behaviour changes on purpose, regenerate the traces with
 1. Android over a real device: the AAR behind ShimmerAndroidAPI's Bluetooth transport, beside its
    ShimmerBluetooth driver, as the desktop capture example does.
 2. More bindings on the same ABI: C# (P/Invoke), Swift; and publishing the packages (the jar, the
-   wheels, the AAR).
+   wheels, the AAR, the npm package).
 3. Configuration writes beyond the sampling rate (DEV-1256): sensors on and off, with the Java
    driver's conflict and default rules and the expansion board's power, then the ranges.
 4. Decode the remaining channels (a Shimmer3's BMP180, the BMP581, the bridge

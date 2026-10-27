@@ -1,0 +1,35 @@
+/**
+ * The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) and the
+ * device model behind it, from the shimmer-logandstream library built as WebAssembly: the one
+ * implementation every platform uses, for browsers and Node.
+ *
+ *     const lib = await LogAndStream.load(fetch("shimmer_logandstream.wasm"));
+ *     const p = lib.protocol();
+ *     let out = p.connect();                 // once the link is open
+ *     out = p.receive(notification);         // every chunk of bytes from the device
+ *     out = p.tick();                        // when p.nextDeadline is due
+ *     // out.writes: send each to the device, in order; out.events: states, samples, errors
+ *
+ * The transport (Web Bluetooth, Web Serial) is the host's; see examples/ for one over Web
+ * Bluetooth. The files the same firmware logs to its SD card are read by `SdDataFile`, as Consensys
+ * imports them; a file it does not read (one logged with SD sync, for one) throws
+ * `SdDataFileError`.
+ */
+
+export { ABI_VERSION, LogAndStream, type WasmSource } from "./library.ts";
+export { LogAndStreamProtocol } from "./protocol.ts";
+export { SdDataFile, SdDataFileError } from "./sdDataFile.ts";
+export {
+  EventType,
+  Format,
+  State,
+  monotonicMs,
+  nameOf,
+  wallMs,
+  type Battery,
+  type Channel,
+  type DataRate,
+  type DeviceStatus,
+  type Event,
+  type Output,
+} from "./types.ts";

@@ -1,0 +1,220 @@
+/** The states, events and values of the C ABI (include/shimmer_logandstream.h), as TypeScript types. */
+
+/** A protocol's state: `LogAndStreamProtocol.state`, and STATE_CHANGED's `state`. */
+export const State = {
+  DISCONNECTED: 0,
+  /** The handshake is in progress. */
+  CONNECTING: 1,
+  /** Configured, not streaming. */
+  READY: 2,
+  STARTING: 3,
+  STREAMING: 4,
+  STOPPING: 5,
+  FAILED: 6,
+  /** The data-rate test is running (`LogAndStreamProtocol.startDataRateTest`). */
+  TESTING: 7,
+  /** A configuration is being written and read back (`LogAndStreamProtocol.setSamplingRate`). */
+  CONFIGURING: 8,
+} as const;
+export type State = (typeof State)[keyof typeof State];
+
+/** The kinds of event, as the C ABI numbers them. */
+export const EventType = {
+  /** The state changed; see `state`. */
+  STATE_CHANGED: 1,
+  /** The handshake finished: the device is configured and ready to stream; or an SD data file's
+   * header was read. The channels are known from now on. See `message`. */
+  INITIALISED: 2,
+  /** One decoded data packet, or SD data file record; see `values` and `packet`. */
+  SAMPLE: 3,
+  /** The protocol failed, for instance a command timed out; see `message`. */
+  ERROR: 4,
+  /** Bytes were dropped, or something was ignored, for information; see `message`. */
+  DISCARDED: 5,
+  /** The host reported that the link to the device was lost; see `message` for why. */
+  LINK_LOST: 6,
+  /** The data-rate test so far, every 250 ms while it measures; see `dataRate`. */
+  DATA_RATE_PROGRESS: 7,
+  /** How the data-rate test ended; every test ends with exactly one. See `dataRate`, and `message`
+   * for the figures or why it ended early. */
+  DATA_RATE_RESULT: 8,
+  /** How a configuration write ended; every write ends with exactly one. `values`: complete (1 if
+   * every change was written, else 0) and the sampling rate afterwards (Hz); `message`: what was
+   * written, or why not. */
+  CONFIGURATION_RESULT: 9,
+  /** The battery, from every reply to GET_VBATT: the handshake's, one a minute after, and
+   * `LogAndStreamProtocol.readBattery`'s. See `battery`, and `message` for a summary. */
+  BATTERY: 10,
+  /** The device's status, from every reply to GET_STATUS (one whenever a READY link has been quiet
+   * for 5 s, and `LogAndStreamProtocol.readStatus`'s), and whenever the device pushes it unasked (a
+   * dock, the button). See `status`, and `message` for a summary. */
+  STATUS: 11,
+} as const;
+export type EventType = (typeof EventType)[keyof typeof EventType];
+
+/** A channel's format: `Channel.format`. */
+export const Format = {
+  /** Calibrated: the Java driver's CAL. */
+  CALIBRATED: 0,
+  /** As the device sent it: the Java driver's UNCAL. */
+  RAW: 1,
+} as const;
+export type Format = (typeof Format)[keyof typeof Format];
+
+/** The name of a value of one of the objects above, e.g. `nameOf(State, 2)` is "READY". */
+export function nameOf<T extends Record<string, number>>(values: T, value: number): keyof T & string {
+  for (const [name, v] of Object.entries(values)) if (v === value) return name as keyof T & string;
+  throw new RangeError(`${value} is not one of ${Object.keys(values).join(", ")}`);
+}
+
+/** One column of every sample: a channel in one format, with its units. Names and units are the
+ * Java driver's, and the columns come in its order: each channel calibrated, then raw. */
+export interface Channel {
+  readonly name: string;
+  readonly format: Format;
+  readonly units: string;
+}
+
+/** What the firmware's data-rate test measured, so far or in the end. */
+export interface DataRate {
+  /** Bytes received from the device's start ACK to the end of the test, whole packets or not. */
+  readonly bytes: number;
+  /** Over how long, on the monotonic clock. */
+  readonly elapsedMs: number;
+  /** Kibibytes per second (bytes / 1024 per second). */
+  readonly kibPerS: number;
+  /** Whole test packets among those bytes. */
+  readonly packets: number;
+  /** Packets missing between them, by their counters. */
+  readonly missingPackets: number;
+  /** Bytes not in a whole test packet: a lost byte makes the rest of its packet unusable. */
+  readonly droppedBytes: number;
+  /** In a result, whether the test measured for its whole duration and the device then stopped;
+   * if not, the event's `message` says why. Always false in progress. */
+  readonly complete: boolean;
+}
+
+/** The battery, as the Java driver's ShimmerBattStatusDetails reads GET_VBATT's reply. */
+export interface Battery {
+  readonly volts: number;
+  /** The charge in percent; -1 if the reading is not a battery's (above 4.5 V). */
+  readonly percent: number;
+  /** The charger's status byte: 0xC0 suspended, 0x40 fully charged, 0x80 charging, 0x00 bad
+   * battery. */
+  readonly chargerStatus: number;
+}
+
+/** The device's status bytes, as the Java driver's parseStatusByte reads them. */
+export interface DeviceStatus {
+  readonly docked: boolean;
+  readonly sensing: boolean;
+  readonly rtcSet: boolean;
+  readonly sdLogging: boolean;
+  readonly streaming: boolean;
+  readonly sdPresent: boolean;
+  readonly sdError: boolean;
+  readonly redLedOn: boolean;
+  /** null when the firmware does not say: only a Shimmer3R from LogAndStream v1.00.024 does. */
+  readonly usbPluggedIn: boolean | null;
+}
+
+/** One event, by its `type`. */
+export type Event =
+  | { readonly type: typeof EventType.STATE_CHANGED; readonly state: State }
+  | {
+      readonly type: typeof EventType.SAMPLE;
+      /** One value per channel, in the order of `channels`. */
+      readonly values: Float64Array;
+      /** The data packet as received, without its header and checksum, or the record as the SD
+       * data file holds it. */
+      readonly packet: Uint8Array<ArrayBuffer>;
+    }
+  | {
+      readonly type: typeof EventType.DATA_RATE_PROGRESS;
+      /** The seven figures, in the C ABI's order (see `dataRate`). */
+      readonly values: Float64Array;
+      readonly dataRate: DataRate;
+    }
+  | {
+      readonly type: typeof EventType.DATA_RATE_RESULT;
+      readonly values: Float64Array;
+      readonly dataRate: DataRate;
+      readonly message: string;
+    }
+  | {
+      readonly type: typeof EventType.CONFIGURATION_RESULT;
+      readonly values: Float64Array;
+      readonly message: string;
+    }
+  | {
+      readonly type: typeof EventType.BATTERY;
+      readonly values: Float64Array;
+      readonly battery: Battery;
+      readonly message: string;
+    }
+  | {
+      readonly type: typeof EventType.STATUS;
+      readonly values: Float64Array;
+      readonly status: DeviceStatus;
+      readonly message: string;
+    }
+  | {
+      readonly type:
+        | typeof EventType.INITIALISED
+        | typeof EventType.ERROR
+        | typeof EventType.DISCARDED
+        | typeof EventType.LINK_LOST;
+      readonly message: string;
+    };
+
+/** What one call produced: the bytes to write to the device, one entry per write, and the events
+ * to deliver, both in order. */
+export interface Output {
+  /** Each a copy, safe to keep, and backed by an ArrayBuffer of its own, as Web Bluetooth's and
+   * Web Serial's writes need. */
+  readonly writes: Uint8Array<ArrayBuffer>[];
+  readonly events: Event[];
+}
+
+/** From DATA_RATE_PROGRESS's or DATA_RATE_RESULT's seven values, in the C ABI's order. */
+export function dataRateFrom(v: ArrayLike<number>): DataRate {
+  return {
+    bytes: v[0]!,
+    elapsedMs: v[1]!,
+    kibPerS: v[2]!,
+    packets: v[3]!,
+    missingPackets: v[4]!,
+    droppedBytes: v[5]!,
+    complete: v[6] !== 0,
+  };
+}
+
+/** From BATTERY's three values, in the C ABI's order. */
+export function batteryFrom(v: ArrayLike<number>): Battery {
+  return { volts: v[0]!, percent: v[1]!, chargerStatus: v[2]! };
+}
+
+/** From STATUS's nine values, in the C ABI's order. */
+export function deviceStatusFrom(v: ArrayLike<number>): DeviceStatus {
+  return {
+    docked: v[0] !== 0,
+    sensing: v[1] !== 0,
+    rtcSet: v[2] !== 0,
+    sdLogging: v[3] !== 0,
+    streaming: v[4] !== 0,
+    sdPresent: v[5] !== 0,
+    sdError: v[6] !== 0,
+    redLedOn: v[7] !== 0,
+    usbPluggedIn: v[8]! < 0 ? null : v[8] !== 0,
+  };
+}
+
+/** Milliseconds on a clock that never jumps, for the `monotonicMs` arguments. */
+export function monotonicMs(): number {
+  return Math.floor(performance.now());
+}
+
+/** Milliseconds since the Unix epoch, for the `wallMs` arguments. */
+export function wallMs(): number {
+  return Date.now();
+}
