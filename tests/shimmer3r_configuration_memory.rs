@@ -487,8 +487,6 @@ fn a_calibration_dump_giving_its_length_as_zero_is_read_once_and_nothing_applied
 }
 
 #[test]
-#[ignore = "the library reads as many bytes as the dump's first two say, here 65537 in 513 pages; \
-            the Java driver reads no further than the first page"]
 fn a_calibration_dump_longer_than_the_java_drivers_ceiling_is_read_no_further_than_its_first_page()
 {
     // A dump whose length reads 0xFFFF, as an erased calibration RAM's would. The Java driver

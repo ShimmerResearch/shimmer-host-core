@@ -172,7 +172,7 @@ fn configuration_bytes_that_start_with_six_0xff_were_never_written_and_are_not_r
     let mut blank = vec![0xFFu8; SIZE];
     blank[9] = 2 << 1; // GSR range 2
     blank[31..34].copy_from_slice(&[0x07, 0x00, 0x00]);
-    blank[118] = 0x00;
+    blank[118..123].fill(0x00);
     blank[34..55].copy_from_slice(&block([1, 2, 3], 100));
     let mut written = blank.clone();
     written[5] = 0x00;
@@ -373,8 +373,6 @@ fn the_four_calibration_blocks_each_calibrate_their_own_sensor_at_its_range() {
 /// driver reads all eight, up to bit 63 (ShimmerObject.parseEnabledDerivedSensorsForMaps,
 /// ShimmerObject.java:5241-5247). The library reads an SD header's eight the same way.
 #[test]
-#[ignore = "the library reads only derived-sensor bytes 0-3 from the configuration (31-33 and \
-            118), not bytes 4-7 (119-122)"]
 fn all_eight_derived_sensor_bytes_are_read() {
     let mut config = written();
     config[31..34].copy_from_slice(&[0x01, 0x02, 0x04]);

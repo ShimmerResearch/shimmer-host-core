@@ -32,6 +32,13 @@ pub enum Frame {
     Dropped(usize),
 }
 
+enum BareAck {
+    Found,
+    Not,
+    /// The bytes so far could still be one.
+    Incomplete,
+}
+
 pub struct DataPacketFramer {
     packet_size: usize,
     crc_bytes: usize,
@@ -123,6 +130,25 @@ impl DataPacketFramer {
                     rest[1 + size] == DATA_PACKET || rest[1 + size] == ACK
                 };
                 if !valid {
+                    // A packet followed by a bare ACK, when one is awaited, is framed on the
+                    // ACK's own checksum: only the packet is dropped, and the ACK is taken
+                    // (ShimmerBluetooth.processPacket, isBareAckCrcSoFar). Its slot ends where
+                    // the packet's length says, whatever its checksum.
+                    if self.ack_expected && self.crc_bytes > 0 {
+                        let slot = needed;
+                        match self.bare_ack_at(rest, slot) {
+                            BareAck::Incomplete => break,
+                            BareAck::Found => {
+                                self.dropped += slot;
+                                self.report_dropped(&mut out);
+                                out.push(Frame::Ack);
+                                self.ack_expected = false;
+                                at += slot + 1 + self.crc_bytes;
+                                break;
+                            }
+                            BareAck::Not => {}
+                        }
+                    }
                     at += 1;
                     self.dropped += 1;
                     continue;
@@ -174,8 +200,17 @@ impl DataPacketFramer {
                 // wait for the byte after it. (STOP_STREAMING's ACK without checksums cannot.)
                 break;
             } else if rest[0] == ACK && self.ack_expected {
-                if rest.len() < 1 + self.crc_bytes {
-                    break;
+                // With checksums on, an ACK is taken only with its own checksum after it, so a
+                // 0xFF in a corrupted packet the stream is resynchronising through is not
+                // (ShimmerBluetooth.processAckAtStartOfBuffer).
+                match self.bare_ack_at(rest, 0) {
+                    BareAck::Incomplete => break,
+                    BareAck::Not => {
+                        at += 1;
+                        self.dropped += 1;
+                        continue;
+                    }
+                    BareAck::Found => {}
                 }
                 at += 1 + self.crc_bytes;
                 self.ack_expected = false;
@@ -192,6 +227,27 @@ impl DataPacketFramer {
         }
         self.rx.drain(..at);
         out
+    }
+
+    /// Whether `bytes[at..]` is a bare ACK with its checksum, as far as the bytes go. Nothing else
+    /// starts that way: an in-stream reply goes on 0x8A, and no response opcode is the checksum's
+    /// first byte. Without checksums, any ACK is one.
+    fn bare_ack_at(&self, bytes: &[u8], at: usize) -> BareAck {
+        if bytes.len() <= at {
+            return BareAck::Incomplete;
+        }
+        if bytes[at] != ACK {
+            return BareAck::Not;
+        }
+        let expected = crc(&[ACK]);
+        let received = &bytes[at + 1..bytes.len().min(at + 1 + self.crc_bytes)];
+        if received.iter().zip(expected).any(|(b, e)| *b != e) {
+            BareAck::Not
+        } else if received.len() < self.crc_bytes {
+            BareAck::Incomplete
+        } else {
+            BareAck::Found
+        }
     }
 
     /// The bytes received but not yet framed, which the framer gives up.

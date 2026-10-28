@@ -152,9 +152,11 @@ impl KinematicCalibration {
     }
 
     /// CalibDetailsKinematic.parseCalParamByteArray: a 21-byte record, offsets and sensitivities
-    /// as big-endian i16, then the alignment matrix as nine i8 / 100.
+    /// as big-endian i16, then the alignment matrix as nine i8 / 100. A record shorter than that,
+    /// whose length a device's calibration dump states, holds no calibration and is skipped.
     pub fn parse(&mut self, record: &[u8], source: u8) {
-        if source < self.source
+        if record.len() < 21
+            || source < self.source
             || record.iter().all(|&b| b == 0xFF)
             || record.iter().all(|&b| b == 0)
         {
