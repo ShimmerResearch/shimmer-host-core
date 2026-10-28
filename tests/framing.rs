@@ -1183,11 +1183,9 @@ fn checksums_stay_in_step_across_a_stop_on_firmware_that_keeps_them() {
 fn checksums_on_firmware_that_drops_them_when_streaming_stops_do_not_lose_the_command_after_it() {
     // Shimmer3R LogAndStream v0.00.002 to v1.00.010 turn the CRC off whenever sensing stops,
     // unannounced (shimmer3r-firmware c8016de3, first in v1.00.011, took the
-    // setBtCrcMode(CRC_OFF) calls out of s4_sensing.c). The Java driver asks those releases for a
-    // checksum all the same (ShimmerBluetooth.isBtCrcModeSupported: every Shimmer3R LogAndStream)
-    // and would then wait for one on every reply after the first stop. The core, unlike the
-    // driver, does not ask them for one, so the command after the stop and the next stream come
-    // through.
+    // setBtCrcMode(CRC_OFF) calls out of s4_sensing.c). The core, as the Java driver
+    // (ShimmerBluetooth.isBtCrcModeSupported, isBtCrcClearedWhenSensingStops), does not ask those
+    // releases for one, so the command after the stop and the next stream come through.
     for version in [(0, 5), (0, 10)] {
         for read in [0, 3] {
             let mut fw = Firmware::shimmer3r(Some(version));

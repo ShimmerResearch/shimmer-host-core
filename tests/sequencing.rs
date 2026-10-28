@@ -727,7 +727,8 @@ fn the_version_replies_and_the_firmware_gates_read_as_the_java_driver_reads_them
     // v0.5.9 (ShimmerVerObject.isSupportedBtStatusRequest and isSupportedBtBatteryRequest); every
     // firmware let through here is past both, and runs checksums (version code 8 or more), except
     // a Shimmer3R before v1.00.011, which turns them off whenever streaming stops
-    // (tests/framing.rs): there the library, unlike the Java driver, does not ask for them.
+    // (tests/framing.rs): there neither the library nor the Java driver
+    // (isBtCrcClearedWhenSensingStops) asks for them.
     for (hardware, (major, minor, internal), accepted, checksums) in [
         (3, (1, 1, 3), true, true),
         (3, (1, 1, 5), true, true),
