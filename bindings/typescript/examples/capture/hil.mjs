@@ -1,6 +1,6 @@
 /**
- * The web HIL (DEV-1345): Shimmer Capture (Rust) on a real Shimmer over Web Bluetooth, in headless
- * Chrome.
+ * The web HIL (DEV-1345): Shimmer Capture (Rust) on a real Shimmer over Web Bluetooth, or over
+ * Bluetooth Classic through Web Serial, in headless Chrome.
  *
  * verify.mjs proves the page against the recorded sensor; this proves it against a real unit and
  * real firmware, through the browser's own Bluetooth. Web Bluetooth connects only once a person
@@ -11,6 +11,17 @@
  *
  *     node examples/capture/hil.mjs --unit Shimmer3R-2F31          (from bindings/typescript)
  *     npm run hil:capture -- --unit Shimmer3R-2F31 --seconds 20
+ *
+ * Bluetooth Classic, through Web Serial: Chrome's port chooser has no DevTools answer. Chrome
+ * keeps a Bluetooth port a person allowed for as long as that Chrome runs (it does not save it in
+ * the profile), and the page reconnects it with no chooser. So --allow-classic starts a bench
+ * Chrome that outlives the test, on its own DevTools port (--cdp, by default 9345), where a person
+ * allows the unit's port once. Runs with --classic attach to that Chrome, each in a tab of its
+ * own, until it is closed. One allowed port only: Web Serial gives no name, so with two the page
+ * cannot tell which is which.
+ *
+ *     node examples/capture/hil.mjs --unit Shimmer3-3E36 --allow-classic    (once: pick the port)
+ *     node examples/capture/hil.mjs --unit Shimmer3-3E36 --classic
  *
  * It starts the example's server and Chrome itself, runs the items below in order, prints PASS,
  * FAIL or NOT_COVERED for each, writes hil/out/<time>-web/report.json in the Python HIL's format
@@ -43,13 +54,19 @@ const { values: opts } = parseArgs({
     seconds: { type: "string", default: "10" },
     chrome: { type: "string" },
     port: { type: "string", default: "8135" },
-    cdp: { type: "string", default: "9335" },
+    // DevTools: 9335 for BLE, 9345 for the bench Chrome of Bluetooth Classic.
+    cdp: { type: "string" },
     out: { type: "string" },
     "chooser-s": { type: "string", default: "30" },
     // Under 90 % of this the data-rate item fails; no floor by default.
     "baseline-kibps": { type: "string" },
     // A Chrome window rather than headless, to compare the two.
     headed: { type: "boolean", default: false },
+    // Bluetooth Classic, through the serial port allowed once with --allow-classic.
+    classic: { type: "boolean", default: false },
+    "allow-classic": { type: "boolean", default: false },
+    // The bench Chrome's profile, kept apart from any other Chrome on the PC.
+    profile: { type: "string" },
   },
 });
 if (!opts.unit) {
@@ -58,6 +75,10 @@ if (!opts.unit) {
 }
 
 const ROOT = new URL("../../../../", import.meta.url);
+const TRANSPORT = opts.classic || opts["allow-classic"] ? "classic" : "ble";
+const CDP = opts.cdp ?? (TRANSPORT === "classic" ? "9345" : "9335");
+/** Bluetooth Classic's Chrome outlives each run: it holds the port a person allowed. */
+const BENCH_CHROME = TRANSPORT === "classic";
 const SERVE = fileURLToPath(new URL("./serve.mjs", import.meta.url));
 const SECONDS = Number(opts.seconds);
 /** Between two links of our own, as the Python HIL rests (hil/conftest.py SETTLE_S). */
@@ -194,26 +215,47 @@ const chromePath = await (async () => {
   }
   throw new Error("no Chrome or Edge found: pass --chrome <path>");
 })();
-const profile = join(tmpdir(), `shimmer-web-hil-${process.pid}`);
-start(
-  chromePath,
-  [
-    ...(opts.headed ? [] : ["--headless=new"]),
-    "--disable-gpu",
-    "--no-first-run",
-    "--no-default-browser-check",
-    `--remote-debugging-port=${opts.cdp}`,
-    `--user-data-dir=${profile}`,
-    "about:blank",
-  ],
-  {},
-  "ignore",
-);
+// A fresh profile for BLE. For Bluetooth Classic the bench Chrome's own, kept apart from any other.
+const profile = BENCH_CHROME
+  ? (opts.profile ?? fileURLToPath(new URL("hil/out/web-chrome-profile/", ROOT)))
+  : join(tmpdir(), `shimmer-web-hil-${process.pid}`);
+const chromeArgs = [
+  ...(opts.headed || BENCH_CHROME ? [] : ["--headless=new"]),
+  "--disable-gpu",
+  "--no-first-run",
+  "--no-default-browser-check",
+  `--remote-debugging-port=${CDP}`,
+  `--user-data-dir=${profile}`,
+  "about:blank",
+];
+const chromeUp = () =>
+  fetch(`http://127.0.0.1:${CDP}/json/version`).then(
+    (r) => r.ok,
+    () => false,
+  );
+if (!BENCH_CHROME) {
+  await mkdir(profile, { recursive: true });
+  start(chromePath, chromeArgs, {}, "ignore");
+} else if (!(await chromeUp())) {
+  if (!opts["allow-classic"]) {
+    console.error(
+      `No bench Chrome on DevTools port ${CDP}. Run with --allow-classic first, allow the unit's port in ` +
+        "the window it opens, and leave that window open.",
+    );
+    stopAll();
+    process.exit(2);
+  }
+  // Not one of `children`: it outlives this run, and holds the allowed port for the next.
+  await mkdir(profile, { recursive: true });
+  spawn(chromePath, chromeArgs, { detached: true, stdio: "ignore" }).unref();
+}
 await waitFor(BASE, 15000);
-await waitFor(`http://127.0.0.1:${opts.cdp}/json/version`, 15000);
-const browser = await (await fetch(`http://127.0.0.1:${opts.cdp}/json/version`)).json();
+await waitFor(`http://127.0.0.1:${CDP}/json/version`, 15000);
+const browser = await (await fetch(`http://127.0.0.1:${CDP}/json/version`)).json();
 
-const target = await (await fetch(`http://127.0.0.1:${opts.cdp}/json/new?about:blank`, { method: "PUT" })).json();
+const target = await (await fetch(`http://127.0.0.1:${CDP}/json/new?about:blank`, { method: "PUT" })).json();
+/** This run's tab, closed at the end: in the bench Chrome, the rest of the browser stays. */
+const closeTab = () => fetch(`http://127.0.0.1:${CDP}/json/close/${target.id}`).catch(() => {});
 const ws = new WebSocket(target.webSocketDebuggerUrl);
 await new Promise((resolve, reject) => ((ws.onopen = resolve), (ws.onerror = reject)));
 let nextId = 0;
@@ -342,6 +384,33 @@ function needs(rateHz) {
   return `a stream at ${rateHz} Hz of ${size + 2}-byte packets needs ${((rateHz * (size + 2)) / 1024).toFixed(1)} KiB/s`;
 }
 
+/** Click Reconnect Bluetooth Classic: the one serial port this profile allows, with no chooser. */
+async function connectClassic() {
+  const allowed = await evaluate("capture.allowedClassicPorts");
+  if (allowed !== 1) {
+    throw new Error(
+      allowed === 0
+        ? "no Bluetooth Classic port is allowed in the bench Chrome: run with --allow-classic"
+        : `${allowed} Bluetooth Classic ports are allowed in the bench Chrome, and Web Serial cannot tell them apart`,
+    );
+  }
+  const clicked = Date.now();
+  await click("btnClassicAgain");
+  await until(
+    async () => {
+      const p = await page();
+      if (p.state === "READY" && !p.busy && p.identity) return true;
+      if (p.state === "DISCONNECTED" && !p.busy) throw new Error(`the page did not connect: ${await lastLog()}`);
+      return false;
+    },
+    60000,
+    "the handshake",
+  );
+  return { chooserMs: 0, connectMs: Date.now() - clicked, device: "the allowed serial port", retries: 0 };
+}
+
+const connect = TRANSPORT === "classic" ? connectClassic : connectBle;
+
 async function disconnect() {
   await click("btnDisconnect");
   await until(settled("DISCONNECTED"), 15000, "the page to disconnect");
@@ -354,7 +423,7 @@ async function disconnect() {
 const results = [];
 let unitIdentity = null;
 function record(id, status, note) {
-  results.push({ id, status, runs: 1, note: `${opts.unit} ble: ${note}`.slice(0, 2000) });
+  results.push({ id, status, runs: 1, note: `${opts.unit} ${TRANSPORT}: ${note}`.slice(0, 2000) });
   console.log(`${at()} ${status.toUpperCase().padEnd(11)} ${id}  ${note}`);
 }
 /** Runs an item; a later item whose precondition failed is not_covered, not failed. */
@@ -370,16 +439,47 @@ async function item(id, needs, body) {
   }
 }
 
-console.log(`${at()} ${browser.Browser} ${opts.headed ? "headed" : "headless"}; the page at ${BASE}; unit ${opts.unit}`);
+console.log(
+  `${at()} ${browser.Browser} ${opts.headed || BENCH_CHROME ? "headed" : "headless"}; the page at ${BASE}; ` +
+    `unit ${opts.unit} over ${TRANSPORT === "classic" ? "Bluetooth Classic (Web Serial)" : "BLE"}`,
+);
 await openPage();
-const bt = await evaluate(`({ bluetooth: "bluetooth" in navigator,
+
+if (opts["allow-classic"]) {
+  // Once per bench Chrome: a person picks the unit's port in its chooser, and it keeps it while it runs.
+  console.log(
+    `${at()} In the Chrome window: press "Connect Bluetooth Classic" and pick ${opts.unit}'s port. ` +
+      "Waiting up to 10 minutes for the page to be READY.",
+  );
+  await until(
+    async () => (await page()).state === "READY" && !(await page()).busy,
+    600000,
+    "the page to be READY over Bluetooth Classic",
+  );
+  await disconnect();
+  const allowed = await evaluate("capture.allowedClassicPorts");
+  console.log(
+    `${at()} Allowed: ${allowed} Bluetooth Classic port${allowed === 1 ? "" : "s"} in the bench Chrome ` +
+      `(DevTools port ${CDP}). Leave its window open, minimised if you like: runs with --classic reuse ` +
+      `${allowed === 1 ? "the port" : "one, if only one"} until that Chrome is closed.`,
+  );
+  const closed = new Promise((resolve) => (ws.onclose = resolve));
+  ws.close();
+  await closed;
+  await closeTab();
+  stopAll();
+  process.exit(allowed === 1 ? 0 : 1);
+}
+
+const support = await evaluate(`({ bluetooth: "bluetooth" in navigator, serial: "serial" in navigator,
   available: navigator.bluetooth ? await navigator.bluetooth.getAvailability() : false })`);
 
 await item("web.connect", [], async () => {
-  if (!bt.bluetooth || !bt.available) {
-    return { ok: false, note: `Web Bluetooth ${bt.bluetooth}, adapter available ${bt.available}` };
+  if (TRANSPORT === "classic" && !support.serial) return { ok: false, note: "this Chrome has no Web Serial" };
+  if (TRANSPORT === "ble" && (!support.bluetooth || !support.available)) {
+    return { ok: false, note: `Web Bluetooth ${support.bluetooth}, adapter available ${support.available}` };
   }
-  const c = await connectBle();
+  const c = await connect();
   unitIdentity = { hw: await text("idHw"), fw: await text("idFw"), rate: await text("idRate"), summary: (await page()).identity };
   return {
     ok: true,
@@ -416,7 +516,11 @@ await item("web.stream", ["web.connect"], async () => {
   const p = await page();
   const tap = await evaluate(`bleTap.since(${JSON.stringify(mark)})`);
   const gaps = (await evaluate("capture.gaps")).filter((g) => g.atMs >= mark.atMs);
-  const bytes = account(tap, p.samples - first.samples, gaps, 1000 / p.samplingRate);
+  // What Chrome delivered is counted beneath the page for BLE only: Web Serial's reads are the page's.
+  const bytes =
+    TRANSPORT === "ble"
+      ? account(tap, p.samples - first.samples, gaps, 1000 / p.samplingRate)
+      : { note: `${gaps.length} gap${gaps.length === 1 ? "" : "s"} by the device's timestamps (${gaps.map((g) => g.missing).join(", ") || "none"})` };
   const rate = ((p.samples - first.samples) * 1000) / (Date.now() - t0);
   const expected = p.samplingRate;
   const problems = [];
@@ -455,7 +559,10 @@ await item("web.data_rate", ["web.connect"], async () => {
   await until(async () => (await page()).dataRate !== null && (await settled("READY")()), 30000, "the test's result");
   const r = (await page()).dataRate;
   const tap = await evaluate(`bleTap.since(${JSON.stringify(mark)})`);
-  const delivered = `Chrome delivered ${tap.bytes} bytes in ${tap.notifications} notifications (largest ${tap.largest})`;
+  const delivered =
+    TRANSPORT === "ble"
+      ? `Chrome delivered ${tap.bytes} bytes in ${tap.notifications} notifications (largest ${tap.largest})`
+      : "over Bluetooth Classic";
   const floor = opts["baseline-kibps"] ? 0.9 * Number(opts["baseline-kibps"]) : 0;
   const ok = r.complete && r.kibPerS > floor;
   const expected = (await page()).samplingRate;
@@ -467,7 +574,7 @@ await item("web.reconnect", ["web.connect"], async () => {
   // A link an earlier item lost has already left the page disconnected.
   if ((await page()).state !== "DISCONNECTED") await disconnect();
   await sleep(REST_MS);
-  const c = await connectBle();
+  const c = await connect();
   return {
     ok: true,
     note:
@@ -514,7 +621,7 @@ await mkdir(outDir, { recursive: true });
 const report = {
   schema: "shimmer-logandstream-hil-report/1",
   kind: "automated",
-  subject: "shimmer-logandstream: Shimmer Capture (Rust) in Chrome (Web Bluetooth)",
+  subject: `shimmer-logandstream: Shimmer Capture (Rust) in Chrome (${TRANSPORT === "classic" ? "Web Serial" : "Web Bluetooth"})`,
   commit: await commit(),
   library: await library(),
   browser: browser.Browser,
@@ -522,7 +629,7 @@ const report = {
   operator: process.env.USERNAME ?? process.env.USER ?? "",
   created: new Date().toISOString().replace(/\.\d+Z$/, "Z"),
   duration_s: Math.round((Date.now() - started) / 1000),
-  units: [{ name: opts.unit, platform, transports: ["ble"], identity: unitIdentity }],
+  units: [{ name: opts.unit, platform, transports: [TRANSPORT], identity: unitIdentity }],
   results: results.sort((a, b) => a.id.localeCompare(b.id)),
 };
 await writeFile(join(outDir, "report.json"), JSON.stringify(report, null, 2) + "\n");
@@ -532,5 +639,6 @@ console.log(`${at()} ${results.length - failed}/${results.length} not failed; ${
 const closed = new Promise((resolve) => (ws.onclose = resolve));
 ws.close();
 await closed;
+await closeTab();
 stopAll();
 process.exit(failed ? 1 : 0);

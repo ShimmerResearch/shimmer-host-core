@@ -88,6 +88,9 @@
           <div class="row">
             <button id="btnBle" class="primary" type="button" disabled>Connect BLE</button>
             <button id="btnClassic" type="button" disabled>Connect Bluetooth Classic</button>
+            <button id="btnClassicAgain" type="button" hidden disabled>
+              Reconnect Bluetooth Classic
+            </button>
             <button id="btnMock" type="button" hidden disabled>Connect (recorded)</button>
             <button id="btnDisconnect" class="secondary" type="button" disabled>Disconnect</button>
             <span class="pill" id="statePill">disconnected</span>
@@ -96,7 +99,8 @@
             BLE: the browser's chooser lists the Shimmers near this host. A Shimmer that
             is connected elsewhere does not advertise, so it is not listed.
             Bluetooth Classic: pair the Shimmer with this computer first; the chooser
-            then lists its serial port.
+            then lists its serial port. Chrome remembers a port picked once, so
+            Reconnect opens it again with no chooser.
           </div>
         </div>
 

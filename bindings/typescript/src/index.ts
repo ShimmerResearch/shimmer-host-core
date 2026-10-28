@@ -37,6 +37,7 @@ export {
 export {
   SERIAL_PORT_PROFILE,
   SHIMMER_SERIAL_REQUEST_OPTIONS,
+  allowedSerialPorts,
   openSerialLink,
   requestSerialPort,
   type SerialOpenOptions,

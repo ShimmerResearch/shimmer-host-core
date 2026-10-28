@@ -87,6 +87,32 @@ npm run hil:capture -- --unit Shimmer3R-2F31 --seconds 20 --baseline-kibps 15
 npm run hil:capture -- --unit Shimmer3R-2F31 --headed   # a Chrome window, not headless
 ```
 
+**Over Bluetooth Classic** (Web Serial), the same items run on the unit's paired serial port.
+Web Serial's port chooser has no DevTools answer, as `DeviceAccess` is for the BLE one. Chrome
+keeps a Bluetooth port a person allowed for as long as that Chrome runs. It does not save it in the
+profile, so it is gone once Chrome closes. While it lasts, the page's **Reconnect Bluetooth
+Classic** opens the port again with no chooser. So the test keeps a bench Chrome running:
+
+1. **Once per bench Chrome:** run with `--allow-classic`. It starts a Chrome window that outlives
+   the test, on DevTools port 9345 (`--cdp` names another) and its own profile
+   (`hil/out/web-chrome-profile`, or `--profile`). Press **Connect Bluetooth Classic** in it and
+   pick the unit's port. The test waits for READY, disconnects and exits. Leave the window open,
+   minimised if you like.
+2. **Every run after that:** run with `--classic`. It attaches to the bench Chrome, runs in a tab
+   of its own and closes only that tab. It stops at once if no bench Chrome is running.
+
+Once that Chrome closes, or the PC restarts, allow the port again.
+
+```
+npm run hil:capture -- --unit Shimmer3-3E36 --allow-classic   # once, by hand
+npm run hil:capture -- --unit Shimmer3-3E36 --classic
+```
+
+Allow one port per profile. Web Serial gives no device name, so with two allowed the page cannot
+tell which is which, and the test refuses to guess. What Chrome delivered is counted beneath the
+page for BLE only; over Bluetooth Classic the stream's note gives the gaps by the device's
+timestamps.
+
 It starts the example's server and Chrome itself, and runs the items in order. It prints PASS,
 FAIL or NOT_COVERED for each and writes `hil/out/<time>-web/report.json` in the format of the
 Python HIL (`hil/README.md`). It exits non-zero if anything failed. It reads what the page shows,
@@ -196,7 +222,7 @@ taken out, because a deployed page has no such server. Whatever the firmware's r
 every web page gets.
 
 Not yet covered:
-- Bluetooth Classic: the page connects over it, but Web Serial's port chooser has no DevTools
-  answer to drive, as `DeviceAccess` drives the BLE one.
+- Bluetooth Classic with no person at all: the port has to be allowed by hand, once per bench
+  Chrome.
 - The sampling-rate write, which changes the unit's configuration.
 - A CI runner with a radio.

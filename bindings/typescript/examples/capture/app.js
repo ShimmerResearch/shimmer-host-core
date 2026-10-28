@@ -20,6 +20,7 @@ import {
   ShimmerSession,
   State,
   TraceSensor,
+  allowedSerialPorts,
   nameOf,
   openBleLink,
   openSerialLink,
@@ -130,6 +131,11 @@ function render() {
   });
   $("btnBle").disabled = lib === null || s !== null || busy;
   $("btnClassic").disabled = lib === null || s !== null || busy || !globalThis.navigator?.serial;
+  // With more than one port allowed, which is which is not known: Web Serial gives no name.
+  $("btnClassicAgain").hidden = allowedPorts.length === 0;
+  $("btnClassicAgain").disabled = lib === null || s !== null || busy || allowedPorts.length !== 1;
+  $("btnClassicAgain").title =
+    allowedPorts.length > 1 ? `${allowedPorts.length} ports are allowed: pick one with Connect Bluetooth Classic` : "";
   $("btnMock").disabled = lib === null || s !== null || busy;
   $("btnDisconnect").disabled = s === null;
   const pill = $("statePill");
@@ -320,6 +326,19 @@ function openBle() {
   });
 }
 
+/** The Shimmer serial ports Chrome already allows this page: Reconnect opens the one, if one. */
+let allowedPorts = [];
+
+async function refreshAllowedPorts() {
+  allowedPorts = await allowedSerialPorts().catch(() => []);
+  render();
+}
+
+function openAllowedClassic() {
+  log.log("opening the serial port allowed before; the computer makes the Bluetooth connection now");
+  return openSerialLink(allowedPorts[0], { name: "Bluetooth Classic serial port" });
+}
+
 /** Bluetooth Classic, through the paired Shimmer's serial port: Web Serial gives no name. */
 function openClassic() {
   return requestSerialPort().then((port) => {
@@ -465,7 +484,10 @@ function saveRecording(why) {
 // ---------------------------------------------------------------------------
 
 $("btnBle").addEventListener("click", () => connect(openBle, "BLE"));
-$("btnClassic").addEventListener("click", () => connect(openClassic, "Bluetooth Classic"));
+$("btnClassic").addEventListener("click", () => connect(openClassic, "Bluetooth Classic").then(refreshAllowedPorts));
+$("btnClassicAgain").addEventListener("click", () => connect(openAllowedClassic, "Bluetooth Classic"));
+globalThis.navigator?.serial?.addEventListener?.("connect", refreshAllowedPorts);
+globalThis.navigator?.serial?.addEventListener?.("disconnect", refreshAllowedPorts);
 $("btnMock").addEventListener("click", () => connect(openRecorded, "recorded sensor"));
 $("btnDisconnect").addEventListener("click", () => disconnect());
 
@@ -581,6 +603,10 @@ globalThis.capture = {
   get recording() {
     return recorder?.rows.length ?? null;
   },
+  /** How many Shimmer serial ports Chrome allows this page, with no chooser. */
+  get allowedClassicPorts() {
+    return allowedPorts.length;
+  },
   get busy() {
     return busy;
   },
@@ -594,6 +620,7 @@ globalThis.capture = {
 // ---------------------------------------------------------------------------
 
 if (params.get("mock") === "1") $("btnMock").hidden = false;
+await refreshAllowedPorts();
 if (!globalThis.navigator?.bluetooth && !globalThis.navigator?.serial) {
   $("banner").className = "banner warn";
   $("banner").textContent =
