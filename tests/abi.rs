@@ -137,6 +137,49 @@ fn drain(p: *mut ShimmerLogAndStream) -> Vec<String> {
     lines
 }
 
+/// Makes one trace call (its line, split at the tabs) through the ABI.
+fn make_call(p: *mut ShimmerLogAndStream, call: &[&str]) -> i32 {
+    let (mono, wall): (u64, u64) = (call[2].parse().unwrap(), call[3].parse().unwrap());
+    unsafe {
+        match call[1] {
+            "connect" => shimmer_logandstream_connect(p, mono, wall),
+            "receive" => {
+                let data = unhex(call[4]);
+                shimmer_logandstream_receive(p, data.as_ptr(), data.len() as u32, mono, wall)
+            }
+            "tick" => shimmer_logandstream_tick(p, mono, wall),
+            "start" => shimmer_logandstream_start_streaming(p, mono, wall),
+            "stop" => shimmer_logandstream_stop_streaming(p, mono, wall),
+            "ratetest" => {
+                shimmer_logandstream_start_data_rate_test(p, call[4].parse().unwrap(), mono, wall)
+            }
+            "samplingrate" => shimmer_logandstream_set_sampling_rate(
+                p,
+                f64::from_bits(u64::from_str_radix(call[4], 16).unwrap()),
+                mono,
+                wall,
+            ),
+            "writeconfig" => {
+                let data = unhex(call[4]);
+                shimmer_logandstream_write_configuration(
+                    p,
+                    data.as_ptr(),
+                    data.len() as u32,
+                    mono,
+                    wall,
+                )
+            }
+            "readbattery" => shimmer_logandstream_read_battery(p, mono, wall),
+            "readstatus" => shimmer_logandstream_read_status(p, mono, wall),
+            "linklost" => {
+                let reason = CString::new(call[4]).unwrap();
+                shimmer_logandstream_link_lost(p, reason.as_ptr(), mono, wall)
+            }
+            other => panic!("unknown call {}", other),
+        }
+    }
+}
+
 /// Replays one trace: each call is made through the ABI, and what it produced must be the
 /// trace's lines up to the next call.
 fn replay(name: &str, trace: &str) {
@@ -147,38 +190,7 @@ fn replay(name: &str, trace: &str) {
     while i < lines.len() {
         let call: Vec<&str> = lines[i].split('\t').collect();
         assert_eq!(call[0], "call", "{} line {}", name, i + 1);
-        let (mono, wall): (u64, u64) = (call[2].parse().unwrap(), call[3].parse().unwrap());
-        let rc = unsafe {
-            match call[1] {
-                "connect" => shimmer_logandstream_connect(p, mono, wall),
-                "receive" => {
-                    let data = unhex(call[4]);
-                    shimmer_logandstream_receive(p, data.as_ptr(), data.len() as u32, mono, wall)
-                }
-                "tick" => shimmer_logandstream_tick(p, mono, wall),
-                "start" => shimmer_logandstream_start_streaming(p, mono, wall),
-                "stop" => shimmer_logandstream_stop_streaming(p, mono, wall),
-                "ratetest" => shimmer_logandstream_start_data_rate_test(
-                    p,
-                    call[4].parse().unwrap(),
-                    mono,
-                    wall,
-                ),
-                "samplingrate" => shimmer_logandstream_set_sampling_rate(
-                    p,
-                    f64::from_bits(u64::from_str_radix(call[4], 16).unwrap()),
-                    mono,
-                    wall,
-                ),
-                "readbattery" => shimmer_logandstream_read_battery(p, mono, wall),
-                "readstatus" => shimmer_logandstream_read_status(p, mono, wall),
-                "linklost" => {
-                    let reason = CString::new(call[4]).unwrap();
-                    shimmer_logandstream_link_lost(p, reason.as_ptr(), mono, wall)
-                }
-                other => panic!("{} line {}: unknown call {}", name, i + 1, other),
-            }
-        };
+        let rc = make_call(p, &call);
         assert_eq!(rc, SHIMMER_OK, "{} line {}", name, i + 1);
         let end = (i + 1..lines.len())
             .find(|&j| lines[j].starts_with("call\t"))
@@ -309,11 +321,60 @@ fn every_trace_replays_identically_through_the_c_abi() {
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_logandstream_abi_version(), 5);
+    assert_eq!(shimmer_logandstream_abi_version(), 6);
     assert_eq!(
         text(shimmer_logandstream_version()),
         env!("CARGO_PKG_VERSION")
     );
+}
+
+/// What a host building configuration bytes reads: the device's configuration as the handshake
+/// read it (in this trace, the bytes then written back unchanged), and the device it came from.
+#[test]
+fn a_host_reads_the_configuration_and_the_device_it_came_from() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("conformance/traces");
+    let trace = fs::read_to_string(dir.join("config_bytes_unchanged.trace")).unwrap();
+    let p = shimmer_logandstream_new();
+    let device = |item| shimmer_logandstream_device(p, item);
+    let mut len = 7;
+    unsafe {
+        assert!(shimmer_logandstream_configuration(p, &mut len).is_null());
+        assert_eq!(len, 0, "nothing before the handshake");
+        assert_eq!(device(SHIMMER_DEVICE_HARDWARE_VERSION), -1);
+        let mut written = Vec::new();
+        for line in trace.lines().filter(|l| l.starts_with("call\t")) {
+            let call: Vec<&str> = line.split('\t').collect();
+            if call[1] == "writeconfig" {
+                written = unhex(call[4]);
+                break;
+            }
+            assert_eq!(make_call(p, &call), SHIMMER_OK);
+            drain(p);
+        }
+        let config = shimmer_logandstream_configuration(p, &mut len);
+        assert_eq!(len, 384);
+        assert_eq!(
+            std::slice::from_raw_parts(config, len as usize),
+            &written[..]
+        );
+        assert!(shimmer_logandstream_configuration(p, std::ptr::null_mut()).is_null());
+    }
+    assert_eq!(device(SHIMMER_DEVICE_HARDWARE_VERSION), 10);
+    assert_eq!(device(SHIMMER_DEVICE_FIRMWARE_IDENTIFIER), 3);
+    let firmware = [
+        SHIMMER_DEVICE_FIRMWARE_MAJOR,
+        SHIMMER_DEVICE_FIRMWARE_MINOR,
+        SHIMMER_DEVICE_FIRMWARE_INTERNAL,
+    ];
+    assert_eq!(firmware.map(device), [1, 1, 16]);
+    let board = [
+        SHIMMER_DEVICE_EXPANSION_BOARD_ID,
+        SHIMMER_DEVICE_EXPANSION_BOARD_REVISION,
+        SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL,
+    ];
+    assert_eq!(board.map(device), [48, 8, 1]);
+    assert_eq!(device(99), -1, "an unknown item");
+    unsafe { shimmer_logandstream_free(p) };
 }
 
 #[test]

@@ -76,6 +76,19 @@ write. Live on Windows: a Shimmer3R over BLE set to 51.2 Hz and 512 Hz, and a Sh
 likewise, each streamed at the new rate as its own timestamps measure it, then set back. Sensors and
 ranges come next.
 
+**Configuration bytes from the host** (C ABI 6): `write_configuration` writes the bytes a host
+built, as the Java driver's `writeConfigBytes` does, so that a host with its own device model
+(Consensys's Java `ShimmerObject`, keeping its configuration screens) can configure through the
+core. The host starts from what the core read: `configuration`, the 384 bytes the device holds, and
+`device`, its hardware version, firmware and expansion board, which the Java's `configBytesParse`
+needs. The bytes go through the same write as the sampling rate: the changed chunks, the read back,
+INITIALISED and one CONFIGURATION_RESULT, refused while logging. The core does not check what the
+host changed; the device corrects what it must, and the result counts the bytes it stored otherwise.
+Bytes of another length fail the protocol, as a call in the wrong state does. Checked against the
+Java driver: for each of the 36 rates, the bytes its `configBytesGenerate` writes, written as they
+are, leave the recorded Shimmer3R holding exactly those bytes, at the rate the driver's divider
+gives.
+
 **SD data files** (`SdDataFile`): the files the firmware logs to its SD card, read as Consensys
 imports them (the Java `ShimmerSDLog`), from the same firmware: the header configures the device,
 then each record decodes to the same channels as a streamed packet, with the SD clocks (real time
@@ -157,7 +170,7 @@ streaming, the framer knows a status frame's length too, so one pushed, or a lat
 framed between packets rather than dropped byte by byte, where a Shimmer3R's second status byte,
 usually 0x00, could pass for a packet's header.
 
-Bindings, each replaying all 79 traces identically (69 of the protocol, 10 of SD data files):
+Bindings, each replaying all 83 traces identically (73 of the protocol, 10 of SD data files):
 
 | Binding | Where it runs in CI |
 |---|---|

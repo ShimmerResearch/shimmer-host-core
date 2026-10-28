@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import time
+from pathlib import Path
 
 import pytest
 
@@ -73,3 +74,30 @@ def test_receive_takes_any_bytes_like_object() -> None:
         # A device left streaming: stopped once, whatever the bytes arrive as.
         assert p.receive(bytearray([0x00, 0x12]), MONO + 10, WALL + 10).writes == [b"\x20"]
         assert not p.receive(memoryview(b"\x00\x34"), MONO + 20, WALL + 20).writes
+
+
+def test_a_host_reads_the_configuration_and_the_device_it_came_from() -> None:
+    """What a host building configuration bytes reads: the device's configuration as the handshake
+    read it (in this trace, the bytes then written back unchanged), and the device it came from."""
+    trace = Path(__file__).resolve().parents[3] / "conformance" / "traces" / "config_bytes_unchanged.trace"
+    with LogAndStreamProtocol() as p:
+        assert p.configuration == b""
+        assert p.device_identity is None
+        written = b""
+        for line in trace.read_text(encoding="utf-8").splitlines():
+            call = line.split("\t")
+            if call[0] != "call":
+                continue
+            m, w = int(call[2]), int(call[3])
+            if call[1] == "writeconfig":
+                written = bytes.fromhex(call[4])
+                break
+            if call[1] == "connect":
+                p.connect(m, w)
+            elif call[1] == "receive":
+                p.receive(bytes.fromhex(call[4]), m, w)
+            elif call[1] == "tick":
+                p.tick(m, w)
+        assert len(p.configuration) == 384
+        assert p.configuration == written
+        assert str(p.device_identity) == "hardware 10, firmware 3 v1.01.016, expansion board SR48-8-1"

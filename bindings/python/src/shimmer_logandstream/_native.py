@@ -13,7 +13,7 @@ import sys
 from ctypes import POINTER, c_char_p, c_double, c_int32, c_int64, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 
-ABI_VERSION = 5
+ABI_VERSION = 6
 
 OK = 0
 ERROR_ARGUMENT = -1
@@ -31,6 +31,16 @@ EVENT_DATA_RATE_RESULT = 8
 EVENT_CONFIGURATION_RESULT = 9
 EVENT_BATTERY = 10
 EVENT_STATUS = 11
+
+# What shimmer_logandstream_device returns (ABI 6).
+DEVICE_HARDWARE_VERSION = 1
+DEVICE_FIRMWARE_IDENTIFIER = 2
+DEVICE_FIRMWARE_MAJOR = 3
+DEVICE_FIRMWARE_MINOR = 4
+DEVICE_FIRMWARE_INTERNAL = 5
+DEVICE_EXPANSION_BOARD_ID = 6
+DEVICE_EXPANSION_BOARD_REVISION = 7
+DEVICE_EXPANSION_BOARD_SPECIAL = 8
 
 if sys.platform == "win32":
     LIBRARY = "shimmer_logandstream.dll"
@@ -72,6 +82,10 @@ _SIGNATURES = {
     "shimmer_logandstream_event_text": (c_char_p, [_PROTOCOL]),
     "shimmer_logandstream_event_values": (POINTER(c_double), [_PROTOCOL, POINTER(c_uint32)]),
     "shimmer_logandstream_event_packet": (c_void_p, [_PROTOCOL, POINTER(c_uint32)]),
+    # Configuration bytes from the host (ABI 6)
+    "shimmer_logandstream_write_configuration": (c_int32, [_PROTOCOL, c_char_p, c_uint32, *_TIME]),
+    "shimmer_logandstream_configuration": (c_void_p, [_PROTOCOL, POINTER(c_uint32)]),
+    "shimmer_logandstream_device": (c_int32, [_PROTOCOL, c_int32]),
     # SD data files (ABI 3)
     "shimmer_logandstream_sd_data_file_new": (_FILE, []),
     "shimmer_logandstream_sd_data_file_free": (None, [_FILE]),

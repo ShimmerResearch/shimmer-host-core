@@ -69,3 +69,38 @@ test("protocols made from one module are independent", async () => {
   a.close();
   b.close();
 });
+
+test("a host reads the configuration and the device it came from", async () => {
+  // In this trace the device's configuration, as the handshake read it, is written back unchanged.
+  const trace = await readFile(new URL("../../../conformance/traces/config_bytes_unchanged.trace", import.meta.url), "utf8");
+  const lib = await LogAndStream.load(bytes);
+  const p = lib.protocol();
+  assert.equal(p.configuration.length, 0);
+  assert.equal(p.deviceIdentity, null);
+  const unhex = (h: string) => Uint8Array.from(h.match(/../g) ?? [], (b) => parseInt(b, 16));
+  let written = new Uint8Array(0);
+  for (const line of trace.split("\n").filter((l) => l.startsWith("call\t"))) {
+    const [, op, m, w, arg] = line.split("\t");
+    const [mono, wall] = [Number(m), Number(w)];
+    if (op === "writeconfig") {
+      written = unhex(arg!);
+      break;
+    }
+    if (op === "connect") p.connect(mono, wall);
+    else if (op === "receive") p.receive(unhex(arg!), mono, wall);
+    else if (op === "tick") p.tick(mono, wall);
+  }
+  assert.equal(p.configuration.length, 384);
+  assert.deepEqual(p.configuration, written);
+  assert.deepEqual(p.deviceIdentity, {
+    hardwareVersion: 10,
+    firmwareIdentifier: 3,
+    firmwareMajor: 1,
+    firmwareMinor: 1,
+    firmwareInternal: 16,
+    expansionBoardId: 48,
+    expansionBoardRevision: 8,
+    expansionBoardSpecial: 1,
+  });
+  p.close();
+});

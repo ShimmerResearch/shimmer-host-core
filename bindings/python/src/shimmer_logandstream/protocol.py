@@ -139,6 +139,32 @@ class DeviceStatus:
 
 
 @dataclass(frozen=True)
+class DeviceIdentity:
+    """What the handshake read of the device: its hardware, firmware and expansion board. A host
+    that builds configuration bytes needs these to read the device's own (the Java driver's
+    configBytesParse depends on them)."""
+
+    hardware_version: int
+    """The Java driver's HW_ID: 3 Shimmer3, 10 Shimmer3R."""
+    firmware_identifier: int
+    """The Java driver's FW_ID: 3 LogAndStream."""
+    firmware_major: int
+    firmware_minor: int
+    firmware_internal: int
+    expansion_board_id: int
+    """The board's SR number, e.g. 48 for SR48-8-1."""
+    expansion_board_revision: int
+    expansion_board_special: int
+
+    def __str__(self) -> str:
+        return (
+            f"hardware {self.hardware_version}, firmware {self.firmware_identifier} "
+            f"v{self.firmware_major}.{self.firmware_minor:02d}.{self.firmware_internal:03d}, expansion "
+            f"board SR{self.expansion_board_id}-{self.expansion_board_revision}-{self.expansion_board_special}"
+        )
+
+
+@dataclass(frozen=True)
 class Event:
     type: EventType
     state: Optional[State] = None
@@ -270,6 +296,21 @@ class LogAndStreamProtocol:
             wall_ms,
         )
 
+    def write_configuration(
+        self, data: bytes, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Writes configuration bytes the host built, from READY, as the Java driver's
+        writeConfigBytes does: the device's whole configuration (``configuration``) with the host's
+        changes in it. Written, read back and reported as ``set_sampling_rate``. Bytes of another
+        length than the device's configuration fail the protocol, as a call in the wrong state
+        does."""
+        data = bytes(data)
+        return self._call(
+            lambda p, m, w: self._lib.shimmer_logandstream_write_configuration(p, data, len(data), m, w),
+            monotonic_ms,
+            wall_ms,
+        )
+
     def read_battery(
         self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
     ) -> Output:
@@ -321,6 +362,24 @@ class LogAndStreamProtocol:
         """The columns of every sample, in the order of ``Event.values``: known from the
         INITIALISED event on, and fixed from then on. Empty before."""
         return self._channels
+
+    @property
+    def configuration(self) -> bytes:
+        """The configuration bytes the device holds, as the handshake or the last write read them
+        back; empty before. See ``write_configuration``."""
+        n = ctypes.c_uint32()
+        ptr = self._lib.shimmer_logandstream_configuration(self._protocol(), ctypes.byref(n))
+        return ctypes.string_at(ptr, n.value) if ptr else b""
+
+    @property
+    def device_identity(self) -> Optional[DeviceIdentity]:
+        """The device's hardware, firmware and expansion board; None before the handshake has read
+        them."""
+        p = self._protocol()
+        items = [
+            self._lib.shimmer_logandstream_device(p, _native.DEVICE_HARDWARE_VERSION + i) for i in range(8)
+        ]
+        return None if min(items) < 0 else DeviceIdentity(*items)
 
     def channel_index(self, name: str, format: Format = Format.CALIBRATED) -> int:
         """Where a channel is in ``Event.values``; raises KeyError if there is none."""

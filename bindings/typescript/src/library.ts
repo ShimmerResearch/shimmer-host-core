@@ -4,7 +4,11 @@ import { LogAndStreamProtocol } from "./protocol.ts";
 import { SdDataFile } from "./sdDataFile.ts";
 
 /** The ABI version this binding is written for: SHIMMER_LOGANDSTREAM_ABI_VERSION. */
-export const ABI_VERSION = 5;
+export const ABI_VERSION = 6;
+
+/** What `shimmer_logandstream_device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to
+ * SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL, 1 to 8 in this order. */
+export const DEVICE_ITEMS = 8;
 
 export const OK = 0;
 /** A bug in the core: the handle can no longer be used. */
@@ -50,6 +54,10 @@ export interface Exports {
   shimmer_logandstream_event_text(p: Handle): Ptr;
   shimmer_logandstream_event_values(p: Handle, count: Ptr): Ptr;
   shimmer_logandstream_event_packet(p: Handle, len: Ptr): Ptr;
+
+  shimmer_logandstream_write_configuration(p: Handle, data: Ptr, len: number, mono: Time, wall: Time): number;
+  shimmer_logandstream_configuration(p: Handle, len: Ptr): Ptr;
+  shimmer_logandstream_device(p: Handle, item: number): number;
 
   shimmer_logandstream_sd_data_file_new(): Handle;
   shimmer_logandstream_sd_data_file_free(f: Handle): void;

@@ -1,6 +1,6 @@
 /*
  * shimmer_logandstream.h: the C interface to shimmer-logandstream, the Shimmer LogAndStream library
- * (ABI version 5).
+ * (ABI version 6).
  *
  * The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) as an
  * I/O-free state machine, with the device model behind it: configuration, calibration and
@@ -14,7 +14,7 @@
  *   tick            whenever next_deadline is due
  *   start_streaming / stop_streaming
  *   start_data_rate_test
- *   set_sampling_rate
+ *   set_sampling_rate / write_configuration
  *   read_battery / read_status
  *   link_lost       if the link goes; the protocol then stays DISCONNECTED
  *
@@ -47,6 +47,14 @@
  * and its event_text says what was written, or why not: the device refuses a configuration (a NACK)
  * while it is logging to its SD card. A rate the device already has writes nothing, and the result
  * comes at once, with no change of state.
+ *
+ * write_configuration writes configuration bytes the host built, as the Java driver's
+ * writeConfigBytes does: the device's whole configuration (configuration returns it, as the
+ * handshake read it), with the host's changes in it, e.g. from a Java device model's
+ * configBytesGenerate. device gives what such a model needs to read those bytes: the hardware
+ * version, the firmware and the expansion board. It is written, read back and reported as
+ * set_sampling_rate is (the result's text names "configuration"). Bytes of another length than the
+ * device's configuration fail the protocol, as a call in the wrong state does.
  *
  * The data-rate test. From READY, start_data_rate_test runs the firmware's SET_DATA_RATE_TEST for
  * the given time: the device sends test packets as fast as the link carries them and the core
@@ -89,7 +97,7 @@
  *
  * Memory. A handle owns everything it returns. A returned pointer stays valid until the next
  * call that replaces it (next_write for a write; next_event for an event's text, values and
- * packet) or until the handle is freed. Copy what you keep.
+ * packet; configuration for the configuration) or until the handle is freed. Copy what you keep.
  *
  * Lengths, counts and indices are uint32_t, the same width on every platform.
  *
@@ -112,7 +120,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_LOGANDSTREAM_ABI_VERSION 5
+#define SHIMMER_LOGANDSTREAM_ABI_VERSION 6
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -146,6 +154,16 @@ extern "C" {
 /* Channel formats, as returned by shimmer_logandstream_channel_format. */
 #define SHIMMER_FORMAT_CALIBRATED 0
 #define SHIMMER_FORMAT_RAW 1 /* as the device sent it */
+
+/* What shimmer_logandstream_device returns (ABI 6). */
+#define SHIMMER_DEVICE_HARDWARE_VERSION 1     /* 3 Shimmer3, 10 Shimmer3R */
+#define SHIMMER_DEVICE_FIRMWARE_IDENTIFIER 2  /* 3 LogAndStream */
+#define SHIMMER_DEVICE_FIRMWARE_MAJOR 3
+#define SHIMMER_DEVICE_FIRMWARE_MINOR 4
+#define SHIMMER_DEVICE_FIRMWARE_INTERNAL 5
+#define SHIMMER_DEVICE_EXPANSION_BOARD_ID 6       /* e.g. 48 for SR48-8-1 */
+#define SHIMMER_DEVICE_EXPANSION_BOARD_REVISION 7 /* 8 */
+#define SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL 8  /* 1 */
 
 typedef struct ShimmerLogAndStream ShimmerLogAndStream;
 typedef struct ShimmerSdDataFile ShimmerSdDataFile;
@@ -184,6 +202,10 @@ int32_t shimmer_logandstream_read_battery(ShimmerLogAndStream *protocol, uint64_
                                           uint64_t wall_ms);
 int32_t shimmer_logandstream_read_status(ShimmerLogAndStream *protocol, uint64_t monotonic_ms,
                                          uint64_t wall_ms);
+/* ABI 6: the device's whole configuration, len bytes (see shimmer_logandstream_configuration) */
+int32_t shimmer_logandstream_write_configuration(ShimmerLogAndStream *protocol, const uint8_t *data,
+                                                 uint32_t len, uint64_t monotonic_ms,
+                                                 uint64_t wall_ms);
 /* reason: UTF-8, NULL-terminated, or NULL */
 int32_t shimmer_logandstream_link_lost(ShimmerLogAndStream *protocol, const char *reason,
                                        uint64_t monotonic_ms, uint64_t wall_ms);
@@ -200,6 +222,12 @@ uint32_t shimmer_logandstream_channel_count(ShimmerLogAndStream *protocol);
 const char *shimmer_logandstream_channel_name(ShimmerLogAndStream *protocol, uint32_t i);
 const char *shimmer_logandstream_channel_units(ShimmerLogAndStream *protocol, uint32_t i);
 int32_t shimmer_logandstream_channel_format(ShimmerLogAndStream *protocol, uint32_t i);
+/* ABI 6. The configuration bytes the device holds, as the handshake or the last write read them
+ * back; NULL with *len 0 before they are read */
+const uint8_t *shimmer_logandstream_configuration(ShimmerLogAndStream *protocol, uint32_t *len);
+/* ABI 6. A SHIMMER_DEVICE_ item; -1 before the handshake has read the configuration, or for an
+ * unknown item */
+int32_t shimmer_logandstream_device(ShimmerLogAndStream *protocol, int32_t item);
 
 /* Output: writes first, then events */
 /* The next write, or NULL: none */

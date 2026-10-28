@@ -71,6 +71,8 @@ function call(p, op, mono, wall, arg) {
       bits.setBigUint64(0, BigInt("0x" + arg));
       return x.shimmer_logandstream_set_sampling_rate(p, bits.getFloat64(0), mono, wall);
     }
+    case "writeconfig":
+      return withBytes(unhex(arg), (ptr, len) => x.shimmer_logandstream_write_configuration(p, ptr, len, mono, wall));
     case "readbattery":
       return x.shimmer_logandstream_read_battery(p, mono, wall);
     case "readstatus":

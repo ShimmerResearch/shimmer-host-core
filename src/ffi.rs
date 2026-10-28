@@ -27,8 +27,9 @@ use crate::sd_data_file::SdDataFile;
 /// Raised whenever the interface changes in a way a binding would notice. 2: the data-rate test.
 /// 3: SD data files. 4: configuration writes (set_sampling_rate, CONFIGURING, CONFIGURATION_RESULT),
 /// after which the channels may change. 5: the battery and the device's status (read_battery,
-/// read_status, BATTERY, STATUS).
-pub const ABI_VERSION: u32 = 5;
+/// read_status, BATTERY, STATUS). 6: configuration bytes from the host (write_configuration), and
+/// what a host needs to build them (configuration, device).
+pub const ABI_VERSION: u32 = 6;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null handle or pointer.
@@ -48,6 +49,16 @@ pub const SHIMMER_EVENT_DATA_RATE_RESULT: i32 = 8;
 pub const SHIMMER_EVENT_CONFIGURATION_RESULT: i32 = 9;
 pub const SHIMMER_EVENT_BATTERY: i32 = 10;
 pub const SHIMMER_EVENT_STATUS: i32 = 11;
+
+/// What `shimmer_logandstream_device` returns.
+pub const SHIMMER_DEVICE_HARDWARE_VERSION: i32 = 1;
+pub const SHIMMER_DEVICE_FIRMWARE_IDENTIFIER: i32 = 2;
+pub const SHIMMER_DEVICE_FIRMWARE_MAJOR: i32 = 3;
+pub const SHIMMER_DEVICE_FIRMWARE_MINOR: i32 = 4;
+pub const SHIMMER_DEVICE_FIRMWARE_INTERNAL: i32 = 5;
+pub const SHIMMER_DEVICE_EXPANSION_BOARD_ID: i32 = 6;
+pub const SHIMMER_DEVICE_EXPANSION_BOARD_REVISION: i32 = 7;
+pub const SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL: i32 = 8;
 
 /// The events a handle has produced but the host has not yet drained, the one made current, and
 /// the channels' names and units, NUL-terminated.
@@ -194,6 +205,7 @@ pub struct ShimmerLogAndStream {
     protocol: LogAndStreamProtocol,
     writes: VecDeque<Vec<u8>>,
     current_write: Vec<u8>,
+    current_configuration: Vec<u8>,
     events: Events,
     poisoned: bool,
 }
@@ -344,6 +356,7 @@ pub extern "C" fn shimmer_logandstream_new() -> *mut ShimmerLogAndStream {
         protocol: LogAndStreamProtocol::new(),
         writes: VecDeque::new(),
         current_write: Vec::new(),
+        current_configuration: Vec::new(),
         events: Events::default(),
         poisoned: false,
     }))
@@ -445,6 +458,28 @@ pub extern "C" fn shimmer_logandstream_set_sampling_rate(
     })
 }
 
+/// Writes configuration bytes the host built, from READY: the device's whole configuration
+/// (`shimmer_logandstream_configuration`) with the host's changes in it. Written, read back and
+/// reported as `set_sampling_rate`; bytes of another length fail the protocol.
+///
+/// # Safety
+/// `data` must point at `len` readable bytes (it may be null if `len` is 0).
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_write_configuration(
+    p: *mut ShimmerLogAndStream,
+    data: *const u8,
+    len: u32,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    let Some(bytes) = bytes(data, len) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    input(p, |p| {
+        p.write_configuration(bytes, Time::new(monotonic_ms, wall_ms))
+    })
+}
+
 /// Reads the battery now: a BATTERY event when the reply comes. While streaming, the reply comes
 /// among the packets; in another state than READY or STREAMING, it is read once the device is
 /// READY or streaming again. A read already on its way is not asked for twice.
@@ -520,6 +555,56 @@ pub extern "C" fn shimmer_logandstream_sampling_rate(p: *mut ShimmerLogAndStream
 #[no_mangle]
 pub extern "C" fn shimmer_logandstream_channel_count(p: *mut ShimmerLogAndStream) -> u32 {
     with(p, 0, |p| p.protocol.channels().len() as u32)
+}
+
+/// The configuration bytes the device holds, as the handshake or the last write read them back;
+/// null with `*len` 0 before they are read. Valid until the next call to this function.
+///
+/// # Safety
+/// `len` must point at a writable u32.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_configuration(
+    p: *mut ShimmerLogAndStream,
+    len: *mut u32,
+) -> *const u8 {
+    if len.is_null() {
+        return ptr::null();
+    }
+    *len = 0;
+    with(p, ptr::null(), |p| {
+        let config = &p.protocol.model().config;
+        if config.is_empty() {
+            return ptr::null();
+        }
+        p.current_configuration = config.clone();
+        *len = p.current_configuration.len() as u32;
+        p.current_configuration.as_ptr()
+    })
+}
+
+/// A `SHIMMER_DEVICE_` item: what the handshake read of the device's hardware, firmware and
+/// expansion board. -1 before it has read the configuration (the last of them), or for an unknown
+/// item.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_device(p: *mut ShimmerLogAndStream, item: i32) -> i32 {
+    with(p, -1, |p| {
+        let m = p.protocol.model();
+        if m.config.is_empty() {
+            return -1;
+        }
+        let (major, minor, internal) = m.firmware_version;
+        match item {
+            SHIMMER_DEVICE_HARDWARE_VERSION => m.hardware_version as i32,
+            SHIMMER_DEVICE_FIRMWARE_IDENTIFIER => m.firmware_identifier as i32,
+            SHIMMER_DEVICE_FIRMWARE_MAJOR => major as i32,
+            SHIMMER_DEVICE_FIRMWARE_MINOR => minor as i32,
+            SHIMMER_DEVICE_FIRMWARE_INTERNAL => internal as i32,
+            SHIMMER_DEVICE_EXPANSION_BOARD_ID => m.expansion_board[0] as i32,
+            SHIMMER_DEVICE_EXPANSION_BOARD_REVISION => m.expansion_board[1] as i32,
+            SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL => m.expansion_board[2] as i32,
+            _ => -1,
+        }
+    })
 }
 
 /// Channel `i`'s name, e.g. "Accel_LN_X"; null if out of range.

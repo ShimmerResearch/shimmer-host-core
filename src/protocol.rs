@@ -742,6 +742,33 @@ impl LogAndStreamProtocol {
         }
     }
 
+    /// Writes configuration bytes the host built, from READY, as the Java driver's
+    /// writeConfigBytes: the device's whole configuration (`DeviceModel::config`, as the handshake
+    /// read it), with the host's changes in it, such as a Java device model's configBytesGenerate.
+    /// It is written and read back as `set_sampling_rate` writes, and ends the same way: an
+    /// INITIALISED, one `ConfigurationResult` and READY. Bytes of another length than the device's
+    /// configuration fail the protocol, as a call in the wrong state does.
+    pub fn write_configuration(&mut self, bytes: &[u8], now: Time) -> Output {
+        let out = Output::default();
+        if self.link_lost {
+            return out;
+        }
+        if self.state != State::Ready {
+            let why = format!("write_configuration() called in state {:?}", self.state);
+            return self.failed(out, why);
+        }
+        let held = self.model.config.len();
+        if bytes.len() != held {
+            let why = format!(
+                "write_configuration() given {} bytes; the device's configuration is {}",
+                bytes.len(),
+                held
+            );
+            return self.failed(out, why);
+        }
+        self.write_config(bytes.to_vec(), "configuration".into(), now, out)
+    }
+
     /// Reads the battery now, as the Java driver's readBattery: GET_VBATT as a command while READY,
     /// or, while streaming, sent at once and its reply taken from among the packets. The reply
     /// comes as an `Event::Battery`. Otherwise it is read once the device is READY or streaming

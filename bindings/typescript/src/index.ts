@@ -54,6 +54,7 @@ export {
   type Battery,
   type Channel,
   type DataRate,
+  type DeviceIdentity,
   type DeviceStatus,
   type Event,
   type Output,
