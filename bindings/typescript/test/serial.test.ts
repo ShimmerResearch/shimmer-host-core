@@ -14,6 +14,7 @@ import {
   ShimmerSession,
   State,
   TraceSensor,
+  allowedSerialPorts,
   openSerialLink,
   requestSerialPort,
   type SerialPortLike,
@@ -143,4 +144,16 @@ test("requestSerialPort asks for the ports that offer the serial port profile", 
   const got = await requestSerialPort({ requestPort: async (o) => ((asked = o), port) });
   assert.equal(got, port);
   assert.deepEqual(asked, SHIMMER_SERIAL_REQUEST_OPTIONS);
+});
+
+test("allowedSerialPorts gives the allowed ports that offer the serial port profile", async () => {
+  assert.deepEqual(await allowedSerialPorts(undefined), []);
+  const port = (info: { bluetoothServiceClassId?: string | number }) => ({ ...fakePort().port, getInfo: () => info });
+  const spp = port({ bluetoothServiceClassId: "00001101-0000-1000-8000-00805F9B34FB" });
+  const short = port({ bluetoothServiceClassId: 0x1101 });
+  const usb = port({});
+  const other = port({ bluetoothServiceClassId: 0x1112 });
+  const serial = { requestPort: async () => spp, getPorts: async () => [spp, usb, short, other] };
+  assert.deepEqual(await allowedSerialPorts(serial), [spp, short]);
+  assert.deepEqual(await allowedSerialPorts({ requestPort: async () => spp }), [], "no getPorts: none");
 });

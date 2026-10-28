@@ -3,6 +3,7 @@
  * `ShimmerSession`, as `openBleLink` is for BLE.
  *
  *     const link = await openSerialLink(await requestSerialPort());   // the browser's port chooser
+ *     const [port] = await allowedSerialPorts();                      // or one allowed before
  *     const session = new ShimmerSession(lib, link);
  *     await session.start();
  *
@@ -40,9 +41,29 @@ export interface SerialPortLike {
   open(options: { baudRate: number }): Promise<void>;
   close(): Promise<void>;
   setSignals?(signals: { dataTerminalReady?: boolean; requestToSend?: boolean }): Promise<void>;
+  /** The port's Bluetooth service, for a Bluetooth port: a UUID, or its 16-bit short form. */
+  getInfo?(): { bluetoothServiceClassId?: string | number };
 }
 interface SerialLike {
   requestPort(options?: typeof SHIMMER_SERIAL_REQUEST_OPTIONS): Promise<SerialPortLike>;
+  getPorts?(): Promise<SerialPortLike[]>;
+}
+
+/** Whether a port's Bluetooth service is the serial port profile, in either form. */
+function offersSerialPortProfile(id: string | number | undefined): boolean {
+  return typeof id === "number" ? id === 0x1101 : String(id).toLowerCase() === SERIAL_PORT_PROFILE;
+}
+
+/**
+ * The Shimmer serial ports this page is already allowed to open, with no chooser. Chrome remembers
+ * a port a person picked, for that site and that browser profile, until it is forgotten. Web Serial
+ * gives no device name, so with more than one allowed, which is which is not known.
+ */
+export async function allowedSerialPorts(
+  serial: SerialLike | undefined = (globalThis.navigator as { serial?: SerialLike } | undefined)?.serial,
+): Promise<SerialPortLike[]> {
+  if (!serial?.getPorts) return [];
+  return (await serial.getPorts()).filter((p) => offersSerialPortProfile(p.getInfo?.().bluetoothServiceClassId));
 }
 
 /**
