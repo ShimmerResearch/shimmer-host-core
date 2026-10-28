@@ -979,10 +979,10 @@ impl DeviceModel {
         None
     }
 
-    /// ShimmerBluetooth.isBtCrcModeSupported, except on a Shimmer3R before LogAndStream v1.00.011:
-    /// that firmware turns its checksums off whenever streaming stops (shimmer3r-firmware c8016de3
-    /// took the setBtCrcMode(CRC_OFF) calls out), so a host that turned them on would expect them
-    /// on every reply after the first stop. The Java driver turns them on there too.
+    /// ShimmerBluetooth.isBtCrcModeSupported: not on a Shimmer3R before LogAndStream v1.00.011
+    /// (isBtCrcClearedWhenSensingStops). That firmware turns its checksums off whenever streaming
+    /// stops (shimmer3r-firmware c8016de3 took the setBtCrcMode(CRC_OFF) calls out), so a host that
+    /// turned them on would expect them on every reply after the first stop.
     pub fn is_bt_crc_mode_supported(&self) -> bool {
         let drops_them_at_stop =
             self.hardware_version == SHIMMER_3R && !self.firmware_at_least((1, 0, 11));

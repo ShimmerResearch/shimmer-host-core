@@ -266,7 +266,7 @@ const OTF_THRESHOLD: f64 = 1.2;
 
 impl GyroOnTheFly {
     /// setBufferSizeFromSamplingRate: Java's Math.round, so halves round up. Values already in
-    /// the window are kept (newest first to go if it shrinks), as DescriptiveStatistics does.
+    /// the window are kept (oldest first to go if it shrinks), as DescriptiveStatistics does.
     pub fn set_window(&mut self, sampling_rate: f64) {
         self.window = (sampling_rate + 0.5).floor() as usize;
         for d in self.cal.iter_mut().chain(self.uncal.iter_mut()) {
