@@ -51,8 +51,10 @@ await session.setSamplingRate(102.4);  // and dataRateTest(ms), readBattery(), r
 await session.close();
 ```
 
-A session takes any `Link` (a name, `write`, `onBytes`, `onClosed` and `close`), so it runs over
-Web Serial or a Node bridge as well. A link that drops, or a protocol that fails, ends the
+A session takes any `Link` (a name, `write`, `onBytes`, `onClosed` and `close`).
+`openSerialLink(await requestSerialPort())` gives one for Bluetooth Classic, through a paired
+Shimmer's serial port (Web Serial), and anything shaped like one, a Node bridge for one, works as
+well. A link that drops, or a protocol that fails, ends the
 session: whatever was awaited rejects, and `onEnded` hears why. `TraceSensor` is a `Link` that
 answers from conformance traces, a real device's side of a recorded session, for a page or a
 test with no hardware (`test/session.test.ts`).

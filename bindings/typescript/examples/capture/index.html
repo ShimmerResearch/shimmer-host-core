@@ -69,9 +69,10 @@
         <div>
           <h1>Shimmer Capture (Rust)</h1>
           <div class="subtitle">
-            Connect, stream, plot and record a Shimmer3R or Shimmer3 over Web
-            Bluetooth, through the shimmer-logandstream library alone: the
-            LogAndStream protocol in Rust, built as WebAssembly. Chrome or Edge.
+            Connect, stream, plot and record a Shimmer3R or Shimmer3 over BLE (Web
+            Bluetooth) or Bluetooth Classic (Web Serial), through the
+            shimmer-logandstream library alone: the LogAndStream protocol in Rust,
+            built as WebAssembly. Chrome or Edge.
           </div>
         </div>
         <span class="spacer"></span>
@@ -86,13 +87,16 @@
           <div class="card-title">Sensor link</div>
           <div class="row">
             <button id="btnBle" class="primary" type="button" disabled>Connect BLE</button>
+            <button id="btnClassic" type="button" disabled>Connect Bluetooth Classic</button>
             <button id="btnMock" type="button" hidden disabled>Connect (recorded)</button>
             <button id="btnDisconnect" class="secondary" type="button" disabled>Disconnect</button>
             <span class="pill" id="statePill">disconnected</span>
           </div>
           <div class="field-hint" id="linkHint">
-            The browser's chooser lists the Shimmers near this host. A Shimmer that
+            BLE: the browser's chooser lists the Shimmers near this host. A Shimmer that
             is connected elsewhere does not advertise, so it is not listed.
+            Bluetooth Classic: pair the Shimmer with this computer first; the chooser
+            then lists its serial port.
           </div>
         </div>
 

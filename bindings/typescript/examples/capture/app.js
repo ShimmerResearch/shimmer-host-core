@@ -22,6 +22,8 @@ import {
   TraceSensor,
   nameOf,
   openBleLink,
+  openSerialLink,
+  requestSerialPort,
   requestShimmer,
 } from "./vendor/logandstream/index.js";
 import { createStreamPlot } from "./common/plot.js";
@@ -127,6 +129,7 @@ function render() {
     busy: working,
   });
   $("btnBle").disabled = lib === null || s !== null || busy;
+  $("btnClassic").disabled = lib === null || s !== null || busy || !globalThis.navigator?.serial;
   $("btnMock").disabled = lib === null || s !== null || busy;
   $("btnDisconnect").disabled = s === null;
   const pill = $("statePill");
@@ -317,6 +320,14 @@ function openBle() {
   });
 }
 
+/** Bluetooth Classic, through the paired Shimmer's serial port: Web Serial gives no name. */
+function openClassic() {
+  return requestSerialPort().then((port) => {
+    log.log("opening the serial port; the computer makes the Bluetooth connection now");
+    return openSerialLink(port, { name: "Bluetooth Classic serial port" });
+  });
+}
+
 async function openRecorded() {
   const traces = await Promise.all(
     MOCK_TRACES.map(async (name) => {
@@ -454,6 +465,7 @@ function saveRecording(why) {
 // ---------------------------------------------------------------------------
 
 $("btnBle").addEventListener("click", () => connect(openBle, "BLE"));
+$("btnClassic").addEventListener("click", () => connect(openClassic, "Bluetooth Classic"));
 $("btnMock").addEventListener("click", () => connect(openRecorded, "recorded sensor"));
 $("btnDisconnect").addEventListener("click", () => disconnect());
 
@@ -582,10 +594,10 @@ globalThis.capture = {
 // ---------------------------------------------------------------------------
 
 if (params.get("mock") === "1") $("btnMock").hidden = false;
-if (!globalThis.navigator?.bluetooth) {
+if (!globalThis.navigator?.bluetooth && !globalThis.navigator?.serial) {
   $("banner").className = "banner warn";
   $("banner").textContent =
-    "This browser has no Web Bluetooth, so it cannot reach a sensor: use Chrome or Edge." +
+    "This browser has neither Web Bluetooth nor Web Serial, so it cannot reach a sensor: use Chrome or Edge." +
     (params.get("mock") === "1" ? " The recorded sensor still works." : " Add ?mock=1 for a recorded sensor.");
 }
 render();
