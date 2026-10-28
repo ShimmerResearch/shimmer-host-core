@@ -130,6 +130,7 @@
       <nav class="tabs">
         <button data-tab="tabStream" class="active" type="button">Stream &amp; record</button>
         <button data-tab="tabConfig" type="button">Configure</button>
+        <button data-tab="tabSdFile" type="button">SD file</button>
         <button data-tab="tabTest" type="button">Test</button>
       </nav>
 
@@ -156,6 +157,7 @@
                 <option value="raw">Raw</option>
               </select></label
             >
+            <button id="btnPausePlot" type="button">Pause plot</button>
             <button id="btnClearPlots" type="button">Clear plots</button>
           </div>
           <div id="stats" class="stats"></div>
@@ -210,6 +212,35 @@
         </div>
       </section>
 
+      <section class="tab" id="tabSdFile">
+        <div class="card">
+          <div class="card-title">A file from the SD card</div>
+          <div class="row">
+            <input type="file" id="sdFile" aria-label="An SD data file" />
+            <button id="btnSdCsv" type="button" disabled>Save as CSV</button>
+            <span class="pill" id="sdPill">no file</span>
+          </div>
+          <div class="kv" style="margin-top: 8px">
+            <div class="muted">File</div>
+            <div id="sdName" class="mono">–</div>
+            <div class="muted">Header</div>
+            <div id="sdHeader">–</div>
+            <div class="muted">Sampling rate</div>
+            <div id="sdRate">–</div>
+            <div class="muted">Records</div>
+            <div id="sdRecords">–</div>
+            <div class="muted">Duration</div>
+            <div id="sdDuration">–</div>
+          </div>
+          <div class="field-hint">
+            One file of a session's folder (000, 001, ...) at a time, read in this
+            page by the library as Consensys imports it; nothing is sent anywhere. A
+            file the library does not read is refused, with the reason. The CSV has a
+            recording's columns: names, formats and units, then a row per record.
+          </div>
+        </div>
+      </section>
+
       <section class="tab" id="tabTest">
         <div class="card">
           <div class="card-title">Data-rate test</div>
@@ -247,7 +278,9 @@
             <option value="all">All</option>
             <option value="err">Errors</option>
             <option value="warnup">Warnings+</option>
+            <option value="txrx">Bytes (TX/RX)</option>
           </select>
+          <label><input type="checkbox" id="chkBytes" /> Log the link's bytes</label>
           <button id="btnLogClear" type="button">Clear</button>
           <button id="btnLogCopy" type="button">Copy</button>
           <button id="btnLogDownload" type="button">Download</button>

@@ -107,6 +107,28 @@ const checks = [
     },
   ],
   [
+    "logs the link's bytes when asked, and stops when not",
+    async () => {
+      const lines = `[...document.querySelectorAll("#log .log-line")].map((l) => l.textContent)`;
+      await evaluate(`(() => { const c = document.getElementById("chkBytes"); c.checked = true; c.dispatchEvent(new Event("change")); })()`);
+      const from = (await evaluate(lines)).length;
+      await click("btnBattery");
+      await waitFor(idle("READY"), 10000, "READY");
+      // The log draws on the next frame.
+      // \\d: in this template string, \d alone would lose its backslash before the page sees it.
+      await waitFor(`${lines}.slice(${from}).some((l) => / RX \\d+ bytes?: /.test(l))`, 5000, "an RX line");
+      const logged = (await evaluate(lines)).slice(from);
+      check(logged.some((l) => / TX 1 byte: 95$/.test(l)), `GET_VBATT (0x95) logged as TX: ${logged.join(" | ")}`);
+      await evaluate(`(() => { const c = document.getElementById("chkBytes"); c.checked = false; c.dispatchEvent(new Event("change")); })()`);
+      const quiet = (await evaluate(lines)).length;
+      await click("btnStatus");
+      await waitFor(idle("READY"), 10000, "READY");
+      await new Promise((r) => setTimeout(r, 300));
+      const after = (await evaluate(lines)).slice(quiet);
+      check(!after.some((l) => / (TX|RX) \d+ bytes?: /.test(l)), `bytes logged after the box was cleared: ${after.join(" | ")}`);
+    },
+  ],
+  [
     "streams, plots and counts",
     async () => {
       await click("btnStreamStart");
@@ -118,6 +140,17 @@ const checks = [
       check(shown > 0, `the statistics show ${shown} samples`);
       const received = await evaluate(`capture.received`);
       check(received > 99, `${received} % of the samples due were received`);
+    },
+  ],
+  [
+    "pauses and resumes the plot, while the samples keep coming",
+    async () => {
+      await click("btnPausePlot");
+      check((await text("btnPausePlot")) === "Resume plot", "the button says Resume plot");
+      const before = await evaluate(`capture.samples`);
+      await waitFor(`capture.samples > ${before + 20}`, 5000, "samples while paused");
+      await click("btnPausePlot");
+      check((await text("btnPausePlot")) === "Pause plot", "the button says Pause plot again");
     },
   ],
   [
@@ -181,6 +214,32 @@ const checks = [
       await waitFor(idle("READY"), 30000, "READY again");
       await click("btnDisconnect");
       await waitFor(`capture.state === "DISCONNECTED"`, 10000, "DISCONNECTED");
+    },
+  ],
+  [
+    "reads a file from the SD card, and saves it as CSV",
+    async () => {
+      // The file the conformance trace was made from: its header and 200 records, in the trace's chunks.
+      const summary = await evaluate(`(async () => {
+        const text = await (await fetch("./traces/sd_shimmer3r_imu_gsr_bmp390.trace")).text();
+        const hex = text.split("\\n").filter((l) => l.startsWith("call\\treceive\\t")).map((l) => l.split("\\t")[2]).join("");
+        const bytes = new Uint8Array(hex.length / 2);
+        for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(hex.slice(2 * i, 2 * i + 2), 16);
+        return capture.importSdFile(new File([bytes], "000"));
+      })()`);
+      check(summary.records === 200 && summary.channels > 0, `the file read: ${JSON.stringify(summary)}`);
+      check((await text("sdRecords")) === "200", `the tab shows ${await text("sdRecords")} records`);
+      check(/^Shimmer3R /.test(await text("sdHeader")), `the header: ${await text("sdHeader")}`);
+      const saved = await evaluate(`savedBlobs.length`);
+      await click("btnSdCsv");
+      const csv = await waitFor(`savedBlobs[${saved}]?.text()`, 5000, "the saved file");
+      const lines = csv.trimEnd().split("\n").map((l) => l.split(","));
+      check(lines.length === 3 + 200, `${lines.length - 3} rows for 200 records`);
+      check(lines.slice(3).every((r) => r.length === lines[0].length), "a row that is not one value per column");
+      // A file the library does not read is refused, with the reason, and the page carries on.
+      const refused = await evaluate(`capture.importSdFile(new File([new Uint8Array(10)], "001")).then(() => null, (e) => e.message)`);
+      check(typeof refused === "string" && refused.length > 0, `a 10-byte file was not refused: ${refused}`);
+      check((await text("sdPill")) === "refused", `the pill says ${await text("sdPill")}`);
     },
   ],
   [

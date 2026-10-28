@@ -2,7 +2,8 @@
 
 A Shimmer Capture page on this repository's library alone. It connects a Shimmer3R or a Shimmer3
 over BLE (Web Bluetooth) or Bluetooth Classic (Web Serial). It shows the sensor, streams, plots,
-records to CSV, writes the sampling rate and runs the data-rate test. The protocol, the decoding
+records to CSV, writes the sampling rate and runs the data-rate test. It also reads a file from the
+sensor's SD card into a CSV, and can log the link's bytes. The protocol, the decoding
 and the calibration are the library's, built as WebAssembly, behind the TypeScript binding's host
 (`ShimmerSession`, with `openBleLink` in `src/ble.ts` and `openSerialLink` in `src/serial.ts`). No
 other Shimmer code runs on the page.
@@ -54,16 +55,21 @@ driver's (`Accel_LN_X`), and the CSV keeps those names with their formats and un
 
 - **Configuration** beyond the sampling rate: sensors, ranges, calibration, device names. The
   library does not write them yet (DEV-1256).
-- **The SD card's files.** The library reads them (`SdDataFile`), but the page has no import yet.
+- **Copying files off the SD card over Bluetooth.** The page reads a file already on this
+  computer (the SD file tab); the library has no SD transfer.
+- **A session's several files as one** (`000`, `001`, ...): the SD file tab reads one at a time.
+- **Plotting an SD file:** the tab gives a summary and a CSV.
 - **A Shimmer3R's high-g accelerometer and second magnetometer**, which the library does not
   decode yet. Its ExG channels land on the plot's "other" panel.
 
 ## Verified
 
 - **`verify.mjs`** drives every control against the recorded sensor, and CI runs it against this
-  checkout's build. The controls are: connect and handshake, battery and status, stream and plot,
-  record a CSV and check its rows, stop, write the rate, run the data-rate test, then disconnect
-  and connect again. It fails on any uncaught exception or console error. To run it here:
+  checkout's build. The controls are: connect and handshake, battery and status, the byte log on
+  and off, stream and plot, pause and resume the plot, record a CSV and check its rows, stop, write
+  the rate, run the data-rate test, disconnect and connect again. Then an SD file: the one
+  `conformance/traces/sd_shimmer3r_imu_gsr_bmp390.trace` was made from, read and saved as CSV, and
+  a file the library refuses. It fails on any uncaught exception or console error. To run it here:
 
   ```
   node examples/capture/serve.mjs

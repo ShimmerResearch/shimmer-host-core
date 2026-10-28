@@ -17,6 +17,7 @@ import {
   EventType,
   Format,
   LogAndStream,
+  SdDataFileError,
   ShimmerSession,
   State,
   TraceSensor,
@@ -254,6 +255,41 @@ function onEnded(reason, s) {
 }
 
 // ---------------------------------------------------------------------------
+// The link's bytes, logged as TX and RX lines while "Log the link's bytes" is on (off by
+// default: a stream fills the log in seconds)
+// ---------------------------------------------------------------------------
+
+let logBytes = false;
+/** The bytes of a chunk a log line shows; the count says how many there were. */
+const BYTES_SHOWN = 48;
+
+function bytesLine(direction, bytes) {
+  const shown = Array.from(bytes.subarray(0, BYTES_SHOWN), (b) => b.toString(16).padStart(2, "0")).join(" ");
+  const count = `${bytes.length} byte${bytes.length === 1 ? "" : "s"}`;
+  return `${direction} ${count}: ${shown}${bytes.length > BYTES_SHOWN ? " …" : ""}`;
+}
+
+/** `link`, with each write and each chunk received logged while logBytes is on. */
+function loggedLink(link) {
+  const logged = {
+    name: link.name,
+    onBytes: null,
+    onClosed: null,
+    write(bytes) {
+      if (logBytes) log.log(bytesLine("TX", bytes));
+      return link.write(bytes);
+    },
+    close: () => link.close(),
+  };
+  link.onBytes = (bytes) => {
+    if (logBytes) log.log(bytesLine("RX", bytes));
+    logged.onBytes?.(bytes);
+  };
+  link.onClosed = (reason) => logged.onClosed?.(reason);
+  return logged;
+}
+
+// ---------------------------------------------------------------------------
 // Steps
 // ---------------------------------------------------------------------------
 
@@ -294,6 +330,7 @@ async function connect(open, how) {
     }
     return;
   }
+  link = loggedLink(link);
   log.log(`${how}: ${link.name}; the handshake`);
   const s = new ShimmerSession(lib, link, { onEvent, onSample, onEnded });
   session = s;
@@ -385,7 +422,18 @@ async function disconnect() {
   await finish();
 }
 
+let plotPaused = false;
+
+/** Stops or restarts the plot's drawing. Samples still arrive, and the CSV still records them. */
+function setPlotPaused(paused) {
+  plotPaused = paused;
+  if (paused) plot.pause();
+  else plot.resume();
+  $("btnPausePlot").textContent = paused ? "Resume plot" : "Pause plot";
+}
+
 function beginStream(s) {
+  if (plotPaused) setPlotPaused(false);
   stream = planStream(s.channels, s.samplingRate);
   plot.setSchema(stream.frame.fields, s.samplingRate);
   plot.setTimeAxis(stream.xIsUnix ? "clock" : "elapsed");
@@ -458,6 +506,16 @@ function startRecording() {
 }
 
 /** Names, formats and units, then a row per sample: the Java driver's columns, in its order. */
+function csvBlob(channels, rows) {
+  const head = [
+    channels.map((c) => c.name).join(","),
+    channels.map((c) => (c.format === Format.CALIBRATED ? "CAL" : "RAW")).join(","),
+    channels.map((c) => c.units).join(","),
+  ];
+  const lines = head.concat(rows.map((row) => row.join(",")));
+  return new Blob([lines.join("\n") + "\n"], { type: "text/csv" });
+}
+
 function saveRecording(why) {
   const r = recorder;
   recorder = null;
@@ -467,16 +525,77 @@ function saveRecording(why) {
     log.log(`recording stopped (${why}): nothing to save`);
     return;
   }
-  const head = [
-    r.channels.map((c) => c.name).join(","),
-    r.channels.map((c) => (c.format === Format.CALIBRATED ? "CAL" : "RAW")).join(","),
-    r.channels.map((c) => c.units).join(","),
-  ];
-  const lines = head.concat(r.rows.map((row) => row.join(",")));
   const stamp = new Date(r.startedMs).toISOString().replace(/[:.]/g, "-").slice(0, 19);
   const name = `shimmer-${r.device.replace(/[^\w-]+/g, "_")}-${stamp}.csv`;
-  downloadBlob(name, new Blob([lines.join("\n") + "\n"], { type: "text/csv" }));
+  downloadBlob(name, csvBlob(r.channels, r.rows));
   log.log(`saved ${r.rows.length} samples to ${name} (${why})`);
+}
+
+// ---------------------------------------------------------------------------
+// A file from the SD card, read by the library (SdDataFile) as Consensys imports it
+// ---------------------------------------------------------------------------
+
+/** The file read last: its name, channels and records, for the CSV. */
+let sdFile = null;
+
+/** Reads `file` in this page; resolves with what it holds, or rejects with why it is refused. */
+async function importSdFile(file) {
+  if (!lib) throw new Error("the library has not loaded");
+  sdFile = null;
+  $("btnSdCsv").disabled = true;
+  $("sdName").textContent = file.name;
+  for (const id of ["sdHeader", "sdRate", "sdRecords", "sdDuration"]) $(id).textContent = "–";
+  const reader = lib.sdDataFile();
+  const rows = [];
+  let header = null;
+  const take = (events) => {
+    for (const e of events) {
+      if (e.type === EventType.SAMPLE) rows.push(e.values.slice());
+      else if (e.type === EventType.INITIALISED) header = e.message;
+      else if (e.type === EventType.DISCARDED) log.warn(`SD file ${file.name}: ${e.message}`);
+    }
+  };
+  try {
+    const chunks = file.stream().getReader();
+    let read = 0;
+    for (;;) {
+      const { value, done } = await chunks.read();
+      if (done) break;
+      take(reader.receive(value));
+      read += value.length;
+      $("sdPill").textContent = `reading, ${Math.round((100 * read) / Math.max(1, file.size))} %`;
+      // Let the page draw between chunks: a long file is many of them.
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    take(reader.finish());
+    sdFile = { name: file.name, channels: reader.channels, rows, header };
+    const summary = {
+      name: file.name,
+      header,
+      samplingRate: reader.samplingRate,
+      records: reader.records,
+      droppedRecords: reader.droppedRecords,
+      channels: reader.channels.length,
+    };
+    $("sdHeader").textContent = header ?? "–";
+    $("sdRate").textContent = fmtHz(summary.samplingRate);
+    $("sdRecords").textContent =
+      `${summary.records}${summary.droppedRecords ? `, and ${summary.droppedRecords} dropped` : ""}`;
+    $("sdDuration").textContent = summary.samplingRate ? fmtDuration((summary.records / summary.samplingRate) * 1000) : "–";
+    $("sdPill").textContent = "read";
+    $("sdPill").className = "pill on";
+    $("btnSdCsv").disabled = rows.length === 0;
+    log.log(`SD file ${file.name}: ${summary.records} records at ${fmtHz(summary.samplingRate)}; ${header ?? ""}`);
+    return summary;
+  } catch (e) {
+    const why = e instanceof SdDataFileError ? `not read by the library: ${e.message}` : (e?.message ?? String(e));
+    $("sdPill").textContent = "refused";
+    $("sdPill").className = "pill err";
+    log.error(`SD file ${file.name}: ${why}`);
+    throw new Error(why);
+  } finally {
+    reader.close();
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -571,6 +690,20 @@ $("btnRateTest").addEventListener("click", () =>
 $("selWindow").addEventListener("change", (e) => plot.setWindow(Number(e.target.value)));
 $("selKind").addEventListener("change", (e) => plot.setKind(e.target.value));
 $("btnClearPlots").addEventListener("click", () => plot.clear({ keepOrigin: true }));
+$("btnPausePlot").addEventListener("click", () => setPlotPaused(!plotPaused));
+$("chkBytes").addEventListener("change", (e) => {
+  logBytes = e.target.checked;
+  log.log(logBytes ? "logging the link's bytes (TX and RX)" : "no longer logging the link's bytes");
+});
+$("sdFile").addEventListener("change", (e) => {
+  const file = e.target.files?.[0];
+  if (file) importSdFile(file).catch(() => {});
+});
+$("btnSdCsv").addEventListener("click", () => {
+  if (!sdFile) return;
+  downloadBlob(`${sdFile.name.replace(/[^\w.-]+/g, "_")}.csv`, csvBlob(sdFile.channels, sdFile.rows));
+  log.log(`saved ${sdFile.rows.length} records of ${sdFile.name} as CSV`);
+});
 
 // For a test driving the page (a headless browser, the HIL): what the page shows, as values.
 globalThis.capture = {
@@ -610,6 +743,8 @@ globalThis.capture = {
   get busy() {
     return busy;
   },
+  /** Reads a File as an SD data file, as the SD file tab does. */
+  importSdFile: (file) => importSdFile(file),
   get dataRate() {
     return lastDataRate;
   },
