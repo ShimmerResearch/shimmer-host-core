@@ -113,8 +113,6 @@ fn a_rate_the_device_cannot_take_is_clamped_as_the_java_driver_clamps_it() {
 /// (ShimmerDevice.correctSamplingRate and convertSamplingRateFreqToBytes,
 /// SensorLSM6DSV.getGyroRateFromFreq).
 #[test]
-#[ignore = "the library carries NaN through: it corrects it to NaN, not 0 Hz, and writes the \
-            divider 0 and the LSM6DSV's code 12"]
 fn a_rate_that_is_not_a_number_is_corrected_as_the_java_driver_corrects_it() {
     assert_eq!(corrected_sampling_rate(f64::NAN), 0.0);
     let ours = recorded_shimmer3r()

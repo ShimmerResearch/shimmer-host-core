@@ -215,7 +215,6 @@ fn an_erased_or_unwritten_record_leaves_the_defaults_in_force() {
 /// past the end, an ArrayIndexOutOfBoundsException out of calibByteDumpParse), so there is no
 /// Java value to match; the record should be skipped and the rest of the dump read.
 #[test]
-#[ignore = "a calibration dump record shorter than 21 bytes panics (index out of bounds in KinematicCalibration::parse) instead of being skipped"]
 fn a_dump_record_shorter_than_a_calibration_is_skipped() {
     let mut m = shimmer3r();
     // [length][version], then a 20-byte record for the gyro at range 0 and a whole one for the

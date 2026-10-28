@@ -77,6 +77,9 @@ pub const DATA_RATE_PROGRESS_MS: u64 = 250;
 /// that no test byte still on its way reaches the next command's reply.
 pub const DATA_RATE_QUIET_MS: u64 = 150;
 const MEM_CHUNK: usize = 128;
+/// The last address of the calibration dump the Java driver reads (ShimmerDevice
+/// MAX_CALIB_DUMP_MAX).
+const MAX_CALIB_DUMP: usize = 4096;
 /// How often the battery is read once the device is ready, streaming or not: the Java driver's
 /// TIMER_READ_BATT_STATUS_PERIOD.
 pub const BATTERY_READ_PERIOD_MS: u64 = 60_000;
@@ -1871,8 +1874,14 @@ impl LogAndStreamProtocol {
             // The dump starts with its own length, which does not count those two bytes.
             let length = u16::from_le_bytes([data[0], data[1]]) as usize + 2;
             self.calib_dump_length = Some(length);
-            // Read the rest of the dump before anything else that is queued.
+            // Read the rest of the dump before anything else that is queued, as far as the Java
+            // driver's ceiling goes (ShimmerBluetooth.readMem with ShimmerDevice
+            // MAX_CALIB_DUMP_MAX): it reads none of a longer rest, so a dump whose length reads
+            // 0xFFFF, as an erased calibration RAM's does, stays at its first page, unapplied.
             let mut address = MEM_CHUNK;
+            if length.saturating_sub(MEM_CHUNK) > MAX_CALIB_DUMP - MEM_CHUNK + 1 {
+                address = length;
+            }
             let mut rest = Vec::new();
             while address < length {
                 rest.push(Self::calib_dump_read(

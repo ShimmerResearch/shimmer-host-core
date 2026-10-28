@@ -1117,15 +1117,17 @@ impl DeviceModel {
             return; // the Java falls back to its default configuration
         }
         // Config setup bytes 0 and 3, the ExG chips' registers, and the derived sensors, which
-        // count only if their first two bytes are not 0xFF.
+        // count only if their first two bytes are not 0xFF: eight bytes, 31-33 then 118-122, on
+        // every firmware the library supports (ShimmerObject.parseEnabledDerivedSensorsForMaps,
+        // isSupportedEightByteDerivedSensors).
         self.wr_accel_range = (config[6] >> 2) & 0x03;
         self.gsr_range = (config[9] >> 1) & 0x07;
         self.exg_chips = [exg_chip(&config[10..20]), exg_chip(&config[20..30])];
         self.derived_sensors = if config[31] != 0xFF && config[32] != 0xFF {
-            config[31] as u64
-                | (config[32] as u64) << 8
-                | (config[33] as u64) << 16
-                | (config[118] as u64) << 24
+            [31, 32, 33, 118, 119, 120, 121, 122]
+                .iter()
+                .enumerate()
+                .fold(0, |d, (i, &at)| d | (config[at] as u64) << (8 * i))
         } else {
             0
         };

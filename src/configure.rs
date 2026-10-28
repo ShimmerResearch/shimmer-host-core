@@ -46,8 +46,12 @@ const WR_ACCEL: (usize, u8) = (SENSORS_1, 0x10);
 const ALT_ACCEL: (usize, u8) = (SENSORS_2, 0x40);
 const ALT_MAG: (usize, u8) = (SENSORS_2, 0x20);
 
-/// Java's Math.round: halves round up.
+/// Java's Math.round: halves round up, and a rate that is not a number rounds to 0, so the driver
+/// sets it as 0 Hz and writes the divider 0xFFFF (32768 / 0, saturated).
 fn java_round(x: f64) -> f64 {
+    if x.is_nan() {
+        return 0.0;
+    }
     (x + 0.5).floor()
 }
 

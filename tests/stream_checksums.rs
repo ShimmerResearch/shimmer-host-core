@@ -413,9 +413,6 @@ fn a_corrupted_packet_before_the_stop_ack_is_dropped(between: usize) {
 }
 
 #[test]
-#[ignore = "a 0x00 inside the corrupted packet leaves the stream framer waiting for a packet that \
-            would take in the ACK, so the stop's ACK is never framed: the stop times out and the \
-            protocol fails"]
 fn a_corrupted_packet_directly_before_the_stop_ack_is_dropped_and_the_stop_still_taken() {
     // After STOP_STREAMING the firmware still sends the packets it had queued, then the ACK, and
     // the last of them is corrupted in flight. The Java driver frames a packet followed by a bare
@@ -426,9 +423,6 @@ fn a_corrupted_packet_directly_before_the_stop_ack_is_dropped_and_the_stop_still
 }
 
 #[test]
-#[ignore = "the stream framer takes a 0xFF inside the corrupted packet for the stop's ACK without \
-            checking the ACK's checksum, so it ends the stream there, and the packets after it \
-            and the real ACK are dropped as stray bytes"]
 fn packets_after_a_corrupted_packet_still_come_before_the_stop_ack() {
     // The corrupted packet with two good ones behind it before the ACK. At-rest data is full of
     // 0xFF (-50 is CE FF, -2 is FE FF), and with checksums on the Java driver takes a bare ACK
