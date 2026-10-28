@@ -24,6 +24,7 @@ import {
   type Battery,
   type Channel,
   type DataRate,
+  type DeviceIdentity,
   type DeviceStatus,
   type Event,
   type Output,
@@ -336,6 +337,30 @@ export class ShimmerSession {
         })),
       () => this.protocol.setSamplingRate(rateHz),
     );
+  }
+
+  /** Writes configuration bytes the host built (`LogAndStreamProtocol.writeConfiguration`);
+   * resolves with what was written. */
+  writeConfiguration(data: Uint8Array): Promise<ConfigurationResult> {
+    return this.step(
+      () =>
+        this.waitForEvent(EventType.CONFIGURATION_RESULT, STEP_MS * 2, "the configuration write", (e) => ({
+          complete: e.values[0] !== 0,
+          samplingRate: e.values[1]!,
+          message: e.message,
+        })),
+      () => this.protocol.writeConfiguration(data),
+    );
+  }
+
+  /** The configuration bytes the device holds (`LogAndStreamProtocol.configuration`). */
+  get configuration(): Uint8Array<ArrayBuffer> {
+    return this.protocol.configuration;
+  }
+
+  /** The device's hardware, firmware and expansion board (`LogAndStreamProtocol.deviceIdentity`). */
+  get deviceIdentity(): DeviceIdentity | null {
+    return this.protocol.deviceIdentity;
   }
 
   /** The firmware's data-rate test for `durationMs`; resolves with its result. */

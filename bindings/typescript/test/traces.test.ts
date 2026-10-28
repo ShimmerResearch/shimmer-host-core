@@ -115,6 +115,7 @@ const CALLS: Record<string, Call> = {
   ratetest: (p, m, w, arg) => p.startDataRateTest(Number(arg), m, w),
   // The rate travels as its IEEE bits, big-endian.
   samplingrate: (p, m, w, arg) => p.setSamplingRate(new DataView(unhex(arg).buffer).getFloat64(0), m, w),
+  writeconfig: (p, m, w, arg) => p.writeConfiguration(unhex(arg), m, w),
   readbattery: (p, m, w) => p.readBattery(m, w),
   readstatus: (p, m, w) => p.readStatus(m, w),
   linklost: (p, m, w, arg) => p.linkLost(arg, m, w),

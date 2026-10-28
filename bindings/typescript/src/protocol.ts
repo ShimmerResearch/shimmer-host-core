@@ -1,6 +1,6 @@
 /** The Shimmer LogAndStream protocol, from the shimmer-logandstream library through its C ABI. */
 
-import { check, type LogAndStream } from "./library.ts";
+import { DEVICE_ITEMS, check, type LogAndStream } from "./library.ts";
 import {
   EventType,
   Format,
@@ -11,6 +11,7 @@ import {
   nameOf,
   wallMs,
   type Channel,
+  type DeviceIdentity,
   type Event,
   type Output,
   type State,
@@ -95,6 +96,20 @@ export class LogAndStreamProtocol {
   }
 
   /**
+   * Writes configuration bytes the host built, from READY, as the Java driver's writeConfigBytes
+   * does: the device's whole configuration (`configuration`) with the host's changes in it. Written,
+   * read back and reported as `setSamplingRate`. Bytes of another length than the device's
+   * configuration fail the protocol, as a call in the wrong state does.
+   */
+  writeConfiguration(data: Uint8Array, ...t: Times): Output {
+    return this.call(
+      (p, m, w) =>
+        this.lib.withBytes(data, (ptr, len) => this.lib.x.shimmer_logandstream_write_configuration(p, ptr, len, m, w)),
+      t,
+    );
+  }
+
+  /**
    * Reads the battery now, as the Java driver's readBattery: a BATTERY event when the reply comes.
    * While streaming, it comes among the packets; in another state than READY or STREAMING, it is
    * read once the device is READY or streaming again. A read already on its way is not asked for
@@ -141,6 +156,32 @@ export class LogAndStreamProtocol {
    * event on, until the next INITIALISED. Empty before. */
   get channels(): readonly Channel[] {
     return this._channels;
+  }
+
+  /** The configuration bytes the device holds, as the handshake or the last write read them back;
+   * empty before. See `writeConfiguration`. */
+  get configuration(): Uint8Array<ArrayBuffer> {
+    const ptr = this.lib.x.shimmer_logandstream_configuration(this.handle(), this.lib.scratch);
+    return ptr ? this.lib.bytes(ptr, this.lib.lengthOut()) : new Uint8Array(0);
+  }
+
+  /** The device's hardware, firmware and expansion board; null before the handshake has read them. */
+  get deviceIdentity(): DeviceIdentity | null {
+    const p = this.handle();
+    const items: number[] = [];
+    for (let item = 1; item <= DEVICE_ITEMS; item++) items.push(this.lib.x.shimmer_logandstream_device(p, item));
+    if (items.some((v) => v < 0)) return null;
+    const [hardwareVersion, firmwareIdentifier, firmwareMajor, firmwareMinor, firmwareInternal, ...board] = items;
+    return {
+      hardwareVersion: hardwareVersion!,
+      firmwareIdentifier: firmwareIdentifier!,
+      firmwareMajor: firmwareMajor!,
+      firmwareMinor: firmwareMinor!,
+      firmwareInternal: firmwareInternal!,
+      expansionBoardId: board[0]!,
+      expansionBoardRevision: board[1]!,
+      expansionBoardSpecial: board[2]!,
+    };
   }
 
   /** Where a channel is in a SAMPLE's `values`; throws if there is none. */

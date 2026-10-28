@@ -55,6 +55,8 @@ public final class LogAndStreamSession implements AutoCloseable {
 	private volatile LogAndStreamProtocol.State mState = LogAndStreamProtocol.State.DISCONNECTED;
 	private volatile double mSamplingRate = Double.NaN;
 	private volatile List<Channel> mChannels = Collections.emptyList();
+	private volatile byte[] mConfiguration = new byte[0];
+	private volatile DeviceIdentity mDeviceIdentity = null;
 	private volatile boolean mClosed = false;
 
 	public LogAndStreamSession(Transport transport, Listener listener) {
@@ -104,6 +106,12 @@ public final class LogAndStreamSession implements AutoCloseable {
 	/** See {@link LogAndStreamProtocol#setSamplingRate}. */
 	public void setSamplingRate(double rateHz) {
 		post(() -> apply(mProtocol.setSamplingRate(rateHz, mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
+	}
+
+	/** See {@link LogAndStreamProtocol#writeConfiguration}. */
+	public void writeConfiguration(byte[] bytes) {
+		final byte[] copy = bytes.clone();
+		post(() -> apply(mProtocol.writeConfiguration(copy, mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
 	}
 
 	/** See {@link LogAndStreamProtocol#readBattery}. */
@@ -160,6 +168,16 @@ public final class LogAndStreamSession implements AutoCloseable {
 		return mChannels;
 	}
 
+	/** See {@link LogAndStreamProtocol#getConfiguration()}; a copy. */
+	public byte[] getConfiguration() {
+		return mConfiguration.clone();
+	}
+
+	/** See {@link LogAndStreamProtocol#getDeviceIdentity()}. */
+	public DeviceIdentity getDeviceIdentity() {
+		return mDeviceIdentity;
+	}
+
 	// --- On the protocol thread ----------------------------------------------------------------
 
 	private void tick() {
@@ -182,6 +200,8 @@ public final class LogAndStreamSession implements AutoCloseable {
 		mState = mProtocol.getState();
 		mSamplingRate = mProtocol.getSamplingRate();
 		mChannels = mProtocol.getChannels();
+		mConfiguration = mProtocol.getConfiguration();
+		mDeviceIdentity = mProtocol.getDeviceIdentity();
 		if (events.isEmpty()) {
 			return;
 		}

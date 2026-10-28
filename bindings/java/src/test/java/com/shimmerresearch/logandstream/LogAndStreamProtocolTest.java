@@ -1,11 +1,17 @@
 package com.shimmerresearch.logandstream;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.Arrays;
+import java.util.List;
 
 import org.junit.Test;
 
@@ -54,6 +60,44 @@ public class LogAndStreamProtocolTest {
 			fail("a closed protocol was used");
 		} catch (IllegalStateException expected) {
 			assertTrue(expected.getMessage().contains("closed"));
+		}
+	}
+
+	/**
+	 * What a host building configuration bytes reads: the device's configuration as the handshake read
+	 * it (in this trace, the bytes then written back unchanged), and the device it came from.
+	 */
+	@Test
+	public void aHostReadsTheConfigurationAndTheDeviceItCameFrom() throws Exception {
+		File dir = new File(System.getProperty("shimmer.traces", "../../conformance/traces"));
+		List<String> lines = Files.readAllLines(new File(dir, "config_bytes_unchanged.trace").toPath(),
+				StandardCharsets.UTF_8);
+		try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
+			assertEquals(0, p.getConfiguration().length);
+			assertNull(p.getDeviceIdentity());
+			byte[] written = null;
+			for (String line : lines) {
+				String[] call = line.split("\t", -1);
+				if (!call[0].equals("call")) {
+					continue;
+				}
+				long mono = Long.parseLong(call[2]);
+				long wall = Long.parseLong(call[3]);
+				if (call[1].equals("writeconfig")) {
+					written = TraceReplayTest.unhex(call[4]);
+					break;
+				} else if (call[1].equals("connect")) {
+					p.connect(mono, wall);
+				} else if (call[1].equals("receive")) {
+					p.receive(TraceReplayTest.unhex(call[4]), mono, wall);
+				} else if (call[1].equals("tick")) {
+					p.tick(mono, wall);
+				}
+			}
+			assertEquals(384, p.getConfiguration().length);
+			assertArrayEquals(written, p.getConfiguration());
+			DeviceIdentity d = p.getDeviceIdentity();
+			assertEquals("hardware 10, firmware 3 v1.01.016, expansion board SR48-8-1", d.toString());
 		}
 	}
 

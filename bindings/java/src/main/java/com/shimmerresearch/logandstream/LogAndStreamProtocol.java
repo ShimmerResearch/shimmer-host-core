@@ -112,6 +112,18 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	}
 
 	/**
+	 * Writes configuration bytes the host built, from {@link State#READY}, as the Java driver's
+	 * writeConfigBytes does: the device's whole configuration ({@link #getConfiguration()}) with the
+	 * host's changes in it, such as a ShimmerObject's configBytesGenerate after configBytesParse of
+	 * those bytes. Written, read back and reported as {@link #setSamplingRate}. Bytes of another length
+	 * than the device's configuration fail the protocol, as a call in the wrong state does.
+	 */
+	public Output writeConfiguration(byte[] bytes, long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_write_configuration(protocol(), bytes, bytes.length, monotonicMs, wallMs));
+		return drain();
+	}
+
+	/**
 	 * Reads the battery now, as the Java driver's readBattery: a {@link Event.Type#BATTERY} event when
 	 * the reply comes. While streaming, it comes among the packets; in another state than READY or
 	 * STREAMING, it is read once the device is READY or streaming again. A read already on its way is
@@ -165,6 +177,28 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 */
 	public List<Channel> getChannels() {
 		return mChannels;
+	}
+
+	/**
+	 * The configuration bytes the device holds, as the handshake or the last write read them back;
+	 * empty before. See {@link #writeConfiguration}.
+	 */
+	public byte[] getConfiguration() {
+		IntByReference len = new IntByReference();
+		Pointer bytes = mLib.shimmer_logandstream_configuration(protocol(), len);
+		return bytes == null ? new byte[0] : bytes.getByteArray(0, len.getValue());
+	}
+
+	/** The device's hardware, firmware and expansion board; null before the handshake has read them. */
+	public DeviceIdentity getDeviceIdentity() {
+		int[] items = new int[8];
+		for (int i = 0; i < items.length; i++) {
+			items[i] = mLib.shimmer_logandstream_device(protocol(), NativeLibrary.DEVICE_HARDWARE_VERSION + i);
+			if (items[i] < 0) {
+				return null;
+			}
+		}
+		return new DeviceIdentity(items);
 	}
 
 	/** Where a channel is in {@link Event#values}, or -1. */

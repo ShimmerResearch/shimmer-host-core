@@ -104,6 +104,25 @@ export interface Battery {
   readonly chargerStatus: number;
 }
 
+/**
+ * What the handshake read of the device: its hardware, firmware and expansion board. A host that
+ * builds configuration bytes needs these to read the device's own (the Java driver's
+ * configBytesParse depends on them).
+ */
+export interface DeviceIdentity {
+  /** The Java driver's HW_ID: 3 Shimmer3, 10 Shimmer3R. */
+  readonly hardwareVersion: number;
+  /** The Java driver's FW_ID: 3 LogAndStream. */
+  readonly firmwareIdentifier: number;
+  readonly firmwareMajor: number;
+  readonly firmwareMinor: number;
+  readonly firmwareInternal: number;
+  /** The board's SR number, e.g. 48 for SR48-8-1. */
+  readonly expansionBoardId: number;
+  readonly expansionBoardRevision: number;
+  readonly expansionBoardSpecial: number;
+}
+
 /** The device's status bytes, as the Java driver's parseStatusByte reads them. */
 export interface DeviceStatus {
   readonly docked: boolean;

@@ -321,6 +321,162 @@ fn setting_the_sampling_rate_before_the_handshake_is_refused() {
     assert_eq!(p.state(), State::Failed);
 }
 
+// --- Configuration bytes from the host --------------------------------------------------------
+
+/// What a host such as Consensys writes to set the recorded Shimmer3R to `asked` Hz: the bytes the
+/// Java driver's model generates (the reference holds bytes 0-133) over the rest of the device's.
+fn java_bytes_for(held: &[u8], asked: f64) -> (f64, Vec<u8>) {
+    let line = repo_text("tests/data/java_config_sampling_rate.txt")
+        .lines()
+        .map(|l| l.split_whitespace().map(str::to_string).collect::<Vec<_>>())
+        .find(|f| f.len() == 4 && f[0] == "shimmer3r_2f31" && f[1].parse::<f64>() == Ok(asked))
+        .unwrap();
+    let java = unhex(&line[3]);
+    let bytes = [&java[..], &held[java.len()..]].concat();
+    (line[2].parse().unwrap(), bytes)
+}
+
+/// SET_INFOMEM for each 128-byte chunk of `bytes` that differs from `held`.
+fn chunks_written(held: &[u8], bytes: &[u8]) -> Vec<Vec<u8>> {
+    (0..bytes.len())
+        .step_by(128)
+        .filter(|&at| bytes[at..at + 128] != held[at..at + 128])
+        .map(|at| {
+            [
+                vec![SET_INFOMEM_COMMAND, 0x80, at as u8, (at >> 8) as u8],
+                bytes[at..at + 128].to_vec(),
+            ]
+            .concat()
+        })
+        .collect()
+}
+
+/// For each rate the reference holds, the bytes the Java driver generates, written as they are,
+/// leave the device at the rate the driver sets, holding exactly those bytes.
+#[test]
+fn the_bytes_the_java_driver_generates_set_its_sampling_rate() {
+    let rates: Vec<f64> = repo_text("tests/data/java_config_sampling_rate.txt")
+        .lines()
+        .filter(|l| l.starts_with("shimmer3r_2f31 "))
+        .map(|l| l.split_whitespace().nth(1).unwrap().parse().unwrap())
+        .collect();
+    assert_eq!(rates.len(), 36);
+    let reference = devices()
+        .into_iter()
+        .find(|d| d.name == "shimmer3r_2f31")
+        .unwrap();
+    for asked in rates {
+        let mut p = Traced::untraced();
+        let t0 = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
+        let held = p.model().config.clone();
+        assert_eq!(
+            held, reference.model.config,
+            "the reference is the recording's own"
+        );
+        let (java_rate, bytes) = java_bytes_for(&held, asked);
+        let mut device = Shimmer3R::after(&p);
+
+        let out = p.write_configuration(&bytes, t0 + 10);
+        let first: Vec<_> = chunks_written(&held, &bytes).into_iter().take(1).collect();
+        assert_eq!(
+            out.writes, first,
+            "{} Hz: the first changed chunk, if any",
+            asked
+        );
+        let events = run(&mut p, &mut device, out, t0 + 10);
+
+        // The rate the device runs at is its clock over the driver's divider; the reference holds
+        // the rate as the driver shows it, rounded.
+        let divider = u16::from_le_bytes([bytes[0], bytes[1]]);
+        let device_rate = 32768.0 / divider as f64;
+        assert!(
+            (device_rate - java_rate).abs() <= 1e-3 * java_rate,
+            "{} Hz",
+            asked
+        );
+        let (complete, rate, message) = result(&events);
+        assert!(complete, "{} Hz: {}", asked, message);
+        assert_eq!(rate, device_rate, "{} Hz", asked);
+        assert_eq!(p.sampling_rate(), device_rate, "{} Hz", asked);
+        assert_eq!(p.model().config, bytes, "{} Hz: read back", asked);
+    }
+}
+
+#[test]
+fn writing_configuration_bytes_writes_the_changed_chunks_reads_them_back_and_reinitialises() {
+    let mut p = Traced::new("config_bytes_written");
+    let t0 = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
+    let held = p.model().config.clone();
+    let (_, bytes) = java_bytes_for(&held, 256.0);
+    let mut device = Shimmer3R::after(&p);
+
+    let out = p.write_configuration(&bytes, t0 + 10);
+    assert_eq!(out.writes, chunks_written(&held, &bytes)[..1]);
+    assert_eq!(p.state(), State::Configuring);
+    let events = run(&mut p, &mut device, out, t0 + 10);
+
+    assert!(events.iter().any(|e| matches!(e, Event::Initialised(_))));
+    let (complete, rate, message) = result(&events);
+    assert!(complete, "{}", message);
+    assert_eq!(rate, 256.0);
+    let chunks = chunks_written(&held, &bytes).len();
+    assert_eq!(
+        message,
+        format!(
+            "configuration: {} configuration chunk(s) written and read back",
+            chunks
+        )
+    );
+    assert_eq!(p.state(), State::Ready);
+    assert_eq!(p.model().config, bytes, "read back");
+}
+
+#[test]
+fn the_device_s_own_configuration_writes_nothing() {
+    let mut p = Traced::new("config_bytes_unchanged");
+    let t0 = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
+    let held = p.model().config.clone();
+
+    let out = p.write_configuration(&held, t0 + 10);
+
+    assert!(out.writes.is_empty());
+    let (complete, rate, message) = result(&out.events);
+    assert!(complete);
+    assert_eq!(rate, 51.2);
+    assert_eq!(
+        message,
+        "configuration: already the device's; nothing written"
+    );
+    assert_eq!(p.state(), State::Ready, "never CONFIGURING");
+}
+
+#[test]
+fn configuration_bytes_of_another_length_fail_the_protocol() {
+    let mut p = Traced::new("config_bytes_wrong_length");
+    let t0 = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
+    let held = p.model().config.clone();
+
+    let out = p.write_configuration(&held[..128], t0 + 10);
+
+    assert!(out.writes.is_empty());
+    assert!(out.events.iter().any(|e| matches!(e,
+        Event::Error(m) if m == "write_configuration() given 128 bytes; the device's configuration is 384")));
+    assert_eq!(p.state(), State::Failed);
+}
+
+#[test]
+fn writing_configuration_bytes_before_the_handshake_is_refused() {
+    let mut p = Traced::new("config_bytes_before_the_handshake");
+    p.connect(START_MS);
+
+    let out = p.write_configuration(&[0; 384], START_MS + 10);
+
+    assert!(out.writes.is_empty());
+    assert!(out.events.iter().any(|e| matches!(e,
+        Event::Error(m) if m.contains("write_configuration() called in state Connecting"))));
+    assert_eq!(p.state(), State::Failed);
+}
+
 #[test]
 fn a_link_lost_during_a_configuration_write_ends_it_with_a_result() {
     let mut p = Traced::new("config_sampling_rate_link_lost");

@@ -48,6 +48,7 @@ await session.start();                 // the handshake: READY
 await session.startStreaming();
 await session.stopStreaming();
 await session.setSamplingRate(102.4);  // and dataRateTest(ms), readBattery(), readStatus()
+await session.writeConfiguration(bytes); // bytes built from session.configuration and deviceIdentity
 await session.close();
 ```
 

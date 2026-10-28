@@ -75,6 +75,15 @@ interface NativeLibrary extends Library {
 
 	Pointer shimmer_logandstream_event_packet(Pointer protocol, IntByReference len);
 
+	// Configuration bytes from the host (ABI 6)
+
+	int shimmer_logandstream_write_configuration(Pointer protocol, byte[] data, int len, long monotonicMs,
+			long wallMs);
+
+	Pointer shimmer_logandstream_configuration(Pointer protocol, IntByReference len);
+
+	int shimmer_logandstream_device(Pointer protocol, int item);
+
 	// SD data files (ABI 3)
 
 	Pointer shimmer_logandstream_sd_data_file_new();
@@ -107,7 +116,7 @@ interface NativeLibrary extends Library {
 
 	Pointer shimmer_logandstream_sd_data_file_event_packet(Pointer file, IntByReference len);
 
-	int ABI_VERSION = 5;
+	int ABI_VERSION = 6;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;
@@ -125,6 +134,15 @@ interface NativeLibrary extends Library {
 	int EVENT_CONFIGURATION_RESULT = 9;
 	int EVENT_BATTERY = 10;
 	int EVENT_STATUS = 11;
+
+	int DEVICE_HARDWARE_VERSION = 1;
+	int DEVICE_FIRMWARE_IDENTIFIER = 2;
+	int DEVICE_FIRMWARE_MAJOR = 3;
+	int DEVICE_FIRMWARE_MINOR = 4;
+	int DEVICE_FIRMWARE_INTERNAL = 5;
+	int DEVICE_EXPANSION_BOARD_ID = 6;
+	int DEVICE_EXPANSION_BOARD_REVISION = 7;
+	int DEVICE_EXPANSION_BOARD_SPECIAL = 8;
 
 	/**
 	 * The library, loaded once. Looked for, in order: where SHIMMER_LOGANDSTREAM_LIBRARY says (the file,

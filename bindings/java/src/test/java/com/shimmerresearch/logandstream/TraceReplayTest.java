@@ -96,6 +96,9 @@ public class TraceReplayTest {
 				case "samplingrate":
 					out = p.setSamplingRate(Double.longBitsToDouble(Long.parseUnsignedLong(call[4], 16)), mono, wall);
 					break;
+				case "writeconfig":
+					out = p.writeConfiguration(unhex(call[4]), mono, wall);
+					break;
 				case "readbattery":
 					out = p.readBattery(mono, wall);
 					break;

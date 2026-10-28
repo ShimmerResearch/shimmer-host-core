@@ -61,6 +61,7 @@ digits each, no separators. Times are decimal milliseconds.
 | `stop` | `shimmer_logandstream_stop_streaming` | |
 | `ratetest` | `shimmer_logandstream_start_data_rate_test` | the duration, decimal milliseconds |
 | `samplingrate` | `shimmer_logandstream_set_sampling_rate` | the rate in Hz, as the 16 lowercase hex digits of its IEEE 754 bits |
+| `writeconfig` | `shimmer_logandstream_write_configuration` | the configuration bytes, hex |
 | `readbattery` | `shimmer_logandstream_read_battery` | |
 | `readstatus` | `shimmer_logandstream_read_status` | |
 | `linklost` | `shimmer_logandstream_link_lost` | the reason, text (possibly empty) |

@@ -68,6 +68,7 @@ CALLS = {
     "samplingrate": lambda p, m, w, arg: p.set_sampling_rate(
         struct.unpack(">d", bytes.fromhex(arg))[0], m, w
     ),
+    "writeconfig": lambda p, m, w, arg: p.write_configuration(bytes.fromhex(arg), m, w),
     "readbattery": lambda p, m, w, arg: p.read_battery(m, w),
     "readstatus": lambda p, m, w, arg: p.read_status(m, w),
     "linklost": lambda p, m, w, arg: p.link_lost(arg, m, w),
