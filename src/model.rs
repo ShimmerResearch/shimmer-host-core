@@ -1423,6 +1423,8 @@ impl DeviceModel {
         self.wr_accel_range = (h[8] >> 2) & 0x03;
         self.gyro_range = h[10] & 0x03;
         if self.imu == Imu::Shimmer3R {
+            // The LSM6DSV's (DEV-1163), so its calibration block lands in this range's slot.
+            self.accel_range = (h[11] >> 6) & 0x03;
             self.gyro_range |= ((h[12] >> 2) & 0x01) << 2;
         }
         self.gsr_range = (h[11] >> 1) & 0x07;

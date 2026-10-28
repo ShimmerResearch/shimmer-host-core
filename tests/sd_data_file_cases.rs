@@ -21,7 +21,7 @@ use common::*;
 use shimmer_logandstream::model::{
     Format, PRESSURE_SENSOR_BMP180, PRESSURE_SENSOR_BMP280, PRESSURE_SENSOR_BMP390,
     PRESSURE_SENSOR_BMP581, SD_SYNC_NOT_SUPPORTED, SENSOR_ANALOG_ACCEL, SENSOR_LSM303_ACCEL,
-    SENSOR_LSM303_MAG, SENSOR_MPU9X50_GYRO,
+    SENSOR_LSM303_MAG, SENSOR_LSM6DSV_ACCEL_LN, SENSOR_MPU9X50_GYRO,
 };
 use shimmer_logandstream::protocol::Event;
 use shimmer_logandstream::sd_data_file::SdDataFile;
@@ -416,6 +416,51 @@ fn the_shimmer3r_gyro_range_takes_its_third_bit_from_config_setup_byte_4() {
         let got = cal3(&sd, &samples[0], GYRO_XYZ);
         assert!(close3(got, [-u, u, -u]), "range {}: {:?}", range, got);
     }
+}
+
+/// The LSM6DSV low-noise accel's range is bits 6-7 of config setup byte 3 (header byte 11), and
+/// the header's calibration block (139) is read into that range's slot (DEV-1163; the Java's
+/// ADV_API_00083). Read as ±2 g whatever the range, a blank block decoded a ±16 g file 8x too
+/// small, and a populated one gave the right values from the ±2 g slot.
+#[test]
+fn the_shimmer3r_low_noise_accel_range_comes_from_config_setup_byte_3() {
+    let ids = [0x00, 0x01, 0x02];
+    // 10 m/s² at ±16 g, 1.25 at ±2 g.
+    let fields = [2090, 0, 0].map(le16).concat();
+    for (range, sensitivity) in [(0, 1672.0), (1, 836.0), (2, 418.0), (3, 209.0)] {
+        let mut h = shimmer3r((1, 1, 18), &ids, [48, 8, 1]);
+        h[11] = range << 6;
+
+        let (sd, _, samples) = read(&file(&h, &[record(100, &fields)]));
+
+        assert_eq!(sd.model().accel_range, range);
+        // The LSM6DSV's alignment flips X and Z.
+        let got = cal3(&sd, &samples[0], ACCEL_LN_XYZ);
+        let want = [-2090.0 / sensitivity, 0.0, 0.0];
+        assert!(close3(got, want), "range {}: {:?}", range, got);
+    }
+
+    // A block as the firmware writes it, at ±16 g: no offset, a sensitivity of 200 on each axis,
+    // the default alignment. It is that range's calibration; ±2 g keeps its default.
+    let mut h = shimmer3r((1, 1, 18), &ids, [48, 8, 1]);
+    h[11] = 3 << 6;
+    let alignment = [-100i8, 0, 0, 0, 100, 0, 0, 0, -100].map(|v| v as u8);
+    let block = [vec![0; 6], [200; 3].map(be16).concat(), alignment.to_vec()].concat();
+    h[139..160].copy_from_slice(&block);
+
+    let (sd, _, samples) = read(&file(&h, &[record(100, &fields)]));
+
+    let read_at = |range| {
+        let c = sd
+            .model()
+            .calibration(SENSOR_LSM6DSV_ACCEL_LN, range)
+            .unwrap();
+        c.current_sensitivity.map(|s| s[0][0])
+    };
+    assert_eq!(read_at(3), Some(200.0));
+    assert_eq!(read_at(0), None);
+    let got = cal3(&sd, &samples[0], ACCEL_LN_XYZ);
+    assert!(close3(got, [-2090.0 / 200.0, 0.0, 0.0]), "{:?}", got);
 }
 
 /// A refusal case: its name, hardware, firmware identifier and version, and what the ERROR says.
