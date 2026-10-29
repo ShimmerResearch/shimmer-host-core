@@ -18,6 +18,8 @@
  *   write_exg_registers / write_calibration
  *   read_battery / read_status
  *   read_real_time_clock / set_real_time_clock
+ *
+ * A configuration to write is built with a ShimmerConfiguration (see "Editing a configuration").
  *   link_lost       if the link goes; the protocol then stays DISCONNECTED
  *
  * After each of those calls it drains what the call produced: every write, which it sends to the
@@ -67,6 +69,27 @@
  * set_sampling_rate is; a calibration the device has no place for, or a value that is not a
  * number, ends with a result that is not complete, and nothing is written.
  *
+ * Editing a configuration (ABI 7). A ShimmerConfiguration is a device's configuration bytes under
+ * edit, changed as the Java driver changes them: a connected device's (config_new_from_device, once
+ * the handshake has read them), or bytes read some other way with the device's versions and board
+ * (config_new). Each change is edited into the bytes the device holds; only the fields it owns
+ * change, and nothing reaches the device until the host writes config_bytes with
+ * write_configuration. Settings are numbers or text, by name ("gyro_range", "gsr_range",
+ * "device_name", "exg_gain", ...): config_setting_count and the config_setting_ accessors list
+ * those this device has, each with the Java driver's label, its options where it is a choice
+ * (value and label), and why it is read-only where it is; config_get/config_set and
+ * config_get_text/config_set_text read and change them. A range change also writes the device's
+ * calibration for the new range, as the driver does. Sensors are turned on and off by name
+ * ("gyro", "gsr", "ecg", ...) with the driver's rules: config_set_sensor_enabled turns off the
+ * sensors a change conflicts with, applies each sensor's defaults (an ExG sensor's registers) and
+ * the expansion power, and says what else it changed in its notes. config_problem_count and
+ * config_problem say what the bytes as they stand break (sensors on that conflict, a sensor the
+ * board lacks, an IMU slower than the sampling rate). A change that is refused (no such setting
+ * or sensor, a read-only setting, a value it does not take) returns SHIMMER_ERROR_REFUSED and
+ * changes nothing; config_message says why. The settings and their options can change with an
+ * edit (a rate's options follow its low-power mode): list them again after one. The SD sync
+ * settings are not offered.
+ *
  * The data-rate test. From READY, start_data_rate_test runs the firmware's SET_DATA_RATE_TEST for
  * the given time: the device sends test packets as fast as the link carries them and the core
  * counts what arrives, to measure the link itself. The state is TESTING meanwhile. DATA_RATE_PROGRESS
@@ -113,7 +136,11 @@
  *
  * Memory. A handle owns everything it returns. A returned pointer stays valid until the next
  * call that replaces it (next_write for a write; next_event for an event's text, values and
- * packet; configuration for the configuration) or until the handle is freed. Copy what you keep.
+ * packet; configuration for the configuration; for a configuration handle, the next edit for its
+ * bytes, the next config_get_text for text, config_set_sensor_enabled for its notes,
+ * config_problem_count for its problems, the next change for its message) or until the handle is
+ * freed; a configuration handle's setting and sensor names, labels and option labels last as long
+ * as the handle. Copy what you keep.
  *
  * Lengths, counts and indices are uint32_t, the same width on every platform.
  *
@@ -141,6 +168,7 @@ extern "C" {
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
 #define SHIMMER_ERROR_INTERNAL (-2) /* a bug in the core; the handle can no longer be used */
+#define SHIMMER_ERROR_REFUSED (-3)  /* ABI 7: a configuration change refused; config_message says why */
 
 /* States, as returned by shimmer_logandstream_state and shimmer_logandstream_event_state. */
 #define SHIMMER_STATE_DISCONNECTED 0
@@ -184,6 +212,7 @@ extern "C" {
 
 typedef struct ShimmerLogAndStream ShimmerLogAndStream;
 typedef struct ShimmerSdDataFile ShimmerSdDataFile;
+typedef struct ShimmerConfiguration ShimmerConfiguration;
 
 /* The library */
 /* SHIMMER_LOGANDSTREAM_ABI_VERSION of the library loaded */
@@ -273,6 +302,58 @@ const char *shimmer_logandstream_event_text(ShimmerLogAndStream *protocol);
 const double *shimmer_logandstream_event_values(ShimmerLogAndStream *protocol, uint32_t *count);
 /* NULL: not SAMPLE */
 const uint8_t *shimmer_logandstream_event_packet(ShimmerLogAndStream *protocol, uint32_t *len);
+
+/* Editing a configuration (ABI 7) */
+/* NULL before the handshake has read the configuration; independent of the protocol once made */
+ShimmerConfiguration *shimmer_logandstream_config_new_from_device(ShimmerLogAndStream *protocol);
+/* NULL for bytes too short, or hardware or firmware the library does not support */
+ShimmerConfiguration *shimmer_logandstream_config_new(uint32_t hardware, uint32_t firmware_major,
+                                                      uint32_t firmware_minor,
+                                                      uint32_t firmware_internal, uint32_t board_id,
+                                                      uint32_t board_revision,
+                                                      uint32_t board_special, const uint8_t *data,
+                                                      uint32_t len);
+void shimmer_logandstream_config_free(ShimmerConfiguration *config); /* NULL is ignored */
+/* The bytes as edited, to write with write_configuration */
+const uint8_t *shimmer_logandstream_config_bytes(ShimmerConfiguration *config, uint32_t *len);
+double shimmer_logandstream_config_sampling_rate(ShimmerConfiguration *config); /* Hz */
+int32_t shimmer_logandstream_config_set_sampling_rate(ShimmerConfiguration *config, double rate_hz);
+/* The settings this device has; NULL, -1 or 0 for an index out of range */
+uint32_t shimmer_logandstream_config_setting_count(ShimmerConfiguration *config);
+const char *shimmer_logandstream_config_setting_key(ShimmerConfiguration *config, uint32_t i);
+const char *shimmer_logandstream_config_setting_label(ShimmerConfiguration *config, uint32_t i);
+/* 1 text, 0 a number */
+int32_t shimmer_logandstream_config_setting_is_text(ShimmerConfiguration *config, uint32_t i);
+/* Why it is read-only; NULL if it can be set */
+const char *shimmer_logandstream_config_setting_read_only(ShimmerConfiguration *config, uint32_t i);
+/* Its options where it is a choice: value and label */
+uint32_t shimmer_logandstream_config_setting_option_count(ShimmerConfiguration *config, uint32_t i);
+int64_t shimmer_logandstream_config_setting_option_value(ShimmerConfiguration *config, uint32_t i,
+                                                         uint32_t j);
+const char *shimmer_logandstream_config_setting_option_label(ShimmerConfiguration *config,
+                                                             uint32_t i, uint32_t j);
+/* key and text: UTF-8, NUL-terminated. SHIMMER_OK, or SHIMMER_ERROR_REFUSED (config_message) */
+int32_t shimmer_logandstream_config_get(ShimmerConfiguration *config, const char *key, int64_t *value);
+int32_t shimmer_logandstream_config_set(ShimmerConfiguration *config, const char *key, int64_t value);
+/* NULL: no such text setting */
+const char *shimmer_logandstream_config_get_text(ShimmerConfiguration *config, const char *key);
+int32_t shimmer_logandstream_config_set_text(ShimmerConfiguration *config, const char *key,
+                                             const char *text);
+/* The sensors this device can turn on */
+uint32_t shimmer_logandstream_config_sensor_count(ShimmerConfiguration *config);
+const char *shimmer_logandstream_config_sensor_key(ShimmerConfiguration *config, uint32_t i);
+/* 1 on, 0 off, -1 no such sensor */
+int32_t shimmer_logandstream_config_sensor_enabled(ShimmerConfiguration *config, const char *key);
+/* on: 1 or 0. What else the rules changed: config_note_count, config_note */
+int32_t shimmer_logandstream_config_set_sensor_enabled(ShimmerConfiguration *config, const char *key,
+                                                       int32_t on);
+uint32_t shimmer_logandstream_config_note_count(ShimmerConfiguration *config);
+const char *shimmer_logandstream_config_note(ShimmerConfiguration *config, uint32_t i);
+/* What the bytes as they stand break; config_problem reads what the last count found */
+uint32_t shimmer_logandstream_config_problem_count(ShimmerConfiguration *config);
+const char *shimmer_logandstream_config_problem(ShimmerConfiguration *config, uint32_t i);
+/* Why the last change was refused; empty after one that was not */
+const char *shimmer_logandstream_config_message(ShimmerConfiguration *config);
 
 /* SD data files (ABI 3) */
 ShimmerSdDataFile *shimmer_logandstream_sd_data_file_new(void);
