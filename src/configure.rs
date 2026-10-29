@@ -249,7 +249,12 @@ impl Configuration {
 
 /// A model of the device with this identity alone, as connecting sets it up before the
 /// configuration is read.
-fn device(hardware: u8, firmware_id: u16, firmware: (u16, u8, u8), board: [u8; 3]) -> DeviceModel {
+pub(crate) fn device(
+    hardware: u8,
+    firmware_id: u16,
+    firmware: (u16, u8, u8),
+    board: [u8; 3],
+) -> DeviceModel {
     let (major, minor, internal) = firmware;
     let [major0, major1] = major.to_le_bytes();
     let [id0, id1] = firmware_id.to_le_bytes();

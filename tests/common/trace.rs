@@ -272,6 +272,26 @@ impl Traced {
         self.record(call, out)
     }
 
+    pub fn write_calibration_dump(&mut self, bytes: &[u8], t: u64) -> Output {
+        let out = self.p.write_calibration_dump(bytes, time(t));
+        let call = format!(
+            "{}\t{}",
+            Self::call_line("writecalibdump", time(t)),
+            hex(bytes)
+        );
+        self.record(call, out)
+    }
+
+    pub fn read_real_time_clock(&mut self, t: u64) -> Output {
+        let out = self.p.read_real_time_clock(time(t));
+        self.record(Self::call_line("readclock", time(t)), out)
+    }
+
+    pub fn set_real_time_clock(&mut self, t: u64) -> Output {
+        let out = self.p.set_real_time_clock(time(t));
+        self.record(Self::call_line("setclock", time(t)), out)
+    }
+
     pub fn read_battery(&mut self, t: u64) -> Output {
         let out = self.p.read_battery(time(t));
         self.record(Self::call_line("readbattery", time(t)), out)

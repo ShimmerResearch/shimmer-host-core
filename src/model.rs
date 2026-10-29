@@ -74,6 +74,8 @@ pub const SENSOR_LSM303_MAG: u16 = 32;
 pub const SENSOR_LSM6DSV_ACCEL_LN: u16 = 37; // Shimmer3R
 pub const SENSOR_LSM6DSV_GYRO: u16 = 38;
 pub const SENSOR_LIS2DW12_ACCEL_WR: u16 = 39;
+pub const SENSOR_ADXL371_ACCEL_HIGHG: u16 = 40; // a Shimmer3R whose board carries them
+pub const SENSOR_LIS3MDL_MAG_ALT: u16 = 41;
 pub const SENSOR_LIS2MDL_MAG: u16 = 42;
 
 /// The pressure sensors (ShimmerObject.PRESSURE_SENSOR_ID), as the coefficients reply and the SD
@@ -312,12 +314,29 @@ const KIONIX_ALIGNMENT: [[i8; 3]; 3] = [[0, -1, 0], [-1, 0, 0], [0, 0, -1]];
 const MPU9X50_ALIGNMENT: [[i8; 3]; 3] = [[0, -1, 0], [-1, 0, 0], [0, 0, -1]];
 const LSM303AH_ALIGNMENT: [[i8; 3]; 3] = [[0, -1, 0], [1, 0, 0], [0, 0, -1]];
 const LSM303DLHC_ALIGNMENT: [[i8; 3]; 3] = [[-1, 0, 0], [0, 1, 0], [0, 0, -1]];
+const ADXL371_ALIGNMENT: [[i8; 3]; 3] = [[0, 1, 0], [1, 0, 0], [0, 0, -1]];
+const LIS3MDL_ALIGNMENT: [[i8; 3]; 3] = [[1, 0, 0], [0, -1, 0], [0, 0, -1]];
 
-/// Every (sensor ID, range) the device has a calibration for, at its defaults.
-fn default_calibrations(imu: Imu) -> Vec<((u16, u8), KinematicCalibration)> {
+/// Every (sensor ID, range) the device has a calibration for, at its defaults; with a Shimmer3R's
+/// high-g accel and second mag where its board carries them.
+fn default_calibrations(
+    imu: Imu,
+    high_g_accel: bool,
+    alt_mag: bool,
+) -> Vec<((u16, u8), KinematicCalibration)> {
     let same = |s: f64| [s, s, s];
     let zero = [0.0; 3];
     let mut c = Vec::new();
+    if high_g_accel {
+        let k = KinematicCalibration::new(same(10.0), same(1.0), ADXL371_ALIGNMENT, 1.0);
+        c.push(((SENSOR_ADXL371_ACCEL_HIGHG, 0), k));
+    }
+    if alt_mag {
+        for (r, s) in [6842.0, 3421.0, 2281.0, 1711.0].into_iter().enumerate() {
+            let k = KinematicCalibration::new(zero, same(s), LIS3MDL_ALIGNMENT, 1.0);
+            c.push(((SENSOR_LIS3MDL_MAG_ALT, r as u8), k)); // ±4/8/12/16 Ga
+        }
+    }
     match imu {
         Imu::Unknown => {}
         Imu::Shimmer3R => {
@@ -810,7 +829,7 @@ pub struct DeviceModel {
     pub derived_sensors: u64,
     /// The ADS1292R ExG chips' registers.
     pub exg_chips: [ExgChip; 2],
-    calibrations: Vec<((u16, u8), KinematicCalibration)>,
+    pub(crate) calibrations: Vec<((u16, u8), KinematicCalibration)>,
     gyro_on_the_fly: GyroOnTheFly,
     /// A Shimmer3's BMP280 coefficients, the defaults until read.
     bmp280: Bmp280,
@@ -1014,7 +1033,7 @@ impl DeviceModel {
             _ => Imu::Unknown,
         };
         self.imu = imu;
-        self.calibrations = default_calibrations(imu);
+        self.calibrations = default_calibrations(imu, self.has_high_g_accel(), self.has_alt_mag());
         self.bmp280 = Bmp280::default();
     }
 
@@ -1136,38 +1155,44 @@ impl DeviceModel {
         } else {
             0
         };
-        let (accel, gyro, mag) = match self.imu {
+        match self.imu {
             Imu::Unknown => return,
             Imu::Shimmer3R => {
                 self.accel_range = (config[9] >> 6) & 0x03;
                 self.gyro_range = ((config[130] >> 2) & 0x01) << 2 | (config[8] & 0x03);
-                (
-                    SENSOR_LSM6DSV_ACCEL_LN,
-                    SENSOR_LSM6DSV_GYRO,
-                    SENSOR_LIS2MDL_MAG,
-                )
             }
-            Imu::Shimmer3NewImu | Imu::Shimmer3 => {
-                self.gyro_range = config[8] & 0x03;
-                (SENSOR_ANALOG_ACCEL, SENSOR_MPU9X50_GYRO, SENSOR_LSM303_MAG)
-            }
-        };
-        let (accel_range, gyro_range, mag_range) = (
-            self.accel_range_in_use(),
-            self.gyro_range,
-            self.mag_range_in_use(),
-        );
-        let (wr_accel, wr_accel_range) = self.inertial_calibration(ACCEL_WR);
-        for (sensor_id, range, record) in [
-            (accel, accel_range, 34..55),
-            (gyro, gyro_range, 55..76),
-            (mag, mag_range, 76..97),
-            (wr_accel, wr_accel_range, 97..118),
-        ] {
+            Imu::Shimmer3NewImu | Imu::Shimmer3 => self.gyro_range = config[8] & 0x03,
+        }
+        for (at, sensor_id, range) in self.calibration_blocks() {
             if let Some(c) = self.calibration_mut(sensor_id, range) {
-                c.parse(&config[record], INFOMEM);
+                c.parse(&config[at..at + 21], INFOMEM);
             }
         }
+    }
+
+    /// The configuration bytes' calibration blocks: each one's offset, and the sensor and range
+    /// whose calibration it holds, the range in use (each sensor class's configBytesParse and
+    /// configBytesGenerate); the high-g accel's and the second mag's where a Shimmer3R's board
+    /// carries them. The second mag's range is the mag range setting where it is one of its four,
+    /// else its first (SensorLIS3MDL.setLIS3MDLAltMagRange).
+    pub(crate) fn calibration_blocks(&self) -> Vec<(usize, u16, u8)> {
+        let mut blocks: Vec<(usize, u16, u8)> =
+            [(34, ACCEL_LN), (55, GYRO), (76, MAG), (97, ACCEL_WR)]
+                .into_iter()
+                .map(|(at, group)| {
+                    let (sensor_id, range) = self.inertial_calibration(group);
+                    (at, sensor_id, range)
+                })
+                .collect();
+        if self.has_high_g_accel() {
+            blocks.push((133, SENSOR_ADXL371_ACCEL_HIGHG, 0));
+        }
+        if self.has_alt_mag() {
+            let range = self.config.get(8).map_or(0, |b| (b >> 5) & 0x07);
+            let range = if range <= 3 { range } else { 0 };
+            blocks.push((154, SENSOR_LIS3MDL_MAG_ALT, range));
+        }
+        blocks
     }
 
     /// A Shimmer3's analog accel has one range.
@@ -1293,8 +1318,9 @@ impl DeviceModel {
     }
 
     /// ShimmerDevice.calibByteDumpParse: after the length (2 bytes) and version (8 bytes),
-    /// records of [sensor ID u16 LE, range, length, 8-byte time, calibration bytes]. A later
-    /// record for the same sensor and range replaces an earlier one; a truncated one ends it.
+    /// records of [sensor ID u16 LE, range, length, 8-byte time, calibration bytes], each taken
+    /// with its time. A later record for the same sensor and range replaces an earlier one; a
+    /// truncated one ends it.
     pub fn apply_calibration_dump(&mut self, dump: &[u8]) {
         if dump.iter().all(|&b| b == 0) || dump.len() <= 2 {
             return;
@@ -1310,8 +1336,9 @@ impl DeviceModel {
                 break;
             }
             let record = dump[i + 12..end].to_vec();
+            let time: [u8; 8] = dump[i + 4..i + 12].try_into().unwrap();
             if let Some(c) = self.calibration_mut(sensor_id, range) {
-                c.parse(&record, RADIO_DUMP);
+                c.parse_dump_record(time, &record, RADIO_DUMP);
             }
             i = end;
         }
