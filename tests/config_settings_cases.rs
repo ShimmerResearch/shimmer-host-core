@@ -1342,3 +1342,26 @@ fn a_range_change_writes_the_connected_device_s_own_calibration_for_the_new_rang
     }
     assert!(from_the_dump > 0, "no range's calibration came from a dump");
 }
+
+/// ECG turned on, with GSR, Int A1 and the bridge amplifier on beside the low-noise accel: the
+/// three it conflicts with are turned off and the accel kept (sensorMapConflictCheckandCorrect),
+/// and both chips are on in 24 bit (setExgChannelBitsPerMode).
+#[test]
+fn ecg_turned_on_turns_off_the_sensors_it_conflicts_with_and_keeps_the_rest() {
+    let exg = recorded("shimmer3_3e36", Some([47, 4, 0]));
+    let mut config = with_bytes(&exg, &[(3, 0x80 | 0x04), (4, 0x04 | 0x80), (5, 0x00)]);
+    let notes = config.set_sensor_enabled("ecg", true).unwrap();
+    // GSR (byte 3 bit 2), Int A1 (byte 4 bit 2) and the bridge amplifier (byte 4 bit 7), which an
+    // ExG board does not carry, so they are not among its sensors to ask about.
+    let b = config.bytes();
+    assert_eq!(
+        (b[3] & 0x04, b[4] & 0x84),
+        (0, 0),
+        "GSR, Int A1, the bridge amplifier"
+    );
+    assert_eq!(config.sensor_enabled("accel_ln"), Some(true));
+    assert_eq!(config.sensor_enabled("ecg"), Some(true));
+    assert_eq!(config.bytes()[3] & 0x18, 0x18, "both chips in 24 bit");
+    assert_eq!(config.bytes()[5] & 0x18, 0x00);
+    assert!(!notes.is_empty(), "the rules say what they turned off");
+}
