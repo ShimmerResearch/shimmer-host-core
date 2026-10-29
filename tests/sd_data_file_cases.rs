@@ -644,7 +644,9 @@ type PressureCase = (u8, (u16, u8, u8), [u8; 3], u8, Option<u8>);
 /// numbers them, bit 7 that the firmware inferred it from the board, 0xFE none fitted, 0xFF not
 /// recorded. Otherwise, or where the firmware is older, the board decides: on a Shimmer3 its IMU
 /// generation, on a Shimmer3R its SR number and the firmware (a BMP581 from v1.01.006). An ID the
-/// platform does not carry, or does not know, gives no sensor, with no fallback to the board. This
+/// platform does not carry, or does not know, gives no sensor, with no fallback to the board, and
+/// the channels are left uncalibrated under the platform's default name (the Java's
+/// isPressureSensorCalibratable): a Shimmer3R's the BMP390's, a Shimmer3's the BMP180's. This
 /// library decodes the BMP280 and the BMP390 only; the others' bytes are kept for the layout.
 #[test]
 fn the_pressure_sensor_is_the_headers_where_the_firmware_records_it_else_the_boards() {
@@ -716,6 +718,7 @@ fn the_pressure_sensor_is_the_headers_where_the_firmware_records_it_else_the_boa
         let expected_names: &[&str] = match expected {
             Some(PRESSURE_SENSOR_BMP280) => &["Pressure_BMP280", "Temperature_BMP280"],
             Some(PRESSURE_SENSOR_BMP390) => &["Pressure_BMP390", "Temperature_BMP390"],
+            None if hardware == SHIMMER_3R => &["Pressure_BMP390", "Temperature_BMP390"],
             _ => &[],
         };
         assert_eq!(decoded, expected_names, "{}", case);

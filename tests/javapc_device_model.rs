@@ -10,10 +10,6 @@
 //! (processPressureCalibCoefficientsResponse, readPressureCalibrationCoefficients,
 //! isBtCrcModeSupported), and the sensor classes' defaults (SensorLSM6DSV, SensorLIS2DW12,
 //! SensorLIS2MDL).
-//!
-//! Two cases hold the Java driver's behaviour where the library differs, and are ignored until
-//! it follows: a new expansion board forgets the sensor a reply named, and an SD file's pressure
-//! channels are kept, raw, when its header names a sensor the parser cannot calibrate.
 
 use shimmer_logandstream::calibration::Matrix;
 use shimmer_logandstream::model::{
@@ -121,13 +117,11 @@ fn a_rejected_coefficients_reply_leaves_the_sr_rule_standing() {
 }
 
 #[test]
-#[ignore = "a new expansion board keeps the sensor the last reply named, where the Java driver forgets it"]
 fn a_new_expansion_board_forgets_the_sensor_a_reply_named() {
     // newExpansionBoardClearsTheInBandId: a different board may carry a different sensor, so the
-    // Java forgets the one a reply named, and the SR-number rule decides again
+    // one a reply named is forgotten, and the SR-number rule decides again
     // (ShimmerObject.setExpansionBoardDetails sets mPressureSensorIdInBand and
-    // mPressureSensorIdSdHeader to null). The library keeps it (DeviceModel::apply_expansion_board
-    // leaves pressure_sensor_in_band). One protocol reads one board per link, so the handshake
+    // mPressureSensorIdSdHeader to null). One protocol reads one board per link, so the handshake
     // never meets this; a model given a second board does.
     let mut m = sr48_8_0();
     assert_eq!(
@@ -286,11 +280,10 @@ fn shimmer3r_header(firmware: (u16, u8, u8), ids: &[u8], board: [u8; 3]) -> Vec<
 }
 
 #[test]
-#[ignore = "the library leaves out the pressure channels of a sensor the SD header names but it cannot calibrate, where the Java driver gives their raw words and NaN calibrated"]
 fn an_sd_pressure_sensor_the_parser_cannot_calibrate_gives_its_raw_words_and_nan() {
     // sensorItCannotCalibrateReadsNaNInEveryDataStructure: header byte 224 says a sensor newer
     // than the parser (0x04) or none fitted (0xFE), on firmware that writes it (Shimmer3R
-    // LogAndStream v1.01.018). The Java emits the channels uncalibrated (SdHeaderPressureSensorId
+    // LogAndStream v1.01.018). The channels are emitted uncalibrated (SdHeaderPressureSensorId
     // STATE.UNKNOWN and NOT_FITTED): buildMsg adds each one's raw word, and with
     // isPressureSensorCalibratable false its calibrated value is NaN. Named for the BMP390, as
     // isSupportedBmp581 is false for both. A BMP581 reads 101325 Pa as 101325 x 64, 23.5 deg C as
