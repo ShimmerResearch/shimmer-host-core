@@ -1,7 +1,8 @@
 /**
  * ShimmerSession, the host over a link, against TraceSensor answering from the recorded Shimmer3R
  * session (conformance/traces/shimmer3r_session.trace): the handshake, a stream, a stop, the
- * battery and status, a dropped link; and openBleLink over a stand-in for Web Bluetooth.
+ * battery and status, the device's clock, a dropped link; and openBleLink over a stand-in for Web
+ * Bluetooth.
  */
 
 import assert from "node:assert/strict";
@@ -48,6 +49,22 @@ test("reads the battery and the status on request", async () => {
     const status = await s.readStatus();
     assert.equal(typeof status.docked, "boolean");
     assert.equal(s.status, status);
+  } finally {
+    await s.close();
+  }
+});
+
+test("reads the device's clock, and sets it", async () => {
+  const link = new TraceSensor([await trace("shimmer3r_session"), await trace("clock_read_and_set")]);
+  const s = new ShimmerSession(lib, link);
+  try {
+    await s.start();
+    // As recorded: the device's clock read as 2026-10-02 12:00:00 UTC.
+    assert.equal(await s.readRealTimeClock(), Date.UTC(2026, 9, 2, 12));
+    await s.setRealTimeClock();
+    assert.equal(link.writes.at(-1)![0], 0x8f, "SET_RWC");
+    await sleep(50);
+    assert.equal(s.state, State.READY);
   } finally {
     await s.close();
   }

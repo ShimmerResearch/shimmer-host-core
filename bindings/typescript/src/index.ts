@@ -13,10 +13,13 @@
  * The transport is the host's. `openBleLink` (Web Bluetooth) and `openSerialLink` (Web Serial, for
  * Bluetooth Classic) give `ShimmerSession` a link to drive the protocol over. The files the same firmware logs to its SD card are read by `SdDataFile`, as Consensys
  * imports them; a file it does not read (one logged with SD sync, for one) throws
- * `SdDataFileError`.
+ * `SdDataFileError`. A device's configuration is edited with `Configuration`, as the Java driver
+ * changes it: a connected device's from `LogAndStreamProtocol.editConfiguration()`, then written
+ * with `writeConfiguration`.
  */
 
 export { ABI_VERSION, LogAndStream, type WasmSource } from "./library.ts";
+export { Configuration } from "./configuration.ts";
 export { LogAndStreamProtocol } from "./protocol.ts";
 export { SdDataFile, SdDataFileError } from "./sdDataFile.ts";
 export {
@@ -58,4 +61,6 @@ export {
   type DeviceStatus,
   type Event,
   type Output,
+  type Setting,
+  type SettingOption,
 } from "./types.ts";

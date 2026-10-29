@@ -21,6 +21,12 @@ def bits(value: float) -> str:
     return f"{struct.unpack('<Q', struct.pack('<d', value))[0]:016x}"
 
 
+def calibration(values: str) -> tuple[list[float], list[float], list[float]]:
+    """A writecalibration call's 15 values, from their IEEE bits: offset, sensitivity, alignment."""
+    v = [struct.unpack(">d", bytes.fromhex(b))[0] for b in values.split(" ")]
+    return v[0:3], v[3:6], v[6:15]
+
+
 def trace_lines(out, p: LogAndStreamProtocol) -> list[str]:
     """A call's output in the trace's form: writes, events, the next deadline."""
     lines = [f"write\t{w.hex()}" for w in out.writes]
@@ -52,6 +58,8 @@ def event_lines(events, channels) -> list[str]:
         elif e.type in (EventType.BATTERY, EventType.STATUS):
             name = e.type.name.lower()
             lines.append(f"event\t{name}\t{' '.join(bits(v) for v in e.values)}\t{e.message}")
+        elif e.type is EventType.REAL_TIME_CLOCK:
+            lines.append(f"event\tclock\t{' '.join(bits(v) for v in e.values)}")
         else:
             name = {EventType.ERROR: "error", EventType.DISCARDED: "discarded", EventType.LINK_LOST: "linklost"}
             lines.append(f"event\t{name[e.type]}\t{e.message}")
@@ -69,6 +77,13 @@ CALLS = {
         struct.unpack(">d", bytes.fromhex(arg))[0], m, w
     ),
     "writeconfig": lambda p, m, w, arg: p.write_configuration(bytes.fromhex(arg), m, w),
+    "writeexg": lambda p, m, w, arg: p.write_exg_registers(bytes.fromhex(arg), m, w),
+    # The sensor ID, the range, then 15 values as their IEEE bits: offset, sensitivity, alignment.
+    "writecalibration": lambda p, m, w, sensor_id, rng, values: p.write_calibration(
+        int(sensor_id), int(rng), *calibration(values), m, w
+    ),
+    "readclock": lambda p, m, w, arg: p.read_real_time_clock(m, w),
+    "setclock": lambda p, m, w, arg: p.set_real_time_clock(m, w),
     "readbattery": lambda p, m, w, arg: p.read_battery(m, w),
     "readstatus": lambda p, m, w, arg: p.read_status(m, w),
     "linklost": lambda p, m, w, arg: p.link_lost(arg, m, w),
@@ -87,8 +102,8 @@ def test_replays_identically(trace: Path) -> None:
         while i < len(lines):
             fields = lines[i].split("\t")
             assert fields[0] == "call", f"line {i + 1}"
-            arg = fields[4] if len(fields) > 4 else ""
-            out = CALLS[fields[1]](p, int(fields[2]), int(fields[3]), arg)
+            args = fields[4:] or [""]
+            out = CALLS[fields[1]](p, int(fields[2]), int(fields[3]), *args)
             end = i + 1
             while end < len(lines) and not lines[end].startswith("call\t"):
                 end += 1

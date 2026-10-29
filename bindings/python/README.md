@@ -23,6 +23,23 @@ Every call takes the time on two clocks, `monotonic_ms` (timeouts) and `wall_ms`
 clock, the samples' PC timestamps), and both default to now. A protocol serves one link and is not
 thread-safe; in asyncio, call it from the event loop.
 
+A device's configuration is edited with `Configuration`, as the Java driver changes it, then
+written:
+
+```python
+with p.edit_configuration() as c:              # once READY; or Configuration(data, hardware_version, ...)
+    c.set("gsr_range", 1)                      # c.settings: each key, label, options, read-only reason
+    notes = c.set_sensor_enabled("gsr", True)  # what else the rules changed: the expansion power
+    out = p.write_configuration(c.bytes)       # then INITIALISED and one CONFIGURATION_RESULT
+```
+
+A change it refuses (no such setting or sensor, a read-only setting, a value it does not take)
+raises `ValueError` with the core's reason, and changes nothing. The protocol also writes the ExG
+chips' registers (`write_exg_registers`) and one sensor's calibration at one range
+(`write_calibration`), each reported as a configuration write is, and reads the device's clock
+(`read_real_time_clock`: a REAL_TIME_CLOCK event, `real_time_clock_ms`) or sets it to the wall
+clock (`set_real_time_clock`).
+
 The files the same firmware logs to its SD card are read by `SdDataFile`, as Consensys imports them,
 in chunks so that a long file need not be held in memory:
 

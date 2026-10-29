@@ -1,5 +1,6 @@
 /** The Shimmer LogAndStream protocol, from the shimmer-logandstream library through its C ABI. */
 
+import { Configuration } from "./configuration.ts";
 import { DEVICE_ITEMS, check, type LogAndStream } from "./library.ts";
 import {
   EventType,
@@ -110,6 +111,64 @@ export class LogAndStreamProtocol {
   }
 
   /**
+   * Writes the two ExG chips' registers, from READY, as the Java driver's writeEXGConfiguration
+   * does: 20 bytes, chip 1's ten then chip 2's (configuration bytes 10-29, as a `Configuration`
+   * edits them). Each chip that differs from the device's is sent, then the configuration is read
+   * back and reported as `setSamplingRate`. Another length fails the protocol, as a call in the
+   * wrong state does.
+   */
+  writeExgRegisters(registers: Uint8Array, ...t: Times): Output {
+    return this.call(
+      (p, m, w) =>
+        this.lib.withBytes(registers, (ptr, len) => this.lib.x.shimmer_logandstream_write_exg_registers(p, ptr, len, m, w)),
+      t,
+    );
+  }
+
+  /**
+   * Writes one sensor's calibration at one range, from READY, as the Java driver writes one: its
+   * sensor ID and range, then the offset (3 values), sensitivity (3) and alignment (9, by rows). The
+   * device's whole calibration dump, with that one set, is written, read back and reported as
+   * `setSamplingRate`. A calibration the device has no place for, or a value that is not a number,
+   * ends with a CONFIGURATION_RESULT that is not complete, and nothing is written. Throws a
+   * RangeError if the values are not 3, 3 and 9.
+   */
+  writeCalibration(
+    sensorId: number,
+    range: number,
+    offset: ArrayLike<number>,
+    sensitivity: ArrayLike<number>,
+    alignment: ArrayLike<number>,
+    ...t: Times
+  ): Output {
+    if (offset.length !== 3 || sensitivity.length !== 3 || alignment.length !== 9) {
+      throw new RangeError(
+        `a calibration is 3 offsets, 3 sensitivities and 9 alignment values, not ${offset.length}, ${sensitivity.length} and ${alignment.length}`,
+      );
+    }
+    const values = [...Array.from(offset), ...Array.from(sensitivity), ...Array.from(alignment)];
+    return this.call(
+      (p, m, w) =>
+        this.lib.withDoubles(values, (ptr) =>
+          this.lib.x.shimmer_logandstream_write_calibration(p, sensorId, range, ptr, ptr + 24, ptr + 48, m, w),
+        ),
+      t,
+    );
+  }
+
+  /** Reads the device's clock, from READY, as the Java driver's readRealTimeClock: a
+   * REAL_TIME_CLOCK event when the reply comes. */
+  readRealTimeClock(...t: Times): Output {
+    return this.call((p, m, w) => this.lib.x.shimmer_logandstream_read_real_time_clock(p, m, w), t);
+  }
+
+  /** Sets the device's clock to the wall clock, from READY, as the handshake does (the Java
+   * driver's writeRealTimeClock). */
+  setRealTimeClock(...t: Times): Output {
+    return this.call((p, m, w) => this.lib.x.shimmer_logandstream_set_real_time_clock(p, m, w), t);
+  }
+
+  /**
    * Reads the battery now, as the Java driver's readBattery: a BATTERY event when the reply comes.
    * While streaming, it comes among the packets; in another state than READY or STREAMING, it is
    * read once the device is READY or streaming again. A read already on its way is not asked for
@@ -182,6 +241,14 @@ export class LogAndStreamProtocol {
       expansionBoardRevision: board[1]!,
       expansionBoardSpecial: board[2]!,
     };
+  }
+
+  /** The configuration the device holds (`configuration`), to edit as the Java driver changes it;
+   * null before the handshake has read it. It does not depend on this protocol afterwards; write its
+   * bytes with `writeConfiguration`, and close it when done. */
+  editConfiguration(): Configuration | null {
+    const c = this.lib.x.shimmer_logandstream_config_new_from_device(this.handle());
+    return c ? new Configuration(this.lib, c) : null;
   }
 
   /** Where a channel is in a SAMPLE's `values`; throws if there is none. */
@@ -268,6 +335,10 @@ export class LogAndStreamProtocol {
       case EventType.STATUS: {
         const values = this.values(p);
         return { type: kind, values, status: deviceStatusFrom(values), message: this.message(p) };
+      }
+      case EventType.REAL_TIME_CLOCK: {
+        const values = this.values(p);
+        return { type: kind, values, realTimeClockMs: values[0]! };
       }
       case EventType.INITIALISED:
         this._channels = this.readChannels(p);

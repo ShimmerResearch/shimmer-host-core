@@ -49,6 +49,9 @@ export const EventType = {
    * for 5 s, and `LogAndStreamProtocol.readStatus`'s), and whenever the device pushes it unasked (a
    * dock, the button). See `status`, and `message` for a summary. */
   STATUS: 11,
+  /** The device's clock, from the reply to `LogAndStreamProtocol.readRealTimeClock`; see
+   * `realTimeClockMs`. */
+  REAL_TIME_CLOCK: 12,
 } as const;
 export type EventType = (typeof EventType)[keyof typeof EventType];
 
@@ -123,6 +126,26 @@ export interface DeviceIdentity {
   readonly expansionBoardSpecial: number;
 }
 
+/** A setting a configuration has (`Configuration.settings`). */
+export interface Setting {
+  /** Its name, e.g. "gyro_range": the same in every release and binding. */
+  readonly key: string;
+  /** What the Java driver calls it, for display. */
+  readonly label: string;
+  /** Text (a name: `getText`, `setText`) rather than a number. */
+  readonly isText: boolean;
+  /** Why it can be read but not set; null if it can be set. */
+  readonly readOnly: string | null;
+  /** The values it takes where it is a choice; empty for a number or text. */
+  readonly options: readonly SettingOption[];
+}
+
+/** One value a setting takes, with the Java driver's label for it. */
+export interface SettingOption {
+  readonly value: number;
+  readonly label: string;
+}
+
 /** The device's status bytes, as the Java driver's parseStatusByte reads them. */
 export interface DeviceStatus {
   readonly docked: boolean;
@@ -176,6 +199,12 @@ export type Event =
       readonly values: Float64Array;
       readonly status: DeviceStatus;
       readonly message: string;
+    }
+  | {
+      readonly type: typeof EventType.REAL_TIME_CLOCK;
+      readonly values: Float64Array;
+      /** The device's clock, in milliseconds since the Unix epoch, as the Java driver reads it. */
+      readonly realTimeClockMs: number;
     }
   | {
       readonly type:

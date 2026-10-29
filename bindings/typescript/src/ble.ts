@@ -14,6 +14,7 @@
  * from a recorded session, for a page with no hardware.
  */
 
+import type { Configuration } from "./configuration.ts";
 import type { LogAndStream } from "./library.ts";
 import type { LogAndStreamProtocol } from "./protocol.ts";
 import {
@@ -257,9 +258,9 @@ interface Waiter {
 
 /**
  * One device on one link, through the protocol: the handshake, streaming, configuration, the
- * data-rate test, battery and status, each a promise. It drives the protocol from the link: each
- * chunk goes to `receive()` as it arrives, each call's writes go out one at a time in order, and
- * `tick()` runs when the protocol's next deadline is due.
+ * data-rate test, battery, status and the device's clock, each a promise. It drives the protocol
+ * from the link: each chunk goes to `receive()` as it arrives, each call's writes go out one at a
+ * time in order, and `tick()` runs when the protocol's next deadline is due.
  */
 export class ShimmerSession {
   readonly link: Link;
@@ -328,28 +329,32 @@ export class ShimmerSession {
 
   /** Sets the sampling rate, as the Java driver does; resolves with what was written. */
   setSamplingRate(rateHz: number): Promise<ConfigurationResult> {
-    return this.step(
-      () =>
-        this.waitForEvent(EventType.CONFIGURATION_RESULT, STEP_MS * 2, "the configuration write", (e) => ({
-          complete: e.values[0] !== 0,
-          samplingRate: e.values[1]!,
-          message: e.message,
-        })),
-      () => this.protocol.setSamplingRate(rateHz),
-    );
+    return this.configurationWrite(() => this.protocol.setSamplingRate(rateHz));
   }
 
   /** Writes configuration bytes the host built (`LogAndStreamProtocol.writeConfiguration`);
    * resolves with what was written. */
   writeConfiguration(data: Uint8Array): Promise<ConfigurationResult> {
-    return this.step(
-      () =>
-        this.waitForEvent(EventType.CONFIGURATION_RESULT, STEP_MS * 2, "the configuration write", (e) => ({
-          complete: e.values[0] !== 0,
-          samplingRate: e.values[1]!,
-          message: e.message,
-        })),
-      () => this.protocol.writeConfiguration(data),
+    return this.configurationWrite(() => this.protocol.writeConfiguration(data));
+  }
+
+  /** Writes the ExG chips' registers (`LogAndStreamProtocol.writeExgRegisters`); resolves with
+   * what was written. */
+  writeExgRegisters(registers: Uint8Array): Promise<ConfigurationResult> {
+    return this.configurationWrite(() => this.protocol.writeExgRegisters(registers));
+  }
+
+  /** Writes one sensor's calibration at one range (`LogAndStreamProtocol.writeCalibration`);
+   * resolves with what was written. */
+  writeCalibration(
+    sensorId: number,
+    range: number,
+    offset: ArrayLike<number>,
+    sensitivity: ArrayLike<number>,
+    alignment: ArrayLike<number>,
+  ): Promise<ConfigurationResult> {
+    return this.configurationWrite(() =>
+      this.protocol.writeCalibration(sensorId, range, offset, sensitivity, alignment),
     );
   }
 
@@ -361,6 +366,31 @@ export class ShimmerSession {
   /** The device's hardware, firmware and expansion board (`LogAndStreamProtocol.deviceIdentity`). */
   get deviceIdentity(): DeviceIdentity | null {
     return this.protocol.deviceIdentity;
+  }
+
+  /** The configuration the device holds, to edit (`LogAndStreamProtocol.editConfiguration`); write
+   * its bytes with `writeConfiguration`, and close it when done. */
+  editConfiguration(): Configuration | null {
+    return this.protocol.editConfiguration();
+  }
+
+  /** Reads the device's clock; resolves with it, in milliseconds since the Unix epoch. */
+  readRealTimeClock(): Promise<number> {
+    return this.step(
+      () => this.waitForEvent(EventType.REAL_TIME_CLOCK, STEP_MS, "the device's clock", (e) => e.realTimeClockMs),
+      () => this.protocol.readRealTimeClock(),
+    );
+  }
+
+  /** Sets the device's clock to now (`LogAndStreamProtocol.setRealTimeClock`); resolves once the
+   * command is sent. Its ACK is the protocol's: one that never comes fails it, and ends the
+   * session. */
+  async setRealTimeClock(): Promise<void> {
+    await this.step(
+      async () => undefined,
+      () => this.protocol.setRealTimeClock(),
+    );
+    await this.writing;
   }
 
   /** The firmware's data-rate test for `durationMs`; resolves with its result. */
@@ -403,6 +433,19 @@ export class ShimmerSession {
   }
 
   // --- Internals -----------------------------------------------------------------------------
+
+  /** A configuration write: resolves with its CONFIGURATION_RESULT. */
+  private configurationWrite(call: () => Output): Promise<ConfigurationResult> {
+    return this.step(
+      () =>
+        this.waitForEvent(EventType.CONFIGURATION_RESULT, STEP_MS * 2, "the configuration write", (e) => ({
+          complete: e.values[0] !== 0,
+          samplingRate: e.values[1]!,
+          message: e.message,
+        })),
+      call,
+    );
+  }
 
   /** Waits for a step's result, armed before the call that starts it, so no reply can be missed. */
   private step<T>(waitFor: () => Promise<T>, call: () => Output): Promise<T> {

@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import Optional, Sequence
 
 from . import _native
+from .configuration import Configuration
 
 
 class State(enum.IntEnum):
@@ -55,6 +56,9 @@ class EventType(enum.Enum):
     """The device's status, from every reply to GET_STATUS (one whenever a READY link has been
     quiet for 5 s, and ``LogAndStreamProtocol.read_status``'s), and whenever the device pushes it
     unasked (a dock, the button). See ``status``, and ``message`` for a summary."""
+    REAL_TIME_CLOCK = _native.EVENT_REAL_TIME_CLOCK
+    """The device's clock, from the reply to ``LogAndStreamProtocol.read_real_time_clock``; see
+    ``real_time_clock_ms``."""
 
 
 class Format(enum.Enum):
@@ -175,7 +179,7 @@ class Event:
     values: Optional[Sequence[float]] = None
     """A SAMPLE's values, one per channel, in the order of ``LogAndStreamProtocol.channels`` or
     ``SdDataFile.channels``; the data-rate events' seven figures, as the C ABI gives them (see
-    ``data_rate``)."""
+    ``data_rate``); and the other events' values, as the C ABI gives them."""
     packet: Optional[bytes] = None
     """A SAMPLE's data packet as received, without its header and checksum, or its record as the
     SD data file holds it."""
@@ -185,6 +189,9 @@ class Event:
     """BATTERY's."""
     status: Optional[DeviceStatus] = None
     """STATUS's."""
+    real_time_clock_ms: Optional[int] = None
+    """REAL_TIME_CLOCK's: the device's clock, in milliseconds since the Unix epoch, as the Java
+    driver reads it."""
 
 
 @dataclass(frozen=True)
@@ -207,6 +214,14 @@ def monotonic_ms() -> int:
 def wall_ms() -> int:
     """Milliseconds since the Unix epoch, for the ``wall_ms`` arguments."""
     return time.time_ns() // 1_000_000
+
+
+def _doubles(values: Sequence[float], count: int, what: str):
+    """``count`` values as a C array of doubles; ValueError for another number of them."""
+    values = [float(v) for v in values]
+    if len(values) != count:
+        raise ValueError(f"a calibration's {what} is {count} values, not {len(values)}")
+    return (ctypes.c_double * count)(*values)
 
 
 def library_version() -> str:
@@ -311,6 +326,62 @@ class LogAndStreamProtocol:
             wall_ms,
         )
 
+    def write_exg_registers(
+        self, registers: bytes, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Writes the two ExG chips' registers, from READY, as the Java driver's
+        writeEXGConfiguration does: 20 bytes, chip 1's ten then chip 2's (configuration bytes 10-29,
+        as a ``Configuration`` edits them). Each chip that differs from the device's is sent, then
+        the configuration is read back and reported as ``set_sampling_rate``. Another length fails
+        the protocol, as a call in the wrong state does."""
+        registers = bytes(registers)
+        return self._call(
+            lambda p, m, w: self._lib.shimmer_logandstream_write_exg_registers(p, registers, len(registers), m, w),
+            monotonic_ms,
+            wall_ms,
+        )
+
+    def write_calibration(
+        self,
+        sensor_id: int,
+        range: int,
+        offset: Sequence[float],
+        sensitivity: Sequence[float],
+        alignment: Sequence[float],
+        monotonic_ms: Optional[int] = None,
+        wall_ms: Optional[int] = None,
+    ) -> Output:
+        """Writes one sensor's calibration at one range, from READY, as the Java driver writes one:
+        its sensor ID and range, then the offset (3 values), sensitivity (3) and alignment (9, by
+        rows). The device's whole calibration dump, with that one set, is written, read back and
+        reported as ``set_sampling_rate``. A calibration the device has no place for, or a value
+        that is not a number, ends with a CONFIGURATION_RESULT that is not complete, and nothing is
+        written. Raises ValueError if the values are not 3, 3 and 9."""
+        values = (
+            _doubles(offset, 3, "offset"),
+            _doubles(sensitivity, 3, "sensitivity"),
+            _doubles(alignment, 9, "alignment"),
+        )
+        return self._call(
+            lambda p, m, w: self._lib.shimmer_logandstream_write_calibration(p, sensor_id, range, *values, m, w),
+            monotonic_ms,
+            wall_ms,
+        )
+
+    def read_real_time_clock(
+        self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Reads the device's clock, from READY, as the Java driver's readRealTimeClock: a
+        REAL_TIME_CLOCK event when the reply comes."""
+        return self._call(self._lib.shimmer_logandstream_read_real_time_clock, monotonic_ms, wall_ms)
+
+    def set_real_time_clock(
+        self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Sets the device's clock to the wall clock, from READY, as the handshake does (the Java
+        driver's writeRealTimeClock)."""
+        return self._call(self._lib.shimmer_logandstream_set_real_time_clock, monotonic_ms, wall_ms)
+
     def read_battery(
         self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
     ) -> Output:
@@ -380,6 +451,13 @@ class LogAndStreamProtocol:
             self._lib.shimmer_logandstream_device(p, _native.DEVICE_HARDWARE_VERSION + i) for i in range(8)
         ]
         return None if min(items) < 0 else DeviceIdentity(*items)
+
+    def edit_configuration(self) -> Optional[Configuration]:
+        """The configuration the device holds (``configuration``), to edit as the Java driver
+        changes it; None before the handshake has read it. It does not depend on this protocol
+        afterwards; write its bytes with ``write_configuration``, and close it when done."""
+        handle = self._lib.shimmer_logandstream_config_new_from_device(self._protocol())
+        return Configuration._of(handle) if handle else None
 
     def channel_index(self, name: str, format: Format = Format.CALIBRATED) -> int:
         """Where a channel is in ``Event.values``; raises KeyError if there is none."""
@@ -481,6 +559,10 @@ class LogAndStreamProtocol:
                 battery=Battery.from_values(values) if battery else None,
                 status=None if battery else DeviceStatus.from_values(values),
             )
+        if kind == _native.EVENT_REAL_TIME_CLOCK:
+            values = lib.shimmer_logandstream_event_values(p, ctypes.byref(n))
+            values = tuple(values[: n.value])
+            return Event(EventType.REAL_TIME_CLOCK, values=values, real_time_clock_ms=int(values[0]))
         if kind == _native.EVENT_INITIALISED:
             self._channels = self._read_channels(p)
         try:

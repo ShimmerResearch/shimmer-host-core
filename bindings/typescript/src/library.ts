@@ -1,10 +1,12 @@
 /** The core built as WebAssembly, and its C ABI (include/shimmer_logandstream.h) as the module exports it. */
 
+import { Configuration } from "./configuration.ts";
 import { LogAndStreamProtocol } from "./protocol.ts";
 import { SdDataFile } from "./sdDataFile.ts";
+import type { DeviceIdentity } from "./types.ts";
 
 /** The ABI version this binding is written for: SHIMMER_LOGANDSTREAM_ABI_VERSION. */
-export const ABI_VERSION = 6;
+export const ABI_VERSION = 7;
 
 /** What `shimmer_logandstream_device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to
  * SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL, 1 to 8 in this order. */
@@ -13,6 +15,8 @@ export const DEVICE_ITEMS = 8;
 export const OK = 0;
 /** A bug in the core: the handle can no longer be used. */
 export const ERROR_INTERNAL = -2;
+/** A configuration change refused: `shimmer_logandstream_config_message` says why. */
+export const ERROR_REFUSED = -3;
 
 type Ptr = number;
 type Handle = number;
@@ -59,6 +63,58 @@ export interface Exports {
   shimmer_logandstream_configuration(p: Handle, len: Ptr): Ptr;
   shimmer_logandstream_device(p: Handle, item: number): number;
 
+  shimmer_logandstream_write_exg_registers(p: Handle, data: Ptr, len: number, mono: Time, wall: Time): number;
+  shimmer_logandstream_write_calibration(
+    p: Handle,
+    sensorId: number,
+    range: number,
+    offset: Ptr,
+    sensitivity: Ptr,
+    alignment: Ptr,
+    mono: Time,
+    wall: Time,
+  ): number;
+  shimmer_logandstream_read_real_time_clock(p: Handle, mono: Time, wall: Time): number;
+  shimmer_logandstream_set_real_time_clock(p: Handle, mono: Time, wall: Time): number;
+
+  shimmer_logandstream_config_new_from_device(p: Handle): Handle;
+  shimmer_logandstream_config_new(
+    hardware: number,
+    firmwareMajor: number,
+    firmwareMinor: number,
+    firmwareInternal: number,
+    boardId: number,
+    boardRevision: number,
+    boardSpecial: number,
+    data: Ptr,
+    len: number,
+  ): Handle;
+  shimmer_logandstream_config_free(c: Handle): void;
+  shimmer_logandstream_config_bytes(c: Handle, len: Ptr): Ptr;
+  shimmer_logandstream_config_sampling_rate(c: Handle): number;
+  shimmer_logandstream_config_set_sampling_rate(c: Handle, rateHz: number): number;
+  shimmer_logandstream_config_setting_count(c: Handle): number;
+  shimmer_logandstream_config_setting_key(c: Handle, i: number): Ptr;
+  shimmer_logandstream_config_setting_label(c: Handle, i: number): Ptr;
+  shimmer_logandstream_config_setting_is_text(c: Handle, i: number): number;
+  shimmer_logandstream_config_setting_read_only(c: Handle, i: number): Ptr;
+  shimmer_logandstream_config_setting_option_count(c: Handle, i: number): number;
+  shimmer_logandstream_config_setting_option_value(c: Handle, i: number, j: number): bigint;
+  shimmer_logandstream_config_setting_option_label(c: Handle, i: number, j: number): Ptr;
+  shimmer_logandstream_config_get(c: Handle, key: Ptr, value: Ptr): number;
+  shimmer_logandstream_config_set(c: Handle, key: Ptr, value: bigint): number;
+  shimmer_logandstream_config_get_text(c: Handle, key: Ptr): Ptr;
+  shimmer_logandstream_config_set_text(c: Handle, key: Ptr, text: Ptr): number;
+  shimmer_logandstream_config_sensor_count(c: Handle): number;
+  shimmer_logandstream_config_sensor_key(c: Handle, i: number): Ptr;
+  shimmer_logandstream_config_sensor_enabled(c: Handle, key: Ptr): number;
+  shimmer_logandstream_config_set_sensor_enabled(c: Handle, key: Ptr, on: number): number;
+  shimmer_logandstream_config_note_count(c: Handle): number;
+  shimmer_logandstream_config_note(c: Handle, i: number): Ptr;
+  shimmer_logandstream_config_problem_count(c: Handle): number;
+  shimmer_logandstream_config_problem(c: Handle, i: number): Ptr;
+  shimmer_logandstream_config_message(c: Handle): Ptr;
+
   shimmer_logandstream_sd_data_file_new(): Handle;
   shimmer_logandstream_sd_data_file_free(f: Handle): void;
   shimmer_logandstream_sd_data_file_receive(f: Handle, data: Ptr, len: number): number;
@@ -91,8 +147,8 @@ const encoder = new TextEncoder();
  *     const lib = await LogAndStream.load(await readFile(path));                 // Node
  *     const p = lib.protocol();
  *
- * Every protocol and SD data file reader made from one LogAndStream shares its memory; each is
- * independent of the others.
+ * Every protocol, SD data file reader and configuration made from one LogAndStream shares its
+ * memory; each is independent of the others.
  */
 export class LogAndStream {
   /** The C ABI, for the classes in this package. */
@@ -145,6 +201,33 @@ export class LogAndStream {
     return new SdDataFile(this);
   }
 
+  /**
+   * Configuration bytes read some other way (a docked device's, a file's), to edit: from a
+   * LogAndStream device with this hardware version, firmware version and expansion board (a
+   * `DeviceIdentity` will do). Throws for bytes too short to be a configuration, or hardware or
+   * firmware this library does not support. A connected device's is `protocol.editConfiguration()`.
+   * Close it when done.
+   */
+  configuration(data: Uint8Array, device: Omit<DeviceIdentity, "firmwareIdentifier">): Configuration {
+    const c = this.withBytes(data, (ptr, len) =>
+      this.x.shimmer_logandstream_config_new(
+        device.hardwareVersion,
+        device.firmwareMajor,
+        device.firmwareMinor,
+        device.firmwareInternal,
+        device.expansionBoardId,
+        device.expansionBoardRevision,
+        device.expansionBoardSpecial,
+        ptr,
+        len,
+      ),
+    );
+    if (!c) {
+      throw new RangeError("bytes too short to be a configuration, or hardware or firmware this library does not support");
+    }
+    return new Configuration(this, c);
+  }
+
   // --- Memory, for the classes in this package. Views are made afresh each time: the memory can
   // grow during a call. ---------------------------------------------------------------------
 
@@ -189,6 +272,20 @@ export class LogAndStream {
   /** As `withBytes`, for a string passed NUL-terminated. */
   withText<T>(text: string, f: (ptr: Ptr) => T): T {
     return this.withBytes(encoder.encode(text + "\0"), (ptr) => f(ptr));
+  }
+
+  /** `len` zeroed bytes in the module, aligned for a double or an int64, for `f`; freed after. */
+  withBuffer<T>(len: number, f: (ptr: Ptr) => T): T {
+    return this.withBytes(new Uint8Array(len + 7), (ptr) => f(Math.ceil(ptr / 8) * 8));
+  }
+
+  /** As `withBytes`, for doubles: `f` gets their address. */
+  withDoubles<T>(values: ArrayLike<number>, f: (ptr: Ptr) => T): T {
+    return this.withBuffer(8 * values.length, (ptr) => {
+      const view = new DataView(this.x.memory.buffer);
+      for (let i = 0; i < values.length; i++) view.setFloat64(ptr + 8 * i, values[i]!, true);
+      return f(ptr);
+    });
   }
 }
 
