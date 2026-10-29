@@ -363,11 +363,10 @@ fn a_switch_to_the_bmp581_keeps_the_configurations_pressure_resolution() {
 }
 
 /// The Java rebuilds its sensor classes around the pressure sensor a reply names
-/// (setPressureSensorIdInBand), so its settings then offer the BMP581's eight resolutions. The
-/// configuration this library edits is built from the device's identity alone
-/// (`Configuration::of`), which gives the SR number's BMP390, and so its six.
+/// (setPressureSensorIdInBand), so its settings then offer the BMP581's eight resolutions, though
+/// the SR number gives a BMP390 and its six: the connected device's configuration
+/// (`Configuration::of`) takes the reply in too.
 #[test]
-#[ignore = "library bug: Configuration::of drops the pressure sensor the reply named, so a BMP581 named in-band on a BMP390 board is offered the BMP390's resolutions"]
 fn the_configuration_offers_the_resolutions_of_the_sensor_the_reply_named() {
     let mut m = shimmer3r(Some(&[3]), [0; 7], &[]);
     m.apply_config_bytes(&[0; 384]);
