@@ -872,7 +872,7 @@ fn shimmer3r_ecg_registers() -> Vec<u8> {
 /// then the configuration read back, the channels asked for again, and READY.
 #[test]
 fn writing_the_exg_registers_sends_each_changed_chip_whole_and_reads_the_configuration_back() {
-    let mut p = Traced::new("");
+    let mut p = Traced::new("exg_registers_written");
     let t0 = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
     let mut device = Shimmer3R::after(&p);
     let registers = shimmer3r_ecg_registers();

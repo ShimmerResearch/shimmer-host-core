@@ -115,6 +115,9 @@ fn drain(p: *mut ShimmerLogAndStream) -> Vec<String> {
                         text(shimmer_logandstream_event_text(p))
                     ));
                 }
+                SHIMMER_EVENT_REAL_TIME_CLOCK => {
+                    lines.push(format!("event\tclock\t{}", bits(&values(p))));
+                }
                 kind => {
                     let name = match kind {
                         SHIMMER_EVENT_ERROR => "error",
@@ -170,6 +173,34 @@ fn make_call(p: *mut ShimmerLogAndStream, call: &[&str]) -> i32 {
                     wall,
                 )
             }
+            "writeexg" => {
+                let data = unhex(call[4]);
+                shimmer_logandstream_write_exg_registers(
+                    p,
+                    data.as_ptr(),
+                    data.len() as u32,
+                    mono,
+                    wall,
+                )
+            }
+            "writecalibration" => {
+                let values: Vec<f64> = call[6]
+                    .split(' ')
+                    .map(|v| f64::from_bits(u64::from_str_radix(v, 16).unwrap()))
+                    .collect();
+                shimmer_logandstream_write_calibration(
+                    p,
+                    call[4].parse().unwrap(),
+                    call[5].parse().unwrap(),
+                    values[0..3].as_ptr(),
+                    values[3..6].as_ptr(),
+                    values[6..15].as_ptr(),
+                    mono,
+                    wall,
+                )
+            }
+            "readclock" => shimmer_logandstream_read_real_time_clock(p, mono, wall),
+            "setclock" => shimmer_logandstream_set_real_time_clock(p, mono, wall),
             "readbattery" => shimmer_logandstream_read_battery(p, mono, wall),
             "readstatus" => shimmer_logandstream_read_status(p, mono, wall),
             "linklost" => {

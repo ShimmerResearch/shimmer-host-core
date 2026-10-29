@@ -7,6 +7,7 @@ use std::fs;
 use std::ops::Deref;
 use std::path::PathBuf;
 
+use shimmer_logandstream::calibration::Matrix;
 use shimmer_logandstream::model::{Channel, Format};
 use shimmer_logandstream::protocol::{Event, LogAndStreamProtocol, Output, State, Time};
 use shimmer_logandstream::sd_data_file::SdDataFile;
@@ -291,6 +292,34 @@ impl Traced {
             "{}	{}",
             Self::call_line("writeexg", time(t)),
             hex(registers)
+        );
+        self.record(call, out)
+    }
+
+    pub fn write_calibration(
+        &mut self,
+        sensor_id: u16,
+        range: u8,
+        offset: [f64; 3],
+        sensitivity: [f64; 3],
+        alignment: Matrix,
+        t: u64,
+    ) -> Output {
+        let out =
+            self.p
+                .write_calibration(sensor_id, range, offset, sensitivity, alignment, time(t));
+        let values: Vec<f64> = offset
+            .iter()
+            .chain(&sensitivity)
+            .chain(alignment.iter().flatten())
+            .copied()
+            .collect();
+        let call = format!(
+            "{}\t{}\t{}\t{}",
+            Self::call_line("writecalibration", time(t)),
+            sensor_id,
+            range,
+            bits(&values)
         );
         self.record(call, out)
     }

@@ -7,7 +7,7 @@
 mod common;
 
 use common::*;
-use shimmer_logandstream::configure::corrected_sampling_rate;
+use shimmer_logandstream::configure::{corrected_sampling_rate, Configuration};
 use shimmer_logandstream::crc::crc;
 use shimmer_logandstream::model::DeviceModel;
 use shimmer_logandstream::protocol::{
@@ -128,8 +128,9 @@ fn nothing_is_written_before_the_configuration_is_read() {
 
 /// The recorded Shimmer3R, answering what a configuration write sends, with checksums on (one
 /// byte) as its handshake leaves them: SET_INFOMEM stores the chunk (or, while it logs to its SD
-/// card, is refused), GET_INFOMEM answers from what it holds, the inquiry from its configuration
-/// and its recorded channels, and anything else as recorded.
+/// card, is refused) and corrects it as the firmware's GSR rule does, GET_INFOMEM answers from
+/// what it holds, the inquiry from its configuration and its recorded channels, and anything else
+/// as recorded.
 struct Shimmer3R {
     config: Vec<u8>,
     recorded: SessionResponder,
@@ -169,6 +170,12 @@ impl Shimmer3R {
             SET_INFOMEM_COMMAND if self.logging => framed(vec![0xFE]),
             SET_INFOMEM_COMMAND => {
                 self.config[at()..at() + length()].copy_from_slice(&w[4..4 + length()]);
+                // GSR and the internal ADC that shares its input: the ADC loses
+                // (ShimConfig_checkAndCorrectConfig; log-and-stream-common
+                // docs/SHIMMER3_CONFIGURATION_INFOMEM.md §10.1), and the ACK says nothing.
+                if self.config[3] & 0x04 != 0 {
+                    self.config[4] &= !0x04;
+                }
                 framed(vec![0xFF])
             }
             0x8E => {
@@ -494,4 +501,104 @@ fn a_link_lost_during_a_configuration_write_ends_it_with_a_result() {
     );
     assert_eq!(p.state(), State::Disconnected);
     assert_eq!(p.next_deadline(), None);
+}
+
+// --- Edited configurations written (the traces a binding replays) ----------------------------
+
+/// Writes what an edit of the device's own configuration makes, against the recorded Shimmer3R;
+/// the bytes written, and the result.
+fn write_edit(
+    p: &mut Traced,
+    t0: u64,
+    edit: impl FnOnce(&mut Configuration),
+) -> (Vec<u8>, (bool, f64, String)) {
+    let mut config = Configuration::of(p.model()).unwrap();
+    edit(&mut config);
+    write_bytes(p, t0, config.into_bytes())
+}
+
+fn write_bytes(p: &mut Traced, t0: u64, bytes: Vec<u8>) -> (Vec<u8>, (bool, f64, String)) {
+    let mut device = Shimmer3R::after(p);
+    let out = p.write_configuration(&bytes, t0 + 10);
+    let events = run(p, &mut device, out, t0 + 10);
+    (bytes, result(&events))
+}
+
+/// A sensor turned on in the device's own configuration: written, and on in what is read back.
+/// (This device answers the inquiry with its recorded channels, so the channel list stays.)
+#[test]
+fn a_sensor_turned_on_is_written_and_read_back() {
+    let mut p = Traced::new("config_sensor_turned_on");
+    let t0 = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
+
+    let (bytes, (complete, _, message)) = write_edit(&mut p, t0, |c| {
+        assert_eq!(c.sensor_enabled("pressure"), Some(false));
+        c.set_sensor_enabled("pressure", true).unwrap();
+    });
+
+    assert!(complete, "{}", message);
+    assert_eq!(p.model().config, bytes, "read back");
+    let read_back = Configuration::of(p.model()).unwrap();
+    assert_eq!(read_back.sensor_enabled("pressure"), Some(true));
+}
+
+#[test]
+fn a_gsr_range_is_written_and_read_back() {
+    let mut p = Traced::new("config_gsr_range");
+    let t0 = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
+    assert_eq!(p.model().gsr_range, 4, "auto-range, as recorded");
+
+    let (bytes, (complete, _, message)) = write_edit(&mut p, t0, |c| {
+        c.set("gsr_range", 1).unwrap();
+    });
+
+    assert!(complete, "{}", message);
+    assert_eq!(bytes[9] & 0x0E, 1 << 1, "byte 9 bits 3-1");
+    assert_eq!(p.model().gsr_range, 1);
+}
+
+/// GSR needs the expansion board's power, so turning it on turns the power on too
+/// (checkIfInternalExpBrdPowerIsNeeded), and the rules say so.
+#[test]
+fn gsr_turned_on_turns_the_expansion_power_on_with_it() {
+    let mut p = Traced::new("config_expansion_power");
+    let t0 = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
+    assert_eq!(p.model().config[9] & 0x01, 0, "off, as recorded");
+
+    let mut notes = Vec::new();
+    let (bytes, (complete, _, message)) = write_edit(&mut p, t0, |c| {
+        notes = c.set_sensor_enabled("gsr", true).unwrap();
+        assert_eq!(c.get("internal_exp_power"), Some(1));
+    });
+
+    assert!(complete, "{}", message);
+    assert!(!notes.is_empty(), "the rules say what else they changed");
+    assert_eq!(bytes[9] & 0x01, 0x01, "byte 9 bit 0");
+    assert_eq!(p.model().config[9] & 0x01, 0x01, "read back");
+}
+
+/// Bytes the host built itself, with GSR and the internal ADC that shares its input both on: the
+/// device takes them, corrects them, and the result says how many bytes it stored otherwise.
+#[test]
+fn a_configuration_the_device_corrects_is_reported_with_the_bytes_it_stored_otherwise() {
+    let mut p = Traced::new("config_corrected_by_the_device");
+    let t0 = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
+
+    let mut config = Configuration::of(p.model()).unwrap();
+    config.set_sensor_enabled("gsr", true).unwrap();
+    let mut bytes = config.into_bytes();
+    bytes[4] |= 0x04;
+    let (bytes, (complete, _, message)) = write_bytes(&mut p, t0, bytes);
+
+    assert!(complete, "{}", message);
+    assert!(
+        message.ends_with("; the device stored 1 byte(s) other than written"),
+        "{}",
+        message
+    );
+    assert_eq!(
+        p.model().config[4],
+        bytes[4] & !0x04,
+        "the device's, read back"
+    );
 }

@@ -15,7 +15,9 @@ mod common;
 use common::*;
 use shimmer_logandstream::calibration::CalibrationDump;
 use shimmer_logandstream::crc::crc;
-use shimmer_logandstream::model::{SENSOR_LIS2DW12_ACCEL_WR, SENSOR_LSM6DSV_ACCEL_LN};
+use shimmer_logandstream::model::{
+    SENSOR_LIS2DW12_ACCEL_WR, SENSOR_LSM6DSV_ACCEL_LN, SENSOR_LSM6DSV_GYRO,
+};
 use shimmer_logandstream::protocol::{
     rtc_bytes, Event, Output, State, CONFIG_CHUNK_PAUSE_MS, CONFIG_LAST_CHUNK_PAUSE_MS,
     GET_CALIB_DUMP_COMMAND, GET_INFOMEM_COMMAND, GET_RWC_COMMAND, INQUIRY_COMMAND,
@@ -546,4 +548,87 @@ fn the_clock_calls_outside_ready_fail_and_send_nothing() {
         errors(&out.events),
         ["set_real_time_clock() called in state Disconnected"]
     );
+}
+
+// --- The traces a binding replays ---------------------------------------------------------------
+
+const GYRO_ALIGNMENT: [[f64; 3]; 3] = [[-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0]];
+
+/// One calibration written with `write_calibration`: the device's dump as its handshake read it,
+/// with the gyro's at ±250 dps set, written whole, read back and taken in.
+#[test]
+fn one_calibration_written_is_the_device_s_dump_with_it_set() {
+    let mut p = Traced::new("calibration_written");
+    let t0 = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
+    let mut device = Device::after(&p, SHIMMER3R_SESSION);
+    // Whole numbers, as the dump's record holds them.
+    let (offset, sensitivity) = ([3.0, -2.0, 1.0], [114.0, 115.0, 113.0]);
+    let mut expected = CalibrationDump::of(p.model());
+    expected
+        .set(SENSOR_LSM6DSV_GYRO, 1, offset, sensitivity, GYRO_ALIGNMENT)
+        .unwrap();
+    let expected = expected.bytes();
+
+    let out = p.write_calibration(
+        SENSOR_LSM6DSV_GYRO,
+        1,
+        offset,
+        sensitivity,
+        GYRO_ALIGNMENT,
+        t0 + 10,
+    );
+    let run = run(&mut p, &mut device, out, t0 + 10);
+
+    let (complete, message) = result(&run.events);
+    assert!(complete, "{}", message);
+    assert_eq!(device.calibration[..expected.len()], expected[..]);
+    let gyro = p.model().calibration(SENSOR_LSM6DSV_GYRO, 1).unwrap();
+    assert_eq!(
+        gyro.current_offset,
+        Some(offset),
+        "taken in from the dump read back"
+    );
+    assert_eq!(p.state(), State::Ready);
+}
+
+/// A calibration with a value that is not a number: refused at once, with a result that is not
+/// complete, and nothing written.
+#[test]
+fn a_calibration_that_is_not_a_number_writes_nothing() {
+    let mut p = Traced::new("calibration_not_a_number");
+    let t0 = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
+    let out = p.write_calibration(
+        SENSOR_LSM6DSV_GYRO,
+        1,
+        [f64::NAN, 0.0, 0.0],
+        [114.0, 114.0, 114.0],
+        GYRO_ALIGNMENT,
+        t0 + 10,
+    );
+    assert!(out.writes.is_empty());
+    let (complete, message) = result(&out.events);
+    assert!(!complete);
+    assert!(message.ends_with("; nothing written"), "{}", message);
+    assert_eq!(p.state(), State::Ready);
+}
+
+/// The device's clock read (one REAL_TIME_CLOCK event) and set, as a binding replays them.
+#[test]
+fn the_device_s_clock_read_and_set() {
+    let mut p = Traced::new("clock_read_and_set");
+    let t0 = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
+    let mut device = Device::after(&p, SHIMMER3R_SESSION);
+    let ms = 1790942400000;
+    device.clock = ms as u64 * 32768 / 1000;
+
+    let out = p.read_real_time_clock(t0 + 10);
+    let events = p.receive(&device.answer(&out.writes[0]), t0 + 30).events;
+    assert_eq!(events, vec![Event::RealTimeClock(ms)]);
+
+    let out = p.set_real_time_clock(t0 + 100);
+    assert!(p
+        .receive(&device.answer(&out.writes[0]), t0 + 120)
+        .is_empty());
+    assert_eq!(device.clock, u64::from_le_bytes(rtc_bytes(t0 + 100)));
+    assert_eq!(p.state(), State::Ready);
 }
