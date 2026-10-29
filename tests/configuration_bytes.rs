@@ -11,12 +11,12 @@
 //! library follows it: all eight derived-sensor bytes are read, not the first four.
 //!
 //! Not covered here, as the library does not read them: the enabled-sensor bits, the expansion
-//! power, the baud rate, the pressure sensor's oversampling, the names, the trial and SD settings,
-//! the MAC address, and the sync nodes (SD sync is not supported). Nor the high-g accel's and
-//! alternative mag's calibration blocks (133, 154), whose sensors are not decoded. Editing fields
-//! other than the sampling rate is the host's (tests/configuration_sampling_rate.rs and
-//! tests/config_write.rs for the sampling rate). Older layouts, of SDLog, BtStream or LogAndStream
-//! before v1.01.003, belong to firmware the library refuses.
+//! power, the baud rate, the names, the trial and SD settings, the MAC address, and the sync nodes
+//! (SD sync is not supported). The high-g accel's and alternative mag's calibration blocks (133,
+//! 154), and the pressure resolution a BMP180 uses, are in tests/java_driver_sensor_decode.rs.
+//! Editing fields other than the sampling rate is the host's (tests/configuration_sampling_rate.rs
+//! and tests/config_write.rs for the sampling rate). Older layouts, of SDLog, BtStream or
+//! LogAndStream before v1.01.003, belong to firmware the library refuses.
 
 mod common;
 

@@ -54,12 +54,16 @@ is the reference: the core's tests require its results to the last bit (DEV-1134
 Decoded: the timestamp, low-noise and wide-range accel, gyro (with its on-the-fly offset
 recalibration), mag, battery, the ADCs (named for the PPG, resistance amplifier or skin temperature
 probe on them), ExG (named for the chips' mode, with ECG LL-LA), GSR (range, skin resistance, skin
-conductance), BMP280 and BMP390 pressure and temperature, and the channels the Java adds to every
-packet (battery %, reception rate, system timestamps), for the Shimmer3R (LSM6DSV, LIS2DW12,
-LIS2MDL) and both Shimmer3 sensor generations (KXTC9-2050, MPU9250, LSM303AHTR; KXRB5-2042, MPU9150,
-LSM303DLHC). Still only sized, so the packet layout is right but the values are not decoded: a
-Shimmer3's BMP180, the BMP581, the bridge amplifier, and the Shimmer3R's high-g accel and second
-mag.
+conductance), the bridge amplifier, pressure and temperature (BMP180 with its oversampling, BMP280,
+BMP390, BMP581), and the channels the Java adds to every packet (battery %, reception rate, system
+timestamps), for the Shimmer3R (LSM6DSV, LIS2DW12, LIS2MDL, and the ADXL371 high-g accel and
+LIS3MDL second mag) and both Shimmer3 sensor generations (KXTC9-2050, MPU9250, LSM303AHTR;
+KXRB5-2042, MPU9150, LSM303DLHC). A channel ID the Java does not know is only sized, so the packet
+layout stays right. As the Java does, a Shimmer3R decodes the high-g accel and second mag even on a
+board that does not carry them, at their default calibrations. The channels decoded last (DEV-1339)
+are checked against the Java driver's buildMsg, streamed and from SD data files, every value to the
+last bit: 38 cases, 570 packets, every range of the second mag and every BMP180 oversampling
+(`tests/data/java_sensor_decode.txt`, made by `tools/java-reference`).
 
 **Configuration writes** (DEV-1256). The sampling rate (`set_sampling_rate`) is set as the
 Java driver's `writeShimmerAndSensorsSamplingRate` sets it, the rate corrected to one the device's
@@ -164,10 +168,12 @@ data files, and the BMP280 through them and the Shimmer3 cases above; a streamed
 those sensors would check the Bluetooth configuration path (InfoMem, the inquiry, the coefficients
 reply) as well.
 
-Two things the Java does are kept so that the values match: Math.pow's single rounding in the
-battery fit, and the LSM303DLHC quirk (the driver decodes that mag with its range-1 calibration
+Three things the Java does are kept so that the values match: Math.pow's single rounding in the
+battery fit; the LSM303DLHC quirk (the driver decodes that mag with its range-1 calibration
 whatever range is configured, because `SensorLSM303DLHC.setLSM303MagRange` updates the wide-range
-accel's calibration in use instead).
+accel's calibration in use instead); and a Shimmer3 SD header's BMP180 coefficients never written
+(all 0xFF) read as coefficients, as `ShimmerSDLog` passes them on with two zero bytes after them, so
+that the check for a blank block does not see one.
 
 **The data-rate test** (SET_DATA_RATE_TEST, the firmware's throughput test): from READY, the
 device sends counter packets as fast as the link carries them for a given time, and the core
@@ -298,7 +304,4 @@ When the core's behaviour changes on purpose, regenerate the traces with
    wheels, the AAR, the npm package).
 3. Configuration writes beyond the sampling rate (DEV-1256): sensors on and off, with the Java
    driver's conflict and default rules and the expansion board's power, then the ranges.
-4. Decode the remaining channels (a Shimmer3's BMP180, the BMP581, the bridge
-   amplifier, the Shimmer3R's high-g accel and second mag), each checked against an export from the
-   Java driver (see `tests/data/README.md`).
-5. SD data files: a session's several files (`000`, `001`, ...), read as one.
+4. SD data files: a session's several files (`000`, `001`, ...), read as one.
