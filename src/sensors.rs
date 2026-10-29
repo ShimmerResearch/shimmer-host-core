@@ -1,14 +1,31 @@
 //! The non-inertial sensors' conversions, as the Java sensor classes compute them, expression for
-//! expression so the doubles come out identical: the microcontroller's ADC (SensorADC), the GSR+
-//! front end (SensorGSR), the ADS1292R ExG chips (SensorEXG), the skin temperature probe
-//! (SensorBridgeAmp) and the BMP280 and BMP390 pressure sensors (SensorBMP280, CalibDetailsBmp280,
-//! CalibDetailsBmp390). The inertial sensors are in `calibration`.
+//! expression so the doubles come out identical: the microcontroller's ADC (SensorADC), the bridge
+//! amplifier (ShimmerObject.buildMsg), the GSR+ front end (SensorGSR), the ADS1292R ExG chips
+//! (SensorEXG), the skin temperature probe (SensorBridgeAmp) and the BMP180, BMP280, BMP390 and
+//! BMP581 pressure sensors (SensorBMP180, CalibDetailsBmp180, SensorBMP280, CalibDetailsBmp280,
+//! CalibDetailsBmp390, CalibDetailsBmp581). The inertial sensors are in `calibration`.
+
+/// SensorADC.calibrateU12AdcValueToMillivolts with a 3 V reference: the count less the offset, at
+/// the reference over the gain per 4095 counts.
+fn u12_millivolts(raw: f64, offset: f64, gain: f64) -> f64 {
+    (raw - offset) * (((3.0 * 1000.0) / gain) / 4095.0)
+}
 
 /// SensorADC.calibrateU12AdcValueToMillivolts with the MSP430's and the Shimmer3R's properties
 /// (MICROCONTROLLER_ADC_PROPERTIES.SHIMMER2R3_3V0: offset 0, 3 V reference, gain 1). The Java
 /// decodes a Shimmer3R's ADCs as 12-bit too.
 pub fn adc_millivolts(raw: f64) -> f64 {
-    (raw - 0.0) * ((3000.0 / 1.0) / 4095.0)
+    u12_millivolts(raw, 0.0, 1.0)
+}
+
+/// The bridge amplifier's high-gain and low-gain channels in millivolts, as ShimmerObject.buildMsg
+/// converts them on a Shimmer3 and a Shimmer3R alike: offset 60, gain 551, and offset 1950, gain
+/// 183.7.
+pub fn bridge_amp_millivolts(high: f64, low: f64) -> (f64, f64) {
+    (
+        u12_millivolts(high, 60.0, 551.0),
+        u12_millivolts(low, 1950.0, 183.7),
+    )
 }
 
 /// SensorADC.calibrateU12AdcValueToVolts, with the same properties.
@@ -200,6 +217,92 @@ pub fn exg_millivolts_per_count(gain: i32, sixteen_bit: bool) -> f64 {
     }
 }
 
+// --- BMP180 (SensorBMP180, CalibDetailsBmp180) ------------------------------------------------
+
+/// A Shimmer3's BMP180's calibration coefficients, AC1 to MD: the Java's defaults until the
+/// device's are read.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Bmp180 {
+    ac: [f64; 6],
+    b: [f64; 2],
+    m: [f64; 3],
+}
+
+impl Default for Bmp180 {
+    /// CalibDetailsBmp180's field defaults, AC4 among them as the Java has it (332741, which no
+    /// 16-bit register holds).
+    fn default() -> Self {
+        Bmp180 {
+            ac: [408.0, -72.0, -14383.0, 332741.0, 32757.0, 23153.0],
+            b: [6190.0, 4.0],
+            m: [-32767.0, -8711.0, 2868.0],
+        }
+    }
+}
+
+impl Bmp180 {
+    /// CalibDetailsBmp180.parseCalParamByteArray: eleven big-endian words, AC4 to AC6 unsigned and
+    /// the rest signed. None if the whole record is 0xFF or zeros, which the Java ignores: an SD
+    /// header's is 24 bytes, its last two zero, so a header never written still parses.
+    pub fn parse(record: &[u8]) -> Option<Self> {
+        if record.len() < 22 || record.iter().all(|&b| b == 0xFF) || record.iter().all(|&b| b == 0)
+        {
+            return None;
+        }
+        let u16be = |i: usize| u16::from_be_bytes([record[2 * i], record[2 * i + 1]]);
+        let word = |i: usize| match i {
+            3..=5 => u16be(i) as f64,
+            _ => u16be(i) as i16 as f64,
+        };
+        Some(Bmp180 {
+            ac: [word(0), word(1), word(2), word(3), word(4), word(5)],
+            b: [word(6), word(7)],
+            m: [word(8), word(9), word(10)],
+        })
+    }
+
+    /// AC1 to AC6, B1, B2, MB, MC and MD, as the compensation uses them.
+    pub fn coefficients(&self) -> [f64; 11] {
+        let [ac1, ac2, ac3, ac4, ac5, ac6] = self.ac;
+        let [b1, b2] = self.b;
+        let [mb, mc, md] = self.m;
+        [ac1, ac2, ac3, ac4, ac5, ac6, b1, b2, mb, mc, md]
+    }
+
+    /// SensorBMP180.calibratePressureSensorData: the pressure word brought down to the sensor's
+    /// bits for the oversampling setting (0-3), then CalibDetailsBmp180's double-precision version
+    /// of the datasheet's compensation: (pressure in Pa, temperature in deg C).
+    pub fn compensate(&self, up: f64, ut: f64, oversampling: u8) -> (f64, f64) {
+        let [ac1, ac2, ac3, ac4, ac5, ac6] = self.ac;
+        let [b1, b2] = self.b;
+        let [_, mc, md] = self.m;
+        let up = up / f64::from(1u32 << (8 - oversampling)); // UP / Math.pow(2, 8 - oss)
+        let x1 = (ut - ac6) * (ac5 / 32768.0);
+        let x2 = mc * 2048.0 / (x1 + md);
+        let b5 = x1 + x2;
+        let t = (b5 + 8.0) / 16.0;
+        let b6 = b5 - 4000.0;
+        let x1 = (b2 * (math_pow(b6, 2) / 4096.0)) / 2048.0;
+        let x2 = ac2 * b6 / 2048.0;
+        let x3 = x1 + x2;
+        let b3 = ((ac1 * 4.0 + x3) * f64::from(1u32 << oversampling) + 2.0) / 4.0;
+        let x1 = ac3 * b6 / 8192.0;
+        let x2 = (b1 * (math_pow(b6, 2) / 4096.0)) / 65536.0;
+        let x3 = ((x1 + x2) + 2.0) / 4.0;
+        let b4 = ac4 * (x3 + 32768.0) / 32768.0;
+        let b7 = (up - b3) * f64::from(50000u32 >> oversampling);
+        let p = if b7 < 2147483648.0 {
+            (b7 * 2.0) / b4
+        } else {
+            (b7 / b4) * 2.0
+        };
+        let x1 = ((p / 256.0) * (p / 256.0) * 3038.0) / 65536.0;
+        let x2 = (-7357.0 * p) / 65536.0;
+        let p = p + ((x1 + x2 + 3791.0) / 16.0);
+        (p, t / 10.0)
+    }
+}
+
 // --- BMP280 (SensorBMP280, CalibDetailsBmp280) ------------------------------------------------
 
 /// The BMP280's trimming coefficients, dig_T1 to dig_P9: Bosch's defaults until the device's are
@@ -352,6 +455,21 @@ impl Bmp390 {
             (partial_out1 + partial_out2 + partial_data4).clamp(BMP3_MIN_PRES, BMP3_MAX_PRES);
         (pressure, t_lin)
     }
+}
+
+// --- BMP581 (CalibDetailsBmp581) ---------------------------------------------------------------
+
+/// CalibDetailsBmp581.calibratePressureSensorData: a BMP581 compensates itself, so its words are
+/// only scaled, pressure (unsigned) by 64 and temperature, read as unsigned 24 bits and
+/// sign-extended here (signExtend24, DEV-1102), by 65536: (pressure in Pa, temperature in deg C).
+pub fn bmp581(up: f64, ut: f64) -> (f64, f64) {
+    let bits = (ut as i64) & 0xFFFFFF;
+    let signed = if bits & 0x800000 != 0 {
+        bits - 0x1000000
+    } else {
+        bits
+    };
+    (up / 64.0, signed as f64 / 65536.0)
 }
 
 /// Math.pow(x, n) for n = 2, 3, 4, rounded once, as Math.pow is. Some fits cancel terms of some

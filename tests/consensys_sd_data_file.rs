@@ -253,7 +253,7 @@ fn pressure_names(sd: &SdDataFile) -> Vec<&'static str> {
 /// ADV_API_00039 s3rOldFirmwareIgnoresTheByte. A Shimmer3R records the sensor from LogAndStream
 /// v1.01.018; v1.01.006 to v1.01.017 pass the Shimmer3's threshold, not their own, so their byte
 /// is ignored, whatever it says, and the SR number decides. Each BMP390 is decoded on the header's
-/// coefficients; this library does not decode a BMP581, but takes its bytes.
+/// coefficients; a BMP581's decoding is in tests/sensor_decode_cases.rs.
 #[test]
 fn a_shimmer3r_before_v1_01_018_ignores_the_byte_and_its_board_decides() {
     for (internal, board, byte_224, sensor) in [

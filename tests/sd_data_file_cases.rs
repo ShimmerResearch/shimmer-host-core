@@ -646,8 +646,7 @@ type PressureCase = (u8, (u16, u8, u8), [u8; 3], u8, Option<u8>);
 /// generation, on a Shimmer3R its SR number and the firmware (a BMP581 from v1.01.006). An ID the
 /// platform does not carry, or does not know, gives no sensor, with no fallback to the board, and
 /// the channels are left uncalibrated under the platform's default name (the Java's
-/// isPressureSensorCalibratable): a Shimmer3R's the BMP390's, a Shimmer3's the BMP180's. This
-/// library decodes the BMP280 and the BMP390 only; the others' bytes are kept for the layout.
+/// isPressureSensorCalibratable): a Shimmer3R's the BMP390's, a Shimmer3's the BMP180's.
 #[test]
 fn the_pressure_sensor_is_the_headers_where_the_firmware_records_it_else_the_boards() {
     let (bmp180, bmp280, bmp390, bmp581) = (
@@ -718,25 +717,37 @@ fn the_pressure_sensor_is_the_headers_where_the_firmware_records_it_else_the_boa
         let expected_names: &[&str] = match expected {
             Some(PRESSURE_SENSOR_BMP280) => &["Pressure_BMP280", "Temperature_BMP280"],
             Some(PRESSURE_SENSOR_BMP390) => &["Pressure_BMP390", "Temperature_BMP390"],
+            Some(PRESSURE_SENSOR_BMP581) => &["Pressure_BMP581", "Temperature_BMP581"],
             None if hardware == SHIMMER_3R => &["Pressure_BMP390", "Temperature_BMP390"],
-            _ => &[],
+            _ => &["Pressure_BMP180", "Temperature_BMP180"],
         };
         assert_eq!(decoded, expected_names, "{}", case);
         assert_eq!(samples.len(), 2, "{}", case);
     }
 }
 
-/// A channel this library does not decode still takes its bytes, so that the channels after it
-/// stay in place: a Shimmer3's BMP180 (then the firmware's heart rate), a Shimmer3R's BMP581 (then
-/// GSR), and a Shimmer3R channel ID nobody knows, read as two bytes, as the Java reads it.
+/// Each channel takes its bytes, so that the channels after it stay in place: a Shimmer3's
+/// BMP180 (then the firmware's heart rate), a Shimmer3R's BMP581 (then GSR), and a Shimmer3R
+/// channel ID nobody knows, read as two bytes, as the Java reads it, and decoded to nothing.
 #[test]
-fn channels_the_library_does_not_decode_still_take_their_bytes() {
+fn each_channel_takes_its_bytes_and_one_nobody_knows_takes_two() {
     let h = shimmer3((1, 1, 5), BMPX80 | ECG_TO_HR_FW, [31, 4, 0]);
     let fields = [0x12, 0x34, 0x56, 0x78, 0x9A, 72];
     let (sd, _, samples) = read(&file(&h, &[record(100, &fields)]));
     assert_eq!(sd.model().pressure_sensor(), Some(PRESSURE_SENSOR_BMP180));
     assert_eq!(sd.model().packet_size, 9);
-    assert_eq!(names(&sd), ["Clock 3_LSB", "Timestamp", "ECGtoHR_FW"]);
+    assert_eq!(
+        names(&sd),
+        [
+            "Clock 3_LSB",
+            "Timestamp",
+            "Pressure_BMP180",
+            "Temperature_BMP180",
+            "ECGtoHR_FW"
+        ]
+    );
+    assert_eq!(raw(&sd, &samples[0], "Temperature_BMP180"), 0x1234 as f64);
+    assert_eq!(raw(&sd, &samples[0], "Pressure_BMP180"), 0x56789A as f64);
     assert_eq!(cal(&sd, &samples[0], "ECGtoHR_FW"), 72.0);
 
     let mut h = shimmer3r((1, 1, 18), &[0x1B, 0x1A, 0x1C], [48, 8, 2]);
@@ -745,6 +756,8 @@ fn channels_the_library_does_not_decode_still_take_their_bytes() {
     let fields = [&[0x00, 0xA8, 0x61, 0x00, 0x00, 0x19][..], &le16(2000)].concat();
     let (sd, _, samples) = read(&file(&h, &[record(100, &fields)]));
     assert_eq!(sd.model().packet_size, 11);
+    assert_eq!(cal(&sd, &samples[0], "Pressure_BMP581"), 100.0);
+    assert_eq!(cal(&sd, &samples[0], "Temperature_BMP581"), 25.0);
     assert_eq!(raw(&sd, &samples[0], "GSR_Skin_Resistance"), 2000.0);
     assert_eq!(raw(&sd, &samples[0], "GSR_Range"), 1.0);
 
@@ -982,11 +995,13 @@ fn a_record_a_few_ticks_behind_the_one_before_is_reordered_not_a_wrap() {
 }
 
 /// A Shimmer3R's record, end to end: the battery as a signed word (calibrated, x2 for its divider,
-/// as the Java does), the high-g accel's 12-bit fields read for their size only (this library
-/// does not decode the ADXL371), then auto-range GSR, whose range is in its word's top two bits.
-/// The header was written at tick 42 and the record sampled at 7, its own counter time.
+/// as the Java does), the high-g accel's 12-bit fields, then auto-range GSR, whose range is in its
+/// word's top two bits. The board (SR48-8-1) does not carry the ADXL371 and its header block (256)
+/// was never written, so the accel is decoded at the default the Java gives it: offset 10, unit
+/// sensitivity, X and Y swapped and Z turned over. The header was written at tick 42 and the
+/// record sampled at 7, its own counter time.
 #[test]
-fn a_shimmer3r_record_decodes_its_battery_and_auto_range_gsr_past_the_high_g_accel() {
+fn a_shimmer3r_record_decodes_its_battery_high_g_accel_and_auto_range_gsr() {
     let mut h = shimmer3r((1, 1, 16), &[0x03, 0x14, 0x15, 0x16, 0x1C], [48, 8, 1]);
     h[11] = 4 << 1; // auto-range
     set_initial_timestamp(&mut h, 42);
@@ -1000,7 +1015,7 @@ fn a_shimmer3r_record_decodes_its_battery_and_auto_range_gsr_past_the_high_g_acc
     ]
     .concat();
 
-    let mut f = TracedSdDataFile::new("sd_shimmer3r_high_g_read_for_its_size");
+    let mut f = TracedSdDataFile::new("sd_shimmer3r_high_g_accel");
     let mut events = f.receive(&file(&h, &[record(7, &fields)]));
     events.extend(f.finish());
 
@@ -1009,11 +1024,9 @@ fn a_shimmer3r_record_decodes_its_battery_and_auto_range_gsr_past_the_high_g_acc
     };
     let s = &sample.values;
     assert_eq!(f.model().packet_size, 3 + 2 + 6 + 2);
-    assert!(
-        !names(&f).iter().any(|n| n.contains("High")),
-        "{:?}",
-        names(&f)
-    );
+    let high_g = ["Accel_HighG_X", "Accel_HighG_Y", "Accel_HighG_Z"];
+    assert_eq!(raw3(&f, s, high_g), [-100.0, 0.0, 2047.0]);
+    assert_eq!(cal3(&f, s, high_g), [-10.0, -110.0, -2037.0]);
     assert_eq!(raw(&f, s, "Battery"), -1234.0);
     assert_eq!(cal(&f, s, "Battery"), -1234.0 * (3000.0 / 4095.0) * 2.0);
     assert_eq!(raw(&f, s, "GSR_Range"), 2.0);

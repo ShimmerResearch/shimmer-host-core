@@ -10,12 +10,11 @@
 //! tests/pressure_sensor.rs already run are not repeated.
 //!
 //! Not covered here: SDLog firmware, which wrote something else at byte 224, and hardware other
-//! than a Shimmer3 or Shimmer3R; the library refuses both files. Nor the BMP581, which the library
-//! does not decode yet.
+//! than a Shimmer3 or Shimmer3R; the library refuses both files.
 
 use shimmer_logandstream::model::{
     DeviceModel, Format, PRESSURE_SENSOR_BMP180, PRESSURE_SENSOR_BMP280, PRESSURE_SENSOR_BMP390,
-    SHIMMER_3, SHIMMER_3R,
+    PRESSURE_SENSOR_BMP581, SHIMMER_3, SHIMMER_3R,
 };
 use shimmer_logandstream::protocol::Event;
 use shimmer_logandstream::sd_data_file::SdDataFile;
@@ -88,14 +87,16 @@ fn read_pressure(
     (sd.model().pressure_sensor(), names)
 }
 
-/// The channels a file decodes for `sensor`. With none to calibrate, a Shimmer3R's keep the
-/// BMP390's names, uncalibrated; a Shimmer3's would be the BMP180's, which are not decoded.
+/// The channels a file decodes for `sensor`. With none to calibrate, they keep the platform's
+/// default names, uncalibrated: a Shimmer3R's the BMP390's, a Shimmer3's the BMP180's.
 fn pressure_channels(hardware: u8, sensor: Option<u8>) -> Vec<&'static str> {
     match sensor {
+        Some(PRESSURE_SENSOR_BMP180) => vec!["Pressure_BMP180", "Temperature_BMP180"],
         Some(PRESSURE_SENSOR_BMP280) => vec!["Pressure_BMP280", "Temperature_BMP280"],
         Some(PRESSURE_SENSOR_BMP390) => vec!["Pressure_BMP390", "Temperature_BMP390"],
+        Some(PRESSURE_SENSOR_BMP581) => vec!["Pressure_BMP581", "Temperature_BMP581"],
         None if hardware == SHIMMER_3R => vec!["Pressure_BMP390", "Temperature_BMP390"],
-        _ => vec![],
+        _ => vec!["Pressure_BMP180", "Temperature_BMP180"],
     }
 }
 

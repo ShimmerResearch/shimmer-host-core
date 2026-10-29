@@ -5,6 +5,12 @@ channel	CAL	Ticks	Clock 3_LSB
 channel	UNCAL	Ticks	Clock 3_LSB
 channel	CAL	ms	Timestamp
 channel	UNCAL	Ticks	Timestamp
+channel	CAL	m/(s^2)	Accel_HighG_X
+channel	UNCAL	no_units	Accel_HighG_X
+channel	CAL	m/(s^2)	Accel_HighG_Y
+channel	UNCAL	no_units	Accel_HighG_Y
+channel	CAL	m/(s^2)	Accel_HighG_Z
+channel	UNCAL	no_units	Accel_HighG_Z
 channel	CAL	mV	Battery
 channel	UNCAL	no_units	Battery
 channel	CAL	no_units	GSR_Range
@@ -13,7 +19,7 @@ channel	CAL	kOhms	GSR_Skin_Resistance
 channel	UNCAL	no_units	GSR_Skin_Resistance
 channel	CAL	uS	GSR_Skin_Conductance
 channel	UNCAL	no_units	GSR_Skin_Conductance
-event	sample	0700002efbf9c000007ff0dc85	401c000000000000 401c000000000000 3fcb580000000000 401c000000000000 c09c403c03c03c03 c093480000000000 4000000000000000 4000000000000000 408a16e62a46756d 4097700000000000 3ff32a32a32a32a4 4097700000000000
+event	sample	0700002efbf9c000007ff0dc85	401c000000000000 401c000000000000 3fcb580000000000 401c000000000000 c024000000000000 c059000000000000 c05b800000000000 0000000000000000 c09fd40000000000 409ffc0000000000 c09c403c03c03c03 c093480000000000 4000000000000000 4000000000000000 408a16e62a46756d 4097700000000000 3ff32a32a32a32a4 4097700000000000
 records	1	0
 call	finish
 records	1	0

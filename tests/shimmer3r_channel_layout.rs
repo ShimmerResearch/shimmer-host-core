@@ -12,8 +12,8 @@
 //! amplifier (0x27, 0x28) and any channel ID nobody describes take two bytes on both, as the Java's
 //! u12 fallback.
 //!
-//! Not covered here: the high-g accel's and the second mag's values, which the library sizes but
-//! does not decode yet.
+//! The high-g accel's and the second mag's values are in tests/sensor_decode_cases.rs and
+//! tests/java_driver_sensor_decode.rs.
 
 use shimmer_logandstream::model::{DeviceModel, Format, Sample};
 

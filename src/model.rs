@@ -5,16 +5,17 @@
 //! Ported from the Java `LogAndStreamModel` and the driver code it reuses: ShimmerVerObject,
 //! ShimmerObject (configuration, inquiry, packet layout, buildMsg), ShimmerDevice (calibration
 //! dump), TimestampUnwrap, SystemTimestampPlot, and the sensor classes (LSM6DSV, LIS2DW12 and
-//! LIS2MDL on a Shimmer3R; KXRB5-2042 or KXTC9-2050, MPU9150 or MPU9250, LSM303DLHC or LSM303AHTR
-//! on a Shimmer3; and, in `sensors`, the ADC, GSR+, ExG, BMP280 and BMP390). The arithmetic
-//! follows the Java expression for expression, so the doubles come out identical.
+//! LIS2MDL on a Shimmer3R, with the ADXL371 high-g accel and LIS3MDL second mag; KXRB5-2042 or
+//! KXTC9-2050, MPU9150 or MPU9250, LSM303DLHC or LSM303AHTR on a Shimmer3; and, in `sensors`, the
+//! ADC, bridge amplifier, GSR+, ExG, BMP180, BMP280, BMP390 and BMP581). The arithmetic follows the
+//! Java expression for expression, so the doubles come out identical.
 //!
-//! Decoded: the timestamp, low-noise and wide-range accel, gyro, mag, battery, the ADCs (named for
-//! the PPG, resistance amplifier or skin temperature probe they carry), ExG, GSR, BMP280 and BMP390
-//! pressure and temperature, the firmware's heart rate, and the per-packet channels the Java adds
-//! (battery %, reception rates, system timestamps, event marker). Other channels (a Shimmer3's
-//! BMP180, the BMP581, the bridge amplifier, the Shimmer3R's high-g accel and second mag) are
-//! parsed for their size, so the packet layout stays right, but not decoded.
+//! Decoded: the timestamp, low-noise, wide-range and high-g accel, gyro, both mags, battery, the
+//! ADCs (named for the PPG, resistance amplifier or skin temperature probe they carry), ExG,
+//! pressure and temperature, the bridge amplifier, GSR, the firmware's heart rate, and the
+//! per-packet channels the Java adds (battery %, reception rates, system timestamps, event
+//! marker). A channel ID the Java does not know is parsed for its size, so the packet layout stays
+//! right, but not decoded.
 //!
 //! The same device can instead be configured from an SD data file's header and decode its records
 //! (`apply_sd_header`, `decode_sd_record`), as the Java ShimmerSDLog does with buildMsg's SD path:
@@ -22,8 +23,8 @@
 
 use crate::calibration::{GyroOnTheFly, KinematicCalibration, INFOMEM, RADIO_DUMP, SD_HEADER};
 use crate::sensors::{
-    adc_millivolts, exg_millivolts_per_count, exg_mode, gsr, math_pow, skin_temperature, Bmp280,
-    Bmp390, ExgChip, ExgMode,
+    adc_millivolts, bmp581, bridge_amp_millivolts, exg_millivolts_per_count, exg_mode, gsr,
+    math_pow, skin_temperature, Bmp180, Bmp280, Bmp390, ExgChip, ExgMode,
 };
 
 pub const SHIMMER_3: u8 = 3; // ShimmerVerDetails.HW_ID
@@ -212,9 +213,9 @@ fn channel_kind(imu: Imu, id: u8) -> Option<Kind> {
 }
 
 // The decoded channels by their channel IDs: the inertial sensors, in the Java's order; the
-// battery; the ADCs; ExG; pressure; GSR; and the firmware's heart rate.
+// battery; the ADCs; ExG; pressure; the bridge amplifier; GSR; and the firmware's heart rate.
 type Inertial = ([u8; 3], [&'static str; 3], &'static str);
-const INERTIAL: [Inertial; 4] = [
+const INERTIAL: [Inertial; 6] = [
     (
         [0x00, 0x01, 0x02],
         ["Accel_LN_X", "Accel_LN_Y", "Accel_LN_Z"],
@@ -225,6 +226,16 @@ const INERTIAL: [Inertial; 4] = [
         ["Accel_WR_X", "Accel_WR_Y", "Accel_WR_Z"],
         "m/(s^2)",
     ),
+    (
+        [0x14, 0x15, 0x16],
+        ["Accel_HighG_X", "Accel_HighG_Y", "Accel_HighG_Z"],
+        "m/(s^2)",
+    ),
+    (
+        [0x17, 0x18, 0x19],
+        ["Mag_Alt_X", "Mag_Alt_Y", "Mag_Alt_Z"],
+        "local_flux",
+    ),
     ([0x0A, 0x0B, 0x0C], ["Gyro_X", "Gyro_Y", "Gyro_Z"], "deg/s"),
     (
         [0x07, 0x08, 0x09],
@@ -234,8 +245,11 @@ const INERTIAL: [Inertial; 4] = [
 ];
 const ACCEL_LN: usize = 0;
 const ACCEL_WR: usize = 1;
-const GYRO: usize = 2;
-const MAG: usize = 3;
+/// A Shimmer3R's ADXL371 and LIS3MDL; a Shimmer3 has no channel IDs for them.
+const HIGH_G_ACCEL: usize = 2;
+const ALT_MAG: usize = 3;
+const GYRO: usize = 4;
+const MAG: usize = 5;
 const BATTERY: u8 = 0x03;
 
 /// The ADCs in buildMsg's order: channel ID, then the Shimmer3's name and the Shimmer3R's.
@@ -251,6 +265,8 @@ const ADCS: [(u8, &str, &str); 7] = [
 const TEMPERATURE: u8 = 0x1A;
 const PRESSURE: u8 = 0x1B;
 const GSR: u8 = 0x1C;
+/// The bridge amplifier's high-gain and low-gain channels.
+const BRIDGE_AMP: [u8; 2] = [0x27, 0x28];
 /// The firmware's heart rate from ECG, which only a Shimmer3's SD data files carry (see
 /// sd_layout_shimmer3).
 const HEART_RATE: u8 = 0xE6;
@@ -289,13 +305,14 @@ struct ExgDecode {
 /// buildMsg's order.
 #[derive(Debug, Default, Clone, PartialEq)]
 struct Decoding {
-    inertial: [bool; 4],
+    inertial: [bool; 6],
     battery: bool,
     adcs: Vec<(u8, &'static str, AdcUnit)>,
     exg: Vec<ExgDecode>,
     /// The pressure sensor, None where it cannot be calibrated, and its channels' names:
     /// pressure, then temperature.
     pressure: Option<(Option<u8>, &'static str, &'static str)>,
+    bridge_amp: bool,
     gsr: bool,
     heart_rate: bool,
     ecg_ll_la: Option<ExgDifference>,
@@ -822,6 +839,11 @@ pub struct DeviceModel {
     pub gyro_range: u8,
     /// The wide-range accel's range setting (LSM303 or LIS2DW12).
     pub wr_accel_range: u8,
+    /// A Shimmer3R's second mag's range setting (LIS3MDL, 0-3), in the field a Shimmer3's LSM303
+    /// mag range has: from the configuration bytes where the board carries that mag, and from the
+    /// inquiry and an SD header on every Shimmer3R. A value it does not have is ignored, as
+    /// SensorLIS3MDL.setLIS3MDLAltMagRange ignores it.
+    pub alt_mag_range: u8,
     /// The GSR range setting: 0-3, or 4 for auto-range.
     pub gsr_range: u8,
     /// The derived sensors (Configuration.Shimmer3.DerivedSensorsBitMask): bytes 0-3 from
@@ -830,7 +852,17 @@ pub struct DeviceModel {
     /// The ADS1292R ExG chips' registers.
     pub exg_chips: [ExgChip; 2],
     pub(crate) calibrations: Vec<((u16, u8), KinematicCalibration)>,
+    /// A Shimmer3R's high-g accel and second mag where its board does not carry them, at their
+    /// defaults. The Java decodes their channels anyway, with the sensor classes ShimmerObject
+    /// starts with, which only an SD header calibrates: no configuration block or calibration dump
+    /// reaches them, and the dump the driver writes leaves them out.
+    unfitted: Vec<((u16, u8), KinematicCalibration)>,
     gyro_on_the_fly: GyroOnTheFly,
+    /// The pressure resolution setting (config setup byte 3, bits 4-5): a BMP180's oversampling,
+    /// which its compensation depends on.
+    pressure_resolution: u8,
+    /// A Shimmer3's BMP180 coefficients, the defaults until read.
+    bmp180: Bmp180,
     /// A Shimmer3's BMP280 coefficients, the defaults until read.
     bmp280: Bmp280,
     /// The BMP390's coefficients, once read.
@@ -1033,11 +1065,22 @@ impl DeviceModel {
             _ => Imu::Unknown,
         };
         self.imu = imu;
-        self.calibrations = default_calibrations(imu, self.has_high_g_accel(), self.has_alt_mag());
+        let (high_g, alt_mag) = (self.has_high_g_accel(), self.has_alt_mag());
+        self.calibrations = default_calibrations(imu, high_g, alt_mag);
+        self.unfitted = if imu == Imu::Shimmer3R {
+            default_calibrations(Imu::Unknown, !high_g, !alt_mag)
+        } else {
+            Vec::new()
+        };
+        self.alt_mag_range = 0;
+        self.pressure_resolution = 0;
+        self.bmp180 = Bmp180::default();
         self.bmp280 = Bmp280::default();
     }
 
-    /// ShimmerObject.isSupportedNewImuSensors, for a Shimmer3.
+    /// ShimmerObject.isSupportedNewImuSensors: by the board's SR number alone, whatever the
+    /// hardware. A Shimmer3's IMU generation; on a Shimmer3R it only decides how long an SD
+    /// header's pressure coefficients block is read (`apply_sd_header`).
     fn is_new_imu_per_sr_number(&self) -> bool {
         let [id, rev, special] = self.expansion_board;
         (id == SR_EXG_UNIFIED && rev >= 3)
@@ -1146,6 +1189,10 @@ impl DeviceModel {
         // isSupportedEightByteDerivedSensors).
         self.wr_accel_range = (config[6] >> 2) & 0x03;
         self.gsr_range = (config[9] >> 1) & 0x07;
+        self.pressure_resolution = (config[9] >> 4) & 0x03;
+        if self.has_alt_mag() {
+            self.set_alt_mag_range((config[8] >> 5) & 0x07);
+        }
         self.exg_chips = [exg_chip(&config[10..20]), exg_chip(&config[20..30])];
         self.derived_sensors = if config[31] != 0xFF && config[32] != 0xFF {
             [31, 32, 33, 118, 119, 120, 121, 122]
@@ -1173,8 +1220,7 @@ impl DeviceModel {
     /// The configuration bytes' calibration blocks: each one's offset, and the sensor and range
     /// whose calibration it holds, the range in use (each sensor class's configBytesParse and
     /// configBytesGenerate); the high-g accel's and the second mag's where a Shimmer3R's board
-    /// carries them. The second mag's range is the mag range setting where it is one of its four,
-    /// else its first (SensorLIS3MDL.setLIS3MDLAltMagRange).
+    /// carries them.
     pub(crate) fn calibration_blocks(&self) -> Vec<(usize, u16, u8)> {
         let mut blocks: Vec<(usize, u16, u8)> =
             [(34, ACCEL_LN), (55, GYRO), (76, MAG), (97, ACCEL_WR)]
@@ -1188,11 +1234,16 @@ impl DeviceModel {
             blocks.push((133, SENSOR_ADXL371_ACCEL_HIGHG, 0));
         }
         if self.has_alt_mag() {
-            let range = self.config.get(8).map_or(0, |b| (b >> 5) & 0x07);
-            let range = if range <= 3 { range } else { 0 };
-            blocks.push((154, SENSOR_LIS3MDL_MAG_ALT, range));
+            blocks.push((154, SENSOR_LIS3MDL_MAG_ALT, self.alt_mag_range));
         }
         blocks
+    }
+
+    /// SensorLIS3MDL.setLIS3MDLAltMagRange: one of its four ranges, or no change.
+    fn set_alt_mag_range(&mut self, range: u8) {
+        if range <= 3 {
+            self.alt_mag_range = range;
+        }
     }
 
     /// A Shimmer3's analog accel has one range.
@@ -1223,6 +1274,30 @@ impl DeviceModel {
             .map(|(_, c)| c)
     }
 
+    /// The calibration a sensor is decoded with: the device's, or, for a Shimmer3R's high-g accel
+    /// or second mag that its board does not carry, the default the Java decodes it with.
+    fn decoding_calibration(&self, sensor_id: u16, range: u8) -> Option<&KinematicCalibration> {
+        let key = (sensor_id, range);
+        self.calibrations
+            .iter()
+            .chain(&self.unfitted)
+            .find(|(k, _)| *k == key)
+            .map(|(_, c)| c)
+    }
+
+    fn decoding_calibration_mut(
+        &mut self,
+        sensor_id: u16,
+        range: u8,
+    ) -> Option<&mut KinematicCalibration> {
+        let key = (sensor_id, range);
+        self.calibrations
+            .iter_mut()
+            .chain(self.unfitted.iter_mut())
+            .find(|(k, _)| *k == key)
+            .map(|(_, c)| c)
+    }
+
     /// The calibration of a (sensor ID, range), for inspection.
     pub fn calibration(&self, sensor_id: u16, range: u8) -> Option<&KinematicCalibration> {
         self.calibrations
@@ -1233,9 +1308,9 @@ impl DeviceModel {
 
     /// PRESSURE_CALIBRATION_COEFFICIENTS_RESPONSE: the sensor ID, then its coefficients
     /// (ShimmerBluetooth.processPressureCalibCoefficientsResponse). A Shimmer3R's reply names its
-    /// sensor, which overrides the SR-number rule; a BMP390's coefficients are applied. A
-    /// Shimmer3's are applied if they are for the sensor it carries; its BMP180 is not decoded
-    /// yet.
+    /// sensor, which overrides the SR-number rule; a BMP390's coefficients are applied, and a
+    /// BMP581 has none. A Shimmer3's are applied if they are for the sensor it carries, its BMP180
+    /// or BMP280, and refused otherwise.
     pub fn apply_pressure_coefficients(&mut self, payload: &[u8]) -> Option<String> {
         if payload.is_empty() {
             return Some("zero length, no sensor ID".to_string());
@@ -1271,11 +1346,25 @@ impl DeviceModel {
                 }
             }
             self.update_channels();
-        } else if sensor == PRESSURE_SENSOR_BMP280
-            && self.pressure_sensor() == Some(PRESSURE_SENSOR_BMP280)
-        {
-            if let Some(b) = Bmp280::parse(coefficients) {
-                self.bmp280 = b;
+        } else if self.pressure_sensor() != Some(sensor) {
+            return Some(format!(
+                "coefficients for sensor ID {}, but the board carries sensor ID {}",
+                sensor,
+                self.pressure_sensor().map_or(-1, i32::from)
+            ));
+        } else {
+            match sensor {
+                PRESSURE_SENSOR_BMP180 => {
+                    if let Some(b) = Bmp180::parse(coefficients) {
+                        self.bmp180 = b;
+                    }
+                }
+                PRESSURE_SENSOR_BMP280 => {
+                    if let Some(b) = Bmp280::parse(coefficients) {
+                        self.bmp280 = b;
+                    }
+                }
+                _ => {}
             }
         }
         None
@@ -1366,9 +1455,12 @@ impl DeviceModel {
         self.gyro_range = ((settings >> 16) & 0x03) as u8;
         if self.hardware_version == SHIMMER_3R {
             self.gyro_range += (((settings >> 34) & 0x01) as u8) << 2;
+            // The mag range field holds the second mag's (setAltMagRange).
+            self.set_alt_mag_range(((settings >> 21) & 0x07) as u8);
         }
         self.wr_accel_range = ((settings >> 2) & 0x03) as u8;
         self.gsr_range = ((settings >> 25) & 0x07) as u8;
+        self.pressure_resolution = ((settings >> 28) & 0x03) as u8;
         let count = inquiry[self.inquiry_channel_count_index()] as usize;
         let start = self.inquiry_settings_length();
         self.apply_channel_ids(&inquiry[start..start + count]);
@@ -1457,11 +1549,14 @@ impl DeviceModel {
         self.wr_accel_range = (h[8] >> 2) & 0x03;
         self.gyro_range = h[10] & 0x03;
         if self.imu == Imu::Shimmer3R {
-            // The LSM6DSV's (DEV-1163), so its calibration block lands in this range's slot.
+            // The LSM6DSV's (DEV-1163), so its calibration block lands in this range's slot; and
+            // the second mag's, in the mag range field.
             self.accel_range = (h[11] >> 6) & 0x03;
             self.gyro_range |= ((h[12] >> 2) & 0x01) << 2;
+            self.set_alt_mag_range((h[10] >> 5) & 0x07);
         }
         self.gsr_range = (h[11] >> 1) & 0x07;
+        self.pressure_resolution = (h[11] >> 4) & 0x03;
         // Derived bytes 3-7 from LogAndStream v0.7.1 on (isSupportedEightByteDerivedSensors).
         self.derived_sensors = h[40] as u64 | (h[41] as u64) << 8 | (h[42] as u64) << 16;
         if self.firmware_at_least((0, 7, 1)) {
@@ -1481,6 +1576,19 @@ impl DeviceModel {
                 c.parse(&h[at..at + 21], SD_HEADER);
             }
         }
+        // A Shimmer3R's high-g accel (256) and second mag (285), whether its board carries them
+        // or not: ShimmerSDLog parses them into the sensor classes the decode uses either way.
+        if self.imu == Imu::Shimmer3R {
+            let alt_mag_range = self.alt_mag_range;
+            for (sensor_id, range, at) in [
+                (SENSOR_ADXL371_ACCEL_HIGHG, 0, 256),
+                (SENSOR_LIS3MDL_MAG_ALT, alt_mag_range, 285),
+            ] {
+                if let Some(c) = self.decoding_calibration_mut(sensor_id, range) {
+                    c.parse(&h[at..at + 21], SD_HEADER);
+                }
+            }
+        }
         // SdHeaderPressureSensorId: trusted from LogAndStream v1.01.018 on a Shimmer3R and
         // v1.01.006 on a Shimmer3; 0xFF, the header's fill, means not recorded.
         let records_sensor = if self.imu == Imu::Shimmer3R {
@@ -1489,15 +1597,30 @@ impl DeviceModel {
             self.firmware_at_least((1, 1, 6))
         };
         self.pressure_sensor_sd_header = (records_sensor && h[224] != 0xFF).then_some(h[224]);
-        // The coefficients block (160) is read as 24 bytes, its last two from 222 for a BMP280.
+        // The coefficients block (160) is read as 24 bytes, its last two from 222 where the Java's
+        // isSupportedBmp280 holds: on a Shimmer3 for a BMP280, on a Shimmer3R for a board of the
+        // newer-IMU generation by SR number. A block never written, all 0xFF, is skipped only if
+        // those two are 0xFF too; else it parses as coefficients, as in the Java.
         let mut coefficients = [0u8; 24];
         coefficients[..22].copy_from_slice(&h[160..182]);
+        let tail = if self.imu == Imu::Shimmer3R {
+            self.is_new_imu_per_sr_number()
+        } else {
+            self.pressure_sensor() == Some(PRESSURE_SENSOR_BMP280)
+        };
+        if tail {
+            coefficients[22..].copy_from_slice(&h[222..224]);
+        }
         match self.pressure_sensor() {
             Some(PRESSURE_SENSOR_BMP390) => self.bmp390 = Bmp390::parse(&coefficients),
             Some(PRESSURE_SENSOR_BMP280) => {
-                coefficients[22..].copy_from_slice(&h[222..224]);
                 if let Some(b) = Bmp280::parse(&coefficients) {
                     self.bmp280 = b;
+                }
+            }
+            Some(PRESSURE_SENSOR_BMP180) => {
+                if let Some(b) = Bmp180::parse(&coefficients) {
+                    self.bmp180 = b;
                 }
             }
             _ => {}
@@ -1544,6 +1667,8 @@ impl DeviceModel {
             ACCEL_LN => (SENSOR_ANALOG_ACCEL, self.accel_range_in_use()),
             ACCEL_WR if r3 => (SENSOR_LIS2DW12_ACCEL_WR, self.wr_accel_range),
             ACCEL_WR => (SENSOR_LSM303_ACCEL, self.wr_accel_range),
+            HIGH_G_ACCEL => (SENSOR_ADXL371_ACCEL_HIGHG, 0), // one range, +/-200 g
+            ALT_MAG => (SENSOR_LIS3MDL_MAG_ALT, self.alt_mag_range),
             GYRO if r3 => (SENSOR_LSM6DSV_GYRO, self.gyro_range),
             GYRO => (SENSOR_MPU9X50_GYRO, self.gyro_range),
             _ if r3 => (SENSOR_LIS2MDL_MAG, self.mag_range_in_use()),
@@ -1607,6 +1732,10 @@ impl DeviceModel {
         if let Some((_, pressure, temperature)) = d.pressure {
             both(&mut c, pressure, "kPa", "no_units");
             both(&mut c, temperature, "Degrees Celsius", "no_units");
+        }
+        if d.bridge_amp {
+            both(&mut c, "Bridge_Amp_High", "mV", "no_units");
+            both(&mut c, "Bridge_Amp_Low", "mV", "no_units");
         }
         if d.gsr {
             both(&mut c, "GSR_Range", "no_units", "no_units");
@@ -1801,8 +1930,8 @@ impl DeviceModel {
         let mut d = Decoding::default();
         for (group, (ids, _, _)) in INERTIAL.iter().enumerate() {
             let (sensor_id, range) = self.inertial_calibration(group);
-            d.inertial[group] =
-                ids.iter().all(|&id| has(id)) && self.calibration(sensor_id, range).is_some();
+            d.inertial[group] = ids.iter().all(|&id| has(id))
+                && self.decoding_calibration(sensor_id, range).is_some();
         }
         d.battery = has(BATTERY);
 
@@ -1878,29 +2007,24 @@ impl DeviceModel {
         }
 
         if has(PRESSURE) && has(TEMPERATURE) {
-            d.pressure = match self.pressure_sensor() {
-                Some(PRESSURE_SENSOR_BMP280) => Some((
-                    Some(PRESSURE_SENSOR_BMP280),
-                    "Pressure_BMP280",
-                    "Temperature_BMP280",
-                )),
-                Some(PRESSURE_SENSOR_BMP390) => Some((
-                    Some(PRESSURE_SENSOR_BMP390),
-                    "Pressure_BMP390",
-                    "Temperature_BMP390",
-                )),
-                // The SD header names a sensor the parser cannot calibrate, or none fitted: the
-                // Java keeps the channels under the platform's default name, raw, with NaN
-                // calibrated (isPressureSensorCalibratable). A Shimmer3's default, the BMP180, is
-                // not decoded yet.
-                None if self.hardware_version == SHIMMER_3R
-                    && self.pressure_sensor_sd_header.is_some() =>
-                {
-                    Some((None, "Pressure_BMP390", "Temperature_BMP390"))
-                }
-                _ => None,
+            let sensor = self.pressure_sensor();
+            // The SD header names a sensor the parser cannot calibrate, or none fitted: the Java
+            // keeps the channels under the platform's default name, a Shimmer3R's BMP390 and a
+            // Shimmer3's BMP180, raw, with NaN calibrated (isPressureSensorCalibratable).
+            let named = sensor.unwrap_or(if r3 {
+                PRESSURE_SENSOR_BMP390
+            } else {
+                PRESSURE_SENSOR_BMP180
+            });
+            let (pressure, temperature) = match named {
+                PRESSURE_SENSOR_BMP180 => ("Pressure_BMP180", "Temperature_BMP180"),
+                PRESSURE_SENSOR_BMP280 => ("Pressure_BMP280", "Temperature_BMP280"),
+                PRESSURE_SENSOR_BMP390 => ("Pressure_BMP390", "Temperature_BMP390"),
+                _ => ("Pressure_BMP581", "Temperature_BMP581"),
             };
+            d.pressure = Some((sensor, pressure, temperature));
         }
+        d.bridge_amp = BRIDGE_AMP.iter().all(|&id| has(id));
         d.gsr = has(GSR);
         d.heart_rate = has(HEART_RATE);
         d
@@ -1919,7 +2043,7 @@ impl DeviceModel {
             let (sensor_id, range) = self.inertial_calibration(group);
             let u = self.raw3(packet, *ids).unwrap_or([f64::NAN; 3]);
             let cal = self
-                .calibration(sensor_id, range)
+                .decoding_calibration(sensor_id, range)
                 .map_or([f64::NAN; 3], |c| c.apply(u));
             for axis in 0..3 {
                 v.extend([cal[axis], u[axis]]);
@@ -1955,13 +2079,22 @@ impl DeviceModel {
         if let Some((sensor, _, _)) = d.pressure {
             let (up, ut) = (raw(PRESSURE), raw(TEMPERATURE));
             let (pa, celsius) = match sensor {
+                Some(PRESSURE_SENSOR_BMP180) => {
+                    self.bmp180.compensate(up, ut, self.pressure_resolution)
+                }
                 Some(PRESSURE_SENSOR_BMP280) => self.bmp280.compensate(up, ut),
-                Some(_) => self
+                Some(PRESSURE_SENSOR_BMP390) => self
                     .bmp390
                     .map_or((f64::NAN, f64::NAN), |b| b.compensate(up, ut)),
+                Some(_) => bmp581(up, ut),
                 None => (f64::NAN, f64::NAN),
             };
             v.extend([pa / 1000.0, up, celsius, ut]);
+        }
+        if d.bridge_amp {
+            let [high, low] = BRIDGE_AMP.map(raw);
+            let (high_mv, low_mv) = bridge_amp_millivolts(high, low);
+            v.extend([high_mv, high, low_mv, low]);
         }
         if d.gsr {
             let g = gsr(raw(GSR), self.gsr_range);

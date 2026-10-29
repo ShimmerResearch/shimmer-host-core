@@ -130,17 +130,12 @@ fn calibrated_values_are_identical_to_the_java_decoder() {
     }
 }
 
-/// What the Java decodes that this model does not yet (it sizes them, but does not decode them):
-/// the older sensors' BMP180. The newer sensors' BMP280 is decoded, at its default coefficients.
-fn not_decoded(channel: &str) -> bool {
-    channel == "Pressure_BMP180" || channel == "Temperature_BMP180"
-}
-
 /// A Shimmer3 case from tests/data, written by the Java API_00031_Shimmer3DecodeReferenceTest:
 /// a Shimmer3 on LogAndStream v1.01.003 with the recorded device's config bytes (InfoMem
 /// calibration blanked), an expansion board that picks its sensors, and a calibration dump (or
 /// none); then synthetic packets carrying temperature and pressure before the gyro and mag, so
-/// that the Shimmer3's channel sizes decide where those are read. Every channel compared.
+/// that the Shimmer3's channel sizes decide where those are read. Every channel compared: the
+/// older sensors' BMP180 and the newer sensors' BMP280 each at its default coefficients.
 fn check_shimmer3(case: &str) {
     let text = repo_text(&format!("tests/data/java_{}.txt", case));
     let lines: Vec<&str> = text.lines().collect();
@@ -160,11 +155,6 @@ fn check_shimmer3(case: &str) {
         .skip(1)
         .map(|c| c.split('|').collect())
         .collect();
-    let decoded: Vec<Vec<&str>> = columns
-        .iter()
-        .filter(|c| !not_decoded(c[0]))
-        .cloned()
-        .collect();
     let ours: Vec<Vec<&str>> = m
         .channels()
         .iter()
@@ -177,18 +167,11 @@ fn check_shimmer3(case: &str) {
             vec![c.name, format, c.units]
         })
         .collect();
-    assert_eq!(
-        ours, decoded,
-        "the Java's columns, in its order, but for those not decoded yet"
-    );
+    assert_eq!(ours, columns, "the Java's columns, in its order");
     for (i, row) in lines[5..].iter().enumerate() {
         let mut fields = row.split(',');
         let sample = m.decode(&hex(fields.next().unwrap()), START_MS + 20 * i as u64);
-        let wanted = columns
-            .iter()
-            .zip(fields)
-            .filter(|(c, _)| !not_decoded(c[0]));
-        for ((column, value), &got) in wanted.zip(&sample.values) {
+        for ((column, value), &got) in columns.iter().zip(fields).zip(&sample.values) {
             let want = java_double(value);
             assert!(
                 same(got, want),

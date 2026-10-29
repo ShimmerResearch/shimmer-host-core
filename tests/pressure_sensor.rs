@@ -177,7 +177,9 @@ fn ramp(n: usize) -> Vec<u8> {
 }
 
 /// A Shimmer3R's reply names its sensor, which then outweighs the SR rule: a BMP390 or a BMP581.
-/// A Shimmer3 accepts the BMP180's and BMP280's blocks; a Shimmer3R refuses them, carrying neither.
+/// A Shimmer3 accepts the block of the sensor its board carries and refuses the other's
+/// (processPressureCalibCoefficientsResponse checks the sensor class in use); a Shimmer3R refuses
+/// both, carrying neither.
 #[test]
 fn the_reply_names_the_sensor_it_is_for() {
     let mut m = shimmer3r([48, 8, 1], V1_01_006);
@@ -199,14 +201,25 @@ fn the_reply_names_the_sensor_it_is_for() {
         );
         assert_eq!(m.pressure_sensor(), Some(PRESSURE_SENSOR_BMP390));
 
-        let mut m = DeviceModel::new();
-        m.apply_hardware_version(3);
-        m.apply_firmware_version(&[3, 0, 1, 0, 1, 3]);
-        m.apply_expansion_board(&[48, 4, 2]);
-        assert_eq!(
-            m.apply_pressure_coefficients(&reply(sensor, &ramp(length))),
-            None
-        );
+        // SR48-4-2 carries a BMP280, SR31-4-0 a BMP180.
+        for (board, carried) in [([48, 4, 2], 1), ([31, 4, 0], 0)] {
+            let mut m = DeviceModel::new();
+            m.apply_hardware_version(3);
+            m.apply_firmware_version(&[3, 0, 1, 0, 1, 3]);
+            m.apply_expansion_board(&board);
+            let applied = m.apply_pressure_coefficients(&reply(sensor, &ramp(length)));
+            if sensor == carried {
+                assert_eq!(applied, None);
+            } else {
+                assert_eq!(
+                    applied,
+                    Some(format!(
+                        "coefficients for sensor ID {}, but the board carries sensor ID {}",
+                        sensor, carried
+                    ))
+                );
+            }
+        }
     }
 }
 
@@ -289,10 +302,15 @@ fn each_sensors_block_has_its_own_length_and_any_other_is_rejected() {
     for (sensor, length) in [(0u8, 22usize), (1, 24), (2, 21), (3, 0)] {
         let model = || {
             if sensor < 2 {
+                // A board that carries the sensor: a BMP180 on SR31-4-0, a BMP280 on SR48-4-2.
                 let mut m = DeviceModel::new();
                 m.apply_hardware_version(3);
                 m.apply_firmware_version(&[3, 0, 1, 0, 1, 3]);
-                m.apply_expansion_board(&[48, 4, 2]);
+                m.apply_expansion_board(if sensor == 0 {
+                    &[31, 4, 0]
+                } else {
+                    &[48, 4, 2]
+                });
                 m
             } else {
                 shimmer3r([48, 8, 1], (3, 1, 1, 7))
