@@ -415,7 +415,7 @@ fn mpu9x50_rate(rate: f64) -> u8 {
 
 /// ShimmerObject.setExGRateFromFreq: the ADS1292R's data rate, which a Shimmer3 ties to the
 /// sampling rate (a Shimmer3R does not).
-fn exg_rate(rate: f64) -> u8 {
+pub(crate) fn exg_rate(rate: f64) -> u8 {
     ladder(
         rate,
         &[

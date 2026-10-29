@@ -24,6 +24,7 @@
 //! in-stream, `[ACK][0x8A][opcode][payload]`, so while streaming they come among the packets.
 
 use std::collections::VecDeque;
+use std::ops::Range;
 
 use crate::crc::crc;
 use crate::framing::{DataPacketFramer, DataRateFramer, Frame};
@@ -43,6 +44,9 @@ pub const FW_VERSION_RESPONSE: u8 = 0x2F;
 pub const GET_SHIMMER_VERSION_COMMAND_NEW: u8 = 0x3F;
 pub const DAUGHTER_CARD_ID_RESPONSE: u8 = 0x65;
 pub const GET_DAUGHTER_CARD_ID_COMMAND: u8 = 0x66;
+/// `[0x61][chip][first register][count][registers]`: an ExG chip's ADS1292R registers, chip 0 or 1,
+/// which the firmware stores in the configuration (bytes 10-19 and 20-29).
+pub const SET_EXG_REGS_COMMAND: u8 = 0x61;
 /// The status bytes, always in-stream: `[ACK][0x8A][0x71][1 or 2 bytes]`.
 pub const STATUS_RESPONSE: u8 = 0x71;
 pub const GET_STATUS_COMMAND: u8 = 0x72;
@@ -77,6 +81,9 @@ pub const DATA_RATE_PROGRESS_MS: u64 = 250;
 /// that no test byte still on its way reaches the next command's reply.
 pub const DATA_RATE_QUIET_MS: u64 = 150;
 const MEM_CHUNK: usize = 128;
+/// Each ExG chip's registers, and where chip 1's start in the configuration.
+const EXG_REGISTERS: usize = 10;
+const EXG_CHIP_1_REGISTERS: usize = 10;
 /// The last address of the calibration dump the Java driver reads (ShimmerDevice
 /// MAX_CALIB_DUMP_MAX).
 const MAX_CALIB_DUMP: usize = 4096;
@@ -494,10 +501,11 @@ pub struct LogAndStreamProtocol {
 struct ConfigWrite {
     /// The configuration bytes written, whole.
     bytes: Vec<u8>,
-    /// The offsets of the chunks sent.
-    chunks: Vec<usize>,
-    /// What was asked for, for the result's message.
+    /// The configuration bytes the commands sent.
+    written: Vec<Range<usize>>,
+    /// What was asked for, and what was sent, for the result's message.
     what: String,
+    sent: String,
     /// The device refused a chunk (NACK): the rest were not sent.
     refused: bool,
 }
@@ -770,6 +778,76 @@ impl LogAndStreamProtocol {
             return self.failed(out, why);
         }
         self.write_config(bytes.to_vec(), "configuration".into(), now, out)
+    }
+
+    /// Writes the ExG chips' registers, from READY, as the Java driver's writeEXGConfiguration:
+    /// `registers` is both chips' ten (configuration bytes 10-29, as `Configuration` edits them),
+    /// and each chip whose registers differ from the device's is sent whole (SET_EXG_REGS). The
+    /// configuration is then read back as `write_configuration` reads it, and the write ends the
+    /// same way: an INITIALISED, one `ConfigurationResult` and READY.
+    ///
+    /// The driver queues the command whatever the state, and takes the registers into its model
+    /// once the ACK comes. The firmware refuses it while it is sensing, streaming or logging to its
+    /// SD card (ShimBt_isCmdBlockedWhileSensing): so it is sent only from READY, and a refusal, from
+    /// a device logging to its SD card, ends with a result that is not complete. Registers of
+    /// another length than two chips' fail the protocol, as a call in the wrong state does.
+    pub fn write_exg_registers(&mut self, registers: &[u8], now: Time) -> Output {
+        let out = Output::default();
+        if self.link_lost {
+            return out;
+        }
+        if self.state != State::Ready {
+            let why = format!("write_exg_registers() called in state {:?}", self.state);
+            return self.failed(out, why);
+        }
+        if registers.len() != 2 * EXG_REGISTERS {
+            let why = format!(
+                "write_exg_registers() given {} bytes; two chips' registers are {}",
+                registers.len(),
+                2 * EXG_REGISTERS
+            );
+            return self.failed(out, why);
+        }
+        let mut out = out;
+        let mut bytes = self.model.config.clone();
+        let mut written = Vec::new();
+        for (chip, new) in registers.chunks(EXG_REGISTERS).enumerate() {
+            let at = EXG_CHIP_1_REGISTERS + chip * EXG_REGISTERS;
+            if bytes[at..at + EXG_REGISTERS] == *new {
+                continue;
+            }
+            bytes[at..at + EXG_REGISTERS].copy_from_slice(new);
+            let mut data = vec![SET_EXG_REGS_COMMAND, chip as u8, 0, EXG_REGISTERS as u8];
+            data.extend_from_slice(new);
+            self.queue
+                .push_back(Command::ack(&format!("SET_EXG_REGS@{}", chip), data));
+            written.push(at..at + EXG_REGISTERS);
+        }
+        let what = "ExG registers".to_string();
+        let sent = match written.as_slice() {
+            [] => {
+                out.events.push(Event::ConfigurationResult {
+                    complete: true,
+                    sampling_rate: self.model.sampling_rate,
+                    message: format!("{}: already the device's; nothing written", what),
+                });
+                return out;
+            }
+            [one] if one.start == EXG_CHIP_1_REGISTERS => "chip 1's",
+            [_] => "chip 2's",
+            _ => "both chips'",
+        };
+        self.queue_config_refresh();
+        self.config_write = Some(ConfigWrite {
+            bytes,
+            written,
+            what,
+            sent: sent.to_string(),
+            refused: false,
+        });
+        self.set_state(State::Configuring, &mut out);
+        self.send_next(now, &mut out);
+        out
     }
 
     /// Reads the battery now, as the Java driver's readBattery: GET_VBATT as a command while READY,
@@ -1109,10 +1187,16 @@ impl LogAndStreamProtocol {
             self.queue.push_back(cmd);
         }
         self.queue_config_refresh();
+        let sent = format!("{} configuration chunk(s)", chunks.len());
+        let written = chunks
+            .iter()
+            .map(|&at| at..(at + MEM_CHUNK).min(bytes.len()))
+            .collect();
         self.config_write = Some(ConfigWrite {
             bytes,
-            chunks,
+            written,
             what,
+            sent,
             refused: false,
         });
         self.set_state(State::Configuring, &mut out);
@@ -1160,7 +1244,8 @@ impl LogAndStreamProtocol {
         self.report_dropped(out);
         self.in_flight = None;
         self.deadline = None;
-        self.queue.retain(|c| c.data[0] != SET_INFOMEM_COMMAND);
+        self.queue
+            .retain(|c| !matches!(c.data[0], SET_INFOMEM_COMMAND | SET_EXG_REGS_COMMAND));
         if let Some(write) = self.config_write.as_mut() {
             write.refused = true;
         }
@@ -1187,9 +1272,9 @@ impl LogAndStreamProtocol {
             // and its configuration-file flag (byte 230 bit 0).
             let stored = &self.model.config;
             let corrected = write
-                .chunks
+                .written
                 .iter()
-                .flat_map(|&at| at..(at + MEM_CHUNK).min(write.bytes.len()))
+                .flat_map(|range| range.clone())
                 .filter(|&i| !(224..=229).contains(&i))
                 .filter(|&i| {
                     let mask = if i == 230 { 0xFE } else { 0xFF };
@@ -1198,11 +1283,7 @@ impl LogAndStreamProtocol {
                         .is_some_and(|&s| (s ^ write.bytes[i]) & mask != 0)
                 })
                 .count();
-            let mut m = format!(
-                "{}: {} configuration chunk(s) written and read back",
-                write.what,
-                write.chunks.len()
-            );
+            let mut m = format!("{}: {} written and read back", write.what, write.sent);
             if corrected > 0 {
                 m.push_str(&format!(
                     "; the device stored {} byte(s) other than written",
@@ -1259,10 +1340,13 @@ impl LogAndStreamProtocol {
             return self.receive_unasked(out);
         };
         if !self.ack_seen {
-            // Only the data-rate test's start and a configuration chunk are expected to be
+            // Only the data-rate test's start and a configuration write are expected to be
             // refused (while the device logs to its SD card), so only there is 0xFE a NACK rather
             // than a stray byte.
-            let refusable = matches!(cmd.data[0], SET_DATA_RATE_TEST | SET_INFOMEM_COMMAND);
+            let refusable = matches!(
+                cmd.data[0],
+                SET_DATA_RATE_TEST | SET_INFOMEM_COMMAND | SET_EXG_REGS_COMMAND
+            );
             let Some(ack) = self
                 .rx
                 .iter()
@@ -1275,7 +1359,7 @@ impl LogAndStreamProtocol {
             self.dropped += ack;
             self.rx.drain(..ack);
             if self.rx[0] == NACK_COMMAND_PROCESSED {
-                return if cmd.data[0] == SET_INFOMEM_COMMAND {
+                return if cmd.data[0] != SET_DATA_RATE_TEST {
                     self.config_write_refused(now, out)
                 } else {
                     self.data_rate_test_refused(now, out)

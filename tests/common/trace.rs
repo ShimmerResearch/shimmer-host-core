@@ -272,6 +272,16 @@ impl Traced {
         self.record(call, out)
     }
 
+    pub fn write_exg_registers(&mut self, registers: &[u8], t: u64) -> Output {
+        let out = self.p.write_exg_registers(registers, time(t));
+        let call = format!(
+            "{}\t{}",
+            Self::call_line("writeexg", time(t)),
+            hex(registers)
+        );
+        self.record(call, out)
+    }
+
     pub fn read_battery(&mut self, t: u64) -> Output {
         let out = self.p.read_battery(time(t));
         self.record(Self::call_line("readbattery", time(t)), out)
