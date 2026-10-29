@@ -1,0 +1,15 @@
+# Configurations as a host might hold them, for what the Java driver makes of them as they stand
+# (tools/java-reference/ConfigSettingsReference.java, states): in the format of
+# config_settings_devices.txt, each a configuration from config_write_devices.txt on another
+# expansion board, with bytes of its own (index=hex, comma-separated). PPG on both of its inputs and
+# the expansion power off; GSR with the power off; GSR on an ExG board; the internal ADC the GSR+
+# board uses; both bridge-amplifier probes; both PPG1 inputs; the expansion power on with nothing
+# needing it.
+# name from board_id board_rev board_special sensors_on bytes
+shimmer3r_ppg_both shimmer3r_2f31 48 8 1 - 4=23,31=04
+shimmer3_gsr_unpowered shimmer3_3e36 48 4 2 - 3=e4
+shimmer3_exg_gsr shimmer3_exg 47 4 0 - 3=e4,9=09
+shimmer3r_int_a3 shimmer3r_2f31 48 8 1 - 4=24
+shimmer3_bridge_probes shimmer3_3e36 49 4 0 - 4=24,9=09,31=03
+shimmer3_deluxe_ppg1_both shimmer3_3e36 38 4 0 - 4=23,9=09,31=08
+shimmer3_power_unneeded shimmer3_3e36 48 4 2 - 9=09
