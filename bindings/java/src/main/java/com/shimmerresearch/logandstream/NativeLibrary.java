@@ -10,11 +10,12 @@ import com.sun.jna.Library;
 import com.sun.jna.Native;
 import com.sun.jna.Pointer;
 import com.sun.jna.ptr.IntByReference;
+import com.sun.jna.ptr.LongByReference;
 
 /**
  * The C ABI, as declared in include/shimmer_logandstream.h, mapped one to one. uint32_t is int,
- * uint64_t is long; a protocol, and an SD data file's reader, is an opaque Pointer. Strings from the core are read as UTF-8 from
- * the returned pointers; the one string passed in (link_lost's reason) is encoded as UTF-8 by JNA.
+ * uint64_t is long; a protocol, an SD data file's reader and a configuration under edit are each an opaque Pointer. Strings from the core are read as UTF-8 from
+ * the returned pointers; the strings passed in (link_lost's reason, a configuration's keys and text) are encoded as UTF-8 by JNA.
  */
 interface NativeLibrary extends Library {
 
@@ -84,6 +85,75 @@ interface NativeLibrary extends Library {
 
 	int shimmer_logandstream_device(Pointer protocol, int item);
 
+	// The ExG registers, a calibration and the device's clock (ABI 7)
+
+	int shimmer_logandstream_write_exg_registers(Pointer protocol, byte[] data, int len, long monotonicMs,
+			long wallMs);
+
+	int shimmer_logandstream_write_calibration(Pointer protocol, int sensorId, int range, double[] offset,
+			double[] sensitivity, double[] alignment, long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_read_real_time_clock(Pointer protocol, long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_set_real_time_clock(Pointer protocol, long monotonicMs, long wallMs);
+
+	// Editing a configuration (ABI 7)
+
+	Pointer shimmer_logandstream_config_new_from_device(Pointer protocol);
+
+	Pointer shimmer_logandstream_config_new(int hardware, int firmwareMajor, int firmwareMinor, int firmwareInternal,
+			int boardId, int boardRevision, int boardSpecial, byte[] data, int len);
+
+	void shimmer_logandstream_config_free(Pointer config);
+
+	Pointer shimmer_logandstream_config_bytes(Pointer config, IntByReference len);
+
+	double shimmer_logandstream_config_sampling_rate(Pointer config);
+
+	int shimmer_logandstream_config_set_sampling_rate(Pointer config, double rateHz);
+
+	int shimmer_logandstream_config_setting_count(Pointer config);
+
+	Pointer shimmer_logandstream_config_setting_key(Pointer config, int i);
+
+	Pointer shimmer_logandstream_config_setting_label(Pointer config, int i);
+
+	int shimmer_logandstream_config_setting_is_text(Pointer config, int i);
+
+	Pointer shimmer_logandstream_config_setting_read_only(Pointer config, int i);
+
+	int shimmer_logandstream_config_setting_option_count(Pointer config, int i);
+
+	long shimmer_logandstream_config_setting_option_value(Pointer config, int i, int j);
+
+	Pointer shimmer_logandstream_config_setting_option_label(Pointer config, int i, int j);
+
+	int shimmer_logandstream_config_get(Pointer config, String key, LongByReference value);
+
+	int shimmer_logandstream_config_set(Pointer config, String key, long value);
+
+	Pointer shimmer_logandstream_config_get_text(Pointer config, String key);
+
+	int shimmer_logandstream_config_set_text(Pointer config, String key, String text);
+
+	int shimmer_logandstream_config_sensor_count(Pointer config);
+
+	Pointer shimmer_logandstream_config_sensor_key(Pointer config, int i);
+
+	int shimmer_logandstream_config_sensor_enabled(Pointer config, String key);
+
+	int shimmer_logandstream_config_set_sensor_enabled(Pointer config, String key, int on);
+
+	int shimmer_logandstream_config_note_count(Pointer config);
+
+	Pointer shimmer_logandstream_config_note(Pointer config, int i);
+
+	int shimmer_logandstream_config_problem_count(Pointer config);
+
+	Pointer shimmer_logandstream_config_problem(Pointer config, int i);
+
+	Pointer shimmer_logandstream_config_message(Pointer config);
+
 	// SD data files (ABI 3)
 
 	Pointer shimmer_logandstream_sd_data_file_new();
@@ -116,11 +186,13 @@ interface NativeLibrary extends Library {
 
 	Pointer shimmer_logandstream_sd_data_file_event_packet(Pointer file, IntByReference len);
 
-	int ABI_VERSION = 6;
+	int ABI_VERSION = 7;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;
 	int ERROR_INTERNAL = -2;
+	/** A configuration change refused; config_message says why. */
+	int ERROR_REFUSED = -3;
 
 	int EVENT_NONE = 0;
 	int EVENT_STATE_CHANGED = 1;
@@ -134,6 +206,7 @@ interface NativeLibrary extends Library {
 	int EVENT_CONFIGURATION_RESULT = 9;
 	int EVENT_BATTERY = 10;
 	int EVENT_STATUS = 11;
+	int EVENT_REAL_TIME_CLOCK = 12;
 
 	int DEVICE_HARDWARE_VERSION = 1;
 	int DEVICE_FIRMWARE_IDENTIFIER = 2;

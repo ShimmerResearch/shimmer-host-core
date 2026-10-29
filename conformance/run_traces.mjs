@@ -5,8 +5,8 @@
 //   cargo build --release --target wasm32-unknown-unknown
 //   node conformance/run_traces.mjs [path/to/shimmer_logandstream.wasm]
 //
-// uint64_t arguments are BigInts; pointers and uint32_t are numbers. Input bytes and strings are
-// placed in the module's memory with shimmer_logandstream_buffer_alloc.
+// uint64_t arguments are BigInts; pointers and uint32_t are numbers. Input bytes, doubles and
+// strings are placed in the module's memory with shimmer_logandstream_buffer_alloc.
 
 import { readFile, readdir } from "node:fs/promises";
 
@@ -20,6 +20,7 @@ const HEADER = "shimmer-logandstream-trace\t1";
 const SD_HEADER = "shimmer-logandstream-sd-trace\t1";
 const STATES = ["DISCONNECTED", "CONNECTING", "READY", "STARTING", "STREAMING", "STOPPING", "FAILED", "TESTING", "CONFIGURING"];
 const KINDS = { 4: "error", 5: "discarded", 6: "linklost" };
+const REAL_TIME_CLOCK = 12;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -31,6 +32,13 @@ const scratch = x.shimmer_logandstream_buffer_alloc(4); // for the length out-pa
 const hex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 const unhex = (text) => Uint8Array.from(text.match(/../g) ?? [], (h) => parseInt(h, 16));
 const lengthOut = () => view().getUint32(scratch, true);
+
+/** A double from the 16 hex digits of its IEEE bits, as the trace writes it. */
+function fromBits(text) {
+  const bits = new DataView(new ArrayBuffer(8));
+  bits.setBigUint64(0, BigInt("0x" + text));
+  return bits.getFloat64(0);
+}
 
 function text(ptr) {
   if (!ptr) return null;
@@ -51,7 +59,16 @@ function withBytes(bytes, f) {
   }
 }
 
-function call(p, op, mono, wall, arg) {
+/** Copies doubles into the module, 8-byte aligned, runs f with their address, frees them. */
+function withDoubles(values, f) {
+  return withBytes(new Uint8Array(8 * values.length + 7), (ptr) => {
+    const at = Math.ceil(ptr / 8) * 8;
+    values.forEach((v, i) => view().setFloat64(at + 8 * i, v, true));
+    return f(at);
+  });
+}
+
+function call(p, op, mono, wall, arg, more) {
   switch (op) {
     case "connect":
       return x.shimmer_logandstream_connect(p, mono, wall);
@@ -65,14 +82,25 @@ function call(p, op, mono, wall, arg) {
       return x.shimmer_logandstream_stop_streaming(p, mono, wall);
     case "ratetest":
       return x.shimmer_logandstream_start_data_rate_test(p, Number(arg), mono, wall);
-    case "samplingrate": {
+    case "samplingrate":
       // The rate travels as its IEEE bits.
-      const bits = new DataView(new ArrayBuffer(8));
-      bits.setBigUint64(0, BigInt("0x" + arg));
-      return x.shimmer_logandstream_set_sampling_rate(p, bits.getFloat64(0), mono, wall);
-    }
+      return x.shimmer_logandstream_set_sampling_rate(p, fromBits(arg), mono, wall);
     case "writeconfig":
       return withBytes(unhex(arg), (ptr, len) => x.shimmer_logandstream_write_configuration(p, ptr, len, mono, wall));
+    case "writeexg":
+      return withBytes(unhex(arg), (ptr, len) => x.shimmer_logandstream_write_exg_registers(p, ptr, len, mono, wall));
+    case "writecalibration": {
+      // The sensor ID, the range, then 15 values as their IEEE bits: offset, sensitivity,
+      // alignment by rows.
+      const [range, values] = more;
+      return withDoubles(values.split(" ").map(fromBits), (ptr) =>
+        x.shimmer_logandstream_write_calibration(p, Number(arg), Number(range), ptr, ptr + 24, ptr + 48, mono, wall),
+      );
+    }
+    case "readclock":
+      return x.shimmer_logandstream_read_real_time_clock(p, mono, wall);
+    case "setclock":
+      return x.shimmer_logandstream_set_real_time_clock(p, mono, wall);
     case "readbattery":
       return x.shimmer_logandstream_read_battery(p, mono, wall);
     case "readstatus":
@@ -125,6 +153,8 @@ function drain(p) {
     } else if (kind === 10 || kind === 11) {
       const name = kind === 10 ? "battery" : "status";
       lines.push(`event\t${name}\t${valueBits(p)}\t${text(x.shimmer_logandstream_event_text(p))}`);
+    } else if (kind === REAL_TIME_CLOCK) {
+      lines.push(`event\tclock\t${valueBits(p)}`);
     } else if (KINDS[kind]) {
       lines.push(`event\t${KINDS[kind]}\t${text(x.shimmer_logandstream_event_text(p))}`);
     } else {
@@ -142,9 +172,9 @@ function replay(name, trace) {
   const p = x.shimmer_logandstream_new();
   try {
     for (let i = 1; i < lines.length; ) {
-      const [kind, op, mono, wall, arg] = lines[i].split("\t");
+      const [kind, op, mono, wall, arg, ...more] = lines[i].split("\t");
       if (kind !== "call") throw new Error(`${name} line ${i + 1}: expected a call`);
-      const rc = call(p, op, BigInt(mono), BigInt(wall), arg);
+      const rc = call(p, op, BigInt(mono), BigInt(wall), arg, more);
       if (rc !== 0) throw new Error(`${name} line ${i + 1}: ${op} returned ${rc}`);
       let end = i + 1;
       while (end < lines.length && !lines[end].startsWith("call\t")) end++;

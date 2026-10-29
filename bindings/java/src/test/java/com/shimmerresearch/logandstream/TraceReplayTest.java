@@ -99,6 +99,27 @@ public class TraceReplayTest {
 				case "writeconfig":
 					out = p.writeConfiguration(unhex(call[4]), mono, wall);
 					break;
+				case "writeexg":
+					out = p.writeExgRegisters(unhex(call[4]), mono, wall);
+					break;
+				case "writecalibration": {
+					// The sensor ID, the range, then 15 values as their IEEE bits: offset, sensitivity,
+					// alignment by rows.
+					String[] bits = call[6].split(" ");
+					double[] v = new double[bits.length];
+					for (int j = 0; j < v.length; j++) {
+						v[j] = Double.longBitsToDouble(Long.parseUnsignedLong(bits[j], 16));
+					}
+					out = p.writeCalibration(Integer.parseInt(call[4]), Integer.parseInt(call[5]), Arrays.copyOfRange(v, 0, 3),
+							Arrays.copyOfRange(v, 3, 6), Arrays.copyOfRange(v, 6, 15), mono, wall);
+					break;
+				}
+				case "readclock":
+					out = p.readRealTimeClock(mono, wall);
+					break;
+				case "setclock":
+					out = p.setRealTimeClock(mono, wall);
+					break;
 				case "readbattery":
 					out = p.readBattery(mono, wall);
 					break;
@@ -207,6 +228,9 @@ public class TraceReplayTest {
 				break;
 			case STATUS:
 				lines.add("event\tstatus\t" + bits(e.values) + "\t" + e.message);
+				break;
+			case REAL_TIME_CLOCK:
+				lines.add("event\tclock\t" + bits(e.values));
 				break;
 			case ERROR:
 				lines.add("event\terror\t" + e.message);

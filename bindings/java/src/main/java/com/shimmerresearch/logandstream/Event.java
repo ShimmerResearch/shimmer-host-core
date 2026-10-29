@@ -43,7 +43,12 @@ public final class Event {
 		 * for 5 s, and {@link LogAndStreamProtocol#readStatus}'s), and whenever the device pushes it
 		 * unasked (a dock, the button). See {@link #status}, and {@link #message} for a summary.
 		 */
-		STATUS
+		STATUS,
+		/**
+		 * The device's clock, from the reply to {@link LogAndStreamProtocol#readRealTimeClock}. See
+		 * {@link #realTimeClockMs}.
+		 */
+		REAL_TIME_CLOCK
 	}
 
 	public final Type type;
@@ -59,7 +64,8 @@ public final class Event {
 	 * {@link LogAndStreamProtocol#getChannels()} or {@link SdDataFile#getChannels()}; the data-rate
 	 * events' seven figures, as the C
 	 * ABI gives them (see {@link #dataRate}); CONFIGURATION_RESULT's two; BATTERY's three and STATUS's
-	 * nine (see {@link #battery} and {@link #status}); null for other events.
+	 * nine (see {@link #battery} and {@link #status}); REAL_TIME_CLOCK's one (see
+	 * {@link #realTimeClockMs}); null for other events.
 	 */
 	public final double[] values;
 	/**
@@ -73,6 +79,11 @@ public final class Event {
 	public final Battery battery;
 	/** STATUS's; null for others. */
 	public final DeviceStatus status;
+	/**
+	 * REAL_TIME_CLOCK's: the device's clock, in milliseconds since the Unix epoch, as the Java driver
+	 * reads it; null for others.
+	 */
+	public final Long realTimeClockMs;
 
 	Event(Type type, LogAndStreamProtocol.State state, String message, double[] values, byte[] packet) {
 		this(type, state, message, values, packet, null);
@@ -88,6 +99,7 @@ public final class Event {
 		this.dataRate = dataRate;
 		this.battery = type == Type.BATTERY ? new Battery(values) : null;
 		this.status = type == Type.STATUS ? new DeviceStatus(values) : null;
+		this.realTimeClockMs = type == Type.REAL_TIME_CLOCK ? Long.valueOf((long) values[0]) : null;
 	}
 
 	@Override
@@ -99,6 +111,8 @@ public final class Event {
 			return type + " (" + values.length + " values)";
 		case DATA_RATE_PROGRESS:
 			return type + " " + dataRate;
+		case REAL_TIME_CLOCK:
+			return type + " " + realTimeClockMs;
 		default:
 			return type + " " + message;
 		}

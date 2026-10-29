@@ -14,8 +14,13 @@ The transport (BLE, serial) is the host's; see examples/stream_ble.py for one ov
 
 The files the same firmware logs to its SD card are read by ``SdDataFile``, as Consensys imports
 them; a file it does not read (one logged with SD sync, for one) raises ``SdDataFileError``.
+
+A device's configuration is edited with ``Configuration``, as the Java driver changes it: a
+connected device's from ``LogAndStreamProtocol.edit_configuration()``, then written with
+``write_configuration``.
 """
 
+from .configuration import Configuration, Setting, SettingOption
 from .protocol import (
     Battery,
     Channel,
@@ -37,6 +42,7 @@ from .sd_data_file import SdDataFile, SdDataFileError
 __all__ = [
     "Battery",
     "Channel",
+    "Configuration",
     "DataRate",
     "DeviceIdentity",
     "DeviceStatus",
@@ -47,6 +53,8 @@ __all__ = [
     "Output",
     "SdDataFile",
     "SdDataFileError",
+    "Setting",
+    "SettingOption",
     "State",
     "library_version",
     "monotonic_ms",
