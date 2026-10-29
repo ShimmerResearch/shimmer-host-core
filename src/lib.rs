@@ -14,9 +14,12 @@
 pub mod calibration;
 pub mod configure;
 pub mod crc;
+pub mod exg;
 pub mod ffi;
 pub mod framing;
 pub mod model;
 pub mod protocol;
 pub mod sd_data_file;
+pub mod sensor_rules;
 pub mod sensors;
+pub mod settings;

@@ -1,8 +1,14 @@
 //! Configuration writes (DEV-1256): what a change makes of the configuration bytes (InfoMem), as
 //! the Java driver derives it.
 //!
-//! A change is edited into the bytes the device holds, as the handshake read them: only the fields
-//! it owns change, each as the driver sets it, and every other byte stays as the device has it.
+//! A `Configuration` is a device's bytes under edit, with the device they belong to: a connected
+//! device's, as its handshake read them, or bytes read some other way (a docked device, a file),
+//! with the hardware, firmware and expansion board they came from. Changes chain, each on the
+//! bytes the last one left, and nothing reaches the device until the host writes `bytes()`
+//! (LogAndStreamProtocol::write_configuration).
+//!
+//! A change is edited into the bytes the device holds: only the fields it owns change, each as
+//! the driver sets it, and every other byte stays as the device has it.
 //! The driver itself regenerates the whole image from its model when it writes (configBytesGenerate),
 //! which also rewrites fields a change has nothing to do with: reserved bytes to 0, a board's
 //! absent ExG registers cleared, the derived channels rebuilt. The reference,
@@ -14,7 +20,7 @@
 //! new sampling rate re-derives every sensor's rate, as setShimmerAndSensorsSamplingRate does
 //! (log-and-stream-common docs/SHIMMER3_CONFIGURATION_INFOMEM.md §10.6).
 
-use crate::model::{DeviceModel, Imu};
+use crate::model::{DeviceModel, Imu, LOGANDSTREAM};
 
 /// The sampling clock: the rate is 32768 Hz over the stored divider.
 const SAMPLING_CLOCK_HZ: f64 = 32768.0;
@@ -75,65 +81,145 @@ fn sampling_rate_divider(rate: f64) -> u16 {
     java_round(SAMPLING_CLOCK_HZ / rate) as u16
 }
 
-fn set_bits(config: &mut [u8], index: usize, mask: u8, shift: u32, value: u8) {
+pub(crate) fn set_bits(config: &mut [u8], index: usize, mask: u8, shift: u32, value: u8) {
     config[index] = (config[index] & !(mask << shift)) | ((value & mask) << shift);
 }
 
-impl DeviceModel {
-    /// The configuration bytes with the sampling rate set as the driver's
-    /// writeShimmerAndSensorsSamplingRate sets it: the rate corrected (`corrected_sampling_rate`),
-    /// and every sensor's own rate re-derived from it. None until the configuration has been read.
-    pub fn config_with_sampling_rate(&self, rate: f64) -> Option<Vec<u8>> {
-        if self.config.len() < SETUP_5 + 1 || !self.is_supported_hardware() {
+/// A setting the configuration bytes hold, read and set by name (`Configuration::settings`).
+#[derive(Debug)]
+pub struct Setting {
+    /// Its name, the same in every release and binding: snake_case.
+    pub key: &'static str,
+    /// What the Java driver calls it (its configuration label), for display.
+    pub label: &'static str,
+    /// The values it takes where it is a choice, each with the Java's label; empty for a number
+    /// or text.
+    pub options: &'static [(i64, &'static str)],
+    /// Text rather than a number: a name.
+    pub text: bool,
+    /// Why it can be read but not set, where it cannot.
+    pub read_only: Option<&'static str>,
+}
+
+/// A device's configuration bytes under edit (see the module's documentation).
+#[derive(Debug)]
+pub struct Configuration {
+    /// The device the bytes belong to, as its identity alone sets it up: hardware, firmware and
+    /// expansion board decide which settings and sensors exist and how a change is made.
+    pub(crate) device: DeviceModel,
+    pub(crate) bytes: Vec<u8>,
+}
+
+impl Configuration {
+    /// The configuration a connected device holds, as its handshake read it. None until the
+    /// handshake has read it, or for hardware the library does not support.
+    pub fn of(model: &DeviceModel) -> Option<Self> {
+        let device = device(
+            model.hardware_version,
+            model.firmware_identifier,
+            model.firmware_version,
+            model.expansion_board,
+        );
+        Self::new(device, &model.config)
+    }
+
+    /// Configuration bytes read some other way (a docked device's, a file's), from a LogAndStream
+    /// device with this hardware version, firmware version and expansion board. None for bytes too
+    /// short to be a configuration, or hardware or firmware the library does not support.
+    pub fn for_device(
+        hardware: u8,
+        firmware: (u16, u8, u8),
+        board: [u8; 3],
+        bytes: &[u8],
+    ) -> Option<Self> {
+        let device = device(hardware, LOGANDSTREAM, firmware, board);
+        if device.unsupported_firmware().is_some() {
             return None;
         }
+        Self::new(device, bytes)
+    }
+
+    fn new(device: DeviceModel, bytes: &[u8]) -> Option<Self> {
+        if bytes.len() < device.config_byte_length() || !device.is_supported_hardware() {
+            return None;
+        }
+        Some(Configuration {
+            device,
+            bytes: bytes.to_vec(),
+        })
+    }
+
+    /// The bytes as edited so far, to write to the device.
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    pub fn into_bytes(self) -> Vec<u8> {
+        self.bytes
+    }
+
+    /// The device the bytes belong to: its hardware, firmware and expansion board.
+    pub fn device(&self) -> &DeviceModel {
+        &self.device
+    }
+
+    /// The sampling rate the bytes hold: the clock over the stored divider.
+    pub fn sampling_rate(&self) -> f64 {
+        SAMPLING_CLOCK_HZ / u16::from_le_bytes([self.bytes[0], self.bytes[1]]) as f64
+    }
+
+    /// Sets the sampling rate as the driver's writeShimmerAndSensorsSamplingRate sets it: the
+    /// rate corrected (`corrected_sampling_rate`), and every sensor's own rate re-derived from it.
+    pub fn set_sampling_rate(&mut self, rate: f64) {
         let rate = corrected_sampling_rate(rate);
-        let mut config = self.config.clone();
+        let old = self.bytes.clone();
+        let device = &self.device;
+        let config = &mut self.bytes;
         let [lsb, msb] = sampling_rate_divider(rate).to_le_bytes();
         config[0] = lsb;
         config[1] = msb;
-        let on = |(index, mask): (usize, u8)| self.config[index] & mask != 0;
-        match self.imu {
+        let on = |(index, mask): (usize, u8)| old[index] & mask != 0;
+        match device.imu {
             Imu::Shimmer3R => {
                 // LSM6DSV: one rate for the gyro and the low-noise accel.
-                let lp = self.config[SETUP_1] == 1;
+                let lp = old[SETUP_1] == 1;
                 config[SETUP_1] = match (on(GYRO) || on(LN_ACCEL), lp) {
                     (false, _) => 0,
                     (true, true) => 1,
                     (true, false) => lsm6dsv_rate(rate),
                 };
                 // LIS2DW12.
-                let lp = self.config[SETUP_0] & 0x02 != 0;
+                let lp = old[SETUP_0] & 0x02 != 0;
                 let code = match (on(WR_ACCEL), lp) {
                     (false, _) => 0,
                     (true, true) => 1,
                     (true, false) => lis2dw12_rate(rate),
                 };
-                set_bits(&mut config, SETUP_0, 0x0F, 4, code);
+                set_bits(config, SETUP_0, 0x0F, 4, code);
                 // LIS2MDL.
-                let lp = (self.config[SETUP_2] >> 2) & 0x07 == 0;
+                let lp = (old[SETUP_2] >> 2) & 0x07 == 0;
                 let code = if on(MAG) && !lp {
                     lis2mdl_rate(rate)
                 } else {
                     0
                 };
-                set_bits(&mut config, SETUP_2, 0x07, 2, code);
-                if self.has_high_g_accel() {
+                set_bits(config, SETUP_2, 0x07, 2, code);
+                if device.has_high_g_accel() {
                     let code = if on(ALT_ACCEL) { adxl371_rate(rate) } else { 0 };
-                    set_bits(&mut config, SETUP_4, 0x03, 6, code);
+                    set_bits(config, SETUP_4, 0x03, 6, code);
                 }
-                if self.has_alt_mag() {
-                    let lp = self.config[SETUP_5] & 0x3F == LIS3MDL_LOW_POWER;
+                if device.has_alt_mag() {
+                    let lp = old[SETUP_5] & 0x3F == LIS3MDL_LOW_POWER;
                     let code = match (on(ALT_MAG), lp) {
                         (false, _) => 0,
                         (true, true) => LIS3MDL_LOW_POWER,
                         (true, false) => lis3mdl_rate(rate),
                     };
-                    set_bits(&mut config, SETUP_5, 0x3F, 0, code);
+                    set_bits(config, SETUP_5, 0x3F, 0, code);
                 }
             }
             Imu::Shimmer3 | Imu::Shimmer3NewImu => {
-                let older = self.imu == Imu::Shimmer3;
+                let older = device.imu == Imu::Shimmer3;
                 // LSM303: the driver takes both parts out of low-power mode, and the accel into
                 // high-resolution mode, whenever it sets the rate.
                 let code = match (on(WR_ACCEL), older) {
@@ -141,24 +227,46 @@ impl DeviceModel {
                     (true, true) => lsm303dlhc_accel_rate(rate),
                     (true, false) => lsm303ah_accel_rate(rate),
                 };
-                set_bits(&mut config, SETUP_0, 0x0F, 4, code);
-                set_bits(&mut config, SETUP_0, 0x03, 0, 0x01);
+                set_bits(config, SETUP_0, 0x0F, 4, code);
+                set_bits(config, SETUP_0, 0x03, 0, 0x01);
                 let code = match (on(MAG), older) {
                     (false, _) => 0,
                     (true, true) => lsm303dlhc_mag_rate(rate),
                     (true, false) => lsm303ah_mag_rate(rate),
                 };
-                set_bits(&mut config, SETUP_2, 0x07, 2, code);
+                set_bits(config, SETUP_2, 0x07, 2, code);
                 config[SETUP_1] = if on(GYRO) { mpu9x50_rate(rate) } else { 0xFF };
-                if self.has_exg_board() {
+                if device.has_exg_board() {
                     let code = exg_rate(rate);
-                    set_bits(&mut config, EXG_CHIP_1_CONFIG1, 0x07, 0, code);
-                    set_bits(&mut config, EXG_CHIP_2_CONFIG1, 0x07, 0, code);
+                    set_bits(config, EXG_CHIP_1_CONFIG1, 0x07, 0, code);
+                    set_bits(config, EXG_CHIP_2_CONFIG1, 0x07, 0, code);
                 }
             }
-            Imu::Unknown => return None,
+            Imu::Unknown => {}
         }
-        Some(config)
+    }
+}
+
+/// A model of the device with this identity alone, as connecting sets it up before the
+/// configuration is read.
+fn device(hardware: u8, firmware_id: u16, firmware: (u16, u8, u8), board: [u8; 3]) -> DeviceModel {
+    let (major, minor, internal) = firmware;
+    let [major0, major1] = major.to_le_bytes();
+    let [id0, id1] = firmware_id.to_le_bytes();
+    let mut device = DeviceModel::new();
+    device.apply_hardware_version(hardware);
+    device.apply_firmware_version(&[id0, id1, major0, major1, minor, internal]);
+    device.apply_expansion_board(&board);
+    device
+}
+
+impl DeviceModel {
+    /// The configuration bytes with the sampling rate set (`Configuration::set_sampling_rate`).
+    /// None until the configuration has been read.
+    pub fn config_with_sampling_rate(&self, rate: f64) -> Option<Vec<u8>> {
+        let mut config = Configuration::of(self)?;
+        config.set_sampling_rate(rate);
+        Some(config.into_bytes())
     }
 }
 
