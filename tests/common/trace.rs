@@ -275,9 +275,19 @@ impl Traced {
     pub fn write_calibration_dump(&mut self, bytes: &[u8], t: u64) -> Output {
         let out = self.p.write_calibration_dump(bytes, time(t));
         let call = format!(
-            "{}\t{}",
+            "{}	{}",
             Self::call_line("writecalibdump", time(t)),
             hex(bytes)
+        );
+        self.record(call, out)
+    }
+
+    pub fn write_exg_registers(&mut self, registers: &[u8], t: u64) -> Output {
+        let out = self.p.write_exg_registers(registers, time(t));
+        let call = format!(
+            "{}	{}",
+            Self::call_line("writeexg", time(t)),
+            hex(registers)
         );
         self.record(call, out)
     }
