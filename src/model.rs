@@ -291,8 +291,9 @@ struct Decoding {
     battery: bool,
     adcs: Vec<(u8, &'static str, AdcUnit)>,
     exg: Vec<ExgDecode>,
-    /// The pressure sensor, and its channels' names: pressure, then temperature.
-    pressure: Option<(u8, &'static str, &'static str)>,
+    /// The pressure sensor, None where it cannot be calibrated, and its channels' names:
+    /// pressure, then temperature.
+    pressure: Option<(Option<u8>, &'static str, &'static str)>,
     gsr: bool,
     heart_rate: bool,
     ecg_ll_la: Option<ExgDifference>,
@@ -989,9 +990,13 @@ impl DeviceModel {
         self.firmware_version_code >= 8 && !drops_them_at_stop
     }
 
-    /// DAUGHTER_CARD_ID_RESPONSE: the expansion board, which decides a Shimmer3's sensors.
+    /// DAUGHTER_CARD_ID_RESPONSE: the expansion board, which decides a Shimmer3's sensors. A
+    /// different board may carry a different pressure sensor, so the one a reply or an SD header
+    /// named is forgotten (ShimmerObject.setExpansionBoardDetails), and either is applied after it.
     pub fn apply_expansion_board(&mut self, three: &[u8]) {
         self.expansion_board = [three[0], three[1], three[2]];
+        self.pressure_sensor_in_band = None;
+        self.pressure_sensor_sd_header = None;
         self.update_imu();
     }
 
@@ -1848,15 +1853,24 @@ impl DeviceModel {
         if has(PRESSURE) && has(TEMPERATURE) {
             d.pressure = match self.pressure_sensor() {
                 Some(PRESSURE_SENSOR_BMP280) => Some((
-                    PRESSURE_SENSOR_BMP280,
+                    Some(PRESSURE_SENSOR_BMP280),
                     "Pressure_BMP280",
                     "Temperature_BMP280",
                 )),
                 Some(PRESSURE_SENSOR_BMP390) => Some((
-                    PRESSURE_SENSOR_BMP390,
+                    Some(PRESSURE_SENSOR_BMP390),
                     "Pressure_BMP390",
                     "Temperature_BMP390",
                 )),
+                // The SD header names a sensor the parser cannot calibrate, or none fitted: the
+                // Java keeps the channels under the platform's default name, raw, with NaN
+                // calibrated (isPressureSensorCalibratable). A Shimmer3's default, the BMP180, is
+                // not decoded yet.
+                None if self.hardware_version == SHIMMER_3R
+                    && self.pressure_sensor_sd_header.is_some() =>
+                {
+                    Some((None, "Pressure_BMP390", "Temperature_BMP390"))
+                }
                 _ => None,
             };
         }
@@ -1913,11 +1927,12 @@ impl DeviceModel {
         }
         if let Some((sensor, _, _)) = d.pressure {
             let (up, ut) = (raw(PRESSURE), raw(TEMPERATURE));
-            let (pa, celsius) = if sensor == PRESSURE_SENSOR_BMP280 {
-                self.bmp280.compensate(up, ut)
-            } else {
-                self.bmp390
-                    .map_or((f64::NAN, f64::NAN), |b| b.compensate(up, ut))
+            let (pa, celsius) = match sensor {
+                Some(PRESSURE_SENSOR_BMP280) => self.bmp280.compensate(up, ut),
+                Some(_) => self
+                    .bmp390
+                    .map_or((f64::NAN, f64::NAN), |b| b.compensate(up, ut)),
+                None => (f64::NAN, f64::NAN),
             };
             v.extend([pa / 1000.0, up, celsius, ut]);
         }

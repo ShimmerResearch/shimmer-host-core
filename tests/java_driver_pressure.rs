@@ -88,10 +88,13 @@ fn read_pressure(
     (sd.model().pressure_sensor(), names)
 }
 
-fn pressure_channels(sensor: Option<u8>) -> Vec<&'static str> {
+/// The channels a file decodes for `sensor`. With none to calibrate, a Shimmer3R's keep the
+/// BMP390's names, uncalibrated; a Shimmer3's would be the BMP180's, which are not decoded.
+fn pressure_channels(hardware: u8, sensor: Option<u8>) -> Vec<&'static str> {
     match sensor {
         Some(PRESSURE_SENSOR_BMP280) => vec!["Pressure_BMP280", "Temperature_BMP280"],
         Some(PRESSURE_SENSOR_BMP390) => vec!["Pressure_BMP390", "Temperature_BMP390"],
+        None if hardware == SHIMMER_3R => vec!["Pressure_BMP390", "Temperature_BMP390"],
         _ => vec![],
     }
 }
@@ -130,7 +133,7 @@ fn an_inferred_id_names_its_sensor_and_an_id_of_the_other_platforms_sensor_names
         );
         let (sensor, names) = read_pressure(hardware, firmware, board, byte_224);
         assert_eq!(sensor, expected, "{}", case);
-        assert_eq!(names, pressure_channels(expected), "{}", case);
+        assert_eq!(names, pressure_channels(hardware, expected), "{}", case);
     }
 }
 
@@ -176,7 +179,7 @@ fn the_id_is_trusted_from_each_platforms_own_release_whatever_the_other_platform
         );
         let (sensor, names) = read_pressure(hardware, firmware, board, byte_224);
         assert_eq!(sensor, expected, "{}", case);
-        assert_eq!(names, pressure_channels(expected), "{}", case);
+        assert_eq!(names, pressure_channels(hardware, expected), "{}", case);
     }
 }
 
