@@ -7,6 +7,7 @@ use std::fs;
 use std::ops::Deref;
 use std::path::PathBuf;
 
+use shimmer_logandstream::calibration::Matrix;
 use shimmer_logandstream::model::{Channel, Format};
 use shimmer_logandstream::protocol::{Event, LogAndStreamProtocol, Output, State, Time};
 use shimmer_logandstream::sd_data_file::SdDataFile;
@@ -144,6 +145,9 @@ fn event_lines(events: &[Event], channels: &[Channel], lines: &mut Vec<String>) 
                 bits(&st.values()),
                 st.summary()
             )),
+            Event::RealTimeClock(ms) => {
+                lines.push(format!("event\tclock\t{}", bits(&[*ms as f64])))
+            }
         }
     }
 }
@@ -270,6 +274,64 @@ impl Traced {
             hex(bytes)
         );
         self.record(call, out)
+    }
+
+    pub fn write_calibration_dump(&mut self, bytes: &[u8], t: u64) -> Output {
+        let out = self.p.write_calibration_dump(bytes, time(t));
+        let call = format!(
+            "{}	{}",
+            Self::call_line("writecalibdump", time(t)),
+            hex(bytes)
+        );
+        self.record(call, out)
+    }
+
+    pub fn write_exg_registers(&mut self, registers: &[u8], t: u64) -> Output {
+        let out = self.p.write_exg_registers(registers, time(t));
+        let call = format!(
+            "{}	{}",
+            Self::call_line("writeexg", time(t)),
+            hex(registers)
+        );
+        self.record(call, out)
+    }
+
+    pub fn write_calibration(
+        &mut self,
+        sensor_id: u16,
+        range: u8,
+        offset: [f64; 3],
+        sensitivity: [f64; 3],
+        alignment: Matrix,
+        t: u64,
+    ) -> Output {
+        let out =
+            self.p
+                .write_calibration(sensor_id, range, offset, sensitivity, alignment, time(t));
+        let values: Vec<f64> = offset
+            .iter()
+            .chain(&sensitivity)
+            .chain(alignment.iter().flatten())
+            .copied()
+            .collect();
+        let call = format!(
+            "{}\t{}\t{}\t{}",
+            Self::call_line("writecalibration", time(t)),
+            sensor_id,
+            range,
+            bits(&values)
+        );
+        self.record(call, out)
+    }
+
+    pub fn read_real_time_clock(&mut self, t: u64) -> Output {
+        let out = self.p.read_real_time_clock(time(t));
+        self.record(Self::call_line("readclock", time(t)), out)
+    }
+
+    pub fn set_real_time_clock(&mut self, t: u64) -> Output {
+        let out = self.p.set_real_time_clock(time(t));
+        self.record(Self::call_line("setclock", time(t)), out)
     }
 
     pub fn read_battery(&mut self, t: u64) -> Output {

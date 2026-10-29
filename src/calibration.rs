@@ -3,6 +3,14 @@
 //! and CalibDetailsKinematic (defaults, the 21-byte record, rounding), UtilShimmer (BigDecimal
 //! HALF_UP rounding), and the gyro on-the-fly offset calibration with Apache Commons Math 2.2's
 //! mean and standard deviation.
+//!
+//! The write side too (DEV-1256): a calibration set as the driver sets one (setCurrentValues), the
+//! 21-byte record it generates from it (generateCalParamByteArray), the calibration dump it writes
+//! (ShimmerDevice.calibByteDumpGenerate, `CalibrationDump`), and a calibration set into the
+//! configuration bytes' calibration block (`Configuration::set_calibration`).
+
+use crate::configure::{self, Configuration};
+use crate::model::DeviceModel;
 
 pub type Matrix = [[f64; 3]; 3];
 
@@ -96,6 +104,30 @@ fn precision(scale: f64) -> usize {
     ((scale.log10() + 1.0) as i64 - 1) as usize
 }
 
+/// Java's Math.round, kept a double as generateCalParamByteArray keeps it: the nearest integer,
+/// halves up. Not a number stays one, and casts to 0 as Math.round's does.
+fn java_round(x: f64) -> f64 {
+    let floor = x.floor();
+    if x - floor >= 0.5 {
+        floor + 1.0
+    } else {
+        floor
+    }
+}
+
+/// UtilShimmer.convertMilliSecondsToShimmerRtcDataBytesLSB: milliseconds to the device clock's
+/// 32768 Hz ticks, `(long) (ms * 32.768)`, so truncated; 8 bytes, LSB first.
+pub fn rtc_ticks_from_ms(ms: i64) -> [u8; 8] {
+    ((ms as f64 * 32.768) as i64).to_le_bytes()
+}
+
+/// UtilShimmer.convertShimmerRtcDataBytesToMilliSecondsLSB: the device clock's 32768 Hz ticks (8
+/// bytes, LSB first) to milliseconds, `(long) (ticks / 32.768)`, so truncated. Ticks to
+/// milliseconds and back can lose up to 32 ticks, as in the Java.
+pub fn rtc_ms_from_ticks(ticks: [u8; 8]) -> i64 {
+    (i64::from_le_bytes(ticks) as f64 / 32.768) as i64
+}
+
 /// Calibration read sources, lowest priority first (CalibDetails.CALIB_READ_SOURCE).
 pub const UNKNOWN: u8 = 0;
 pub const SD_HEADER: u8 = 1;
@@ -115,6 +147,9 @@ pub struct KinematicCalibration {
     pub current_alignment: Option<Matrix>,
     current_matrix: Option<Matrix>,
     pub source: u8,
+    /// When it was calibrated, in milliseconds since the epoch, as a calibration dump dates it
+    /// (CalibDetails.mCalibTimeMs); 0 until a dump is read.
+    pub calib_time_ms: i64,
     sensitivity_scale: f64,
 }
 
@@ -147,19 +182,21 @@ impl KinematicCalibration {
             current_alignment: None,
             current_matrix: None,
             source: UNKNOWN,
+            calib_time_ms: 0,
             sensitivity_scale,
         }
+    }
+
+    /// A record holds no calibration: too short, or blank (all 0xFF or all zero).
+    fn is_blank(record: &[u8]) -> bool {
+        record.len() < 21 || record.iter().all(|&b| b == 0xFF) || record.iter().all(|&b| b == 0)
     }
 
     /// CalibDetailsKinematic.parseCalParamByteArray: a 21-byte record, offsets and sensitivities
     /// as big-endian i16, then the alignment matrix as nine i8 / 100. A record shorter than that,
     /// whose length a device's calibration dump states, holds no calibration and is skipped.
     pub fn parse(&mut self, record: &[u8], source: u8) {
-        if record.len() < 21
-            || source < self.source
-            || record.iter().all(|&b| b == 0xFF)
-            || record.iter().all(|&b| b == 0)
-        {
+        if source < self.source || Self::is_blank(record) {
             return;
         }
         self.source = source;
@@ -179,7 +216,13 @@ impl KinematicCalibration {
             row[i] /= self.sensitivity_scale;
         }
         let offset = [f[0], f[1], f[2]];
+        self.set_nudged(offset, sensitivity, alignment);
+    }
 
+    /// CalibDetailsKinematic.setCurrentValues with its values nudged: each clamped into what its
+    /// bytes in a record can hold and rounded to their precision (UtilShimmer.nudgeDoubleArray),
+    /// as a record read from the device is.
+    fn set_nudged(&mut self, offset: [f64; 3], sensitivity: Matrix, alignment: Matrix) {
         let bounds = |scale: f64| {
             let places = precision(scale);
             (
@@ -202,6 +245,74 @@ impl KinematicCalibration {
         self.current_matrix = Some(premultiplied(&alignment, &sensitivity));
     }
 
+    /// Sets the calibration as the Java driver's CalibDetailsKinematic.setCurrentValues does
+    /// (nudged): an offset and a sensitivity per axis, and the alignment matrix, each clamped into
+    /// what a record can hold and rounded to its precision (offsets to whole counts, a gyro's
+    /// sensitivity to hundredths, the alignment to hundredths). Refused if a value is not a
+    /// number, for which the Java throws. Where it came from (`source`) and when it was calibrated
+    /// (`calib_time_ms`) are left as they were, as in the Java.
+    pub fn set_current(
+        &mut self,
+        offset: [f64; 3],
+        sensitivity: [f64; 3],
+        alignment: Matrix,
+    ) -> Result<(), String> {
+        let mut values = offset
+            .iter()
+            .chain(&sensitivity)
+            .chain(alignment.iter().flatten());
+        if values.any(|v| v.is_nan()) {
+            return Err("a calibration value is not a number".into());
+        }
+        let [x, y, z] = sensitivity;
+        let sensitivity = [[x, 0.0, 0.0], [0.0, y, 0.0], [0.0, 0.0, z]];
+        self.set_nudged(offset, sensitivity, alignment);
+        Ok(())
+    }
+
+    /// CalibDetails.parseCalibDump: a calibration dump's record, with the time it was calibrated
+    /// (the record's 8 bytes of 32768 Hz ticks, LSB first). A record that holds no calibration
+    /// (blank, or too short) leaves the time too.
+    pub fn parse_dump_record(&mut self, time: [u8; 8], record: &[u8], source: u8) {
+        let time_ms = rtc_ms_from_ticks(time);
+        if (time_ms > self.calib_time_ms || source >= self.source) && !Self::is_blank(record) {
+            self.calib_time_ms = time_ms;
+            self.parse(record, source);
+        }
+    }
+
+    /// CalibDetailsKinematic.generateCalParamByteArray: the 21-byte record of the calibration in
+    /// force, the current one if all three of its parts are set and the defaults otherwise, as
+    /// `parse` reads it: offsets cast to whole counts (truncated toward zero, so an offset the
+    /// gyro's on-the-fly calibration set loses its fraction), sensitivities scaled and rounded
+    /// half up, each as big-endian i16; then the alignment in hundredths, rounded half up, as i8.
+    /// A value beyond what its bytes hold keeps its low bytes, as the Java's (int) cast does.
+    pub fn record(&self) -> [u8; 21] {
+        let (offset, sensitivity, alignment) = match (
+            self.current_offset,
+            self.current_sensitivity,
+            self.current_alignment,
+        ) {
+            (Some(o), Some(s), Some(a)) => (o, s, a),
+            _ => (
+                self.default_offset,
+                self.default_sensitivity,
+                self.default_alignment,
+            ),
+        };
+        let mut r = [0u8; 21];
+        for i in 0..3 {
+            let o = offset[i] as i32;
+            let s = java_round(sensitivity[i][i] * self.sensitivity_scale) as i32;
+            r[2 * i..2 * i + 2].copy_from_slice(&[(o >> 8) as u8, o as u8]);
+            r[6 + 2 * i..8 + 2 * i].copy_from_slice(&[(s >> 8) as u8, s as u8]);
+            for j in 0..3 {
+                r[12 + 3 * i + j] = java_round(alignment[i][j] * ALIGNMENT_SCALE) as i32 as u8;
+            }
+        }
+        r
+    }
+
     /// CalibArraysKinematic.updateOffsetVector: replaces the offset as is, not rounded.
     pub fn update_offset(&mut self, offset: [f64; 3]) {
         self.current_offset = Some(offset);
@@ -219,6 +330,135 @@ impl KinematicCalibration {
             }
         }
         r
+    }
+}
+
+fn no_calibration(sensor_id: u16, range: u8) -> String {
+    format!(
+        "the device has no calibration for sensor {} at range {}",
+        sensor_id, range
+    )
+}
+
+/// A device's calibrations under edit, for its calibration dump: every sensor and range it has a
+/// calibration for, as its model holds them (what the handshake read from its dump and its
+/// configuration bytes, over each sensor's defaults). Changes chain, and `bytes` is the dump to
+/// write (LogAndStreamProtocol::write_calibration_dump).
+///
+/// The Java driver regenerates the whole dump from its model when it writes one
+/// (ShimmerDevice.calibByteDumpGenerate), and so does this: a calibration never read goes in at
+/// its defaults, a record for a sensor the device does not carry is left out, and each record's
+/// time goes through the driver's milliseconds, which can move it back by up to 32 ticks.
+#[derive(Debug, Clone)]
+pub struct CalibrationDump {
+    /// ShimmerVerObject.generateVersionByteArrayNew: the hardware version, firmware identifier
+    /// and major version, 2 bytes each LSB first, then the minor and internal versions.
+    version: [u8; 8],
+    /// By sensor ID, then range, as the driver's TreeMaps order them.
+    calibrations: Vec<((u16, u8), KinematicCalibration)>,
+}
+
+impl CalibrationDump {
+    /// The calibrations of a device's model, a connected device's as its handshake read them.
+    pub fn of(model: &DeviceModel) -> Self {
+        let [h0, h1] = u16::from(model.hardware_version).to_le_bytes();
+        let [f0, f1] = model.firmware_identifier.to_le_bytes();
+        let (major, minor, internal) = model.firmware_version;
+        let [m0, m1] = major.to_le_bytes();
+        let mut calibrations = model.calibrations.clone();
+        calibrations.sort_by_key(|(key, _)| *key);
+        CalibrationDump {
+            version: [h0, h1, f0, f1, m0, m1, minor, internal],
+            calibrations,
+        }
+    }
+
+    /// Sets a sensor's calibration at one range, as `KinematicCalibration::set_current` sets it.
+    /// Refused for a sensor or range the device has no calibration for.
+    pub fn set(
+        &mut self,
+        sensor_id: u16,
+        range: u8,
+        offset: [f64; 3],
+        sensitivity: [f64; 3],
+        alignment: Matrix,
+    ) -> Result<(), String> {
+        let (_, calibration) = self
+            .calibrations
+            .iter_mut()
+            .find(|(key, _)| *key == (sensor_id, range))
+            .ok_or_else(|| no_calibration(sensor_id, range))?;
+        calibration.set_current(offset, sensitivity, alignment)
+    }
+
+    /// The dump, as calibByteDumpGenerate makes it: its length (2 bytes LSB first, not counting
+    /// themselves) and the version, then for each sensor and range its sensor ID (2 bytes LSB
+    /// first), range, record length and calibration time (8 bytes of 32768 Hz ticks, LSB first),
+    /// and its 21-byte record (CalibDetails.generateCalibDump).
+    pub fn bytes(&self) -> Vec<u8> {
+        let mut dump = vec![0, 0];
+        dump.extend(self.version);
+        for ((sensor_id, range), calibration) in &self.calibrations {
+            dump.extend(sensor_id.to_le_bytes());
+            dump.extend([*range, 21]);
+            dump.extend(rtc_ticks_from_ms(calibration.calib_time_ms));
+            dump.extend(calibration.record());
+        }
+        let length = (dump.len() - 2) as u16;
+        dump[..2].copy_from_slice(&length.to_le_bytes());
+        dump
+    }
+}
+
+impl Configuration {
+    /// Sets a sensor's calibration in the configuration bytes, as the Java driver writes it there:
+    /// each inertial sensor's calibration block holds the calibration of the range in use (each
+    /// sensor class's configBytesGenerate), so that range's is the only one the bytes can take;
+    /// the others are the calibration dump's alone (`CalibrationDump`). The calibration is set as
+    /// `KinematicCalibration::set_current` sets it, and the 21 bytes of its block are all that
+    /// change. Refused for a sensor or range the device has no calibration for, or a range not
+    /// in use.
+    ///
+    /// The firmware keeps the two in step: a configuration written from its start makes it
+    /// rebuild its calibration dump from the configuration, and a dump written makes it set the
+    /// configuration's blocks from the dump.
+    pub fn set_calibration(
+        &mut self,
+        sensor_id: u16,
+        range: u8,
+        offset: [f64; 3],
+        sensitivity: [f64; 3],
+        alignment: Matrix,
+    ) -> Result<(), String> {
+        let d = &self.device;
+        let mut model = configure::device(
+            d.hardware_version,
+            d.firmware_identifier,
+            d.firmware_version,
+            d.expansion_board,
+        );
+        model.apply_config_bytes(&self.bytes);
+        let mut calibration = model
+            .calibration(sensor_id, range)
+            .cloned()
+            .ok_or_else(|| no_calibration(sensor_id, range))?;
+        let blocks = model.calibration_blocks();
+        let Some(&(at, _, in_use)) = blocks.iter().find(|&&(_, id, _)| id == sensor_id) else {
+            return Err(format!(
+                "the configuration bytes hold no calibration for sensor {}",
+                sensor_id
+            ));
+        };
+        if in_use != range {
+            return Err(format!(
+                "the configuration bytes hold sensor {}'s calibration at range {}, the range in \
+                 use; range {}'s is held in the calibration dump only",
+                sensor_id, in_use, range
+            ));
+        }
+        calibration.set_current(offset, sensitivity, alignment)?;
+        self.bytes[at..at + 21].copy_from_slice(&calibration.record());
+        Ok(())
     }
 }
 

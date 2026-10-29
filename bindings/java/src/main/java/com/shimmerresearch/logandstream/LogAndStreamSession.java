@@ -114,6 +114,31 @@ public final class LogAndStreamSession implements AutoCloseable {
 		post(() -> apply(mProtocol.writeConfiguration(copy, mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
 	}
 
+	/** See {@link LogAndStreamProtocol#writeExgRegisters}. */
+	public void writeExgRegisters(byte[] registers) {
+		final byte[] copy = registers.clone();
+		post(() -> apply(mProtocol.writeExgRegisters(copy, mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
+	}
+
+	/** See {@link LogAndStreamProtocol#writeCalibration}; the arrays are checked here, and copied. */
+	public void writeCalibration(int sensorId, int range, double[] offset, double[] sensitivity, double[] alignment) {
+		LogAndStreamProtocol.checkCalibration(offset, sensitivity, alignment);
+		final double[] o = offset.clone();
+		final double[] s = sensitivity.clone();
+		final double[] a = alignment.clone();
+		post(() -> apply(mProtocol.writeCalibration(sensorId, range, o, s, a, mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
+	}
+
+	/** See {@link LogAndStreamProtocol#readRealTimeClock}. */
+	public void readRealTimeClock() {
+		post(() -> apply(mProtocol.readRealTimeClock(mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
+	}
+
+	/** See {@link LogAndStreamProtocol#setRealTimeClock}. */
+	public void setRealTimeClock() {
+		post(() -> apply(mProtocol.setRealTimeClock(mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
+	}
+
 	/** See {@link LogAndStreamProtocol#readBattery}. */
 	public void readBattery() {
 		post(() -> apply(mProtocol.readBattery(mMonotonicMs.getAsLong(), mWallMs.getAsLong())));

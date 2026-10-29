@@ -34,6 +34,23 @@ f.finish();   // a file this library does not read throws SdDataFileError
 f.close();
 ```
 
+A device's configuration, edited with `Configuration` as the Java driver changes it, then written:
+
+```ts
+const c = p.editConfiguration()!;  // once READY; or lib.configuration(bytes, p.deviceIdentity!)
+c.set("gsr_range", 1);             // c.settings: each key, label, options, read-only reason
+const notes = c.setSensorEnabled("gsr", true); // what else the rules changed: the expansion power
+out = p.writeConfiguration(c.bytes);           // then INITIALISED and one CONFIGURATION_RESULT
+c.close();
+```
+
+A change it refuses (no such setting or sensor, a read-only setting, a value it does not take)
+throws a `RangeError` with the core's reason, and changes nothing. The protocol also writes the
+ExG chips' registers (`writeExgRegisters`) and one sensor's calibration at one range
+(`writeCalibration`), each reported as a configuration write is, and reads the device's clock
+(`readRealTimeClock`: a REAL_TIME_CLOCK event, `realTimeClockMs`) or sets it to the wall clock
+(`setRealTimeClock`).
+
 ## A host over Web Bluetooth
 
 The package carries a host too, so that a page handles samples and states rather than bytes and
@@ -48,7 +65,9 @@ await session.start();                 // the handshake: READY
 await session.startStreaming();
 await session.stopStreaming();
 await session.setSamplingRate(102.4);  // and dataRateTest(ms), readBattery(), readStatus()
-await session.writeConfiguration(bytes); // bytes built from session.configuration and deviceIdentity
+await session.writeConfiguration(bytes); // e.g. session.editConfiguration()'s, once edited
+await session.writeExgRegisters(registers); // and writeCalibration(sensorId, range, offset, sensitivity, alignment)
+const clock = await session.readRealTimeClock(); // ms since 1970; setRealTimeClock() sets it to now
 await session.close();
 ```
 

@@ -9,6 +9,7 @@ use std::ffi::{CStr, CString};
 use std::fs;
 
 use common::{bits, hex, SD_TRACE_HEADER, TRACE_HEADER};
+use shimmer_logandstream::configure::Configuration;
 use shimmer_logandstream::ffi::*;
 
 fn unhex(text: &str) -> Vec<u8> {
@@ -114,6 +115,9 @@ fn drain(p: *mut ShimmerLogAndStream) -> Vec<String> {
                         text(shimmer_logandstream_event_text(p))
                     ));
                 }
+                SHIMMER_EVENT_REAL_TIME_CLOCK => {
+                    lines.push(format!("event\tclock\t{}", bits(&values(p))));
+                }
                 kind => {
                     let name = match kind {
                         SHIMMER_EVENT_ERROR => "error",
@@ -169,6 +173,34 @@ fn make_call(p: *mut ShimmerLogAndStream, call: &[&str]) -> i32 {
                     wall,
                 )
             }
+            "writeexg" => {
+                let data = unhex(call[4]);
+                shimmer_logandstream_write_exg_registers(
+                    p,
+                    data.as_ptr(),
+                    data.len() as u32,
+                    mono,
+                    wall,
+                )
+            }
+            "writecalibration" => {
+                let values: Vec<f64> = call[6]
+                    .split(' ')
+                    .map(|v| f64::from_bits(u64::from_str_radix(v, 16).unwrap()))
+                    .collect();
+                shimmer_logandstream_write_calibration(
+                    p,
+                    call[4].parse().unwrap(),
+                    call[5].parse().unwrap(),
+                    values[0..3].as_ptr(),
+                    values[3..6].as_ptr(),
+                    values[6..15].as_ptr(),
+                    mono,
+                    wall,
+                )
+            }
+            "readclock" => shimmer_logandstream_read_real_time_clock(p, mono, wall),
+            "setclock" => shimmer_logandstream_set_real_time_clock(p, mono, wall),
             "readbattery" => shimmer_logandstream_read_battery(p, mono, wall),
             "readstatus" => shimmer_logandstream_read_status(p, mono, wall),
             "linklost" => {
@@ -321,7 +353,7 @@ fn every_trace_replays_identically_through_the_c_abi() {
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_logandstream_abi_version(), 6);
+    assert_eq!(shimmer_logandstream_abi_version(), 7);
     assert_eq!(
         text(shimmer_logandstream_version()),
         env!("CARGO_PKG_VERSION")
@@ -447,5 +479,238 @@ fn null_pointers_are_refused_not_dereferenced() {
         );
         assert!(shimmer_logandstream_sd_data_file_event_values(f, std::ptr::null_mut()).is_null());
         shimmer_logandstream_sd_data_file_free(f);
+    }
+}
+
+/// A configuration edited through the C ABI comes out as the same edits make it in Rust: the
+/// settings and sensors listed, a range and a name set, a sensor turned off with what the rules
+/// changed, a refusal and why, and the bytes. A connected device's configuration is the bytes its
+/// handshake read.
+#[test]
+fn a_host_edits_a_configuration_as_the_core_does() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("conformance/traces");
+    let trace = fs::read_to_string(dir.join("config_bytes_unchanged.trace")).unwrap();
+    let p = shimmer_logandstream_new();
+    let key = |k: &str| CString::new(k).unwrap();
+    unsafe {
+        assert!(shimmer_logandstream_config_new_from_device(p).is_null());
+        for line in trace.lines().filter(|l| l.starts_with("call\t")) {
+            let call: Vec<&str> = line.split('\t').collect();
+            if call[1] == "writeconfig" {
+                break;
+            }
+            assert_eq!(make_call(p, &call), SHIMMER_OK);
+            drain(p);
+        }
+        let mut len = 0;
+        let held = shimmer_logandstream_configuration(p, &mut len);
+        let held = std::slice::from_raw_parts(held, len as usize).to_vec();
+        let from_device = shimmer_logandstream_config_new_from_device(p);
+        assert!(!from_device.is_null());
+        let bytes = shimmer_logandstream_config_bytes(from_device, &mut len);
+        assert_eq!(std::slice::from_raw_parts(bytes, len as usize), &held[..]);
+        shimmer_logandstream_config_free(from_device);
+
+        let c = shimmer_logandstream_config_new(10, 1, 1, 16, 48, 8, 1, held.as_ptr(), len);
+        assert!(!c.is_null());
+        let mut ours = Configuration::for_device(10, (1, 1, 16), [48, 8, 1], &held).unwrap();
+        let settings = ours.settings();
+        assert_eq!(
+            shimmer_logandstream_config_setting_count(c),
+            settings.len() as u32
+        );
+        for (i, s) in settings.iter().enumerate() {
+            let i = i as u32;
+            assert_eq!(text(shimmer_logandstream_config_setting_key(c, i)), s.key);
+            assert_eq!(
+                text(shimmer_logandstream_config_setting_label(c, i)),
+                s.label
+            );
+            assert_eq!(
+                shimmer_logandstream_config_setting_is_text(c, i),
+                i32::from(s.text)
+            );
+            let read_only = shimmer_logandstream_config_setting_read_only(c, i);
+            assert_eq!(
+                (!read_only.is_null()).then(|| text(read_only)),
+                s.read_only.map(String::from)
+            );
+            assert_eq!(
+                shimmer_logandstream_config_setting_option_count(c, i),
+                s.options.len() as u32
+            );
+            for (j, &(value, label)) in s.options.iter().enumerate() {
+                let j = j as u32;
+                assert_eq!(
+                    shimmer_logandstream_config_setting_option_value(c, i, j),
+                    value
+                );
+                let option = shimmer_logandstream_config_setting_option_label(c, i, j);
+                assert_eq!(text(option), label);
+            }
+        }
+        let n = settings.len() as u32;
+        assert!(shimmer_logandstream_config_setting_key(c, n).is_null());
+        assert_eq!(shimmer_logandstream_config_setting_is_text(c, n), -1);
+        let sensors = ours.sensors();
+        assert_eq!(
+            shimmer_logandstream_config_sensor_count(c),
+            sensors.len() as u32
+        );
+        for (i, s) in sensors.iter().enumerate() {
+            assert_eq!(
+                text(shimmer_logandstream_config_sensor_key(c, i as u32)),
+                *s
+            );
+        }
+
+        // A range, a name, a sensor off and the sampling rate, each as the core makes it.
+        let gyro_range = key("gyro_range");
+        assert_eq!(
+            shimmer_logandstream_config_set(c, gyro_range.as_ptr(), 2),
+            SHIMMER_OK
+        );
+        ours.set("gyro_range", 2).unwrap();
+        let mut value = -1;
+        assert_eq!(
+            shimmer_logandstream_config_get(c, gyro_range.as_ptr(), &mut value),
+            SHIMMER_OK
+        );
+        assert_eq!(value, 2);
+        let (device_name, name) = (key("device_name"), key("Bench_2F31"));
+        assert_eq!(
+            shimmer_logandstream_config_set_text(c, device_name.as_ptr(), name.as_ptr()),
+            SHIMMER_OK
+        );
+        ours.set_text("device_name", "Bench_2F31").unwrap();
+        let read = shimmer_logandstream_config_get_text(c, device_name.as_ptr());
+        assert_eq!(text(read), "Bench_2F31");
+        let gsr = key("gsr");
+        assert_eq!(
+            shimmer_logandstream_config_sensor_enabled(c, gsr.as_ptr()),
+            i32::from(ours.sensor_enabled("gsr").unwrap())
+        );
+        assert_eq!(
+            shimmer_logandstream_config_set_sensor_enabled(c, gsr.as_ptr(), 0),
+            SHIMMER_OK
+        );
+        let notes = ours.set_sensor_enabled("gsr", false).unwrap();
+        assert_eq!(
+            shimmer_logandstream_config_note_count(c),
+            notes.len() as u32
+        );
+        for (i, note) in notes.iter().enumerate() {
+            assert_eq!(&text(shimmer_logandstream_config_note(c, i as u32)), note);
+        }
+        assert_eq!(
+            shimmer_logandstream_config_sensor_enabled(c, gsr.as_ptr()),
+            0
+        );
+        assert_eq!(
+            shimmer_logandstream_config_set_sampling_rate(c, 102.4),
+            SHIMMER_OK
+        );
+        ours.set_sampling_rate(102.4);
+        assert_eq!(
+            shimmer_logandstream_config_sampling_rate(c),
+            ours.sampling_rate()
+        );
+        let bytes = shimmer_logandstream_config_bytes(c, &mut len);
+        assert_eq!(
+            std::slice::from_raw_parts(bytes, len as usize),
+            ours.bytes()
+        );
+        let problems = ours.problems();
+        assert_eq!(
+            shimmer_logandstream_config_problem_count(c),
+            problems.len() as u32
+        );
+        for (i, problem) in problems.iter().enumerate() {
+            assert_eq!(
+                &text(shimmer_logandstream_config_problem(c, i as u32)),
+                problem
+            );
+        }
+
+        // Refusals: why is in the message, and the bytes stay as they were.
+        let why = ours.set("gyro_range", 9).unwrap_err();
+        assert_eq!(
+            shimmer_logandstream_config_set(c, gyro_range.as_ptr(), 9),
+            SHIMMER_ERROR_REFUSED
+        );
+        assert_eq!(text(shimmer_logandstream_config_message(c)), why);
+        let unknown = key("no_such_setting");
+        assert_eq!(
+            shimmer_logandstream_config_get(c, unknown.as_ptr(), &mut value),
+            SHIMMER_ERROR_REFUSED
+        );
+        assert!(!text(shimmer_logandstream_config_message(c)).is_empty());
+        assert_eq!(
+            shimmer_logandstream_config_set_sensor_enabled(c, unknown.as_ptr(), 1),
+            SHIMMER_ERROR_REFUSED
+        );
+        assert_eq!(
+            shimmer_logandstream_config_sensor_enabled(c, unknown.as_ptr()),
+            -1
+        );
+        assert!(shimmer_logandstream_config_get_text(c, gyro_range.as_ptr()).is_null());
+        assert_eq!(
+            shimmer_logandstream_config_set(c, gyro_range.as_ptr(), 1),
+            SHIMMER_OK
+        );
+        assert_eq!(text(shimmer_logandstream_config_message(c)), "");
+        ours.set("gyro_range", 1).unwrap();
+        let bytes = shimmer_logandstream_config_bytes(c, &mut len);
+        assert_eq!(
+            std::slice::from_raw_parts(bytes, len as usize),
+            ours.bytes()
+        );
+
+        // Bytes the library does not edit, and null pointers.
+        let short = shimmer_logandstream_config_new(10, 1, 1, 16, 48, 8, 1, held.as_ptr(), 100);
+        assert!(short.is_null());
+        let shimmer2 = shimmer_logandstream_config_new(2, 1, 1, 16, 48, 8, 1, held.as_ptr(), len);
+        assert!(shimmer2.is_null());
+        let old = shimmer_logandstream_config_new(3, 1, 1, 2, 48, 4, 2, held.as_ptr(), len);
+        assert!(old.is_null(), "LogAndStream before v1.01.003");
+        let board = shimmer_logandstream_config_new(10, 1, 1, 16, 48, 8, 256, held.as_ptr(), len);
+        assert!(board.is_null());
+        assert_eq!(
+            shimmer_logandstream_config_set(c, std::ptr::null(), 1),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        let no_value = std::ptr::null_mut();
+        assert_eq!(
+            shimmer_logandstream_config_get(c, gyro_range.as_ptr(), no_value),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert!(shimmer_logandstream_config_bytes(c, std::ptr::null_mut()).is_null());
+        let null = std::ptr::null_mut();
+        assert_eq!(
+            shimmer_logandstream_config_set(null, gyro_range.as_ptr(), 1),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_logandstream_config_get(null, gyro_range.as_ptr(), &mut value),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_logandstream_config_set_text(null, device_name.as_ptr(), name.as_ptr()),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_logandstream_config_set_sensor_enabled(null, gsr.as_ptr(), 1),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_logandstream_config_set_sampling_rate(null, 51.2),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(shimmer_logandstream_config_setting_count(null), 0);
+        assert!(shimmer_logandstream_config_message(null).is_null());
+        assert!(shimmer_logandstream_config_new_from_device(std::ptr::null_mut()).is_null());
+        shimmer_logandstream_config_free(null);
+        shimmer_logandstream_config_free(c);
+        shimmer_logandstream_free(p);
     }
 }

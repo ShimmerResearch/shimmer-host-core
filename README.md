@@ -61,7 +61,7 @@ LSM303DLHC). Still only sized, so the packet layout is right but the values are 
 Shimmer3's BMP180, the BMP581, the bridge amplifier, and the Shimmer3R's high-g accel and second
 mag.
 
-**Configuration writes** (DEV-1256), so far the sampling rate (`set_sampling_rate`): set as the
+**Configuration writes** (DEV-1256). The sampling rate (`set_sampling_rate`) is set as the
 Java driver's `writeShimmerAndSensorsSamplingRate` sets it, the rate corrected to one the device's
 clock divides to and every sensor's own rate re-derived so that each enabled sensor keeps up
 (`src/configure.rs`). Where the driver regenerates the whole configuration when it writes, the core
@@ -73,8 +73,7 @@ configuration and the calibration dump are read back and the device asked for it
 as the handshake does. The state is CONFIGURING meanwhile, and a write ends with an INITIALISED (the
 channels may have changed) and one CONFIGURATION_RESULT. A device logging to its SD card refuses the
 write. Live on Windows: a Shimmer3R over BLE set to 51.2 Hz and 512 Hz, and a Shimmer3 over Classic
-likewise, each streamed at the new rate as its own timestamps measure it, then set back. Sensors and
-ranges come next.
+likewise, each streamed at the new rate as its own timestamps measure it, then set back.
 
 **Configuration bytes from the host** (C ABI 6): `write_configuration` writes the bytes a host
 built, as the Java driver's `writeConfigBytes` does, so that a host with its own device model
@@ -88,6 +87,34 @@ Bytes of another length fail the protocol, as a call in the wrong state does. Ch
 Java driver: for each of the 36 rates, the bytes its `configBytesGenerate` writes, written as they
 are, leave the recorded Shimmer3R holding exactly those bytes, at the rate the driver's divider
 gives.
+
+**Editing a configuration** (C ABI 7): a `Configuration` (`src/configure.rs`; a
+`ShimmerConfiguration` handle in the C ABI) is a device's configuration bytes under edit, a
+connected device's or bytes read some other way with the device's versions and board, changed as
+the Java driver changes them; the host then writes them with `write_configuration`.
+
+- **Settings by name** (`src/settings.rs`, `src/exg.rs`): every sensor's range, rate and mode, the
+  pressure resolution, GSR range and expansion power, the Bluetooth, SD logging and trial settings
+  and the device and trial names, and the ExG chips' gains, rate, reference, lead-off and
+  respiration settings, each with the Java driver's label and options for the device. A range
+  change writes the device's own calibration for the new range into its block, as the driver does:
+  the firmware copies the blocks into its calibration dump. SD sync's settings are not offered.
+- **Sensors on and off** (`src/sensor_rules.rs`) with the driver's rules
+  (`setSensorEnabledState`): the sensors a change conflicts with turned off, each sensor's defaults
+  (an ExG sensor's registers, the ECG, EMG, test-signal, respiration and other presets), the
+  expansion power, and the derived channels that need the sensor; with notes on what else changed,
+  and the problems the bytes as they stand have (conflicts, a sensor the board lacks, an IMU slower
+  than the sampling rate).
+- **Written by their own commands**: the ExG chips' registers (`write_exg_registers`, SET_EXG_REGS),
+  and one sensor's calibration at one range (`write_calibration`), the device's whole calibration
+  dump with it set (SET_CALIB_DUMP), read back with the configuration, which the firmware updates
+  from it. The device's clock is read (`read_real_time_clock`, a REAL_TIME_CLOCK event) and set.
+
+Checked against the Java driver to the last bit, every byte of the 384: 2,827 setting changes, 860
+sensors turned on and off and 1,070 sensor states on 32 configurations; every ExG setting at every
+value and each ExG sensor's preset at 16 sampling rates (2,171 cases); 132 calibrations and the dump
+the driver generates around them, on 9 devices (`tools/java-reference`, `tests/data/README.md`).
+Not yet run on a device.
 
 **SD data files** (`SdDataFile`): the files the firmware logs to its SD card, read as Consensys
 imports them (the Java `ShimmerSDLog`), from the same firmware: the header configures the device,
@@ -170,7 +197,7 @@ streaming, the framer knows a status frame's length too, so one pushed, or a lat
 framed between packets rather than dropped byte by byte, where a Shimmer3R's second status byte,
 usually 0x00, could pass for a packet's header.
 
-Bindings, each replaying all 83 traces identically (73 of the protocol, 10 of SD data files):
+Bindings, each replaying all 91 traces identically (81 of the protocol, 10 of SD data files):
 
 | Binding | Where it runs in CI |
 |---|---|

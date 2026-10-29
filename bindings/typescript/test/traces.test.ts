@@ -81,6 +81,9 @@ function eventLines(events: readonly Event[], channels: readonly Channel[]): str
       case EventType.STATUS:
         lines.push(`event\tstatus\t${allBits(e.values)}\t${e.message}`);
         break;
+      case EventType.REAL_TIME_CLOCK:
+        lines.push(`event\tclock\t${allBits(e.values)}`);
+        break;
       case EventType.ERROR:
         lines.push(`event\terror\t${e.message}`);
         break;
@@ -104,7 +107,10 @@ function traceLines(out: Output, p: LogAndStreamProtocol): string[] {
   return lines;
 }
 
-type Call = (p: LogAndStreamProtocol, mono: number, wall: number, arg: string) => Output;
+type Call = (p: LogAndStreamProtocol, mono: number, wall: number, arg: string, ...more: string[]) => Output;
+
+/** A double from the 16 hex digits of its IEEE bits, as the trace writes it. */
+const fromBits = (hexBits: string): number => new DataView(unhex(hexBits).buffer).getFloat64(0);
 
 const CALLS: Record<string, Call> = {
   connect: (p, m, w) => p.connect(m, w),
@@ -114,8 +120,16 @@ const CALLS: Record<string, Call> = {
   stop: (p, m, w) => p.stopStreaming(m, w),
   ratetest: (p, m, w, arg) => p.startDataRateTest(Number(arg), m, w),
   // The rate travels as its IEEE bits, big-endian.
-  samplingrate: (p, m, w, arg) => p.setSamplingRate(new DataView(unhex(arg).buffer).getFloat64(0), m, w),
+  samplingrate: (p, m, w, arg) => p.setSamplingRate(fromBits(arg), m, w),
   writeconfig: (p, m, w, arg) => p.writeConfiguration(unhex(arg), m, w),
+  writeexg: (p, m, w, arg) => p.writeExgRegisters(unhex(arg), m, w),
+  // The sensor ID, the range, then 15 values as their IEEE bits: offset, sensitivity, alignment.
+  writecalibration: (p, m, w, sensorId, range = "", values = "") => {
+    const v = values.split(" ").map(fromBits);
+    return p.writeCalibration(Number(sensorId), Number(range), v.slice(0, 3), v.slice(3, 6), v.slice(6, 15), m, w);
+  },
+  readclock: (p, m, w) => p.readRealTimeClock(m, w),
+  setclock: (p, m, w) => p.setRealTimeClock(m, w),
   readbattery: (p, m, w) => p.readBattery(m, w),
   readstatus: (p, m, w) => p.readStatus(m, w),
   linklost: (p, m, w, arg) => p.linkLost(arg, m, w),
@@ -131,12 +145,12 @@ function expectedAfter(lines: string[], i: number): [string[], number] {
 function replay(p: LogAndStreamProtocol, lines: string[]): void {
   assert.equal(lines[0], HEADER);
   for (let i = 1; i < lines.length; ) {
-    const [kind, op, mono, wall, arg = ""] = lines[i]!.split("\t");
+    const [kind, op, mono, wall, arg = "", ...more] = lines[i]!.split("\t");
     assert.equal(kind, "call", `line ${i + 1}`);
     const call = CALLS[op!];
     assert.ok(call, `line ${i + 1}: unknown call ${op}`);
     // Times fit a double exactly: they are milliseconds.
-    const out = call(p, Number(mono), Number(wall), arg);
+    const out = call(p, Number(mono), Number(wall), arg, ...more);
     const [expected, end] = expectedAfter(lines, i);
     assert.deepEqual(traceLines(out, p), expected, `the output of the call on line ${i + 1}`);
     i = end;

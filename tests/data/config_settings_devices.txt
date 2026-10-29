@@ -1,0 +1,25 @@
+# More configurations for the settings and sensor references
+# (tools/java-reference/ConfigSettingsReference.java), each a configuration from
+# config_write_devices.txt on another expansion board, with sensors the Java driver turns on first
+# (Java sensor IDs, "-" for none), and optionally bytes of its own (index=hex, comma-separated).
+# Boards: SR48 GSR+, SR47 ExG, SR49 bridge amplifier, SR38 Proto3 Deluxe, SR36 Proto3 Mini; a
+# Shimmer3R SR48-8-2 carries a BMP581. Each is normalised before the change (see the exporter).
+# name from board_id board_rev board_special sensors_on [bytes]
+shimmer3_gsr_on shimmer3_3e36 48 4 2 19
+shimmer3_ppg_on shimmer3_3e36 48 4 2 105
+shimmer3_bridge shimmer3_3e36 49 4 0 -
+shimmer3_bridge_on shimmer3_3e36 49 4 0 15
+shimmer3_deluxe shimmer3_3e36 38 4 0 -
+shimmer3_mini shimmer3_3e36 36 4 0 -
+shimmer3_exg_ecg shimmer3_exg 47 4 0 100
+shimmer3_exg_emg shimmer3_exg 47 4 0 101
+shimmer3_exg_custom16 shimmer3_exg 47 4 0 - 5=18
+shimmer3r_exg shimmer3r_2f31 47 8 1 -
+shimmer3r_exg_ecg shimmer3r_2f31 47 8 1 100
+shimmer3r_bridge shimmer3r_2f31 49 4 0 -
+shimmer3r_bridge_on shimmer3r_2f31 49 4 0 15
+shimmer3r_deluxe shimmer3r_2f31 38 4 0 -
+shimmer3r_gsr_on shimmer3r_2f31 48 8 1 19
+shimmer3r_ppg_on shimmer3r_2f31 48 8 1 105
+shimmer3r_bmp581 shimmer3r_2f31 48 8 2 -
+shimmer3r_orientation shimmer3r_2f31 48 8 1 - 33=42

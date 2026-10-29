@@ -1,0 +1,634 @@
+//! Calibration dump writes and the device's clock, on the wire: SET_CALIB_DUMP's chunks, their
+//! pauses and the read-back, a refusal, a link lost part-way, the calls refused outside READY,
+//! and GET_RWC's reply however it is split.
+//!
+//! The device is scripted after the recorded units, with checksums on (one byte) as their
+//! handshakes leave them: SET_CALIB_DUMP stores the chunk in its calibration memory (or, while it
+//! logs to its SD card, is refused), GET_CALIB_DUMP and GET_INFOMEM answer from what it holds, the
+//! inquiry from its configuration and its recorded channels, GET_RWC from its clock, and anything
+//! else as recorded. The reference is the Java driver: ShimmerBluetooth.writeCalibrationDump
+//! (writeMem in chunks of 128 bytes from address 0, then readCalibrationDump), the pauses after
+//! each chunk's ACK, readRealTimeClock and RWC_RESPONSE, and writeRealTimeClock.
+
+mod common;
+
+use common::*;
+use shimmer_logandstream::calibration::CalibrationDump;
+use shimmer_logandstream::crc::crc;
+use shimmer_logandstream::model::{
+    SENSOR_LIS2DW12_ACCEL_WR, SENSOR_LSM6DSV_ACCEL_LN, SENSOR_LSM6DSV_GYRO,
+};
+use shimmer_logandstream::protocol::{
+    rtc_bytes, Event, Output, State, CONFIG_CHUNK_PAUSE_MS, CONFIG_LAST_CHUNK_PAUSE_MS,
+    GET_CALIB_DUMP_COMMAND, GET_INFOMEM_COMMAND, GET_RWC_COMMAND, INQUIRY_COMMAND,
+    MAX_CALIB_DUMP_WRITE, RWC_RESPONSE, SET_CALIB_DUMP_COMMAND, SET_RWC_COMMAND,
+    START_STREAMING_COMMAND,
+};
+
+const START_MS: u64 = 1790960000000;
+const SHIMMER3R: u8 = 10;
+/// The command that would apply a dump written; the Java driver never sends it, the firmware
+/// applying a dump once it has all of it.
+const UPD_CALIB_DUMP_COMMAND: u8 = 0x9B;
+
+fn framed(mut frame: Vec<u8>) -> Vec<u8> {
+    frame.push(crc(&frame)[0]);
+    frame
+}
+
+/// A recorded unit after its handshake, answering what a calibration write or a clock read sends.
+struct Device {
+    hardware: u8,
+    config: Vec<u8>,
+    /// Its calibration memory, the dump at its start.
+    calibration: Vec<u8>,
+    recorded: SessionResponder,
+    /// The inquiry reply's tail: channel count, buffer size, the channels.
+    channels: Vec<u8>,
+    /// Its clock, in 32768 Hz ticks.
+    clock: u64,
+    logging: bool,
+}
+
+impl Device {
+    /// The unit of `session`, holding the configuration the protocol read and its calibrations.
+    fn after(p: &Traced, session: &str) -> Self {
+        let entries = load_session(session);
+        let inquiry: Vec<u8> = entries
+            .iter()
+            .skip_while(|e| !(e.tx && e.data == [INQUIRY_COMMAND]))
+            .skip(1)
+            .take_while(|e| !e.tx)
+            .flat_map(|e| e.data.clone())
+            .collect();
+        let hardware = p.model().hardware_version;
+        // ACK, opcode, the divider, then 7 configuration bytes on a Shimmer3R and 4 on a Shimmer3.
+        let settings = if hardware == SHIMMER3R { 11 } else { 8 };
+        let mut calibration = CalibrationDump::of(p.model()).bytes();
+        calibration.resize(4096, 0);
+        Device {
+            hardware,
+            config: p.model().config.clone(),
+            calibration,
+            recorded: SessionResponder::new(entries),
+            channels: inquiry[settings..inquiry.len() - 1].to_vec(),
+            clock: 0x0102030405060708,
+            logging: false,
+        }
+    }
+
+    fn answer(&mut self, w: &[u8]) -> Vec<u8> {
+        let length = || w[1] as usize;
+        let at = || w[2] as usize | (w[3] as usize) << 8;
+        match w[0] {
+            SET_CALIB_DUMP_COMMAND if self.logging => framed(vec![0xFE]),
+            SET_CALIB_DUMP_COMMAND => {
+                self.calibration[at()..at() + length()].copy_from_slice(&w[4..4 + length()]);
+                framed(vec![0xFF])
+            }
+            GET_CALIB_DUMP_COMMAND => {
+                let mut f = vec![0xFF, 0x99, w[1], w[2], w[3]];
+                f.extend_from_slice(&self.calibration[at()..at() + length()]);
+                framed(f)
+            }
+            GET_INFOMEM_COMMAND => {
+                let mut f = vec![0xFF, 0x8D, length() as u8];
+                f.extend_from_slice(&self.config[at()..at() + length()]);
+                framed(f)
+            }
+            INQUIRY_COMMAND => {
+                let c = &self.config;
+                let mut f = vec![0xFF, 0x02, c[0], c[1]];
+                f.extend_from_slice(&c[6..10]);
+                if self.hardware == SHIMMER3R {
+                    f.extend_from_slice(&c[130..133]);
+                }
+                f.extend_from_slice(&self.channels);
+                framed(f)
+            }
+            GET_RWC_COMMAND => {
+                let mut f = vec![0xFF, RWC_RESPONSE];
+                f.extend(self.clock.to_le_bytes());
+                framed(f)
+            }
+            SET_RWC_COMMAND => {
+                self.clock = u64::from_le_bytes(w[1..9].try_into().unwrap());
+                framed(vec![0xFF])
+            }
+            START_STREAMING_COMMAND => framed(vec![0xFF]),
+            _ => match self.recorded.answer(w) {
+                Some((_, entries)) => entries.into_iter().flat_map(|e| e.data).collect(),
+                None => panic!("nothing recorded for {}", hex(w)),
+            },
+        }
+    }
+}
+
+/// Every write, when it went, and the events of every call.
+struct Run {
+    writes: Vec<(u64, Vec<u8>)>,
+    events: Vec<Event>,
+}
+
+impl Run {
+    fn of(&self, opcode: u8) -> Vec<&Vec<u8>> {
+        self.writes
+            .iter()
+            .filter(|(_, w)| w[0] == opcode)
+            .map(|(_, w)| w)
+            .collect()
+    }
+}
+
+/// Runs the protocol against the device from `out` until it is READY again: each write answered
+/// 20 ms after it, each deadline ticked.
+fn run(p: &mut Traced, device: &mut Device, out: Output, start: u64) -> Run {
+    let mut all = Run {
+        writes: out.writes.iter().map(|w| (start, w.clone())).collect(),
+        events: out.events,
+    };
+    let mut pending: Vec<(u64, Vec<u8>)> =
+        out.writes.into_iter().map(|w| (start + 20, w)).collect();
+    let mut t = start;
+    while p.state() != State::Ready || !pending.is_empty() {
+        assert!(t < start + 10_000, "the write did not finish");
+        let deadline = p.next_deadline();
+        let out = match pending.first() {
+            Some(&(when, _)) if deadline.is_none_or(|d| when <= d) => {
+                let (when, w) = pending.remove(0);
+                t = when;
+                let reply = device.answer(&w);
+                p.receive(&reply, t)
+            }
+            _ => {
+                t = deadline.expect("a deadline while not READY");
+                p.tick(t)
+            }
+        };
+        pending.extend(out.writes.iter().map(|w| (t + 20, w.clone())));
+        all.writes.extend(out.writes.into_iter().map(|w| (t, w)));
+        all.events.extend(out.events);
+    }
+    all
+}
+
+fn result(events: &[Event]) -> (bool, String) {
+    let results: Vec<_> = events
+        .iter()
+        .filter_map(|e| match e {
+            Event::ConfigurationResult {
+                complete, message, ..
+            } => Some((*complete, message.clone())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(results.len(), 1, "exactly one result: {:?}", events);
+    results[0].clone()
+}
+
+fn errors(events: &[Event]) -> Vec<&str> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            Event::Error(m) => Some(m.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The recorded unit, READY: the protocol, the time, and the device.
+fn ready(session: &str) -> (Traced, u64, Device) {
+    let mut p = Traced::untraced();
+    let t = handshake(&mut p, session, START_MS);
+    let device = Device::after(&p, session);
+    (p, t, device)
+}
+
+/// `[length][offset LSB][offset MSB]` of each chunk.
+fn headers(chunks: &[&Vec<u8>]) -> Vec<(usize, usize)> {
+    chunks
+        .iter()
+        .map(|c| (c[1] as usize, c[2] as usize | (c[3] as usize) << 8))
+        .collect()
+}
+
+/// A dump of `n` records for the sensors the Shimmer3R has, as long as the Java driver's records
+/// make it: 10 + 33 n bytes.
+fn dump_of(n: usize) -> Vec<u8> {
+    let mut d = vec![0, 0, 10, 0, 3, 0, 1, 0, 1, 16];
+    for i in 0..n {
+        d.extend((SENSOR_LIS2DW12_ACCEL_WR).to_le_bytes());
+        d.extend([(i % 4) as u8, 21]);
+        d.extend(((START_MS * 32768 / 1000) + i as u64).to_le_bytes());
+        d.extend([0x40 + i as u8; 21]);
+    }
+    let length = (d.len() - 2) as u16;
+    d[..2].copy_from_slice(&length.to_le_bytes());
+    d
+}
+
+// --- A dump written -----------------------------------------------------------------------------
+
+#[test]
+fn a_calibration_dump_is_written_from_address_0_in_chunks_of_128_then_read_back_and_taken_in() {
+    // The low-noise accel's calibration at ±2 g changed, the dump regenerated, and written: four
+    // chunks, each acknowledged, with the driver's pauses after each ACK; then the configuration,
+    // the dump and the channels are read back. No apply command is sent: the firmware applies a
+    // dump once it has received as many bytes as its first two say.
+    let (mut p, t0, mut device) = ready(SHIMMER3R_SESSION);
+    let mut dump = CalibrationDump::of(p.model());
+    let alignment = [[-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0]];
+    dump.set(
+        SENSOR_LSM6DSV_ACCEL_LN,
+        0,
+        [12.0, -34.0, 56.0],
+        [1700.0, 1650.0, 1690.0],
+        alignment,
+    )
+    .unwrap();
+    let bytes = dump.bytes();
+    assert_eq!(bytes.len(), 10 + 15 * 33);
+
+    let out = p.write_calibration_dump(&bytes, t0 + 10);
+    assert_eq!(out.events, vec![Event::StateChanged(State::Configuring)]);
+    let all = run(&mut p, &mut device, out, t0 + 10);
+
+    let chunks = all.of(SET_CALIB_DUMP_COMMAND);
+    assert_eq!(
+        headers(&chunks),
+        vec![(128, 0), (128, 128), (128, 256), (121, 384)]
+    );
+    assert_eq!(chunks[0][..4], [SET_CALIB_DUMP_COMMAND, 128, 0, 0]);
+    let written: Vec<u8> = chunks.iter().flat_map(|c| c[4..].to_vec()).collect();
+    assert_eq!(written, bytes);
+    assert_eq!(device.calibration[..bytes.len()], bytes[..]);
+    // Each chunk 20 ms after the last one's write, which is its ACK, then its pause.
+    let sent: Vec<u64> = all
+        .writes
+        .iter()
+        .filter(|(_, w)| w[0] == SET_CALIB_DUMP_COMMAND)
+        .map(|(t, _)| *t)
+        .collect();
+    for pair in sent.windows(2) {
+        assert_eq!(pair[1] - pair[0], 20 + CONFIG_CHUNK_PAUSE_MS);
+    }
+    let last = all
+        .writes
+        .iter()
+        .position(|(_, w)| w[0] == SET_CALIB_DUMP_COMMAND && w[2..4] == [128, 1])
+        .unwrap();
+    let (when, next) = &all.writes[last + 1];
+    assert_eq!(next[..], [GET_INFOMEM_COMMAND, 0x80, 0x00, 0x00]);
+    assert_eq!(when - all.writes[last].0, 20 + CONFIG_LAST_CHUNK_PAUSE_MS);
+    assert!(all.of(UPD_CALIB_DUMP_COMMAND).is_empty());
+    assert_eq!(all.of(GET_CALIB_DUMP_COMMAND).len(), 4);
+    assert_eq!(all.of(INQUIRY_COMMAND).len(), 1);
+
+    let (complete, message) = result(&all.events);
+    assert!(complete);
+    assert_eq!(
+        message,
+        "calibration dump: 4 chunk(s) written and read back"
+    );
+    assert!(errors(&all.events).is_empty(), "{:?}", all.events);
+    assert_eq!(p.state(), State::Ready);
+    // The dump read back is taken in: the new calibration is the one in force, and the dump
+    // regenerated from the device is the one written.
+    let accel = p.model().calibration(SENSOR_LSM6DSV_ACCEL_LN, 0).unwrap();
+    assert_eq!(accel.current_offset, Some([12.0, -34.0, 56.0]));
+    assert_eq!(CalibrationDump::of(p.model()).bytes(), bytes);
+}
+
+#[test]
+fn a_dump_goes_in_chunks_of_128_bytes_whatever_its_length() {
+    // As the Java driver's writeMem cuts it, over Bluetooth Classic and BLE alike.
+    for (n, expected) in [
+        (2, vec![(76, 0)]),
+        (4, vec![(128, 0), (14, 128)]),
+        (8, vec![(128, 0), (128, 128), (18, 256)]),
+    ] {
+        let (mut p, t0, mut device) = ready(SHIMMER3R_SESSION);
+        let dump = dump_of(n);
+        let out = p.write_calibration_dump(&dump, t0 + 10);
+        let all = run(&mut p, &mut device, out, t0 + 10);
+        assert_eq!(headers(&all.of(SET_CALIB_DUMP_COMMAND)), expected, "{}", n);
+        assert!(all.of(UPD_CALIB_DUMP_COMMAND).is_empty());
+        assert_eq!(device.calibration[..dump.len()], dump[..]);
+        let (complete, message) = result(&all.events);
+        assert!(complete, "{}", message);
+    }
+}
+
+#[test]
+fn a_dump_refused_while_the_device_logs_sends_no_more_chunks_and_is_read_back() {
+    let (mut p, t0, mut device) = ready(SHIMMER3R_SESSION);
+    let held = device.calibration.clone();
+    device.logging = true;
+    let out = p.write_calibration_dump(&dump_of(8), t0 + 10);
+    let all = run(&mut p, &mut device, out, t0 + 10);
+    assert_eq!(all.of(SET_CALIB_DUMP_COMMAND).len(), 1);
+    assert_eq!(all.writes[1].1[..], [GET_INFOMEM_COMMAND, 0x80, 0x00, 0x00]);
+    let (complete, message) = result(&all.events);
+    assert!(!complete);
+    assert!(
+        message.starts_with("calibration dump: refused (NACK)"),
+        "{}",
+        message
+    );
+    assert!(errors(&all.events).is_empty());
+    assert_eq!(p.state(), State::Ready);
+    assert_eq!(device.calibration, held);
+}
+
+// --- Refused by the library ---------------------------------------------------------------------
+
+#[test]
+fn a_dump_write_before_the_handshake_or_while_streaming_fails_and_sends_nothing() {
+    let mut p = Traced::untraced();
+    let out = p.write_calibration_dump(&dump_of(2), START_MS);
+    assert!(out.writes.is_empty());
+    assert_eq!(
+        errors(&out.events),
+        ["write_calibration_dump() called in state Disconnected"]
+    );
+
+    let (mut p, t0, mut device) = ready(SHIMMER3R_SESSION);
+    let out = p.start_streaming(t0 + 10);
+    let ack = device.answer(&out.writes[0]);
+    p.receive(&ack, t0 + 30);
+    assert_eq!(p.state(), State::Streaming);
+    let out = p.write_calibration_dump(&dump_of(2), t0 + 40);
+    assert!(out.writes.is_empty());
+    assert_eq!(
+        errors(&out.events),
+        ["write_calibration_dump() called in state Streaming"]
+    );
+    assert!(device.calibration[..76] != dump_of(2)[..]);
+}
+
+/// The Java driver writes up to 4097 bytes, the dump's addresses 0-4096, and anything from one
+/// byte: a dump longer fails, as a call in the wrong state does, and an empty one writes nothing.
+#[test]
+fn a_dump_longer_than_the_java_driver_writes_fails_and_an_empty_one_writes_nothing() {
+    let (mut p, t0, _) = ready(SHIMMER3R_SESSION);
+    let out = p.write_calibration_dump(&[0; MAX_CALIB_DUMP_WRITE + 1], t0 + 10);
+    assert!(out.writes.is_empty());
+    assert_eq!(
+        errors(&out.events),
+        ["write_calibration_dump() given 4098 bytes; a calibration dump is at most 4097"]
+    );
+    assert_eq!(p.state(), State::Failed);
+
+    let (mut p, t0, _) = ready(SHIMMER3R_SESSION);
+    let out = p.write_calibration_dump(&[0; MAX_CALIB_DUMP_WRITE], t0 + 10);
+    assert_eq!(out.writes.len(), 1);
+    assert_eq!(out.writes[0][..4], [SET_CALIB_DUMP_COMMAND, 128, 0, 0]);
+
+    let (mut p, t0, _) = ready(SHIMMER3R_SESSION);
+    let out = p.write_calibration_dump(&[0x02, 0x00], t0 + 10);
+    assert_eq!(
+        out.writes,
+        vec![vec![SET_CALIB_DUMP_COMMAND, 2, 0, 0, 0x02, 0x00]]
+    );
+
+    let (mut p, t0, _) = ready(SHIMMER3R_SESSION);
+    let out = p.write_calibration_dump(&[], t0 + 10);
+    assert!(out.writes.is_empty());
+    assert_eq!(
+        result(&out.events),
+        (true, "calibration dump: empty; nothing written".to_string())
+    );
+    assert_eq!(p.state(), State::Ready);
+}
+
+// --- A link lost part-way -----------------------------------------------------------------------
+
+#[test]
+fn a_dump_write_split_by_a_lost_link_ends_unfinished_and_nothing_of_it_reaches_the_next_link() {
+    // Three chunks to write, the link lost in the pause after the second's ACK: the third never
+    // goes, nor the read-back, then or later. The next link's protocol starts afresh.
+    let (mut p, t0, mut device) = ready(SHIMMER3R_SESSION);
+    let held = device.calibration.clone();
+    let out = p.write_calibration_dump(&dump_of(8), t0 + 10);
+    let out = p.receive(&device.answer(&out.writes[0]), t0 + 30);
+    assert!(out.writes.is_empty(), "the pause");
+    let out = p.tick(t0 + 30 + CONFIG_CHUNK_PAUSE_MS);
+    assert_eq!(out.writes[0][..4], [SET_CALIB_DUMP_COMMAND, 128, 128, 0]);
+    let acked_at = t0 + 30 + CONFIG_CHUNK_PAUSE_MS + 20;
+    let out = p.receive(&device.answer(&out.writes[0]), acked_at);
+    assert!(out.writes.is_empty());
+
+    let lost = p.link_lost("dropped", acked_at + 10);
+    assert_eq!(
+        result(&lost.events),
+        (
+            false,
+            "calibration dump: not finished; the link was lost".to_string()
+        )
+    );
+    assert!(lost.writes.is_empty());
+    assert_eq!(p.next_deadline(), None);
+    assert!(p.tick(acked_at + CONFIG_CHUNK_PAUSE_MS).is_empty());
+    assert!(p.tick(acked_at + 10_000).is_empty());
+    assert_eq!(device.calibration[256..274], held[256..274], "never sent");
+    assert_eq!(p.state(), State::Disconnected);
+
+    let mut next = Traced::untraced();
+    let t1 = acked_at + 20_000;
+    assert!(next.connect(t1).writes.is_empty());
+    let out = next.tick(t1 + 300);
+    assert_eq!(
+        out.writes,
+        vec![vec![0x3F]],
+        "the handshake's first command"
+    );
+}
+
+// --- The device's clock -------------------------------------------------------------------------
+
+/// GET_RWC's reply, `[ACK][0x90][8 bytes of ticks][checksum]`, taken whole, a byte per read, or
+/// its ACK first, as each recorded unit sends it: one REAL_TIME_CLOCK event, once it is whole. The milliseconds are the Java driver's, as
+/// tests/data/java_calibration_writes.txt has them (RWC lines), and for 2026-10-02 12:00 UTC.
+#[test]
+fn the_device_s_clock_is_read_from_its_reply_however_the_reply_is_split() {
+    let clocks = [
+        (0x0102030405060708_u64, 2216304314892054_i64),
+        (
+            u64::from_le_bytes([0, 0, 0xC0, 0xF0, 0x5F, 0x35, 0, 0]),
+            1790960000000,
+        ),
+        (1790942400000 * 32768 / 1000, 1790942400000),
+    ];
+    for session in [SHIMMER3R_SESSION, SHIMMER3_SESSION] {
+        for (ticks, ms) in clocks {
+            for split in ["whole", "a byte per read", "ACK first"] {
+                let what = format!("{} {} {}", session, ticks, split);
+                let (mut p, t0, mut device) = ready(session);
+                device.clock = ticks;
+                let out = p.read_real_time_clock(t0 + 10);
+                assert_eq!(out.writes, vec![vec![GET_RWC_COMMAND]], "{}", what);
+                assert_eq!(p.real_time_clock(), None);
+                let reply = device.answer(&out.writes[0]);
+                assert_eq!(reply.len(), 11);
+                let reads: Vec<Vec<u8>> = match split {
+                    "whole" => vec![reply],
+                    "a byte per read" => reply.iter().map(|&b| vec![b]).collect(),
+                    _ => vec![reply[..1].to_vec(), reply[1..].to_vec()],
+                };
+                let mut events = Vec::new();
+                for (i, read) in reads.iter().enumerate() {
+                    assert_eq!(p.real_time_clock(), None, "{}: before read {}", what, i);
+                    events.extend(p.receive(read, t0 + 30 + i as u64).events);
+                }
+                assert_eq!(p.real_time_clock(), Some(ms), "{}", what);
+                assert_eq!(events, vec![Event::RealTimeClock(ms)], "{}", what);
+                assert_eq!(p.state(), State::Ready);
+            }
+        }
+    }
+}
+
+/// Bytes after the ACK that do not start with the reply's opcode are not read as the clock: the
+/// protocol reports them where the reply was awaited, as for any command, and never takes them.
+#[test]
+fn bytes_after_the_clock_s_ack_that_are_not_its_reply_are_not_taken_for_the_clock() {
+    let (mut p, t0, mut device) = ready(SHIMMER3R_SESSION);
+    let out = p.read_real_time_clock(t0 + 10);
+    let junk = [0xFF, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88];
+    let out_junk = p.receive(&junk, t0 + 30);
+    assert_eq!(
+        errors(&out_junk.events),
+        ["expected response 0x90 to GET_RWC, got 0x11"]
+    );
+    let reply = device.answer(&out.writes[0]);
+    p.receive(&reply[1..], t0 + 40);
+    assert_eq!(p.real_time_clock(), None);
+}
+
+/// SET_RWC carries the wall clock when it is sent, not when it was asked for: here behind a clock
+/// read still on its way.
+#[test]
+fn the_device_s_clock_is_set_to_the_wall_clock_when_the_command_is_sent() {
+    let (mut p, t0, mut device) = ready(SHIMMER3R_SESSION);
+    let out = p.set_real_time_clock(t0 + 10);
+    assert_eq!(
+        out.writes,
+        vec![[&[SET_RWC_COMMAND][..], &rtc_bytes(t0 + 10)].concat()]
+    );
+    let out = p.receive(&device.answer(&out.writes[0]), t0 + 30);
+    assert!(out.is_empty(), "{:?}", out);
+    assert_eq!(device.clock, u64::from_le_bytes(rtc_bytes(t0 + 10)));
+
+    let read = p.read_real_time_clock(t0 + 100);
+    assert!(
+        p.set_real_time_clock(t0 + 110).writes.is_empty(),
+        "behind the read"
+    );
+    let out = p.receive(&device.answer(&read.writes[0]), t0 + 120);
+    assert_eq!(
+        out.writes,
+        vec![[&[SET_RWC_COMMAND][..], &rtc_bytes(t0 + 120)].concat()]
+    );
+    assert!(p.real_time_clock().is_some());
+}
+
+#[test]
+fn the_clock_calls_outside_ready_fail_and_send_nothing() {
+    let mut p = Traced::untraced();
+    let out = p.read_real_time_clock(START_MS);
+    assert!(out.writes.is_empty());
+    assert_eq!(
+        errors(&out.events),
+        ["read_real_time_clock() called in state Disconnected"]
+    );
+    let mut p = Traced::untraced();
+    let out = p.set_real_time_clock(START_MS);
+    assert!(out.writes.is_empty());
+    assert_eq!(
+        errors(&out.events),
+        ["set_real_time_clock() called in state Disconnected"]
+    );
+}
+
+// --- The traces a binding replays ---------------------------------------------------------------
+
+const GYRO_ALIGNMENT: [[f64; 3]; 3] = [[-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0]];
+
+/// One calibration written with `write_calibration`: the device's dump as its handshake read it,
+/// with the gyro's at ±250 dps set, written whole, read back and taken in.
+#[test]
+fn one_calibration_written_is_the_device_s_dump_with_it_set() {
+    let mut p = Traced::new("calibration_written");
+    let t0 = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
+    let mut device = Device::after(&p, SHIMMER3R_SESSION);
+    // Whole numbers, as the dump's record holds them.
+    let (offset, sensitivity) = ([3.0, -2.0, 1.0], [114.0, 115.0, 113.0]);
+    let mut expected = CalibrationDump::of(p.model());
+    expected
+        .set(SENSOR_LSM6DSV_GYRO, 1, offset, sensitivity, GYRO_ALIGNMENT)
+        .unwrap();
+    let expected = expected.bytes();
+
+    let out = p.write_calibration(
+        SENSOR_LSM6DSV_GYRO,
+        1,
+        offset,
+        sensitivity,
+        GYRO_ALIGNMENT,
+        t0 + 10,
+    );
+    let run = run(&mut p, &mut device, out, t0 + 10);
+
+    let (complete, message) = result(&run.events);
+    assert!(complete, "{}", message);
+    assert_eq!(device.calibration[..expected.len()], expected[..]);
+    let gyro = p.model().calibration(SENSOR_LSM6DSV_GYRO, 1).unwrap();
+    assert_eq!(
+        gyro.current_offset,
+        Some(offset),
+        "taken in from the dump read back"
+    );
+    assert_eq!(p.state(), State::Ready);
+}
+
+/// A calibration with a value that is not a number: refused at once, with a result that is not
+/// complete, and nothing written.
+#[test]
+fn a_calibration_that_is_not_a_number_writes_nothing() {
+    let mut p = Traced::new("calibration_not_a_number");
+    let t0 = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
+    let out = p.write_calibration(
+        SENSOR_LSM6DSV_GYRO,
+        1,
+        [f64::NAN, 0.0, 0.0],
+        [114.0, 114.0, 114.0],
+        GYRO_ALIGNMENT,
+        t0 + 10,
+    );
+    assert!(out.writes.is_empty());
+    let (complete, message) = result(&out.events);
+    assert!(!complete);
+    assert!(message.ends_with("; nothing written"), "{}", message);
+    assert_eq!(p.state(), State::Ready);
+}
+
+/// The device's clock read (one REAL_TIME_CLOCK event) and set, as a binding replays them.
+#[test]
+fn the_device_s_clock_read_and_set() {
+    let mut p = Traced::new("clock_read_and_set");
+    let t0 = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
+    let mut device = Device::after(&p, SHIMMER3R_SESSION);
+    let ms = 1790942400000;
+    device.clock = ms as u64 * 32768 / 1000;
+
+    let out = p.read_real_time_clock(t0 + 10);
+    let events = p.receive(&device.answer(&out.writes[0]), t0 + 30).events;
+    assert_eq!(events, vec![Event::RealTimeClock(ms)]);
+
+    let out = p.set_real_time_clock(t0 + 100);
+    assert!(p
+        .receive(&device.answer(&out.writes[0]), t0 + 120)
+        .is_empty());
+    assert_eq!(device.clock, u64::from_le_bytes(rtc_bytes(t0 + 100)));
+    assert_eq!(p.state(), State::Ready);
+}

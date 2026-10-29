@@ -24,7 +24,9 @@
 //! in-stream, `[ACK][0x8A][opcode][payload]`, so while streaming they come among the packets.
 
 use std::collections::VecDeque;
+use std::ops::Range;
 
+use crate::calibration::{CalibrationDump, Matrix};
 use crate::crc::crc;
 use crate::framing::{DataPacketFramer, DataRateFramer, Frame};
 use crate::model::{BatteryStatus, Channel, DeviceModel, DeviceStatus, Sample};
@@ -43,6 +45,9 @@ pub const FW_VERSION_RESPONSE: u8 = 0x2F;
 pub const GET_SHIMMER_VERSION_COMMAND_NEW: u8 = 0x3F;
 pub const DAUGHTER_CARD_ID_RESPONSE: u8 = 0x65;
 pub const GET_DAUGHTER_CARD_ID_COMMAND: u8 = 0x66;
+/// `[0x61][chip][first register][count][registers]`: an ExG chip's ADS1292R registers, chip 0 or 1,
+/// which the firmware stores in the configuration (bytes 10-19 and 20-29).
+pub const SET_EXG_REGS_COMMAND: u8 = 0x61;
 /// The status bytes, always in-stream: `[ACK][0x8A][0x71][1 or 2 bytes]`.
 pub const STATUS_RESPONSE: u8 = 0x71;
 pub const GET_STATUS_COMMAND: u8 = 0x72;
@@ -54,9 +59,14 @@ pub const SET_INFOMEM_COMMAND: u8 = 0x8C;
 pub const INFOMEM_RESPONSE: u8 = 0x8D;
 pub const GET_INFOMEM_COMMAND: u8 = 0x8E;
 pub const SET_RWC_COMMAND: u8 = 0x8F;
+/// `[0x90][8 bytes]`: the device's clock, in 32768 Hz ticks, LSB first.
+pub const RWC_RESPONSE: u8 = 0x90;
+pub const GET_RWC_COMMAND: u8 = 0x91;
 /// `[adc LSB][adc MSB][charger status]`, always in-stream: `[ACK][0x8A][0x94][3 bytes]`.
 pub const VBATT_RESPONSE: u8 = 0x94;
 pub const GET_VBATT_COMMAND: u8 = 0x95;
+/// `[0x98][length][offset LSB][offset MSB][bytes]`: a chunk of the calibration dump.
+pub const SET_CALIB_DUMP_COMMAND: u8 = 0x98;
 pub const RSP_CALIB_DUMP_COMMAND: u8 = 0x99;
 pub const GET_CALIB_DUMP_COMMAND: u8 = 0x9A;
 pub const SET_DATA_RATE_TEST: u8 = 0xA4;
@@ -77,9 +87,15 @@ pub const DATA_RATE_PROGRESS_MS: u64 = 250;
 /// that no test byte still on its way reaches the next command's reply.
 pub const DATA_RATE_QUIET_MS: u64 = 150;
 const MEM_CHUNK: usize = 128;
+/// Each ExG chip's registers, and where chip 1's start in the configuration.
+const EXG_REGISTERS: usize = 10;
+const EXG_CHIP_1_REGISTERS: usize = 10;
 /// The last address of the calibration dump the Java driver reads (ShimmerDevice
 /// MAX_CALIB_DUMP_MAX).
 const MAX_CALIB_DUMP: usize = 4096;
+/// The longest calibration dump the Java driver writes, from address 0 to MAX_CALIB_DUMP
+/// (ShimmerBluetooth.writeMem): 4097 bytes.
+pub const MAX_CALIB_DUMP_WRITE: usize = MAX_CALIB_DUMP + 1;
 /// How often the battery is read once the device is ready, streaming or not: the Java driver's
 /// TIMER_READ_BATT_STATUS_PERIOD.
 pub const BATTERY_READ_PERIOD_MS: u64 = 60_000;
@@ -150,6 +166,9 @@ pub enum Event {
     /// or `read_status`), or pushed by the firmware unasked when its state changes (a dock, the
     /// button).
     Status(DeviceStatus),
+    /// The device's clock, from a reply to GET_RWC (`read_real_time_clock`): milliseconds since
+    /// 1970 as the Java driver takes them (`real_time_clock`).
+    RealTimeClock(i64),
 }
 
 /// What a data-rate test measured, so far or in the end.
@@ -234,6 +253,8 @@ enum Reply {
     Battery,
     /// GET_STATUS's: `[0x71][status bytes]` inside INSTREAM_CMD_RESPONSE.
     Status,
+    /// GET_RWC's: `[0x90][8 bytes of ticks]`.
+    RealTimeClock,
 }
 
 #[derive(Debug, Clone)]
@@ -488,18 +509,24 @@ pub struct LogAndStreamProtocol {
     config_write: Option<ConfigWrite>,
     /// Until when the next command waits, after a command that pauses the link.
     held_until: Option<u64>,
+    /// The device's clock as GET_RWC last read it, in milliseconds; None until then, and while
+    /// a read is on its way.
+    real_time_clock: Option<i64>,
 }
 
 /// A configuration write in progress.
 struct ConfigWrite {
     /// The configuration bytes written, whole.
     bytes: Vec<u8>,
-    /// The offsets of the chunks sent.
-    chunks: Vec<usize>,
-    /// What was asked for, for the result's message.
+    /// The configuration bytes the commands sent.
+    written: Vec<Range<usize>>,
+    /// What was asked for, and what was sent, for the result's message.
     what: String,
+    sent: String,
     /// The device refused a chunk (NACK): the rest were not sent.
     refused: bool,
+    /// The bytes are a calibration dump (SET_CALIB_DUMP), not the configuration.
+    calib_dump: bool,
 }
 
 impl Default for LogAndStreamProtocol {
@@ -540,11 +567,20 @@ impl LogAndStreamProtocol {
             last_traffic_at: 0,
             config_write: None,
             held_until: None,
+            real_time_clock: None,
         }
     }
 
     pub fn state(&self) -> State {
         self.state
+    }
+
+    /// The device's clock as `read_real_time_clock` last read it, in milliseconds since the
+    /// epoch, as the Java driver converts its ticks (ShimmerBluetooth's RWC_RESPONSE,
+    /// setLastReadRealTimeClockValue): `(long) (ticks / 32.768)`. None until a read is answered,
+    /// and from each read until its reply.
+    pub fn real_time_clock(&self) -> Option<i64> {
+        self.real_time_clock
     }
 
     pub fn sampling_rate(&self) -> f64 {
@@ -770,6 +806,227 @@ impl LogAndStreamProtocol {
             return self.failed(out, why);
         }
         self.write_config(bytes.to_vec(), "configuration".into(), now, out)
+    }
+
+    /// Writes a calibration dump, from READY, as the Java driver's writeCalibrationDump: the whole
+    /// dump (`calibration::CalibrationDump::bytes`, or bytes the host built) in chunks of 128
+    /// bytes from address 0 (SET_CALIB_DUMP), each acknowledged and followed by the driver's
+    /// pause, as a configuration's chunks are. The firmware takes the dump's length from its first
+    /// two bytes and applies the dump once it has them all, to its configuration bytes too, so
+    /// the dump and the configuration are then read back, with the channels, as after a
+    /// configuration write (the driver reads back the dump). It ends the same way: an INITIALISED,
+    /// one `ConfigurationResult` and READY; the device refuses it while logging to its SD card.
+    /// An empty dump writes nothing, as in the Java; one longer than the driver writes
+    /// (`MAX_CALIB_DUMP_WRITE`) fails the protocol, as a call in the wrong state does.
+    pub fn write_calibration_dump(&mut self, bytes: &[u8], now: Time) -> Output {
+        let mut out = Output::default();
+        if self.link_lost {
+            return out;
+        }
+        if self.state != State::Ready {
+            let why = format!("write_calibration_dump() called in state {:?}", self.state);
+            return self.failed(out, why);
+        }
+        if bytes.len() > MAX_CALIB_DUMP_WRITE {
+            let why = format!(
+                "write_calibration_dump() given {} bytes; a calibration dump is at most {}",
+                bytes.len(),
+                MAX_CALIB_DUMP_WRITE
+            );
+            return self.failed(out, why);
+        }
+        let what = "calibration dump";
+        if bytes.is_empty() {
+            out.events.push(Event::ConfigurationResult {
+                complete: true,
+                sampling_rate: self.model.sampling_rate,
+                message: format!("{}: empty; nothing written", what),
+            });
+            return out;
+        }
+        let chunks: Vec<usize> = (0..bytes.len()).step_by(MEM_CHUNK).collect();
+        for (i, &at) in chunks.iter().enumerate() {
+            let end = (at + MEM_CHUNK).min(bytes.len());
+            let mut data = vec![
+                SET_CALIB_DUMP_COMMAND,
+                (end - at) as u8,
+                (at & 0xFF) as u8,
+                ((at >> 8) & 0xFF) as u8,
+            ];
+            data.extend_from_slice(&bytes[at..end]);
+            let mut cmd = Command::ack(&format!("SET_CALIB_DUMP@{}", at), data);
+            cmd.pause_after_ms = if i + 1 == chunks.len() {
+                CONFIG_LAST_CHUNK_PAUSE_MS
+            } else {
+                CONFIG_CHUNK_PAUSE_MS
+            };
+            self.queue.push_back(cmd);
+        }
+        self.queue_config_refresh();
+        let sent = format!("{} chunk(s)", chunks.len());
+        let written = chunks
+            .iter()
+            .map(|&at| at..(at + MEM_CHUNK).min(bytes.len()))
+            .collect();
+        self.config_write = Some(ConfigWrite {
+            bytes: bytes.to_vec(),
+            written,
+            what: what.into(),
+            sent,
+            refused: false,
+            calib_dump: true,
+        });
+        self.set_state(State::Configuring, &mut out);
+        self.send_next(now, &mut out);
+        out
+    }
+
+    /// Writes one sensor's calibration at one range, from READY, as the Java driver writes one
+    /// (writeCalibrationDump of its model's calibrations): the device's calibrations as the
+    /// handshake read them (`CalibrationDump::of`), that one set (`CalibrationDump::set`), and the
+    /// dump written whole (`write_calibration_dump`). A calibration the dump refuses (a sensor or
+    /// range the device has none for, or a value that is not a number) ends at once with a
+    /// `ConfigurationResult` that is not complete, and nothing is written.
+    pub fn write_calibration(
+        &mut self,
+        sensor_id: u16,
+        range: u8,
+        offset: [f64; 3],
+        sensitivity: [f64; 3],
+        alignment: Matrix,
+        now: Time,
+    ) -> Output {
+        let mut out = Output::default();
+        if self.link_lost {
+            return out;
+        }
+        if self.state != State::Ready {
+            let why = format!("write_calibration() called in state {:?}", self.state);
+            return self.failed(out, why);
+        }
+        let mut dump = CalibrationDump::of(&self.model);
+        if let Err(why) = dump.set(sensor_id, range, offset, sensitivity, alignment) {
+            out.events.push(Event::ConfigurationResult {
+                complete: false,
+                sampling_rate: self.model.sampling_rate,
+                message: format!("calibration: {}; nothing written", why),
+            });
+            return out;
+        }
+        self.write_calibration_dump(&dump.bytes(), now)
+    }
+
+    /// Writes the ExG chips' registers, from READY, as the Java driver's writeEXGConfiguration:
+    /// `registers` is both chips' ten (configuration bytes 10-29, as `Configuration` edits them),
+    /// and each chip whose registers differ from the device's is sent whole (SET_EXG_REGS). The
+    /// configuration is then read back as `write_configuration` reads it, and the write ends the
+    /// same way: an INITIALISED, one `ConfigurationResult` and READY.
+    ///
+    /// The driver queues the command whatever the state, and takes the registers into its model
+    /// once the ACK comes. The firmware refuses it while it is sensing, streaming or logging to its
+    /// SD card (ShimBt_isCmdBlockedWhileSensing): so it is sent only from READY, and a refusal, from
+    /// a device logging to its SD card, ends with a result that is not complete. Registers of
+    /// another length than two chips' fail the protocol, as a call in the wrong state does.
+    pub fn write_exg_registers(&mut self, registers: &[u8], now: Time) -> Output {
+        let out = Output::default();
+        if self.link_lost {
+            return out;
+        }
+        if self.state != State::Ready {
+            let why = format!("write_exg_registers() called in state {:?}", self.state);
+            return self.failed(out, why);
+        }
+        if registers.len() != 2 * EXG_REGISTERS {
+            let why = format!(
+                "write_exg_registers() given {} bytes; two chips' registers are {}",
+                registers.len(),
+                2 * EXG_REGISTERS
+            );
+            return self.failed(out, why);
+        }
+        let mut out = out;
+        let mut bytes = self.model.config.clone();
+        let mut written = Vec::new();
+        for (chip, new) in registers.chunks(EXG_REGISTERS).enumerate() {
+            let at = EXG_CHIP_1_REGISTERS + chip * EXG_REGISTERS;
+            if bytes[at..at + EXG_REGISTERS] == *new {
+                continue;
+            }
+            bytes[at..at + EXG_REGISTERS].copy_from_slice(new);
+            let mut data = vec![SET_EXG_REGS_COMMAND, chip as u8, 0, EXG_REGISTERS as u8];
+            data.extend_from_slice(new);
+            self.queue
+                .push_back(Command::ack(&format!("SET_EXG_REGS@{}", chip), data));
+            written.push(at..at + EXG_REGISTERS);
+        }
+        let what = "ExG registers".to_string();
+        let sent = match written.as_slice() {
+            [] => {
+                out.events.push(Event::ConfigurationResult {
+                    complete: true,
+                    sampling_rate: self.model.sampling_rate,
+                    message: format!("{}: already the device's; nothing written", what),
+                });
+                return out;
+            }
+            [one] if one.start == EXG_CHIP_1_REGISTERS => "chip 1's",
+            [_] => "chip 2's",
+            _ => "both chips'",
+        };
+        self.queue_config_refresh();
+        self.config_write = Some(ConfigWrite {
+            bytes,
+            written,
+            what,
+            sent: sent.to_string(),
+            refused: false,
+            calib_dump: false,
+        });
+        self.set_state(State::Configuring, &mut out);
+        self.send_next(now, &mut out);
+        out
+    }
+
+    /// Reads the device's clock, from READY, as the Java driver's readRealTimeClock: GET_RWC,
+    /// whose reply sets `real_time_clock`.
+    pub fn read_real_time_clock(&mut self, now: Time) -> Output {
+        let out = Output::default();
+        if self.link_lost {
+            return out;
+        }
+        if self.state != State::Ready {
+            let why = format!("read_real_time_clock() called in state {:?}", self.state);
+            return self.failed(out, why);
+        }
+        let mut out = out;
+        self.real_time_clock = None;
+        self.queue.push_back(Command::reply(
+            "GET_RWC",
+            vec![GET_RWC_COMMAND],
+            RWC_RESPONSE,
+            Reply::RealTimeClock,
+        ));
+        self.send_next(now, &mut out);
+        out
+    }
+
+    /// Sets the device's clock to the wall clock, from READY, as the Java driver's
+    /// writeRealTimeClock and as the handshake does: SET_RWC, stamped with `now.wall_ms` when it
+    /// is sent (`rtc_bytes`).
+    pub fn set_real_time_clock(&mut self, now: Time) -> Output {
+        let out = Output::default();
+        if self.link_lost {
+            return out;
+        }
+        if self.state != State::Ready {
+            let why = format!("set_real_time_clock() called in state {:?}", self.state);
+            return self.failed(out, why);
+        }
+        let mut out = out;
+        self.queue
+            .push_back(Command::ack("SET_RWC", vec![SET_RWC_COMMAND]));
+        self.send_next(now, &mut out);
+        out
     }
 
     /// Reads the battery now, as the Java driver's readBattery: GET_VBATT as a command while READY,
@@ -1109,11 +1366,18 @@ impl LogAndStreamProtocol {
             self.queue.push_back(cmd);
         }
         self.queue_config_refresh();
+        let sent = format!("{} configuration chunk(s)", chunks.len());
+        let written = chunks
+            .iter()
+            .map(|&at| at..(at + MEM_CHUNK).min(bytes.len()))
+            .collect();
         self.config_write = Some(ConfigWrite {
             bytes,
-            chunks,
+            written,
             what,
+            sent,
             refused: false,
+            calib_dump: false,
         });
         self.set_state(State::Configuring, &mut out);
         self.send_next(now, &mut out);
@@ -1150,8 +1414,9 @@ impl LogAndStreamProtocol {
         ));
     }
 
-    /// The device refused a configuration chunk (NACK): it does not take one while it is logging
-    /// to its SD card. The chunks after it are not sent; what the device holds is still read back.
+    /// The device refused a configuration or calibration dump chunk (NACK): it does not take one
+    /// while it is logging to its SD card. The chunks after it are not sent; what the device holds
+    /// is still read back.
     fn config_write_refused(&mut self, now: Time, out: &mut Output) -> bool {
         if self.rx.len() < 1 + self.crc_bytes {
             return false;
@@ -1160,7 +1425,12 @@ impl LogAndStreamProtocol {
         self.report_dropped(out);
         self.in_flight = None;
         self.deadline = None;
-        self.queue.retain(|c| c.data[0] != SET_INFOMEM_COMMAND);
+        self.queue.retain(|c| {
+            !matches!(
+                c.data[0],
+                SET_INFOMEM_COMMAND | SET_CALIB_DUMP_COMMAND | SET_EXG_REGS_COMMAND
+            )
+        });
         if let Some(write) = self.config_write.as_mut() {
             write.refused = true;
         }
@@ -1182,14 +1452,27 @@ impl LogAndStreamProtocol {
                  to its SD card",
                 write.what
             )
+        } else if write.calib_dump {
+            let stored = &self.calib_dump;
+            let corrected = (0..write.bytes.len())
+                .filter(|&i| stored.get(i) != Some(&write.bytes[i]))
+                .count();
+            let mut m = format!("{}: {} written and read back", write.what, write.sent);
+            if corrected > 0 {
+                m.push_str(&format!(
+                    "; the device holds {} byte(s) other than written",
+                    corrected
+                ));
+            }
+            m
         } else {
             // The firmware corrects what it is sent, and owns the MAC address (bytes 224-229)
             // and its configuration-file flag (byte 230 bit 0).
             let stored = &self.model.config;
             let corrected = write
-                .chunks
+                .written
                 .iter()
-                .flat_map(|&at| at..(at + MEM_CHUNK).min(write.bytes.len()))
+                .flat_map(|range| range.clone())
                 .filter(|&i| !(224..=229).contains(&i))
                 .filter(|&i| {
                     let mask = if i == 230 { 0xFE } else { 0xFF };
@@ -1198,11 +1481,7 @@ impl LogAndStreamProtocol {
                         .is_some_and(|&s| (s ^ write.bytes[i]) & mask != 0)
                 })
                 .count();
-            let mut m = format!(
-                "{}: {} configuration chunk(s) written and read back",
-                write.what,
-                write.chunks.len()
-            );
+            let mut m = format!("{}: {} written and read back", write.what, write.sent);
             if corrected > 0 {
                 m.push_str(&format!(
                     "; the device stored {} byte(s) other than written",
@@ -1243,6 +1522,7 @@ impl LogAndStreamProtocol {
             Reply::CalibDump => length_prefixed(3),
             Reply::Battery => Some(4),
             Reply::Status => Some(1 + self.model.status_byte_count()),
+            Reply::RealTimeClock => Some(8),
             Reply::Inquiry => {
                 let settings = self.model.inquiry_settings_length();
                 if self.rx.len() < start + settings {
@@ -1259,10 +1539,16 @@ impl LogAndStreamProtocol {
             return self.receive_unasked(out);
         };
         if !self.ack_seen {
-            // Only the data-rate test's start and a configuration chunk are expected to be
-            // refused (while the device logs to its SD card), so only there is 0xFE a NACK rather
-            // than a stray byte.
-            let refusable = matches!(cmd.data[0], SET_DATA_RATE_TEST | SET_INFOMEM_COMMAND);
+            // Only the data-rate test's start and a configuration, calibration dump or ExG register
+            // write are expected to be refused (while the device logs to its SD card), so only
+            // there is 0xFE a NACK rather than a stray byte.
+            let refusable = matches!(
+                cmd.data[0],
+                SET_DATA_RATE_TEST
+                    | SET_INFOMEM_COMMAND
+                    | SET_CALIB_DUMP_COMMAND
+                    | SET_EXG_REGS_COMMAND
+            );
             let Some(ack) = self
                 .rx
                 .iter()
@@ -1275,7 +1561,7 @@ impl LogAndStreamProtocol {
             self.dropped += ack;
             self.rx.drain(..ack);
             if self.rx[0] == NACK_COMMAND_PROCESSED {
-                return if cmd.data[0] == SET_INFOMEM_COMMAND {
+                return if cmd.data[0] != SET_DATA_RATE_TEST {
                     self.config_write_refused(now, out)
                 } else {
                     self.data_rate_test_refused(now, out)
@@ -1696,6 +1982,12 @@ impl LogAndStreamProtocol {
             // In-stream replies, `[opcode][payload]`: their opcode was checked on arrival
             // (foreign_in_stream).
             Reply::Battery | Reply::Status => self.in_stream_reply(payload[0], &payload[1..], out),
+            Reply::RealTimeClock => {
+                let ticks = payload.try_into().expect("8 bytes");
+                let ms = crate::calibration::rtc_ms_from_ticks(ticks);
+                self.real_time_clock = Some(ms);
+                out.events.push(Event::RealTimeClock(ms));
+            }
         }
     }
 

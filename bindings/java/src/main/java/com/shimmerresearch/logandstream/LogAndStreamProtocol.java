@@ -124,6 +124,54 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	}
 
 	/**
+	 * Writes the two ExG chips' registers, from {@link State#READY}, as the Java driver's
+	 * writeEXGConfiguration does: 20 bytes, chip 1's ten then chip 2's (configuration bytes 10-29, as
+	 * a {@link Configuration} edits them). Each chip that differs from the device's is sent, then the
+	 * configuration is read back and reported as {@link #setSamplingRate}. Another length fails the
+	 * protocol, as a call in the wrong state does.
+	 */
+	public Output writeExgRegisters(byte[] registers, long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_write_exg_registers(protocol(), registers, registers.length, monotonicMs, wallMs));
+		return drain();
+	}
+
+	/**
+	 * Writes one sensor's calibration at one range, from {@link State#READY}, as the Java driver writes
+	 * one: its sensor ID and range, then the offset (3 values), sensitivity (3) and alignment (9, by
+	 * rows). The device's whole calibration dump, with that one set, is written, read back and reported
+	 * as {@link #setSamplingRate}. A calibration the device has no place for, or a value that is not a
+	 * number, ends with a {@link Event.Type#CONFIGURATION_RESULT} that is not complete, and nothing is
+	 * written.
+	 *
+	 * @throws IllegalArgumentException if the arrays are not 3, 3 and 9 values long
+	 */
+	public Output writeCalibration(int sensorId, int range, double[] offset, double[] sensitivity, double[] alignment,
+			long monotonicMs, long wallMs) {
+		checkCalibration(offset, sensitivity, alignment);
+		check(mLib.shimmer_logandstream_write_calibration(protocol(), sensorId, range, offset, sensitivity, alignment,
+				monotonicMs, wallMs));
+		return drain();
+	}
+
+	/**
+	 * Reads the device's clock, from {@link State#READY}, as the Java driver's readRealTimeClock: a
+	 * {@link Event.Type#REAL_TIME_CLOCK} event when the reply comes.
+	 */
+	public Output readRealTimeClock(long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_read_real_time_clock(protocol(), monotonicMs, wallMs));
+		return drain();
+	}
+
+	/**
+	 * Sets the device's clock to the wall clock, from {@link State#READY}, as the handshake does (the
+	 * Java driver's writeRealTimeClock).
+	 */
+	public Output setRealTimeClock(long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_set_real_time_clock(protocol(), monotonicMs, wallMs));
+		return drain();
+	}
+
+	/**
 	 * Reads the battery now, as the Java driver's readBattery: a {@link Event.Type#BATTERY} event when
 	 * the reply comes. While streaming, it comes among the packets; in another state than READY or
 	 * STREAMING, it is read once the device is READY or streaming again. A read already on its way is
@@ -201,6 +249,16 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 		return new DeviceIdentity(items);
 	}
 
+	/**
+	 * The configuration the device holds ({@link #getConfiguration()}), to edit as the Java driver
+	 * changes it; null before the handshake has read it. It does not depend on this protocol
+	 * afterwards; write its bytes with {@link #writeConfiguration}, and close it when done.
+	 */
+	public Configuration editConfiguration() {
+		Pointer config = mLib.shimmer_logandstream_config_new_from_device(protocol());
+		return config == null ? null : new Configuration(config);
+	}
+
 	/** Where a channel is in {@link Event#values}, or -1. */
 	public int channelIndex(String name, Channel.Format format) {
 		for (int i = 0; i < mChannels.size(); i++) {
@@ -236,6 +294,14 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 		}
 		if (code < 0) {
 			throw new IllegalArgumentException("the shimmer-logandstream library refused the call (" + code + ")");
+		}
+	}
+
+	/** A calibration's arrays as the C ABI reads them: 3, 3 and 9 values. */
+	static void checkCalibration(double[] offset, double[] sensitivity, double[] alignment) {
+		if (offset.length != 3 || sensitivity.length != 3 || alignment.length != 9) {
+			throw new IllegalArgumentException("a calibration is 3 offsets, 3 sensitivities and 9 alignment values, not "
+					+ offset.length + ", " + sensitivity.length + " and " + alignment.length);
 		}
 	}
 
@@ -285,6 +351,9 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 		case NativeLibrary.EVENT_STATUS:
 			return new Event(kind == NativeLibrary.EVENT_BATTERY ? Event.Type.BATTERY : Event.Type.STATUS, null,
 					text(mLib.shimmer_logandstream_event_text(p)),
+					mLib.shimmer_logandstream_event_values(p, len).getDoubleArray(0, len.getValue()), null);
+		case NativeLibrary.EVENT_REAL_TIME_CLOCK:
+			return new Event(Event.Type.REAL_TIME_CLOCK, null, null,
 					mLib.shimmer_logandstream_event_values(p, len).getDoubleArray(0, len.getValue()), null);
 		default:
 			throw new IllegalStateException("unknown event kind " + kind + " from the shimmer-logandstream library");

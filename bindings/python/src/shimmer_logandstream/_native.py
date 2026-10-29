@@ -13,11 +13,12 @@ import sys
 from ctypes import POINTER, c_char_p, c_double, c_int32, c_int64, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 
-ABI_VERSION = 6
+ABI_VERSION = 7
 
 OK = 0
 ERROR_ARGUMENT = -1
 ERROR_INTERNAL = -2
+ERROR_REFUSED = -3  # a configuration change refused; config_message says why
 
 EVENT_NONE = 0
 EVENT_STATE_CHANGED = 1
@@ -31,6 +32,7 @@ EVENT_DATA_RATE_RESULT = 8
 EVENT_CONFIGURATION_RESULT = 9
 EVENT_BATTERY = 10
 EVENT_STATUS = 11
+EVENT_REAL_TIME_CLOCK = 12
 
 # What shimmer_logandstream_device returns (ABI 6).
 DEVICE_HARDWARE_VERSION = 1
@@ -51,6 +53,7 @@ else:
 
 _PROTOCOL = c_void_p
 _FILE = c_void_p  # an SD data file's reader
+_CONFIG = c_void_p  # a configuration under edit
 _TIME = [c_uint64, c_uint64]  # monotonic_ms, wall_ms
 
 # name: (restype, argtypes)
@@ -86,6 +89,42 @@ _SIGNATURES = {
     "shimmer_logandstream_write_configuration": (c_int32, [_PROTOCOL, c_char_p, c_uint32, *_TIME]),
     "shimmer_logandstream_configuration": (c_void_p, [_PROTOCOL, POINTER(c_uint32)]),
     "shimmer_logandstream_device": (c_int32, [_PROTOCOL, c_int32]),
+    # The ExG registers, a calibration and the device's clock (ABI 7)
+    "shimmer_logandstream_write_exg_registers": (c_int32, [_PROTOCOL, c_char_p, c_uint32, *_TIME]),
+    "shimmer_logandstream_write_calibration": (
+        c_int32,
+        [_PROTOCOL, c_uint32, c_uint32, POINTER(c_double), POINTER(c_double), POINTER(c_double), *_TIME],
+    ),
+    "shimmer_logandstream_read_real_time_clock": (c_int32, [_PROTOCOL, *_TIME]),
+    "shimmer_logandstream_set_real_time_clock": (c_int32, [_PROTOCOL, *_TIME]),
+    # Editing a configuration (ABI 7)
+    "shimmer_logandstream_config_new_from_device": (_CONFIG, [_PROTOCOL]),
+    "shimmer_logandstream_config_new": (_CONFIG, [*[c_uint32] * 7, c_char_p, c_uint32]),
+    "shimmer_logandstream_config_free": (None, [_CONFIG]),
+    "shimmer_logandstream_config_bytes": (c_void_p, [_CONFIG, POINTER(c_uint32)]),
+    "shimmer_logandstream_config_sampling_rate": (c_double, [_CONFIG]),
+    "shimmer_logandstream_config_set_sampling_rate": (c_int32, [_CONFIG, c_double]),
+    "shimmer_logandstream_config_setting_count": (c_uint32, [_CONFIG]),
+    "shimmer_logandstream_config_setting_key": (c_char_p, [_CONFIG, c_uint32]),
+    "shimmer_logandstream_config_setting_label": (c_char_p, [_CONFIG, c_uint32]),
+    "shimmer_logandstream_config_setting_is_text": (c_int32, [_CONFIG, c_uint32]),
+    "shimmer_logandstream_config_setting_read_only": (c_char_p, [_CONFIG, c_uint32]),
+    "shimmer_logandstream_config_setting_option_count": (c_uint32, [_CONFIG, c_uint32]),
+    "shimmer_logandstream_config_setting_option_value": (c_int64, [_CONFIG, c_uint32, c_uint32]),
+    "shimmer_logandstream_config_setting_option_label": (c_char_p, [_CONFIG, c_uint32, c_uint32]),
+    "shimmer_logandstream_config_get": (c_int32, [_CONFIG, c_char_p, POINTER(c_int64)]),
+    "shimmer_logandstream_config_set": (c_int32, [_CONFIG, c_char_p, c_int64]),
+    "shimmer_logandstream_config_get_text": (c_char_p, [_CONFIG, c_char_p]),
+    "shimmer_logandstream_config_set_text": (c_int32, [_CONFIG, c_char_p, c_char_p]),
+    "shimmer_logandstream_config_sensor_count": (c_uint32, [_CONFIG]),
+    "shimmer_logandstream_config_sensor_key": (c_char_p, [_CONFIG, c_uint32]),
+    "shimmer_logandstream_config_sensor_enabled": (c_int32, [_CONFIG, c_char_p]),
+    "shimmer_logandstream_config_set_sensor_enabled": (c_int32, [_CONFIG, c_char_p, c_int32]),
+    "shimmer_logandstream_config_note_count": (c_uint32, [_CONFIG]),
+    "shimmer_logandstream_config_note": (c_char_p, [_CONFIG, c_uint32]),
+    "shimmer_logandstream_config_problem_count": (c_uint32, [_CONFIG]),
+    "shimmer_logandstream_config_problem": (c_char_p, [_CONFIG, c_uint32]),
+    "shimmer_logandstream_config_message": (c_char_p, [_CONFIG]),
     # SD data files (ABI 3)
     "shimmer_logandstream_sd_data_file_new": (_FILE, []),
     "shimmer_logandstream_sd_data_file_free": (None, [_FILE]),

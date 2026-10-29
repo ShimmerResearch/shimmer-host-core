@@ -4,17 +4,15 @@
 //! ShimmerDevice.correctSamplingRate for the rate, and SensorLSM6DSV.getGyroRateFromFreq and
 //! checkLowPowerGyro for the LSM6DSV.
 //!
-//! One case holds the Java driver's behaviour where the library differs, and is ignored until the
-//! library follows it: a rate that is not a number.
-//!
 //! Covered in tests/config_write.rs, against the bytes the Java driver writes for 36 rates and
 //! 14 configurations: the LSM6DSV's rate ladder (each rate the first at or above the sampling
 //! rate, once the rate is corrected), its power-down when neither the gyro nor the low-noise accel
 //! is enabled, and every byte the change does not own left as the device holds it.
 //!
-//! Not covered here, as the library does not have them: enabling or disabling sensors, which in
-//! the Java driver also takes the LSM6DSV out of, or into, low-power mode; and a check that an
-//! existing configuration's sensor rates keep up with its sampling rate.
+//! Covered elsewhere: turning sensors on and off, which in the Java driver also takes the LSM6DSV
+//! out of, or into, low-power mode (tests/config_settings.rs); and the check that a configuration's
+//! IMU keeps up with its sampling rate, one of `Configuration::problems`
+//! (tests/config_settings_cases.rs).
 
 mod common;
 
