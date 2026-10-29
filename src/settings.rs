@@ -8,7 +8,7 @@
 //! configuration options), the SD logging, trial and Bluetooth settings on every supported
 //! device.
 
-use crate::configure::{corrected_sampling_rate, set_bits, Configuration, Setting};
+use crate::configure::{self, corrected_sampling_rate, set_bits, Configuration, Setting};
 use crate::exg;
 use crate::model::{
     Imu, PRESSURE_SENSOR_BMP180, PRESSURE_SENSOR_BMP280, PRESSURE_SENSOR_BMP581, SHIMMER_3R,
@@ -776,14 +776,37 @@ impl Configuration {
         self.rewrite_calibration_block(CALIBRATION_ALT_MAG);
     }
 
-    /// MERGE POINT (DEV-1256, the calibration area): a range change rewrites the sensor's 21-byte
-    /// calibration block (`block`, its first byte) with the sensor's calibration for the new range,
-    /// as configBytesGenerate writes each sensor's calibration in use (the range setters select
-    /// it, updateCurrent*CalibInUse); the firmware copies the blocks into its calibration dump
-    /// when bytes 0-127 are written. The block encoding and the device's own calibrations are the
-    /// calibration area's; until they are wired in here, the block stays as the device holds it.
+    /// A range change rewrites the sensor's 21-byte calibration block (`block`, its first byte)
+    /// with the device's calibration for the range now in use, as configBytesGenerate writes each
+    /// sensor's calibration in use (the range setters select it, updateCurrent*CalibInUse). The
+    /// firmware copies the blocks into its calibration dump when bytes 0-127 are written, so a
+    /// block left as it was would give the new range the old range's calibration.
     pub(crate) fn rewrite_calibration_block(&mut self, block: usize) {
         debug_assert!(CALIBRATION_BLOCKS.contains(&block));
+        // The ranges in use as the edited bytes hold them; the calibrations the blocks parse to
+        // are not the device's for those ranges, so they come from `calibrations`.
+        let d = &self.device;
+        let mut model = configure::device(
+            d.hardware_version,
+            d.firmware_identifier,
+            d.firmware_version,
+            d.expansion_board,
+        );
+        model.apply_config_bytes(&self.bytes);
+        let Some(&(at, sensor_id, range)) = model
+            .calibration_blocks()
+            .iter()
+            .find(|&&(at, _, _)| at == block)
+        else {
+            return;
+        };
+        if let Some((_, c)) = self
+            .calibrations
+            .iter()
+            .find(|(k, _)| *k == (sensor_id, range))
+        {
+            self.bytes[at..at + 21].copy_from_slice(&c.record());
+        }
     }
 
     /// The pressure sensor's resolution: on a Shimmer3R's BMP390 or BMP581 its third bit is in

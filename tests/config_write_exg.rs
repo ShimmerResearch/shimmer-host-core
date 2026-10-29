@@ -195,7 +195,7 @@ fn the_channel_gains_are_on_every_exg_board_and_no_exg_setting_is_on_another() {
     }
     let shimmer3r = device(&devices, "shimmer3r_exg");
     let sr37 = Configuration::for_device(10, (1, 1, 16), [37, 2, 0], &shimmer3r.bytes).unwrap();
-    assert!(sr37.settings().is_empty());
+    assert!(!sr37.settings().iter().any(|s| s.key.starts_with("exg_")));
     assert_eq!(sr37.get("exg_gain"), None);
 }
 

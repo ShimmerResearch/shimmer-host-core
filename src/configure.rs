@@ -20,6 +20,7 @@
 //! new sampling rate re-derives every sensor's rate, as setShimmerAndSensorsSamplingRate does
 //! (log-and-stream-common docs/SHIMMER3_CONFIGURATION_INFOMEM.md §10.6).
 
+use crate::calibration::KinematicCalibration;
 use crate::model::{DeviceModel, Imu, LOGANDSTREAM};
 
 /// The sampling clock: the rate is 32768 Hz over the stored divider.
@@ -108,6 +109,11 @@ pub struct Configuration {
     /// expansion board decide which settings and sensors exist and how a change is made.
     pub(crate) device: DeviceModel,
     pub(crate) bytes: Vec<u8>,
+    /// The device's calibrations, by sensor ID and range, as they stood before any edit: a
+    /// connected device's as its handshake read them (its configuration's calibration blocks,
+    /// then its calibration dump), else the defaults with the blocks the bytes hold. A range
+    /// change writes the new range's into its block, as the Java driver's model does.
+    pub(crate) calibrations: Vec<((u16, u8), KinematicCalibration)>,
 }
 
 impl Configuration {
@@ -120,7 +126,7 @@ impl Configuration {
             model.firmware_version,
             model.expansion_board,
         );
-        Self::new(device, &model.config)
+        Self::new(device, &model.config, model.calibrations.clone())
     }
 
     /// Configuration bytes read some other way (a docked device's, a file's), from a LogAndStream
@@ -133,19 +139,26 @@ impl Configuration {
         bytes: &[u8],
     ) -> Option<Self> {
         let device = device(hardware, LOGANDSTREAM, firmware, board);
-        if device.unsupported_firmware().is_some() {
+        if device.unsupported_firmware().is_some() || bytes.len() < device.config_byte_length() {
             return None;
         }
-        Self::new(device, bytes)
+        let mut read = self::device(hardware, LOGANDSTREAM, firmware, board);
+        read.apply_config_bytes(bytes);
+        Self::new(device, bytes, read.calibrations)
     }
 
-    fn new(device: DeviceModel, bytes: &[u8]) -> Option<Self> {
+    fn new(
+        device: DeviceModel,
+        bytes: &[u8],
+        calibrations: Vec<((u16, u8), KinematicCalibration)>,
+    ) -> Option<Self> {
         if bytes.len() < device.config_byte_length() || !device.is_supported_hardware() {
             return None;
         }
         Some(Configuration {
             device,
             bytes: bytes.to_vec(),
+            calibrations,
         })
     }
 

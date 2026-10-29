@@ -6,10 +6,9 @@
 //! each configuration in tests/data/config_write_devices.txt and config_settings_devices.txt
 //! (tools/java-reference/ConfigSettingsReference.java). Each configuration was first normalised
 //! by the driver, so that it regenerates it unchanged: every byte the driver's output differs in
-//! is the change's, and the library must give the same bytes, all 384 of them, but for the
-//! calibration blocks the driver rewrites when a range changes (the calibration area's) and, for
-//! the sensors, the ExG chips' registers and, for the ExG sensors, their enable bits (the ExG
-//! area's).
+//! is the change's, and the library must give the same bytes, all 384 of them: the calibration
+//! block a range change rewrites with the device's calibration for the new range, and an ExG
+//! sensor's registers and enable bits, included.
 //!
 //! tests/data/java_config_sensor_states.txt holds the driver's sensor map as it reads each
 //! configuration as it stands: which sensors are on, whether the board has them, which conflict,
@@ -23,7 +22,6 @@ mod common;
 
 use common::repo_text;
 use shimmer_logandstream::configure::Configuration;
-use shimmer_logandstream::exg::EXG_SENSORS;
 
 struct Device {
     name: String,
@@ -86,20 +84,10 @@ fn with_changes(bytes: &[u8], changes: &str) -> Vec<u8> {
     bytes
 }
 
-/// The calibration blocks: the low-noise accel, gyro, mag and wide-range accel (34-117), and a
-/// Shimmer3R's ADXL371 and LIS3MDL (133-174).
-fn calibration(i: usize) -> bool {
-    (34..118).contains(&i) || (133..175).contains(&i)
-}
-
-fn exg_registers(i: usize) -> bool {
-    (10..30).contains(&i)
-}
-
-fn assert_same(what: &str, ours: &[u8], java: &[u8], skip: impl Fn(usize) -> bool) {
+fn assert_same(what: &str, ours: &[u8], java: &[u8]) {
     for i in 0..java.len() {
         assert!(
-            skip(i) || ours[i] == java[i],
+            ours[i] == java[i],
             "{}: byte {}: ours {:02x}, the driver's {:02x}",
             what,
             i,
@@ -138,7 +126,7 @@ fn each_setting_writes_what_the_java_driver_writes() {
             }
             None => result.unwrap_or_else(|e| panic!("{}: {}", what, e)),
         }
-        assert_same(&what, config.bytes(), &java, calibration);
+        assert_same(&what, config.bytes(), &java);
         checked += 1;
     }
     assert_eq!(checked, 2827, "every reference line");
@@ -169,7 +157,8 @@ fn each_setting_offers_the_java_driver_s_options() {
                 .find(|f| f[0] == "OPTION" && f[1] == d.name && f[2] == label && f[3] == table)
                 .map(|f| f[4].clone())
         };
-        for s in &settings {
+        // The ExG settings' options are checked in tests/config_write_exg.rs.
+        for s in settings.iter().filter(|s| !s.key.starts_with("exg_")) {
             let low_power = config.get("wr_accel_low_power") == Some(1);
             let table = if s.key == "wr_accel_rate" && low_power {
                 "1"
@@ -222,16 +211,7 @@ fn each_sensor_turned_on_and_off_writes_what_the_java_driver_writes() {
             config
                 .set_sensor_enabled(key, on)
                 .unwrap_or_else(|e| panic!("{}: {}", what, e));
-            // An ExG sensor's mode, its enable bits and registers, is the ExG area's.
-            let exg = EXG_SENSORS.contains(&key);
-            let skip = |i: usize| calibration(i) || exg_registers(i) || (exg && (i == 3 || i == 5));
-            let ours = config.bytes();
-            assert_same(&what, ours, &java, skip);
-            if exg {
-                for i in [3, 5] {
-                    assert_eq!(ours[i] & !0x18, java[i] & !0x18, "{}: byte {}", what, i);
-                }
-            }
+            assert_same(&what, config.bytes(), &java);
             checked += 1;
         }
     }
@@ -303,7 +283,7 @@ fn each_configuration_s_sensors_and_problems_are_what_the_java_driver_makes_of_t
     }
 }
 
-/// A calibration block, which a range change rewrites (the calibration area's).
+/// A calibration block, which a range change rewrites.
 fn block(at: usize) -> impl Iterator<Item = (usize, u8)> {
     (at..at + 21).map(|i| (i, 0xFF))
 }

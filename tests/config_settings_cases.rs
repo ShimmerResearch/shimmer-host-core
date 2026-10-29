@@ -12,9 +12,12 @@
 mod common;
 
 use common::*;
-use shimmer_logandstream::configure::Configuration;
+use shimmer_logandstream::configure::{Configuration, Setting};
 use shimmer_logandstream::crc::crc;
-use shimmer_logandstream::model::Imu;
+use shimmer_logandstream::model::{
+    Imu, SENSOR_LIS2DW12_ACCEL_WR, SENSOR_LSM303_ACCEL, SENSOR_LSM6DSV_ACCEL_LN,
+    SENSOR_LSM6DSV_GYRO, SENSOR_MPU9X50_GYRO,
+};
 use shimmer_logandstream::protocol::{
     Event, Output, State, GET_INFOMEM_COMMAND, INQUIRY_COMMAND, SET_INFOMEM_COMMAND,
 };
@@ -137,7 +140,7 @@ fn every_setting_s_options_are_distinct_labelled_and_fit_their_byte() {
 #[test]
 fn every_option_of_every_setting_is_taken_and_read_back() {
     for config in every_configuration() {
-        for s in config.settings() {
+        for s in not_exg(config.settings()) {
             for &(value, _) in s.options {
                 let mut c = with_bytes(&config, &[]);
                 if s.read_only.is_some() {
@@ -285,7 +288,7 @@ fn each_setting_writes_its_own_field() {
         }
         for i in changed(&held, config.bytes()) {
             assert!(
-                expected.iter().any(|&(at, _)| at == i),
+                expected.iter().any(|&(at, _)| at == i) || calibration_block(key).contains(&i),
                 "{} = {}: byte {} changed",
                 key,
                 value,
@@ -402,11 +405,34 @@ fn the_sd_and_trial_settings_are_where_the_firmware_has_them() {
     }
 }
 
-/// The whole configuration's settings round-trip: set, read back, and set as read changes no byte.
+/// The settings other than the ExG chips'. Those are checked against the Java driver in
+/// tests/config_write_exg.rs: its ExG setters regenerate a chip's registers, so one set as it reads
+/// can change the chip's other bits (RESP2's, for one), and a resolution set with no ExG channel on
+/// has no bits to hold it.
+fn not_exg(settings: Vec<&'static Setting>) -> impl Iterator<Item = &'static Setting> {
+    settings.into_iter().filter(|s| !s.key.starts_with("exg_"))
+}
+
+/// The calibration block a range setting writes with the device's calibration for the range now
+/// in use, as the Java driver does (tests/config_settings.rs checks it against the driver); empty
+/// for any other setting. The bytes may not hold that calibration yet: a block never written reads
+/// as the range's default.
+fn calibration_block(key: &str) -> std::ops::Range<usize> {
+    match key {
+        "accel_ln_range" => 34..55,
+        "gyro_range" => 55..76,
+        "wr_accel_range" => 97..118,
+        "alt_mag_range" => 154..175,
+        _ => 0..0,
+    }
+}
+
+/// The whole configuration's settings round-trip: set, read back, and set as read changes no byte
+/// outside the setting's calibration block.
 #[test]
 fn every_setting_set_as_it_reads_changes_nothing() {
     for config in every_configuration() {
-        for s in config.settings() {
+        for s in not_exg(config.settings()) {
             let mut c = with_bytes(&config, &[]);
             let held = c.bytes().to_vec();
             if s.read_only.is_some() {
@@ -421,7 +447,10 @@ fn every_setting_set_as_it_reads_changes_nothing() {
                     c.set(s.key, value).unwrap();
                 }
             }
-            assert_eq!(c.bytes(), held, "{}", s.key);
+            let block = calibration_block(s.key);
+            for i in changed(&held, c.bytes()) {
+                assert!(block.contains(&i), "{}: byte {} changed", s.key, i);
+            }
         }
     }
 }
@@ -1260,4 +1289,56 @@ fn the_names_and_the_sampling_rate_written_round_trip_through_the_device() {
     );
     assert_eq!(back.sampling_rate(), 512.0);
     assert_eq!(p.sampling_rate(), 512.0);
+}
+
+/// On a connected device, a range change writes the device's own calibration for the new range,
+/// as its handshake read it (the calibration dump over the configuration's blocks), into the
+/// sensor's block: as the Java driver's model, which holds every range's calibration once the
+/// dump is read. Bytes read without the device can only give the range's default, or the block
+/// they hold.
+#[test]
+fn a_range_change_writes_the_connected_device_s_own_calibration_for_the_new_range() {
+    let mut from_the_dump = 0;
+    for session in [SHIMMER3R_SESSION, SHIMMER3_SESSION] {
+        let mut p = Traced::untraced();
+        handshake(&mut p, session, 1000);
+        let model = p.model();
+        let r3 = model.hardware_version == 10;
+        let ranges: &[(&str, u16, usize)] = if r3 {
+            &[
+                ("accel_ln_range", SENSOR_LSM6DSV_ACCEL_LN, 34),
+                ("gyro_range", SENSOR_LSM6DSV_GYRO, 55),
+                ("wr_accel_range", SENSOR_LIS2DW12_ACCEL_WR, 97),
+            ]
+        } else {
+            &[
+                ("gyro_range", SENSOR_MPU9X50_GYRO, 55),
+                ("wr_accel_range", SENSOR_LSM303_ACCEL, 97),
+            ]
+        };
+        let config = Configuration::of(model).unwrap();
+        for &(key, sensor, at) in ranges {
+            let setting = config.settings().into_iter().find(|s| s.key == key);
+            for &(range, _) in setting.unwrap().options {
+                let what = format!("{} {} = {}", session, key, range);
+                let mut c = Configuration::of(model).unwrap();
+                c.set(key, range).unwrap();
+                let own = model.calibration(sensor, range as u8).unwrap().record();
+                assert_eq!(c.bytes()[at..at + 21], own, "{}", what);
+                let d = model;
+                let mut without = Configuration::for_device(
+                    d.hardware_version,
+                    d.firmware_version,
+                    d.expansion_board,
+                    &d.config,
+                )
+                .unwrap();
+                without.set(key, range).unwrap();
+                if without.bytes()[at..at + 21] != own {
+                    from_the_dump += 1;
+                }
+            }
+        }
+    }
+    assert!(from_the_dump > 0, "no range's calibration came from a dump");
 }
