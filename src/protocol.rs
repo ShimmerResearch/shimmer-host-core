@@ -26,6 +26,7 @@
 use std::collections::VecDeque;
 use std::ops::Range;
 
+use crate::calibration::{CalibrationDump, Matrix};
 use crate::crc::crc;
 use crate::framing::{DataPacketFramer, DataRateFramer, Frame};
 use crate::model::{BatteryStatus, Channel, DeviceModel, DeviceStatus, Sample};
@@ -165,6 +166,9 @@ pub enum Event {
     /// or `read_status`), or pushed by the firmware unasked when its state changes (a dock, the
     /// button).
     Status(DeviceStatus),
+    /// The device's clock, from a reply to GET_RWC (`read_real_time_clock`): milliseconds since
+    /// 1970 as the Java driver takes them (`real_time_clock`).
+    RealTimeClock(i64),
 }
 
 /// What a data-rate test measured, so far or in the end.
@@ -875,6 +879,41 @@ impl LogAndStreamProtocol {
         self.set_state(State::Configuring, &mut out);
         self.send_next(now, &mut out);
         out
+    }
+
+    /// Writes one sensor's calibration at one range, from READY, as the Java driver writes one
+    /// (writeCalibrationDump of its model's calibrations): the device's calibrations as the
+    /// handshake read them (`CalibrationDump::of`), that one set (`CalibrationDump::set`), and the
+    /// dump written whole (`write_calibration_dump`). A calibration the dump refuses (a sensor or
+    /// range the device has none for, or a value that is not a number) ends at once with a
+    /// `ConfigurationResult` that is not complete, and nothing is written.
+    pub fn write_calibration(
+        &mut self,
+        sensor_id: u16,
+        range: u8,
+        offset: [f64; 3],
+        sensitivity: [f64; 3],
+        alignment: Matrix,
+        now: Time,
+    ) -> Output {
+        let mut out = Output::default();
+        if self.link_lost {
+            return out;
+        }
+        if self.state != State::Ready {
+            let why = format!("write_calibration() called in state {:?}", self.state);
+            return self.failed(out, why);
+        }
+        let mut dump = CalibrationDump::of(&self.model);
+        if let Err(why) = dump.set(sensor_id, range, offset, sensitivity, alignment) {
+            out.events.push(Event::ConfigurationResult {
+                complete: false,
+                sampling_rate: self.model.sampling_rate,
+                message: format!("calibration: {}; nothing written", why),
+            });
+            return out;
+        }
+        self.write_calibration_dump(&dump.bytes(), now)
     }
 
     /// Writes the ExG chips' registers, from READY, as the Java driver's writeEXGConfiguration:
@@ -1945,7 +1984,9 @@ impl LogAndStreamProtocol {
             Reply::Battery | Reply::Status => self.in_stream_reply(payload[0], &payload[1..], out),
             Reply::RealTimeClock => {
                 let ticks = payload.try_into().expect("8 bytes");
-                self.real_time_clock = Some(crate::calibration::rtc_ms_from_ticks(ticks));
+                let ms = crate::calibration::rtc_ms_from_ticks(ticks);
+                self.real_time_clock = Some(ms);
+                out.events.push(Event::RealTimeClock(ms));
             }
         }
     }

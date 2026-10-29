@@ -445,7 +445,7 @@ fn a_dump_write_split_by_a_lost_link_ends_unfinished_and_nothing_of_it_reaches_t
 // --- The device's clock -------------------------------------------------------------------------
 
 /// GET_RWC's reply, `[ACK][0x90][8 bytes of ticks][checksum]`, taken whole, a byte per read, or
-/// its ACK first, as each recorded unit sends it. The milliseconds are the Java driver's, as
+/// its ACK first, as each recorded unit sends it: one REAL_TIME_CLOCK event, once it is whole. The milliseconds are the Java driver's, as
 /// tests/data/java_calibration_writes.txt has them (RWC lines), and for 2026-10-02 12:00 UTC.
 #[test]
 fn the_device_s_clock_is_read_from_its_reply_however_the_reply_is_split() {
@@ -479,7 +479,7 @@ fn the_device_s_clock_is_read_from_its_reply_however_the_reply_is_split() {
                     events.extend(p.receive(read, t0 + 30 + i as u64).events);
                 }
                 assert_eq!(p.real_time_clock(), Some(ms), "{}", what);
-                assert!(events.is_empty(), "{}: {:?}", what, events);
+                assert_eq!(events, vec![Event::RealTimeClock(ms)], "{}", what);
                 assert_eq!(p.state(), State::Ready);
             }
         }

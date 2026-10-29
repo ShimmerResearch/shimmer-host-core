@@ -28,8 +28,10 @@ use crate::sd_data_file::SdDataFile;
 /// 3: SD data files. 4: configuration writes (set_sampling_rate, CONFIGURING, CONFIGURATION_RESULT),
 /// after which the channels may change. 5: the battery and the device's status (read_battery,
 /// read_status, BATTERY, STATUS). 6: configuration bytes from the host (write_configuration), and
-/// what a host needs to build them (configuration, device).
-pub const ABI_VERSION: u32 = 6;
+/// what a host needs to build them (configuration, device). 7: configuration editing (a
+/// configuration handle), the ExG registers and calibrations written, and the device's clock read
+/// and set (REAL_TIME_CLOCK).
+pub const ABI_VERSION: u32 = 7;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null handle or pointer.
@@ -49,6 +51,7 @@ pub const SHIMMER_EVENT_DATA_RATE_RESULT: i32 = 8;
 pub const SHIMMER_EVENT_CONFIGURATION_RESULT: i32 = 9;
 pub const SHIMMER_EVENT_BATTERY: i32 = 10;
 pub const SHIMMER_EVENT_STATUS: i32 = 11;
+pub const SHIMMER_EVENT_REAL_TIME_CLOCK: i32 = 12;
 
 /// What `shimmer_logandstream_device` returns.
 pub const SHIMMER_DEVICE_HARDWARE_VERSION: i32 = 1;
@@ -75,6 +78,8 @@ struct Events {
     current_battery: [f64; 3],
     /// A status event's, as `DeviceStatus::values`.
     current_status: [f64; 9],
+    /// A clock event's: milliseconds since 1970.
+    current_clock: [f64; 1],
     channel_strings: Vec<(CString, CString)>,
 }
 
@@ -119,6 +124,7 @@ impl Events {
             }) => self.current_config = [u8::from(*complete) as f64, *sampling_rate],
             Some(Event::Battery(b)) => self.current_battery = b.values(),
             Some(Event::Status(s)) => self.current_status = s.values(),
+            Some(Event::RealTimeClock(ms)) => self.current_clock = [*ms as f64],
             _ => {}
         }
         match &self.current {
@@ -134,6 +140,7 @@ impl Events {
             Some(Event::ConfigurationResult { .. }) => SHIMMER_EVENT_CONFIGURATION_RESULT,
             Some(Event::Battery(_)) => SHIMMER_EVENT_BATTERY,
             Some(Event::Status(_)) => SHIMMER_EVENT_STATUS,
+            Some(Event::RealTimeClock(_)) => SHIMMER_EVENT_REAL_TIME_CLOCK,
         }
     }
 
@@ -164,6 +171,10 @@ impl Events {
             Some(Event::Status(_)) => {
                 *count = self.current_status.len() as u32;
                 self.current_status.as_ptr()
+            }
+            Some(Event::RealTimeClock(_)) => {
+                *count = self.current_clock.len() as u32;
+                self.current_clock.as_ptr()
             }
             _ => ptr::null(),
         }
@@ -477,6 +488,94 @@ pub unsafe extern "C" fn shimmer_logandstream_write_configuration(
     };
     input(p, |p| {
         p.write_configuration(bytes, Time::new(monotonic_ms, wall_ms))
+    })
+}
+
+/// Writes the ExG chips' registers, from READY: `len` must be 20, chip 1's ten then chip 2's
+/// (configuration bytes 10-29, e.g. from an edited configuration). Each chip that differs from the
+/// device's is sent (SET_EXG_REGS), then the configuration is read back and reported as
+/// `write_configuration`; another length fails the protocol.
+///
+/// # Safety
+/// `data` must point at `len` readable bytes (it may be null if `len` is 0).
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_write_exg_registers(
+    p: *mut ShimmerLogAndStream,
+    data: *const u8,
+    len: u32,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    let Some(registers) = bytes(data, len) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    input(p, |p| {
+        p.write_exg_registers(registers, Time::new(monotonic_ms, wall_ms))
+    })
+}
+
+/// Writes one sensor's calibration at one range, from READY: its offset (3 values), sensitivity
+/// (3) and alignment (9, by rows), as the Java driver's calibration for that sensor ID and range.
+/// The device's whole calibration dump, with that one set, is written, read back and reported as
+/// `write_configuration`; a calibration the device has no place for, or a value that is not a
+/// number, ends with a CONFIGURATION_RESULT that is not complete, and nothing is written.
+///
+/// # Safety
+/// `offset` and `sensitivity` must each point at 3 readable doubles, `alignment` at 9.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_write_calibration(
+    p: *mut ShimmerLogAndStream,
+    sensor_id: u32,
+    range: u32,
+    offset: *const f64,
+    sensitivity: *const f64,
+    alignment: *const f64,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    if offset.is_null() || sensitivity.is_null() || alignment.is_null() {
+        return SHIMMER_ERROR_ARGUMENT;
+    }
+    let (Ok(sensor_id), Ok(range)) = (u16::try_from(sensor_id), u8::try_from(range)) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    let offset: [f64; 3] = *(offset as *const [f64; 3]);
+    let sensitivity: [f64; 3] = *(sensitivity as *const [f64; 3]);
+    let a = std::slice::from_raw_parts(alignment, 9);
+    let alignment = [[a[0], a[1], a[2]], [a[3], a[4], a[5]], [a[6], a[7], a[8]]];
+    input(p, |p| {
+        p.write_calibration(
+            sensor_id,
+            range,
+            offset,
+            sensitivity,
+            alignment,
+            Time::new(monotonic_ms, wall_ms),
+        )
+    })
+}
+
+/// Reads the device's clock, from READY: a REAL_TIME_CLOCK event when the reply comes.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_read_real_time_clock(
+    p: *mut ShimmerLogAndStream,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    input(p, |p| {
+        p.read_real_time_clock(Time::new(monotonic_ms, wall_ms))
+    })
+}
+
+/// Sets the device's clock to `wall_ms`, from READY, as the handshake sets it.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_set_real_time_clock(
+    p: *mut ShimmerLogAndStream,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    input(p, |p| {
+        p.set_real_time_clock(Time::new(monotonic_ms, wall_ms))
     })
 }
 

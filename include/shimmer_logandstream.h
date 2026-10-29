@@ -1,6 +1,6 @@
 /*
  * shimmer_logandstream.h: the C interface to shimmer-logandstream, the Shimmer LogAndStream library
- * (ABI version 6).
+ * (ABI version 7).
  *
  * The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) as an
  * I/O-free state machine, with the device model behind it: configuration, calibration and
@@ -15,7 +15,9 @@
  *   start_streaming / stop_streaming
  *   start_data_rate_test
  *   set_sampling_rate / write_configuration
+ *   write_exg_registers / write_calibration
  *   read_battery / read_status
+ *   read_real_time_clock / set_real_time_clock
  *   link_lost       if the link goes; the protocol then stays DISCONNECTED
  *
  * After each of those calls it drains what the call produced: every write, which it sends to the
@@ -56,6 +58,15 @@
  * set_sampling_rate is (the result's text names "configuration"). Bytes of another length than the
  * device's configuration fail the protocol, as a call in the wrong state does.
  *
+ * write_exg_registers (ABI 7) writes the two ExG chips' registers, 20 bytes, chip 1's ten then
+ * chip 2's (configuration bytes 10-29), as the Java driver's writeEXGConfiguration: each chip that
+ * differs from the device's is sent (SET_EXG_REGS). write_calibration (ABI 7) writes one sensor's
+ * calibration at one range, as the Java driver writes one: the device's whole calibration dump, as
+ * the handshake read it, with that calibration set, written in chunks (SET_CALIB_DUMP); the device
+ * also takes it into its configuration's calibration blocks. Both are read back and reported as
+ * set_sampling_rate is; a calibration the device has no place for, or a value that is not a
+ * number, ends with a result that is not complete, and nothing is written.
+ *
  * The data-rate test. From READY, start_data_rate_test runs the firmware's SET_DATA_RATE_TEST for
  * the given time: the device sends test packets as fast as the link carries them and the core
  * counts what arrives, to measure the link itself. The state is TESTING meanwhile. DATA_RATE_PROGRESS
@@ -80,6 +91,11 @@
  * RTC set, SD logging, streaming, SD card present, SD error, red LED on, and USB plugged in (-1 if
  * the firmware does not say: only a Shimmer3R from LogAndStream v1.00.024 does). Both have an
  * event_text summary.
+ *
+ * The device's clock (ABI 7). read_real_time_clock, from READY, asks for the device's clock
+ * (GET_RWC): a REAL_TIME_CLOCK event when the reply comes, its event_values one double, the clock
+ * in milliseconds since the Unix epoch as the Java driver reads it. set_real_time_clock, from READY,
+ * sets the clock to wall_ms, as the handshake does (SET_RWC).
  *
  * SD data files. A ShimmerSdDataFile reads one file a LogAndStream device logged to its SD card
  * (000, 001, ... in a session's folder), as Consensys imports it: the header configures the
@@ -120,7 +136,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_LOGANDSTREAM_ABI_VERSION 6
+#define SHIMMER_LOGANDSTREAM_ABI_VERSION 7
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -150,6 +166,7 @@ extern "C" {
 #define SHIMMER_EVENT_CONFIGURATION_RESULT 9 /* event_values, event_text: how a write ended (above) */
 #define SHIMMER_EVENT_BATTERY 10 /* event_values, event_text: the battery (above) */
 #define SHIMMER_EVENT_STATUS 11  /* event_values, event_text: the device's status (above) */
+#define SHIMMER_EVENT_REAL_TIME_CLOCK 12 /* event_values: the device's clock (ABI 7, above) */
 
 /* Channel formats, as returned by shimmer_logandstream_channel_format. */
 #define SHIMMER_FORMAT_CALIBRATED 0
@@ -206,6 +223,20 @@ int32_t shimmer_logandstream_read_status(ShimmerLogAndStream *protocol, uint64_t
 int32_t shimmer_logandstream_write_configuration(ShimmerLogAndStream *protocol, const uint8_t *data,
                                                  uint32_t len, uint64_t monotonic_ms,
                                                  uint64_t wall_ms);
+/* ABI 7: 20 bytes, chip 1's registers then chip 2's */
+int32_t shimmer_logandstream_write_exg_registers(ShimmerLogAndStream *protocol, const uint8_t *data,
+                                                 uint32_t len, uint64_t monotonic_ms,
+                                                 uint64_t wall_ms);
+/* ABI 7: the Java driver's sensor ID and range; offset[3], sensitivity[3], alignment[9] by rows */
+int32_t shimmer_logandstream_write_calibration(ShimmerLogAndStream *protocol, uint32_t sensor_id,
+                                               uint32_t range, const double *offset,
+                                               const double *sensitivity, const double *alignment,
+                                               uint64_t monotonic_ms, uint64_t wall_ms);
+/* ABI 7 */
+int32_t shimmer_logandstream_read_real_time_clock(ShimmerLogAndStream *protocol,
+                                                  uint64_t monotonic_ms, uint64_t wall_ms);
+int32_t shimmer_logandstream_set_real_time_clock(ShimmerLogAndStream *protocol,
+                                                 uint64_t monotonic_ms, uint64_t wall_ms);
 /* reason: UTF-8, NULL-terminated, or NULL */
 int32_t shimmer_logandstream_link_lost(ShimmerLogAndStream *protocol, const char *reason,
                                        uint64_t monotonic_ms, uint64_t wall_ms);

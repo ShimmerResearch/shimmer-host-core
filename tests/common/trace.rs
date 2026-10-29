@@ -144,6 +144,9 @@ fn event_lines(events: &[Event], channels: &[Channel], lines: &mut Vec<String>) 
                 bits(&st.values()),
                 st.summary()
             )),
+            Event::RealTimeClock(ms) => {
+                lines.push(format!("event\tclock\t{}", bits(&[*ms as f64])))
+            }
         }
     }
 }
