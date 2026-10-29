@@ -931,14 +931,15 @@ fn the_clock_is_set_last_in_the_handshake_with_the_time_it_is_sent() {
 //
 // Features the library does not have: starting and stopping streaming and logging together
 // (START_SDBT/STOP_SDBT); version reads outside the handshake, which reads both versions before
-// READY, so the status width is known after a stop too; on-demand pressure calibration reads;
-// reading the device's clock (GET_RWC), or setting it anywhere but in the handshake; the Bluetooth
-// module's version string (GET_BT_VERSION_STR); a GSR range command; and setting the sensors, ExG
-// presets and registers, separate calibration groups, calibration-dump writes, InfoMem writes
-// other than the sampling rate's (tests/config_write.rs), SD listing and file reads, and the
-// factory test.
+// READY, so the status width is known after a stop too; on-demand pressure calibration reads; the
+// Bluetooth module's version string (GET_BT_VERSION_STR); the one-setting commands (a GSR range
+// command and the like), where the library writes the configuration instead
+// (tests/config_write.rs, tests/config_settings_cases.rs); separate calibration groups; SD
+// listing and file reads; and the factory test. The clock's read and set and the calibration
+// dump's write are in tests/session_calibration_writes.rs, the ExG registers' write in
+// tests/config_write_exg.rs.
 //
-// Replies to commands the library does not send (SAMPLING_RATE, the calibration groups, RWC and
+// Replies to commands the library does not send (SAMPLING_RATE, the calibration groups and
 // EXG_REGS) and the ExG firmware gates; and firmware the library refuses: 16-bit timestamps before
 // LogAndStream v0.5.4, and BtStream.
 //
