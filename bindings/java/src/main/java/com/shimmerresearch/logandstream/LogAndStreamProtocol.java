@@ -172,6 +172,28 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	}
 
 	/**
+	 * Starts logging to the device's SD card, from {@link State#READY}, as the Java driver's
+	 * startSDLogging: the device's clock set first, unless the device is known to be logging, then
+	 * START_LOGGING_ONLY. The device then logs on its own, and the state stays READY. It ends with one
+	 * {@link Event.Type#LOGGING_RESULT}; an acknowledged start does not say the device logs (it does
+	 * only if it can: an SD card in and usable, not docked), so read its status ({@link #readStatus}).
+	 * A start the device does not acknowledge ends not complete, and the link is kept.
+	 */
+	public Output startLogging(long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_start_logging(protocol(), monotonicMs, wallMs));
+		return drain();
+	}
+
+	/**
+	 * Stops logging to the device's SD card, from {@link State#READY}, as the Java driver's
+	 * stopSDLogging (STOP_LOGGING_ONLY); it ends as {@link #startLogging} ends.
+	 */
+	public Output stopLogging(long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_stop_logging(protocol(), monotonicMs, wallMs));
+		return drain();
+	}
+
+	/**
 	 * Reads the battery now, as the Java driver's readBattery: a {@link Event.Type#BATTERY} event when
 	 * the reply comes. While streaming, it comes among the packets; in another state than READY or
 	 * STREAMING, it is read once the device is READY or streaming again. A read already on its way is
@@ -354,6 +376,9 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 					mLib.shimmer_logandstream_event_values(p, len).getDoubleArray(0, len.getValue()), null);
 		case NativeLibrary.EVENT_REAL_TIME_CLOCK:
 			return new Event(Event.Type.REAL_TIME_CLOCK, null, null,
+					mLib.shimmer_logandstream_event_values(p, len).getDoubleArray(0, len.getValue()), null);
+		case NativeLibrary.EVENT_LOGGING_RESULT:
+			return new Event(Event.Type.LOGGING_RESULT, null, text(mLib.shimmer_logandstream_event_text(p)),
 					mLib.shimmer_logandstream_event_values(p, len).getDoubleArray(0, len.getValue()), null);
 		default:
 			throw new IllegalStateException("unknown event kind " + kind + " from the shimmer-logandstream library");

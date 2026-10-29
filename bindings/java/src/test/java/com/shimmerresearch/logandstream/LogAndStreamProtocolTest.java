@@ -101,6 +101,19 @@ public class LogAndStreamProtocolTest {
 		}
 	}
 
+	/** Logging is started and stopped from READY only; asked for before, it fails the protocol. */
+	@Test
+	public void loggingAskedForBeforeTheHandshakeFailsTheProtocol() {
+		try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
+			p.connect(MONO, WALL);
+			Output out = p.startLogging(MONO + 10, WALL + 10);
+			assertTrue(out.getWrites().isEmpty());
+			assertEquals(Event.Type.ERROR, out.getEvents().get(0).type);
+			assertEquals("start_logging() called in state Connecting", out.getEvents().get(0).message);
+			assertEquals(LogAndStreamProtocol.State.FAILED, p.getState());
+		}
+	}
+
 	@Test
 	public void aLinkLostReasonComesBackAsGiven() {
 		try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {

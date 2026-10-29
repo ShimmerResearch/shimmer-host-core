@@ -1,6 +1,6 @@
 /*
  * shimmer_logandstream.h: the C interface to shimmer-logandstream, the Shimmer LogAndStream library
- * (ABI version 7).
+ * (ABI version 8).
  *
  * The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) as an
  * I/O-free state machine, with the device model behind it: configuration, calibration and
@@ -18,6 +18,7 @@
  *   write_exg_registers / write_calibration
  *   read_battery / read_status
  *   read_real_time_clock / set_real_time_clock
+ *   start_logging / stop_logging
  *   link_lost       if the link goes; the protocol then stays DISCONNECTED
  *
  * A configuration to write is built with a ShimmerConfiguration (see "Editing a configuration").
@@ -120,6 +121,22 @@
  * in milliseconds since the Unix epoch as the Java driver reads it. set_real_time_clock, from READY,
  * sets the clock to wall_ms, as the handshake does (SET_RWC).
  *
+ * SD logging (ABI 8). start_logging, from READY, tells the device to log to its SD card, as the
+ * Java driver's startSDLogging: the device's clock set to wall_ms first (SET_RWC), unless the core
+ * knows the device is logging already, then START_LOGGING_ONLY (0x92). stop_logging, from READY,
+ * tells it to stop (STOP_LOGGING_ONLY, 0x93). The device then logs, or stops, on its own: the state
+ * stays READY, and the host can stream, disconnect, or come back later to stop it. Each call ends
+ * with exactly one LOGGING_RESULT: its event_values are two doubles, complete (1 if the device
+ * acknowledged the command, else 0) and start (1 for start_logging's, 0 for stop_logging's), and
+ * its event_text says what happened. The firmware refuses neither command, and an acknowledged
+ * start does not say the device logs: it starts only if it can (an SD card in and usable, not
+ * docked or on USB), and pushes no status after a change the host asked for, so read_status says
+ * whether it does (a STATUS event, SD logging). If the device does not acknowledge within 2 s, the
+ * result is not complete and the link is kept, as the Java driver keeps it; if the link is lost or
+ * the protocol fails first, the result comes, not complete, before the LINK_LOST or ERROR. While
+ * the device logs it refuses configuration, ExG and calibration writes and the data-rate test (a
+ * CONFIGURATION_RESULT or DATA_RATE_RESULT that is not complete, whose text says so).
+ *
  * SD data files. A ShimmerSdDataFile reads one file a LogAndStream device logged to its SD card
  * (000, 001, ... in a session's folder), as Consensys imports it: the header configures the
  * device, then every record decodes to the same channels as a streamed packet, with the SD
@@ -163,7 +180,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_LOGANDSTREAM_ABI_VERSION 7
+#define SHIMMER_LOGANDSTREAM_ABI_VERSION 8
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -195,6 +212,7 @@ extern "C" {
 #define SHIMMER_EVENT_BATTERY 10 /* event_values, event_text: the battery (above) */
 #define SHIMMER_EVENT_STATUS 11  /* event_values, event_text: the device's status (above) */
 #define SHIMMER_EVENT_REAL_TIME_CLOCK 12 /* event_values: the device's clock (ABI 7, above) */
+#define SHIMMER_EVENT_LOGGING_RESULT 13  /* event_values, event_text: how a logging call ended (ABI 8) */
 
 /* Channel formats, as returned by shimmer_logandstream_channel_format. */
 #define SHIMMER_FORMAT_CALIBRATED 0
@@ -267,6 +285,11 @@ int32_t shimmer_logandstream_read_real_time_clock(ShimmerLogAndStream *protocol,
                                                   uint64_t monotonic_ms, uint64_t wall_ms);
 int32_t shimmer_logandstream_set_real_time_clock(ShimmerLogAndStream *protocol,
                                                  uint64_t monotonic_ms, uint64_t wall_ms);
+/* ABI 8 */
+int32_t shimmer_logandstream_start_logging(ShimmerLogAndStream *protocol, uint64_t monotonic_ms,
+                                           uint64_t wall_ms);
+int32_t shimmer_logandstream_stop_logging(ShimmerLogAndStream *protocol, uint64_t monotonic_ms,
+                                          uint64_t wall_ms);
 /* reason: UTF-8, NULL-terminated, or NULL */
 int32_t shimmer_logandstream_link_lost(ShimmerLogAndStream *protocol, const char *reason,
                                        uint64_t monotonic_ms, uint64_t wall_ms);

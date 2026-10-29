@@ -116,6 +116,19 @@ value and each ExG sensor's preset at 16 sampling rates (2,171 cases); 132 calib
 the driver generates around them, on 9 devices (`tools/java-reference`, `tests/data/README.md`).
 Not yet run on a device.
 
+**SD logging** (DEV-1339, C ABI 8): `start_logging` and `stop_logging`, from READY, tell the
+device to log to its SD card, or to stop, as the Java driver's `startSDLogging` and `stopSDLogging`
+do: the device's clock set first (SET_RWC) unless it is known to be logging already, then
+START_LOGGING_ONLY; or STOP_LOGGING_ONLY. The device then logs on its own, the link stays READY, and
+each call ends with one LOGGING_RESULT. The firmware refuses neither command, and acknowledges a
+start it cannot carry out (no SD card, a bad file, docked or on USB) all the same, so the device's
+STATUS says whether it logs. A command left unanswered ends not complete and keeps the link, as the
+driver's ACK timer does. While the device logs, it refuses configuration, ExG and calibration writes,
+and each result says so. Checked against the Java driver on both recorded units: what each call
+sends, and the logging state the driver takes after each ACK, after silence and after a status (38
+cases, `tests/data/java_sd_logging.txt`). Not yet run on a device. Starting streaming and logging
+together (START_SDBT) is left out.
+
 **SD data files** (`SdDataFile`): the files the firmware logs to its SD card, read as Consensys
 imports them (the Java `ShimmerSDLog`), from the same firmware: the header configures the device,
 then each record decodes to the same channels as a streamed packet, with the SD clocks (real time
@@ -197,7 +210,7 @@ streaming, the framer knows a status frame's length too, so one pushed, or a lat
 framed between packets rather than dropped byte by byte, where a Shimmer3R's second status byte,
 usually 0x00, could pass for a packet's header.
 
-Bindings, each replaying all 91 traces identically (81 of the protocol, 10 of SD data files):
+Bindings, each replaying all 95 traces identically (85 of the protocol, 10 of SD data files):
 
 | Binding | Where it runs in CI |
 |---|---|

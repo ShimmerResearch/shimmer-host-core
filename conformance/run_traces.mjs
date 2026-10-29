@@ -21,6 +21,7 @@ const SD_HEADER = "shimmer-logandstream-sd-trace\t1";
 const STATES = ["DISCONNECTED", "CONNECTING", "READY", "STARTING", "STREAMING", "STOPPING", "FAILED", "TESTING", "CONFIGURING"];
 const KINDS = { 4: "error", 5: "discarded", 6: "linklost" };
 const REAL_TIME_CLOCK = 12;
+const LOGGING_RESULT = 13;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -105,6 +106,10 @@ function call(p, op, mono, wall, arg, more) {
       return x.shimmer_logandstream_read_battery(p, mono, wall);
     case "readstatus":
       return x.shimmer_logandstream_read_status(p, mono, wall);
+    case "startlogging":
+      return x.shimmer_logandstream_start_logging(p, mono, wall);
+    case "stoplogging":
+      return x.shimmer_logandstream_stop_logging(p, mono, wall);
     case "linklost":
       return withBytes(encoder.encode(arg + "\0"), (ptr) => x.shimmer_logandstream_link_lost(p, ptr, mono, wall));
     default:
@@ -155,6 +160,8 @@ function drain(p) {
       lines.push(`event\t${name}\t${valueBits(p)}\t${text(x.shimmer_logandstream_event_text(p))}`);
     } else if (kind === REAL_TIME_CLOCK) {
       lines.push(`event\tclock\t${valueBits(p)}`);
+    } else if (kind === LOGGING_RESULT) {
+      lines.push(`event\tloggingresult\t${valueBits(p)}\t${text(x.shimmer_logandstream_event_text(p))}`);
     } else if (KINDS[kind]) {
       lines.push(`event\t${KINDS[kind]}\t${text(x.shimmer_logandstream_event_text(p))}`);
     } else {

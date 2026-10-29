@@ -68,6 +68,46 @@ def test_a_link_lost_reason_comes_back_as_given() -> None:
         assert p.state is State.DISCONNECTED
 
 
+def test_logging_asked_for_before_the_handshake_fails_the_protocol() -> None:
+    """Logging is started and stopped from READY only; asked for before, it fails the protocol."""
+    with LogAndStreamProtocol() as p:
+        p.connect(MONO, WALL)
+        out = p.stop_logging(MONO + 10, WALL + 10)
+        assert not out.writes
+        assert out.events[0].type is EventType.ERROR
+        assert out.events[0].message == "stop_logging() called in state Connecting"
+        assert p.state is State.FAILED
+
+
+def test_a_logging_start_ends_with_one_result_saying_what_happened() -> None:
+    """The logging_started trace's handshake, then a start: the clock, the start, and the result."""
+    trace = Path(__file__).resolve().parents[3] / "conformance" / "traces" / "logging_started.trace"
+    with LogAndStreamProtocol() as p:
+        results = []
+        for line in trace.read_text(encoding="utf-8").splitlines():
+            call = line.split("\t")
+            if call[0] != "call":
+                continue
+            m, w = int(call[2]), int(call[3])
+            if call[1] == "readstatus":
+                break
+            if call[1] == "connect":
+                out = p.connect(m, w)
+            elif call[1] == "receive":
+                out = p.receive(bytes.fromhex(call[4]), m, w)
+            elif call[1] == "tick":
+                out = p.tick(m, w)
+            else:
+                assert call[1] == "startlogging"
+                out = p.start_logging(m, w)
+                assert out.writes[0][0] == 0x8F
+            results += [e for e in out.events if e.type is EventType.LOGGING_RESULT]
+        assert len(results) == 1
+        assert results[0].values == (1.0, 1.0)
+        assert results[0].message.startswith("SD logging start: acknowledged")
+        assert p.state is State.READY
+
+
 def test_receive_takes_any_bytes_like_object() -> None:
     with LogAndStreamProtocol() as p:
         p.connect(MONO, WALL)

@@ -59,6 +59,11 @@ class EventType(enum.Enum):
     REAL_TIME_CLOCK = _native.EVENT_REAL_TIME_CLOCK
     """The device's clock, from the reply to ``LogAndStreamProtocol.read_real_time_clock``; see
     ``real_time_clock_ms``."""
+    LOGGING_RESULT = _native.EVENT_LOGGING_RESULT
+    """How ``LogAndStreamProtocol.start_logging`` or ``stop_logging`` ended; each ends with exactly
+    one. ``values``: complete (1 if the device acknowledged the command, else 0) and start (1 for a
+    start, 0 for a stop); ``message``: what happened. An acknowledged start does not say the device
+    logs: its STATUS does."""
 
 
 class Format(enum.Enum):
@@ -174,8 +179,8 @@ class Event:
     state: Optional[State] = None
     """STATE_CHANGED's new state."""
     message: Optional[str] = None
-    """The text of INITIALISED, ERROR, DISCARDED, LINK_LOST, DATA_RATE_RESULT and
-    CONFIGURATION_RESULT, and BATTERY's and STATUS's summary."""
+    """The text of INITIALISED, ERROR, DISCARDED, LINK_LOST, DATA_RATE_RESULT,
+    CONFIGURATION_RESULT and LOGGING_RESULT, and BATTERY's and STATUS's summary."""
     values: Optional[Sequence[float]] = None
     """A SAMPLE's values, one per channel, in the order of ``LogAndStreamProtocol.channels`` or
     ``SdDataFile.channels``; the data-rate events' seven figures, as the C ABI gives them (see
@@ -382,6 +387,24 @@ class LogAndStreamProtocol:
         driver's writeRealTimeClock)."""
         return self._call(self._lib.shimmer_logandstream_set_real_time_clock, monotonic_ms, wall_ms)
 
+    def start_logging(
+        self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Starts logging to the device's SD card, from READY, as the Java driver's startSDLogging:
+        the device's clock set first, unless the device is known to be logging, then
+        START_LOGGING_ONLY. The device then logs on its own, and the state stays READY. It ends with
+        one LOGGING_RESULT; an acknowledged start does not say the device logs (it does only if it
+        can: an SD card in and usable, not docked), so read its status (``read_status``). A start the
+        device does not acknowledge ends not complete, and the link is kept."""
+        return self._call(self._lib.shimmer_logandstream_start_logging, monotonic_ms, wall_ms)
+
+    def stop_logging(
+        self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Stops logging to the device's SD card, from READY, as the Java driver's stopSDLogging
+        (STOP_LOGGING_ONLY); it ends as ``start_logging`` ends."""
+        return self._call(self._lib.shimmer_logandstream_stop_logging, monotonic_ms, wall_ms)
+
     def read_battery(
         self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
     ) -> Output:
@@ -541,10 +564,10 @@ class LogAndStreamProtocol:
                 values=values,
                 data_rate=DataRate.from_values(values),
             )
-        if kind == _native.EVENT_CONFIGURATION_RESULT:
+        if kind in (_native.EVENT_CONFIGURATION_RESULT, _native.EVENT_LOGGING_RESULT):
             values = lib.shimmer_logandstream_event_values(p, ctypes.byref(n))
             return Event(
-                EventType.CONFIGURATION_RESULT,
+                EventType(kind),
                 message=lib.shimmer_logandstream_event_text(p).decode("utf-8"),
                 values=tuple(values[: n.value]),
             )

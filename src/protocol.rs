@@ -22,6 +22,9 @@
 //! `Event::Status`): read by the core on its own timers, on the host's `read_battery` and
 //! `read_status`, or, for the status, pushed by the firmware unasked. Their replies are always
 //! in-stream, `[ACK][0x8A][opcode][payload]`, so while streaming they come among the packets.
+//!
+//! A READY device can also be told to start or stop logging to its SD card (`start_logging`,
+//! `stop_logging`); it then logs on its own, and the link stays READY.
 
 use std::collections::VecDeque;
 use std::ops::Range;
@@ -62,6 +65,10 @@ pub const SET_RWC_COMMAND: u8 = 0x8F;
 /// `[0x90][8 bytes]`: the device's clock, in 32768 Hz ticks, LSB first.
 pub const RWC_RESPONSE: u8 = 0x90;
 pub const GET_RWC_COMMAND: u8 = 0x91;
+/// SD logging alone, streaming left as it is (the firmware's START_LOGGING_COMMAND and
+/// STOP_LOGGING_COMMAND): each answered by an ACK.
+pub const START_LOGGING_ONLY_COMMAND: u8 = 0x92;
+pub const STOP_LOGGING_ONLY_COMMAND: u8 = 0x93;
 /// `[adc LSB][adc MSB][charger status]`, always in-stream: `[ACK][0x8A][0x94][3 bytes]`.
 pub const VBATT_RESPONSE: u8 = 0x94;
 pub const GET_VBATT_COMMAND: u8 = 0x95;
@@ -169,6 +176,16 @@ pub enum Event {
     /// The device's clock, from a reply to GET_RWC (`read_real_time_clock`): milliseconds since
     /// 1970 as the Java driver takes them (`real_time_clock`).
     RealTimeClock(i64),
+    /// How `start_logging` or `stop_logging` ended (`start` says which); each ends with exactly
+    /// one. `complete` if the device acknowledged the command. An acknowledged start does not say
+    /// the device is logging: the firmware starts only if it can (an SD card in and usable, not
+    /// docked or on USB) and says nothing more, so its status says whether it did (`read_status`).
+    /// The message says what happened, or why not.
+    LoggingResult {
+        start: bool,
+        complete: bool,
+        message: String,
+    },
 }
 
 /// What a data-rate test measured, so far or in the end.
@@ -465,6 +482,15 @@ pub fn rtc_bytes(wall_ms: u64) -> [u8; 8] {
     ((wall_ms as f64 * 32.768) as i64).to_le_bytes()
 }
 
+/// For a logging command's opcode, whether it starts logging (or stops it); None for another.
+fn logging_start(opcode: u8) -> Option<bool> {
+    match opcode {
+        START_LOGGING_ONLY_COMMAND => Some(true),
+        STOP_LOGGING_ONLY_COMMAND => Some(false),
+        _ => None,
+    }
+}
+
 pub struct LogAndStreamProtocol {
     model: DeviceModel,
     queue: VecDeque<Command>,
@@ -512,6 +538,9 @@ pub struct LogAndStreamProtocol {
     /// The device's clock as GET_RWC last read it, in milliseconds; None until then, and while
     /// a read is on its way.
     real_time_clock: Option<i64>,
+    /// Whether the device is logging to its SD card, as the Java driver's isSDLogging follows it:
+    /// from every status, and from each logging start and stop once answered or given up.
+    sd_logging: bool,
 }
 
 /// A configuration write in progress.
@@ -568,6 +597,7 @@ impl LogAndStreamProtocol {
             config_write: None,
             held_until: None,
             real_time_clock: None,
+            sd_logging: false,
         }
     }
 
@@ -585,6 +615,13 @@ impl LogAndStreamProtocol {
 
     pub fn sampling_rate(&self) -> f64 {
         self.model.sampling_rate
+    }
+
+    /// Whether the device is logging to its SD card, as far as the core knows, as the Java
+    /// driver's isSDLogging: what the last status said (`Event::Status`), or the last logging
+    /// start or stop once acknowledged or unanswered. False until one of those.
+    pub fn sd_logging(&self) -> bool {
+        self.sd_logging
     }
 
     /// The device as configured by the handshake; complete once the state is READY.
@@ -674,6 +711,7 @@ impl LogAndStreamProtocol {
             self.end_data_rate_test(false, &mut out);
         }
         self.end_config_write_unfinished("the link was lost", &mut out);
+        self.end_logging_unfinished("the link was lost", &mut out);
         self.link_lost = true;
         self.settling = false;
         self.held_until = None;
@@ -1029,6 +1067,85 @@ impl LogAndStreamProtocol {
         out
     }
 
+    /// Starts logging to the device's SD card, from READY, as the Java driver's startSDLogging:
+    /// the device's clock set first (SET_RWC, stamped when sent), unless it is known to be logging
+    /// already (`sd_logging`), then START_LOGGING_ONLY. The device then logs on its own, and the
+    /// link stays READY. It ends with one `LoggingResult`.
+    ///
+    /// The firmware refuses neither command, even while it is sensing (neither is among
+    /// ShimBt_isCmdBlockedWhileSensing's), and pushes no status after either, since the host
+    /// caused the change. A start that cannot proceed is acknowledged all the same, so the
+    /// device's status says whether it logs (`read_status`). If the ACK does not come, the link is
+    /// kept and the result is not complete, and the core takes the command to have worked, as the
+    /// driver's ACK timer does (checkForAckOrRespTask). The firmware takes both while streaming
+    /// too, but the core sends them only from READY, where no data packet can hide their ACK.
+    pub fn start_logging(&mut self, now: Time) -> Output {
+        self.logging(true, now)
+    }
+
+    /// Stops logging to the device's SD card, from READY, as the Java driver's stopSDLogging:
+    /// STOP_LOGGING_ONLY, which ends as `start_logging` ends.
+    pub fn stop_logging(&mut self, now: Time) -> Output {
+        self.logging(false, now)
+    }
+
+    fn logging(&mut self, start: bool, now: Time) -> Output {
+        let out = Output::default();
+        if self.link_lost {
+            return out;
+        }
+        if self.state != State::Ready {
+            let call = if start {
+                "start_logging"
+            } else {
+                "stop_logging"
+            };
+            let why = format!("{}() called in state {:?}", call, self.state);
+            return self.failed(out, why);
+        }
+        let mut out = out;
+        let command = if start {
+            if !self.sd_logging {
+                self.queue
+                    .push_back(Command::ack("SET_RWC", vec![SET_RWC_COMMAND]));
+            }
+            Command::ack("START_LOGGING_ONLY", vec![START_LOGGING_ONLY_COMMAND])
+        } else {
+            Command::ack("STOP_LOGGING_ONLY", vec![STOP_LOGGING_ONLY_COMMAND])
+        };
+        self.queue.push_back(command);
+        self.send_next(now, &mut out);
+        out
+    }
+
+    /// The result of a logging start (`start`) or stop: "SD logging start: <how>".
+    fn logging_result(start: bool, complete: bool, how: &str, out: &mut Output) {
+        let what = if start {
+            "SD logging start"
+        } else {
+            "SD logging stop"
+        };
+        out.events.push(Event::LoggingResult {
+            start,
+            complete,
+            message: format!("{}: {}", what, how),
+        });
+    }
+
+    /// Logging starts and stops that cannot finish (the link lost, the protocol failed): their
+    /// results, in the order they were asked for.
+    fn end_logging_unfinished(&mut self, why: &str, out: &mut Output) {
+        let starts: Vec<bool> = self
+            .in_flight
+            .iter()
+            .chain(&self.queue)
+            .filter_map(|c| logging_start(c.data[0]))
+            .collect();
+        for start in starts {
+            Self::logging_result(start, false, &format!("not finished; {}", why), out);
+        }
+    }
+
     /// Reads the battery now, as the Java driver's readBattery: GET_VBATT as a command while READY,
     /// or, while streaming, sent at once and its reply taken from among the packets. The reply
     /// comes as an `Event::Battery`. Otherwise it is read once the device is READY or streaming
@@ -1141,12 +1258,16 @@ impl LogAndStreamProtocol {
             self.send_next(now, &mut out);
         }
         let due = match (&self.in_flight, self.deadline) {
-            (Some(cmd), Some(deadline)) if now.monotonic_ms >= deadline => {
-                Some((cmd.name.clone(), cmd.timeout_ms, cmd.optional, cmd.retries))
-            }
+            (Some(cmd), Some(deadline)) if now.monotonic_ms >= deadline => Some((
+                cmd.name.clone(),
+                cmd.timeout_ms,
+                cmd.optional,
+                cmd.retries,
+                logging_start(cmd.data[0]),
+            )),
             _ => None,
         };
-        if let Some((name, timeout_ms, optional, retries)) = due {
+        if let Some((name, timeout_ms, optional, retries, logging)) = due {
             let waited_for = if self.ack_seen { "response" } else { "ACK" };
             let why = format!("no {} to {} within {} ms", waited_for, name, timeout_ms);
             if retries > 0 {
@@ -1160,6 +1281,15 @@ impl LogAndStreamProtocol {
                 test.stop(now.monotonic_ms);
                 self.last_traffic_at = now.monotonic_ms;
                 out.writes.push(vec![SET_DATA_RATE_TEST, 0]);
+            } else if let Some(start) = logging {
+                // As the Java driver's ACK timer: the link kept, and the command taken to have
+                // worked.
+                self.in_flight = None;
+                self.deadline = None;
+                self.sd_logging = start;
+                let how = format!("{}; carrying on, as the Java driver does", why);
+                Self::logging_result(start, false, &how, &mut out);
+                self.send_next(now, &mut out);
             } else if optional {
                 out.events
                     .push(Event::Discarded(format!("{}; carrying on", why)));
@@ -1292,6 +1422,16 @@ impl LogAndStreamProtocol {
                 self.rx.splice(0..0, rest);
             }
             self.set_state(State::Ready, out);
+        } else if let Some(start) = logging_start(done.data[0]) {
+            // As the Java driver's processAckFromSetCommand: the ACK taken for the change.
+            self.sd_logging = start;
+            let how = if start {
+                "acknowledged; the device logs if it can (an SD card in and usable, not docked or \
+                 on USB), as its status shows"
+            } else {
+                "acknowledged"
+            };
+            Self::logging_result(start, true, how, out);
         }
         if done.pause_after_ms > 0 {
             self.held_until = Some(now.monotonic_ms + done.pause_after_ms);
@@ -1768,8 +1908,10 @@ impl LogAndStreamProtocol {
             }
             STATUS_RESPONSE => {
                 self.status_asked_at = None;
-                out.events
-                    .push(Event::Status(DeviceStatus::from_bytes(payload)));
+                let status = DeviceStatus::from_bytes(payload);
+                // The Java driver's parseStatusByte
+                self.sd_logging = status.sd_logging;
+                out.events.push(Event::Status(status));
             }
             _ => {}
         }
@@ -2214,6 +2356,7 @@ impl LogAndStreamProtocol {
             self.end_data_rate_test(false, &mut out);
         }
         self.end_config_write_unfinished(&why, &mut out);
+        self.end_logging_unfinished(&why, &mut out);
         self.settling = false;
         self.in_flight = None;
         self.deadline = None;

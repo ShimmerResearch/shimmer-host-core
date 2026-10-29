@@ -48,15 +48,22 @@ public final class Event {
 		 * The device's clock, from the reply to {@link LogAndStreamProtocol#readRealTimeClock}. See
 		 * {@link #realTimeClockMs}.
 		 */
-		REAL_TIME_CLOCK
+		REAL_TIME_CLOCK,
+		/**
+		 * How {@link LogAndStreamProtocol#startLogging} or {@link LogAndStreamProtocol#stopLogging}
+		 * ended; each ends with exactly one. {@link #values}: complete (1 if the device acknowledged the
+		 * command, else 0) and start (1 for a start, 0 for a stop); {@link #message}: what happened. An
+		 * acknowledged start does not say the device logs: its {@link #STATUS} does.
+		 */
+		LOGGING_RESULT
 	}
 
 	public final Type type;
 	/** STATE_CHANGED's new state; null for other events. */
 	public final LogAndStreamProtocol.State state;
 	/**
-	 * The text of INITIALISED, ERROR, DISCARDED, LINK_LOST, DATA_RATE_RESULT and CONFIGURATION_RESULT,
-	 * and BATTERY's and STATUS's summary; null for others.
+	 * The text of INITIALISED, ERROR, DISCARDED, LINK_LOST, DATA_RATE_RESULT, CONFIGURATION_RESULT and
+	 * LOGGING_RESULT, and BATTERY's and STATUS's summary; null for others.
 	 */
 	public final String message;
 	/**
@@ -65,7 +72,7 @@ public final class Event {
 	 * events' seven figures, as the C
 	 * ABI gives them (see {@link #dataRate}); CONFIGURATION_RESULT's two; BATTERY's three and STATUS's
 	 * nine (see {@link #battery} and {@link #status}); REAL_TIME_CLOCK's one (see
-	 * {@link #realTimeClockMs}); null for other events.
+	 * {@link #realTimeClockMs}); LOGGING_RESULT's two; null for other events.
 	 */
 	public final double[] values;
 	/**

@@ -38,7 +38,9 @@ raises `ValueError` with the core's reason, and changes nothing. The protocol al
 chips' registers (`write_exg_registers`) and one sensor's calibration at one range
 (`write_calibration`), each reported as a configuration write is, and reads the device's clock
 (`read_real_time_clock`: a REAL_TIME_CLOCK event, `real_time_clock_ms`) or sets it to the wall
-clock (`set_real_time_clock`).
+clock (`set_real_time_clock`). It starts and stops logging to the device's SD card (`start_logging`,
+`stop_logging`), each ending with one LOGGING_RESULT; the device logs on its own, the state stays
+READY, and its STATUS says whether it logs.
 
 The files the same firmware logs to its SD card are read by `SdDataFile`, as Consensys imports them,
 in chunks so that a long file need not be held in memory:

@@ -148,6 +148,15 @@ fn event_lines(events: &[Event], channels: &[Channel], lines: &mut Vec<String>) 
             Event::RealTimeClock(ms) => {
                 lines.push(format!("event\tclock\t{}", bits(&[*ms as f64])))
             }
+            Event::LoggingResult {
+                start,
+                complete,
+                message,
+            } => lines.push(format!(
+                "event\tloggingresult\t{}\t{}",
+                bits(&[u8::from(*complete) as f64, u8::from(*start) as f64]),
+                message
+            )),
         }
     }
 }
@@ -332,6 +341,16 @@ impl Traced {
     pub fn set_real_time_clock(&mut self, t: u64) -> Output {
         let out = self.p.set_real_time_clock(time(t));
         self.record(Self::call_line("setclock", time(t)), out)
+    }
+
+    pub fn start_logging(&mut self, t: u64) -> Output {
+        let out = self.p.start_logging(time(t));
+        self.record(Self::call_line("startlogging", time(t)), out)
+    }
+
+    pub fn stop_logging(&mut self, t: u64) -> Output {
+        let out = self.p.stop_logging(time(t));
+        self.record(Self::call_line("stoplogging", time(t)), out)
     }
 
     pub fn read_battery(&mut self, t: u64) -> Output {

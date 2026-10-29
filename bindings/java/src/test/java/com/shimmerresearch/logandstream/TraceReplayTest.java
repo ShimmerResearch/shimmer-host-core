@@ -120,6 +120,12 @@ public class TraceReplayTest {
 				case "setclock":
 					out = p.setRealTimeClock(mono, wall);
 					break;
+				case "startlogging":
+					out = p.startLogging(mono, wall);
+					break;
+				case "stoplogging":
+					out = p.stopLogging(mono, wall);
+					break;
 				case "readbattery":
 					out = p.readBattery(mono, wall);
 					break;
@@ -231,6 +237,9 @@ public class TraceReplayTest {
 				break;
 			case REAL_TIME_CLOCK:
 				lines.add("event\tclock\t" + bits(e.values));
+				break;
+			case LOGGING_RESULT:
+				lines.add("event\tloggingresult\t" + bits(e.values) + "\t" + e.message);
 				break;
 			case ERROR:
 				lines.add("event\terror\t" + e.message);

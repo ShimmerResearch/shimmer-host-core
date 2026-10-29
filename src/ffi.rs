@@ -31,8 +31,9 @@ use crate::sd_data_file::SdDataFile;
 /// read_status, BATTERY, STATUS). 6: configuration bytes from the host (write_configuration), and
 /// what a host needs to build them (configuration, device). 7: configuration editing (a
 /// configuration handle), the ExG registers and calibrations written, and the device's clock read
-/// and set (REAL_TIME_CLOCK).
-pub const ABI_VERSION: u32 = 7;
+/// and set (REAL_TIME_CLOCK). 8: SD logging started and stopped (start_logging, stop_logging,
+/// LOGGING_RESULT).
+pub const ABI_VERSION: u32 = 8;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null handle or pointer.
@@ -56,6 +57,7 @@ pub const SHIMMER_EVENT_CONFIGURATION_RESULT: i32 = 9;
 pub const SHIMMER_EVENT_BATTERY: i32 = 10;
 pub const SHIMMER_EVENT_STATUS: i32 = 11;
 pub const SHIMMER_EVENT_REAL_TIME_CLOCK: i32 = 12;
+pub const SHIMMER_EVENT_LOGGING_RESULT: i32 = 13;
 
 /// What `shimmer_logandstream_device` returns.
 pub const SHIMMER_DEVICE_HARDWARE_VERSION: i32 = 1;
@@ -84,6 +86,8 @@ struct Events {
     current_status: [f64; 9],
     /// A clock event's: milliseconds since 1970.
     current_clock: [f64; 1],
+    /// A logging result's: 1 if complete, else 0; 1 for a start, 0 for a stop.
+    current_logging: [f64; 2],
     channel_strings: Vec<(CString, CString)>,
 }
 
@@ -110,7 +114,8 @@ impl Events {
                 | Event::Discarded(t)
                 | Event::LinkLost(t)
                 | Event::DataRateResult { message: t, .. }
-                | Event::ConfigurationResult { message: t, .. },
+                | Event::ConfigurationResult { message: t, .. }
+                | Event::LoggingResult { message: t, .. },
             ) => Some(c_string(t)),
             Some(Event::Battery(b)) => Some(c_string(&b.summary())),
             Some(Event::Status(s)) => Some(c_string(&s.summary())),
@@ -129,6 +134,9 @@ impl Events {
             Some(Event::Battery(b)) => self.current_battery = b.values(),
             Some(Event::Status(s)) => self.current_status = s.values(),
             Some(Event::RealTimeClock(ms)) => self.current_clock = [*ms as f64],
+            Some(Event::LoggingResult {
+                start, complete, ..
+            }) => self.current_logging = [u8::from(*complete) as f64, u8::from(*start) as f64],
             _ => {}
         }
         match &self.current {
@@ -145,6 +153,7 @@ impl Events {
             Some(Event::Battery(_)) => SHIMMER_EVENT_BATTERY,
             Some(Event::Status(_)) => SHIMMER_EVENT_STATUS,
             Some(Event::RealTimeClock(_)) => SHIMMER_EVENT_REAL_TIME_CLOCK,
+            Some(Event::LoggingResult { .. }) => SHIMMER_EVENT_LOGGING_RESULT,
         }
     }
 
@@ -179,6 +188,10 @@ impl Events {
             Some(Event::RealTimeClock(_)) => {
                 *count = self.current_clock.len() as u32;
                 self.current_clock.as_ptr()
+            }
+            Some(Event::LoggingResult { .. }) => {
+                *count = self.current_logging.len() as u32;
+                self.current_logging.as_ptr()
             }
             _ => ptr::null(),
         }
@@ -647,6 +660,27 @@ pub extern "C" fn shimmer_logandstream_set_real_time_clock(
     input(p, |p| {
         p.set_real_time_clock(Time::new(monotonic_ms, wall_ms))
     })
+}
+
+/// Starts logging to the device's SD card, from READY, as the Java driver's startSDLogging: a
+/// LOGGING_RESULT when the device has answered (or not).
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_start_logging(
+    p: *mut ShimmerLogAndStream,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    input(p, |p| p.start_logging(Time::new(monotonic_ms, wall_ms)))
+}
+
+/// Stops logging to the device's SD card, from READY: as start_logging.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_stop_logging(
+    p: *mut ShimmerLogAndStream,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    input(p, |p| p.stop_logging(Time::new(monotonic_ms, wall_ms)))
 }
 
 /// Reads the battery now: a BATTERY event when the reply comes. While streaming, the reply comes

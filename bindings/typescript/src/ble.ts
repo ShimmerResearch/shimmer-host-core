@@ -241,6 +241,14 @@ export interface ConfigurationResult {
   readonly message: string;
 }
 
+/** How a logging start or stop ended. */
+export interface LoggingResult {
+  /** The device acknowledged the command. A start acknowledged does not say the device logs: its
+   * status does (`readStatus`). */
+  readonly complete: boolean;
+  readonly message: string;
+}
+
 /** How a data-rate test ended. */
 export interface DataRateResult extends DataRate {
   readonly message: string;
@@ -393,6 +401,18 @@ export class ShimmerSession {
     await this.writing;
   }
 
+  /** Starts logging to the device's SD card (`LogAndStreamProtocol.startLogging`); resolves with
+   * its result. The device then logs on its own, and the session stays READY. */
+  startLogging(): Promise<LoggingResult> {
+    return this.loggingCall(() => this.protocol.startLogging());
+  }
+
+  /** Stops logging to the device's SD card (`LogAndStreamProtocol.stopLogging`); resolves with its
+   * result. */
+  stopLogging(): Promise<LoggingResult> {
+    return this.loggingCall(() => this.protocol.stopLogging());
+  }
+
   /** The firmware's data-rate test for `durationMs`; resolves with its result. */
   dataRateTest(durationMs: number): Promise<DataRateResult> {
     return this.step(
@@ -441,6 +461,17 @@ export class ShimmerSession {
         this.waitForEvent(EventType.CONFIGURATION_RESULT, STEP_MS * 2, "the configuration write", (e) => ({
           complete: e.values[0] !== 0,
           samplingRate: e.values[1]!,
+          message: e.message,
+        })),
+      call,
+    );
+  }
+
+  private loggingCall(call: () => Output): Promise<LoggingResult> {
+    return this.step(
+      () =>
+        this.waitForEvent(EventType.LOGGING_RESULT, STEP_MS, "SD logging", (e) => ({
+          complete: e.values[0] !== 0,
           message: e.message,
         })),
       call,

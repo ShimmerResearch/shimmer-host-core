@@ -117,6 +117,27 @@ public class LogAndStreamSessionTest {
 		}
 	}
 
+	/**
+	 * The recorded device, which also logs to its SD card: it acknowledges SET_RWC and the logging
+	 * commands (0xFF 0xF4, with the session's checksum byte).
+	 */
+	private static final class LoggingDevice implements LogAndStreamSession.Transport {
+		final RecordedDevice recorded;
+
+		LoggingDevice(RecordedDevice recorded) {
+			this.recorded = recorded;
+		}
+
+		@Override
+		public void write(byte[] bytes) {
+			if (bytes[0] != (byte) 0x8F && bytes[0] != (byte) 0x92 && bytes[0] != (byte) 0x93) {
+				recorded.write(bytes);
+				return;
+			}
+			recorded.radio.execute(() -> recorded.host.onBytes(new byte[] { (byte) 0xFF, (byte) 0xF4 }));
+		}
+	}
+
 	private static final class Recorder implements LogAndStreamSession.Listener {
 		final List<Event> events = Collections.synchronizedList(new ArrayList<Event>());
 		final List<String> threads = Collections.synchronizedList(new ArrayList<String>());
@@ -222,6 +243,30 @@ public class LogAndStreamSessionTest {
 		assertEquals(0, result.dataRate.missingPackets);
 		assertTrue("measured for the test's duration", result.dataRate.elapsedMs >= 300);
 		waitUntil(() -> mHost.getState() == LogAndStreamProtocol.State.READY);
+		assertEquals(Collections.emptyList(), mDevice.unanswered);
+	}
+
+	@Test
+	public void theHostStartsAndStopsLoggingAndTheLinkStaysReady() throws Exception {
+		mDevice = new RecordedDevice(Files.readAllLines(TRACE.toPath(), StandardCharsets.UTF_8));
+		Recorder recorder = new Recorder();
+		mHost = new LogAndStreamSession(new LoggingDevice(mDevice), recorder);
+		mDevice.host = mHost;
+		mHost.connect();
+		waitUntil(() -> !recorder.ofType(Event.Type.INITIALISED).isEmpty());
+
+		mHost.startLogging();
+		waitUntil(() -> recorder.ofType(Event.Type.LOGGING_RESULT).size() == 1);
+		mHost.stopLogging();
+		waitUntil(() -> recorder.ofType(Event.Type.LOGGING_RESULT).size() == 2);
+
+		List<Event> results = recorder.ofType(Event.Type.LOGGING_RESULT);
+		assertArrayEquals(new double[] { 1, 1 }, results.get(0).values, 0);
+		assertTrue(results.get(0).message, results.get(0).message.startsWith("SD logging start: acknowledged"));
+		assertArrayEquals(new double[] { 1, 0 }, results.get(1).values, 0);
+		assertEquals("SD logging stop: acknowledged", results.get(1).message);
+		assertEquals(LogAndStreamProtocol.State.READY, mHost.getState());
+		assertEquals(Collections.emptyList(), recorder.ofType(Event.Type.ERROR));
 		assertEquals(Collections.emptyList(), mDevice.unanswered);
 	}
 
