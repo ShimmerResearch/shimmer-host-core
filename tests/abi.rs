@@ -688,7 +688,19 @@ fn a_host_edits_a_configuration_as_the_core_does() {
         let null = std::ptr::null_mut();
         assert_eq!(
             shimmer_logandstream_config_set(null, gyro_range.as_ptr(), 1),
-            SHIMMER_ERROR_INTERNAL
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_logandstream_config_get(null, gyro_range.as_ptr(), &mut value),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_logandstream_config_set_text(null, device_name.as_ptr(), name.as_ptr()),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_logandstream_config_set_sensor_enabled(null, gsr.as_ptr(), 1),
+            SHIMMER_ERROR_ARGUMENT
         );
         assert_eq!(
             shimmer_logandstream_config_set_sampling_rate(null, 51.2),

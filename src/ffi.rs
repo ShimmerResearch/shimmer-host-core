@@ -590,7 +590,8 @@ pub unsafe extern "C" fn shimmer_logandstream_write_exg_registers(
 /// number, ends with a CONFIGURATION_RESULT that is not complete, and nothing is written.
 ///
 /// # Safety
-/// `offset` and `sensitivity` must each point at 3 readable doubles, `alignment` at 9.
+/// `offset` and `sensitivity` must each point at 3 readable doubles, `alignment` at 9; they need
+/// not be aligned (a WebAssembly host's buffer from `buffer_alloc` may not be).
 #[no_mangle]
 pub unsafe extern "C" fn shimmer_logandstream_write_calibration(
     p: *mut ShimmerLogAndStream,
@@ -608,9 +609,9 @@ pub unsafe extern "C" fn shimmer_logandstream_write_calibration(
     let (Ok(sensor_id), Ok(range)) = (u16::try_from(sensor_id), u8::try_from(range)) else {
         return SHIMMER_ERROR_ARGUMENT;
     };
-    let offset: [f64; 3] = *(offset as *const [f64; 3]);
-    let sensitivity: [f64; 3] = *(sensitivity as *const [f64; 3]);
-    let a = std::slice::from_raw_parts(alignment, 9);
+    let offset: [f64; 3] = ptr::read_unaligned(offset as *const [f64; 3]);
+    let sensitivity: [f64; 3] = ptr::read_unaligned(sensitivity as *const [f64; 3]);
+    let a: [f64; 9] = ptr::read_unaligned(alignment as *const [f64; 9]);
     let alignment = [[a[0], a[1], a[2]], [a[3], a[4], a[5]], [a[6], a[7], a[8]]];
     input(p, |p| {
         p.write_calibration(
@@ -1141,6 +1142,9 @@ pub unsafe extern "C" fn shimmer_logandstream_config_get(
     let (Some(key), Some(value)) = (host_str(key), value.as_mut()) else {
         return SHIMMER_ERROR_ARGUMENT;
     };
+    if c.is_null() {
+        return SHIMMER_ERROR_ARGUMENT;
+    }
     with(c, SHIMMER_ERROR_INTERNAL, |c| match c.config.get(key) {
         Some(v) => {
             *value = v;
@@ -1164,6 +1168,9 @@ pub unsafe extern "C" fn shimmer_logandstream_config_set(
     let Some(key) = host_str(key) else {
         return SHIMMER_ERROR_ARGUMENT;
     };
+    if c.is_null() {
+        return SHIMMER_ERROR_ARGUMENT;
+    }
     with(c, SHIMMER_ERROR_INTERNAL, |c| {
         let result = c.config.set(key, value);
         c.outcome(result)
@@ -1205,6 +1212,9 @@ pub unsafe extern "C" fn shimmer_logandstream_config_set_text(
     let (Some(key), Some(text)) = (host_str(key), host_str(text)) else {
         return SHIMMER_ERROR_ARGUMENT;
     };
+    if c.is_null() {
+        return SHIMMER_ERROR_ARGUMENT;
+    }
     with(c, SHIMMER_ERROR_INTERNAL, |c| {
         let result = c.config.set_text(key, text);
         c.outcome(result)
@@ -1263,6 +1273,9 @@ pub unsafe extern "C" fn shimmer_logandstream_config_set_sensor_enabled(
     let Some(key) = host_str(key) else {
         return SHIMMER_ERROR_ARGUMENT;
     };
+    if c.is_null() {
+        return SHIMMER_ERROR_ARGUMENT;
+    }
     with(c, SHIMMER_ERROR_INTERNAL, |c| {
         c.notes.clear();
         match c.config.set_sensor_enabled(key, on != 0) {

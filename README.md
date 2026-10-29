@@ -197,7 +197,7 @@ streaming, the framer knows a status frame's length too, so one pushed, or a lat
 framed between packets rather than dropped byte by byte, where a Shimmer3R's second status byte,
 usually 0x00, could pass for a packet's header.
 
-Bindings, each replaying all 83 traces identically (73 of the protocol, 10 of SD data files):
+Bindings, each replaying all 91 traces identically (81 of the protocol, 10 of SD data files):
 
 | Binding | Where it runs in CI |
 |---|---|

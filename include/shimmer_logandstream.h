@@ -18,9 +18,9 @@
  *   write_exg_registers / write_calibration
  *   read_battery / read_status
  *   read_real_time_clock / set_real_time_clock
+ *   link_lost       if the link goes; the protocol then stays DISCONNECTED
  *
  * A configuration to write is built with a ShimmerConfiguration (see "Editing a configuration").
- *   link_lost       if the link goes; the protocol then stays DISCONNECTED
  *
  * After each of those calls it drains what the call produced: every write, which it sends to the
  * device as one write each (next_write until it returns NULL); then every event (next_event until
@@ -256,7 +256,8 @@ int32_t shimmer_logandstream_write_configuration(ShimmerLogAndStream *protocol, 
 int32_t shimmer_logandstream_write_exg_registers(ShimmerLogAndStream *protocol, const uint8_t *data,
                                                  uint32_t len, uint64_t monotonic_ms,
                                                  uint64_t wall_ms);
-/* ABI 7: the Java driver's sensor ID and range; offset[3], sensitivity[3], alignment[9] by rows */
+/* ABI 7: the Java driver's sensor ID and range; offset[3], sensitivity[3], alignment[9] by rows
+ * (the doubles need not be aligned) */
 int32_t shimmer_logandstream_write_calibration(ShimmerLogAndStream *protocol, uint32_t sensor_id,
                                                uint32_t range, const double *offset,
                                                const double *sensitivity, const double *alignment,
