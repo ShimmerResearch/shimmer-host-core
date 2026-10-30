@@ -3,11 +3,14 @@
 //! with the Java driver's results (VerisenseDevice.configBytesParse and configBytesGenerate, the
 //! sensor classes' setters, API_00004_VerisenseConfigByteParsingAndGeneration).
 //!
-//! Where the driver reads a field differently from what its name or the firmware suggests, these
-//! hold the driver's reading: a LIS2DW12 mode of 2 or 3 is high-performance mode; the LSM6DS3's
-//! rate is read from its FIFO rate (byte 13) alone; CTRL7_G's bit 7 is the gyro's high-performance
-//! mode off (G_HM_MODE) and its digital high-pass filter bits 6 and 3; the GSR range is byte 51's
-//! bits 7-5; and the LSM6DS3's FIFO threshold follows its rate, not a setting.
+//! Where the driver is wrong by the firmware (its Includes/ASM_common_source/ASM_definitions.h and
+//! docs/VERISENSE_OPERATIONAL_CONFIGURATION.md), these hold the firmware's layout: the GSR range is
+//! byte 51's bits 2-0, under the ADC oversampling's 7-4; a LIS2DW12 mode of 2 is single conversion
+//! and 3 reserved, and its high-performance code 2 is 12.5 Hz; and the LSM6DS3's FIFO threshold is
+//! the firmware's FIFO_CTRL1-2, which follows the rate when the rate is set. Where the driver and
+//! the firmware agree, they hold both's: the LSM6DS3's rate is read from its FIFO rate (byte 13)
+//! alone, and CTRL7_G's bit 7 is the gyro's high-performance mode off (G_HM_MODE), its digital
+//! high-pass filter bits 6 and 3.
 
 use shimmer_logandstream::verisense::operational_config::OperationalConfig;
 use shimmer_logandstream::verisense::{FirmwareVersion, HardwareVersion};
@@ -16,6 +19,12 @@ const V1_02_088: FirmwareVersion = FirmwareVersion {
     major: 1,
     minor: 2,
     internal: 88,
+};
+/// The first release with the ADC's oversampling (ASM-1957).
+const V1_02_100: FirmwareVersion = FirmwareVersion {
+    major: 1,
+    minor: 2,
+    internal: 100,
 };
 const IMU: HardwareVersion = HardwareVersion {
     major: 61,
@@ -54,6 +63,11 @@ fn unhex(s: &str) -> Vec<u8> {
 
 fn config(hardware: HardwareVersion, bytes: &[u8]) -> OperationalConfig {
     OperationalConfig::new(hardware, V1_02_088, bytes).unwrap()
+}
+
+/// The same on firmware with the ADC's oversampling.
+fn oversampling(hardware: HardwareVersion, bytes: &[u8]) -> OperationalConfig {
+    OperationalConfig::new(hardware, V1_02_100, bytes).unwrap()
 }
 
 /// The configuration with byte `at` changed by `f`.
@@ -241,10 +255,10 @@ fn the_lis2dw12_range_set_reads_back_and_is_written_to_its_bits() {
 }
 
 #[test]
-fn the_lis2dw12_mode_reads_as_low_power_or_high_performance() {
-    // Single conversion (2) and the reserved code (3) read as high-performance mode
-    // (LIS2DW12_MODE.getForConfigValue holds the code to 0-1).
-    for (bits, mode) in [(0u8, 0), (1, 1), (2, 1), (3, 1)] {
+fn the_lis2dw12_mode_reads_as_its_register_holds_it() {
+    // Single conversion (2) and the reserved code (3) as they are (the doc, §4.1), where the
+    // driver reads both as high-performance mode.
+    for (bits, mode) in [(0u8, 0), (1, 1), (2, 2), (3, 3)] {
         let c = edited(IMU, ACCEL1_ON, 5, |b| (b & 0xF3) | bits << 2);
         assert_eq!(c.get("accel1_mode"), Some(mode), "{}", bits);
     }
@@ -252,7 +266,8 @@ fn the_lis2dw12_mode_reads_as_low_power_or_high_performance() {
 
 #[test]
 fn the_lis2dw12_rate_reads_in_its_mode() {
-    // Low-power mode, as the device's configuration holds it: codes 7-9 are 200 Hz.
+    // Low-power mode, as the device's configuration holds it: codes 7-9 are 200 Hz, as the driver
+    // and the firmware (lis2dw12SamplingRatesLp, hal_lis2dw12.h) both have them.
     let labels = [
         "Power-down",
         "1.6Hz",
@@ -277,11 +292,12 @@ fn the_lis2dw12_rate_reads_in_its_mode() {
         let label = rate.options.iter().find(|o| o.0 == code as i64).unwrap().1;
         assert_eq!(label, labels[code as usize]);
     }
-    // In high-performance mode, code 2 is no rate: power-down, in low-power mode.
+    // In high-performance mode, code 2 is 12.5 Hz (lis2dw12SamplingRatesHp, hal_lis2dw12.h), where
+    // the driver reads power-down in low-power mode.
     let c = edited(IMU, ACCEL1_ON, 5, |b| (b & 0x03) | 0x24);
     assert_eq!(
         (c.get("accel1_rate"), c.get("accel1_mode")),
-        (Some(0), Some(0))
+        (Some(2), Some(1))
     );
     let c = edited(IMU, ACCEL1_ON, 5, |b| (b & 0x03) | 0x94);
     assert_eq!(
@@ -299,7 +315,7 @@ fn the_lis2dw12_rate_set_is_written_as_its_code() {
         assert_eq!(c.get("accel1_rate"), Some(code));
         assert_eq!((c.bytes()[5] >> 4) as i64, code);
     }
-    for code in [0, 1, 3, 4, 5, 6, 7, 8, 9] {
+    for code in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] {
         c.set("accel1_mode", 1).unwrap();
         c.set("accel1_rate", code).unwrap();
         assert_eq!(c.get("accel1_rate"), Some(code));
@@ -532,6 +548,11 @@ fn the_lsm6ds3_settings_are_written_to_their_bits_and_its_fifo_threshold_follows
     let b = c.bytes();
     // 12.5 Hz: 4056.
     assert_eq!((b[10], b[11] & 0x0F), (0xD8, 0x0F));
+    // The threshold set after the rate is the firmware's FIFO_CTRL1-2 (LSM6DS3_configFifo,
+    // hal_lsm6ds3.c).
+    c.set("accel2_gyro_fifo_threshold", 2028).unwrap();
+    let b = c.bytes();
+    assert_eq!((b[10], b[11] & 0x0F), (0xEC, 0x07));
     assert_eq!(b[12], 0x2C);
     assert_eq!(b[13], 0x09);
     assert_eq!(b[14] & 0xFC, 0x18);
@@ -572,11 +593,11 @@ fn the_lsm6ds3_settings_read_as_a_device_holds_them() {
         ("rounding_status", 1),
         ("timer_pedo_fifo_enable", 1),
         ("timer_pedo_fifo_drdy", 1),
+        // FIFO_CTRL1-2, the firmware's threshold (LSM6DS3_configFifo, hal_lsm6ds3.c).
+        ("accel2_gyro_fifo_threshold", 1014),
     ] {
         assert_eq!(c.get(key), Some(value), "{}", key);
     }
-    // The FIFO threshold is not a setting.
-    assert!(c.settings().iter().all(|s| !s.key.contains("threshold")));
 }
 
 // --- The GSR and the battery -------------------------------------------------------------------
@@ -602,16 +623,38 @@ fn the_gsr_and_battery_are_on_by_their_enable_bits() {
 }
 
 #[test]
-fn the_gsr_range_reads_from_byte_51_bits_7_5() {
-    // A code in bits 2-0, under bits 7-5 all set: auto range, the last option, each time.
+fn the_gsr_range_reads_from_byte_51_bits_2_0() {
+    // gsrRangeSetting (ASM_definitions.h), where the driver reads bits 7-5.
     for range in 0..5u8 {
         let c = edited(GSR_PLUS, ACCEL1_ON, 51, |b| (b & 0xF8) | range);
-        assert_eq!(c.get("gsr_range"), Some(4), "{}", range);
+        assert_eq!(c.get("gsr_range"), Some(range as i64), "{}", range);
     }
     for range in 0..5u8 {
         let c = edited(GSR_PLUS, ACCEL1_ON, 51, |_| range << 5);
-        assert_eq!(c.get("gsr_range"), Some(range as i64));
+        assert_eq!(c.get("gsr_range"), Some(0), "{}", range);
     }
+}
+
+#[test]
+fn the_adc_oversampling_reads_from_byte_51_bits_7_4() {
+    // adcOversampleRate: disabled to 256x.
+    let mut bytes = unhex(ACCEL1_ON);
+    for rate in 0..9u8 {
+        bytes[51] = (bytes[51] & 0x0F) | rate << 4;
+        let c = oversampling(GSR_PLUS, &bytes);
+        assert_eq!(
+            c.get("adc_oversampling_rate"),
+            Some(rate as i64),
+            "{}",
+            rate
+        );
+    }
+    // Past 256x, 64x, as the firmware takes it (taskProcessOperationalConfig, main.c).
+    bytes[51] |= 0xF0;
+    let c = oversampling(GSR_PLUS, &bytes);
+    assert_eq!(c.get("adc_oversampling_rate"), Some(6));
+    // Before v1.02.100 there is none.
+    assert_eq!(config(GSR_PLUS, &bytes).get("adc_oversampling_rate"), None);
 }
 
 #[test]
@@ -643,28 +686,34 @@ fn the_adc_rate_reads_from_byte_50() {
 
 #[test]
 fn the_gsr_settings_are_written_to_their_bits() {
-    let mut c = config(GSR_PLUS, &unhex(ACCEL1_ON));
+    let mut c = oversampling(GSR_PLUS, &unhex(ACCEL1_ON));
     c.set_sensor_enabled("gsr", true).unwrap();
     // Turned on, the GSR samples at 51.2 Hz in auto range.
     assert_eq!(c.get("gsr_range"), Some(4));
     assert_eq!(c.get("adc_sampling_rate"), Some(23));
+    // Auto range in gsrRangeSetting, bits 2-0 (ASM_definitions.h); the rest as it was.
+    assert_eq!(c.bytes()[51], 0xFC);
     c.set_sensor_enabled("vbatt", false).unwrap();
     c.set("gsr_range", 2).unwrap();
     c.set("adc_sampling_rate", 27).unwrap();
+    c.set("adc_oversampling_rate", 5).unwrap();
     let b = c.bytes();
     assert_eq!(b[2] & 0x80, 0x80);
     assert_eq!(b[3] & 0x02, 0x00);
     assert_eq!(b[50] & 0x3F, 27);
-    assert_eq!(b[51], 0x5F);
+    // The range in bits 2-0, 32x in bits 7-4, bit 3 as it was.
+    assert_eq!(b[51], 0x5A);
     c.set_sensor_enabled("gsr", false).unwrap();
     c.set_sensor_enabled("vbatt", true).unwrap();
+    assert_eq!(c.get("adc_sampling_rate"), Some(23));
     c.set("gsr_range", 3).unwrap();
     c.set("adc_sampling_rate", 23).unwrap();
+    c.set("adc_oversampling_rate", 7).unwrap();
     let b = c.bytes();
     assert_eq!(b[2] & 0x80, 0x00);
     assert_eq!(b[3] & 0x02, 0x02);
     assert_eq!(b[50] & 0x3F, 23);
-    assert_eq!(b[51], 0x7F);
+    assert_eq!(b[51], 0x7B);
 }
 
 #[test]
@@ -675,11 +724,13 @@ fn the_gsr_settings_read_as_a_device_holds_them() {
     bytes[51] = (bytes[51] & 0xF8) | 0x01;
     bytes[51] = (bytes[51] & 0x0F) | 0x60;
     bytes[50] = 0x1E;
-    let c = config(GSR_PLUS, &bytes);
+    let c = oversampling(GSR_PLUS, &bytes);
     assert_eq!(c.sensor_enabled("gsr"), Some(true));
     assert_eq!(c.sensor_enabled("vbatt"), Some(true));
     assert_eq!(c.get("adc_sampling_rate"), Some(30));
-    assert_eq!(c.get("gsr_range"), Some(3));
+    // Range 1 in bits 2-0 and 64x in bits 7-4, where the driver reads range 3 from bits 7-5.
+    assert_eq!(c.get("gsr_range"), Some(1));
+    assert_eq!(c.get("adc_oversampling_rate"), Some(6));
 }
 
 // --- The MAX86916 ------------------------------------------------------------------------------
@@ -735,6 +786,15 @@ fn the_ppg_settings_are_written_to_their_bits_and_go_with_it() {
         ("ppg_sample_rate", 6),
         ("ppg_pulse_width", 2),
         ("ppg_adc_resolution", 2),
+        ("ppg_led_default_current", 100),
+        ("ppg_led_max_current_red_ir", 90),
+        ("ppg_led_max_current_green_blue", 80),
+        ("ppg_agc_target_percent", 70),
+        ("ppg_led_pilot_current", 60),
+        ("ppg_dac1_crosstalk", 20),
+        ("ppg_dac2_crosstalk", 20),
+        ("ppg_dac3_crosstalk", 20),
+        ("ppg_dac4_crosstalk", 20),
     ] {
         c.set(key, value).unwrap();
     }
@@ -743,6 +803,11 @@ fn the_ppg_settings_are_written_to_their_bits_and_go_with_it() {
     assert_eq!(b[59] & 0xE0, 0x80);
     assert_eq!(b[60] & 0x7F, 0x5A);
     assert_eq!((b[55], b[57]), (99, 99));
+    // Bytes 61-64 and 66, and the crosstalks' bits 4-0 in 67-70 (ppgMaDefault to ppgDac4Crosstalk,
+    // ASM_definitions.h).
+    assert_eq!(&b[61..65], &[100, 90, 80, 70]);
+    assert_eq!(b[66], 60);
+    assert_eq!(&b[67..71], &[20, 20, 20, 20]);
     for key in ["ppg_green", "ppg_red", "ppg_ir", "ppg_blue"] {
         c.set_sensor_enabled(key, false).unwrap();
     }
@@ -753,7 +818,9 @@ fn the_ppg_settings_are_written_to_their_bits_and_go_with_it() {
     assert_eq!((b[55], b[57]), (168, 168));
     // Off, the PPG's fields are the driver's defaults again, and its settings go.
     assert_eq!((b[59], b[60], b[71]), (0x00, 0x63, 0x01));
+    assert_eq!(&b[61..71], &[40, 204, 204, 30, 0, 10, 0, 0, 0, 0]);
     assert!(c.set("ppg_sample_rate", 4).is_err());
+    assert!(c.set("ppg_led_default_current", 50).is_err());
 }
 
 #[test]
@@ -764,8 +831,19 @@ fn the_ppg_settings_read_as_a_device_holds_them() {
     bytes[60] = (bytes[60] & 0x80) | 0x7F;
     bytes[55] = 100;
     bytes[57] = 10;
+    bytes[61..67].copy_from_slice(&[50, 60, 70, 80, 0, 90]);
+    for b in &mut bytes[67..71] {
+        *b |= 0x1F;
+    }
     let c = config(PULSE_PLUS, &bytes);
     for (key, value) in [
+        ("ppg_led_default_current", 50),
+        ("ppg_led_max_current_red_ir", 60),
+        ("ppg_led_max_current_green_blue", 70),
+        ("ppg_agc_target_percent", 80),
+        ("ppg_led_pilot_current", 90),
+        ("ppg_dac1_crosstalk", 31),
+        ("ppg_dac4_crosstalk", 31),
         ("ppg_sample_average", 5),
         ("ppg_sample_rate", 7),
         ("ppg_adc_resolution", 3),

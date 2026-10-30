@@ -1,5 +1,5 @@
 //! A Verisense's operational configuration read, edited and its sensors turned on and off, against
-//! the Java driver (DEV-1381).
+//! the Java driver (DEV-1381), and where the library departs from it, against the firmware.
 //!
 //! tests/data/java_verisense_settings.txt holds, for each configuration and board in
 //! tests/data/verisense_operational_config_devices.txt
@@ -10,8 +10,12 @@
 //! regenerates its own configuration unchanged, so from it every byte it writes differs only where
 //! the change made it differ, and the library must give the same bytes, all 72 of them.
 //!
-//! The library edits the bytes the device holds rather than regenerating them, so it keeps what
-//! the driver does not model; that is checked on configurations as a device might hold them.
+//! Where the driver is wrong by the firmware (the firmware's ASM_definitions.h and
+//! docs/VERISENSE_OPERATIONAL_CONFIGURATION.md, and its board rules in shimmer_boards.c), the
+//! library departs from it: each test builds the firmware's result from the driver's and the
+//! firmware's layout, requires the library to give it, and counts where it differs from the
+//! driver's, so that each departure stays visible. tests/verisense_operational_config_firmware.rs
+//! holds the firmware's fields the driver does not model.
 
 mod common;
 
@@ -39,6 +43,14 @@ fn lines(path: &str) -> Vec<Vec<String>> {
         .collect()
 }
 
+fn version(major: u8, minor: u8, internal: u16) -> FirmwareVersion {
+    FirmwareVersion {
+        major,
+        minor,
+        internal,
+    }
+}
+
 struct Device {
     name: String,
     hardware: HardwareVersion,
@@ -47,6 +59,8 @@ struct Device {
     raw: Vec<u8>,
     /// As the driver regenerates it; empty where it cannot.
     normalised: Vec<u8>,
+    /// The sensors the driver's map has and keeps on.
+    java_sensors: Vec<String>,
 }
 
 impl Device {
@@ -56,6 +70,11 @@ impl Device {
 
     fn normalised(&self) -> OperationalConfig {
         OperationalConfig::new(self.hardware, self.firmware, &self.normalised).unwrap()
+    }
+
+    /// The sensors the firmware's board has (`firmware_sensors`).
+    fn sensors(&self) -> Vec<&'static str> {
+        firmware_sensors(self.hardware, self.firmware)
     }
 }
 
@@ -75,19 +94,26 @@ fn devices() -> Vec<Device> {
             .find(|r| r[0] == "DEVICE" && r[1] == f[1])
             .map(|r| if r[8] == "-" { vec![] } else { unhex(&r[8]) })
             .unwrap();
+        let java_sensors = reference
+            .iter()
+            .find(|r| r[0] == "MAP" && r[1] == f[1])
+            .map(|r| {
+                r[2].split('|')
+                    .filter(|p| p.ends_with("=1"))
+                    .map(|p| p.trim_end_matches("=1").to_string())
+                    .collect()
+            })
+            .unwrap_or_default();
         devices.push(Device {
             name: f[1].clone(),
             hardware: HardwareVersion {
                 major: n(2) as u8,
                 minor: n(3) as u8,
             },
-            firmware: FirmwareVersion {
-                major: n(4) as u8,
-                minor: n(5) as u8,
-                internal: n(6),
-            },
+            firmware: version(n(4) as u8, n(5) as u8, n(6)),
             raw: configs[&f[7]].clone(),
             normalised,
+            java_sensors,
         });
     }
     devices
@@ -95,6 +121,53 @@ fn devices() -> Vec<Device> {
 
 fn device<'a>(devices: &'a [Device], name: &str) -> &'a Device {
     devices.iter().find(|d| d.name == name).unwrap()
+}
+
+/// The sensors each board and firmware has, as the firmware's shimmer_boards.c decides it,
+/// written out for the boards the reference holds.
+fn firmware_sensors(hardware: HardwareVersion, firmware: FirmwareVersion) -> Vec<&'static str> {
+    let gen1_imu = ["accel1", "vbatt", "gyro", "accel2"];
+    let ppg = ["ppg_red", "ppg_ir", "ppg_green", "ppg_blue"];
+    let v1_02_088 = firmware >= version(1, 2, 88);
+    let mut s: Vec<&'static str> = match (hardware.major, hardware.minor) {
+        (64, 1) => [&gen1_imu[..], &ppg, &["bioz"]].concat(),
+        (64, 0) => [&gen1_imu[..], &["ppg_red", "ppg_ir", "ecg", "bioz"]].concat(),
+        (61, 1) => gen1_imu.to_vec(),
+        (62, 7) => [&gen1_imu[..], &["gsr"]].concat(),
+        (63, 0) => [&gen1_imu[..], &["ppg_red", "ppg_ir", "ecg"]].concat(),
+        (63, 1) => [&gen1_imu[..], &ppg].concat(),
+        (68, 4) => [&["accel1", "vbatt"][..], &ppg, &["bioz"]].concat(),
+        (68, 7) => [&["accel1", "vbatt"][..], &ppg, &["gsr"]].concat(),
+        (68, 9) if firmware >= version(2, 0, 4) => vec![
+            "vbatt",
+            "gyro",
+            "accel2",
+            "ppg_red",
+            "ppg_ir",
+            "ppg_green",
+            "gsr",
+            "step_count",
+            "mag",
+            "ambient_light",
+            "skin_temperature",
+            "algo_hub",
+        ],
+        (61, 5) if firmware >= version(2, 0, 4) => vec![
+            "vbatt",
+            "gyro",
+            "accel2",
+            "gsr",
+            "step_count",
+            "mag",
+            "ambient_light",
+        ],
+        (61, 5) => vec!["vbatt", "gsr"],
+        other => panic!("no firmware sensors for {:?}", other),
+    };
+    if !v1_02_088 {
+        s.retain(|&k| k != "vbatt");
+    }
+    s
 }
 
 /// The driver's bytes: the normalised configuration with the changed bytes ("index=hex,...").
@@ -109,27 +182,67 @@ fn with_changes(bytes: &[u8], changes: &str) -> Vec<u8> {
     bytes
 }
 
-fn assert_same(what: &str, ours: &[u8], java: &[u8]) {
-    assert_eq!(ours.len(), java.len(), "{}: length", what);
-    for i in 0..java.len() {
+fn assert_same(what: &str, ours: &[u8], expected: &[u8]) {
+    assert_eq!(ours.len(), expected.len(), "{}: length", what);
+    for i in 0..expected.len() {
         assert!(
-            ours[i] == java[i],
-            "{}: byte {}: ours {:02x}, the driver's {:02x}",
+            ours[i] == expected[i],
+            "{}: byte {}: ours {:02x}, expected {:02x}",
             what,
             i,
             ours[i],
-            java[i]
+            expected[i]
         );
     }
 }
 
-/// A value the driver reads that the library reads as the byte's code: a TX power it has no
-/// option for, an LSM6DS3 FIFO mode it has no option for.
-fn java_value(config: &OperationalConfig, key: &str, value: &str) -> i64 {
-    match (key, value) {
-        ("ble_tx_power", "null") => config.bytes()[31] as i64,
-        ("accel2_gyro_fifo_mode", "null") => (config.bytes()[13] & 0x07) as i64,
-        _ => value.parse().unwrap(),
+/// The enable bits (byte, mask) of the driver's sensors.
+fn enable_bit(key: &str) -> (usize, u8) {
+    match key {
+        "accel1" => (1, 0x80),
+        "accel2" => (1, 0x40),
+        "gyro" => (1, 0x20),
+        "gsr" | "bioz" => (2, 0x80),
+        "ppg_green" => (2, 0x40),
+        "ppg_red" => (2, 0x20),
+        "ppg_ir" => (2, 0x10),
+        "ecg" => (2, 0x08),
+        "ppg_blue" => (2, 0x04),
+        "vbatt" => (3, 0x02),
+        other => panic!("{}", other),
+    }
+}
+
+/// The value as the firmware lays it out where the library departs from the driver's reading,
+/// else the driver's.
+fn firmware_value(key: &str, bytes: &[u8], java: &str) -> i64 {
+    match key {
+        // gsrRangeSetting, ASM_definitions.h: bits 2-0, not the driver's 7-5.
+        "gsr_range" => (bytes[51] & 0x07) as i64,
+        // adcSamplingRate, ASM_definitions.h: byte 50, which the driver reads only from v1.02.088.
+        "adc_sampling_rate" => (bytes[50] & 0x3F).min(42) as i64,
+        // enforceCommsChannelInterlock in main.c, and DEV-1096: as the bytes hold them, where the
+        // firmware keeps them.
+        "bluetooth_enabled" => ((bytes[1] >> 4) & 1) as i64,
+        "usb_enabled" => ((bytes[1] >> 3) & 1) as i64,
+        // start_time, ASM_definitions.h: four bytes, not three.
+        "recording_start_time" => u32::from_le_bytes(bytes[21..25].try_into().unwrap()) as i64,
+        "recording_end_time" => u32::from_le_bytes(bytes[25..29].try_into().unwrap()) as i64,
+        // connectionTriesPerDay, ASM_definitions.h: unsigned.
+        "ble_connection_retries_per_day" => bytes[30] as i64,
+        // The register's fields as they are (the doc, §4.1 and §4.4).
+        "accel1_rate" => (bytes[5] >> 4).min(9) as i64,
+        "accel1_mode" => ((bytes[5] >> 2) & 0x03) as i64,
+        "accel1_fifo_mode" => (bytes[8] >> 5) as i64,
+        // The doc, §5.4: FIFO_CTRL5's mode, and its rate to 6.66 kHz.
+        "accel2_gyro_fifo_mode" => (bytes[13] & 0x07) as i64,
+        "accel2_gyro_rate" => match (bytes[13] >> 3) & 0x0F {
+            r @ 0..=10 => r as i64,
+            _ => 8,
+        },
+        // The codes the driver fails on.
+        "ble_tx_power" if java == "null" => bytes[31] as i64,
+        _ => java.parse().unwrap(),
     }
 }
 
@@ -140,6 +253,7 @@ fn the_configuration_the_java_test_reads_is_read_as_the_driver_reads_it() {
     let devices = devices();
     let d = device(&devices, "java_test");
     let config = d.raw();
+    // The firmware's dev board has the MAX30002 too, whose BioZ the GSR's bit turns on.
     assert_eq!(
         config.sensors(),
         [
@@ -150,7 +264,8 @@ fn the_configuration_the_java_test_reads_is_read_as_the_driver_reads_it() {
             "ppg_red",
             "ppg_ir",
             "ppg_green",
-            "ppg_blue"
+            "ppg_blue",
+            "bioz"
         ]
     );
     let on = |k: &str| config.sensor_enabled(k).unwrap();
@@ -162,6 +277,7 @@ fn the_configuration_the_java_test_reads_is_read_as_the_driver_reads_it() {
         "ppg_ir",
         "ppg_green",
         "ppg_blue",
+        "bioz",
     ] {
         assert!(!on(k), "{}", k);
     }
@@ -175,7 +291,6 @@ fn the_configuration_the_java_test_reads_is_read_as_the_driver_reads_it() {
         ("device_enabled", 1),
         ("recording_enabled", 1),
         ("data_compression_mode", 0),
-        ("passkey_mode", 0),
         ("battery_type", 0),
         // LOW_POWER_25_0_HZ, low-power mode 1 and low-power mode.
         ("accel1_rate", 3),
@@ -211,6 +326,8 @@ fn the_configuration_the_java_test_reads_is_read_as_the_driver_reads_it() {
     ] {
         assert_eq!(get(key), value, "{}", key);
     }
+    // The driver reads a passkey mode (SECURE); firmware v1.02.088 has none in the configuration.
+    assert_eq!(config.get("passkey_mode"), None);
     // Byte generation: the bytes it read.
     assert_eq!(config.bytes(), &d.raw[..]);
     assert_eq!(d.normalised, d.raw);
@@ -227,11 +344,7 @@ fn each_firmware_has_an_operational_configuration_where_the_driver_gives_it_one(
     );
     for f in lines(REFERENCE).iter().filter(|f| f[0] == "SIZE") {
         let n = |i: usize| f[i].parse::<u16>().unwrap();
-        let firmware = FirmwareVersion {
-            major: n(1) as u8,
-            minor: n(2) as u8,
-            internal: n(3),
-        };
+        let firmware = version(n(1) as u8, n(2) as u8, n(3));
         let size = n(4) as usize;
         for major in [61, 62, 63, 64, 68] {
             let hardware = HardwareVersion { major, minor: 1 };
@@ -241,15 +354,11 @@ fn each_firmware_has_an_operational_configuration_where_the_driver_gives_it_one(
         }
     }
     assert_eq!(checked, 55);
-    let firmware = FirmwareVersion {
-        major: 1,
-        minor: 2,
-        internal: 88,
-    };
     let imu = HardwareVersion {
         major: 61,
         minor: 1,
     };
+    let firmware = version(1, 2, 88);
     // Too short, erased, or not a Verisense's board.
     assert!(OperationalConfig::new(imu, firmware, &bytes[..LENGTH - 1]).is_none());
     assert!(OperationalConfig::new(imu, firmware, &[0xFF; LENGTH]).is_none());
@@ -261,83 +370,136 @@ fn each_firmware_has_an_operational_configuration_where_the_driver_gives_it_one(
 }
 
 #[test]
-fn each_board_has_the_sensors_the_java_drivers_map_has() {
+fn each_board_has_the_sensors_the_firmware_gives_it() {
     let devices = devices();
     let mut checked = 0;
-    for f in lines(REFERENCE).iter().filter(|f| f[0] == "MAP") {
-        let d = device(&devices, &f[1]);
-        let map: Vec<(&str, bool)> = f[2]
-            .split('|')
-            .map(|p| {
-                let (k, kept) = p.split_once('=').unwrap();
-                (k, kept == "1")
-            })
-            .collect();
-        let kept: Vec<&str> = map.iter().filter(|(_, on)| *on).map(|(k, _)| *k).collect();
+    let mut departures = Vec::new();
+    for d in devices.iter().filter(|d| !d.java_sensors.is_empty()) {
+        let firmware = d.sensors();
         assert_eq!(
             operational_config::sensors(d.hardware, d.firmware),
-            kept,
+            firmware,
             "{}",
             d.name
         );
-        assert_eq!(d.normalised().sensors(), kept, "{}", d.name);
+        assert_eq!(d.normalised().sensors(), firmware, "{}", d.name);
+        // The driver's map, where the firmware agrees: the same sensors, in its order.
+        let ours: Vec<&str> = firmware
+            .iter()
+            .copied()
+            .filter(|k| d.java_sensors.iter().any(|j| j == k))
+            .collect();
+        if ours.len() != firmware.len() || ours.len() != d.java_sensors.len() {
+            departures.push(d.name.as_str());
+        } else {
+            assert_eq!(ours, d.java_sensors, "{}", d.name);
+        }
         checked += 1;
     }
     assert_eq!(checked, 32);
+    // The dev boards' and Pulse+ 1-4's BioZ, the revision-0 dev board's MAX86150, and the
+    // second-generation boards (no LIS2DW12; the LSM6DSV and its kin from v2.00.004).
+    assert_eq!(
+        departures,
+        [
+            "java_test",
+            "dev_board_max86150",
+            "pulse_plus",
+            "pulse_plus_second_generation",
+            "imu_second_generation",
+            "imu_rev5_v1_02_088",
+            "accel1_hp_power_down",
+            "lsm6ds3_gyro_low_pass",
+            "second_generation",
+            "second_generation_imu",
+        ]
+    );
 }
 
 #[test]
-fn every_setting_and_sensor_reads_as_the_java_driver_reads_it() {
+fn every_setting_and_sensor_reads_as_the_java_driver_reads_it_or_the_firmware_defines_it() {
     let devices = devices();
     let mut checked = 0;
+    let mut departures = BTreeMap::new();
     for f in lines(REFERENCE).iter().filter(|f| f[0] == "READ") {
         let d = device(&devices, &f[1]);
-        let config = if f[2] == "raw" {
-            d.raw()
+        let (bytes, config) = if f[2] == "raw" {
+            (&d.raw, d.raw())
         } else {
-            d.normalised()
+            (&d.normalised, d.normalised())
         };
-        let (key, value) = (f[3].as_str(), f[4].as_str());
+        let (key, java) = (f[3].as_str(), f[4].as_str());
         let what = format!("{} {} {}", d.name, f[2], key);
         if key == "*" {
-            // The driver's parse throws: a passkey or compression mode of 3.
-            let mode = if d.name == "passkey_mode_3" {
-                "passkey_mode"
+            // The driver's parse throws: a passkey or compression mode of 3. The compression
+            // mode reads as its code; firmware v1.02.088 has no passkey mode.
+            if d.name == "passkey_mode_3" {
+                assert_eq!(config.get("passkey_mode"), None, "{}", what);
             } else {
-                "data_compression_mode"
-            };
-            assert_eq!(config.get(mode), Some(3), "{}", what);
+                assert_eq!(config.get("data_compression_mode"), Some(3), "{}", what);
+            }
             checked += 1;
             continue;
         }
-        if operational_config::sensors(d.hardware, d.firmware).contains(&key) {
-            assert_eq!(config.sensor_enabled(key), Some(value == "1"), "{}", what);
+        if d.sensors().contains(&key) {
+            // A sensor the driver's map lacks reads by its bit.
+            let expected = if d.java_sensors.iter().any(|k| k == key) || d.java_sensors.is_empty() {
+                java == "1"
+            } else {
+                let (at, mask) = enable_bit(key);
+                bytes[at] & mask != 0
+            };
+            assert_eq!(config.sensor_enabled(key), Some(expected), "{}", what);
+            if expected != (java == "1") {
+                *departures.entry(key.to_string()).or_insert(0) += 1;
+            }
             checked += 1;
         } else if let Some(ours) = config.get(key) {
-            assert_eq!(ours, java_value(&config, key, value), "{}", what);
+            let expected = firmware_value(key, bytes, java);
+            assert_eq!(ours, expected, "{}", what);
+            if java == "null" || expected != java.parse::<i64>().unwrap() {
+                *departures.entry(key.to_string()).or_insert(0) += 1;
+            }
             checked += 1;
         }
     }
-    assert_eq!(checked, 2483);
+    assert_eq!(checked, 2360);
+    let departures: Vec<(&str, i32)> = departures.iter().map(|(k, &n)| (k.as_str(), n)).collect();
+    assert_eq!(
+        departures,
+        [
+            ("accel1_fifo_mode", 3),
+            ("accel1_mode", 4),
+            ("accel1_rate", 1),
+            ("accel2", 4),
+            ("accel2_gyro_fifo_mode", 2),
+            ("adc_sampling_rate", 2),
+            ("ble_connection_retries_per_day", 2),
+            ("ble_tx_power", 1),
+            ("gsr_range", 20),
+            ("gyro", 4),
+            ("recording_end_time", 1),
+            ("recording_start_time", 1),
+        ]
+    );
 }
 
 #[test]
-fn a_sensors_settings_exist_while_the_driver_reads_them() {
+fn a_sensors_settings_exist_while_it_is_on() {
     let devices = devices();
     for d in devices.iter().filter(|d| !d.normalised.is_empty()) {
         let config = d.normalised();
         let has = |k: &str| config.settings().iter().any(|s| s.key == k);
         let on = |k: &str| config.sensor_enabled(k) == Some(true);
+        let lsm6ds3 = d.sensors().contains(&"accel2") && !d.sensors().contains(&"mag");
         assert_eq!(has("accel1_range"), on("accel1"), "{}", d.name);
         assert_eq!(
             has("accel2_gyro_rate"),
-            on("accel2") || on("gyro"),
+            lsm6ds3 && (on("accel2") || on("gyro")),
             "{}",
             d.name
         );
-        let ppg = ["ppg_green", "ppg_blue"]
-            .iter()
-            .any(|k| config.sensors().contains(k));
+        let ppg = d.sensors().contains(&"ppg_green");
         assert_eq!(
             has("ppg_sample_rate"),
             ppg && ["ppg_red", "ppg_ir", "ppg_green", "ppg_blue"]
@@ -346,74 +508,217 @@ fn a_sensors_settings_exist_while_the_driver_reads_them() {
             "{}",
             d.name
         );
-        let v1_02_088 = d.firmware
-            >= FirmwareVersion {
-                major: 1,
-                minor: 2,
-                internal: 88,
-            };
-        assert_eq!(has("adc_sampling_rate"), v1_02_088, "{}", d.name);
-        assert_eq!(
-            has("gsr_range"),
-            v1_02_088 && config.sensors().contains(&"gsr"),
-            "{}",
-            d.name
-        );
+        // The ADC's rate where the board has the GSR or the battery.
+        let adc = d.sensors().contains(&"gsr") || d.sensors().contains(&"vbatt");
+        assert_eq!(has("adc_sampling_rate"), adc, "{}", d.name);
+        assert_eq!(has("gsr_range"), d.sensors().contains(&"gsr"), "{}", d.name);
         for s in config.settings() {
             assert!(config.get(s.key).is_some(), "{} {}", d.name, s.key);
         }
     }
 }
 
+/// The firmware's bytes for a setting changed from the normalised `n`, built from the driver's
+/// `java`, where the library departs from the driver; None where it refuses the setting.
+fn firmware_set(d: &Device, key: &str, value: i64, n: &[u8], java: &[u8]) -> Option<Vec<u8>> {
+    let mut e = java.to_vec();
+    match key {
+        // The driver's passkey mode: firmware v1.02.088 and v1.02.070 have none in the
+        // configuration (ASM-1793 to ASM-1845).
+        "passkey_mode" => return None,
+        // The LIS2DW12 or LSM6DS3 the firmware's board does not have.
+        k if k.starts_with("accel1_") && !d.sensors().contains(&"accel1") => return None,
+        k if (k.starts_with("accel2_")
+            || k.starts_with("gyro_")
+            || k == "rounding_status"
+            || k.starts_with("timer_pedo"))
+            && !d.sensors().contains(&"accel2") =>
+        {
+            return None
+        }
+        // gsrRangeSetting, ASM_definitions.h: the range in bits 2-0; the driver's bits 7-5 are the
+        // oversampling's.
+        "gsr_range" => e[51] = (n[51] & !0x07) | value as u8,
+        // enforceCommsChannelInterlock in main.c, and DEV-1096 before v2.01.003: Bluetooth on,
+        // never both off.
+        "bluetooth_enabled" | "usb_enabled" => {
+            let mut bt = n[1] & 0x10 != 0;
+            let mut usb = n[1] & 0x08 != 0;
+            if key == "bluetooth_enabled" {
+                bt = value == 1;
+            } else {
+                usb = value == 1;
+            }
+            if !bt && d.firmware < version(2, 1, 3) {
+                bt = true;
+            }
+            if !bt && !usb {
+                bt = true;
+                usb = true;
+            }
+            e[1] = (n[1] & !0x18) | (bt as u8) << 4 | (usb as u8) << 3;
+        }
+        // lis2dw12SamplingRatesHp, hal_lis2dw12.h: code 2 in high-performance mode is 12.5 Hz, not
+        // power-down.
+        "accel1_rate" if value == 2 && (n[5] >> 2) & 0x03 == 1 => e[5] = (n[5] & 0x0F) | 0x20,
+        _ => {}
+    }
+    Some(e)
+}
+
 #[test]
-fn each_setting_writes_what_the_java_driver_writes() {
+fn each_setting_writes_what_the_java_driver_writes_or_the_firmware_lays_out() {
     let devices = devices();
     let mut checked = 0;
+    let mut departures = BTreeMap::new();
     for f in lines(REFERENCE).iter().filter(|f| f[0] == "SET") {
         let d = device(&devices, &f[1]);
         let (key, value) = (f[2].as_str(), f[3].parse::<i64>().unwrap());
         let what = format!("{} {} = {}", d.name, key, value);
         let java = with_changes(&d.normalised, &f[4]);
         let mut config = d.normalised();
+        let Some(expected) = firmware_set(d, key, value, &d.normalised, &java) else {
+            assert!(config.set(key, value).is_err(), "{}: refused", what);
+            *departures
+                .entry(key.split('_').next().unwrap().to_string())
+                .or_insert(0) += 1;
+            continue;
+        };
         config
             .set(key, value)
             .unwrap_or_else(|e| panic!("{}: {}", what, e));
-        assert_same(&what, config.bytes(), &java);
-        assert_eq!(
-            config.get(key),
-            Some(java_value(&config, key, &f[5])),
-            "{}: read back",
-            what
-        );
+        assert_same(&what, config.bytes(), &expected);
+        let read_back = firmware_value(key, config.bytes(), &f[5]);
+        assert_eq!(config.get(key), Some(read_back), "{}: read back", what);
+        if expected != java || f[5] != read_back.to_string() {
+            *departures.entry(key.to_string()).or_insert(0) += 1;
+        }
         checked += 1;
     }
-    assert_eq!(checked, 4045);
+    assert_eq!(checked, 3701);
+    let departures: Vec<(&str, i32)> = departures.iter().map(|(k, &n)| (k.as_str(), n)).collect();
+    assert_eq!(
+        departures,
+        [
+            ("accel1", 268),
+            ("accel1_mode", 7),
+            ("accel1_rate", 10),
+            ("accel2", 40),
+            ("ble_connection_retries_per_day", 8),
+            ("bluetooth_enabled", 2),
+            ("gsr_range", 60),
+            ("gyro", 24),
+            ("passkey", 6),
+            ("recording_end_time", 8),
+            ("recording_start_time", 8),
+            ("rounding", 2),
+            ("timer", 4),
+            ("usb_enabled", 2),
+        ]
+    );
+}
+
+/// The firmware's bytes for a sensor turned on or off from the normalised `n`, built from the
+/// driver's `java`; None where the board does not have it.
+fn firmware_sensor(d: &Device, key: &str, on: bool, n: &[u8], java: &[u8]) -> Option<Vec<u8>> {
+    let sensors = d.sensors();
+    if !sensors.contains(&key) {
+        return None;
+    }
+    let mut e = java.to_vec();
+    let bit = |b: &[u8], k: &str| {
+        let (at, mask) = enable_bit(k);
+        b[at] & mask != 0
+    };
+    let put = |b: &mut Vec<u8>, k: &str, v: bool| {
+        let (at, mask) = enable_bit(k);
+        b[at] = (b[at] & !mask) | if v { mask } else { 0 };
+    };
+    // The enable bits where the firmware's board and the driver's map differ: a sensor the driver
+    // does not keep keeps its bit (or takes the change), and one the firmware's board lacks loses
+    // it (shimmer_boards.c, and taskProcessOperationalConfig in main.c).
+    for k in [
+        "accel1",
+        "accel2",
+        "gyro",
+        "gsr",
+        "ppg_green",
+        "ppg_red",
+        "ppg_ir",
+        "ecg",
+        "ppg_blue",
+        "vbatt",
+    ] {
+        let java_has = d.java_sensors.iter().any(|j| j == k);
+        let firmware_has = sensors.contains(&k);
+        if firmware_has && !java_has {
+            let v = if k == key { on } else { bit(n, k) };
+            put(&mut e, k, v);
+        } else if !firmware_has && java_has {
+            put(&mut e, k, false);
+        }
+    }
+    let gsr_board = sensors.contains(&"gsr");
+    match key {
+        // The GSR's range in bits 2-0 (gsrRangeSetting, ASM_definitions.h), its rate 51.2 Hz on,
+        // and off only with no other ADC channel on (isAnAdcChannelEnabled, hal_adc.c); on firmware
+        // before v1.02.088, which the driver does not write the ADC's bytes for, the same.
+        "gsr" => {
+            e[51] = (n[51] & !0x07) | 4;
+            let rate = match (on, bit(&e, "vbatt")) {
+                (true, _) => 23,
+                (false, true) => n[50] & 0x3F,
+                (false, false) => 0,
+            };
+            e[50] = (n[50] & 0xC0) | rate;
+        }
+        "vbatt" if on && gsr_board && e[50] & 0x3F == 0 => {
+            e[50] = (n[50] & 0xC0) | 23;
+        }
+        _ => {}
+    }
+    Some(e)
 }
 
 #[test]
-fn each_sensor_turned_on_and_off_writes_what_the_java_driver_writes() {
+fn each_sensor_turned_on_and_off_writes_what_the_java_driver_writes_or_the_firmware_takes() {
     let devices = devices();
     let mut checked = 0;
+    let mut departures = BTreeMap::new();
     for f in lines(REFERENCE).iter().filter(|f| f[0] == "SENSOR") {
         let d = device(&devices, &f[1]);
         let (key, on) = (f[2].as_str(), f[3] == "on");
         let what = format!("{} {} {}", d.name, key, f[3]);
         let java = with_changes(&d.normalised, &f[4]);
         let mut config = d.normalised();
-        match config.set_sensor_enabled(key, on) {
-            Ok(_) => {
-                assert_same(&what, config.bytes(), &java);
-                assert_eq!(config.sensor_enabled(key), Some(on), "{}", what);
-            }
-            // A sensor the driver does not keep on: it changes nothing the driver writes.
-            Err(_) => {
-                assert!(!config.sensors().contains(&key), "{}", what);
-                assert_same(&what, config.bytes(), &java);
-            }
+        let Some(expected) = firmware_sensor(d, key, on, &d.normalised, &java) else {
+            assert!(config.set_sensor_enabled(key, on).is_err(), "{}", what);
+            assert_same(&what, config.bytes(), &d.normalised);
+            *departures.entry("refused".to_string()).or_insert(0) += 1;
+            continue;
+        };
+        config.set_sensor_enabled(key, on).unwrap();
+        assert_same(&what, config.bytes(), &expected);
+        assert_eq!(config.sensor_enabled(key), Some(on), "{}", what);
+        if expected != java {
+            *departures.entry(key.to_string()).or_insert(0) += 1;
         }
         checked += 1;
     }
-    assert_eq!(checked, 356);
+    assert_eq!(checked, 338);
+    let departures: Vec<(&str, i32)> = departures.iter().map(|(k, &n)| (k.as_str(), n)).collect();
+    assert_eq!(
+        departures,
+        [
+            ("ecg", 1),
+            ("gsr", 28),
+            ("ppg_green", 4),
+            ("ppg_ir", 5),
+            ("ppg_red", 5),
+            ("refused", 18),
+            ("vbatt", 13),
+        ]
+    );
 }
 
 #[test]
@@ -444,12 +749,25 @@ fn turning_a_sensor_on_notes_what_else_the_rules_changed() {
 }
 
 #[test]
-fn the_options_are_the_java_drivers() {
+fn the_options_are_the_java_drivers_with_the_firmwares_codes() {
     let devices = devices();
-    // Every setting each configuration offers, in each LIS2DW12 mode and LSM6DS3 filter.
+    // Every setting each configuration offers, in each LIS2DW12 mode and LSM6DS3 filter, and on
+    // firmware with a passkey mode.
     let mut offered: Vec<&'static Setting> = Vec::new();
-    for d in devices.iter().filter(|d| !d.normalised.is_empty()) {
-        let mut config = d.normalised();
+    let mut configs: Vec<OperationalConfig> = devices
+        .iter()
+        .filter(|d| !d.normalised.is_empty())
+        .map(Device::normalised)
+        .collect();
+    let imu = HardwareVersion {
+        major: 61,
+        minor: 1,
+    };
+    configs.push(
+        OperationalConfig::new(imu, version(1, 2, 95), &device(&devices, "imu_lsm6ds3").raw)
+            .unwrap(),
+    );
+    for mut config in configs {
         offered.extend(config.settings());
         for (key, value) in [
             ("accel1_mode", 0),
@@ -462,11 +780,15 @@ fn the_options_are_the_java_drivers() {
         }
     }
     let tables = |key: &str| -> Vec<Vec<(i64, String)>> {
-        offered
+        let mut tables: Vec<Vec<(i64, String)>> = offered
             .iter()
             .filter(|s| s.key == key)
             .map(|s| s.options.iter().map(|&(v, l)| (v, l.to_string())).collect())
-            .collect()
+            .collect();
+        tables.dedup();
+        tables.sort();
+        tables.dedup();
+        tables
     };
     let mut checked = 0;
     for f in lines(REFERENCE).iter().filter(|f| f[0] == "OPTION") {
@@ -477,20 +799,34 @@ fn the_options_are_the_java_drivers() {
                 (v.parse().unwrap(), l.to_string())
             })
             .collect();
-        // The enums that hold two modes' options: the first entry is shared.
-        let (key, expected): (&str, Vec<Vec<(i64, String)>>) = match f[1].as_str() {
+        let with = |table: &[(i64, String)], at: usize, code: i64, label: &str| {
+            let mut t = table.to_vec();
+            t.insert(at, (code, label.to_string()));
+            t
+        };
+        // The enums that hold two modes' options: the first entry is shared. The firmware's codes
+        // the driver lacks: high-performance code 2 (lis2dw12SamplingRatesHp, hal_lis2dw12.h),
+        // single conversion (the doc, §4.1), and TX power 0xD8 (the doc, §6.2).
+        let (key, mut expected): (&str, Vec<Vec<(i64, String)>>) = match f[1].as_str() {
             "LIS2DW12_ACCEL_RATE" => (
                 "accel1_rate",
-                vec![java[..9].to_vec(), [&java[..1], &java[9..]].concat()],
+                vec![
+                    with(&java[..9], 2, 2, "12.5Hz"),
+                    [&java[..1], &java[9..]].concat(),
+                ],
             ),
             "HIGH_PASS_FILTER_CUT_OFF_FREQ_ACCEL" => (
                 "accel2_filter_cut_off",
                 vec![java[..4].to_vec(), java[4..].to_vec()],
             ),
+            "LIS2DW12_MODE" => (
+                "accel1_mode",
+                vec![with(&java, 2, 2, "Single Conversion Mode")],
+            ),
+            "BLE_TX_POWER" => ("ble_tx_power", vec![with(&java, 14, 216, "-40 dBm")]),
             name => (
                 match name {
                     "LIS2DW12_ACCEL_RANGE" => "accel1_range",
-                    "LIS2DW12_MODE" => "accel1_mode",
                     "LIS2DW12_LP_MODE" => "accel1_lp_mode",
                     "LIS2DW12_BW_FILT" => "accel1_bandwidth",
                     "LIS2DW12_FILTERED_DATA_TYPE_SELECTION" => "accel1_filtered_data_type",
@@ -513,7 +849,6 @@ fn the_options_are_the_java_drivers() {
                     "PROX_DETECTION_MODE" => "ppg_proximity_detection_mode",
                     "ADC_SAMPLING_RATES" => "adc_sampling_rate",
                     "GSR_RANGE" => "gsr_range",
-                    "BLE_TX_POWER" => "ble_tx_power",
                     "DATA_COMPRESSION_MODE" => "data_compression_mode",
                     "PASSKEY_MODE" => "passkey_mode",
                     "BATTERY_TYPE" => "battery_type",
@@ -522,106 +857,17 @@ fn the_options_are_the_java_drivers() {
                 vec![java.clone()],
             ),
         };
-        let ours = tables(key);
-        for table in &expected {
-            assert!(ours.contains(table), "{}: {:?}", f[1], ours);
-        }
-        assert!(
-            ours.iter().all(|t| expected.contains(t)),
-            "{}: {:?}",
-            f[1],
-            ours
-        );
+        expected.sort();
+        assert_eq!(tables(key), expected, "{}", f[1]);
         checked += 1;
     }
     assert_eq!(checked, 30);
 }
 
-/// The bits the driver's model has no field for, which its write resets and the library keeps:
-/// GEN_CFG_2 bits 7-4, GEN_CFG_3, the layout byte, the LSM6DSV bytes, the inactivity timeout,
-/// the ADC byte's top bits, the ADC oversampling, the PPG currents and tuning, the PPG mode's top
-/// bit, and everything from byte 72.
-fn unmodelled(at: usize) -> u8 {
-    match at {
-        3 => 0xF0,
-        4 | 9 | 18..=20 | 29 | 61..=70 => 0xFF,
-        50 => 0xC0,
-        51 => 0x1F,
-        60 => 0x80,
-        71 => 0xFC,
-        at if at >= LENGTH => 0xFF,
-        _ => 0,
-    }
-}
-
-#[test]
-fn a_change_keeps_what_the_driver_does_not_model() {
-    let devices = devices();
-    let mut checked = 0;
-    for name in [
-        "second_generation",
-        "second_generation_imu",
-        "accel1_single_conversion",
-        "ppg_every_bit",
-    ] {
-        let d = device(&devices, name);
-        // The same bytes on a first-generation board too, for the LSM6DS3's settings.
-        let boards = [
-            (d.hardware, d.firmware),
-            (
-                HardwareVersion {
-                    major: 64,
-                    minor: 1,
-                },
-                FirmwareVersion {
-                    major: 1,
-                    minor: 2,
-                    internal: 88,
-                },
-            ),
-        ];
-        for (hardware, firmware) in boards {
-            let mut base = OperationalConfig::new(hardware, firmware, &d.raw).unwrap();
-            for key in base.sensors() {
-                base.set_sensor_enabled(key, true).ok();
-            }
-            let check = |config: &OperationalConfig, what: &str| {
-                for (at, (&ours, &device)) in config.bytes().iter().zip(&d.raw).enumerate() {
-                    let mask = unmodelled(at);
-                    assert_eq!(ours & mask, device & mask, "{}: byte {}", what, at);
-                }
-            };
-            check(&base, name);
-            for s in base.settings() {
-                let values: Vec<i64> = if s.options.is_empty() {
-                    vec![0, 1, 60, 300]
-                } else {
-                    s.options.iter().map(|&(v, _)| v).collect()
-                };
-                for v in values {
-                    let mut config = base.clone();
-                    config.set(s.key, v).unwrap();
-                    check(&config, &format!("{} {} = {}", name, s.key, v));
-                    checked += 1;
-                }
-            }
-            for key in base.sensors() {
-                for on in [false, true] {
-                    let mut config = base.clone();
-                    config.set_sensor_enabled(key, on).unwrap();
-                    check(&config, &format!("{} {} {}", name, key, on));
-                    checked += 1;
-                }
-            }
-        }
-    }
-    assert!(checked > 2000, "{}", checked);
-}
-
 #[test]
 fn a_change_on_a_device_s_own_bytes_leaves_the_other_settings_as_they_read() {
     // On the configurations as the devices file holds them, not normalised: a setting changed
-    // leaves every other setting reading as it did, but for the driver's side effects.
+    // leaves every other setting reading as it did, but for the rules that tie two together.
     let devices = devices();
     let mut checked = 0;
     for d in devices.iter().filter(|d| !d.normalised.is_empty()) {
@@ -635,11 +881,19 @@ fn a_change_on_a_device_s_own_bytes_leaves_the_other_settings_as_they_read() {
             let value = s.options.last().map_or(7, |&(v, _)| v);
             let mut config = base.clone();
             config.set(s.key, value).unwrap();
+            // The LIS2DW12's rate and mode are set together (setAccelRate takes the rate's mode);
+            // the LSM6DS3's FIFO threshold follows its rate; Bluetooth and USB are kept as the
+            // firmware keeps them.
+            let together = [
+                ["accel1_rate", "accel1_mode"],
+                ["accel2_gyro_rate", "accel2_gyro_fifo_threshold"],
+                ["bluetooth_enabled", "usb_enabled"],
+            ];
             for &(k, was) in &before {
-                // The LIS2DW12's rate and mode are set together (setAccelRate takes the rate's
-                // mode), and its rate options follow the mode.
-                let together = ["accel1_rate", "accel1_mode"];
-                if k == s.key || (together.contains(&k) && together.contains(&s.key)) {
+                let tied = together
+                    .iter()
+                    .any(|t| t.contains(&k) && t.contains(&s.key));
+                if k == s.key || tied {
                     continue;
                 }
                 assert_eq!(config.get(k), was, "{}: {} set, {}", d.name, s.key, k);
