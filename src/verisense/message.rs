@@ -1,19 +1,21 @@
 //! The Verisense BLE message format and its checksum: a port of the Java `VerisenseMessage`,
-//! `CRC16CCITT`, and of how `VerisenseProtocolByteCommunication` builds the messages a host sends
-//! and joins the ones it receives.
+//! `CRC16CCITT`, and of how `VerisenseProtocolByteCommunication` builds the messages a host sends.
+//! Where the Java is wrong or silent, the Verisense firmware is the reference
+//! (verisense-firmware: docs/VERISENSE_COMMUNICATION_PROTOCOL.md, and
+//! Includes/ASM_common_source/Data_payload_parse/asm_payload_parse.c and .h).
 //!
 //! A message is a header byte, the command in its high nibble (`Command`) and the property in its
 //! low one (`Property`), then the payload's length (u16, LSB first), then the payload. The host
 //! writes each request built here as one write, and passes every notification to a
-//! `MessageAssembler`, which joins a message split across notifications as the Java listener
-//! does: a message starts at the start of a notification, and is given up once two seconds pass
-//! between its notifications. Requests and replies are bytes only: which reply answers which
-//! request, and when to give up waiting, is the session's.
+//! `MessageAssembler`, which joins the messages the device sends whatever notifications they
+//! arrive in, and skips bytes no message can start with. Requests and replies are bytes only:
+//! which reply answers which request, and when to give up waiting, is the session's.
 //!
 //! A data response (logged data, DATA) carries a payload index in its first two bytes and a
 //! CRC-16/CCITT of the rest in its last two (`crc_check`); the host answers it with
 //! `write_logged_data_ack` or `write_logged_data_nack`. While streaming, the samples come as
-//! STREAMING responses (header 0x3A), each a message like any other.
+//! STREAMING responses (header 0x3A), each a message like any other, its CRC checked as it is
+//! joined.
 
 use super::payloads::TimePayload;
 
@@ -57,15 +59,17 @@ impl Command {
     }
 
     /// The command in a header's high nibble (`VERISENSE_COMMAND.lookupByMask`); None for the
-    /// nibbles the Java driver has no command for (0x00 and 0x90-0xF0).
+    /// nibbles that are no command (0x00 and 0x90-0xF0).
     pub fn of_header(header: u8) -> Option<Command> {
         Command::ALL.into_iter().find(|c| c.mask() == header & 0xF0)
     }
 }
 
-/// `VerisenseMessage.VERISENSE_PROPERTY`: the header's low nibble.
+/// `VerisenseMessage.VERISENSE_PROPERTY`, with the properties the firmware added since
+/// (asm_payload_parse.h, CMD_AR_*): the header's low nibble.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Property {
+    /// Status1: the battery measured once a connection, then repeated.
     Status,
     /// Logged data.
     Data,
@@ -80,10 +84,16 @@ pub enum Property {
     FwDebug,
     Streaming,
     DeviceDisconnect,
+    /// CMD_AR_STATUS2: the status with the battery measured afresh. The Java has no Status2.
+    Status2,
+    /// CMD_AR_CFG_CALIB: the calibration (firmware v2.00.004 on). The Java has none.
+    Calibration,
+    /// CMD_AR_CHARGE: the firmware's charge gate on boards with one. The Java has none.
+    ChargeControl,
 }
 
 impl Property {
-    pub const ALL: [Property; 11] = [
+    pub const ALL: [Property; 14] = [
         Property::Status,
         Property::Data,
         Property::ConfigProd,
@@ -95,6 +105,9 @@ impl Property {
         Property::FwDebug,
         Property::Streaming,
         Property::DeviceDisconnect,
+        Property::Status2,
+        Property::Calibration,
+        Property::ChargeControl,
     ];
 
     pub const fn mask(self) -> u8 {
@@ -110,11 +123,14 @@ impl Property {
             Property::FwDebug => 0x09,
             Property::Streaming => 0x0A,
             Property::DeviceDisconnect => 0x0B,
+            Property::Status2 => 0x0C,
+            Property::Calibration => 0x0D,
+            Property::ChargeControl => 0x0E,
         }
     }
 
-    /// The property in a header's low nibble (`VERISENSE_PROPERTY.lookupByMask`); None for the
-    /// nibbles the Java driver has no property for (0x0 and 0xC-0xF).
+    /// The property in a header's low nibble (`VERISENSE_PROPERTY.lookupByMask`, and the
+    /// firmware's 0xC-0xE, which the Java does not know); None for 0x0 and 0xF.
     pub fn of_header(header: u8) -> Option<Property> {
         Property::ALL
             .into_iter()
@@ -129,8 +145,9 @@ pub const fn header(command: Command, property: Property) -> u8 {
     command.mask() | property.mask()
 }
 
-/// `VerisenseMessage.VERISENSE_DEBUG_MODE`: the first payload byte of an FW_DEBUG write, which
-/// says what the firmware is to do.
+/// `VerisenseMessage.VERISENSE_DEBUG_MODE`, and the firmware's BLE link reads
+/// (asm_payload_parse.h, DEBUG_*): the first payload byte of an FW_DEBUG write, which says what the
+/// firmware is to do.
 pub mod debug_mode {
     pub const FLASH_LOOKUP_TABLE_READ: u8 = 0x01;
     pub const RWC_SCHEDULE_READ: u8 = 0x03;
@@ -147,6 +164,12 @@ pub mod debug_mode {
     pub const CHECK_PAYLOADS_FOR_CRC_ERRORS: u8 = 0x0F;
     pub const EVENT_LOG: u8 = 0x10;
     pub const RECORD_BUFFER_DETAILS: u8 = 0x12;
+    /// DEBUG_BLE_LINK_PARAMS_READ (firmware v1.04.023 on, BLE only): answered by
+    /// `payloads::BleLinkParameters`.
+    pub const BLE_LINK_PARAMS_READ: u8 = 0x16;
+    /// DEBUG_BLE_LINK_OPTIMIZE: asks for the 2M PHY, a short connection interval and longer data
+    /// packets, then answers as `BLE_LINK_PARAMS_READ` does, with what it asked for.
+    pub const BLE_LINK_OPTIMIZE: u8 = 0x17;
 }
 
 /// `VerisenseMessage.STREAMING_COMMAND`: the payload of a STREAMING write.
@@ -208,42 +231,75 @@ pub fn crc16_ccitt(data: &[u8]) -> u16 {
     crc
 }
 
-/// `VerisenseMessage.CRCCheck`: whether a data payload's last two bytes (LSB first) are the
-/// CRC-16/CCITT of the bytes before them. None for a payload under two bytes, on which the Java
-/// throws, and which it then neither acknowledges nor refuses.
+/// `VerisenseMessage.CRCCheck`: whether a data or stream payload's last two bytes (LSB first)
+/// are the CRC-16/CCITT of the bytes before them. None for a payload under two bytes, on which the
+/// Java throws, and which it then neither acknowledges nor refuses.
 pub fn crc_check(payload: &[u8]) -> Option<bool> {
     let n = payload.len().checked_sub(2)?;
     Some(crc16_ccitt(&payload[..n]) == u16::from_le_bytes([payload[n], payload[n + 1]]))
 }
 
 /// `VerisenseMessage.TIMEOUT_MS.BETWEEN_PACKETS`: once more than this passes between two
-/// notifications of a message (`isExpired`), the next notification starts a new message.
+/// notifications (`isExpired`), the bytes of a message still incomplete are given up.
 pub const BETWEEN_PACKETS_MS: u64 = 2000;
 
-/// What a notification did (`MessageAssembler::push`).
+/// The least a stream message's payload holds: the sensor ID, the three tick bytes and the CRC
+/// (recordBuffers.c, streamSensorData: SENSOR_ID_BYTE, END_TIME_TICKS_BYTES, CRC_BYTES).
+pub const MIN_STREAM_PAYLOAD: usize = 6;
+
+/// The most a stream message's payload can hold: the firmware builds it in its transmit buffer
+/// (ASM_definitions.h, gTxByteBuffer: LTF_SPI_READ_HEADER + BANK_MEMORY_SIZE bytes), less the
+/// header and length.
+pub const MAX_STREAM_PAYLOAD: usize = 4 + 32768 - 3;
+
+const STREAM: u8 = header(Command::Response, Property::Streaming);
+
+/// Whether a Verisense sends messages with this header (asm_payload_parse.c): a response, ACK,
+/// NACK_GENERIC or ACK_NEXT_STAGE for one of its properties; NACK_BAD_HEADER_COMMAND with no
+/// property (sendNackBadHeaderCmd); NACK_BAD_HEADER_PROPERTY with whichever property was asked
+/// for. READ and WRITE are the host's.
+fn sent_by_device(header: u8) -> bool {
+    match Command::of_header(header) {
+        Some(Command::NackBadHeaderCommand) => header == Command::NackBadHeaderCommand.mask(),
+        Some(Command::NackBadHeaderProperty) => true,
+        Some(Command::Response | Command::Ack | Command::NackGeneric | Command::AckNextStage) => {
+            Property::of_header(header).is_some()
+        }
+        Some(Command::Read | Command::Write) | None => false,
+    }
+}
+
+/// Whether a message with this header can have this payload length: a NACK has none
+/// (sendNackGeneric and the others write a zero length), and a stream message holds at least its
+/// sensor ID, tick bytes and CRC and at most the transmit buffer.
+fn length_possible(header: u8, length: usize) -> bool {
+    match Command::of_header(header) {
+        Some(
+            Command::NackBadHeaderCommand | Command::NackBadHeaderProperty | Command::NackGeneric,
+        ) => length == 0,
+        _ if header == STREAM => (MIN_STREAM_PAYLOAD..=MAX_STREAM_PAYLOAD).contains(&length),
+        _ => true,
+    }
+}
+
+/// What a notification gave (`MessageAssembler::push`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Received {
-    /// It completed a message.
-    Complete(Message),
-    /// It started or continued a message, which needs more.
-    Incomplete,
-    /// The Java listener throws on it, and so it is lost; see `MessageAssembler::push`.
-    Dropped,
+    /// A message, whole.
+    Message(Message),
+    /// Bytes skipped: they could start no message the device sends, or a stream message they
+    /// started failed its CRC, or a message incomplete when two seconds passed was given up.
+    Dropped(usize),
 }
 
-struct Partial {
-    header: u8,
-    expected: usize,
-    payload: Vec<u8>,
-    last_ms: u64,
-}
-
-/// Joins the messages a Verisense sends across BLE notifications, as the Java
-/// `VerisenseProtocolByteCommunication` listener (`eventNewBytesReceived`) does with
-/// `VerisenseMessage`.
+/// Joins the messages a Verisense sends, as the bytes arrive: in BLE notifications of up to 244
+/// bytes, or in whatever pieces a USB serial port gives (VERISENSE_COMMUNICATION_PROTOCOL.md,
+/// section 2). The Java listener (`VerisenseProtocolByteCommunication.eventNewBytesReceived`)
+/// takes each notification's first byte as a header; this keeps the bytes as one stream instead.
 #[derive(Default)]
 pub struct MessageAssembler {
-    in_progress: Option<Partial>,
+    buffer: Vec<u8>,
+    last_ms: u64,
 }
 
 impl MessageAssembler {
@@ -251,76 +307,89 @@ impl MessageAssembler {
         MessageAssembler::default()
     }
 
-    /// One notification, as it arrived, and the time on any clock that counts milliseconds.
+    /// One notification, as it arrived, and the time on any clock that counts milliseconds. Gives
+    /// each message the bytes so far complete, and the bytes skipped before it.
     ///
-    /// With no message in progress, or once the one in progress has expired, the notification
-    /// starts a message: its first byte is the header, the next two the length. One shorter than
-    /// that, or holding more than its length says, is dropped (the Java's `VerisenseMessage`
-    /// constructor throws), and leaves the message in progress, if any, as it was. Otherwise the
-    /// notification continues the message in progress; one that would take it past its length is
-    /// dropped, and the message goes on waiting for the rest. So a notification never holds the
-    /// end of one message and the start of the next, and bytes before a header are not skipped.
+    /// A message may start anywhere in a notification and end in a later one; a notification may
+    /// hold several. The Java instead drops a notification that holds the end of one message and
+    /// the start of the next, or bytes before a header, or fewer than three bytes.
     ///
-    /// A message completed with a header whose command or property the Java driver does not know
-    /// is dropped too, and stays in progress: the Java listener throws as it prints the message
-    /// (`generateDebugString`), before handling it or clearing it. Every later notification is then
-    /// dropped as well, until two seconds pass without one.
-    pub fn push(&mut self, notification: &[u8], now_ms: u64) -> Received {
-        let expired = match &self.in_progress {
-            None => true,
-            Some(p) => now_ms.saturating_sub(p.last_ms) > BETWEEN_PACKETS_MS,
-        };
-        if expired {
-            if notification.len() < 3 {
-                return Received::Dropped;
-            }
-            let expected = u16::from_le_bytes([notification[1], notification[2]]) as usize;
-            if notification.len() - 3 > expected {
-                return Received::Dropped;
-            }
-            self.in_progress = Some(Partial {
-                header: notification[0],
-                expected,
-                payload: notification[3..].to_vec(),
-                last_ms: now_ms,
-            });
-        } else if let Some(p) = &mut self.in_progress {
-            // appendToDataChuck takes the time before it copies, and so even for a notification
-            // it then throws on.
-            p.last_ms = now_ms;
-            if p.payload.len() + notification.len() > p.expected {
-                return Received::Dropped;
-            }
-            p.payload.extend_from_slice(notification);
+    /// The framing has no sync marker, so a byte is taken to start a message unless it cannot:
+    /// its header is no message the device sends, or its length is impossible for that header, or
+    /// it starts a stream message whose CRC fails. Then it is skipped, and the next byte tried. The
+    /// Java instead keeps a message with an unknown header in progress, unhandled, and drops every
+    /// notification after it until two seconds pass without one.
+    ///
+    /// A message still incomplete when more than `BETWEEN_PACKETS_MS` passes without a notification
+    /// is given up, as the Java gives it up (`VerisenseMessage.isExpired`). The firmware's raw
+    /// outputs, the factory test report and the BLE throughput test's bytes, are not messages, and
+    /// are the session's to read.
+    pub fn push(&mut self, notification: &[u8], now_ms: u64) -> Vec<Received> {
+        let mut out = Vec::new();
+        if !self.buffer.is_empty() && now_ms.saturating_sub(self.last_ms) > BETWEEN_PACKETS_MS {
+            out.push(Received::Dropped(self.buffer.len()));
+            self.buffer.clear();
         }
+        self.last_ms = now_ms;
+        self.buffer.extend_from_slice(notification);
 
-        let Some(p) = &self.in_progress else {
-            return Received::Incomplete;
-        };
-        if p.payload.len() < p.expected {
-            return Received::Incomplete;
+        let mut at = 0;
+        let mut dropped = 0;
+        while at < self.buffer.len() {
+            let rest = &self.buffer[at..];
+            if !sent_by_device(rest[0]) {
+                dropped += 1;
+                at += 1;
+                continue;
+            }
+            if rest.len() < 3 {
+                break;
+            }
+            let length = u16::from_le_bytes([rest[1], rest[2]]) as usize;
+            if !length_possible(rest[0], length) {
+                dropped += 1;
+                at += 1;
+                continue;
+            }
+            if rest.len() < 3 + length {
+                break;
+            }
+            let payload = &rest[3..3 + length];
+            if rest[0] == STREAM && crc_check(payload) != Some(true) {
+                dropped += 1;
+                at += 1;
+                continue;
+            }
+            if dropped > 0 {
+                out.push(Received::Dropped(dropped));
+                dropped = 0;
+            }
+            out.push(Received::Message(Message {
+                header: rest[0],
+                payload: payload.to_vec(),
+            }));
+            at += 3 + length;
         }
-        if Command::of_header(p.header).is_none() || Property::of_header(p.header).is_none() {
-            return Received::Dropped;
+        if dropped > 0 {
+            out.push(Received::Dropped(dropped));
         }
-        let p = self.in_progress.take().expect("checked above");
-        Received::Complete(Message {
-            header: p.header,
-            payload: p.payload,
-        })
+        self.buffer.drain(..at);
+        out
     }
 
-    /// The message in progress, if any: its header, the payload length it gave, and the payload
-    /// bytes received so far.
+    /// The message in progress, if its header and length have arrived: its header, the payload
+    /// length it gave, and the payload bytes received so far.
     pub fn in_progress(&self) -> Option<(u8, usize, usize)> {
-        self.in_progress
-            .as_ref()
-            .map(|p| (p.header, p.expected, p.payload.len()))
+        if self.buffer.len() < 3 {
+            return None;
+        }
+        let length = u16::from_le_bytes([self.buffer[1], self.buffer[2]]) as usize;
+        Some((self.buffer[0], length, self.buffer.len() - 3))
     }
 }
 
 // The requests a host writes, each as VerisenseProtocolByteCommunication's method of the same name
-// writes it.
+// writes it; the firmware's own (Status2, pending events, the BLE link) as its protocol gives them.
 
 fn request(command: Command, property: Property, payload: &[u8]) -> Vec<u8> {
     encode(header(command, property), payload)
@@ -332,6 +401,18 @@ fn debug_request(mode: u8) -> Vec<u8> {
 
 pub fn read_status() -> Vec<u8> {
     request(Command::Read, Property::Status, &[])
+}
+
+/// The status with the battery measured afresh (VERISENSE_COMMUNICATION_PROTOCOL.md 7.2). The Java
+/// has no such request.
+pub fn read_status2() -> Vec<u8> {
+    request(Command::Read, Property::Status2, &[])
+}
+
+/// What the device has news of, to be read first on connecting (VERISENSE_COMMUNICATION_PROTOCOL.md
+/// 7.1); answered by `payloads::PendingEvents`. The Java reads the reply but has no request.
+pub fn read_pending_events() -> Vec<u8> {
+    request(Command::Read, Property::PendingEvents, &[])
 }
 
 pub fn start_streaming() -> Vec<u8> {
@@ -407,6 +488,17 @@ pub fn read_sensor_event_log() -> Vec<u8> {
 
 pub fn read_record_buffer_details() -> Vec<u8> {
     debug_request(debug_mode::RECORD_BUFFER_DETAILS)
+}
+
+/// The BLE link's parameters (`debug_mode::BLE_LINK_PARAMS_READ`). The Java has no such request.
+pub fn read_ble_link_parameters() -> Vec<u8> {
+    debug_request(debug_mode::BLE_LINK_PARAMS_READ)
+}
+
+/// Asks the device to speed the BLE link up (`debug_mode::BLE_LINK_OPTIMIZE`). The Java has no
+/// such request.
+pub fn write_ble_link_optimisation() -> Vec<u8> {
+    debug_request(debug_mode::BLE_LINK_OPTIMIZE)
 }
 
 pub fn write_erase_production_configuration() -> Vec<u8> {

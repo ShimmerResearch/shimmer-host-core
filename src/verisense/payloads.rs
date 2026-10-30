@@ -2,15 +2,18 @@
 //! `com.shimmerresearch.verisense.communication.payloads` (`StatusPayload`,
 //! `ProductionConfigPayload`, `TimePayload`, `PendingEventsPayload`, and the debug reads
 //! `RecordBufferDetailsPayload`, `RwcSchedulePayload`, `EventLogPayload` and
-//! `MemoryLookupTablePayload`), and the clock's encoding (`VerisenseTimeDetails`).
+//! `MemoryLookupTablePayload`), and the clock's encoding (`VerisenseTimeDetails`). Where the Java
+//! is wrong or silent, the Verisense firmware is the reference (verisense-firmware:
+//! docs/VERISENSE_COMMUNICATION_PROTOCOL.md 7.2 and 7.10, docs/VERISENSE_PRODUCTION_CONFIGURATION.md,
+//! and Includes/ASM_common_source/Data_payload_parse/asm_payload_parse.c, which builds them).
 //!
-//! Numbers are LSB first. A payload is refused (`Err`) wherever the Java throws on it, which is
-//! mostly where it is too short for a field the Java reads: the Java listener then drops it.
-//! Times are the device's clock, minutes and 32768 Hz ticks, in milliseconds since 1970 on the
-//! clock the host set it to (`message::write_time`).
+//! Numbers are LSB first. A payload is refused (`Err`) where it is shorter than the firmware ever
+//! sends, or of a shape it never sends. Times are the device's clock, minutes and 32768 Hz ticks,
+//! in milliseconds since 1970 on the clock the host set it to (`message::write_time`).
 
 use super::{
-    FirmwareVersion, HardwareVersion, VERISENSE_DEV_BRD, VERISENSE_IMU, VERISENSE_PULSE_PLUS,
+    FirmwareVersion, HardwareVersion, VERISENSE_DEV_BRD, VERISENSE_GSR_PLUS, VERISENSE_IMU,
+    VERISENSE_PULSE_PLUS,
 };
 
 /// `AsmBinaryFileConstants.TICKS_PER_SECOND`: the device clock's ticks.
@@ -22,7 +25,7 @@ pub const VALID_CONFIG_BYTE: u8 = 0x5A;
 
 fn short(p: &[u8], end: usize) -> String {
     format!(
-        "the payload is {} bytes, and the Java driver reads to byte {} (it throws)",
+        "the payload is {} bytes, too short for the field that ends at byte {}",
         p.len(),
         end
     )
@@ -115,11 +118,13 @@ impl TimePayload {
     }
 }
 
-/// The status flags (bytes 26-33), from firmware that sends them (a payload over 26 bytes):
-/// `StatusPayload.parseStatusFlagBytes`.
+/// The status flags (bytes 26-33), from firmware that sends them (34 bytes on):
+/// `StatusPayload.parseStatusFlagBytes`, the firmware's getStatusMessageFlags (byte 26) and the
+/// counters after it (asm_payload_parse.c).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StatusFlags {
-    /// The eight bytes as a number, LSB first.
+    /// The eight bytes as a number, LSB first. Unsigned, as the firmware writes it: the Java reads
+    /// it signed, and throws when the top bit is set.
     pub value: u64,
     pub usb_powered: bool,
     pub recording_paused: bool,
@@ -128,14 +133,15 @@ pub struct StatusFlags {
     pub adaptive_scheduler_enabled: bool,
     pub dfu_service_on: bool,
     pub first_boot: bool,
-    /// From firmware v1.02.124, and v1.04.000 onwards.
-    pub secondary_status_msg: bool,
+    /// Bit 7, STATUS_FLAG_REPEATED_BATT_MEASUREMENT: a Status1 repeating the battery measured
+    /// earlier in the connection. The Java calls it secondaryStatusMsg.
+    pub repeated_battery_measurement: bool,
     /// From firmware v1.02.123.
     pub flash_write_retry_counter_short_try: u16,
     pub flash_write_retry_counter_long_try: u16,
     /// From firmware v1.02.084.
     pub flash_write_fail_counter: u16,
-    /// From firmware v1.02.063.
+    /// The BLE sync fail counter, from firmware v1.02.063.
     pub failed_ble_connection_attempt_count: u8,
 }
 
@@ -151,7 +157,7 @@ impl StatusFlags {
             adaptive_scheduler_enabled: bit(4),
             dfu_service_on: bit(5),
             first_boot: bit(6),
-            secondary_status_msg: bit(7),
+            repeated_battery_measurement: bit(7),
             flash_write_retry_counter_short_try: (value >> 8) as u16,
             flash_write_retry_counter_long_try: (value >> 24) as u16,
             flash_write_fail_counter: (value >> 40) as u16,
@@ -160,28 +166,121 @@ impl StatusFlags {
     }
 }
 
-/// The STATUS response (`StatusPayload`), whose length grew with the firmware: 24 bytes at first,
-/// the battery's fall counter from 26, the status flags from 34, the times' ticks and the next
-/// sync from 47 (ASM-1329), and the storage's full, to-delete and bad banks from 56 (v1.02.055).
+/// The battery charger's status (BatteryChargerStatus_t, hal_asm_battery.h). Each charger chip
+/// gives the values its own meaning (VERISENSE_COMMUNICATION_PROTOCOL.md 7.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChargerStatus {
+    /// LM3658D: power-down; LTC4123: zinc-air or reversed battery, temperature or UVCL; XC6803:
+    /// a fault.
+    BadBattery,
+    Charging,
+    ChargingComplete,
+    /// LTC4123: no power, not charging.
+    PowerDown,
+    /// XC6803 only, where the firmware detects it.
+    TrickleCharging,
+    /// The firmware has not read the charger yet.
+    NotRead,
+}
+
+impl ChargerStatus {
+    /// None for the values the firmware reserves (5 and 6).
+    pub fn from_value(value: u8) -> Option<ChargerStatus> {
+        match value {
+            0 => Some(ChargerStatus::BadBattery),
+            1 => Some(ChargerStatus::Charging),
+            2 => Some(ChargerStatus::ChargingComplete),
+            3 => Some(ChargerStatus::PowerDown),
+            4 => Some(ChargerStatus::TrickleCharging),
+            7 => Some(ChargerStatus::NotRead),
+            _ => None,
+        }
+    }
+}
+
+/// The status's charger byte (64): bit 0 a charger chip present, bits 1-3 its status; all clear
+/// on a board without one (asm_payload_parse.c).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Charger {
+    pub present: bool,
+    /// Bits 1-3 as they came.
+    pub status_value: u8,
+    /// None without a charger, or for a reserved value. The Java reads two bits, not three, and
+    /// names the values in another order (CHARGER_STATUS_LM3658D).
+    pub status: Option<ChargerStatus>,
+}
+
+/// The charger chip a board carries (shimmer_boards.c ShimBrd_isBatteryChargerLm3658dPresent,
+/// hal_ltc4123.c and hal_xc6803.c isBatteryCharger*PresentForHwVersion).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChargerChip {
+    Lm3658d,
+    Ltc4123,
+    Xc6803,
+}
+
+/// The board's charger chip, by its version and its production configuration's internal version
+/// (`ProductionConfigExtension::hardware_internal`): the LM3658D on the GSR+, the LTC4123 on the
+/// Pulse+ SR68-7 internal 1 and SR68-8, the XC6803 on the second-generation boards (SR61 from 5,
+/// SR68 from 9). The Java gives the LTC4123 to every Pulse+ from 8, and never reaches it.
+pub fn charger_chip(hardware: HardwareVersion, hardware_internal: u16) -> Option<ChargerChip> {
+    let (id, rev) = (hardware.major, hardware.minor);
+    // hal_ltc4123.c takes the internal version as a uint8_t.
+    let internal = hardware_internal as u8;
+    if id == VERISENSE_GSR_PLUS {
+        Some(ChargerChip::Lm3658d)
+    } else if id == VERISENSE_PULSE_PLUS && ((rev == 7 && internal == 1) || rev == 8) {
+        Some(ChargerChip::Ltc4123)
+    } else if (id == VERISENSE_PULSE_PLUS && rev >= 9) || (id == VERISENSE_IMU && rev >= 5) {
+        Some(ChargerChip::Xc6803)
+    } else {
+        None
+    }
+}
+
+/// Whether the board's battery is a fixed LiPo (shimmer_boards.c
+/// ShimBrd_isLipoPresentForHwVersion): the GSR+, and the second-generation SR61 from 5 and SR68
+/// from 9. The Java has no such rule.
+pub fn is_lipo_present(hardware: HardwareVersion) -> bool {
+    let (id, rev) = (hardware.major, hardware.minor);
+    id == VERISENSE_GSR_PLUS
+        || (id == VERISENSE_IMU && rev >= 5)
+        || (id == VERISENSE_PULSE_PLUS && rev >= 9)
+}
+
+/// The STATUS response (`StatusPayload`; the firmware's CMD_AR_STATUS1 and CMD_AR_STATUS2,
+/// asm_payload_parse.c), whose length grew with the firmware: 24 bytes at least, the battery's fall
+/// counter from 26, the status flags from 34, the times' ticks and the next sync from 47
+/// (ASM-1329), the storage's full, to-delete and bad banks from 56 (v1.02.055), the storage sizes'
+/// fourth bytes from 60, the capacity from 64, the charger from 65, and the second flags byte
+/// from 66. Each field is read where the payload holds it whole, as the firmware tells hosts to
+/// (VERISENSE_COMMUNICATION_PROTOCOL.md 7.10, "Minimum Payload Validation Table"): the Java throws
+/// on any length between those steps, and on every status of 64 bytes or more.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StatusPayload {
     pub verisense_id: String,
     pub status_timestamp_ms: f64,
     pub battery_level_millivolts: u16,
-    /// The byte as the Java reads it, signed.
-    pub battery_percentage: i8,
+    /// The firmware's uint8; the Java reads it signed.
+    pub battery_percentage: u8,
     /// None where the device says there was none (all 0xFF).
     pub last_transfer_success_timestamp_ms: Option<f64>,
     pub last_transfer_fail_timestamp_ms: Option<f64>,
-    /// The long-term flash's size, from the board (`updateStorageCapacitykBBasedOnHw`): 128 MB on
-    /// a Pulse+ SR68-8, 512 MB on any other, and on a board not known.
+    /// The long-term flash's size: from the payload from 64 bytes, before that from the board
+    /// (`updateStorageCapacitykBBasedOnHw`): 128 MB on a Pulse+ SR68-8, 512 MB on any other, and
+    /// on a board not known.
     pub storage_capacity_kb: u32,
+    /// 32 bits from 60 bytes, the firmware's fourth byte at 57; 24 before.
     pub storage_free_kb: u32,
+    /// Likewise, the fourth byte at 58.
     pub storage_full_kb: Option<u32>,
+    /// Likewise, the fourth byte at 59.
     pub storage_to_del_kb: Option<u32>,
+    /// 32 bits (53-56) from 57 bytes, 24 in the 56 bytes of v1.02.055. The Java reads 24 bits
+    /// under 64 bytes.
     pub storage_bad_kb: Option<u32>,
     /// The capacity less the free, full, to-delete and bad banks (`calculateStorageOther`).
-    pub storage_other_kb: Option<i32>,
+    pub storage_other_kb: Option<i64>,
     pub battery_voltage_fall_counter: Option<u16>,
     pub flags: Option<StatusFlags>,
     /// None before ASM-1329's firmware, or where the device says there is none (all 0xFF).
@@ -189,112 +288,131 @@ pub struct StatusPayload {
     /// The same minutes, as the Java also keeps them (`timestampNextSyncAttempt`), from
     /// v1.02.055.
     pub next_sync_attempt_minutes: Option<u32>,
+    /// From 65 bytes. The Java has the code, and never reaches it.
+    pub charger: Option<Charger>,
+    /// The second flags byte's bit 0, STATUS_FLAG2_USB_DFU_BOOTLOADER: the bootloader's DFU mode
+    /// takes updates over USB as well as BLE (ASM_definitions.h). From 66 bytes; the Java has no
+    /// second flags byte.
+    pub usb_dfu_bootloader: Option<bool>,
 }
 
 impl StatusPayload {
     /// `hardware` is the board's, from the production configuration, as the Java takes it
-    /// (`VerisenseProtocolByteCommunication.handleResponse`); None if it has not been read.
-    ///
-    /// A payload of 64 bytes or more, as firmware from v1.02.102 sends (with the storage's 32-bit
-    /// sizes and capacity, and the battery charger's byte), is refused: the Java throws on it
-    /// (`parseStorageValueSplitFwV1_02_102` copies four bytes into a three-byte buffer), and so
-    /// never reads one. So is one whose status flags' last byte (the failed BLE connection count)
-    /// is 0x80 or more: the Java reads the flags as a signed hexadecimal string, and throws.
+    /// (`VerisenseProtocolByteCommunication.handleResponse`); None if it has not been read. It
+    /// matters only to a payload too old to give the capacity. Refused under 24 bytes.
     pub fn parse(
         payload: &[u8],
         hardware: Option<HardwareVersion>,
     ) -> Result<StatusPayload, String> {
         let p = payload;
         let len = p.len();
-        let ticks = |at: usize| if len > 34 { uint(p, at, 3) } else { Ok(0) };
+        if len < 24 {
+            return Err(format!("a status is at least 24 bytes; this is {}", len));
+        }
+        // Every read below is inside the length checked for it.
+        let le = |at: usize, n: usize| uint(p, at, n).expect("length checked");
+        let ticks = |at: usize| if len >= 47 { le(at, 3) } else { 0 };
         let transfer = |minutes: u64, ticks: u64| {
             (minutes != 0xFFFF_FFFF).then(|| rtc_ms(minutes as i64, ticks as i64))
         };
+        // The fourth byte of a 32-bit size, from 60 bytes.
+        let msb = |at: usize| if len >= 60 { le(at, 1) << 24 } else { 0 };
 
-        let verisense_id = verisense_id(p, 0)?;
-        let status_timestamp_ms = rtc_ms(uint(p, 6, 4)? as i64, ticks(34)? as i64);
-        let battery_level_millivolts = uint(p, 10, 2)? as u16;
-        let battery_percentage = byte(p, 12)? as i8;
-        let last_transfer_success_timestamp_ms = transfer(uint(p, 13, 4)?, ticks(37)?);
-        let last_transfer_fail_timestamp_ms = transfer(uint(p, 17, 4)?, ticks(40)?);
-        if len >= 64 {
-            return Err(format!(
-                "the Java driver throws on a status of {} bytes (64 or more): \
-                 StatusPayload.parseStorageValueSplitFwV1_02_102",
-                len
-            ));
-        }
-        let (major, minor) = hardware.map_or((VERISENSE_IMU, 1), |h| (h.major, h.minor));
-        let storage_capacity_kb = if major == VERISENSE_PULSE_PLUS && minor == 8 {
-            128 * 1024
+        let storage_capacity_kb = if len >= 64 {
+            le(60, 4) as u32
         } else {
-            512 * 1024
-        };
-        let storage_free_kb = uint(p, 21, 3)? as u32;
-        let banks = if len >= 56 {
-            Some((
-                uint(p, 47, 3)? as u32,
-                uint(p, 50, 3)? as u32,
-                uint(p, 53, 3)? as u32,
-            ))
-        } else {
-            None
-        };
-        let battery_voltage_fall_counter = if len <= 24 {
-            None
-        } else {
-            Some(uint(p, 24, 2)? as u16)
-        };
-        let flags = if len > 26 {
-            let value = uint(p, 26, 8)?;
-            if value >> 63 != 0 {
-                return Err(format!(
-                    "the Java driver throws on status flags of 0x{:016X}: \
-                     the top bit is set (Long.parseLong)",
-                    value
-                ));
+            let (major, minor) = hardware.map_or((VERISENSE_IMU, 1), |h| (h.major, h.minor));
+            if major == VERISENSE_PULSE_PLUS && minor == 8 {
+                128 * 1024
+            } else {
+                512 * 1024
             }
-            Some(StatusFlags::from_value(value))
-        } else {
-            None
         };
-        let next_sync_attempt_timestamp_ms = if len > 34 {
-            transfer(uint(p, 43, 4)?, 0)
-        } else {
-            None
-        };
-        let next_sync_attempt_minutes = if len >= 56 {
-            Some(uint(p, 43, 4)? as u32)
-        } else {
-            None
-        };
+        let storage_free_kb = (le(21, 3) | msb(57)) as u32;
+        let banks = (len >= 56).then(|| {
+            let bad = if len >= 57 { le(53, 4) } else { le(53, 3) };
+            (
+                (le(47, 3) | msb(58)) as u32,
+                (le(50, 3) | msb(59)) as u32,
+                bad as u32,
+            )
+        });
 
         Ok(StatusPayload {
-            verisense_id,
-            status_timestamp_ms,
-            battery_level_millivolts,
-            battery_percentage,
-            last_transfer_success_timestamp_ms,
-            last_transfer_fail_timestamp_ms,
+            verisense_id: verisense_id(p, 0)?,
+            status_timestamp_ms: rtc_ms(le(6, 4) as i64, ticks(34) as i64),
+            battery_level_millivolts: le(10, 2) as u16,
+            battery_percentage: p[12],
+            last_transfer_success_timestamp_ms: transfer(le(13, 4), ticks(37)),
+            last_transfer_fail_timestamp_ms: transfer(le(17, 4), ticks(40)),
             storage_capacity_kb,
             storage_free_kb,
             storage_full_kb: banks.map(|b| b.0),
             storage_to_del_kb: banks.map(|b| b.1),
             storage_bad_kb: banks.map(|b| b.2),
             storage_other_kb: banks.map(|(full, to_del, bad)| {
-                storage_capacity_kb as i32 - (storage_free_kb + full + to_del + bad) as i32
+                storage_capacity_kb as i64
+                    - (storage_free_kb as i64 + full as i64 + to_del as i64 + bad as i64)
             }),
-            battery_voltage_fall_counter,
-            flags,
-            next_sync_attempt_timestamp_ms,
-            next_sync_attempt_minutes,
+            battery_voltage_fall_counter: (len >= 26).then(|| le(24, 2) as u16),
+            flags: (len >= 34).then(|| StatusFlags::from_value(le(26, 8))),
+            next_sync_attempt_timestamp_ms: if len >= 47 {
+                transfer(le(43, 4), 0)
+            } else {
+                None
+            },
+            next_sync_attempt_minutes: (len >= 56).then(|| le(43, 4) as u32),
+            charger: (len >= 65).then(|| {
+                let present = p[64] & 0x01 != 0;
+                let status_value = (p[64] >> 1) & 0x07;
+                Charger {
+                    present,
+                    status_value,
+                    status: if present {
+                        ChargerStatus::from_value(status_value)
+                    } else {
+                        None
+                    },
+                }
+            }),
+            usb_dfu_bootloader: (len >= 66).then(|| p[65] & 0x01 != 0),
         })
     }
 }
 
+/// The production configuration's full size (PRODUCTION_CONFIG_SIZE, ASM_definitions.h), which
+/// the firmware sends since the DFU flag was added (May 2026); from ASM-1845 (January 2022) until
+/// then it was 55 bytes, and before that 13.
+pub const PRODUCTION_CONFIG_SIZE: usize = 56;
+
+/// configFlags bit 0, PROD_CONFIG_FLAG_DFU_ENABLED: DFU over BLE on at boot.
+const PROD_CONFIG_FLAG_DFU_ENABLED: u8 = 0x01;
+
+/// The production configuration's bytes after the first 13 (gPRODBytes, ASM_definitions.h;
+/// docs/VERISENSE_PRODUCTION_CONFIGURATION.md), from firmware that sends 55 or 56. The Java reads
+/// none of them. Each text field is ASCII; one not set is 0xFF.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProductionConfigExtension {
+    /// hwVerInternal: bit 0 the long-term flash (set for 1 Gbit, clear for 4 Gbit), bit 1 the
+    /// MAX86xxx not placed.
+    pub hardware_internal: u16,
+    /// Two characters, such as "01", which the device puts in its advertised name.
+    pub passkey_id: Option<[u8; 2]>,
+    /// Six digits. A passkey that is set reads back as six zero bytes: the firmware masks it in
+    /// the reply (asm_payload_parse.c), so a configuration read and written back as it is sets
+    /// the passkey to them.
+    pub passkey: Option<[u8; 6]>,
+    /// Up to 32 bytes, read up to the first 0xFF. None for the firmware's own, "Verisense-".
+    pub advertising_name_prefix: Option<Vec<u8>>,
+    /// DFU over BLE on at boot (configFlags bit 0), from firmware that sends 56 bytes; None from
+    /// one that sends 55, which has no such flag, and is then written as 55. Written as 0x01 or
+    /// 0x00, the reserved bits clear: an erased 0xFF would read as on. A configuration written
+    /// short of 56 bytes has the firmware turn it on.
+    pub dfu_enabled: Option<bool>,
+}
+
 /// The production configuration (`ProductionConfigPayload`): the device's ID, its board and its
-/// firmware, 13 bytes. Later firmware sends more (the passkey, the advertising name), which the
-/// Java does not read.
+/// firmware in its first 13 bytes, and the rest from firmware that sends all 56.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProductionConfig {
     /// The ID's first eight hex digits.
@@ -303,6 +421,8 @@ pub struct ProductionConfig {
     pub mac_id_short: String,
     pub hardware: HardwareVersion,
     pub firmware: FirmwareVersion,
+    /// None in a configuration of 13 bytes, as older firmware sends and the Java writes.
+    pub extension: Option<ProductionConfigExtension>,
 }
 
 impl ProductionConfig {
@@ -319,13 +439,14 @@ impl ProductionConfig {
             mac_id_short: mac_id_short.to_uppercase(),
             hardware,
             firmware,
+            extension: None,
         }
     }
 
     /// The CONFIG_PROD response. The board's version is corrected (`correct_hw_version`); the
-    /// firmware's internal version is read only from a payload of 12 bytes or more, and the Java
-    /// then reads two bytes, so a 12-byte payload is refused. One that does not start with
-    /// `VALID_CONFIG_BYTE` (an erased configuration) is refused too.
+    /// firmware's internal version is read from 13 bytes, the extension from 55 and its DFU flag
+    /// from 56. Refused unless it starts with `VALID_CONFIG_BYTE` (an erased configuration is all
+    /// 0xFF), under 11 bytes, and at 12, which no firmware sends and on which the Java throws.
     pub fn parse(payload: &[u8]) -> Result<ProductionConfig, String> {
         let p = payload;
         let first = byte(p, 0)?;
@@ -335,6 +456,9 @@ impl ProductionConfig {
                 first, VALID_CONFIG_BYTE
             ));
         }
+        if p.len() == 12 {
+            return Err("a production configuration is 11, 13 or 56 bytes, not 12".to_string());
+        }
         let id = verisense_id(p, 1)?;
         let hardware = HardwareVersion {
             major: correct_hw_version(byte(p, 7)?),
@@ -342,11 +466,25 @@ impl ProductionConfig {
         };
         let major = byte(p, 9)?;
         let minor = byte(p, 10)?;
-        let internal = if p.len() >= 12 {
+        let internal = if p.len() >= 13 {
             uint(p, 11, 2)? as u16
         } else {
             0
         };
+        let extension = (p.len() >= PRODUCTION_CONFIG_SIZE - 1).then(|| {
+            let set = |at: usize| p[at] != 0xFF;
+            let prefix = &p[23..55];
+            let prefix_len = prefix.iter().position(|&b| b == 0xFF).unwrap_or(32);
+            ProductionConfigExtension {
+                hardware_internal: u16::from_le_bytes([p[13], p[14]]),
+                passkey_id: set(15).then(|| [p[15], p[16]]),
+                passkey: set(17).then(|| p[17..23].try_into().expect("six bytes")),
+                advertising_name_prefix: set(23).then(|| prefix[..prefix_len].to_vec()),
+                dfu_enabled: p
+                    .get(55)
+                    .map(|flags| flags & PROD_CONFIG_FLAG_DFU_ENABLED != 0),
+            }
+        });
         Ok(ProductionConfig {
             manufacturing_order_number: id[..8].to_string(),
             mac_id_short: id[8..].to_string(),
@@ -356,6 +494,7 @@ impl ProductionConfig {
                 minor,
                 internal,
             },
+            extension,
         })
     }
 
@@ -365,29 +504,98 @@ impl ProductionConfig {
         format!("{}{}", self.manufacturing_order_number, self.mac_id_short)
     }
 
-    /// The 13 bytes to write (`generatePayloadContents`). The firmware does not let its own
-    /// version be overwritten. Refused unless the ID is 12 hex digits.
-    pub fn bytes(&self) -> Result<[u8; 13], String> {
+    /// The six ID bytes as the device stores them (identifier, last digits first).
+    fn identifier(&self) -> Result<[u8; 6], String> {
         let id = self.verisense_id();
         if id.len() != 12 || !id.bytes().all(|c| c.is_ascii_hexdigit()) {
             return Err(format!("the ID {:?} is not 12 hex digits", id));
         }
-        let mut b = [0u8; 13];
-        b[0] = VALID_CONFIG_BYTE;
-        for i in 0..6 {
-            b[6 - i] = u8::from_str_radix(&id[2 * i..2 * i + 2], 16).expect("hex digits");
+        let mut b = [0u8; 6];
+        for (i, slot) in b.iter_mut().enumerate() {
+            *slot = u8::from_str_radix(&id[10 - 2 * i..12 - 2 * i], 16).expect("hex digits");
         }
-        b[7] = self.hardware.major;
-        b[8] = self.hardware.minor;
-        b[9] = self.firmware.major;
-        b[10] = self.firmware.minor;
-        b[11..13].copy_from_slice(&self.firmware.internal.to_le_bytes());
         Ok(b)
+    }
+
+    /// The bytes to write: the 13 the Java writes (`generatePayloadContents`), and with an
+    /// extension the firmware's 56 (55 without the DFU flag), each text field not set as 0xFF and
+    /// the prefix padded with 0xFF (VERISENSE_PRODUCTION_CONFIGURATION.md 4). The firmware does
+    /// not let its own version be overwritten. Refused unless the ID is 12 hex digits and the
+    /// prefix at most 32 bytes.
+    pub fn bytes(&self) -> Result<Vec<u8>, String> {
+        let mut b = vec![VALID_CONFIG_BYTE];
+        b.extend_from_slice(&self.identifier()?);
+        b.extend_from_slice(&[
+            self.hardware.major,
+            self.hardware.minor,
+            self.firmware.major,
+            self.firmware.minor,
+        ]);
+        b.extend_from_slice(&self.firmware.internal.to_le_bytes());
+        if let Some(e) = &self.extension {
+            let prefix = e.advertising_name_prefix.as_deref().unwrap_or(&[]);
+            if prefix.len() > 32 {
+                return Err(format!(
+                    "the advertising name prefix is {} bytes; it holds 32",
+                    prefix.len()
+                ));
+            }
+            b.extend_from_slice(&e.hardware_internal.to_le_bytes());
+            b.extend_from_slice(&e.passkey_id.unwrap_or([0xFF; 2]));
+            b.extend_from_slice(&e.passkey.unwrap_or([0xFF; 6]));
+            b.extend_from_slice(prefix);
+            b.resize(55, 0xFF);
+            if let Some(dfu) = e.dfu_enabled {
+                b.push(if dfu {
+                    PROD_CONFIG_FLAG_DFU_ENABLED
+                } else {
+                    0x00
+                });
+            }
+        }
+        Ok(b)
+    }
+
+    /// The name the device advertises (hal_sd_nus.c updateAdvertisingName): its prefix and a
+    /// dash, or "Verisense-"; the passkey ID and a dash, if set; then the ID. None without the
+    /// extension, or with an ID that is not 12 hex digits.
+    pub fn advertised_name(&self) -> Option<String> {
+        let e = self.extension.as_ref()?;
+        self.identifier().ok()?;
+        let mut name = match &e.advertising_name_prefix {
+            Some(prefix) => [prefix.as_slice(), b"-"].concat(),
+            None => b"Verisense-".to_vec(),
+        };
+        if let Some(id) = e.passkey_id {
+            name.extend_from_slice(&id);
+            name.push(b'-');
+        }
+        name.extend_from_slice(self.verisense_id().to_uppercase().as_bytes());
+        Some(String::from_utf8_lossy(&name).into_owned())
+    }
+
+    /// The passkey a device with no passkey, passkey ID or prefix set pairs with
+    /// (hal_sd_nus.c handlePasskeyState, the clinical trials passkey): from its ID bytes 5, 4 and
+    /// 3, each low nibble modulo 10, then byte 0 in three digits. None otherwise: the device then
+    /// pairs with its passkey, or with none.
+    pub fn clinical_trial_passkey(&self) -> Option<String> {
+        let e = self.extension.as_ref()?;
+        if e.passkey.is_some() || e.passkey_id.is_some() || e.advertising_name_prefix.is_some() {
+            return None;
+        }
+        let id = self.identifier().ok()?;
+        Some(format!(
+            "{}{}{}{:03}",
+            (id[5] & 0x0F) % 10,
+            (id[4] & 0x0F) % 10,
+            (id[3] & 0x0F) % 10,
+            id[0]
+        ))
     }
 }
 
 /// The PENDING_EVENTS response: which properties the device has news of, a byte each
-/// (`PendingEventsPayload`); others are ignored.
+/// (`PendingEventsPayload`); others are ignored. The firmware lists a pending Status2 as 0x01.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct PendingEvents {
     pub status: bool,
@@ -405,7 +613,7 @@ impl PendingEvents {
     }
 }
 
-/// One of the two record buffers the firmware fills before writing to flash
+/// One of the record buffers the firmware fills before writing to flash
 /// (`RecordBufferDetailsPayload.RecordBufferDetails`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RecordBufferDetails {
@@ -418,56 +626,64 @@ pub struct RecordBufferDetails {
     pub data_ts_rwc_minutes: u32,
     pub data_ts_rwc_ticks: u32,
     pub temperature_data: u16,
-    /// The microcontroller clock's minutes and ticks, in a buffer of 25 bytes or more.
+    /// The microcontroller clock's minutes and ticks, in the current 26-byte layout.
     pub data_ts_uc_clock: Option<(u32, u32)>,
 }
 
 impl RecordBufferDetails {
-    /// The FW_DEBUG response to `message::read_record_buffer_details`: two buffers, each half the
-    /// payload (`RecordBufferDetailsPayload`). A payload whose halves are too short for the fields
-    /// the Java reads is refused; so is one of 25-byte halves, the second of which ends inside
-    /// the microcontroller clock's ticks.
+    /// The FW_DEBUG response to `message::read_record_buffer_details`: buffers of 26 bytes, or of
+    /// 19 in the older layout, told apart by the length (VERISENSE_COMMUNICATION_PROTOCOL.md
+    /// 7.10; the firmware sends both of its buffers, NUM_REC_BUFFERS). Refused unless a whole
+    /// number of either. The Java halves any payload, so it misreads every other length, and
+    /// refuses one 26-byte buffer.
     pub fn parse(payload: &[u8]) -> Result<Vec<RecordBufferDetails>, String> {
         let p = payload;
-        let n = p.len() / 2;
-        let mut buffers = Vec::new();
-        if n == 0 && !p.is_empty() {
-            return Err(short(p, 2));
+        let size = match p.len() {
+            0 => None,
+            n if n.is_multiple_of(26) => Some(26),
+            n if n.is_multiple_of(19) => Some(19),
+            _ => None,
         }
-        let mut i = 0;
-        while i < p.len() {
-            buffers.push(RecordBufferDetails {
-                buffer_index: byte(p, i)?,
-                buffer_state: byte(p, i + 1)?,
-                packaged_payload_index: uint(p, i + 2, 2)? as u16,
-                current_byte_index_for_sensor_data: uint(p, i + 4, 2)? as u16,
-                used_buffer_length: uint(p, i + 6, 2)? as u16,
-                fifo_ticks: uint(p, i + 8, 2)? as u16,
-                data_ts_rwc_minutes: uint(p, i + 10, 4)? as u32,
-                data_ts_rwc_ticks: uint(p, i + 14, 3)? as u32,
-                temperature_data: uint(p, i + 17, 2)? as u16,
-                data_ts_uc_clock: if n >= 25 {
-                    Some((uint(p, i + 19, 4)? as u32, uint(p, i + 23, 3)? as u32))
-                } else {
-                    None
-                },
-            });
-            i += n;
-        }
-        Ok(buffers)
+        .ok_or_else(|| {
+            format!(
+                "record buffers are 26 bytes each, or 19; this is {} bytes",
+                p.len()
+            )
+        })?;
+        Ok(p.chunks(size)
+            .map(|b| {
+                let le = |at: usize, n: usize| uint(b, at, n).expect("in the buffer");
+                RecordBufferDetails {
+                    buffer_index: b[0],
+                    buffer_state: b[1],
+                    packaged_payload_index: le(2, 2) as u16,
+                    current_byte_index_for_sensor_data: le(4, 2) as u16,
+                    used_buffer_length: le(6, 2) as u16,
+                    fifo_ticks: le(8, 2) as u16,
+                    data_ts_rwc_minutes: le(10, 4) as u32,
+                    data_ts_rwc_ticks: le(14, 3) as u32,
+                    temperature_data: le(17, 2) as u16,
+                    data_ts_uc_clock: (size == 26).then(|| (le(19, 4) as u32, le(23, 3) as u32)),
+                }
+            })
+            .collect())
     }
 }
 
-/// `RwcSchedulePayload.bleControlCounter`: which BLE wake-up comes next.
+/// Which pending event's schedule drives the BLE wake-ups (`RwcSchedulePayload.bleControlCounter`):
+/// the firmware's bleControllingEvent, an index into its PENDING_EVENT enum (ASM_definitions.h:
+/// STATUS1 0, RTC_SYNC 1, DATA 2, STATUS2 3), or INVALID_PENDING_EVENT (0xFF, hal_rtc.h). The
+/// Java, and the firmware's protocol document, read 0 as the data transfer and 1 as the status.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BleControlCounter {
-    DataTransfer,
     Status,
     RtcSync,
+    DataTransfer,
+    Status2,
     Never,
 }
 
-/// `RwcSchedulePayload.currentOperation`.
+/// `RwcSchedulePayload.currentOperation` (flashWriteRetryTimerStates, ASM_definitions.h).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FlashWriteRetryOperation {
     FlashWriteRetryInactive,
@@ -480,7 +696,7 @@ pub enum FlashWriteRetryOperation {
 /// The adaptive scheduler's part of the RWC schedule, from a payload of 52 bytes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AdaptiveScheduler {
-    pub next_alarm_time_minutes: u32,
+    pub next_alarm_time_minutes: u64,
     /// "On" for 1, "Off" for anything else.
     pub on: bool,
     pub sync_fail_counter: u8,
@@ -489,42 +705,53 @@ pub struct AdaptiveScheduler {
 /// The long-term flash's write retries, from a payload of 63 bytes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FlashWriteRetry {
-    pub next_alarm_time_minutes: u32,
-    /// None for a value the Java has no name for.
+    pub next_alarm_time_minutes: u64,
+    /// None for a value the firmware has no name for.
     pub current_operation: Option<FlashWriteRetryOperation>,
     pub fail_counter_short: u8,
     pub fail_counter_long: u8,
 }
 
-/// The FW_DEBUG response to `message::read_rwc_schedule`: the device's clock and its scheduled BLE
-/// wake-ups (`RwcSchedulePayload`). Each alarm is eight bytes, of which the Java reads the first
-/// four, minutes.
+/// The FW_DEBUG response to `message::read_rwc_schedule`: the device's clock and its scheduled
+/// wake-ups (`RwcSchedulePayload`; the firmware's prepareRwcSchedulerResponse,
+/// asm_payload_parse.c). Each alarm is minutes in eight bytes (addTimeToTxByteBuf's uint64), 0 for
+/// none; the Java reads four of them.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RwcSchedule {
     pub current_time_ms: f64,
-    /// None for a value the Java has no name for.
+    /// None for a value the firmware has no name for.
     pub ble_control_counter: Option<BleControlCounter>,
-    pub ble_next_alarm_time_minutes_data_transfer: u32,
-    pub ble_next_alarm_time_minutes_status: u32,
-    pub ble_next_alarm_time_minutes_rtc_sync: u32,
-    pub ble_next_alarm_time_minutes_retry: u32,
+    pub ble_next_alarm_time_minutes_data_transfer: u64,
+    pub ble_next_alarm_time_minutes_status: u64,
+    pub ble_next_alarm_time_minutes_rtc_sync: u64,
+    pub ble_next_alarm_time_minutes_retry: u64,
     pub retry_count: u8,
-    /// "BLE ON" for 1, "BLE OFF" for anything else.
+    /// "BLE ON" for 1, "BLE OFF" for anything else: the firmware's RETRY_STATUS, where 1 is
+    /// BLE_OFF, the radio off and the next retry alarm to turn it on.
     pub retry_operation_ble_on: bool,
     pub adaptive_scheduler: Option<AdaptiveScheduler>,
     pub flash_write_retry: Option<FlashWriteRetry>,
+    /// The later firmware's further alarms, each where the payload holds it (from 71, 79, 87 and
+    /// 95 bytes): Status2's, the PPG measurement's, the step counter's reset and the inactivity
+    /// detection's. The Java reads none of them.
+    pub ble_next_alarm_time_minutes_status2: Option<u64>,
+    pub next_alarm_time_minutes_ppg_measurement: Option<u64>,
+    pub next_alarm_time_minutes_step_counter_reset: Option<u64>,
+    pub next_alarm_time_minutes_inactivity_detection: Option<u64>,
 }
 
 impl RwcSchedule {
     /// Refused under 42 bytes.
     pub fn parse(payload: &[u8]) -> Result<RwcSchedule, String> {
         let p = payload;
-        let minutes = |at: usize| uint(p, at, 4).map(|v| v as u32);
+        let minutes = |at: usize| uint(p, at, 8);
+        let later = |at: usize| (p.len() >= at + 8).then(|| minutes(at).expect("checked"));
         let current_time_ms = time_ms_at(p, 0)?;
         let ble_control_counter = match byte(p, 7)? {
-            0 => Some(BleControlCounter::DataTransfer),
-            1 => Some(BleControlCounter::Status),
-            2 => Some(BleControlCounter::RtcSync),
+            0 => Some(BleControlCounter::Status),
+            1 => Some(BleControlCounter::RtcSync),
+            2 => Some(BleControlCounter::DataTransfer),
+            3 => Some(BleControlCounter::Status2),
             0xFF => Some(BleControlCounter::Never),
             _ => None,
         };
@@ -534,32 +761,24 @@ impl RwcSchedule {
         let retry = minutes(32)?;
         let retry_count = byte(p, 40)?;
         let retry_operation_ble_on = byte(p, 41)? == 1;
-        let adaptive_scheduler = if p.len() >= 52 {
-            Some(AdaptiveScheduler {
-                next_alarm_time_minutes: minutes(42)?,
-                on: byte(p, 50)? == 1,
-                sync_fail_counter: byte(p, 51)?,
-            })
-        } else {
-            None
-        };
-        let flash_write_retry = if p.len() >= 63 {
-            Some(FlashWriteRetry {
-                next_alarm_time_minutes: minutes(52)?,
-                current_operation: match byte(p, 60)? {
-                    0 => Some(FlashWriteRetryOperation::FlashWriteRetryInactive),
-                    1 => Some(FlashWriteRetryOperation::ShortFlashWriteRetry),
-                    2 => Some(FlashWriteRetryOperation::AttemptFlashWrite),
-                    3 => Some(FlashWriteRetryOperation::LongFlashWriteRetry),
-                    4 => Some(FlashWriteRetryOperation::SensorPausedUntilUsbPlugIn),
-                    _ => None,
-                },
-                fail_counter_short: byte(p, 61)?,
-                fail_counter_long: byte(p, 62)?,
-            })
-        } else {
-            None
-        };
+        let adaptive_scheduler = (p.len() >= 52).then(|| AdaptiveScheduler {
+            next_alarm_time_minutes: minutes(42).expect("checked"),
+            on: p[50] == 1,
+            sync_fail_counter: p[51],
+        });
+        let flash_write_retry = (p.len() >= 63).then(|| FlashWriteRetry {
+            next_alarm_time_minutes: minutes(52).expect("checked"),
+            current_operation: match p[60] {
+                0 => Some(FlashWriteRetryOperation::FlashWriteRetryInactive),
+                1 => Some(FlashWriteRetryOperation::ShortFlashWriteRetry),
+                2 => Some(FlashWriteRetryOperation::AttemptFlashWrite),
+                3 => Some(FlashWriteRetryOperation::LongFlashWriteRetry),
+                4 => Some(FlashWriteRetryOperation::SensorPausedUntilUsbPlugIn),
+                _ => None,
+            },
+            fail_counter_short: p[61],
+            fail_counter_long: p[62],
+        });
         Ok(RwcSchedule {
             current_time_ms,
             ble_control_counter,
@@ -571,12 +790,17 @@ impl RwcSchedule {
             retry_operation_ble_on,
             adaptive_scheduler,
             flash_write_retry,
+            ble_next_alarm_time_minutes_status2: later(63),
+            next_alarm_time_minutes_ppg_measurement: later(71),
+            next_alarm_time_minutes_step_counter_reset: later(79),
+            next_alarm_time_minutes_inactivity_detection: later(87),
         })
     }
 }
 
-/// `EventLogPayload.LOG_EVENT`: what an event-log entry records, by its code (the last byte of
-/// the entry).
+/// `EventLogPayload.LOG_EVENT`, with the events the firmware added since (log_event,
+/// SensorDataManagement/eventLog.h, from 44): what an event-log entry records, by its code (the
+/// last byte of the entry).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LogEvent {
     None,
@@ -623,10 +847,31 @@ pub enum LogEvent {
     FifoIntSafetyCheckEventMax86xxx,
     FifoIntSafetyCheckEventMax3000x,
     FifoIntSafetyCheckEventAdc,
+    UsbPluggedInPinHandler,
+    UsbPluggedOutPinHandler,
+    BatteryChargerStatusBadBattery,
+    BatteryChargerStatusCharging,
+    BatteryChargerStatusChargingComplete,
+    BatteryChargerStatusPowerDown,
+    Ltc4123RecoveryAttempt,
+    Ltc4123RecoveryGaveUp,
+    Ltc4123ChrgCompleteOverriddenBadBatt,
+    UsbPowerReadyEvt,
+    UsbUsbdEnableCalled,
+    UsbUsbdStartCalled,
+    UsbComPortDisabledOnDetect,
+    UsbUsbdStoppedEvt,
+    LtfPayloadCrcSkipped,
+    LtfPayloadEccSkipped,
+    WriteToFlashFailPayloadCrcInRam,
+    WriteToFlashFailReadBackVerify,
+    SlowSensorTempBeginFail,
+    SlowSensorLightSampleFailStreak,
+    SlowSensorTempSampleFailStreak,
 }
 
 impl LogEvent {
-    pub const ALL: [LogEvent; 44] = [
+    pub const ALL: [LogEvent; 65] = [
         LogEvent::None,
         LogEvent::BatteryFall,
         LogEvent::BatteryRecover,
@@ -671,9 +916,30 @@ impl LogEvent {
         LogEvent::FifoIntSafetyCheckEventMax86xxx,
         LogEvent::FifoIntSafetyCheckEventMax3000x,
         LogEvent::FifoIntSafetyCheckEventAdc,
+        LogEvent::UsbPluggedInPinHandler,
+        LogEvent::UsbPluggedOutPinHandler,
+        LogEvent::BatteryChargerStatusBadBattery,
+        LogEvent::BatteryChargerStatusCharging,
+        LogEvent::BatteryChargerStatusChargingComplete,
+        LogEvent::BatteryChargerStatusPowerDown,
+        LogEvent::Ltc4123RecoveryAttempt,
+        LogEvent::Ltc4123RecoveryGaveUp,
+        LogEvent::Ltc4123ChrgCompleteOverriddenBadBatt,
+        LogEvent::UsbPowerReadyEvt,
+        LogEvent::UsbUsbdEnableCalled,
+        LogEvent::UsbUsbdStartCalled,
+        LogEvent::UsbComPortDisabledOnDetect,
+        LogEvent::UsbUsbdStoppedEvt,
+        LogEvent::LtfPayloadCrcSkipped,
+        LogEvent::LtfPayloadEccSkipped,
+        LogEvent::WriteToFlashFailPayloadCrcInRam,
+        LogEvent::WriteToFlashFailReadBackVerify,
+        LogEvent::SlowSensorTempBeginFail,
+        LogEvent::SlowSensorLightSampleFailStreak,
+        LogEvent::SlowSensorTempSampleFailStreak,
     ];
 
-    /// None for a code the Java has no name for.
+    /// None for a code no firmware has used.
     pub fn from_code(code: u8) -> Option<LogEvent> {
         LogEvent::ALL.get(code as usize).copied()
     }
@@ -696,28 +962,33 @@ pub enum EventLogEntry {
 /// eight bytes, those of `LogEvent::None` skipped. Refused unless a whole number of entries.
 pub fn parse_event_log(payload: &[u8]) -> Result<Vec<EventLogEntry>, String> {
     let p = payload;
+    if !p.len().is_multiple_of(8) {
+        return Err(format!(
+            "event-log entries are 8 bytes each; this is {} bytes",
+            p.len()
+        ));
+    }
     let mut entries = Vec::new();
-    let mut i = 0;
-    while i < p.len() {
-        let event = byte(p, i + 7)?;
+    for entry in p.chunks(8) {
+        let event = entry[7];
         if event == LogEvent::None.code() {
             // skipped
         } else if event == LogEvent::BatteryVoltage.code() {
             entries.push(EventLogEntry::BatteryVoltage {
-                millivolts: uint(p, i, 3)? as u32,
+                millivolts: uint(entry, 0, 3)? as u32,
             });
         } else {
             entries.push(EventLogEntry::Event {
                 event,
-                time_ms: time_ms_at(p, i)?,
+                time_ms: time_ms_at(entry, 0)?,
             });
         }
-        i += 8;
     }
     Ok(entries)
 }
 
-/// `MemoryLookupTablePayload.BANK_STATUS`: a flash bank's state.
+/// `MemoryLookupTablePayload.BANK_STATUS`: a flash bank's state (bank_status_t,
+/// ASM_definitions.h).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BankStatus {
     Zero,
@@ -741,7 +1012,7 @@ impl MemoryBank {
         self.status_byte & 0x7F
     }
 
-    /// None for a status the Java has no name for.
+    /// None for a status the firmware has no name for.
     pub fn bank_status(&self) -> Option<BankStatus> {
         [
             BankStatus::Zero,
@@ -761,42 +1032,45 @@ impl MemoryBank {
     }
 }
 
-/// `MemoryLookupTablePayload`: the length of a whole flash lookup table, which alone carries the
-/// tail and the head: 4 bytes, then 16896 banks of 3.
-pub const LOOKUP_TABLE_WITH_TAIL_AND_HEAD: usize = 50692;
-
 /// The FW_DEBUG response to `message::read_flash_lookup_table` (`MemoryLookupTablePayload`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MemoryLookupTable {
-    /// The tail and head banks, in a payload of `LOOKUP_TABLE_WITH_TAIL_AND_HEAD` bytes.
+    /// The tail and head banks.
     pub tail_and_head: Option<(u16, u16)>,
     pub banks: Vec<MemoryBank>,
 }
 
 impl MemoryLookupTable {
-    /// Banks of three bytes, the status then the payload index. A last bank of one byte is
-    /// skipped; one of two is refused, as the Java throws on it.
+    /// Banks of three bytes, the status then the payload index. The firmware sends the tail and
+    /// head first (asm_payload_parse.c taskSendResponse), four bytes, then the banks in use, so a
+    /// payload one byte over a whole number of banks has them; one that is a whole number has
+    /// not (VERISENSE_COMMUNICATION_PROTOCOL.md 7.10). Any other is refused. The Java takes the
+    /// tail and head only from a payload of 50692 bytes, the 4 Gbit flash's whole table, and so
+    /// misreads them as a bank on any other board.
     pub fn parse(payload: &[u8]) -> Result<MemoryLookupTable, String> {
         let p = payload;
-        let (tail_and_head, start) = if p.len() == LOOKUP_TABLE_WITH_TAIL_AND_HEAD {
-            (Some((uint(p, 0, 2)? as u16, uint(p, 2, 2)? as u16)), 4)
-        } else {
-            (None, 0)
-        };
-        let mut banks = Vec::new();
-        let mut i = start;
-        while i < p.len() {
-            if i + 1 < p.len() {
-                banks.push(MemoryBank {
-                    status_byte: p[i],
-                    payload_index: uint(p, i + 1, 2)? as u16,
-                });
+        let (tail_and_head, banks) = match p.len() % 3 {
+            0 => (None, p),
+            1 if p.len() >= 4 => (
+                Some((uint(p, 0, 2)? as u16, uint(p, 2, 2)? as u16)),
+                &p[4..],
+            ),
+            _ => {
+                return Err(format!(
+                "a lookup table is banks of 3 bytes, after a tail and head of 4; this is {} bytes",
+                p.len()
+            ))
             }
-            i += 3;
-        }
+        };
         Ok(MemoryLookupTable {
             tail_and_head,
-            banks,
+            banks: banks
+                .chunks(3)
+                .map(|b| MemoryBank {
+                    status_byte: b[0],
+                    payload_index: u16::from_le_bytes([b[1], b[2]]),
+                })
+                .collect(),
         })
     }
 }
@@ -805,8 +1079,72 @@ impl MemoryLookupTable {
 /// payloads whose CRC fails, two bytes each (`VerisenseProtocolByteCommunication.handleResponse`).
 /// Refused unless a whole number of indexes.
 pub fn payload_crc_error_bank_indexes(payload: &[u8]) -> Result<Vec<u16>, String> {
-    (0..payload.len())
-        .step_by(2)
-        .map(|i| uint(payload, i, 2).map(|v| v as u16))
-        .collect()
+    if !payload.len().is_multiple_of(2) {
+        return Err(format!(
+            "bank indexes are 2 bytes each; this is {} bytes",
+            payload.len()
+        ));
+    }
+    Ok(payload
+        .chunks(2)
+        .map(|b| u16::from_le_bytes([b[0], b[1]]))
+        .collect())
+}
+
+/// The FW_DEBUG response to `message::read_ble_link_parameters` and
+/// `message::write_ble_link_optimisation` (asm_payload_parse.c prepareBleLinkParamsResponse;
+/// VERISENSE_COMMUNICATION_PROTOCOL.md 7.10). The Java has none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BleLinkParameters {
+    pub att_mtu: u16,
+    /// The link layer's data payload, bytes.
+    pub max_data_length: u16,
+    /// In units of 1.25 ms.
+    pub connection_interval: u16,
+    /// 1 for the 1M PHY, 2 for 2M, 4 for coded.
+    pub tx_phy: u8,
+    pub rx_phy: u8,
+    /// What the optimisation asked for (0 for a plain read): see the methods.
+    pub optimisation_result: u8,
+    pub link_connected: bool,
+}
+
+impl BleLinkParameters {
+    /// Refused under 10 bytes.
+    pub fn parse(payload: &[u8]) -> Result<BleLinkParameters, String> {
+        let p = payload;
+        Ok(BleLinkParameters {
+            att_mtu: uint(p, 0, 2)? as u16,
+            max_data_length: uint(p, 2, 2)? as u16,
+            connection_interval: uint(p, 4, 2)? as u16,
+            tx_phy: byte(p, 6)?,
+            rx_phy: byte(p, 7)?,
+            optimisation_result: byte(p, 8)?,
+            link_connected: byte(p, 9)? == 1,
+        })
+    }
+
+    pub fn connection_interval_ms(&self) -> f64 {
+        self.connection_interval as f64 * 1.25
+    }
+
+    /// The result's bit 0: a PHY update was asked for.
+    pub fn phy_update_requested(&self) -> bool {
+        self.optimisation_result & 0x01 != 0
+    }
+
+    /// Bit 1: a connection parameter update was asked for.
+    pub fn connection_parameters_update_requested(&self) -> bool {
+        self.optimisation_result & 0x02 != 0
+    }
+
+    /// Bit 2: a data length update was asked for.
+    pub fn data_length_update_requested(&self) -> bool {
+        self.optimisation_result & 0x04 != 0
+    }
+
+    /// Bit 7: the link was not connected when the optimisation was asked for.
+    pub fn not_connected(&self) -> bool {
+        self.optimisation_result & 0x80 != 0
+    }
 }
