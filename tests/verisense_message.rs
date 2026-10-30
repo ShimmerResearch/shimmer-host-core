@@ -18,6 +18,7 @@ use std::collections::BTreeMap;
 use common::repo_text;
 use shimmer_logandstream::verisense::message::*;
 use shimmer_logandstream::verisense::payloads::TimePayload;
+use shimmer_logandstream::verisense::FirmwareVersion;
 
 const REFERENCE: &str = "tests/data/java_verisense_messages.txt";
 
@@ -262,13 +263,13 @@ fn every_request_is_the_bytes_the_java_driver_writes() {
         ("writeLoggedDataNack", write_logged_data_nack()),
         (
             "writeProductionConfig",
-            write_production_config(production_config),
+            write_production_config(production_config).unwrap(),
         ),
         ("readProductionConfig", read_production_config()),
         ("readOperationalConfig", read_operational_config()),
         (
             "writeOperationalConfig",
-            write_operational_config(operational_config),
+            write_operational_config(operational_config).unwrap(),
         ),
         ("writeDisconnectDeviceSide", write_disconnect_device_side()),
         ("readRwcSchedule", read_rwc_schedule()),
@@ -312,9 +313,17 @@ fn every_request_is_the_bytes_the_java_driver_writes() {
 
     let f = &lines("REQUESTHEAD")[0];
     assert_eq!(f[0], "writeTime");
-    let m = write_time(1_790_960_012_345);
+    let m = write_time(1_790_960_012_345).unwrap();
     assert_eq!(hex(&m[..3]), f[1]);
     assert_eq!(m.len().to_string(), f[2]);
+}
+
+fn firmware(major: u8, minor: u8, internal: u16) -> Option<FirmwareVersion> {
+    Some(FirmwareVersion {
+        major,
+        minor,
+        internal,
+    })
 }
 
 #[test]
@@ -322,21 +331,111 @@ fn the_firmwares_own_requests_are_as_its_protocol_gives_them() {
     // VERISENSE_COMMUNICATION_PROTOCOL.md 7.1, 7.2 and 7.10: requests the Java has not.
     assert_eq!(read_pending_events(), [0x17, 0x00, 0x00]);
     assert_eq!(read_status2(), [0x1C, 0x00, 0x00]);
-    assert_eq!(read_ble_link_parameters(), [0x29, 0x01, 0x00, 0x16]);
-    assert_eq!(write_ble_link_optimisation(), [0x29, 0x01, 0x00, 0x17]);
+    assert_eq!(
+        read_ble_link_parameters(firmware(1, 4, 23)).unwrap(),
+        [0x29, 0x01, 0x00, 0x16]
+    );
+    assert_eq!(
+        write_ble_link_optimisation(firmware(2, 1, 3)).unwrap(),
+        [0x29, 0x01, 0x00, 0x17]
+    );
 }
 
 #[test]
-fn write_time_writes_the_time_payload_the_java_driver_makes() {
+fn the_ble_link_reads_are_refused_before_firmware_v1_04_023_or_when_it_is_not_known() {
+    // VERISENSE_COMMUNICATION_PROTOCOL.md 7.10: "Minimum firmware support: v1.4.23"; firmware
+    // answers a debug mode it does not know with NACK_GENERIC (asm_payload_parse.c).
+    assert_eq!(BLE_LINK_MIN_FIRMWARE, firmware(1, 4, 23).unwrap());
+    for known in [firmware(1, 4, 23), firmware(1, 5, 0), firmware(2, 0, 0)] {
+        assert!(read_ble_link_parameters(known).is_ok(), "{:?}", known);
+        assert!(write_ble_link_optimisation(known).is_ok(), "{:?}", known);
+    }
+    // Before it; the production configuration not read or erased (None, or major 0xFF); 0.0.0.
+    for unknown in [
+        firmware(1, 4, 22),
+        firmware(1, 3, 99),
+        firmware(0, 9, 0),
+        None,
+        firmware(0xFF, 0xFF, 0xFFFF),
+        firmware(0xFF, 0, 0),
+        firmware(0, 0, 0),
+    ] {
+        assert!(read_ble_link_parameters(unknown).is_err(), "{:?}", unknown);
+        assert!(
+            write_ble_link_optimisation(unknown).is_err(),
+            "{:?}",
+            unknown
+        );
+    }
+}
+
+#[test]
+fn write_time_writes_the_time_payload_the_java_driver_makes_from_1970_on() {
+    let mut refused = 0;
     for f in lines("SETTIME") {
         let ms = common::java_double(&f[0]);
         let message = f[4].strip_prefix("message=").unwrap();
         // writeTime passes System.currentTimeMillis(), a whole number of milliseconds.
         if ms.fract() == 0.0 && ms.abs() < 9e15 {
-            assert_eq!(hex(&write_time(ms as i64)), message, "{}", f[0]);
+            match write_time(ms as i64) {
+                Ok(m) => assert_eq!(hex(&m), message, "{}", f[0]),
+                // The device keeps its minutes in a uint32_t (hal_rtc.c getRWCBytes): a time
+                // before 1970 is refused, where the Java writes it near the end of the count.
+                Err(_) => {
+                    assert!(ms < 0.0, "{}", f[0]);
+                    refused += 1;
+                }
+            }
         }
         let payload = TimePayload::from_ms(ms).bytes();
         assert_eq!(hex(&encode(0x25, &payload)), message, "{}", f[0]);
+    }
+    // -1 ms; -60000.5 is no whole number of milliseconds.
+    assert_eq!(refused, 1);
+}
+
+#[test]
+fn a_time_before_1970_is_refused() {
+    assert!(write_time(-1).is_err());
+    assert!(write_time(-60_001).is_err());
+    assert!(write_time(i64::MIN).is_err());
+    assert_eq!(
+        write_time(0).unwrap(),
+        [0x25, 0x07, 0x00, 0, 0, 0, 0, 0, 0, 0]
+    );
+    // 999 ms: 32735 ticks, truncated.
+    assert_eq!(
+        write_time(999).unwrap(),
+        [0x25, 0x07, 0x00, 0, 0, 0, 0, 0xDF, 0x7F, 0x00]
+    );
+}
+
+#[test]
+fn a_configuration_the_firmware_would_refuse_is_not_written() {
+    // asm_payload_parse.c, CMD_OP_WRITE: a production configuration of 11 to
+    // PRODUCTION_CONFIG_SIZE (56) bytes, an operational one of OP_CONFIG_SIZE_BASIC (50) bytes or
+    // more; anything else is answered with NACK_GENERIC.
+    for len in [0, 1, 10, 57, 100] {
+        assert!(
+            write_production_config(&vec![0x5A; len]).is_err(),
+            "{}",
+            len
+        );
+    }
+    for len in [11, 12, 13, 55, 56] {
+        let m = write_production_config(&vec![0x5A; len]).unwrap();
+        assert_eq!((m[0], m[1] as usize, m.len()), (0x23, len, 3 + len));
+    }
+    for len in [0, 13, 49] {
+        assert!(
+            write_operational_config(&vec![0x5A; len]).is_err(),
+            "{}",
+            len
+        );
+    }
+    for len in [50, 72, 92, 120] {
+        let m = write_operational_config(&vec![0x5A; len]).unwrap();
+        assert_eq!((m[0], m[1] as usize, m.len()), (0x24, len, 3 + len));
     }
 }
 
@@ -354,14 +453,22 @@ fn the_crc_is_the_java_drivers() {
 
 #[test]
 fn a_data_payload_passes_the_crc_check_as_the_java_drivers() {
+    let mut departed = 0;
     for f in lines("CRCCHECK") {
-        let expected = match f[1].as_str() {
-            "true" => Some(true),
-            "false" => Some(false),
-            _ => None, // ERROR NegativeArraySizeException: under two bytes
-        };
-        assert_eq!(crc_check(&unhex(&f[0])), expected, "{}", f[0]);
+        let p = unhex(&f[0]);
+        match f[1].as_str() {
+            "true" => assert!(crc_check(&p), "{}", f[0]),
+            "false" => assert!(!crc_check(&p), "{}", f[0]),
+            // The Java throws under two bytes, which hold no CRC: the check fails, and the host
+            // refuses the payload as it refuses any other that fails.
+            _ => {
+                assert_eq!(f[1..].join(" "), "ERROR NegativeArraySizeException");
+                assert!(p.len() < 2 && !crc_check(&p), "{}", f[0]);
+                departed += 1;
+            }
+        }
     }
+    assert_eq!(departed, 2);
 }
 
 #[test]
@@ -378,31 +485,49 @@ fn a_data_response_has_the_payload_index_the_java_driver_takes() {
 }
 
 #[test]
-fn an_incomplete_message_expires_when_the_java_driver_lets_it() {
-    // A byte that starts no message: it continues the message while it is alive, and once the
-    // message has expired it is skipped, after the message's own bytes.
+fn an_incomplete_message_is_kept_where_the_java_driver_lets_it_expire() {
+    // The firmware's framing has no timeout: a byte after a gap continues the message, whatever
+    // the gap. The Java gives the message up after two seconds (VerisenseMessage.isExpired).
+    let mut expired = 0;
     for f in lines("EXPIRED") {
-        let last: u64 = f[0].parse().unwrap();
-        let now: u64 = f[1].parse().unwrap();
         let mut a = MessageAssembler::new();
-        assert!(a.push(&[0x31, 0x04, 0x00, 0x01], 1000).is_empty());
-        if last == 2500 {
-            assert!(a.push(&[0x02], 2500).is_empty());
+        assert!(a.push(&[0x31, 0x04, 0x00, 0x01]).is_empty());
+        if f[0] == "2500" {
+            assert!(a.push(&[0x02]).is_empty());
         }
         let (_, _, before) = a.in_progress().unwrap();
-        let received = a.push(&[0x03], now);
-        let expired = !received.is_empty();
-        assert_eq!(expired.to_string(), f[2], "{:?}", f);
-        if expired {
-            assert_eq!(
-                received,
-                [Received::Dropped(3 + before), Received::Dropped(1)]
-            );
-            assert_eq!(a.in_progress(), None);
-        } else {
-            assert_eq!(a.in_progress(), Some((0x31, 4, before + 1)));
-        }
+        assert!(a.push(&[0x03]).is_empty(), "{:?}", f);
+        assert_eq!(a.in_progress(), Some((0x31, 4, before + 1)), "{:?}", f);
+        expired += (f[2] == "true") as usize;
     }
+    assert_eq!(expired, 3);
+}
+
+#[test]
+fn an_unfinished_message_is_kept_until_the_host_resets_the_assembler() {
+    // A status cut short (40 of its 69 bytes), then an ACK: the ACK's bytes are taken as the
+    // status's, as the framing gives them, however long after.
+    let status = encode(0x31, &[0x11; 69]);
+    let mut a = MessageAssembler::new();
+    assert!(a.push(&status[..43]).is_empty());
+    assert!(a.push(&[0x44, 0x00, 0x00]).is_empty());
+    assert_eq!(a.in_progress(), Some((0x31, 69, 43)));
+    // The host resets it as it writes its next request; the reply to that is received whole.
+    a.reset();
+    assert_eq!(a.in_progress(), None);
+    assert_eq!(
+        a.push(&[0x44, 0x00, 0x00]),
+        [Received::Message(Message {
+            header: 0x44,
+            payload: vec![]
+        })]
+    );
+    // A header cut short is dropped too, and nothing else.
+    a.push(&[0x31, 0x45]);
+    a.reset();
+    assert_eq!(a.push(&encode(0x35, &[1; 7])).len(), 1);
+    a.reset();
+    assert!(a.push(&[]).is_empty());
 }
 
 /// Scenarios of the reference where the library departs from the Java, and what it gives at each
@@ -437,13 +562,13 @@ const DEPARTURES: [(&str, &[&str]); 12] = [
         "notifications_shorter_than_a_header",
         &["- | -", "- | -", "- | 3a/14854/0", "- | 3a/14854/3"],
     ),
-    // The expired message is given up and its bytes reported; 03 04 and 05 06 07 start no
-    // message. The Java keeps the expired message, then takes 05 06 07 as a header.
+    // The framing has no timeout: after the gap, 03 04 finish the message; 05 06 07 start no
+    // message. The Java gives the message up, drops 03 04, then takes 05 06 07 as a header.
     (
         "gap_past_the_limit_then_a_fragment",
         &[
             "- | 35/4/2",
-            "DROPPED 5; DROPPED 2 | -",
+            "MESSAGE 35 01020304 | -",
             "DROPPED 3 | -",
             "MESSAGE 4a - | -",
         ],
@@ -467,10 +592,11 @@ const DEPARTURES: [(&str, &[&str]); 12] = [
     ),
     // A stream message's length below its sensor ID, tick bytes and CRC.
     ("short_length_stream_header", &["DROPPED 3 | -"]),
-    // Not a departure in the messages: the expired message's bytes are reported.
+    // After the gap the header's bytes are the message's: 31 01 finish it, and 00 7f start no
+    // message. The Java gives the message up and takes 31 as a new header.
     (
         "gap_past_the_limit_then_a_header",
-        &["- | 35/4/2", "DROPPED 5; MESSAGE 31 7f | -"],
+        &["- | 35/4/2", "MESSAGE 35 01023101; DROPPED 2 | -"],
     ),
 ];
 
@@ -488,11 +614,10 @@ fn notifications_are_joined_as_the_java_listener_joins_them_or_as_the_firmware_f
     for (name, steps) in scenarios {
         let departure = DEPARTURES.iter().find(|(n, _)| *n == name);
         let mut a = MessageAssembler::new();
-        let mut now = 1000;
         let mut differs = false;
         for (i, f) in steps.iter().enumerate() {
-            now += f[2].parse::<u64>().unwrap();
-            let received = a.push(&unhex(&f[3]), now);
+            // The gap before the notification (f[2]) does not matter to the framing.
+            let received = a.push(&unhex(&f[3]));
             let ours = step(&a, &received);
             // The Java: COMPLETE header payload, INCOMPLETE or DROPPED, then its message in
             // progress.
@@ -523,12 +648,7 @@ fn notifications_are_joined_as_the_java_listener_joins_them_or_as_the_firmware_f
         }
         if departure.is_some() {
             departed += 1;
-            // Each departure is real but the last, which reports more than the Java does.
-            assert!(
-                differs || name == "gap_past_the_limit_then_a_header",
-                "{} agrees with the Java",
-                name
-            );
+            assert!(differs, "{} agrees with the Java", name);
         }
     }
     assert_eq!(departed, DEPARTURES.len());
@@ -542,14 +662,14 @@ fn a_nack_for_a_bad_command_is_received_though_it_names_no_property() {
     // sendNackBadHeaderCmd sends 0x50 alone. The Java jams on it.
     let mut a = MessageAssembler::new();
     assert_eq!(
-        a.push(&[0x50, 0x00, 0x00], 0),
+        a.push(&[0x50, 0x00, 0x00]),
         [Received::Message(Message {
             header: 0x50,
             payload: vec![]
         })]
     );
     assert_eq!(
-        messages(&a.push(&[0x31, 0x01, 0x00, 0x07], 10)),
+        messages(&a.push(&[0x31, 0x01, 0x00, 0x07])),
         [Message {
             header: 0x31,
             payload: vec![0x07]
@@ -557,7 +677,7 @@ fn a_nack_for_a_bad_command_is_received_though_it_names_no_property() {
     );
     // It never names a property, so 0x5X with one is no header the device sends.
     assert_eq!(
-        MessageAssembler::new().push(&[0x51, 0x00, 0x00], 0),
+        MessageAssembler::new().push(&[0x51, 0x00, 0x00]),
         [Received::Dropped(3)]
     );
 }
@@ -566,16 +686,16 @@ fn a_nack_for_a_bad_command_is_received_though_it_names_no_property() {
 fn a_nack_with_a_payload_is_no_message() {
     // Every NACK the firmware sends has a zero length.
     let mut a = MessageAssembler::new();
-    assert_eq!(a.push(&[0x71, 0x01, 0x00, 0x00], 0), [Received::Dropped(4)]);
-    assert_eq!(a.push(&[0x63, 0x02, 0x00], 0), [Received::Dropped(3)]);
+    assert_eq!(a.push(&[0x71, 0x01, 0x00, 0x00]), [Received::Dropped(4)]);
+    assert_eq!(a.push(&[0x63, 0x02, 0x00]), [Received::Dropped(3)]);
 }
 
 #[test]
 fn the_hosts_own_requests_are_no_message_from_the_device() {
     let mut a = MessageAssembler::new();
-    assert_eq!(a.push(&read_status(), 0), [Received::Dropped(3)]);
+    assert_eq!(a.push(&read_status()), [Received::Dropped(3)]);
     assert_eq!(
-        a.push(&write_clear_pending_events(), 0),
+        a.push(&write_clear_pending_events()),
         [Received::Dropped(4)]
     );
 }
@@ -584,11 +704,11 @@ fn the_hosts_own_requests_are_no_message_from_the_device() {
 fn a_header_split_across_notifications_is_joined() {
     let reply = encode(0x35, &[1, 2, 3, 4, 5, 6, 7]);
     let mut a = MessageAssembler::new();
-    assert!(a.push(&reply[..1], 0).is_empty());
-    assert!(a.push(&reply[1..2], 1).is_empty());
+    assert!(a.push(&reply[..1]).is_empty());
+    assert!(a.push(&reply[1..2]).is_empty());
     assert_eq!(a.in_progress(), None);
     assert_eq!(
-        messages(&a.push(&reply[2..], 2)),
+        messages(&a.push(&reply[2..])),
         [Message {
             header: 0x35,
             payload: vec![1, 2, 3, 4, 5, 6, 7]
@@ -605,7 +725,7 @@ fn messages_of_the_firmwares_newer_properties_are_received() {
             encode(h, &[0x01])
         };
         assert_eq!(
-            messages(&MessageAssembler::new().push(&m, 0)).len(),
+            messages(&MessageAssembler::new().push(&m)).len(),
             1,
             "0x{:02x}",
             h
@@ -618,17 +738,17 @@ fn a_stream_message_is_held_to_its_length_bounds() {
     // At least the sensor ID, three tick bytes and the CRC: an empty sample list passes.
     let least = stream_message(&[0x06, 0x10, 0x20, 0x30]);
     assert_eq!(least.len(), 3 + MIN_STREAM_PAYLOAD);
-    assert_eq!(messages(&MessageAssembler::new().push(&least, 0)).len(), 1);
+    assert_eq!(messages(&MessageAssembler::new().push(&least)).len(), 1);
     let short = encode(0x3A, &[0x06, 0x10, 0x20, 0x30, 0x00]);
-    assert!(messages(&MessageAssembler::new().push(&short, 0)).is_empty());
+    assert!(messages(&MessageAssembler::new().push(&short)).is_empty());
     // At most the transmit buffer: one byte over is refused at once, without waiting for it.
     let over = (MAX_STREAM_PAYLOAD + 1) as u16;
     let [lo, hi] = over.to_le_bytes();
     let mut a = MessageAssembler::new();
     // 0x3A, then its length's bytes, 0x02 and 0x80, which start no message either.
-    assert_eq!(a.push(&[0x3A, lo, hi], 0), [Received::Dropped(3)]);
+    assert_eq!(a.push(&[0x3A, lo, hi]), [Received::Dropped(3)]);
     let [lo, hi] = (MAX_STREAM_PAYLOAD as u16).to_le_bytes();
-    assert!(a.push(&[0x3A, lo, hi], 0).is_empty());
+    assert!(a.push(&[0x3A, lo, hi]).is_empty());
     assert_eq!(a.in_progress(), Some((0x3A, MAX_STREAM_PAYLOAD, 0)));
 }
 
@@ -638,7 +758,7 @@ fn a_corrupted_stream_message_is_skipped_and_the_next_received() {
     let mut corrupt = good.clone();
     corrupt[5] ^= 0xFF;
     let next = stream_message(&OTHER);
-    let received = MessageAssembler::new().push(&[corrupt, next.clone()].concat(), 0);
+    let received = MessageAssembler::new().push(&[corrupt, next.clone()].concat());
     assert_eq!(
         messages(&received),
         [Message {
@@ -656,9 +776,9 @@ fn a_data_response_is_received_whatever_its_crc() {
     let mut payload = with_crc(&[0x34, 0x12, 0x05, 0x06]);
     payload[2] ^= 0xFF;
     let m = encode(0x32, &payload);
-    let got = messages(&MessageAssembler::new().push(&m, 0));
+    let got = messages(&MessageAssembler::new().push(&m));
     assert_eq!(got.len(), 1);
-    assert_eq!(crc_check(&got[0].payload), Some(false));
+    assert!(!crc_check(&got[0].payload));
 }
 
 // The cases from other hosts' tests.
@@ -689,17 +809,14 @@ fn with_crc(data: &[u8]) -> Vec<u8> {
 
 #[test]
 fn a_payload_with_its_crc_after_it_passes_the_check() {
-    assert_eq!(
-        crc_check(&with_crc(&[0xDE, 0xAD, 0xBE, 0xEF, 0x00, 0x01])),
-        Some(true)
-    );
+    assert!(crc_check(&with_crc(&[0xDE, 0xAD, 0xBE, 0xEF, 0x00, 0x01])));
 }
 
 #[test]
 fn a_corrupted_payload_fails_the_check() {
     let mut p = with_crc(&[0x01, 0x02, 0x03, 0x04]);
     p[1] ^= 0xFF;
-    assert_eq!(crc_check(&p), Some(false));
+    assert!(!crc_check(&p));
 }
 
 #[test]
@@ -748,7 +865,7 @@ fn a_message_with_a_payload_is_built_and_read() {
     // The device's reply to it, received.
     let reply = encode(header(Command::Ack, Property::FwDebug), &[]);
     assert_eq!(
-        messages(&MessageAssembler::new().push(&reply, 0))[0].command(),
+        messages(&MessageAssembler::new().push(&reply))[0].command(),
         Some(Command::Ack)
     );
 }
@@ -765,7 +882,7 @@ fn a_message_without_a_payload_is_its_header_and_a_zero_length() {
 #[test]
 fn a_message_shorter_than_its_length_waits_for_the_rest() {
     let mut a = MessageAssembler::new();
-    assert!(a.push(&[0x39, 0x02, 0x00, 0xAA], 0).is_empty());
+    assert!(a.push(&[0x39, 0x02, 0x00, 0xAA]).is_empty());
     assert_eq!(a.in_progress(), Some((0x39, 2, 1)));
 }
 
@@ -787,7 +904,7 @@ const OTHER: [u8; 10] = [0x06, 0x12, 0x22, 0x92, 0x01, 0x02, 0x03, 0x04, 0x05, 0
 #[test]
 fn a_stream_message_in_one_notification_is_received_whole() {
     let m = stream_message(&SAMPLE);
-    let got = messages(&MessageAssembler::new().push(&m, 0));
+    let got = messages(&MessageAssembler::new().push(&m));
     // The payload is the sample with its CRC.
     assert_eq!(got[0].payload[0], 0x06);
     assert_eq!(got[0].payload.len(), SAMPLE.len() + 2);
@@ -797,11 +914,11 @@ fn a_stream_message_in_one_notification_is_received_whole() {
 fn a_stream_message_without_its_end_waits_and_so_does_a_header_cut_short() {
     let m = stream_message(&SAMPLE);
     let mut a = MessageAssembler::new();
-    assert!(a.push(&m[..m.len() - 1], 0).is_empty());
+    assert!(a.push(&m[..m.len() - 1]).is_empty());
     let mut a = MessageAssembler::new();
-    assert!(a.push(&[], 0).is_empty());
-    assert!(a.push(&[0x3A, 0x0C], 0).is_empty());
-    assert_eq!(messages(&a.push(&m[2..], 0)).len(), 1);
+    assert!(a.push(&[]).is_empty());
+    assert!(a.push(&[0x3A, 0x0C]).is_empty());
+    assert_eq!(messages(&a.push(&m[2..])).len(), 1);
 }
 
 #[test]
@@ -809,8 +926,8 @@ fn a_frame_with_an_ack_header_is_skipped_and_what_follows_received() {
     let mut m = stream_message(&CLEAN);
     m[0] = 0x40;
     let mut a = MessageAssembler::new();
-    assert_eq!(a.push(&m, 0), [Received::Dropped(m.len())]);
-    assert_eq!(messages(&a.push(&stream_message(&OTHER), 100)).len(), 1);
+    assert_eq!(a.push(&m), [Received::Dropped(m.len())]);
+    assert_eq!(messages(&a.push(&stream_message(&OTHER))).len(), 1);
 }
 
 #[test]
@@ -820,9 +937,9 @@ fn a_stray_stream_header_is_read_past_once_its_crc_fails() {
     let first = stream_message(&CLEAN);
     let second = stream_message(&OTHER);
     let mut a = MessageAssembler::new();
-    assert!(a.push(&[0x3A, 0x10, 0x00], 0).is_empty());
-    assert!(a.push(&first, 1).is_empty());
-    let received = a.push(&second, 2);
+    assert!(a.push(&[0x3A, 0x10, 0x00]).is_empty());
+    assert!(a.push(&first).is_empty());
+    let received = a.push(&second);
     assert_eq!(received[0], Received::Dropped(3));
     assert_eq!(messages(&received).len(), 2);
 }
@@ -839,9 +956,9 @@ fn a_large_stream_message_is_joined_from_244_byte_notifications() {
     let mut a = MessageAssembler::new();
     let chunks: Vec<&[u8]> = m.chunks(244).collect();
     for chunk in &chunks[..chunks.len() - 1] {
-        assert!(a.push(chunk, 0).is_empty());
+        assert!(a.push(chunk).is_empty());
     }
-    let got = messages(&a.push(chunks[chunks.len() - 1], 0));
+    let got = messages(&a.push(chunks[chunks.len() - 1]));
     assert_eq!(got[0].payload[0], 0x06);
     assert_eq!(got[0].payload, with_crc(&samples));
 }
@@ -849,7 +966,7 @@ fn a_large_stream_message_is_joined_from_244_byte_notifications() {
 #[test]
 fn payload_bytes_equal_to_the_header_are_payload() {
     let m = stream_message(&[0x06, 0x3A, 0x3A, 0x3A, 0x3A, 0x3A]);
-    assert_eq!(messages(&MessageAssembler::new().push(&m, 0)).len(), 1);
+    assert_eq!(messages(&MessageAssembler::new().push(&m)).len(), 1);
 }
 
 #[test]
@@ -857,12 +974,12 @@ fn back_to_back_stream_messages_are_both_received() {
     let first = stream_message(&[0x06, 0x01, 0x02, 0x03, 0xAA, 0xBB]);
     let second = stream_message(&[0x01, 0x04, 0x05, 0x06, 0xCC]);
     let mut a = MessageAssembler::new();
-    let got = messages(&a.push(&[first.clone(), second.clone()].concat(), 0));
+    let got = messages(&a.push(&[first.clone(), second.clone()].concat()));
     assert_eq!(
         got.iter().map(|m| m.payload[0]).collect::<Vec<_>>(),
         [0x06, 0x01]
     );
-    let got = [messages(&a.push(&first, 1)), messages(&a.push(&second, 2))].concat();
+    let got = [messages(&a.push(&first)), messages(&a.push(&second))].concat();
     assert_eq!(got.len(), 2);
 }
 
@@ -871,7 +988,7 @@ fn garbage_before_a_stream_message_is_skipped() {
     let good = stream_message(&SAMPLE);
     // Ordinary bytes, and a false header whose length is past the bound.
     let received =
-        MessageAssembler::new().push(&[&[0xAA, 0xBB, 0x3A, 0xFF, 0xFF], &good[..]].concat(), 0);
+        MessageAssembler::new().push(&[&[0xAA, 0xBB, 0x3A, 0xFF, 0xFF], &good[..]].concat());
     assert_eq!(received[0], Received::Dropped(5));
     assert_eq!(messages(&received)[0].payload[0], 0x06);
 }
@@ -879,7 +996,7 @@ fn garbage_before_a_stream_message_is_skipped() {
 #[test]
 fn leading_zero_bytes_before_a_reply_are_skipped() {
     let reply = encode(0x31, &[0xAA, 0xBB]);
-    let received = MessageAssembler::new().push(&[&[0x00, 0x00, 0x00], &reply[..]].concat(), 0);
+    let received = MessageAssembler::new().push(&[&[0x00, 0x00, 0x00], &reply[..]].concat());
     assert_eq!(received[0], Received::Dropped(3));
     assert_eq!(messages(&received)[0].payload, [0xAA, 0xBB]);
 }
@@ -888,8 +1005,8 @@ fn leading_zero_bytes_before_a_reply_are_skipped() {
 fn a_message_cut_short_waits_for_the_rest() {
     let m = stream_message(&SAMPLE);
     let mut a = MessageAssembler::new();
-    assert!(a.push(&m[..m.len() - 3], 0).is_empty());
-    let got = messages(&a.push(&m[m.len() - 3..], 10));
+    assert!(a.push(&m[..m.len() - 3]).is_empty());
+    let got = messages(&a.push(&m[m.len() - 3..]));
     assert_eq!(got[0].payload[0], 0x06);
 }
 
@@ -898,7 +1015,7 @@ fn a_reply_in_one_notification_is_received_whole() {
     let payload = [0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77];
     let m = encode(header(Command::Response, Property::Time), &payload);
     assert_eq!(
-        MessageAssembler::new().push(&m, 0),
+        MessageAssembler::new().push(&m),
         [Received::Message(Message {
             header: 0x35,
             payload: payload.to_vec()
@@ -911,9 +1028,9 @@ fn a_reply_split_after_its_length_is_joined() {
     let payload = [0xDE, 0xAD, 0xBE, 0xEF];
     let m = encode(header(Command::Response, Property::Time), &payload);
     let mut a = MessageAssembler::new();
-    assert!(a.push(&m[..3], 0).is_empty());
+    assert!(a.push(&m[..3]).is_empty());
     assert_eq!(
-        a.push(&m[3..], 0),
+        a.push(&m[3..]),
         [Received::Message(Message {
             header: 0x35,
             payload: payload.to_vec()
@@ -933,7 +1050,7 @@ fn a_stream_message_in_5_byte_notifications_is_joined() {
     let mut a = MessageAssembler::new();
     let mut received = Vec::new();
     for chunk in m.chunks(5) {
-        received.extend(messages(&a.push(chunk, 0)));
+        received.extend(messages(&a.push(chunk)));
     }
     assert_eq!(received.len(), 1);
     assert_eq!(received[0].header, 0x3A);
@@ -948,7 +1065,7 @@ fn an_operational_configuration_reply_gives_its_bytes() {
         255, 0, 0, 0, 0, 0, 0, 0, 0, 99, 40, 204, 204, 30, 0, 10, 0, 0, 0, 0, 1,
     ];
     let reply = [&[52, 72, 0][..], &config].concat();
-    let got = messages(&MessageAssembler::new().push(&reply, 0));
+    let got = messages(&MessageAssembler::new().push(&reply));
     assert_eq!(got[0].command(), Some(Command::Response));
     assert_eq!(got[0].property(), Some(Property::ConfigOper));
     assert_eq!(got[0].payload, config);

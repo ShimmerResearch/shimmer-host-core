@@ -8,12 +8,13 @@
 //! and Includes/ASM_common_source/Data_payload_parse/asm_payload_parse.c, which builds them).
 //!
 //! Numbers are LSB first. A payload is refused (`Err`) where it is shorter than the firmware ever
-//! sends, or of a shape it never sends. Times are the device's clock, minutes and 32768 Hz ticks,
-//! in milliseconds since 1970 on the clock the host set it to (`message::write_time`).
+//! sends, or of a shape it never sends; where the firmware leaves the choice to the host, how a
+//! payload it never sends is read is stated with the payload. Times are the device's clock,
+//! minutes and 32768 Hz ticks, in milliseconds since 1970 on the clock the host set it to
+//! (`message::write_time`).
 
 use super::{
-    FirmwareVersion, HardwareVersion, VERISENSE_DEV_BRD, VERISENSE_GSR_PLUS, VERISENSE_IMU,
-    VERISENSE_PULSE_PLUS,
+    FirmwareVersion, HardwareVersion, VERISENSE_GSR_PLUS, VERISENSE_IMU, VERISENSE_PULSE_PLUS,
 };
 
 /// `AsmBinaryFileConstants.TICKS_PER_SECOND`: the device clock's ticks.
@@ -63,11 +64,13 @@ fn time_ms_at(p: &[u8], at: usize) -> Result<f64, String> {
     Ok(rtc_ms(minutes as i64, ticks as i64))
 }
 
-/// `VerisenseDevice.correctHwVersion`: the earliest boards hold 0 for the development board and 1
-/// for the IMU board, where later ones hold their SR numbers.
+/// The board's SR number from the production configuration's byte 7: 1 is the earliest IMU board
+/// (ASM_HW_IMU_LEGACY_01, shimmer_boards.h, "Verisense IMU (Legacy)"), which the firmware gives an
+/// early SR61's sensors (shimmer_boards.c ShimBrd_isLsm6ds3SupportedForHwVersion and the others),
+/// so it reads as 61. Every other value is the board's own, 0 included, which is no board code.
+/// The Java's `VerisenseDevice.correctHwVersion` also reads 0 as 64, the development board.
 pub fn correct_hw_version(major: u8) -> u8 {
     match major {
-        0 => VERISENSE_DEV_BRD,
         1 => VERISENSE_IMU,
         other => other,
     }
@@ -82,8 +85,12 @@ pub struct TimePayload {
 }
 
 impl TimePayload {
-    /// Minutes (4 bytes), then ticks (3).
+    /// Minutes (4 bytes), then ticks (3). Refused unless it is the seven bytes the firmware sends
+    /// (PLD_NUM_BYTES_TIME, asm_payload_parse.h); the Java reads the first seven of a longer one.
     pub fn parse(payload: &[u8]) -> Result<TimePayload, String> {
+        if payload.len() != 7 {
+            return Err(format!("a time is 7 bytes; this is {}", payload.len()));
+        }
         Ok(TimePayload {
             minutes: uint(payload, 0, 4)? as i64,
             ticks: uint(payload, 4, 3)? as i64,
@@ -179,35 +186,37 @@ pub enum ChargerStatus {
     PowerDown,
     /// XC6803 only, where the firmware detects it.
     TrickleCharging,
-    /// The firmware has not read the charger yet.
+    /// The firmware has not read the charger yet; or there is no charger to read.
     NotRead,
+    /// A value the firmware reserves (5 and 6), "to be treated as unknown by hosts".
+    Unknown,
 }
 
 impl ChargerStatus {
-    /// None for the values the firmware reserves (5 and 6).
-    pub fn from_value(value: u8) -> Option<ChargerStatus> {
+    pub fn from_value(value: u8) -> ChargerStatus {
         match value {
-            0 => Some(ChargerStatus::BadBattery),
-            1 => Some(ChargerStatus::Charging),
-            2 => Some(ChargerStatus::ChargingComplete),
-            3 => Some(ChargerStatus::PowerDown),
-            4 => Some(ChargerStatus::TrickleCharging),
-            7 => Some(ChargerStatus::NotRead),
-            _ => None,
+            0 => ChargerStatus::BadBattery,
+            1 => ChargerStatus::Charging,
+            2 => ChargerStatus::ChargingComplete,
+            3 => ChargerStatus::PowerDown,
+            4 => ChargerStatus::TrickleCharging,
+            7 => ChargerStatus::NotRead,
+            _ => ChargerStatus::Unknown,
         }
     }
 }
 
-/// The status's charger byte (64): bit 0 a charger chip present, bits 1-3 its status; all clear
-/// on a board without one (asm_payload_parse.c).
+/// The status's charger byte (64): bit 0 a charger chip present, bits 1-3 its status, which the
+/// firmware writes only when there is a charger, leaving the byte clear on a board without one
+/// (asm_payload_parse.c, CMD_AR_STATUS1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Charger {
     pub present: bool,
     /// Bits 1-3 as they came.
     pub status_value: u8,
-    /// None without a charger, or for a reserved value. The Java reads two bits, not three, and
+    /// NotRead without a charger, whatever bits 1-3 hold. The Java reads two bits, not three, and
     /// names the values in another order (CHARGER_STATUS_LM3658D).
-    pub status: Option<ChargerStatus>,
+    pub status: ChargerStatus,
 }
 
 /// The charger chip a board carries (shimmer_boards.c ShimBrd_isBatteryChargerLm3658dPresent,
@@ -266,10 +275,11 @@ pub struct StatusPayload {
     /// None where the device says there was none (all 0xFF).
     pub last_transfer_success_timestamp_ms: Option<f64>,
     pub last_transfer_fail_timestamp_ms: Option<f64>,
-    /// The long-term flash's size: from the payload from 64 bytes, before that from the board
-    /// (`updateStorageCapacitykBBasedOnHw`): 128 MB on a Pulse+ SR68-8, 512 MB on any other, and
-    /// on a board not known.
-    pub storage_capacity_kb: u32,
+    /// The long-term flash's size, from 64 bytes; None in a shorter status, which does not give
+    /// it. The Java takes it from the board under 64 bytes (`updateStorageCapacitykBBasedOnHw`:
+    /// 128 MB on an SR68-8, else 512 MB), where the flash's size is the production
+    /// configuration's (hwVerInternal bit 0), not the board's.
+    pub storage_capacity_kb: Option<u32>,
     /// 32 bits from 60 bytes, the firmware's fourth byte at 57; 24 before.
     pub storage_free_kb: u32,
     /// Likewise, the fourth byte at 58.
@@ -279,7 +289,8 @@ pub struct StatusPayload {
     /// 32 bits (53-56) from 57 bytes, 24 in the 56 bytes of v1.02.055. The Java reads 24 bits
     /// under 64 bytes.
     pub storage_bad_kb: Option<u32>,
-    /// The capacity less the free, full, to-delete and bad banks (`calculateStorageOther`).
+    /// The capacity less the free, full, to-delete and bad banks (`calculateStorageOther`), where
+    /// the status gives them all.
     pub storage_other_kb: Option<i64>,
     pub battery_voltage_fall_counter: Option<u16>,
     pub flags: Option<StatusFlags>,
@@ -297,13 +308,8 @@ pub struct StatusPayload {
 }
 
 impl StatusPayload {
-    /// `hardware` is the board's, from the production configuration, as the Java takes it
-    /// (`VerisenseProtocolByteCommunication.handleResponse`); None if it has not been read. It
-    /// matters only to a payload too old to give the capacity. Refused under 24 bytes.
-    pub fn parse(
-        payload: &[u8],
-        hardware: Option<HardwareVersion>,
-    ) -> Result<StatusPayload, String> {
+    /// Refused under 24 bytes.
+    pub fn parse(payload: &[u8]) -> Result<StatusPayload, String> {
         let p = payload;
         let len = p.len();
         if len < 24 {
@@ -318,16 +324,7 @@ impl StatusPayload {
         // The fourth byte of a 32-bit size, from 60 bytes.
         let msb = |at: usize| if len >= 60 { le(at, 1) << 24 } else { 0 };
 
-        let storage_capacity_kb = if len >= 64 {
-            le(60, 4) as u32
-        } else {
-            let (major, minor) = hardware.map_or((VERISENSE_IMU, 1), |h| (h.major, h.minor));
-            if major == VERISENSE_PULSE_PLUS && minor == 8 {
-                128 * 1024
-            } else {
-                512 * 1024
-            }
-        };
+        let storage_capacity_kb = (len >= 64).then(|| le(60, 4) as u32);
         let storage_free_kb = (le(21, 3) | msb(57)) as u32;
         let banks = (len >= 56).then(|| {
             let bad = if len >= 57 { le(53, 4) } else { le(53, 3) };
@@ -350,10 +347,11 @@ impl StatusPayload {
             storage_full_kb: banks.map(|b| b.0),
             storage_to_del_kb: banks.map(|b| b.1),
             storage_bad_kb: banks.map(|b| b.2),
-            storage_other_kb: banks.map(|(full, to_del, bad)| {
-                storage_capacity_kb as i64
-                    - (storage_free_kb as i64 + full as i64 + to_del as i64 + bad as i64)
-            }),
+            storage_other_kb: banks
+                .zip(storage_capacity_kb)
+                .map(|((full, to_del, bad), cap)| {
+                    cap as i64 - (storage_free_kb as i64 + full as i64 + to_del as i64 + bad as i64)
+                }),
             battery_voltage_fall_counter: (len >= 26).then(|| le(24, 2) as u16),
             flags: (len >= 34).then(|| StatusFlags::from_value(le(26, 8))),
             next_sync_attempt_timestamp_ms: if len >= 47 {
@@ -371,7 +369,7 @@ impl StatusPayload {
                     status: if present {
                         ChargerStatus::from_value(status_value)
                     } else {
-                        None
+                        ChargerStatus::NotRead
                     },
                 }
             }),
@@ -389,8 +387,9 @@ pub const PRODUCTION_CONFIG_SIZE: usize = 56;
 const PROD_CONFIG_FLAG_DFU_ENABLED: u8 = 0x01;
 
 /// The production configuration's bytes after the first 13 (gPRODBytes, ASM_definitions.h;
-/// docs/VERISENSE_PRODUCTION_CONFIGURATION.md), from firmware that sends 55 or 56. The Java reads
-/// none of them. Each text field is ASCII; one not set is 0xFF.
+/// docs/VERISENSE_PRODUCTION_CONFIGURATION.md), which firmware sends since ASM-1845 (55 or 56
+/// bytes). The Java reads none of them. Each is read where the payload holds it whole; each text
+/// field is ASCII, and one not set is 0xFF.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProductionConfigExtension {
     /// hwVerInternal: bit 0 the long-term flash (set for 1 Gbit, clear for 4 Gbit), bit 1 the
@@ -399,20 +398,15 @@ pub struct ProductionConfigExtension {
     /// Two characters, such as "01", which the device puts in its advertised name.
     pub passkey_id: Option<[u8; 2]>,
     /// Six digits. A passkey that is set reads back as six zero bytes: the firmware masks it in
-    /// the reply (asm_payload_parse.c), so a configuration read and written back as it is sets
-    /// the passkey to them.
+    /// the reply (asm_payload_parse.c, CMD_AR_CFG_PROD), so a configuration read and written back
+    /// as it is sets the passkey to them.
     pub passkey: Option<[u8; 6]>,
     /// Up to 32 bytes, read up to the first 0xFF. None for the firmware's own, "Verisense-".
     pub advertising_name_prefix: Option<Vec<u8>>,
-    /// DFU over BLE on at boot (configFlags bit 0), from firmware that sends 56 bytes; None from
-    /// one that sends 55, which has no such flag, and is then written as 55. Written as 0x01 or
-    /// 0x00, the reserved bits clear: an erased 0xFF would read as on. A configuration written
-    /// short of 56 bytes has the firmware turn it on.
-    pub dfu_enabled: Option<bool>,
 }
 
 /// The production configuration (`ProductionConfigPayload`): the device's ID, its board and its
-/// firmware in its first 13 bytes, and the rest from firmware that sends all 56.
+/// firmware in its first 13 bytes, and the rest from firmware that sends 55 or 56.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProductionConfig {
     /// The ID's first eight hex digits.
@@ -421,13 +415,18 @@ pub struct ProductionConfig {
     pub mac_id_short: String,
     pub hardware: HardwareVersion,
     pub firmware: FirmwareVersion,
-    /// None in a configuration of 13 bytes, as older firmware sends and the Java writes.
+    /// From 15 bytes; None in a configuration of 13, as older firmware sends and the Java writes.
     pub extension: Option<ProductionConfigExtension>,
+    /// DFU over BLE on at boot (configFlags bit 0, byte 55). On in a configuration shorter than
+    /// 56 bytes, as the firmware turns it on when one is written to it (asm_payload_parse.c,
+    /// CMD_AR_CFG_PROD). Written as 0x01 or 0x00, the reserved bits clear: an erased 0xFF would
+    /// read as on.
+    pub dfu_enabled: bool,
 }
 
 impl ProductionConfig {
     /// A configuration to write: `new ProductionConfigPayload(macIdShort,
-    /// manufacturingOrderNumber, ...)`, which takes the MAC ID in upper case.
+    /// manufacturingOrderNumber, ...)`, which takes the MAC ID in upper case; DFU on.
     pub fn new(
         mac_id_short: &str,
         manufacturing_order_number: &str,
@@ -440,13 +439,16 @@ impl ProductionConfig {
             hardware,
             firmware,
             extension: None,
+            dfu_enabled: true,
         }
     }
 
-    /// The CONFIG_PROD response. The board's version is corrected (`correct_hw_version`); the
-    /// firmware's internal version is read from 13 bytes, the extension from 55 and its DFU flag
-    /// from 56. Refused unless it starts with `VALID_CONFIG_BYTE` (an erased configuration is all
-    /// 0xFF), under 11 bytes, and at 12, which no firmware sends and on which the Java throws.
+    /// The CONFIG_PROD response. The board's version as `correct_hw_version` gives it. The
+    /// firmware's internal version is bytes 11 and 12, byte 11 alone in a configuration of 12
+    /// bytes; the extension's hardware internal version is read from 15 bytes, its passkey ID
+    /// from 17, its passkey from 23 and its prefix from 55; the DFU flag from 56. Firmware sends
+    /// 13, 55 or 56 bytes. Refused unless it starts with `VALID_CONFIG_BYTE` (an erased
+    /// configuration is all 0xFF), and under 11 bytes.
     pub fn parse(payload: &[u8]) -> Result<ProductionConfig, String> {
         let p = payload;
         let first = byte(p, 0)?;
@@ -456,9 +458,6 @@ impl ProductionConfig {
                 first, VALID_CONFIG_BYTE
             ));
         }
-        if p.len() == 12 {
-            return Err("a production configuration is 11, 13 or 56 bytes, not 12".to_string());
-        }
         let id = verisense_id(p, 1)?;
         let hardware = HardwareVersion {
             major: correct_hw_version(byte(p, 7)?),
@@ -466,24 +465,18 @@ impl ProductionConfig {
         };
         let major = byte(p, 9)?;
         let minor = byte(p, 10)?;
-        let internal = if p.len() >= 13 {
-            uint(p, 11, 2)? as u16
-        } else {
-            0
-        };
-        let extension = (p.len() >= PRODUCTION_CONFIG_SIZE - 1).then(|| {
-            let set = |at: usize| p[at] != 0xFF;
-            let prefix = &p[23..55];
-            let prefix_len = prefix.iter().position(|&b| b == 0xFF).unwrap_or(32);
-            ProductionConfigExtension {
-                hardware_internal: u16::from_le_bytes([p[13], p[14]]),
-                passkey_id: set(15).then(|| [p[15], p[16]]),
-                passkey: set(17).then(|| p[17..23].try_into().expect("six bytes")),
-                advertising_name_prefix: set(23).then(|| prefix[..prefix_len].to_vec()),
-                dfu_enabled: p
-                    .get(55)
-                    .map(|flags| flags & PROD_CONFIG_FLAG_DFU_ENABLED != 0),
-            }
+        let at = |i: usize| p.get(i).copied();
+        let internal = u16::from_le_bytes([at(11).unwrap_or(0), at(12).unwrap_or(0)]);
+        let set = |i: usize| at(i).is_some_and(|b| b != 0xFF);
+        let extension = (p.len() >= 15).then(|| ProductionConfigExtension {
+            hardware_internal: u16::from_le_bytes([p[13], p[14]]),
+            passkey_id: (p.len() >= 17 && set(15)).then(|| [p[15], p[16]]),
+            passkey: (p.len() >= 23 && set(17)).then(|| p[17..23].try_into().expect("six bytes")),
+            advertising_name_prefix: (p.len() >= 55 && set(23)).then(|| {
+                let prefix = &p[23..55];
+                let len = prefix.iter().position(|&b| b == 0xFF).unwrap_or(32);
+                prefix[..len].to_vec()
+            }),
         });
         Ok(ProductionConfig {
             manufacturing_order_number: id[..8].to_string(),
@@ -495,6 +488,7 @@ impl ProductionConfig {
                 internal,
             },
             extension,
+            dfu_enabled: at(55).is_none_or(|flags| flags & PROD_CONFIG_FLAG_DFU_ENABLED != 0),
         })
     }
 
@@ -517,11 +511,12 @@ impl ProductionConfig {
         Ok(b)
     }
 
-    /// The bytes to write: the 13 the Java writes (`generatePayloadContents`), and with an
-    /// extension the firmware's 56 (55 without the DFU flag), each text field not set as 0xFF and
-    /// the prefix padded with 0xFF (VERISENSE_PRODUCTION_CONFIGURATION.md 4). The firmware does
-    /// not let its own version be overwritten. Refused unless the ID is 12 hex digits and the
-    /// prefix at most 32 bytes.
+    /// The bytes to write, all 56 (VERISENSE_PRODUCTION_CONFIGURATION.md 4): the 13 the Java
+    /// writes (`generatePayloadContents`); the extension's, or without one a hardware internal
+    /// version of 0 and no text fields, each text field not set as 0xFF and the prefix padded
+    /// with 0xFF; then the DFU flag. The Java writes the first 13 alone, which the firmware takes
+    /// with DFU on. The firmware does not let its own version be overwritten. Refused unless the
+    /// ID is 12 hex digits and the prefix at most 32 bytes.
     pub fn bytes(&self) -> Result<Vec<u8>, String> {
         let mut b = vec![VALID_CONFIG_BYTE];
         b.extend_from_slice(&self.identifier()?);
@@ -532,27 +527,26 @@ impl ProductionConfig {
             self.firmware.minor,
         ]);
         b.extend_from_slice(&self.firmware.internal.to_le_bytes());
-        if let Some(e) = &self.extension {
-            let prefix = e.advertising_name_prefix.as_deref().unwrap_or(&[]);
-            if prefix.len() > 32 {
-                return Err(format!(
-                    "the advertising name prefix is {} bytes; it holds 32",
-                    prefix.len()
-                ));
-            }
-            b.extend_from_slice(&e.hardware_internal.to_le_bytes());
-            b.extend_from_slice(&e.passkey_id.unwrap_or([0xFF; 2]));
-            b.extend_from_slice(&e.passkey.unwrap_or([0xFF; 6]));
-            b.extend_from_slice(prefix);
-            b.resize(55, 0xFF);
-            if let Some(dfu) = e.dfu_enabled {
-                b.push(if dfu {
-                    PROD_CONFIG_FLAG_DFU_ENABLED
-                } else {
-                    0x00
-                });
-            }
+        let e = self.extension.as_ref();
+        let prefix = e
+            .and_then(|e| e.advertising_name_prefix.as_deref())
+            .unwrap_or(&[]);
+        if prefix.len() > 32 {
+            return Err(format!(
+                "the advertising name prefix is {} bytes; it holds 32",
+                prefix.len()
+            ));
         }
+        b.extend_from_slice(&e.map_or(0, |e| e.hardware_internal).to_le_bytes());
+        b.extend_from_slice(&e.and_then(|e| e.passkey_id).unwrap_or([0xFF; 2]));
+        b.extend_from_slice(&e.and_then(|e| e.passkey).unwrap_or([0xFF; 6]));
+        b.extend_from_slice(prefix);
+        b.resize(PRODUCTION_CONFIG_SIZE - 1, 0xFF);
+        b.push(if self.dfu_enabled {
+            PROD_CONFIG_FLAG_DFU_ENABLED
+        } else {
+            0x00
+        });
         Ok(b)
     }
 
@@ -604,11 +598,15 @@ pub struct PendingEvents {
 }
 
 impl PendingEvents {
+    /// Each byte names a property in its low nibble: the firmware writes CMD_AR_STATUS1,
+    /// CMD_AR_DATA and CMD_AR_TIME, the bare property (asm_payload_parse.c, CMD_AR_PEND_EVT), and
+    /// a high nibble is read past. The Java matches the whole byte.
     pub fn parse(payload: &[u8]) -> PendingEvents {
+        let has = |property: u8| payload.iter().any(|&b| b & 0x0F == property);
         PendingEvents {
-            status: payload.contains(&0x01),
-            data: payload.contains(&0x02),
-            time_sync: payload.contains(&0x05),
+            status: has(0x01),
+            data: has(0x02),
+            time_sync: has(0x05),
         }
     }
 }
@@ -799,8 +797,8 @@ impl RwcSchedule {
 }
 
 /// `EventLogPayload.LOG_EVENT`, with the events the firmware added since (log_event,
-/// SensorDataManagement/eventLog.h, from 44): what an event-log entry records, by its code (the
-/// last byte of the entry).
+/// SensorDataManagement/eventLog.h, from 44) and its names for 11 and 12: what an event-log entry
+/// records, by its code (the last byte of the entry).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LogEvent {
     None,
@@ -814,8 +812,10 @@ pub enum LogEvent {
     WriteToFlashFailLowBattFlashOn,
     WriteToFlashFailLowBattFlashWrite,
     WriteToFlashFailLowBattBeforeStart,
-    UsbPluggedIn,
-    UsbPluggedOut,
+    /// The firmware's USB_PLUGGED_IN_SOFT_DEVICE (eventLog.h); the Java's USB_PLUGGED_IN.
+    UsbPluggedInSoftDevice,
+    /// USB_PLUGGED_OUT_SOFT_DEVICE; the Java's USB_PLUGGED_OUT.
+    UsbPluggedOutSoftDevice,
     RecordingPaused,
     RecordingResumed,
     BatteryRecoverInBattCheckTimer,
@@ -883,8 +883,8 @@ impl LogEvent {
         LogEvent::WriteToFlashFailLowBattFlashOn,
         LogEvent::WriteToFlashFailLowBattFlashWrite,
         LogEvent::WriteToFlashFailLowBattBeforeStart,
-        LogEvent::UsbPluggedIn,
-        LogEvent::UsbPluggedOut,
+        LogEvent::UsbPluggedInSoftDevice,
+        LogEvent::UsbPluggedOutSoftDevice,
         LogEvent::RecordingPaused,
         LogEvent::RecordingResumed,
         LogEvent::BatteryRecoverInBattCheckTimer,
@@ -1106,6 +1106,7 @@ pub struct BleLinkParameters {
     pub rx_phy: u8,
     /// What the optimisation asked for (0 for a plain read): see the methods.
     pub optimisation_result: u8,
+    /// Byte 9, which the firmware writes as 1 or 0; any other value reads as connected.
     pub link_connected: bool,
 }
 
@@ -1120,7 +1121,7 @@ impl BleLinkParameters {
             tx_phy: byte(p, 6)?,
             rx_phy: byte(p, 7)?,
             optimisation_result: byte(p, 8)?,
-            link_connected: byte(p, 9)? == 1,
+            link_connected: byte(p, 9)? != 0,
         })
     }
 

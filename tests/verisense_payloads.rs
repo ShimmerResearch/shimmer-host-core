@@ -102,7 +102,7 @@ fn le(p: &[u8], at: usize, n: usize) -> u64 {
 
 /// The status as the firmware lays it out (VERISENSE_COMMUNICATION_PROTOCOL.md 7.2, and
 /// asm_payload_parse.c, which builds it), each field where the payload holds it whole.
-fn assert_firmware_status(s: &StatusPayload, p: &[u8], hw: Option<HardwareVersion>, what: &str) {
+fn assert_firmware_status(s: &StatusPayload, p: &[u8], what: &str) {
     let len = p.len();
     let ticks = |at: usize| if len >= 47 { le(p, at, 3) } else { 0 };
     let time = |minutes: u64, ticks: u64| {
@@ -130,14 +130,9 @@ fn assert_firmware_status(s: &StatusPayload, p: &[u8], hw: Option<HardwareVersio
         "{}",
         what
     );
-    let capacity = if len >= 64 {
-        le(p, 60, 4)
-    } else if hw.is_some_and(|h| h.major == 68 && h.minor == 8) {
-        128 * 1024
-    } else {
-        512 * 1024
-    };
-    assert_eq!(s.storage_capacity_kb as u64, capacity, "{}", what);
+    // The capacity only where the status gives it.
+    let capacity = (len >= 64).then(|| le(p, 60, 4));
+    assert_eq!(s.storage_capacity_kb.map(u64::from), capacity, "{}", what);
     let free = le(p, 21, 3) | msb(57);
     assert_eq!(s.storage_free_kb as u64, free, "{}", what);
     let banks = (len >= 56).then(|| {
@@ -160,7 +155,9 @@ fn assert_firmware_status(s: &StatusPayload, p: &[u8], hw: Option<HardwareVersio
     );
     assert_eq!(
         s.storage_other_kb,
-        banks.map(|(f, t, b)| capacity as i64 - (free + f + t + b) as i64),
+        banks
+            .zip(capacity)
+            .map(|((f, t, b), c)| c as i64 - (free + f + t + b) as i64),
         "{}",
         what
     );
@@ -220,15 +217,16 @@ fn assert_firmware_status(s: &StatusPayload, p: &[u8], hw: Option<HardwareVersio
     let charger = (len >= 65).then(|| {
         let present = p[64] & 1 != 0;
         let value = (p[64] >> 1) & 7;
+        // Bits 1-3 only with a charger (asm_payload_parse.c); 5 and 6 reserved, "unknown".
         let status = match value {
-            _ if !present => None,
-            0 => Some(ChargerStatus::BadBattery),
-            1 => Some(ChargerStatus::Charging),
-            2 => Some(ChargerStatus::ChargingComplete),
-            3 => Some(ChargerStatus::PowerDown),
-            4 => Some(ChargerStatus::TrickleCharging),
-            7 => Some(ChargerStatus::NotRead),
-            _ => None,
+            _ if !present => ChargerStatus::NotRead,
+            0 => ChargerStatus::BadBattery,
+            1 => ChargerStatus::Charging,
+            2 => ChargerStatus::ChargingComplete,
+            3 => ChargerStatus::PowerDown,
+            4 => ChargerStatus::TrickleCharging,
+            7 => ChargerStatus::NotRead,
+            _ => ChargerStatus::Unknown,
         };
         Charger {
             present,
@@ -252,14 +250,14 @@ fn the_status_is_read_as_the_firmware_lays_it_out_and_as_the_java_reads_it_where
         let what = format!("{} {} {}", f[0], f[1], f[2]);
         let p = unhex(&f[2]);
         let hw = hardware(&f[1]);
-        let ours = StatusPayload::parse(&p, hw);
+        let ours = StatusPayload::parse(&p);
         if p.len() < 24 {
             assert!(ours.is_err(), "{}", what);
             assert_eq!(f[3], "ERROR", "{}", what);
             continue;
         }
         let s = ours.unwrap_or_else(|e| panic!("{}: {}", what, e));
-        assert_firmware_status(&s, &p, hw, &what);
+        assert_firmware_status(&s, &p, &what);
         if f[3] == "ERROR" {
             // The Java throws: on every status of 64 bytes or more (its split-storage buffer is
             // three bytes), on flags whose top bit is set (Long.parseLong), and between the
@@ -281,8 +279,21 @@ fn the_status_is_read_as_the_firmware_lays_it_out_and_as_the_java_reads_it_where
         let java_free = u24(21);
         let banks = p.len() >= 56;
         let java_bank = |at: usize| if banks { u24(at) } else { -1 };
+        // A status the Java reads holds no capacity (under 64 bytes): ours gives none, where the
+        // Java takes it from the board (updateStorageCapacitykBBasedOnHw).
+        assert_eq!(
+            (s.storage_capacity_kb, s.storage_other_kb),
+            (None, None),
+            "{}",
+            what
+        );
+        let java_capacity: i64 = if hw.is_some_and(|h| h.major == 68 && h.minor == 8) {
+            128 * 1024
+        } else {
+            512 * 1024
+        };
         let java_other = if banks {
-            s.storage_capacity_kb as i64 - (java_free + u24(47) + u24(50) + u24(53))
+            java_capacity - (java_free + u24(47) + u24(50) + u24(53))
         } else {
             -1
         };
@@ -346,7 +357,7 @@ fn the_status_is_read_as_the_firmware_lays_it_out_and_as_the_java_reads_it_where
             ("todelkb", java_bank(50).to_string()),
             ("badkb", java_bank(53).to_string()),
             ("otherkb", java_other.to_string()),
-            ("capacitykb", s.storage_capacity_kb.to_string()),
+            ("capacitykb", java_capacity.to_string()),
             // The charger's byte comes only in payloads the Java cannot read.
             ("charger", "0".to_string()),
             ("chargervalue", "-1".to_string()),
@@ -390,10 +401,19 @@ fn the_status_is_read_as_the_firmware_lays_it_out_and_as_the_java_reads_it_where
 
 #[test]
 fn the_production_configuration_is_read_and_made_as_the_java_driver_does_in_its_13_bytes() {
+    let (mut board_0, mut twelve) = (0, 0);
     for f in lines("PRODCONFIG") {
         let what = format!("{} {}", f[0], f[1]);
         let p = unhex(&f[1]);
         let ours = ProductionConfig::parse(&p);
+        if p.len() == 12 && f[2] == "ERROR" {
+            // The Java throws on 12 bytes, which no firmware sends: the firmware's internal
+            // version is then byte 11 alone.
+            let c = ours.unwrap_or_else(|e| panic!("{}: {}", what, e));
+            assert_eq!(c.firmware.internal, p[11] as u16, "{}", what);
+            twelve += 1;
+            continue;
+        }
         if f[2] != "OK" {
             // FALSE (not 0x5A) or ERROR.
             assert!(ours.is_err(), "{}: the Java gives {}", what, f[2]);
@@ -402,14 +422,26 @@ fn the_production_configuration_is_read_and_made_as_the_java_driver_does_in_its_
         let c = ours.unwrap_or_else(|e| panic!("{}: {}", what, e));
         let java = fields(&f[3..]);
         let bytes = c.bytes().unwrap();
-        // The Java writes 13 bytes; with the firmware's extension, read from 55 bytes on, all of
-        // them are written: the first 13 as the Java's, the rest as they were read.
-        assert_eq!(c.extension.is_some(), p.len() >= 55, "{}", what);
-        let generated = if c.extension.is_some() {
-            assert_eq!(bytes[13..], p[13..55], "{}", what);
-            &bytes[..13]
+        // The Java writes the first 13 bytes; all 56 are written, the rest as they were read or,
+        // where the configuration was shorter, the firmware's defaults (hardware internal 0, no
+        // text fields, DFU on).
+        assert_eq!(bytes.len(), 56, "{}", what);
+        assert_eq!(c.extension.is_some(), p.len() >= 15, "{}", what);
+        if p.len() >= 55 {
+            assert_eq!(bytes[13..55], p[13..55], "{}", what);
         } else {
-            &bytes[..]
+            assert_eq!(bytes[13..15], [0x00, 0x00], "{}", what);
+            assert_eq!(bytes[15..55], [0xFF; 40], "{}", what);
+        }
+        assert_eq!(bytes[55], p.get(55).map_or(0x01, |b| b & 0x01), "{}", what);
+        let generated = &bytes[..13];
+        // The Java reads board 0 as the development board's 64; it stays 0, no board code.
+        let java_major = if p[7] == 0 {
+            assert_eq!(c.hardware.major, 0, "{}", what);
+            board_0 += 1;
+            64
+        } else {
+            c.hardware.major
         };
         // The Java takes the versions' bytes as signed.
         let ours: BTreeMap<String, String> = [
@@ -418,7 +450,7 @@ fn the_production_configuration_is_read_and_made_as_the_java_driver_does_in_its_
             ("mac", c.mac_id_short.clone()),
             (
                 "hw",
-                format!("{}.{}.0", c.hardware.major as i8, c.hardware.minor as i8),
+                format!("{}.{}.0", java_major as i8, c.hardware.minor as i8),
             ),
             (
                 "fw",
@@ -435,8 +467,17 @@ fn the_production_configuration_is_read_and_made_as_the_java_driver_does_in_its_
         .into_iter()
         .map(|(k, v)| (k.to_string(), v))
         .collect();
+        // The 13 bytes the Java generates are the board as the Java corrected it.
+        let java = java
+            .into_iter()
+            .map(|(k, v)| match (k.as_str(), p[7]) {
+                ("generated", 0) => (k, format!("{}00{}", &v[..14], &v[16..])),
+                _ => (k, v),
+            })
+            .collect::<BTreeMap<_, _>>();
         assert_eq!(ours, java, "{}", what);
     }
+    assert_eq!((board_0, twelve), (1, 1));
     for f in lines("PRODNEW") {
         let n = |i: usize| f[i].parse::<u16>().unwrap();
         let c = ProductionConfig::new(
@@ -452,16 +493,30 @@ fn the_production_configuration_is_read_and_made_as_the_java_driver_does_in_its_
                 internal: n(6),
             },
         );
-        assert_eq!(c.bytes().unwrap(), unhex(&f[7]), "{:?}", f);
+        // The Java's 13 bytes, then the firmware's defaults to 56, DFU on.
+        let b = c.bytes().unwrap();
+        assert_eq!(b[..13], unhex(&f[7]), "{:?}", f);
+        assert_eq!(b[13..15], [0, 0]);
+        assert_eq!(b[15..55], [0xFF; 40]);
+        assert_eq!(b[55], 0x01);
     }
 }
 
 #[test]
 fn the_time_is_read_and_written_as_the_java_driver_does() {
+    let mut longer = 0;
     for f in lines("TIME") {
-        let ours = TimePayload::parse(&unhex(&f[0]));
+        let p = unhex(&f[0]);
+        let ours = TimePayload::parse(&p);
         if f[1] == "ERROR" {
             assert!(ours.is_err(), "{}", f[0]);
+            continue;
+        }
+        // The firmware sends seven bytes (PLD_NUM_BYTES_TIME); the Java reads the first seven of
+        // more, which are refused.
+        if p.len() != 7 {
+            assert!(p.len() > 7 && ours.is_err(), "{}", f[0]);
+            longer += 1;
             continue;
         }
         let t = ours.unwrap();
@@ -470,6 +525,7 @@ fn the_time_is_read_and_written_as_the_java_driver_does() {
         assert_eq!(t.ticks.to_string(), java["ticks"], "{}", f[0]);
         assert_double(&java["ms"], t.ms(), &f[0]);
     }
+    assert_eq!(longer, 1);
     for f in lines("SETTIME") {
         let t = TimePayload::from_ms(java_double(&f[0]));
         let java = fields(&f[1..]);
@@ -482,14 +538,22 @@ fn the_time_is_read_and_written_as_the_java_driver_does() {
 
 #[test]
 fn the_pending_events_are_read_as_the_java_driver_reads_them() {
+    let mut departed = 0;
     for f in lines("PENDING") {
-        let p = PendingEvents::parse(&unhex(&f[0]));
+        let bytes = unhex(&f[0]);
+        let p = PendingEvents::parse(&bytes);
         let ours = format!(
             "status={} data={} time={}",
             p.status as u8, p.data as u8, p.time_sync as u8
         );
-        assert_eq!(ours, f[1..].join(" "), "{}", f[0]);
+        // A byte names its property in its low nibble; the Java matches the whole byte.
+        let has = |n: u8| bytes.iter().any(|&b| b & 0x0F == n) as u8;
+        let nibbles = format!("status={} data={} time={}", has(1), has(2), has(5));
+        assert_eq!(ours, nibbles, "{}", f[0]);
+        departed += (ours != f[1..].join(" ")) as usize;
     }
+    // 11 12 15.
+    assert_eq!(departed, 1);
 }
 
 #[test]
@@ -694,6 +758,10 @@ fn the_event_log_is_read_as_the_java_driver_reads_it_with_the_firmwares_newer_ev
                     assert_eq!(j[3], event.to_string());
                     assert_ne!(java_name(e), j[3]);
                 }
+                // The firmware's names for 11 and 12, where the Java's drop "SOFT_DEVICE".
+                Some(e) if event == 11 || event == 12 => {
+                    assert_eq!(format!("{}_SOFT_DEVICE", j[3]), java_name(e));
+                }
                 Some(e) => assert_eq!(java_name(e), j[3], "{}: {}", f[0], java),
                 None => assert_eq!(event.to_string(), j[3], "{}: {}", f[0], java),
             }
@@ -800,7 +868,7 @@ fn status_66() -> Vec<u8> {
 
 #[test]
 fn a_status_of_66_bytes_gives_every_field_the_firmware_sends() {
-    let s = StatusPayload::parse(&status_66(), None).unwrap();
+    let s = StatusPayload::parse(&status_66()).unwrap();
     assert_eq!(s.verisense_id, "26011401EF29");
     assert_eq!(s.status_timestamp_ms, 1000.0 * 60000.0 + 500.0);
     assert_eq!(s.battery_level_millivolts, 3300);
@@ -814,7 +882,7 @@ fn a_status_of_66_bytes_gives_every_field_the_firmware_sends() {
     assert_eq!(s.storage_full_kb, Some(0x0500_0010));
     assert_eq!(s.storage_to_del_kb, Some(0x0600_0020));
     assert_eq!(s.storage_bad_kb, Some(0x0100_0030));
-    assert_eq!(s.storage_capacity_kb, 0x0080_0000);
+    assert_eq!(s.storage_capacity_kb, Some(0x0080_0000));
     assert_eq!(
         s.storage_other_kb,
         Some(0x0080_0000 - (0x0403_0201i64 + 0x0500_0010 + 0x0600_0020 + 0x0100_0030))
@@ -840,7 +908,7 @@ fn a_status_of_66_bytes_gives_every_field_the_firmware_sends() {
         Some(Charger {
             present: true,
             status_value: 4,
-            status: Some(ChargerStatus::TrickleCharging)
+            status: ChargerStatus::TrickleCharging
         })
     );
     assert_eq!(s.usb_dfu_bootloader, Some(true));
@@ -850,32 +918,56 @@ fn a_status_of_66_bytes_gives_every_field_the_firmware_sends() {
 fn a_status_reads_each_field_the_firmware_sent_it_whole() {
     let full = status_66();
     for len in 24..=66 {
-        let s = StatusPayload::parse(&full[..len], None).unwrap();
-        assert_firmware_status(&s, &full[..len], None, &len.to_string());
+        let s = StatusPayload::parse(&full[..len]).unwrap();
+        assert_firmware_status(&s, &full[..len], &len.to_string());
     }
-    assert!(StatusPayload::parse(&full[..23], None).is_err());
+    assert!(StatusPayload::parse(&full[..23]).is_err());
+}
+
+#[test]
+fn a_status_gives_the_capacity_only_from_64_bytes() {
+    let full = status_66();
+    for len in [24, 47, 56, 60, 63] {
+        let s = StatusPayload::parse(&full[..len]).unwrap();
+        assert_eq!(
+            (s.storage_capacity_kb, s.storage_other_kb),
+            (None, None),
+            "{}",
+            len
+        );
+    }
+    let s = StatusPayload::parse(&full[..64]).unwrap();
+    assert_eq!(s.storage_capacity_kb, Some(0x0080_0000));
+    assert!(s.storage_other_kb.is_some());
 }
 
 #[test]
 fn the_charger_status_takes_the_firmwares_three_bits() {
     let mut p = status_66();
+    // VERISENSE_COMMUNICATION_PROTOCOL.md 7.2: 5 and 6 are reserved, "to be treated as unknown
+    // by hosts"; 7 is not read yet.
     for (value, status) in [
-        (0, Some(ChargerStatus::BadBattery)),
-        (1, Some(ChargerStatus::Charging)),
-        (2, Some(ChargerStatus::ChargingComplete)),
-        (3, Some(ChargerStatus::PowerDown)),
-        (4, Some(ChargerStatus::TrickleCharging)),
-        (5, None),
-        (6, None),
-        (7, Some(ChargerStatus::NotRead)),
+        (0, ChargerStatus::BadBattery),
+        (1, ChargerStatus::Charging),
+        (2, ChargerStatus::ChargingComplete),
+        (3, ChargerStatus::PowerDown),
+        (4, ChargerStatus::TrickleCharging),
+        (5, ChargerStatus::Unknown),
+        (6, ChargerStatus::Unknown),
+        (7, ChargerStatus::NotRead),
     ] {
         p[64] = 0x01 | value << 1;
-        let c = StatusPayload::parse(&p, None).unwrap().charger.unwrap();
+        let c = StatusPayload::parse(&p).unwrap().charger.unwrap();
         assert_eq!((c.present, c.status_value, c.status), (true, value, status));
-        // Without a charger the firmware sends the byte clear.
+        assert_eq!(ChargerStatus::from_value(value), status);
+        // The firmware writes the status only with a charger, and the byte clear without one:
+        // there is no charger to read, whatever bits 1-3 hold.
         p[64] = value << 1;
-        let c = StatusPayload::parse(&p, None).unwrap().charger.unwrap();
-        assert_eq!((c.present, c.status), (false, None));
+        let c = StatusPayload::parse(&p).unwrap().charger.unwrap();
+        assert_eq!(
+            (c.present, c.status_value, c.status),
+            (false, value, ChargerStatus::NotRead)
+        );
     }
 }
 
@@ -946,10 +1038,10 @@ fn a_production_configuration_of_56_bytes_gives_the_firmwares_fields_and_is_made
     let e = c.extension.clone().unwrap();
     assert_eq!(e.hardware_internal, 1);
     assert_eq!(e.passkey_id, Some(*b"01"));
-    // A passkey that is set reads back masked as zeros.
+    // A passkey that is set reads back masked as zeros, and is written back as zeros.
     assert_eq!(e.passkey, Some([0; 6]));
     assert_eq!(e.advertising_name_prefix.as_deref(), Some(&b"Trial-"[..]));
-    assert_eq!(e.dfu_enabled, Some(true));
+    assert!(c.dfu_enabled);
     assert_eq!(c.bytes().unwrap(), p);
     assert_eq!(
         c.advertised_name().as_deref(),
@@ -959,33 +1051,84 @@ fn a_production_configuration_of_56_bytes_gives_the_firmwares_fields_and_is_made
 }
 
 #[test]
-fn the_dfu_flag_is_written_clear_when_off_and_absent_from_55_bytes() {
+fn the_dfu_flag_is_written_clear_when_off_and_reads_on_under_56_bytes() {
     let p = production_config_56(&[], [0xFF; 2], [0xFF; 6], 0xFF);
     let mut c = ProductionConfig::parse(&p).unwrap();
     // An erased flags byte reads as on.
-    assert_eq!(c.extension.as_ref().unwrap().dfu_enabled, Some(true));
-    c.extension.as_mut().unwrap().dfu_enabled = Some(false);
+    assert!(c.dfu_enabled);
+    c.dfu_enabled = false;
     let b = c.bytes().unwrap();
     assert_eq!((b.len(), b[55]), (56, 0x00));
-    // Firmware from January 2022 to May 2026 holds 55 bytes, without the flag.
-    let c = ProductionConfig::parse(&p[..55]).unwrap();
-    assert_eq!(c.extension.as_ref().unwrap().dfu_enabled, None);
-    assert_eq!(c.bytes().unwrap(), p[..55]);
+    assert!(!ProductionConfig::parse(&b).unwrap().dfu_enabled);
+    // Shorter, it has no flag; written so, the firmware turns DFU on (asm_payload_parse.c,
+    // CMD_AR_CFG_PROD). Firmware from January 2022 to May 2026 sends 55 bytes.
+    for len in [11, 12, 13, 15, 55] {
+        let c = ProductionConfig::parse(&p[..len]).unwrap();
+        assert!(c.dfu_enabled, "{}", len);
+        // Written whole, the flag on.
+        let b = c.bytes().unwrap();
+        assert_eq!((b.len(), b[55]), (56, 0x01), "{}", len);
+    }
+    let mut p = p;
+    p[55] = 0xFE;
+    assert!(!ProductionConfig::parse(&p).unwrap().dfu_enabled);
 }
 
 #[test]
-fn a_production_configuration_of_11_or_13_bytes_has_no_extension_and_12_is_refused() {
-    let p = production_config_56(&[], [0xFF; 2], [0xFF; 6], 0x01);
-    for len in [11, 13, 40, 54] {
-        assert_eq!(
-            ProductionConfig::parse(&p[..len]).unwrap().extension,
-            None,
-            "{}",
-            len
-        );
+fn a_production_configuration_gives_each_field_it_holds_whole() {
+    let p = production_config_56(b"Trial", *b"01", *b"123456", 0x01);
+    // 11 and 13 bytes as firmware before ASM-1845 sends, 12 and 14 as none does.
+    for len in [11, 12, 13, 14] {
+        let c = ProductionConfig::parse(&p[..len]).unwrap();
+        assert_eq!(c.extension, None, "{}", len);
+        assert_eq!(c.advertised_name(), None, "{}", len);
     }
-    assert!(ProductionConfig::parse(&p[..12]).is_err());
+    // The firmware's internal version: none, byte 11 alone, then both.
+    let internal = |len: usize| {
+        ProductionConfig::parse(&p[..len])
+            .unwrap()
+            .firmware
+            .internal
+    };
+    assert_eq!((internal(11), internal(12), internal(13)), (0, 19, 19));
+    let mut q = p.clone();
+    q[12] = 0x01;
+    assert_eq!(
+        ProductionConfig::parse(&q[..12]).unwrap().firmware.internal,
+        19
+    );
+    assert_eq!(
+        ProductionConfig::parse(&q[..13]).unwrap().firmware.internal,
+        0x0113
+    );
+    // The hardware internal version from 15 bytes, the passkey ID from 17, the passkey from 23,
+    // the prefix from 55.
+    let e = |len: usize| {
+        ProductionConfig::parse(&p[..len])
+            .unwrap()
+            .extension
+            .unwrap()
+    };
+    assert_eq!(e(15).hardware_internal, 1);
+    assert_eq!((e(16).passkey_id, e(17).passkey_id), (None, Some(*b"01")));
+    assert_eq!((e(22).passkey, e(23).passkey), (None, Some(*b"123456")));
+    assert_eq!(
+        (e(54).advertising_name_prefix, e(55).advertising_name_prefix),
+        (None, Some(b"Trial".to_vec()))
+    );
     assert!(ProductionConfig::parse(&p[..10]).is_err());
+}
+
+#[test]
+fn board_1_is_the_legacy_imu_board_and_0_no_board() {
+    // shimmer_boards.h: ASM_HW_IMU_LEGACY_01 is 1, given an early SR61's sensors; no board is 0.
+    let mut p = production_config_56(&[], [0xFF; 2], [0xFF; 6], 0x01);
+    for (byte, major) in [(1, 61), (0, 0), (61, 61), (64, 64), (68, 68), (2, 2)] {
+        p[7] = byte;
+        let c = ProductionConfig::parse(&p).unwrap();
+        assert_eq!(c.hardware.major, major, "{}", byte);
+        assert_eq!(correct_hw_version(byte), major);
+    }
 }
 
 #[test]
@@ -1036,7 +1179,6 @@ fn a_device_with_no_passkey_set_pairs_with_the_clinical_trial_passkey() {
             passkey_id: None,
             passkey: None,
             advertising_name_prefix: None,
-            dfu_enabled: Some(true),
         });
         assert_eq!(
             c.clinical_trial_passkey().as_deref(),
@@ -1108,6 +1250,8 @@ fn the_rwc_schedule_reads_eight_byte_alarms_and_the_later_ones() {
 #[test]
 fn the_event_log_names_the_firmwares_later_events() {
     for (code, event) in [
+        (11, LogEvent::UsbPluggedInSoftDevice),
+        (12, LogEvent::UsbPluggedOutSoftDevice),
         (44, LogEvent::UsbPluggedInPinHandler),
         (49, LogEvent::BatteryChargerStatusPowerDown),
         (61, LogEvent::WriteToFlashFailReadBackVerify),
@@ -1131,6 +1275,15 @@ fn the_ble_link_parameters_are_read_as_the_firmware_sends_them() {
     assert!(l.data_length_update_requested());
     assert!(!l.not_connected());
     assert!(BleLinkParameters::parse(&p[..9]).is_err());
+    // The firmware writes 1 or 0; anything but 0 reads as connected.
+    for (byte, connected) in [(0x00, false), (0x01, true), (0x02, true), (0xFF, true)] {
+        let mut q = p;
+        q[9] = byte;
+        assert_eq!(
+            BleLinkParameters::parse(&q).unwrap().link_connected,
+            connected
+        );
+    }
 }
 
 // The Java driver's own test, API_00003_VerisenseProtocolByteCommunicationTest.
@@ -1143,7 +1296,7 @@ fn a_status_is_read_from_a_56_byte_payload() {
         "00000000000000659118ffffffffff",
         "ff0000000000fc00000000000300"
     ))[3..];
-    let s = StatusPayload::parse(payload, None).unwrap();
+    let s = StatusPayload::parse(payload).unwrap();
     assert_eq!(s.verisense_id, "180926015898");
     assert_eq!(s.battery_level_millivolts, 1367);
     assert_eq!(s.battery_percentage, 100);
@@ -1192,7 +1345,9 @@ fn a_production_configuration_is_read_and_made_again() {
             internal: 91
         }
     );
-    assert_eq!(c.bytes().unwrap(), payload);
+    let b = c.bytes().unwrap();
+    assert_eq!(b[..13], *payload);
+    assert_eq!(b.len(), 56);
 }
 
 #[test]
@@ -1300,7 +1455,7 @@ fn a_recorded_flash_lookup_table_is_read() {
 // Other hosts' cases. A fake radio's replies first: each is the whole message, header and all.
 
 fn received(message: &[u8]) -> Vec<u8> {
-    match MessageAssembler::new().push(message, 0).as_slice() {
+    match MessageAssembler::new().push(message).as_slice() {
         [Received::Message(m)] => m.payload.clone(),
         other => panic!("{:?}", other),
     }
@@ -1328,7 +1483,7 @@ fn a_status_gives_the_storage_banks() {
         255, 255, 32, 222, 7, 7, 0, 9, 0, 0, 0, 0, 0, 0, 1, 250, 9, 42, 255, 255, 255, 255, 255,
         255, 43, 233, 157, 1, 192, 25, 0, 32, 5, 0, 0, 3, 0,
     ]);
-    let s = StatusPayload::parse(&payload, None).unwrap();
+    let s = StatusPayload::parse(&payload).unwrap();
     assert_eq!(s.storage_to_del_kb, Some(1312));
     assert_eq!(s.storage_bad_kb, Some(768));
 }
@@ -1346,7 +1501,7 @@ fn an_event_log_in_34_notifications_gives_its_events() {
     let mut a = MessageAssembler::new();
     let mut log = None;
     for n in &notifications {
-        if let [Received::Message(m)] = a.push(n, 0).as_slice() {
+        if let [Received::Message(m)] = a.push(n).as_slice() {
             log = Some(m.clone());
         }
     }
@@ -1386,7 +1541,7 @@ fn a_status_of_65_bytes_gives_the_storage_sizes_the_capacity_and_the_charger() {
         for &(at, v) in changes {
             p[at] = v;
         }
-        StatusPayload::parse(&p, None).unwrap()
+        StatusPayload::parse(&p).unwrap()
     };
     // Each size's three low bytes and its fourth (57-59), or four together (bad, capacity).
     let n = 0x1100_0012;
@@ -1408,7 +1563,7 @@ fn a_status_of_65_bytes_gives_the_storage_sizes_the_capacity_and_the_charger() {
     );
     assert_eq!(
         with(&[(60, 0x12), (61, 0), (62, 0), (63, 0x11)]).storage_capacity_kb,
-        n
+        Some(n)
     );
     let charger = |b: u8| with(&[(64, b)]).charger.unwrap();
     assert!(!charger(0b0000_0000).present);
@@ -1419,8 +1574,22 @@ fn a_status_of_65_bytes_gives_the_storage_sizes_the_capacity_and_the_charger() {
         (0b100, ChargerStatus::ChargingComplete),
         (0b110, ChargerStatus::PowerDown),
     ] {
-        assert_eq!(charger(0x01 | bits).status, Some(status));
+        assert_eq!(charger(0x01 | bits).status, status);
     }
+}
+
+#[test]
+fn pending_events_name_each_property_in_a_bytes_low_nibble() {
+    // asm_payload_parse.c, CMD_AR_PEND_EVT writes the properties themselves.
+    let p = PendingEvents::parse(&[0x11]);
+    assert!(p.status && !p.data && !p.time_sync);
+    assert!(PendingEvents::parse(&[0x15]).time_sync);
+    let p = PendingEvents::parse(&[0x31, 0x32]);
+    assert!(p.status && p.data && !p.time_sync);
+    assert_eq!(
+        PendingEvents::parse(&[0x0C, 0xF0]),
+        PendingEvents::default()
+    );
 }
 
 #[test]
@@ -1434,6 +1603,16 @@ fn pending_events_are_read_from_the_property_bytes() {
             time_sync: true
         }
     );
+}
+
+#[test]
+fn a_time_is_seven_bytes() {
+    // PLD_NUM_BYTES_TIME (asm_payload_parse.h).
+    let t = [0x02, 0x00, 0x00, 0x00, 0x3D, 0xD5, 0x15];
+    assert!(TimePayload::parse(&t).is_ok());
+    assert!(TimePayload::parse(&t[..6]).is_err());
+    assert!(TimePayload::parse(&[&t[..], &[0x00]].concat()).is_err());
+    assert!(TimePayload::parse(&[]).is_err());
 }
 
 #[test]
@@ -1464,29 +1643,29 @@ fn a_status_of_65_and_66_bytes_gives_the_charger_and_the_dfu_bootloader() {
     p[26] = 0x2D;
     p[60..64].copy_from_slice(&[0x00, 0x20, 0x00, 0x00]);
     p[64] = 0x09;
-    let s = StatusPayload::parse(&p, None).unwrap();
+    let s = StatusPayload::parse(&p).unwrap();
     assert_eq!(s.verisense_id, "26011401EF29");
     assert_eq!(s.battery_level_millivolts, 3300);
     assert_eq!(s.battery_percentage, 95);
     assert_eq!(s.storage_free_kb, 0x1234);
-    assert_eq!(s.storage_capacity_kb, 8192);
+    assert_eq!(s.storage_capacity_kb, Some(8192));
     let flags = s.flags.unwrap();
     assert!(flags.usb_powered && !flags.recording_paused && flags.flash_is_full);
     assert_eq!(s.battery_voltage_fall_counter, Some(2));
     let charger = s.charger.unwrap();
     assert!(charger.present);
     assert_eq!(charger.status_value, 4);
-    assert_eq!(charger.status, Some(ChargerStatus::TrickleCharging));
+    assert_eq!(charger.status, ChargerStatus::TrickleCharging);
     // 65 bytes predate the second flags byte.
     assert_eq!(s.usb_dfu_bootloader, None);
     p.push(0x01);
     assert_eq!(
-        StatusPayload::parse(&p, None).unwrap().usb_dfu_bootloader,
+        StatusPayload::parse(&p).unwrap().usb_dfu_bootloader,
         Some(true)
     );
     p[65] = 0x00;
     assert_eq!(
-        StatusPayload::parse(&p, None).unwrap().usb_dfu_bootloader,
+        StatusPayload::parse(&p).unwrap().usb_dfu_bootloader,
         Some(false)
     );
 }
@@ -1672,7 +1851,6 @@ fn a_production_configuration_holds_the_passkey_id_the_passkey_and_the_name_pref
             passkey_id,
             passkey,
             advertising_name_prefix: prefix.map(<[u8]>::to_vec),
-            dfu_enabled: Some(true),
         });
         c.bytes().unwrap()
     };
@@ -1721,14 +1899,55 @@ fn a_production_configuration_with_the_optional_fields_is_made_and_read_back() {
         passkey_id: Some(*b"AB"),
         passkey: Some(*b"123456"),
         advertising_name_prefix: Some(b"Verisense-".to_vec()),
-        dfu_enabled: Some(true),
     });
     let b = c.bytes().unwrap();
     assert_eq!((b.len(), b[0]), (56, 0x5A));
     assert_eq!(ProductionConfig::parse(&b).unwrap(), c);
-    c.extension.as_mut().unwrap().dfu_enabled = Some(false);
+    c.dfu_enabled = false;
     let b = c.bytes().unwrap();
     assert_eq!(b[55], 0x00);
+    assert!(!ProductionConfig::parse(&b).unwrap().dfu_enabled);
+}
+
+#[test]
+fn a_production_configuration_is_always_written_whole() {
+    // Without the optional fields: the first 13 bytes, a hardware internal version of 0, every
+    // text field unset (0xFF), DFU on (0x01).
+    let c = ProductionConfig::new(
+        "B10F",
+        "25112101",
+        HardwareVersion {
+            major: 68,
+            minor: 9,
+        },
+        FirmwareVersion {
+            major: 2,
+            minor: 1,
+            internal: 3,
+        },
+    );
+    let b = c.bytes().unwrap();
+    let expected = [
+        unhex("5a0fb1012111254409020103000000"),
+        vec![0xFF; 40],
+        vec![0x01],
+    ]
+    .concat();
+    assert_eq!(b, expected);
+    // A cleared DFU flag: 0x00, not the 0xFF fill, which reads as on.
+    let mut off = c.clone();
+    off.dfu_enabled = false;
+    assert_eq!(off.bytes().unwrap()[55], 0x00);
+    // Read back, it is the same configuration with a hardware internal version of 0.
     let read = ProductionConfig::parse(&b).unwrap();
-    assert_eq!(read.extension.unwrap().dfu_enabled, Some(false));
+    assert_eq!(
+        read.extension,
+        Some(ProductionConfigExtension {
+            hardware_internal: 0,
+            passkey_id: None,
+            passkey: None,
+            advertising_name_prefix: None,
+        })
+    );
+    assert_eq!((read.firmware, read.dfu_enabled), (c.firmware, true));
 }
