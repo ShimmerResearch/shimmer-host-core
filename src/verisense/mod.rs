@@ -6,7 +6,9 @@
 //! tests check it against the driver's own output. Where the driver is wrong or has no such
 //! behaviour (it cannot read a status from firmware v1.02.102 on, for one), the reference is the
 //! Verisense firmware itself (verisense-firmware, its source and its docs/), and the tests assert
-//! the departure beside the driver's value.
+//! the departure beside the driver's value. Where the firmware leaves a choice to the host (how an
+//! out-of-range value is treated, a setting's label, what turning a sensor on writes besides its
+//! bit), each item's doc says the choice made, and it is the same for every host.
 //!
 //! `message` is the BLE message format and its checksum; `payloads` reads the payloads a host
 //! asks for (status, production configuration, time, pending events and the debug reads);
@@ -24,8 +26,8 @@ pub const VERISENSE_DEV_BRD: u8 = 64;
 pub const VERISENSE_PULSE_PLUS: u8 = 68;
 
 /// A Verisense board's hardware version: the SR number and its revision, as the production
-/// configuration holds them, after the Java `VerisenseDevice.correctHwVersion` (0 is the
-/// development board, 64, and 1 the IMU board, 61).
+/// configuration holds them, after `payloads::correct_hw_version` (1, the legacy IMU board, is
+/// read as 61).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HardwareVersion {
     pub major: u8,

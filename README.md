@@ -291,7 +291,9 @@ tests check it against the driver's output. Where it is wrong or has no such beh
 reference is the Verisense firmware: the driver cannot read a status from firmware v1.02.102 on,
 writes the GSR range into the ADC oversampling's bits, reads the recording times from three bytes
 of four, and has no second-generation configuration. There the tests assert the firmware's result
-beside the driver's.
+beside the driver's. Where the firmware leaves a choice to the host (an out-of-range value, a
+setting's label, what turning a sensor on writes besides its bit), the library makes one choice
+for every host, and each item's doc says which.
 
 Not yet: the session (connecting, requests and their replies, streaming, transferring logged
 data), decoding the data payloads into samples, and the C ABI and the bindings.
