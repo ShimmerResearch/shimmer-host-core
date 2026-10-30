@@ -1244,16 +1244,17 @@ fn on_shimmer3r_v1_00_024_to_v1_00_049_the_one_byte_checksum_keeps_a_status_push
 
             assert!(!fw.hardfaulted, "{}", what);
             assert_eq!(samples(&events), sent, "{}", what);
+            // The handshake's own read, the two pushes, and read_status's.
             let s = statuses(&events);
-            assert_eq!(s.len(), 3, "{}: {:?}", what, events);
-            assert!(s[0].docked && !s[0].streaming, "{}", what);
+            assert_eq!(s.len(), 4, "{}: {:?}", what, events);
+            assert!(s[1].docked && !s[1].streaming, "{}", what);
             assert!(
-                !s[1].docked && s[1].streaming && s[1].sd_logging && s[1].sensing,
+                !s[2].docked && s[2].streaming && s[2].sd_logging && s[2].sensing,
                 "{}",
                 what
             );
             assert_eq!(
-                s[1].usb_plugged_in.is_some(),
+                s[2].usb_plugged_in.is_some(),
                 fw.status_bytes == 2,
                 "{}",
                 what

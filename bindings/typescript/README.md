@@ -49,7 +49,9 @@ throws a `RangeError` with the core's reason, and changes nothing. The protocol 
 ExG chips' registers (`writeExgRegisters`) and one sensor's calibration at one range
 (`writeCalibration`), each reported as a configuration write is, and reads the device's clock
 (`readRealTimeClock`: a REAL_TIME_CLOCK event, `realTimeClockMs`) or sets it to the wall clock
-(`setRealTimeClock`).
+(`setRealTimeClock`). It starts and stops logging to the device's SD card (`startLogging`,
+`stopLogging`), each ending with one LOGGING_RESULT; the device logs on its own, the state stays
+READY, and its STATUS says whether it logs.
 
 ## A host over Web Bluetooth
 
@@ -68,6 +70,7 @@ await session.setSamplingRate(102.4);  // and dataRateTest(ms), readBattery(), r
 await session.writeConfiguration(bytes); // e.g. session.editConfiguration()'s, once edited
 await session.writeExgRegisters(registers); // and writeCalibration(sensorId, range, offset, sensitivity, alignment)
 const clock = await session.readRealTimeClock(); // ms since 1970; setRealTimeClock() sets it to now
+await session.startLogging();          // and stopLogging(): each resolves with { complete, message }
 await session.close();
 ```
 

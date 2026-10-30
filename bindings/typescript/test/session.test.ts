@@ -70,6 +70,32 @@ test("reads the device's clock, and sets it", async () => {
   }
 });
 
+test("starts and stops SD logging, and stays READY", async () => {
+  const link = new TraceSensor([
+    await trace("shimmer3r_session"),
+    await trace("logging_started"),
+    await trace("logging_stopped"),
+  ]);
+  const s = new ShimmerSession(lib, link);
+  try {
+    await s.start();
+    const started = await s.startLogging();
+    assert.ok(started.complete, started.message);
+    assert.match(started.message, /^SD logging start: acknowledged/);
+    assert.deepEqual(
+      link.writes.slice(-2).map((w) => w[0]),
+      [0x8f, 0x92],
+      "the clock set, then the start",
+    );
+    assert.equal(s.state, State.READY);
+    const stopped = await s.stopLogging();
+    assert.deepEqual(stopped, { complete: true, message: "SD logging stop: acknowledged" });
+    assert.equal(s.state, State.READY);
+  } finally {
+    await s.close();
+  }
+});
+
 test("a link that drops mid-stream ends the session, and what was awaited fails", async () => {
   const link = await sensor();
   let ended: string | null = null;

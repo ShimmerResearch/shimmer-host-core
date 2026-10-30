@@ -148,6 +148,15 @@ fn event_lines(events: &[Event], channels: &[Channel], lines: &mut Vec<String>) 
             Event::RealTimeClock(ms) => {
                 lines.push(format!("event\tclock\t{}", bits(&[*ms as f64])))
             }
+            Event::LoggingResult {
+                start,
+                complete,
+                message,
+            } => lines.push(format!(
+                "event\tloggingresult\t{}\t{}",
+                bits(&[u8::from(*complete) as f64, u8::from(*start) as f64]),
+                message
+            )),
         }
     }
 }
@@ -210,6 +219,19 @@ impl Traced {
     /// Not kept as a trace: for runs too big to be worth a file.
     pub fn untraced() -> Self {
         Traced::new("")
+    }
+
+    /// Every write so far.
+    pub fn writes(&self) -> Vec<Vec<u8>> {
+        self.lines
+            .iter()
+            .filter_map(|l| l.strip_prefix("write	"))
+            .map(|h| {
+                (0..h.len() / 2)
+                    .map(|i| u8::from_str_radix(&h[2 * i..2 * i + 2], 16).unwrap())
+                    .collect()
+            })
+            .collect()
     }
 
     fn record(&mut self, call: String, out: Output) -> Output {
@@ -332,6 +354,16 @@ impl Traced {
     pub fn set_real_time_clock(&mut self, t: u64) -> Output {
         let out = self.p.set_real_time_clock(time(t));
         self.record(Self::call_line("setclock", time(t)), out)
+    }
+
+    pub fn start_logging(&mut self, t: u64) -> Output {
+        let out = self.p.start_logging(time(t));
+        self.record(Self::call_line("startlogging", time(t)), out)
+    }
+
+    pub fn stop_logging(&mut self, t: u64) -> Output {
+        let out = self.p.stop_logging(time(t));
+        self.record(Self::call_line("stoplogging", time(t)), out)
     }
 
     pub fn read_battery(&mut self, t: u64) -> Output {

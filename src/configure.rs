@@ -120,12 +120,17 @@ impl Configuration {
     /// The configuration a connected device holds, as its handshake read it. None until the
     /// handshake has read it, or for hardware the library does not support.
     pub fn of(model: &DeviceModel) -> Option<Self> {
-        let device = device(
+        let mut device = device(
             model.hardware_version,
             model.firmware_identifier,
             model.firmware_version,
             model.expansion_board,
         );
+        // The pressure sensor a Shimmer3R's coefficients reply named outweighs the SR-number rule
+        // (`DeviceModel::pressure_sensor`), and decides the pressure settings: the reply again.
+        if !model.pressure_coefficients.is_empty() {
+            device.apply_pressure_coefficients(&model.pressure_coefficients);
+        }
         Self::new(device, &model.config, model.calibrations.clone())
     }
 

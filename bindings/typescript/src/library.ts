@@ -6,7 +6,7 @@ import { SdDataFile } from "./sdDataFile.ts";
 import type { DeviceIdentity } from "./types.ts";
 
 /** The ABI version this binding is written for: SHIMMER_LOGANDSTREAM_ABI_VERSION. */
-export const ABI_VERSION = 7;
+export const ABI_VERSION = 8;
 
 /** What `shimmer_logandstream_device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to
  * SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL, 1 to 8 in this order. */
@@ -76,6 +76,8 @@ export interface Exports {
   ): number;
   shimmer_logandstream_read_real_time_clock(p: Handle, mono: Time, wall: Time): number;
   shimmer_logandstream_set_real_time_clock(p: Handle, mono: Time, wall: Time): number;
+  shimmer_logandstream_start_logging(p: Handle, mono: Time, wall: Time): number;
+  shimmer_logandstream_stop_logging(p: Handle, mono: Time, wall: Time): number;
 
   shimmer_logandstream_config_new_from_device(p: Handle): Handle;
   shimmer_logandstream_config_new(

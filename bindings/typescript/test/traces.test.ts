@@ -84,6 +84,9 @@ function eventLines(events: readonly Event[], channels: readonly Channel[]): str
       case EventType.REAL_TIME_CLOCK:
         lines.push(`event\tclock\t${allBits(e.values)}`);
         break;
+      case EventType.LOGGING_RESULT:
+        lines.push(`event\tloggingresult\t${allBits(e.values)}\t${e.message}`);
+        break;
       case EventType.ERROR:
         lines.push(`event\terror\t${e.message}`);
         break;
@@ -130,6 +133,8 @@ const CALLS: Record<string, Call> = {
   },
   readclock: (p, m, w) => p.readRealTimeClock(m, w),
   setclock: (p, m, w) => p.setRealTimeClock(m, w),
+  startlogging: (p, m, w) => p.startLogging(m, w),
+  stoplogging: (p, m, w) => p.stopLogging(m, w),
   readbattery: (p, m, w) => p.readBattery(m, w),
   readstatus: (p, m, w) => p.readStatus(m, w),
   linklost: (p, m, w, arg) => p.linkLost(arg, m, w),

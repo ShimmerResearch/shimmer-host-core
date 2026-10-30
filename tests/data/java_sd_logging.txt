@@ -1,0 +1,68 @@
+# SD logging started and stopped as the Java driver does it (DEV-1339): ShimmerBluetooth.startSDLogging
+# and stopSDLogging on a ShimmerPC with each recording's hardware and firmware, and what the driver then
+# takes the device's logging state (isSDLogging) to be:
+# QUEUE device call logging instructions: what the call queues, the device taken to be logging (1) or not
+#   (0) beforehand; SET_RWC's clock bytes are zero until it is sent
+# ACK device call logging after: each instruction answered by its ACK (processAckFromSetCommand)
+# TIMEOUT device call logging after lost left: SET_RWC answered, the logging command's ACK timer fired
+#   (checkForAckOrRespTask); whether the connection was lost, and the instructions left
+# STATUS device byte after instructions: status byte 0 parsed (parseStatusByte), then what startSDLogging
+#   queues
+# CONNECT device byte logging instructions: the reply to the handshake's GET_STATUS, status byte 0 (and
+#   a zero USB byte on the Shimmer3R), on a driver not yet initialised (processInstreamResponse); then the
+#   logging state, and what the driver queues ("-" for nothing)
+# Produced by tools/java-reference/SdLoggingReference.java against Shimmer-Java-Android-API ee43fbd9.
+QUEUE shimmer3_v1.01.003 start 0 8f0000000000000000 92
+ACK shimmer3_v1.01.003 start 0 1
+TIMEOUT shimmer3_v1.01.003 start 0 1 0 0
+QUEUE shimmer3_v1.01.003 start 1 92
+ACK shimmer3_v1.01.003 start 1 1
+TIMEOUT shimmer3_v1.01.003 start 1 1 0 0
+QUEUE shimmer3_v1.01.003 stop 0 93
+ACK shimmer3_v1.01.003 stop 0 0
+TIMEOUT shimmer3_v1.01.003 stop 0 0 0 0
+QUEUE shimmer3_v1.01.003 stop 1 93
+ACK shimmer3_v1.01.003 stop 1 0
+TIMEOUT shimmer3_v1.01.003 stop 1 0 0 0
+STATUS shimmer3_v1.01.003 00 0 8f0000000000000000 92
+STATUS shimmer3_v1.01.003 02 0 8f0000000000000000 92
+STATUS shimmer3_v1.01.003 0a 1 92
+STATUS shimmer3_v1.01.003 2e 1 92
+STATUS shimmer3_v1.01.003 16 0 8f0000000000000000 92
+STATUS shimmer3_v1.01.003 1e 1 92
+STATUS shimmer3_v1.01.003 ff 1 92
+CONNECT shimmer3_v1.01.003 00 0 8f0000000000000000
+CONNECT shimmer3_v1.01.003 04 0 8f0000000000000000
+CONNECT shimmer3_v1.01.003 25 0 8f0000000000000000
+CONNECT shimmer3_v1.01.003 02 0 8f0000000000000000
+CONNECT shimmer3_v1.01.003 08 1 -
+CONNECT shimmer3_v1.01.003 0c 1 -
+CONNECT shimmer3_v1.01.003 2e 1 -
+CONNECT shimmer3_v1.01.003 ff 1 -
+QUEUE shimmer3r_v1.01.016 start 0 8f0000000000000000 92
+ACK shimmer3r_v1.01.016 start 0 1
+TIMEOUT shimmer3r_v1.01.016 start 0 1 0 0
+QUEUE shimmer3r_v1.01.016 start 1 92
+ACK shimmer3r_v1.01.016 start 1 1
+TIMEOUT shimmer3r_v1.01.016 start 1 1 0 0
+QUEUE shimmer3r_v1.01.016 stop 0 93
+ACK shimmer3r_v1.01.016 stop 0 0
+TIMEOUT shimmer3r_v1.01.016 stop 0 0 0 0
+QUEUE shimmer3r_v1.01.016 stop 1 93
+ACK shimmer3r_v1.01.016 stop 1 0
+TIMEOUT shimmer3r_v1.01.016 stop 1 0 0 0
+STATUS shimmer3r_v1.01.016 00 0 8f0000000000000000 92
+STATUS shimmer3r_v1.01.016 02 0 8f0000000000000000 92
+STATUS shimmer3r_v1.01.016 0a 1 92
+STATUS shimmer3r_v1.01.016 2e 1 92
+STATUS shimmer3r_v1.01.016 16 0 8f0000000000000000 92
+STATUS shimmer3r_v1.01.016 1e 1 92
+STATUS shimmer3r_v1.01.016 ff 1 92
+CONNECT shimmer3r_v1.01.016 00 0 8f0000000000000000
+CONNECT shimmer3r_v1.01.016 04 0 8f0000000000000000
+CONNECT shimmer3r_v1.01.016 25 0 8f0000000000000000
+CONNECT shimmer3r_v1.01.016 02 0 8f0000000000000000
+CONNECT shimmer3r_v1.01.016 08 1 -
+CONNECT shimmer3r_v1.01.016 0c 1 -
+CONNECT shimmer3r_v1.01.016 2e 1 -
+CONNECT shimmer3r_v1.01.016 ff 1 -

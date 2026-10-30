@@ -118,6 +118,13 @@ fn drain(p: *mut ShimmerLogAndStream) -> Vec<String> {
                 SHIMMER_EVENT_REAL_TIME_CLOCK => {
                     lines.push(format!("event\tclock\t{}", bits(&values(p))));
                 }
+                SHIMMER_EVENT_LOGGING_RESULT => {
+                    lines.push(format!(
+                        "event\tloggingresult\t{}\t{}",
+                        bits(&values(p)),
+                        text(shimmer_logandstream_event_text(p))
+                    ));
+                }
                 kind => {
                     let name = match kind {
                         SHIMMER_EVENT_ERROR => "error",
@@ -201,6 +208,8 @@ fn make_call(p: *mut ShimmerLogAndStream, call: &[&str]) -> i32 {
             }
             "readclock" => shimmer_logandstream_read_real_time_clock(p, mono, wall),
             "setclock" => shimmer_logandstream_set_real_time_clock(p, mono, wall),
+            "startlogging" => shimmer_logandstream_start_logging(p, mono, wall),
+            "stoplogging" => shimmer_logandstream_stop_logging(p, mono, wall),
             "readbattery" => shimmer_logandstream_read_battery(p, mono, wall),
             "readstatus" => shimmer_logandstream_read_status(p, mono, wall),
             "linklost" => {
@@ -353,7 +362,7 @@ fn every_trace_replays_identically_through_the_c_abi() {
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_logandstream_abi_version(), 7);
+    assert_eq!(shimmer_logandstream_abi_version(), 8);
     assert_eq!(
         text(shimmer_logandstream_version()),
         env!("CARGO_PKG_VERSION")
@@ -416,6 +425,14 @@ fn null_pointers_are_refused_not_dereferenced() {
     unsafe {
         assert_eq!(
             shimmer_logandstream_connect(null, 0, 0),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_logandstream_start_logging(null, 0, 0),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_logandstream_stop_logging(null, 0, 0),
             SHIMMER_ERROR_ARGUMENT
         );
         assert_eq!(

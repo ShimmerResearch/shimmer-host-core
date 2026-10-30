@@ -168,6 +168,22 @@ export class LogAndStreamProtocol {
     return this.call((p, m, w) => this.lib.x.shimmer_logandstream_set_real_time_clock(p, m, w), t);
   }
 
+  /** Starts logging to the device's SD card, from READY, as the Java driver's startSDLogging: the
+   * device's clock set first, unless the device is known to be logging, then START_LOGGING_ONLY.
+   * The device then logs on its own, and the state stays READY. It ends with one LOGGING_RESULT; an
+   * acknowledged start does not say the device logs (it does only if it can: an SD card in and
+   * usable, not docked), so read its status (`readStatus`). A start the device does not
+   * acknowledge ends not complete, and the link is kept. */
+  startLogging(...t: Times): Output {
+    return this.call((p, m, w) => this.lib.x.shimmer_logandstream_start_logging(p, m, w), t);
+  }
+
+  /** Stops logging to the device's SD card, from READY, as the Java driver's stopSDLogging
+   * (STOP_LOGGING_ONLY); it ends as `startLogging` ends. */
+  stopLogging(...t: Times): Output {
+    return this.call((p, m, w) => this.lib.x.shimmer_logandstream_stop_logging(p, m, w), t);
+  }
+
   /**
    * Reads the battery now, as the Java driver's readBattery: a BATTERY event when the reply comes.
    * While streaming, it comes among the packets; in another state than READY or STREAMING, it is
@@ -327,6 +343,8 @@ export class LogAndStreamProtocol {
         return { type: kind, values, dataRate: dataRateFrom(values), message: this.message(p) };
       }
       case EventType.CONFIGURATION_RESULT:
+        return { type: kind, values: this.values(p), message: this.message(p) };
+      case EventType.LOGGING_RESULT:
         return { type: kind, values: this.values(p), message: this.message(p) };
       case EventType.BATTERY: {
         const values = this.values(p);

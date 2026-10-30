@@ -33,6 +33,7 @@ export {
   type ConfigurationResult,
   type DataRateResult,
   type GattProfile,
+  type LoggingResult,
   type Link,
   type OpenOptions,
   type SessionHandlers,

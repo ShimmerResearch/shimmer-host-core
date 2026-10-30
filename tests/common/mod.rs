@@ -116,7 +116,12 @@ impl SessionResponder {
 /// Connects at `start_ms` and runs the handshake against a recorded session, answering each write
 /// as recorded and delayed as recorded, until the protocol is READY; returns the time then.
 pub fn handshake(p: &mut Traced, session: &str, start_ms: u64) -> u64 {
-    let mut responder = SessionResponder::new(load_session(session));
+    handshake_with(p, load_session(session), start_ms)
+}
+
+/// `handshake`, against a recorded session's entries as a test changed them.
+pub fn handshake_with(p: &mut Traced, entries: Vec<Entry>, start_ms: u64) -> u64 {
+    let mut responder = SessionResponder::new(entries);
     let mut pending: BinaryHeap<Reverse<(u64, u64, Vec<u8>)>> = BinaryHeap::new();
     let mut order = 0;
     let mut now = start_ms;

@@ -52,6 +52,11 @@ export const EventType = {
   /** The device's clock, from the reply to `LogAndStreamProtocol.readRealTimeClock`; see
    * `realTimeClockMs`. */
   REAL_TIME_CLOCK: 12,
+  /** How `LogAndStreamProtocol.startLogging` or `stopLogging` ended; each ends with exactly one.
+   * `values`: complete (1 if the device acknowledged the command, else 0) and start (1 for a start,
+   * 0 for a stop); `message`: what happened. An acknowledged start does not say the device logs:
+   * its STATUS does. */
+  LOGGING_RESULT: 13,
 } as const;
 export type EventType = (typeof EventType)[keyof typeof EventType];
 
@@ -185,6 +190,11 @@ export type Event =
     }
   | {
       readonly type: typeof EventType.CONFIGURATION_RESULT;
+      readonly values: Float64Array;
+      readonly message: string;
+    }
+  | {
+      readonly type: typeof EventType.LOGGING_RESULT;
       readonly values: Float64Array;
       readonly message: string;
     }

@@ -9,8 +9,8 @@
 //! CalibDetailsBmp390 (NaN until its coefficients are read, DEV-1125) and TimestampUnwrap. Values
 //! are hand-computed from those expressions.
 //!
-//! Not here: a Shimmer3's BMP180, the bridge amplifier, the BMP581 and the Shimmer3R's high-g
-//! accel and second mag, which this library sizes in the packet but does not decode.
+//! A Shimmer3's BMP180, the bridge amplifier, the BMP581 and the Shimmer3R's high-g accel and
+//! second mag are in tests/sensor_decode_cases.rs and tests/java_driver_sensor_decode.rs.
 
 use shimmer_logandstream::model::{DeviceModel, Format, Sample};
 use shimmer_logandstream::sensors::{adc_millivolts, gsr, GSR_AUTO_RANGE, GSR_UNCAL_LIMIT_RANGE3};
@@ -146,8 +146,8 @@ fn an_adc_line_the_battery_and_ppg_stream_in_millivolts() {
 
 /// Every channel a Shimmer3R packet can carry, 24-bit ExG on both chips: each is decoded with a
 /// calibrated column beside its raw one, and its raw column is the field as sent. The high-g
-/// accel and second mag take their bytes but have no columns, as the library does not decode
-/// them.
+/// accel and second mag come after the wide-range accel, as buildMsg adds them, here at their
+/// defaults: this board (SR48-8-1) does not carry them, and the Java decodes them anyway.
 #[test]
 fn every_shimmer3r_channel_the_library_decodes_is_calibrated_beside_its_raw_value() {
     let ids: Vec<u8> = (0x00..=0x22).collect();
@@ -164,6 +164,12 @@ fn every_shimmer3r_channel_the_library_decodes_is_calibrated_beside_its_raw_valu
             "Accel_WR_X",
             "Accel_WR_Y",
             "Accel_WR_Z",
+            "Accel_HighG_X",
+            "Accel_HighG_Y",
+            "Accel_HighG_Z",
+            "Mag_Alt_X",
+            "Mag_Alt_Y",
+            "Mag_Alt_Z",
             "Gyro_X",
             "Gyro_Y",
             "Gyro_Z",
@@ -206,6 +212,7 @@ fn every_shimmer3r_channel_the_library_decodes_is_calibrated_beside_its_raw_valu
     for name in decoded(&m) {
         let want = match name {
             "ECG_EMG_Status1" | "ECG_EMG_Status2" => 44.0,
+            "Accel_HighG_X" | "Accel_HighG_Y" | "Accel_HighG_Z" => 0x123 as f64,
             "GSR_Range" => 0.0,
             _ => 1234.0,
         };
@@ -351,7 +358,7 @@ fn a_gsr_channel_streams_its_range_resistance_and_conductance() {
     );
     assert_eq!(units(&m, "GSR_Range"), ("no_units", "no_units"));
     assert_eq!(units(&m, "GSR_Skin_Resistance"), ("kOhms", "no_units"));
-    assert_eq!(units(&m, "GSR_Skin_Conductance"), ("uS", "no_units"));
+    assert_eq!(units(&m, "GSR_Skin_Conductance"), ("uS", "uS"));
     let s = m.decode(&packet(640, &[&le16(2000)]), 0);
     assert_eq!(cal(&m, &s, "GSR_Range"), 0.0);
     assert!(close(cal(&m, &s, "GSR_Skin_Resistance"), 20.8246679, 1e-6));

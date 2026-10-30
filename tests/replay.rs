@@ -10,7 +10,7 @@ use std::collections::BinaryHeap;
 
 use common::*;
 use shimmer_logandstream::model::{Format, Sample};
-use shimmer_logandstream::protocol::{Event, Output, State, GET_VBATT_COMMAND};
+use shimmer_logandstream::protocol::{Event, Output, State, GET_STATUS_COMMAND, GET_VBATT_COMMAND};
 
 const START_MS: u64 = 1790960000000; // the Java replay's origin
 
@@ -225,7 +225,8 @@ fn a_corrupted_packet_is_dropped_and_decoding_resumes() {
 /// the Java export's.
 fn check_values(session: &str, reference: &str) {
     let entries = load_session(session);
-    let earlier = battery_round_trip(&entries);
+    let earlier =
+        round_trip(&entries, GET_STATUS_COMMAND) + round_trip(&entries, GET_VBATT_COMMAND);
     let (r, p) = Replay::run_from(entries, None, START_MS - earlier);
     let java = java_reference(reference);
     assert_eq!(r.samples.len(), java.rows.len());
@@ -260,14 +261,14 @@ fn check_values(session: &str, reference: &str) {
     }
 }
 
-/// The Java reference was replayed through a handshake that did not read the battery, so it was
-/// READY sooner by GET_VBATT's round trip. Starting this replay that much earlier lines the PC
-/// clocks up again, to the millisecond.
-fn battery_round_trip(entries: &[Entry]) -> u64 {
+/// The Java reference was replayed through a handshake that read neither the status nor the
+/// battery, so it was READY sooner by GET_STATUS's and GET_VBATT's round trips. Starting this
+/// replay that much earlier lines the PC clocks up again, to the millisecond.
+fn round_trip(entries: &[Entry], command: u8) -> u64 {
     let tx = entries
         .iter()
-        .position(|e| e.tx && e.data == [GET_VBATT_COMMAND])
-        .expect("the recording reads the battery");
+        .position(|e| e.tx && e.data == [command])
+        .expect("the recording sends the command");
     let reply = entries[tx + 1..].iter().find(|e| !e.tx).unwrap();
     reply.time_ms - entries[tx].time_ms
 }
