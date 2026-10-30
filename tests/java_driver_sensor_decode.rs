@@ -142,14 +142,8 @@ fn check(c: &Case, channels: &[(String, String, String)], samples: &[Vec<f64>]) 
         .iter()
         .zip(&ours)
         .map(|(java, ours)| {
-            // No calibrated value: the units are this library's. And the one known difference,
-            // which the_raw_gsr_conductance_has_the_units_java_gives_it keeps.
-            let known = java.0 == "GSR_Skin_Conductance" && java.1 == "UNCAL";
-            let units = if java.2 == "-" || known {
-                &ours.2
-            } else {
-                &java.2
-            };
+            // No calibrated value: the units are this library's.
+            let units = if java.2 == "-" { &ours.2 } else { &java.2 };
             (java.0.clone(), java.1.clone(), units.clone())
         })
         .collect();
@@ -316,10 +310,8 @@ fn the_second_mags_range_comes_from_the_inquiry() {
 
 /// The Java labels the raw conductance in microsiemens, as it does the calibrated one: buildMsg
 /// adds it with ObjectCluster.addUncalDataToMap, which takes SensorGSR.channelGsrMicroSiemens's
-/// calibrated units. This library labels it no_units. Not changed here: the GSR channels are not
-/// this change's, and every trace with GSR would change with it.
+/// calibrated units.
 #[test]
-#[ignore = "library bug: GSR_Skin_Conductance's raw units are no_units, the Java's uS"]
 fn the_raw_gsr_conductance_has_the_units_java_gives_it() {
     let case = cases()
         .into_iter()

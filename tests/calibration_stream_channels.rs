@@ -358,7 +358,7 @@ fn a_gsr_channel_streams_its_range_resistance_and_conductance() {
     );
     assert_eq!(units(&m, "GSR_Range"), ("no_units", "no_units"));
     assert_eq!(units(&m, "GSR_Skin_Resistance"), ("kOhms", "no_units"));
-    assert_eq!(units(&m, "GSR_Skin_Conductance"), ("uS", "no_units"));
+    assert_eq!(units(&m, "GSR_Skin_Conductance"), ("uS", "uS"));
     let s = m.decode(&packet(640, &[&le16(2000)]), 0);
     assert_eq!(cal(&m, &s, "GSR_Range"), 0.0);
     assert!(close(cal(&m, &s, "GSR_Skin_Resistance"), 20.8246679, 1e-6));

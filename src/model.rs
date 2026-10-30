@@ -1740,7 +1740,9 @@ impl DeviceModel {
         if d.gsr {
             both(&mut c, "GSR_Range", "no_units", "no_units");
             both(&mut c, "GSR_Skin_Resistance", "kOhms", "no_units");
-            both(&mut c, "GSR_Skin_Conductance", "uS", "no_units");
+            // The raw conductance is in microsiemens too, as the Java labels it: buildMsg adds it
+            // with ObjectCluster.addUncalDataToMap, which takes channelGsrMicroSiemens's units.
+            both(&mut c, "GSR_Skin_Conductance", "uS", "uS");
         }
         // Calibrated only, as the Java adds them.
         let calibrated = |c: &mut Vec<Channel>, name, units| {
