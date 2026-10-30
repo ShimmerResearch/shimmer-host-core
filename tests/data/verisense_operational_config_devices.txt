@@ -1,0 +1,65 @@
+# The Verisense operational configurations the settings reference starts from (DEV-1381). Each
+# CONFIG is crafted from the Java driver's default configuration
+# (OperationalConfigPayload.DEFAULT_OP_CONFIG_BYTES_FW_1_02_70), or is the payload of the Java
+# test's ShimmerDriver/src/test/resources/OpConfigPayload_01.txt; each DEVICE is a board and
+# firmware (as the production configuration gives them) reading one, with the sensors it turns on
+# first, and whether the general settings are changed too (1) or not (0), or the configuration only
+# read (read: the driver cannot write it). Tab-separated.
+# CONFIG name hex description
+# DEVICE name hardware revision major minor internal config sensors mode
+CONFIG	java_test	5a970002003020007f00000000000000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0017ffffffff3c000e00006328cccc1e000a0000000001	the payload of OpConfigPayload_01.txt: the Java test's dev board, LIS2DW12 and battery on
+CONFIG	template	5a000000000020007f00000000000000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001	the driver's default configuration, every sensor off
+CONFIG	accel1_hp_rate_lp_only	5a9702090024ffff5f000000000000008000000000a08bc101ffffffff00c8ff0102030405060708090a0b0c0d0e0f101112ffff341280cdab0201006328cccc1e000a0000000001	LIS2DW12 in high-performance mode at a low-power-only rate, every field set, a start time past 24 bits, 200 retries, -40 dBm, the ADC rate and GSR range past their options
+CONFIG	accel1_single_conversion	5a8000f4009b2000bf0000000000000080000000000000000000000000000300183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001	LIS2DW12 in single-conversion mode (2) at code 9, LP4, FIFO mode 5; GEN_CFG_2 bits 7-4 set
+CONFIG	accel1_rate_past_its_options	5a80000000f02000e000000000000000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001	LIS2DW12 at rate code 15, FIFO mode 7
+CONFIG	accel1_hp_power_down	5a800000000420000000000000000000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001	LIS2DW12 powered down in high-performance mode
+CONFIG	accel1_hp_mode_3	5a800000001d20002300000000000000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001	LIS2DW12 in mode 3 at code 1, LP2
+CONFIG	lsm6ds3_every_bit	5a600000000020007f00ffffff7fffffffff00000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001	LSM6DS3 accel and gyro, every bit of bytes 10-17 set
+CONFIG	lsm6ds3_accel_powered_down	5a400000000020007f00000012003400006000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001	LSM6DS3 accel only, powered down, FIFO threshold 0
+CONFIG	lsm6ds3_gyro_low_pass	5a200000000020007f001234002e000000e000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001	LSM6DS3 gyro only at 208 Hz, LPF2 on with cut-off 3
+CONFIG	ppg_every_bit	5a80f000000020007f00000000000000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00ffff28cccc1e000a00000000ff	GSR and three PPG channels, every PPG bit set
+CONFIG	ppg_blue	5a000400000020007f00000000000000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00408d28cccc1e000a0000000002	PPG blue alone
+CONFIG	max86150	5a803800000020007f00000000000000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001	PPG red, IR and ECG
+CONFIG	vbatt	5a9f0002000020007f00000000000000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0017ffffffff3c000e00006328cccc1e000a0000000001	LIS2DW12 and battery at 51.2 Hz, every flag on
+CONFIG	sensors_the_board_lacks	5ae0fc02000020007f00000000000000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001	every enable bit set
+CONFIG	second_generation	5af300321f0020007f09000000000000800033340100000000000000008503f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e0000630102030405060708090a014142434445464748494a4b4c4d4e	an 86-byte second-generation configuration: every gen-1 enable bit, GEN_CFG_3, the layout byte, the LSM6DSV bytes, the inactivity timeout, the PPG currents and the bytes from 72
+CONFIG	passkey_mode_3	5a00000c000020007f00000000000000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001	passkey mode 3
+CONFIG	compression_mode_3	5a000300000020007f00000000000000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001	data compression mode 3
+CONFIG	tx_power_unknown	5a000000000020007f0000000000000080000000000000000000000000000355183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001	a TX power the driver has no option for
+CONFIG	lsm6ds3_fifo_mode_2	5a400000000020007f000000001a0000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001	LSM6DS3 FIFO mode 2
+DEVICE	java_test	64	1	1	2	88	java_test	-	1
+DEVICE	imu_lis2dw12	61	1	1	2	88	template	accel1,vbatt	0
+DEVICE	imu_lsm6ds3	61	1	1	2	88	template	accel2,gyro	0
+DEVICE	imu_gyro	61	1	1	2	88	template	gyro	0
+DEVICE	gsr_plus	62	7	1	2	88	template	gsr,vbatt,accel1	0
+DEVICE	gsr_plus_imu	62	7	1	2	88	template	accel2,gyro,gsr	0
+DEVICE	gsr_plus_v1_02_070	62	7	1	2	70	template	accel1,gsr	1
+DEVICE	ppg_max86150	63	0	1	2	88	template	ppg_red,ppg_ir,ecg,accel1	0
+DEVICE	ppg_max86916	63	1	1	2	88	template	ppg_green,ppg_blue,accel2	0
+DEVICE	dev_board_max86150	64	0	1	2	88	template	accel1	0
+DEVICE	pulse_plus	68	4	1	2	88	template	accel1,ppg_green,ppg_red,ppg_ir,ppg_blue,vbatt	0
+DEVICE	pulse_plus_gsr	68	7	1	2	88	template	ppg_ir,gsr,accel1	0
+DEVICE	pulse_plus_v1_02_087	68	7	1	2	87	template	ppg_green,accel1	0
+DEVICE	pulse_plus_second_generation	68	9	2	0	4	template	accel1,vbatt,gsr,ppg_red	0
+DEVICE	imu_second_generation	61	5	2	0	4	template	accel1,vbatt,gsr	0
+DEVICE	imu_rev5_v1_02_088	61	5	1	2	88	template	accel2,gsr	0
+DEVICE	accel1_hp_rate_lp_only	62	7	1	2	88	accel1_hp_rate_lp_only	-	0
+DEVICE	accel1_single_conversion	61	1	1	2	88	accel1_single_conversion	-	0
+DEVICE	accel1_rate_past_its_options	61	1	1	2	88	accel1_rate_past_its_options	-	0
+DEVICE	accel1_hp_power_down	64	1	1	2	88	accel1_hp_power_down	-	0
+DEVICE	accel1_hp_mode_3	68	7	1	2	88	accel1_hp_mode_3	-	0
+DEVICE	lsm6ds3_every_bit	61	1	1	2	88	lsm6ds3_every_bit	-	0
+DEVICE	lsm6ds3_accel_powered_down	62	7	1	2	88	lsm6ds3_accel_powered_down	-	0
+DEVICE	lsm6ds3_gyro_low_pass	64	1	1	2	88	lsm6ds3_gyro_low_pass	-	0
+DEVICE	ppg_every_bit	68	7	1	2	88	ppg_every_bit	-	0
+DEVICE	ppg_blue	63	1	1	2	88	ppg_blue	-	0
+DEVICE	max86150	63	0	1	2	88	max86150	-	0
+DEVICE	vbatt	61	1	1	2	88	vbatt	-	0
+DEVICE	sensors_the_board_lacks	61	1	1	2	88	sensors_the_board_lacks	-	0
+DEVICE	sensors_the_board_lacks_v1_02_070	61	1	1	2	70	sensors_the_board_lacks	-	0
+DEVICE	second_generation	68	9	2	0	4	second_generation	-	0
+DEVICE	second_generation_imu	61	5	2	0	4	second_generation	-	0
+DEVICE	passkey_mode_3	61	1	1	2	88	passkey_mode_3	-	read
+DEVICE	compression_mode_3	61	1	1	2	88	compression_mode_3	-	read
+DEVICE	tx_power_unknown	61	1	1	2	88	tx_power_unknown	-	read
+DEVICE	lsm6ds3_fifo_mode_2	61	1	1	2	88	lsm6ds3_fifo_mode_2	-	read
