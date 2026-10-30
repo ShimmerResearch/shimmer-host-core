@@ -383,8 +383,8 @@ class LogAndStreamProtocol:
     def set_real_time_clock(
         self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
     ) -> Output:
-        """Sets the device's clock to the wall clock, from READY, as the handshake does (the Java
-        driver's writeRealTimeClock)."""
+        """Sets the device's clock to the wall clock, from READY, as the handshake does for a device
+        not logging (the Java driver's writeRealTimeClock)."""
         return self._call(self._lib.shimmer_logandstream_set_real_time_clock, monotonic_ms, wall_ms)
 
     def start_logging(

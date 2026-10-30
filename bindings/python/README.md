@@ -59,8 +59,36 @@ with SdDataFile() as f, open("000", "rb") as file:
 A file it does not read raises `SdDataFileError`: unsupported hardware or firmware, a header cut
 short, or a file logged with SD sync, which is not supported (Consensys imports those).
 
-The transport is the host's. `examples/stream_ble.py` is a whole host over bleak (Windows, macOS,
-Linux):
+The transport is the host's. Over BLE, the package has one: `BleLink`, through bleak (`pip install
+shimmer-logandstream[ble]`; Windows, macOS, Linux). And `Session` runs the whole host on a link, for
+code that is not asyncio, such as a test station's script:
+
+```python
+from shimmer_logandstream import Session
+
+with Session.ble("E8:CB:ED:5A:2F:31") as s:   # the address (macOS: a CoreBluetooth UUID); returns READY
+    print(s.identity)                         # the device, firmware, sampling rate and packet size
+    with s.edit_configuration() as c:
+        c.set_sensor_enabled("gsr", True)
+        result = s.write_configuration(c.bytes)   # complete, sampling_rate, message
+    samples = s.stream(5)                     # 5 s of samples, one value per channel (s.channels)
+    s.start_logging()                         # then s.read_status().sd_logging says whether it logs
+```
+
+Each step returns once done (a `ConfigurationResult`, `LoggingResult`, `DataRateResult`, `Battery`,
+`DeviceStatus`, or the device's clock), or raises `SessionError`: the link dropped, the protocol
+failed, or the step took too long. `on_sample` and `on_event` hear every sample and event as it
+comes, on the session's own thread. A `Session` runs any link with `BleLink`'s coroutines (`open`,
+`write`, `close`), so a Bluetooth Classic serial port serves too (see `examples/capture/links.py`).
+
+`BleLink` finds the device's serial service among the services it offers, not from its name: the
+Shimmer3R's IF820 CYSPP (whose RX flow characteristic it subscribes to as well, as the module
+expects) or the Shimmer3's RN4678 transparent UART. Each write goes in pieces no longer than one
+write without response carries (the ATT payload of the link's MTU). While Windows still holds a link
+for a process that ended, it withholds the service; `open` tries again for up to 45 s. On Windows 11
+it asks for a short connection interval, as LogAndStream Capture does (below).
+
+`examples/stream_ble.py` is a whole host by hand, over `BleLink`:
 
 ```
 pip install bleak
@@ -107,8 +135,12 @@ directory), then inside the package (`lib/`, where a wheel carries it), then in 
 cargo build --release                  # at the repository root
 cd bindings/python
 python -m pip install pytest
-python -m pytest                       # every conformance trace, and the API
+python -m pytest                       # every conformance trace, the API, BleLink and Session
 ```
+
+`Session`'s tests run it over `tests/trace_link.py`, a link that answers from the conformance traces
+as the recorded device did; `BleLink`'s run it against a stand-in for bleak's client. Neither needs
+a device.
 
 A wheel is one platform's: copy that platform's library into `src/shimmer_logandstream/lib/`, then
 `python -m pip wheel . -w dist --no-deps` (tagged `py3-none-<platform>`). CI builds one per OS and

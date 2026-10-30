@@ -11,7 +11,11 @@ of streaming.
 
 The device is found by the start of its advertised name, or given by address (on macOS, its
 CoreBluetooth UUID). On Windows, a device the PC still holds connected (left open by a process
-that ended) does not advertise; it is found among the connected devices instead.
+that ended) does not advertise; it is found among the connected devices instead. The link is the
+package's BleLink, which finds the device's serial service by its UUID; this host leaves Windows'
+connection interval as Windows chose it.
+
+For a host that is not asyncio, ``Session.ble(address)`` does all of this in a few calls.
 """
 
 from __future__ import annotations
@@ -20,26 +24,11 @@ import argparse
 import asyncio
 import math
 import sys
-from dataclasses import dataclass
 
-from bleak import BleakClient, BleakScanner
+from bleak import BleakScanner
 from bleak.backends.device import BLEDevice
 
-from shimmer_logandstream import EventType, Format, LogAndStreamProtocol, State, monotonic_ms
-
-
-@dataclass(frozen=True)
-class Profile:
-    """The device's serial service over BLE."""
-
-    write: str
-    notify: str
-
-
-# Shimmer3R: CA102 offers notify and write without response, and carries both directions.
-SHIMMER3R = Profile("65333333-a115-11e2-9e9a-0800200ca102", "65333333-a115-11e2-9e9a-0800200ca102")
-# Shimmer3 (RN4678): bleak subscribes with notifications, which keep up at the default interval.
-SHIMMER3 = Profile("49535343-8841-43f4-a8d4-ecbe34729bb3", "49535343-1e4d-4bd9-ba61-23c647249616")
+from shimmer_logandstream import BleLink, EventType, Format, LogAndStreamProtocol, State, monotonic_ms
 
 
 async def find(target: str) -> BLEDevice | str:
@@ -80,40 +69,18 @@ async def windows_held_device(name: str) -> BLEDevice | None:
     return None
 
 
-async def open_link(device, profile: Profile, on_bytes, on_lost) -> BleakClient:
-    """Connects and subscribes. While Windows still holds the link for a process that ended, it
-    withholds the service; this waits, leaving the device alone between tries, for it to let go."""
-    loop = asyncio.get_running_loop()
-    give_up = loop.time() + 45
-    while True:
-        client = BleakClient(device, lambda _: on_lost(), timeout=20)
-        try:
-            await client.connect()
-            if client.services.get_characteristic(profile.notify) is not None:
-                await client.start_notify(profile.notify, lambda _, data: on_bytes(bytes(data)))
-                return client
-            why = "the service is withheld"
-        except Exception as e:
-            why = f"{type(e).__name__}: {e}"
-        try:
-            await client.disconnect()
-        except Exception:
-            pass
-        if loop.time() >= give_up:
-            sys.exit(f"cannot open the device's service: {why}")
-        print(f"  {why}; retrying in 5 s")
-        await asyncio.sleep(5)
-
-
 async def stream(target: str, seconds: float, rate_test: bool = False) -> bool:
     device = await find(target)
     name = getattr(device, "name", None) or target
-    profile = SHIMMER3R if "Shimmer3R" in name else SHIMMER3
     received: asyncio.Queue[bytes] = asyncio.Queue()
     lost = asyncio.Event()
     started = monotonic_ms()
-    client = await open_link(device, profile, received.put_nowait, lost.set)
-    print(f"connected to {name} in {monotonic_ms() - started} ms, MTU {client.mtu_size}")
+    link = BleLink(device, lambda message: print(f"  {message}"), short_interval=False)
+    try:
+        await link.open(received.put_nowait, lambda _why: lost.set())
+    except ConnectionError as e:
+        sys.exit(f"cannot open the device's serial service: {e}")
+    print(f"connected to {name} in {monotonic_ms() - started} ms, {link.description}, {link.profile.name}")
 
     samples: list[tuple[float, ...]] = []
     failure = None
@@ -122,7 +89,7 @@ async def stream(target: str, seconds: float, rate_test: bool = False) -> bool:
     async def apply(out) -> None:
         nonlocal failure, rate
         for w in out.writes:
-            await client.write_gatt_char(profile.write, w, response=False)
+            await link.write(w)
         for e in out.events:
             if e.type is EventType.SAMPLE:
                 samples.append(e.values)
@@ -168,7 +135,7 @@ async def stream(target: str, seconds: float, rate_test: bool = False) -> bool:
                 await apply(p.stop_streaming())
             elif p.state is State.READY and stop_sent:
                 break
-        await client.disconnect()
+        await link.close()
         if rate_test:
             ok = failure is None and rate is not None and rate.complete
         else:

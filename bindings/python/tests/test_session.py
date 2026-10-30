@@ -1,0 +1,174 @@
+"""Session, the synchronous host, over TraceLink: a link answering from the conformance traces of the
+recorded Shimmer3R (GSR+, LogAndStream v1.01.016, 51.2 Hz). Each step returns what the trace's device
+answered, and a step that cannot finish raises SessionError. Where the timing does not matter, the
+device answers ten times as fast as recorded."""
+
+from __future__ import annotations
+
+import time
+
+import pytest
+from trace_link import START_STREAMING, STOP_STREAMING, TraceLink
+
+from shimmer_logandstream import (
+    Battery,
+    ConfigurationResult,
+    DeviceStatus,
+    EventType,
+    Format,
+    Session,
+    SessionError,
+    State,
+)
+
+SHIMMER3R = "Shimmer3R GSR+ (SR48-8-1), LogAndStream v1.01.016, 51.2 Hz, packet size 23"
+FAST = 0.1
+
+
+def test_a_session_opens_the_link_and_returns_once_the_device_is_ready() -> None:
+    link = TraceLink("shimmer3r_session", pace=FAST)
+    with Session(link) as s:
+        assert s.state is State.READY
+        assert s.identity == SHIMMER3R
+        assert s.sampling_rate == 51.2
+        assert s.device_identity.hardware_version == 10
+        assert len(s.configuration) > 0
+        assert s.battery is not None and s.battery.percent == 100.0
+        assert s.status is not None and s.status.docked
+        assert s.channels[s.channel_index("Timestamp", Format.RAW)].units == "Ticks"
+    assert link.closed
+
+
+def test_streaming_for_a_second_returns_its_samples_and_stops() -> None:
+    link = TraceLink("shimmer3r_session")
+    heard = []
+    with Session(link, on_sample=heard.append) as s:
+        samples = s.stream(1.0)
+        assert s.state is State.READY
+        assert 35 <= len(samples) <= 70, len(samples)  # 51.2 Hz, as the recording paces them
+        assert all(len(v) == len(s.channels) for v in samples)
+        assert heard == samples
+    assert [w[0] for w in link.writes].count(START_STREAMING) == 1
+    assert [w[0] for w in link.writes].count(STOP_STREAMING) == 1
+
+
+def test_closing_a_session_mid_stream_stops_the_stream_first() -> None:
+    link = TraceLink("shimmer3r_session", pace=FAST)
+    s = Session(link)
+    s.start_streaming()
+    time.sleep(0.2)
+    s.close()
+    assert link.writes[-1] == bytes([STOP_STREAMING])
+    assert link.closed
+    with pytest.raises(SessionError, match="closed"):
+        s.read_battery()
+    s.close()  # again: nothing
+
+
+def test_a_sampling_rate_returns_the_written_configurations_result() -> None:
+    with Session(TraceLink("config_sampling_rate_written", pace=FAST)) as s:
+        result = s.set_sampling_rate(256)
+        assert result == ConfigurationResult(
+            True, 256.0, "sampling rate 256 Hz: 1 configuration chunk(s) written and read back"
+        )
+        assert s.sampling_rate == 256.0
+        assert s.state is State.READY
+        assert "256 Hz" in s.identity
+
+
+def test_logging_started_returns_its_result() -> None:
+    with Session(TraceLink("logging_started", pace=FAST)) as s:
+        result = s.start_logging()
+        assert result.complete
+        assert result.message.startswith("SD logging start: acknowledged")
+        status = s.read_status()
+        assert isinstance(status, DeviceStatus)
+        assert status.sd_logging and not status.docked
+
+
+def test_the_battery_and_the_clock_are_read_and_the_clock_set() -> None:
+    with Session(TraceLink("battery_read_on_demand_while_ready", "clock_read_and_set", pace=FAST)) as s:
+        battery = s.read_battery()
+        assert isinstance(battery, Battery)
+        assert round(battery.volts, 2) == 3.93
+        assert s.battery == battery
+        assert s.read_real_time_clock() == 1_790_942_400_000
+        s.set_real_time_clock()
+        assert s.state is State.READY
+
+
+def test_the_data_rate_test_returns_its_figures_and_message() -> None:
+    with Session(TraceLink("data_rate_test")) as s:
+        result = s.data_rate_test(1000)
+        assert result.complete
+        assert result.packets == 60
+        assert result.message
+        assert s.state is State.READY
+
+
+def test_a_configuration_from_the_editor_is_written_and_read_back() -> None:
+    with Session(TraceLink("config_bytes_unchanged", pace=FAST)) as s:
+        config = s.edit_configuration()
+        try:
+            assert config.bytes == s.configuration
+            result = s.write_configuration(config.bytes)
+        finally:
+            config.close()
+        assert result.complete
+        assert "nothing written" in result.message
+
+
+def test_a_link_that_does_not_open_raises() -> None:
+    with pytest.raises(SessionError, match="the link did not open: ConnectionError: out of range"):
+        Session(TraceLink(fail_open="out of range"))
+
+
+def test_a_handshake_the_device_does_not_answer_raises_and_closes_the_link() -> None:
+    link = TraceLink()
+    with pytest.raises(SessionError):
+        Session(link)
+    assert link.closed
+
+
+def test_a_link_lost_mid_stream_fails_the_step_waiting_and_every_call_after() -> None:
+    link = TraceLink("shimmer3r_session", pace=FAST)
+    with Session(link) as s:
+        s.start_streaming()
+        link.drop("out of range")
+        with pytest.raises(SessionError, match="out of range"):
+            s.stop_streaming()
+        with pytest.raises(SessionError, match="out of range"):
+            s.read_battery()
+
+
+def test_a_call_in_the_wrong_state_raises_why() -> None:
+    with Session(TraceLink("shimmer3r_session", pace=FAST)) as s:
+        s.start_streaming()
+        with pytest.raises(SessionError, match="start_logging"):
+            s.start_logging()
+
+
+def test_a_callback_that_raises_ends_the_session() -> None:
+    def fail(_values) -> None:
+        raise RuntimeError("plot gone")
+
+    with Session(TraceLink("shimmer3r_session", pace=FAST), on_sample=fail) as s:
+        with pytest.raises(SessionError, match="RuntimeError: plot gone"):
+            s.stream(0.5)
+
+
+def test_a_callback_cannot_call_the_session() -> None:
+    errors = []
+    session = []
+
+    def on_event(e) -> None:
+        if e.type is EventType.SAMPLE and not errors:
+            try:
+                session[0].read_battery()
+            except SessionError as ex:
+                errors.append(str(ex))
+
+    with Session(TraceLink("shimmer3r_session", pace=FAST), on_event=on_event) as s:
+        session.append(s)
+        s.stream(0.3)
+    assert errors == ["a Session's calls cannot be made from its own callbacks"]

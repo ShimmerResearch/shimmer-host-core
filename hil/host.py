@@ -2,8 +2,8 @@
 
 The same loop every host of the library runs (the LogAndStream Capture app's, for one): pass every
 received chunk to the protocol, send what it writes, tick it at its deadline. The links are the
-capture app's (bindings/python/examples/capture/links.py), BLE through bleak and Bluetooth Classic
-through the serial port the operating system makes for a paired unit.
+capture app's (bindings/python/examples/capture/links.py): BLE through the package's BleLink, and
+Bluetooth Classic through the serial port the operating system makes for a paired unit.
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ class Host:
     # --- The link -----------------------------------------------------------------------------
 
     def target(self) -> Target:
-        # The capture app picks the GATT profile from the name, so name it as the unit advertises.
+        # Named as the unit advertises, for the log; the link finds the serial service by its UUID.
         prefix = "Shimmer3R" if self.unit.platform == "shimmer3r" else "Shimmer3"
         name = f"{prefix}-{self.unit.mac[-4:]}"
         if self.transport == "ble":
