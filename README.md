@@ -2,7 +2,8 @@
 
 One implementation of the Shimmer LogAndStream protocol and the device model behind it, for every
 platform and language, instead of a hand port per API. It covers Shimmer3 (LogAndStream v1.01.003
-onwards) and Shimmer3R. The core has no I/O, no threads, no clock and no dependencies, so the same
+onwards) and Shimmer3R, and is starting on Verisense, whose BLE protocol is its own (`src/verisense/`,
+DEV-1381). The core has no I/O, no threads, no clock and no dependencies, so the same
 code builds for Windows, macOS, Linux, Android, iOS and WebAssembly. Each platform supplies only its
 transport (its BLE or serial stack) and its clocks; each language binds one C interface.
 
@@ -39,6 +40,7 @@ is the reference: the core's tests require its results to the last bit (DEV-1134
 | `src/model.rs`, `src/calibration.rs`, `src/sensors.rs` | The device: identity and firmware rules, configuration, packet layout, calibration, decoding |
 | `src/sd_data_file.rs` | The files the firmware logs to its SD card, read as Consensys imports them |
 | `src/framing.rs`, `src/crc.rs` | The streams: data packets and the data-rate test's packets, checksums, resynchronising after corruption |
+| `src/verisense/` | Verisense: its BLE messages and their checksum, the payloads a host reads (status, production configuration, time, pending events, the debug reads), and the operational configuration as named settings |
 | `src/ffi.rs`, `include/shimmer_logandstream.h` | The C ABI |
 | `tests/` | Against the Java driver's output (`tests/data/`), and writing the traces |
 | `conformance/` | The traces, their format, and the WebAssembly interpreter |
@@ -274,6 +276,26 @@ answers both: the first reply is taken, and the second, arriving where the next 
 awaited, is dropped (the traces `the_first_command_*`, `a_late_reply_to_the_first_command_*` and
 `a_late_ack_to_checksums_off_*`).
 
+### Verisense
+
+Read and written in Rust, not yet through the C ABI (DEV-1381): the BLE messages (built, and joined
+from notifications, resynchronising past bytes that cannot start one), the CRC, the status, the
+production configuration, the time, pending events, the RWC schedule, the record buffers, the event
+log and the flash lookup table; and the operational configuration as named settings, for each board
+(SR61, SR62, SR63, SR64 and SR68, the second generation included) and firmware version, with the
+firmware's rule that Bluetooth and USB are never both off and its guard that firmware before
+v2.01.003 keeps Bluetooth on.
+
+The Java driver's `com.shimmerresearch.verisense` is the reference wherever it is right, and the
+tests check it against the driver's output. Where it is wrong or has no such behaviour, the
+reference is the Verisense firmware: the driver cannot read a status from firmware v1.02.102 on,
+writes the GSR range into the ADC oversampling's bits, reads the recording times from three bytes
+of four, and has no second-generation configuration. There the tests assert the firmware's result
+beside the driver's.
+
+Not yet: the session (connecting, requests and their replies, streaming, transferring logged
+data), decoding the data payloads into samples, and the C ABI and the bindings.
+
 ## Build and test
 
 The toolchain is pinned in `rust-toolchain.toml`; rustup installs it on first use. On Windows,
@@ -306,6 +328,6 @@ When the core's behaviour changes on purpose, regenerate the traces with
    ShimmerBluetooth driver, as the desktop capture example does.
 2. More bindings on the same ABI: C# (P/Invoke), Swift; and publishing the packages (the jar, the
    wheels, the AAR, the npm package).
-3. Configuration writes beyond the sampling rate (DEV-1256): sensors on and off, with the Java
-   driver's conflict and default rules and the expansion board's power, then the ranges.
+3. Verisense (DEV-1381): the messages and the operational configuration through the C ABI and the
+   bindings; then decoding the data payloads, and the session.
 4. SD data files: a session's several files (`000`, `001`, ...), read as one.
