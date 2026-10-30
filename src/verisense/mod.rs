@@ -1,7 +1,12 @@
 //! Verisense: the protocol a Verisense speaks over BLE, and the device behind it. It is not
 //! LogAndStream, so it is a module of its own beside `protocol` and `model`, and shares nothing
-//! with them but the crate's rules: no I/O, no threads, no clock, and the Java driver
-//! (`com.shimmerresearch.verisense`) as the reference.
+//! with them but the crate's rules: no I/O, no threads, no clock.
+//!
+//! The Java driver (`com.shimmerresearch.verisense`) is the reference wherever it is right, and the
+//! tests check it against the driver's own output. Where the driver is wrong or has no such
+//! behaviour (it cannot read a status from firmware v1.02.102 on, for one), the reference is the
+//! Verisense firmware itself (verisense-firmware, its source and its docs/), and the tests assert
+//! the departure beside the driver's value.
 //!
 //! `message` is the BLE message format and its checksum; `payloads` reads the payloads a host
 //! asks for (status, production configuration, time, pending events and the debug reads);
