@@ -1,0 +1,505 @@
+"""One device on one link, for a host that runs one link at a time from ordinary (not asyncio) code:
+the handshake, streaming, configuration writes, SD logging, the data-rate test, the battery, the
+status and the device's clock, each a call that returns once it is done.
+
+    from shimmer_logandstream import Session
+
+    with Session.ble("E8:CB:ED:5A:2F:31") as s:     # connects; returns once READY
+        print(s.identity)                           # e.g. "Shimmer3R GSR+ (SR48-8-1), ..., 51.2 Hz, ..."
+        s.set_sampling_rate(102.4)
+        samples = s.stream(5)                       # 5 s of samples, one value per channel
+        result = s.start_logging()
+
+It drives the protocol as every host does: each chunk from the link to ``receive``, each write to the
+link in order, ``tick`` at each deadline. That runs on an asyncio loop on a thread of its own, so the
+caller needs no asyncio. Any link with ``BleLink``'s three coroutines serves: ``open(on_bytes,
+on_lost)``, ``write(data)`` and ``close()``.
+
+A step that cannot finish raises ``SessionError``: the link dropped, the protocol failed (an
+unanswered command, a call in the wrong state), or the step took too long. Once the link has dropped
+or the protocol has failed, every call raises; ``close()`` the session.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import concurrent.futures
+import threading
+import time
+from dataclasses import asdict, dataclass
+from typing import Any, Callable, Optional, Sequence
+
+from .configuration import Configuration
+from .protocol import (
+    Battery,
+    Channel,
+    DataRate,
+    DeviceIdentity,
+    DeviceStatus,
+    Event,
+    EventType,
+    Format,
+    LogAndStreamProtocol,
+    Output,
+    State,
+    monotonic_ms,
+)
+
+HANDSHAKE_S = 30.0
+"""How long the handshake may take once the link is open."""
+STEP_S = 10.0
+"""How long most steps may take."""
+CONFIGURATION_S = 20.0
+"""How long a configuration write may take: written, read back and taken in."""
+OPEN_S = 60.0
+"""How long the link may take to open, its own retries included (``BleLink``: 45 s)."""
+CLOSE_S = 10.0
+
+
+class SessionError(Exception):
+    """A step did not finish: the link, the device or the protocol did not do what it needed."""
+
+
+@dataclass(frozen=True)
+class ConfigurationResult:
+    """What a configuration write did."""
+
+    complete: bool
+    """Every change was written."""
+    sampling_rate: float
+    """The sampling rate afterwards, in Hz."""
+    message: str
+
+
+@dataclass(frozen=True)
+class LoggingResult:
+    """How a logging start or stop ended."""
+
+    complete: bool
+    """The device acknowledged the command. A start acknowledged does not say the device logs: its
+    status does (``read_status``)."""
+    message: str
+
+
+@dataclass(frozen=True)
+class DataRateResult(DataRate):
+    """How a data-rate test ended: its figures, and the figures or why it ended early."""
+
+    message: str = ""
+
+
+class Session:
+    """One device on one link, through the protocol. Not for use from its own callbacks."""
+
+    def __init__(
+        self,
+        link: Any,
+        *,
+        on_sample: Optional[Callable[[Sequence[float]], None]] = None,
+        on_event: Optional[Callable[[Event], None]] = None,
+        handshake_s: float = HANDSHAKE_S,
+        open_s: float = OPEN_S,
+    ) -> None:
+        """Opens ``link`` and runs the handshake; returns once the device is READY, or raises
+        SessionError. ``on_sample`` hears each sample's values, in the order of ``channels``;
+        ``on_event`` every event, before the session acts on it. Both are called on the session's
+        thread, in order: keep them short. One that raises ends the session."""
+        self.link = link
+        self.identity: Optional[str] = None
+        """The handshake's summary: the device, its firmware, sampling rate and packet size."""
+        self.battery: Optional[Battery] = None
+        """The latest battery reading: the handshake's, a read, or the protocol's minute poll."""
+        self.status: Optional[DeviceStatus] = None
+        """The latest status, read or pushed."""
+        self._on_sample = on_sample
+        self._on_event = on_event
+        self._p = LogAndStreamProtocol()
+        self._waiters: list = []
+        self._ended: Optional[str] = None
+        self._closed = False
+        self._timer: Optional[asyncio.TimerHandle] = None
+        self._collect: Optional[list] = None
+        self._writes: Optional[asyncio.Queue] = None
+        self._writer: Optional[asyncio.Task] = None
+        self._loop = asyncio.new_event_loop()
+        self._thread = threading.Thread(target=self._loop.run_forever, daemon=True, name="shimmer session")
+        self._thread.start()
+        try:
+            self._run(self._open(open_s, handshake_s), open_s + handshake_s)
+        except BaseException:
+            self.close()
+            raise
+
+    @classmethod
+    def ble(cls, device: Any, *, log: Optional[Callable[[str], None]] = None, **kwargs: Any) -> "Session":
+        """A session over BLE (``BleLink``): ``device`` is the address (on macOS, a CoreBluetooth
+        UUID), or a BLEDevice from a bleak scan. Needs bleak."""
+        from .ble import BleLink
+
+        return cls(BleLink(device, log), **kwargs)
+
+    # --- Steps --------------------------------------------------------------------------------
+
+    def start_streaming(self) -> None:
+        """Returns once the device is streaming."""
+        self._do(self._p.start_streaming, self._when_state(State.STREAMING), STEP_S, "the stream to start")
+
+    def stop_streaming(self) -> None:
+        """Returns once the device is READY again."""
+        self._do(self._p.stop_streaming, self._when_state(State.READY), STEP_S, "the stream to stop")
+
+    def stream(self, seconds: float) -> list:
+        """Streams for ``seconds`` and stops: every sample's values, one per channel in the order
+        of ``channels``."""
+        samples: list = []
+        self._query(lambda: setattr(self, "_collect", samples))
+        try:
+            self.start_streaming()
+            time.sleep(seconds)
+            self.stop_streaming()
+        finally:
+            if not self._closed:
+                self._query(lambda: setattr(self, "_collect", None))
+        return samples
+
+    def set_sampling_rate(self, rate_hz: float) -> ConfigurationResult:
+        """``LogAndStreamProtocol.set_sampling_rate``, until its result."""
+        return self._configuration_write(lambda: self._p.set_sampling_rate(rate_hz))
+
+    def write_configuration(self, data: bytes) -> ConfigurationResult:
+        """``LogAndStreamProtocol.write_configuration``, until its result."""
+        return self._configuration_write(lambda: self._p.write_configuration(data))
+
+    def write_exg_registers(self, registers: bytes) -> ConfigurationResult:
+        """``LogAndStreamProtocol.write_exg_registers``, until its result."""
+        return self._configuration_write(lambda: self._p.write_exg_registers(registers))
+
+    def write_calibration(
+        self,
+        sensor_id: int,
+        range: int,
+        offset: Sequence[float],
+        sensitivity: Sequence[float],
+        alignment: Sequence[float],
+    ) -> ConfigurationResult:
+        """``LogAndStreamProtocol.write_calibration``, until its result."""
+        return self._configuration_write(
+            lambda: self._p.write_calibration(sensor_id, range, offset, sensitivity, alignment)
+        )
+
+    def read_real_time_clock(self) -> int:
+        """The device's clock, in milliseconds since the Unix epoch."""
+        return self._do(
+            self._p.read_real_time_clock,
+            self._when_event(EventType.REAL_TIME_CLOCK, lambda e: e.real_time_clock_ms),
+            STEP_S,
+            "the device's clock",
+        )
+
+    def set_real_time_clock(self) -> None:
+        """Sets the device's clock to now; returns once the command is sent. Its ACK is the
+        protocol's: one that never comes fails the protocol, and the session's next call raises."""
+        self._run(self._send(self._p.set_real_time_clock), STEP_S)
+
+    def start_logging(self) -> LoggingResult:
+        """``LogAndStreamProtocol.start_logging``, until its result. The device then logs on its
+        own, and the session stays READY."""
+        return self._logging_call(self._p.start_logging)
+
+    def stop_logging(self) -> LoggingResult:
+        """``LogAndStreamProtocol.stop_logging``, until its result."""
+        return self._logging_call(self._p.stop_logging)
+
+    def data_rate_test(self, duration_ms: int) -> DataRateResult:
+        """The firmware's data-rate test for ``duration_ms``, until its result."""
+        return self._do(
+            lambda: self._p.start_data_rate_test(duration_ms),
+            self._when_event(
+                EventType.DATA_RATE_RESULT, lambda e: DataRateResult(**asdict(e.data_rate), message=e.message)
+            ),
+            duration_ms / 1000 + STEP_S,
+            "the data-rate test",
+        )
+
+    def read_battery(self) -> Battery:
+        """Reads the battery now, also while streaming."""
+        return self._do(
+            self._p.read_battery, self._when_event(EventType.BATTERY, lambda e: e.battery), STEP_S, "the battery"
+        )
+
+    def read_status(self) -> DeviceStatus:
+        """Reads the device's status now, also while streaming."""
+        return self._do(
+            self._p.read_status, self._when_event(EventType.STATUS, lambda e: e.status), STEP_S, "the status"
+        )
+
+    # --- Queries ------------------------------------------------------------------------------
+
+    @property
+    def state(self) -> State:
+        return self._query(lambda: self._p.state)
+
+    @property
+    def sampling_rate(self) -> float:
+        return self._query(lambda: self._p.sampling_rate)
+
+    @property
+    def channels(self) -> tuple[Channel, ...]:
+        """The columns of every sample (``LogAndStreamProtocol.channels``)."""
+        return self._query(lambda: self._p.channels)
+
+    def channel_index(self, name: str, format: Format = Format.CALIBRATED) -> int:
+        """Where a channel is in each sample's values; raises KeyError if there is none."""
+        return self._query(lambda: self._p.channel_index(name, format))
+
+    @property
+    def configuration(self) -> bytes:
+        """The configuration bytes the device holds (``LogAndStreamProtocol.configuration``)."""
+        return self._query(lambda: self._p.configuration)
+
+    @property
+    def device_identity(self) -> Optional[DeviceIdentity]:
+        return self._query(lambda: self._p.device_identity)
+
+    def edit_configuration(self) -> Optional[Configuration]:
+        """The configuration the device holds, to edit (``LogAndStreamProtocol.edit_configuration``);
+        write its bytes with ``write_configuration``, and close it when done."""
+        return self._query(self._p.edit_configuration)
+
+    # --- The end ------------------------------------------------------------------------------
+
+    def close(self) -> None:
+        """Stops a stream, closes the link and frees the protocol. Calls after it raise
+        SessionError; closing again does nothing."""
+        if self._closed:
+            return
+        try:
+            if self._loop.is_running():
+                shut = asyncio.run_coroutine_threadsafe(self._shut(), self._loop)
+                try:
+                    shut.result(STEP_S + CLOSE_S)
+                except Exception:
+                    shut.cancel()
+        finally:
+            self._closed = True
+            if self._loop.is_running():
+                self._loop.call_soon_threadsafe(self._loop.stop)
+            self._thread.join(5)
+            if not self._thread.is_alive() and not self._loop.is_closed():
+                self._loop.close()
+            self._p.close()
+
+    def __enter__(self) -> "Session":
+        return self
+
+    def __exit__(self, *exc: Any) -> None:
+        self.close()
+
+    # --- Internals: the caller's side ---------------------------------------------------------
+
+    def _run(self, coro: Any, seconds: float) -> Any:
+        """Runs a coroutine on the session's loop and waits for it."""
+        if self._closed:
+            coro.close()
+            raise SessionError("the session is closed")
+        if threading.current_thread() is self._thread:
+            coro.close()
+            raise SessionError("a Session's calls cannot be made from its own callbacks")
+        future = asyncio.run_coroutine_threadsafe(coro, self._loop)
+        try:
+            # The coroutine keeps its own time; this only guards against a loop that stopped.
+            return future.result(seconds + CLOSE_S)
+        except concurrent.futures.TimeoutError:
+            future.cancel()
+            raise SessionError(f"the session's loop gave no answer in {seconds + CLOSE_S:g} s") from None
+
+    def _do(self, call: Callable[[], Output], settle: Callable, seconds: float, what: str) -> Any:
+        return self._run(self._step(call, settle, seconds, what), seconds)
+
+    def _query(self, f: Callable[[], Any]) -> Any:
+        """``f()`` on the session's loop, where the protocol lives: it is not thread-safe."""
+
+        async def query() -> Any:
+            return f()
+
+        return self._run(query(), STEP_S)
+
+    def _configuration_write(self, call: Callable[[], Output]) -> ConfigurationResult:
+        return self._do(
+            call,
+            self._when_event(
+                EventType.CONFIGURATION_RESULT,
+                lambda e: ConfigurationResult(e.values[0] != 0, e.values[1], e.message),
+            ),
+            CONFIGURATION_S,
+            "the configuration write",
+        )
+
+    def _logging_call(self, call: Callable[[], Output]) -> LoggingResult:
+        return self._do(
+            call,
+            self._when_event(EventType.LOGGING_RESULT, lambda e: LoggingResult(e.values[0] != 0, e.message)),
+            STEP_S,
+            "SD logging",
+        )
+
+    # --- Internals: on the session's loop -----------------------------------------------------
+
+    async def _open(self, open_s: float, handshake_s: float) -> None:
+        self._writes = asyncio.Queue()
+        self._writer = asyncio.get_running_loop().create_task(self._write_in_order())
+        try:
+            await asyncio.wait_for(self.link.open(self._on_bytes, self._on_lost), open_s)
+        except Exception as e:
+            raise SessionError(f"the link did not open: {type(e).__name__}: {e}") from e
+        await self._step(self._p.connect, self._when_state(State.READY), handshake_s, "the handshake")
+
+    def _on_bytes(self, data: bytes) -> None:
+        # Handed to the loop even from it, so that a link that calls from another thread is safe.
+        self._loop.call_soon_threadsafe(self._receive, bytes(data))
+
+    def _on_lost(self, reason: str) -> None:
+        self._loop.call_soon_threadsafe(self._link_lost, reason)
+
+    def _receive(self, data: bytes) -> None:
+        if not self._closed:
+            self._apply(self._p.receive(data))
+
+    def _link_lost(self, reason: str) -> None:
+        if not self._closed:
+            self._apply(self._p.link_lost(reason))
+
+    async def _step(self, call: Callable[[], Output], settle: Callable, seconds: float, what: str) -> Any:
+        """Makes one call and waits for what settles it, armed before the call so that no reply
+        can be missed."""
+        if self._ended is not None:
+            raise SessionError(self._ended)
+        waiter = (settle, asyncio.get_running_loop().create_future())
+        self._waiters.append(waiter)
+        try:
+            self._apply(call())
+            return await asyncio.wait_for(waiter[1], seconds)
+        except asyncio.TimeoutError:
+            raise SessionError(
+                f"{what} did not finish within {seconds:g} s (the protocol is {self._p.state.name})"
+            ) from None
+        finally:
+            self._waiters.remove(waiter)
+
+    async def _send(self, call: Callable[[], Output]) -> None:
+        """Makes one call and waits until its writes have gone."""
+        if self._ended is not None:
+            raise SessionError(self._ended)
+        self._apply(call())
+        await self._writes.join()
+        if self._ended is not None:
+            raise SessionError(self._ended)
+
+    def _when_state(self, state: State) -> Callable:
+        def settle(event: Optional[Event]) -> tuple:
+            return event is None and self._p.state is state, None
+
+        return settle
+
+    def _when_event(self, kind: EventType, take: Callable[[Event], Any]) -> Callable:
+        def settle(event: Optional[Event]) -> tuple:
+            if event is not None and event.type is kind:
+                return True, take(event)
+            return False, None
+
+        return settle
+
+    def _apply(self, out: Output) -> None:
+        """One call's output: its writes queued, its events handled, the next tick scheduled."""
+        for w in out.writes:
+            self._writes.put_nowait(w)
+        for e in out.events:
+            self._event(e)
+        self._settle(None)
+        if self._p.state is State.FAILED:
+            self._end("the protocol failed")
+        self._schedule()
+
+    def _event(self, e: Event) -> None:
+        try:
+            if self._on_event is not None:
+                self._on_event(e)
+            if e.type is EventType.SAMPLE:
+                if self._collect is not None:
+                    self._collect.append(e.values)
+                if self._on_sample is not None:
+                    self._on_sample(e.values)
+        except Exception as ex:
+            self._end(f"a callback raised {type(ex).__name__}: {ex}")
+            return
+        if e.type is EventType.INITIALISED:
+            self.identity = e.message
+        elif e.type is EventType.BATTERY:
+            self.battery = e.battery
+        elif e.type is EventType.STATUS:
+            self.status = e.status
+        elif e.type in (EventType.ERROR, EventType.LINK_LOST):
+            self._end(e.message or e.type.name)
+            return
+        self._settle(e)
+
+    def _settle(self, event: Optional[Event]) -> None:
+        for settle, future in self._waiters:
+            if not future.done():
+                done, value = settle(event)
+                if done:
+                    future.set_result(value)
+
+    def _end(self, reason: str) -> None:
+        """The session cannot go on: every wait fails with why, and so does every later call."""
+        if self._ended is None:
+            self._ended = reason
+        for _, future in self._waiters:
+            if not future.done():
+                future.set_exception(SessionError(reason))
+
+    def _schedule(self) -> None:
+        if self._timer is not None:
+            self._timer.cancel()
+            self._timer = None
+        if self._closed:
+            return
+        deadline = self._p.next_deadline
+        if deadline is not None:
+            self._timer = self._loop.call_later(max(0.0, (deadline - monotonic_ms()) / 1000), self._tick)
+
+    def _tick(self) -> None:
+        self._timer = None
+        if not self._closed:
+            self._apply(self._p.tick())
+
+    async def _write_in_order(self) -> None:
+        while True:
+            data = await self._writes.get()
+            try:
+                await self.link.write(data)
+            except Exception as e:
+                self._end(f"a write failed: {type(e).__name__}: {e}")
+            finally:
+                self._writes.task_done()
+
+    async def _shut(self) -> None:
+        """Stops a stream, as a host leaving should, then closes the link."""
+        if self._ended is None and self._p.state is State.STREAMING:
+            try:
+                stopped = self._when_state(State.READY)
+                await self._step(self._p.stop_streaming, stopped, STEP_S, "the stream to stop")
+            except SessionError:
+                pass
+        self._closed = True
+        if self._timer is not None:
+            self._timer.cancel()
+        self._end("the session was closed")
+        try:
+            await asyncio.wait_for(self.link.close(), CLOSE_S)
+        except Exception:
+            pass
+        tasks = [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]
+        for t in tasks:
+            t.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)

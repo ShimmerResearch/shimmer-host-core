@@ -10,7 +10,15 @@ platform uses.
         out = p.tick()                    # when p.next_deadline is due
         # out.writes: send each to the device, in order; out.events: states, samples, errors
 
-The transport (BLE, serial) is the host's; see examples/stream_ble.py for one over bleak.
+The transport is the host's. Over BLE, ``BleLink`` is one, through bleak
+(``pip install shimmer-logandstream[ble]``), and ``Session`` runs the whole host on a link for code
+that is not asyncio: the handshake, streaming, configuration writes, SD logging, each a call that
+returns once done.
+
+    from shimmer_logandstream import Session
+
+    with Session.ble("E8:CB:ED:5A:2F:31") as s:
+        samples = s.stream(5)
 
 The files the same firmware logs to its SD card are read by ``SdDataFile``, as Consensys imports
 them; a file it does not read (one logged with SD sync, for one) raises ``SdDataFileError``.
@@ -20,6 +28,7 @@ connected device's from ``LogAndStreamProtocol.edit_configuration()``, then writ
 ``write_configuration``.
 """
 
+from .ble import SHIMMER3_GATT, SHIMMER3R_GATT, BleLink, GattProfile
 from .configuration import Configuration, Setting, SettingOption
 from .protocol import (
     Battery,
@@ -38,21 +47,31 @@ from .protocol import (
     wall_ms,
 )
 from .sd_data_file import SdDataFile, SdDataFileError
+from .session import ConfigurationResult, DataRateResult, LoggingResult, Session, SessionError
 
 __all__ = [
+    "SHIMMER3R_GATT",
+    "SHIMMER3_GATT",
     "Battery",
+    "BleLink",
     "Channel",
     "Configuration",
+    "ConfigurationResult",
     "DataRate",
+    "DataRateResult",
     "DeviceIdentity",
     "DeviceStatus",
     "Event",
     "EventType",
     "Format",
+    "GattProfile",
     "LogAndStreamProtocol",
+    "LoggingResult",
     "Output",
     "SdDataFile",
     "SdDataFileError",
+    "Session",
+    "SessionError",
     "Setting",
     "SettingOption",
     "State",

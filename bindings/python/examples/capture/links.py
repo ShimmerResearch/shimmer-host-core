@@ -1,6 +1,6 @@
-"""How bytes reach a Shimmer: BLE through bleak, or Bluetooth Classic through the serial port the
-operating system gives a paired device. Both carry the same LogAndStream bytes, so the protocol
-never knows which it is on.
+"""How bytes reach a Shimmer: BLE through bleak (the package's BleLink), or Bluetooth Classic through
+the serial port the operating system gives a paired device. Both carry the same LogAndStream bytes,
+so the protocol never knows which it is on.
 
 Everything here runs on the app's I/O event loop, except a serial port's reader thread.
 """
@@ -14,6 +14,8 @@ import sys
 import threading
 from dataclasses import dataclass
 from typing import Callable
+
+from shimmer_logandstream import ble as shimmer_ble
 
 BLE = "BLE"
 CLASSIC = "Classic"
@@ -39,26 +41,13 @@ class Target:
 
 # --- BLE ---------------------------------------------------------------------------------------
 
-
-@dataclass(frozen=True)
-class GattProfile:
-    """The device's serial service over BLE."""
-
-    write: str
-    notify: str
-
-
-# Shimmer3R: CA102 offers notify and write without response, and carries both directions.
-SHIMMER3R = GattProfile("65333333-a115-11e2-9e9a-0800200ca102", "65333333-a115-11e2-9e9a-0800200ca102")
-# Shimmer3 (RN4678): bleak subscribes with notifications, which keep up at the default interval.
-SHIMMER3 = GattProfile("49535343-8841-43f4-a8d4-ecbe34729bb3", "49535343-1e4d-4bd9-ba61-23c647249616")
-
 # The scan's devices, by address: bleak connects faster, and on Windows and macOS only, to a device
 # it has seen advertising.
 _scanned = {}
 
-# Windows: whether BLE links ask for a short connection interval (see BleLink._watch_windows_link).
-# Windows' own choice can hold samples back by hundreds of milliseconds.
+# Windows: whether BLE links ask for a short connection interval (see the package's
+# BleLink._watch_windows_link). Windows' own choice can hold samples back by hundreds of
+# milliseconds.
 short_ble_interval = True
 
 
@@ -106,102 +95,14 @@ async def _windows_held_devices() -> list[Target]:
     return held
 
 
-class BleLink:
-    """A Shimmer over BLE: the serial service's characteristic, subscribed to notifications."""
+class BleLink(shimmer_ble.BleLink):
+    """A Shimmer over BLE: the package's link (shimmer_logandstream.ble), to a target from the
+    scan, which finds the device's serial service by its UUID."""
 
     transport = BLE
 
     def __init__(self, target: Target, log: Callable[[str], None]):
-        self._target = target
-        self._log = log
-        self._profile = SHIMMER3R if target.name.startswith("Shimmer3R") else SHIMMER3
-        self._client = None
-        self._closing = False
-        self._windows_link = []  # Windows: the device, and any held request, to close at the end
-        self.mtu = None  # as negotiated when the link opened
-        self.interval_ms = None  # Windows 11: the connection interval in use
-
-    @property
-    def description(self) -> str:
-        if self.mtu is None:
-            return "BLE"
-        interval = f", {self.interval_ms:g} ms" if self.interval_ms else ""
-        return f"BLE, MTU {self.mtu}{interval}"
-
-    async def open(self, on_bytes: Callable[[bytes], None], on_lost: Callable[[str], None]) -> None:
-        """Connects and subscribes. While Windows still holds the link for a process that ended,
-        it withholds the service; this waits, leaving the device alone between tries."""
-        from bleak import BleakClient
-
-        device = _scanned.get(self._target.address, self._target.address)
-        loop = asyncio.get_running_loop()
-        give_up = loop.time() + 45
-        while True:
-            client = BleakClient(device, lambda _: self._lost(on_lost), timeout=20)
-            try:
-                await client.connect()
-                if client.services.get_characteristic(self._profile.notify) is not None:
-                    await client.start_notify(self._profile.notify, lambda _, data: on_bytes(bytes(data)))
-                    self._client = client
-                    self.mtu = client.mtu_size
-                    if sys.platform == "win32":
-                        await self._watch_windows_link()
-                    return
-                why = "the service is withheld"
-            except Exception as e:
-                why = f"{type(e).__name__}: {e}"
-            try:
-                await client.disconnect()
-            except Exception:
-                pass
-            if loop.time() >= give_up:
-                raise ConnectionError(why)
-            self._log(f"{why}; trying again in 5 s")
-            await asyncio.sleep(5)
-
-    async def _watch_windows_link(self) -> None:
-        """Windows 11: with ``short_ble_interval``, asks for Windows' throughput-optimized
-        connection parameters (a 15 ms interval) and holds the request while connected, as
-        shimmerble does for the Shimmer3. Measured on a Shimmer3R at 51.2 Hz: samples at most
-        29 ms late, against up to 270 ms on the interval Windows chose. Either way, reads the
-        interval in use. Best effort: Windows 10 has neither call, and the link works without."""
-        try:
-            from winrt.windows.devices.bluetooth import (
-                BluetoothLEDevice,
-                BluetoothLEPreferredConnectionParameters,
-            )
-
-            address = int(self._target.address.replace(":", ""), 16)
-            device = await BluetoothLEDevice.from_bluetooth_address_async(address)
-            self._windows_link.append(device)
-            if short_ble_interval:
-                request = device.request_preferred_connection_parameters(
-                    BluetoothLEPreferredConnectionParameters.throughput_optimized)
-                self._windows_link.append(request)
-                self._log(f"asked Windows for a short connection interval: {request.status.name}")
-            await asyncio.sleep(1)  # the change takes a moment
-            self.interval_ms = device.get_connection_parameters().connection_interval * 1.25
-            self._log(f"connection interval {self.interval_ms:g} ms")
-        except Exception as e:
-            self._log(f"cannot set or read the connection interval: {e}")
-
-    def _lost(self, on_lost: Callable[[str], None]) -> None:
-        if not self._closing:
-            on_lost("the BLE link was lost")
-
-    async def write(self, data: bytes) -> None:
-        await self._client.write_gatt_char(self._profile.write, data, response=False)
-
-    async def close(self) -> None:
-        self._closing = True
-        for held in reversed(self._windows_link):
-            held.close()
-        self._windows_link = []
-        if self._client is not None:
-            try:
-                await self._client.disconnect()
-            except Exception:
-                pass
+        super().__init__(_scanned.get(target.address, target.address), log, short_interval=short_ble_interval)
 
 
 # --- Bluetooth Classic -------------------------------------------------------------------------
