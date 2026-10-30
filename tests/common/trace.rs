@@ -221,6 +221,19 @@ impl Traced {
         Traced::new("")
     }
 
+    /// Every write so far.
+    pub fn writes(&self) -> Vec<Vec<u8>> {
+        self.lines
+            .iter()
+            .filter_map(|l| l.strip_prefix("write	"))
+            .map(|h| {
+                (0..h.len() / 2)
+                    .map(|i| u8::from_str_radix(&h[2 * i..2 * i + 2], 16).unwrap())
+                    .collect()
+            })
+            .collect()
+    }
+
     fn record(&mut self, call: String, out: Output) -> Output {
         self.lines.push(call);
         let lines = output_lines(&out, &self.p);

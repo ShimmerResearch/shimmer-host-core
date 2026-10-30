@@ -1,11 +1,12 @@
 //! SD logging started and stopped (DEV-1339): START_LOGGING_ONLY and STOP_LOGGING_ONLY from READY,
 //! the clock set before a start, each call's one LOGGING_RESULT, the link kept when the device
 //! does not answer, and the configuration, ExG and calibration writes the device refuses while it
-//! logs.
+//! logs. And a device found logging when the host connects keeps its clock.
 //!
 //! The reference is the Java driver: ShimmerBluetooth.startSDLogging and stopSDLogging, what it
 //! takes the device's logging state to be after their ACKs (processAckFromSetCommand), after no
-//! reply (checkForAckOrRespTask) and after a status (parseStatusByte).
+//! reply (checkForAckOrRespTask) and after a status (parseStatusByte), and whether the handshake's
+//! status sets the clock (processInstreamResponse).
 //! tests/data/java_sd_logging.txt holds its output (tools/java-reference/SdLoggingReference.java).
 //!
 //! The device is scripted after the recorded units, with checksums on (one byte) as their
@@ -335,8 +336,9 @@ fn call(p: &mut Traced, call: &str, t: u64) -> Output {
 }
 
 /// Every case the Java driver's output holds: what each call sends, what the core takes the
-/// device's logging state to be after each ACK, after no reply and after a status, and the link
-/// kept when no reply comes.
+/// device's logging state to be after each ACK, after no reply and after a status, the link kept
+/// when no reply comes, and the clock set in the handshake only if its status says the device is
+/// not logging.
 #[test]
 fn the_logging_calls_do_what_the_java_driver_does() {
     let reference = repo_text("tests/data/java_sd_logging.txt");
@@ -402,14 +404,82 @@ fn the_logging_calls_do_what_the_java_driver_does() {
                 let expected: Vec<Vec<u8>> = f[4..].iter().map(|i| unhex(i)).collect();
                 assert_eq!(as_queued(&r.writes), expected, "{}", line);
             }
+            "CONNECT" => {
+                let entries = with_handshake_status(session_of(f[1]), unhex(f[2])[0]);
+                let mut p = Traced::untraced();
+                handshake_with(&mut p, entries, START_MS);
+                assert_eq!(p.sd_logging(), f[3] == "1", "{}", line);
+                let clock: Vec<Vec<u8>> = p
+                    .writes()
+                    .into_iter()
+                    .filter(|w| w[0] == SET_RWC_COMMAND)
+                    .collect();
+                let expected: Vec<Vec<u8>> = f[4..]
+                    .iter()
+                    .filter(|&&i| i != "-")
+                    .map(|i| unhex(i))
+                    .collect();
+                assert_eq!(as_queued(&clock), expected, "{}", line);
+            }
             other => panic!("unknown line {}", other),
         }
         cases += 1;
     }
-    assert_eq!(cases, 38);
+    assert_eq!(cases, 54);
+}
+
+/// A recorded session, its reply to the handshake's GET_STATUS made `status` (and USB unplugged on
+/// the Shimmer3R).
+fn with_handshake_status(session: &str, status: u8) -> Vec<Entry> {
+    let mut entries = load_session(session);
+    let tx = entries
+        .iter()
+        .position(|e| e.tx && e.data == [GET_STATUS_COMMAND])
+        .expect("the recorded handshake reads the status");
+    let mut reply = vec![0xFF, 0x8A, 0x71, status];
+    if session == SHIMMER3R_SESSION {
+        reply.push(0x00);
+    }
+    entries[tx + 1].data = framed(reply);
+    entries
 }
 
 // --- The traces ----------------------------------------------------------------------------------
+
+/// A device logging when the host connects, as the handshake's status says: its clock is not set,
+/// so that the log under way keeps its time, and the core takes it to be logging.
+#[test]
+fn a_device_logging_when_the_host_connects_keeps_its_clock() {
+    let mut p = Traced::new("connected_while_logging");
+    handshake_with(
+        &mut p,
+        with_handshake_status(SHIMMER3R_SESSION, LOGGING),
+        START_MS,
+    );
+
+    assert!(!opcodes(&p.writes()).contains(&SET_RWC_COMMAND));
+    assert!(p.sd_logging());
+    assert_eq!(p.state(), State::Ready);
+}
+
+/// The handshake's status read unanswered: the handshake carries on without it, and the clock is
+/// left as it is, since the core cannot tell whether the device logs. The Java driver sets the
+/// clock only when the status comes.
+#[test]
+fn an_unanswered_status_in_the_handshake_leaves_the_clock_and_carries_on() {
+    let mut entries = load_session(SHIMMER3R_SESSION);
+    let tx = entries
+        .iter()
+        .position(|e| e.tx && e.data == [GET_STATUS_COMMAND])
+        .unwrap();
+    entries.remove(tx + 1);
+    let mut p = Traced::new("connected_status_unanswered");
+    handshake_with(&mut p, entries, START_MS);
+
+    assert!(!opcodes(&p.writes()).contains(&SET_RWC_COMMAND));
+    assert!(!p.sd_logging());
+    assert_eq!(p.state(), State::Ready);
+}
 
 /// SET_RWC, then START_LOGGING_ONLY, each acknowledged; READY throughout; then the status the
 /// host reads to see the device logging.

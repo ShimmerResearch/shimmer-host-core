@@ -1049,8 +1049,8 @@ impl LogAndStreamProtocol {
     }
 
     /// Sets the device's clock to the wall clock, from READY, as the Java driver's
-    /// writeRealTimeClock and as the handshake does: SET_RWC, stamped with `now.wall_ms` when it
-    /// is sent (`rtc_bytes`).
+    /// writeRealTimeClock and as the handshake does for a device not logging: SET_RWC, stamped
+    /// with `now.wall_ms` when it is sent (`rtc_bytes`).
     pub fn set_real_time_clock(&mut self, now: Time) -> Output {
         let out = Output::default();
         if self.link_lost {
@@ -2123,7 +2123,18 @@ impl LogAndStreamProtocol {
             Reply::Inquiry => self.model.apply_inquiry(payload),
             // In-stream replies, `[opcode][payload]`: their opcode was checked on arrival
             // (foreign_in_stream).
-            Reply::Battery | Reply::Status => self.in_stream_reply(payload[0], &payload[1..], out),
+            Reply::Battery => self.in_stream_reply(payload[0], &payload[1..], out),
+            Reply::Status => {
+                self.in_stream_reply(payload[0], &payload[1..], out);
+                // The handshake's status sets the clock (SET_RWC, after the reads queued before
+                // it), unless the device is logging to its SD card: a log under way keeps its
+                // clock. As the Java driver's processInstreamResponse does on STATUS_RESPONSE
+                // before it is initialised.
+                if self.state == State::Connecting && !self.sd_logging {
+                    self.queue
+                        .push_back(Command::ack("SET_RWC", vec![SET_RWC_COMMAND]));
+                }
+            }
             Reply::RealTimeClock => {
                 let ticks = payload.try_into().expect("8 bytes");
                 let ms = crate::calibration::rtc_ms_from_ticks(ticks);
@@ -2167,6 +2178,7 @@ impl LogAndStreamProtocol {
         self.calib_dump.clear();
         self.calib_dump_length = None;
         self.queue.push_back(Self::calib_dump_read(0, MEM_CHUNK));
+        self.queue.push_back(Self::status_read());
         self.queue.push_back(Self::battery_read());
         self.queue.push_back(Command::reply(
             "INQUIRY",
@@ -2174,8 +2186,20 @@ impl LogAndStreamProtocol {
             INQUIRY_RESPONSE,
             Reply::Inquiry,
         ));
-        self.queue
-            .push_back(Command::ack("SET_RWC", vec![SET_RWC_COMMAND]));
+        // The clock is set once the status says the device is not logging (`handle_reply`).
+    }
+
+    /// GET_STATUS as a command. If an answer does not come, carry on: in the handshake, the
+    /// clock is then left as it is, as it is in the Java driver.
+    fn status_read() -> Command {
+        let mut cmd = Command::reply(
+            "GET_STATUS",
+            vec![GET_STATUS_COMMAND],
+            INSTREAM_CMD_RESPONSE,
+            Reply::Status,
+        );
+        cmd.optional = true;
+        cmd
     }
 
     /// GET_VBATT, which every supported firmware answers (Shimmer3 from LogAndStream v0.5.9). If
@@ -2264,14 +2288,7 @@ impl LogAndStreamProtocol {
                 let idle = now.monotonic_ms >= self.last_traffic_at + STATUS_READ_PERIOD_MS;
                 if self.status_requested || idle {
                     self.status_requested = false;
-                    let mut cmd = Command::reply(
-                        "GET_STATUS",
-                        vec![GET_STATUS_COMMAND],
-                        INSTREAM_CMD_RESPONSE,
-                        Reply::Status,
-                    );
-                    cmd.optional = true;
-                    self.queue.push_back(cmd);
+                    self.queue.push_back(Self::status_read());
                     self.send_next(now, out);
                 }
             }

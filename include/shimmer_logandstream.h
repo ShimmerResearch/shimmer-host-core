@@ -33,7 +33,9 @@
  *                 System.nanoTime, performance.now), in milliseconds from any origin. Timeouts and
  *                 next_deadline use it.
  *   wall_ms       milliseconds since the Unix epoch. The device's clock is set from it (SET_RWC),
- *                 and it is each sample's PC timestamp.
+ *                 and it is each sample's PC timestamp. The handshake sets the clock only if its
+ *                 status read (GET_STATUS) says the device is not logging to its SD card, as the
+ *                 Java driver does, so that a log under way keeps its time.
  *
  * Samples. Once the handshake has read the device's channel list (from the INITIALISED event on),
  * channel_count/_name/_units/_format describe the columns of every sample. They change only with a
@@ -103,8 +105,9 @@
  *
  * The battery and the status. A BATTERY event comes with every reply to GET_VBATT: the handshake
  * reads the battery, the core reads it again every minute, and read_battery reads it now. A STATUS
- * event comes with every reply to GET_STATUS (the core sends one while READY whenever the link has
- * been quiet for 5 s, and read_status sends one now), and whenever the device pushes its status
+ * event comes with every reply to GET_STATUS (the handshake reads the status, the core sends one
+ * while READY whenever the link has been quiet for 5 s, and read_status sends one now), and
+ * whenever the device pushes its status
  * unasked (a dock, the button). Both replies are in-stream, so while streaming they come among the
  * packets. read_battery and read_status send at once while READY with the link free or while
  * streaming; otherwise once the device is READY or streaming again; never twice for one reply
@@ -119,7 +122,7 @@
  * The device's clock (ABI 7). read_real_time_clock, from READY, asks for the device's clock
  * (GET_RWC): a REAL_TIME_CLOCK event when the reply comes, its event_values one double, the clock
  * in milliseconds since the Unix epoch as the Java driver reads it. set_real_time_clock, from READY,
- * sets the clock to wall_ms, as the handshake does (SET_RWC).
+ * sets the clock to wall_ms (SET_RWC), as the handshake does for a device not logging.
  *
  * SD logging (ABI 8). start_logging, from READY, tells the device to log to its SD card, as the
  * Java driver's startSDLogging: the device's clock set to wall_ms first (SET_RWC), unless the core

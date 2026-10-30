@@ -14,10 +14,11 @@ use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
 use common::*;
+use shimmer_logandstream::crc::crc;
 use shimmer_logandstream::model::DeviceStatus;
 use shimmer_logandstream::protocol::{
     Event, Output, State, GET_DAUGHTER_CARD_ID_COMMAND, GET_FW_VERSION_COMMAND,
-    GET_INFOMEM_COMMAND, GET_SHIMMER_VERSION_COMMAND_NEW, SETTLE_MS,
+    GET_INFOMEM_COMMAND, GET_SHIMMER_VERSION_COMMAND_NEW, GET_STATUS_COMMAND, SETTLE_MS,
 };
 
 const START_MS: u64 = 1790960000000;
@@ -85,6 +86,13 @@ impl Release {
             .expect("the FW_VERSION reply");
         let (major, minor, internal) = self.version;
         reply.data = vec![0xFF, 0x2F, 0x03, 0x00, major, 0x00, minor, internal];
+        // And the reply to the handshake's GET_STATUS, this release's width.
+        let tx = entries
+            .iter()
+            .position(|e| e.tx && e.data == [GET_STATUS_COMMAND])
+            .expect("GET_STATUS");
+        let frame = [&[0xFF, 0x8A, 0x71][..], &self.status(DOCKED)].concat();
+        entries[tx + 1].data = [&frame[..], &crc(&frame)[..1]].concat();
         entries
     }
 
@@ -232,10 +240,17 @@ fn a_push_before_the_versions_is_read_as_one_status_byte_however_a_byte_stream_c
                 "{}",
                 what
             );
+            // The push, then the handshake's own read.
             let s = statuses(&done.events);
-            assert_eq!(s.len(), 1, "{}: {:?}", what, done.events);
+            assert_eq!(s.len(), 2, "{}: {:?}", what, done.events);
             assert!(s[0].docked && s[0].rtc_set && s[0].sd_present, "{}", what);
             assert_eq!(s[0].usb_plugged_in, None, "{}", what);
+            assert_eq!(
+                s[1].usb_plugged_in.is_some(),
+                release.width == 2,
+                "{}",
+                what
+            );
             let dropped: &[&str] = if release.width == 2 {
                 &["1 unexpected byte(s) dropped"]
             } else {

@@ -128,10 +128,14 @@ each call ends with one LOGGING_RESULT. The firmware refuses neither command, an
 start it cannot carry out (no SD card, a bad file, docked or on USB) all the same, so the device's
 STATUS says whether it logs. A command left unanswered ends not complete and keeps the link, as the
 driver's ACK timer does. While the device logs, it refuses configuration, ExG and calibration writes,
-and each result says so. Checked against the Java driver on both recorded units: what each call
-sends, and the logging state the driver takes after each ACK, after silence and after a status (38
-cases, `tests/data/java_sd_logging.txt`). Not yet run on a device. Starting streaming and logging
-together (START_SDBT) is left out.
+and each result says so. A device found logging when the host connects keeps its clock: the
+handshake reads the status (GET_STATUS) and sets the clock only if the device is not logging, as
+the Java driver does (`processInstreamResponse`); if the status does not come, the clock is left as
+it is. Checked against the Java driver on both recorded units: what each call sends, the logging
+state the driver takes after each ACK, after silence and after a status, and whether the
+handshake's status sets the clock (54 cases, `tests/data/java_sd_logging.txt`). Not yet run on a
+device. Starting streaming and logging together (START_SDBT) is left out, and so is the driver's
+setting of the clock when a later status says it is not set (a device that stopped logging, say).
 
 **SD data files** (`SdDataFile`): the files the firmware logs to its SD card, read as Consensys
 imports them (the Java `ShimmerSDLog`), from the same firmware: the header configures the device,
@@ -216,7 +220,7 @@ streaming, the framer knows a status frame's length too, so one pushed, or a lat
 framed between packets rather than dropped byte by byte, where a Shimmer3R's second status byte,
 usually 0x00, could pass for a packet's header.
 
-Bindings, each replaying all 95 traces identically (85 of the protocol, 10 of SD data files):
+Bindings, each replaying all 97 traces identically (87 of the protocol, 10 of SD data files):
 
 | Binding | Where it runs in CI |
 |---|---|

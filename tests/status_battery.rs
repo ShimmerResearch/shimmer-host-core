@@ -208,6 +208,13 @@ impl Release {
             .expect("the FW_VERSION reply");
         let (major, minor, internal) = self.version;
         reply.data = vec![0xFF, 0x2F, 0x03, 0x00, major, 0x00, minor, internal];
+        // And the reply to the handshake's GET_STATUS, this release's width.
+        let tx = entries
+            .iter()
+            .position(|e| e.tx && e.data == [GET_STATUS_COMMAND])
+            .expect("GET_STATUS");
+        let frame = [&[0xFF, 0x8A, 0x71][..], &self.status(DOCKED)].concat();
+        entries[tx + 1].data = [&frame[..], &crc(&frame)[..1]].concat();
         entries
     }
 
@@ -537,14 +544,21 @@ fn a_push_during_the_handshake_is_read_by_the_versions_known_so_far() {
                 what
             );
             assert!(!p.channels().is_empty(), "{}", what);
+            // The push, and the handshake's own read, which comes before the inquiry.
             let s = statuses(&events);
-            assert_eq!(s.len(), 1, "{}: {:?}", what, events);
-            assert!(s[0].docked && s[0].rtc_set && s[0].sd_present, "{}", what);
+            assert_eq!(s.len(), 2, "{}: {:?}", what, events);
+            let (push, own) = if versions_known {
+                (s[1], s[0])
+            } else {
+                (s[0], s[1])
+            };
+            assert_eq!(own.usb_plugged_in, release.usb(), "{}", what);
+            assert!(push.docked && push.rtc_set && push.sd_present, "{}", what);
             if versions_known {
-                assert_eq!(s[0].usb_plugged_in, release.usb(), "{}", what);
+                assert_eq!(push.usb_plugged_in, release.usb(), "{}", what);
                 assert!(discarded(&events).is_empty(), "{}: {:?}", what, events);
             } else {
-                assert_eq!(s[0].usb_plugged_in, None, "{}", what);
+                assert_eq!(push.usb_plugged_in, None, "{}", what);
                 let dropped: &[&str] = if release.width == 2 {
                     &["1 unexpected byte(s) dropped"]
                 } else {

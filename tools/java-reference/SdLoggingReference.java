@@ -1,4 +1,5 @@
 import java.lang.reflect.Constructor;
+import java.util.ArrayDeque;
 import java.util.List;
 import java.util.TimerTask;
 
@@ -12,7 +13,8 @@ import com.shimmerresearch.pcDriver.ShimmerPC;
  * shimmer-logandstream's start_logging and stop_logging (DEV-1339): ShimmerBluetooth.startSDLogging
  * and stopSDLogging, what the driver takes the device's logging state to be after each reply
  * (processAckFromSetCommand) and after no reply (checkForAckOrRespTask), and after a status
- * (parseStatusByte).
+ * (parseStatusByte); and whether the handshake's status sets the device's clock
+ * (processInstreamResponse).
  *
  * For each device (the recorded Shimmer3 and Shimmer3R's hardware and firmware), on a fresh
  * ShimmerPC each time, it prints:
@@ -27,7 +29,10 @@ import com.shimmerresearch.pcDriver.ShimmerPC;
  * it lost the connection (1) or kept it (0), and the instructions left;</li>
  * <li>STATUS device byte after instructions: status byte 0 parsed (as a GET_STATUS reply or a
  * push), whether the driver then takes the device to be logging, and what startSDLogging then
- * queues.</li>
+ * queues;</li>
+ * <li>CONNECT device byte logging instructions: the reply to the handshake's GET_STATUS, status
+ * byte 0 (and a zero USB byte where the firmware sends two), on a driver not yet initialised;
+ * whether it then takes the device to be logging, and what it queues ("-" for nothing).</li>
  * </ul>
  *
  * <pre>
@@ -50,9 +55,17 @@ public class SdLoggingReference {
 	/** Status byte 0: none, sensing, logging and sensing, an SD card and logging, streaming alone, all bits. */
 	static final int[] STATUS = { 0x00, 0x02, 0x0a, 0x2e, 0x16, 0x1e, 0xff };
 
+	/**
+	 * The handshake's status: none, the clock set, docked with the clock set and an SD card, sensing,
+	 * logging without the clock set and with it, logging and sensing, all bits.
+	 */
+	static final int[] CONNECT_STATUS = { 0x00, 0x04, 0x25, 0x02, 0x08, 0x0c, 0x2e, 0xff };
+
 	/** A ShimmerPC whose protected parts the reference reaches, recording a lost connection. */
 	static class Probe extends ShimmerPC {
 		boolean lost;
+		/** The bytes the driver reads next (readBytes), in place of the port. */
+		final ArrayDeque<Byte> port = new ArrayDeque<>();
 
 		Probe(String[] d) {
 			setShimmerVersionObjectAndCreateSensorMap(new ShimmerVerObject(Integer.parseInt(d[1]), FW_ID.LOGANDSTREAM,
@@ -92,6 +105,24 @@ public class SdLoggingReference {
 		void status(int b) {
 			parseStatusByte(new byte[] { (byte) b });
 		}
+
+		@Override
+		protected byte[] readBytes(int n) {
+			byte[] b = new byte[n];
+			for (int i = 0; i < n; i++) {
+				b[i] = port.poll();
+			}
+			return b;
+		}
+
+		/** A reply to GET_STATUS, its opcode read, as the IO thread hands it on (processInstreamResponse). */
+		void statusReply(int b) {
+			port.add((byte) b);
+			if (isSupportedUSBPluggedInStatus()) {
+				port.add((byte) 0);
+			}
+			processInstreamResponse(STATUS_RESPONSE, false);
+		}
 	}
 
 	public static void main(String[] args) throws Exception {
@@ -105,6 +136,9 @@ public class SdLoggingReference {
 			}
 			for (int b : STATUS) {
 				status(d, b);
+			}
+			for (int b : CONNECT_STATUS) {
+				connect(d, b);
 			}
 		}
 		System.exit(0);
@@ -163,6 +197,14 @@ public class SdLoggingReference {
 		boolean after = p.isSDLogging();
 		p.startSDLogging();
 		System.out.println("STATUS " + d[0] + " " + String.format("%02x", b) + " " + bit(after) + " " + instructions(p));
+	}
+
+	static void connect(String[] d, int b) {
+		Probe p = new Probe(d);
+		p.statusReply(b);
+		String queued = instructions(p);
+		System.out.println("CONNECT " + d[0] + " " + String.format("%02x", b) + " " + bit(p.isSDLogging()) + " "
+				+ (queued.isEmpty() ? "-" : queued));
 	}
 
 	static String instructions(Probe p) {
