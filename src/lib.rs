@@ -8,8 +8,8 @@
 //! `protocol` is the state machine (handshake, commands, timeouts, streaming, the data-rate
 //! test); `sd_data_file` reads the files the firmware logs to its SD card; `framing` splits the
 //! streams into packets; `model` is the device behind them (identity, firmware rules,
-//! configuration, calibration, decoding) for Shimmer3 and Shimmer3R. The Java driver is the
-//! reference: the tests require identical results.
+//! configuration, calibration, decoding) for Shimmer3 and Shimmer3R; `verisense` is the Verisense's
+//! own protocol and device. The Java driver is the reference: the tests require identical results.
 
 pub mod calibration;
 pub mod configure;
@@ -23,3 +23,4 @@ pub mod sd_data_file;
 pub mod sensor_rules;
 pub mod sensors;
 pub mod settings;
+pub mod verisense;
