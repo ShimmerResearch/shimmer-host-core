@@ -10,6 +10,8 @@
 //! its symbol as the firmware's main branch has it at v2.01.003. A field's first firmware is the
 //! first release on that branch to hold it.
 
+mod verisense_layout;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use shimmer_logandstream::verisense::operational_config::{
@@ -178,44 +180,45 @@ fn gen_cfg_2_holds_what_each_firmware_puts_there() {
     c.set("passkey_mode", 2).unwrap();
     assert_eq!(changed(&bytes, c.bytes()), [(3, 0x08)]);
 
-    // The step count from v1.02.107, with an LSM6DS3.
-    assert!(!config(IMU, fw(1, 2, 106), &bytes)
+    // The step count from v1.02.106, with an LSM6DS3.
+    assert!(!config(IMU, fw(1, 2, 105), &bytes)
         .sensors()
         .contains(&"step_count"));
-    let mut c = config(IMU, fw(1, 2, 107), &bytes);
+    let mut c = config(IMU, fw(1, 2, 106), &bytes);
     c.set_sensor_enabled("step_count", true).unwrap();
     assert_eq!(changed(&bytes, c.bytes()), [(3, 0x20)]);
 
-    // The HR PPG channel from v1.02.107, with a PPG.
-    assert!(!has(&config(ppg, fw(1, 2, 106), &bytes), "hr_ppg_channel"));
-    assert!(!has(&config(IMU, fw(1, 2, 107), &bytes), "hr_ppg_channel"));
-    let mut c = config(ppg, fw(1, 2, 107), &bytes);
+    // The HR PPG channel from v1.02.106, with a PPG.
+    assert!(!has(&config(ppg, fw(1, 2, 105), &bytes), "hr_ppg_channel"));
+    assert!(!has(&config(IMU, fw(1, 2, 106), &bytes), "hr_ppg_channel"));
+    let mut c = config(ppg, fw(1, 2, 106), &bytes);
     c.set("hr_ppg_channel", 2).unwrap();
     assert_eq!(changed(&bytes, c.bytes()), [(3, 0x80)]);
 
-    // The charging voltage on a Pulse+ revision 8 from v1.02.123
+    // The charging voltage on a Pulse+ revision 8 from v1.02.119
     // (isBatteryChargerLtc4123PresentWithVprogConnected, hal_ltc4123.c); a second-generation
     // board has it off (taskProcessOperationalConfig, main.c).
     for (hardware, firmware, there) in [
-        (hw(68, 8), fw(1, 2, 122), false),
-        (hw(68, 8), fw(1, 2, 123), true),
-        (hw(68, 7), fw(1, 2, 123), false),
+        (hw(68, 8), fw(1, 2, 118), false),
+        (hw(68, 8), fw(1, 2, 119), true),
+        (hw(68, 7), fw(1, 2, 119), false),
         (PULSE_PLUS_9, V2_01_003, false),
     ] {
         let c = config(hardware, firmware, &bytes);
         assert_eq!(c.sensors().contains(&"vprog"), there, "{:?}", hardware);
     }
-    let mut c = config(hw(68, 8), fw(1, 2, 123), &bytes);
+    let mut c = config(hw(68, 8), fw(1, 2, 119), &bytes);
     c.set_sensor_enabled("vprog", true).unwrap();
     assert_eq!(c.bytes()[3], 0x04);
+    assert_eq!(c.get("adc_sampling_rate"), Some(19));
 
-    // The pending-events scheduler's off switch, with the inactivity timeout, from v1.04.008.
-    for (firmware, there) in [(fw(1, 4, 7), false), (fw(1, 4, 8), true)] {
+    // The pending-events scheduler's off switch, with the inactivity timeout, from v1.04.004.
+    for (firmware, there) in [(fw(1, 4, 3), false), (fw(1, 4, 4), true)] {
         let c = config(IMU, firmware, &bytes);
         assert_eq!(has(&c, "pending_events_scheduler_disabled"), there);
         assert_eq!(has(&c, "inactive_timeout_minutes"), there);
     }
-    let mut c = config(IMU, fw(1, 4, 8), &bytes);
+    let mut c = config(IMU, fw(1, 4, 4), &bytes);
     c.set("pending_events_scheduler_disabled", 1).unwrap();
     assert_eq!(changed(&bytes, c.bytes()), [(3, 0x10)]);
 
@@ -244,11 +247,11 @@ fn the_long_term_flash_bit_is_a_setting_only_before_v2_00_007() {
 
 #[test]
 fn byte_29_holds_the_inactivity_timeout_and_resume_recording() {
-    // inactiveTimeoutMinutes : 6, resumeRecOnActivity : 1, a spare bit (ASM_definitions.h),
-    // from v1.04.008.
+    // inactiveTimeoutMinutes : 6 from v1.04.004, resumeRecOnActivity : 1 from v1.04.005, a spare
+    // bit (ASM_definitions.h).
     let mut bytes = defaults();
     bytes[29] = 0x80;
-    let mut c = config(IMU, fw(1, 4, 8), &bytes);
+    let mut c = config(IMU, fw(1, 4, 5), &bytes);
     c.set("inactive_timeout_minutes", 45).unwrap();
     assert_eq!(c.bytes()[29], 0x80 | 45);
     c.set("resume_recording_on_activity", 1).unwrap();
@@ -256,13 +259,12 @@ fn byte_29_holds_the_inactivity_timeout_and_resume_recording() {
     // 0..63 (the doc, §6.1).
     c.set("inactive_timeout_minutes", 100).unwrap();
     assert_eq!(c.bytes()[29], 0xFF);
-    let back = config(IMU, fw(1, 4, 8), c.bytes());
+    let back = config(IMU, fw(1, 4, 5), c.bytes());
     assert_eq!(back.get("inactive_timeout_minutes"), Some(63));
     assert_eq!(back.get("resume_recording_on_activity"), Some(1));
-    assert!(!has(
-        &config(IMU, fw(1, 4, 7), &bytes),
-        "resume_recording_on_activity"
-    ));
+    let c = config(IMU, fw(1, 4, 4), &bytes);
+    assert!(has(&c, "inactive_timeout_minutes"));
+    assert!(!has(&c, "resume_recording_on_activity"));
 }
 
 #[test]
@@ -276,8 +278,10 @@ fn the_general_settings_the_firmware_adds_take_its_codes() {
         c.set("hr_ppg_channel", channel).unwrap();
         assert_eq!(c.bytes()[3] >> 6, channel as u8);
     }
-    for value in [-1, 4] {
-        assert!(c.set("hr_ppg_channel", value).is_err(), "{}", value);
+    // A value past the field's two bits is held to them.
+    for (value, held) in [(-1, 0), (4, 3)] {
+        c.set("hr_ppg_channel", value).unwrap();
+        assert_eq!(c.bytes()[3] >> 6, held, "{}", value);
     }
     // inactiveTimeoutMinutes, byte 29 bits 5-0: 0..63, a value past them held to them.
     for minutes in [0, 63, 20] {
@@ -303,7 +307,10 @@ fn the_general_settings_the_firmware_adds_take_its_codes() {
         c.set("led_mode", mode).unwrap();
         assert_eq!(c.bytes()[4] & 0x03, mode as u8);
     }
-    for value in [-1, 3, 4] {
+    // -1 is held to off; 3, and 4 held to 3, are refused.
+    c.set("led_mode", -1).unwrap();
+    assert_eq!(c.bytes()[4] & 0x03, 0);
+    for value in [3, 4] {
         assert!(c.set("led_mode", value).is_err(), "{}", value);
     }
     // chEnStepCounter, GEN_CFG_2 bit 5: the step count, a sensor.
@@ -386,20 +393,20 @@ fn the_lis2dw12_rate_codes_are_the_firmware_s_in_each_mode() {
         (c.get("accel1_rate"), c.get("accel1_mode")),
         (Some(2), Some(1))
     );
-    assert_eq!(label(&c, "accel1_rate", 1), label(&c, "accel1_rate", 2));
-    assert_eq!(label(&c, "accel1_rate", 2), "12.5Hz");
+    assert_eq!(label(&c, "accel1_rate", 1), "12.5/1.6 Hz");
+    assert_eq!(label(&c, "accel1_rate", 2), "12.5 Hz");
     let mut c = config(IMU, V2_01_003, &bytes);
     c.set("accel1_rate", 2).unwrap();
     assert_eq!(c.bytes()[5], 0x24);
     bytes[5] = 0x70;
     let c = config(IMU, V2_01_003, &bytes);
-    for code in 7..10 {
-        assert_eq!(label(&c, "accel1_rate", code), "200.0Hz");
+    for (code, name) in [(7, "400/200 Hz"), (8, "800/200 Hz"), (9, "1600/200 Hz")] {
+        assert_eq!(label(&c, "accel1_rate", code), name);
     }
     bytes[5] = 0x28;
     let c = config(IMU, V2_01_003, &bytes);
     assert_eq!(c.get("accel1_mode"), Some(2));
-    assert_eq!(label(&c, "accel1_mode", 2), "Single Conversion Mode");
+    assert_eq!(label(&c, "accel1_mode", 2), "Single conversion");
 }
 
 // --- Bluetooth and USB ---------------------------------------------------------------------------
@@ -438,7 +445,8 @@ fn firmware_before_v2_01_003_keeps_bluetooth_on() {
     // DEV-1096: before v2.01.003 the firmware ran USB only while its SoftDevice was on, and ran
     // that only for Bluetooth, so with Bluetooth off it could be reached over neither (main.c,
     // isSoftDeviceNeededForUsb). Before v2.00.007 it ignored the bit, but kept it for a later
-    // firmware to act on. An erased production configuration's version (0xFF) is no release.
+    // firmware to act on. An erased production configuration's version (0xFF), or a blank one's
+    // (0.0.0), is no release.
     let mut bytes = defaults();
     bytes[1] = 0x9B;
     let kept = "bluetooth_enabled kept on: firmware before v2.01.003 cannot be reached over USB \
@@ -451,6 +459,8 @@ fn firmware_before_v2_01_003_keeps_bluetooth_on() {
         (fw(2, 0, 7), kept),
         (fw(2, 1, 2), kept),
         (fw(255, 255, 65535), unknown),
+        (fw(255, 0, 0), unknown),
+        (fw(0, 0, 0), unknown),
     ] {
         let mut c = config(PULSE_PLUS_9, firmware, &bytes);
         assert_eq!(
@@ -460,10 +470,13 @@ fn firmware_before_v2_01_003_keeps_bluetooth_on() {
             firmware
         );
         assert_eq!(c.bytes(), &bytes[..], "{:?}", firmware);
-        // With USB off as well: Bluetooth still kept on, USB off.
+        // With USB off as well, the interlock comes first: both on.
         c.set("usb_enabled", 0).unwrap();
-        assert_eq!(c.set("bluetooth_enabled", 0).unwrap(), [note]);
-        assert_eq!(c.bytes()[1], 0x93);
+        assert_eq!(
+            c.set("bluetooth_enabled", 0).unwrap(),
+            ["bluetooth_enabled and usb_enabled turned on: the firmware never has both off"]
+        );
+        assert_eq!(c.bytes()[1], 0x9B);
         // Bluetooth on is let alone, whatever the firmware.
         let mut c = config(PULSE_PLUS_9, firmware, &bytes);
         assert_eq!(c.set("usb_enabled", 0).unwrap(), Vec::<String>::new());
@@ -487,8 +500,8 @@ fn firmware_before_v2_01_003_keeps_bluetooth_on() {
 #[test]
 fn the_ppg_currents_and_crosstalk_are_bytes_61_to_70() {
     // ppgMaDefault, ppgMaMaxRedIr, ppgMaMaxGreenBlue, ppgAgcTargetPercentOfRange, ppgUnused,
-    // ppgMaPilotLed and ppgDac1-4Crosstalk (ASM_definitions.h): the crosstalks in bits 4-0
-    // (the doc, §6.5).
+    // ppgMaPilotLed and ppgDac1-4Crosstalk (ASM_definitions.h), each a byte the firmware passes
+    // as it is (max86XXX.c); the doc uses the crosstalks' bits 4-0 (§6.5).
     let pulse_plus = hw(68, 7);
     let mut bytes = defaults();
     bytes[2] |= 0x70;
@@ -508,31 +521,28 @@ fn the_ppg_currents_and_crosstalk_are_bytes_61_to_70() {
     ] {
         c.set(key, value).unwrap();
     }
-    assert_eq!(
-        &c.bytes()[61..71],
-        &[11, 22, 33, 44, 0xA5, 55, 0xE1, 0xE2, 0xE3, 0xFF]
-    );
+    assert_eq!(&c.bytes()[61..71], &[11, 22, 33, 44, 0xA5, 55, 1, 2, 3, 31]);
     assert!(changed(&bytes, c.bytes())
         .iter()
         .all(|&(at, _)| (61..71).contains(&at)));
     let back = config(pulse_plus, V2_01_003, c.bytes());
     assert_eq!(back.get("ppg_led_pilot_current"), Some(55));
     assert_eq!(back.get("ppg_dac3_crosstalk"), Some(3));
-    // Held to the driver's limits: 204 mA, 100% and 31.
+    // Held to the byte, to 100% and to 31.
     c.set("ppg_led_default_current", 300).unwrap();
     c.set("ppg_agc_target_percent", 150).unwrap();
     c.set("ppg_dac1_crosstalk", 40).unwrap();
     assert_eq!(
         (c.bytes()[61], c.bytes()[64], c.bytes()[67]),
-        (204, 100, 0xFF)
+        (255, 100, 31)
     );
-    // Only with a PPG, and while one of its channels is on.
+    // Only with a PPG, whether or not its channels are on.
     assert!(!has(
         &config(GSR_PLUS, V2_01_003, &bytes),
         "ppg_led_default_current"
     ));
     bytes[2] &= !0x74;
-    assert!(!has(
+    assert!(has(
         &config(pulse_plus, V2_01_003, &bytes),
         "ppg_led_default_current"
     ));
@@ -607,15 +617,35 @@ fn gen_cfg_3_holds_the_second_generation_sensors_and_the_led_mode() {
     assert_eq!(c.sensor_enabled("ambient_light"), Some(false));
     assert_eq!(c.sensor_enabled("skin_temperature"), None);
     assert_eq!(c.sensor_enabled("algo_hub"), None);
-    // Before v2.00.004, none of them, and GEN_CFG_3 is left as the device holds it.
-    let c = config(PULSE_PLUS_9, fw(2, 0, 3), &bytes);
-    for key in ["mag", "ambient_light", "skin_temperature", "algo_hub"] {
-        assert_eq!(c.sensor_enabled(key), None, "{}", key);
+    // Each from the firmware that added it: the LED mode from v1.04.004, the mag from v1.04.016,
+    // the others from v1.04.023.
+    for (firmware, keys) in [
+        (fw(1, 4, 15), &[][..]),
+        (fw(1, 4, 16), &["mag"][..]),
+        (fw(1, 4, 22), &["mag"][..]),
+        (
+            fw(1, 4, 23),
+            &["mag", "ambient_light", "skin_temperature", "algo_hub"][..],
+        ),
+    ] {
+        let c = config(PULSE_PLUS_9, firmware, &bytes);
+        for key in ["mag", "ambient_light", "skin_temperature", "algo_hub"] {
+            let there = keys.contains(&key);
+            assert_eq!(
+                c.sensor_enabled(key).is_some(),
+                there,
+                "{:?} {}",
+                firmware,
+                key
+            );
+        }
     }
-    assert!(!has(&c, "led_mode"));
+    assert!(!has(&config(PULSE_PLUS_9, fw(1, 4, 3), &bytes), "led_mode"));
+    assert!(has(&config(PULSE_PLUS_9, fw(1, 4, 4), &bytes), "led_mode"));
+    // Before the firmware has them, GEN_CFG_3's bits are left as the device holds them.
     let mut old = bytes.clone();
     old[4] = 0xFF;
-    let mut c = config(PULSE_PLUS_9, fw(2, 0, 3), &old);
+    let mut c = config(PULSE_PLUS_9, fw(1, 4, 12), &old);
     c.set_sensor_enabled("vbatt", true).unwrap();
     assert_eq!(c.bytes()[4], 0xFF);
     // The LED mode where the board has LEDs (ShimBrd_isLedsSupportedForHwVersion,
@@ -654,10 +684,10 @@ fn the_lsm6dsv_and_the_mag_are_bytes_18_to_20() {
     let c = config(gen2_imu, fw(2, 0, 4), &bytes);
     for (key, value, name) in [
         ("lsm6dsv_accel_rate", 4, "30 Hz"),
-        ("lsm6dsv_accel_range", 2, "± 8g"),
+        ("lsm6dsv_accel_range", 2, "+-8g"),
         ("lsm6dsv_gyro_rate", 3, "15 Hz"),
         ("lsm6dsv_gyro_range", 1, "250 dps"),
-        ("mag_rate", 2, "60 Hz"),
+        ("mag_rate", 2, "60 Hz (LIS2MDL 100 Hz)"),
     ] {
         assert_eq!(c.get(key), Some(value), "{}", key);
         assert_eq!(label(&c, key, value), name, "{}", key);
@@ -677,36 +707,33 @@ fn the_lsm6dsv_and_the_mag_are_bytes_18_to_20() {
         c.set(key, value).unwrap();
     }
     assert_eq!(&c.bytes()[18..21], &[0xFC, 0x4A, 0xFF]);
-    // Each while its sensor is on: the accel's, the gyro's, the mag's.
-    for (on, keys) in [
-        (0x40u8, ["lsm6dsv_accel_rate", "lsm6dsv_accel_range"]),
-        (0x20, ["lsm6dsv_gyro_rate", "lsm6dsv_gyro_range"]),
-    ] {
-        bytes[1] = 0x1B | on;
-        bytes[4] = 0;
-        let c = config(gen2_imu, fw(2, 0, 4), &bytes);
-        let all = [
-            "lsm6dsv_accel_rate",
-            "lsm6dsv_accel_range",
-            "lsm6dsv_gyro_rate",
-            "lsm6dsv_gyro_range",
-            "mag_rate",
-        ];
+    // Each whether or not its sensor is on, from the firmware that lays bytes 18-20 out,
+    // v1.04.023.
+    let all = [
+        "lsm6dsv_accel_rate",
+        "lsm6dsv_accel_range",
+        "lsm6dsv_gyro_rate",
+        "lsm6dsv_gyro_range",
+        "mag_rate",
+    ];
+    bytes[1] = 0x1B;
+    bytes[4] = 0;
+    for (firmware, there) in [(fw(1, 4, 22), false), (fw(1, 4, 23), true)] {
+        let c = config(gen2_imu, firmware, &bytes);
         for key in all {
-            assert_eq!(has(&c, key), keys.contains(&key), "{} {}", on, key);
+            assert_eq!(has(&c, key), there, "{:?} {}", firmware, key);
         }
     }
     // Not on a first-generation board, whose bytes 18-20 are reserved.
-    bytes[1] |= 0x60;
     let c = config(hw(61, 4), fw(2, 0, 4), &bytes);
     assert!(!has(&c, "lsm6dsv_accel_rate"));
-    assert!(has(&c, "accel2_gyro_rate"));
+    assert!(has(&c, "accel2_gyro_fifo_rate"));
 }
 
 #[test]
 fn the_second_generation_block_is_bytes_72_to_91() {
-    // Bytes 72-91 (ASM_definitions.h, the doc §9 and §9a), each read while its sensor is
-    // on, where the bytes reach it.
+    // Bytes 72-91 (ASM_definitions.h, the doc §9 and §9a), each where the board has its part and
+    // the bytes reach it.
     let mut bytes = defaults_92();
     bytes[4] = 0x38;
     bytes[72..92].copy_from_slice(&[
@@ -804,6 +831,12 @@ fn the_second_generation_block_is_bytes_72_to_91() {
     assert!(!has(&c, "person_height_cm"));
     c.set("algo_initial_hr", 60).unwrap();
     assert_eq!(changed(&bytes[..86], c.bytes()), [(81, 70 ^ 60)]);
+    // The subject's bytes from v2.00.004 (personHeightCm), the rest of the block from v1.04.023.
+    let c = config(PULSE_PLUS_9, fw(2, 0, 3), &bytes);
+    assert!(has(&c, "algo_operating_mode"));
+    assert!(!has(&c, "person_height_cm"));
+    let c = config(PULSE_PLUS_9, fw(2, 0, 4), &bytes);
+    assert!(has(&c, "person_height_cm"));
     // An SR61-5 has the light and the LEDs, not the skin temperature or the hub.
     let c = config(hw(61, 5), V2_01_003, &bytes);
     assert!(has(&c, "light_gain"));
@@ -853,13 +886,23 @@ fn each_board_has_the_sensors_its_firmware_gives_it() {
         (hw(61, 4), V2_01_003, lsm6ds3.to_vec()),
         (
             IMU,
-            fw(1, 2, 106),
+            fw(1, 2, 105),
             vec!["accel1", "vbatt", "gyro", "accel2"],
         ),
         (IMU, fw(1, 2, 87), vec!["accel1", "gyro", "accel2"]),
         (hw(61, 5), V2_01_003, gen2.to_vec()),
         (hw(61, 6), V2_01_003, gen2.to_vec()),
-        (hw(61, 5), fw(2, 0, 3), vec!["vbatt", "gsr"]),
+        (hw(61, 5), fw(1, 4, 12), vec!["vbatt", "gsr"]),
+        (
+            hw(61, 5),
+            fw(1, 4, 13),
+            vec!["vbatt", "gyro", "accel2", "gsr", "step_count"],
+        ),
+        (
+            hw(61, 5),
+            fw(1, 4, 16),
+            vec!["vbatt", "gyro", "accel2", "gsr", "step_count", "mag"],
+        ),
         (GSR_PLUS, V2_01_003, [&lsm6ds3[..], &["gsr"]].concat()),
         (hw(62, 0), V2_01_003, [&lsm6ds3[..], &["gsr"]].concat()),
         (hw(63, 1), V2_01_003, [&lsm6ds3[..], &ppg].concat()),
@@ -901,7 +944,7 @@ fn each_board_has_the_sensors_its_firmware_gives_it() {
         ),
         (
             hw(68, 8),
-            fw(1, 2, 122),
+            fw(1, 2, 118),
             [&["accel1", "vbatt"][..], &ppg, &["gsr"]].concat(),
         ),
         (PULSE_PLUS_9, V2_01_003, pulse_gen2.clone()),
@@ -935,161 +978,24 @@ fn the_adc_has_one_rate_for_its_channels() {
     c.set_sensor_enabled("gsr", false).unwrap();
     assert_eq!(c.bytes()[50], 27);
     assert_eq!(c.get("adc_sampling_rate"), Some(27));
-    // A channel turned on with the ADC off turns it on at 51.2 Hz.
+    // A channel turned on with the ADC off turns it on at 128 Hz; the last one off turns it off.
     for (hardware, key) in [(GSR_PLUS, "vbatt"), (GSR_PLUS, "gsr"), (IMU, "vbatt")] {
         let mut off = defaults();
         off[50] = 0;
         let mut c = config(hardware, V2_01_003, &off);
         c.set_sensor_enabled(key, true).unwrap();
-        assert_eq!(c.bytes()[50], 23, "{:?} {}", hardware, key);
+        assert_eq!(c.bytes()[50], 19, "{:?} {}", hardware, key);
     }
 }
 
 // --- Each change keeps to its own bits -----------------------------------------------------------
 
-/// Bits in the configuration: each byte, with a mask.
-type Bits = Vec<(usize, u8)>;
-
-/// The bits each setting lives in, as the firmware lays them out (ASM_definitions.h, the
-/// doc §2-§9a), and those it may change with them: a rule's other half.
-fn fields(key: &str) -> (Bits, Bits) {
-    let bytes = |from: usize, n: usize| (from..from + n).map(|at| (at, 0xFF)).collect::<Vec<_>>();
-    let bits = |at: usize, mask: u8| vec![(at, mask)];
-    let schedule = |from: usize, part: usize| match part {
-        0 => bytes(from, 1),
-        1 => bytes(from + 1, 2),
-        2 => bytes(from + 3, 1),
-        _ => bytes(from + 4, 2),
-    };
-    let own = match key {
-        // GEN_CFG_0-3, bytes 1-4 (the doc §3).
-        "bluetooth_enabled" => return (bits(1, 0x10), bits(1, 0x08)),
-        "usb_enabled" => return (bits(1, 0x08), bits(1, 0x10)),
-        "prioritise_long_term_flash" => bits(1, 0x04),
-        "device_enabled" => bits(1, 0x02),
-        "recording_enabled" => bits(1, 0x01),
-        "data_compression_mode" => bits(2, 0x03),
-        "hr_ppg_channel" => bits(3, 0xC0),
-        "pending_events_scheduler_disabled" => bits(3, 0x10),
-        "low_battery_auto_stop_disabled" => bits(3, 0x08),
-        "passkey_mode" => bits(3, 0x0C),
-        "battery_type" => bits(3, 0x01),
-        "led_mode" => bits(4, 0x03),
-        // ACCEL1_CFG_0-3, bytes 5-8 (§4); power-down is low-power mode's.
-        "accel1_rate" => return (bits(5, 0xF0), bits(5, 0x0C)),
-        "accel1_mode" => bits(5, 0x0C),
-        "accel1_lp_mode" => bits(5, 0x03),
-        "accel1_bandwidth" => bits(6, 0xC0),
-        "accel1_range" => bits(6, 0x30),
-        "accel1_filtered_data_type" => bits(6, 0x08),
-        "accel1_low_noise" => bits(6, 0x04),
-        "accel1_hp_reference_mode" => bits(7, 0x02),
-        "accel1_fifo_mode" => bits(8, 0xE0),
-        "accel1_fifo_threshold" => bits(8, 0x1F),
-        // GYRO_ACCEL2_CFG_0-7, bytes 10-17 (§5a); the FIFO threshold follows the rate.
-        "accel2_gyro_fifo_threshold" => vec![(10, 0xFF), (11, 0x0F)],
-        "timer_pedo_fifo_enable" => bits(11, 0x80),
-        "timer_pedo_fifo_drdy" => bits(11, 0x40),
-        "gyro_fifo_decimation" => bits(12, 0x38),
-        "accel2_fifo_decimation" => bits(12, 0x07),
-        "accel2_gyro_rate" => {
-            return (
-                vec![(13, 0x78), (14, 0xF0), (15, 0xF0)],
-                vec![(10, 0xFF), (11, 0x0F)],
-            )
-        }
-        "accel2_gyro_fifo_mode" => bits(13, 0x07),
-        "accel2_range" => bits(14, 0x0C),
-        "accel2_bandwidth" => bits(14, 0x03),
-        "gyro_range" => bits(15, 0x0C),
-        "gyro_full_scale_125dps" => bits(15, 0x02),
-        "gyro_high_performance_disabled" => bits(16, 0x80),
-        "gyro_high_pass_filter" => bits(16, 0x40),
-        "gyro_high_pass_cut_off" => bits(16, 0x30),
-        "gyro_high_pass_reset" => bits(16, 0x08),
-        "rounding_status" => bits(16, 0x04),
-        "accel2_lpf2_selection" => bits(17, 0x80),
-        "accel2_filter_cut_off" => bits(17, 0x60),
-        "accel2_high_pass_slope_filter" => bits(17, 0x04),
-        "accel2_low_pass_on_6d" => bits(17, 0x01),
-        // LSM6DSV_CFG_0-2, bytes 18-20 (§5b).
-        "lsm6dsv_accel_rate" => bits(18, 0x0F),
-        "lsm6dsv_accel_range" => bits(18, 0x30),
-        "lsm6dsv_gyro_rate" => bits(19, 0x0F),
-        "lsm6dsv_gyro_range" => bits(19, 0xF0),
-        "mag_rate" => bits(20, 0x03),
-        // Bytes 21-49 (§6.1-6.2).
-        "recording_start_time" => bytes(21, 4),
-        "recording_end_time" => bytes(25, 4),
-        "inactive_timeout_minutes" => bits(29, 0x3F),
-        "resume_recording_on_activity" => bits(29, 0x40),
-        "ble_connection_retries_per_day" => bytes(30, 1),
-        "ble_tx_power" => bytes(31, 1),
-        "data_transfer_interval_hours" => schedule(32, 0),
-        "data_transfer_wakeup_time_minutes" => schedule(32, 1),
-        "data_transfer_wakeup_duration_minutes" => schedule(32, 2),
-        "data_transfer_retry_interval_minutes" => schedule(32, 3),
-        "status_sync_interval_hours" => schedule(38, 0),
-        "status_sync_wakeup_time_minutes" => schedule(38, 1),
-        "status_sync_wakeup_duration_minutes" => schedule(38, 2),
-        "status_sync_retry_interval_minutes" => schedule(38, 3),
-        "rwc_sync_interval_hours" => schedule(44, 0),
-        "rwc_sync_wakeup_time_minutes" => schedule(44, 1),
-        "rwc_sync_wakeup_duration_minutes" => schedule(44, 2),
-        "rwc_sync_retry_interval_minutes" => schedule(44, 3),
-        // Bytes 50-54 (§6.3-6.4).
-        "adc_sampling_rate" => bits(50, 0x3F),
-        "adc_oversampling_rate" => bits(51, 0xF0),
-        "gsr_range" => bits(51, 0x07),
-        "adaptive_scheduler_interval" => bytes(52, 2),
-        "adaptive_scheduler_fail_count" => bytes(54, 1),
-        // Bytes 55-71 (§6.5).
-        "ppg_recording_duration_seconds" => bytes(55, 2),
-        "ppg_recording_interval_minutes" => bytes(57, 2),
-        "ppg_sample_average" => bits(59, 0xE0),
-        "ppg_adc_resolution" => bits(60, 0x60),
-        "ppg_sample_rate" => bits(60, 0x1C),
-        "ppg_pulse_width" => bits(60, 0x03),
-        "ppg_led_default_current" => bytes(61, 1),
-        "ppg_led_max_current_red_ir" => bytes(62, 1),
-        "ppg_led_max_current_green_blue" => bytes(63, 1),
-        "ppg_agc_target_percent" => bytes(64, 1),
-        "ppg_led_pilot_current" => bytes(66, 1),
-        "ppg_dac1_crosstalk" => bits(67, 0x1F),
-        "ppg_dac2_crosstalk" => bits(68, 0x1F),
-        "ppg_dac3_crosstalk" => bits(69, 0x1F),
-        "ppg_dac4_crosstalk" => bits(70, 0x1F),
-        "ppg_proximity_detection_mode" => bits(71, 0x03),
-        // Bytes 72-91 (§9, §9a).
-        "light_gain" => bytes(72, 1),
-        "light_exposure" => bytes(73, 1),
-        "light_dark_channel" => bits(74, 0x02),
-        "light_sample_rate" => bytes(75, 1),
-        "skin_temperature_measurement" => bits(76, 0x01),
-        "skin_temperature_refresh_rate" => bits(76, 0x0E),
-        "algo_operating_mode" => bytes(78, 1),
-        "algo_report_mode" => bits(79, 0x03),
-        "algo_report_period" => bits(79, 0xFC),
-        "algo_afe_enabled" => bits(80, 0x01),
-        "algo_scd_enabled" => bits(80, 0x02),
-        "algo_auto_pd_current" => bits(80, 0x04),
-        "algo_initial_hr" => bytes(81, 1),
-        "led_auto_brightness" => bits(82, 0x01),
-        "led_max_brightness" => bytes(83, 1),
-        "led_lux_threshold" => bytes(84, 2),
-        "person_height_cm" => bytes(86, 2),
-        "person_weight_kg" => bytes(88, 2),
-        "person_age" => bytes(90, 1),
-        "person_gender" => bytes(91, 1),
-        other => panic!("no firmware field for {}", other),
-    };
-    (own, Vec::new())
-}
-
 #[test]
 fn each_setting_changes_only_the_bits_it_lives_in() {
     // On boards and firmware that between them have every setting: each value set changes no bit
-    // outside the setting's field (and its rule's other half), and a value it holds reads back.
+    // outside the setting's field as the firmware lays it out (verisense_layout), and but for
+    // Bluetooth and USB, which are kept together. A value past the field's limits is held to them,
+    // and a code the firmware reserves is refused.
     let mut a = defaults();
     a[1] = 0x9B;
     let mut b = defaults();
@@ -1113,19 +1019,26 @@ fn each_setting_changes_only_the_bits_it_lives_in() {
     for (hardware, firmware, bytes) in &configs {
         let start = config(*hardware, *firmware, bytes);
         for setting in start.settings() {
-            let (own, tied) = fields(setting.key);
-            let values: Vec<i64> = if setting.options.is_empty() {
-                vec![0, 1, 7, 30, 200, 255, 4000, 65535, 70000, 5_000_000_000]
-            } else {
-                setting.options.iter().map(|o| o.0).collect()
-            };
+            let field = verisense_layout::field(setting.key);
+            let reserved = verisense_layout::reserved(setting.key);
+            let mut values: Vec<i64> = vec![-1, 0, 1, 7, 30, 200, 255, 1440, 4096, 65536, 1 << 40];
+            values.extend(setting.options.iter().map(|o| o.0));
+            values.push(field.max + 1);
             for value in values {
+                let held = value.clamp(field.min, field.max);
                 let mut c = start.clone();
-                let notes = c.set(setting.key, value).unwrap();
+                let result = c.set(setting.key, value);
+                if reserved.contains(&held) {
+                    assert!(result.is_err(), "{} = {}: reserved", setting.key, value);
+                    assert_eq!(c.bytes(), &bytes[..]);
+                    continue;
+                }
+                let notes = result.unwrap();
                 for (at, bits) in changed(bytes, c.bytes()) {
-                    let allowed: u8 = own
+                    let allowed: u8 = field
+                        .bits
                         .iter()
-                        .chain(&tied)
+                        .chain(&field.tied)
                         .filter(|f| f.0 == at)
                         .map(|f| f.1)
                         .fold(0, |m, b| m | b);
@@ -1141,22 +1054,29 @@ fn each_setting_changes_only_the_bits_it_lives_in() {
                         bits
                     );
                 }
-                let fits = !setting.options.is_empty() || value <= 30;
-                if fits && notes.is_empty() {
+                if notes.is_empty() {
+                    assert_eq!(field.value(c.bytes()), held, "{} = {}", setting.key, value);
                     let back = config(*hardware, *firmware, c.bytes());
-                    assert_eq!(back.get(setting.key), Some(value), "{}", setting.key);
+                    let read = match setting.key {
+                        // Past 256x, 64x (taskProcessOperationalConfig, main.c).
+                        "adc_oversampling_rate" if held > 8 => 6,
+                        _ => held,
+                    };
+                    assert_eq!(back.get(setting.key), Some(read), "{}", setting.key);
                 }
             }
             seen.insert(setting.key, ());
         }
     }
-    // Every one of the library's 106 settings, somewhere above: these among them.
+    // Every one of the library's 108 settings, somewhere above: these among them.
     let all: BTreeSet<&str> = [
         "bluetooth_enabled",
         "prioritise_long_term_flash",
         "passkey_mode",
         "accel1_rate",
-        "accel2_gyro_rate",
+        "accel2_gyro_fifo_rate",
+        "accel2_rate",
+        "gyro_rate",
         "accel2_gyro_fifo_threshold",
         "hr_ppg_channel",
         "low_battery_auto_stop_disabled",
@@ -1177,5 +1097,5 @@ fn each_setting_changes_only_the_bits_it_lives_in() {
     for key in all {
         assert!(seen.contains_key(key), "{} not checked", key);
     }
-    assert_eq!(seen.len(), 106);
+    assert_eq!(seen.len(), 108);
 }

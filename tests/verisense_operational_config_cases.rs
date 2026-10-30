@@ -6,11 +6,14 @@
 //! Where the driver is wrong by the firmware (its Includes/ASM_common_source/ASM_definitions.h and
 //! docs/VERISENSE_OPERATIONAL_CONFIGURATION.md), these hold the firmware's layout: the GSR range is
 //! byte 51's bits 2-0, under the ADC oversampling's 7-4; a LIS2DW12 mode of 2 is single conversion
-//! and 3 reserved, and its high-performance code 2 is 12.5 Hz; and the LSM6DS3's FIFO threshold is
-//! the firmware's FIFO_CTRL1-2, which follows the rate when the rate is set. Where the driver and
-//! the firmware agree, they hold both's: the LSM6DS3's rate is read from its FIFO rate (byte 13)
-//! alone, and CTRL7_G's bit 7 is the gyro's high-performance mode off (G_HM_MODE), its digital
-//! high-pass filter bits 6 and 3.
+//! and 3 reserved, and its high-performance code 2 is 12.5 Hz; the LSM6DS3's FIFO, accel and gyro
+//! rates are its three registers' fields, and its FIFO threshold FIFO_CTRL1-2; the PPG's proximity
+//! mode is the whole of byte 71. Where the driver and the firmware agree, they hold both's:
+//! CTRL7_G's bit 7 is the gyro's high-performance mode off (G_HM_MODE), its digital high-pass
+//! filter bits 6 and 3. Where the firmware leaves the choice to the host, they hold the library's:
+//! a setting is written to its own field alone (a LIS2DW12 power-down leaves its mode), a sensor
+//! turned on while its rate is off gets a rate, and a part's settings stay when its sensors are
+//! turned off.
 
 use shimmer_logandstream::verisense::operational_config::OperationalConfig;
 use shimmer_logandstream::verisense::{FirmwareVersion, HardwareVersion};
@@ -102,7 +105,7 @@ fn each_ble_tx_power_set_reads_back() {
 fn each_lis2dw12_option_set_reads_back() {
     let mut c = config(IMU, &unhex(DEFAULTS));
     c.set_sensor_enabled("accel1", true).unwrap();
-    // Each LIS2DW12_ACCEL_RATE: a code in its mode; power-down is low-power mode's.
+    // Each LIS2DW12_ACCEL_RATE: a code in its mode, power-down in low-power mode.
     let rates = [
         (0, 0),
         (1, 1),
@@ -158,7 +161,11 @@ fn each_lsm6ds3_option_set_reads_back() {
     for (key, codes) in [
         ("accel2_range", &[0, 2, 3, 1][..]),
         ("gyro_range", &[0, 1, 2, 3]),
-        ("accel2_gyro_rate", &[0, 1, 2, 3, 4, 5, 6, 7, 8]),
+        // The driver's one rate is three registers' (FIFO_CTRL5, CTRL1_XL and CTRL2_G), the FIFO's
+        // and the accel's to 6.66 kHz (the doc, §5.4-5.6).
+        ("accel2_gyro_fifo_rate", &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]),
+        ("accel2_rate", &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]),
+        ("gyro_rate", &[0, 1, 2, 3, 4, 5, 6, 7, 8]),
         ("gyro_fifo_decimation", &[0, 1, 2, 3, 4, 5, 6, 7]),
         ("accel2_fifo_decimation", &[0, 1, 2, 3, 4, 5, 6, 7]),
         ("accel2_gyro_fifo_mode", &[0, 1, 3, 4, 6]),
@@ -177,8 +184,8 @@ fn the_battery_turned_on_reads_back_on() {
     let mut c = config(IMU, &unhex(DEFAULTS));
     c.set_sensor_enabled("vbatt", true).unwrap();
     assert_eq!(config(IMU, c.bytes()).sensor_enabled("vbatt"), Some(true));
-    // At 51.2 Hz, its default (SensorBattVoltageVerisense.setDefaultConfigForSensor).
-    assert_eq!(read_back(&c, "adc_sampling_rate"), 23);
+    // Turned on with the ADC off, it runs at 128 Hz.
+    assert_eq!(read_back(&c, "adc_sampling_rate"), 19);
 }
 
 #[test]
@@ -265,20 +272,22 @@ fn the_lis2dw12_mode_reads_as_its_register_holds_it() {
 }
 
 #[test]
-fn the_lis2dw12_rate_reads_in_its_mode() {
-    // Low-power mode, as the device's configuration holds it: codes 7-9 are 200 Hz, as the driver
-    // and the firmware (lis2dw12SamplingRatesLp, hal_lis2dw12.h) both have them.
+fn the_lis2dw12_rate_reads_as_its_code_in_either_mode() {
+    // Low-power mode, as the device's configuration holds it. Each code is labelled with its rate
+    // in both modes where they differ: 1.6 Hz for code 1 and 200 Hz for codes 7-9 in low-power
+    // mode, as the driver and the firmware (lis2dw12SamplingRatesLp, hal_lis2dw12.h) both have
+    // them.
     let labels = [
         "Power-down",
-        "1.6Hz",
-        "12.5Hz",
-        "25.0Hz",
-        "50.0Hz",
-        "100.0Hz",
-        "200.0Hz",
-        "200.0Hz",
-        "200.0Hz",
-        "200.0Hz",
+        "12.5/1.6 Hz",
+        "12.5 Hz",
+        "25 Hz",
+        "50 Hz",
+        "100 Hz",
+        "200 Hz",
+        "400/200 Hz",
+        "800/200 Hz",
+        "1600/200 Hz",
     ];
     for code in 0..10u8 {
         let c = edited(IMU, ACCEL1_ON, 5, |b| (b & 0x0F) | code << 4);
@@ -320,8 +329,9 @@ fn the_lis2dw12_rate_set_is_written_as_its_code() {
         c.set("accel1_rate", code).unwrap();
         assert_eq!(c.get("accel1_rate"), Some(code));
         assert_eq!((c.bytes()[5] >> 4) as i64, code);
-        // Power-down is low-power mode's (SensorLIS2DW12.setAccelRate takes the rate's mode).
-        assert_eq!(c.get("accel1_mode"), Some(if code == 0 { 0 } else { 1 }));
+        // The mode is its own field: power-down leaves it, where the driver's setAccelRate takes
+        // low-power mode.
+        assert_eq!(c.get("accel1_mode"), Some(1));
     }
 }
 
@@ -356,7 +366,7 @@ fn the_lis2dw12_filters_read_from_their_bits() {
 }
 
 #[test]
-fn the_lis2dw12_settings_are_written_to_their_bits_and_go_with_it() {
+fn the_lis2dw12_settings_are_written_to_their_bits_and_stay_when_it_is_off() {
     let mut c = config(IMU, &unhex(ACCEL1_ON));
     c.set_sensor_enabled("accel1", true).unwrap();
     for (key, value) in [
@@ -378,11 +388,33 @@ fn the_lis2dw12_settings_are_written_to_their_bits_and_go_with_it() {
     assert_eq!(b[6], 0xFC);
     assert_eq!(b[7] & 0x02, 0x02);
     assert_eq!(b[8] >> 5, 0);
-    // Turned off, its settings go, and its bytes back to the driver's defaults.
+    // Turned off, its rate is power-down; its other settings stay as they are, and are settings
+    // still (the firmware ignores them while it is off).
+    let before = c.bytes().to_vec();
     c.set_sensor_enabled("accel1", false).unwrap();
     assert_eq!(c.bytes()[1] & 0x80, 0);
-    assert_eq!(&c.bytes()[5..9], &[0x00, 0x20, 0x00, 0x7F]);
-    assert!(c.set("accel1_range", 2).is_err());
+    assert_eq!(c.bytes()[5], before[5] & 0x0F);
+    assert_eq!(&c.bytes()[6..9], &before[6..9]);
+    // And written with it off as with it on: the source's second half.
+    for (key, value) in [
+        ("accel1_filtered_data_type", 0),
+        ("accel1_low_noise", 0),
+        ("accel1_hp_reference_mode", 0),
+        ("accel1_range", 2),
+        ("accel1_mode", 1),
+        ("accel1_rate", 9),
+        ("accel1_bandwidth", 2),
+        ("accel1_fifo_mode", 1),
+        ("accel1_lp_mode", 3),
+    ] {
+        c.set(key, value).unwrap();
+    }
+    let b = c.bytes();
+    assert_eq!(b[1] & 0x80, 0);
+    assert_eq!(b[5], 0x97);
+    assert_eq!(b[6] & 0xFC, 0xA0);
+    assert_eq!(b[7] & 0x02, 0);
+    assert_eq!(b[8] >> 5, 1);
 }
 
 // --- The LSM6DS3 -------------------------------------------------------------------------------
@@ -473,10 +505,10 @@ fn the_lsm6ds3_fifo_settings_read_from_their_bits() {
         let c = lsm6ds3(12, |b| (b & 0xF8) | d);
         assert_eq!(c.get("accel2_fifo_decimation"), Some(d as i64));
     }
-    // The FIFO's rate is the LSM6DS3's rate: accel and gyro run at it too.
-    for rate in 0..9u8 {
+    // FIFO_CTRL5's rate, to 6.66 kHz.
+    for rate in 0..11u8 {
         let c = lsm6ds3(13, |b| (b & 0x87) | rate << 3);
-        assert_eq!(c.get("accel2_gyro_rate"), Some(rate as i64));
+        assert_eq!(c.get("accel2_gyro_fifo_rate"), Some(rate as i64));
     }
     for mode in [0u8, 1, 3, 4, 6] {
         let c = lsm6ds3(13, |b| (b & 0xF8) | mode);
@@ -496,19 +528,25 @@ fn the_lsm6ds3_ranges_read_from_their_bits() {
 }
 
 #[test]
-fn the_lsm6ds3_rate_is_its_fifo_rate_alone() {
-    // CTRL1_XL's rate bits are written from the rate, not read: the rate is FIFO_CTRL5's.
+fn the_lsm6ds3_accel_and_gyro_rates_are_their_registers_own() {
+    // CTRL1_XL's and CTRL2_G's rate bits (the doc, §5.5-5.6), where the driver keeps one rate, read
+    // from FIFO_CTRL5: power-down to 1.66 kHz.
     for rate in 0..9u8 {
         let c = lsm6ds3(14, |b| (b & 0x0F) | rate << 4);
-        assert_eq!(c.get("accel2_gyro_rate"), Some(0), "{}", rate);
+        assert_eq!(c.get("accel2_rate"), Some(rate as i64), "{}", rate);
+        assert_eq!(c.get("accel2_gyro_fifo_rate"), Some(0), "{}", rate);
+        let c = lsm6ds3(15, |b| (b & 0x0F) | rate << 4);
+        assert_eq!(c.get("gyro_rate"), Some(rate as i64), "{}", rate);
     }
 }
 
 #[test]
-fn the_lsm6ds3_settings_are_written_to_their_bits_and_its_fifo_threshold_follows_its_rate() {
+fn the_lsm6ds3_settings_are_written_to_their_bits() {
     let mut c = config(IMU, &unhex(ACCEL1_OFF));
+    // Turned on with their rates off, the accel and the gyro run at 52 Hz.
     c.set_sensor_enabled("accel2", true).unwrap();
     c.set_sensor_enabled("gyro", true).unwrap();
+    assert_eq!((c.bytes()[14], c.bytes()[15]), (0x30, 0x30));
     for (key, value) in [
         ("gyro_high_pass_filter", 1),
         ("gyro_high_pass_reset", 1),
@@ -516,53 +554,57 @@ fn the_lsm6ds3_settings_are_written_to_their_bits_and_its_fifo_threshold_follows
         ("timer_pedo_fifo_enable", 1),
         ("timer_pedo_fifo_drdy", 1),
         ("accel2_range", 1),
-        ("accel2_gyro_rate", 7),
+        ("accel2_rate", 7),
         ("gyro_range", 3),
+        ("accel2_gyro_fifo_threshold", 288),
         ("gyro_high_pass_cut_off", 2),
         ("gyro_fifo_decimation", 6),
         ("accel2_fifo_decimation", 5),
+        ("accel2_gyro_fifo_rate", 7),
         ("accel2_gyro_fifo_mode", 3),
     ] {
         c.set(key, value).unwrap();
     }
     let b = c.bytes();
     assert_eq!(b[1] & 0x60, 0x60);
-    // 833 Hz with both on: a threshold of 288 (SensorLSM6DS3.calculateFifoThreshold).
+    // FIFO_CTRL1-2: the threshold as set, 288 (LSM6DS3_configFifo, hal_lsm6ds3.c), with the timer
+    // and pedometer bits.
     assert_eq!((b[10], b[11]), (0x20, 0xC1));
     assert_eq!(b[12], 0x35);
+    // 833 Hz in FIFO_CTRL5 and CTRL1_XL; the gyro at its 52 Hz in CTRL2_G.
     assert_eq!(b[13], 0x3B);
     assert_eq!(b[14], 0x74);
-    assert_eq!(b[15], 0x7C);
-    assert_eq!(b[16], 0x6C);
+    assert_eq!(b[15], 0x3C);
+    assert_eq!(b[16], 0xEC);
     for (key, value) in [
         ("accel2_range", 2),
-        ("accel2_gyro_rate", 1),
+        ("accel2_rate", 1),
         ("gyro_range", 1),
+        ("accel2_gyro_fifo_threshold", 2028),
         ("gyro_high_pass_cut_off", 3),
         ("gyro_fifo_decimation", 5),
         ("accel2_fifo_decimation", 4),
+        ("accel2_gyro_fifo_rate", 6),
         ("accel2_gyro_fifo_mode", 1),
     ] {
         c.set(key, value).unwrap();
     }
     let b = c.bytes();
-    // 12.5 Hz: 4056.
-    assert_eq!((b[10], b[11] & 0x0F), (0xD8, 0x0F));
-    // The threshold set after the rate is the firmware's FIFO_CTRL1-2 (LSM6DS3_configFifo,
-    // hal_lsm6ds3.c).
-    c.set("accel2_gyro_fifo_threshold", 2028).unwrap();
-    let b = c.bytes();
-    assert_eq!((b[10], b[11] & 0x0F), (0xEC, 0x07));
+    assert_eq!((b[10], b[11]), (0xEC, 0xC7));
     assert_eq!(b[12], 0x2C);
-    assert_eq!(b[13], 0x09);
-    assert_eq!(b[14] & 0xFC, 0x18);
-    assert_eq!(b[15] & 0xFC, 0x14);
-    assert_eq!(b[16] & 0x30, 0x30);
-    // Turned off, their bytes go back to the driver's defaults.
+    assert_eq!(b[13], 0x31);
+    assert_eq!(b[14], 0x18);
+    assert_eq!(b[15], 0x34);
+    assert_eq!(b[16], 0xFC);
+    // Turned off, each its rate is power-down; the rest stays as it is.
+    let before = c.bytes().to_vec();
     c.set_sensor_enabled("accel2", false).unwrap();
     c.set_sensor_enabled("gyro", false).unwrap();
-    assert_eq!(c.bytes()[1] & 0x60, 0);
-    assert_eq!(&c.bytes()[10..18], &[0, 0, 0, 0, 0, 0, 0x80, 0]);
+    let b = c.bytes();
+    assert_eq!(b[1] & 0x60, 0);
+    assert_eq!((b[14], b[15]), (0x08, 0x04));
+    assert_eq!(&b[10..14], &before[10..14]);
+    assert_eq!(&b[16..18], &before[16..18]);
 }
 
 #[test]
@@ -582,7 +624,9 @@ fn the_lsm6ds3_settings_read_as_a_device_holds_them() {
     for (key, value) in [
         ("accel2_range", 3),
         ("gyro_range", 2),
-        ("accel2_gyro_rate", 8),
+        ("accel2_gyro_fifo_rate", 8),
+        ("accel2_rate", 4),
+        ("gyro_rate", 5),
         ("accel2_gyro_fifo_mode", 6),
         ("gyro_fifo_decimation", 7),
         ("accel2_fifo_decimation", 7),
@@ -686,13 +730,13 @@ fn the_adc_rate_reads_from_byte_50() {
 
 #[test]
 fn the_gsr_settings_are_written_to_their_bits() {
-    let mut c = oversampling(GSR_PLUS, &unhex(ACCEL1_ON));
+    let mut bytes = unhex(ACCEL1_ON);
+    bytes[50] = 0;
+    let mut c = oversampling(GSR_PLUS, &bytes);
     c.set_sensor_enabled("gsr", true).unwrap();
-    // Turned on, the GSR samples at 51.2 Hz in auto range.
-    assert_eq!(c.get("gsr_range"), Some(4));
-    assert_eq!(c.get("adc_sampling_rate"), Some(23));
-    // Auto range in gsrRangeSetting, bits 2-0 (ASM_definitions.h); the rest as it was.
-    assert_eq!(c.bytes()[51], 0xFC);
+    // Turned on with the ADC off, the GSR samples at 128 Hz; its range as the device holds it.
+    assert_eq!(c.get("adc_sampling_rate"), Some(19));
+    assert_eq!(c.bytes()[51], 0xFF);
     c.set_sensor_enabled("vbatt", false).unwrap();
     c.set("gsr_range", 2).unwrap();
     c.set("adc_sampling_rate", 27).unwrap();
@@ -703,9 +747,11 @@ fn the_gsr_settings_are_written_to_their_bits() {
     assert_eq!(b[50] & 0x3F, 27);
     // The range in bits 2-0, 32x in bits 7-4, bit 3 as it was.
     assert_eq!(b[51], 0x5A);
+    // The GSR off with the battery off leaves the ADC off; the battery turned on, at 128 Hz.
     c.set_sensor_enabled("gsr", false).unwrap();
+    assert_eq!(c.get("adc_sampling_rate"), Some(0));
     c.set_sensor_enabled("vbatt", true).unwrap();
-    assert_eq!(c.get("adc_sampling_rate"), Some(23));
+    assert_eq!(c.get("adc_sampling_rate"), Some(19));
     c.set("gsr_range", 3).unwrap();
     c.set("adc_sampling_rate", 23).unwrap();
     c.set("adc_oversampling_rate", 7).unwrap();
@@ -773,11 +819,11 @@ fn the_ppg_settings_read_from_their_bits() {
         .into_iter()
         .find(|s| s.key == "ppg_pulse_width")
         .unwrap();
-    assert_eq!(width.options[2], (2, "200us"));
+    assert_eq!(width.options[2], (2, "200 us"));
 }
 
 #[test]
-fn the_ppg_settings_are_written_to_their_bits_and_go_with_it() {
+fn the_ppg_settings_are_written_to_their_bits_whether_it_is_on_or_off() {
     let mut c = config(PULSE_PLUS, &unhex(ACCEL1_OFF));
     for (key, value) in [
         ("ppg_recording_duration_seconds", 99),
@@ -808,19 +854,33 @@ fn the_ppg_settings_are_written_to_their_bits_and_go_with_it() {
     assert_eq!(&b[61..65], &[100, 90, 80, 70]);
     assert_eq!(b[66], 60);
     assert_eq!(&b[67..71], &[20, 20, 20, 20]);
+    // Its channels off, its settings stay settings, and are written as they were on.
     for key in ["ppg_green", "ppg_red", "ppg_ir", "ppg_blue"] {
         c.set_sensor_enabled(key, false).unwrap();
     }
-    c.set("ppg_recording_duration_seconds", 168).unwrap();
-    c.set("ppg_recording_interval_minutes", 168).unwrap();
+    for (key, value) in [
+        ("ppg_recording_duration_seconds", 168),
+        ("ppg_recording_interval_minutes", 168),
+        ("ppg_sample_average", 3),
+        ("ppg_sample_rate", 4),
+        ("ppg_pulse_width", 1),
+        ("ppg_adc_resolution", 1),
+        ("ppg_dac1_crosstalk", 20),
+        ("ppg_dac2_crosstalk", 20),
+        ("ppg_dac3_crosstalk", 20),
+        ("ppg_dac4_crosstalk", 20),
+        ("ppg_proximity_detection_mode", 2),
+    ] {
+        c.set(key, value).unwrap();
+    }
     let b = c.bytes();
     assert_eq!(b[2] & 0x74, 0x00);
     assert_eq!((b[55], b[57]), (168, 168));
-    // Off, the PPG's fields are the driver's defaults again, and its settings go.
-    assert_eq!((b[59], b[60], b[71]), (0x00, 0x63, 0x01));
-    assert_eq!(&b[61..71], &[40, 204, 204, 30, 0, 10, 0, 0, 0, 0]);
-    assert!(c.set("ppg_sample_rate", 4).is_err());
-    assert!(c.set("ppg_led_default_current", 50).is_err());
+    assert_eq!(b[59] & 0xE0, 0x60);
+    assert_eq!(b[60] & 0x7F, 0x31);
+    assert_eq!(&b[67..71], &[20, 20, 20, 20]);
+    // ppgProxMode: the whole of byte 71.
+    assert_eq!(b[71], 2);
 }
 
 #[test]
@@ -850,6 +910,7 @@ fn the_ppg_settings_read_as_a_device_holds_them() {
         ("ppg_pulse_width", 3),
         ("ppg_recording_duration_seconds", 100),
         ("ppg_recording_interval_minutes", 10),
+        ("ppg_proximity_detection_mode", 1),
     ] {
         assert_eq!(c.get(key), Some(value), "{}", key);
     }
