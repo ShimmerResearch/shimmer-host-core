@@ -25,7 +25,10 @@
 //! The second-generation sensors (LSM6DSV, VD6283, MLX90632) have no part in the driver's
 //! operational configuration, so they are not offered.
 
-use super::{FirmwareVersion, HardwareVersion};
+use super::{
+    FirmwareVersion, HardwareVersion, VERISENSE_DEV_BRD, VERISENSE_GSR_PLUS, VERISENSE_IMU,
+    VERISENSE_PPG, VERISENSE_PULSE_PLUS,
+};
 use crate::configure::Setting;
 
 /// The configuration's length (OperationalConfigPayload.getPayloadConfigSizeForFwVersion).
@@ -87,13 +90,6 @@ const PPG_FIFO_CONFIG: usize = 59;
 const PPG_MODE_CONFIG2: usize = 60;
 /// MAX86916: proximity detection mode in bits 1-0.
 const PROX_AGC_MODE: usize = 71;
-
-// Boards (ShimmerVerDetails.HW_ID, the SR numbers).
-const VERISENSE_IMU: u8 = 61;
-const VERISENSE_GSR_PLUS: u8 = 62;
-const VERISENSE_PPG: u8 = 63;
-const VERISENSE_DEV_BRD: u8 = 64;
-const VERISENSE_PULSE_PLUS: u8 = 68;
 
 const fn version(major: u8, minor: u8, internal: u16) -> FirmwareVersion {
     FirmwareVersion {

@@ -9,7 +9,9 @@
 //! Times are the device's clock, minutes and 32768 Hz ticks, in milliseconds since 1970 on the
 //! clock the host set it to (`message::write_time`).
 
-use super::{FirmwareVersion, HardwareVersion};
+use super::{
+    FirmwareVersion, HardwareVersion, VERISENSE_DEV_BRD, VERISENSE_IMU, VERISENSE_PULSE_PLUS,
+};
 
 /// `AsmBinaryFileConstants.TICKS_PER_SECOND`: the device clock's ticks.
 pub const TICKS_PER_SECOND: f64 = 32768.0;
@@ -17,13 +19,6 @@ pub const TICKS_PER_SECOND: f64 = 32768.0;
 /// `AbstractPayload.VALID_CONFIG_BYTE`: the first byte of a production configuration that has
 /// been written.
 pub const VALID_CONFIG_BYTE: u8 = 0x5A;
-
-/// `ShimmerVerDetails.HW_ID`: the Verisense boards' SR numbers.
-pub const VERISENSE_IMU: u8 = 61;
-pub const VERISENSE_GSR_PLUS: u8 = 62;
-pub const VERISENSE_PPG: u8 = 63;
-pub const VERISENSE_DEV_BRD: u8 = 64;
-pub const VERISENSE_PULSE_PLUS: u8 = 68;
 
 fn short(p: &[u8], end: usize) -> String {
     format!(

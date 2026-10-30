@@ -11,6 +11,13 @@ pub mod message;
 pub mod operational_config;
 pub mod payloads;
 
+/// `ShimmerVerDetails.HW_ID`: the Verisense boards' SR numbers.
+pub const VERISENSE_IMU: u8 = 61;
+pub const VERISENSE_GSR_PLUS: u8 = 62;
+pub const VERISENSE_PPG: u8 = 63;
+pub const VERISENSE_DEV_BRD: u8 = 64;
+pub const VERISENSE_PULSE_PLUS: u8 = 68;
+
 /// A Verisense board's hardware version: the SR number and its revision, as the production
 /// configuration holds them, after the Java `VerisenseDevice.correctHwVersion` (0 is the
 /// development board, 64, and 1 the IMU board, 61).
