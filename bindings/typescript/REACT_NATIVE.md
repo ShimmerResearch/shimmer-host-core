@@ -1,6 +1,6 @@
 # The TypeScript binding on React Native: the design
 
-**Status:** proposed, for review. A spike decides the one open question (below) before code.
+**Status:** proposed, for review. Spike S1 has settled the engine (Decision 1): a native module.
 
 Customers building iOS and Android apps in React Native, with Expo or without, use the same library
 as every other binding, through the same TypeScript API as the web: `ShimmerSession`,
@@ -11,9 +11,7 @@ What is new on React Native is only what has to be: how the core is loaded, and 
 
 1. **The engine.** The binding runs the core as WebAssembly (`src/library.ts`), and its classes
    (`protocol.ts`, `configuration.ts`, `sdDataFile.ts`) call the module's exports with pointers into
-   its memory. Hermes, React Native's engine, has not been confirmed to run WebAssembly: React
-   Native 0.84's release post says nothing of it, and only a third-party summary says support is
-   "landing".
+   its memory. Hermes, React Native's engine, does not run WebAssembly (spike S1, below).
 2. **The transport.** The links are Web Bluetooth and Web Serial, which a phone's app does not have.
 3. **The package.** One npm package, for browsers and Node.
 
@@ -21,17 +19,27 @@ What is new on React Native is only what has to be: how the core is loaded, and 
 React Native users to inject one over `react-native-ble-plx`. It never had the first, being written
 in TypeScript, but it is one of the parallel implementations this library is replacing.
 
-## Decision 1: the engine, settled by a spike
+## Decision 1: the engine, a `Core` interface and a native module
 
-**Spike S1** (on a Mac, the Android emulator, no Bluetooth): a fresh app on the current Expo SDK and
-React Native. Does `typeof WebAssembly` give `"object"`; does `shimmer_logandstream.wasm` instantiate;
-do the conformance traces replay through the existing classes, identically; and how fast (packets
-decoded a second, against the 1,024 Hz × three devices a customer may stream)?
+**Spike S1** asked whether the core as WebAssembly runs on React Native: does `typeof WebAssembly`
+give `"object"`, does `shimmer_logandstream.wasm` instantiate, do the conformance traces replay
+through the existing classes identically, and how fast. **It does not run.** On 2026-11-02, a new
+React Native 0.88.1 app (the community template), built for release so that its JavaScript is
+compiled to Hermes bytecode as a customer's app ships, on the Android 16 arm64 emulator:
 
-- **A. WebAssembly runs, at speed:** the same `.wasm` on React Native, no native code for the core.
-  Only the link is native (through `react-native-ble-plx`). The binding is unchanged but for the link.
-- **B. It does not:** a `Core` interface between the classes and the engine, with two
-  implementations: today's WebAssembly one, and a native module that calls the C ABI.
+| | |
+|---|---|
+| Engine | Hermes V1 (Static Hermes), release 260318099.0.5, bytecode 99, no JIT |
+| `typeof WebAssembly` | `"undefined"`: the core cannot load, so the rest of the spike could not run |
+| `TextEncoder`, `TextDecoder`, `BigInt` | All there: the shared classes need nothing else from the engine |
+
+Expo apps run the same Hermes. To repeat it, log `typeof WebAssembly` from any new app's release build.
+
+Had it run, the same `.wasm` would have served, with only the link native. Instead the binding gets a
+`Core` interface between its classes and the engine, with two implementations: today's WebAssembly
+one, and a native module that calls the C ABI. Should a later Hermes run WebAssembly, an app could use
+the WebAssembly `Core` on React Native too, with nothing else changed. Throughput, which S1 was also
+to measure, now waits for the native module: S2 measures it.
 
 `Core` is the C ABI one to one, with values where it has pointers:
 
@@ -82,16 +90,16 @@ with the New Architecture and an Expo config plugin:
 
 | Package | What is in it |
 |---|---|
-| `@shimmerresearch/logandstream` | What every platform shares: the types, `LogAndStreamProtocol`, `ShimmerSession`, `Configuration`, `SdDataFile`, `Link`, `TraceSensor` (and `Core`, with B). The WebAssembly engine and the web links behind their own entry points (`/wasm`, `/web`), so that a React Native bundle does not carry them |
-| `@shimmerresearch/logandstream-react-native` | The `ble-plx` link and its config plugin (and, with B, the native module and the core's libraries). Depends on the first; `react-native` and `react-native-ble-plx` as peer dependencies |
+| `@shimmerresearch/logandstream` | What every platform shares: the types, `Core`, `LogAndStreamProtocol`, `ShimmerSession`, `Configuration`, `SdDataFile`, `Link`, `TraceSensor`. The WebAssembly engine and the web links behind their own entry points (`/wasm`, `/web`), so that a React Native bundle does not carry them |
+| `@shimmerresearch/logandstream-react-native` | The native module and the core's libraries, the `ble-plx` link and its config plugin. Depends on the first; `react-native` and `react-native-ble-plx` as peer dependencies |
 
 An example app, `examples/react-native`, is Shimmer Capture as `bindings/CAPTURE.md` defines it, in
 React Native components.
 
 ## Decision 4: where the host runs
 
-In JavaScript: the shared `ShimmerSession`, calling the core synchronously (WebAssembly, or the Turbo
-Module's JSI calls), on the JS thread with the UI. It keeps one host for web and phones. The risk is
+In JavaScript: the shared `ShimmerSession`, calling the core synchronously through the Turbo Module's
+JSI calls, on the JS thread with the UI. It keeps one host for web and phones. The risk is
 throughput: a Shimmer3R's data-rate test carries up to ~100 KiB/s over BLE, `ble-plx` hands it over
 in base64, and several devices may stream while a plot draws. **Spike S2** (on an Android phone, a
 real Shimmer3R) measures it: the data-rate test against the browser's figure, and two devices at
@@ -102,7 +110,7 @@ the same TypeScript API, in a design of its own.
 
 - The shared code, in Node, as now: every trace through the WebAssembly engine (`npm test`), the
   capture page (`verify.mjs`), and the web HIL.
-- With B, the native engine: the example app, in a test mode, replays every trace through the native
+- The native engine: the example app, in a test mode, replays every trace through the native
   module and runs `CAPTURE.md`'s check against the recorded sensor; CI runs it on the Android
   emulator, as the AAR's traces are run now. The iOS Simulator follows.
 - Over BLE: the same check on a phone against real units, by hand at first.
@@ -110,11 +118,10 @@ the same TypeScript API, in a design of its own.
 ## The plan
 
 1. This design, reviewed.
-2. **S1** on the emulator. It decides A or B.
-3. The binding to `HOST.md`'s link (`open` on the link), and with B the `Core` seam: no change in
+2. **S1** on the emulator: done (2026-11-02). No WebAssembly on Hermes, so a native module.
+3. The binding to `HOST.md`'s link (`open` on the link), and the `Core` seam: no change in
    behaviour, shown by `npm test`, `verify.mjs` and the web HIL.
-4. The React Native package: the link, and with B the native module; the traces on the emulator in
-   CI.
+4. The React Native package: the native module and the link; the traces on the emulator in CI.
 5. **S2** on an Android phone: BLE and throughput.
 6. Shimmer Capture on React Native, to `CAPTURE.md`.
 7. iOS: the Simulator, then an iPhone.
