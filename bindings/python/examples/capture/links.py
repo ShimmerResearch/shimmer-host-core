@@ -13,6 +13,7 @@ import re
 import sys
 import threading
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Callable
 
 from shimmer_logandstream import ble as shimmer_ble
@@ -198,6 +199,39 @@ class SerialLink:
         self._writer.shutdown(wait=False)
 
 
+# --- The recorded sensor -----------------------------------------------------------------------
+
+RECORDED = "Recorded"
+# The recorded sensor's answers (bindings/CAPTURE.md): the first trace that recorded a write answers it.
+RECORDED_TRACES = ("shimmer3r_session", "status_read_on_demand_while_ready", "config_sampling_rate_written",
+                   "data_rate_test")
+RECORDED_TARGET = Target("Shimmer3R (recorded)", RECORDED, "conformance traces", "no hardware")
+
+
+def recorded_link_class():
+    """The tests' TraceLink (tests/trace_link.py), which answers from the conformance traces: one
+    copy of the replay for the tests and the app, both of which run from this repository."""
+    tests = str(Path(__file__).resolve().parents[2] / "tests")
+    if tests not in sys.path:
+        sys.path.insert(0, tests)
+    from trace_link import TraceLink
+
+    class RecordedLink(TraceLink):
+        """A real Shimmer3R's side of a session, answered from the traces, for trying the app with
+        nothing on the desk. It answers what was recorded, nothing more: a sampling-rate write
+        completes but reads back 51.2 Hz, and a stream runs for the 12 s or so that were recorded."""
+
+        transport = RECORDED
+        description = RECORDED
+
+        def __init__(self, target: Target, log: Callable[[str], None]):
+            super().__init__(*RECORDED_TRACES)
+
+    return RecordedLink
+
+
 def make_link(target: Target, log: Callable[[str], None]):
     """The link for a target, not yet open."""
+    if target.transport == RECORDED:
+        return recorded_link_class()(target, log)
     return BleLink(target, log) if target.transport == BLE else SerialLink(target, log)
