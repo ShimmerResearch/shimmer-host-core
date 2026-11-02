@@ -1790,3 +1790,246 @@ fn a_host_edits_a_verisense_operational_configuration_as_the_core_does() {
         shimmer_logandstream_verisense_free(m);
     }
 }
+
+// --- The Verisense vectors -------------------------------------------------------------------------
+
+/// The requests as the vectors name them, in the order of their SHIMMER_VERISENSE_REQUEST_ codes.
+const VERISENSE_REQUESTS: [&str; 25] = [
+    "read_status",
+    "read_status2",
+    "read_pending_events",
+    "start_streaming",
+    "stop_streaming",
+    "write_time",
+    "read_time",
+    "read_logged_data",
+    "write_logged_data_ack",
+    "write_logged_data_nack",
+    "write_production_config",
+    "read_production_config",
+    "read_operational_config",
+    "write_operational_config",
+    "write_disconnect_device_side",
+    "read_rwc_schedule",
+    "read_flash_lookup_table",
+    "read_sensor_event_log",
+    "read_record_buffer_details",
+    "read_ble_link_parameters",
+    "write_ble_link_optimisation",
+    "write_erase_production_configuration",
+    "write_erase_operational_configuration",
+    "write_clear_pending_events",
+    "write_erase_logged_data",
+];
+
+/// The payloads as the vectors name them, in the order of their SHIMMER_VERISENSE_PAYLOAD_ codes.
+const VERISENSE_PAYLOADS: [&str; 10] = [
+    "status",
+    "production_config",
+    "time",
+    "pending_events",
+    "rwc_schedule",
+    "record_buffer_details",
+    "event_log",
+    "flash_lookup_table",
+    "crc_error_bank_indexes",
+    "ble_link_parameters",
+];
+
+fn code_of(names: &[&str], name: &str) -> i32 {
+    names.iter().position(|&n| n == name).unwrap() as i32 + 1
+}
+
+/// What a change to an operational configuration gave, as the vectors write it.
+unsafe fn verisense_changed(c: *mut ShimmerVerisenseConfig, rc: i32) -> Vec<String> {
+    let mut lines = vec![match rc {
+        SHIMMER_OK => "ok".to_string(),
+        SHIMMER_ERROR_REFUSED => format!(
+            "refused\t{}",
+            text(shimmer_logandstream_verisense_config_refusal(c))
+        ),
+        rc => panic!("a change returned {}", rc),
+    }];
+    lines.extend(verisense_notes(c).iter().map(|n| format!("note\t{}", n)));
+    lines.push(format!("bytes\t{}", hex(&verisense_bytes(c))));
+    lines
+}
+
+/// Makes one vector call (its line, split at the tabs) through the ABI; what it gave, as the
+/// vectors write it.
+unsafe fn verisense_call(
+    m: *mut ShimmerVerisenseMessages,
+    c: &mut *mut ShimmerVerisenseConfig,
+    call: &[&str],
+) -> Vec<String> {
+    let mut lines = Vec::new();
+    match call[1] {
+        "request" => {
+            let request = code_of(&VERISENSE_REQUESTS, call[2]);
+            let data = unhex(call[4]);
+            lines.push(
+                match verisense_request(m, request, call[3].parse().unwrap(), &data) {
+                    Ok(bytes) => format!("request\t{}", hex(&bytes)),
+                    Err(why) => format!("refused\t{}", why),
+                },
+            );
+        }
+        "receive" => {
+            let data = unhex(call[2]);
+            let rc = shimmer_logandstream_verisense_receive(m, data.as_ptr(), data.len() as u32);
+            assert_eq!(rc, SHIMMER_OK);
+            for r in verisense_received(m) {
+                lines.push(match r {
+                    Received::Message(m) => {
+                        format!("message\t{:02x}\t{}", m.header, hex(&m.payload))
+                    }
+                    Received::Dropped(n) => format!("dropped\t{}", n),
+                });
+            }
+        }
+        "reset" => assert_eq!(shimmer_logandstream_verisense_reset(m), SHIMMER_OK),
+        "payload" => {
+            let kind = code_of(&VERISENSE_PAYLOADS, call[2]);
+            match verisense_payload(m, kind, &unhex(call[3])) {
+                Err(why) => lines.push(format!("refused\t{}", why)),
+                Ok(records) => {
+                    for (i, record) in records.iter().enumerate() {
+                        lines.push(format!("record\t{}", i));
+                        for (key, value) in record {
+                            lines.push(match value {
+                                Ok(n) => format!("number\t{}\t{}", key, bits(&[*n])),
+                                Err(t) => format!("text\t{}\t{}", key, t),
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        "crccheck" => {
+            let data = unhex(call[2]);
+            let ok = shimmer_logandstream_verisense_crc_check(data.as_ptr(), data.len() as u32);
+            lines.push(format!("crccheck\t{}", ok));
+        }
+        "config" => {
+            shimmer_logandstream_verisense_config_free(*c);
+            let n = |i: usize| call[i].parse::<u32>().unwrap();
+            let data = unhex(call[7]);
+            *c = shimmer_logandstream_verisense_config_new(
+                n(2),
+                n(3),
+                n(4),
+                n(5),
+                n(6),
+                data.as_ptr(),
+                data.len() as u32,
+            );
+            if c.is_null() {
+                lines.push("config\tnone".to_string());
+                return lines;
+            }
+            let c = *c;
+            lines.push(format!("bytes\t{}", hex(&verisense_bytes(c))));
+            for i in 0..shimmer_logandstream_verisense_config_setting_count(c) {
+                let key = shimmer_logandstream_verisense_config_setting_key(c, i);
+                let mut value = 0;
+                let rc = shimmer_logandstream_verisense_config_get(c, key, &mut value);
+                assert_eq!(rc, SHIMMER_OK);
+                lines.push(format!(
+                    "setting\t{}\t{}\t{}",
+                    text(key),
+                    text(shimmer_logandstream_verisense_config_setting_label(c, i)),
+                    value
+                ));
+                for j in 0..shimmer_logandstream_verisense_config_setting_option_count(c, i) {
+                    lines.push(format!(
+                        "option\t{}\t{}",
+                        shimmer_logandstream_verisense_config_setting_option_value(c, i, j),
+                        text(shimmer_logandstream_verisense_config_setting_option_label(
+                            c, i, j
+                        ))
+                    ));
+                }
+            }
+            for i in 0..shimmer_logandstream_verisense_config_sensor_count(c) {
+                let key = shimmer_logandstream_verisense_config_sensor_key(c, i);
+                let on = shimmer_logandstream_verisense_config_sensor_enabled(c, key);
+                lines.push(format!("sensor\t{}\t{}", text(key), on));
+            }
+        }
+        "set" => {
+            let key = CString::new(call[2]).unwrap();
+            let value = call[3].parse().unwrap();
+            let rc = shimmer_logandstream_verisense_config_set(*c, key.as_ptr(), value);
+            lines.extend(verisense_changed(*c, rc));
+        }
+        "get" => {
+            let key = CString::new(call[2]).unwrap();
+            let mut value = 0;
+            lines.push(
+                match shimmer_logandstream_verisense_config_get(*c, key.as_ptr(), &mut value) {
+                    SHIMMER_OK => format!("value\t{}", value),
+                    _ => format!(
+                        "refused\t{}",
+                        text(shimmer_logandstream_verisense_config_refusal(*c))
+                    ),
+                },
+            );
+        }
+        "sensor" => {
+            let key = CString::new(call[2]).unwrap();
+            let on = call[3].parse().unwrap();
+            let rc = shimmer_logandstream_verisense_config_set_sensor_enabled(*c, key.as_ptr(), on);
+            lines.extend(verisense_changed(*c, rc));
+        }
+        other => panic!("unknown call {}", other),
+    }
+    lines
+}
+
+/// Every Verisense vector, replayed through the C ABI: one messages handle per file, and an
+/// operational configuration from each `config` call to the next; what each call gives must be
+/// the file's lines up to the next call.
+#[test]
+fn every_verisense_vector_replays_identically_through_the_c_abi() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("conformance/verisense");
+    let mut files = 0;
+    for entry in fs::read_dir(&dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_none_or(|e| e != "vectors") {
+            continue;
+        }
+        let name = path.file_name().unwrap().to_str().unwrap().to_string();
+        let vectors = fs::read_to_string(&path).unwrap();
+        let lines: Vec<&str> = vectors.lines().collect();
+        assert_eq!(
+            lines[0], "shimmer-logandstream-verisense-vectors\t1",
+            "{}",
+            name
+        );
+        let m = shimmer_logandstream_verisense_new();
+        let mut c = std::ptr::null_mut();
+        let mut i = 1;
+        while i < lines.len() {
+            let call: Vec<&str> = lines[i].split('\t').collect();
+            assert_eq!(call[0], "call", "{} line {}", name, i + 1);
+            let got = unsafe { verisense_call(m, &mut c, &call) };
+            let end = (i + 1..lines.len())
+                .find(|&j| lines[j].starts_with("call\t"))
+                .unwrap_or(lines.len());
+            assert_eq!(
+                got,
+                lines[i + 1..end],
+                "{}: the output of the call on line {}",
+                name,
+                i + 1
+            );
+            i = end;
+        }
+        unsafe {
+            shimmer_logandstream_verisense_config_free(c);
+            shimmer_logandstream_verisense_free(m);
+        }
+        files += 1;
+    }
+    assert_eq!(files, 4);
+}

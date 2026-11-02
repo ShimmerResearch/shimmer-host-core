@@ -1,0 +1,903 @@
+//! The Verisense vectors (conformance/verisense/, see conformance/README.md): inputs to each
+//! Verisense call of the C ABI and what the core gives for each, which `tests/abi.rs`,
+//! `conformance/run_traces.mjs` and every binding replay and must reproduce exactly. Written here
+//! from the Rust API, as the traces are; with SHIMMER_UPDATE_TRACES set they are rewritten,
+//! otherwise these tests fail if a file differs.
+//!
+//! The inputs are the Java driver's reference data (tests/data/java_verisense_messages.txt,
+//! tests/data/verisense_operational_config_devices.txt) and the cases of the Verisense tests
+//! (tests/verisense_*.rs), where the firmware decides.
+
+mod common;
+
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+
+use common::trace::{bits, check_file, hex};
+use common::{java_double, repo_text};
+use shimmer_logandstream::verisense::fields::{self, PayloadKind, Value};
+use shimmer_logandstream::verisense::message::{self as vm, MessageAssembler, Received};
+use shimmer_logandstream::verisense::operational_config::OperationalConfig;
+use shimmer_logandstream::verisense::payloads::{LogEvent, ProductionConfig, TimePayload};
+use shimmer_logandstream::verisense::{FirmwareVersion, HardwareVersion};
+
+const VECTORS_HEADER: &str = "shimmer-logandstream-verisense-vectors\t1";
+
+const REFERENCE: &str = "tests/data/java_verisense_messages.txt";
+const DEVICES: &str = "tests/data/verisense_operational_config_devices.txt";
+const EVENT_LOG_MESSAGE: &str = "tests/data/verisense_event_log_message.txt";
+
+fn path(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("conformance")
+        .join("verisense")
+        .join(format!("{}.vectors", name))
+}
+
+fn unhex(s: &str) -> Vec<u8> {
+    if s == "-" {
+        return Vec::new();
+    }
+    (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+        .collect()
+}
+
+/// The reference's lines of one kind, split at the spaces, without the kind.
+fn reference(kind: &str) -> Vec<Vec<String>> {
+    let found: Vec<Vec<String>> = repo_text(REFERENCE)
+        .lines()
+        .filter(|l| l.split(' ').next() == Some(kind))
+        .map(|l| l.split(' ').skip(1).map(str::to_string).collect())
+        .collect();
+    assert!(!found.is_empty(), "no {} lines", kind);
+    found
+}
+
+/// The devices file's lines of one kind, split at the tabs.
+fn devices(kind: &str) -> Vec<Vec<String>> {
+    repo_text(DEVICES)
+        .lines()
+        .filter(|l| l.split('\t').next() == Some(kind))
+        .map(|l| l.split('\t').map(str::to_string).collect())
+        .collect()
+}
+
+/// Text as the C ABI gives it (a NUL is a space), which a vector line can hold.
+fn text(t: &str) -> String {
+    let t = t.replace('\0', " ");
+    assert!(!t.contains(['\t', '\n', '\r']), "{:?}", t);
+    t
+}
+
+fn hw(major: u8, minor: u8) -> HardwareVersion {
+    HardwareVersion { major, minor }
+}
+
+fn fw(major: u8, minor: u8, internal: u16) -> FirmwareVersion {
+    FirmwareVersion {
+        major,
+        minor,
+        internal,
+    }
+}
+
+/// A file's lines, each call and what it gave; compared with the file when dropped.
+struct Vectors {
+    name: &'static str,
+    lines: Vec<String>,
+}
+
+impl Vectors {
+    fn new(name: &'static str) -> Self {
+        Vectors {
+            name,
+            lines: Vec::new(),
+        }
+    }
+
+    fn push(&mut self, line: String) {
+        self.lines.push(line);
+    }
+}
+
+impl Drop for Vectors {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            check_file(&path(self.name), VECTORS_HEADER, &self.lines);
+        }
+    }
+}
+
+// --- Requests ------------------------------------------------------------------------------------
+
+type Build = fn() -> Vec<u8>;
+
+/// The requests that take nothing, by the names the vectors give them.
+const PLAIN: [(&str, Build); 20] = [
+    ("read_status", vm::read_status),
+    ("read_status2", vm::read_status2),
+    ("read_pending_events", vm::read_pending_events),
+    ("start_streaming", vm::start_streaming),
+    ("stop_streaming", vm::stop_streaming),
+    ("read_time", vm::read_time),
+    ("read_logged_data", vm::read_logged_data),
+    ("write_logged_data_ack", vm::write_logged_data_ack),
+    ("write_logged_data_nack", vm::write_logged_data_nack),
+    ("read_production_config", vm::read_production_config),
+    ("read_operational_config", vm::read_operational_config),
+    (
+        "write_disconnect_device_side",
+        vm::write_disconnect_device_side,
+    ),
+    ("read_rwc_schedule", vm::read_rwc_schedule),
+    ("read_flash_lookup_table", vm::read_flash_lookup_table),
+    ("read_sensor_event_log", vm::read_sensor_event_log),
+    ("read_record_buffer_details", vm::read_record_buffer_details),
+    (
+        "write_erase_production_configuration",
+        vm::write_erase_production_configuration,
+    ),
+    (
+        "write_erase_operational_configuration",
+        vm::write_erase_operational_configuration,
+    ),
+    ("write_clear_pending_events", vm::write_clear_pending_events),
+    ("write_erase_logged_data", vm::write_erase_logged_data),
+];
+
+impl Vectors {
+    fn request(&mut self, name: &str, time_ms: i64, data: &[u8], built: Result<Vec<u8>, String>) {
+        self.push(format!(
+            "call\trequest\t{}\t{}\t{}",
+            name,
+            time_ms,
+            hex(data)
+        ));
+        self.push(match built {
+            Ok(bytes) => format!("request\t{}", hex(&bytes)),
+            Err(why) => format!("refused\t{}", text(&why)),
+        });
+    }
+}
+
+/// A production configuration of 13 bytes for this board and firmware, as
+/// `ProductionConfig::new` makes it.
+fn production_config(hardware: HardwareVersion, firmware: FirmwareVersion) -> Vec<u8> {
+    ProductionConfig::new("ef29", "26011401", hardware, firmware)
+        .bytes()
+        .unwrap()
+}
+
+/// The production configurations of the reference, as the device sent them.
+fn reference_production_configs() -> Vec<Vec<u8>> {
+    let mut seen = BTreeSet::new();
+    reference("PRODCONFIG")
+        .iter()
+        .map(|f| unhex(&f[1]))
+        .chain(reference("PRODNEW").iter().map(|f| unhex(&f[7])))
+        .filter(|p| seen.insert(p.clone()))
+        .collect()
+}
+
+#[test]
+fn every_request_and_its_refusals_are_written_as_vectors() {
+    let mut v = Vectors::new("requests");
+    for (name, build) in PLAIN {
+        v.request(name, 0, &[], Ok(build()));
+    }
+    // The arguments a request does not take are ignored.
+    v.request("read_status", 123, &[1, 2, 3], Ok(vm::read_status()));
+
+    // The time: the reference's whole milliseconds, and the firmware's limits.
+    let mut times: Vec<i64> = reference("SETTIME")
+        .iter()
+        .map(|f| java_double(&f[0]))
+        .filter(|ms| ms.fract() == 0.0 && ms.abs() < 9e15)
+        .map(|ms| ms as i64)
+        .collect();
+    times.extend([0, 999, 1_790_960_012_345, -1, -60_001, i64::MIN, i64::MAX]);
+    for ms in times {
+        v.request("write_time", ms, &[], vm::write_time(ms));
+    }
+
+    // The configurations: the reference's, and lengths each side of the firmware's.
+    let productions = reference_production_configs();
+    for p in &productions {
+        v.request(
+            "write_production_config",
+            0,
+            p,
+            vm::write_production_config(p),
+        );
+    }
+    for len in [0, 1, 10, 11, 12, 13, 55, 56, 57, 100] {
+        let p = vec![0x5A; len];
+        v.request(
+            "write_production_config",
+            0,
+            &p,
+            vm::write_production_config(&p),
+        );
+    }
+    for f in devices("CONFIG") {
+        let c = unhex(&f[2]);
+        v.request(
+            "write_operational_config",
+            0,
+            &c,
+            vm::write_operational_config(&c),
+        );
+    }
+    for len in [0, 13, 49, 50, 72, 92, 120] {
+        let c = vec![0x5A; len];
+        v.request(
+            "write_operational_config",
+            0,
+            &c,
+            vm::write_operational_config(&c),
+        );
+    }
+
+    // The BLE link's, by the firmware of the production configuration passed: the reference's,
+    // each side of v1.04.023, an erased major, and none.
+    let mut configs = productions.clone();
+    for firmware in [
+        fw(1, 4, 23),
+        fw(1, 5, 0),
+        fw(2, 0, 0),
+        fw(2, 1, 3),
+        fw(1, 4, 22),
+        fw(1, 3, 99),
+        fw(0, 9, 0),
+        fw(0, 0, 0),
+        fw(0xFF, 0xFF, 0xFFFF),
+        fw(0xFF, 0, 0),
+    ] {
+        configs.push(production_config(hw(61, 5), firmware));
+    }
+    configs.extend([Vec::new(), vec![0xFF; 56], vec![0x5A; 10]]);
+    for p in &configs {
+        let firmware = ProductionConfig::parse(p).ok().map(|c| c.firmware);
+        v.request(
+            "read_ble_link_parameters",
+            0,
+            p,
+            vm::read_ble_link_parameters(firmware),
+        );
+        v.request(
+            "write_ble_link_optimisation",
+            0,
+            p,
+            vm::write_ble_link_optimisation(firmware),
+        );
+    }
+}
+
+// --- What is received ----------------------------------------------------------------------------
+
+impl Vectors {
+    fn receive(&mut self, a: &mut MessageAssembler, notification: &[u8]) {
+        self.push(format!("call\treceive\t{}", hex(notification)));
+        for r in a.push(notification) {
+            self.push(match r {
+                Received::Message(m) => format!("message\t{:02x}\t{}", m.header, hex(&m.payload)),
+                Received::Dropped(n) => format!("dropped\t{}", n),
+            });
+        }
+    }
+
+    fn reset(&mut self, a: &mut MessageAssembler) {
+        a.reset();
+        self.push("call\treset".to_string());
+    }
+}
+
+/// A stream message holding these samples, with their CRC.
+fn stream_message(samples: &[u8]) -> Vec<u8> {
+    let mut payload = samples.to_vec();
+    payload.extend_from_slice(&vm::crc16_ccitt(samples).to_le_bytes());
+    vm::encode(0x3A, &payload)
+}
+
+#[test]
+fn notifications_joined_and_dropped_are_written_as_vectors() {
+    let mut v = Vectors::new("received");
+    let mut a = MessageAssembler::new();
+    // The reference's scenarios, each from a reset.
+    let mut scenario = String::new();
+    for f in reference("STEP") {
+        if f[0] != scenario {
+            scenario = f[0].clone();
+            v.reset(&mut a);
+        }
+        v.receive(&mut a, &unhex(&f[3]));
+    }
+
+    // The firmware's framing (tests/verisense_message.rs): a stream message whole, cut short, in
+    // 5-byte notifications, back to back, after garbage and after leading zeros, corrupted and
+    // then a good one; a large one in 244-byte notifications; a reply with a payload byte equal to
+    // its header; a status cut short, kept across an ACK until the reset.
+    let sample = stream_message(&[0x06, 0x10, 0x20, 0x30, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06]);
+    let other = stream_message(&[0x06, 0x12, 0x22, 0x92, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06]);
+    let mut corrupted = sample.clone();
+    corrupted[6] ^= 0x01;
+    let long = stream_message(&(0..2000).map(|i| (i * 7) as u8).collect::<Vec<u8>>());
+    let status = vm::encode(0x31, &[0x11; 69]);
+    v.reset(&mut a);
+    v.receive(&mut a, &sample);
+    v.receive(&mut a, &sample[..8]);
+    v.receive(&mut a, &sample[8..]);
+    v.receive(&mut a, &sample[..2]);
+    v.receive(&mut a, &sample[2..]);
+    for chunk in sample.chunks(5) {
+        v.receive(&mut a, chunk);
+    }
+    v.receive(&mut a, &[sample.clone(), other.clone()].concat());
+    v.receive(
+        &mut a,
+        &[&[0x01, 0x02, 0x03, 0x04, 0x05][..], &sample].concat(),
+    );
+    v.receive(
+        &mut a,
+        &[&[0x00, 0x00, 0x00][..], &[0x31, 0x02, 0x00, 0xAA, 0xBB]].concat(),
+    );
+    v.receive(&mut a, &[corrupted.clone(), other.clone()].concat());
+    for chunk in long.chunks(244) {
+        v.receive(&mut a, chunk);
+    }
+    v.receive(&mut a, &[0x31, 0x03, 0x00, 0x31, 0x31, 0x31]);
+    v.receive(&mut a, &status[..43]);
+    v.receive(&mut a, &[0x44, 0x00, 0x00]);
+    v.reset(&mut a);
+    v.receive(&mut a, &[0x44, 0x00, 0x00]);
+    v.receive(&mut a, &[0x31, 0x45]);
+    v.reset(&mut a);
+    v.receive(&mut a, &vm::encode(0x35, &[1; 7]));
+    v.receive(&mut a, &[]);
+    // The firmware's NACKs and newer properties, and the host's own requests, which it never
+    // sends.
+    v.receive(
+        &mut a,
+        &[0x50, 0x00, 0x00, 0x7C, 0x00, 0x00, 0x3D, 0x01, 0x00, 0x01],
+    );
+    v.receive(
+        &mut a,
+        &[0x51, 0x00, 0x00, 0x7E, 0x01, 0x00, 0x01, 0x6C, 0x00, 0x00],
+    );
+    v.receive(
+        &mut a,
+        &[0x11, 0x00, 0x00, 0x24, 0x00, 0x00, 0x8A, 0x00, 0x00],
+    );
+
+    // The CRC check of data payloads: the reference's.
+    for f in reference("CRCCHECK") {
+        let p = unhex(&f[0]);
+        v.push(format!("call\tcrccheck\t{}", hex(&p)));
+        v.push(format!("crccheck\t{}", u8::from(vm::crc_check(&p))));
+    }
+}
+
+// --- Payloads ------------------------------------------------------------------------------------
+
+/// The name the vectors give a payload kind.
+fn kind_name(kind: PayloadKind) -> &'static str {
+    match kind {
+        PayloadKind::Status => "status",
+        PayloadKind::ProductionConfig => "production_config",
+        PayloadKind::Time => "time",
+        PayloadKind::PendingEvents => "pending_events",
+        PayloadKind::RwcSchedule => "rwc_schedule",
+        PayloadKind::RecordBufferDetails => "record_buffer_details",
+        PayloadKind::EventLog => "event_log",
+        PayloadKind::FlashLookupTable => "flash_lookup_table",
+        PayloadKind::CrcErrorBankIndexes => "crc_error_bank_indexes",
+        PayloadKind::BleLinkParameters => "ble_link_parameters",
+    }
+}
+
+impl Vectors {
+    fn payload(&mut self, kind: PayloadKind, payload: &[u8]) {
+        self.push(format!(
+            "call\tpayload\t{}\t{}",
+            kind_name(kind),
+            hex(payload)
+        ));
+        match fields::read(kind, payload) {
+            Err(why) => self.push(format!("refused\t{}", text(&why))),
+            Ok(records) => {
+                for (i, record) in records.iter().enumerate() {
+                    self.push(format!("record\t{}", i));
+                    for (key, value) in record {
+                        self.push(match value {
+                            Value::Number(n) => format!("number\t{}\t{}", key, bits(&[*n])),
+                            Value::Text(t) => format!("text\t{}\t{}", key, text(t)),
+                        });
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A status of 66 bytes, as the firmware builds it, each field distinct
+/// (tests/verisense_payloads.rs's `status_66`).
+fn status_66() -> Vec<u8> {
+    let mut p = vec![0u8; 66];
+    p[..6].copy_from_slice(&[0x29, 0xEF, 0x01, 0x14, 0x01, 0x26]);
+    p[6..10].copy_from_slice(&1000u32.to_le_bytes());
+    p[10..12].copy_from_slice(&3300u16.to_le_bytes());
+    p[12] = 200;
+    p[13..17].copy_from_slice(&[0xFF; 4]);
+    p[17..21].copy_from_slice(&900u32.to_le_bytes());
+    p[21..24].copy_from_slice(&[0x01, 0x02, 0x03]);
+    p[24..26].copy_from_slice(&7u16.to_le_bytes());
+    p[26..34].copy_from_slice(&[0x89, 0x02, 0x00, 0x03, 0x00, 0x04, 0x00, 0xC8]);
+    p[34..37].copy_from_slice(&[0x00, 0x40, 0x00]);
+    p[40..43].copy_from_slice(&[0x00, 0x80, 0x00]);
+    p[43..47].copy_from_slice(&1200u32.to_le_bytes());
+    p[47..50].copy_from_slice(&[0x10, 0x00, 0x00]);
+    p[50..53].copy_from_slice(&[0x20, 0x00, 0x00]);
+    p[53..57].copy_from_slice(&[0x30, 0x00, 0x00, 0x01]);
+    p[57..60].copy_from_slice(&[0x04, 0x05, 0x06]);
+    p[60..64].copy_from_slice(&0x0080_0000u32.to_le_bytes());
+    p[64] = 0x01 | 4 << 1;
+    p[65] = 0x01;
+    p
+}
+
+/// A production configuration of 56 bytes (tests/verisense_payloads.rs's
+/// `production_config_56`).
+fn production_config_56(
+    prefix: &[u8],
+    passkey_id: [u8; 2],
+    passkey: [u8; 6],
+    flags: u8,
+) -> Vec<u8> {
+    let mut p = vec![0x5A, 0x29, 0xEF, 0x01, 0x14, 0x01, 0x26, 61, 5, 2, 0, 19, 0];
+    p.extend_from_slice(&0x0001u16.to_le_bytes());
+    p.extend_from_slice(&passkey_id);
+    p.extend_from_slice(&passkey);
+    p.extend_from_slice(prefix);
+    p.resize(55, 0xFF);
+    p.push(flags);
+    p
+}
+
+/// Every distinct payload of the reference's lines of one kind, the payload in field `at`.
+fn reference_payloads(kind: &str, at: usize) -> Vec<Vec<u8>> {
+    let mut seen = BTreeSet::new();
+    reference(kind)
+        .iter()
+        .map(|f| unhex(&f[at]))
+        .filter(|p| seen.insert(p.clone()))
+        .collect()
+}
+
+#[test]
+fn every_payload_kind_is_written_as_vectors_at_each_length_the_firmware_sends() {
+    let mut v = Vectors::new("payloads");
+    for kind in PayloadKind::ALL {
+        v.payload(kind, &[]);
+    }
+
+    // The status: the reference's, and every length from 23 to 66 bytes; each charger status.
+    for p in reference_payloads("STATUS", 2) {
+        v.payload(PayloadKind::Status, &p);
+    }
+    let full = status_66();
+    for len in 23..=66 {
+        v.payload(PayloadKind::Status, &full[..len]);
+    }
+    let mut p = full.clone();
+    for value in 0..8u8 {
+        p[64] = 0x01 | value << 1;
+        v.payload(PayloadKind::Status, &p);
+        p[64] = value << 1;
+        v.payload(PayloadKind::Status, &p);
+    }
+
+    // The production configuration: the reference's, every length to 56, the optional fields,
+    // each board's charger chip, the DFU flag.
+    for p in reference_production_configs() {
+        v.payload(PayloadKind::ProductionConfig, &p);
+    }
+    let set = production_config_56(b"Trial-", *b"01", *b"123456", 0x01);
+    for len in 10..=56 {
+        v.payload(PayloadKind::ProductionConfig, &set[..len]);
+    }
+    for p in [
+        production_config_56(b"Trial-", *b"01", [0; 6], 0x01),
+        production_config_56(&[], [0xFF; 2], [0xFF; 6], 0xFF),
+        production_config_56(&[], [0xFF; 2], [0xFF; 6], 0x00),
+        production_config_56(&[0x41; 32], *b"07", [0xFF; 6], 0x01),
+        vec![0xFF; 56],
+    ] {
+        v.payload(PayloadKind::ProductionConfig, &p);
+    }
+    for (major, minor, internal) in [
+        (62, 0, 0),
+        (68, 7, 0),
+        (68, 7, 1),
+        (68, 8, 0),
+        (68, 9, 0),
+        (61, 4, 0),
+        (61, 6, 0),
+        (63, 3, 0),
+        (64, 1, 0),
+        (1, 0, 0),
+        (0, 0, 0),
+    ] {
+        let mut p = production_config_56(&[], [0xFF; 2], [0xFF; 6], 0x01);
+        p[7] = major;
+        p[8] = minor;
+        p[13..15].copy_from_slice(&(internal as u16).to_le_bytes());
+        v.payload(PayloadKind::ProductionConfig, &p);
+    }
+
+    // The time, the pending events, the record buffers and the RWC schedule: the reference's.
+    for p in reference_payloads("TIME", 0) {
+        v.payload(PayloadKind::Time, &p);
+    }
+    let written = TimePayload::from_ms(1_790_960_012_345.0).bytes();
+    v.payload(PayloadKind::Time, &written);
+    v.payload(PayloadKind::Time, &[written.to_vec(), vec![0]].concat());
+    for p in reference_payloads("PENDING", 0) {
+        v.payload(PayloadKind::PendingEvents, &p);
+    }
+    v.payload(PayloadKind::PendingEvents, &[0x11, 0x0C, 0x25, 0xFF]);
+    for p in reference_payloads("RECORDBUF", 1) {
+        v.payload(PayloadKind::RecordBufferDetails, &p);
+    }
+    for p in reference_payloads("RWC", 1) {
+        v.payload(PayloadKind::RwcSchedule, &p);
+    }
+    let mut rwc: Vec<u8> = (0..95).map(|i| i as u8).collect();
+    for len in [41, 42, 51, 52, 62, 63, 70, 71, 79, 87, 95] {
+        for (counter, operation) in [(0xFF, 4), (3, 9)] {
+            rwc[7] = counter;
+            rwc[60] = operation;
+            v.payload(PayloadKind::RwcSchedule, &rwc[..len]);
+        }
+    }
+
+    // The event log: the reference's, the recorded one among them, and every event the firmware
+    // names.
+    for f in reference("EVENTLOG") {
+        let p = match f[0].as_str() {
+            "java_resource" => {
+                let line: String = repo_text(EVENT_LOG_MESSAGE)
+                    .lines()
+                    .filter(|l| !l.starts_with('#'))
+                    .collect();
+                unhex(&line.trim().to_lowercase())[3..].to_vec()
+            }
+            "fake_radio" => {
+                let mut p = unhex(f[1].trim_end_matches("+7976zeros"));
+                p.resize(8000, 0);
+                p
+            }
+            _ => unhex(&f[1]),
+        };
+        v.payload(PayloadKind::EventLog, &p);
+    }
+    let mut every = Vec::new();
+    for code in 0..=LogEvent::ALL.len() as u8 {
+        every.extend_from_slice(&TimePayload::from_ms(1_716_800_000_000.0 + code as f64).bytes());
+        every.push(code);
+    }
+    v.payload(PayloadKind::EventLog, &every);
+
+    // The flash lookup table: the reference's but its 50,692-byte table; the CRC-error banks; the
+    // BLE link.
+    for f in reference("LOOKUP") {
+        if !f[0].starts_with("java_resource") {
+            v.payload(PayloadKind::FlashLookupTable, &unhex(&f[1]));
+        }
+    }
+    let banks: Vec<u8> = (0..8u8).flat_map(|s| [s | (s & 1) << 7, s, 0]).collect();
+    v.payload(PayloadKind::FlashLookupTable, &banks);
+    v.payload(
+        PayloadKind::FlashLookupTable,
+        &[&[0x34, 0x12, 0x78, 0x56][..], &banks].concat(),
+    );
+    for p in reference_payloads("CRCERRORS", 0) {
+        v.payload(PayloadKind::CrcErrorBankIndexes, &p);
+    }
+    let link = [0xF7, 0x00, 0xFB, 0x00, 0x0C, 0x00, 0x02, 0x02, 0x07, 0x01];
+    for p in [
+        link.to_vec(),
+        link[..9].to_vec(),
+        [&link[..9], &[0x00]].concat(),
+        [&link[..9], &[0xFF], &[0xAA]].concat(),
+        [0, 0, 0, 0, 0, 0, 1, 1, 0x80, 1].to_vec(),
+        [0, 0, 0, 0, 0, 0, 1, 1, 0x02, 1].to_vec(),
+    ] {
+        v.payload(PayloadKind::BleLinkParameters, &p);
+    }
+}
+
+// --- Operational configurations --------------------------------------------------------------------
+
+impl Vectors {
+    /// A configuration made, and all it holds: its bytes, each setting with its label, value and
+    /// options, and each sensor on or off.
+    fn config(
+        &mut self,
+        hardware: (u32, u32),
+        firmware: (u32, u32, u32),
+        bytes: &[u8],
+    ) -> Option<OperationalConfig> {
+        self.push(format!(
+            "call\tconfig\t{}\t{}\t{}\t{}\t{}\t{}",
+            hardware.0,
+            hardware.1,
+            firmware.0,
+            firmware.1,
+            firmware.2,
+            hex(bytes)
+        ));
+        let small = |v: u32| u8::try_from(v).ok();
+        let config = (|| {
+            let hw = hw(small(hardware.0)?, small(hardware.1)?);
+            let fw = fw(
+                small(firmware.0)?,
+                small(firmware.1)?,
+                u16::try_from(firmware.2).ok()?,
+            );
+            let mut c = OperationalConfig::new(hw, fw, bytes)?;
+            c.pad();
+            Some(c)
+        })();
+        let Some(c) = config else {
+            self.push("config\tnone".to_string());
+            return None;
+        };
+        self.push(format!("bytes\t{}", hex(c.bytes())));
+        for s in c.settings() {
+            self.push(format!(
+                "setting\t{}\t{}\t{}",
+                s.key,
+                text(s.label),
+                c.get(s.key).unwrap()
+            ));
+            for (value, label) in s.options {
+                self.push(format!("option\t{}\t{}", value, text(label)));
+            }
+        }
+        for key in c.sensors() {
+            let on = c.sensor_enabled(key).unwrap();
+            self.push(format!("sensor\t{}\t{}", key, u8::from(on)));
+        }
+        Some(c)
+    }
+
+    /// A change's outcome: ok and its notes, or why it was refused; then the bytes.
+    fn changed(&mut self, c: &OperationalConfig, result: Result<Vec<String>, String>) {
+        match result {
+            Ok(notes) => {
+                self.push("ok".to_string());
+                for n in notes {
+                    self.push(format!("note\t{}", text(&n)));
+                }
+            }
+            Err(why) => self.push(format!("refused\t{}", text(&why))),
+        }
+        self.push(format!("bytes\t{}", hex(c.bytes())));
+    }
+
+    fn set(&mut self, c: &mut OperationalConfig, key: &str, value: i64) {
+        self.push(format!("call\tset\t{}\t{}", key, value));
+        let result = c.set(key, value);
+        self.changed(c, result);
+    }
+
+    fn get(&mut self, c: &OperationalConfig, key: &str) {
+        self.push(format!("call\tget\t{}", key));
+        self.push(match c.get(key) {
+            Some(value) => format!("value\t{}", value),
+            // The C ABI's refusal for a setting the configuration does not have.
+            None => format!("refused\tno setting {}", key),
+        });
+    }
+
+    fn sensor(&mut self, c: &mut OperationalConfig, key: &str, on: bool) {
+        self.push(format!("call\tsensor\t{}\t{}", key, u8::from(on)));
+        let result = c.set_sensor_enabled(key, on);
+        self.changed(c, result);
+    }
+
+    /// Every sensor the board has turned on, then off.
+    fn every_sensor(&mut self, c: &mut OperationalConfig) {
+        for key in c.sensors() {
+            self.sensor(c, key, true);
+        }
+        for key in c.sensors() {
+            self.sensor(c, key, false);
+        }
+    }
+
+    /// Every setting set to the last of its options, or for a number past its field, and read
+    /// back.
+    fn every_setting(&mut self, c: &mut OperationalConfig) {
+        for s in c.settings() {
+            let value = s.options.last().map_or(1 << 40, |o| o.0);
+            self.set(c, s.key, value);
+            self.get(c, s.key);
+        }
+    }
+}
+
+/// The Java driver's default configuration with Bluetooth, USB, the device and recording on,
+/// every sensor and rate off (tests/verisense_operational_config_edits.rs's `defaults`).
+fn defaults() -> Vec<u8> {
+    let mut bytes = unhex(
+        "5a000000000020007f00000000000000800000000000000000000000000003f4183c000a0f00\
+         183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001",
+    );
+    bytes[1] = 0x1B;
+    bytes
+}
+
+#[test]
+fn operational_configurations_and_their_edits_are_written_as_vectors() {
+    let mut v = Vectors::new("operational_config");
+    let n = |f: &[String], i: usize| f[i].parse::<u32>().unwrap();
+
+    // The reference's devices: each configuration on its board and firmware, its sensors on,
+    // then every sensor on and off.
+    let configs = devices("CONFIG");
+    for f in devices("DEVICE") {
+        let bytes = configs
+            .iter()
+            .find(|c| c[1] == f[7])
+            .map(|c| unhex(&c[2]))
+            .unwrap();
+        let Some(mut c) = v.config((n(&f, 2), n(&f, 3)), (n(&f, 4), n(&f, 5), n(&f, 6)), &bytes)
+        else {
+            panic!("{}", f[1]);
+        };
+        if f[8] != "-" {
+            for key in f[8].split(',') {
+                v.sensor(&mut c, key, true);
+            }
+        }
+        v.every_sensor(&mut c);
+    }
+
+    // Each board on the latest firmware, and each firmware where a field or rule arrives on a
+    // board that shows it: every sensor on and off.
+    let boards = [
+        (61, 1),
+        (61, 4),
+        (61, 5),
+        (61, 6),
+        (62, 7),
+        (63, 0),
+        (63, 1),
+        (64, 0),
+        (64, 1),
+        (68, 4),
+        (68, 7),
+        (68, 8),
+        (68, 9),
+        (68, 10),
+    ];
+    let branches = [
+        ((61, 1), (1, 2, 70)),
+        ((61, 1), (1, 2, 87)),
+        ((61, 1), (1, 2, 93)),
+        ((61, 1), (1, 2, 99)),
+        ((62, 7), (1, 2, 100)),
+        ((61, 1), (1, 2, 106)),
+        ((68, 8), (1, 2, 118)),
+        ((68, 8), (1, 2, 119)),
+        ((62, 7), (1, 4, 4)),
+        ((62, 7), (1, 4, 5)),
+        ((61, 5), (1, 4, 12)),
+        ((61, 5), (1, 4, 13)),
+        ((61, 5), (1, 4, 16)),
+        ((61, 5), (1, 4, 23)),
+        ((68, 9), (1, 4, 23)),
+        ((68, 9), (2, 0, 4)),
+        ((61, 1), (2, 0, 6)),
+        ((61, 1), (2, 0, 7)),
+        ((61, 1), (2, 0, 15)),
+        ((61, 1), (2, 1, 2)),
+        ((61, 1), (255, 255, 65535)),
+        ((61, 1), (0, 0, 0)),
+    ];
+    let bytes = defaults();
+    let latest = (2, 1, 3);
+    for (board, firmware) in boards
+        .iter()
+        .map(|&b| (b, latest))
+        .chain(branches.iter().copied())
+    {
+        let mut c = v.config(board, firmware, &bytes).unwrap();
+        v.every_sensor(&mut c);
+    }
+
+    // Every setting written, on a first-generation board, the second generation's two, and the
+    // passkey's firmware.
+    for (board, firmware) in [
+        ((61, 1), latest),
+        ((68, 9), latest),
+        ((61, 5), latest),
+        ((62, 7), (1, 2, 95)),
+    ] {
+        let mut c = v.config(board, firmware, &bytes).unwrap();
+        v.every_setting(&mut c);
+    }
+
+    // Bluetooth and USB as the firmware keeps them (tests/verisense_operational_config_edits.rs):
+    // never both off, and Bluetooth on before v2.01.003 or on no known version.
+    for (gen_cfg_0, firmware, key, value) in [
+        (0x88u8, (2, 1, 2), "device_enabled", 1),
+        (0x80, (2, 1, 3), "device_enabled", 1),
+        (0x90, (2, 1, 2), "bluetooth_enabled", 0),
+        (0x88, (2, 1, 3), "device_enabled", 1),
+        (0x90, (2, 1, 3), "bluetooth_enabled", 0),
+        (0x90, (255, 0, 0), "bluetooth_enabled", 0),
+        (0x90, (0, 0, 0), "bluetooth_enabled", 0),
+        (0x88, (2, 1, 3), "usb_enabled", 0),
+    ] {
+        let mut b = defaults();
+        b[1] = gen_cfg_0;
+        let mut c = v.config((61, 1), firmware, &b).unwrap();
+        v.set(&mut c, key, value);
+    }
+    let mut b = defaults();
+    b[1] = 0x88;
+    b[5] = 0x40;
+    let mut c = v.config((61, 1), (2, 1, 2), &b).unwrap();
+    v.sensor(&mut c, "accel1", true);
+
+    // Values held to their fields, the codes the firmware reserves, and what has no such setting
+    // or sensor.
+    let mut c = v.config((61, 1), latest, &bytes).unwrap();
+    for (key, value) in [
+        ("accel1_rate", 99),
+        ("accel1_rate", -1),
+        ("recording_start_time", 1 << 40),
+        ("data_compression_mode", 3),
+        ("data_compression_mode", 2),
+        ("no_such_setting", 1),
+        ("gsr_range", 1),
+    ] {
+        v.set(&mut c, key, value);
+        v.get(&c, key);
+    }
+    v.sensor(&mut c, "gsr", true);
+    v.sensor(&mut c, "no_such_sensor", false);
+
+    // Lengths: from the 50 bytes the firmware takes, padded; past 92, kept. Bytes that are no
+    // Verisense's configuration, and versions out of range.
+    let mut long = bytes.clone();
+    long.resize(93, 0x55);
+    for b in [
+        &bytes[..50],
+        &bytes[..51],
+        &bytes[..72],
+        &long[..86],
+        &long[..92],
+        &long[..],
+    ] {
+        v.config((68, 9), latest, b);
+    }
+    let mut erased = bytes.clone();
+    erased[0] = 0xFF;
+    for (board, firmware, b) in [
+        ((61, 1), latest, &bytes[..49]),
+        ((61, 1), latest, &erased[..]),
+        ((65, 1), latest, &bytes[..]),
+        ((1, 0), latest, &bytes[..]),
+        ((0, 0), latest, &bytes[..]),
+        ((317, 1), latest, &bytes[..]),
+        ((61, 1), (256, 1, 3), &bytes[..]),
+        ((61, 1), (2, 1, 65536), &bytes[..]),
+    ] {
+        v.config(board, firmware, b);
+    }
+}
