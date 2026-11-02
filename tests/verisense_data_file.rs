@@ -51,6 +51,8 @@ struct JavaBlock {
     offset: usize,
     sensor_id: u8,
     part: u8,
+    /// Its sample count; an LSM6DSV block's reference stream's.
+    count: usize,
     end_ms: f64,
     samples: Vec<JavaSample>,
 }
@@ -140,6 +142,7 @@ fn cases() -> Vec<Case> {
                 offset: n(4),
                 sensor_id: n(5) as u8,
                 part: n(6) as u8,
+                count: n(7),
                 end_ms: java_double(f[9]),
                 samples: Vec::new(),
             }),
@@ -501,7 +504,7 @@ fn the_restarts_and_runs_are_the_parsers() {
                 let at = format!("{} payload {} block {} {}", case.name, number, k, key);
                 if b.part == 2 {
                     assert_eq!(reason, "transition", "{}", at);
-                    assert_eq!(mine.split_at, Some(parts[0].samples.len()), "{}", at);
+                    assert_eq!(mine.split_at, Some(parts[0].count), "{}", at);
                     expected.push((number, *k, "split".to_string()));
                     splits += 1;
                 } else {
@@ -530,7 +533,7 @@ fn the_restarts_and_runs_are_the_parsers() {
         }
     }
     assert!(
-        restarts >= 12 && runs > 50 && splits == 3,
+        restarts >= 12 && runs > 60 && splits == 5,
         "{} {} {}",
         restarts,
         runs,

@@ -79,7 +79,8 @@ import com.shimmerresearch.verisense.payloaddesign.UtilCsvSplitting;
  * payload's times and footer</li>
  * <li>BLOCK name p k offset sensor_id part samples start_rwc end_rwc start_uc end_uc: each block of
  * the payload in order, after the parser's midday/midnight splits (part 0 whole, 1 and 2 the halves
- * of a split one; offset its first byte in the payload's contents)</li>
+ * of a split one; offset its first byte in the payload's contents; samples its sample count, for the
+ * LSM6DSV its reference stream's)</li>
  * <li>COLUMNS and SAMPLE: each block's samples, as in VerisenseDataReference</li>
  * <li>SEGMENT name sensor p k reason: where the parser starts a new CSV for a sensor (start, gap,
  * transition: midday or midnight)</li>
@@ -304,6 +305,21 @@ public class VerisenseFileReference {
 			d.run(schedule(4, 50.0, 32, 700_000, 3, () -> random(288)), 3);
 			d.write();
 		}
+		// The second-generation Pulse+'s GSR in auto-range and battery beside the LSM6DSV's accel at
+		// 60 Hz: fixed and counted blocks interleaved across payloads.
+		{
+			Dev d = new Dev("gen2_gsr_and_lsm6dsv_sr68_9", 68, 9, 2, 2, 0);
+			d.cfg[0] |= 0x40;
+			d.cfg[14] = (byte) (0x05 | (1 << 4));
+			d.cfg[13] = (byte) (0x80 | 0x02);
+			d.cfg[16] = (byte) (4 << 5);
+			d.cfg[24] = 25; // 32 Hz
+			List<Ev> ev = new ArrayList<Ev>();
+			ev.addAll(schedule(1, 32.0, 48, 600_000, 3, () -> adcWords(48, true, 4, false)));
+			ev.addAll(schedule(6, 60.0, 30, 590_000, 9, () -> fifo(30, 0, 0)));
+			d.run(ev, 4);
+			d.write();
+		}
 		// A first-generation GSR+ on second-generation firmware: the firmware takes the LIS2DW12 and
 		// the LSM6DS3 the board has (ShimBrd_isLsm6dsvSupported), as before v2.00.004.
 		{
@@ -428,6 +444,33 @@ public class VerisenseFileReference {
 			d.run(schedule(2, 25.0, 32, 700_000, 2, () -> fields16(96)), 2);
 			d.setClockAt(LocalDateTime.of(2026, 5, 3, 11, 59, 30), d.ucTicks);
 			d.run(schedule(2, 25.0, 32, d.ucTicks + 3000, 2, () -> fields16(96)), 2);
+			d.write();
+		}
+		// Midnight through the LSM6DSV's accel, gyro and mag and the ADC on a second-generation SR61-5,
+		// and midday through its accel and gyro alone.
+		{
+			Dev d = new Dev("gen2_midnight_lsm6dsv_and_adc_sr61_5", 61, 5, 2, 2, 0);
+			d.cfg[0] |= 0x40 | 0x20;
+			d.cfg[14] = (byte) (0x05 | (0 << 4));
+			d.cfg[15] = (byte) (0x05 | (1 << 4));
+			d.cfg[16] = 0x01;
+			d.cfg[25] = 0x04;
+			d.cfg[13] = (byte) 0x02;
+			d.cfg[24] = 22; // 64 Hz
+			d.setClockAt(LocalDateTime.of(2026, 5, 4, 23, 59, 59), 500_000);
+			List<Ev> ev = new ArrayList<Ev>();
+			ev.addAll(schedule(6, 60.0, 30, 470_000, 6, () -> fifo(30, 30, 15)));
+			ev.addAll(schedule(1, 64.0, 96, 480_000, 2, () -> adcWords(96, true, -1, false)));
+			d.run(ev, 8);
+			d.write();
+		}
+		{
+			Dev d = new Dev("gen2_midday_lsm6dsv_sr68_10", 68, 10, 2, 2, 0);
+			d.cfg[0] |= 0x40 | 0x20;
+			d.cfg[14] = (byte) (0x04 | (2 << 4));
+			d.cfg[15] = (byte) (0x04 | (3 << 4));
+			d.setClockAt(LocalDateTime.of(2026, 5, 5, 12, 0, 0), 320_000);
+			d.run(schedule(6, 30.0, 20, 280_000, 6, () -> fifo(20, 20, 0)), 3);
 			d.write();
 		}
 	}
@@ -1161,7 +1204,7 @@ public class VerisenseFileReference {
 			DataBlockDetails b = order.get(k);
 			ObjectCluster[] ojcs = b.getOjcArray();
 			out.println("BLOCK\t" + name + "\t" + p + "\t" + k + "\t" + b.dataBlockStartByteIndexInPayload + "\t" + b.datablockSensorId.ordinal() + "\t"
-					+ b.splitDataBlockPart.ordinal() + "\t" + ojcs.length + "\t" + Double.toString(b.getTimeDetailsRwc().getStartTimeMs()) + "\t"
+					+ b.splitDataBlockPart.ordinal() + "\t" + b.getSampleCount() + "\t" + Double.toString(b.getTimeDetailsRwc().getStartTimeMs()) + "\t"
 					+ Double.toString(b.getTimeDetailsRwc().getEndTimeMs()) + "\t" + Double.toString(b.getTimeDetailsUcClock().getStartTimeMs())
 					+ "\t" + Double.toString(b.getTimeDetailsUcClock().getEndTimeMs()));
 			String columns = null;

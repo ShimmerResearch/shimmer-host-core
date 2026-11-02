@@ -303,11 +303,13 @@ pub fn read_data_file(file: &[u8]) -> DataFile {
 /// Reads several files one device logged, in order, giving the payloads it stored before its clock
 /// was set their real-world time, as ASM_PC's RTC recovery does (`VerisenseRtcRecover`,
 /// `RtcRecoverGroup.calculateAndSetRtcOffset`): every payload of one boot whose clock is not set
-/// (its offset 0; the same firmware, board and reset counter) takes the offset of the payload that
-/// follows the last of them (its index the next) with the clock set, as the microcontroller's clock
-/// runs on through the boot. Payloads from before design v10, which do not hold the
-/// microcontroller's clock, are not recovered. Each file is read again with the offsets, so its
-/// samples, times, runs and restarts are those of the recovered clock.
+/// (its offset 0; the same board and reset counter, which the firmware counts once a boot) takes the
+/// offset of the payload that follows the last of them, its index the next, with the clock set and
+/// the same firmware; the microcontroller's clock runs on through the boot. The boot's payloads need
+/// not run on from one another, as an erase starts the index again (ASM-1111). Payloads from before
+/// design v10, which do not hold the microcontroller's clock, are not recovered. Each file is read
+/// again with the offsets, so its samples, times, runs and restarts are those of the recovered
+/// clock.
 pub fn recover_rtc(files: &[&[u8]]) -> Vec<DataFile> {
     let plain: Vec<DataFile> = files.iter().map(|f| read_data_file(f)).collect();
     let all: Vec<(usize, &Payload)> = plain
@@ -315,11 +317,11 @@ pub fn recover_rtc(files: &[&[u8]]) -> Vec<DataFile> {
         .enumerate()
         .flat_map(|(i, f)| f.payloads.iter().map(move |p| (i, p)))
         .collect();
-    let boot = |p: &Payload| (p.firmware, p.hardware, p.reset_counter);
+    let boot = |p: &Payload| (p.hardware, p.reset_counter);
     // (file, payload offset) -> the offset recovered.
     let mut recovered: Vec<((usize, usize), f64)> = Vec::new();
     let mut unrecovered: Vec<(usize, usize)> = Vec::new();
-    let mut done: Vec<(FirmwareVersion, HardwareVersion, u16)> = Vec::new();
+    let mut done: Vec<(HardwareVersion, u16)> = Vec::new();
     for &(_, p) in &all {
         if p.is_clock_set() != Some(false) || done.contains(&boot(p)) {
             continue;
@@ -329,9 +331,12 @@ pub fn recover_rtc(files: &[&[u8]]) -> Vec<DataFile> {
             .iter()
             .filter(|(_, q)| boot(q) == boot(p) && q.is_clock_set() == Some(false))
             .collect();
-        let last = unset.last().expect("p is one").1.index;
+        let last = unset.last().expect("p is one").1;
         let set = all.iter().find(|(_, q)| {
-            boot(q) == boot(p) && q.is_clock_set() == Some(true) && q.index == last.wrapping_add(1)
+            boot(q) == boot(p)
+                && q.firmware == last.firmware
+                && q.is_clock_set() == Some(true)
+                && q.index == last.index.wrapping_add(1)
         });
         for &&(file, q) in &unset {
             match set {
