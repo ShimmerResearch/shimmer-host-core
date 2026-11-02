@@ -64,7 +64,15 @@ public final class Event {
 		 * PASS or FAIL); and the failure mask that line prints, raw (0 if none). {@link #message}: the
 		 * report, from its TEST START line, as far as it came; possibly empty.
 		 */
-		FACTORY_TEST_RESULT
+		FACTORY_TEST_RESULT,
+		/**
+		 * How {@link LogAndStreamProtocol#readBluetoothModuleVersion},
+		 * {@link LogAndStreamProtocol#toggleLed} or {@link LogAndStreamProtocol#updateSdLogConfig} ended;
+		 * each ends with exactly one. {@link #values}: complete (1 if the device answered, else 0) and
+		 * the command's opcode (0xA1, 0x06 or 0x9C); {@link #message}: the Bluetooth module's version
+		 * text for a version read that is complete, otherwise what happened, or why not.
+		 */
+		COMMAND_RESULT
 	}
 
 	/** FACTORY_TEST_RESULT's outcomes, its second value: the TEST END line came. */
@@ -85,8 +93,9 @@ public final class Event {
 	/** STATE_CHANGED's new state; null for other events. */
 	public final LogAndStreamProtocol.State state;
 	/**
-	 * The text of INITIALISED, ERROR, DISCARDED, LINK_LOST, DATA_RATE_RESULT, CONFIGURATION_RESULT and
-	 * LOGGING_RESULT, BATTERY's and STATUS's summary, and FACTORY_TEST_RESULT's report; null for others.
+	 * The text of INITIALISED, ERROR, DISCARDED, LINK_LOST, DATA_RATE_RESULT, CONFIGURATION_RESULT,
+	 * LOGGING_RESULT and COMMAND_RESULT, BATTERY's and STATUS's summary, and FACTORY_TEST_RESULT's
+	 * report; null for others.
 	 */
 	public final String message;
 	/**
@@ -95,7 +104,8 @@ public final class Event {
 	 * events' seven figures, as the C
 	 * ABI gives them (see {@link #dataRate}); CONFIGURATION_RESULT's two; BATTERY's three and STATUS's
 	 * nine (see {@link #battery} and {@link #status}); REAL_TIME_CLOCK's one (see
-	 * {@link #realTimeClockMs}); LOGGING_RESULT's two; FACTORY_TEST_RESULT's five; null for other events.
+	 * {@link #realTimeClockMs}); LOGGING_RESULT's and COMMAND_RESULT's two; FACTORY_TEST_RESULT's
+	 * five; null for other events.
 	 */
 	public final double[] values;
 	/**

@@ -57,6 +57,7 @@ public final class LogAndStreamSession implements AutoCloseable {
 	private volatile List<Channel> mChannels = Collections.emptyList();
 	private volatile byte[] mConfiguration = new byte[0];
 	private volatile DeviceIdentity mDeviceIdentity = null;
+	private volatile String mMacAddress = null;
 	private volatile boolean mClosed = false;
 
 	public LogAndStreamSession(Transport transport, Listener listener) {
@@ -157,6 +158,21 @@ public final class LogAndStreamSession implements AutoCloseable {
 		post(() -> apply(mProtocol.startFactoryTest(suite, mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
 	}
 
+	/** See {@link LogAndStreamProtocol#readBluetoothModuleVersion}. */
+	public void readBluetoothModuleVersion() {
+		post(() -> apply(mProtocol.readBluetoothModuleVersion(mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
+	}
+
+	/** See {@link LogAndStreamProtocol#toggleLed}. */
+	public void toggleLed() {
+		post(() -> apply(mProtocol.toggleLed(mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
+	}
+
+	/** See {@link LogAndStreamProtocol#updateSdLogConfig}. */
+	public void updateSdLogConfig() {
+		post(() -> apply(mProtocol.updateSdLogConfig(mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
+	}
+
 	/** See {@link LogAndStreamProtocol#readBattery}. */
 	public void readBattery() {
 		post(() -> apply(mProtocol.readBattery(mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
@@ -221,6 +237,11 @@ public final class LogAndStreamSession implements AutoCloseable {
 		return mDeviceIdentity;
 	}
 
+	/** See {@link LogAndStreamProtocol#getMacAddress()}. */
+	public String getMacAddress() {
+		return mMacAddress;
+	}
+
 	// --- On the protocol thread ----------------------------------------------------------------
 
 	private void tick() {
@@ -245,6 +266,7 @@ public final class LogAndStreamSession implements AutoCloseable {
 		mChannels = mProtocol.getChannels();
 		mConfiguration = mProtocol.getConfiguration();
 		mDeviceIdentity = mProtocol.getDeviceIdentity();
+		mMacAddress = mProtocol.getMacAddress();
 		if (events.isEmpty()) {
 			return;
 		}

@@ -86,6 +86,15 @@ class LoggingResult:
 
 
 @dataclass(frozen=True)
+class CommandResult:
+    """How a red LED toggle or an SD configuration file update ended."""
+
+    complete: bool
+    """The device acknowledged the command."""
+    message: str
+
+
+@dataclass(frozen=True)
 class DataRateResult(DataRate):
     """How a data-rate test ended: its figures, and the figures or why it ended early."""
 
@@ -228,6 +237,24 @@ class Session:
 
         return self._do(lambda: self._p.start_factory_test(suite), settle, FACTORY_TEST_S, "the factory test")
 
+    def read_bluetooth_module_version(self) -> str:
+        """The Bluetooth module's own version text
+        (``LogAndStreamProtocol.read_bluetooth_module_version``)."""
+        return self._do(
+            self._p.read_bluetooth_module_version,
+            self._when_event(EventType.COMMAND_RESULT, lambda e: e.message),
+            STEP_S,
+            "the Bluetooth module's version",
+        )
+
+    def toggle_led(self) -> CommandResult:
+        """``LogAndStreamProtocol.toggle_led``, until its result; also while streaming."""
+        return self._command(self._p.toggle_led, "the red LED toggle")
+
+    def update_sd_log_config(self) -> CommandResult:
+        """``LogAndStreamProtocol.update_sd_log_config``, until its result."""
+        return self._command(self._p.update_sd_log_config, "the SD configuration file update")
+
     def data_rate_test(self, duration_ms: int) -> DataRateResult:
         """The firmware's data-rate test for ``duration_ms``, until its result."""
         return self._do(
@@ -278,6 +305,11 @@ class Session:
     @property
     def device_identity(self) -> Optional[DeviceIdentity]:
         return self._query(lambda: self._p.device_identity)
+
+    @property
+    def mac_address(self) -> Optional[str]:
+        """The device's Bluetooth MAC address (``LogAndStreamProtocol.mac_address``)."""
+        return self._query(lambda: self._p.mac_address)
 
     def edit_configuration(self) -> Optional[Configuration]:
         """The configuration the device holds, to edit (``LogAndStreamProtocol.edit_configuration``);
@@ -351,6 +383,14 @@ class Session:
             ),
             CONFIGURATION_S,
             "the configuration write",
+        )
+
+    def _command(self, call: Callable[[], Output], what: str) -> CommandResult:
+        return self._do(
+            call,
+            self._when_event(EventType.COMMAND_RESULT, lambda e: CommandResult(e.values[0] != 0, e.message)),
+            STEP_S,
+            what,
         )
 
     def _logging_call(self, call: Callable[[], Output]) -> LoggingResult:

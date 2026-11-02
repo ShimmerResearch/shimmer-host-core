@@ -127,6 +127,27 @@ public class LogAndStreamProtocolTest {
 		}
 	}
 
+	/**
+	 * Before the handshake there is no MAC address, and the Bluetooth module's version is read from
+	 * READY only: asked for before, it fails the protocol, and the red LED toggle likewise.
+	 */
+	@Test
+	public void theMacAddressIsNullAndTheCommandsFailBeforeTheHandshake() {
+		try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
+			assertNull(p.getMacAddress());
+			p.connect(MONO, WALL);
+			Output out = p.readBluetoothModuleVersion(MONO + 10, WALL + 10);
+			assertTrue(out.getWrites().isEmpty());
+			assertEquals("read_bluetooth_module_version() called in state Connecting", out.getEvents().get(0).message);
+			assertEquals(LogAndStreamProtocol.State.FAILED, p.getState());
+		}
+		try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
+			p.connect(MONO, WALL);
+			Output out = p.toggleLed(MONO + 10, WALL + 10);
+			assertEquals("toggle_led() called in state Connecting", out.getEvents().get(0).message);
+		}
+	}
+
 	@Test
 	public void aLinkLostReasonComesBackAsGiven() {
 		try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {

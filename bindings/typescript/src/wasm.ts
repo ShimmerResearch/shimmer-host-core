@@ -62,6 +62,10 @@ export interface Exports {
   shimmer_logandstream_start_logging(p: Handle, mono: Time, wall: Time): number;
   shimmer_logandstream_stop_logging(p: Handle, mono: Time, wall: Time): number;
   shimmer_logandstream_start_factory_test(p: Handle, suite: number, mono: Time, wall: Time): number;
+  shimmer_logandstream_read_bluetooth_module_version(p: Handle, mono: Time, wall: Time): number;
+  shimmer_logandstream_toggle_led(p: Handle, mono: Time, wall: Time): number;
+  shimmer_logandstream_update_sd_log_config(p: Handle, mono: Time, wall: Time): number;
+  shimmer_logandstream_mac_address(p: Handle): Ptr;
 
   shimmer_logandstream_config_new_from_device(p: Handle): Handle;
   shimmer_logandstream_config_new(
@@ -279,6 +283,18 @@ export class WasmCore implements Core {
     return this.x.shimmer_logandstream_start_factory_test(p, suite, BigInt(monotonicMs), BigInt(wallMs));
   }
 
+  readBluetoothModuleVersion(p: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_logandstream_read_bluetooth_module_version(p, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  toggleLed(p: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_logandstream_toggle_led(p, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  updateSdLogConfig(p: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_logandstream_update_sd_log_config(p, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
   state(p: Handle): number {
     return this.x.shimmer_logandstream_state(p);
   }
@@ -313,6 +329,10 @@ export class WasmCore implements Core {
 
   device(p: Handle, item: number): number {
     return this.x.shimmer_logandstream_device(p, item);
+  }
+
+  macAddress(p: Handle): string | null {
+    return this.text(this.x.shimmer_logandstream_mac_address(p));
   }
 
   nextWrite(p: Handle): Uint8Array<ArrayBuffer> | null {

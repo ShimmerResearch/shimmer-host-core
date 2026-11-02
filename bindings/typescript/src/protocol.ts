@@ -181,6 +181,30 @@ export class LogAndStreamProtocol {
     return this.call((p, m, w) => this.core.startFactoryTest(p, suite, m, w), t);
   }
 
+  /** Reads the Bluetooth module's version, from READY, as the Java driver's readBtFwVersion
+   * (GET_BT_VERSION_STR). It ends with one COMMAND_RESULT, whose message, if complete, is the
+   * module's own text, whole (an RN4678's ends in CR LF), or empty if the firmware has none.
+   * Unanswered, the protocol fails. */
+  readBluetoothModuleVersion(...t: Times): Output {
+    return this.call((p, m, w) => this.core.readBluetoothModuleVersion(p, m, w), t);
+  }
+
+  /** Flips the red LED, from READY or while streaming, as the Java driver's toggleLed (TOGGLE_LED).
+   * It ends with one COMMAND_RESULT. The device's STATUS says whether the LED is on: to set it, read
+   * the status and toggle if it differs. Unanswered, the protocol fails from READY; while
+   * streaming, the result is not complete after 2 s and the stream carries on. */
+  toggleLed(...t: Times): Output {
+    return this.call((p, m, w) => this.core.toggleLed(p, m, w), t);
+  }
+
+  /** Has the device rewrite the configuration file on its SD card, from READY (UPD_SDLOG_CFG): it
+   * does if its configuration has changed since the file was written, it has an SD card in and it
+   * is not docked. It ends with one COMMAND_RESULT, not complete if the device refuses it (it does
+   * while logging to its SD card). Unanswered, the protocol fails. */
+  updateSdLogConfig(...t: Times): Output {
+    return this.call((p, m, w) => this.core.updateSdLogConfig(p, m, w), t);
+  }
+
   /**
    * Reads the battery now, as the Java driver's readBattery: a BATTERY event when the reply comes.
    * While streaming, it comes among the packets; in another state than READY or STREAMING, it is
@@ -231,6 +255,13 @@ export class LogAndStreamProtocol {
    * empty before. See `writeConfiguration`. */
   get configuration(): Uint8Array<ArrayBuffer> {
     return this.core.configuration(this.handle()) ?? new Uint8Array(0);
+  }
+
+  /** The device's Bluetooth MAC address from its configuration, as the Java driver gives it: 12
+   * upper-case hex digits, e.g. "E747AA7D2F31". Null before the handshake has read the
+   * configuration, and for a unit not provisioned (all 0xFF). */
+  get macAddress(): string | null {
+    return this.core.macAddress(this.handle());
   }
 
   /** The device's hardware, firmware and expansion board; null before the handshake has read them. */
@@ -338,6 +369,8 @@ export class LogAndStreamProtocol {
         const report = this.message(p);
         return { type: kind, values, factoryTest: factoryTestFrom(values, report), message: report };
       }
+      case EventType.COMMAND_RESULT:
+        return { type: kind, values: this.values(p), message: this.message(p) };
       case EventType.BATTERY: {
         const values = this.values(p);
         return { type: kind, values, battery: batteryFrom(values), message: this.message(p) };

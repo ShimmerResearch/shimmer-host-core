@@ -142,6 +142,26 @@ test("runs the factory test, resolves with its report, and is READY again", asyn
   }
 });
 
+test("reads the Bluetooth module's version and the MAC address, and toggles the red LED", async () => {
+  const link = new TraceSensor([await trace("bt_version_read"), await trace("red_led_toggled")]);
+  const s = new ShimmerSession(lib, link);
+  try {
+    await s.start();
+    assert.equal(s.macAddress, "E747AA7D2F31");
+    assert.equal(
+      await s.readBluetoothModuleVersion(),
+      "CYW20820 app=v01.04.16.16, stack=0x00000000, protocol=0x0104, hardware=0xf1",
+    );
+    assert.deepEqual(await s.toggleLed(), {
+      complete: true,
+      message: "red LED toggle: acknowledged; the device's status says whether it is on",
+    });
+    assert.equal(s.state, State.READY);
+  } finally {
+    await s.close();
+  }
+});
+
 test("a link that drops mid-stream ends the session, and what was awaited fails", async () => {
   const link = await sensor();
   let ended: string | null = null;

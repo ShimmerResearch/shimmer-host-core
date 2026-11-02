@@ -61,6 +61,11 @@ READY, and its STATUS says whether it logs. It runs the firmware's factory self-
 one FACTORY_TEST_RESULT (`factoryTest`: complete, the outcome, the verdict, the firmware's failure
 mask and the report the device printed); the everything and chips suites write a test file to the
 device's SD card, and delete it.
+It also reads the Bluetooth module's version
+(`readBluetoothModuleVersion`), flips the red LED (`toggleLed`, also while streaming; the STATUS
+says whether it is on) and has the device rewrite the configuration file on its SD card
+(`updateSdLogConfig`), each ending with one COMMAND_RESULT; and `macAddress` is the device's
+Bluetooth MAC, from its configuration.
 
 ## A host over Web Bluetooth
 
@@ -82,6 +87,7 @@ await session.writeExgRegisters(registers); // and writeCalibration(sensorId, ra
 const clock = await session.readRealTimeClock(); // ms since 1970; setRealTimeClock() sets it to now
 await session.startLogging();          // and stopLogging(): each resolves with { complete, message }
 const test = await session.factoryTest(2); // the chips: { complete, outcome, verdict, failureMask, report }
+await session.toggleLed();             // and updateSdLogConfig() likewise; readBluetoothModuleVersion()
 await session.close();
 ```
 

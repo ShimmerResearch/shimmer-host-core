@@ -63,6 +63,11 @@ export const EventType = {
    * exactly one. See `factoryTest`; `values`: its five, as the C ABI gives them; `message`: the
    * report. */
   FACTORY_TEST_RESULT: 14,
+  /** How `LogAndStreamProtocol.readBluetoothModuleVersion`, `toggleLed` or `updateSdLogConfig`
+   * ended; each ends with exactly one. `values`: complete (1 if the device answered, else 0) and the
+   * command's opcode (0xA1, 0x06 or 0x9C); `message`: the Bluetooth module's version text for a
+   * version read that is complete, otherwise what happened, or why not. */
+  COMMAND_RESULT: 15,
 } as const;
 export type EventType = (typeof EventType)[keyof typeof EventType];
 
@@ -238,6 +243,11 @@ export type Event =
     }
   | {
       readonly type: typeof EventType.LOGGING_RESULT;
+      readonly values: Float64Array;
+      readonly message: string;
+    }
+  | {
+      readonly type: typeof EventType.COMMAND_RESULT;
       readonly values: Float64Array;
       readonly message: string;
     }

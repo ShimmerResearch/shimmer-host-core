@@ -50,7 +50,14 @@ from .protocol import (
     wall_ms,
 )
 from .sd_data_file import SdDataFile, SdDataFileError
-from .session import ConfigurationResult, DataRateResult, LoggingResult, Session, SessionError
+from .session import (
+    CommandResult,
+    ConfigurationResult,
+    DataRateResult,
+    LoggingResult,
+    Session,
+    SessionError,
+)
 
 __all__ = [
     "SHIMMER3R_GATT",
@@ -58,6 +65,7 @@ __all__ = [
     "Battery",
     "BleLink",
     "Channel",
+    "CommandResult",
     "Configuration",
     "ConfigurationResult",
     "DataRate",

@@ -163,6 +163,15 @@ fn event_lines(events: &[Event], channels: &[Channel], lines: &mut Vec<String>) 
                 bits(&r.values()),
                 hex(r.text.as_bytes())
             )),
+            Event::CommandResult {
+                command,
+                complete,
+                text,
+            } => lines.push(format!(
+                "event\tcommandresult\t{}\t{}",
+                bits(&[u8::from(*complete) as f64, f64::from(*command)]),
+                text
+            )),
         }
     }
 }
@@ -376,6 +385,33 @@ impl Traced {
         let out = self.p.start_factory_test(suite, time(t));
         let call = format!("{}\t{}", Self::call_line("factorytest", time(t)), suite);
         self.record(call, out)
+    }
+
+    pub fn read_bluetooth_module_version(&mut self, t: u64) -> Output {
+        let out = self.p.read_bluetooth_module_version(time(t));
+        self.record(Self::call_line("readbtversion", time(t)), out)
+    }
+
+    pub fn toggle_led(&mut self, t: u64) -> Output {
+        let out = self.p.toggle_led(time(t));
+        self.record(Self::call_line("toggleled", time(t)), out)
+    }
+
+    pub fn update_sd_log_config(&mut self, t: u64) -> Output {
+        let out = self.p.update_sd_log_config(time(t));
+        self.record(Self::call_line("updatesdlogconfig", time(t)), out)
+    }
+
+    /// The MAC address, asked as a host asks it; the trace keeps the answer ("none" for none)
+    /// before the deadline.
+    pub fn mac_address(&mut self, t: u64) -> Option<String> {
+        let mac = self.p.model().mac_address();
+        self.lines.push(Self::call_line("macaddress", time(t)));
+        self.lines
+            .push(format!("macaddress\t{}", mac.as_deref().unwrap_or("none")));
+        let lines = output_lines(&Output::default(), &self.p);
+        self.lines.extend(lines);
+        mac
     }
 
     pub fn read_battery(&mut self, t: u64) -> Output {

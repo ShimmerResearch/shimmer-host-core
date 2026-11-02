@@ -40,9 +40,18 @@ func replaysIdentically(_ trace: String) throws {
         let fields = lines[i].split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
         try #require(fields[0] == "call", "line \(i + 1)")
         let args = fields.count > 4 ? Array(fields[4...]) : [""]
-        let out = try call(p, fields[1], UInt64(fields[2])!, UInt64(fields[3])!, args)
+        let got: [String]
+        if fields[1] == "macaddress" {
+            // A query: its answer comes first, then the deadline.
+            got = [
+                "macaddress\t\(p.macAddress ?? "none")",
+                p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone",
+            ]
+        } else {
+            got = traceLines(try call(p, fields[1], UInt64(fields[2])!, UInt64(fields[3])!, args), p)
+        }
         let end = nextCall(lines, after: i)
-        try #require(traceLines(out, p) == Array(lines[i + 1..<end]), "the output of the call on line \(i + 1)")
+        try #require(got == Array(lines[i + 1..<end]), "the output of the call on line \(i + 1)")
         i = end
     }
 }
@@ -76,6 +85,9 @@ func call(_ p: LogAndStreamProtocol, _ op: String, _ m: UInt64, _ w: UInt64, _ a
     case "startlogging": return try p.startLogging(monotonicMs: m, wallMs: w)
     case "stoplogging": return try p.stopLogging(monotonicMs: m, wallMs: w)
     case "factorytest": return try p.startFactoryTest(suite: UInt32(arg)!, monotonicMs: m, wallMs: w)
+    case "readbtversion": return try p.readBluetoothModuleVersion(monotonicMs: m, wallMs: w)
+    case "toggleled": return try p.toggleLed(monotonicMs: m, wallMs: w)
+    case "updatesdlogconfig": return try p.updateSdLogConfig(monotonicMs: m, wallMs: w)
     case "readbattery": return try p.readBattery(monotonicMs: m, wallMs: w)
     case "readstatus": return try p.readStatus(monotonicMs: m, wallMs: w)
     case "linklost": return try p.linkLost(reason: arg, monotonicMs: m, wallMs: w)
@@ -140,6 +152,7 @@ func eventLines(_ events: [Event], _ channels: [Channel]) -> [String] {
         case .realTimeClock: lines.append("event\tclock\t\(values)")
         case .loggingResult: lines.append("event\tloggingresult\t\(values)\t\(message)")
         case .factoryTestResult: lines.append("event\tfactorytest\t\(values)\t\(hex(Data(message.utf8)))")
+        case .commandResult: lines.append("event\tcommandresult\t\(values)\t\(message)")
         case .error: lines.append("event\terror\t\(message)")
         case .discarded: lines.append("event\tdiscarded\t\(message)")
         case .linkLost: lines.append("event\tlinklost\t\(message)")

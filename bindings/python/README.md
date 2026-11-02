@@ -45,6 +45,11 @@ READY, and its STATUS says whether it logs. It runs the firmware's factory self-
 with one FACTORY_TEST_RESULT (`factory_test`: complete, the outcome, the verdict, the firmware's
 failure mask and the report the device printed); the everything and chips suites write a test file to
 the device's SD card, and delete it.
+It also reads the Bluetooth module's version
+(`read_bluetooth_module_version`), flips the red LED (`toggle_led`, also while streaming; the STATUS
+says whether it is on) and has the device rewrite the configuration file on its SD card
+(`update_sd_log_config`), each ending with one COMMAND_RESULT; and `mac_address` is the device's
+Bluetooth MAC, from its configuration.
 
 The files the same firmware logs to its SD card are read by `SdDataFile`, as Consensys imports them,
 in chunks so that a long file need not be held in memory:
@@ -80,8 +85,9 @@ with Session.ble("E8:CB:ED:5A:2F:31") as s:   # the address (macOS: a CoreBlueto
     report = s.factory_test(2).report         # the chips; the device prints a report, READY after
 ```
 
-Each step returns once done (a `ConfigurationResult`, `LoggingResult`, `DataRateResult`,
-`FactoryTestResult`, `Battery`, `DeviceStatus`, or the device's clock), or raises `SessionError`: the link dropped, the protocol
+Each step returns once done (a `ConfigurationResult`, `LoggingResult`, `CommandResult`,
+`DataRateResult`, `FactoryTestResult`, `Battery`, `DeviceStatus`, the device's clock, or the
+Bluetooth module's version), or raises `SessionError`: the link dropped, the protocol
 failed, or the step took too long. `on_sample` and `on_event` hear every sample and event as it
 comes, on the session's own thread. A `Session` runs any link with `BleLink`'s coroutines (`open`,
 `write`, `close`), so a Bluetooth Classic serial port serves too (see `examples/capture/links.py`).

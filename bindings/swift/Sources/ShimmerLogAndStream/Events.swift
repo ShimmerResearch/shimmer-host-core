@@ -60,6 +60,11 @@ public enum EventType: Int32, Sendable {
     /// line (`FactoryTestVerdict`; none for the LED suites) and the failure mask that line prints,
     /// raw (0 if none); `Event.message`: the report, from its TEST START line, as far as it came.
     case factoryTestResult = 14
+    /// How `LogAndStreamProtocol.readBluetoothModuleVersion`, `toggleLed` or `updateSdLogConfig`
+    /// ended; each ends with exactly one. `Event.values`: complete (1 if the device answered, else
+    /// 0) and the command's opcode (0xA1, 0x06 or 0x9C); `Event.message`: the Bluetooth module's
+    /// version text for a version read that is complete, otherwise what happened, or why not.
+    case commandResult = 15
 }
 
 /// How a factory test ended: FACTORY_TEST_RESULT's second value.
@@ -213,7 +218,7 @@ public struct Event: Equatable, Sendable {
     /// STATE_CHANGED's new state.
     public var state: State?
     /// The text of INITIALISED, ERROR, DISCARDED, LINK_LOST, DATA_RATE_RESULT,
-    /// CONFIGURATION_RESULT and LOGGING_RESULT, BATTERY's and STATUS's summary, and
+    /// CONFIGURATION_RESULT, LOGGING_RESULT and COMMAND_RESULT, BATTERY's and STATUS's summary, and
     /// FACTORY_TEST_RESULT's report.
     public var message: String?
     /// A SAMPLE's values, one per channel, in the order of `LogAndStreamProtocol.channels` or

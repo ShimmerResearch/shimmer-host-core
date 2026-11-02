@@ -23,6 +23,7 @@ const KINDS = { 4: "error", 5: "discarded", 6: "linklost" };
 const REAL_TIME_CLOCK = 12;
 const LOGGING_RESULT = 13;
 const FACTORY_TEST_RESULT = 14;
+const COMMAND_RESULT = 15;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -113,6 +114,14 @@ function call(p, op, mono, wall, arg, more) {
       return x.shimmer_logandstream_stop_logging(p, mono, wall);
     case "factorytest":
       return x.shimmer_logandstream_start_factory_test(p, Number(arg), mono, wall);
+    case "readbtversion":
+      return x.shimmer_logandstream_read_bluetooth_module_version(p, mono, wall);
+    case "toggleled":
+      return x.shimmer_logandstream_toggle_led(p, mono, wall);
+    case "updatesdlogconfig":
+      return x.shimmer_logandstream_update_sd_log_config(p, mono, wall);
+    case "macaddress":
+      return 0; // a query: its answer is the line replay reads first
     case "linklost":
       return withBytes(encoder.encode(arg + "\0"), (ptr) => x.shimmer_logandstream_link_lost(p, ptr, mono, wall));
     default:
@@ -168,6 +177,8 @@ function drain(p) {
     } else if (kind === FACTORY_TEST_RESULT) {
       const report = hex(encoder.encode(text(x.shimmer_logandstream_event_text(p))));
       lines.push(`event\tfactorytest\t${valueBits(p)}\t${report}`);
+    } else if (kind === COMMAND_RESULT) {
+      lines.push(`event\tcommandresult\t${valueBits(p)}\t${text(x.shimmer_logandstream_event_text(p))}`);
     } else if (KINDS[kind]) {
       lines.push(`event\t${KINDS[kind]}\t${text(x.shimmer_logandstream_event_text(p))}`);
     } else {
@@ -191,7 +202,12 @@ function replay(name, trace) {
       if (rc !== 0) throw new Error(`${name} line ${i + 1}: ${op} returned ${rc}`);
       let end = i + 1;
       while (end < lines.length && !lines[end].startsWith("call\t")) end++;
-      const got = drain(p);
+      const got = [];
+      if (op === "macaddress") {
+        const mac = x.shimmer_logandstream_mac_address(p);
+        got.push(`macaddress\t${mac ? text(mac) : "none"}`);
+      }
+      got.push(...drain(p));
       const expected = lines.slice(i + 1, end);
       for (let j = 0; j < Math.max(got.length, expected.length); j++) {
         if (got[j] !== expected[j]) {

@@ -13,7 +13,7 @@ import sys
 from ctypes import POINTER, c_char_p, c_double, c_int32, c_int64, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 
-ABI_VERSION = 9
+ABI_VERSION = 10
 
 OK = 0
 ERROR_ARGUMENT = -1
@@ -35,6 +35,7 @@ EVENT_STATUS = 11
 EVENT_REAL_TIME_CLOCK = 12
 EVENT_LOGGING_RESULT = 13
 EVENT_FACTORY_TEST_RESULT = 14
+EVENT_COMMAND_RESULT = 15
 
 # What shimmer_logandstream_device returns (ABI 6).
 DEVICE_HARDWARE_VERSION = 1
@@ -104,6 +105,11 @@ _SIGNATURES = {
     "shimmer_logandstream_stop_logging": (c_int32, [_PROTOCOL, *_TIME]),
     # The factory test (ABI 9)
     "shimmer_logandstream_start_factory_test": (c_int32, [_PROTOCOL, c_uint32, *_TIME]),
+    # The Bluetooth module's version, the red LED, the SD configuration file and the MAC (ABI 10)
+    "shimmer_logandstream_read_bluetooth_module_version": (c_int32, [_PROTOCOL, *_TIME]),
+    "shimmer_logandstream_toggle_led": (c_int32, [_PROTOCOL, *_TIME]),
+    "shimmer_logandstream_update_sd_log_config": (c_int32, [_PROTOCOL, *_TIME]),
+    "shimmer_logandstream_mac_address": (c_char_p, [_PROTOCOL]),
     # Editing a configuration (ABI 7)
     "shimmer_logandstream_config_new_from_device": (_CONFIG, [_PROTOCOL]),
     "shimmer_logandstream_config_new": (_CONFIG, [*[c_uint32] * 7, c_char_p, c_uint32]),

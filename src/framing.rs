@@ -88,6 +88,11 @@ impl DataPacketFramer {
         self.ack_expected = true;
     }
 
+    /// The ACK expected is no longer awaited (it did not come in time).
+    pub fn stop_expecting_ack(&mut self) {
+        self.ack_expected = false;
+    }
+
     /// A command was sent whose reply comes in-stream, with this nested opcode (GET_VBATT's 0x94,
     /// GET_STATUS's 0x71). Until it arrives, an ACK that ends the bytes so far may be the start of
     /// that reply rather than STOP_STREAMING's ACK, so it waits for the byte after it.
