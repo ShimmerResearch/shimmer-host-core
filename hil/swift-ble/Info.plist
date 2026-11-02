@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>com.shimmerresearch.logandstream.hil</string>
+	<key>CFBundleName</key>
+	<string>shimmer-hil</string>
+	<key>CFBundleExecutable</key>
+	<string>shimmer-hil</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>shimmer-hil connects to Shimmer units over Bluetooth LE to test the shimmer-logandstream library.</string>
+</dict>
+</plist>

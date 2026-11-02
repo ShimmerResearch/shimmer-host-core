@@ -66,6 +66,27 @@ Calls throw `LogAndStreamError`: a configuration change refused (with the core's
 argument it cannot pass on, or the core failing internally. A protocol failure (a timeout, an
 unsupported device) is not thrown: it is an ERROR event and the FAILED state, as in every binding.
 
+## BLE
+
+The `ShimmerLogAndStreamBLE` product is a link over CoreBluetooth, as the Python binding's
+`BleLink` is over bleak: it finds a unit by the start of its advertised name, finds its serial
+service among those it offers (the Shimmer3R's IF820 CYSPP, or the Shimmer3's RN4678 transparent
+UART), subscribes to it, and writes each protocol write in pieces the link carries.
+
+```swift
+import ShimmerLogAndStreamBLE
+
+let link = BleLink()
+try await link.open(name: "Shimmer3R-86F8",
+                    onBytes: { chunk in /* to the protocol, on its queue */ },
+                    onLost: { why in /* p.linkLost(reason: why) */ })
+link.write(out.writes[0])
+await link.close()
+```
+
+An app that uses it says why in its Info.plist (`NSBluetoothAlwaysUsageDescription`). It is what
+the HIL through this binding runs on (`hil/swift-ble`).
+
 ## Tests
 
 `Tests/ShimmerLogAndStreamTests/TraceReplayTests.swift` replays every conformance trace

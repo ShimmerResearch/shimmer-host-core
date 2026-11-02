@@ -216,6 +216,9 @@ jobs:
             --sdk "$(xcrun --sdk iphoneos --show-sdk-path)"
           swift build --build-tests --scratch-path .build/sim --triple arm64-apple-ios13.0-simulator \
             --sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)"
+      - name: Swift - build the HIL runner over CoreBluetooth (it runs on a bench, with units)
+        working-directory: hil/swift-ble
+        run: swift build -c release
 
   capture:
     name: Shimmer Capture (Rust) example, against the recorded sensor

@@ -18,7 +18,9 @@ a log per run in `logs/`. It exits non-zero if any run failed.
 
 The browser pages have their own, in JavaScript: Shimmer Capture (Rust) in headless Chrome over
 Web Bluetooth (`bindings/typescript/examples/capture/hil.mjs`, DEV-1345, `npm run hil:capture`).
-Its report has this format, in `hil/out/<time>-web/`.
+Its report has this format, in `hil/out/<time>-web/`. So does the Swift binding's, over
+CoreBluetooth on macOS (`hil/swift-ble/run.sh`; see `hil/swift-ble/README.md`), in
+`hil/out/<time>-swift/`: the items below that change nothing on a unit, over BLE.
 
 ## What it tests
 
