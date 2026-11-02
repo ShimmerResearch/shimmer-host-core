@@ -1,7 +1,7 @@
 /** The Shimmer LogAndStream protocol, from the shimmer-logandstream library through its C ABI. */
 
 import { Configuration } from "./configuration.ts";
-import { DEVICE_ITEMS, check, type LogAndStream } from "./library.ts";
+import { DEVICE_ITEMS, check, type Core, type Handle } from "./core.ts";
 import {
   EventType,
   Format,
@@ -35,42 +35,39 @@ type Times = [monotonicMs?: number, wallMs?: number];
  * One object serves one link; close it when done (or `using` it).
  */
 export class LogAndStreamProtocol {
-  private readonly lib: LogAndStream;
-  private p: number;
+  private readonly core: Core;
+  private p: Handle;
   private _channels: readonly Channel[] = [];
 
   /** @internal Use `LogAndStream.protocol()`. */
-  constructor(lib: LogAndStream) {
-    this.lib = lib;
-    this.p = lib.x.shimmer_logandstream_new();
+  constructor(core: Core) {
+    this.core = core;
+    this.p = core.protocolNew();
   }
 
   // --- Calls from the host -------------------------------------------------------------------
 
   /** Call once the link is open. The handshake starts from `tick()` once it is quiet. */
   connect(...t: Times): Output {
-    return this.call((p, m, w) => this.lib.x.shimmer_logandstream_connect(p, m, w), t);
+    return this.call((p, m, w) => this.core.connect(p, m, w), t);
   }
 
   /** Bytes received from the device, in the order they arrived. */
   receive(data: Uint8Array, ...t: Times): Output {
-    return this.call(
-      (p, m, w) => this.lib.withBytes(data, (ptr, len) => this.lib.x.shimmer_logandstream_receive(p, ptr, len, m, w)),
-      t,
-    );
+    return this.call((p, m, w) => this.core.receive(p, data, m, w), t);
   }
 
   /** Starts the handshake once the link is quiet, and fires a command timeout if one is due. */
   tick(...t: Times): Output {
-    return this.call((p, m, w) => this.lib.x.shimmer_logandstream_tick(p, m, w), t);
+    return this.call((p, m, w) => this.core.tick(p, m, w), t);
   }
 
   startStreaming(...t: Times): Output {
-    return this.call((p, m, w) => this.lib.x.shimmer_logandstream_start_streaming(p, m, w), t);
+    return this.call((p, m, w) => this.core.startStreaming(p, m, w), t);
   }
 
   stopStreaming(...t: Times): Output {
-    return this.call((p, m, w) => this.lib.x.shimmer_logandstream_stop_streaming(p, m, w), t);
+    return this.call((p, m, w) => this.core.stopStreaming(p, m, w), t);
   }
 
   /**
@@ -81,7 +78,7 @@ export class LogAndStreamProtocol {
    * it is logging to its SD card: a result that is not complete.
    */
   startDataRateTest(durationMs: number, ...t: Times): Output {
-    return this.call((p, m, w) => this.lib.x.shimmer_logandstream_start_data_rate_test(p, durationMs, m, w), t);
+    return this.call((p, m, w) => this.core.startDataRateTest(p, durationMs, m, w), t);
   }
 
   /**
@@ -93,7 +90,7 @@ export class LogAndStreamProtocol {
    * a configuration while it is logging to its SD card: a result that is not complete.
    */
   setSamplingRate(rateHz: number, ...t: Times): Output {
-    return this.call((p, m, w) => this.lib.x.shimmer_logandstream_set_sampling_rate(p, rateHz, m, w), t);
+    return this.call((p, m, w) => this.core.setSamplingRate(p, rateHz, m, w), t);
   }
 
   /**
@@ -103,11 +100,7 @@ export class LogAndStreamProtocol {
    * configuration fail the protocol, as a call in the wrong state does.
    */
   writeConfiguration(data: Uint8Array, ...t: Times): Output {
-    return this.call(
-      (p, m, w) =>
-        this.lib.withBytes(data, (ptr, len) => this.lib.x.shimmer_logandstream_write_configuration(p, ptr, len, m, w)),
-      t,
-    );
+    return this.call((p, m, w) => this.core.writeConfiguration(p, data, m, w), t);
   }
 
   /**
@@ -118,11 +111,7 @@ export class LogAndStreamProtocol {
    * wrong state does.
    */
   writeExgRegisters(registers: Uint8Array, ...t: Times): Output {
-    return this.call(
-      (p, m, w) =>
-        this.lib.withBytes(registers, (ptr, len) => this.lib.x.shimmer_logandstream_write_exg_registers(p, ptr, len, m, w)),
-      t,
-    );
+    return this.call((p, m, w) => this.core.writeExgRegisters(p, registers, m, w), t);
   }
 
   /**
@@ -146,12 +135,8 @@ export class LogAndStreamProtocol {
         `a calibration is 3 offsets, 3 sensitivities and 9 alignment values, not ${offset.length}, ${sensitivity.length} and ${alignment.length}`,
       );
     }
-    const values = [...Array.from(offset), ...Array.from(sensitivity), ...Array.from(alignment)];
     return this.call(
-      (p, m, w) =>
-        this.lib.withDoubles(values, (ptr) =>
-          this.lib.x.shimmer_logandstream_write_calibration(p, sensorId, range, ptr, ptr + 24, ptr + 48, m, w),
-        ),
+      (p, m, w) => this.core.writeCalibration(p, sensorId, range, offset, sensitivity, alignment, m, w),
       t,
     );
   }
@@ -159,13 +144,13 @@ export class LogAndStreamProtocol {
   /** Reads the device's clock, from READY, as the Java driver's readRealTimeClock: a
    * REAL_TIME_CLOCK event when the reply comes. */
   readRealTimeClock(...t: Times): Output {
-    return this.call((p, m, w) => this.lib.x.shimmer_logandstream_read_real_time_clock(p, m, w), t);
+    return this.call((p, m, w) => this.core.readRealTimeClock(p, m, w), t);
   }
 
   /** Sets the device's clock to the wall clock, from READY, as the handshake does (the Java
    * driver's writeRealTimeClock). */
   setRealTimeClock(...t: Times): Output {
-    return this.call((p, m, w) => this.lib.x.shimmer_logandstream_set_real_time_clock(p, m, w), t);
+    return this.call((p, m, w) => this.core.setRealTimeClock(p, m, w), t);
   }
 
   /** Starts logging to the device's SD card, from READY, as the Java driver's startSDLogging: the
@@ -175,13 +160,13 @@ export class LogAndStreamProtocol {
    * usable, not docked), so read its status (`readStatus`). A start the device does not
    * acknowledge ends not complete, and the link is kept. */
   startLogging(...t: Times): Output {
-    return this.call((p, m, w) => this.lib.x.shimmer_logandstream_start_logging(p, m, w), t);
+    return this.call((p, m, w) => this.core.startLogging(p, m, w), t);
   }
 
   /** Stops logging to the device's SD card, from READY, as the Java driver's stopSDLogging
    * (STOP_LOGGING_ONLY); it ends as `startLogging` ends. */
   stopLogging(...t: Times): Output {
-    return this.call((p, m, w) => this.lib.x.shimmer_logandstream_stop_logging(p, m, w), t);
+    return this.call((p, m, w) => this.core.stopLogging(p, m, w), t);
   }
 
   /**
@@ -191,40 +176,37 @@ export class LogAndStreamProtocol {
    * twice.
    */
   readBattery(...t: Times): Output {
-    return this.call((p, m, w) => this.lib.x.shimmer_logandstream_read_battery(p, m, w), t);
+    return this.call((p, m, w) => this.core.readBattery(p, m, w), t);
   }
 
   /** Reads the device's status now, as the Java driver's readStatusLogAndStream: a STATUS event
    * when the reply comes. As `readBattery`. */
   readStatus(...t: Times): Output {
-    return this.call((p, m, w) => this.lib.x.shimmer_logandstream_read_status(p, m, w), t);
+    return this.call((p, m, w) => this.core.readStatus(p, m, w), t);
   }
 
   /** The host lost the link. The protocol then stays DISCONNECTED. */
   linkLost(reason: string, ...t: Times): Output {
-    return this.call(
-      (p, m, w) => this.lib.withText(reason, (ptr) => this.lib.x.shimmer_logandstream_link_lost(p, ptr, m, w)),
-      t,
-    );
+    return this.call((p, m, w) => this.core.linkLost(p, reason, m, w), t);
   }
 
   // --- Queries -------------------------------------------------------------------------------
 
   get state(): State {
-    const code = this.lib.x.shimmer_logandstream_state(this.handle());
+    const code = this.core.state(this.handle());
     check(code, "protocol");
     return code as State;
   }
 
   /** When to call `tick()` next, on the monotonic clock; null if nothing is pending. */
   get nextDeadline(): number | null {
-    const deadline = this.lib.x.shimmer_logandstream_next_deadline(this.handle());
-    return deadline < 0n ? null : Number(deadline);
+    const deadline = this.core.nextDeadline(this.handle());
+    return deadline < 0 ? null : deadline;
   }
 
   /** The sampling rate in Hz, from the handshake; NaN before. */
   get samplingRate(): number {
-    return this.lib.x.shimmer_logandstream_sampling_rate(this.handle());
+    return this.core.samplingRate(this.handle());
   }
 
   /** The columns of every sample, in the order of a SAMPLE's `values`: known from the INITIALISED
@@ -236,15 +218,14 @@ export class LogAndStreamProtocol {
   /** The configuration bytes the device holds, as the handshake or the last write read them back;
    * empty before. See `writeConfiguration`. */
   get configuration(): Uint8Array<ArrayBuffer> {
-    const ptr = this.lib.x.shimmer_logandstream_configuration(this.handle(), this.lib.scratch);
-    return ptr ? this.lib.bytes(ptr, this.lib.lengthOut()) : new Uint8Array(0);
+    return this.core.configuration(this.handle()) ?? new Uint8Array(0);
   }
 
   /** The device's hardware, firmware and expansion board; null before the handshake has read them. */
   get deviceIdentity(): DeviceIdentity | null {
     const p = this.handle();
     const items: number[] = [];
-    for (let item = 1; item <= DEVICE_ITEMS; item++) items.push(this.lib.x.shimmer_logandstream_device(p, item));
+    for (let item = 1; item <= DEVICE_ITEMS; item++) items.push(this.core.device(p, item));
     if (items.some((v) => v < 0)) return null;
     const [hardwareVersion, firmwareIdentifier, firmwareMajor, firmwareMinor, firmwareInternal, ...board] = items;
     return {
@@ -263,8 +244,8 @@ export class LogAndStreamProtocol {
    * null before the handshake has read it. It does not depend on this protocol afterwards; write its
    * bytes with `writeConfiguration`, and close it when done. */
   editConfiguration(): Configuration | null {
-    const c = this.lib.x.shimmer_logandstream_config_new_from_device(this.handle());
-    return c ? new Configuration(this.lib, c) : null;
+    const c = this.core.configNewFromDevice(this.handle());
+    return c ? new Configuration(this.core, c) : null;
   }
 
   /** Where a channel is in a SAMPLE's `values`; throws if there is none. */
@@ -277,7 +258,7 @@ export class LogAndStreamProtocol {
   /** Frees the core's protocol. Further calls throw; closing again does nothing. */
   close(): void {
     if (this.p) {
-      this.lib.x.shimmer_logandstream_free(this.p);
+      this.core.protocolFree(this.p);
       this.p = 0;
     }
   }
@@ -288,51 +269,45 @@ export class LogAndStreamProtocol {
 
   // --- Internals -----------------------------------------------------------------------------
 
-  private handle(): number {
+  private handle(): Handle {
     if (!this.p) throw new Error("this LogAndStreamProtocol is closed");
     return this.p;
   }
 
-  private call(f: (p: number, mono: bigint, wall: bigint) => number, [mono, wall]: Times): Output {
+  private call(f: (p: Handle, mono: number, wall: number) => number, [mono, wall]: Times): Output {
     const p = this.handle();
-    const m = BigInt(Math.floor(mono ?? monotonicMs()));
-    const w = BigInt(Math.floor(wall ?? wallMs()));
+    const m = Math.floor(mono ?? monotonicMs());
+    const w = Math.floor(wall ?? wallMs());
     check(f(p, m, w), "protocol");
     return this.drain(p);
   }
 
   /** Everything the last call produced: every write, then every event. */
-  private drain(p: number): Output {
-    const { x, scratch } = this.lib;
+  private drain(p: Handle): Output {
     const writes: Uint8Array<ArrayBuffer>[] = [];
-    for (let w = x.shimmer_logandstream_next_write(p, scratch); w; w = x.shimmer_logandstream_next_write(p, scratch)) {
-      writes.push(this.lib.bytes(w, this.lib.lengthOut()));
-    }
+    for (let w = this.core.nextWrite(p); w; w = this.core.nextWrite(p)) writes.push(w);
     const events: Event[] = [];
-    for (let kind = x.shimmer_logandstream_next_event(p); kind !== 0; kind = x.shimmer_logandstream_next_event(p)) {
+    for (let kind = this.core.nextEvent(p); kind !== 0; kind = this.core.nextEvent(p)) {
       events.push(this.event(p, kind));
     }
     return { writes, events };
   }
 
-  private values(p: number): Float64Array {
-    const ptr = this.lib.x.shimmer_logandstream_event_values(p, this.lib.scratch);
-    return this.lib.doubles(ptr, this.lib.lengthOut());
+  private values(p: Handle): Float64Array {
+    return this.core.eventValues(p);
   }
 
-  private message(p: number): string {
-    return this.lib.text(this.lib.x.shimmer_logandstream_event_text(p)) ?? "";
+  private message(p: Handle): string {
+    return this.core.eventText(p) ?? "";
   }
 
-  private event(p: number, kind: number): Event {
-    const x = this.lib.x;
+  private event(p: Handle, kind: number): Event {
     switch (kind) {
       case EventType.STATE_CHANGED:
-        return { type: kind, state: x.shimmer_logandstream_event_state(p) as State };
+        return { type: kind, state: this.core.eventState(p) as State };
       case EventType.SAMPLE: {
         const values = this.values(p);
-        const packet = x.shimmer_logandstream_event_packet(p, this.lib.scratch);
-        return { type: kind, values, packet: this.lib.bytes(packet, this.lib.lengthOut()) };
+        return { type: kind, values, packet: this.core.eventPacket(p) ?? new Uint8Array(0) };
       }
       case EventType.DATA_RATE_PROGRESS: {
         const values = this.values(p);
@@ -370,14 +345,13 @@ export class LogAndStreamProtocol {
     }
   }
 
-  private readChannels(p: number): Channel[] {
-    const x = this.lib.x;
+  private readChannels(p: Handle): Channel[] {
     const channels: Channel[] = [];
-    for (let i = 0, n = x.shimmer_logandstream_channel_count(p); i < n; i++) {
+    for (let i = 0, n = this.core.channelCount(p); i < n; i++) {
       channels.push({
-        name: this.lib.text(x.shimmer_logandstream_channel_name(p, i)) ?? "",
-        format: x.shimmer_logandstream_channel_format(p, i) as Format,
-        units: this.lib.text(x.shimmer_logandstream_channel_units(p, i)) ?? "",
+        name: this.core.channelName(p, i) ?? "",
+        format: this.core.channelFormat(p, i) as Format,
+        units: this.core.channelUnits(p, i) ?? "",
       });
     }
     return channels;

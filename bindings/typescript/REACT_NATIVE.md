@@ -9,9 +9,10 @@ What is new on React Native is only what has to be: how the core is loaded, and 
 
 ## What stands in the way today
 
-1. **The engine.** The binding runs the core as WebAssembly (`src/library.ts`), and its classes
-   (`protocol.ts`, `configuration.ts`, `sdDataFile.ts`) call the module's exports with pointers into
-   its memory. Hermes, React Native's engine, does not run WebAssembly (spike S1, below).
+1. **The engine.** The binding ran the core only as WebAssembly, and its classes (`protocol.ts`,
+   `configuration.ts`, `sdDataFile.ts`) called the module's exports with pointers into its memory.
+   Hermes, React Native's engine, does not run WebAssembly (spike S1, below). The classes now call a
+   `Core` (step 3 of the plan); the native one is still to come.
 2. **The transport.** The links are Web Bluetooth and Web Serial, which a phone's app does not have.
 3. **The package.** One npm package, for browsers and Node.
 
@@ -41,33 +42,19 @@ one, and a native module that calls the C ABI. Should a later Hermes run WebAsse
 the WebAssembly `Core` on React Native too, with nothing else changed. Throughput, which S1 was also
 to measure, now waits for the native module: S2 measures it.
 
-`Core` is the C ABI one to one, with values where it has pointers:
+`Core` (`src/core.ts`) is the C ABI one to one, with values where it has pointers: each function
+named without its `shimmer_logandstream_` prefix (`protocolNew`, `receive`, `nextWrite`,
+`configGet`, `sdDataFileReceive`), returning the code, handle or number C returns, and, where C
+fills a buffer or an out-parameter, the value itself: bytes and doubles as copies, strings decoded,
+null for NULL. Times are numbers (milliseconds, well inside 2^53), not BigInts, so that neither
+engine converts. `WasmCore` (`src/wasm.ts`) holds the pointer work (copies in and out, the scratch
+word, strings), and the native module does the same in C++. The classes call `Core` and never see
+memory; `new LogAndStream(core)` takes either.
 
-```ts
-interface Core {
-  abiVersion(): number;
-  version(): string;
-  protocolNew(): Handle;
-  protocolFree(p: Handle): void;
-  connect(p: Handle, monotonicMs: number, wallMs: number): number;
-  receive(p: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number;
-  // ... every input call of the header, the same way
-  nextWrite(p: Handle): Uint8Array | null;
-  nextEvent(p: Handle): number;
-  eventText(p: Handle): string | null;
-  eventValues(p: Handle): Float64Array;
-  eventPacket(p: Handle): Uint8Array | null;
-  // ... the queries, Configuration's calls and SdDataFile's, the same way
-}
-```
-
-Times are numbers (milliseconds, well inside 2^53), not BigInts, so that neither engine converts.
-The pointer work in today's `library.ts` (`withBytes`, `bytes`, `text`, `doubles`, the scratch word)
-moves into the WebAssembly implementation, and the native module does the same in C++. The classes
-then call `Core` and never see memory. The native module is a C++ Turbo Module (JSI), one source for
-iOS and Android, from `create-react-native-library`'s template, so it works in Expo development
-builds and in apps without Expo alike (not in Expo Go, which no app with native code runs in; a BLE
-app needs a development build anyway). It links the core as the XCFramework on iOS
+The native module is a C++ Turbo Module (JSI), one source for iOS and Android, from
+`create-react-native-library`'s template, so it works in Expo development builds and in apps
+without Expo alike (not in Expo Go, which no app with native code runs in; a BLE app needs a
+development build anyway). It links the core as the XCFramework on iOS
 (`bindings/swift/build-xcframework.sh`) and as a shared library per ABI on Android (cargo-ndk, as
 the AAR is built).
 
@@ -119,8 +106,9 @@ the same TypeScript API, in a design of its own.
 
 1. This design, reviewed.
 2. **S1** on the emulator: done (2026-11-02). No WebAssembly on Hermes, so a native module.
-3. The binding to `HOST.md`'s link (`open` on the link), and the `Core` seam: no change in
-   behaviour, shown by `npm test`, `verify.mjs` and the web HIL.
+3. The binding to `HOST.md`'s link (`open` on the link), and the `Core` seam: done (2026-11-02).
+   No change in behaviour, shown by `npm test`, `verify.mjs` and the web HIL (a Shimmer3R and a
+   Shimmer3 over Web Bluetooth).
 4. The React Native package: the native module and the link; the traces on the emulator in CI.
 5. **S2** on an Android phone: BLE and throughput.
 6. Shimmer Capture on React Native, to `CAPTURE.md`.

@@ -1,13 +1,13 @@
 /**
  * A Shimmer3 or Shimmer3R over Web Bluetooth, through shimmer-logandstream: one session from
- * connect to disconnect, on the binding's own host (`openBleLink` and `ShimmerSession`, in
+ * connect to disconnect, on the binding's own host (`BleLink` and `ShimmerSession`, in
  * src/ble.ts). browser/ is the page around it.
  */
 
 import {
+  BleLink,
   Format,
   ShimmerSession,
-  openBleLink,
   type BleDevice,
   type DataRate,
   type LogAndStream,
@@ -44,8 +44,7 @@ export async function runSession(lib: LogAndStream, device: BleDevice, options: 
   const log = options.log ?? ((line: string) => console.log(line));
   const started = performance.now();
   const ms = () => Math.round(performance.now() - started);
-  const link = await openBleLink(device, { onRetry: (e, n) => log(`attempt ${n} to connect failed (${String(e)}); again`) });
-  log(`connected to ${link.name} in ${ms()} ms`);
+  const link = new BleLink(device, { onRetry: (e, n) => log(`attempt ${n} to connect failed (${String(e)}); again`) });
   let samples = 0;
   const session = new ShimmerSession(lib, link, {
     onSample: (values, s) => {
@@ -57,7 +56,7 @@ export async function runSession(lib: LogAndStream, device: BleDevice, options: 
   let dataRate: DataRate | null = null;
   try {
     await session.start();
-    log(`handshake done in ${ms()} ms: ${session.identity}`);
+    log(`connected to ${link.name}, and the handshake done, in ${ms()} ms: ${session.identity}`);
     if (options.rateTest) {
       const result = await session.dataRateTest(Math.round(options.seconds * 1000));
       log(`result: ${result.message}`);

@@ -14,7 +14,7 @@ fails are the same.
 
 The engine under the session is the C ABI (`include/shimmer_logandstream.h`), which every binding
 wraps once. Only the TypeScript binding has two ways to load it (WebAssembly, and a native module on
-React Native: `typescript/REACT_NATIVE.md`), so only it needs an interface of its own there.
+React Native: `typescript/REACT_NATIVE.md`), so only it has an interface of its own there: `Core`.
 
 ## The link
 
@@ -99,7 +99,7 @@ configuration to edit (`Configuration`).
 
 | Binding | Link | Session |
 |---|---|---|
-| TypeScript | `Link` (Web Bluetooth, Web Serial, `TraceSensor`). Opened by its factory before the session sets the callbacks: to become `open(onBytes, onLost)` on the link | `ShimmerSession` meets it (opening is `start()`) |
+| TypeScript | `Link` meets it: `BleLink` (Web Bluetooth), `SerialLink` (Web Serial), `TraceSensor` | `ShimmerSession` meets it (opening is `start()`) |
 | Python | `BleLink` meets it, as an informal shape: to be a named `typing.Protocol`. The Classic link and the trace link are in the capture example and the tests: to move into the package | `Session` meets it, as blocking calls |
 | Java | `LogAndStreamSession.Transport` only writes: the application opens the link, passes bytes in (`onBytes`) and reports a loss (`onLinkLost`). To become a link with `open` and `close` | Commands return nothing; results come only as events. To return futures with their results |
 | Android | `GattLink` is in the example app, not the AAR: to move into the AAR as its BLE link | Java's |

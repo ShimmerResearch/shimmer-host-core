@@ -1,11 +1,11 @@
 /**
  * Shimmer Capture on the shimmer-logandstream library alone: the LogAndStream protocol and the
  * device model in Rust, built as WebAssembly, behind the binding's `ShimmerSession` and its Web
- * Bluetooth link. No other Shimmer code runs on this page.
+ * Bluetooth and Web Serial links. No other Shimmer code runs on this page.
  *
  * The library does the protocol: the handshake, the stream, the decoding and calibration, the
- * configuration write, the data-rate test, the battery and the status. This file does the page:
- * it opens a link, hands it to a session, and shows what the session reports. The plot, the log,
+ * configuration write, the data-rate test, the battery and the status. This file does the page: it
+ * picks a link, hands it to a session to open, and shows what the session reports. The plot, the log,
  * the theme and the tabs are the shared modules in common/.
  *
  * `?mock=1` adds a recorded sensor, `TraceSensor`, which answers from this repository's
@@ -17,13 +17,13 @@ import {
   EventType,
   Format,
   LogAndStream,
+  BleLink,
+  SerialLink,
   ShimmerSession,
   State,
   TraceSensor,
   allowedSerialPorts,
   nameOf,
-  openBleLink,
-  openSerialLink,
   requestSerialPort,
   requestShimmer,
 } from "./vendor/logandstream/index.js";
@@ -52,7 +52,7 @@ const MOCK_TRACES = [
 const STEADY_FROM_MS = 1000;
 /** The data-rate test in progress: where its steady rate starts counting. */
 let rateTest = null;
-/** Opening a BLE link soon after the last one closed can fail; see openBleLink. */
+/** Opening a BLE link soon after the last one closed can fail; see BleLink. */
 const OPEN_ATTEMPTS = 4;
 const RETRY_MS = 3000;
 
@@ -294,7 +294,7 @@ async function connect(open, how) {
     }
     return;
   }
-  log.log(`${how}: ${link.name}; the handshake`);
+  log.log(`${how}: ${link.name}; opening the link, then the handshake`);
   const s = new ShimmerSession(lib, link, { onEvent, onSample, onEnded });
   session = s;
   showSensor();
@@ -305,7 +305,10 @@ async function connect(open, how) {
     $("selRate").value = String(s.samplingRate);
   } catch (e) {
     if (s === session) {
-      log.error(`the handshake failed: ${e instanceof Error ? e.message : String(e)}`);
+      // The link did not open (the session says so), or the handshake failed.
+      const message = e instanceof Error ? e.message : String(e);
+      log.error(`could not connect: ${message}`);
+      showToast(`Could not connect: ${message}`, "err");
       await finish();
     }
   } finally {
@@ -316,8 +319,8 @@ async function connect(open, how) {
 
 function openBle() {
   return requestShimmer().then((device) => {
-    log.log(`opening ${device.name ?? device.id}`);
-    return openBleLink(device, {
+    log.log(`chose ${device.name ?? device.id}`);
+    return new BleLink(device, {
       attempts: OPEN_ATTEMPTS,
       retryMs: RETRY_MS,
       onRetry: (e, n) =>
@@ -335,15 +338,15 @@ async function refreshAllowedPorts() {
 }
 
 function openAllowedClassic() {
-  log.log("opening the serial port allowed before; the computer makes the Bluetooth connection now");
-  return openSerialLink(allowedPorts[0], { name: "Bluetooth Classic serial port" });
+  log.log("the serial port allowed before; the computer makes the Bluetooth connection as it opens");
+  return Promise.resolve(new SerialLink(allowedPorts[0], { name: "Bluetooth Classic serial port" }));
 }
 
 /** Bluetooth Classic, through the paired Shimmer's serial port: Web Serial gives no name. */
 function openClassic() {
   return requestSerialPort().then((port) => {
-    log.log("opening the serial port; the computer makes the Bluetooth connection now");
-    return openSerialLink(port, { name: "Bluetooth Classic serial port" });
+    log.log("the serial port chosen; the computer makes the Bluetooth connection as it opens");
+    return new SerialLink(port, { name: "Bluetooth Classic serial port" });
   });
 }
 

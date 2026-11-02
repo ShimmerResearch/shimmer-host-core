@@ -1,11 +1,11 @@
 /**
  * A Shimmer3 or Shimmer3R over Bluetooth Classic, through Web Serial: a `Link` for
- * `ShimmerSession`, as `openBleLink` is for BLE.
+ * `ShimmerSession`, as `BleLink` is for BLE.
  *
- *     const link = await openSerialLink(await requestSerialPort());   // the browser's port chooser
- *     const [port] = await allowedSerialPorts();                      // or one allowed before
+ *     const link = new SerialLink(await requestSerialPort());   // the browser's port chooser
+ *     const [port] = await allowedSerialPorts();                // or one allowed before
  *     const session = new ShimmerSession(lib, link);
- *     await session.start();
+ *     await session.start();                                    // opens the port, then the handshake
  *
  * Both devices offer Bluetooth Classic's serial port profile (SPP), so the chooser lists the paired
  * Shimmers that offer it. Pair the sensor with the computer first. The protocol is the same as over
@@ -88,69 +88,99 @@ export interface SerialOpenOptions {
 const BAUD_RATE = 115200;
 
 /**
- * Opens `port` and makes a `Link` of it. The computer makes the Bluetooth connection as the port
- * opens, so opening can take seconds, and fails if the sensor is off or holds another link.
+ * `port` as a `Link`. The computer makes the Bluetooth connection as the port opens, so opening can
+ * take seconds, and fails if the sensor is off or holds another link.
  */
-export async function openSerialLink(port: SerialPortLike, options: SerialOpenOptions = {}): Promise<Link> {
-  const timeoutMs = options.timeoutMs ?? 20000;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    await Promise.race([
-      port.open({ baudRate: BAUD_RATE }),
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error(`the serial port did not open within ${timeoutMs / 1000} s`)), timeoutMs);
-      }),
-    ]);
-  } catch (e) {
-    await port.close().catch(() => {});
-    throw e;
-  } finally {
-    clearTimeout(timer);
-  }
-  // DTR and RTS asserted, as the Python host's serial port has them. Some serial stacks cannot set
-  // them, and a Bluetooth link does not need them.
-  await port.setSignals?.({ dataTerminalReady: true, requestToSend: true }).catch(() => {});
-  if (!port.readable || !port.writable) {
-    await port.close().catch(() => {});
-    throw new Error("the serial port opened without its streams");
-  }
-  const reader = port.readable.getReader();
-  const writer = port.writable.getWriter();
+export class SerialLink implements Link {
+  readonly name: string;
+  readonly description = "Classic";
 
-  let closed = false;
-  const link: Link = {
-    name: options.name ?? "Bluetooth Classic",
-    onBytes: null,
-    onClosed: null,
-    write: (bytes) => writer.write(bytes),
-    async close() {
-      if (closed) return;
-      closed = true;
-      await reader.cancel().catch(() => {});
-      writer.releaseLock();
-      await port.close().catch(() => {});
-    },
-  };
-  const lost = (reason: string): void => {
-    if (closed) return;
-    closed = true;
-    writer.releaseLock();
-    void port.close().catch(() => {});
-    link.onClosed?.(reason);
-  };
-  void (async () => {
+  private readonly port: SerialPortLike;
+  private readonly timeoutMs: number;
+  private reader: SerialReader | null = null;
+  private writer: SerialWriter | null = null;
+  private opened = false;
+  private closed = false;
+
+  constructor(port: SerialPortLike, options: SerialOpenOptions = {}) {
+    this.port = port;
+    this.name = options.name ?? "Bluetooth Classic";
+    this.timeoutMs = options.timeoutMs ?? 20000;
+  }
+
+  async open(onBytes: (bytes: Uint8Array) => void, onLost: (reason: string) => void): Promise<void> {
+    if (this.opened) throw new Error("a link is opened once");
+    this.opened = true;
+    const port = this.port;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        if (value?.length && !closed) link.onBytes?.(value);
-      }
-      lost("the serial port closed");
+      await Promise.race([
+        port.open({ baudRate: BAUD_RATE }),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error(`the serial port did not open within ${this.timeoutMs / 1000} s`)),
+            this.timeoutMs,
+          );
+        }),
+      ]);
     } catch (e) {
-      lost(`the serial port failed: ${e instanceof Error ? e.message : String(e)}`);
+      await port.close().catch(() => {});
+      throw e;
     } finally {
-      reader.releaseLock();
+      clearTimeout(timer);
     }
-  })();
-  return link;
+    // DTR and RTS asserted, as the Python host's serial port has them. Some serial stacks cannot set
+    // them, and a Bluetooth link does not need them.
+    await port.setSignals?.({ dataTerminalReady: true, requestToSend: true }).catch(() => {});
+    if (!port.readable || !port.writable) {
+      await port.close().catch(() => {});
+      throw new Error("the serial port opened without its streams");
+    }
+    if (this.closed) {
+      await port.close().catch(() => {});
+      throw new Error("the link was closed while it opened");
+    }
+    const reader = port.readable.getReader();
+    const writer = port.writable.getWriter();
+    this.reader = reader;
+    this.writer = writer;
+
+    const lost = (reason: string): void => {
+      if (this.closed) return;
+      this.closed = true;
+      writer.releaseLock();
+      void port.close().catch(() => {});
+      onLost(reason);
+    };
+    void (async () => {
+      try {
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          if (value?.length && !this.closed) onBytes(value);
+        }
+        lost("the serial port closed");
+      } catch (e) {
+        lost(`the serial port failed: ${e instanceof Error ? e.message : String(e)}`);
+      } finally {
+        reader.releaseLock();
+      }
+    })();
+  }
+
+  write(bytes: Uint8Array<ArrayBuffer>): Promise<void> {
+    if (this.closed) return Promise.reject(new Error("the link is closed"));
+    if (!this.writer) return Promise.reject(new Error("the link is not open"));
+    return this.writer.write(bytes);
+  }
+
+  async close(): Promise<void> {
+    if (this.closed) return;
+    this.closed = true;
+    // Still opening: open() sees `closed` and closes the port.
+    if (!this.reader || !this.writer) return;
+    await this.reader.cancel().catch(() => {});
+    this.writer.releaseLock();
+    await this.port.close().catch(() => {});
+  }
 }

@@ -1,15 +1,15 @@
 /**
  * ShimmerSession, the host over a link, against TraceSensor answering from the recorded Shimmer3R
  * session (conformance/traces/shimmer3r_session.trace): the handshake, a stream, a stop, the
- * battery and status, the device's clock, a dropped link; and openBleLink over a stand-in for Web
- * Bluetooth.
+ * battery and status, the device's clock, a dropped link, a link that does not open, and bytes a
+ * byte at a time; and BleLink over a stand-in for Web Bluetooth, to bindings/HOST.md's rules.
  */
 
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
-import { LogAndStream, ShimmerSession, State, TraceSensor, openBleLink, type BleDevice } from "../src/index.ts";
+import { BleLink, LogAndStream, ShimmerSession, State, TraceSensor, type BleDevice, type Link } from "../src/index.ts";
 
 const root = new URL("../../../", import.meta.url);
 const wasm =
@@ -117,6 +117,55 @@ test("a closed session refuses further steps, and closes twice", async () => {
   await assert.rejects(s.start(), /closed/);
 });
 
+test("start() opens the link, once; a link that does not open fails start(), and then every step", async () => {
+  const link = await sensor();
+  const s = new ShimmerSession(lib, link);
+  try {
+    await s.start();
+    await assert.rejects(s.start(), /started already/);
+    await assert.rejects(link.open(() => {}, () => {}), /opened once/);
+  } finally {
+    await s.close();
+  }
+  const refusing: Link = {
+    name: "Shimmer3R-OFF",
+    description: "BLE",
+    open: async () => {
+      throw new Error("the device is out of range");
+    },
+    write: async () => {},
+    close: async () => {},
+  };
+  const failed = new ShimmerSession(lib, refusing);
+  await assert.rejects(failed.start(), /out of range/);
+  await assert.rejects(failed.readBattery(), /the link did not open: the device is out of range/);
+  await failed.close();
+});
+
+test("the handshake and a stream over a link that delivers a byte at a time", async () => {
+  const inner = await sensor();
+  // HOST.md: how the bytes are cut into chunks does not matter.
+  const bytewise: Link = {
+    name: inner.name,
+    description: inner.description,
+    open: (onBytes, onLost) => inner.open((bytes) => bytes.forEach((b) => onBytes(Uint8Array.of(b))), onLost),
+    write: (bytes) => inner.write(bytes),
+    close: () => inner.close(),
+  };
+  let samples = 0;
+  const s = new ShimmerSession(lib, bytewise, { onSample: () => samples++ });
+  try {
+    await s.start();
+    assert.equal(s.state, State.READY);
+    await s.startStreaming();
+    await sleep(1000);
+    assert.ok(samples > 20, `${samples} samples in 1 s at ${s.samplingRate} Hz`);
+    await s.stopStreaming();
+  } finally {
+    await s.close();
+  }
+});
+
 /** A stand-in for a Web Bluetooth device, failing its service discovery a given number of times. */
 function fakeDevice(failures: number) {
   const listeners = new Map<string, Set<() => void>>();
@@ -165,25 +214,44 @@ function fakeDevice(failures: number) {
   return { device, characteristic, written, attempts: () => attempts };
 }
 
-test("openBleLink finds the Shimmer3R's service, retries a discovery that fails, and carries bytes both ways", async () => {
+test("BleLink finds the Shimmer3R's service, retries a discovery that fails, and carries bytes both ways", async () => {
   const fake = fakeDevice(1);
   const retries: number[] = [];
-  const link = await openBleLink(fake.device, { retryMs: 1, onRetry: (_e, n) => retries.push(n) });
-  assert.deepEqual(retries, [1]);
+  const link = new BleLink(fake.device, { retryMs: 1, onRetry: (_e, n) => retries.push(n) });
   assert.equal(link.name, "Shimmer3R-FAKE");
+  assert.equal(link.description, "BLE");
+  await assert.rejects(link.write(new Uint8Array([0x3f])), /not open/);
   const got: number[][] = [];
-  let closedWith: string | null = null;
-  link.onBytes = (b) => got.push([...b]);
-  link.onClosed = (why) => (closedWith = why);
+  const lost: string[] = [];
+  await link.open((b) => got.push([...b]), (why) => lost.push(why));
+  assert.deepEqual(retries, [1]);
   await link.write(new Uint8Array([0x3f]));
   fake.characteristic.notify([0x25, 0x0a]);
   assert.deepEqual(fake.written, [[0x3f]]);
   assert.deepEqual(got, [[0x25, 0x0a]]);
   fake.device.drop();
-  assert.equal(closedWith, "the device disconnected");
+  fake.device.drop();
+  assert.deepEqual(lost, ["the device disconnected"], "onLost once");
+  await assert.rejects(link.open(() => {}, () => {}), /opened once/);
 });
 
-test("openBleLink gives up after its attempts", async () => {
+test("BleLink gives up after its attempts", async () => {
   const fake = fakeDevice(5);
-  await assert.rejects(openBleLink(fake.device, { attempts: 2, retryMs: 1 }), /GATT Server is disconnected/);
+  await assert.rejects(new BleLink(fake.device, { attempts: 2, retryMs: 1 }).open(() => {}, () => {}), /GATT Server is disconnected/);
+});
+
+test("BleLink's close() disconnects, and onLost is never called after it", async () => {
+  const fake = fakeDevice(0);
+  const link = new BleLink(fake.device);
+  const lost: string[] = [];
+  const got: number[][] = [];
+  await link.open((b) => got.push([...b]), (why) => lost.push(why));
+  await link.close();
+  await link.close();
+  assert.equal(fake.device.gatt?.connected, false);
+  fake.characteristic.notify([0x25]);
+  fake.device.drop();
+  assert.deepEqual(got, []);
+  assert.deepEqual(lost, []);
+  await assert.rejects(link.write(new Uint8Array([0x3f])), /closed/);
 });
