@@ -1,0 +1,95 @@
+# shimmer-logandstream for Swift
+
+The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) and the device
+model behind it, from the shimmer-logandstream library: the same implementation as every other
+language, linked as a static library through its C ABI (`include/shimmer_logandstream.h`). A Swift
+package for iOS 13 and macOS 11 on, with no dependencies.
+
+## Building
+
+The package's binary target is the core built for iOS, the iOS Simulator and macOS, as an
+XCFramework. Build it first, from anywhere, and again whenever the core changes (it needs Xcode and
+rustup; the toolchain is the one `rust-toolchain.toml` pins):
+
+```
+bindings/swift/build-xcframework.sh     # build/CShimmerLogAndStream.xcframework
+cd bindings/swift && swift test         # replays every trace, and tests the API, on macOS
+```
+
+An app adds the package by its local path (Xcode: File > Add Package Dependencies > Add Local, or
+`.package(path: ".../bindings/swift")`) and depends on the `ShimmerLogAndStream` product.
+
+## Using it
+
+The host owns the transport (CoreBluetooth, say) and the clocks; the protocol only turns calls into
+bytes to write and events to deliver:
+
+```swift
+import ShimmerLogAndStream
+
+let p = LogAndStreamProtocol()
+var out = try p.connect()                   // once the link is open
+out = try p.receive(notification)           // every chunk of bytes from the device, in order
+if let deadline = p.nextDeadline, monotonicMs() >= deadline {
+    out = try p.tick()
+}
+for write in out.writes {                   // send each to the device, in order
+    peripheral.writeValue(write, for: rx, type: .withoutResponse)
+}
+for e in out.events {                       // then deliver the events
+    if e.type == .sample, let ax = p.channelIndex("Accel_LN_X") {
+        print(e.values[ax])
+    }
+}
+```
+
+Every call takes the time on two clocks, `monotonicMs` (timeouts) and `wallMs` (the device's clock,
+the samples' PC timestamps), and both default to now. A protocol serves one link and is not
+thread-safe: call it from one queue or one actor, the one CoreBluetooth delivers on, for instance.
+Each call returns an `Output`; ignoring one means bytes the device needed were never sent.
+
+A device's configuration is edited with `Configuration`, as the Java driver changes it, then
+written:
+
+```swift
+if let c = p.editConfiguration() {          // once READY; or Configuration(bytes, device: identity)
+    try c.set("gsr_range", to: 1)
+    let notes = try c.setSensorEnabled("gsr", true)   // what else the driver's rules changed
+    out = try p.writeConfiguration(c.bytes)
+}
+```
+
+SD data files are read with `SdDataFile`, in chunks of any size; a file this library does not read
+throws `SdDataFileError`.
+
+Calls throw `LogAndStreamError`: a configuration change refused (with the core's reason), an
+argument it cannot pass on, or the core failing internally. A protocol failure (a timeout, an
+unsupported device) is not thrown: it is an ERROR event and the FAILED state, as in every binding.
+
+## BLE
+
+The `ShimmerLogAndStreamBLE` product is a link over CoreBluetooth, as the Python binding's
+`BleLink` is over bleak: it finds a unit by the start of its advertised name, finds its serial
+service among those it offers (the Shimmer3R's IF820 CYSPP, or the Shimmer3's RN4678 transparent
+UART), subscribes to it, and writes each protocol write in pieces the link carries.
+
+```swift
+import ShimmerLogAndStreamBLE
+
+let link = BleLink()
+try await link.open(name: "Shimmer3R-86F8",
+                    onBytes: { chunk in /* to the protocol, on its queue */ },
+                    onLost: { why in /* p.linkLost(reason: why) */ })
+link.write(out.writes[0])
+await link.close()
+```
+
+An app that uses it says why in its Info.plist (`NSBluetoothAlwaysUsageDescription`). It is what
+the HIL through this binding runs on (`hil/swift-ble`).
+
+## Tests
+
+`Tests/ShimmerLogAndStreamTests/TraceReplayTests.swift` replays every conformance trace
+(`conformance/`) through the binding, each a case of its own, and must reproduce every line;
+`APITests.swift` checks what the traces do not, as the Python binding's tests do. CI runs them on
+macOS, and compiles the package for iOS and its tests for the iOS Simulator, linked against the core.

@@ -197,15 +197,28 @@ jobs:
           target: google_apis
           script: cd bindings/android && ./gradlew :connectedDebugAndroidTest --console=plain
 
-  ios:
-    name: iOS (compile)
+  swift:
+    name: Swift (traces on macOS; iOS and the iOS Simulator compiled)
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
       - name: Install the pinned toolchain
-        run: rustup toolchain install && rustup target add aarch64-apple-ios
-      - name: Compile for iOS
-        run: cargo rustc --lib --release --target aarch64-apple-ios --crate-type staticlib
+        run: rustup toolchain install
+      - name: Build the XCFramework (iOS, the iOS Simulator, macOS)
+        run: bindings/swift/build-xcframework.sh
+      - name: Swift - replay the traces, and test the API, on macOS
+        working-directory: bindings/swift
+        run: swift test
+      - name: Swift - compile for iOS, and the tests for the iOS Simulator, linked against the core
+        working-directory: bindings/swift
+        run: |
+          swift build --scratch-path .build/ios --triple arm64-apple-ios13.0 \
+            --sdk "$(xcrun --sdk iphoneos --show-sdk-path)"
+          swift build --build-tests --scratch-path .build/sim --triple arm64-apple-ios13.0-simulator \
+            --sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)"
+      - name: Swift - build the HIL runner over CoreBluetooth (it runs on a bench, with units)
+        working-directory: hil/swift-ble
+        run: swift build -c release
 
   capture:
     name: Shimmer Capture (Rust) example, against the recorded sensor

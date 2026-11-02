@@ -1,0 +1,4 @@
+.build/
+.swiftpm/
+# The XCFramework and the libraries it is made of, built by build-xcframework.sh.
+build/
