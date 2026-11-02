@@ -62,6 +62,15 @@ if let c = p.editConfiguration() {          // once READY; or Configuration(byte
 SD data files are read with `SdDataFile`, in chunks of any size; a file this library does not read
 throws `SdDataFileError`.
 
+A Verisense speaks its own protocol over BLE. `VerisenseMessages` builds each request it takes
+(`request(_:)`, and `writeTime(_:)`, `writeOperationalConfig(_:)` and the others that take
+something), joins the messages it sends from its notifications (`receive(_:)`, and `reset()` as each
+request is written), and reads every payload the same way, as named fields (`parsePayload(_:_:)`: a
+`VerisensePayload`, its `fields` and `entries` records of numbers and text).
+`VerisenseOperationalConfig` edits its operational configuration, on the board and firmware the
+production configuration gives (`VerisenseBoard`); a request, payload or change refused throws
+`LogAndStreamError.refused` with the core's reason.
+
 Calls throw `LogAndStreamError`: a configuration change refused (with the core's reason), an
 argument it cannot pass on, or the core failing internally. A protocol failure (a timeout, an
 unsupported device) is not thrown: it is an ERROR event and the FAILED state, as in every binding.

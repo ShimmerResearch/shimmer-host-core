@@ -67,6 +67,28 @@ says whether it is on) and has the device rewrite the configuration file on its 
 (`updateSdLogConfig`), each ending with one COMMAND_RESULT; and `macAddress` is the device's
 Bluetooth MAC, from its configuration.
 
+A Verisense speaks its own protocol over BLE. `lib.verisenseMessages()` builds each request it takes
+(`request`, and `writeTime`, `writeOperationalConfig` and the others that take something), joins the
+messages it sends from its notifications (`receive`, and `reset` as each request is written), and
+reads every payload the same way, as named fields (`parsePayload`: a `VerisensePayload`, its
+`fields` and `entries` objects of numbers and text). `lib.verisenseOperationalConfig(bytes, board)`
+edits its operational configuration, on the board and firmware the production configuration gives:
+
+```ts
+using m = lib.verisenseMessages();
+const p = m.parsePayload(VerisensePayloadKind.PRODUCTION_CONFIG, productionPayload);
+const n = (key: string) => p.fields[key] as number;
+using c = lib.verisenseOperationalConfig(operationalPayload, {
+  hardwareMajor: n("hardware_major"), hardwareMinor: n("hardware_minor"),
+  firmwareMajor: n("firmware_major"), firmwareMinor: n("firmware_minor"), firmwareInternal: n("firmware_internal"),
+});
+const notes = c.setSensorEnabled("accel1", true);  // what else that changed: its rate
+const write = m.writeOperationalConfig(c.bytes);   // the request, to write as one write
+```
+
+A request the firmware would refuse, a payload it never sends and a change the configuration refuses
+throw a `RangeError` with the core's reason. Which reply answers which request is the host's for now.
+
 ## A host over Web Bluetooth
 
 The package carries a host too, so that a page handles samples and states rather than bytes and
