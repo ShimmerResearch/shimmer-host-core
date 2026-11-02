@@ -1058,7 +1058,8 @@ fn java_min(a: f64, b: f64) -> f64 {
 /// below the front end's open-circuit limit, on any range, decodes as range 3 at the limit, and
 /// on range 3 its raw conductance is the limit as well; the resistance is held to the range's
 /// window, or in auto-range to 8 kΩ at least (`processDataCustom`,
-/// `calibrateGsrDataToKOhmsWithOpenCircuitLimit`, `nudgeGsrResistance`).
+/// `calibrateGsrDataToKOhmsWithOpenCircuitLimit`, `nudgeGsrResistance`), a floor kept as the
+/// driver keeps it which no code reaches since the limit, range 0 at full scale being 8.04 kΩ.
 ///
 /// The charging voltage (VPROG, on the Pulse+ SR68-8) is a 12-bit count in millivolts, as the
 /// battery's without the divider (the doc, §9.3.1). The driver has no such channel, so it reads

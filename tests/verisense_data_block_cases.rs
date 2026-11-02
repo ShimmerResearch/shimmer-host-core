@@ -1166,3 +1166,125 @@ fn the_skin_temperature_takes_four_bytes_a_sample() {
         "Degrees Celsius"
     );
 }
+
+/// An LSM6DSV block is its entry count and its entries exactly (recordBuffers.c,
+/// processCurrentPayloadRecBuffer: 2 + entries x 7 bytes): one with a byte past its entries, or
+/// with entries past its bytes, is refused.
+#[test]
+fn an_lsm6dsv_block_is_its_entries_exactly() {
+    let config = lsm6dsv_config(true, false, false);
+    let mut data = fifo(&[entry(0x02, 1, 2, 3)]);
+    assert_eq!(decode(&config, LSM6DSV, &data).unwrap().samples.len(), 1);
+    data.push(0);
+    assert!(decode(&config, LSM6DSV, &data)
+        .unwrap_err()
+        .contains("entries"));
+    data.truncate(8);
+    assert!(decode(&config, LSM6DSV, &data)
+        .unwrap_err()
+        .contains("entries"));
+}
+
+/// A boundary whose rate cannot be worked out is a gap, as the driver reports it ("Unable to
+/// calculate sampling rate"): a block of no samples, or an end time that is not a number.
+#[test]
+fn a_boundary_with_no_rate_is_a_gap() {
+    let window = (0.9, 1.1);
+    assert!(is_continuous(window, 0.0, 10_000.0, 10));
+    assert!(!is_continuous(window, 0.0, 10_000.0, 0));
+    assert!(!is_continuous(window, f64::NAN, 10_000.0, 10));
+    assert!(!is_continuous(window, 0.0, f64::NAN, 10));
+    assert!(!is_continuous(window, 10_000.0, 10_000.0, 10));
+}
+
+// --- Other hosts' streamed payloads ----------------------------------------------------------------
+
+/// A case of tests/data/java_verisense_data.txt: its operational configuration on its board and
+/// firmware, and its first payload.
+fn reference_case(name: &str) -> (OperationalConfig, Vec<u8>) {
+    let text = common::repo_text("tests/data/java_verisense_data.txt");
+    let field = |kind: &str| -> Vec<String> {
+        text.lines()
+            .map(|l| l.split('\t').map(str::to_string).collect::<Vec<_>>())
+            .find(|f| f[0] == kind && f[1] == name)
+            .unwrap()
+    };
+    let unhex = |s: &str| -> Vec<u8> {
+        (0..s.len() / 2)
+            .map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap())
+            .collect()
+    };
+    let case = field("CASE");
+    let n = |i: usize| case[i].parse::<u16>().unwrap();
+    let config = OperationalConfig::new(
+        board(n(2) as u8, n(3) as u8),
+        firmware(n(4) as u8, n(5) as u8, n(6)),
+        &unhex(&case[8]),
+    )
+    .unwrap();
+    (config, unhex(&field("BLOCK")[3]))
+}
+
+/// Other hosts' tests' streamed payloads, each on the board and firmware it was written for, the
+/// Java driver's decoding of which tests/data/java_verisense_data.txt holds: an SR61's LIS2DW12 at
+/// ±8 g within their tolerance of what they expect; the GSR+'s auto-range GSR as they expect, its
+/// battery behind the firmware's divider of 2.0 where they expect none; a Pulse+ SR68-7's GSR on its
+/// 0.4986 V reference, about 0.1% above what they expect; and an LSM6DS3 block whose FIFO rate their configuration has off, refused.
+#[test]
+fn other_hosts_streamed_payloads_decode_as_the_references_have_them() {
+    let (config, payload) = reference_case("hosts_accel1");
+    let b = decode_stream_payload(&config, &payload, &mut DataState::new()).unwrap();
+    assert_eq!(b.samples.len(), 32);
+    assert!(close(
+        calibrated(&b, 0, "Accel1_X"),
+        -0.38285161599968776,
+        0.2
+    ));
+    assert!(close(
+        calibrated(&b, 0, "Accel1_Y"),
+        -9.877571692791944,
+        0.2
+    ));
+    assert!(close(
+        calibrated(&b, 0, "Accel1_Z"),
+        -0.22971096959981263,
+        0.2
+    ));
+
+    let (config, payload) = reference_case("hosts_gsr");
+    let b = decode_stream_payload(&config, &payload, &mut DataState::new()).unwrap();
+    let s = &b.samples[0];
+    assert!(same(
+        s.value("GSR_Skin_Resistance").unwrap().calibrated,
+        279.7704447632712
+    ));
+    assert!(same(
+        s.value("GSR_Skin_Conductance").unwrap().calibrated,
+        3.5743589743589737
+    ));
+    let battery = s.value("Battery").unwrap();
+    let millivolts = battery.raw.unwrap() * (((3.0 / 4.0 * 1000.0) / 0.25) / 4095.0);
+    assert!(close(millivolts, 2295.238095238095, 10.0));
+    assert!(same(battery.calibrated, millivolts * 2.0));
+
+    let (config, payload) = reference_case("hosts_gsr_pulse_plus");
+    let b = decode_stream_payload(&config, &payload, &mut DataState::new()).unwrap();
+    let kohms = calibrated(&b, 0, "GSR_Skin_Resistance");
+    assert!(same(kohms, gen2_kohms(1168.0, 3)));
+    assert!(close(kohms / 58593.08594329789, 1.001, 0.0005));
+
+    let op =
+        "5a777400000000007f00d80f0000040c800000000000000000000000000003f4183c000a0f00183c000a0f\
+              00183c000a0f00ffffaa01033c000e00006328cccc1e000a0000000001";
+    let op: Vec<u8> = (0..op.len() / 2)
+        .map(|i| u8::from_str_radix(&op[2 * i..2 * i + 2], 16).unwrap())
+        .collect();
+    let config = OperationalConfig::new(board(61, 0), firmware(1, 2, 87), &op).unwrap();
+    let error = decode_stream_payload(
+        &config,
+        &stream_payload(GYRO_ACCEL2, 1000, &[0; 24]),
+        &mut DataState::new(),
+    )
+    .unwrap_err();
+    assert!(error.contains("rate is off"), "{}", error);
+}
