@@ -1,0 +1,594 @@
+//! The Verisense BLE message format and its checksum: a port of the Java `VerisenseMessage`,
+//! `CRC16CCITT`, and of how `VerisenseProtocolByteCommunication` builds the messages a host sends.
+//! Where the Java is wrong or silent, the Verisense firmware is the reference
+//! (verisense-firmware: docs/VERISENSE_COMMUNICATION_PROTOCOL.md, and
+//! Includes/ASM_common_source/Data_payload_parse/asm_payload_parse.c and .h).
+//!
+//! A message is a header byte, the command in its high nibble (`Command`) and the property in its
+//! low one (`Property`), then the payload's length (u16, LSB first), then the payload. The host
+//! writes each request built here as one write, and passes every notification to a
+//! `MessageAssembler`, which joins the messages the device sends whatever notifications they
+//! arrive in, and skips bytes no message can start with. Requests and replies are bytes only:
+//! which reply answers which request, and when to give up waiting, is the session's. Where the
+//! firmware leaves a choice to the host (what a request refuses to build, what is done with a
+//! message never finished), the choice is stated where it is made.
+//!
+//! A data response (logged data, DATA) carries a payload index in its first two bytes and a
+//! CRC-16/CCITT of the rest in its last two (`crc_check`); the host answers it with
+//! `write_logged_data_ack` or `write_logged_data_nack`. While streaming, the samples come as
+//! STREAMING responses (header 0x3A), each a message like any other, its CRC checked as it is
+//! joined.
+
+use super::payloads::{TimePayload, PRODUCTION_CONFIG_SIZE};
+use super::FirmwareVersion;
+
+/// `VerisenseMessage.VERISENSE_COMMAND`: the header's high nibble.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Command {
+    Read,
+    Write,
+    Response,
+    Ack,
+    NackBadHeaderCommand,
+    NackBadHeaderProperty,
+    NackGeneric,
+    /// The host's reply to a data response it took: send the next.
+    AckNextStage,
+}
+
+impl Command {
+    pub const ALL: [Command; 8] = [
+        Command::Read,
+        Command::Write,
+        Command::Response,
+        Command::Ack,
+        Command::NackBadHeaderCommand,
+        Command::NackBadHeaderProperty,
+        Command::NackGeneric,
+        Command::AckNextStage,
+    ];
+
+    pub const fn mask(self) -> u8 {
+        match self {
+            Command::Read => 0x10,
+            Command::Write => 0x20,
+            Command::Response => 0x30,
+            Command::Ack => 0x40,
+            Command::NackBadHeaderCommand => 0x50,
+            Command::NackBadHeaderProperty => 0x60,
+            Command::NackGeneric => 0x70,
+            Command::AckNextStage => 0x80,
+        }
+    }
+
+    /// The command in a header's high nibble (`VERISENSE_COMMAND.lookupByMask`); None for the
+    /// nibbles that are no command (0x00 and 0x90-0xF0).
+    pub fn of_header(header: u8) -> Option<Command> {
+        Command::ALL.into_iter().find(|c| c.mask() == header & 0xF0)
+    }
+}
+
+/// `VerisenseMessage.VERISENSE_PROPERTY`, with the properties the firmware added since
+/// (asm_payload_parse.h, CMD_AR_*): the header's low nibble.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Property {
+    /// Status1: the battery measured once a connection, then repeated.
+    Status,
+    /// Logged data.
+    Data,
+    /// The production configuration.
+    ConfigProd,
+    /// The operational configuration.
+    ConfigOper,
+    Time,
+    DfuMode,
+    PendingEvents,
+    FwTest,
+    FwDebug,
+    Streaming,
+    DeviceDisconnect,
+    /// CMD_AR_STATUS2: the status with the battery measured afresh. The Java has no Status2.
+    Status2,
+    /// CMD_AR_CFG_CALIB: the calibration (firmware v2.00.004 on). The Java has none.
+    Calibration,
+    /// CMD_AR_CHARGE: the firmware's charge gate on boards with one. The Java has none.
+    ChargeControl,
+}
+
+impl Property {
+    pub const ALL: [Property; 14] = [
+        Property::Status,
+        Property::Data,
+        Property::ConfigProd,
+        Property::ConfigOper,
+        Property::Time,
+        Property::DfuMode,
+        Property::PendingEvents,
+        Property::FwTest,
+        Property::FwDebug,
+        Property::Streaming,
+        Property::DeviceDisconnect,
+        Property::Status2,
+        Property::Calibration,
+        Property::ChargeControl,
+    ];
+
+    pub const fn mask(self) -> u8 {
+        match self {
+            Property::Status => 0x01,
+            Property::Data => 0x02,
+            Property::ConfigProd => 0x03,
+            Property::ConfigOper => 0x04,
+            Property::Time => 0x05,
+            Property::DfuMode => 0x06,
+            Property::PendingEvents => 0x07,
+            Property::FwTest => 0x08,
+            Property::FwDebug => 0x09,
+            Property::Streaming => 0x0A,
+            Property::DeviceDisconnect => 0x0B,
+            Property::Status2 => 0x0C,
+            Property::Calibration => 0x0D,
+            Property::ChargeControl => 0x0E,
+        }
+    }
+
+    /// The property in a header's low nibble (`VERISENSE_PROPERTY.lookupByMask`, and the
+    /// firmware's 0xC-0xE, which the Java does not know); None for 0x0 and 0xF.
+    pub fn of_header(header: u8) -> Option<Property> {
+        Property::ALL
+            .into_iter()
+            .find(|p| p.mask() == header & 0x0F)
+    }
+}
+
+/// The header byte: the command's nibble and the property's (`VERISENSE_PROPERTY.readByte`,
+/// `writeByte`, `responseByte`, `ackByte`, `nackByte` and `ackNextStageByte`). A stream message's
+/// is `header(Command::Response, Property::Streaming)`, 0x3A.
+pub const fn header(command: Command, property: Property) -> u8 {
+    command.mask() | property.mask()
+}
+
+/// `VerisenseMessage.VERISENSE_DEBUG_MODE`, and the firmware's BLE link reads
+/// (asm_payload_parse.h, DEBUG_*): the first payload byte of an FW_DEBUG write, which says what the
+/// firmware is to do.
+pub mod debug_mode {
+    pub const FLASH_LOOKUP_TABLE_READ: u8 = 0x01;
+    pub const RWC_SCHEDULE_READ: u8 = 0x03;
+    pub const ERASE_OPERATIONAL_CONFIG: u8 = 0x07;
+    pub const ERASE_PRODUCTION_CONFIG: u8 = 0x08;
+    pub const CLEAR_PENDING_EVENTS: u8 = 0x09;
+    /// Erases the logged data.
+    pub const ERASE_FLASH_AND_LOOKUP: u8 = 0x0A;
+    /// For the firmware's own testing.
+    pub const TRANSFER_LOOP: u8 = 0x0B;
+    pub const MAX86XXX_LED_TEST: u8 = 0x0E;
+    /// Answered by the bank indexes of the payloads whose CRC fails
+    /// (`payloads::payload_crc_error_bank_indexes`).
+    pub const CHECK_PAYLOADS_FOR_CRC_ERRORS: u8 = 0x0F;
+    pub const EVENT_LOG: u8 = 0x10;
+    pub const RECORD_BUFFER_DETAILS: u8 = 0x12;
+    /// DEBUG_BLE_LINK_PARAMS_READ (firmware v1.04.023 on, BLE only): answered by
+    /// `payloads::BleLinkParameters`.
+    pub const BLE_LINK_PARAMS_READ: u8 = 0x16;
+    /// DEBUG_BLE_LINK_OPTIMIZE: asks for the 2M PHY, a short connection interval and longer data
+    /// packets, then answers as `BLE_LINK_PARAMS_READ` does, with what it asked for.
+    pub const BLE_LINK_OPTIMIZE: u8 = 0x17;
+}
+
+/// `VerisenseMessage.STREAMING_COMMAND`: the payload of a STREAMING write.
+pub const STREAMING_START: u8 = 0x01;
+pub const STREAMING_STOP: u8 = 0x02;
+
+/// A message to send: `new VerisenseMessage(commandAndProperty, payload).generatePacket()`. The
+/// length is the payload's, LSB first; as in the Java, only its low 16 bits are kept.
+pub fn encode(header: u8, payload: &[u8]) -> Vec<u8> {
+    let mut message = Vec::with_capacity(3 + payload.len());
+    message.push(header);
+    message.extend_from_slice(&(payload.len() as u16).to_le_bytes());
+    message.extend_from_slice(payload);
+    message
+}
+
+/// A message received whole.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Message {
+    pub header: u8,
+    pub payload: Vec<u8>,
+}
+
+impl Message {
+    pub fn command(&self) -> Option<Command> {
+        Command::of_header(self.header)
+    }
+
+    pub fn property(&self) -> Option<Property> {
+        Property::of_header(self.header)
+    }
+
+    /// A data response's payload index: its first two bytes, LSB first
+    /// (`VerisenseMessage.payloadIndex`). None for any other message, and for a data response
+    /// shorter than that (the Java's -1).
+    pub fn payload_index(&self) -> Option<u16> {
+        if self.header != header(Command::Response, Property::Data) || self.payload.len() < 2 {
+            return None;
+        }
+        Some(u16::from_le_bytes([self.payload[0], self.payload[1]]))
+    }
+}
+
+/// CRC-16/CCITT over `data`: initial value 0xFFFF, polynomial 0x1021, most significant bit
+/// first, no final XOR (`CRC16CCITT.computeCrc`; "123456789" gives 0x29B1). Not the Shimmer UART
+/// checksum (`crate::crc`).
+pub fn crc16_ccitt(data: &[u8]) -> u16 {
+    let mut crc: u16 = 0xFFFF;
+    for &b in data {
+        for i in 0..8 {
+            let bit = (b >> (7 - i)) & 1 == 1;
+            let c15 = crc & 0x8000 != 0;
+            crc <<= 1;
+            if c15 ^ bit {
+                crc ^= 0x1021;
+            }
+        }
+    }
+    crc
+}
+
+/// `VerisenseMessage.CRCCheck`: whether a data or stream payload's last two bytes (LSB first)
+/// are the CRC-16/CCITT of the bytes before them. False for a payload under two bytes, which
+/// cannot hold a CRC, so the host refuses it (`write_logged_data_nack`) as it refuses a CRC that
+/// fails; the firmware never sends one (a data response holds its index and its CRC,
+/// VERISENSE_COMMUNICATION_PROTOCOL.md 7.4). The Java throws on it, and then neither
+/// acknowledges nor refuses it.
+pub fn crc_check(payload: &[u8]) -> bool {
+    match payload.len().checked_sub(2) {
+        Some(n) => crc16_ccitt(&payload[..n]) == u16::from_le_bytes([payload[n], payload[n + 1]]),
+        None => false,
+    }
+}
+
+/// The least a stream message's payload holds: the sensor ID, the three tick bytes and the CRC
+/// (recordBuffers.c, streamSensorData: SENSOR_ID_BYTE, END_TIME_TICKS_BYTES, CRC_BYTES).
+pub const MIN_STREAM_PAYLOAD: usize = 6;
+
+/// The most a stream message's payload can hold: the firmware builds it in its transmit buffer
+/// (ASM_definitions.h, gTxByteBuffer: LTF_SPI_READ_HEADER + BANK_MEMORY_SIZE bytes), less the
+/// header and length.
+pub const MAX_STREAM_PAYLOAD: usize = 4 + 32768 - 3;
+
+const STREAM: u8 = header(Command::Response, Property::Streaming);
+
+/// Whether a Verisense sends messages with this header (asm_payload_parse.c): a response, ACK,
+/// NACK_GENERIC or ACK_NEXT_STAGE for one of its properties; NACK_BAD_HEADER_COMMAND with no
+/// property (sendNackBadHeaderCmd); NACK_BAD_HEADER_PROPERTY with whichever property was asked
+/// for. READ and WRITE are the host's.
+fn sent_by_device(header: u8) -> bool {
+    match Command::of_header(header) {
+        Some(Command::NackBadHeaderCommand) => header == Command::NackBadHeaderCommand.mask(),
+        Some(Command::NackBadHeaderProperty) => true,
+        Some(Command::Response | Command::Ack | Command::NackGeneric | Command::AckNextStage) => {
+            Property::of_header(header).is_some()
+        }
+        Some(Command::Read | Command::Write) | None => false,
+    }
+}
+
+/// Whether a message with this header can have this payload length: a NACK has none
+/// (sendNackGeneric and the others write a zero length), and a stream message holds at least its
+/// sensor ID, tick bytes and CRC and at most the transmit buffer.
+fn length_possible(header: u8, length: usize) -> bool {
+    match Command::of_header(header) {
+        Some(
+            Command::NackBadHeaderCommand | Command::NackBadHeaderProperty | Command::NackGeneric,
+        ) => length == 0,
+        _ if header == STREAM => (MIN_STREAM_PAYLOAD..=MAX_STREAM_PAYLOAD).contains(&length),
+        _ => true,
+    }
+}
+
+/// What a notification gave (`MessageAssembler::push`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Received {
+    /// A message, whole.
+    Message(Message),
+    /// Bytes skipped: they could start no message the device sends, or a stream message they
+    /// started failed its CRC.
+    Dropped(usize),
+}
+
+/// Joins the messages a Verisense sends, as the bytes arrive: in BLE notifications of up to 244
+/// bytes, or in whatever pieces a USB serial port gives (VERISENSE_COMMUNICATION_PROTOCOL.md,
+/// section 2). The Java listener (`VerisenseProtocolByteCommunication.eventNewBytesReceived`)
+/// takes each notification's first byte as a header; this keeps the bytes as one stream instead.
+///
+/// A message ends when its length has arrived; the firmware's framing has no timeout. A message
+/// never finished is kept, its bytes taken as its payload, until the host calls `reset`, which it
+/// does as it writes each request: the bytes of a reply it no longer waits for are then dropped,
+/// and the next reply starts clean. The Java instead gives a message up when more than two
+/// seconds pass between notifications (`VerisenseMessage.isExpired`).
+#[derive(Default)]
+pub struct MessageAssembler {
+    buffer: Vec<u8>,
+}
+
+impl MessageAssembler {
+    pub fn new() -> Self {
+        MessageAssembler::default()
+    }
+
+    /// Drops the bytes of a message not yet finished, if any: called as the host writes a
+    /// request.
+    pub fn reset(&mut self) {
+        self.buffer.clear();
+    }
+
+    /// One notification, as it arrived. Gives each message the bytes so far complete, and the
+    /// bytes skipped before it.
+    ///
+    /// A message may start anywhere in a notification and end in a later one; a notification may
+    /// hold several. The Java instead drops a notification that holds the end of one message and
+    /// the start of the next, or bytes before a header, or fewer than three bytes.
+    ///
+    /// The framing has no sync marker, so a byte is taken to start a message unless it cannot:
+    /// its header is no message the device sends, or its length is impossible for that header, or
+    /// it starts a stream message whose CRC fails. Then it is skipped, and the next byte tried. The
+    /// Java instead keeps a message with an unknown header in progress, unhandled, and drops every
+    /// notification after it until two seconds pass without one.
+    ///
+    /// The firmware's raw outputs, the factory test report and the BLE throughput test's bytes,
+    /// are not messages, and are the session's to read.
+    pub fn push(&mut self, notification: &[u8]) -> Vec<Received> {
+        let mut out = Vec::new();
+        self.buffer.extend_from_slice(notification);
+
+        let mut at = 0;
+        let mut dropped = 0;
+        while at < self.buffer.len() {
+            let rest = &self.buffer[at..];
+            if !sent_by_device(rest[0]) {
+                dropped += 1;
+                at += 1;
+                continue;
+            }
+            if rest.len() < 3 {
+                break;
+            }
+            let length = u16::from_le_bytes([rest[1], rest[2]]) as usize;
+            if !length_possible(rest[0], length) {
+                dropped += 1;
+                at += 1;
+                continue;
+            }
+            if rest.len() < 3 + length {
+                break;
+            }
+            let payload = &rest[3..3 + length];
+            if rest[0] == STREAM && !crc_check(payload) {
+                dropped += 1;
+                at += 1;
+                continue;
+            }
+            if dropped > 0 {
+                out.push(Received::Dropped(dropped));
+                dropped = 0;
+            }
+            out.push(Received::Message(Message {
+                header: rest[0],
+                payload: payload.to_vec(),
+            }));
+            at += 3 + length;
+        }
+        if dropped > 0 {
+            out.push(Received::Dropped(dropped));
+        }
+        self.buffer.drain(..at);
+        out
+    }
+
+    /// The message in progress, if its header and length have arrived: its header, the payload
+    /// length it gave, and the payload bytes received so far.
+    pub fn in_progress(&self) -> Option<(u8, usize, usize)> {
+        if self.buffer.len() < 3 {
+            return None;
+        }
+        let length = u16::from_le_bytes([self.buffer[1], self.buffer[2]]) as usize;
+        Some((self.buffer[0], length, self.buffer.len() - 3))
+    }
+}
+
+// The requests a host writes, each as VerisenseProtocolByteCommunication's method of the same name
+// writes it; the firmware's own (Status2, pending events, the BLE link) as its protocol gives them.
+
+fn request(command: Command, property: Property, payload: &[u8]) -> Vec<u8> {
+    encode(header(command, property), payload)
+}
+
+fn debug_request(mode: u8) -> Vec<u8> {
+    request(Command::Write, Property::FwDebug, &[mode])
+}
+
+pub fn read_status() -> Vec<u8> {
+    request(Command::Read, Property::Status, &[])
+}
+
+/// The status with the battery measured afresh (VERISENSE_COMMUNICATION_PROTOCOL.md 7.2). The Java
+/// has no such request.
+pub fn read_status2() -> Vec<u8> {
+    request(Command::Read, Property::Status2, &[])
+}
+
+/// What the device has news of, to be read first on connecting (VERISENSE_COMMUNICATION_PROTOCOL.md
+/// 7.1); answered by `payloads::PendingEvents`. The Java reads the reply but has no request.
+pub fn read_pending_events() -> Vec<u8> {
+    request(Command::Read, Property::PendingEvents, &[])
+}
+
+pub fn start_streaming() -> Vec<u8> {
+    request(Command::Write, Property::Streaming, &[STREAMING_START])
+}
+
+pub fn stop_streaming() -> Vec<u8> {
+    request(Command::Write, Property::Streaming, &[STREAMING_STOP])
+}
+
+/// Sets the device's clock to `time_ms`, milliseconds since 1970 on the clock the host means the
+/// device to keep (the Java writes the PC's `System.currentTimeMillis()`); the time payload is
+/// `TimePayload.setTimeMs`'s. Refused before 1970: the device keeps its minutes in a uint32_t
+/// (getRWCBytes, hal_rtc.c), and the Java writes a negative time as one near the end of that
+/// count.
+pub fn write_time(time_ms: i64) -> Result<Vec<u8>, String> {
+    if time_ms < 0 {
+        return Err(format!(
+            "the device's clock starts at 1970; {} ms is before it",
+            time_ms
+        ));
+    }
+    Ok(request(
+        Command::Write,
+        Property::Time,
+        &TimePayload::from_ms(time_ms as f64).bytes(),
+    ))
+}
+
+pub fn read_time() -> Vec<u8> {
+    request(Command::Read, Property::Time, &[])
+}
+
+/// Starts the transfer of the logged data, a data response at a time.
+pub fn read_logged_data() -> Vec<u8> {
+    request(Command::Read, Property::Data, &[])
+}
+
+/// The data response was taken: ACK_NEXT_STAGE, after which the device sends the next.
+pub fn write_logged_data_ack() -> Vec<u8> {
+    request(Command::AckNextStage, Property::Data, &[])
+}
+
+/// The data response failed its CRC check (`crc_check`): NACK_GENERIC.
+pub fn write_logged_data_nack() -> Vec<u8> {
+    request(Command::NackGeneric, Property::Data, &[])
+}
+
+/// The fewest bytes of a production configuration the firmware takes, its ID, board and firmware
+/// version (asm_payload_parse.c, CMD_OP_WRITE, CMD_AR_CFG_PROD).
+pub const PRODUCTION_CONFIG_MIN_WRITE: usize = 11;
+
+/// The fewest bytes of an operational configuration the firmware takes (OP_CONFIG_SIZE_BASIC,
+/// ASM_definitions.h; asm_payload_parse.c, CMD_AR_CFG_OPER). It clears the bytes after a shorter
+/// one's, up to its own size.
+pub const OPERATIONAL_CONFIG_MIN_WRITE: usize = 50;
+
+/// Writes a production configuration (`payloads::ProductionConfig::bytes`). Refused outside 11
+/// to 56 bytes, which the firmware answers with NACK_GENERIC; the Java writes any length.
+pub fn write_production_config(config: &[u8]) -> Result<Vec<u8>, String> {
+    if !(PRODUCTION_CONFIG_MIN_WRITE..=PRODUCTION_CONFIG_SIZE).contains(&config.len()) {
+        return Err(format!(
+            "the firmware takes a production configuration of {} to {} bytes; this is {}",
+            PRODUCTION_CONFIG_MIN_WRITE,
+            PRODUCTION_CONFIG_SIZE,
+            config.len()
+        ));
+    }
+    Ok(request(Command::Write, Property::ConfigProd, config))
+}
+
+pub fn read_production_config() -> Vec<u8> {
+    request(Command::Read, Property::ConfigProd, &[])
+}
+
+pub fn read_operational_config() -> Vec<u8> {
+    request(Command::Read, Property::ConfigOper, &[])
+}
+
+/// Writes an operational configuration. Refused under 50 bytes, which the firmware answers with
+/// NACK_GENERIC; the Java writes any length.
+pub fn write_operational_config(config: &[u8]) -> Result<Vec<u8>, String> {
+    if config.len() < OPERATIONAL_CONFIG_MIN_WRITE {
+        return Err(format!(
+            "the firmware takes an operational configuration of {} bytes or more; this is {}",
+            OPERATIONAL_CONFIG_MIN_WRITE,
+            config.len()
+        ));
+    }
+    Ok(request(Command::Write, Property::ConfigOper, config))
+}
+
+/// Asks the device to drop the BLE connection itself.
+pub fn write_disconnect_device_side() -> Vec<u8> {
+    request(Command::Write, Property::DeviceDisconnect, &[])
+}
+
+pub fn read_rwc_schedule() -> Vec<u8> {
+    debug_request(debug_mode::RWC_SCHEDULE_READ)
+}
+
+pub fn read_flash_lookup_table() -> Vec<u8> {
+    debug_request(debug_mode::FLASH_LOOKUP_TABLE_READ)
+}
+
+pub fn read_sensor_event_log() -> Vec<u8> {
+    debug_request(debug_mode::EVENT_LOG)
+}
+
+pub fn read_record_buffer_details() -> Vec<u8> {
+    debug_request(debug_mode::RECORD_BUFFER_DETAILS)
+}
+
+/// The first firmware with the BLE link's debug reads, v1.04.023
+/// (VERISENSE_COMMUNICATION_PROTOCOL.md 7.10); firmware answers a debug mode it does not know with
+/// NACK_GENERIC (asm_payload_parse.c, CMD_AR_TEST_CMD).
+pub const BLE_LINK_MIN_FIRMWARE: FirmwareVersion = FirmwareVersion {
+    major: 1,
+    minor: 4,
+    internal: 23,
+};
+
+/// Refuses the BLE link's debug reads unless the firmware is known to have them. `firmware` is
+/// the production configuration's, None where it has not been read or is erased; one whose major
+/// is 0xFF (erased) is not known either, and 0.0.0, as a zeroed configuration gives, is below the
+/// minimum.
+fn ble_link_request(mode: u8, firmware: Option<FirmwareVersion>) -> Result<Vec<u8>, String> {
+    let known = firmware.filter(|f| f.major != 0xFF);
+    let min = BLE_LINK_MIN_FIRMWARE;
+    match known {
+        Some(f) if f >= min => Ok(debug_request(mode)),
+        Some(f) => Err(format!(
+            "the BLE link's debug reads need firmware {}.{}.{} or later; this is {}.{}.{}",
+            min.major, min.minor, min.internal, f.major, f.minor, f.internal
+        )),
+        None => Err(format!(
+            "the BLE link's debug reads need firmware {}.{}.{} or later; the firmware is not known",
+            min.major, min.minor, min.internal
+        )),
+    }
+}
+
+/// The BLE link's parameters (`debug_mode::BLE_LINK_PARAMS_READ`), from firmware v1.04.023 on
+/// (`BLE_LINK_MIN_FIRMWARE`). The Java has no such request.
+pub fn read_ble_link_parameters(firmware: Option<FirmwareVersion>) -> Result<Vec<u8>, String> {
+    ble_link_request(debug_mode::BLE_LINK_PARAMS_READ, firmware)
+}
+
+/// Asks the device to speed the BLE link up (`debug_mode::BLE_LINK_OPTIMIZE`), from firmware
+/// v1.04.023 on. The Java has no such request.
+pub fn write_ble_link_optimisation(firmware: Option<FirmwareVersion>) -> Result<Vec<u8>, String> {
+    ble_link_request(debug_mode::BLE_LINK_OPTIMIZE, firmware)
+}
+
+pub fn write_erase_production_configuration() -> Vec<u8> {
+    debug_request(debug_mode::ERASE_PRODUCTION_CONFIG)
+}
+
+pub fn write_erase_operational_configuration() -> Vec<u8> {
+    debug_request(debug_mode::ERASE_OPERATIONAL_CONFIG)
+}
+
+pub fn write_clear_pending_events() -> Vec<u8> {
+    debug_request(debug_mode::CLEAR_PENDING_EVENTS)
+}
+
+/// Erases the logged data and the flash lookup table (`writeEraseLoggedData`, and
+/// `eraseDataTask`, which writes the same).
+pub fn write_erase_logged_data() -> Vec<u8> {
+    debug_request(debug_mode::ERASE_FLASH_AND_LOOKUP)
+}

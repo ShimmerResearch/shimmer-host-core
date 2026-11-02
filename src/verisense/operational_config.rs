@@ -1,0 +1,604 @@
+//! The operational configuration: how a Verisense records, when it wakes its radio, and each
+//! sensor's settings, read and changed as named settings.
+//!
+//! The firmware decides what the bytes mean: the layout is its gOPERBytes
+//! (Includes/ASM_common_source/ASM_definitions.h) and docs/VERISENSE_OPERATIONAL_CONFIGURATION.md
+//! (the doc), which sensors and settings a device has is its board rules
+//! (Includes/ASM_common_source/HAL_Shimmer_drivers/shimmer_boards.c) and the release each field
+//! arrived in, and it keeps Bluetooth and USB from both being off. The Java driver reads the
+//! fields the same way where it has them (VerisenseDevice.configBytesParse), and its tests check
+//! the library against it there. Where the driver is wrong by the firmware, the library follows
+//! the firmware; each such place says so.
+//!
+//! Where the firmware leaves a choice to the host, the library makes these, which are not the
+//! driver's: each setting is a field read as it is and written alone, every other bit kept as the
+//! device has it; a value past a field is held to it, and only the codes the firmware reserves are
+//! refused; the sensors' enable bits are independent (the firmware itself turns the LSM6DS3 off
+//! when the LIS2DW12 is on); a sensor turned on whose rate is off gets a rate (`RATE_DEFAULTS`),
+//! and a rate is turned off when every sensor sharing it is; and the options are worded as the doc
+//! words them. A part's settings are offered wherever the board has the part, whether or not its
+//! sensors are on (the firmware ignores a part's settings while it is off).
+
+mod settings;
+
+use super::payloads::ProductionConfig;
+use super::{
+    FirmwareVersion, HardwareVersion, VERISENSE_DEV_BRD, VERISENSE_GSR_PLUS, VERISENSE_IMU,
+    VERISENSE_PPG, VERISENSE_PULSE_PLUS,
+};
+use crate::configure::Setting;
+use settings::{Spec, SPECS};
+
+/// The fewest bytes the firmware takes (OP_CONFIG_SIZE_BASIC, ASM_definitions.h): a field past
+/// the bytes a configuration holds is not there.
+pub const LENGTH_BASIC: usize = 50;
+/// The layout before the second generation's block (OP_CONFIG_SIZE_PRE_V9), and the driver's
+/// length (OperationalConfigPayload.getPayloadConfigSizeForFwVersion).
+pub const LENGTH: usize = 72;
+/// The second-generation layout (OP_CONFIG_SIZE), which adds bytes 72-91.
+pub const LENGTH_SECOND_GENERATION: usize = 92;
+/// The first byte of a valid configuration (isConfigOperValid); an erased one is 0xFF.
+const VALID_CONFIG_BYTE: u8 = 0x5A;
+
+// The enable bits' bytes (ASM_definitions.h, GEN_CFG_0 to GEN_CFG_3): accel1, accel2 and gyro on
+// in GEN_CFG_0's bits 7-5, with Bluetooth 4 and USB 3; GSR, PPG green, red and IR, ECG and PPG
+// blue in GEN_CFG_1's bits 7-2; step count, charging voltage and battery in GEN_CFG_2's bits 5,
+// 2 and 1; mag, ambient light, skin temperature and the algorithm hub in GEN_CFG_3's bits 2-5.
+const GEN_CFG_0: usize = 1;
+const GEN_CFG_1: usize = 2;
+const GEN_CFG_2: usize = 3;
+const GEN_CFG_3: usize = 4;
+const BLUETOOTH_EN: u8 = 0x10;
+const USB_EN: u8 = 0x08;
+/// The algorithm's subject (bytes 86-91): height, weight and age, 0 for the firmware's default.
+const PERSON_HEIGHT: usize = 86;
+
+const fn version(major: u8, minor: u8, internal: u16) -> FirmwareVersion {
+    FirmwareVersion {
+        major,
+        minor,
+        internal,
+    }
+}
+
+// The firmware that added each field: the earliest release tag (ASM_IMU_FW_V*) holding the commit
+// that added it to ASM_definitions.h, or that changed the rule.
+/// The battery as a channel (VerisenseDevice's CCF21_010_3).
+const BATTERY: FirmwareVersion = version(1, 2, 88);
+/// The passkey mode in GEN_CFG_2 (ASM-1793)...
+const PASSKEY_IN_OPERATIONAL_CONFIG: FirmwareVersion = version(1, 2, 93);
+/// ...until the passkey moved to the production configuration (ASM-1845).
+const PASSKEY_IN_PRODUCTION_CONFIG: FirmwareVersion = version(1, 2, 99);
+/// The ADC's oversampling (adcOversampleRate, ASM-1957).
+const ADC_OVERSAMPLING: FirmwareVersion = version(1, 2, 100);
+/// The step count and the HR PPG channel (ppgToHrChSelect).
+const STEP_COUNT: FirmwareVersion = version(1, 2, 106);
+/// The charging voltage as a channel (chEnVprog).
+const VPROG: FirmwareVersion = version(1, 2, 119);
+/// The inactivity timeout and the pending-events scheduler's off switch (ASM-2432), and GEN_CFG_3's
+/// LED mode.
+const INACTIVITY_TIMEOUT: FirmwareVersion = version(1, 4, 4);
+/// Resume recording on activity (resumeRecOnActivity, ASM-2432).
+const RESUME_ON_ACTIVITY: FirmwareVersion = version(1, 4, 5);
+/// The second-generation boards and the LSM6DSV (shimmer_boards.c's
+/// ShimBrd_isSecondGenDesignForHwVersion).
+const SECOND_GENERATION_BOARDS: FirmwareVersion = version(1, 4, 13);
+/// The mag's enable bit (magEn).
+const MAG: FirmwareVersion = version(1, 4, 16);
+/// The second generation's settings: the LSM6DSV's bytes, and the light, the skin temperature
+/// and the algorithm hub with bytes 72-85.
+const SECOND_GENERATION: FirmwareVersion = version(1, 4, 23);
+/// The algorithm's subject, bytes 86-91 (personHeightCm).
+const PERSON: FirmwareVersion = version(2, 0, 4);
+/// GEN_CFG_0's long-term-flash bit retired (DEV-806).
+const BLUETOOTH_EN_HONOURED: FirmwareVersion = version(2, 0, 7);
+/// The low-battery auto-stop's off switch (DEV-366).
+const LOW_BATTERY_AUTO_STOP: FirmwareVersion = version(2, 0, 15);
+/// The SoftDevice run for USB with Bluetooth off (DEV-1096, main.c, turnOnSoftDeviceForUsbAlone):
+/// before it, a device with Bluetooth off could not be reached over USB either.
+const USB_WITH_BLUETOOTH_OFF: FirmwareVersion = version(2, 1, 3);
+
+/// Whether the version is a release's: an erased production configuration reports a major of
+/// 0xFF, and a blank one 0.0.0.
+fn known(firmware: FirmwareVersion) -> bool {
+    firmware.major != 0xFF && firmware != version(0, 0, 0)
+}
+
+/// The parts whose settings the configuration holds, each a firmware driver.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Part {
+    Lis2dw12,
+    Battery,
+    Lsm6ds3,
+    /// The LSM6DSV of a second-generation board.
+    Lsm6dsv,
+    /// The LIS2MDL, behind the LSM6DSV's sensor hub.
+    Mag,
+    Max86150,
+    /// The MAX86916, or on a second-generation Pulse+ the MAX86176 behind the algorithm hub,
+    /// which takes the same bytes (the doc, §2).
+    Ppg,
+    /// A PPG with a blue LED: the MAX86916.
+    PpgBlue,
+    Gsr,
+    /// The MAX30002, whose BioZ the GSR's enable bit turns on (main.c,
+    /// taskProcessOperationalConfig).
+    Bioz,
+    Vprog,
+    StepCounter,
+    Light,
+    SkinTemperature,
+    AlgoHub,
+    Leds,
+}
+
+/// A sensor with an enable bit: the library's key (the firmware's name for its bit), the bit, and
+/// the parts it can be.
+struct Sensor {
+    key: &'static str,
+    at: usize,
+    mask: u8,
+    parts: &'static [Part],
+}
+
+const fn sensor(key: &'static str, at: usize, mask: u8, parts: &'static [Part]) -> Sensor {
+    Sensor {
+        key,
+        at,
+        mask,
+        parts,
+    }
+}
+
+/// The driver's sensors in the order of its sensor map, then the firmware's own.
+const SENSORS: [Sensor; 17] = [
+    sensor("accel1", GEN_CFG_0, 0x80, &[Part::Lis2dw12]),
+    sensor("vbatt", GEN_CFG_2, 0x02, &[Part::Battery]),
+    sensor("gyro", GEN_CFG_0, 0x20, &[Part::Lsm6ds3, Part::Lsm6dsv]),
+    sensor("accel2", GEN_CFG_0, 0x40, &[Part::Lsm6ds3, Part::Lsm6dsv]),
+    sensor("ppg_red", GEN_CFG_1, 0x20, &[Part::Max86150, Part::Ppg]),
+    sensor("ppg_ir", GEN_CFG_1, 0x10, &[Part::Max86150, Part::Ppg]),
+    sensor("ecg", GEN_CFG_1, 0x08, &[Part::Max86150]),
+    sensor("ppg_green", GEN_CFG_1, 0x40, &[Part::Ppg]),
+    sensor("ppg_blue", GEN_CFG_1, 0x04, &[Part::PpgBlue]),
+    sensor("gsr", GEN_CFG_1, 0x80, &[Part::Gsr]),
+    sensor("bioz", GEN_CFG_1, 0x80, &[Part::Bioz]),
+    sensor("vprog", GEN_CFG_2, 0x04, &[Part::Vprog]),
+    sensor("step_count", GEN_CFG_2, 0x20, &[Part::StepCounter]),
+    sensor("mag", GEN_CFG_3, 0x04, &[Part::Mag]),
+    sensor("ambient_light", GEN_CFG_3, 0x08, &[Part::Light]),
+    sensor(
+        "skin_temperature",
+        GEN_CFG_3,
+        0x10,
+        &[Part::SkinTemperature],
+    ),
+    sensor("algo_hub", GEN_CFG_3, 0x20, &[Part::AlgoHub]),
+];
+
+/// A rate a group of sensors shares: the sensors, its setting on a first- and on a
+/// second-generation board, the code a sensor turned on gets while the rate is off, and the off
+/// code, written when every sensor sharing it is off.
+type RateDefault = (
+    &'static [&'static str],
+    &'static str,
+    &'static str,
+    i64,
+    i64,
+);
+
+/// The rates the sensors get when turned on: a host's choice, as the firmware takes the bytes as
+/// they are.
+const RATE_DEFAULTS: [RateDefault; 7] = [
+    // 50 Hz.
+    (&["accel1"], "accel1_rate", "accel1_rate", 4, 0),
+    // 52 Hz on the LSM6DS3, 15 Hz on the LSM6DSV.
+    (&["accel2"], "accel2_rate", "lsm6dsv_accel_rate", 3, 0),
+    (&["gyro"], "gyro_rate", "lsm6dsv_gyro_rate", 3, 0),
+    // 128 Hz: the ADC's channels share one rate (isAnAdcChannelEnabled, hal_adc.c).
+    (
+        &["gsr", "bioz", "vbatt", "vprog"],
+        "adc_sampling_rate",
+        "adc_sampling_rate",
+        19,
+        0,
+    ),
+    // 1 Hz.
+    (
+        &["ambient_light"],
+        "light_sample_rate",
+        "light_sample_rate",
+        2,
+        0,
+    ),
+    // A refresh of 16 Hz; the off code is the slowest refresh, 0.5 Hz.
+    (
+        &["skin_temperature"],
+        "skin_temperature_refresh_rate",
+        "skin_temperature_refresh_rate",
+        5,
+        0,
+    ),
+    // WHRM; off is raw.
+    (
+        &["algo_hub"],
+        "algo_operating_mode",
+        "algo_operating_mode",
+        1,
+        0,
+    ),
+];
+
+/// What a board and firmware carry, as the firmware decides it (shimmer_boards.c).
+#[derive(Clone, Copy)]
+struct Board {
+    hardware: HardwareVersion,
+    firmware: FirmwareVersion,
+}
+
+impl Board {
+    /// ShimBrd_isSecondGenDesignForHwVersion: SR61-5/6 and SR68-9/10.
+    fn second_generation(&self) -> bool {
+        let (id, rev) = (self.hardware.major, self.hardware.minor);
+        (id == VERISENSE_IMU && rev >= 5) || (id == VERISENSE_PULSE_PLUS && rev >= 9)
+    }
+
+    fn has(&self, part: Part) -> bool {
+        let (id, rev, fw) = (self.hardware.major, self.hardware.minor, self.firmware);
+        match part {
+            // ShimBrd_isLis2dw12SupportedForHwVersion; the driver has it on every board.
+            Part::Lis2dw12 => {
+                matches!(id, VERISENSE_DEV_BRD | VERISENSE_GSR_PLUS | VERISENSE_PPG)
+                    || (id == VERISENSE_IMU && rev <= 4)
+                    || (id == VERISENSE_PULSE_PLUS && rev <= 8)
+            }
+            Part::Battery => fw >= BATTERY,
+            // ShimBrd_isLsm6ds3SupportedForHwVersion, by board alone; the driver has it by
+            // firmware version.
+            Part::Lsm6ds3 => {
+                matches!(id, VERISENSE_DEV_BRD | VERISENSE_GSR_PLUS | VERISENSE_PPG)
+                    || (id == VERISENSE_IMU && rev <= 4)
+            }
+            Part::Lsm6dsv => self.second_generation() && fw >= SECOND_GENERATION_BOARDS,
+            Part::Mag => self.has(Part::Lsm6dsv) && fw >= MAG,
+            Part::Light => self.second_generation() && fw >= SECOND_GENERATION,
+            // doesHwSupportMax86xxx: the MAX86150 on a revision-0 dev or PPG board, which the
+            // driver keeps on only on the PPG board; the firmware takes it on both
+            // (ShimBrd_isMax86xxxSupportedForHwVersion).
+            Part::Max86150 => matches!(id, VERISENSE_DEV_BRD | VERISENSE_PPG) && rev == 0,
+            Part::Ppg => {
+                (matches!(id, VERISENSE_DEV_BRD | VERISENSE_PPG) && rev >= 1)
+                    || id == VERISENSE_PULSE_PLUS
+            }
+            // The MAX86176 has no blue LED, and the firmware holds the blue channel off on a
+            // second-generation board (main.c, taskProcessOperationalConfig).
+            Part::PpgBlue => self.has(Part::Ppg) && !self.second_generation(),
+            // ShimBrd_isGsrSupportedForHwVersion, as the driver has it.
+            Part::Gsr => {
+                id == VERISENSE_GSR_PLUS
+                    || (matches!(id, VERISENSE_PULSE_PLUS | VERISENSE_IMU) && rev >= 5)
+            }
+            // ShimBrd_isMax30002SupportedForHwVersion.
+            Part::Bioz => {
+                id == VERISENSE_DEV_BRD || (id == VERISENSE_PULSE_PLUS && (1..=4).contains(&rev))
+            }
+            // isBatteryChargerLtc4123PresentWithVprogConnected (hal_ltc4123.c).
+            Part::Vprog => id == VERISENSE_PULSE_PLUS && rev == 8 && fw >= VPROG,
+            // isLsm6dsXOnAndStepCountEnabled (main.c): an LSM6DS3 or LSM6DSV.
+            Part::StepCounter => {
+                (self.has(Part::Lsm6ds3) || self.has(Part::Lsm6dsv)) && fw >= STEP_COUNT
+            }
+            // ShimBrd_isIrTempSupportedForHwVersion and ShimBrd_isMax32674CSupportedForHwVersion.
+            Part::SkinTemperature | Part::AlgoHub => {
+                id == VERISENSE_PULSE_PLUS && rev >= 9 && fw >= SECOND_GENERATION
+            }
+            // ShimBrd_isLedsSupportedForHwVersion, with GEN_CFG_3's LED mode; an SR68-7 has them
+            // only in its internal revision 1, which the hardware version does not hold.
+            Part::Leds => {
+                fw >= INACTIVITY_TIMEOUT
+                    && (matches!(id, VERISENSE_DEV_BRD | VERISENSE_GSR_PLUS)
+                        || (id == VERISENSE_IMU && rev >= 5)
+                        || (id == VERISENSE_PULSE_PLUS && rev >= 8))
+            }
+        }
+    }
+
+    fn carries(&self, s: &Sensor) -> bool {
+        s.parts.iter().any(|&p| self.has(p))
+    }
+
+    /// The ADC's rate is in the bytes: the GSR's from the first, the battery's from v1.02.088.
+    fn adc(&self) -> bool {
+        self.has(Part::Gsr) || self.has(Part::Battery)
+    }
+
+    /// The firmware has this sensor's enable bit: the driver's always, the others from the
+    /// firmware that added them (before them, GEN_CFG_2's bits 3-2 were the passkey mode's).
+    fn has_bit(&self, s: &Sensor) -> bool {
+        match s.key {
+            "vprog" => self.firmware >= VPROG,
+            "step_count" => self.firmware >= STEP_COUNT,
+            "mag" => self.firmware >= MAG,
+            "ambient_light" | "skin_temperature" | "algo_hub" => self.firmware >= SECOND_GENERATION,
+            _ => true,
+        }
+    }
+}
+
+/// The sensors a board can turn on, by the library's keys, as the firmware decides
+/// (shimmer_boards.c): the LIS2DW12 (`accel1`) on the dev, GSR+ and PPG boards, the
+/// first-generation IMU and the Pulse+ to revision 8; the battery (`vbatt`) from firmware
+/// v1.02.088; the LSM6DS3 (`gyro`, `accel2`) on the dev, GSR+ and PPG boards and the
+/// first-generation IMU, and on a second-generation board the LSM6DSV (`gyro`, `accel2`) from
+/// v1.04.013, the mag (`mag`) from v1.04.016, and from v1.04.023 the ambient light
+/// (`ambient_light`) and on the Pulse+ the skin temperature (`skin_temperature`) and the algorithm
+/// hub (`algo_hub`); the MAX86150 (`ppg_red`, `ppg_ir`, `ecg`) on a revision-0 dev or PPG board,
+/// else the PPG (`ppg_red`, `ppg_ir`, `ppg_green`, and `ppg_blue` but on a second-generation
+/// board) on the dev and PPG boards and the Pulse+; the GSR (`gsr`) on the GSR+, and the Pulse+
+/// and IMU from revision 5; BioZ (`bioz`) on the dev board and the Pulse+ revisions 1-4; the
+/// charging voltage (`vprog`) on a Pulse+ revision 8 from v1.02.119; and the step count
+/// (`step_count`) with an LSM6DS3 or LSM6DSV from v1.02.106.
+pub fn sensors(hardware: HardwareVersion, firmware: FirmwareVersion) -> Vec<&'static str> {
+    let board = Board { hardware, firmware };
+    SENSORS
+        .iter()
+        .filter(|s| board.carries(s))
+        .map(|s| s.key)
+        .collect()
+}
+
+/// A Verisense's operational configuration under edit (see the module's documentation).
+#[derive(Debug, Clone)]
+pub struct OperationalConfig {
+    hardware: HardwareVersion,
+    firmware: FirmwareVersion,
+    bytes: Vec<u8>,
+}
+
+impl OperationalConfig {
+    /// The operational configuration a Verisense holds, with the board and firmware its
+    /// production configuration gives, whatever the firmware's version. None for a board that is
+    /// not a Verisense's (61-64, 68), fewer than the 50 bytes the firmware takes, or bytes that are
+    /// not a configuration (the first byte 0x5A; an erased one is 0xFF). A field past the bytes is
+    /// not there (`pad` adds the rest); bytes past those the library knows are kept as they are.
+    pub fn new(hardware: HardwareVersion, firmware: FirmwareVersion, bytes: &[u8]) -> Option<Self> {
+        let verisense = matches!(
+            hardware.major,
+            VERISENSE_IMU
+                | VERISENSE_GSR_PLUS
+                | VERISENSE_PPG
+                | VERISENSE_DEV_BRD
+                | VERISENSE_PULSE_PLUS
+        );
+        if !verisense || bytes.len() < LENGTH_BASIC || bytes[0] != VALID_CONFIG_BYTE {
+            return None;
+        }
+        Some(OperationalConfig {
+            hardware,
+            firmware,
+            bytes: bytes.to_vec(),
+        })
+    }
+
+    /// The operational configuration of the device whose production configuration this is.
+    pub fn of(production: &ProductionConfig, bytes: &[u8]) -> Option<Self> {
+        OperationalConfig::new(production.hardware, production.firmware, bytes)
+    }
+
+    /// The bytes as edited so far, to write to the device: those read, until something changes.
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    pub fn into_bytes(self) -> Vec<u8> {
+        self.bytes
+    }
+
+    pub fn hardware(&self) -> HardwareVersion {
+        self.hardware
+    }
+
+    pub fn firmware(&self) -> FirmwareVersion {
+        self.firmware
+    }
+
+    /// Fills a configuration shorter than the second-generation layout out to its 92 bytes, so
+    /// that every field is there: the bytes it adds are 0 but for the algorithm's subject, height
+    /// 175 cm, weight 78 kg and age 30 (the firmware's defaults, the doc §9a). The bytes it holds
+    /// are kept, the layout marker (byte 9) among them.
+    pub fn pad(&mut self) {
+        if self.bytes.len() < LENGTH_SECOND_GENERATION {
+            let mut full = vec![0; LENGTH_SECOND_GENERATION];
+            full[PERSON_HEIGHT..PERSON_HEIGHT + 5].copy_from_slice(&[175, 0, 78, 0, 30]);
+            full[..self.bytes.len()].copy_from_slice(&self.bytes);
+            self.bytes = full;
+        }
+    }
+
+    fn board(&self) -> Board {
+        Board {
+            hardware: self.hardware,
+            firmware: self.firmware,
+        }
+    }
+
+    // --- Sensors ---------------------------------------------------------------------------------
+
+    /// The sensors this board can turn on (`sensors`).
+    pub fn sensors(&self) -> Vec<&'static str> {
+        sensors(self.hardware, self.firmware)
+    }
+
+    /// Whether the sensor is on, by its enable bit; None for a sensor this board does not have.
+    pub fn sensor_enabled(&self, key: &str) -> Option<bool> {
+        let s = SENSORS.iter().find(|s| s.key == key)?;
+        if !self.board().carries(s) {
+            return None;
+        }
+        Some(self.bytes[s.at] & s.mask != 0)
+    }
+
+    /// Turns a sensor on or off: its enable bit, and the bits of sensors this board does not have
+    /// cleared (the firmware turns them off itself: taskProcessOperationalConfig, main.c). Turned
+    /// on while its rate is off, it gets its rate (`RATE_DEFAULTS`); turned off, its rate is
+    /// turned off once every sensor sharing it is off. The other sensors' bits are left as they
+    /// are. Then Bluetooth and USB are kept as the firmware keeps them, as for any change (`set`).
+    /// Ok holds one plain note for each other change made. Refused for a sensor this board does
+    /// not have.
+    pub fn set_sensor_enabled(&mut self, key: &str, on: bool) -> Result<Vec<String>, String> {
+        if !self.sensors().contains(&key) {
+            return Err(format!("this board has no sensor {}", key));
+        }
+        let board = self.board();
+        let before: Vec<(&'static str, Option<i64>)> = self
+            .settings()
+            .iter()
+            .map(|s| (s.key, self.get(s.key)))
+            .collect();
+        for s in SENSORS.iter().filter(|s| s.key == key) {
+            self.bytes[s.at] = (self.bytes[s.at] & !s.mask) | if on { s.mask } else { 0 };
+        }
+        // A bit shared with a sensor the board has (the GSR's and BioZ's) stays.
+        for s in SENSORS
+            .iter()
+            .filter(|s| board.has_bit(s) && !board.carries(s))
+        {
+            let shared = SENSORS
+                .iter()
+                .any(|o| o.at == s.at && o.mask == s.mask && board.carries(o));
+            if !shared {
+                self.bytes[s.at] &= !s.mask;
+            }
+        }
+        for (keys, first, second, rate_on, rate_off) in RATE_DEFAULTS {
+            if !keys.contains(&key) {
+                continue;
+            }
+            let rate = if board.second_generation() {
+                second
+            } else {
+                first
+            };
+            let Some(spec) = self.spec(rate) else {
+                continue;
+            };
+            let any_on = keys.iter().any(|&k| self.sensor_enabled(k) == Some(true));
+            if on && self.read(spec) == rate_off {
+                self.write(spec, rate_on);
+            }
+            if !any_on {
+                self.write(spec, rate_off);
+            }
+        }
+        let mut notes = Vec::new();
+        for (k, was) in before {
+            let now = self.get(k);
+            if let (true, Some(v)) = (now != was, now) {
+                notes.push(format!("{} set to {}", k, v));
+            }
+        }
+        notes.extend(self.comms());
+        Ok(notes)
+    }
+
+    // --- Settings --------------------------------------------------------------------------------
+
+    /// The setting's field, where this board and firmware offer it and the bytes reach it.
+    fn spec(&self, key: &str) -> Option<&'static Spec> {
+        let board = self.board();
+        SPECS
+            .iter()
+            .find(|s| s.setting.key == key && (s.offered)(&board) && s.end() <= self.bytes.len())
+    }
+
+    /// The settings this configuration has: each from the firmware that added its field, a part's
+    /// where the board has the part, and those the bytes reach.
+    pub fn settings(&self) -> Vec<&'static Setting> {
+        let board = self.board();
+        SPECS
+            .iter()
+            .filter(|s| (s.offered)(&board) && s.end() <= self.bytes.len())
+            .map(|s| &s.setting)
+            .collect()
+    }
+
+    fn read(&self, spec: &Spec) -> i64 {
+        let mut raw = [0u8; 4];
+        raw[..spec.bytes].copy_from_slice(&self.bytes[spec.at..spec.end()]);
+        ((u32::from_le_bytes(raw) & spec.mask()) >> spec.shift) as i64
+    }
+
+    fn write(&mut self, spec: &Spec, value: i64) {
+        let mut raw = [0u8; 4];
+        raw[..spec.bytes].copy_from_slice(&self.bytes[spec.at..spec.end()]);
+        let raw = u32::from_le_bytes(raw);
+        let value = ((value as u32) << spec.shift) & spec.mask();
+        let raw = (raw & !spec.mask()) | value;
+        let end = spec.end();
+        self.bytes[spec.at..end].copy_from_slice(&raw.to_le_bytes()[..spec.bytes]);
+    }
+
+    /// A setting's value, the code or number its field holds; None if this configuration has no
+    /// such setting. A code past the setting's options reads as it is, but the ADC's oversampling:
+    /// past 256x the firmware takes 64x (taskProcessOperationalConfig, main.c), and so it reads.
+    pub fn get(&self, key: &str) -> Option<i64> {
+        let spec = self.spec(key)?;
+        let value = self.read(spec);
+        Some(match key {
+            "adc_oversampling_rate" if value > 8 => 6,
+            _ => value,
+        })
+    }
+
+    /// Writes a setting into its field alone. A value past the field's limits is held to them: a
+    /// field's own width, or the doc's limits where it gives them (a time of day to 1439, the
+    /// PPG's AGC target to 100%, its crosstalks to 31). Refused, with why, for a setting this
+    /// configuration does not have, or a code the firmware reserves.
+    ///
+    /// Then Bluetooth and USB are kept as the firmware keeps them, whatever the change, and Ok
+    /// holds a note for each: never both off, both turned on instead (the firmware's comms
+    /// interlock, enforceCommsChannelInterlock in main.c); and then Bluetooth kept on for firmware
+    /// before v2.01.003, which could not be reached over USB with it off (DEV-1096), or of no known
+    /// version.
+    pub fn set(&mut self, key: &str, value: i64) -> Result<Vec<String>, String> {
+        let spec = self
+            .spec(key)
+            .ok_or_else(|| format!("no setting {}", key))?;
+        let value = value.clamp(spec.min, spec.max);
+        if spec.reserved.contains(&value) {
+            return Err(format!(
+                "{} does not take {}: the firmware reserves it",
+                key, value
+            ));
+        }
+        self.write(spec, value);
+        Ok(self.comms())
+    }
+
+    /// Bluetooth and USB as the firmware keeps them, after a change.
+    fn comms(&mut self) -> Vec<String> {
+        let mut notes = Vec::new();
+        let (known, old) = (known(self.firmware), self.firmware < USB_WITH_BLUETOOTH_OFF);
+        let g = &mut self.bytes[GEN_CFG_0];
+        if *g & (BLUETOOTH_EN | USB_EN) == 0 {
+            *g |= BLUETOOTH_EN | USB_EN;
+            notes.push(
+                "bluetooth_enabled and usb_enabled turned on: the firmware never has both off"
+                    .to_string(),
+            );
+        }
+        if *g & BLUETOOTH_EN == 0 && (!known || old) {
+            *g |= BLUETOOTH_EN;
+            notes.push(if known {
+                "bluetooth_enabled kept on: firmware before v2.01.003 cannot be reached over USB \
+                 with Bluetooth off"
+                    .to_string()
+            } else {
+                "bluetooth_enabled kept on: the firmware's version is not known, and firmware \
+                 before v2.01.003 cannot be reached over USB with Bluetooth off"
+                    .to_string()
+            });
+        }
+        notes
+    }
+}
