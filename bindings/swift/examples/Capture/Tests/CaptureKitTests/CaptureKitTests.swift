@@ -32,6 +32,24 @@ let repository = package.appendingPathComponent("../../../..").standardized
         await session.disconnect()
     }
 
+    @MainActor @Test func aDeviceIsConnectedOnceAndConnectsAgainInItsRow() async throws {
+        // A second Connect on a device connected only chooses it: a second link to it would put two
+        // protocols on one device. Once its session has ended, Connect makes a new one in its place.
+        let model = CaptureModel(recordingFolder: FileManager.default.temporaryDirectory)
+        let first = model.connect(.recorded)
+        #expect(model.connect(.recorded) === first)
+        #expect(model.sessions.count == 1)
+        #expect(await first.wait(seconds: 30) { $0.ready })
+        #expect(model.connect(.recorded) === first)
+        await first.disconnect()
+        let again = model.connect(.recorded)
+        #expect(again !== first)
+        #expect(model.sessions.map(\.id) == [again.id])
+        #expect(model.selection == again.id)
+        #expect(await again.wait(seconds: 30) { $0.ready })
+        await again.disconnect()
+    }
+
     @Test func aLinkThatDropsIsCountedAndEndsTheDevice() async throws {
         let sensor = try RecordedSensor.standard()
         let session = DeviceSession(target: .recorded)
