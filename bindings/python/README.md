@@ -40,7 +40,11 @@ chips' registers (`write_exg_registers`) and one sensor's calibration at one ran
 (`read_real_time_clock`: a REAL_TIME_CLOCK event, `real_time_clock_ms`) or sets it to the wall
 clock (`set_real_time_clock`). It starts and stops logging to the device's SD card (`start_logging`,
 `stop_logging`), each ending with one LOGGING_RESULT; the device logs on its own, the state stays
-READY, and its STATUS says whether it logs.
+READY, and its STATUS says whether it logs. It runs the firmware's factory self-test
+(`start_factory_test(suite)`: 0 everything, 1 the LEDs, 2 the chips, 3 the LED states), which ends
+with one FACTORY_TEST_RESULT (`factory_test`: complete, the outcome, the verdict, the firmware's
+failure mask and the report the device printed); the everything and chips suites write a test file to
+the device's SD card, and delete it.
 
 The files the same firmware logs to its SD card are read by `SdDataFile`, as Consensys imports them,
 in chunks so that a long file need not be held in memory:
@@ -73,10 +77,11 @@ with Session.ble("E8:CB:ED:5A:2F:31") as s:   # the address (macOS: a CoreBlueto
         result = s.write_configuration(c.bytes)   # complete, sampling_rate, message
     samples = s.stream(5)                     # 5 s of samples, one value per channel (s.channels)
     s.start_logging()                         # then s.read_status().sd_logging says whether it logs
+    report = s.factory_test(2).report         # the chips; the device prints a report, READY after
 ```
 
-Each step returns once done (a `ConfigurationResult`, `LoggingResult`, `DataRateResult`, `Battery`,
-`DeviceStatus`, or the device's clock), or raises `SessionError`: the link dropped, the protocol
+Each step returns once done (a `ConfigurationResult`, `LoggingResult`, `DataRateResult`,
+`FactoryTestResult`, `Battery`, `DeviceStatus`, or the device's clock), or raises `SessionError`: the link dropped, the protocol
 failed, or the step took too long. `on_sample` and `on_event` hear every sample and event as it
 comes, on the session's own thread. A `Session` runs any link with `BleLink`'s coroutines (`open`,
 `write`, `close`), so a Bluetooth Classic serial port serves too (see `examples/capture/links.py`).

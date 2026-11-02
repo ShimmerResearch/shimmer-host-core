@@ -6,7 +6,7 @@
  */
 
 /** The ABI version this binding is written for: SHIMMER_LOGANDSTREAM_ABI_VERSION. */
-export const ABI_VERSION = 8;
+export const ABI_VERSION = 9;
 
 /** What `device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL,
  * 1 to 8 in this order. */
@@ -64,6 +64,7 @@ export interface Core {
   setRealTimeClock(p: Handle, monotonicMs: number, wallMs: number): number;
   startLogging(p: Handle, monotonicMs: number, wallMs: number): number;
   stopLogging(p: Handle, monotonicMs: number, wallMs: number): number;
+  startFactoryTest(p: Handle, suite: number, monotonicMs: number, wallMs: number): number;
 
   state(p: Handle): number;
   /** On the monotonic clock; negative if nothing is pending. */

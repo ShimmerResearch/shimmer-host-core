@@ -12,6 +12,8 @@ public enum State: Int32, Sendable {
     case testing = 7
     /// A configuration is being written and read back (`LogAndStreamProtocol.setSamplingRate`).
     case configuring = 8
+    /// The factory test is running (`LogAndStreamProtocol.startFactoryTest`).
+    case factoryTesting = 9
 }
 
 public enum EventType: Int32, Sendable {
@@ -52,6 +54,33 @@ public enum EventType: Int32, Sendable {
     /// a start, 0 for a stop); `Event.message`: what happened. An acknowledged start does not say
     /// the device logs: its STATUS does.
     case loggingResult = 13
+    /// How `LogAndStreamProtocol.startFactoryTest` ended, and the device's report; each test ends
+    /// with exactly one. `Event.values`: complete (1 if the report's TEST END line came, else 0),
+    /// the outcome (`FactoryTestOutcome`), the suite, the verdict of the report's Overall Result
+    /// line (`FactoryTestVerdict`; none for the LED suites) and the failure mask that line prints,
+    /// raw (0 if none); `Event.message`: the report, from its TEST START line, as far as it came.
+    case factoryTestResult = 14
+}
+
+/// How a factory test ended: FACTORY_TEST_RESULT's second value.
+public enum FactoryTestOutcome: Int, Sendable {
+    /// The report's TEST END line came.
+    case complete = 0
+    /// The device refused the test (a NACK): it does not run it while it is sensing.
+    case refused = 1
+    /// No ACK within 2 s: the command did not land.
+    case unanswered = 2
+    /// The report did not finish in time, or the protocol failed first.
+    case incomplete = 3
+    case linkLost = 4
+}
+
+/// The report's Overall Result line: FACTORY_TEST_RESULT's fourth value.
+public enum FactoryTestVerdict: Int, Sendable {
+    /// No such line: the LED suites print none, nor does a report cut short.
+    case none = 0
+    case pass = 1
+    case fail = 2
 }
 
 public enum Format: Int32, Sendable {
@@ -184,7 +213,8 @@ public struct Event: Equatable, Sendable {
     /// STATE_CHANGED's new state.
     public var state: State?
     /// The text of INITIALISED, ERROR, DISCARDED, LINK_LOST, DATA_RATE_RESULT,
-    /// CONFIGURATION_RESULT and LOGGING_RESULT, and BATTERY's and STATUS's summary.
+    /// CONFIGURATION_RESULT and LOGGING_RESULT, BATTERY's and STATUS's summary, and
+    /// FACTORY_TEST_RESULT's report.
     public var message: String?
     /// A SAMPLE's values, one per channel, in the order of `LogAndStreamProtocol.channels` or
     /// `SdDataFile.channels`; the other events' values as the C ABI gives them (see `dataRate`,

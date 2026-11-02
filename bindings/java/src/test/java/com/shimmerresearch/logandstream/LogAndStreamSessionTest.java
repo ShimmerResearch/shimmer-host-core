@@ -138,6 +138,37 @@ public class LogAndStreamSessionTest {
 		}
 	}
 
+	/**
+	 * The recorded device, which also runs its factory test: SET_FACTORY_TEST acknowledged (0xFF 0xF4, with
+	 * the session's checksum byte), then its report as plain text, two writes, then a status it pushed.
+	 */
+	private static final class FactoryTestDevice implements LogAndStreamSession.Transport {
+		static final String REPORT = "//**************************** TEST START ************************************//\r\n"
+				+ "Firmware version: v1.01.016\r\n" + "\r\nOverall Result = PASS\r\n"
+				+ "//***************************** TEST END *************************************//\r\n";
+		final RecordedDevice recorded;
+
+		FactoryTestDevice(RecordedDevice recorded) {
+			this.recorded = recorded;
+		}
+
+		@Override
+		public void write(byte[] bytes) {
+			if (bytes[0] != (byte) 0xA8) {
+				recorded.write(bytes);
+				return;
+			}
+			byte[] text = REPORT.getBytes(StandardCharsets.US_ASCII);
+			byte[] first = new byte[2 + 40];
+			first[0] = (byte) 0xFF;
+			first[1] = (byte) 0xF4;
+			System.arraycopy(text, 0, first, 2, 40);
+			byte[] rest = Arrays.copyOfRange(text, 40, text.length);
+			recorded.radio.execute(() -> recorded.host.onBytes(first));
+			recorded.radio.execute(() -> recorded.host.onBytes(rest));
+		}
+	}
+
 	private static final class Recorder implements LogAndStreamSession.Listener {
 		final List<Event> events = Collections.synchronizedList(new ArrayList<Event>());
 		final List<String> threads = Collections.synchronizedList(new ArrayList<String>());
@@ -266,6 +297,32 @@ public class LogAndStreamSessionTest {
 		assertArrayEquals(new double[] { 1, 0 }, results.get(1).values, 0);
 		assertEquals("SD logging stop: acknowledged", results.get(1).message);
 		assertEquals(LogAndStreamProtocol.State.READY, mHost.getState());
+		assertEquals(Collections.emptyList(), recorder.ofType(Event.Type.ERROR));
+		assertEquals(Collections.emptyList(), mDevice.unanswered);
+	}
+
+	@Test
+	public void theHostRunsTheFactoryTestAndGetsItsReport() throws Exception {
+		mDevice = new RecordedDevice(Files.readAllLines(TRACE.toPath(), StandardCharsets.UTF_8));
+		Recorder recorder = new Recorder();
+		mHost = new LogAndStreamSession(new FactoryTestDevice(mDevice), recorder);
+		mDevice.host = mHost;
+		mHost.connect();
+		waitUntil(() -> !recorder.ofType(Event.Type.INITIALISED).isEmpty());
+
+		mHost.startFactoryTest(2);
+		waitUntil(() -> recorder.ofType(Event.Type.FACTORY_TEST_RESULT).size() == 1);
+		waitUntil(() -> mHost.getState() == LogAndStreamProtocol.State.READY);
+
+		Event result = recorder.ofType(Event.Type.FACTORY_TEST_RESULT).get(0);
+		assertArrayEquals(new double[] { 1, Event.FACTORY_TEST_COMPLETE, 2, Event.FACTORY_TEST_VERDICT_PASS, 0 },
+				result.values, 0);
+		assertEquals(FactoryTestDevice.REPORT, result.message);
+		List<LogAndStreamProtocol.State> states = new ArrayList<LogAndStreamProtocol.State>();
+		for (Event e : recorder.ofType(Event.Type.STATE_CHANGED)) {
+			states.add(e.state);
+		}
+		assertTrue(states.toString(), states.contains(LogAndStreamProtocol.State.FACTORY_TESTING));
 		assertEquals(Collections.emptyList(), recorder.ofType(Event.Type.ERROR));
 		assertEquals(Collections.emptyList(), mDevice.unanswered);
 	}

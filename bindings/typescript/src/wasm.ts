@@ -61,6 +61,7 @@ export interface Exports {
   shimmer_logandstream_set_real_time_clock(p: Handle, mono: Time, wall: Time): number;
   shimmer_logandstream_start_logging(p: Handle, mono: Time, wall: Time): number;
   shimmer_logandstream_stop_logging(p: Handle, mono: Time, wall: Time): number;
+  shimmer_logandstream_start_factory_test(p: Handle, suite: number, mono: Time, wall: Time): number;
 
   shimmer_logandstream_config_new_from_device(p: Handle): Handle;
   shimmer_logandstream_config_new(
@@ -272,6 +273,10 @@ export class WasmCore implements Core {
 
   stopLogging(p: Handle, monotonicMs: number, wallMs: number): number {
     return this.x.shimmer_logandstream_stop_logging(p, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  startFactoryTest(p: Handle, suite: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_logandstream_start_factory_test(p, suite, BigInt(monotonicMs), BigInt(wallMs));
   }
 
   state(p: Handle): number {

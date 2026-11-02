@@ -1041,6 +1041,20 @@ impl DeviceModel {
         self.firmware_version_code >= 8 && !drops_them_at_stop
     }
 
+    /// Whether the firmware runs this factory test suite (SET_FACTORY_TEST): it acknowledges any
+    /// suite, and runs, and prints a report for, only those below its FACTORY_TEST_COUNT
+    /// (`Comms/shimmer_bt_uart.c`, ShimBt_processCmd). Every supported release runs suites 0 to 2
+    /// (Shimmer3R from LogAndStream v0.00.002, Shimmer3 from v1.00.003). The LED states (3) came
+    /// with log-and-stream-common's `Test/shimmer_test.c`: Shimmer3R LogAndStream v1.00.031 and
+    /// Shimmer3 v1.00.005.
+    pub fn runs_factory_test_suite(&self, suite: u8) -> bool {
+        match suite {
+            0..=2 => true,
+            3 => self.hardware_version != SHIMMER_3R || self.firmware_at_least((1, 0, 31)),
+            _ => false,
+        }
+    }
+
     /// DAUGHTER_CARD_ID_RESPONSE: the expansion board, which decides a Shimmer3's sensors. A
     /// different board may carry a different pressure sensor, so the one a reply or an SD header
     /// named is forgotten (ShimmerObject.setExpansionBoardDetails), and either is applied after it.

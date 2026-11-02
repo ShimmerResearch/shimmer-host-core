@@ -75,6 +75,7 @@ func call(_ p: LogAndStreamProtocol, _ op: String, _ m: UInt64, _ w: UInt64, _ a
     case "setclock": return try p.setRealTimeClock(monotonicMs: m, wallMs: w)
     case "startlogging": return try p.startLogging(monotonicMs: m, wallMs: w)
     case "stoplogging": return try p.stopLogging(monotonicMs: m, wallMs: w)
+    case "factorytest": return try p.startFactoryTest(suite: UInt32(arg)!, monotonicMs: m, wallMs: w)
     case "readbattery": return try p.readBattery(monotonicMs: m, wallMs: w)
     case "readstatus": return try p.readStatus(monotonicMs: m, wallMs: w)
     case "linklost": return try p.linkLost(reason: arg, monotonicMs: m, wallMs: w)
@@ -124,7 +125,7 @@ func eventLines(_ events: [Event], _ channels: [Channel]) -> [String] {
         let message = e.message ?? ""
         switch e.type {
         case .stateChanged:
-            lines.append("event\tstate\t\(String(describing: e.state!).uppercased())")
+            lines.append("event\tstate\t\(stateName(e.state!))")
         case .initialised:
             lines.append("event\tinitialised\t\(message)")
             for c in channels {
@@ -138,12 +139,21 @@ func eventLines(_ events: [Event], _ channels: [Channel]) -> [String] {
         case .status: lines.append("event\tstatus\t\(values)\t\(message)")
         case .realTimeClock: lines.append("event\tclock\t\(values)")
         case .loggingResult: lines.append("event\tloggingresult\t\(values)\t\(message)")
+        case .factoryTestResult: lines.append("event\tfactorytest\t\(values)\t\(hex(Data(message.utf8)))")
         case .error: lines.append("event\terror\t\(message)")
         case .discarded: lines.append("event\tdiscarded\t\(message)")
         case .linkLost: lines.append("event\tlinklost\t\(message)")
         }
     }
     return lines
+}
+
+/// A state as the trace names it: `factoryTesting` is FACTORY_TESTING.
+func stateName(_ state: State) -> String {
+    String(describing: state).reduce(into: "") { name, c in
+        if c.isUppercase { name += "_" }
+        name += c.uppercased()
+    }
 }
 
 /// Where the next call's line is: the end of what the call on line `i` produced.

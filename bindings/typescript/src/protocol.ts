@@ -6,6 +6,7 @@ import {
   EventType,
   Format,
   batteryFrom,
+  factoryTestFrom,
   dataRateFrom,
   deviceStatusFrom,
   monotonicMs,
@@ -169,6 +170,17 @@ export class LogAndStreamProtocol {
     return this.call((p, m, w) => this.core.stopLogging(p, m, w), t);
   }
 
+  /** Runs the firmware's factory self-test, from READY: SET_FACTORY_TEST with the suite, 0
+   * everything, 1 the LEDs, 2 the chips, 3 the LEDs in the device's operating states. The everything
+   * and chips suites test the SD card by creating, writing, reading and deleting a file on it. The
+   * device prints its report on the link as plain text, which the protocol collects; the state is
+   * FACTORY_TESTING meanwhile, and a call that needs READY fails the protocol. It ends with one
+   * FACTORY_TEST_RESULT, then READY. A suite the firmware does not run (above 3, or the LED states
+   * on a Shimmer3R before LogAndStream v1.00.031) fails the protocol. */
+  startFactoryTest(suite: number, ...t: Times): Output {
+    return this.call((p, m, w) => this.core.startFactoryTest(p, suite, m, w), t);
+  }
+
   /**
    * Reads the battery now, as the Java driver's readBattery: a BATTERY event when the reply comes.
    * While streaming, it comes among the packets; in another state than READY or STREAMING, it is
@@ -321,6 +333,11 @@ export class LogAndStreamProtocol {
         return { type: kind, values: this.values(p), message: this.message(p) };
       case EventType.LOGGING_RESULT:
         return { type: kind, values: this.values(p), message: this.message(p) };
+      case EventType.FACTORY_TEST_RESULT: {
+        const values = this.values(p);
+        const report = this.message(p);
+        return { type: kind, values, factoryTest: factoryTestFrom(values, report), message: report };
+      }
       case EventType.BATTERY: {
         const values = this.values(p);
         return { type: kind, values, battery: batteryFrom(values), message: this.message(p) };

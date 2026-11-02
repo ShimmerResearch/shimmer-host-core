@@ -28,6 +28,7 @@ import {
   type DeviceIdentity,
   type DeviceStatus,
   type Event,
+  type FactoryTestResult,
   type Output,
 } from "./types.ts";
 
@@ -293,6 +294,10 @@ export interface LoggingResult {
   readonly message: string;
 }
 
+/** How long a factory test may take: its longest suite's time twice, for a report given up and the
+ * rest of it swallowed, and the quiet that ends that. */
+const FACTORY_TEST_MS = 250000;
+
 /** How a data-rate test ended. */
 export interface DataRateResult extends DataRate {
   readonly message: string;
@@ -310,7 +315,7 @@ interface Waiter {
 
 /**
  * One device on one link, through the protocol: the handshake, streaming, configuration, the
- * data-rate test, battery, status and the device's clock, each a promise. It drives the protocol
+ * data-rate test, the factory test, battery, status and the device's clock, each a promise. It drives the protocol
  * from the link: each chunk goes to `receive()` as it arrives, each call's writes go out one at a
  * time in order, and `tick()` runs when the protocol's next deadline is due.
  */
@@ -472,6 +477,24 @@ export class ShimmerSession {
    * result. */
   stopLogging(): Promise<LoggingResult> {
     return this.loggingCall(() => this.protocol.stopLogging());
+  }
+
+  /** The firmware's factory test (`LogAndStreamProtocol.startFactoryTest`); resolves with its result
+   * once the session is READY again: a report given up is swallowed to its end first. The
+   * everything and chips suites (0 and 2) write a test file to the device's SD card, and delete
+   * it. */
+  factoryTest(suite: number): Promise<FactoryTestResult> {
+    let result: FactoryTestResult | null = null;
+    return this.step(
+      () =>
+        this.wait<FactoryTestResult>(FACTORY_TEST_MS, "the factory test", (event, resolve) => {
+          if (event?.type === EventType.FACTORY_TEST_RESULT) result = event.factoryTest;
+          if (result === null || this.protocol.state === State.FACTORY_TESTING) return false;
+          resolve(result);
+          return true;
+        }),
+      () => this.protocol.startFactoryTest(suite),
+    );
   }
 
   /** The firmware's data-rate test for `durationMs`; resolves with its result. */

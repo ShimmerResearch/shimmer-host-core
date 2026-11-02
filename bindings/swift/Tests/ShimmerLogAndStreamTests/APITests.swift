@@ -31,7 +31,7 @@ func handshake(_ p: LogAndStreamProtocol, from trace: String, until stop: String
     @Test func theLibraryIsTheVersionThisBindingWasBuiltFor() {
         #expect(libraryVersion() == "0.1.0")
         // The ABI this binding covers: a new one needs the binding brought up to it.
-        #expect(libraryAbiVersion() == 8)
+        #expect(libraryAbiVersion() == 9)
     }
 
     @Test func aNewProtocolIsDisconnectedWithNothingPending() throws {
@@ -81,6 +81,36 @@ func handshake(_ p: LogAndStreamProtocol, from trace: String, until stop: String
         #expect(out.events.first?.type == .error)
         #expect(out.events.first?.message == "stop_logging() called in state Connecting")
         #expect(try p.state == .failed)
+    }
+
+    @Test func aFactoryTestAskedForBeforeTheHandshakeFailsTheProtocol() throws {
+        let p = LogAndStreamProtocol()
+        _ = try p.connect(monotonicMs: mono, wallMs: wall)
+        let out = try p.startFactoryTest(suite: 2, monotonicMs: mono + 10, wallMs: wall + 10)
+        #expect(out.writes.isEmpty)
+        #expect(out.events.first?.type == .error)
+        #expect(out.events.first?.message == "start_factory_test() called in state Connecting")
+        #expect(try p.state == .failed)
+    }
+
+    @Test func aFactoryTestEndsWithItsReport() throws {
+        // The chips suite after the recorded handshake: the result, its outcome and the report.
+        let p = LogAndStreamProtocol()
+        try handshake(p, from: "factory_test_chips_pass.trace", until: "factorytest")
+        #expect(try p.startFactoryTest(suite: 2, monotonicMs: 4000, wallMs: 1_790_960_003_000).writes
+            == [Data([0xA8, 0x02])])
+        #expect(try p.state == .factoryTesting)
+        let report = "//**************************** TEST START ************************************//\r\n"
+            + "\r\nOverall Result = PASS\r\n"
+            + "//***************************** TEST END *************************************//\r\n"
+        let out = try p.receive(
+            Data([0xFF, 0xF4]) + Data(report.utf8), monotonicMs: 4030, wallMs: 1_790_960_003_030)
+        let result = try #require(out.events.first { $0.type == .factoryTestResult })
+        #expect(result.message == report)
+        #expect(FactoryTestOutcome(rawValue: Int(result.values[1])) == .complete)
+        #expect(result.values[2] == 2)
+        #expect(FactoryTestVerdict(rawValue: Int(result.values[3])) == .pass)
+        #expect(try p.state == .ready)
     }
 
     @Test func aCalibrationOfTheWrongSizeIsNotPassedOn() {
