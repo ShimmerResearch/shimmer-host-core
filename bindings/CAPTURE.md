@@ -21,6 +21,10 @@ own.
 
 - **Several devices at once,** each on its own link with its own protocol. The figures are a row per
   device; the commands act on the device chosen, and Start, Stop and Disconnect also on all.
+- **Each device once.** Connect on a device already connected, or connecting, only chooses its row
+  and logs that it is: a second link to it would put two protocols on one device, each taking the
+  other's replies for its own (BLE stacks allow it). A device whose session ended is connected again
+  in its row's place.
 - **BLE:** a scan lists the Shimmers in range by their advertised names (`Shimmer3-XXXX`,
   `Shimmer3R-XXXX-BLE`). The link finds the device's serial service among those it offers, the
   Shimmer3R's IF820 CYSPP or the Shimmer3's RN4678 transparent UART, as every binding's BLE link
@@ -67,7 +71,7 @@ of the nine flags), from the last BATTERY and STATUS events.
 
 | Command | What it does | When |
 |---|---|---|
-| Connect | Opens the link and runs the handshake | A device found, not connected |
+| Connect | Opens the link and runs the handshake; a device already connected is only chosen | A device found |
 | Read battery, Read status | `read_battery`, `read_status` | READY or STREAMING |
 | Start, Stop | `start_streaming`, `stop_streaming` | READY; STREAMING |
 | Record to CSV | Starts and stops a recording of the stream (below) | While streaming |

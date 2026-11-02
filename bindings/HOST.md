@@ -1,0 +1,111 @@
+# Hosting the library, the same in every binding
+
+The core has no I/O, no threads and no clock (README, Design). Something has to move the bytes and
+keep the time, and every binding offers the same two pieces for it: a **link**, which moves bytes
+between one device and one host, and a **session**, which runs the protocol over a link so that an
+application does not have to.
+
+This is the contract both meet, in every binding. Then a transport written once for one platform
+(a phone's BLE, a Bluetooth Classic serial port, the USB dock, a TCP bridge, the recorded sensor, a
+customer's own radio) drops into the binding on that platform with nothing else to learn, and a
+customer who has used one binding's session knows them all. Each language keeps its own idiom
+(promises, blocking calls, futures, async/await); what a call does, when it completes and how it
+fails are the same.
+
+The engine under the session is the C ABI (`include/shimmer_logandstream.h`), which every binding
+wraps once. Only the TypeScript binding has two ways to load it (WebAssembly, and a native module on
+React Native: `typescript/REACT_NATIVE.md`), so only it has an interface of its own there: `Core`.
+
+## The link
+
+A link moves bytes. It does no protocol work: no framing, no ACKs, no retries of commands.
+
+| Operation | What it does |
+|---|---|
+| `open(onBytes, onLost)` | Connects, and completes once the link can carry bytes, or fails saying why. It may take seconds (a Classic port connects as it opens) and gives up after its own time. Called once; a link is not reopened |
+| `write(bytes)` | Sends one protocol write, and completes once the platform has taken it |
+| `close()` | Ends the link. Calling it again does nothing |
+| description | What the Link figure shows (`CAPTURE.md`): `BLE, MTU 515`, `Classic, /dev/cu.X`, `Recorded` |
+
+1. **Bytes in, in order.** `onBytes` gets every byte the device sent, in order, never reordered,
+   dropped or repeated. How they are cut into chunks does not matter: the library frames them
+   itself, and the conformance traces replay identically split a byte at a time.
+2. **Writes out, one at a time, in order.** A link may cut one write into pieces no longer than the
+   radio carries (on BLE, a write without response: the characteristic's own maximum where the
+   platform gives it, else the ATT payload of the MTU); the firmware reads them as one stream. The
+   pieces of two writes never interleave.
+3. **`onLost` once,** for a link that ended without `close()`: the device out of range, the radio
+   off, the port gone. Never after `close()`. A write that fails is a lost link.
+4. **Any thread, in order.** The callbacks may arrive on whatever thread or queue the platform uses,
+   each in order. The session serialises what it does with them; the protocol is not thread-safe.
+
+### The links every binding offers
+
+| Link | What it opens |
+|---|---|
+| BLE | A device found by its advertised name (or the platform's id for it), and its serial service, found among those the device offers rather than from its name (below) |
+| Classic | The serial port the operating system makes for a paired device, where the platform has one (not iOS, not a browser without Web Serial) |
+| Recorded | The recorded sensor: answers from the conformance traces `CAPTURE.md` names. A stream is cut to a whole number of packets, so that a STOP sent once the recording has run out is still acknowledged |
+
+The serial services, the same in every binding:
+
+| Module | Service | Device to host (notify) | Host to device (write without response) |
+|---|---|---|---|
+| Shimmer3R, IF820 CYSPP | `65333333-A115-11E2-9E9A-0800200CA100` | `…0800200CA102`; and `…0800200CA103`, RX flow, subscribed to as well, best effort | `…0800200CA102` |
+| Shimmer3, RN4678 transparent UART | `49535343-FE7D-4AE5-8FA9-9FAFD205E455` | `49535343-1E4D-4BD9-BA61-23C647249616` | `49535343-8841-43F4-A8D4-ECBE34729BB3` |
+
+Over Classic, both are the standard serial port profile (SPP).
+
+## The session
+
+One device on one link. It drives the protocol as every host does: each chunk from the link to
+`receive`, each of the protocol's writes to the link in order, `tick` when the next deadline is due
+(within 20 ms), with the two clocks (a monotonic one for the timeouts, the wall clock for the
+device's clock and each sample's PC time).
+
+**Opening** opens the link and runs the handshake, and completes once the device is READY, or fails:
+the link did not open, the protocol failed (an unsupported device, an unanswered command), or no
+READY within 30 s.
+
+**Each command completes when it is done,** with its result:
+
+| Command | Completes | With |
+|---|---|---|
+| Start streaming, stop streaming | STREAMING; READY | |
+| Set the sampling rate, write a configuration, write the ExG registers, write a calibration | The write's result | Complete, the sampling rate afterwards, the message |
+| Start logging, stop logging | The device's answer | Complete, the message |
+| Data-rate test | Its result | The figures (bytes, KiB/s, packets, missing, dropped, complete) and the message |
+| Read the battery; read the status | The reply | Battery; device status |
+| Read the clock; set the clock | The reply; the write | The device's time in ms since the epoch; nothing |
+| Close | The link closed | Stops a stream first, then tells the protocol the link is lost and closes it |
+
+A command completes within 10 s, or fails. The writes take longer: each completes within 20 s, being
+written, read back and taken in. The data-rate test completes within its duration and 10 s. Commands
+go one at a time, but for battery and status reads, which may be asked while streaming.
+
+**It fails one way.** A command that cannot finish fails with the binding's session error, saying
+why: the link was lost, the protocol failed, or it took too long. Once the link is lost or the
+protocol has failed, every command fails; close the session.
+
+**What it reports as it goes:** every sample (a value per channel, in the order of the channels),
+every event (states, errors, what was discarded, battery and status replies, results), and once, the
+end, with why: the link lost or the protocol failed, not a `close()`.
+
+**What it can be asked at any time:** the state, the sampling rate, the channels, the configuration
+bytes the device holds, the device's identity (hardware, firmware, expansion board), and a
+configuration to edit (`Configuration`).
+
+## Where each binding stands
+
+| Binding | Link | Session |
+|---|---|---|
+| TypeScript | `Link` meets it: `BleLink` (Web Bluetooth), `SerialLink` (Web Serial), `TraceSensor` | `ShimmerSession` meets it (opening is `start()`) |
+| Python | `BleLink` meets it, as an informal shape: to be a named `typing.Protocol`. The Classic link and the trace link are in the capture example and the tests: to move into the package | `Session` meets it, as blocking calls |
+| Java | `LogAndStreamSession.Transport` only writes: the application opens the link, passes bytes in (`onBytes`) and reports a loss (`onLinkLost`). To become a link with `open` and `close` | Commands return nothing; results come only as events. To return futures with their results |
+| Android | `GattLink` is in the example app, not the AAR: to move into the AAR as its BLE link | Java's |
+| Swift | `BleLink` meets it, but the `Link` protocol is in the Capture example (`CaptureKit`): to move into the package, with the Classic link (macOS) and the recorded sensor | None in the package; Capture's `DeviceSession` and the HIL's `Host` are two hosts. To be one `Session`, with async/await |
+| React Native | New: a `react-native-ble-plx` link, and the TypeScript session (`typescript/REACT_NATIVE.md`) | TypeScript's |
+
+Bringing a binding to this contract is its own change, with its own tests: a link against the rules
+above (a byte at a time in, a write cut to the MTU out, `onLost` once and never after `close()`), and
+the session's commands against the recorded sensor, as `CAPTURE.md`'s check does through each app.

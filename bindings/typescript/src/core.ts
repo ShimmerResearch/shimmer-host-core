@@ -1,0 +1,148 @@
+/**
+ * The core's C ABI (include/shimmer_logandstream.h) one to one, with values where it has pointers:
+ * what the classes in this package call, and what an engine implements. The WebAssembly engine is
+ * `WasmCore`; a React Native app's is a native module (REACT_NATIVE.md). The classes never see an
+ * engine's memory.
+ */
+
+/** The ABI version this binding is written for: SHIMMER_LOGANDSTREAM_ABI_VERSION. */
+export const ABI_VERSION = 9;
+
+/** What `device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL,
+ * 1 to 8 in this order. */
+export const DEVICE_ITEMS = 8;
+
+export const OK = 0;
+/** A bug in the core: the handle can no longer be used. */
+export const ERROR_INTERNAL = -2;
+/** A configuration change refused: `configMessage` says why. */
+export const ERROR_REFUSED = -3;
+
+/** A protocol, a configuration or an SD data file reader in the core; 0 is none. */
+export type Handle = number;
+
+/**
+ * The C ABI's functions, named without their `shimmer_logandstream_` prefix (a protocol's
+ * `shimmer_logandstream_new` is `protocolNew`, a configuration's `config_*` are `config*`, an SD
+ * data file reader's `sd_data_file_*` are `sdDataFile*`), and returning what the C function does:
+ * a return code, a handle or a number. Where C fills a buffer or an out-parameter, this returns the
+ * value: bytes and doubles as copies, strings decoded, and null for C's NULL.
+ *
+ * Times are milliseconds as whole numbers, monotonic then wall-clock, where C takes uint64_t: well
+ * inside 2^53, so that no engine converts to a BigInt on the way.
+ */
+export interface Core {
+  abiVersion(): number;
+  version(): string;
+
+  protocolNew(): Handle;
+  protocolFree(p: Handle): void;
+  connect(p: Handle, monotonicMs: number, wallMs: number): number;
+  receive(p: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number;
+  tick(p: Handle, monotonicMs: number, wallMs: number): number;
+  startStreaming(p: Handle, monotonicMs: number, wallMs: number): number;
+  stopStreaming(p: Handle, monotonicMs: number, wallMs: number): number;
+  startDataRateTest(p: Handle, durationMs: number, monotonicMs: number, wallMs: number): number;
+  setSamplingRate(p: Handle, rateHz: number, monotonicMs: number, wallMs: number): number;
+  readBattery(p: Handle, monotonicMs: number, wallMs: number): number;
+  readStatus(p: Handle, monotonicMs: number, wallMs: number): number;
+  linkLost(p: Handle, reason: string, monotonicMs: number, wallMs: number): number;
+  writeConfiguration(p: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number;
+  writeExgRegisters(p: Handle, registers: Uint8Array, monotonicMs: number, wallMs: number): number;
+  /** The offset (3), sensitivity (3) and alignment (9) as C takes them. */
+  writeCalibration(
+    p: Handle,
+    sensorId: number,
+    range: number,
+    offset: ArrayLike<number>,
+    sensitivity: ArrayLike<number>,
+    alignment: ArrayLike<number>,
+    monotonicMs: number,
+    wallMs: number,
+  ): number;
+  readRealTimeClock(p: Handle, monotonicMs: number, wallMs: number): number;
+  setRealTimeClock(p: Handle, monotonicMs: number, wallMs: number): number;
+  startLogging(p: Handle, monotonicMs: number, wallMs: number): number;
+  stopLogging(p: Handle, monotonicMs: number, wallMs: number): number;
+  startFactoryTest(p: Handle, suite: number, monotonicMs: number, wallMs: number): number;
+
+  state(p: Handle): number;
+  /** On the monotonic clock; negative if nothing is pending. */
+  nextDeadline(p: Handle): number;
+  samplingRate(p: Handle): number;
+  channelCount(p: Handle): number;
+  channelName(p: Handle, i: number): string | null;
+  channelUnits(p: Handle, i: number): string | null;
+  channelFormat(p: Handle, i: number): number;
+  configuration(p: Handle): Uint8Array<ArrayBuffer> | null;
+  device(p: Handle, item: number): number;
+
+  nextWrite(p: Handle): Uint8Array<ArrayBuffer> | null;
+  nextEvent(p: Handle): number;
+  eventState(p: Handle): number;
+  eventText(p: Handle): string | null;
+  eventValues(p: Handle): Float64Array;
+  eventPacket(p: Handle): Uint8Array<ArrayBuffer> | null;
+
+  configNewFromDevice(p: Handle): Handle;
+  configNew(
+    hardware: number,
+    firmwareMajor: number,
+    firmwareMinor: number,
+    firmwareInternal: number,
+    boardId: number,
+    boardRevision: number,
+    boardSpecial: number,
+    data: Uint8Array,
+  ): Handle;
+  configFree(c: Handle): void;
+  configBytes(c: Handle): Uint8Array<ArrayBuffer> | null;
+  configSamplingRate(c: Handle): number;
+  configSetSamplingRate(c: Handle, rateHz: number): number;
+  configSettingCount(c: Handle): number;
+  configSettingKey(c: Handle, i: number): string | null;
+  configSettingLabel(c: Handle, i: number): string | null;
+  configSettingIsText(c: Handle, i: number): number;
+  configSettingReadOnly(c: Handle, i: number): string | null;
+  configSettingOptionCount(c: Handle, i: number): number;
+  configSettingOptionValue(c: Handle, i: number, j: number): number;
+  configSettingOptionLabel(c: Handle, i: number, j: number): string | null;
+  /** The return code, and the value C writes out (meaningful only for OK). */
+  configGet(c: Handle, key: string): [code: number, value: number];
+  configSet(c: Handle, key: string, value: number): number;
+  configGetText(c: Handle, key: string): string | null;
+  configSetText(c: Handle, key: string, text: string): number;
+  configSensorCount(c: Handle): number;
+  configSensorKey(c: Handle, i: number): string | null;
+  configSensorEnabled(c: Handle, key: string): number;
+  configSetSensorEnabled(c: Handle, key: string, on: boolean): number;
+  configNoteCount(c: Handle): number;
+  configNote(c: Handle, i: number): string | null;
+  configProblemCount(c: Handle): number;
+  configProblem(c: Handle, i: number): string | null;
+  configMessage(c: Handle): string | null;
+
+  sdDataFileNew(): Handle;
+  sdDataFileFree(f: Handle): void;
+  sdDataFileReceive(f: Handle, data: Uint8Array): number;
+  sdDataFileFinish(f: Handle): number;
+  sdDataFileSamplingRate(f: Handle): number;
+  sdDataFileRecords(f: Handle): number;
+  sdDataFileDroppedRecords(f: Handle): number;
+  sdDataFileChannelCount(f: Handle): number;
+  sdDataFileChannelName(f: Handle, i: number): string | null;
+  sdDataFileChannelUnits(f: Handle, i: number): string | null;
+  sdDataFileChannelFormat(f: Handle, i: number): number;
+  sdDataFileNextEvent(f: Handle): number;
+  sdDataFileEventText(f: Handle): string | null;
+  sdDataFileEventValues(f: Handle): Float64Array;
+  sdDataFileEventPacket(f: Handle): Uint8Array<ArrayBuffer> | null;
+}
+
+/** Throws for a negative return code. */
+export function check(code: number, what: string): void {
+  if (code === ERROR_INTERNAL) {
+    throw new Error(`the shimmer-logandstream library failed internally; this ${what} can no longer be used`);
+  }
+  if (code < 0) throw new Error(`the shimmer-logandstream library refused the call (${code})`);
+}

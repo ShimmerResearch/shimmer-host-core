@@ -10,7 +10,7 @@
  *
  *     const sensor = new TraceSensor([await (await fetch("traces/shimmer3r_session.trace")).text()]);
  *     const session = new ShimmerSession(lib, sensor);
- *     await session.start();
+ *     await session.start();          // opens it at once: it has nothing to connect to
  *
  * It is not a simulation. It answers what was recorded: the shimmer3r_session trace gives the
  * whole handshake, then about 12 s of stream after a start, from a real Shimmer3R (GSR+, LogAndStream
@@ -108,11 +108,12 @@ export interface TraceSensorOptions {
 
 export class TraceSensor implements Link {
   readonly name: string;
-  onBytes: ((bytes: Uint8Array) => void) | null = null;
-  onClosed: ((reason: string) => void) | null = null;
+  readonly description = "Recorded";
   /** Every write the host made, in order. */
   readonly writes: Uint8Array[] = [];
 
+  private onBytes: ((bytes: Uint8Array) => void) | null = null;
+  private onLost: ((reason: string) => void) | null = null;
   private readonly byWrite = new Map<string, Exchange>();
   private readonly byOpcode = new Map<number, Exchange>();
   private readonly minReplyMs: number;
@@ -135,6 +136,13 @@ export class TraceSensor implements Link {
       const stop = { write: STOP_STREAMING.toString(16), replies: [{ bytes: unhex(STOP_REPLY), afterMs: 10 }] };
       this.byOpcode.set(STOP_STREAMING, stop);
     }
+  }
+
+  async open(onBytes: (bytes: Uint8Array) => void, onLost: (reason: string) => void): Promise<void> {
+    if (this.onBytes) throw new Error("a link is opened once");
+    if (this.closed) throw new Error("the link is closed");
+    this.onBytes = onBytes;
+    this.onLost = onLost;
   }
 
   async write(bytes: Uint8Array<ArrayBuffer>): Promise<void> {
@@ -199,7 +207,7 @@ export class TraceSensor implements Link {
     if (this.closed) return;
     this.closed = true;
     this.cancelReplies();
-    this.onClosed?.(reason);
+    this.onLost?.(reason);
   }
 
   private cancelReplies(): void {

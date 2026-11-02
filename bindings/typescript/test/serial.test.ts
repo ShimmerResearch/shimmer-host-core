@@ -1,7 +1,7 @@
 /**
- * openSerialLink, the Bluetooth Classic link, over a stand-in for a Web Serial port: the handshake
- * and a stream against the recorded Shimmer3R (TraceSensor behind the port), bytes both ways, a
- * port that ends, fails, will not open or opens too slowly, and the chooser's options.
+ * SerialLink, the Bluetooth Classic link, over a stand-in for a Web Serial port: the handshake and a
+ * stream against the recorded Shimmer3R (TraceSensor behind the port), bytes both ways, a port that
+ * ends, fails, will not open or opens too slowly, and the chooser's options.
  */
 
 import assert from "node:assert/strict";
@@ -11,11 +11,11 @@ import { test } from "node:test";
 import {
   LogAndStream,
   SHIMMER_SERIAL_REQUEST_OPTIONS,
+  SerialLink,
   ShimmerSession,
   State,
   TraceSensor,
   allowedSerialPorts,
-  openSerialLink,
   requestSerialPort,
   type SerialPortLike,
 } from "../src/index.ts";
@@ -58,7 +58,7 @@ function fakePort(device?: TraceSensor, options: { openMs?: number; failOpen?: b
       open = false;
     },
   };
-  if (device) device.onBytes = (bytes) => push.enqueue(bytes);
+  if (device) void device.open((bytes) => push.enqueue(bytes), () => {});
   return {
     port,
     written,
@@ -73,7 +73,7 @@ test("the handshake and a stream over a serial port, against the recorded Shimme
   const sensor = new TraceSensor([await trace("shimmer3r_session")]);
   const fake = fakePort(sensor);
   let samples = 0;
-  const s = new ShimmerSession(lib, await openSerialLink(fake.port), { onSample: () => samples++ });
+  const s = new ShimmerSession(lib, new SerialLink(fake.port), { onSample: () => samples++ });
   try {
     await s.start();
     assert.equal(s.state, State.READY);
@@ -89,14 +89,14 @@ test("the handshake and a stream over a serial port, against the recorded Shimme
   assert.equal(fake.closes(), 1, "the port closed once");
 });
 
-test("openSerialLink carries bytes both ways, and a port that ends closes the link", async () => {
+test("SerialLink carries bytes both ways, and a port that ends closes the link", async () => {
   const fake = fakePort();
-  const link = await openSerialLink(fake.port, { name: "Shimmer3-3E36" });
+  const link = new SerialLink(fake.port, { name: "Shimmer3-3E36" });
   assert.equal(link.name, "Shimmer3-3E36");
+  assert.equal(link.description, "Classic");
   const got: number[][] = [];
   let closedWith: string | null = null;
-  link.onBytes = (b) => got.push([...b]);
-  link.onClosed = (why) => (closedWith = why);
+  await link.open((b) => got.push([...b]), (why) => (closedWith = why));
   await link.write(new Uint8Array([0x3f]));
   fake.send([0x25, 0x0a]);
   await sleep(10);
@@ -109,9 +109,9 @@ test("openSerialLink carries bytes both ways, and a port that ends closes the li
 
 test("a port that fails closes the link, saying why", async () => {
   const fake = fakePort();
-  const link = await openSerialLink(fake.port);
+  const link = new SerialLink(fake.port);
   let closedWith: string | null = null;
-  link.onClosed = (why) => (closedWith = why);
+  await link.open(() => {}, (why) => (closedWith = why));
   fake.fail(new Error("The device has been lost."));
   await sleep(10);
   assert.equal(closedWith, "the serial port failed: The device has been lost.");
@@ -119,9 +119,9 @@ test("a port that fails closes the link, saying why", async () => {
 
 test("close() closes the port and does not report a lost link", async () => {
   const fake = fakePort();
-  const link = await openSerialLink(fake.port);
+  const link = new SerialLink(fake.port);
   let closedWith: string | null = null;
-  link.onClosed = (why) => (closedWith = why);
+  await link.open(() => {}, (why) => (closedWith = why));
   await link.close();
   await link.close();
   await sleep(10);
@@ -131,10 +131,19 @@ test("close() closes the port and does not report a lost link", async () => {
 
 test("a port that will not open, or opens too slowly, is refused and closed", async () => {
   const refused = fakePort(undefined, { failOpen: true });
-  await assert.rejects(openSerialLink(refused.port), /Failed to open serial port/);
+  await assert.rejects(new SerialLink(refused.port).open(() => {}, () => {}), /Failed to open serial port/);
   assert.equal(refused.closes(), 1);
   const slow = fakePort(undefined, { openMs: 200 });
-  await assert.rejects(openSerialLink(slow.port, { timeoutMs: 50 }), /did not open within 0.05 s/);
+  await assert.rejects(new SerialLink(slow.port, { timeoutMs: 50 }).open(() => {}, () => {}), /did not open within 0.05 s/);
+});
+
+test("a link closed while its port opens closes the port, and open() says so", async () => {
+  const fake = fakePort(undefined, { openMs: 50 });
+  const link = new SerialLink(fake.port);
+  const opening = link.open(() => {}, () => {});
+  await link.close();
+  await assert.rejects(opening, /closed while it opened/);
+  assert.equal(fake.closes(), 1);
 });
 
 test("requestSerialPort asks for the ports that offer the serial port profile", async () => {

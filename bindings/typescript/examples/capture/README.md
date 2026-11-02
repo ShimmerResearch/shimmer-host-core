@@ -4,7 +4,7 @@ A Shimmer Capture page on this repository's library alone. It connects a Shimmer
 over BLE (Web Bluetooth) or Bluetooth Classic (Web Serial). It shows the sensor, streams, plots,
 records to CSV, writes the sampling rate and runs the data-rate test. The protocol, the decoding
 and the calibration are the library's, built as WebAssembly, behind the TypeScript binding's host
-(`ShimmerSession`, with `openBleLink` in `src/ble.ts` and `openSerialLink` in `src/serial.ts`). No
+(`ShimmerSession`, with `BleLink` in `src/ble.ts` and `SerialLink` in `src/serial.ts`). No
 other Shimmer code runs on the page.
 
 It is here to prove the library behind a real UI, and is a candidate to replace the
