@@ -8,7 +8,7 @@
 mod common;
 
 use common::repo_text;
-use shimmer_logandstream::verisense::data_block::{ACCEL_1, LSM6DSV, PPG};
+use shimmer_logandstream::verisense::data_block::{ACCEL_1, LIGHT, LSM6DSV, PPG};
 use shimmer_logandstream::verisense::data_file::{
     read_data_file, recover_rtc, DataFile, Problem, Restart, RunStart, RESET_REASON_REPORTED,
 };
@@ -628,6 +628,43 @@ fn an_lsm6dsv_block_split_at_midnight_is_split_by_its_reference_stream() {
     }
 }
 
+/// The ambient light's reserved rate index is warned of once a run, not at each payload
+/// (`warnIfLightRateFieldUnusable`); its flag is cleared with the gap windows when midday between
+/// payloads starts the parser afresh, which it decides after reading the payload's contents, so the
+/// warning comes again at the payload after.
+#[test]
+fn the_light_rate_warning_is_given_once_a_run() {
+    let mut d = Device::new((2, 2, 0), (68, 9));
+    d.config[25] = 0x08;
+    d.config[26] = 9 << 3;
+    // Midday at 250,000 ticks since boot.
+    let noon = 20_578 * 1440 + 720;
+    d.set_clock(noon - 1, TICKS_PER_MINUTE - 250_000);
+    let mut bytes = Vec::new();
+    for end in [100_000, 200_000, 300_000, 400_000] {
+        bytes.extend(d.payload(&[(LIGHT, end, vec![5u8; 180])], end + 300));
+    }
+    let file = read_data_file(&bytes);
+    let restarts: Vec<Option<Restart>> = file.payloads.iter().map(|p| p.restart).collect();
+    assert_eq!(
+        restarts,
+        [None, None, Some(Restart::MiddayOrMidnight), None]
+    );
+    assert_eq!(
+        file.problems,
+        [
+            Problem::LightRate {
+                payload: 0,
+                index: 9
+            },
+            Problem::LightRate {
+                payload: 3,
+                index: 9
+            }
+        ]
+    );
+}
+
 // --- The real-world clock ------------------------------------------------------------------------------
 
 /// What `recover_rtc` gives each payload of `files`: its offset, and whether it is said not to be
@@ -728,6 +765,28 @@ fn the_payloads_of_each_boot_before_its_clock_was_set_are_recovered_by_boot() {
         .collect();
     assert_eq!(indexes, [400, 401, 0, 1, 2].map(|i| (i, Some(ms(SET)))));
     assert!(files[0].problems.is_empty());
+}
+
+/// The payload that recovers a boot is the one after its last without the clock, its index the
+/// next: where that payload is missing (a file not synced), the boot is not recovered, though a
+/// later payload of it has the clock set.
+#[test]
+fn a_boot_whose_next_payload_is_missing_is_not_recovered() {
+    let mut d = Device::new((1, 2, 99), (61, 2)).with_lis2dw12();
+    d.reset_counter = 3;
+    let (mut bytes, end) = d.lis2dw12_payloads(2, 100_000);
+    d.index += 1;
+    d.set_clock(SET.0, SET.1);
+    bytes.extend(d.lis2dw12_payloads(1, end + 200_000).0);
+    let files = recover_rtc(&[&bytes]);
+    assert_eq!(
+        offsets(&files),
+        [vec![
+            (3, Some(0.0), true),
+            (3, Some(0.0), true),
+            (3, Some(ms(SET)), false)
+        ]]
+    );
 }
 
 /// ASM_PC_00019 Test_009 and Test_013 (ASM-1705), and Test_010: payloads from before design v10

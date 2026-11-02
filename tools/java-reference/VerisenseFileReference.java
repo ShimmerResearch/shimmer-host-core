@@ -353,6 +353,17 @@ public class VerisenseFileReference {
 			d.run(ev, 2, 300);
 			d.write();
 		}
+		// A payload packaged in the minute after its last block, so that the footer's ticks are before
+		// the block's: on the real-world clock (v9) and on the microcontroller's (v12).
+		for (int[] v : new int[][] { { 1, 2, 74 }, { 1, 2, 99 } }) {
+			Dev d = new Dev("packaged_next_minute_v" + design(v[0], v[1], v[2]), 61, 2, v[0], v[1], v[2]);
+			d.cfg[0] |= 0x80 | (1 << 2);
+			d.cfg[1] = (byte) ((3 << 4) | 1);
+			d.setClock(LocalDateTime.of(2026, 3, 9, 10, 15, 0), 0);
+			long span = Math.round(32 / 25.0 * 32768);
+			d.run(schedule(2, 25.0, 32, 2L * TPM - 200 - 3 * span, 4, () -> fields16(96)), 4, 600);
+			d.write();
+		}
 		// Before payload design v8 (v1.02.070): the parser reads it as an older design.
 		{
 			Dev d = new Dev("design_v7", 61, 2, 1, 2, 70);
@@ -605,6 +616,19 @@ public class VerisenseFileReference {
 				d.run(ev, 3);
 				d.write();
 			}
+		}
+		// The clock set near 1970 on a device most of a day after its boot: the parser times each block
+		// back on the microcontroller's clock and then adds the offset, which here is not the same as
+		// timing it back from the real-world end.
+		{
+			Dev d = new Dev("clock_near_the_epoch_sr68_9", 68, 9, 2, 2, 0);
+			d.cfg[0] |= 0x40 | 0x20;
+			d.cfg[14] = (byte) (0x05 | (1 << 4));
+			d.cfg[15] = (byte) (0x05 | (2 << 4));
+			d.offMinutes = 1519;
+			d.offTicks = 751_903;
+			d.run(schedule(6, 60.0, 30, 2_675_342_405L, 4, () -> fifo(30, 30, 0)), 2);
+			d.write();
 		}
 	}
 

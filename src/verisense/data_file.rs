@@ -540,7 +540,9 @@ impl<'a> Header<'a> {
 /// (main.c, backupConfigSettings) and the parser reads it (each sensor's `configBytesParse`, SD):
 ///
 /// - byte 4: the LIS2DW12 (bit 7), the LSM6DS3's or LSM6DSV's accel (6) and gyro (5), and the
-///   LIS2DW12's range (3-2); byte 5: the LIS2DW12's ODR (7-4) and mode (3-2);
+///   LIS2DW12's range (3-2), where the firmware writes the LSM6DS3 accel's FS_XL instead while the
+///   LSM6DS3 is on (backupConfigSettings), so that the LIS2DW12's range is lost beside it; byte 5:
+///   the LIS2DW12's ODR (7-4) and mode (3-2);
 /// - byte 17: the GSR (7), the PPG's green (6), red (5), IR (4) and blue (2), the battery (1) and
 ///   the charging voltage (0);
 /// - bytes 18-20: on a first-generation board the LSM6DS3's gyro ODR (18, 7-4), gyro range (3-2) and
@@ -962,9 +964,6 @@ fn read_payload(
                     (1..times.len()).find(|&s| crosses_midday_or_midnight(times[s - 1], times[s]))
                 {
                     blocks[k].split_at = Some(s);
-                    // The parser's walk loses its place after a split: it then judges each of the
-                    // sensor's later blocks against itself, which finds nothing.
-                    break;
                 } else if let Some(j) = next {
                     after_transition[j] = true;
                 }
