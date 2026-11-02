@@ -7,7 +7,7 @@
  * picks the device in Chrome's chooser, so the chooser is answered over the DevTools protocol
  * instead: `DeviceAccess.deviceRequestPrompted` lists what it found, and `DeviceAccess.selectPrompt`
  * picks the unit named. Headless Chrome on Windows has Web Bluetooth and the PC's adapter, so no
- * window opens.
+ * window opens; on macOS too, run from a terminal app that macOS lets use Bluetooth.
  *
  *     node examples/capture/hil.mjs --unit Shimmer3R-2F31          (from bindings/typescript)
  *     npm run hil:capture -- --unit Shimmer3R-2F31 --seconds 20

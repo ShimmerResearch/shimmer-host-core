@@ -5,6 +5,11 @@ built as WebAssembly: for browsers, workers and Node. The module needs no import
 `shimmer_logandstream.wasm` runs everywhere. The API is the Python binding's, in TypeScript's
 spelling: `LogAndStreamProtocol`, `SdDataFile`, the same events and the same values.
 
+The classes reach the core through `Core` (`src/core.ts`): the C ABI one to one, with values where
+it has pointers. `WasmCore` (`src/wasm.ts`) is the WebAssembly one, and holds all the work with
+the module's memory; `LogAndStream.load` loads it. Another engine is `new LogAndStream(core)`:
+React Native's, which has no WebAssembly, is to be a native module (`REACT_NATIVE.md`).
+
 ```ts
 import { EventType, LogAndStream, State } from "@shimmerresearch/logandstream";
 
@@ -56,14 +61,15 @@ READY, and its STATUS says whether it logs.
 ## A host over Web Bluetooth
 
 The package carries a host too, so that a page handles samples and states rather than bytes and
-timers. `openBleLink` opens a Shimmer3R's or a Shimmer3's serial service, found by its UUID
-rather than its name. It tries again when an attempt fails, as one does while the previous link
-is still closing. `ShimmerSession` drives the protocol over the link, each step a promise:
+timers: a link and a session, as `bindings/HOST.md` defines them in every binding. `BleLink` is a
+Shimmer3R's or a Shimmer3's serial service, found by its UUID rather than its name. Opening it
+tries again when an attempt fails, as one does while the previous link is still closing.
+`ShimmerSession` opens the link and drives the protocol over it, each step a promise:
 
 ```ts
-const link = await openBleLink(await requestShimmer());   // from a click: the browser's chooser
+const link = new BleLink(await requestShimmer());   // from a click: the browser's chooser
 const session = new ShimmerSession(lib, link, { onSample: (values) => show(values) });
-await session.start();                 // the handshake: READY
+await session.start();                 // opens the link, then the handshake: READY
 await session.startStreaming();
 await session.stopStreaming();
 await session.setSamplingRate(102.4);  // and dataRateTest(ms), readBattery(), readStatus()
@@ -74,11 +80,12 @@ await session.startLogging();          // and stopLogging(): each resolves with 
 await session.close();
 ```
 
-A session takes any `Link` (a name, `write`, `onBytes`, `onClosed` and `close`).
-`openSerialLink(await requestSerialPort())` gives one for Bluetooth Classic, through a paired
-Shimmer's serial port (Web Serial), and anything shaped like one, a Node bridge for one, works as
-well. A link that drops, or a protocol that fails, ends the
-session: whatever was awaited rejects, and `onEnded` hears why. `TraceSensor` is a `Link` that
+A session takes any `Link`: a `name` and a `description`, `open(onBytes, onLost)`, `write` and
+`close`, with `HOST.md`'s rules (bytes in order, in chunks of any size; `onLost` once, and never
+after `close()`). `new SerialLink(await requestSerialPort())` is one for Bluetooth Classic,
+through a paired Shimmer's serial port (Web Serial), and anything shaped like one, a Node bridge
+for one, works as well. A link that does not open fails `start()`, saying why. A link that drops,
+or a protocol that fails, ends the session: whatever was awaited rejects, and `onEnded` hears why. `TraceSensor` is a `Link` that
 answers from conformance traces, a real device's side of a recorded session, for a page or a
 test with no hardware (`test/session.test.ts`).
 

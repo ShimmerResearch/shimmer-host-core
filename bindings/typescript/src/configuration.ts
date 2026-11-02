@@ -1,6 +1,6 @@
 /** A device's configuration under edit, by the shimmer-logandstream library through its C ABI. */
 
-import { ERROR_INTERNAL, ERROR_REFUSED, type LogAndStream } from "./library.ts";
+import { ERROR_INTERNAL, ERROR_REFUSED, type Core, type Handle } from "./core.ts";
 import type { Setting, SettingOption } from "./types.ts";
 
 /**
@@ -30,50 +30,49 @@ import type { Setting, SettingOption } from "./types.ts";
  * Close it when done (or `using` it).
  */
 export class Configuration {
-  private readonly lib: LogAndStream;
-  private c: number;
+  private readonly core: Core;
+  private c: Handle;
 
   /** @internal Use `LogAndStreamProtocol.editConfiguration()` or `LogAndStream.configuration()`. */
-  constructor(lib: LogAndStream, handle: number) {
-    this.lib = lib;
+  constructor(core: Core, handle: Handle) {
+    this.core = core;
     this.c = handle;
   }
 
   /** The bytes as edited so far, to write with `LogAndStreamProtocol.writeConfiguration`; a copy. */
   get bytes(): Uint8Array<ArrayBuffer> {
-    const ptr = this.lib.x.shimmer_logandstream_config_bytes(this.handle(), this.lib.scratch);
-    return ptr ? this.lib.bytes(ptr, this.lib.lengthOut()) : new Uint8Array(0);
+    return this.core.configBytes(this.handle()) ?? new Uint8Array(0);
   }
 
   /** The sampling rate the bytes hold, in Hz. */
   get samplingRate(): number {
-    return this.lib.x.shimmer_logandstream_config_sampling_rate(this.handle());
+    return this.core.configSamplingRate(this.handle());
   }
 
   /** Sets the sampling rate as the Java driver does: corrected to one the device's clock divides
    * to, and every sensor's own rate re-derived from it. */
   setSamplingRate(rateHz: number): void {
-    this.check(this.lib.x.shimmer_logandstream_config_set_sampling_rate(this.handle(), rateHz));
+    this.check(this.core.configSetSamplingRate(this.handle(), rateHz));
   }
 
   /** The settings this device has, as they stand: read them again after an edit. */
   get settings(): Setting[] {
-    const { x } = this.lib;
+    const core = this.core;
     const c = this.handle();
     const settings: Setting[] = [];
-    for (let i = 0, n = x.shimmer_logandstream_config_setting_count(c); i < n; i++) {
+    for (let i = 0, n = core.configSettingCount(c); i < n; i++) {
       const options: SettingOption[] = [];
-      for (let j = 0, m = x.shimmer_logandstream_config_setting_option_count(c, i); j < m; j++) {
+      for (let j = 0, m = core.configSettingOptionCount(c, i); j < m; j++) {
         options.push({
-          value: Number(x.shimmer_logandstream_config_setting_option_value(c, i, j)),
-          label: this.lib.text(x.shimmer_logandstream_config_setting_option_label(c, i, j)) ?? "",
+          value: core.configSettingOptionValue(c, i, j),
+          label: core.configSettingOptionLabel(c, i, j) ?? "",
         });
       }
       settings.push({
-        key: this.lib.text(x.shimmer_logandstream_config_setting_key(c, i)) ?? "",
-        label: this.lib.text(x.shimmer_logandstream_config_setting_label(c, i)) ?? "",
-        isText: x.shimmer_logandstream_config_setting_is_text(c, i) === 1,
-        readOnly: this.lib.text(x.shimmer_logandstream_config_setting_read_only(c, i)),
+        key: core.configSettingKey(c, i) ?? "",
+        label: core.configSettingLabel(c, i) ?? "",
+        isText: core.configSettingIsText(c, i) === 1,
+        readOnly: core.configSettingReadOnly(c, i),
         options,
       });
     }
@@ -83,57 +82,41 @@ export class Configuration {
   /** A number setting's value: an option's value, or the number itself. Throws for a setting this
    * configuration does not have, or a text one. */
   get(key: string): number {
-    const c = this.handle();
-    const value = this.lib.withText(key, (k) =>
-      this.lib.withBuffer(8, (out) => {
-        this.check(this.lib.x.shimmer_logandstream_config_get(c, k, out));
-        return new DataView(this.lib.x.memory.buffer).getBigInt64(out, true);
-      }),
-    );
-    return Number(value);
+    const [code, value] = this.core.configGet(this.handle(), key);
+    this.check(code);
+    return value;
   }
 
   /** Sets a number setting as the Java driver sets it. Throws a RangeError with why for a setting
    * this configuration does not have, one that is read-only, or a value it does not take. */
   set(key: string, value: number): void {
-    const c = this.handle();
-    this.check(this.lib.withText(key, (k) => this.lib.x.shimmer_logandstream_config_set(c, k, BigInt(value))));
+    this.check(this.core.configSet(this.handle(), key, value));
   }
 
   /** A text setting's value. Throws for a setting this configuration does not have, or a number
    * one. */
   getText(key: string): string {
-    const c = this.handle();
-    const text = this.lib.withText(key, (k) => this.lib.text(this.lib.x.shimmer_logandstream_config_get_text(c, k)));
+    const text = this.core.configGetText(this.handle(), key);
     if (text === null) throw new RangeError(`no text setting ${key}`);
     return text;
   }
 
   /** Sets a text setting as the Java driver sets it. Throws a RangeError with why, as `set`. */
   setText(key: string, text: string): void {
-    const c = this.handle();
-    this.check(
-      this.lib.withText(key, (k) =>
-        this.lib.withText(text, (t) => this.lib.x.shimmer_logandstream_config_set_text(c, k, t)),
-      ),
-    );
+    this.check(this.core.configSetText(this.handle(), key, text));
   }
 
   /** The sensors this device can turn on, by name (e.g. "gyro", "gsr"). */
   get sensors(): string[] {
-    const { x } = this.lib;
     const c = this.handle();
     const sensors: string[] = [];
-    for (let i = 0, n = x.shimmer_logandstream_config_sensor_count(c); i < n; i++) {
-      sensors.push(this.lib.text(x.shimmer_logandstream_config_sensor_key(c, i)) ?? "");
-    }
+    for (let i = 0, n = this.core.configSensorCount(c); i < n; i++) sensors.push(this.core.configSensorKey(c, i) ?? "");
     return sensors;
   }
 
   /** Whether a sensor is on. Throws for a sensor this device does not have. */
   sensorEnabled(key: string): boolean {
-    const c = this.handle();
-    const on = this.lib.withText(key, (k) => this.lib.x.shimmer_logandstream_config_sensor_enabled(c, k));
+    const on = this.core.configSensorEnabled(this.handle(), key);
     if (on < 0) throw new RangeError(`this device has no sensor ${key}`);
     return on === 1;
   }
@@ -142,32 +125,26 @@ export class Configuration {
    * sensor turned off, the expansion power), one note each. Throws a RangeError with why for a
    * sensor this device does not have. */
   setSensorEnabled(key: string, on: boolean): string[] {
-    const { x } = this.lib;
     const c = this.handle();
-    this.check(this.lib.withText(key, (k) => x.shimmer_logandstream_config_set_sensor_enabled(c, k, on ? 1 : 0)));
+    this.check(this.core.configSetSensorEnabled(c, key, on));
     const notes: string[] = [];
-    for (let i = 0, n = x.shimmer_logandstream_config_note_count(c); i < n; i++) {
-      notes.push(this.lib.text(x.shimmer_logandstream_config_note(c, i)) ?? "");
-    }
+    for (let i = 0, n = this.core.configNoteCount(c); i < n; i++) notes.push(this.core.configNote(c, i) ?? "");
     return notes;
   }
 
   /** What the bytes as they stand break: sensors on that conflict, a sensor the board lacks, an
    * IMU slower than the sampling rate. Empty if nothing. */
   get problems(): string[] {
-    const { x } = this.lib;
     const c = this.handle();
     const problems: string[] = [];
-    for (let i = 0, n = x.shimmer_logandstream_config_problem_count(c); i < n; i++) {
-      problems.push(this.lib.text(x.shimmer_logandstream_config_problem(c, i)) ?? "");
-    }
+    for (let i = 0, n = this.core.configProblemCount(c); i < n; i++) problems.push(this.core.configProblem(c, i) ?? "");
     return problems;
   }
 
   /** Frees the core's configuration. Further calls throw; closing again does nothing. */
   close(): void {
     if (this.c) {
-      this.lib.x.shimmer_logandstream_config_free(this.c);
+      this.core.configFree(this.c);
       this.c = 0;
     }
   }
@@ -178,7 +155,7 @@ export class Configuration {
 
   // --- Internals -----------------------------------------------------------------------------
 
-  private handle(): number {
+  private handle(): Handle {
     if (!this.c) throw new Error("this Configuration is closed");
     return this.c;
   }
@@ -186,7 +163,7 @@ export class Configuration {
   /** A change's outcome: a refusal throws with the core's reason, read at once. */
   private check(code: number): void {
     if (code === ERROR_REFUSED) {
-      throw new RangeError(this.lib.text(this.lib.x.shimmer_logandstream_config_message(this.handle())) ?? "refused");
+      throw new RangeError(this.core.configMessage(this.handle()) ?? "refused");
     }
     if (code === ERROR_INTERNAL) {
       throw new Error("the shimmer-logandstream library failed internally; this Configuration can no longer be used");
