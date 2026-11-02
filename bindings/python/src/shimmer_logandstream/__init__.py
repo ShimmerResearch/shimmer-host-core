@@ -26,6 +26,10 @@ them; a file it does not read (one logged with SD sync, for one) raises ``SdData
 A device's configuration is edited with ``Configuration``, as the Java driver changes it: a
 connected device's from ``LogAndStreamProtocol.edit_configuration()``, then written with
 ``write_configuration``.
+
+A Verisense speaks its own protocol over BLE: ``VerisenseMessages`` builds its requests, joins the
+messages it sends from its notifications, and reads their payloads as named fields
+(``VerisensePayload``); ``VerisenseOperationalConfig`` edits its operational configuration.
 """
 
 from .ble import SHIMMER3_GATT, SHIMMER3R_GATT, BleLink, GattProfile
@@ -58,6 +62,14 @@ from .session import (
     Session,
     SessionError,
 )
+from .verisense import (
+    VerisenseMessages,
+    VerisenseOperationalConfig,
+    VerisensePayload,
+    VerisensePayloadKind,
+    VerisenseReceived,
+    VerisenseRequest,
+)
 
 __all__ = [
     "SHIMMER3R_GATT",
@@ -89,6 +101,12 @@ __all__ = [
     "Setting",
     "SettingOption",
     "State",
+    "VerisenseMessages",
+    "VerisenseOperationalConfig",
+    "VerisensePayload",
+    "VerisensePayloadKind",
+    "VerisenseReceived",
+    "VerisenseRequest",
     "library_version",
     "monotonic_ms",
     "wall_ms",
