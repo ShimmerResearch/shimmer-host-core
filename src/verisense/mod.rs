@@ -12,8 +12,10 @@
 //!
 //! `message` is the BLE message format and its checksum; `payloads` reads the payloads a host
 //! asks for (status, production configuration, time, pending events and the debug reads);
-//! `operational_config` is the operational configuration as named settings.
+//! `operational_config` is the operational configuration as named settings; `data_block` decodes
+//! the sensors' data blocks into samples.
 
+pub mod data_block;
 pub mod message;
 pub mod operational_config;
 pub mod payloads;
@@ -32,6 +34,15 @@ pub const VERISENSE_PULSE_PLUS: u8 = 68;
 pub struct HardwareVersion {
     pub major: u8,
     pub minor: u8,
+}
+
+impl HardwareVersion {
+    /// A second-generation board: SR61-5/6 and SR68-9/10 (shimmer_boards.c,
+    /// ShimBrd_isSecondGenDesignForHwVersion).
+    pub fn is_second_generation(&self) -> bool {
+        (self.major == VERISENSE_IMU && self.minor >= 5)
+            || (self.major == VERISENSE_PULSE_PLUS && self.minor >= 9)
+    }
 }
 
 /// The firmware version a Verisense reports in its production configuration. Ordered as the Java

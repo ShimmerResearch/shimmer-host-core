@@ -466,10 +466,10 @@ fn unwrap(
 }
 
 /// ShimmerBattStatusDetails.BATTERY_ERROR_VOLTAGE: above it, a reading is not a battery's.
-const BATTERY_ERROR_VOLTS: f64 = 4.5;
+pub(crate) const BATTERY_ERROR_VOLTS: f64 = 4.5;
 
 /// ShimmerBattStatusDetails.calculateBattPercentage: a 4th-order fit, clamped to 0..100.
-fn battery_percentage(mut volts: f64) -> f64 {
+pub(crate) fn battery_percentage(mut volts: f64) -> f64 {
     if volts > (4.167 + 0.2) {
         volts = 4.167;
     } else if volts < (3.2 - 0.2) {
@@ -625,7 +625,7 @@ impl DeviceStatus {
 
 /// The battery's ADC counts to volts: SensorADC.calibrateU12AdcValueToMillivolts with a 3.0 V
 /// reference, then the driver's divider of 1.988.
-fn battery_volts(adc: u16) -> f64 {
+pub(crate) fn battery_volts(adc: u16) -> f64 {
     let millivolts = (f64::from(adc) - 0.0) * ((3000.0 / 1.0) / 4095.0);
     (millivolts * 1.988) / 1000.0
 }

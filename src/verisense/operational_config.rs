@@ -239,8 +239,7 @@ struct Board {
 impl Board {
     /// ShimBrd_isSecondGenDesignForHwVersion: SR61-5/6 and SR68-9/10.
     fn second_generation(&self) -> bool {
-        let (id, rev) = (self.hardware.major, self.hardware.minor);
-        (id == VERISENSE_IMU && rev >= 5) || (id == VERISENSE_PULSE_PLUS && rev >= 9)
+        self.hardware.is_second_generation()
     }
 
     fn has(&self, part: Part) -> bool {
