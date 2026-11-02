@@ -81,9 +81,19 @@ public final class CaptureModel: ObservableObject {
 
     // MARK: Devices
 
-    /// Connects a device found; it gets a row of its own, and is chosen.
+    /// Connects a device found; it gets a row of its own, and is chosen. A device is connected once
+    /// (bindings/CAPTURE.md): one already connected, or connecting, is only chosen, since a second
+    /// link to it would put two protocols on one device; one whose session ended is connected again
+    /// in its row's place.
     @discardableResult
     public func connect(_ target: Target) -> DeviceSession {
+        refresh()
+        if let live = sessions.first(where: { $0.target.id == target.id && figures[$0.id]?.ended == false }) {
+            selection = live.id
+            append(LogEntry(device: target.name, level: .info, text: "already connected"))
+            return live
+        }
+        drop { $0.target.id == target.id }
         let session = DeviceSession(target: target, epoch: epoch)
         session.onLog = { [weak self] entry in Task { @MainActor in self?.append(entry) } }
         sessions.append(session)
@@ -121,7 +131,12 @@ public final class CaptureModel: ObservableObject {
 
     /// Drops the rows of devices no longer connected.
     public func removeEnded() {
-        sessions.removeAll { figures[$0.id]?.ended ?? false }
+        drop { figures[$0.id]?.ended ?? false }
+    }
+
+    /// Drops the rows `which` picks, with their figures and Reception points.
+    private func drop(where which: (DeviceSession) -> Bool) {
+        sessions.removeAll(where: which)
         let live = Set(sessions.map(\.id))
         figures = figures.filter { live.contains($0.key) }
         reception = reception.filter { live.contains($0.key) }
