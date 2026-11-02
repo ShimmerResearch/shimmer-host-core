@@ -262,6 +262,9 @@ the stop. The Shimmer3R's did not stop, 8 runs in 8 (DEV-1392): CoreBluetooth se
 SET_DATA_RATE_TEST 0 on time, the host was never more than 3 ms behind, and the CYSPP RX flow
 characteristic never changed, but the unit went on sending at about 22-30 KiB/s (macOS carries a
 third of what Windows does) for the 12 s it was listened to after the stop, until the link closed.
+Through the Python binding over bleak on the same Mac, the same, 3 runs in 3 (21.0-22.5 KiB/s, the
+unit charging), while its stream and the Shimmer3's test passed: not the Swift link, and not the
+battery.
 
 Over Bluetooth Classic (the serial port Windows makes for a paired device), with nothing changed: a
 Shimmer3R (ECG/EMG/Resp, LogAndStream v1.01.021) streamed 10 s with none missing, and ran the
