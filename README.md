@@ -48,6 +48,8 @@ is the reference: the core's tests require its results to the last bit (DEV-1134
 | `bindings/python/` | The Python binding (ctypes), Python 3.9 on, a wheel per platform; a BLE link over bleak (`BleLink`) and a synchronous host (`Session`); a bleak example, and LogAndStream Capture (BLE and Bluetooth Classic) |
 | `bindings/typescript/` | The TypeScript binding, over the core built as WebAssembly, for browsers and Node; a host over Web Bluetooth (`ShimmerSession`), and Shimmer Capture on it alone (`examples/capture/`) |
 | `bindings/android/` | The Java binding as an Android library (AAR), Android 7.0 on, with the library for each ABI; LogAndStream Capture, an example app (`capture/`) |
+| `bindings/swift/` | The Swift binding, a Swift package over the core built as an XCFramework (`build-xcframework.sh`: iOS, the iOS Simulator, macOS), iOS 13 and macOS 11 on; a BLE link over CoreBluetooth (`ShimmerLogAndStreamBLE`); Shimmer Capture for macOS and iOS (`examples/Capture`) |
+| `bindings/CAPTURE.md` | Shimmer Capture, the app every binding ships: what it does, the figures it shows and the files it writes, the same in each |
 | `tools/ble-device-test/` | The core over BLE on Windows, with the Java driver's transport (development tool) |
 | `hil/` | Hardware-in-the-loop tests: the Python binding on real Shimmer3 and Shimmer3R units over BLE and Bluetooth Classic, with a report per run (DEV-1259; see `hil/README.md`) |
 
@@ -232,8 +234,10 @@ Bindings, each replaying all 97 traces identically (87 of the protocol, 10 of SD
 | WebAssembly, in Node (`conformance/run_traces.mjs`) | Linux |
 | TypeScript, over the WebAssembly, in Node (`bindings/typescript`) | Linux |
 | Android: the Java binding in the AAR, on an emulator (`bindings/android`) | Linux (Android 14, x86_64) |
+| Swift, over the XCFramework (`bindings/swift`) | macOS |
 
-The iOS static library compiles. Locally, the AAR's protocol traces (the 28 there were before the
+The Swift binding is also compiled for iOS, and its tests for the iOS Simulator, linked against the
+core's static libraries; they have not yet run on a Simulator or a device. Locally, the AAR's protocol traces (the 28 there were before the
 battery reads) also replay identically on an Android 16 (x86_64) emulator on Windows; the SD traces
 have run there only in CI.
 
@@ -251,6 +255,20 @@ still arriving 350 ms after the stop. Run it with `cargo run --release -- <name>
 (`examples/stream_ble.py <name> 5 --rate-test`): 85.3 and 5.30 KiB/s. The Shimmer3's difference is
 the subscription: bleak takes its data characteristic's notifications, while btleplug on Windows
 takes its indications, each acknowledged before the next can be sent.
+
+Live on macOS through the Swift binding over CoreBluetooth (`hil/swift-ble`), with the HIL's
+checks: Shimmer3R-86F8 (IF820 CYSPP, MTU 515, LogAndStream v1.01.025, 51.2 Hz) and Shimmer3-3E36
+(RN4678, MTU 160, v1.01.009, 256 Hz) each passed `stream.rest`, `link.start_on_connected`,
+`stream.in_stream` and `link.reconnect_loop`, none missing but 2 Shimmer3 samples where its in-stream
+replies came (DEV-1297). The Shimmer3's data-rate test passed at 4.8-6.7 KiB/s, stopping 276 ms after
+the stop. The Shimmer3R's did not stop when it was the first thing run on a new connection, 13 runs
+in 13 (DEV-1392): CoreBluetooth sent SET_DATA_RATE_TEST 0 on time, the host was never more than 3 ms
+behind, and the CYSPP RX flow characteristic never changed, but the unit went on sending at about
+20-30 KiB/s for the 12 s it was listened to after the stop, until the link closed. Through the
+Python binding over bleak on the same Mac, the same (3 of those 13, the unit charging): not the
+Swift link, and not the battery. Run after a 10 s stream and its stop on the same connection (the
+Capture app's check), it stopped normally, 3 runs in 3, at the same 16-20 KiB/s: so not the link's
+throughput either, but something a stream's start and stop resets.
 
 Over Bluetooth Classic (the serial port Windows makes for a paired device), with nothing changed: a
 Shimmer3R (ECG/EMG/Resp, LogAndStream v1.01.021) streamed 10 s with none missing, and ran the
@@ -317,8 +335,8 @@ cd bindings/typescript && npm ci && npm test   # the TypeScript binding, against
 cd bindings/android && ./gradlew assembleRelease   # the AAR; see bindings/android/README.md
 ./gradlew connectedDebugAndroidTest                 # the traces, on an emulator or device
 
-rustup target add aarch64-apple-ios
-cargo rustc --lib --release --target aarch64-apple-ios --crate-type staticlib
+bindings/swift/build-xcframework.sh          # the core for iOS, the Simulator and macOS (Xcode)
+cd bindings/swift && swift test               # the Swift binding, against that XCFramework
 ```
 
 When the core's behaviour changes on purpose, regenerate the traces with
@@ -328,8 +346,9 @@ When the core's behaviour changes on purpose, regenerate the traces with
 
 1. Android over a real device: the AAR behind ShimmerAndroidAPI's Bluetooth transport, beside its
    ShimmerBluetooth driver, as the desktop capture example does.
-2. More bindings on the same ABI: C# (P/Invoke), Swift; and publishing the packages (the jar, the
-   wheels, the AAR, the npm package).
+2. More bindings on the same ABI: C# (P/Invoke); for Swift, the traces on an iOS Simulator and the
+   BLE link on an iPhone; and publishing the packages (the jar, the wheels, the AAR, the npm
+   package, the XCFramework).
 3. Verisense (DEV-1381): the messages and the operational configuration through the C ABI and the
    bindings; then decoding the data payloads, and the session.
 4. SD data files: a session's several files (`000`, `001`, ...), read as one.

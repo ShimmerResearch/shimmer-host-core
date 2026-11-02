@@ -44,6 +44,7 @@ against the Java driver's own output (see `tests/data/README.md`). They are rege
 | WebAssembly (Node) | `run_traces.mjs` |
 | TypeScript (over the WebAssembly, in Node) | `bindings/typescript/test/traces.test.ts` |
 | Android (the Java binding, on an emulator or device) | `bindings/android/src/androidTest/java/com/shimmerresearch/logandstream/AndroidTraceReplayTest.java`, through the Java's replay |
+| Swift (over the XCFramework) | `bindings/swift/Tests/ShimmerLogAndStreamTests/TraceReplayTests.swift` |
 
 For each `call` line: make that call, then collect what it produced in the trace's form, and
 compare it with the lines up to the next `call` line. One protocol object serves the whole trace;
