@@ -309,7 +309,7 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
             f.status = e.status
             f.statusText = e.message
             say(.info, "status: \(e.message ?? "")")
-        case .realTimeClock, .loggingResult:
+        case .realTimeClock, .loggingResult, .factoryTestResult:
             say(.info, e.message ?? "\(e.type)")
         }
     }
