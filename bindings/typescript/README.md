@@ -75,15 +75,17 @@ reads every payload the same way, as named fields (`parsePayload`: a `VerisenseP
 edits its operational configuration, on the board and firmware the production configuration gives:
 
 ```ts
-using m = lib.verisenseMessages();
+const m = lib.verisenseMessages();
 const p = m.parsePayload(VerisensePayloadKind.PRODUCTION_CONFIG, productionPayload);
 const n = (key: string) => p.fields[key] as number;
-using c = lib.verisenseOperationalConfig(operationalPayload, {
+const c = lib.verisenseOperationalConfig(operationalPayload, {
   hardwareMajor: n("hardware_major"), hardwareMinor: n("hardware_minor"),
   firmwareMajor: n("firmware_major"), firmwareMinor: n("firmware_minor"), firmwareInternal: n("firmware_internal"),
 });
 const notes = c.setSensorEnabled("accel1", true);  // what else that changed: its rate
 const write = m.writeOperationalConfig(c.bytes);   // the request, to write as one write
+c.close();
+m.close();                                         // with the link
 ```
 
 A request the firmware would refuse, a payload it never sends and a change the configuration refuses
