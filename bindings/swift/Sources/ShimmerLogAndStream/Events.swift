@@ -52,6 +52,11 @@ public enum EventType: Int32, Sendable {
     /// a start, 0 for a stop); `Event.message`: what happened. An acknowledged start does not say
     /// the device logs: its STATUS does.
     case loggingResult = 13
+    /// How `LogAndStreamProtocol.readBluetoothModuleVersion`, `toggleLed` or `updateSdLogConfig`
+    /// ended; each ends with exactly one. `Event.values`: complete (1 if the device answered, else
+    /// 0) and the command's opcode (0xA1, 0x06 or 0x9C); `Event.message`: the Bluetooth module's
+    /// version text for a version read that is complete, otherwise what happened, or why not.
+    case commandResult = 14
 }
 
 public enum Format: Int32, Sendable {
@@ -184,7 +189,7 @@ public struct Event: Equatable, Sendable {
     /// STATE_CHANGED's new state.
     public var state: State?
     /// The text of INITIALISED, ERROR, DISCARDED, LINK_LOST, DATA_RATE_RESULT,
-    /// CONFIGURATION_RESULT and LOGGING_RESULT, and BATTERY's and STATUS's summary.
+    /// CONFIGURATION_RESULT, LOGGING_RESULT and COMMAND_RESULT, and BATTERY's and STATUS's summary.
     public var message: String?
     /// A SAMPLE's values, one per channel, in the order of `LogAndStreamProtocol.channels` or
     /// `SdDataFile.channels`; the other events' values as the C ABI gives them (see `dataRate`,

@@ -270,6 +270,31 @@ public class LogAndStreamSessionTest {
 		assertEquals(Collections.emptyList(), mDevice.unanswered);
 	}
 
+	/**
+	 * The recorded Shimmer3R answering GET_BT_VERSION_STR as it did (its conformance trace
+	 * bt_version_read): the module's text in a COMMAND_RESULT, and the MAC from its configuration.
+	 */
+	@Test
+	public void theHostReadsTheBluetoothModuleVersionAndTheMacAddress() throws Exception {
+		File trace = new File(TRACE.getParentFile(), "bt_version_read.trace");
+		mDevice = new RecordedDevice(Files.readAllLines(trace.toPath(), StandardCharsets.UTF_8));
+		Recorder recorder = new Recorder();
+		mHost = new LogAndStreamSession(mDevice, recorder);
+		mDevice.host = mHost;
+		mHost.connect();
+		waitUntil(() -> !recorder.ofType(Event.Type.INITIALISED).isEmpty());
+		assertEquals("E747AA7D2F31", mHost.getMacAddress());
+
+		mHost.readBluetoothModuleVersion();
+		waitUntil(() -> recorder.ofType(Event.Type.COMMAND_RESULT).size() == 1);
+
+		Event result = recorder.ofType(Event.Type.COMMAND_RESULT).get(0);
+		assertArrayEquals(new double[] { 1, 0xA1 }, result.values, 0);
+		assertEquals("CYW20820 app=v01.04.16.16, stack=0x00000000, protocol=0x0104, hardware=0xf1", result.message);
+		assertEquals(LogAndStreamProtocol.State.READY, mHost.getState());
+		assertEquals(Collections.emptyList(), mDevice.unanswered);
+	}
+
 	@Test
 	public void aLostLinkIsDeliveredAndEndsTheSession() throws Exception {
 		Recorder recorder = new Recorder();

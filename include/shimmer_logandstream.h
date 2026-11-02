@@ -1,6 +1,6 @@
 /*
  * shimmer_logandstream.h: the C interface to shimmer-logandstream, the Shimmer LogAndStream library
- * (ABI version 8).
+ * (ABI version 9).
  *
  * The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) as an
  * I/O-free state machine, with the device model behind it: configuration, calibration and
@@ -19,6 +19,7 @@
  *   read_battery / read_status
  *   read_real_time_clock / set_real_time_clock
  *   start_logging / stop_logging
+ *   read_bluetooth_module_version / toggle_led / update_sd_log_config
  *   link_lost       if the link goes; the protocol then stays DISCONNECTED
  *
  * A configuration to write is built with a ShimmerConfiguration (see "Editing a configuration").
@@ -140,6 +141,29 @@
  * the device logs it refuses configuration, ExG and calibration writes and the data-rate test (a
  * CONFIGURATION_RESULT or DATA_RATE_RESULT that is not complete, whose text says so).
  *
+ * Commands with a result (ABI 9). Each of these ends with exactly one COMMAND_RESULT: its
+ * event_values are two doubles, complete (1 if the device answered, else 0) and the command's
+ * opcode (0xA1, 0x06 or 0x9C), and its event_text says what happened, or why not.
+ *   read_bluetooth_module_version, from READY: GET_BT_VERSION_STR (0xA1), as the Java driver's
+ *     readBtFwVersion. Complete, event_text is the Bluetooth module's own version text, as the
+ *     driver keeps it: whole (an RN4678's ends in CR LF), or empty if the firmware has none.
+ *   toggle_led, from READY or while streaming: TOGGLE_LED (0x06), as the driver's toggleLed. It
+ *     flips the firmware's red-LED override, which STATUS reports (red LED on); there is no command
+ *     to set it, so to turn it on or off, read the status and toggle if it differs. While
+ *     streaming, the ACK comes among the packets; if it does not come within 2 s, the result is not
+ *     complete and the stream carries on.
+ *   update_sd_log_config, from READY: UPD_SDLOG_CFG (0x9C). The device rewrites the configuration
+ *     file on its SD card if its configuration has changed since the file was written, it has an
+ *     SD card in and it is not docked. It refuses it (a NACK; not complete, the link kept READY)
+ *     while it logs to its SD card.
+ * From READY, a command the device does not answer within 2 s fails the protocol, as the Java
+ * driver drops the connection; if the link is lost or the protocol fails first, the result comes,
+ * not complete, before the LINK_LOST or ERROR.
+ *
+ * The MAC address (ABI 9). mac_address is the device's Bluetooth MAC from its configuration, as the
+ * Java driver gives it: 12 upper-case hex digits, e.g. "E747AA7D2F31". NULL before the handshake
+ * has read the configuration, and for a unit not provisioned (all 0xFF).
+ *
  * SD data files. A ShimmerSdDataFile reads one file a LogAndStream device logged to its SD card
  * (000, 001, ... in a session's folder), as Consensys imports it: the header configures the
  * device, then every record decodes to the same channels as a streamed packet, with the SD
@@ -183,7 +207,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_LOGANDSTREAM_ABI_VERSION 8
+#define SHIMMER_LOGANDSTREAM_ABI_VERSION 9
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -216,6 +240,7 @@ extern "C" {
 #define SHIMMER_EVENT_STATUS 11  /* event_values, event_text: the device's status (above) */
 #define SHIMMER_EVENT_REAL_TIME_CLOCK 12 /* event_values: the device's clock (ABI 7, above) */
 #define SHIMMER_EVENT_LOGGING_RESULT 13  /* event_values, event_text: how a logging call ended (ABI 8) */
+#define SHIMMER_EVENT_COMMAND_RESULT 14  /* event_values, event_text: how a command ended (ABI 9) */
 
 /* Channel formats, as returned by shimmer_logandstream_channel_format. */
 #define SHIMMER_FORMAT_CALIBRATED 0
@@ -293,6 +318,13 @@ int32_t shimmer_logandstream_start_logging(ShimmerLogAndStream *protocol, uint64
                                            uint64_t wall_ms);
 int32_t shimmer_logandstream_stop_logging(ShimmerLogAndStream *protocol, uint64_t monotonic_ms,
                                           uint64_t wall_ms);
+/* ABI 9 */
+int32_t shimmer_logandstream_read_bluetooth_module_version(ShimmerLogAndStream *protocol,
+                                                           uint64_t monotonic_ms, uint64_t wall_ms);
+int32_t shimmer_logandstream_toggle_led(ShimmerLogAndStream *protocol, uint64_t monotonic_ms,
+                                        uint64_t wall_ms);
+int32_t shimmer_logandstream_update_sd_log_config(ShimmerLogAndStream *protocol,
+                                                  uint64_t monotonic_ms, uint64_t wall_ms);
 /* reason: UTF-8, NULL-terminated, or NULL */
 int32_t shimmer_logandstream_link_lost(ShimmerLogAndStream *protocol, const char *reason,
                                        uint64_t monotonic_ms, uint64_t wall_ms);
@@ -315,6 +347,9 @@ const uint8_t *shimmer_logandstream_configuration(ShimmerLogAndStream *protocol,
 /* ABI 6. A SHIMMER_DEVICE_ item; -1 before the handshake has read the configuration, or for an
  * unknown item */
 int32_t shimmer_logandstream_device(ShimmerLogAndStream *protocol, int32_t item);
+/* ABI 9. The Bluetooth MAC address, 12 hex digits; NULL before the configuration is read or for a
+ * unit not provisioned. Valid until the next call to this function */
+const char *shimmer_logandstream_mac_address(ShimmerLogAndStream *protocol);
 
 /* Output: writes first, then events */
 /* The next write, or NULL: none */

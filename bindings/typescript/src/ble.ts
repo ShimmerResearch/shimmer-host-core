@@ -249,6 +249,13 @@ export interface LoggingResult {
   readonly message: string;
 }
 
+/** How a red LED toggle or an SD configuration file update ended. */
+export interface CommandResult {
+  /** The device acknowledged the command. */
+  readonly complete: boolean;
+  readonly message: string;
+}
+
 /** How a data-rate test ended. */
 export interface DataRateResult extends DataRate {
   readonly message: string;
@@ -376,6 +383,11 @@ export class ShimmerSession {
     return this.protocol.deviceIdentity;
   }
 
+  /** The device's Bluetooth MAC address (`LogAndStreamProtocol.macAddress`). */
+  get macAddress(): string | null {
+    return this.protocol.macAddress;
+  }
+
   /** The configuration the device holds, to edit (`LogAndStreamProtocol.editConfiguration`); write
    * its bytes with `writeConfiguration`, and close it when done. */
   editConfiguration(): Configuration | null {
@@ -411,6 +423,27 @@ export class ShimmerSession {
    * result. */
   stopLogging(): Promise<LoggingResult> {
     return this.loggingCall(() => this.protocol.stopLogging());
+  }
+
+  /** Reads the Bluetooth module's version (`LogAndStreamProtocol.readBluetoothModuleVersion`);
+   * resolves with the module's own text. */
+  readBluetoothModuleVersion(): Promise<string> {
+    return this.step(
+      () => this.waitForEvent(EventType.COMMAND_RESULT, STEP_MS, "the Bluetooth module's version", (e) => e.message),
+      () => this.protocol.readBluetoothModuleVersion(),
+    );
+  }
+
+  /** Flips the red LED (`LogAndStreamProtocol.toggleLed`), also while streaming; resolves with its
+   * result. */
+  toggleLed(): Promise<CommandResult> {
+    return this.command(() => this.protocol.toggleLed(), "the red LED toggle");
+  }
+
+  /** Has the device rewrite its SD configuration file (`LogAndStreamProtocol.updateSdLogConfig`);
+   * resolves with its result. */
+  updateSdLogConfig(): Promise<CommandResult> {
+    return this.command(() => this.protocol.updateSdLogConfig(), "the SD configuration file update");
   }
 
   /** The firmware's data-rate test for `durationMs`; resolves with its result. */
@@ -461,6 +494,17 @@ export class ShimmerSession {
         this.waitForEvent(EventType.CONFIGURATION_RESULT, STEP_MS * 2, "the configuration write", (e) => ({
           complete: e.values[0] !== 0,
           samplingRate: e.values[1]!,
+          message: e.message,
+        })),
+      call,
+    );
+  }
+
+  private command(call: () => Output, what: string): Promise<CommandResult> {
+    return this.step(
+      () =>
+        this.waitForEvent(EventType.COMMAND_RESULT, STEP_MS, what, (e) => ({
+          complete: e.values[0] !== 0,
           message: e.message,
         })),
       call,

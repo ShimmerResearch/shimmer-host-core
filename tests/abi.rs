@@ -125,6 +125,13 @@ fn drain(p: *mut ShimmerLogAndStream) -> Vec<String> {
                         text(shimmer_logandstream_event_text(p))
                     ));
                 }
+                SHIMMER_EVENT_COMMAND_RESULT => {
+                    lines.push(format!(
+                        "event\tcommandresult\t{}\t{}",
+                        bits(&values(p)),
+                        text(shimmer_logandstream_event_text(p))
+                    ));
+                }
                 kind => {
                     let name = match kind {
                         SHIMMER_EVENT_ERROR => "error",
@@ -210,6 +217,11 @@ fn make_call(p: *mut ShimmerLogAndStream, call: &[&str]) -> i32 {
             "setclock" => shimmer_logandstream_set_real_time_clock(p, mono, wall),
             "startlogging" => shimmer_logandstream_start_logging(p, mono, wall),
             "stoplogging" => shimmer_logandstream_stop_logging(p, mono, wall),
+            "readbtversion" => shimmer_logandstream_read_bluetooth_module_version(p, mono, wall),
+            "toggleled" => shimmer_logandstream_toggle_led(p, mono, wall),
+            "updatesdlogconfig" => shimmer_logandstream_update_sd_log_config(p, mono, wall),
+            // A query: its answer is the line `replay` reads first.
+            "macaddress" => SHIMMER_OK,
             "readbattery" => shimmer_logandstream_read_battery(p, mono, wall),
             "readstatus" => shimmer_logandstream_read_status(p, mono, wall),
             "linklost" => {
@@ -236,7 +248,17 @@ fn replay(name: &str, trace: &str) {
         let end = (i + 1..lines.len())
             .find(|&j| lines[j].starts_with("call\t"))
             .unwrap_or(lines.len());
-        let got = drain(p);
+        let mut got = Vec::new();
+        if call[1] == "macaddress" {
+            let mac = shimmer_logandstream_mac_address(p);
+            let mac = if mac.is_null() {
+                "none".into()
+            } else {
+                text(mac)
+            };
+            got.push(format!("macaddress\t{}", mac));
+        }
+        got.extend(drain(p));
         let expected: Vec<String> = lines[i + 1..end].iter().map(|l| l.to_string()).collect();
         assert_eq!(
             got,
@@ -362,7 +384,7 @@ fn every_trace_replays_identically_through_the_c_abi() {
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_logandstream_abi_version(), 8);
+    assert_eq!(shimmer_logandstream_abi_version(), 9);
     assert_eq!(
         text(shimmer_logandstream_version()),
         env!("CARGO_PKG_VERSION")
@@ -435,6 +457,19 @@ fn null_pointers_are_refused_not_dereferenced() {
             shimmer_logandstream_stop_logging(null, 0, 0),
             SHIMMER_ERROR_ARGUMENT
         );
+        assert_eq!(
+            shimmer_logandstream_read_bluetooth_module_version(null, 0, 0),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_logandstream_toggle_led(null, 0, 0),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_logandstream_update_sd_log_config(null, 0, 0),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert!(shimmer_logandstream_mac_address(null).is_null());
         assert_eq!(
             shimmer_logandstream_receive(null, std::ptr::null(), 0, 0, 0),
             SHIMMER_ERROR_ARGUMENT

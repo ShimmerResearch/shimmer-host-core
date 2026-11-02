@@ -103,6 +103,16 @@ interface NativeLibrary extends Library {
 
 	int shimmer_logandstream_stop_logging(Pointer protocol, long monotonicMs, long wallMs);
 
+	// The Bluetooth module's version, the red LED, the SD configuration file and the MAC (ABI 9)
+
+	int shimmer_logandstream_read_bluetooth_module_version(Pointer protocol, long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_toggle_led(Pointer protocol, long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_update_sd_log_config(Pointer protocol, long monotonicMs, long wallMs);
+
+	Pointer shimmer_logandstream_mac_address(Pointer protocol);
+
 	// Editing a configuration (ABI 7)
 
 	Pointer shimmer_logandstream_config_new_from_device(Pointer protocol);
@@ -192,7 +202,7 @@ interface NativeLibrary extends Library {
 
 	Pointer shimmer_logandstream_sd_data_file_event_packet(Pointer file, IntByReference len);
 
-	int ABI_VERSION = 8;
+	int ABI_VERSION = 9;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;
@@ -214,6 +224,7 @@ interface NativeLibrary extends Library {
 	int EVENT_STATUS = 11;
 	int EVENT_REAL_TIME_CLOCK = 12;
 	int EVENT_LOGGING_RESULT = 13;
+	int EVENT_COMMAND_RESULT = 14;
 
 	int DEVICE_HARDWARE_VERSION = 1;
 	int DEVICE_FIRMWARE_IDENTIFIER = 2;

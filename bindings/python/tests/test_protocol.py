@@ -108,6 +108,18 @@ def test_a_logging_start_ends_with_one_result_saying_what_happened() -> None:
         assert p.state is State.READY
 
 
+def test_no_mac_address_before_the_handshake_and_the_version_is_read_from_ready_only() -> None:
+    """The MAC comes from the configuration the handshake reads; the Bluetooth module's version is
+    read from READY only, and asked for before, it fails the protocol."""
+    with LogAndStreamProtocol() as p:
+        assert p.mac_address is None
+        p.connect(MONO, WALL)
+        out = p.read_bluetooth_module_version(MONO + 10, WALL + 10)
+        assert not out.writes
+        assert out.events[0].message == "read_bluetooth_module_version() called in state Connecting"
+        assert p.state is State.FAILED
+
+
 def test_receive_takes_any_bytes_like_object() -> None:
     with LogAndStreamProtocol() as p:
         p.connect(MONO, WALL)

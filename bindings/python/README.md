@@ -40,7 +40,11 @@ chips' registers (`write_exg_registers`) and one sensor's calibration at one ran
 (`read_real_time_clock`: a REAL_TIME_CLOCK event, `real_time_clock_ms`) or sets it to the wall
 clock (`set_real_time_clock`). It starts and stops logging to the device's SD card (`start_logging`,
 `stop_logging`), each ending with one LOGGING_RESULT; the device logs on its own, the state stays
-READY, and its STATUS says whether it logs.
+READY, and its STATUS says whether it logs. It reads the Bluetooth module's version
+(`read_bluetooth_module_version`), flips the red LED (`toggle_led`, also while streaming; the STATUS
+says whether it is on) and has the device rewrite the configuration file on its SD card
+(`update_sd_log_config`), each ending with one COMMAND_RESULT; and `mac_address` is the device's
+Bluetooth MAC, from its configuration.
 
 The files the same firmware logs to its SD card are read by `SdDataFile`, as Consensys imports them,
 in chunks so that a long file need not be held in memory:
@@ -75,8 +79,9 @@ with Session.ble("E8:CB:ED:5A:2F:31") as s:   # the address (macOS: a CoreBlueto
     s.start_logging()                         # then s.read_status().sd_logging says whether it logs
 ```
 
-Each step returns once done (a `ConfigurationResult`, `LoggingResult`, `DataRateResult`, `Battery`,
-`DeviceStatus`, or the device's clock), or raises `SessionError`: the link dropped, the protocol
+Each step returns once done (a `ConfigurationResult`, `LoggingResult`, `CommandResult`,
+`DataRateResult`, `Battery`, `DeviceStatus`, the device's clock, or the Bluetooth module's version),
+or raises `SessionError`: the link dropped, the protocol
 failed, or the step took too long. `on_sample` and `on_event` hear every sample and event as it
 comes, on the session's own thread. A `Session` runs any link with `BleLink`'s coroutines (`open`,
 `write`, `close`), so a Bluetooth Classic serial port serves too (see `examples/capture/links.py`).

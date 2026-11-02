@@ -12,7 +12,8 @@ line exactly. The traces are the specification of the interface's behaviour; the
 The traces in `traces/` are written by the core's Rust tests (`tests/protocol.rs`,
 `tests/replay.rs`, `tests/data_rate.rs`, `tests/battery.rs`, `tests/status.rs`,
 `tests/config_write.rs`, `tests/config_write_exg.rs`, `tests/session_calibration_writes.rs`,
-`tests/sd_logging.rs`, `tests/sd_data_file.rs`), which also check the core
+`tests/sd_logging.rs`, `tests/command_results.rs`, `tests/mac_address.rs`, `tests/sd_data_file.rs`),
+which also check the core
 against the Java driver's own output (see `tests/data/README.md`). They are regenerated, when the core's behaviour changes on purpose, with
 `SHIMMER_UPDATE_TRACES=1 cargo test`; otherwise those tests fail if a trace differs.
 
@@ -28,6 +29,7 @@ against the Java driver's own output (see `tests/data/README.md`). They are rege
 | `exg_registers_written` | Both ExG chips' registers written (SET_EXG_REGS) and the configuration read back (`tests/config_write_exg.rs`) |
 | `calibration_written`, `calibration_not_a_number`, `clock_read_and_set` | One sensor's calibration written as the device's whole calibration dump with it set, and one refused at once as not a number; the device's clock read (a REAL_TIME_CLOCK event) and set (`tests/session_calibration_writes.rs`) |
 | `logging_started`, `logging_stopped`, `logging_start_unanswered`, `config_refused_while_logging`, `connected_while_logging`, `connected_status_unanswered` | SD logging (`tests/sd_logging.rs`): started (the clock set, then the start, a LOGGING_RESULT, and the status read showing it), stopped on a device its status shows logging, a start left unanswered (the result not complete, the link kept READY), a configuration write the logging device refuses, then takes once logging stops; and the handshake with a device already logging (its clock not set) and with its status read unanswered (the clock left, the handshake carried on) |
+| `bt_version_read*`, `red_led_*`, `sd_log_config_*`, `mac_address_*` | The commands with a COMMAND_RESULT and the MAC address (`tests/command_results.rs`, `tests/mac_address.rs`): the Bluetooth module's version as the recorded Shimmer3R sent it, in two notifications, and cut into pieces, and unanswered; the red LED toggled between two status reads, while streaming (its ACK among the packets), then a stop (the two ACKs in turn), unanswered from READY and while streaming; the SD configuration file update acknowledged, refused while logging, and unanswered; the MAC before and after the recorded handshake, and of a unit not provisioned |
 | `status_pushed_ahead_of_the_hardware_version`, `replies_and_pushes_in_one_read`, `status_answer_short_of_a_byte`, `shimmer3_status_read_while_streaming`, `reads_asked_while_stopping`, `stop_unacknowledged`, `inquiry_reply_cut_short`, `packets_before_the_start_ack`, `checksums_kept_across_a_stop`, `checksums_off_unanswered`, `status_push_on_v1_00_049`, `data_rate_test_status_lookalike_after_the_stop`; `sd_tcxo_real_time`, `sd_a_record_reordered_after_a_wrap`, `sd_shimmer3r_high_g_accel` | The firmware's edge cases in framing, sequencing, status and the data-rate test (`tests/framing.rs`, `tests/sequencing.rs`, `tests/status_battery.rs`, `tests/data_rate_links.rs`), and in SD data files (`tests/sd_data_file_cases.rs`): status pushes and replies in one read, a status answer a byte short, a Shimmer3's status read while streaming, reads asked while stopping, a stop never ACKed, an inquiry reply cut short, packets before the start ACK, checksums kept across a stop, an unanswered SET_CRC off, a status push on v1.00.049, test bytes after a data-rate stop that look like a status push; SD: a TCXO's real time, a record reordered after a wrap, a Shimmer3R's high-g accel at its default calibration |
 | the others | One each per protocol test: settling, a device left streaming, timeouts, the first command sent again, with a late reply to it or a late ACK before it, unsupported hardware and firmware, the BMP581 rule, a lost link, misuse |
 | `sd_shimmer3r_imu_gsr_bmp390`, `sd_shimmer3_imu_gsr_bmp280`, `sd_shimmer3r_exg_24bit` | SD data files: the header and first 200 records of three recordings, 4 KiB at a time; every sample's values (up to 42) |
@@ -76,6 +78,10 @@ digits each, no separators. Times are decimal milliseconds.
 | `readstatus` | `shimmer_logandstream_read_status` | |
 | `startlogging` | `shimmer_logandstream_start_logging` | |
 | `stoplogging` | `shimmer_logandstream_stop_logging` | |
+| `readbtversion` | `shimmer_logandstream_read_bluetooth_module_version` | |
+| `toggleled` | `shimmer_logandstream_toggle_led` | |
+| `updatesdlogconfig` | `shimmer_logandstream_update_sd_log_config` | |
+| `macaddress` | `shimmer_logandstream_mac_address`, a query: what it produced is its answer, then the deadline | |
 | `linklost` | `shimmer_logandstream_link_lost` | the reason, text (possibly empty) |
 
 The two clocks have different origins (monotonic time starts at 1000), so a binding that swapped
@@ -104,7 +110,13 @@ them fails.
      sample's values are written.
    - `event  loggingresult  <values>  <text>`: a logging start's or stop's two values (complete,
      and 1 for a start or 0 for a stop), as a sample's are written, then the text.
-3. The next deadline afterwards: `deadline  <monotonic_ms>`, or `deadline  none`.
+   - `event  commandresult  <values>  <text>`: a command result's two values (complete, and the
+     command's opcode), as a sample's are written, then the text: the Bluetooth module's version
+     for a version read that is complete. A module's text can hold a line break (an RN4678's ends
+     in CR LF); the traces use replies without one.
+3. For a `macaddress` call, its answer, before the deadline: `macaddress  <12 hex digits>`, or
+   `macaddress  none`.
+4. The next deadline afterwards: `deadline  <monotonic_ms>`, or `deadline  none`.
 
 Event texts are the core's, in English, and are compared exactly.
 

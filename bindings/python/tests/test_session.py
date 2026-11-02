@@ -12,6 +12,7 @@ from trace_link import START_STREAMING, STOP_STREAMING, TraceLink
 
 from shimmer_logandstream import (
     Battery,
+    CommandResult,
     ConfigurationResult,
     DeviceStatus,
     EventType,
@@ -84,6 +85,33 @@ def test_logging_started_returns_its_result() -> None:
         status = s.read_status()
         assert isinstance(status, DeviceStatus)
         assert status.sd_logging and not status.docked
+
+
+def test_the_bluetooth_module_version_and_the_mac_address_are_the_devices() -> None:
+    with Session(TraceLink("bt_version_read", pace=FAST)) as s:
+        assert s.mac_address == "E747AA7D2F31"
+        version = s.read_bluetooth_module_version()
+        assert version == "CYW20820 app=v01.04.16.16, stack=0x00000000, protocol=0x0104, hardware=0xf1"
+        assert s.state is State.READY
+
+
+def test_the_red_led_is_toggled_and_the_status_says_it_is_on() -> None:
+    with Session(TraceLink("red_led_toggled", pace=FAST)) as s:
+        assert not s.read_status().red_led_on
+        result = s.toggle_led()
+        assert result == CommandResult(
+            True, "red LED toggle: acknowledged; the device's status says whether it is on"
+        )
+        assert s.read_status().red_led_on
+
+
+def test_the_sd_configuration_file_update_refused_while_logging_says_so() -> None:
+    with Session(TraceLink("sd_log_config_refused_while_logging", pace=FAST)) as s:
+        assert s.start_logging().complete
+        result = s.update_sd_log_config()
+        assert not result.complete
+        assert result.message.startswith("SD configuration file update: refused (NACK)")
+        assert s.state is State.READY
 
 
 def test_the_battery_and_the_clock_are_read_and_the_clock_set() -> None:

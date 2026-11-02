@@ -126,6 +126,19 @@ public class TraceReplayTest {
 				case "stoplogging":
 					out = p.stopLogging(mono, wall);
 					break;
+				case "readbtversion":
+					out = p.readBluetoothModuleVersion(mono, wall);
+					break;
+				case "toggleled":
+					out = p.toggleLed(mono, wall);
+					break;
+				case "updatesdlogconfig":
+					out = p.updateSdLogConfig(mono, wall);
+					break;
+				case "macaddress":
+					// A query: its answer comes first, then the deadline.
+					out = new Output(new ArrayList<byte[]>(), new ArrayList<Event>());
+					break;
 				case "readbattery":
 					out = p.readBattery(mono, wall);
 					break;
@@ -142,7 +155,13 @@ public class TraceReplayTest {
 				while (end < lines.size() && !lines.get(end).startsWith("call\t")) {
 					end++;
 				}
-				assertEquals(name + ": the output of the call on line " + (i + 1), lines.subList(i + 1, end), traceLines(out, p));
+				List<String> got = new ArrayList<String>();
+				if (call[1].equals("macaddress")) {
+					String mac = p.getMacAddress();
+					got.add("macaddress\t" + (mac == null ? "none" : mac));
+				}
+				got.addAll(traceLines(out, p));
+				assertEquals(name + ": the output of the call on line " + (i + 1), lines.subList(i + 1, end), got);
 				i = end;
 			}
 		}
@@ -240,6 +259,9 @@ public class TraceReplayTest {
 				break;
 			case LOGGING_RESULT:
 				lines.add("event\tloggingresult\t" + bits(e.values) + "\t" + e.message);
+				break;
+			case COMMAND_RESULT:
+				lines.add("event\tcommandresult\t" + bits(e.values) + "\t" + e.message);
 				break;
 			case ERROR:
 				lines.add("event\terror\t" + e.message);

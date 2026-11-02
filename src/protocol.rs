@@ -25,6 +25,10 @@
 //!
 //! A READY device can also be told to start or stop logging to its SD card (`start_logging`,
 //! `stop_logging`); it then logs on its own, and the link stays READY.
+//!
+//! The host can read the Bluetooth module's version, flip the red LED and have the device rewrite
+//! its SD configuration file (`read_bluetooth_module_version`, `toggle_led`,
+//! `update_sd_log_config`); each ends with one `Event::CommandResult`.
 
 use std::collections::VecDeque;
 use std::ops::Range;
@@ -40,6 +44,9 @@ pub const ACK: u8 = 0xFF;
 pub const NACK_COMMAND_PROCESSED: u8 = 0xFE;
 pub const INQUIRY_COMMAND: u8 = 0x01;
 pub const INQUIRY_RESPONSE: u8 = 0x02;
+/// Flips the firmware's red-LED override (shimmerStatus.toggleLedRedCmd), which the status carries
+/// as bit 7: answered by an ACK alone.
+pub const TOGGLE_LED_COMMAND: u8 = 0x06;
 pub const START_STREAMING_COMMAND: u8 = 0x07;
 pub const STOP_STREAMING_COMMAND: u8 = 0x20;
 pub const GET_SHIMMER_VERSION_RESPONSE: u8 = 0x25;
@@ -76,6 +83,12 @@ pub const GET_VBATT_COMMAND: u8 = 0x95;
 pub const SET_CALIB_DUMP_COMMAND: u8 = 0x98;
 pub const RSP_CALIB_DUMP_COMMAND: u8 = 0x99;
 pub const GET_CALIB_DUMP_COMMAND: u8 = 0x9A;
+/// Has the firmware rewrite the configuration file on its SD card (sdlog.cfg) from its
+/// configuration: answered by an ACK alone, or refused (NACK) while it is sensing.
+pub const UPD_SDLOG_CFG_COMMAND: u8 = 0x9C;
+/// `[0xA2][length][text]`: the Bluetooth module's version, as the firmware read it from the module.
+pub const GET_BT_VERSION_STR_COMMAND: u8 = 0xA1;
+pub const BT_VERSION_STR_RESPONSE: u8 = 0xA2;
 pub const SET_DATA_RATE_TEST: u8 = 0xA4;
 pub const DATA_RATE_TEST_RESPONSE: u8 = 0xA5;
 pub const PRESSURE_CALIBRATION_COEFFICIENTS_RESPONSE: u8 = 0xA6;
@@ -119,6 +132,8 @@ pub const STATUS_READ_PERIOD_MS: u64 = 5000;
 /// and SD configuration file from the new bytes.
 pub const CONFIG_CHUNK_PAUSE_MS: u64 = 500;
 pub const CONFIG_LAST_CHUNK_PAUSE_MS: u64 = 100;
+/// How an acknowledged TOGGLE_LED ends, from READY or while streaming.
+const LED_TOGGLE_ACKNOWLEDGED: &str = "acknowledged; the device's status says whether it is on";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum State {
@@ -185,6 +200,16 @@ pub enum Event {
         start: bool,
         complete: bool,
         message: String,
+    },
+    /// How one of the commands a host sends on its own ended (`read_bluetooth_module_version`,
+    /// `toggle_led`, `update_sd_log_config`); each ends with exactly one. `command` is its opcode
+    /// (GET_BT_VERSION_STR_COMMAND, TOGGLE_LED_COMMAND or UPD_SDLOG_CFG_COMMAND), and `complete`
+    /// says whether the device answered it. The text is the module's version for a version read
+    /// that is complete, and otherwise says what happened, or why not.
+    CommandResult {
+        command: u8,
+        complete: bool,
+        text: String,
     },
 }
 
@@ -272,6 +297,8 @@ enum Reply {
     Status,
     /// GET_RWC's: `[0x90][8 bytes of ticks]`.
     RealTimeClock,
+    /// GET_BT_VERSION_STR's: `[0xA2][length][text]`.
+    BluetoothModuleVersion,
 }
 
 #[derive(Debug, Clone)]
@@ -491,6 +518,40 @@ fn logging_start(opcode: u8) -> Option<bool> {
     }
 }
 
+/// For a command that ends with an `Event::CommandResult`, what its text calls it; None for another.
+fn command_result_name(opcode: u8) -> Option<&'static str> {
+    match opcode {
+        GET_BT_VERSION_STR_COMMAND => Some("Bluetooth module version"),
+        TOGGLE_LED_COMMAND => Some("red LED toggle"),
+        UPD_SDLOG_CFG_COMMAND => Some("SD configuration file update"),
+        _ => None,
+    }
+}
+
+/// Text as the Java driver's `new String(bytes, UTF_8)` makes it: what is not UTF-8 becomes
+/// U+FFFD, one for each malformed sequence as the JDK cuts them. Those are the maximal subparts
+/// `from_utf8_lossy` replaces, except an encoded surrogate, ED A0-BF and a continuation byte if one
+/// follows, which the JDK takes as one sequence where UTF-8's rule ends it at ED.
+fn java_utf8(bytes: &[u8]) -> String {
+    let surrogate = |b: &[u8]| b.len() >= 2 && b[0] == 0xED && (0xA0..=0xBF).contains(&b[1]);
+    let mut text = String::new();
+    let mut rest = bytes;
+    while !rest.is_empty() {
+        if surrogate(rest) {
+            text.push(char::REPLACEMENT_CHARACTER);
+            let continued = rest.get(2).is_some_and(|b| b & 0xC0 == 0x80);
+            rest = &rest[if continued { 3 } else { 2 }..];
+        } else {
+            let end = (1..rest.len())
+                .find(|&i| surrogate(&rest[i..]))
+                .unwrap_or(rest.len());
+            text.push_str(&String::from_utf8_lossy(&rest[..end]));
+            rest = &rest[end..];
+        }
+    }
+    text
+}
+
 pub struct LogAndStreamProtocol {
     model: DeviceModel,
     queue: VecDeque<Command>,
@@ -541,6 +602,9 @@ pub struct LogAndStreamProtocol {
     /// Whether the device is logging to its SD card, as the Java driver's isSDLogging follows it:
     /// from every status, and from each logging start and stop once answered or given up.
     sd_logging: bool,
+    /// When each TOGGLE_LED sent while streaming was sent, oldest first, until its ACK arrives
+    /// among the packets.
+    led_toggles_asked_at: Vec<u64>,
 }
 
 /// A configuration write in progress.
@@ -598,6 +662,7 @@ impl LogAndStreamProtocol {
             held_until: None,
             real_time_clock: None,
             sd_logging: false,
+            led_toggles_asked_at: Vec::new(),
         }
     }
 
@@ -653,6 +718,10 @@ impl LogAndStreamProtocol {
         };
         let battery_reply = self.battery_asked_at.map(|t| t + DEFAULT_TIMEOUT_MS);
         let status_reply = self.status_asked_at.map(|t| t + DEFAULT_TIMEOUT_MS);
+        let led_toggle_ack = self
+            .led_toggles_asked_at
+            .first()
+            .map(|t| t + DEFAULT_TIMEOUT_MS);
         let link_free =
             self.in_flight.is_none() && self.queue.is_empty() && self.held_until.is_none();
         let status = match self.state {
@@ -670,6 +739,7 @@ impl LogAndStreamProtocol {
             battery_reply,
             status,
             status_reply,
+            led_toggle_ack,
             self.held_until,
         ]
         .into_iter()
@@ -712,6 +782,7 @@ impl LogAndStreamProtocol {
         }
         self.end_config_write_unfinished("the link was lost", &mut out);
         self.end_logging_unfinished("the link was lost", &mut out);
+        self.end_commands_unfinished("the link was lost", &mut out);
         self.link_lost = true;
         self.settling = false;
         self.held_until = None;
@@ -1146,6 +1217,130 @@ impl LogAndStreamProtocol {
         }
     }
 
+    /// Reads the Bluetooth module's version, from READY, as the Java driver's readBtFwVersion:
+    /// GET_BT_VERSION_STR, answered `[0xA2][length][text]` with the banner the firmware read from
+    /// its module at start-up, an RN4678's or RN42's on a Shimmer3 and the IF820's on a Shimmer3R
+    /// (shimmer_bt_uart.c, ShimBt_sendRsp), which every supported firmware answers. It ends with a
+    /// `CommandResult` whose text is the module's, as the driver keeps it
+    /// (BluetoothModuleVersionDetails.parseBtModuleVerBytes): whole, line breaks and all, and
+    /// empty if the firmware has none. The firmware answers it while streaming too, but outside an
+    /// in-stream reply, which the driver does not take from among the packets, so it is sent only
+    /// from READY. Unanswered, the protocol fails, as the driver drops the connection.
+    pub fn read_bluetooth_module_version(&mut self, now: Time) -> Output {
+        let out = Output::default();
+        if self.link_lost {
+            return out;
+        }
+        if self.state != State::Ready {
+            let why = format!(
+                "read_bluetooth_module_version() called in state {:?}",
+                self.state
+            );
+            return self.failed(out, why);
+        }
+        let mut out = out;
+        self.queue.push_back(Command::reply(
+            "GET_BT_VERSION_STR",
+            vec![GET_BT_VERSION_STR_COMMAND],
+            BT_VERSION_STR_RESPONSE,
+            Reply::BluetoothModuleVersion,
+        ));
+        self.send_next(now, &mut out);
+        out
+    }
+
+    /// Flips the red LED, as the Java driver's toggleLed: TOGGLE_LED, which flips the firmware's
+    /// red-LED override (shimmer_bt_uart.c, ShimBt_processCmd). There is no command to set it on or
+    /// off, but the status carries it (`DeviceStatus::red_led_on`, bit 7), so a host sets it by
+    /// reading the status and toggling if it differs. It ends with a `CommandResult`.
+    ///
+    /// From READY it goes as a command; unanswered, the protocol fails, as the driver drops the
+    /// connection. The firmware takes it while streaming too (it is not among
+    /// ShimBt_isCmdBlockedWhileSensing's), and its bare ACK comes between the packets: so then it is
+    /// sent at once and its ACK taken from among them, as the driver's processPacket takes it, and
+    /// if that does not come within 2 s the stream carries on, as the driver's ACK timer does while
+    /// streaming. The driver also reads GET_BLINK_LED after it, the charge-status LED, which says
+    /// nothing of this one; that is left out.
+    pub fn toggle_led(&mut self, now: Time) -> Output {
+        let mut out = Output::default();
+        if self.link_lost {
+            return out;
+        }
+        match self.state {
+            State::Ready => {
+                self.queue
+                    .push_back(Command::ack("TOGGLE_LED", vec![TOGGLE_LED_COMMAND]));
+                self.send_next(now, &mut out);
+            }
+            State::Streaming => {
+                if let Some(framer) = self.framer.as_mut() {
+                    framer.expect_ack();
+                }
+                self.led_toggles_asked_at.push(now.monotonic_ms);
+                self.last_traffic_at = now.monotonic_ms;
+                out.writes.push(vec![TOGGLE_LED_COMMAND]);
+            }
+            state => return self.failed(out, format!("toggle_led() called in state {:?}", state)),
+        }
+        out
+    }
+
+    /// Has the device rewrite the configuration file on its SD card (sdlog.cfg) from its
+    /// configuration, from READY: UPD_SDLOG_CFG, acknowledged. The firmware only queues the
+    /// rewrite, which it carries out if its configuration has changed since the file was written
+    /// (as a configuration write marks it), it has an SD card in and it is not docked
+    /// (shimmer_taskList.c, TASK_SDLOG_CFG_UPDATE), and says nothing more. It refuses the command
+    /// while it is sensing (ShimBt_isCmdBlockedWhileSensing), which from READY means logging to its
+    /// SD card: a `CommandResult` that is not complete, and the link stays READY. Unanswered, the
+    /// protocol fails, as the Java driver's ACK timer drops the connection for any command; the
+    /// driver itself never sends this one.
+    pub fn update_sd_log_config(&mut self, now: Time) -> Output {
+        let out = Output::default();
+        if self.link_lost {
+            return out;
+        }
+        if self.state != State::Ready {
+            let why = format!("update_sd_log_config() called in state {:?}", self.state);
+            return self.failed(out, why);
+        }
+        let mut out = out;
+        self.queue
+            .push_back(Command::ack("UPD_SDLOG_CFG", vec![UPD_SDLOG_CFG_COMMAND]));
+        self.send_next(now, &mut out);
+        out
+    }
+
+    /// A command's `CommandResult`, its text "<what>: <how>" (a version read's text, once complete,
+    /// is the module's own instead).
+    fn command_result(command: u8, complete: bool, how: &str, out: &mut Output) {
+        let what = command_result_name(command).unwrap_or("command");
+        out.events.push(Event::CommandResult {
+            command,
+            complete,
+            text: format!("{}: {}", what, how),
+        });
+    }
+
+    /// Commands with a `CommandResult` that cannot finish (the link lost, the protocol failed),
+    /// toggles sent while streaming first: their results, in the order they were asked for.
+    fn end_commands_unfinished(&mut self, why: &str, out: &mut Output) {
+        let commands: Vec<u8> = self
+            .led_toggles_asked_at
+            .drain(..)
+            .map(|_| TOGGLE_LED_COMMAND)
+            .chain(
+                self.in_flight
+                    .iter()
+                    .chain(&self.queue)
+                    .map(|c| c.data[0])
+                    .filter(|&c| command_result_name(c).is_some()),
+            )
+            .collect();
+        for command in commands {
+            Self::command_result(command, false, &format!("not finished; {}", why), out);
+        }
+    }
+
     /// Reads the battery now, as the Java driver's readBattery: GET_VBATT as a command while READY,
     /// or, while streaming, sent at once and its reply taken from among the packets. The reply
     /// comes as an `Event::Battery`. Otherwise it is read once the device is READY or streaming
@@ -1432,6 +1627,12 @@ impl LogAndStreamProtocol {
                 "acknowledged"
             };
             Self::logging_result(start, true, how, out);
+        } else if done.data[0] == TOGGLE_LED_COMMAND {
+            Self::command_result(done.data[0], true, LED_TOGGLE_ACKNOWLEDGED, out);
+        } else if done.data[0] == UPD_SDLOG_CFG_COMMAND {
+            let how = "acknowledged; the device rewrites the file if its configuration has \
+                       changed since it was written, it has an SD card in and it is not docked";
+            Self::command_result(done.data[0], true, how, out);
         }
         if done.pause_after_ms > 0 {
             self.held_until = Some(now.monotonic_ms + done.pause_after_ms);
@@ -1578,6 +1779,23 @@ impl LogAndStreamProtocol {
         true
     }
 
+    /// The device refused UPD_SDLOG_CFG (NACK), as it does while it is sensing: from READY, logging
+    /// to its SD card. Its result says so, and the link stays READY.
+    fn sd_log_config_refused(&mut self, now: Time, out: &mut Output) -> bool {
+        if self.rx.len() < 1 + self.crc_bytes {
+            return false;
+        }
+        self.rx.drain(..1 + self.crc_bytes);
+        self.report_dropped(out);
+        self.in_flight = None;
+        self.deadline = None;
+        let how = "refused (NACK); the device does not rewrite the file while it is logging to \
+                   its SD card";
+        Self::command_result(UPD_SDLOG_CFG_COMMAND, false, how, out);
+        self.send_next(now, out);
+        true
+    }
+
     /// The configuration has been read back and taken in: READY again, the channels as they are
     /// now, and the result.
     fn finish_config_write(&mut self, out: &mut Output) {
@@ -1663,6 +1881,7 @@ impl LogAndStreamProtocol {
             Reply::Battery => Some(4),
             Reply::Status => Some(1 + self.model.status_byte_count()),
             Reply::RealTimeClock => Some(8),
+            Reply::BluetoothModuleVersion => length_prefixed(1),
             Reply::Inquiry => {
                 let settings = self.model.inquiry_settings_length();
                 if self.rx.len() < start + settings {
@@ -1679,15 +1898,16 @@ impl LogAndStreamProtocol {
             return self.receive_unasked(out);
         };
         if !self.ack_seen {
-            // Only the data-rate test's start and a configuration, calibration dump or ExG register
-            // write are expected to be refused (while the device logs to its SD card), so only
-            // there is 0xFE a NACK rather than a stray byte.
+            // Only the data-rate test's start, a configuration, calibration dump or ExG register
+            // write and UPD_SDLOG_CFG are expected to be refused (while the device logs to its SD
+            // card), so only there is 0xFE a NACK rather than a stray byte.
             let refusable = matches!(
                 cmd.data[0],
                 SET_DATA_RATE_TEST
                     | SET_INFOMEM_COMMAND
                     | SET_CALIB_DUMP_COMMAND
                     | SET_EXG_REGS_COMMAND
+                    | UPD_SDLOG_CFG_COMMAND
             );
             let Some(ack) = self
                 .rx
@@ -1701,10 +1921,10 @@ impl LogAndStreamProtocol {
             self.dropped += ack;
             self.rx.drain(..ack);
             if self.rx[0] == NACK_COMMAND_PROCESSED {
-                return if cmd.data[0] != SET_DATA_RATE_TEST {
-                    self.config_write_refused(now, out)
-                } else {
-                    self.data_rate_test_refused(now, out)
+                return match cmd.data[0] {
+                    SET_DATA_RATE_TEST => self.data_rate_test_refused(now, out),
+                    UPD_SDLOG_CFG_COMMAND => self.sd_log_config_refused(now, out),
+                    _ => self.config_write_refused(now, out),
                 };
             }
             if self.rx.get(1) == Some(&INSTREAM_CMD_RESPONSE) {
@@ -1935,6 +2155,19 @@ impl LogAndStreamProtocol {
                 ))),
                 // A reply asked for, a late one, or a status pushed unasked.
                 Frame::InStream { opcode, payload } => self.in_stream_reply(opcode, &payload, out),
+                Frame::Ack if !self.led_toggles_asked_at.is_empty() => {
+                    // TOGGLE_LED's, sent before any STOP_STREAMING awaiting its own. The framer
+                    // stops at an ACK: what it holds after it is still stream, framed next.
+                    self.led_toggles_asked_at.remove(0);
+                    Self::command_result(TOGGLE_LED_COMMAND, true, LED_TOGGLE_ACKNOWLEDGED, out);
+                    if let Some(framer) = self.framer.as_mut() {
+                        if !self.led_toggles_asked_at.is_empty() || self.state == State::Stopping {
+                            framer.expect_ack();
+                        }
+                        self.rx = framer.take_buffered();
+                    }
+                    return true;
+                }
                 Frame::Ack => {
                     // STOP_STREAMING's: complete it, which hands the bytes after it back to rx.
                     self.complete(now, out);
@@ -2141,6 +2374,11 @@ impl LogAndStreamProtocol {
                 self.real_time_clock = Some(ms);
                 out.events.push(Event::RealTimeClock(ms));
             }
+            Reply::BluetoothModuleVersion => out.events.push(Event::CommandResult {
+                command: GET_BT_VERSION_STR_COMMAND,
+                complete: true,
+                text: java_utf8(&payload[1..]),
+            }),
         }
     }
 
@@ -2235,6 +2473,24 @@ impl LogAndStreamProtocol {
                     name, DEFAULT_TIMEOUT_MS
                 )));
             }
+        }
+        if self
+            .led_toggles_asked_at
+            .first()
+            .is_some_and(|t| now.monotonic_ms >= t + DEFAULT_TIMEOUT_MS)
+        {
+            self.led_toggles_asked_at.remove(0);
+            given_up = true;
+            if let Some(framer) = self.framer.as_mut() {
+                if self.led_toggles_asked_at.is_empty() && self.state != State::Stopping {
+                    framer.stop_expecting_ack();
+                }
+            }
+            let how = format!(
+                "no ACK to TOGGLE_LED within {} ms while streaming; carrying on",
+                DEFAULT_TIMEOUT_MS
+            );
+            Self::command_result(TOGGLE_LED_COMMAND, false, &how, out);
         }
         if given_up && self.framer.is_some() {
             self.receive_streaming(now, out);
@@ -2374,6 +2630,7 @@ impl LogAndStreamProtocol {
         }
         self.end_config_write_unfinished(&why, &mut out);
         self.end_logging_unfinished(&why, &mut out);
+        self.end_commands_unfinished(&why, &mut out);
         self.settling = false;
         self.in_flight = None;
         self.deadline = None;

@@ -31,7 +31,7 @@ func handshake(_ p: LogAndStreamProtocol, from trace: String, until stop: String
     @Test func theLibraryIsTheVersionThisBindingWasBuiltFor() {
         #expect(libraryVersion() == "0.1.0")
         // The ABI this binding covers: a new one needs the binding brought up to it.
-        #expect(libraryAbiVersion() == 8)
+        #expect(libraryAbiVersion() == 9)
     }
 
     @Test func aNewProtocolIsDisconnectedWithNothingPending() throws {
@@ -42,6 +42,7 @@ func handshake(_ p: LogAndStreamProtocol, from trace: String, until stop: String
         #expect(p.channels.isEmpty)
         #expect(p.configuration.isEmpty)
         #expect(p.deviceIdentity == nil)
+        #expect(p.macAddress == nil)
         #expect(p.editConfiguration() == nil)
     }
 
@@ -81,6 +82,21 @@ func handshake(_ p: LogAndStreamProtocol, from trace: String, until stop: String
         #expect(out.events.first?.type == .error)
         #expect(out.events.first?.message == "stop_logging() called in state Connecting")
         #expect(try p.state == .failed)
+    }
+
+    @Test func theBluetoothModuleVersionIsReadFromReadyOnly() throws {
+        let p = LogAndStreamProtocol()
+        _ = try p.connect(monotonicMs: mono, wallMs: wall)
+        let out = try p.readBluetoothModuleVersion(monotonicMs: mono + 10, wallMs: wall + 10)
+        #expect(out.writes.isEmpty)
+        #expect(out.events.first?.message == "read_bluetooth_module_version() called in state Connecting")
+        #expect(try p.state == .failed)
+    }
+
+    @Test func aHostReadsTheMacAddressAfterTheHandshake() throws {
+        let p = LogAndStreamProtocol()
+        try handshake(p, from: "bt_version_read.trace", until: "readbtversion")
+        #expect(p.macAddress == "E747AA7D2F31")
     }
 
     @Test func aCalibrationOfTheWrongSizeIsNotPassedOn() {

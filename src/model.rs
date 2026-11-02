@@ -1013,6 +1013,21 @@ impl DeviceModel {
         format!("{} v{}.{:02}.{:03}", label, major, minor, internal)
     }
 
+    /// The Bluetooth MAC address, as the Java driver's getMacIdFromInfoMem gives it: configuration
+    /// bytes 224-229, where the firmware keeps its Bluetooth module's (shimmer_config.c), as 12
+    /// upper-case hex digits in that order (ShimmerObject.configBytesParse,
+    /// UtilShimmer.bytesToHexString), on a Shimmer3 and a Shimmer3R alike. None until the
+    /// configuration is read, and for one the driver does not parse (its first six bytes all 0xFF).
+    /// None too for a unit not provisioned, all six 0xFF, which the firmware takes for no
+    /// configuration at all (ShimConfig_areConfigBytesValid); the driver gives "FFFFFFFFFFFF".
+    pub fn mac_address(&self) -> Option<String> {
+        let mac = self.config.get(224..230).filter(|_| self.config_valid())?;
+        if mac == [0xFF; 6] {
+            return None;
+        }
+        Some(mac.iter().map(|b| format!("{:02X}", b)).collect())
+    }
+
     /// None if supported, otherwise why not. Shimmer3 needs LogAndStream v1.01.003 or later; every
     /// Shimmer3R LogAndStream release is supported.
     pub fn unsupported_firmware(&self) -> Option<String> {

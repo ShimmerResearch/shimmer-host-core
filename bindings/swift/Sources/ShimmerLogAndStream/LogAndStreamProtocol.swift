@@ -161,6 +161,30 @@ public final class LogAndStreamProtocol {
         try call(monotonicMs, wallMs) { shimmer_logandstream_stop_logging($0, $1, $2) }
     }
 
+    /// Reads the Bluetooth module's version, from READY, as the Java driver's readBtFwVersion
+    /// (GET_BT_VERSION_STR). It ends with one COMMAND_RESULT, whose message, if complete, is the
+    /// module's own text, whole (an RN4678's ends in CR LF), or empty if the firmware has none.
+    /// Unanswered, the protocol fails.
+    public func readBluetoothModuleVersion(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs, wallMs) { shimmer_logandstream_read_bluetooth_module_version($0, $1, $2) }
+    }
+
+    /// Flips the red LED, from READY or while streaming, as the Java driver's toggleLed
+    /// (TOGGLE_LED). It ends with one COMMAND_RESULT. The device's STATUS says whether the LED is
+    /// on: to set it, read the status and toggle if it differs. Unanswered, the protocol fails from
+    /// READY; while streaming, the result is not complete after 2 s and the stream carries on.
+    public func toggleLed(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs, wallMs) { shimmer_logandstream_toggle_led($0, $1, $2) }
+    }
+
+    /// Has the device rewrite the configuration file on its SD card, from READY (UPD_SDLOG_CFG): it
+    /// does if its configuration has changed since the file was written, it has an SD card in and
+    /// it is not docked. It ends with one COMMAND_RESULT, not complete if the device refuses it (it
+    /// does while logging to its SD card). Unanswered, the protocol fails.
+    public func updateSdLogConfig(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs, wallMs) { shimmer_logandstream_update_sd_log_config($0, $1, $2) }
+    }
+
     /// Reads the battery now, as the Java driver's readBattery: a BATTERY event when the reply
     /// comes. While streaming, it comes among the packets; in another state than READY or
     /// STREAMING, it is read once the device is READY or streaming again. A read already on its way
@@ -210,6 +234,13 @@ public final class LogAndStreamProtocol {
         var count: UInt32 = 0
         let bytes = shimmer_logandstream_configuration(p, &count)
         return data(bytes, count)
+    }
+
+    /// The device's Bluetooth MAC address from its configuration, as the Java driver gives it: 12
+    /// upper-case hex digits, e.g. "E747AA7D2F31". Nil before the handshake has read the
+    /// configuration, and for a unit not provisioned (all 0xFF).
+    public var macAddress: String? {
+        string(shimmer_logandstream_mac_address(p))
     }
 
     /// The device's hardware, firmware and expansion board; nil before the handshake has read them.

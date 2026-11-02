@@ -194,6 +194,41 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	}
 
 	/**
+	 * Reads the Bluetooth module's version, from {@link State#READY}, as the Java driver's
+	 * readBtFwVersion (GET_BT_VERSION_STR). It ends with one {@link Event.Type#COMMAND_RESULT}, whose
+	 * message, if complete, is the module's own text, whole (an RN4678's ends in CR LF), or empty if
+	 * the firmware has none. Unanswered, the protocol fails.
+	 */
+	public Output readBluetoothModuleVersion(long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_read_bluetooth_module_version(protocol(), monotonicMs, wallMs));
+		return drain();
+	}
+
+	/**
+	 * Flips the red LED, from {@link State#READY} or while streaming, as the Java driver's toggleLed
+	 * (TOGGLE_LED). It ends with one {@link Event.Type#COMMAND_RESULT}. The device's
+	 * {@link Event.Type#STATUS} says whether the LED is on: to set it, read the status and toggle if it
+	 * differs. Unanswered, the protocol fails from READY; while streaming, the result is not complete
+	 * after 2 s and the stream carries on.
+	 */
+	public Output toggleLed(long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_toggle_led(protocol(), monotonicMs, wallMs));
+		return drain();
+	}
+
+	/**
+	 * Has the device rewrite the configuration file on its SD card, from {@link State#READY}
+	 * (UPD_SDLOG_CFG): it does if its configuration has changed since the file was written, it has an
+	 * SD card in and it is not docked. It ends with one {@link Event.Type#COMMAND_RESULT}, not
+	 * complete if the device refuses it (it does while logging to its SD card). Unanswered, the
+	 * protocol fails.
+	 */
+	public Output updateSdLogConfig(long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_update_sd_log_config(protocol(), monotonicMs, wallMs));
+		return drain();
+	}
+
+	/**
 	 * Reads the battery now, as the Java driver's readBattery: a {@link Event.Type#BATTERY} event when
 	 * the reply comes. While streaming, it comes among the packets; in another state than READY or
 	 * STREAMING, it is read once the device is READY or streaming again. A read already on its way is
@@ -257,6 +292,15 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 		IntByReference len = new IntByReference();
 		Pointer bytes = mLib.shimmer_logandstream_configuration(protocol(), len);
 		return bytes == null ? new byte[0] : bytes.getByteArray(0, len.getValue());
+	}
+
+	/**
+	 * The device's Bluetooth MAC address from its configuration, as the Java driver gives it: 12
+	 * upper-case hex digits, e.g. "E747AA7D2F31". Null before the handshake has read the
+	 * configuration, and for a unit not provisioned (all 0xFF).
+	 */
+	public String getMacAddress() {
+		return text(mLib.shimmer_logandstream_mac_address(protocol()));
 	}
 
 	/** The device's hardware, firmware and expansion board; null before the handshake has read them. */
@@ -379,6 +423,9 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 					mLib.shimmer_logandstream_event_values(p, len).getDoubleArray(0, len.getValue()), null);
 		case NativeLibrary.EVENT_LOGGING_RESULT:
 			return new Event(Event.Type.LOGGING_RESULT, null, text(mLib.shimmer_logandstream_event_text(p)),
+					mLib.shimmer_logandstream_event_values(p, len).getDoubleArray(0, len.getValue()), null);
+		case NativeLibrary.EVENT_COMMAND_RESULT:
+			return new Event(Event.Type.COMMAND_RESULT, null, text(mLib.shimmer_logandstream_event_text(p)),
 					mLib.shimmer_logandstream_event_values(p, len).getDoubleArray(0, len.getValue()), null);
 		default:
 			throw new IllegalStateException("unknown event kind " + kind + " from the shimmer-logandstream library");

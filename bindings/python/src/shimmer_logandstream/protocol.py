@@ -64,6 +64,12 @@ class EventType(enum.Enum):
     one. ``values``: complete (1 if the device acknowledged the command, else 0) and start (1 for a
     start, 0 for a stop); ``message``: what happened. An acknowledged start does not say the device
     logs: its STATUS does."""
+    COMMAND_RESULT = _native.EVENT_COMMAND_RESULT
+    """How ``LogAndStreamProtocol.read_bluetooth_module_version``, ``toggle_led`` or
+    ``update_sd_log_config`` ended; each ends with exactly one. ``values``: complete (1 if the device
+    answered, else 0) and the command's opcode (0xA1, 0x06 or 0x9C); ``message``: the Bluetooth
+    module's version text for a version read that is complete, otherwise what happened, or why
+    not."""
 
 
 class Format(enum.Enum):
@@ -180,7 +186,7 @@ class Event:
     """STATE_CHANGED's new state."""
     message: Optional[str] = None
     """The text of INITIALISED, ERROR, DISCARDED, LINK_LOST, DATA_RATE_RESULT,
-    CONFIGURATION_RESULT and LOGGING_RESULT, and BATTERY's and STATUS's summary."""
+    CONFIGURATION_RESULT, LOGGING_RESULT and COMMAND_RESULT, and BATTERY's and STATUS's summary."""
     values: Optional[Sequence[float]] = None
     """A SAMPLE's values, one per channel, in the order of ``LogAndStreamProtocol.channels`` or
     ``SdDataFile.channels``; the data-rate events' seven figures, as the C ABI gives them (see
@@ -405,6 +411,35 @@ class LogAndStreamProtocol:
         (STOP_LOGGING_ONLY); it ends as ``start_logging`` ends."""
         return self._call(self._lib.shimmer_logandstream_stop_logging, monotonic_ms, wall_ms)
 
+    def read_bluetooth_module_version(
+        self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Reads the Bluetooth module's version, from READY, as the Java driver's readBtFwVersion
+        (GET_BT_VERSION_STR). It ends with one COMMAND_RESULT, whose message, if complete, is the
+        module's own text, whole (an RN4678's ends in CR LF), or empty if the firmware has none.
+        Unanswered, the protocol fails."""
+        return self._call(
+            self._lib.shimmer_logandstream_read_bluetooth_module_version, monotonic_ms, wall_ms
+        )
+
+    def toggle_led(
+        self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Flips the red LED, from READY or while streaming, as the Java driver's toggleLed
+        (TOGGLE_LED). It ends with one COMMAND_RESULT. The device's STATUS says whether the LED is
+        on: to set it, read the status and toggle if it differs. Unanswered, the protocol fails from
+        READY; while streaming, the result is not complete after 2 s and the stream carries on."""
+        return self._call(self._lib.shimmer_logandstream_toggle_led, monotonic_ms, wall_ms)
+
+    def update_sd_log_config(
+        self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Has the device rewrite the configuration file on its SD card, from READY (UPD_SDLOG_CFG):
+        it does if its configuration has changed since the file was written, it has an SD card in
+        and it is not docked. It ends with one COMMAND_RESULT, not complete if the device refuses it
+        (it does while logging to its SD card). Unanswered, the protocol fails."""
+        return self._call(self._lib.shimmer_logandstream_update_sd_log_config, monotonic_ms, wall_ms)
+
     def read_battery(
         self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
     ) -> Output:
@@ -464,6 +499,14 @@ class LogAndStreamProtocol:
         n = ctypes.c_uint32()
         ptr = self._lib.shimmer_logandstream_configuration(self._protocol(), ctypes.byref(n))
         return ctypes.string_at(ptr, n.value) if ptr else b""
+
+    @property
+    def mac_address(self) -> Optional[str]:
+        """The device's Bluetooth MAC address from its configuration, as the Java driver gives it:
+        12 upper-case hex digits, e.g. "E747AA7D2F31". None before the handshake has read the
+        configuration, and for a unit not provisioned (all 0xFF)."""
+        mac = self._lib.shimmer_logandstream_mac_address(self._protocol())
+        return None if mac is None else mac.decode("utf-8")
 
     @property
     def device_identity(self) -> Optional[DeviceIdentity]:
@@ -564,7 +607,11 @@ class LogAndStreamProtocol:
                 values=values,
                 data_rate=DataRate.from_values(values),
             )
-        if kind in (_native.EVENT_CONFIGURATION_RESULT, _native.EVENT_LOGGING_RESULT):
+        if kind in (
+            _native.EVENT_CONFIGURATION_RESULT,
+            _native.EVENT_LOGGING_RESULT,
+            _native.EVENT_COMMAND_RESULT,
+        ):
             values = lib.shimmer_logandstream_event_values(p, ctypes.byref(n))
             return Event(
                 EventType(kind),

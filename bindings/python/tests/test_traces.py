@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from shimmer_logandstream import EventType, Format, LogAndStreamProtocol, SdDataFile, SdDataFileError
+from shimmer_logandstream import EventType, Format, LogAndStreamProtocol, Output, SdDataFile, SdDataFileError
 
 TRACES = Path(__file__).resolve().parents[3] / "conformance" / "traces"
 HEADER = "shimmer-logandstream-trace\t1"
@@ -62,6 +62,8 @@ def event_lines(events, channels) -> list[str]:
             lines.append(f"event\tclock\t{' '.join(bits(v) for v in e.values)}")
         elif e.type is EventType.LOGGING_RESULT:
             lines.append(f"event\tloggingresult\t{' '.join(bits(v) for v in e.values)}\t{e.message}")
+        elif e.type is EventType.COMMAND_RESULT:
+            lines.append(f"event\tcommandresult\t{' '.join(bits(v) for v in e.values)}\t{e.message}")
         else:
             name = {EventType.ERROR: "error", EventType.DISCARDED: "discarded", EventType.LINK_LOST: "linklost"}
             lines.append(f"event\t{name[e.type]}\t{e.message}")
@@ -88,6 +90,11 @@ CALLS = {
     "setclock": lambda p, m, w, arg: p.set_real_time_clock(m, w),
     "startlogging": lambda p, m, w, arg: p.start_logging(m, w),
     "stoplogging": lambda p, m, w, arg: p.stop_logging(m, w),
+    "readbtversion": lambda p, m, w, arg: p.read_bluetooth_module_version(m, w),
+    "toggleled": lambda p, m, w, arg: p.toggle_led(m, w),
+    "updatesdlogconfig": lambda p, m, w, arg: p.update_sd_log_config(m, w),
+    # A query: its answer comes first, then the deadline.
+    "macaddress": lambda p, m, w, arg: Output([], []),
     "readbattery": lambda p, m, w, arg: p.read_battery(m, w),
     "readstatus": lambda p, m, w, arg: p.read_status(m, w),
     "linklost": lambda p, m, w, arg: p.link_lost(arg, m, w),
@@ -111,7 +118,9 @@ def test_replays_identically(trace: Path) -> None:
             end = i + 1
             while end < len(lines) and not lines[end].startswith("call\t"):
                 end += 1
-            assert trace_lines(out, p) == lines[i + 1 : end], f"the output of the call on line {i + 1}"
+            got = [f"macaddress\t{p.mac_address or 'none'}"] if fields[1] == "macaddress" else []
+            got += trace_lines(out, p)
+            assert got == lines[i + 1 : end], f"the output of the call on line {i + 1}"
             i = end
 
 

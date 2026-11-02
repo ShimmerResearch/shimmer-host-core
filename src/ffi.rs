@@ -32,8 +32,10 @@ use crate::sd_data_file::SdDataFile;
 /// what a host needs to build them (configuration, device). 7: configuration editing (a
 /// configuration handle), the ExG registers and calibrations written, and the device's clock read
 /// and set (REAL_TIME_CLOCK). 8: SD logging started and stopped (start_logging, stop_logging,
-/// LOGGING_RESULT).
-pub const ABI_VERSION: u32 = 8;
+/// LOGGING_RESULT). 9: the Bluetooth module's version read, the red LED toggled and the SD
+/// configuration file rewritten (read_bluetooth_module_version, toggle_led, update_sd_log_config,
+/// COMMAND_RESULT), and the MAC address (mac_address).
+pub const ABI_VERSION: u32 = 9;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null handle or pointer.
@@ -58,6 +60,7 @@ pub const SHIMMER_EVENT_BATTERY: i32 = 10;
 pub const SHIMMER_EVENT_STATUS: i32 = 11;
 pub const SHIMMER_EVENT_REAL_TIME_CLOCK: i32 = 12;
 pub const SHIMMER_EVENT_LOGGING_RESULT: i32 = 13;
+pub const SHIMMER_EVENT_COMMAND_RESULT: i32 = 14;
 
 /// What `shimmer_logandstream_device` returns.
 pub const SHIMMER_DEVICE_HARDWARE_VERSION: i32 = 1;
@@ -88,6 +91,8 @@ struct Events {
     current_clock: [f64; 1],
     /// A logging result's: 1 if complete, else 0; 1 for a start, 0 for a stop.
     current_logging: [f64; 2],
+    /// A command result's: 1 if complete, else 0; the command's opcode.
+    current_command: [f64; 2],
     channel_strings: Vec<(CString, CString)>,
 }
 
@@ -115,7 +120,8 @@ impl Events {
                 | Event::LinkLost(t)
                 | Event::DataRateResult { message: t, .. }
                 | Event::ConfigurationResult { message: t, .. }
-                | Event::LoggingResult { message: t, .. },
+                | Event::LoggingResult { message: t, .. }
+                | Event::CommandResult { text: t, .. },
             ) => Some(c_string(t)),
             Some(Event::Battery(b)) => Some(c_string(&b.summary())),
             Some(Event::Status(s)) => Some(c_string(&s.summary())),
@@ -137,6 +143,9 @@ impl Events {
             Some(Event::LoggingResult {
                 start, complete, ..
             }) => self.current_logging = [u8::from(*complete) as f64, u8::from(*start) as f64],
+            Some(Event::CommandResult {
+                command, complete, ..
+            }) => self.current_command = [u8::from(*complete) as f64, f64::from(*command)],
             _ => {}
         }
         match &self.current {
@@ -154,6 +163,7 @@ impl Events {
             Some(Event::Status(_)) => SHIMMER_EVENT_STATUS,
             Some(Event::RealTimeClock(_)) => SHIMMER_EVENT_REAL_TIME_CLOCK,
             Some(Event::LoggingResult { .. }) => SHIMMER_EVENT_LOGGING_RESULT,
+            Some(Event::CommandResult { .. }) => SHIMMER_EVENT_COMMAND_RESULT,
         }
     }
 
@@ -192,6 +202,10 @@ impl Events {
             Some(Event::LoggingResult { .. }) => {
                 *count = self.current_logging.len() as u32;
                 self.current_logging.as_ptr()
+            }
+            Some(Event::CommandResult { .. }) => {
+                *count = self.current_command.len() as u32;
+                self.current_command.as_ptr()
             }
             _ => ptr::null(),
         }
@@ -234,6 +248,7 @@ pub struct ShimmerLogAndStream {
     writes: VecDeque<Vec<u8>>,
     current_write: Vec<u8>,
     current_configuration: Vec<u8>,
+    current_mac_address: CString,
     events: Events,
     poisoned: bool,
 }
@@ -450,6 +465,7 @@ pub extern "C" fn shimmer_logandstream_new() -> *mut ShimmerLogAndStream {
         writes: VecDeque::new(),
         current_write: Vec::new(),
         current_configuration: Vec::new(),
+        current_mac_address: CString::default(),
         events: Events::default(),
         poisoned: false,
     }))
@@ -683,6 +699,43 @@ pub extern "C" fn shimmer_logandstream_stop_logging(
     input(p, |p| p.stop_logging(Time::new(monotonic_ms, wall_ms)))
 }
 
+/// Reads the Bluetooth module's version, from READY, as the Java driver's readBtFwVersion: a
+/// COMMAND_RESULT when the reply comes, its text the module's.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_read_bluetooth_module_version(
+    p: *mut ShimmerLogAndStream,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    input(p, |p| {
+        p.read_bluetooth_module_version(Time::new(monotonic_ms, wall_ms))
+    })
+}
+
+/// Flips the red LED, from READY or while streaming, as the Java driver's toggleLed: a
+/// COMMAND_RESULT when the device has acknowledged it (or not).
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_toggle_led(
+    p: *mut ShimmerLogAndStream,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    input(p, |p| p.toggle_led(Time::new(monotonic_ms, wall_ms)))
+}
+
+/// Has the device rewrite the configuration file on its SD card, from READY (UPD_SDLOG_CFG): a
+/// COMMAND_RESULT when the device has answered (or not).
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_update_sd_log_config(
+    p: *mut ShimmerLogAndStream,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    input(p, |p| {
+        p.update_sd_log_config(Time::new(monotonic_ms, wall_ms))
+    })
+}
+
 /// Reads the battery now: a BATTERY event when the reply comes. While streaming, the reply comes
 /// among the packets; in another state than READY or STREAMING, it is read once the device is
 /// READY or streaming again. A read already on its way is not asked for twice.
@@ -807,6 +860,21 @@ pub extern "C" fn shimmer_logandstream_device(p: *mut ShimmerLogAndStream, item:
             SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL => m.expansion_board[2] as i32,
             _ => -1,
         }
+    })
+}
+
+/// The device's Bluetooth MAC address from its configuration, as the Java driver gives it: 12
+/// upper-case hex digits, e.g. "E747AA7D2F31". Null before the handshake has read the
+/// configuration, and for a unit not provisioned (all 0xFF). Valid until the next call to this
+/// function.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_mac_address(p: *mut ShimmerLogAndStream) -> *const c_char {
+    with(p, ptr::null(), |p| match p.protocol.model().mac_address() {
+        Some(mac) => {
+            p.current_mac_address = c_string(&mac);
+            p.current_mac_address.as_ptr()
+        }
+        None => ptr::null(),
     })
 }
 

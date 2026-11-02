@@ -87,6 +87,9 @@ function eventLines(events: readonly Event[], channels: readonly Channel[]): str
       case EventType.LOGGING_RESULT:
         lines.push(`event\tloggingresult\t${allBits(e.values)}\t${e.message}`);
         break;
+      case EventType.COMMAND_RESULT:
+        lines.push(`event\tcommandresult\t${allBits(e.values)}\t${e.message}`);
+        break;
       case EventType.ERROR:
         lines.push(`event\terror\t${e.message}`);
         break;
@@ -135,6 +138,11 @@ const CALLS: Record<string, Call> = {
   setclock: (p, m, w) => p.setRealTimeClock(m, w),
   startlogging: (p, m, w) => p.startLogging(m, w),
   stoplogging: (p, m, w) => p.stopLogging(m, w),
+  readbtversion: (p, m, w) => p.readBluetoothModuleVersion(m, w),
+  toggleled: (p, m, w) => p.toggleLed(m, w),
+  updatesdlogconfig: (p, m, w) => p.updateSdLogConfig(m, w),
+  // A query: its answer comes first, then the deadline.
+  macaddress: () => ({ writes: [], events: [] }),
   readbattery: (p, m, w) => p.readBattery(m, w),
   readstatus: (p, m, w) => p.readStatus(m, w),
   linklost: (p, m, w, arg) => p.linkLost(arg, m, w),
@@ -157,7 +165,9 @@ function replay(p: LogAndStreamProtocol, lines: string[]): void {
     // Times fit a double exactly: they are milliseconds.
     const out = call(p, Number(mono), Number(wall), arg, ...more);
     const [expected, end] = expectedAfter(lines, i);
-    assert.deepEqual(traceLines(out, p), expected, `the output of the call on line ${i + 1}`);
+    const got = op === "macaddress" ? [`macaddress\t${p.macAddress ?? "none"}`] : [];
+    got.push(...traceLines(out, p));
+    assert.deepEqual(got, expected, `the output of the call on line ${i + 1}`);
     i = end;
   }
 }

@@ -141,6 +141,27 @@ handshake's status sets the clock (54 cases, `tests/data/java_sd_logging.txt`). 
 device. Starting streaming and logging together (START_SDBT) is left out, and so is the driver's
 setting of the clock when a later status says it is not set (a device that stopped logging, say).
 
+**The Bluetooth module, the red LED, the SD configuration file and the MAC** (DEV-1397, C ABI 9):
+three commands that each end with one COMMAND_RESULT (complete, and the command's opcode; and a
+text), and one property. `read_bluetooth_module_version`, from READY, reads GET_BT_VERSION_STR: the
+text is the module's own (an RN4678's banner on a Shimmer3, the IF820's version on a Shimmer3R),
+whole, as the Java driver's `parseBtModuleVerBytes` keeps it, however the reply is split. The
+firmware also answers it while streaming, but not in-stream, so the core sends it from READY only.
+`toggle_led` flips the firmware's red-LED override (TOGGLE_LED), from READY or while streaming, when
+its ACK is taken from among the packets; there is no command to set it, but the STATUS carries it
+(red LED on), so a host reads the status and toggles if it differs. `update_sd_log_config` has the
+device rewrite the configuration file on its SD card (UPD_SDLOG_CFG), which it does if its
+configuration has changed since the file was written, it has an SD card in and it is not docked;
+it refuses it while logging. Unanswered from READY, each fails the protocol, as the Java driver
+drops the connection; a toggle unanswered while streaming is given up after 2 s. `mac_address` is
+the device's Bluetooth MAC from configuration bytes 224-229, as the Java driver's
+`getMacIdFromInfoMem` gives it (`E747AA7D2F31`), or none for a unit not provisioned (all 0xFF),
+where the driver gives `FFFFFFFFFFFF`. Checked against the Java driver: the text it keeps from 22
+replies on four firmware (the recorded units', each module it knows, bytes that are not UTF-8),
+what it sends, the red LED as it reads it from the status, the link kept or dropped when no reply
+comes, and the MAC of 70 configurations on both platforms (`tests/data/java_bt_version_mac_led.txt`).
+Not yet run on a device.
+
 **SD data files** (`SdDataFile`): the files the firmware logs to its SD card, read as Consensys
 imports them (the Java `ShimmerSDLog`), from the same firmware: the header configures the device,
 then each record decodes to the same channels as a streamed packet, with the SD clocks (real time
@@ -224,7 +245,7 @@ streaming, the framer knows a status frame's length too, so one pushed, or a lat
 framed between packets rather than dropped byte by byte, where a Shimmer3R's second status byte,
 usually 0x00, could pass for a packet's header.
 
-Bindings, each replaying all 97 traces identically (87 of the protocol, 10 of SD data files):
+Bindings, each replaying all 110 traces identically (100 of the protocol, 10 of SD data files):
 
 | Binding | Where it runs in CI |
 |---|---|

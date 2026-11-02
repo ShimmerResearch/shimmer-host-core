@@ -30,6 +30,7 @@ export {
   openBleLink,
   requestShimmer,
   type BleDevice,
+  type CommandResult,
   type ConfigurationResult,
   type DataRateResult,
   type GattProfile,
