@@ -13,9 +13,10 @@
 //! `message` is the BLE message format and its checksum; `payloads` reads the payloads a host
 //! asks for (status, production configuration, time, pending events and the debug reads);
 //! `operational_config` is the operational configuration as named settings; `data_block` decodes
-//! the sensors' data blocks into samples.
+//! the sensors' data blocks into samples; `data_file` reads the binary files a Verisense logs.
 
 pub mod data_block;
+pub mod data_file;
 pub mod message;
 pub mod operational_config;
 pub mod payloads;
