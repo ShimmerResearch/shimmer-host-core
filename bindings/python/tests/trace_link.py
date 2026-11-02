@@ -59,6 +59,22 @@ def packet_length(replies: list) -> Optional[int]:
     return None
 
 
+def whole_packets(replies: list, lead: int, packet: Optional[int]) -> list:
+    """A stream's replies cut to a whole number of packets. A recording ends where it was cut,
+    usually inside a packet; a STOP sent once all of it has gone would have its ACK taken for the
+    rest of that packet, and the stop would never be acknowledged."""
+    if not packet:
+        return replies
+    excess = sum(len(r) for r, _ in replies[lead:]) % packet
+    out = list(replies)
+    while excess > 0 and len(out) > lead:
+        reply, after_ms = out.pop()
+        if len(reply) > excess:
+            out.append((reply[: len(reply) - excess], after_ms))
+        excess -= min(excess, len(reply))
+    return out
+
+
 class TraceLink:
     """A link answering from traces, given by name (the first taking precedence where two record a
     write). ``pace``: each reply's delay as a share of the recorded one, for tests that do not
@@ -112,7 +128,9 @@ class TraceLink:
         stream = None
         if data[0] == START_STREAMING:
             lead = 1 if replies and replies[0][0][:1] == bytes([ACK]) else 0
-            stream = {"replies": replies, "lead": lead, "packet": packet_length(replies), "next": 0, "sent": 0}
+            packet = packet_length(replies)
+            replies = whole_packets(replies, lead, packet)
+            stream = {"replies": replies, "lead": lead, "packet": packet, "next": 0, "sent": 0}
             self._stream = stream
         for i, (reply, after_ms) in enumerate(replies):
             self._send(reply, after_ms + (1 if tail else 0), stream, i)

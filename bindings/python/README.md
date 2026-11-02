@@ -96,34 +96,53 @@ python examples/stream_ble.py Shimmer3R-2F31 10              # stream for 10 s
 python examples/stream_ble.py Shimmer3R-2F31 5 --rate-test   # the firmware's throughput test
 ```
 
-**LogAndStream Capture** (`examples/capture`) is a Shimmer Capture-style app over the same
-binding: several Shimmer3 and Shimmer3R devices at once, each over BLE (bleak) or Bluetooth Classic
-(the serial port the operating system makes for a paired device: a COM port on Windows,
-`/dev/cu.<name>` on macOS, `/dev/rfcomm<n>` on Linux once bound). The protocol is the same on both;
-only the transport differs.
+**LogAndStream Capture** (`examples/capture`) is this binding's Shimmer Capture, the app every
+binding ships and that does what `bindings/CAPTURE.md` says: several Shimmer3 and Shimmer3R devices
+at once, each over BLE (bleak) or Bluetooth Classic (the serial port the operating system makes for a
+paired device: a COM port on Windows, `/dev/cu.<name>` on macOS, `/dev/rfcomm<n>` on Linux once
+bound), and a recorded sensor that answers from the conformance traces, for trying it with no
+hardware. The protocol is the same on all of them; only the transport differs.
 
 ```
 pip install -e .[capture]
 python examples/capture
+python examples/capture --check recorded Shimmer3R-86F8 Shimmer3-3E36   # the spec's check, no window
 ```
 
 For testing a link, each device's row shows its configured and received rate, samples missing by
 gaps in the device's own timestamps, reception beside the protocol's own PRR, the arrival delay
 (which grows when a link falls behind), time since the last sample, the battery, link losses and
 errors, and the firmware's data-rate test; the Reception tab charts reception, received rate and
-delay each second. "Stream for" stops streaming after a set time, each device can log to its own
-CSV file, and "Copy summary" puts every device's figures and this machine's details on the
-clipboard.
+delay each second. The selected devices can read the battery and the status, record to CSV (the
+spec's format: every channel, under rows of names, formats and units, in
+`shimmer-<device>-<time>.csv`), write the sampling rate and run the data-rate test for 5, 10 or 30
+s. The Signals tab plots the chosen device in panels by channel name, over 5, 10 or 30 s, calibrated
+or raw. "Stream for" stops streaming after a set time, "Record each stream to CSV" records every
+start, the log can be filtered to warnings or errors, and "Copy summary" puts every device's figures
+and this machine's details on the clipboard.
+
+`--check` runs the spec's check on each device named, opening no window: connect, read the battery
+and the status, stream and record, check the CSV's rows, stop, write the sampling rate (on the
+recorded sensor only: it changes a unit), run the data-rate test, disconnect, connect again. It
+exits 1 if anything failed. A BLE device is named by the start of its advertised name.
 
 On Windows 11 it asks for a short BLE connection interval (Windows' throughput-optimized
 parameters, 7.5-15 ms), as the Java driver's native BLE library does for the Shimmer3; untick
 "Short BLE interval" to compare. On the interval Windows chose itself, a Shimmer3R's samples at
 51.2 Hz arrived up to 270 ms late; with the request, at most 31 ms.
 
-It has run against devices on Windows only. CI starts it on Windows, macOS and Linux with no
-device, off-screen (`python examples/capture --self-test`), so a start-up failure on any of them is
-caught. On macOS, allow the terminal under Privacy & Security > Bluetooth; on Linux, bind a paired
-device's port first (`sudo rfcomm bind 0 <address>`), as a user in the `dialout` group.
+It has run against devices on Windows, and on macOS: there, `--check` passed every step on a
+Shimmer3R (86F8, LogAndStream v1.01.025: 499 samples in 10 s, none missing; data-rate test 28.3
+KiB/s) and a Shimmer3 (3E36, v1.01.009: 2534 samples, none missing; 6.5 KiB/s), its recordings'
+header rows the same as the Swift app's.
+
+CI starts it on Windows, macOS and Linux with no device, off-screen (`python examples/capture
+--self-test`): the window must draw, the spec's check must pass against the recorded sensor, and the
+window's own controls are pressed in turn on the recorded sensor (connect, battery, status, start,
+the plot, record, stop, the sampling rate, the data-rate test, disconnect, remove). The check runs
+again under pytest (`tests/test_capture.py`), with no window. On macOS, allow the terminal under
+Privacy & Security > Bluetooth; on Linux, bind a paired device's port first (`sudo rfcomm bind 0
+<address>`), as a user in the `dialout` group.
 
 ## Develop and test
 

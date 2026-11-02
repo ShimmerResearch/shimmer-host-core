@@ -1,10 +1,12 @@
-"""LogAndStream Capture's window: several Shimmers at once, each over BLE or Bluetooth Classic, with
-the figures that matter when testing a link, a live plot, and the firmware's data-rate test."""
+"""LogAndStream Capture's window (bindings/CAPTURE.md): several Shimmers at once, each over BLE,
+Bluetooth Classic or the recorded sensor, with the figures that matter when testing a link, the
+chosen device's commands, a plot in panels by channel name, and the firmware's data-rate test."""
 
 from __future__ import annotations
 
 import asyncio
 import collections
+import itertools
 import math
 import platform
 import queue
@@ -20,8 +22,7 @@ from PySide6.QtGui import QColor, QFontDatabase, QGuiApplication, QPalette
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
-    QDialog,
-    QDialogButtonBox,
+    QComboBox,
     QFileDialog,
     QGridLayout,
     QGroupBox,
@@ -32,7 +33,6 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QPlainTextEdit,
     QPushButton,
-    QScrollArea,
     QSpinBox,
     QSplitter,
     QTableWidget,
@@ -46,9 +46,14 @@ from shimmer_logandstream import Format, library_version
 
 from device import DeviceSession, Snapshot
 import links
-from links import CLASSIC, Target, list_classic_ports, scan_ble
+from links import CLASSIC, RECORDED, RECORDED_TARGET, Target, list_classic_ports, scan_ble
+from panels import PANELS, plot_panel
 
-PLOT_SECONDS = 10  # the signal plot's window
+PLOT_WINDOWS_S = (5, 10, 30)  # the signal plot's window, as every Capture app offers it
+PLOT_POINTS = 2000  # at most, per line; the rest are skipped evenly
+SAMPLING_RATES_HZ = (51.2, 102.4, 128, 204.8, 256, 512, 1024)
+RATE_TEST_S = (5, 10, 30)
+LOG_LEVELS = ("All", "Warnings+", "Errors")
 RECEPTION_POINTS = 600  # ten minutes at a point a second
 STALL_MS = 1000  # no sample for this long while streaming marks the row as stalled
 AMBER = QColor(255, 190, 60, 110)
@@ -116,9 +121,10 @@ class CaptureWindow(QMainWindow):
         self._pending_log: queue.SimpleQueue = queue.SimpleQueue()
         self._started_ms = time.time() * 1000.0
         self._buffers: dict[int, collections.deque] = {}  # per session: (x, values) for the plot
-        self._curves: dict[tuple[int, int], pg.PlotDataItem] = {}  # (session, channel) -> curve
+        self._curves: dict[int, pg.PlotDataItem] = {}  # the plotted device's channel -> its curve
+        self._plot_key: Optional[tuple] = None  # what the panels were built for
+        self._log_lines: collections.deque = collections.deque(maxlen=5000)  # (level, line)
         self._reception: dict[int, tuple] = {}  # per session: its three reception curves and data
-        self._colours = 0
         self._scanning = False
         self._build()
         self._wire()
@@ -147,10 +153,17 @@ class CaptureWindow(QMainWindow):
 
         self.btn_start = QPushButton("Start")
         self.btn_stop = QPushButton("Stop")
-        self.btn_disconnect = QPushButton("Disconnect")
-        self.btn_signals = QPushButton("Signals to plot")
+        self.btn_battery = QPushButton("Read battery")
+        self.btn_status = QPushButton("Read status")
+        self.btn_record = QPushButton("Record to CSV")
+        self.btn_record_stop = QPushButton("Stop recording")
+        self.combo_rate = _combo([f"{r:g} Hz" for r in SAMPLING_RATES_HZ])
+        self.btn_write_rate = QPushButton("Write rate")
         self.btn_rate = QPushButton("Data-rate test")
-        self.spin_rate = _spin(1, 120, 5, " s")
+        self.combo_rate_s = _combo([f"{s} s" for s in RATE_TEST_S])
+        self.btn_disconnect = QPushButton("Disconnect")
+        self.lbl_device = QLabel("Select a device in the table.")
+        self.lbl_device.setWordWrap(True)
 
         self.btn_start_all = QPushButton("Start all")
         self.btn_stop_all = QPushButton("Stop all")
@@ -160,12 +173,13 @@ class CaptureWindow(QMainWindow):
         self.spin_stream.setSingleStep(10)
         self.spin_stream.setSpecialValueText("until stopped")
 
-        self.chk_csv = QCheckBox("Log to CSV")
+        self.chk_csv = QCheckBox("Record each stream to CSV")
         self.chk_plot = QCheckBox("Plot signals")
         self.chk_plot.setChecked(True)
         self.btn_clear = QPushButton("Clear plot")
         self.btn_save = QPushButton("Save log")
         self.btn_copy = QPushButton("Copy summary")
+        self.combo_log = _combo(list(LOG_LEVELS))
 
         left = QVBoxLayout()
         left.addWidget(QLabel("Shimmer3 and Shimmer3R devices"))
@@ -174,13 +188,14 @@ class CaptureWindow(QMainWindow):
                               [[self.btn_scan, self.btn_ports], [self.btn_connect, self.chk_short_interval],
                                [self.lbl_found]]))
         left.addWidget(_group("Selected devices (select rows in the table)",
-                              [[self.btn_start, self.btn_stop], [self.btn_disconnect, self.btn_signals],
-                               [self.btn_rate, self.spin_rate]]))
+                              [[self.btn_start, self.btn_stop], [self.btn_battery, self.btn_status],
+                               [self.btn_record, self.btn_record_stop], [self.combo_rate, self.btn_write_rate],
+                               [self.combo_rate_s, self.btn_rate], [self.btn_disconnect], [self.lbl_device]]))
         left.addWidget(_group("All devices",
                               [[self.btn_start_all, self.btn_stop_all], [self.btn_disconnect_all, self.btn_remove],
                                [QLabel("Stream for"), self.spin_stream]]))
-        left.addWidget(_group("Output", [[self.chk_csv, self.chk_plot], [self.btn_clear, self.btn_save],
-                                         [self.btn_copy]]))
+        left.addWidget(_group("Output", [[self.chk_csv], [self.chk_plot, self.btn_clear],
+                                         [self.btn_save, self.btn_copy], [QLabel("Log shows"), self.combo_log]]))
         left_panel = QWidget()
         left_panel.setLayout(left)
         left_panel.setFixedWidth(330)
@@ -197,10 +212,21 @@ class CaptureWindow(QMainWindow):
         background = self.palette().color(QPalette.ColorRole.Base)
         foreground = self.palette().color(QPalette.ColorRole.Text)
         pg.setConfigOptions(antialias=True, background=background, foreground=foreground)
-        self.signal_plot = pg.PlotWidget()
-        self.signal_plot.addLegend(offset=(10, 10))
-        self.signal_plot.setLabel("bottom", "time since the app started (s), PC clock")
-        self.signal_plot.showGrid(x=True, y=True, alpha=0.2)
+        # The chosen device's channels, a panel per kind of signal (panels.py), over the window.
+        self.combo_window = _combo([f"{s} s" for s in PLOT_WINDOWS_S])
+        self.combo_window.setCurrentIndex(PLOT_WINDOWS_S.index(10))
+        self.combo_kind = _combo(["Calibrated", "Raw"])
+        self.lbl_plotting = QLabel("No device chosen")
+        self.signal_plot = pg.GraphicsLayoutWidget()
+        signals = QWidget()
+        sl = QVBoxLayout(signals)
+        controls = QHBoxLayout()
+        for widget in (QLabel("Window"), self.combo_window, QLabel("Values"), self.combo_kind):
+            controls.addWidget(widget)
+        controls.addStretch(1)
+        controls.addWidget(self.lbl_plotting)
+        sl.addLayout(controls)
+        sl.addWidget(self.signal_plot, 1)
         self.reception_plot = _chart("Reception each second, by device timestamp", "%")
         self.rate_plot = _chart("Samples received each second", "samples/s")
         self.delay_plot = _chart("Arrival delay, worst in each second", "ms")
@@ -213,7 +239,7 @@ class CaptureWindow(QMainWindow):
         self.log_view.setMaximumBlockCount(5000)
         self.log_view.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
         self.tabs = QTabWidget()
-        self.tabs.addTab(self.signal_plot, "Signals")
+        self.tabs.addTab(signals, "Signals")
         self.tabs.addTab(reception, "Reception")
         self.tabs.addTab(self.log_view, "Log")
 
@@ -232,9 +258,14 @@ class CaptureWindow(QMainWindow):
 
         self.spin_stream.setToolTip("Start and Start all stop streaming by themselves after this long")
         self.btn_rate.setToolTip("The firmware's throughput test, on every selected device at once")
+        self.btn_write_rate.setToolTip("Writes the sampling rate as the Java driver does; the device refuses "
+                                       "while it is logging to its SD card")
         self.btn_copy.setToolTip("Copies this machine's details and every device's figures, for a ticket")
         self.chk_plot.setToolTip("Untick to see whether plotting affects reception")
-        self.chk_csv.setToolTip(f"Each device logs to its own CSV file in {Path.cwd()}, from its next start")
+        csv_tip = (f"Each device records to its own CSV file in {Path.cwd()}: every channel, calibrated and raw, "
+                   "under rows of names, formats and units (bindings/CAPTURE.md)")
+        self.btn_record.setToolTip(csv_tip)
+        self.chk_csv.setToolTip(csv_tip + ", from each start")
 
     def _wire(self) -> None:
         self.found.itemSelectionChanged.connect(self._update_buttons)
@@ -246,8 +277,15 @@ class CaptureWindow(QMainWindow):
         self.chk_short_interval.toggled.connect(lambda on: setattr(links, "short_ble_interval", on))
         self.btn_start.clicked.connect(lambda: self._start(self._selected()))
         self.btn_stop.clicked.connect(lambda: self._stop(self._selected()))
+        self.btn_battery.clicked.connect(lambda: self._each(self._selected(), "read_battery"))
+        self.btn_status.clicked.connect(lambda: self._each(self._selected(), "read_status"))
+        self.btn_record.clicked.connect(lambda: self._each(
+            [s for s in self._selected() if s.streaming and not s.is_recording], "start_recording", Path.cwd()))
+        self.btn_record_stop.clicked.connect(lambda: self._each(self._selected(), "stop_recording"))
+        self.btn_write_rate.clicked.connect(lambda: self._each(
+            [s for s in self._selected() if s.idle], "set_sampling_rate",
+            SAMPLING_RATES_HZ[self.combo_rate.currentIndex()]))
         self.btn_disconnect.clicked.connect(lambda: self._disconnect(self._selected()))
-        self.btn_signals.clicked.connect(lambda: self._choose_signals(self._selected()))
         self.btn_rate.clicked.connect(lambda: self._data_rate(self._selected()))
         self.btn_start_all.clicked.connect(lambda: self._start(self.sessions))
         self.btn_stop_all.clicked.connect(lambda: self._stop(self.sessions))
@@ -256,6 +294,8 @@ class CaptureWindow(QMainWindow):
         self.btn_clear.clicked.connect(self._clear_plot)
         self.btn_save.clicked.connect(self._save_log)
         self.btn_copy.clicked.connect(self._copy_summary)
+        self.combo_kind.currentIndexChanged.connect(lambda _: setattr(self, "_plot_key", None))
+        self.combo_log.currentIndexChanged.connect(lambda _: self._rebuild_log())
 
     def _timers(self) -> None:
         for interval, slot in ((1000, self._tick), (200, self._flush_log), (100, self._replot)):
@@ -296,12 +336,15 @@ class CaptureWindow(QMainWindow):
                                "system's Bluetooth settings to add it.")
 
     def _show_found(self, targets: list[Target], keep: str) -> None:
-        """Replaces one transport's entries in the list, keeping the other's and the selection."""
+        """Replaces one transport's entries in the list, keeping the other's, the recorded sensor
+        (always there, for trying the app with no hardware) and the selection."""
         selected = {i.data(Qt.ItemDataRole.UserRole).key for i in self.found.selectedItems()}
         kept = [self.found.item(i).data(Qt.ItemDataRole.UserRole) for i in range(self.found.count())
-                if self.found.item(i).data(Qt.ItemDataRole.UserRole).transport == keep]
+                if self.found.item(i).data(Qt.ItemDataRole.UserRole).transport in (keep, RECORDED)]
+        if RECORDED_TARGET not in kept:
+            kept.append(RECORDED_TARGET)
         self.found.clear()
-        for target in sorted(kept + targets, key=lambda t: (t.name, t.transport)):
+        for target in sorted(kept + targets, key=lambda t: (t.transport == RECORDED, t.name, t.transport)):
             item = QListWidgetItem(str(target))
             item.setData(Qt.ItemDataRole.UserRole, target)
             self.found.addItem(item)
@@ -353,7 +396,13 @@ class CaptureWindow(QMainWindow):
     def _data_rate(self, sessions: list[DeviceSession]) -> None:
         for s in sessions:
             if s.idle:
-                self.io.call(s.start_data_rate_test, self.spin_rate.value())
+                self.io.call(s.start_data_rate_test, RATE_TEST_S[self.combo_rate_s.currentIndex()])
+
+    def _each(self, sessions: list[DeviceSession], command: str, *args) -> None:
+        """A device command, on the I/O loop, for each of ``sessions`` still connected."""
+        for s in sessions:
+            if s.active:
+                self.io.call(getattr(s, command), *args)
 
     def _remove_ended(self) -> None:
         for s in [s for s in self.sessions if not s.active]:
@@ -362,8 +411,6 @@ class CaptureWindow(QMainWindow):
 
     def _remove(self, session: DeviceSession) -> None:
         key = id(session)
-        for curve_key in [k for k in self._curves if k[0] == key]:
-            self.signal_plot.removeItem(self._curves.pop(curve_key))
         self._buffers.pop(key, None)
         curves = self._reception.pop(key, None)
         if curves:
@@ -373,78 +420,79 @@ class CaptureWindow(QMainWindow):
 
     # --- Signals ---------------------------------------------------------------------------------
 
-    def _choose_signals(self, sessions: list[DeviceSession]) -> None:
-        sessions = [s for s in sessions if s.channels]
-        if not sessions:
-            self.lbl_found.setText("None of the selected devices has finished connecting.")
-            return
-        dialog = QDialog(self)
-        dialog.setWindowTitle("Signals to plot")
-        dialog.resize(380, 720)
-        content = QWidget()
-        column = QVBoxLayout(content)
-        boxes = []
-        for s in sessions:
-            heading = QLabel(s.name)
-            heading.setStyleSheet("font-weight: 600; margin-top: 8px")
-            column.addWidget(heading)
-            for i, c in enumerate(s.channels):
-                fmt = "CAL" if c.format is Format.CALIBRATED else "RAW"
-                box = QCheckBox(f"{c.name}  ({fmt}, {c.units})")
-                box.setChecked((id(s), i) in self._curves)
-                column.addWidget(box)
-                boxes.append((s, i, box))
-        column.addStretch(1)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setWidget(content)
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
-        buttons.accepted.connect(dialog.accept)
-        buttons.rejected.connect(dialog.reject)
-        layout = QVBoxLayout(dialog)
-        layout.addWidget(scroll)
-        layout.addWidget(buttons)
-        if dialog.exec() != QDialog.DialogCode.Accepted:
-            return
-        for s, i, box in boxes:
-            key = (id(s), i)
-            if box.isChecked() and key not in self._curves:
-                c = s.channels[i]
-                pen = pg.mkPen(pg.intColor(self._colours, hues=9), width=1.5)
-                self._colours += 1
-                label = f"{s.name} {c.name}" + ("" if c.format is Format.CALIBRATED else " (raw)")
-                self._curves[key] = self.signal_plot.plot([], [], pen=pen, name=label)
-            elif not box.isChecked() and key in self._curves:
-                self.signal_plot.removeItem(self._curves.pop(key))
+    def _chosen(self) -> Optional[DeviceSession]:
+        """The device the plot and the device line show: the first selected, or the only one."""
+        selected = self._selected()
+        if selected:
+            return selected[0]
+        return self.sessions[0] if len(self.sessions) == 1 else None
 
     def _clear_plot(self) -> None:
-        for curve in self._curves.values():
-            self.signal_plot.removeItem(curve)
+        s = self._chosen()
+        if s is not None and id(s) in self._buffers:
+            self._buffers[id(s)].clear()
+
+    def _build_panels(self, s: Optional[DeviceSession], raw: bool) -> None:
+        """A panel per kind of signal the device has (panels.py), its channels in one format."""
+        self.signal_plot.clear()
         self._curves.clear()
+        self.lbl_plotting.setText(s.name if s is not None else "No device chosen")
+        if s is None:
+            return
+        wanted = Format.RAW if raw else Format.CALIBRATED
+        by_panel: dict[str, list[int]] = {}
+        for i, c in enumerate(s.channels):
+            panel = plot_panel(c.name)
+            if panel is not None and c.format is wanted:
+                by_panel.setdefault(panel, []).append(i)
+        first = None
+        for row, panel in enumerate(p for p in PANELS if p in by_panel):
+            plot = self.signal_plot.addPlot(row=row, col=0, title=panel)
+            plot.addLegend(offset=(10, 5))
+            plot.showGrid(x=True, y=True, alpha=0.2)
+            if first is None:
+                first = plot
+            else:
+                plot.setXLink(first)
+            for k, i in enumerate(by_panel[panel]):
+                c = s.channels[i]
+                pen = pg.mkPen(pg.intColor(k, hues=9), width=1.5)
+                self._curves[i] = plot.plot([], [], pen=pen, name=f"{c.name} ({c.units})")
+        if first is not None:
+            first.setLabel("bottom", "s, PC clock")
 
     def _replot(self) -> None:
-        """Ten times a second: takes each device's new samples, and redraws the plotted signals."""
+        """Ten times a second: takes each device's new samples, and redraws the chosen device's
+        panels over the window."""
         for s in self.sessions:
             key = id(s)
             buffer = self._buffers.get(key)
             if buffer is None:
                 rate = s.sampling_rate if s.sampling_rate > 0 else 1024
-                buffer = self._buffers[key] = collections.deque(maxlen=int(PLOT_SECONDS * rate) + 64)
+                buffer = self._buffers[key] = collections.deque(maxlen=int(max(PLOT_WINDOWS_S) * rate) + 64)
             new = s.new_samples
             while new:
                 buffer.append(new.popleft())
-        if not self.chk_plot.isChecked() or not self._curves:
+        if not self.chk_plot.isChecked():
             return
-        now = (time.time() * 1000.0 - self._started_ms) / 1000.0
-        by_session = {id(s): s for s in self.sessions}
-        for (key, channel), curve in self._curves.items():
-            buffer = self._buffers.get(key)
-            if key not in by_session or not buffer:
-                continue
-            xs = [(x - self._started_ms) / 1000.0 for x, _ in buffer]
-            ys = [v[channel] for _, v in buffer]
-            curve.setData(xs, ys)
-        self.signal_plot.setXRange(now - PLOT_SECONDS, now, padding=0)
+        s = self._chosen()
+        raw = self.combo_kind.currentIndex() == 1
+        plot_key = (id(s), raw, tuple(c.name for c in s.channels)) if s is not None else None
+        if plot_key != self._plot_key:
+            self._build_panels(s, raw)
+            self._plot_key = plot_key
+        buffer = self._buffers.get(id(s)) if s is not None else None
+        if not buffer or not self._curves:
+            return
+        window_ms = PLOT_WINDOWS_S[self.combo_window.currentIndex()] * 1000
+        last = buffer[-1][0]
+        recent = [x for x in buffer if x[0] >= last - window_ms]
+        recent = list(itertools.islice(recent, 0, None, max(1, len(recent) // PLOT_POINTS)))
+        xs = [(x - self._started_ms) / 1000.0 for x, _ in recent]
+        for channel, curve in self._curves.items():
+            curve.setData(xs, [v[channel] for _, v in recent])
+        end = (last - self._started_ms) / 1000.0
+        next(iter(self._curves.values())).getViewBox().setXRange(end - window_ms / 1000, end, padding=0)
 
     # --- Once a second -----------------------------------------------------------------------------
 
@@ -462,8 +510,31 @@ class CaptureWindow(QMainWindow):
                 missing += snap.missing
                 self._plot_reception(s, snap, x)
         self._refresh_table()
+        self._show_device()
         self.totals.setText(f"{len(self.sessions)} device(s): {connected} connected, {streaming} streaming   |   "
                             f"{received:.1f} samples/s received in all, {missing} missing")
+
+    def _show_device(self) -> None:
+        """The chosen device's battery, status, last results and recording."""
+        s = self._chosen()
+        if s is None:
+            self.lbl_device.setText("Select a device in the table.")
+            return
+        lines = [s.name]
+        b = s.battery_detail
+        if b is not None:
+            percent = "not a battery" if b.percent < 0 else f"{b.percent:.0f} %"
+            lines.append(f"Battery {b.volts:.2f} V, {percent}, charger 0x{b.charger_status:02X}")
+        if s.status_text:
+            lines.append(f"Status: {s.status_text}")
+        if s.configuration_result:
+            lines.append(f"Sampling rate: {s.configuration_result}")
+        if s.data_rate_text:
+            steady = f" (steady {s.data_rate_steady:.2f} KiB/s from 1 s)" if s.data_rate_steady else ""
+            lines.append(f"Data-rate test: {s.data_rate_text}{steady}")
+        if s.is_recording:
+            lines.append(f"Recording: {s.recorded_rows} rows to {s.recording.name}")
+        self.lbl_device.setText("\n".join(lines))
 
     def _plot_reception(self, s: DeviceSession, snap: Snapshot, x: float) -> None:
         entry = self._reception.get(id(s))
@@ -503,8 +574,12 @@ class CaptureWindow(QMainWindow):
         self.btn_connect.setEnabled(bool(self.found.selectedItems()))
         self.btn_start.setEnabled(any(s.idle for s in sel))
         self.btn_stop.setEnabled(any(s.streaming for s in sel))
+        self.btn_battery.setEnabled(any(s.idle or s.streaming for s in sel))
+        self.btn_status.setEnabled(any(s.idle or s.streaming for s in sel))
+        self.btn_record.setEnabled(any(s.streaming and not s.is_recording for s in sel))
+        self.btn_record_stop.setEnabled(any(s.is_recording for s in sel))
+        self.btn_write_rate.setEnabled(any(s.idle for s in sel))
         self.btn_disconnect.setEnabled(any(s.active for s in sel))
-        self.btn_signals.setEnabled(any(s.channels for s in sel))
         self.btn_rate.setEnabled(any(s.idle for s in sel))
         self.btn_start_all.setEnabled(any(s.idle for s in everyone))
         self.btn_stop_all.setEnabled(any(s.streaming for s in everyone))
@@ -514,21 +589,30 @@ class CaptureWindow(QMainWindow):
     # --- The log and the summary -------------------------------------------------------------------
 
     def log(self, session: Optional[DeviceSession], message: str) -> None:
-        """Any thread."""
+        """Any thread. A message starting ERROR or WARN is an error or a warning, for the filter."""
         who = f"{session.name} [{session.target.transport}]  " if session else ""
         line = f"{time.strftime('%H:%M:%S')}.{int(time.time() * 1000) % 1000:03d}  {who}{message}"
+        level = 2 if message.startswith("ERROR") else 1 if message.startswith("WARN") else 0
         print(line, flush=True)
-        self._pending_log.put(line)
+        self._pending_log.put((level, line))
 
     def _flush_log(self) -> None:
-        lines = []
+        entries = []
         while True:
             try:
-                lines.append(self._pending_log.get_nowait())
+                entries.append(self._pending_log.get_nowait())
             except queue.Empty:
                 break
-        if lines:
-            self.log_view.appendPlainText("\n".join(lines))
+        self._log_lines.extend(entries)
+        shown = [line for level, line in entries if level >= self.combo_log.currentIndex()]
+        if shown:
+            self.log_view.appendPlainText("\n".join(shown))
+        self._update_buttons()  # five times a second, so a command is offered soon after it can be
+
+    def _rebuild_log(self) -> None:
+        """The log again, at the level the filter now shows."""
+        minimum = self.combo_log.currentIndex()
+        self.log_view.setPlainText("\n".join(line for level, line in self._log_lines if level >= minimum))
 
     def summary(self) -> str:
         lines = [f"LogAndStream Capture, {time.strftime('%Y-%m-%d %H:%M:%S')}",
@@ -556,7 +640,8 @@ class CaptureWindow(QMainWindow):
         default = Path.cwd() / f"logandstream_capture_{time.strftime('%Y%m%d_%H%M%S')}.log"
         path, _ = QFileDialog.getSaveFileName(self, "Save log", str(default), "Log (*.log *.txt)")
         if path:
-            Path(path).write_text(self.summary() + "\n" + self.log_view.toPlainText(), encoding="utf-8")
+            Path(path).write_text(self.summary() + "\n" + "\n".join(line for _, line in self._log_lines) + "\n",
+                                  encoding="utf-8")
             self.log(None, f"log saved to {path}")
 
     # --- Closing -------------------------------------------------------------------------------------
@@ -641,6 +726,12 @@ def _spin(low: int, high: int, value: int, suffix: str) -> QSpinBox:
     spin.setValue(value)
     spin.setSuffix(suffix)
     return spin
+
+
+def _combo(items: list[str]) -> QComboBox:
+    combo = QComboBox()
+    combo.addItems(items)
+    return combo
 
 
 def _group(title: str, rows: list[list[QWidget]]) -> QGroupBox:

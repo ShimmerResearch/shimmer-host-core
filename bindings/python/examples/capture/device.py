@@ -10,8 +10,8 @@ from __future__ import annotations
 
 import asyncio
 import collections
-import csv
 import math
+import re
 import threading
 import time
 from dataclasses import dataclass
@@ -24,6 +24,27 @@ from links import Target, make_link
 
 TICK_S = 0.02  # how often the protocol's timeouts are checked
 CONNECT_WAIT_S = 30  # for the handshake, once the link is open
+STEADY_FROM_MS = 1000  # the data-rate test's steady rate counts from here, past the link's first second
+
+
+def csv_number(value: float) -> str:
+    """A value as a recording writes it (bindings/CAPTURE.md), as JavaScript writes a number: the
+    shortest text that reads back to the same double, a whole number with no decimal point, NaN as
+    NaN and infinities as Infinity and -Infinity."""
+    if math.isnan(value):
+        return "NaN"
+    if math.isinf(value):
+        return "-Infinity" if value < 0 else "Infinity"
+    if value == int(value) and abs(value) < 1e15:
+        return str(int(value))
+    return repr(value)
+
+
+def recording_name(device: str, started: float) -> str:
+    """``shimmer-<device>-<yyyy-mm-ddThh-mm-ss>.csv``: anything in the name but letters, digits, -
+    and _ made _; the time the recording started, in UTC (bindings/CAPTURE.md)."""
+    safe = re.sub(r"[^A-Za-z0-9_-]", "_", device)
+    return f"shimmer-{safe}-{time.strftime('%Y-%m-%dT%H-%M-%S', time.gmtime(started))}.csv"
 
 
 @dataclass(frozen=True)
@@ -146,9 +167,18 @@ class DeviceSession:
         self.errors = 0
         self.last_error: Optional[str] = None
         self.prr = math.nan  # the protocol's own count, Packet_Reception_Rate_Trial
-        self.battery = math.nan  # Batt_Percentage; -1 where the device does not report it
+        # Batt_Percentage, else the last BATTERY event's percent; -1 where the device does not report it
+        self.battery = math.nan
+        self.battery_detail = None  # the last BATTERY event's Battery: volts, percent, charger
+        self.status = None  # the last STATUS event's DeviceStatus
+        self.status_text: Optional[str] = None
+        self.configuration_result: Optional[str] = None  # the last sampling-rate write's message
         self.data_rate: Optional[str] = None
         self.data_rate_text: Optional[str] = None
+        self.data_rate_steady: Optional[float] = None  # KiB/s from STEADY_FROM_MS on
+        self.recording: Optional[Path] = None  # the CSV file being written
+        self.recorded_rows = 0
+        self.events: collections.Counter = collections.Counter()  # events by type, for the check
         self.stats = ReceptionStats()
         self.snapshot = Snapshot()
         # (PC time in ms, values) for the plot; the window drains it.
@@ -159,9 +189,9 @@ class DeviceSession:
         self._writes: Optional[asyncio.Queue] = None
         self._tasks: list[asyncio.Task] = []
         self._settled: Optional[asyncio.Event] = None
-        self._csv = None
         self._csv_file = None
-        self._csv_columns: list[int] = []
+        self._record_on_stream: Optional[Path] = None
+        self._steady_from: Optional[tuple[int, int]] = None
         self._run = 0
         self._stream_rate = math.nan
         # On the window's thread only: the end-of-stream report.
@@ -180,6 +210,10 @@ class DeviceSession:
     @property
     def streaming(self) -> bool:
         return self.active and self.protocol_state is State.STREAMING
+
+    @property
+    def is_recording(self) -> bool:
+        return self._csv_file is not None
 
     def log(self, message: str) -> None:
         self._log_to(self, message)
@@ -214,15 +248,14 @@ class DeviceSession:
             await self._shut("the handshake did not finish")
         return self.ready
 
-    def start_streaming(self, csv_folder: Optional[Path]) -> int:
-        """Starts streaming, logging to a new CSV file in ``csv_folder`` unless it is None.
+    def start_streaming(self, record_to: Optional[Path] = None) -> int:
+        """Starts streaming; with ``record_to``, records it to a CSV file there once it streams.
         Returns the run's number, for ``stop_streaming``."""
         if not self.idle:
             return self._run
         self._stream_rate = self.sampling_rate
         self.stats.reset(self._stream_rate)
-        if csv_folder is not None:
-            self._open_csv(csv_folder)
+        self._record_on_stream = record_to
         self._run += 1
         self.log(f"start streaming at {self._stream_rate:g} Hz")
         self._apply(self._protocol.start_streaming())
@@ -234,9 +267,33 @@ class DeviceSession:
             self.log("stop streaming")
             self._apply(self._protocol.stop_streaming())
 
+    def start_recording(self, folder: Path) -> None:
+        """Records the stream to a new CSV file in ``folder``, until it is stopped, the stream stops
+        or the link drops (bindings/CAPTURE.md)."""
+        if self.streaming:
+            self._open_csv(folder)
+
+    def stop_recording(self) -> None:
+        self._close_csv("stopped")
+
+    def read_battery(self) -> None:
+        if self.idle or self.streaming:
+            self._apply(self._protocol.read_battery())
+
+    def read_status(self) -> None:
+        if self.idle or self.streaming:
+            self._apply(self._protocol.read_status())
+
+    def set_sampling_rate(self, rate_hz: float) -> None:
+        if self.idle:
+            self.configuration_result = f"writing {rate_hz:g} Hz"
+            self.log(f"sampling rate: writing {rate_hz:g} Hz")
+            self._apply(self._protocol.set_sampling_rate(rate_hz))
+
     def start_data_rate_test(self, seconds: int) -> None:
         if self.idle:
-            self.data_rate, self.data_rate_text = "starting", None
+            self.data_rate, self.data_rate_text, self.data_rate_steady = "starting", None, None
+            self._steady_from = None
             self.log(f"data-rate test for {seconds} s")
             self._apply(self._protocol.start_data_rate_test(seconds * 1000))
 
@@ -289,13 +346,18 @@ class DeviceSession:
 
     def _on_event(self, e) -> None:
         t = e.type
+        self.events[t.name] += 1
         if t is EventType.SAMPLE:
             self._on_sample(e.values)
         elif t is EventType.STATE_CHANGED:
             self.state = e.state.name
             self.log(f"state {e.state.name}")
+            if e.state is State.STREAMING and self._record_on_stream is not None:
+                self._open_csv(self._record_on_stream)
+                self._record_on_stream = None
             if e.state is State.READY:
-                self._close_csv()  # the stream ended: STOP_STREAMING's ACK came after its last packet
+                # The stream ended: STOP_STREAMING's ACK came after its last packet.
+                self._close_csv("the stream stopped")
             if e.state is State.FAILED:
                 self._settled.set()
                 asyncio.ensure_future(self._shut("the protocol failed"))
@@ -305,14 +367,37 @@ class DeviceSession:
             self._error(e.message)
         elif t is EventType.LINK_LOST:
             self.log(f"link lost: {e.message}")
-        elif t is EventType.DATA_RATE_PROGRESS:
-            self.data_rate = self._data_rate_figures(e.data_rate) + " ..."
-        elif t is EventType.DATA_RATE_RESULT:
-            self.data_rate = self._data_rate_figures(e.data_rate)
+        elif t in (EventType.DATA_RATE_PROGRESS, EventType.DATA_RATE_RESULT):
+            r = e.data_rate
+            if self._steady_from is None and r.elapsed_ms >= STEADY_FROM_MS:
+                self._steady_from = (r.bytes, r.elapsed_ms)
+            if t is EventType.DATA_RATE_PROGRESS:
+                self.data_rate = self._data_rate_figures(r) + " ..."
+                return
+            self.data_rate = self._data_rate_figures(r)
             self.data_rate_text = e.message
-            self.log(f"data-rate test: {e.message}")
-        else:  # DISCARDED
-            self.log(e.message)
+            if self._steady_from and r.elapsed_ms > self._steady_from[1]:
+                bytes_from, ms_from = self._steady_from
+                self.data_rate_steady = (r.bytes - bytes_from) / (r.elapsed_ms - ms_from) * 1000 / 1024
+            steady = f", steady {self.data_rate_steady:.2f} KiB/s from 1 s" if self.data_rate_steady else ""
+            warn = "" if r.complete and not r.missing_packets and not r.dropped_bytes else "WARN "
+            self.log(f"{warn}data-rate test: {e.message}{steady}")
+        elif t is EventType.CONFIGURATION_RESULT:
+            self.configuration_result = e.message
+            self.sampling_rate = self._protocol.sampling_rate
+            self.log(f"{'' if e.values and e.values[0] == 1 else 'WARN '}sampling rate: {e.message}")
+        elif t is EventType.BATTERY:
+            self.battery_detail = e.battery
+            if "Batt_Percentage" not in self._index or math.isnan(self.battery):
+                self.battery = e.battery.percent
+            self.log(f"battery: {e.message}")
+        elif t is EventType.STATUS:
+            self.status, self.status_text = e.status, e.message
+            self.log(f"status: {e.message}")
+        elif t is EventType.DISCARDED:
+            self.log(f"WARN {e.message}")
+        else:  # the clock and SD logging, which the app does not ask for
+            self.log(e.message or t.name)
 
     def _initialised(self, summary: str) -> None:
         p = self._protocol
@@ -332,13 +417,15 @@ class DeviceSession:
             self.prr = v[i["Packet_Reception_Rate_Trial"]]
         if "Batt_Percentage" in i:
             self.battery = v[i["Batt_Percentage"]]
-        if self._csv is not None:
-            self._csv.writerow([v[c] for c in self._csv_columns])
+        if self._csv_file is not None:
+            self._csv_file.write(",".join(map(csv_number, v)) + "\n")
+            self.recorded_rows += 1
         self.new_samples.append((v[i["System_Timestamp_Plot"]] if "System_Timestamp_Plot" in i else arrival, v))
 
     @staticmethod
     def _data_rate_figures(r) -> str:
-        return f"{r.kib_per_s:.1f} KiB/s" + (f", {r.missing_packets} missing" if r.missing_packets else "")
+        return (f"{r.kib_per_s:.1f} KiB/s" + (f", {r.missing_packets} missing" if r.missing_packets else "")
+                + (f", {r.dropped_bytes} B dropped" if r.dropped_bytes else ""))
 
     def _error(self, message: str) -> None:
         self.errors += 1
@@ -356,7 +443,7 @@ class DeviceSession:
         for task in self._tasks:
             task.cancel()
         await self.link.close()
-        self._close_csv()
+        self._close_csv(why)
         if self._protocol is not None:
             self._protocol.close()
             self._protocol = None
@@ -366,24 +453,29 @@ class DeviceSession:
     # --- CSV -------------------------------------------------------------------------------------
 
     def _open_csv(self, folder: Path) -> None:
-        self._close_csv()
-        safe = "".join(c if c.isalnum() or c in "-_." else "_" for c in self.name)
-        path = folder / f"logandstream_{safe}_{self.link.transport.lower()}_{time.strftime('%Y%m%d_%H%M%S')}.csv"
+        """A recording as bindings/CAPTURE.md says, the same in every app: every channel, calibrated
+        and raw, in the library's order, under a row of names, a row of formats (CAL or RAW) and a
+        row of units."""
+        self._close_csv("a new recording")
+        path = folder / recording_name(self.name, time.time())
         try:
-            self._csv_file = open(path, "w", newline="")
+            folder.mkdir(parents=True, exist_ok=True)
+            self._csv_file = open(path, "w", newline="", encoding="utf-8")
         except OSError as e:
             self._error(f"cannot write {path}: {e}")
             return
-        self._csv_columns = [i for i, c in enumerate(self.channels) if c.format is Format.CALIBRATED]
-        self._csv = csv.writer(self._csv_file)
-        self._csv.writerow([self.channels[i].name for i in self._csv_columns])
-        self.log(f"logging to {path}")
+        channels = self.channels
+        for row in ([c.name for c in channels], ["CAL" if c.format is Format.CALIBRATED else "RAW" for c in channels],
+                    [c.units for c in channels]):
+            self._csv_file.write(",".join(row) + "\n")
+        self.recording, self.recorded_rows = path, 0
+        self.log(f"recording to {path}")
 
-    def _close_csv(self) -> None:
+    def _close_csv(self, why: str) -> None:
         if self._csv_file is not None:
             self._csv_file.close()
-            self.log(f"logged to {self._csv_file.name}")
-            self._csv_file = self._csv = None
+            self._csv_file = None
+            self.log(f"saved {self.recorded_rows} samples to {self.recording} ({why})")
 
     # --- Once a second, on the window's thread ----------------------------------------------------
 
