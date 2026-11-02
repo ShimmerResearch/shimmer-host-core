@@ -46,6 +46,7 @@ is the reference: the core's tests require its results to the last bit (DEV-1134
 | `bindings/python/` | The Python binding (ctypes), Python 3.9 on, a wheel per platform; a BLE link over bleak (`BleLink`) and a synchronous host (`Session`); a bleak example, and LogAndStream Capture (BLE and Bluetooth Classic) |
 | `bindings/typescript/` | The TypeScript binding, over the core built as WebAssembly, for browsers and Node; a host over Web Bluetooth (`ShimmerSession`), and Shimmer Capture on it alone (`examples/capture/`) |
 | `bindings/android/` | The Java binding as an Android library (AAR), Android 7.0 on, with the library for each ABI; LogAndStream Capture, an example app (`capture/`) |
+| `bindings/swift/` | The Swift binding, a Swift package over the core built as an XCFramework (`build-xcframework.sh`: iOS, the iOS Simulator, macOS), iOS 13 and macOS 11 on |
 | `tools/ble-device-test/` | The core over BLE on Windows, with the Java driver's transport (development tool) |
 | `hil/` | Hardware-in-the-loop tests: the Python binding on real Shimmer3 and Shimmer3R units over BLE and Bluetooth Classic, with a report per run (DEV-1259; see `hil/README.md`) |
 
@@ -230,8 +231,10 @@ Bindings, each replaying all 97 traces identically (87 of the protocol, 10 of SD
 | WebAssembly, in Node (`conformance/run_traces.mjs`) | Linux |
 | TypeScript, over the WebAssembly, in Node (`bindings/typescript`) | Linux |
 | Android: the Java binding in the AAR, on an emulator (`bindings/android`) | Linux (Android 14, x86_64) |
+| Swift, over the XCFramework (`bindings/swift`) | macOS |
 
-The iOS static library compiles. Locally, the AAR's protocol traces (the 28 there were before the
+The Swift binding is also compiled for iOS, and its tests for the iOS Simulator, linked against the
+core's static libraries; they have not yet run on a Simulator or a device. Locally, the AAR's protocol traces (the 28 there were before the
 battery reads) also replay identically on an Android 16 (x86_64) emulator on Windows; the SD traces
 have run there only in CI.
 
@@ -293,8 +296,8 @@ cd bindings/typescript && npm ci && npm test   # the TypeScript binding, against
 cd bindings/android && ./gradlew assembleRelease   # the AAR; see bindings/android/README.md
 ./gradlew connectedDebugAndroidTest                 # the traces, on an emulator or device
 
-rustup target add aarch64-apple-ios
-cargo rustc --lib --release --target aarch64-apple-ios --crate-type staticlib
+bindings/swift/build-xcframework.sh          # the core for iOS, the Simulator and macOS (Xcode)
+cd bindings/swift && swift test               # the Swift binding, against that XCFramework
 ```
 
 When the core's behaviour changes on purpose, regenerate the traces with
@@ -304,8 +307,9 @@ When the core's behaviour changes on purpose, regenerate the traces with
 
 1. Android over a real device: the AAR behind ShimmerAndroidAPI's Bluetooth transport, beside its
    ShimmerBluetooth driver, as the desktop capture example does.
-2. More bindings on the same ABI: C# (P/Invoke), Swift; and publishing the packages (the jar, the
-   wheels, the AAR, the npm package).
+2. More bindings on the same ABI: C# (P/Invoke); for Swift, a CoreBluetooth link and the traces on
+   an iOS Simulator; and publishing the packages (the jar, the wheels, the AAR, the npm package,
+   the XCFramework).
 3. Configuration writes beyond the sampling rate (DEV-1256): sensors on and off, with the Java
    driver's conflict and default rules and the expansion board's power, then the ranges.
 4. SD data files: a session's several files (`000`, `001`, ...), read as one.

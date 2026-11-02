@@ -1,0 +1,281 @@
+import CShimmerLogAndStream
+import Foundation
+
+/// The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) and the
+/// device model behind it: the shimmer-logandstream library every platform uses, here through its
+/// C ABI.
+///
+/// The host owns the transport and the clocks. It calls `connect()` once the link is open, passes
+/// every received chunk to `receive(_:)`, and calls `tick()` when `nextDeadline` is due. Each call
+/// returns an `Output`: the bytes to write, then the events. Nothing here blocks, starts a thread
+/// or calls back into the host.
+///
+/// Every call takes the time on two clocks: `monotonicMs`, which the timeouts use, and `wallMs`,
+/// which sets the device's clock and stamps each sample. Both default to now.
+///
+/// Not thread-safe: one thread (or one actor) at a time. One object serves one link; the core's
+/// protocol is freed with it.
+public final class LogAndStreamProtocol {
+    private let p: OpaquePointer
+    /// The columns of every sample, in the order of `Event.values`: known from the INITIALISED
+    /// event on, and the same until the next one (a configuration write). Empty before.
+    public private(set) var channels: [Channel] = []
+
+    public init() {
+        guard let p = shimmer_logandstream_new() else {
+            preconditionFailure("the shimmer-logandstream library could not make a protocol")
+        }
+        self.p = p
+    }
+
+    deinit {
+        shimmer_logandstream_free(p)
+    }
+
+    // MARK: Calls from the host
+
+    /// Call once the link is open. The handshake starts from `tick()` once it is quiet.
+    public func connect(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs, wallMs) { shimmer_logandstream_connect($0, $1, $2) }
+    }
+
+    /// Bytes received from the device, in the order they arrived.
+    public func receive(_ data: Data, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs, wallMs) { p, m, w in
+            withBytes(data) { shimmer_logandstream_receive(p, $0, $1, m, w) }
+        }
+    }
+
+    /// Starts the handshake once the link is quiet, and fires a command timeout if one is due.
+    public func tick(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs, wallMs) { shimmer_logandstream_tick($0, $1, $2) }
+    }
+
+    public func startStreaming(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs, wallMs) { shimmer_logandstream_start_streaming($0, $1, $2) }
+    }
+
+    public func stopStreaming(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs, wallMs) { shimmer_logandstream_stop_streaming($0, $1, $2) }
+    }
+
+    /// Runs the firmware's data-rate test for `durationMs`, from READY: the device sends test
+    /// packets as fast as the link carries them, and the core counts what arrives, to measure the
+    /// link itself. The state is TESTING meanwhile. DATA_RATE_PROGRESS events come every 250 ms,
+    /// then exactly one DATA_RATE_RESULT, and the state is READY again. The device refuses the test
+    /// while it is logging to its SD card: a result that is not complete.
+    public func startDataRateTest(
+        durationMs: UInt32, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil
+    ) throws -> Output {
+        try call(monotonicMs, wallMs) { shimmer_logandstream_start_data_rate_test($0, durationMs, $1, $2) }
+    }
+
+    /// Sets the sampling rate, from READY, as the Java driver's writeShimmerAndSensorsSamplingRate
+    /// does: corrected to a rate the device's clock divides to, with every sensor's own rate
+    /// re-derived so that each enabled sensor keeps up. The changed configuration is written, read
+    /// back and taken in, the state CONFIGURING meanwhile; then an INITIALISED (the channels may
+    /// have changed: see `channels`), exactly one CONFIGURATION_RESULT, and READY again. The device
+    /// refuses a configuration while it is logging to its SD card: a result that is not complete.
+    public func setSamplingRate(_ rateHz: Double, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws
+        -> Output
+    {
+        try call(monotonicMs, wallMs) { shimmer_logandstream_set_sampling_rate($0, rateHz, $1, $2) }
+    }
+
+    /// Writes configuration bytes the host built, from READY, as the Java driver's writeConfigBytes
+    /// does: the device's whole configuration (`configuration`) with the host's changes in it.
+    /// Written, read back and reported as `setSamplingRate(_:)`. Bytes of another length than the
+    /// device's configuration fail the protocol, as a call in the wrong state does.
+    public func writeConfiguration(_ data: Data, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws
+        -> Output
+    {
+        try call(monotonicMs, wallMs) { p, m, w in
+            withBytes(data) { shimmer_logandstream_write_configuration(p, $0, $1, m, w) }
+        }
+    }
+
+    /// Writes the two ExG chips' registers, from READY, as the Java driver's writeEXGConfiguration
+    /// does: 20 bytes, chip 1's ten then chip 2's (configuration bytes 10-29, as a `Configuration`
+    /// edits them). Each chip that differs from the device's is sent, then the configuration is read
+    /// back and reported as `setSamplingRate(_:)`. Another length fails the protocol, as a call in
+    /// the wrong state does.
+    public func writeExgRegisters(_ registers: Data, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws
+        -> Output
+    {
+        try call(monotonicMs, wallMs) { p, m, w in
+            withBytes(registers) { shimmer_logandstream_write_exg_registers(p, $0, $1, m, w) }
+        }
+    }
+
+    /// Writes one sensor's calibration at one range, from READY, as the Java driver writes one: its
+    /// sensor ID and range, then the offset (3 values), sensitivity (3) and alignment (9, by rows).
+    /// The device's whole calibration dump, with that one set, is written, read back and reported
+    /// as `setSamplingRate(_:)`. A calibration the device has no place for, or a value that is not
+    /// a number, ends with a CONFIGURATION_RESULT that is not complete, and nothing is written.
+    /// Throws `LogAndStreamError.invalidArgument` if the values are not 3, 3 and 9.
+    public func writeCalibration(
+        sensorId: UInt32, range: UInt32, offset: [Double], sensitivity: [Double], alignment: [Double],
+        monotonicMs: UInt64? = nil, wallMs: UInt64? = nil
+    ) throws -> Output {
+        for (values, count, what) in [(offset, 3, "offset"), (sensitivity, 3, "sensitivity"), (alignment, 9, "alignment")]
+        where values.count != count {
+            throw LogAndStreamError.invalidArgument("a calibration's \(what) is \(count) values, not \(values.count)")
+        }
+        return try call(monotonicMs, wallMs) { p, m, w in
+            offset.withUnsafeBufferPointer { o in
+                sensitivity.withUnsafeBufferPointer { s in
+                    alignment.withUnsafeBufferPointer { a in
+                        shimmer_logandstream_write_calibration(
+                            p, sensorId, range, o.baseAddress, s.baseAddress, a.baseAddress, m, w)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Reads the device's clock, from READY, as the Java driver's readRealTimeClock: a
+    /// REAL_TIME_CLOCK event when the reply comes.
+    public func readRealTimeClock(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs, wallMs) { shimmer_logandstream_read_real_time_clock($0, $1, $2) }
+    }
+
+    /// Sets the device's clock to the wall clock, from READY, as the handshake does for a device not
+    /// logging (the Java driver's writeRealTimeClock).
+    public func setRealTimeClock(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs, wallMs) { shimmer_logandstream_set_real_time_clock($0, $1, $2) }
+    }
+
+    /// Starts logging to the device's SD card, from READY, as the Java driver's startSDLogging: the
+    /// device's clock set first, unless the device is known to be logging, then START_LOGGING_ONLY.
+    /// The device then logs on its own, and the state stays READY. It ends with one LOGGING_RESULT;
+    /// an acknowledged start does not say the device logs (it does only if it can: an SD card in
+    /// and usable, not docked), so read its status (`readStatus()`). A start the device does not
+    /// acknowledge ends not complete, and the link is kept.
+    public func startLogging(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs, wallMs) { shimmer_logandstream_start_logging($0, $1, $2) }
+    }
+
+    /// Stops logging to the device's SD card, from READY, as the Java driver's stopSDLogging
+    /// (STOP_LOGGING_ONLY); it ends as `startLogging()` ends.
+    public func stopLogging(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs, wallMs) { shimmer_logandstream_stop_logging($0, $1, $2) }
+    }
+
+    /// Reads the battery now, as the Java driver's readBattery: a BATTERY event when the reply
+    /// comes. While streaming, it comes among the packets; in another state than READY or
+    /// STREAMING, it is read once the device is READY or streaming again. A read already on its way
+    /// is not asked for twice.
+    public func readBattery(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs, wallMs) { shimmer_logandstream_read_battery($0, $1, $2) }
+    }
+
+    /// Reads the device's status now, as the Java driver's readStatusLogAndStream: a STATUS event
+    /// when the reply comes. As `readBattery()`.
+    public func readStatus(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs, wallMs) { shimmer_logandstream_read_status($0, $1, $2) }
+    }
+
+    /// The host lost the link. The protocol then stays DISCONNECTED.
+    public func linkLost(reason: String, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs, wallMs) { p, m, w in
+            reason.withCString { shimmer_logandstream_link_lost(p, $0, m, w) }
+        }
+    }
+
+    // MARK: Queries
+
+    public var state: State {
+        get throws {
+            let code = shimmer_logandstream_state(p)
+            try check(code)
+            guard let state = State(rawValue: code) else { throw LogAndStreamError.unknownState(code) }
+            return state
+        }
+    }
+
+    /// When to call `tick()` next, on the monotonic clock; nil if nothing is pending.
+    public var nextDeadline: UInt64? {
+        let deadline = shimmer_logandstream_next_deadline(p)
+        return deadline < 0 ? nil : UInt64(deadline)
+    }
+
+    /// The sampling rate in Hz, from the handshake; NaN before.
+    public var samplingRate: Double {
+        shimmer_logandstream_sampling_rate(p)
+    }
+
+    /// The configuration bytes the device holds, as the handshake or the last write read them back;
+    /// empty before. See `writeConfiguration(_:)`.
+    public var configuration: Data {
+        var count: UInt32 = 0
+        let bytes = shimmer_logandstream_configuration(p, &count)
+        return data(bytes, count)
+    }
+
+    /// The device's hardware, firmware and expansion board; nil before the handshake has read them.
+    public var deviceIdentity: DeviceIdentity? {
+        let items = (Int32(SHIMMER_DEVICE_HARDWARE_VERSION)...Int32(SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL))
+            .map { Int(shimmer_logandstream_device(p, $0)) }
+        guard items.allSatisfy({ $0 >= 0 }) else { return nil }
+        return DeviceIdentity(
+            hardwareVersion: items[0], firmwareIdentifier: items[1], firmwareMajor: items[2],
+            firmwareMinor: items[3], firmwareInternal: items[4], expansionBoardId: items[5],
+            expansionBoardRevision: items[6], expansionBoardSpecial: items[7])
+    }
+
+    /// The configuration the device holds (`configuration`), to edit as the Java driver changes
+    /// it; nil before the handshake has read it. It does not depend on this protocol afterwards;
+    /// write its bytes with `writeConfiguration(_:)`.
+    public func editConfiguration() -> Configuration? {
+        shimmer_logandstream_config_new_from_device(p).map(Configuration.init(handle:))
+    }
+
+    /// Where a channel is in `Event.values`; nil if there is none.
+    public func channelIndex(_ name: String, format: Format = .calibrated) -> Int? {
+        channels.index(of: name, format)
+    }
+
+    // MARK: Internals
+
+    private func call(_ monotonic: UInt64?, _ wall: UInt64?, _ f: (OpaquePointer, UInt64, UInt64) -> Int32)
+        throws -> Output
+    {
+        try check(f(p, monotonic ?? monotonicMs(), wall ?? wallMs()))
+        return try drain()
+    }
+
+    /// Everything the last call produced: every write, then every event.
+    private func drain() throws -> Output {
+        var count: UInt32 = 0
+        var writes: [Data] = []
+        while let write = shimmer_logandstream_next_write(p, &count) {
+            writes.append(data(write, count))
+        }
+        var events: [Event] = []
+        while case let kind = shimmer_logandstream_next_event(p), kind != SHIMMER_EVENT_NONE {
+            events.append(try event(kind))
+        }
+        return Output(writes: writes, events: events)
+    }
+
+    private func event(_ kind: Int32) throws -> Event {
+        guard let type = EventType(rawValue: kind) else { throw LogAndStreamError.unknownEvent(kind) }
+        if type == .stateChanged {
+            let code = shimmer_logandstream_event_state(p)
+            guard let state = State(rawValue: code) else { throw LogAndStreamError.unknownState(code) }
+            return Event(type: type, state: state)
+        }
+        if type == .initialised {
+            channels = try readChannels(
+                count: shimmer_logandstream_channel_count(p),
+                name: { shimmer_logandstream_channel_name(self.p, $0) },
+                units: { shimmer_logandstream_channel_units(self.p, $0) },
+                format: { shimmer_logandstream_channel_format(self.p, $0) })
+        }
+        var count: UInt32 = 0
+        let values = doubles(shimmer_logandstream_event_values(p, &count), count)
+        let packet = shimmer_logandstream_event_packet(p, &count).map { data($0, count) }
+        return Event(
+            type: type, message: string(shimmer_logandstream_event_text(p)), values: values, packet: packet)
+    }
+}
