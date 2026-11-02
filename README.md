@@ -258,10 +258,10 @@ checks: Shimmer3R-86F8 (IF820 CYSPP, MTU 515, LogAndStream v1.01.025, 51.2 Hz) a
 (RN4678, MTU 160, v1.01.009, 256 Hz) each passed `stream.rest`, `link.start_on_connected`,
 `stream.in_stream` and `link.reconnect_loop`, none missing but 2 Shimmer3 samples where its in-stream
 replies came (DEV-1297). The Shimmer3's data-rate test passed at 4.8-6.7 KiB/s, stopping 276 ms after
-the stop. The Shimmer3R's did not stop, 7 runs in 7: CoreBluetooth sent SET_DATA_RATE_TEST 0 on time,
-the host was never more than 3 ms behind, and the CYSPP RX flow characteristic never changed, but
-the unit went on sending at about 22-30 KiB/s (macOS carries a third of what Windows does) for
-the 12 s it was listened to after the stop, until the link closed.
+the stop. The Shimmer3R's did not stop, 8 runs in 8 (DEV-1392): CoreBluetooth sent
+SET_DATA_RATE_TEST 0 on time, the host was never more than 3 ms behind, and the CYSPP RX flow
+characteristic never changed, but the unit went on sending at about 22-30 KiB/s (macOS carries a
+third of what Windows does) for the 12 s it was listened to after the stop, until the link closed.
 
 Over Bluetooth Classic (the serial port Windows makes for a paired device), with nothing changed: a
 Shimmer3R (ECG/EMG/Resp, LogAndStream v1.01.021) streamed 10 s with none missing, and ran the
