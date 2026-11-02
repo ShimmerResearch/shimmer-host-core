@@ -1,11 +1,13 @@
 /*
  * shimmer_logandstream.h: the C interface to shimmer-logandstream, the Shimmer LogAndStream library
- * (ABI version 10).
+ * (ABI version 11).
  *
  * The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) as an
  * I/O-free state machine, with the device model behind it: configuration, calibration and
  * decoding; and a reader for the files the same firmware logs to its SD card (see "SD data files"
- * below). Every language binds this one interface; the core itself is Rust (src/ffi.rs).
+ * below). And a Verisense's own BLE protocol: its messages and payloads, and its operational
+ * configuration (see "Verisense" below). Every language binds this one interface; the core itself
+ * is Rust (src/ffi.rs).
  *
  * The host owns the transport and the clocks. It creates one protocol per link and calls:
  *
@@ -203,13 +205,74 @@
  * A SAMPLE's event_packet is the record as the file holds it. One reader per file: each file of
  * a session carries its own header and clocks.
  *
+ * Verisense (ABI 11). A Verisense speaks its own protocol over BLE, not LogAndStream: messages of a
+ * header byte (the command in its high nibble, the property in its low), a payload length (two
+ * bytes, LSB first) and the payload. Which reply answers which request, and when to give up
+ * waiting, are the host's for now. A ShimmerVerisenseMessages (verisense_new) is one link's:
+ *   verisense_request builds a request to write to the device as one write
+ *     (verisense_request_bytes): SHIMMER_VERISENSE_REQUEST_, each as the Java driver's
+ *     VerisenseProtocolByteCommunication writes it, or the firmware's protocol document gives it
+ *     where the driver has none (READ_STATUS2, READ_PENDING_EVENTS and the BLE link's). WRITE_TIME
+ *     takes time_ms, milliseconds since 1970 on the clock the device is to keep; the two
+ *     configuration writes take the configuration's bytes; READ_BLE_LINK_PARAMETERS and
+ *     WRITE_BLE_LINK_OPTIMISATION take the production configuration the device sent, whose firmware
+ *     decides. A request the firmware would refuse is refused, SHIMMER_ERROR_REFUSED with why in
+ *     verisense_refusal: a time before 1970; a production configuration outside 11 to 56 bytes, an
+ *     operational one under 50; the BLE link's requests before firmware v1.04.023, or where the
+ *     firmware is not known (no production configuration, or bytes that are not one).
+ *   verisense_receive takes each notification as it arrived (or each chunk of a USB serial port),
+ *     and verisense_next_received then drains what it completed, in order, until
+ *     SHIMMER_VERISENSE_RECEIVED_NONE: each MESSAGE (verisense_received_header and
+ *     verisense_received_payload), and the bytes DROPPED before one (verisense_received_dropped):
+ *     bytes no message the device sends can start with, a length impossible for its header, a
+ *     stream message whose CRC fails. A message may arrive across notifications, and several in
+ *     one; one not finished is kept until verisense_reset, which the host calls as it writes each
+ *     request, so that a reply no longer awaited cannot take the next reply's bytes.
+ *   verisense_parse_payload reads a message's payload, SHIMMER_VERISENSE_PAYLOAD_: the status, the
+ *     production configuration, the time, the pending events, and the debug reads (the RWC
+ *     schedule, the record buffers, the event log, the flash lookup table, the payloads' CRC-error
+ *     bank indexes, the BLE link's parameters). Every payload is read the same way, as records of
+ *     named fields: record 0 holds the payload's own fields, and each record after it one of its
+ *     entries (a record buffer, an event-log entry, a bank of the lookup table, a bank index). A
+ *     field is a number (verisense_payload_field_number) or text (verisense_payload_field_text,
+ *     NULL for a number), by its name (verisense_payload_field_key), the same in every release and
+ *     binding; a field the payload does not hold (a status too short for it, say) is not there. A
+ *     flag is 1 or 0; an enum's value is text, its name as the Java driver and the firmware write it
+ *     (CHARGING, BATTERY_VOLTAGE). Each field is read where the payload holds it whole, as the
+ *     firmware tells hosts to; a payload shorter than the firmware ever sends, or of a shape it
+ *     never sends, is refused (SHIMMER_ERROR_REFUSED, verisense_refusal says why), with no records.
+ *     The production configuration also gives what its board decides: the charger chip (where the
+ *     configuration holds the hardware's internal version) and whether the battery is a fixed LiPo.
+ *   verisense_crc_check says whether a data response's payload passes its CRC: the host answers it
+ *     with WRITE_LOGGED_DATA_ACK, or WRITE_LOGGED_DATA_NACK when it fails.
+ *
+ * A Verisense's operational configuration (ABI 11). A ShimmerVerisenseConfig is the operational
+ * configuration a device sent (READ_OPERATIONAL_CONFIG) under edit, on the board and firmware its
+ * production configuration gives (verisense_config_new; NULL for a board that is not a Verisense's,
+ * fewer than the 50 bytes the firmware takes, or bytes that are not one). It is padded to the
+ * second-generation layout's 92 bytes, so that every field is there, and the host writes
+ * verisense_config_bytes with WRITE_OPERATIONAL_CONFIG. Settings are numbers by name
+ * ("accel1_rate", "bluetooth_enabled", ...), those the board and firmware have, each with a label
+ * and its options where it is a choice, worded as the firmware's documentation words them; every
+ * one can be set. verisense_config_set writes a setting into its field alone, a value past the
+ * field's limits held to them. Sensors are turned on and off by name ("accel1", "gsr", ...): a
+ * sensor turned on whose rate is off gets a rate, and a rate is turned off with the last sensor
+ * sharing it. After any change Bluetooth and USB are kept as the firmware keeps them: never both
+ * off, and Bluetooth on for firmware before v2.01.003 or of no known version. What else a change
+ * made is in its notes (verisense_config_note_count, verisense_config_note). A change that is
+ * refused (no such setting or sensor, a code the firmware reserves) returns SHIMMER_ERROR_REFUSED
+ * and changes nothing; verisense_config_refusal says why.
+ *
  * Memory. A handle owns everything it returns. A returned pointer stays valid until the next
  * call that replaces it (next_write for a write; next_event for an event's text, values and
  * packet; configuration for the configuration; for a configuration handle, the next edit for its
  * bytes, the next config_get_text for text, config_set_sensor_enabled for its notes,
- * config_problem_count for its problems, the next change for its message) or until the handle is
- * freed; a configuration handle's setting and sensor names, labels and option labels last as long
- * as the handle. Copy what you keep.
+ * config_problem_count for its problems, the next change for its message; for a Verisense's
+ * messages, the next verisense_request for a request, the next verisense_next_received for what was
+ * received, the next verisense_parse_payload for a payload's fields, and either for the refusal; for
+ * an operational configuration, the next change for its bytes, notes and refusal) or until the
+ * handle is freed; a configuration handle's setting and sensor names, labels and option labels last
+ * as long as the handle. Copy what you keep.
  *
  * Lengths, counts and indices are uint32_t, the same width on every platform.
  *
@@ -232,12 +295,15 @@
 extern "C" {
 #endif
 
-#define SHIMMER_LOGANDSTREAM_ABI_VERSION 10
+#define SHIMMER_LOGANDSTREAM_ABI_VERSION 11
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
 #define SHIMMER_ERROR_INTERNAL (-2) /* a bug in the core; the handle can no longer be used */
-#define SHIMMER_ERROR_REFUSED (-3)  /* ABI 7: a configuration change refused; config_message says why */
+#define SHIMMER_ERROR_REFUSED (-3)  /* ABI 7: a configuration change refused; config_message says why.
+                                     ABI 11: also a Verisense request, payload or operational
+                                     configuration change; verisense_refusal or
+                                     verisense_config_refusal says why */
 
 /* States, as returned by shimmer_logandstream_state and shimmer_logandstream_event_state. */
 #define SHIMMER_STATE_DISCONNECTED 0
@@ -294,9 +360,55 @@ extern "C" {
 #define SHIMMER_DEVICE_EXPANSION_BOARD_REVISION 7 /* 8 */
 #define SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL 8  /* 1 */
 
+/* A Verisense's requests, for shimmer_logandstream_verisense_request (ABI 11). */
+#define SHIMMER_VERISENSE_REQUEST_READ_STATUS 1
+#define SHIMMER_VERISENSE_REQUEST_READ_STATUS2 2 /* the battery measured afresh */
+#define SHIMMER_VERISENSE_REQUEST_READ_PENDING_EVENTS 3
+#define SHIMMER_VERISENSE_REQUEST_START_STREAMING 4
+#define SHIMMER_VERISENSE_REQUEST_STOP_STREAMING 5
+#define SHIMMER_VERISENSE_REQUEST_WRITE_TIME 6 /* time_ms */
+#define SHIMMER_VERISENSE_REQUEST_READ_TIME 7
+#define SHIMMER_VERISENSE_REQUEST_READ_LOGGED_DATA 8
+#define SHIMMER_VERISENSE_REQUEST_WRITE_LOGGED_DATA_ACK 9
+#define SHIMMER_VERISENSE_REQUEST_WRITE_LOGGED_DATA_NACK 10
+#define SHIMMER_VERISENSE_REQUEST_WRITE_PRODUCTION_CONFIG 11 /* data: 11 to 56 bytes */
+#define SHIMMER_VERISENSE_REQUEST_READ_PRODUCTION_CONFIG 12
+#define SHIMMER_VERISENSE_REQUEST_READ_OPERATIONAL_CONFIG 13
+#define SHIMMER_VERISENSE_REQUEST_WRITE_OPERATIONAL_CONFIG 14 /* data: 50 bytes or more */
+#define SHIMMER_VERISENSE_REQUEST_WRITE_DISCONNECT_DEVICE_SIDE 15
+#define SHIMMER_VERISENSE_REQUEST_READ_RWC_SCHEDULE 16
+#define SHIMMER_VERISENSE_REQUEST_READ_FLASH_LOOKUP_TABLE 17
+#define SHIMMER_VERISENSE_REQUEST_READ_SENSOR_EVENT_LOG 18
+#define SHIMMER_VERISENSE_REQUEST_READ_RECORD_BUFFER_DETAILS 19
+#define SHIMMER_VERISENSE_REQUEST_READ_BLE_LINK_PARAMETERS 20   /* data: the production configuration */
+#define SHIMMER_VERISENSE_REQUEST_WRITE_BLE_LINK_OPTIMISATION 21 /* data: the production configuration */
+#define SHIMMER_VERISENSE_REQUEST_WRITE_ERASE_PRODUCTION_CONFIGURATION 22
+#define SHIMMER_VERISENSE_REQUEST_WRITE_ERASE_OPERATIONAL_CONFIGURATION 23
+#define SHIMMER_VERISENSE_REQUEST_WRITE_CLEAR_PENDING_EVENTS 24
+#define SHIMMER_VERISENSE_REQUEST_WRITE_ERASE_LOGGED_DATA 25 /* and the flash lookup table */
+
+/* What shimmer_logandstream_verisense_next_received returns (ABI 11). */
+#define SHIMMER_VERISENSE_RECEIVED_NONE 0
+#define SHIMMER_VERISENSE_RECEIVED_MESSAGE 1 /* verisense_received_header, verisense_received_payload */
+#define SHIMMER_VERISENSE_RECEIVED_DROPPED 2 /* verisense_received_dropped: bytes skipped */
+
+/* A Verisense's payloads, for shimmer_logandstream_verisense_parse_payload (ABI 11). */
+#define SHIMMER_VERISENSE_PAYLOAD_STATUS 1 /* STATUS and STATUS2 */
+#define SHIMMER_VERISENSE_PAYLOAD_PRODUCTION_CONFIG 2
+#define SHIMMER_VERISENSE_PAYLOAD_TIME 3
+#define SHIMMER_VERISENSE_PAYLOAD_PENDING_EVENTS 4
+#define SHIMMER_VERISENSE_PAYLOAD_RWC_SCHEDULE 5
+#define SHIMMER_VERISENSE_PAYLOAD_RECORD_BUFFER_DETAILS 6 /* an entry per buffer */
+#define SHIMMER_VERISENSE_PAYLOAD_EVENT_LOG 7               /* an entry per event */
+#define SHIMMER_VERISENSE_PAYLOAD_FLASH_LOOKUP_TABLE 8      /* an entry per bank */
+#define SHIMMER_VERISENSE_PAYLOAD_CRC_ERROR_BANK_INDEXES 9  /* an entry per bank index */
+#define SHIMMER_VERISENSE_PAYLOAD_BLE_LINK_PARAMETERS 10
+
 typedef struct ShimmerLogAndStream ShimmerLogAndStream;
 typedef struct ShimmerSdDataFile ShimmerSdDataFile;
 typedef struct ShimmerConfiguration ShimmerConfiguration;
+typedef struct ShimmerVerisenseMessages ShimmerVerisenseMessages; /* ABI 11 */
+typedef struct ShimmerVerisenseConfig ShimmerVerisenseConfig;     /* ABI 11 */
 
 /* The library */
 /* SHIMMER_LOGANDSTREAM_ABI_VERSION of the library loaded */
@@ -483,6 +595,96 @@ const double *shimmer_logandstream_sd_data_file_event_values(ShimmerSdDataFile *
                                                              uint32_t *count);
 const uint8_t *shimmer_logandstream_sd_data_file_event_packet(ShimmerSdDataFile *file,
                                                               uint32_t *len);
+
+/* A Verisense's messages (ABI 11) */
+ShimmerVerisenseMessages *shimmer_logandstream_verisense_new(void);
+void shimmer_logandstream_verisense_free(ShimmerVerisenseMessages *messages); /* NULL is ignored */
+/* A SHIMMER_VERISENSE_REQUEST_; time_ms and data as it takes them, else ignored. SHIMMER_OK,
+ * SHIMMER_ERROR_REFUSED (verisense_refusal), or SHIMMER_ERROR_ARGUMENT for an unknown request */
+int32_t shimmer_logandstream_verisense_request(ShimmerVerisenseMessages *messages, int32_t request,
+                                               int64_t time_ms, const uint8_t *data, uint32_t len);
+/* The request last built; NULL with *len 0 after a refusal */
+const uint8_t *shimmer_logandstream_verisense_request_bytes(ShimmerVerisenseMessages *messages,
+                                                            uint32_t *len);
+/* A notification, as it arrived; then drain with next_received */
+int32_t shimmer_logandstream_verisense_receive(ShimmerVerisenseMessages *messages, const uint8_t *data,
+                                               uint32_t len);
+/* Drops a message not yet finished: call it as each request is written */
+int32_t shimmer_logandstream_verisense_reset(ShimmerVerisenseMessages *messages);
+/* Makes the next thing received current and returns its kind; SHIMMER_VERISENSE_RECEIVED_NONE: none */
+int32_t shimmer_logandstream_verisense_next_received(ShimmerVerisenseMessages *messages);
+/* -1, NULL: not a MESSAGE */
+int32_t shimmer_logandstream_verisense_received_header(ShimmerVerisenseMessages *messages);
+const uint8_t *shimmer_logandstream_verisense_received_payload(ShimmerVerisenseMessages *messages,
+                                                               uint32_t *len);
+/* Bytes skipped; 0: not DROPPED */
+uint32_t shimmer_logandstream_verisense_received_dropped(ShimmerVerisenseMessages *messages);
+/* A SHIMMER_VERISENSE_PAYLOAD_. SHIMMER_OK, SHIMMER_ERROR_REFUSED (verisense_refusal), or
+ * SHIMMER_ERROR_ARGUMENT for an unknown kind */
+int32_t shimmer_logandstream_verisense_parse_payload(ShimmerVerisenseMessages *messages, int32_t kind,
+                                                     const uint8_t *data, uint32_t len);
+/* Record 0: the payload's own fields; then one per entry. 0, NULL or NaN out of range */
+uint32_t shimmer_logandstream_verisense_payload_record_count(ShimmerVerisenseMessages *messages);
+uint32_t shimmer_logandstream_verisense_payload_field_count(ShimmerVerisenseMessages *messages,
+                                                            uint32_t record);
+const char *shimmer_logandstream_verisense_payload_field_key(ShimmerVerisenseMessages *messages,
+                                                             uint32_t record, uint32_t i);
+/* NaN for a text field */
+double shimmer_logandstream_verisense_payload_field_number(ShimmerVerisenseMessages *messages,
+                                                          uint32_t record, uint32_t i);
+/* NULL for a number field */
+const char *shimmer_logandstream_verisense_payload_field_text(ShimmerVerisenseMessages *messages,
+                                                              uint32_t record, uint32_t i);
+/* Why the last request or payload was refused; empty after one that was not */
+const char *shimmer_logandstream_verisense_refusal(ShimmerVerisenseMessages *messages);
+/* 1 if a data payload passes its CRC, 0 if not */
+int32_t shimmer_logandstream_verisense_crc_check(const uint8_t *data, uint32_t len);
+
+/* A Verisense's operational configuration under edit (ABI 11) */
+/* The board and firmware as its production configuration gives them; NULL for bytes that are not
+ * a Verisense's operational configuration */
+ShimmerVerisenseConfig *shimmer_logandstream_verisense_config_new(uint32_t hardware_major,
+                                                                  uint32_t hardware_minor,
+                                                                  uint32_t firmware_major,
+                                                                  uint32_t firmware_minor,
+                                                                  uint32_t firmware_internal,
+                                                                  const uint8_t *data, uint32_t len);
+void shimmer_logandstream_verisense_config_free(ShimmerVerisenseConfig *config); /* NULL is ignored */
+/* The bytes as edited, 92 or more, to write with WRITE_OPERATIONAL_CONFIG */
+const uint8_t *shimmer_logandstream_verisense_config_bytes(ShimmerVerisenseConfig *config,
+                                                           uint32_t *len);
+/* The settings this board and firmware have, every one a number; NULL or 0 out of range */
+uint32_t shimmer_logandstream_verisense_config_setting_count(ShimmerVerisenseConfig *config);
+const char *shimmer_logandstream_verisense_config_setting_key(ShimmerVerisenseConfig *config,
+                                                              uint32_t i);
+const char *shimmer_logandstream_verisense_config_setting_label(ShimmerVerisenseConfig *config,
+                                                                uint32_t i);
+uint32_t shimmer_logandstream_verisense_config_setting_option_count(ShimmerVerisenseConfig *config,
+                                                                    uint32_t i);
+int64_t shimmer_logandstream_verisense_config_setting_option_value(ShimmerVerisenseConfig *config,
+                                                                   uint32_t i, uint32_t j);
+const char *shimmer_logandstream_verisense_config_setting_option_label(ShimmerVerisenseConfig *config,
+                                                                       uint32_t i, uint32_t j);
+/* key: UTF-8, NUL-terminated. SHIMMER_OK, or SHIMMER_ERROR_REFUSED (verisense_config_refusal) */
+int32_t shimmer_logandstream_verisense_config_get(ShimmerVerisenseConfig *config, const char *key,
+                                                  int64_t *value);
+int32_t shimmer_logandstream_verisense_config_set(ShimmerVerisenseConfig *config, const char *key,
+                                                  int64_t value);
+/* The sensors this board can turn on */
+uint32_t shimmer_logandstream_verisense_config_sensor_count(ShimmerVerisenseConfig *config);
+const char *shimmer_logandstream_verisense_config_sensor_key(ShimmerVerisenseConfig *config,
+                                                             uint32_t i);
+/* 1 on, 0 off, -1 no such sensor */
+int32_t shimmer_logandstream_verisense_config_sensor_enabled(ShimmerVerisenseConfig *config,
+                                                             const char *key);
+/* on: 1 or 0 */
+int32_t shimmer_logandstream_verisense_config_set_sensor_enabled(ShimmerVerisenseConfig *config,
+                                                                 const char *key, int32_t on);
+/* What else the last change (set or set_sensor_enabled) made */
+uint32_t shimmer_logandstream_verisense_config_note_count(ShimmerVerisenseConfig *config);
+const char *shimmer_logandstream_verisense_config_note(ShimmerVerisenseConfig *config, uint32_t i);
+/* Why the last change was refused; empty after one that was not */
+const char *shimmer_logandstream_verisense_config_refusal(ShimmerVerisenseConfig *config);
 
 #ifdef __cplusplus
 }

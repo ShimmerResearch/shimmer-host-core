@@ -11,9 +11,11 @@
 //! bit), each item's doc says the choice made, and it is the same for every host.
 //!
 //! `message` is the BLE message format and its checksum; `payloads` reads the payloads a host
-//! asks for (status, production configuration, time, pending events and the debug reads);
+//! asks for (status, production configuration, time, pending events and the debug reads), and
+//! `fields` gives each as named numbers and text, the shape the C ABI gives every binding;
 //! `operational_config` is the operational configuration as named settings.
 
+pub mod fields;
 pub mod message;
 pub mod operational_config;
 pub mod payloads;
