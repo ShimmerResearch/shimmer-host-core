@@ -1,0 +1,98 @@
+// Shimmer Capture's check with no hardware (bindings/CAPTURE.md): every command driven against the
+// recorded sensor, failing on any error; and the figures, files and panels as the spec defines them.
+
+import Foundation
+import ShimmerLogAndStream
+import Testing
+
+@testable import CaptureKit
+
+/// This package: Tests/CaptureKitTests/CaptureKitTests.swift is three folders down.
+let package = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+    .deletingLastPathComponent()
+let repository = package.appendingPathComponent("../../../..").standardized
+
+@Suite(.serialized) struct RecordedSensorTests {
+    @Test func everyCommandWorksAgainstTheRecordedSensor() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("capture-\(UUID())")
+        let problems = await CaptureCheck.run(.recorded, folder: folder) { print($0) }
+        #expect(problems.isEmpty, "\(problems)")
+        let files = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+        #expect(files.count == 1)
+        #expect(files.first?.hasPrefix("shimmer-Shimmer3R__recorded_-") == true)
+    }
+
+    @Test func theRecordingReadsBackItsOwnRate() async throws {
+        // The recording answers what was recorded: a write completes and reads back 51.2 Hz.
+        let session = DeviceSession(target: .recorded)
+        try await session.connect()
+        session.setSamplingRate(256)
+        #expect(await session.wait(seconds: 10) { $0.ready && $0.configurationResult?.hasPrefix("writing") == false })
+        #expect(session.figures().rateHz == 51.2)
+        await session.disconnect()
+    }
+
+    @Test func aLinkThatDropsIsCountedAndEndsTheDevice() async throws {
+        let sensor = try RecordedSensor.standard()
+        let session = DeviceSession(target: .recorded)
+        session.testLink = sensor  // the standard sensor, but one this test can drop
+        try await session.connect()
+        sensor.drop("out of range")
+        #expect(await session.wait(seconds: 5) { $0.ended })
+        let f = session.figures()
+        #expect(f.linkLost == 1)
+        #expect(f.state == .disconnected)
+    }
+}
+
+@Suite struct FigureTests {
+    @Test func missingSamplesAreTheGapsInTheDevicesTimestamps() {
+        var stats = ReceptionStats(samplingRateHz: 100)
+        for (device, arrival) in [(0.0, 1000.0), (10, 1012), (20, 1020), (50, 1055), (60, 1070)] {
+            stats.sample(deviceMs: device, arrivalMs: arrival, now: 0)
+        }
+        #expect(stats.samples == 5)
+        #expect(stats.missing == 2)
+        #expect(stats.reception == 100 * 5.0 / 7)
+        // Arrival less device time: 1000, 1002, 1000, 1005, 1010; less the least, 1000.
+        #expect(stats.delayMs == 10)
+        #expect(stats.worstDelayMs == 10)
+    }
+
+    @Test func valuesAreWrittenAsJavaScriptWritesThem() {
+        #expect(csvNumber(1_420_786) == "1420786")
+        #expect(csvNumber(-0.0) == "0")
+        #expect(csvNumber(9.62) == "9.62")
+        #expect(csvNumber(0.1 + 0.2) == "0.30000000000000004")
+        #expect(csvNumber(.nan) == "NaN")
+        #expect(csvNumber(-.infinity) == "-Infinity")
+    }
+
+    @Test func aRecordingIsNamedForItsDeviceAndUTCStart() {
+        let started = Date(timeIntervalSince1970: 1_793_000_000)
+        #expect(recordingFileName(device: "Shimmer3R-86F8-BLE", started: started) == "shimmer-Shimmer3R-86F8-BLE-2026-10-26T07-33-20.csv")
+        #expect(recordingFileName(device: "Shimmer3 (recorded)", started: started).hasPrefix("shimmer-Shimmer3__recorded_-"))
+    }
+
+    @Test func channelsGoToThePanelsTheSpecNames() {
+        let cases: [(String, PlotPanel?)] = [
+            ("Accel_LN_X", .lowNoiseAccel), ("Accel_WR_Z", .wideRangeAccel), ("Gyro_Y", .gyro), ("Mag_X", .mag),
+            ("Battery", .battery), ("Pressure_BMP390", .pressure), ("Temperature_BMP390", .temperature),
+            ("Skin_Temperature", .temperature), ("Int_Exp_A12", .adc), ("Ext_Exp_A7", .adc),
+            ("ExG1_CH1_24BIT", .exg), ("ECG_LL-RA_24BIT", .exg), ("ExG1_Status2", .other), ("GSR_Skin_Conductance", .gsr),
+            ("PPG_A13", .ppg), ("PPG1_A13", .ppg), ("Batt_Percentage", .other), ("Timestamp", nil),
+            ("System_Timestamp_Plot", nil), ("Packet_Reception_Rate_Trial", nil),
+        ]
+        for (name, panel) in cases {
+            #expect(plotPanel(for: name) == panel, "\(name)")
+        }
+    }
+
+    @Test func theRecordedSensorsTracesAreTheConformanceTraces() throws {
+        for name in RecordedSensor.traces {
+            let bundled = try Data(contentsOf: package.appendingPathComponent("Sources/CaptureKit/Traces/\(name).trace"))
+            let original = try Data(contentsOf: repository.appendingPathComponent("conformance/traces/\(name).trace"))
+            #expect(bundled == original, "\(name).trace differs from conformance/traces: copy it again")
+        }
+    }
+}

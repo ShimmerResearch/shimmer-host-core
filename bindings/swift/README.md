@@ -66,6 +66,11 @@ Calls throw `LogAndStreamError`: a configuration change refused (with the core's
 argument it cannot pass on, or the core failing internally. A protocol failure (a timeout, an
 unsupported device) is not thrown: it is an ERROR event and the FAILED state, as in every binding.
 
+## Shimmer Capture
+
+`examples/Capture` is Shimmer Capture on this binding, for macOS and iOS: the app every binding
+ships (`bindings/CAPTURE.md`), in SwiftUI. See its README.
+
 ## BLE
 
 The `ShimmerLogAndStreamBLE` product is a link over CoreBluetooth, as the Python binding's

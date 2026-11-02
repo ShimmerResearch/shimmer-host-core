@@ -46,7 +46,8 @@ is the reference: the core's tests require its results to the last bit (DEV-1134
 | `bindings/python/` | The Python binding (ctypes), Python 3.9 on, a wheel per platform; a BLE link over bleak (`BleLink`) and a synchronous host (`Session`); a bleak example, and LogAndStream Capture (BLE and Bluetooth Classic) |
 | `bindings/typescript/` | The TypeScript binding, over the core built as WebAssembly, for browsers and Node; a host over Web Bluetooth (`ShimmerSession`), and Shimmer Capture on it alone (`examples/capture/`) |
 | `bindings/android/` | The Java binding as an Android library (AAR), Android 7.0 on, with the library for each ABI; LogAndStream Capture, an example app (`capture/`) |
-| `bindings/swift/` | The Swift binding, a Swift package over the core built as an XCFramework (`build-xcframework.sh`: iOS, the iOS Simulator, macOS), iOS 13 and macOS 11 on; a BLE link over CoreBluetooth (`ShimmerLogAndStreamBLE`) |
+| `bindings/swift/` | The Swift binding, a Swift package over the core built as an XCFramework (`build-xcframework.sh`: iOS, the iOS Simulator, macOS), iOS 13 and macOS 11 on; a BLE link over CoreBluetooth (`ShimmerLogAndStreamBLE`); Shimmer Capture for macOS and iOS (`examples/Capture`) |
+| `bindings/CAPTURE.md` | Shimmer Capture, the app every binding ships: what it does, the figures it shows and the files it writes, the same in each |
 | `tools/ble-device-test/` | The core over BLE on Windows, with the Java driver's transport (development tool) |
 | `hil/` | Hardware-in-the-loop tests: the Python binding on real Shimmer3 and Shimmer3R units over BLE and Bluetooth Classic, with a report per run (DEV-1259; see `hil/README.md`) |
 
@@ -258,13 +259,14 @@ checks: Shimmer3R-86F8 (IF820 CYSPP, MTU 515, LogAndStream v1.01.025, 51.2 Hz) a
 (RN4678, MTU 160, v1.01.009, 256 Hz) each passed `stream.rest`, `link.start_on_connected`,
 `stream.in_stream` and `link.reconnect_loop`, none missing but 2 Shimmer3 samples where its in-stream
 replies came (DEV-1297). The Shimmer3's data-rate test passed at 4.8-6.7 KiB/s, stopping 276 ms after
-the stop. The Shimmer3R's did not stop, 8 runs in 8 (DEV-1392): CoreBluetooth sent
-SET_DATA_RATE_TEST 0 on time, the host was never more than 3 ms behind, and the CYSPP RX flow
-characteristic never changed, but the unit went on sending at about 22-30 KiB/s (macOS carries a
-third of what Windows does) for the 12 s it was listened to after the stop, until the link closed.
-Through the Python binding over bleak on the same Mac, the same, 3 runs in 3 (21.0-22.5 KiB/s, the
-unit charging), while its stream and the Shimmer3's test passed: not the Swift link, and not the
-battery.
+the stop. The Shimmer3R's did not stop when it was the first thing run on a new connection, 13 runs
+in 13 (DEV-1392): CoreBluetooth sent SET_DATA_RATE_TEST 0 on time, the host was never more than 3 ms
+behind, and the CYSPP RX flow characteristic never changed, but the unit went on sending at about
+20-30 KiB/s for the 12 s it was listened to after the stop, until the link closed. Through the
+Python binding over bleak on the same Mac, the same (3 of those 13, the unit charging): not the
+Swift link, and not the battery. Run after a 10 s stream and its stop on the same connection (the
+Capture app's check), it stopped normally, 3 runs in 3, at the same 16-20 KiB/s: so not the link's
+throughput either, but something a stream's start and stop resets.
 
 Over Bluetooth Classic (the serial port Windows makes for a paired device), with nothing changed: a
 Shimmer3R (ECG/EMG/Resp, LogAndStream v1.01.021) streamed 10 s with none missing, and ran the

@@ -1,0 +1,132 @@
+// The check bindings/CAPTURE.md asks of every Capture app: every command driven on one device,
+// failing on any error. CI runs it against the recorded sensor (CaptureKitTests); the macOS app runs
+// it on a real unit with --check, leaving out the sampling-rate write, which changes the unit.
+
+import Foundation
+
+public enum CaptureCheck {
+    /// Connect and handshake, read the battery and the status, start, record and check the CSV's
+    /// rows, stop, write the sampling rate (with `writeRate`), run the data-rate test, disconnect,
+    /// connect again. What failed, in words; empty if nothing did.
+    public static func run(
+        _ target: Target, folder: URL, streamSeconds: Double = 3, writeRate: Bool = true,
+        link: Link? = nil, say: @escaping @Sendable (String) -> Void = { _ in }
+    ) async -> [String] {
+        var problems: [String] = []
+        let logged = LogCounter()
+        let session = DeviceSession(target: target)
+        session.testLink = link
+        session.onLog = { entry in
+            logged.add(entry)
+            say("  \(entry.line)")
+        }
+        func step(_ what: String, _ ok: Bool) {
+            say("\(ok ? "ok  " : "FAIL") \(what)")
+            if !ok { problems.append(what) }
+        }
+
+        do {
+            try await session.connect()
+        } catch {
+            step("connect and handshake: \(error)", false)
+            return problems
+        }
+        var f = session.figures()
+        step("connect and handshake: \(f.hardware ?? "-")", f.ready)
+
+        let batteries = logged.count("battery:")
+        session.readBattery()
+        step("read battery", await eventually(5) { logged.count("battery:") > batteries })
+        let statuses = logged.count("status:")
+        session.readStatus()
+        step("read status", await eventually(5) { logged.count("status:") > statuses })
+
+        session.startStreaming()
+        step("start", await session.wait(seconds: 5) { $0.streaming })
+        do {
+            try session.startRecording(folder: folder)
+        } catch {
+            step("record: \(error)", false)
+        }
+        try? await Task.sleep(nanoseconds: UInt64(streamSeconds * 1e9))
+        f = session.figures()
+        let file = f.recording
+        session.stopRecording()
+        _ = await session.wait(seconds: 5) { $0.recordedRows > 0 }
+        let rows = session.figures().recordedRows
+        step("stream \(streamSeconds) s: \(f.samples) samples, \(f.missing) missing, reception \(formatted(f.reception, 2)) %",
+             f.samples > 0 && f.missing == 0)
+        step("record: \(rows) rows in \(file?.lastPathComponent ?? "no file")", file.map { csvIsWhole($0, rows: rows) } ?? false)
+
+        session.stopStreaming()
+        step("stop", await session.wait(seconds: 5) { $0.ready })
+
+        if writeRate {
+            let configured = logged.count("sampling rate:")
+            let rate = session.figures().rateHz
+            session.setSamplingRate(rate == 256 ? 51.2 : 256)
+            let written = await eventually(10) { logged.count("sampling rate:") > configured }
+            _ = await session.wait(seconds: 5) { $0.ready }
+            step("write the sampling rate: \(session.figures().configurationResult ?? "no result")", written)
+        }
+
+        session.startDataRateTest(seconds: 5)
+        let tested = await session.wait(seconds: 15) { $0.dataRateMessage != nil && $0.ready }
+        f = session.figures()
+        step("data-rate test, 5 s: \(f.dataRateMessage ?? f.lastError ?? "no result")", tested)
+
+        f = session.figures()
+        step("no errors\(f.errors > 0 ? ": \(f.errors), the last \(f.lastError ?? "")" : "")", f.errors == 0)
+        await session.disconnect()
+        step("disconnect", session.figures().ended)
+
+        try? await Task.sleep(nanoseconds: target.transport == .recorded ? 0 : 8_000_000_000)  // the unit's rest
+        let again = DeviceSession(target: target)
+        again.testLink = link == nil ? nil : try? RecordedSensor.standard()
+        do {
+            try await again.connect()
+            step("connect again", again.figures().ready)
+        } catch {
+            step("connect again: \(error)", false)
+        }
+        await again.disconnect()
+        return problems
+    }
+
+    /// Three header rows, then `rows` rows of as many values.
+    static func csvIsWhole(_ url: URL, rows: Int) -> Bool {
+        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return false }
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+        guard lines.count == 3 + rows + 1, rows > 0 else { return false }
+        let columns = lines[0].split(separator: ",").count
+        return lines[1].split(separator: ",").allSatisfy { $0 == "CAL" || $0 == "RAW" }
+            && lines[3..<(3 + rows)].allSatisfy { $0.split(separator: ",", omittingEmptySubsequences: false).count == columns }
+    }
+}
+
+/// What a session logged, from its queue.
+final class LogCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var entries: [LogEntry] = []
+
+    func add(_ entry: LogEntry) {
+        lock.lock()
+        entries.append(entry)
+        lock.unlock()
+    }
+
+    func count(_ prefix: String) -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return entries.filter { $0.text.hasPrefix(prefix) }.count
+    }
+}
+
+func eventually(_ seconds: Double, _ condition: () -> Bool) async -> Bool {
+    let end = monotonicSeconds() + seconds
+    while monotonicSeconds() < end {
+        if condition() { return true }
+        try? await Task.sleep(nanoseconds: 20_000_000)
+    }
+    return condition()
+}

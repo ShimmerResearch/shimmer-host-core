@@ -219,6 +219,14 @@ jobs:
       - name: Swift - build the HIL runner over CoreBluetooth (it runs on a bench, with units)
         working-directory: hil/swift-ble
         run: swift build -c release
+      - name: Swift - Shimmer Capture's check against the recorded sensor, its iOS build, and its Xcode project
+        working-directory: bindings/swift/examples/Capture
+        run: |
+          swift test
+          swift build --scratch-path .build/ios --triple arm64-apple-ios16.0 \
+            --sdk "$(xcrun --sdk iphoneos --show-sdk-path)"
+          xcodebuild -project ShimmerCapture.xcodeproj -scheme ShimmerCapture -destination 'platform=macOS' \
+            CODE_SIGNING_ALLOWED=NO build
 
   capture:
     name: Shimmer Capture (Rust) example, against the recorded sensor
