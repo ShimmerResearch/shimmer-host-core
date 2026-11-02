@@ -137,8 +137,6 @@ call	request	write_time	-60001
 refused	the device's clock starts at 1970; -60001 ms is before it
 call	request	write_time	-9223372036854775808	
 refused	the device's clock starts at 1970; -9223372036854775808 ms is before it
-call	request	write_time	9223372036854775807	
-request	25070010ece56400001c
 call	request	write_production_config	0	5a985801260918400101025b00
 request	230d005a985801260918400101025b00
 call	request	write_production_config	0	5ad74a01020419010001025700

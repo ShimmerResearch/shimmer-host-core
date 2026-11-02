@@ -197,7 +197,9 @@ fn every_request_and_its_refusals_are_written_as_vectors() {
         .filter(|ms| ms.fract() == 0.0 && ms.abs() < 9e15)
         .map(|ms| ms as i64)
         .collect();
-    times.extend([0, 999, 1_790_960_012_345, -1, -60_001, i64::MIN, i64::MAX]);
+    // The earliest time an int64_t holds, which a double holds exactly too (a TypeScript host passes
+    // the time as one); no double holds the latest.
+    times.extend([0, 999, 1_790_960_012_345, -1, -60_001, i64::MIN]);
     for ms in times {
         v.request("write_time", ms, &[], vm::write_time(ms));
     }
