@@ -51,7 +51,7 @@ The serial services, the same in every binding:
 
 | Module | Service | Device to host (notify) | Host to device (write without response) |
 |---|---|---|---|
-| Shimmer3R, IF820 CYSPP | `65333333-A115-11E2-9E9A-0800200CA100` | `…0800200CA102` | `…0800200CA102`; and `…0800200CA103`, RX flow, subscribed to as well, best effort |
+| Shimmer3R, IF820 CYSPP | `65333333-A115-11E2-9E9A-0800200CA100` | `…0800200CA102`; and `…0800200CA103`, RX flow, subscribed to as well, best effort | `…0800200CA102` |
 | Shimmer3, RN4678 transparent UART | `49535343-FE7D-4AE5-8FA9-9FAFD205E455` | `49535343-1E4D-4BD9-BA61-23C647249616` | `49535343-8841-43F4-A8D4-ECBE34729BB3` |
 
 Over Classic, both are the standard serial port profile (SPP).
@@ -79,8 +79,9 @@ READY within 30 s.
 | Read the clock; set the clock | The reply; the write | The device's time in ms since the epoch; nothing |
 | Close | The link closed | Stops a stream first, then tells the protocol the link is lost and closes it |
 
-A command completes within 10 s (the data-rate test: its duration and 10 s), or fails. Commands go one
-at a time, but for battery and status reads, which may be asked while streaming.
+A command completes within 10 s, or fails. The writes take longer: each completes within 20 s, being
+written, read back and taken in. The data-rate test completes within its duration and 10 s. Commands
+go one at a time, but for battery and status reads, which may be asked while streaming.
 
 **It fails one way.** A command that cannot finish fails with the binding's session error, saying
 why: the link was lost, the protocol failed, or it took too long. Once the link is lost or the
