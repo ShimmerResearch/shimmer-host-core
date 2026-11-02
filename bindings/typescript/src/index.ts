@@ -10,15 +10,18 @@
  *     out = p.tick();                        // when p.nextDeadline is due
  *     // out.writes: send each to the device, in order; out.events: states, samples, errors
  *
- * The transport is the host's. `openBleLink` (Web Bluetooth) and `openSerialLink` (Web Serial, for
- * Bluetooth Classic) give `ShimmerSession` a link to drive the protocol over. The files the same firmware logs to its SD card are read by `SdDataFile`, as Consensys
- * imports them; a file it does not read (one logged with SD sync, for one) throws
- * `SdDataFileError`. A device's configuration is edited with `Configuration`, as the Java driver
- * changes it: a connected device's from `LogAndStreamProtocol.editConfiguration()`, then written
- * with `writeConfiguration`.
+ * The transport is the host's. `BleLink` (Web Bluetooth) and `SerialLink` (Web Serial, for Bluetooth
+ * Classic) give `ShimmerSession` a link to drive the protocol over, as bindings/HOST.md defines a
+ * link. The engine is a `Core`: here `WasmCore`, the core built as WebAssembly. The files the same
+ * firmware logs to its SD card are read by `SdDataFile`, as Consensys imports them; a file it does
+ * not read (one logged with SD sync, for one) throws `SdDataFileError`. A device's configuration is
+ * edited with `Configuration`, as the Java driver changes it: a connected device's from
+ * `LogAndStreamProtocol.editConfiguration()`, then written with `writeConfiguration`.
  */
 
-export { ABI_VERSION, LogAndStream, type WasmSource } from "./library.ts";
+export { ABI_VERSION, type Core, type Handle } from "./core.ts";
+export { LogAndStream } from "./library.ts";
+export { WasmCore, type WasmSource } from "./wasm.ts";
 export { Configuration } from "./configuration.ts";
 export { LogAndStreamProtocol } from "./protocol.ts";
 export { SdDataFile, SdDataFileError } from "./sdDataFile.ts";
@@ -26,8 +29,8 @@ export {
   SHIMMER3R_GATT,
   SHIMMER3_GATT,
   SHIMMER_REQUEST_OPTIONS,
+  BleLink,
   ShimmerSession,
-  openBleLink,
   requestShimmer,
   type BleDevice,
   type CommandResult,
@@ -42,8 +45,8 @@ export {
 export {
   SERIAL_PORT_PROFILE,
   SHIMMER_SERIAL_REQUEST_OPTIONS,
+  SerialLink,
   allowedSerialPorts,
-  openSerialLink,
   requestSerialPort,
   type SerialOpenOptions,
   type SerialPortLike,

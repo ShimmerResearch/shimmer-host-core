@@ -3,9 +3,9 @@
  * that it handles samples and states rather than bytes and timers.
  *
  *     const lib = await LogAndStream.load(fetch("shimmer_logandstream.wasm"));
- *     const link = await openBleLink(await requestShimmer());   // the browser's chooser
+ *     const link = new BleLink(await requestShimmer());   // the browser's chooser
  *     const session = new ShimmerSession(lib, link, { onSample: (values) => ... });
- *     await session.start();             // the handshake; READY
+ *     await session.start();             // opens the link, then the handshake; READY
  *     await session.startStreaming();
  *     await session.stopStreaming();
  *     await session.close();
@@ -35,17 +35,26 @@ import {
 // The link
 // ---------------------------------------------------------------------------
 
-/** A byte link to a device: all a ShimmerSession needs from a transport. */
+/**
+ * A byte link to one device: all a ShimmerSession needs from a transport, as bindings/HOST.md
+ * defines a link in every binding. It moves bytes and does no protocol work. The session opens it.
+ */
 export interface Link {
   /** The device's name, for showing; its id if it gave none. */
   readonly name: string;
-  /** Sends one write; the session makes them one at a time, in order. */
+  /** What the link is, for showing (bindings/CAPTURE.md's Link figure): "BLE", "Classic", "Recorded". */
+  readonly description: string;
+  /**
+   * Connects, and resolves once the link can carry bytes, or rejects saying why; it gives up after
+   * its own time. Called once: a link is not reopened. From then on `onBytes` gets every byte the
+   * device sends, in order, in chunks of any size; and `onLost` is called once if the link ends
+   * without `close()` (the device out of range, the radio off, the port gone), never after it.
+   */
+  open(onBytes: (bytes: Uint8Array) => void, onLost: (reason: string) => void): Promise<void>;
+  /** Sends one write, and resolves once the platform has taken it; the session makes them one at a
+   * time, in order. A write that fails is a lost link. */
   write(bytes: Uint8Array<ArrayBuffer>): Promise<void>;
-  /** Every chunk the device sends, in order. Set by the session. */
-  onBytes: ((bytes: Uint8Array) => void) | null;
-  /** The link ended without close(): the device or the radio dropped it. Set by the session. */
-  onClosed: ((reason: string) => void) | null;
-  /** Ends the link. onClosed is not called. */
+  /** Ends the link; `onLost` is not called. Closing again does nothing. */
   close(): Promise<void>;
 }
 
@@ -132,91 +141,126 @@ export interface OpenOptions {
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 /**
- * Opens `device`'s serial service: whichever of the Shimmer3R's and the Shimmer3's it offers, by
- * the service rather than the name, which a host is not always given.
+ * `device`'s serial service, as a `Link`: whichever of the Shimmer3R's and the Shimmer3's it
+ * offers, found by the service rather than the name, which a host is not always given.
  *
- * An attempt that fails is closed and tried again. A link reopened soon after the previous one
- * closed can fail its service discovery ("GATT Server is disconnected"): Web Bluetooth's
- * disconnect returns before the link is down, and on Windows a Shimmer3R took about 7 s after a
- * disconnect to take the next link.
+ * An attempt to open it that fails is closed and tried again. A link reopened soon after the
+ * previous one closed can fail its service discovery ("GATT Server is disconnected"): Web
+ * Bluetooth's disconnect returns before the link is down, and on Windows a Shimmer3R took about
+ * 7 s after a disconnect to take the next link.
  */
-export async function openBleLink(device: BleDevice, options: OpenOptions = {}): Promise<Link> {
-  const attempts = options.attempts ?? 3;
-  const retryMs = options.retryMs ?? 3000;
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return await openOnce(device);
-    } catch (e) {
-      if (device.gatt?.connected) device.gatt.disconnect();
-      if (attempt >= attempts) throw e;
-      options.onRetry?.(e, attempt);
-      await sleep(retryMs);
+export class BleLink implements Link {
+  readonly name: string;
+  readonly description = "BLE";
+
+  private readonly device: BleDevice;
+  private readonly options: OpenOptions;
+  private writeChar: GattCharacteristic | null = null;
+  /** Undoes an attempt to open: the listeners removed, the link disconnected. */
+  private teardown: (() => void) | null = null;
+  private opened = false;
+  private isOpen = false;
+  private closed = false;
+
+  constructor(device: BleDevice, options: OpenOptions = {}) {
+    this.device = device;
+    this.options = options;
+    this.name = device.name || device.id;
+  }
+
+  async open(onBytes: (bytes: Uint8Array) => void, onLost: (reason: string) => void): Promise<void> {
+    if (this.opened) throw new Error("a link is opened once");
+    this.opened = true;
+    const attempts = this.options.attempts ?? 3;
+    const retryMs = this.options.retryMs ?? 3000;
+    for (let attempt = 1; ; attempt++) {
+      if (this.closed) throw new Error("the link was closed while it opened");
+      try {
+        await this.openOnce(onBytes, onLost);
+      } catch (e) {
+        this.teardown?.();
+        this.teardown = null;
+        if (this.device.gatt?.connected) this.device.gatt.disconnect();
+        if (attempt >= attempts || this.closed) throw e;
+        this.options.onRetry?.(e, attempt);
+        await sleep(retryMs);
+        continue;
+      }
+      if (this.closed) {
+        this.teardown?.();
+        throw new Error("the link was closed while it opened");
+      }
+      this.isOpen = true;
+      return;
     }
+  }
+
+  write(bytes: Uint8Array<ArrayBuffer>): Promise<void> {
+    if (this.closed) return Promise.reject(new Error("the link is closed"));
+    if (!this.writeChar) return Promise.reject(new Error("the link is not open"));
+    return this.writeChar.writeValueWithoutResponse(bytes);
+  }
+
+  async close(): Promise<void> {
+    if (this.closed) return;
+    this.closed = true;
+    // Still opening: the attempt sees `closed` and undoes itself.
+    if (this.isOpen) this.teardown?.();
+  }
+
+  private async openOnce(onBytes: (bytes: Uint8Array) => void, onLost: (reason: string) => void): Promise<void> {
+    const device = this.device;
+    if (!device.gatt) throw new Error(`${this.name} has no GATT server`);
+    const server = await device.gatt.connect();
+    let profile: GattProfile | null = null;
+    let service: GattService | null = null;
+    for (const p of [SHIMMER3R_GATT, SHIMMER3_GATT]) {
+      try {
+        service = await server.getPrimaryService(p.service);
+        profile = p;
+        break;
+      } catch (e) {
+        // Not this device's service: try the other. Anything else (a link still settling) is the
+        // attempt's failure, and open() retries it.
+        if (!isNotFound(e)) throw e;
+      }
+    }
+    if (!profile || !service) {
+      throw new Error(`${this.name} offers neither the Shimmer3R's nor the Shimmer3's serial service`);
+    }
+    const writeChar = await service.getCharacteristic(profile.write);
+    const notifyChar = profile.notify === profile.write ? writeChar : await service.getCharacteristic(profile.notify);
+
+    // Copied at once: the characteristic's value is replaced by the next notification.
+    const onValue = (): void => {
+      const v = notifyChar.value;
+      if (v && !this.closed) onBytes(new Uint8Array(v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength)));
+    };
+    const detach = (): void => {
+      notifyChar.removeEventListener("characteristicvaluechanged", onValue);
+      device.removeEventListener("gattserverdisconnected", onDisconnected);
+    };
+    // Lost only once open: a disconnect while opening fails the attempt instead.
+    const onDisconnected = (): void => {
+      if (this.closed || !this.isOpen) return;
+      this.closed = true;
+      detach();
+      onLost("the device disconnected");
+    };
+    notifyChar.addEventListener("characteristicvaluechanged", onValue);
+    device.addEventListener("gattserverdisconnected", onDisconnected);
+    this.teardown = () => {
+      detach();
+      if (server.connected) server.disconnect();
+    };
+    await notifyChar.startNotifications();
+    this.writeChar = writeChar;
   }
 }
 
 /** Web Bluetooth's "no such service": a NotFoundError DOMException. */
 function isNotFound(e: unknown): boolean {
   return (e as { name?: string } | null)?.name === "NotFoundError";
-}
-
-async function openOnce(device: BleDevice): Promise<Link> {
-  if (!device.gatt) throw new Error(`${device.name ?? device.id} has no GATT server`);
-  const server = await device.gatt.connect();
-  let profile: GattProfile | null = null;
-  let service: GattService | null = null;
-  for (const p of [SHIMMER3R_GATT, SHIMMER3_GATT]) {
-    try {
-      service = await server.getPrimaryService(p.service);
-      profile = p;
-      break;
-    } catch (e) {
-      // Not this device's service: try the other. Anything else (a link still settling) is the
-      // attempt's failure, and the caller retries it.
-      if (!isNotFound(e)) throw e;
-    }
-  }
-  if (!profile || !service) {
-    throw new Error(`${device.name ?? device.id} offers neither the Shimmer3R's nor the Shimmer3's serial service`);
-  }
-  const writeChar = await service.getCharacteristic(profile.write);
-  const notifyChar = profile.notify === profile.write ? writeChar : await service.getCharacteristic(profile.notify);
-
-  let closed = false;
-  const link: Link = {
-    name: device.name || device.id,
-    onBytes: null,
-    onClosed: null,
-    write: (bytes) => writeChar.writeValueWithoutResponse(bytes),
-    async close() {
-      if (closed) return;
-      closed = true;
-      notifyChar.removeEventListener("characteristicvaluechanged", onValue);
-      device.removeEventListener("gattserverdisconnected", onDisconnected);
-      if (server.connected) server.disconnect();
-    },
-  };
-  // Copied at once: the characteristic's value is replaced by the next notification.
-  function onValue(): void {
-    const v = notifyChar.value;
-    if (v && !closed) link.onBytes?.(new Uint8Array(v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength)));
-  }
-  function onDisconnected(): void {
-    if (closed) return;
-    closed = true;
-    notifyChar.removeEventListener("characteristicvaluechanged", onValue);
-    device.removeEventListener("gattserverdisconnected", onDisconnected);
-    link.onClosed?.("the device disconnected");
-  }
-  notifyChar.addEventListener("characteristicvaluechanged", onValue);
-  device.addEventListener("gattserverdisconnected", onDisconnected);
-  try {
-    await notifyChar.startNotifications();
-  } catch (e) {
-    await link.close();
-    throw e;
-  }
-  return link;
 }
 
 // ---------------------------------------------------------------------------
@@ -292,18 +336,14 @@ export class ShimmerSession {
   private writing: Promise<void> = Promise.resolve();
   private readonly waiters = new Set<Waiter>();
   private ended: string | null = null;
+  private started = false;
   private closed = false;
 
+  /** A session over `link`, which `start()` opens. */
   constructor(lib: LogAndStream, link: Link, handlers: SessionHandlers = {}) {
     this.link = link;
     this.handlers = handlers;
     this.protocol = lib.protocol();
-    link.onBytes = (bytes) => {
-      if (!this.closed) this.apply(this.protocol.receive(bytes));
-    };
-    link.onClosed = (reason) => {
-      if (!this.closed) this.apply(this.protocol.linkLost(reason));
-    };
   }
 
   get state(): State {
@@ -318,8 +358,29 @@ export class ShimmerSession {
     return this.protocol.samplingRate;
   }
 
-  /** The handshake: resolves once the device is READY. */
-  start(): Promise<void> {
+  /**
+   * Opens the link, then runs the handshake: resolves once the device is READY. Rejects if the link
+   * does not open (saying why, and the session can then only be closed), if the protocol fails, or
+   * if the device is not READY within 30 s of the link opening.
+   */
+  async start(): Promise<void> {
+    if (this.ended !== null) throw new Error(this.ended);
+    if (this.closed) throw new Error("the session is closed");
+    if (this.started) throw new Error("the session is started already");
+    this.started = true;
+    try {
+      await this.link.open(
+        (bytes) => {
+          if (!this.closed) this.apply(this.protocol.receive(bytes));
+        },
+        (reason) => {
+          if (!this.closed) this.apply(this.protocol.linkLost(reason));
+        },
+      );
+    } catch (e) {
+      this.ended ??= `the link did not open: ${e instanceof Error ? e.message : String(e)}`;
+      throw new Error(this.ended, { cause: e });
+    }
     return this.step(
       () => this.waitForState([State.READY], HANDSHAKE_MS, "the handshake"),
       () => this.protocol.connect(),

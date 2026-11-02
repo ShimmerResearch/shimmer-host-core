@@ -50,6 +50,7 @@ is the reference: the core's tests require its results to the last bit (DEV-1134
 | `bindings/android/` | The Java binding as an Android library (AAR), Android 7.0 on, with the library for each ABI; LogAndStream Capture, an example app (`capture/`) |
 | `bindings/swift/` | The Swift binding, a Swift package over the core built as an XCFramework (`build-xcframework.sh`: iOS, the iOS Simulator, macOS), iOS 13 and macOS 11 on; a BLE link over CoreBluetooth (`ShimmerLogAndStreamBLE`); Shimmer Capture for macOS and iOS (`examples/Capture`) |
 | `bindings/CAPTURE.md` | Shimmer Capture, the app every binding ships: what it does, the figures it shows and the files it writes, the same in each |
+| `bindings/HOST.md` | The link and the session every binding offers: the contract a transport and a host meet in each, and where each binding stands against it |
 | `tools/ble-device-test/` | The core over BLE on Windows, with the Java driver's transport (development tool) |
 | `hil/` | Hardware-in-the-loop tests: the Python binding on real Shimmer3 and Shimmer3R units over BLE and Bluetooth Classic, with a report per run (DEV-1259; see `hil/README.md`) |
 
@@ -367,9 +368,10 @@ When the core's behaviour changes on purpose, regenerate the traces with
 
 1. Android over a real device: the AAR behind ShimmerAndroidAPI's Bluetooth transport, beside its
    ShimmerBluetooth driver, as the desktop capture example does.
-2. More bindings on the same ABI: C# (P/Invoke); for Swift, the traces on an iOS Simulator and the
-   BLE link on an iPhone; and publishing the packages (the jar, the wheels, the AAR, the npm
-   package, the XCFramework).
+2. More bindings on the same ABI: React Native, through the TypeScript binding
+   (`bindings/typescript/REACT_NATIVE.md`); C# (P/Invoke); for Swift, the traces on an iOS Simulator
+   and the BLE link on an iPhone; every binding's link and session to `bindings/HOST.md`; and
+   publishing the packages (the jar, the wheels, the AAR, the npm package, the XCFramework).
 3. Verisense (DEV-1381): the messages and the operational configuration through the C ABI and the
    bindings; then decoding the data payloads, and the session.
 4. SD data files: a session's several files (`000`, `001`, ...), read as one.

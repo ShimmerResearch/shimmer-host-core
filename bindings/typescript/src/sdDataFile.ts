@@ -1,6 +1,6 @@
 /** SD data files, read by the shimmer-logandstream library through its C ABI. */
 
-import { check, type LogAndStream } from "./library.ts";
+import { check, type Core, type Handle } from "./core.ts";
 import { EventType, Format, nameOf, type Channel, type Event } from "./types.ts";
 
 /**
@@ -34,46 +34,43 @@ export class SdDataFileError extends Error {
  * close it when done (or `using` it).
  */
 export class SdDataFile {
-  private readonly lib: LogAndStream;
-  private f: number;
+  private readonly core: Core;
+  private f: Handle;
   private _channels: readonly Channel[] = [];
 
   /** @internal Use `LogAndStream.sdDataFile()`. */
-  constructor(lib: LogAndStream) {
-    this.lib = lib;
-    this.f = lib.x.shimmer_logandstream_sd_data_file_new();
+  constructor(core: Core) {
+    this.core = core;
+    this.f = core.sdDataFileNew();
   }
 
   /** The file's next bytes, in order. */
   receive(data: Uint8Array): Event[] {
     const f = this.handle();
-    check(
-      this.lib.withBytes(data, (ptr, len) => this.lib.x.shimmer_logandstream_sd_data_file_receive(f, ptr, len)),
-      "SdDataFile",
-    );
+    check(this.core.sdDataFileReceive(f, data), "SdDataFile");
     return this.drain(f);
   }
 
   /** The end of the file: reports what was left over. */
   finish(): Event[] {
     const f = this.handle();
-    check(this.lib.x.shimmer_logandstream_sd_data_file_finish(f), "SdDataFile");
+    check(this.core.sdDataFileFinish(f), "SdDataFile");
     return this.drain(f);
   }
 
   /** The sampling rate in Hz, from the header; NaN before. */
   get samplingRate(): number {
-    return this.lib.x.shimmer_logandstream_sd_data_file_sampling_rate(this.handle());
+    return this.core.sdDataFileSamplingRate(this.handle());
   }
 
   /** Records read so far, including those dropped. */
   get records(): number {
-    return this.lib.x.shimmer_logandstream_sd_data_file_records(this.handle());
+    return this.core.sdDataFileRecords(this.handle());
   }
 
   /** Records dropped because the firmware never stamped them. */
   get droppedRecords(): number {
-    return this.lib.x.shimmer_logandstream_sd_data_file_dropped_records(this.handle());
+    return this.core.sdDataFileDroppedRecords(this.handle());
   }
 
   /** The columns of every sample, in the order of a SAMPLE's `values`: known from the INITIALISED
@@ -92,7 +89,7 @@ export class SdDataFile {
   /** Frees the core's reader. Further calls throw; closing again does nothing. */
   close(): void {
     if (this.f) {
-      this.lib.x.shimmer_logandstream_sd_data_file_free(this.f);
+      this.core.sdDataFileFree(this.f);
       this.f = 0;
     }
   }
@@ -103,24 +100,23 @@ export class SdDataFile {
 
   // --- Internals -----------------------------------------------------------------------------
 
-  private handle(): number {
+  private handle(): Handle {
     if (!this.f) throw new Error("this SdDataFile is closed");
     return this.f;
   }
 
   /** Every event the last call produced; an ERROR is thrown, after the events before it. */
-  private drain(f: number): Event[] {
-    const { x, scratch } = this.lib;
+  private drain(f: Handle): Event[] {
+    const core = this.core;
     const events: Event[] = [];
     let error: string | null = null;
-    for (let kind = x.shimmer_logandstream_sd_data_file_next_event(f); kind !== 0; kind = x.shimmer_logandstream_sd_data_file_next_event(f)) {
+    for (let kind = core.sdDataFileNextEvent(f); kind !== 0; kind = core.sdDataFileNextEvent(f)) {
       if (kind === EventType.SAMPLE) {
-        const values = this.lib.doubles(x.shimmer_logandstream_sd_data_file_event_values(f, scratch), this.lib.lengthOut());
-        const record = x.shimmer_logandstream_sd_data_file_event_packet(f, scratch);
-        events.push({ type: kind, values, packet: this.lib.bytes(record, this.lib.lengthOut()) });
+        const values = core.sdDataFileEventValues(f);
+        events.push({ type: kind, values, packet: core.sdDataFileEventPacket(f) ?? new Uint8Array(0) });
         continue;
       }
-      const text = this.lib.text(x.shimmer_logandstream_sd_data_file_event_text(f)) ?? "";
+      const text = core.sdDataFileEventText(f) ?? "";
       if (kind === EventType.INITIALISED) {
         this._channels = this.readChannels(f);
         events.push({ type: kind, message: text });
@@ -136,14 +132,13 @@ export class SdDataFile {
     return events;
   }
 
-  private readChannels(f: number): Channel[] {
-    const x = this.lib.x;
+  private readChannels(f: Handle): Channel[] {
     const channels: Channel[] = [];
-    for (let i = 0, n = x.shimmer_logandstream_sd_data_file_channel_count(f); i < n; i++) {
+    for (let i = 0, n = this.core.sdDataFileChannelCount(f); i < n; i++) {
       channels.push({
-        name: this.lib.text(x.shimmer_logandstream_sd_data_file_channel_name(f, i)) ?? "",
-        format: x.shimmer_logandstream_sd_data_file_channel_format(f, i) as Format,
-        units: this.lib.text(x.shimmer_logandstream_sd_data_file_channel_units(f, i)) ?? "",
+        name: this.core.sdDataFileChannelName(f, i) ?? "",
+        format: this.core.sdDataFileChannelFormat(f, i) as Format,
+        units: this.core.sdDataFileChannelUnits(f, i) ?? "",
       });
     }
     return channels;
