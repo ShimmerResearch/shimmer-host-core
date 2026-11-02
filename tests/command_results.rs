@@ -1,4 +1,4 @@
-//! The commands that end with a COMMAND_RESULT (C ABI 9): the Bluetooth module's version
+//! The commands that end with a COMMAND_RESULT (C ABI 10): the Bluetooth module's version
 //! (GET_BT_VERSION_STR), the red LED (TOGGLE_LED) and the configuration file on the SD card
 //! (UPD_SDLOG_CFG).
 //!

@@ -1,4 +1,4 @@
-//! The device's Bluetooth MAC address (C ABI 9): configuration bytes 224-229, where the firmware
+//! The device's Bluetooth MAC address (C ABI 10): configuration bytes 224-229, where the firmware
 //! keeps its Bluetooth module's, which the handshake reads with the rest of the configuration.
 //!
 //! The reference is the Java driver: the MAC its configBytesParse takes from those bytes

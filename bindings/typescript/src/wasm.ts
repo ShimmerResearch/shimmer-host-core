@@ -61,6 +61,7 @@ export interface Exports {
   shimmer_logandstream_set_real_time_clock(p: Handle, mono: Time, wall: Time): number;
   shimmer_logandstream_start_logging(p: Handle, mono: Time, wall: Time): number;
   shimmer_logandstream_stop_logging(p: Handle, mono: Time, wall: Time): number;
+  shimmer_logandstream_start_factory_test(p: Handle, suite: number, mono: Time, wall: Time): number;
   shimmer_logandstream_read_bluetooth_module_version(p: Handle, mono: Time, wall: Time): number;
   shimmer_logandstream_toggle_led(p: Handle, mono: Time, wall: Time): number;
   shimmer_logandstream_update_sd_log_config(p: Handle, mono: Time, wall: Time): number;
@@ -276,6 +277,10 @@ export class WasmCore implements Core {
 
   stopLogging(p: Handle, monotonicMs: number, wallMs: number): number {
     return this.x.shimmer_logandstream_stop_logging(p, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  startFactoryTest(p: Handle, suite: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_logandstream_start_factory_test(p, suite, BigInt(monotonicMs), BigInt(wallMs));
   }
 
   readBluetoothModuleVersion(p: Handle, monotonicMs: number, wallMs: number): number {

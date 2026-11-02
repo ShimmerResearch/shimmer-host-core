@@ -9,7 +9,18 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
-import { BleLink, LogAndStream, ShimmerSession, State, TraceSensor, type BleDevice, type Link } from "../src/index.ts";
+import {
+  BleLink,
+  EventType,
+  FactoryTestOutcome,
+  FactoryTestVerdict,
+  LogAndStream,
+  ShimmerSession,
+  State,
+  TraceSensor,
+  type BleDevice,
+  type Link,
+} from "../src/index.ts";
 
 const root = new URL("../../../", import.meta.url);
 const wasm =
@@ -91,6 +102,41 @@ test("starts and stops SD logging, and stays READY", async () => {
     const stopped = await s.stopLogging();
     assert.deepEqual(stopped, { complete: true, message: "SD logging stop: acknowledged" });
     assert.equal(s.state, State.READY);
+  } finally {
+    await s.close();
+  }
+});
+
+test("runs the factory test, resolves with its report, and is READY again", async () => {
+  // The chips suite, its report in 20-byte reads, then a status the device pushed.
+  const link = new TraceSensor([await trace("factory_test_split_with_a_status_after_it")]);
+  const states: number[] = [];
+  const s = new ShimmerSession(lib, link, {
+    onEvent: (e) => {
+      if (e.type === EventType.STATE_CHANGED) states.push(e.state);
+    },
+  });
+  try {
+    await s.start();
+    const result = await s.factoryTest(2);
+    assert.equal(link.writes.at(-1)![0], 0xa8, "SET_FACTORY_TEST");
+    assert.deepEqual(
+      { ...result, report: undefined },
+      {
+        complete: true,
+        outcome: FactoryTestOutcome.COMPLETE,
+        suite: 2,
+        verdict: FactoryTestVerdict.PASS,
+        failureMask: 0,
+        report: undefined,
+      },
+    );
+    assert.match(result.report, /^\/\/\*+ TEST START \*+\/\/\r\n/);
+    assert.match(result.report, /\r\nOverall Result = PASS\r\n\/\/\*+ TEST END \*+\/\/\r\n$/);
+    assert.ok(states.includes(State.FACTORY_TESTING));
+    assert.equal(s.state, State.READY);
+    await sleep(50);
+    assert.equal(s.status?.sdPresent, true, "the status pushed after the report");
   } finally {
     await s.close();
   }

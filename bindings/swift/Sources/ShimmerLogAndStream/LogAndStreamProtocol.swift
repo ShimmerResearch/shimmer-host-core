@@ -161,6 +161,19 @@ public final class LogAndStreamProtocol {
         try call(monotonicMs, wallMs) { shimmer_logandstream_stop_logging($0, $1, $2) }
     }
 
+    /// Runs the firmware's factory self-test, from READY: SET_FACTORY_TEST with the suite, 0
+    /// everything, 1 the LEDs, 2 the chips, 3 the LEDs in the device's operating states. The
+    /// everything and chips suites test the SD card by creating, writing, reading and deleting a
+    /// file on it. The device prints its report on the link as plain text, which the protocol
+    /// collects; the state is FACTORY_TESTING meanwhile, and a call that needs READY fails the
+    /// protocol. It ends with one FACTORY_TEST_RESULT, then READY. A suite the firmware does not run
+    /// (above 3, or the LED states on a Shimmer3R before LogAndStream v1.00.031) fails the protocol.
+    public func startFactoryTest(suite: UInt32, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws
+        -> Output
+    {
+        try call(monotonicMs, wallMs) { shimmer_logandstream_start_factory_test($0, suite, $1, $2) }
+    }
+
     /// Reads the Bluetooth module's version, from READY, as the Java driver's readBtFwVersion
     /// (GET_BT_VERSION_STR). It ends with one COMMAND_RESULT, whose message, if complete, is the
     /// module's own text, whole (an RN4678's ends in CR LF), or empty if the firmware has none.

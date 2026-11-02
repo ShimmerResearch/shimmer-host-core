@@ -57,6 +57,15 @@ public final class Event {
 		 */
 		LOGGING_RESULT,
 		/**
+		 * How {@link LogAndStreamProtocol#startFactoryTest} ended, and the device's report; each test
+		 * ends with exactly one. {@link #values}: complete (1 if the report's TEST END line came, else
+		 * 0); the outcome ({@link #FACTORY_TEST_COMPLETE} and the others); the suite; the verdict of the
+		 * report's Overall Result line ({@link #FACTORY_TEST_VERDICT_NONE}, which the LED suites print,
+		 * PASS or FAIL); and the failure mask that line prints, raw (0 if none). {@link #message}: the
+		 * report, from its TEST START line, as far as it came; possibly empty.
+		 */
+		FACTORY_TEST_RESULT,
+		/**
 		 * How {@link LogAndStreamProtocol#readBluetoothModuleVersion},
 		 * {@link LogAndStreamProtocol#toggleLed} or {@link LogAndStreamProtocol#updateSdLogConfig} ended;
 		 * each ends with exactly one. {@link #values}: complete (1 if the device answered, else 0) and
@@ -66,12 +75,27 @@ public final class Event {
 		COMMAND_RESULT
 	}
 
+	/** FACTORY_TEST_RESULT's outcomes, its second value: the TEST END line came. */
+	public static final int FACTORY_TEST_COMPLETE = 0;
+	/** The device refused the test (a NACK): it does not run it while it is sensing. */
+	public static final int FACTORY_TEST_REFUSED = 1;
+	/** No ACK within 2 s: the command did not land. */
+	public static final int FACTORY_TEST_UNANSWERED = 2;
+	/** The report did not finish in time, or the protocol failed first. */
+	public static final int FACTORY_TEST_INCOMPLETE = 3;
+	public static final int FACTORY_TEST_LINK_LOST = 4;
+	/** FACTORY_TEST_RESULT's verdicts, its fourth value. */
+	public static final int FACTORY_TEST_VERDICT_NONE = 0;
+	public static final int FACTORY_TEST_VERDICT_PASS = 1;
+	public static final int FACTORY_TEST_VERDICT_FAIL = 2;
+
 	public final Type type;
 	/** STATE_CHANGED's new state; null for other events. */
 	public final LogAndStreamProtocol.State state;
 	/**
 	 * The text of INITIALISED, ERROR, DISCARDED, LINK_LOST, DATA_RATE_RESULT, CONFIGURATION_RESULT,
-	 * LOGGING_RESULT and COMMAND_RESULT, and BATTERY's and STATUS's summary; null for others.
+	 * LOGGING_RESULT and COMMAND_RESULT, BATTERY's and STATUS's summary, and FACTORY_TEST_RESULT's
+	 * report; null for others.
 	 */
 	public final String message;
 	/**
@@ -80,7 +104,8 @@ public final class Event {
 	 * events' seven figures, as the C
 	 * ABI gives them (see {@link #dataRate}); CONFIGURATION_RESULT's two; BATTERY's three and STATUS's
 	 * nine (see {@link #battery} and {@link #status}); REAL_TIME_CLOCK's one (see
-	 * {@link #realTimeClockMs}); LOGGING_RESULT's and COMMAND_RESULT's two; null for other events.
+	 * {@link #realTimeClockMs}); LOGGING_RESULT's and COMMAND_RESULT's two; FACTORY_TEST_RESULT's
+	 * five; null for other events.
 	 */
 	public final double[] values;
 	/**

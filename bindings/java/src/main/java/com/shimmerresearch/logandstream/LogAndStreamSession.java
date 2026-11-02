@@ -150,6 +150,14 @@ public final class LogAndStreamSession implements AutoCloseable {
 		post(() -> apply(mProtocol.stopLogging(mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
 	}
 
+	/**
+	 * See {@link LogAndStreamProtocol#startFactoryTest}: the everything and chips suites write a test
+	 * file to the device's SD card, and delete it.
+	 */
+	public void startFactoryTest(int suite) {
+		post(() -> apply(mProtocol.startFactoryTest(suite, mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
+	}
+
 	/** See {@link LogAndStreamProtocol#readBluetoothModuleVersion}. */
 	public void readBluetoothModuleVersion() {
 		post(() -> apply(mProtocol.readBluetoothModuleVersion(mMonotonicMs.getAsLong(), mWallMs.getAsLong())));

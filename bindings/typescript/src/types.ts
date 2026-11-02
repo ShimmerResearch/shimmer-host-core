@@ -15,6 +15,8 @@ export const State = {
   TESTING: 7,
   /** A configuration is being written and read back (`LogAndStreamProtocol.setSamplingRate`). */
   CONFIGURING: 8,
+  /** The factory test is running (`LogAndStreamProtocol.startFactoryTest`). */
+  FACTORY_TESTING: 9,
 } as const;
 export type State = (typeof State)[keyof typeof State];
 
@@ -57,13 +59,40 @@ export const EventType = {
    * 0 for a stop); `message`: what happened. An acknowledged start does not say the device logs:
    * its STATUS does. */
   LOGGING_RESULT: 13,
+  /** How `LogAndStreamProtocol.startFactoryTest` ended, and the device's report; each test ends with
+   * exactly one. See `factoryTest`; `values`: its five, as the C ABI gives them; `message`: the
+   * report. */
+  FACTORY_TEST_RESULT: 14,
   /** How `LogAndStreamProtocol.readBluetoothModuleVersion`, `toggleLed` or `updateSdLogConfig`
    * ended; each ends with exactly one. `values`: complete (1 if the device answered, else 0) and the
    * command's opcode (0xA1, 0x06 or 0x9C); `message`: the Bluetooth module's version text for a
    * version read that is complete, otherwise what happened, or why not. */
-  COMMAND_RESULT: 14,
+  COMMAND_RESULT: 15,
 } as const;
 export type EventType = (typeof EventType)[keyof typeof EventType];
+
+/** How a factory test ended: FACTORY_TEST_RESULT's second value. */
+export const FactoryTestOutcome = {
+  /** The report's TEST END line came. */
+  COMPLETE: 0,
+  /** The device refused the test (a NACK): it does not run it while it is sensing. */
+  REFUSED: 1,
+  /** No ACK within 2 s: the command did not land. */
+  UNANSWERED: 2,
+  /** The report did not finish in time, or the protocol failed first. */
+  INCOMPLETE: 3,
+  LINK_LOST: 4,
+} as const;
+export type FactoryTestOutcome = (typeof FactoryTestOutcome)[keyof typeof FactoryTestOutcome];
+
+/** The report's Overall Result line: FACTORY_TEST_RESULT's fourth value. */
+export const FactoryTestVerdict = {
+  /** No such line: the LED suites print none, nor does a report cut short. */
+  NONE: 0,
+  PASS: 1,
+  FAIL: 2,
+} as const;
+export type FactoryTestVerdict = (typeof FactoryTestVerdict)[keyof typeof FactoryTestVerdict];
 
 /** A channel's format: `Channel.format`. */
 export const Format = {
@@ -105,6 +134,20 @@ export interface DataRate {
   /** In a result, whether the test measured for its whole duration and the device then stopped;
    * if not, the event's `message` says why. Always false in progress. */
   readonly complete: boolean;
+}
+
+/** How a factory test ended, and the report the device printed. */
+export interface FactoryTestResult {
+  /** The report's TEST END line came. */
+  readonly complete: boolean;
+  readonly outcome: FactoryTestOutcome;
+  readonly suite: number;
+  readonly verdict: FactoryTestVerdict;
+  /** The mask the Overall Result line prints, FAIL (0x...), raw: a bit per test, bit n-1 for test
+   * n; 0 when it prints none. The firmware's own sum: its SD test can set a bit no test failed. */
+  readonly failureMask: number;
+  /** The report, from its TEST START line to the end of its TEST END line, or as far as it came. */
+  readonly report: string;
 }
 
 /** The battery, as the Java driver's ShimmerBattStatusDetails reads GET_VBATT's reply. */
@@ -227,6 +270,13 @@ export type Event =
       readonly realTimeClockMs: number;
     }
   | {
+      readonly type: typeof EventType.FACTORY_TEST_RESULT;
+      readonly values: Float64Array;
+      readonly factoryTest: FactoryTestResult;
+      /** The report. */
+      readonly message: string;
+    }
+  | {
       readonly type:
         | typeof EventType.INITIALISED
         | typeof EventType.ERROR
@@ -254,6 +304,18 @@ export function dataRateFrom(v: ArrayLike<number>): DataRate {
     missingPackets: v[4]!,
     droppedBytes: v[5]!,
     complete: v[6] !== 0,
+  };
+}
+
+/** From FACTORY_TEST_RESULT's five values, in the C ABI's order, and its report. */
+export function factoryTestFrom(v: ArrayLike<number>, report: string): FactoryTestResult {
+  return {
+    complete: v[0] !== 0,
+    outcome: v[1]! as FactoryTestOutcome,
+    suite: v[2]!,
+    verdict: v[3]! as FactoryTestVerdict,
+    failureMask: v[4]!,
+    report,
   };
 }
 

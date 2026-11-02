@@ -39,6 +39,7 @@ pub fn state_name(state: State) -> &'static str {
         State::Failed => "FAILED",
         State::Testing => "TESTING",
         State::Configuring => "CONFIGURING",
+        State::FactoryTesting => "FACTORY_TESTING",
     }
 }
 
@@ -156,6 +157,11 @@ fn event_lines(events: &[Event], channels: &[Channel], lines: &mut Vec<String>) 
                 "event\tloggingresult\t{}\t{}",
                 bits(&[u8::from(*complete) as f64, u8::from(*start) as f64]),
                 message
+            )),
+            Event::FactoryTestResult(r) => lines.push(format!(
+                "event\tfactorytest\t{}\t{}",
+                bits(&r.values()),
+                hex(r.text.as_bytes())
             )),
             Event::CommandResult {
                 command,
@@ -373,6 +379,12 @@ impl Traced {
     pub fn stop_logging(&mut self, t: u64) -> Output {
         let out = self.p.stop_logging(time(t));
         self.record(Self::call_line("stoplogging", time(t)), out)
+    }
+
+    pub fn start_factory_test(&mut self, suite: u8, t: u64) -> Output {
+        let out = self.p.start_factory_test(suite, time(t));
+        let call = format!("{}\t{}", Self::call_line("factorytest", time(t)), suite);
+        self.record(call, out)
     }
 
     pub fn read_bluetooth_module_version(&mut self, t: u64) -> Output {

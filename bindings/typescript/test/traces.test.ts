@@ -87,6 +87,9 @@ function eventLines(events: readonly Event[], channels: readonly Channel[]): str
       case EventType.LOGGING_RESULT:
         lines.push(`event\tloggingresult\t${allBits(e.values)}\t${e.message}`);
         break;
+      case EventType.FACTORY_TEST_RESULT:
+        lines.push(`event\tfactorytest\t${allBits(e.values)}\t${hex(new TextEncoder().encode(e.message))}`);
+        break;
       case EventType.COMMAND_RESULT:
         lines.push(`event\tcommandresult\t${allBits(e.values)}\t${e.message}`);
         break;
@@ -138,6 +141,7 @@ const CALLS: Record<string, Call> = {
   setclock: (p, m, w) => p.setRealTimeClock(m, w),
   startlogging: (p, m, w) => p.startLogging(m, w),
   stoplogging: (p, m, w) => p.stopLogging(m, w),
+  factorytest: (p, m, w, arg) => p.startFactoryTest(Number(arg), m, w),
   readbtversion: (p, m, w) => p.readBluetoothModuleVersion(m, w),
   toggleled: (p, m, w) => p.toggleLed(m, w),
   updatesdlogconfig: (p, m, w) => p.updateSdLogConfig(m, w),

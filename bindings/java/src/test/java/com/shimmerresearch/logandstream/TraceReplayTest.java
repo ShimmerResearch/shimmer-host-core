@@ -126,6 +126,9 @@ public class TraceReplayTest {
 				case "stoplogging":
 					out = p.stopLogging(mono, wall);
 					break;
+				case "factorytest":
+					out = p.startFactoryTest(Integer.parseInt(call[4]), mono, wall);
+					break;
 				case "readbtversion":
 					out = p.readBluetoothModuleVersion(mono, wall);
 					break;
@@ -259,6 +262,9 @@ public class TraceReplayTest {
 				break;
 			case LOGGING_RESULT:
 				lines.add("event\tloggingresult\t" + bits(e.values) + "\t" + e.message);
+				break;
+			case FACTORY_TEST_RESULT:
+				lines.add("event\tfactorytest\t" + bits(e.values) + "\t" + hex(e.message.getBytes(StandardCharsets.UTF_8)));
 				break;
 			case COMMAND_RESULT:
 				lines.add("event\tcommandresult\t" + bits(e.values) + "\t" + e.message);

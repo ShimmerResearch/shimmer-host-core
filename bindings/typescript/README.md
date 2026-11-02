@@ -56,7 +56,12 @@ ExG chips' registers (`writeExgRegisters`) and one sensor's calibration at one r
 (`readRealTimeClock`: a REAL_TIME_CLOCK event, `realTimeClockMs`) or sets it to the wall clock
 (`setRealTimeClock`). It starts and stops logging to the device's SD card (`startLogging`,
 `stopLogging`), each ending with one LOGGING_RESULT; the device logs on its own, the state stays
-READY, and its STATUS says whether it logs. It reads the Bluetooth module's version
+READY, and its STATUS says whether it logs. It runs the firmware's factory self-test
+(`startFactoryTest(suite)`: 0 everything, 1 the LEDs, 2 the chips, 3 the LED states), which ends with
+one FACTORY_TEST_RESULT (`factoryTest`: complete, the outcome, the verdict, the firmware's failure
+mask and the report the device printed); the everything and chips suites write a test file to the
+device's SD card, and delete it.
+It also reads the Bluetooth module's version
 (`readBluetoothModuleVersion`), flips the red LED (`toggleLed`, also while streaming; the STATUS
 says whether it is on) and has the device rewrite the configuration file on its SD card
 (`updateSdLogConfig`), each ending with one COMMAND_RESULT; and `macAddress` is the device's
@@ -81,6 +86,7 @@ await session.writeConfiguration(bytes); // e.g. session.editConfiguration()'s, 
 await session.writeExgRegisters(registers); // and writeCalibration(sensorId, range, offset, sensitivity, alignment)
 const clock = await session.readRealTimeClock(); // ms since 1970; setRealTimeClock() sets it to now
 await session.startLogging();          // and stopLogging(): each resolves with { complete, message }
+const test = await session.factoryTest(2); // the chips: { complete, outcome, verdict, failureMask, report }
 await session.toggleLed();             // and updateSdLogConfig() likewise; readBluetoothModuleVersion()
 await session.close();
 ```

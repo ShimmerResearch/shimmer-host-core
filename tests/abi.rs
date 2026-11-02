@@ -24,7 +24,7 @@ fn text(ptr: *const std::ffi::c_char) -> String {
     unsafe { CStr::from_ptr(ptr) }.to_str().unwrap().to_string()
 }
 
-const STATES: [&str; 9] = [
+const STATES: [&str; 10] = [
     "DISCONNECTED",
     "CONNECTING",
     "READY",
@@ -34,6 +34,7 @@ const STATES: [&str; 9] = [
     "FAILED",
     "TESTING",
     "CONFIGURING",
+    "FACTORY_TESTING",
 ];
 
 unsafe fn values(p: *mut ShimmerLogAndStream) -> Vec<f64> {
@@ -123,6 +124,13 @@ fn drain(p: *mut ShimmerLogAndStream) -> Vec<String> {
                         "event\tloggingresult\t{}\t{}",
                         bits(&values(p)),
                         text(shimmer_logandstream_event_text(p))
+                    ));
+                }
+                SHIMMER_EVENT_FACTORY_TEST_RESULT => {
+                    lines.push(format!(
+                        "event\tfactorytest\t{}\t{}",
+                        bits(&values(p)),
+                        hex(text(shimmer_logandstream_event_text(p)).as_bytes())
                     ));
                 }
                 SHIMMER_EVENT_COMMAND_RESULT => {
@@ -217,6 +225,9 @@ fn make_call(p: *mut ShimmerLogAndStream, call: &[&str]) -> i32 {
             "setclock" => shimmer_logandstream_set_real_time_clock(p, mono, wall),
             "startlogging" => shimmer_logandstream_start_logging(p, mono, wall),
             "stoplogging" => shimmer_logandstream_stop_logging(p, mono, wall),
+            "factorytest" => {
+                shimmer_logandstream_start_factory_test(p, call[4].parse().unwrap(), mono, wall)
+            }
             "readbtversion" => shimmer_logandstream_read_bluetooth_module_version(p, mono, wall),
             "toggleled" => shimmer_logandstream_toggle_led(p, mono, wall),
             "updatesdlogconfig" => shimmer_logandstream_update_sd_log_config(p, mono, wall),
@@ -384,11 +395,26 @@ fn every_trace_replays_identically_through_the_c_abi() {
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_logandstream_abi_version(), 9);
+    assert_eq!(shimmer_logandstream_abi_version(), 10);
     assert_eq!(
         text(shimmer_logandstream_version()),
         env!("CARGO_PKG_VERSION")
     );
+}
+
+/// A factory test suite is a byte: one that is not is refused as an argument, and nothing happens.
+#[test]
+fn a_factory_test_suite_that_is_not_a_byte_is_an_argument_error() {
+    let p = shimmer_logandstream_new();
+    assert_eq!(shimmer_logandstream_connect(p, 1000, 2000), SHIMMER_OK);
+    drain(p);
+    assert_eq!(
+        shimmer_logandstream_start_factory_test(p, 256, 1010, 2010),
+        SHIMMER_ERROR_ARGUMENT
+    );
+    assert_eq!(drain(p), ["deadline\t1300"]);
+    assert_eq!(shimmer_logandstream_state(p), 1, "still CONNECTING");
+    unsafe { shimmer_logandstream_free(p) };
 }
 
 /// What a host building configuration bytes reads: the device's configuration as the handshake
@@ -455,6 +481,10 @@ fn null_pointers_are_refused_not_dereferenced() {
         );
         assert_eq!(
             shimmer_logandstream_stop_logging(null, 0, 0),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_logandstream_start_factory_test(null, 0, 0, 0),
             SHIMMER_ERROR_ARGUMENT
         );
         assert_eq!(

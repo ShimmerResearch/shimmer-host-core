@@ -10,6 +10,8 @@ import pytest
 
 from shimmer_logandstream import (
     EventType,
+    FactoryTestOutcome,
+    FactoryTestVerdict,
     LogAndStreamProtocol,
     State,
     library_version,
@@ -56,6 +58,47 @@ def test_a_closed_protocol_refuses_calls() -> None:
     p.close()  # a second close does nothing
     with pytest.raises(ValueError, match="closed"):
         p.connect(MONO, WALL)
+
+
+def test_a_factory_test_asked_for_before_the_handshake_fails_the_protocol() -> None:
+    """The factory test is run from READY only; asked for before, it fails the protocol."""
+    with LogAndStreamProtocol() as p:
+        p.connect(MONO, WALL)
+        out = p.start_factory_test(2, MONO + 10, WALL + 10)
+        assert not out.writes
+        assert out.events[0].type is EventType.ERROR
+        assert out.events[0].message == "start_factory_test() called in state Connecting"
+        assert p.state is State.FAILED
+
+
+def test_a_factory_test_that_fails_gives_the_firmware_s_mask() -> None:
+    """The factory_test_everything_fail trace through the protocol: the result read as a whole."""
+    trace = Path(__file__).resolve().parents[3] / "conformance" / "traces" / "factory_test_everything_fail.trace"
+    with LogAndStreamProtocol() as p:
+        results = []
+        for line in trace.read_text(encoding="utf-8").splitlines():
+            call = line.split("\t")
+            if call[0] != "call":
+                continue
+            m, w = int(call[2]), int(call[3])
+            if call[1] == "connect":
+                out = p.connect(m, w)
+            elif call[1] == "receive":
+                out = p.receive(bytes.fromhex(call[4]), m, w)
+            elif call[1] == "tick":
+                out = p.tick(m, w)
+            else:
+                assert call[1] == "factorytest"
+                out = p.start_factory_test(int(call[4]), m, w)
+                assert out.writes == [bytes([0xA8, 0x00])]
+                assert p.state is State.FACTORY_TESTING
+            results += [e.factory_test for e in out.events if e.type is EventType.FACTORY_TEST_RESULT]
+        assert len(results) == 1
+        r = results[0]
+        assert r.complete and r.outcome is FactoryTestOutcome.COMPLETE and r.suite == 0
+        assert r.verdict is FactoryTestVerdict.FAIL and r.failure_mask == 0x00801040
+        assert r.report.startswith("//****") and r.report.endswith("//\r\n")
+        assert p.state is State.READY
 
 
 def test_a_link_lost_reason_comes_back_as_given() -> None:

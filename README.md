@@ -36,7 +36,8 @@ is the reference: the core's tests require its results to the last bit (DEV-1134
 
 | Path | What it is |
 |---|---|
-| `src/protocol.rs` | The state machine: handshake, commands, timeouts, a device left streaming, link loss, the data-rate test |
+| `src/protocol.rs` | The state machine: handshake, commands, timeouts, a device left streaming, link loss, the data-rate test, the factory test |
+| `src/factory_test.rs` | The firmware's factory self-test: its suites, its report cut from the link, and the report's verdict and failure mask |
 | `src/model.rs`, `src/calibration.rs`, `src/sensors.rs` | The device: identity and firmware rules, configuration, packet layout, calibration, decoding |
 | `src/sd_data_file.rs` | The files the firmware logs to its SD card, read as Consensys imports them |
 | `src/framing.rs`, `src/crc.rs` | The streams: data packets and the data-rate test's packets, checksums, resynchronising after corruption |
@@ -142,7 +143,28 @@ handshake's status sets the clock (54 cases, `tests/data/java_sd_logging.txt`). 
 device. Starting streaming and logging together (START_SDBT) is left out, and so is the driver's
 setting of the clock when a later status says it is not set (a device that stopped logging, say).
 
-**The Bluetooth module, the red LED, the SD configuration file and the MAC** (DEV-1397, C ABI 9):
+**The factory test** (DEV-1396, C ABI 9): `start_factory_test(suite)`, from READY, runs the
+firmware's factory self-test (SET_FACTORY_TEST): 0 everything, 1 the LEDs, 2 the chips, 3 the LEDs
+walked through the device's operating states. The everything and chips suites test the SD card by
+creating, writing, reading and deleting a file on it. The Java driver has no factory test over
+Bluetooth, so the firmware is the reference (log-and-stream-common `Comms/shimmer_bt_uart.c` and
+`Test/shimmer_test.c`, and each platform's `hal_FactoryTest.c`). The device acknowledges the
+command, then runs the suite with its main loop blocked and prints its report on the link as plain
+text, not as packets; the core collects it from its TEST START line to the end of its TEST END line,
+however the bytes arrive, and takes what follows that line as replies. The state is FACTORY_TESTING
+meanwhile, and the test ends with one FACTORY_TEST_RESULT: complete; refused (a NACK, while the
+device is sensing); unanswered (no ACK within 2 s); incomplete (not finished within its suite's
+time, or quiet for 10 s once started: what is left of a report given up is swallowed until it ends
+or the link is quiet, so that none of it is taken for replies); or the link lost. It carries the
+suite, the verdict of the report's Overall Result line (the LED suites print none), the failure
+mask that line prints, raw, and the report. Only that envelope is read; the tests' own lines are
+left as printed. A suite the firmware would acknowledge and then print nothing for (above 3, and
+the LED states on a Shimmer3R before LogAndStream v1.00.031) fails the protocol. Checked with
+reports built from what the firmware prints, after both recorded units' handshakes; not yet run on
+a device. Reading the report line by line into results, and starting a test through a dock, are
+left out.
+
+**The Bluetooth module, the red LED, the SD configuration file and the MAC** (DEV-1397, C ABI 10):
 three commands that each end with one COMMAND_RESULT (complete, and the command's opcode; and a
 text), and one property. `read_bluetooth_module_version`, from READY, reads GET_BT_VERSION_STR: the
 text is the module's own (an RN4678's banner on a Shimmer3, the IF820's version on a Shimmer3R),
@@ -246,7 +268,7 @@ streaming, the framer knows a status frame's length too, so one pushed, or a lat
 framed between packets rather than dropped byte by byte, where a Shimmer3R's second status byte,
 usually 0x00, could pass for a packet's header.
 
-Bindings, each replaying all 110 traces identically (100 of the protocol, 10 of SD data files):
+Bindings, each replaying all 122 traces identically (109 of the protocol, 13 of SD data files):
 
 | Binding | Where it runs in CI |
 |---|---|

@@ -16,6 +16,8 @@ from shimmer_logandstream import (
     ConfigurationResult,
     DeviceStatus,
     EventType,
+    FactoryTestOutcome,
+    FactoryTestVerdict,
     Format,
     Session,
     SessionError,
@@ -85,6 +87,17 @@ def test_logging_started_returns_its_result() -> None:
         status = s.read_status()
         assert isinstance(status, DeviceStatus)
         assert status.sd_logging and not status.docked
+
+
+def test_the_factory_test_returns_its_report_once_the_link_is_ready() -> None:
+    with Session(TraceLink("factory_test_chips_pass", pace=FAST)) as s:
+        result = s.factory_test(2)
+        assert result.complete and result.outcome is FactoryTestOutcome.COMPLETE
+        assert result.suite == 2
+        assert result.verdict is FactoryTestVerdict.PASS and result.failure_mask == 0
+        assert "TEST START" in result.report.splitlines()[0]
+        assert "Overall Result = PASS" in result.report
+        assert s.state is State.READY
 
 
 def test_the_bluetooth_module_version_and_the_mac_address_are_the_devices() -> None:

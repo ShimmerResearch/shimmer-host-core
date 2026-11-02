@@ -32,10 +32,11 @@ use crate::sd_data_file::SdDataFile;
 /// what a host needs to build them (configuration, device). 7: configuration editing (a
 /// configuration handle), the ExG registers and calibrations written, and the device's clock read
 /// and set (REAL_TIME_CLOCK). 8: SD logging started and stopped (start_logging, stop_logging,
-/// LOGGING_RESULT). 9: the Bluetooth module's version read, the red LED toggled and the SD
+/// LOGGING_RESULT). 9: the factory test (start_factory_test, FACTORY_TESTING,
+/// FACTORY_TEST_RESULT). 10: the Bluetooth module's version read, the red LED toggled and the SD
 /// configuration file rewritten (read_bluetooth_module_version, toggle_led, update_sd_log_config,
 /// COMMAND_RESULT), and the MAC address (mac_address).
-pub const ABI_VERSION: u32 = 9;
+pub const ABI_VERSION: u32 = 10;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null handle or pointer.
@@ -60,7 +61,8 @@ pub const SHIMMER_EVENT_BATTERY: i32 = 10;
 pub const SHIMMER_EVENT_STATUS: i32 = 11;
 pub const SHIMMER_EVENT_REAL_TIME_CLOCK: i32 = 12;
 pub const SHIMMER_EVENT_LOGGING_RESULT: i32 = 13;
-pub const SHIMMER_EVENT_COMMAND_RESULT: i32 = 14;
+pub const SHIMMER_EVENT_FACTORY_TEST_RESULT: i32 = 14;
+pub const SHIMMER_EVENT_COMMAND_RESULT: i32 = 15;
 
 /// What `shimmer_logandstream_device` returns.
 pub const SHIMMER_DEVICE_HARDWARE_VERSION: i32 = 1;
@@ -91,6 +93,8 @@ struct Events {
     current_clock: [f64; 1],
     /// A logging result's: 1 if complete, else 0; 1 for a start, 0 for a stop.
     current_logging: [f64; 2],
+    /// A factory test's result, as `FactoryTestReport::values`.
+    current_factory_test: [f64; 5],
     /// A command result's: 1 if complete, else 0; the command's opcode.
     current_command: [f64; 2],
     channel_strings: Vec<(CString, CString)>,
@@ -125,6 +129,7 @@ impl Events {
             ) => Some(c_string(t)),
             Some(Event::Battery(b)) => Some(c_string(&b.summary())),
             Some(Event::Status(s)) => Some(c_string(&s.summary())),
+            Some(Event::FactoryTestResult(r)) => Some(c_string(&r.text)),
             _ => None,
         };
         match &self.current {
@@ -143,6 +148,7 @@ impl Events {
             Some(Event::LoggingResult {
                 start, complete, ..
             }) => self.current_logging = [u8::from(*complete) as f64, u8::from(*start) as f64],
+            Some(Event::FactoryTestResult(r)) => self.current_factory_test = r.values(),
             Some(Event::CommandResult {
                 command, complete, ..
             }) => self.current_command = [u8::from(*complete) as f64, f64::from(*command)],
@@ -163,6 +169,7 @@ impl Events {
             Some(Event::Status(_)) => SHIMMER_EVENT_STATUS,
             Some(Event::RealTimeClock(_)) => SHIMMER_EVENT_REAL_TIME_CLOCK,
             Some(Event::LoggingResult { .. }) => SHIMMER_EVENT_LOGGING_RESULT,
+            Some(Event::FactoryTestResult(_)) => SHIMMER_EVENT_FACTORY_TEST_RESULT,
             Some(Event::CommandResult { .. }) => SHIMMER_EVENT_COMMAND_RESULT,
         }
     }
@@ -202,6 +209,10 @@ impl Events {
             Some(Event::LoggingResult { .. }) => {
                 *count = self.current_logging.len() as u32;
                 self.current_logging.as_ptr()
+            }
+            Some(Event::FactoryTestResult(_)) => {
+                *count = self.current_factory_test.len() as u32;
+                self.current_factory_test.as_ptr()
             }
             Some(Event::CommandResult { .. }) => {
                 *count = self.current_command.len() as u32;
@@ -357,6 +368,7 @@ fn state_code(state: State) -> i32 {
         State::Failed => 6,
         State::Testing => 7,
         State::Configuring => 8,
+        State::FactoryTesting => 9,
     }
 }
 
@@ -697,6 +709,23 @@ pub extern "C" fn shimmer_logandstream_stop_logging(
     wall_ms: u64,
 ) -> i32 {
     input(p, |p| p.stop_logging(Time::new(monotonic_ms, wall_ms)))
+}
+
+/// Runs the firmware's factory self-test, from READY: a FACTORY_TEST_RESULT, with the report the
+/// device printed, when it ends. A suite that is not a byte is SHIMMER_ERROR_ARGUMENT.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_start_factory_test(
+    p: *mut ShimmerLogAndStream,
+    suite: u32,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    let Ok(suite) = u8::try_from(suite) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    input(p, |p| {
+        p.start_factory_test(suite, Time::new(monotonic_ms, wall_ms))
+    })
 }
 
 /// Reads the Bluetooth module's version, from READY, as the Java driver's readBtFwVersion: a

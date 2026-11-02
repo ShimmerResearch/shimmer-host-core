@@ -18,11 +18,12 @@ const x = instance.exports;
 
 const HEADER = "shimmer-logandstream-trace\t1";
 const SD_HEADER = "shimmer-logandstream-sd-trace\t1";
-const STATES = ["DISCONNECTED", "CONNECTING", "READY", "STARTING", "STREAMING", "STOPPING", "FAILED", "TESTING", "CONFIGURING"];
+const STATES = ["DISCONNECTED", "CONNECTING", "READY", "STARTING", "STREAMING", "STOPPING", "FAILED", "TESTING", "CONFIGURING", "FACTORY_TESTING"];
 const KINDS = { 4: "error", 5: "discarded", 6: "linklost" };
 const REAL_TIME_CLOCK = 12;
 const LOGGING_RESULT = 13;
-const COMMAND_RESULT = 14;
+const FACTORY_TEST_RESULT = 14;
+const COMMAND_RESULT = 15;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -111,6 +112,8 @@ function call(p, op, mono, wall, arg, more) {
       return x.shimmer_logandstream_start_logging(p, mono, wall);
     case "stoplogging":
       return x.shimmer_logandstream_stop_logging(p, mono, wall);
+    case "factorytest":
+      return x.shimmer_logandstream_start_factory_test(p, Number(arg), mono, wall);
     case "readbtversion":
       return x.shimmer_logandstream_read_bluetooth_module_version(p, mono, wall);
     case "toggleled":
@@ -171,6 +174,9 @@ function drain(p) {
       lines.push(`event\tclock\t${valueBits(p)}`);
     } else if (kind === LOGGING_RESULT) {
       lines.push(`event\tloggingresult\t${valueBits(p)}\t${text(x.shimmer_logandstream_event_text(p))}`);
+    } else if (kind === FACTORY_TEST_RESULT) {
+      const report = hex(encoder.encode(text(x.shimmer_logandstream_event_text(p))));
+      lines.push(`event\tfactorytest\t${valueBits(p)}\t${report}`);
     } else if (kind === COMMAND_RESULT) {
       lines.push(`event\tcommandresult\t${valueBits(p)}\t${text(x.shimmer_logandstream_event_text(p))}`);
     } else if (KINDS[kind]) {

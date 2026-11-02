@@ -26,6 +26,8 @@
 //! A READY device can also be told to start or stop logging to its SD card (`start_logging`,
 //! `stop_logging`); it then logs on its own, and the link stays READY.
 //!
+//! And it can run the firmware's factory self-test (`start_factory_test`), which prints its report
+//! on the link as plain text (`factory_test`), then hands the link back READY.
 //! The host can read the Bluetooth module's version, flip the red LED and have the device rewrite
 //! its SD configuration file (`read_bluetooth_module_version`, `toggle_led`,
 //! `update_sd_log_config`); each ends with one `Event::CommandResult`.
@@ -35,6 +37,7 @@ use std::ops::Range;
 
 use crate::calibration::{CalibrationDump, Matrix};
 use crate::crc::crc;
+use crate::factory_test::{Due, FactoryTest, FactoryTestOutcome, FactoryTestReport};
 use crate::framing::{DataPacketFramer, DataRateFramer, Frame};
 use crate::model::{BatteryStatus, Channel, DeviceModel, DeviceStatus, Sample};
 
@@ -93,6 +96,9 @@ pub const SET_DATA_RATE_TEST: u8 = 0xA4;
 pub const DATA_RATE_TEST_RESPONSE: u8 = 0xA5;
 pub const PRESSURE_CALIBRATION_COEFFICIENTS_RESPONSE: u8 = 0xA6;
 pub const GET_PRESSURE_CALIBRATION_COEFFICIENTS_COMMAND: u8 = 0xA7;
+/// `[0xA8][suite]`: the factory self-test, acknowledged and then reported as plain text
+/// (`factory_test`).
+pub const SET_FACTORY_TEST: u8 = 0xA8;
 
 const CRC_OFF: u8 = 0;
 const CRC_ONE_BYTE: u8 = 1;
@@ -148,6 +154,8 @@ pub enum State {
     Testing,
     /// A configuration is being written, read back and taken in, from READY until READY again.
     Configuring,
+    /// The factory self-test is running, from its command until the link is handed back.
+    FactoryTesting,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -201,6 +209,9 @@ pub enum Event {
         complete: bool,
         message: String,
     },
+    /// How `start_factory_test` ended, and the report the device printed; each test ends with
+    /// exactly one.
+    FactoryTestResult(FactoryTestReport),
     /// How one of the commands a host sends on its own ended (`read_bluetooth_module_version`,
     /// `toggle_led`, `update_sd_log_config`); each ends with exactly one. `command` is its opcode
     /// (GET_BT_VERSION_STR_COMMAND, TOGGLE_LED_COMMAND or UPD_SDLOG_CFG_COMMAND), and `complete`
@@ -602,6 +613,8 @@ pub struct LogAndStreamProtocol {
     /// Whether the device is logging to its SD card, as the Java driver's isSDLogging follows it:
     /// from every status, and from each logging start and stop once answered or given up.
     sd_logging: bool,
+    /// A factory test, from its command until the link is handed back.
+    factory_test: Option<FactoryTest>,
     /// When each TOGGLE_LED sent while streaming was sent, oldest first, until its ACK arrives
     /// among the packets.
     led_toggles_asked_at: Vec<u64>,
@@ -662,6 +675,7 @@ impl LogAndStreamProtocol {
             held_until: None,
             real_time_clock: None,
             sd_logging: false,
+            factory_test: None,
             led_toggles_asked_at: Vec::new(),
         }
     }
@@ -709,6 +723,9 @@ impl LogAndStreamProtocol {
             return Some(self.quiet_at.min(self.settle_give_up_at));
         }
         if let Some(deadline) = self.test.as_ref().and_then(DataRateTest::deadline) {
+            return Some(deadline);
+        }
+        if let Some(deadline) = self.factory_test.as_ref().and_then(FactoryTest::deadline) {
             return Some(deadline);
         }
         let command = self.in_flight.as_ref().and(self.deadline);
@@ -782,6 +799,7 @@ impl LogAndStreamProtocol {
         }
         self.end_config_write_unfinished("the link was lost", &mut out);
         self.end_logging_unfinished("the link was lost", &mut out);
+        self.end_factory_test_unfinished(FactoryTestOutcome::LinkLost, &mut out);
         self.end_commands_unfinished("the link was lost", &mut out);
         self.link_lost = true;
         self.settling = false;
@@ -1189,6 +1207,59 @@ impl LogAndStreamProtocol {
         out
     }
 
+    /// Runs the firmware's factory self-test, from READY: SET_FACTORY_TEST with the suite
+    /// (`factory_test`: 0 everything, 1 the LEDs, 2 the chips, 3 the LEDs in the device's operating
+    /// states). The firmware acknowledges it, then runs the suite with its main loop blocked and
+    /// prints its report on the link as plain text, which is collected, from its `TEST START` line
+    /// to the end of its `TEST END` line, however the bytes arrive; any after it go on as replies.
+    /// The state is FACTORY_TESTING meanwhile: every call that needs READY fails the protocol, and
+    /// the battery and status reads wait for READY. It ends with one `FactoryTestResult` (complete,
+    /// refused, unanswered, incomplete or the link lost), and READY again. A report that runs past
+    /// its suite's `FACTORY_TEST_LIMIT_MS` ends incomplete, and what is left of it is swallowed
+    /// until it ends or the link has been quiet for `FACTORY_TEST_QUIET_MS`, so that none of it is
+    /// taken for replies.
+    ///
+    /// The everything and chip suites test the SD card by creating, writing, reading and deleting
+    /// a file on it (`ShimSd_test1`). A suite the firmware would acknowledge and then print nothing
+    /// for (any above 3, and the LED states on a Shimmer3R before LogAndStream v1.00.031:
+    /// `DeviceModel::runs_factory_test_suite`) fails the protocol, as an argument a call does not
+    /// take does.
+    pub fn start_factory_test(&mut self, suite: u8, now: Time) -> Output {
+        let out = Output::default();
+        if self.link_lost {
+            return out;
+        }
+        if self.state != State::Ready {
+            let why = format!("start_factory_test() called in state {:?}", self.state);
+            return self.failed(out, why);
+        }
+        if !self.model.runs_factory_test_suite(suite) {
+            let why = if suite > crate::factory_test::FACTORY_TEST_LED_STATES {
+                format!(
+                    "start_factory_test() given suite {}; the firmware runs suites 0 to 3, and \
+                     prints nothing for another",
+                    suite
+                )
+            } else {
+                format!(
+                    "start_factory_test() given suite {}, which {} does not run",
+                    suite,
+                    self.model.firmware_version_text()
+                )
+            };
+            return self.failed(out, why);
+        }
+        let mut out = out;
+        self.factory_test = Some(FactoryTest::new(suite));
+        self.set_state(State::FactoryTesting, &mut out);
+        self.queue.push_back(Command::ack(
+            "SET_FACTORY_TEST",
+            vec![SET_FACTORY_TEST, suite],
+        ));
+        self.send_next(now, &mut out);
+        out
+    }
+
     /// The result of a logging start (`start`) or stop: "SD logging start: <how>".
     fn logging_result(start: bool, complete: bool, how: &str, out: &mut Output) {
         let what = if start {
@@ -1414,6 +1485,12 @@ impl LogAndStreamProtocol {
                 self.receive_streaming(now, &mut out)
             } else if self.test.as_ref().is_some_and(DataRateTest::is_running) {
                 self.receive_data_rate(now)
+            } else if self
+                .factory_test
+                .as_ref()
+                .is_some_and(FactoryTest::is_running)
+            {
+                self.receive_factory_test(now, &mut out)
             } else {
                 self.receive_response(now, &mut out)
             };
@@ -1446,6 +1523,13 @@ impl LogAndStreamProtocol {
             return self.tick_data_rate(now, out);
         }
         if self
+            .factory_test
+            .as_ref()
+            .is_some_and(FactoryTest::is_running)
+        {
+            return self.tick_factory_test(now, out);
+        }
+        if self
             .held_until
             .is_some_and(|until| now.monotonic_ms >= until)
         {
@@ -1476,6 +1560,15 @@ impl LogAndStreamProtocol {
                 test.stop(now.monotonic_ms);
                 self.last_traffic_at = now.monotonic_ms;
                 out.writes.push(vec![SET_DATA_RATE_TEST, 0]);
+            } else if self
+                .in_flight
+                .as_ref()
+                .is_some_and(|c| c.data[0] == SET_FACTORY_TEST)
+            {
+                // The command did not land: the link is READY again.
+                self.in_flight = None;
+                self.deadline = None;
+                self.finish_factory_test(FactoryTestOutcome::Unanswered, &mut out);
             } else if let Some(start) = logging {
                 // As the Java driver's ACK timer: the link kept, and the command taken to have
                 // worked.
@@ -1572,6 +1665,10 @@ impl LogAndStreamProtocol {
             if let Some(framer) = self.framer.as_mut() {
                 framer.expect_ack();
             }
+        } else if data[0] == SET_FACTORY_TEST {
+            if let Some(test) = self.factory_test.as_mut() {
+                test.sent(now.monotonic_ms);
+            }
         }
         self.deadline = Some(now.monotonic_ms + cmd.timeout_ms);
         self.last_traffic_at = now.monotonic_ms;
@@ -1617,6 +1714,11 @@ impl LogAndStreamProtocol {
                 self.rx.splice(0..0, rest);
             }
             self.set_state(State::Ready, out);
+        } else if done.data[0] == SET_FACTORY_TEST {
+            if let Some(test) = self.factory_test.as_mut() {
+                // The firmware runs the test, and prints its report, once this ACK is queued.
+                test.acknowledged(now.monotonic_ms);
+            }
         } else if let Some(start) = logging_start(done.data[0]) {
             // As the Java driver's processAckFromSetCommand: the ACK taken for the change.
             self.sd_logging = start;
@@ -1898,15 +2000,17 @@ impl LogAndStreamProtocol {
             return self.receive_unasked(out);
         };
         if !self.ack_seen {
-            // Only the data-rate test's start, a configuration, calibration dump or ExG register
-            // write and UPD_SDLOG_CFG are expected to be refused (while the device logs to its SD
-            // card), so only there is 0xFE a NACK rather than a stray byte.
+            // Only the data-rate test's start, the factory test, UPD_SDLOG_CFG, and a
+            // configuration, calibration dump or ExG register write are expected to be refused
+            // (while the device logs to its SD card), so only there is 0xFE a NACK rather than a
+            // stray byte.
             let refusable = matches!(
                 cmd.data[0],
                 SET_DATA_RATE_TEST
                     | SET_INFOMEM_COMMAND
                     | SET_CALIB_DUMP_COMMAND
                     | SET_EXG_REGS_COMMAND
+                    | SET_FACTORY_TEST
                     | UPD_SDLOG_CFG_COMMAND
             );
             let Some(ack) = self
@@ -1923,6 +2027,7 @@ impl LogAndStreamProtocol {
             if self.rx[0] == NACK_COMMAND_PROCESSED {
                 return match cmd.data[0] {
                     SET_DATA_RATE_TEST => self.data_rate_test_refused(now, out),
+                    SET_FACTORY_TEST => self.factory_test_refused(out),
                     UPD_SDLOG_CFG_COMMAND => self.sd_log_config_refused(now, out),
                     _ => self.config_write_refused(now, out),
                 };
@@ -2274,6 +2379,97 @@ impl LogAndStreamProtocol {
         });
         if hand_back {
             self.set_state(State::Ready, out);
+        }
+    }
+
+    // --- The factory test -----------------------------------------------------------------------
+
+    /// While the test runs, every byte is the report's, up to the end of its `TEST END` line;
+    /// what follows it goes on as replies, READY.
+    fn receive_factory_test(&mut self, now: Time, out: &mut Output) -> bool {
+        let Some(test) = self.factory_test.as_mut() else {
+            return false;
+        };
+        match test.receive(&self.rx, now.monotonic_ms) {
+            None => {
+                self.rx.clear();
+                false
+            }
+            Some(end) => {
+                self.rx.drain(..end);
+                self.finish_factory_test(FactoryTestOutcome::Complete, out);
+                true
+            }
+        }
+    }
+
+    fn tick_factory_test(&mut self, now: Time, mut out: Output) -> Output {
+        let Some(test) = self.factory_test.as_mut() else {
+            return out;
+        };
+        match test.due(now.monotonic_ms) {
+            Some(Due::Incomplete { hand_back: false }) => {
+                // The firmware cannot be stopped: its report is still coming.
+                let report = test.report(FactoryTestOutcome::Incomplete);
+                test.drain(now.monotonic_ms);
+                self.dropped += test.dropped().0;
+                self.report_dropped(&mut out);
+                out.events.push(Event::FactoryTestResult(report));
+            }
+            Some(Due::Incomplete { hand_back: true }) => {
+                self.finish_factory_test(FactoryTestOutcome::Incomplete, &mut out)
+            }
+            Some(Due::Drained) => {
+                self.finish_factory_test(FactoryTestOutcome::Incomplete, &mut out)
+            }
+            None => {}
+        }
+        out
+    }
+
+    /// The device refused the test (NACK): its NACK, with its checksum, ends it.
+    fn factory_test_refused(&mut self, out: &mut Output) -> bool {
+        if self.rx.len() < 1 + self.crc_bytes {
+            return false;
+        }
+        self.rx.drain(..1 + self.crc_bytes);
+        self.report_dropped(out);
+        self.in_flight = None;
+        self.deadline = None;
+        self.finish_factory_test(FactoryTestOutcome::Refused, out);
+        true
+    }
+
+    /// The test is over: its result, unless a report given up gave it already, and READY.
+    fn finish_factory_test(&mut self, outcome: FactoryTestOutcome, out: &mut Output) {
+        let Some(mut test) = self.factory_test.take() else {
+            return;
+        };
+        let (dropped, drained) = test.dropped();
+        if test.reported {
+            if drained > 0 {
+                out.events.push(Event::Discarded(format!(
+                    "{} byte(s) of the factory test's report dropped after its result",
+                    drained
+                )));
+            }
+        } else {
+            self.dropped += dropped;
+            self.report_dropped(out);
+            out.events
+                .push(Event::FactoryTestResult(test.report(outcome)));
+        }
+        self.set_state(State::Ready, out);
+    }
+
+    /// A factory test that cannot finish (the link lost, the protocol failed): its result, unless
+    /// it was given.
+    fn end_factory_test_unfinished(&mut self, outcome: FactoryTestOutcome, out: &mut Output) {
+        if let Some(mut test) = self.factory_test.take() {
+            if !test.reported {
+                out.events
+                    .push(Event::FactoryTestResult(test.report(outcome)));
+            }
         }
     }
 
@@ -2630,6 +2826,7 @@ impl LogAndStreamProtocol {
         }
         self.end_config_write_unfinished(&why, &mut out);
         self.end_logging_unfinished(&why, &mut out);
+        self.end_factory_test_unfinished(FactoryTestOutcome::Incomplete, &mut out);
         self.end_commands_unfinished(&why, &mut out);
         self.settling = false;
         self.in_flight = None;
