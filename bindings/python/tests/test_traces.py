@@ -62,6 +62,9 @@ def event_lines(events, channels) -> list[str]:
             lines.append(f"event\tclock\t{' '.join(bits(v) for v in e.values)}")
         elif e.type is EventType.LOGGING_RESULT:
             lines.append(f"event\tloggingresult\t{' '.join(bits(v) for v in e.values)}\t{e.message}")
+        elif e.type is EventType.FACTORY_TEST_RESULT:
+            report = e.message.encode("utf-8").hex()
+            lines.append(f"event\tfactorytest\t{' '.join(bits(v) for v in e.values)}\t{report}")
         else:
             name = {EventType.ERROR: "error", EventType.DISCARDED: "discarded", EventType.LINK_LOST: "linklost"}
             lines.append(f"event\t{name[e.type]}\t{e.message}")
@@ -88,6 +91,7 @@ CALLS = {
     "setclock": lambda p, m, w, arg: p.set_real_time_clock(m, w),
     "startlogging": lambda p, m, w, arg: p.start_logging(m, w),
     "stoplogging": lambda p, m, w, arg: p.stop_logging(m, w),
+    "factorytest": lambda p, m, w, arg: p.start_factory_test(int(arg), m, w),
     "readbattery": lambda p, m, w, arg: p.read_battery(m, w),
     "readstatus": lambda p, m, w, arg: p.read_status(m, w),
     "linklost": lambda p, m, w, arg: p.link_lost(arg, m, w),

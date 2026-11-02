@@ -24,6 +24,8 @@ class State(enum.IntEnum):
     """The data-rate test is running (``LogAndStreamProtocol.start_data_rate_test``)."""
     CONFIGURING = 8
     """A configuration is being written and read back (``LogAndStreamProtocol.set_sampling_rate``)."""
+    FACTORY_TESTING = 9
+    """The factory test is running (``LogAndStreamProtocol.start_factory_test``)."""
 
 
 class EventType(enum.Enum):
@@ -64,6 +66,10 @@ class EventType(enum.Enum):
     one. ``values``: complete (1 if the device acknowledged the command, else 0) and start (1 for a
     start, 0 for a stop); ``message``: what happened. An acknowledged start does not say the device
     logs: its STATUS does."""
+    FACTORY_TEST_RESULT = _native.EVENT_FACTORY_TEST_RESULT
+    """How ``LogAndStreamProtocol.start_factory_test`` ended, and the device's report; each test
+    ends with exactly one. See ``factory_test``; ``values``: its five, as the C ABI gives them;
+    ``message``: the report."""
 
 
 class Format(enum.Enum):
@@ -147,6 +153,50 @@ class DeviceStatus:
         return cls(*(x != 0 for x in v[:8]), None if v[8] < 0 else v[8] != 0)
 
 
+class FactoryTestOutcome(enum.IntEnum):
+    """How a factory test ended."""
+
+    COMPLETE = 0
+    """The report's TEST END line came."""
+    REFUSED = 1
+    """The device refused the test (a NACK): it does not run it while it is sensing."""
+    UNANSWERED = 2
+    """No ACK within 2 s: the command did not land."""
+    INCOMPLETE = 3
+    """The report did not finish in time, or the protocol failed first."""
+    LINK_LOST = 4
+
+
+class FactoryTestVerdict(enum.IntEnum):
+    """The report's Overall Result line."""
+
+    NONE = 0
+    """No such line: the LED suites print none, nor does a report cut short."""
+    PASS = 1
+    FAIL = 2
+
+
+@dataclass(frozen=True)
+class FactoryTestResult:
+    """How a factory test ended, and the report the device printed."""
+
+    complete: bool
+    """The report's TEST END line came."""
+    outcome: FactoryTestOutcome
+    suite: int
+    verdict: FactoryTestVerdict
+    failure_mask: int
+    """The mask the Overall Result line prints, FAIL (0x...), raw: a bit per test, bit n-1 for test
+    n; 0 when it prints none. The firmware's own sum: its SD test can set a bit no test failed."""
+    report: str
+    """The report, from its TEST START line to the end of its TEST END line, or as far as it came."""
+
+    @classmethod
+    def from_values(cls, v: Sequence[float], report: str) -> "FactoryTestResult":
+        """From the event's five values, in the C ABI's order, and its text."""
+        return cls(v[0] != 0, FactoryTestOutcome(int(v[1])), int(v[2]), FactoryTestVerdict(int(v[3])), int(v[4]), report)
+
+
 @dataclass(frozen=True)
 class DeviceIdentity:
     """What the handshake read of the device: its hardware, firmware and expansion board. A host
@@ -180,7 +230,8 @@ class Event:
     """STATE_CHANGED's new state."""
     message: Optional[str] = None
     """The text of INITIALISED, ERROR, DISCARDED, LINK_LOST, DATA_RATE_RESULT,
-    CONFIGURATION_RESULT and LOGGING_RESULT, and BATTERY's and STATUS's summary."""
+    CONFIGURATION_RESULT and LOGGING_RESULT, BATTERY's and STATUS's summary, and FACTORY_TEST_RESULT's
+    report."""
     values: Optional[Sequence[float]] = None
     """A SAMPLE's values, one per channel, in the order of ``LogAndStreamProtocol.channels`` or
     ``SdDataFile.channels``; the data-rate events' seven figures, as the C ABI gives them (see
@@ -197,6 +248,8 @@ class Event:
     real_time_clock_ms: Optional[int] = None
     """REAL_TIME_CLOCK's: the device's clock, in milliseconds since the Unix epoch, as the Java
     driver reads it."""
+    factory_test: Optional[FactoryTestResult] = None
+    """FACTORY_TEST_RESULT's."""
 
 
 @dataclass(frozen=True)
@@ -405,6 +458,23 @@ class LogAndStreamProtocol:
         (STOP_LOGGING_ONLY); it ends as ``start_logging`` ends."""
         return self._call(self._lib.shimmer_logandstream_stop_logging, monotonic_ms, wall_ms)
 
+    def start_factory_test(
+        self, suite: int, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Runs the firmware's factory self-test, from READY: SET_FACTORY_TEST with ``suite``, 0
+        everything, 1 the LEDs, 2 the chips, 3 the LEDs in the device's operating states. The
+        everything and chips suites test the SD card by creating, writing, reading and deleting a
+        file on it. The device prints its report on the link as plain text, which the protocol
+        collects; the state is FACTORY_TESTING meanwhile, and a call that needs READY fails the
+        protocol. It ends with one FACTORY_TEST_RESULT, then READY. A suite the firmware does not
+        run (above 3, or the LED states on a Shimmer3R before LogAndStream v1.00.031) fails the
+        protocol."""
+        return self._call(
+            lambda p, m, w: self._lib.shimmer_logandstream_start_factory_test(p, suite, m, w),
+            monotonic_ms,
+            wall_ms,
+        )
+
     def read_battery(
         self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
     ) -> Output:
@@ -586,6 +656,16 @@ class LogAndStreamProtocol:
             values = lib.shimmer_logandstream_event_values(p, ctypes.byref(n))
             values = tuple(values[: n.value])
             return Event(EventType.REAL_TIME_CLOCK, values=values, real_time_clock_ms=int(values[0]))
+        if kind == _native.EVENT_FACTORY_TEST_RESULT:
+            values = lib.shimmer_logandstream_event_values(p, ctypes.byref(n))
+            values = tuple(values[: n.value])
+            report = lib.shimmer_logandstream_event_text(p).decode("utf-8")
+            return Event(
+                EventType.FACTORY_TEST_RESULT,
+                message=report,
+                values=values,
+                factory_test=FactoryTestResult.from_values(values, report),
+            )
         if kind == _native.EVENT_INITIALISED:
             self._channels = self._read_channels(p)
         try:

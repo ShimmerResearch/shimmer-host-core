@@ -50,6 +50,8 @@ export {
 export { TraceSensor, type TraceSensorOptions } from "./traceSensor.ts";
 export {
   EventType,
+  FactoryTestOutcome,
+  FactoryTestVerdict,
   Format,
   State,
   monotonicMs,
@@ -61,6 +63,7 @@ export {
   type DeviceIdentity,
   type DeviceStatus,
   type Event,
+  type FactoryTestResult,
   type Output,
   type Setting,
   type SettingOption,

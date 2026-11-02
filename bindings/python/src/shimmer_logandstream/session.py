@@ -1,6 +1,6 @@
 """One device on one link, for a host that runs one link at a time from ordinary (not asyncio) code:
-the handshake, streaming, configuration writes, SD logging, the data-rate test, the battery, the
-status and the device's clock, each a call that returns once it is done.
+the handshake, streaming, configuration writes, SD logging, the data-rate test, the factory test,
+the battery, the status and the device's clock, each a call that returns once it is done.
 
     from shimmer_logandstream import Session
 
@@ -38,6 +38,7 @@ from .protocol import (
     DeviceStatus,
     Event,
     EventType,
+    FactoryTestResult,
     Format,
     LogAndStreamProtocol,
     Output,
@@ -51,6 +52,9 @@ STEP_S = 10.0
 """How long most steps may take."""
 CONFIGURATION_S = 20.0
 """How long a configuration write may take: written, read back and taken in."""
+FACTORY_TEST_S = 250.0
+"""How long a factory test may take: its longest suite's time twice, for a report given up and the
+rest of it swallowed, and the quiet that ends that."""
 OPEN_S = 60.0
 """How long the link may take to open, its own retries included (``BleLink``: 45 s)."""
 CLOSE_S = 10.0
@@ -209,6 +213,20 @@ class Session:
     def stop_logging(self) -> LoggingResult:
         """``LogAndStreamProtocol.stop_logging``, until its result."""
         return self._logging_call(self._p.stop_logging)
+
+    def factory_test(self, suite: int) -> FactoryTestResult:
+        """``LogAndStreamProtocol.start_factory_test``, until its result and the link is READY again:
+        a report given up is swallowed to its end first. The everything and chips suites (0 and 2)
+        write a test file to the device's SD card, and delete it."""
+        seen: list = []
+
+        def settle(event: Optional[Event]) -> tuple:
+            if event is not None and event.type is EventType.FACTORY_TEST_RESULT:
+                seen.append(event.factory_test)
+            done = bool(seen) and self._p.state is not State.FACTORY_TESTING
+            return done, seen[0] if done else None
+
+        return self._do(lambda: self._p.start_factory_test(suite), settle, FACTORY_TEST_S, "the factory test")
 
     def data_rate_test(self, duration_ms: int) -> DataRateResult:
         """The firmware's data-rate test for ``duration_ms``, until its result."""

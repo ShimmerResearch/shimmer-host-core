@@ -30,7 +30,9 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 		/** The data-rate test is running ({@link LogAndStreamProtocol#startDataRateTest}). */
 		TESTING,
 		/** A configuration is being written and read back ({@link LogAndStreamProtocol#setSamplingRate}). */
-		CONFIGURING
+		CONFIGURING,
+		/** The factory test is running ({@link LogAndStreamProtocol#startFactoryTest}). */
+		FACTORY_TESTING
 	}
 
 	private static final State[] STATES = State.values();
@@ -190,6 +192,20 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 */
 	public Output stopLogging(long monotonicMs, long wallMs) {
 		check(mLib.shimmer_logandstream_stop_logging(protocol(), monotonicMs, wallMs));
+		return drain();
+	}
+
+	/**
+	 * Runs the firmware's factory self-test, from {@link State#READY}: SET_FACTORY_TEST with the suite,
+	 * 0 everything, 1 the LEDs, 2 the chips, 3 the LEDs in the device's operating states. The everything
+	 * and chips suites test the SD card by creating, writing, reading and deleting a file on it. The
+	 * device prints its report on the link as plain text, which the protocol collects; the state is
+	 * {@link State#FACTORY_TESTING} meanwhile, and a call that needs READY fails the protocol. It ends
+	 * with one {@link Event.Type#FACTORY_TEST_RESULT}, then READY. A suite the firmware does not run
+	 * (above 3, or the LED states on a Shimmer3R before LogAndStream v1.00.031) fails the protocol.
+	 */
+	public Output startFactoryTest(int suite, long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_start_factory_test(protocol(), suite, monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -379,6 +395,9 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 					mLib.shimmer_logandstream_event_values(p, len).getDoubleArray(0, len.getValue()), null);
 		case NativeLibrary.EVENT_LOGGING_RESULT:
 			return new Event(Event.Type.LOGGING_RESULT, null, text(mLib.shimmer_logandstream_event_text(p)),
+					mLib.shimmer_logandstream_event_values(p, len).getDoubleArray(0, len.getValue()), null);
+		case NativeLibrary.EVENT_FACTORY_TEST_RESULT:
+			return new Event(Event.Type.FACTORY_TEST_RESULT, null, text(mLib.shimmer_logandstream_event_text(p)),
 					mLib.shimmer_logandstream_event_values(p, len).getDoubleArray(0, len.getValue()), null);
 		default:
 			throw new IllegalStateException("unknown event kind " + kind + " from the shimmer-logandstream library");
