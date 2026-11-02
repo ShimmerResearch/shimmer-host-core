@@ -197,6 +197,22 @@ fn at<const N: usize>(table: &[f64; N], code: i64) -> f64 {
 }
 
 impl DataConfig {
+    /// A board and firmware with every sensor off, for the sensors to be set on it one by one (a
+    /// payload header's, say).
+    pub fn new(hardware: HardwareVersion, firmware: FirmwareVersion) -> DataConfig {
+        DataConfig {
+            hardware,
+            firmware,
+            accel1: None,
+            gyro_accel2: None,
+            lsm6dsv: None,
+            ppg: None,
+            adc: None,
+            light: None,
+            skin_temperature: None,
+        }
+    }
+
     /// What the operational configuration sets, for the board and firmware it was read with, as
     /// the firmware reads it: a sensor is on where its enable bit is and the board has it
     /// (`OperationalConfig::sensor_enabled`), and its settings are its fields'. The driver reads
@@ -283,8 +299,6 @@ impl DataConfig {
             extended: get("skin_temperature_measurement") == 1,
         });
         DataConfig {
-            hardware,
-            firmware: config.firmware(),
             accel1,
             gyro_accel2,
             lsm6dsv,
@@ -292,6 +306,7 @@ impl DataConfig {
             adc,
             light,
             skin_temperature,
+            ..DataConfig::new(hardware, config.firmware())
         }
     }
 

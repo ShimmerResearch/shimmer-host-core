@@ -387,7 +387,7 @@ fn the_blocks_the_java_driver_throws_on() {
     }
     // Sensor IDs without a decoder (0, 5, 8, 10, 11, 255), the second generation's on a
     // first-generation board (6, 7, 9), sensors the configuration has off, a sample cut short,
-    // and an LSM6DSV entry count past its bytes.
+    // an LSM6DSV entry count past its bytes, and a PPG block from a board without a PPG.
     assert_eq!(
         refused,
         [
@@ -403,6 +403,7 @@ fn the_blocks_the_java_driver_throws_on() {
             "refused#9",
             "refused#10",
             "refused_lsm6dsv#1",
+            "hosts_ppg#0",
         ]
     );
     // The firmware streams what it reads: half a FIFO, and none; and the LSM6DS3 a first-
@@ -841,8 +842,13 @@ fn the_gsr_range_is_read_from_its_own_bits() {
                 "{}",
                 case.name
             );
-            // The oversampling is 64x (6) in bits 7-4, so the driver reads 3.
-            assert_eq!(*java, 3, "{}", case.name);
+            // The driver's: bits 7-5, held to 4.
+            assert_eq!(
+                *java,
+                ((case.config[51] >> 5) as i64).min(4),
+                "{}",
+                case.name
+            );
             fixed += 1;
         }
     }

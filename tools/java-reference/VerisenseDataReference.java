@@ -106,6 +106,7 @@ public class VerisenseDataReference {
 		light();
 		skinTemperature();
 		refused();
+		hosts();
 	}
 
 	// --- The cases ---------------------------------------------------------------------------------
@@ -529,6 +530,55 @@ public class VerisenseDataReference {
 		p2.add(payload(6, 1000, fifo, null));
 		p2.add(payload(6, 2000, new byte[] { 0 }, null));
 		run("refused_lsm6dsv", 68, 9, 2, 1, 3, op2, header, p2, null);
+	}
+
+	/** Payloads and configurations from other hosts' tests, each the device it was written for. */
+	static void hosts() throws Exception {
+		hostCase("hosts_accel1", 61, 0, 1, 2, 87, "5a977400003020007f00d80f00000000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f00ffffaa01033c000e00006328cccc1e000a0000000001",
+				"02b4001690ff60ff10f0a0ff60ffe0efb0ff90ffe0efb0ff80ff00f0d0ff70ff00f0d0ff80fff0efb0ffb0ff10f080ff"
+						+ "80ffe0efb0ff70fff0efa0ff80ff00f0d0ff60fff0efa0ff60ff20f090ff60fff0efe0ff60ff10f0a0ff90ff10f0c0ff"
+						+ "90ff00f0c0ff90ff10f0b0ff60ff00f0a0ff70fff0efe0ff70ff10f0a0ff60ff00f0b0ffa0ffd0efb0ff70ff00f0b0ff"
+						+ "80ff20f0d0ff70ffd0efa0ff70fff0efa0ff70ff20f0a0ff70ff00f090ff70fff0efd0ffa0ff00f0a0ff50ff10f0b0ff"
+						+ "90ff20f05cf1");
+		hostCase("hosts_gsr", 62, 0, 1, 2, 99, "5a178002003020007f00d80f00000000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f00ff04aa01033c000e00006328cccc1e000a0000000001",
+				"0173a01a3d8c328c378c338c468c3a8c388c2f8c358c388c3a8c338c368c338c398c388c418c328c3c8c4a8c388c368c"
+						+ "328c378c408c3c8c358c468c338c3c8c2d8c408c3b8c378c2f8c388c388c388c3e8c3a8c3c8c388c3d8c368c378c358c"
+						+ "518c3a8c328c328c348c3c8c338c478c408c358c378c468c388c338c368c458c2f8c328c398c338c3c8c2f8c358c2d8c"
+						+ "338c328c328c408c308c3d8c338c3a8c308c2f8c478c3c8c308c2f8c3b8c338c308c388c2f8c358c358c4b8c368c388c"
+						+ "358c458cca78");
+		hostCase("hosts_gsr_pulse_plus", 68, 7, 1, 2, 98, "5a178002003020007f00d80f00000000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f00ff04aa01033c000e00006328cccc1e000a0000000001",
+				"01e2241c050b90c4050b90c4050b90c4050b90c4050b90c4050b90c4050b90c4050b90c4050b90c4050b90c4050b90c4"
+						+ "050b90c4050b90c4050b90c4050b90c4050b90c4050b90c4050b90c4050b90c4050b90c4050b90c4050b90c4050b90c4"
+						+ "050b90c4050b90c4050b90c4050b90c4050b90c4050b90c4050b90c4050b90c4050b90c4050b90c4050b90c4050b90c4"
+						+ "050b90c4050b90c4050b90c4050b90c4050b90c4050b90c4050b90c4050b90c4050b90c4050b90c4050b90c4050b90c4"
+						+ "050b90c4e3e0");
+		hostCase("hosts_ppg", 61, 0, 1, 2, 87, "5a177400000000007f00d80f00000000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f00ffffaa01033c000e00002028cccc1e000a0000000001",
+				"0473a01a3bc99e3bc99e3bc99e3bc99e3bc99e3bc99e3bc99e3bc99e3bc99e3bc99e3bc99e3bc99e3bc99e3bc99e3bc9"
+						+ "9e3bc99e3bc99e3bc99e3bc99e3bc99e3bc99e3bc99e3bc99e3bc99e3bc99e3bc99e3bc99e3bc99e3bc99e3bc99e3bc9"
+						+ "9e3bc99e3bc99e3bc99e3bc99e3bc99e3bc99e3bc99e3bc99e3bc99e3bc99e3bc99e3bc99e3bc99e3bc99e3bc99e3bc9"
+						+ "9e3bc99e3bc99e3bc99e3bc99e3bc99e3bc99e3bc99e3bc99e3bc99e3bc99e3bc99e3bc99e3bc99e3bc99e3bc99e3bc9"
+						+ "9e3bc99e3bc99e3bc99e3bc99e3bc99ec1f6");
+	}
+
+	static void hostCase(String name, int hw, int rev, int major, int minor, int internal, String op, String payload) throws Exception {
+		List<byte[]> payloads = new ArrayList<byte[]>();
+		payloads.add(unhex(payload));
+		byte[] config = unhex(op);
+		run(name, hw, rev, major, minor, internal, config, null, payloads, d -> {
+			SensorGSRVerisense gsr = d.getSensorGsr();
+			if (gsr != null) {
+				out.println("FIX	" + name + "	gsr_range	" + gsr.getGsrRange().ordinal() + "	" + (config[51] & 0x07));
+				gsr.setGsrRange(GSR_RANGE.getForConfigValue(config[51] & 0x07));
+			}
+		});
+	}
+
+	static byte[] unhex(String hex) {
+		byte[] b = new byte[hex.length() / 2];
+		for (int i = 0; i < b.length; i++) {
+			b[i] = (byte) Integer.parseInt(hex.substring(2 * i, 2 * i + 2), 16);
+		}
+		return b;
 	}
 
 	// --- The driver -------------------------------------------------------------------------------
