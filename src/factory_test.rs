@@ -276,11 +276,12 @@ impl FactoryTest {
         }
     }
 
-    /// The result is given; the rest of the report is swallowed until it ends, the link is quiet,
-    /// or the suite's time runs out again.
+    /// The result is given; the rest of the report is swallowed until it ends, the link has been
+    /// quiet for `FACTORY_TEST_QUIET_MS` from now on, or the suite's time runs out again.
     pub(crate) fn drain(&mut self, now_ms: u64) {
         self.phase = Phase::Draining;
         self.drain_from = now_ms;
+        self.last_rx_at = now_ms;
         self.line.clear();
     }
 

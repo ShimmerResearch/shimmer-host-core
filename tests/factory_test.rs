@@ -801,6 +801,9 @@ fn a_report_given_up_is_swallowed_until_the_link_is_quiet() {
     let out = p.tick(limit);
     assert_eq!(result(&out.events).outcome, FactoryTestOutcome::Incomplete);
     assert_eq!(result(&out.events).text, "");
+    // The link has said nothing since the ACK, a minute ago; the quiet counts from the give-up on.
+    assert_eq!(p.next_deadline(), Some(limit + FACTORY_TEST_QUIET_MS));
+    assert!(p.tick(limit + 1).events.is_empty());
 
     assert!(p
         .receive(b"still printing\r\n", limit + 1000)
@@ -928,6 +931,63 @@ fn a_second_factory_test_while_one_runs_fails_the_protocol() {
         errors(&out.events),
         ["start_factory_test() called in state FactoryTesting"]
     );
+}
+
+/// While streaming the firmware refuses the test (ShimBt_isCmdBlockedWhileSensing), and the core
+/// does not send it: from READY only, as every call that needs READY.
+#[test]
+fn a_factory_test_while_streaming_fails_the_protocol_and_sends_nothing() {
+    let (mut p, t) = ready("");
+    p.start_streaming(t + 10);
+    p.receive(&ack(), t + 30);
+    assert_eq!(p.state(), State::Streaming);
+    let out = p.start_factory_test(FACTORY_TEST_ICS, t + 40);
+    assert!(out.writes.is_empty());
+    assert_eq!(
+        errors(&out.events),
+        ["start_factory_test() called in state Streaming"]
+    );
+    assert_eq!(p.state(), State::Failed);
+}
+
+/// Bytes before the ACK are not a reply: they are dropped, as before any command's ACK, and the
+/// ACK is still found. The firmware sends the ACK before the report (TASK_BT_RESPOND outranks
+/// TASK_FACTORY_TEST), so nothing before it is the report's.
+#[test]
+fn bytes_before_the_ack_are_dropped_and_the_ack_still_found() {
+    let (mut p, t) = ready("");
+    p.start_factory_test(FACTORY_TEST_LEDS, t + 10);
+    let bytes = [
+        vec![0x00, 0x00],
+        ack(),
+        test_start().into_bytes(),
+        test_end().into_bytes(),
+    ]
+    .concat();
+    let out = p.receive(&bytes, t + 40);
+    assert_eq!(
+        out.events[0],
+        Event::Discarded("2 unexpected byte(s) dropped".into())
+    );
+    let r = result(&out.events);
+    assert_eq!(r.outcome, FactoryTestOutcome::Complete);
+    assert_eq!(r.text, format!("{}{}", test_start(), test_end()));
+}
+
+/// After a NACK, what follows in the same read (a status the firmware pushed) is taken as a reply,
+/// READY.
+#[test]
+fn a_nack_ends_it_refused_and_what_follows_is_taken_as_a_reply() {
+    let (mut p, t) = ready("");
+    p.start_factory_test(FACTORY_TEST_MAIN, t + 10);
+    let out = p.receive(&[framed(vec![0xFE]), status(LOGGING)].concat(), t + 30);
+    match &out.events[..] {
+        [Event::FactoryTestResult(r), Event::StateChanged(State::Ready), Event::Status(s)] => {
+            assert_eq!(r.outcome, FactoryTestOutcome::Refused);
+            assert!(s.sd_logging && s.sensing);
+        }
+        other => panic!("{:?}", other),
+    }
 }
 
 /// The battery and status reads the host asks for meanwhile wait: they go once the link is READY.
