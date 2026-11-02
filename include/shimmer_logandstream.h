@@ -1,6 +1,6 @@
 /*
  * shimmer_logandstream.h: the C interface to shimmer-logandstream, the Shimmer LogAndStream library
- * (ABI version 8).
+ * (ABI version 9).
  *
  * The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) as an
  * I/O-free state machine, with the device model behind it: configuration, calibration and
@@ -19,6 +19,7 @@
  *   read_battery / read_status
  *   read_real_time_clock / set_real_time_clock
  *   start_logging / stop_logging
+ *   start_factory_test
  *   link_lost       if the link goes; the protocol then stays DISCONNECTED
  *
  * A configuration to write is built with a ShimmerConfiguration (see "Editing a configuration").
@@ -140,6 +141,30 @@
  * the device logs it refuses configuration, ExG and calibration writes and the data-rate test (a
  * CONFIGURATION_RESULT or DATA_RATE_RESULT that is not complete, whose text says so).
  *
+ * The factory test (ABI 9). start_factory_test, from READY, runs the firmware's factory self-test
+ * (SET_FACTORY_TEST, 0xA8) with a suite: 0 everything, 1 the LEDs, 2 the chips, 3 the LEDs in the
+ * device's operating states. The everything and chips suites test the SD card by creating,
+ * writing, reading and deleting a file on it. The device acknowledges the command, then runs the
+ * suite, which blocks its firmware until it ends (the LEDs suite about 18 s, the LED states about
+ * 75 s), and prints its report on the link as plain text, not as packets; the core collects it, from
+ * its TEST START line to the end of its TEST END line, however the bytes arrive, and takes any
+ * bytes after that line as replies. The state is FACTORY_TESTING meanwhile: a call that needs READY
+ * fails the protocol, and read_battery and read_status wait for READY. It ends with exactly one
+ * FACTORY_TEST_RESULT, then READY again (unless the link was lost or the protocol failed). Its
+ * event_values are five doubles: complete (1 if the TEST END line came, else 0), the outcome
+ * (SHIMMER_FACTORY_TEST_*), the suite, the verdict (SHIMMER_FACTORY_TEST_VERDICT_*: the report's
+ * Overall Result line, which the LED suites do not print) and the failure mask that line prints
+ * (FAIL (0x...): a bit per test, bit n-1 for test n; 0 when it prints none). The mask is the
+ * firmware's own, passed on raw: its SD test can set a bit no test failed. Its event_text is the
+ * report as far as it came (TAB, CR, LF and printable ASCII; other bytes dropped), possibly empty.
+ * The device refuses the test (a NACK) while it is sensing: streaming, or logging to its SD card.
+ * Without an ACK within 2 s the test ends unanswered. A report not finished within its suite's time
+ * (90, 45, 60 and 120 s from the command) ends incomplete, and what is left of it, which the device
+ * still prints, is swallowed, still FACTORY_TESTING, until its TEST END line or until the link has
+ * been quiet for 10 s; one quiet for 10 s once started ends incomplete, and READY at once. A suite
+ * the firmware does not run (above 3, and 3 on a Shimmer3R before LogAndStream v1.00.031) fails the
+ * protocol, and nothing is sent; one that is not a byte is SHIMMER_ERROR_ARGUMENT.
+ *
  * SD data files. A ShimmerSdDataFile reads one file a LogAndStream device logged to its SD card
  * (000, 001, ... in a session's folder), as Consensys imports it: the header configures the
  * device, then every record decodes to the same channels as a streamed packet, with the SD
@@ -183,7 +208,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_LOGANDSTREAM_ABI_VERSION 8
+#define SHIMMER_LOGANDSTREAM_ABI_VERSION 9
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -200,6 +225,7 @@ extern "C" {
 #define SHIMMER_STATE_FAILED 6
 #define SHIMMER_STATE_TESTING 7 /* the data-rate test is running */
 #define SHIMMER_STATE_CONFIGURING 8 /* a configuration is being written and read back */
+#define SHIMMER_STATE_FACTORY_TESTING 9 /* ABI 9: the factory test is running */
 
 /* Events, as returned by shimmer_logandstream_next_event. */
 #define SHIMMER_EVENT_NONE 0
@@ -216,6 +242,18 @@ extern "C" {
 #define SHIMMER_EVENT_STATUS 11  /* event_values, event_text: the device's status (above) */
 #define SHIMMER_EVENT_REAL_TIME_CLOCK 12 /* event_values: the device's clock (ABI 7, above) */
 #define SHIMMER_EVENT_LOGGING_RESULT 13  /* event_values, event_text: how a logging call ended (ABI 8) */
+#define SHIMMER_EVENT_FACTORY_TEST_RESULT 14 /* event_values, event_text: a factory test's end and report (ABI 9) */
+
+/* A factory test's outcome, FACTORY_TEST_RESULT's second value (ABI 9). */
+#define SHIMMER_FACTORY_TEST_COMPLETE 0   /* the TEST END line came */
+#define SHIMMER_FACTORY_TEST_REFUSED 1    /* a NACK: the device is sensing */
+#define SHIMMER_FACTORY_TEST_UNANSWERED 2 /* no ACK within 2 s */
+#define SHIMMER_FACTORY_TEST_INCOMPLETE 3 /* not finished in time, or the protocol failed */
+#define SHIMMER_FACTORY_TEST_LINK_LOST 4
+/* Its verdict, the fourth value. */
+#define SHIMMER_FACTORY_TEST_VERDICT_NONE 0
+#define SHIMMER_FACTORY_TEST_VERDICT_PASS 1
+#define SHIMMER_FACTORY_TEST_VERDICT_FAIL 2
 
 /* Channel formats, as returned by shimmer_logandstream_channel_format. */
 #define SHIMMER_FORMAT_CALIBRATED 0
@@ -293,6 +331,9 @@ int32_t shimmer_logandstream_start_logging(ShimmerLogAndStream *protocol, uint64
                                            uint64_t wall_ms);
 int32_t shimmer_logandstream_stop_logging(ShimmerLogAndStream *protocol, uint64_t monotonic_ms,
                                           uint64_t wall_ms);
+/* ABI 9: suite 0 to 3 */
+int32_t shimmer_logandstream_start_factory_test(ShimmerLogAndStream *protocol, uint32_t suite,
+                                                uint64_t monotonic_ms, uint64_t wall_ms);
 /* reason: UTF-8, NULL-terminated, or NULL */
 int32_t shimmer_logandstream_link_lost(ShimmerLogAndStream *protocol, const char *reason,
                                        uint64_t monotonic_ms, uint64_t wall_ms);
