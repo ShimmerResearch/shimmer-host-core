@@ -1,0 +1,333 @@
+// One device in Shimmer Capture: its link, the library's protocol over it, and the latest of
+// everything it reported, for the device table, the plot and the files.
+//
+// The protocol is not thread-safe, so every call into it happens on the session's own serial
+// queue: the link's bytes, the timer that drives its timeouts, and the commands the window sends.
+// The window reads what it shows with `figures()` and `plot(...)`, which copy it out.
+
+import Foundation
+import ShimmerLogAndStream
+
+public final class DeviceSession: Identifiable, @unchecked Sendable {
+    public let id = UUID()
+    public let target: Target
+    /// What the app logs: called on the session's queue.
+    public var onLog: (@Sendable (LogEntry) -> Void)?
+
+    private let queue: DispatchQueue
+    // Everything below is read and changed only on `queue`.
+    private var link: Link?
+    private var p: LogAndStreamProtocol?
+    private var timer: DispatchSourceTimer?
+    private var f = DeviceFigures()
+    private var stats = ReceptionStats()
+    private var channels: [Channel] = []
+    private var index: (timestamp: Int?, arrival: Int?, prr: Int?, battery: Int?) = (nil, nil, nil, nil)
+    private var ring = SampleRing(capacity: 1)
+    private var recording: Recording?
+    private var steadyFrom: (bytes: Int, elapsedMs: Int)?
+    private var disconnecting = false
+    private let epoch: Double
+
+    public init(target: Target, epoch: Double = monotonicSeconds()) {
+        self.target = target
+        self.epoch = epoch
+        queue = DispatchQueue(label: "com.shimmerresearch.capture.\(target.name)")
+        f.name = target.name
+        f.link = target.transport.rawValue
+    }
+
+    // MARK: Commands
+
+    /// For a test: the link to use instead of the target's.
+    var testLink: Link?
+
+    /// Opens the link and runs the handshake; throws if either fails, the link closed again.
+    public func connect() async throws {
+        let link = try testLink ?? makeLink(target)
+        queue.sync {
+            self.link = link
+            f.connecting = true
+            f.ended = false
+            f.lastError = nil
+            disconnecting = false
+            p = LogAndStreamProtocol()
+        }
+        say(.info, "connecting over \(target.transport.rawValue)")
+        do {
+            try await link.open(
+                onBytes: { [weak self] data in self?.queue.async { self?.received(data) } },
+                onLost: { [weak self] why in self?.queue.async { self?.lost(why) } })
+        } catch {
+            queue.sync {
+                f.connecting = false
+                f.ended = true
+                self.link = nil
+            }
+            say(.error, "the link did not open: \(error)")
+            throw error
+        }
+        queue.sync {
+            f.link = link.summary
+            startTimer()
+            call { try $0.connect() }
+        }
+        let ready = await wait(seconds: 30) { $0.state == .ready || $0.state == .failed || $0.ended }
+        queue.sync { f.connecting = false }
+        guard ready, queue.sync(execute: { f.state == .ready }) else {
+            let why = queue.sync { f.lastError } ?? "no handshake within 30 s"
+            await disconnect()
+            throw LinkError(why)
+        }
+    }
+
+    public func readBattery() { queue.async { self.call { try $0.readBattery() } } }
+    public func readStatus() { queue.async { self.call { try $0.readStatus() } } }
+
+    public func startStreaming() {
+        queue.async {
+            self.stats = ReceptionStats(samplingRateHz: self.f.rateHz, now: self.now())
+            self.ring.clear()
+            self.call { try $0.startStreaming() }
+        }
+    }
+
+    public func stopStreaming() { queue.async { self.call { try $0.stopStreaming() } } }
+
+    public func setSamplingRate(_ hz: Double) {
+        queue.async {
+            self.f.configurationResult = "writing \(hz) Hz"
+            self.call { try $0.setSamplingRate(hz) }
+        }
+    }
+
+    public func startDataRateTest(seconds: Int) {
+        queue.async {
+            self.f.dataRate = "starting"
+            self.f.dataRateMessage = nil
+            self.f.dataRateSteadyKiBs = nil
+            self.steadyFrom = nil
+            self.call { try $0.startDataRateTest(durationMs: UInt32(seconds * 1000)) }
+        }
+    }
+
+    /// Records the stream to a new CSV file in `folder`, until it is stopped or the stream ends.
+    public func startRecording(folder: URL) throws {
+        try queue.sync {
+            guard f.streaming, !channels.isEmpty else { throw LinkError("not streaming") }
+            recording?.close()
+            recording = try Recording(folder: folder, device: target.name, channels: channels)
+            f.recording = recording?.url
+            f.recordedRows = 0
+        }
+        say(.info, "recording to \(queue.sync { f.recording?.lastPathComponent ?? "" })")
+    }
+
+    public func stopRecording() {
+        queue.async { self.closeRecording("stopped") }
+    }
+
+    /// Stops a stream, then tells the library the link is lost and closes it.
+    public func disconnect() async {
+        let streaming = queue.sync { () -> Bool in
+            disconnecting = true
+            return f.streaming
+        }
+        if streaming {
+            stopStreaming()
+            _ = await wait(seconds: 5) { $0.state != .streaming && $0.state != .stopping }
+        }
+        let link = queue.sync { () -> Link? in
+            call { try $0.linkLost(reason: "disconnected") }
+            closeRecording("disconnected")
+            timer?.cancel()
+            timer = nil
+            f.ended = true
+            defer { self.link = nil }
+            return self.link
+        }
+        await link?.close()
+        say(.info, "disconnected")
+    }
+
+    // MARK: What the window reads
+
+    public func figures() -> DeviceFigures {
+        queue.sync {
+            var out = f
+            out.samples = stats.samples
+            out.missing = stats.missing
+            out.reception = stats.reception
+            out.delayMs = stats.delayMs
+            out.worstDelayMs = stats.worstDelayMs
+            out.sinceLastMs = stats.lastReceived.map { (now() - $0) * 1000 }
+            out.stalled = f.streaming && (out.sinceLastMs ?? 0) > 1000
+            out.recordedRows = recording?.rows ?? f.recordedRows
+            return out
+        }
+    }
+
+    /// Ends the reception window, a point a second for the Reception chart; also sets Rx /s.
+    public func endWindow() -> ReceptionPoint {
+        queue.sync {
+            let point = stats.endWindow(now: now(), at: now())
+            f.rxPerSecond = point.rate
+            return point
+        }
+    }
+
+    /// The plot's panels over the last `seconds`, calibrated or raw values.
+    public func plot(seconds: Double, raw: Bool, pointsPerLine: Int = 1500) -> [PanelData] {
+        queue.sync {
+            let samples = ring.recent(seconds: seconds, limit: pointsPerLine)
+            guard let first = samples.first else { return [] }
+            var panels: [PlotPanel: PanelData] = [:]
+            for (i, c) in channels.enumerated() where (c.format == .raw) == raw {
+                guard let panel = plotPanel(for: c.name) else { continue }
+                let points = samples.map { (x: $0.time - first.time, y: $0.values[i]) }
+                panels[panel, default: PanelData(panel: panel, lines: [])].lines.append((c.name, c.units, points))
+            }
+            return PlotPanel.allCases.compactMap { panels[$0] }
+        }
+    }
+
+    public func clearPlot() { queue.async { self.ring.clear() } }
+
+    /// Waits until `condition` holds of the figures, or `seconds` pass; whether it held.
+    public func wait(seconds: Double, until condition: @escaping (DeviceFigures) -> Bool) async -> Bool {
+        let end = monotonicSeconds() + seconds
+        while monotonicSeconds() < end {
+            if condition(figures()) { return true }
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+        return condition(figures())
+    }
+
+    // MARK: The loop (on `queue`)
+
+    private func now() -> Double { monotonicSeconds() - epoch }
+
+    private func startTimer() {
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now(), repeating: .milliseconds(20))
+        timer.setEventHandler { [weak self] in
+            guard let self, let p = self.p, let deadline = p.nextDeadline, monotonicMs() >= deadline else { return }
+            self.call { try $0.tick() }
+        }
+        timer.resume()
+        self.timer = timer
+    }
+
+    private func received(_ data: Data) {
+        call { try $0.receive(data) }
+    }
+
+    private func lost(_ why: String) {
+        guard !disconnecting else { return }
+        f.linkLost += 1
+        say(.warning, why)
+        call { try $0.linkLost(reason: why) }
+        closeRecording("the link was lost")
+        timer?.cancel()
+        timer = nil
+        f.ended = true
+        link = nil
+    }
+
+    /// Makes a call into the protocol and handles what it produced.
+    private func call(_ body: (LogAndStreamProtocol) throws -> Output) {
+        guard let p else { return }
+        do {
+            let out = try body(p)
+            for write in out.writes { link?.write(write) }
+            for e in out.events { handle(e, p) }
+        } catch {
+            f.errors += 1
+            f.lastError = "\(error)"
+            say(.error, "\(error)")
+        }
+    }
+
+    private func handle(_ e: Event, _ p: LogAndStreamProtocol) {
+        switch e.type {
+        case .stateChanged:
+            let was = f.state
+            f.state = e.state
+            if was == .streaming, e.state != .streaming { closeRecording("the stream stopped") }
+        case .initialised:
+            f.hardware = e.message
+            f.rateHz = p.samplingRate
+            channels = p.channels
+            let calibrated = { (name: String) in p.channelIndex(name, format: .calibrated) }
+            index = (calibrated("Timestamp"), calibrated("System_Timestamp"),
+                     calibrated("Packet_Reception_Rate_Trial"), calibrated("Batt_Percentage"))
+            ring = SampleRing(capacity: min(65536, Int((p.samplingRate.isNaN ? 128 : p.samplingRate) * 31)))
+            say(.info, e.message ?? "")
+        case .sample:
+            let v = e.values
+            let value = { (i: Int?) in i.map { v[$0] } ?? .nan }
+            stats.sample(deviceMs: value(index.timestamp), arrivalMs: value(index.arrival), now: now())
+            if let i = index.prr { f.prr = v[i] }
+            if let i = index.battery { f.battery = v[i] }
+            recording?.append(v)
+            ring.append(time: value(index.arrival).isNaN ? now() : value(index.arrival) / 1000, values: v)
+        case .error:
+            f.errors += 1
+            f.lastError = e.message
+            say(.error, e.message ?? "")
+        case .discarded:
+            say(.warning, e.message ?? "")
+        case .linkLost:
+            break  // said by `lost` or `disconnect`
+        case .dataRateProgress, .dataRateResult:
+            guard let r = e.dataRate else { break }
+            if steadyFrom == nil, r.elapsedMs >= 1000 { steadyFrom = (r.bytes, r.elapsedMs) }
+            var figures = String(format: "%.2f KiB/s", r.kibPerSecond)
+            if r.missingPackets > 0 || r.droppedBytes > 0 {
+                figures += ", \(r.missingPackets) missing, \(r.droppedBytes) B dropped"
+            }
+            if e.type == .dataRateResult {
+                f.dataRate = figures
+                f.dataRateMessage = e.message
+                if let from = steadyFrom, r.elapsedMs > from.elapsedMs {
+                    f.dataRateSteadyKiBs = Double(r.bytes - from.bytes) / Double(r.elapsedMs - from.elapsedMs) * 1000 / 1024
+                }
+                say(r.complete && r.missingPackets == 0 && r.droppedBytes == 0 ? .info : .warning,
+                    "data-rate test: \(e.message ?? figures)")
+            } else {
+                f.dataRate = figures + " ..."
+            }
+        case .configurationResult:
+            f.configurationResult = e.message
+            f.rateHz = p.samplingRate
+            say(e.values.first == 1 ? .info : .warning, "sampling rate: \(e.message ?? "")")
+        case .battery:
+            f.batteryDetail = e.battery
+            if let b = e.battery, f.battery.isNaN || index.battery == nil { f.battery = b.percent }
+            say(.info, "battery: \(e.message ?? "")")
+        case .status:
+            f.status = e.status
+            f.statusText = e.message
+            say(.info, "status: \(e.message ?? "")")
+        case .realTimeClock, .loggingResult:
+            say(.info, e.message ?? "\(e.type)")
+        }
+    }
+
+    private func closeRecording(_ why: String) {
+        guard let recording else { return }
+        recording.close()
+        f.recordedRows = recording.rows
+        self.recording = nil
+        say(.info, "saved \(recording.rows) samples to \(recording.url.lastPathComponent) (\(why))")
+    }
+
+    private func say(_ level: LogEntry.Level, _ text: String) {
+        onLog?(LogEntry(device: target.name, level: level, text: text))
+    }
+}
+
+/// Monotonic seconds, for arrival times and the figures' windows.
+public func monotonicSeconds() -> Double {
+    Double(clock_gettime_nsec_np(CLOCK_MONOTONIC)) / 1e9
+}

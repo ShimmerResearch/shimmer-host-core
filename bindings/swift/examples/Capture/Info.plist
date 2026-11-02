@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>com.shimmerresearch.capture</string>
+	<key>CFBundleName</key>
+	<string>Shimmer Capture</string>
+	<key>CFBundleDisplayName</key>
+	<string>Shimmer Capture</string>
+	<key>CFBundleExecutable</key>
+	<string>shimmer-capture</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.1.0</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>13.0</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Shimmer Capture connects to Shimmer3 and Shimmer3R units over Bluetooth to stream, record and test them.</string>
+</dict>
+</plist>

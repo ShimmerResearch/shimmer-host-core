@@ -1,0 +1,64 @@
+# Shimmer Capture (Swift)
+
+Shimmer Capture on the Swift binding, for macOS 13 and iOS 16 on: what `bindings/CAPTURE.md` says
+every binding's Capture app does, in SwiftUI. It connects Shimmer3 and Shimmer3R units over BLE
+(CoreBluetooth), several at once, and on macOS over Bluetooth Classic through the serial ports of
+paired devices, or a recorded sensor with no hardware. It shows each device's figures, streams and
+plots, records to CSV, reads the battery and the status, writes the sampling rate and runs the
+data-rate test. The protocol, the decoding and the calibration are the library's.
+
+## Running it
+
+Build the binding's XCFramework first (`bindings/swift/build-xcframework.sh`), then:
+
+```
+bindings/swift/examples/Capture/build-app.sh                  # macOS: builds ShimmerCapture.app and opens it
+open bindings/swift/examples/Capture/ShimmerCapture.xcodeproj  # iOS and macOS, from Xcode
+```
+
+**macOS from the script.** It wraps the build in an app with `Info.plist`, so that macOS asks once
+whether Shimmer Capture may use Bluetooth, and starts it with `open`: run from a terminal or a tool,
+a program is judged by the app that started it, and macOS ends it if that app does not say why it
+uses Bluetooth. The signature names the app by its identifier alone, so the answer holds across
+rebuilds.
+
+**iOS from Xcode.** `ShimmerCapture.xcodeproj` has one target for iPhone, iPad and Mac, built from
+the same app file and this package's `CaptureUI`. Choose your team under Signing & Capabilities to
+run it on a device. The iOS platform has to be installed in Xcode (Settings > Components). iOS has no
+Bluetooth Classic. Recordings go to the app's Documents folder, which the Files app shows.
+
+Recordings go to `Shimmer Capture` in Documents. A **recorded sensor** is always in the list: a real
+Shimmer3R's side of a session, answered from the conformance traces (`Sources/CaptureKit/Traces`,
+copies a test keeps equal to `conformance/traces`).
+
+## The check
+
+The check `bindings/CAPTURE.md` asks for drives every command and fails on any error. CI runs it
+against the recorded sensor:
+
+```
+cd bindings/swift/examples/Capture && swift test
+```
+
+The app runs it on real units with `--check`, opening no window, and leaves out the sampling-rate
+write, which changes the unit:
+
+```
+bindings/swift/examples/Capture/build-app.sh --check recorded Shimmer3R-86F8-BLE Shimmer3-3E36
+```
+
+## What is where
+
+| Path | What it is |
+|---|---|
+| `Sources/CaptureKit` | The devices, links, figures, files and the check, with no UI: `CaptureModel`, `DeviceSession`, `Links.swift` (BLE, Classic, `RecordedSensor`), `Figures.swift`, `Recording.swift`, `Plot.swift`, `CaptureCheck.swift` |
+| `Sources/CaptureUI` | The SwiftUI window: the devices found, the device table, the chosen device's commands, the plot, the Reception chart and the log |
+| `App` | The app: the window, or `--check` |
+| `Tests/CaptureKitTests` | The check against the recorded sensor; the figures, files and panels as the spec defines them |
+| `ShimmerCapture.xcodeproj` | The app for iOS and macOS, from Xcode |
+
+## Not here yet
+
+- Link options: CoreBluetooth gives an app neither the connection interval nor the PHY, to set or
+  to read, so the Link figure shows the transport and the MTU only.
+- What no Capture app does yet: see the spec's Later.

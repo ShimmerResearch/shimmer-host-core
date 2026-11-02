@@ -1,0 +1,203 @@
+// A Shimmer that answers from conformance traces, for trying the app with nothing on the desk: the
+// TypeScript binding's TraceSensor (bindings/typescript/src/traceSensor.ts), in Swift.
+//
+// A trace records a real device's side of a session: after each write the protocol made, the bytes
+// the device sent back, with their times. The recorded sensor does the same: when the host writes,
+// it finds that write in the traces and sends back what the device sent after it, at the pace it
+// was sent. A write it has no record of goes unanswered, as a real device would leave a command it
+// did not understand. It is not a simulation: it answers what was recorded, nothing more.
+
+import Foundation
+
+private struct Reply {
+    var bytes: Data
+    /// After the write, on the trace's clock.
+    var afterMs: Double
+}
+
+private struct Exchange {
+    var write: String
+    var replies: [Reply]
+}
+
+private let startStreaming: UInt8 = 0x07
+private let stopStreaming: UInt8 = 0x20
+private let ack: UInt8 = 0xFF
+private let dataPacket: UInt8 = 0x00
+/// ACK, then the low byte of its CRC-16: the Shimmer3R's reply to a STOP under a 1-byte link CRC.
+private let stopReply = Data([0xFF, 0xF4])
+
+/// Every write in a trace, with what the device sent after it until the next write.
+private func exchanges(of trace: String) -> [Exchange] {
+    var out: [Exchange] = []
+    var atMs = 0.0
+    var callMs = 0.0
+    for line in trace.split(separator: "\n") {
+        let fields = line.split(separator: "\t", omittingEmptySubsequences: false)
+        if fields[0] == "call", fields.count > 2 {
+            callMs = Double(fields[2]) ?? callMs
+            if fields[1] == "receive", fields.count > 4, !out.isEmpty {
+                out[out.count - 1].replies.append(Reply(bytes: unhex(fields[4]), afterMs: callMs - atMs))
+            }
+        } else if fields[0] == "write", fields.count > 1 {
+            out.append(Exchange(write: String(fields[1]), replies: []))
+            atMs = callMs
+        }
+    }
+    return out
+}
+
+private func unhex<S: StringProtocol>(_ text: S) -> Data {
+    var data = Data(capacity: text.count / 2)
+    var index = text.startIndex
+    while index < text.endIndex, let next = text.index(index, offsetBy: 2, limitedBy: text.endIndex) {
+        data.append(UInt8(text[index..<next], radix: 16) ?? 0)
+        index = next
+    }
+    return data
+}
+
+private func hex(_ data: Data) -> String {
+    data.map { String(format: "%02x", $0) }.joined()
+}
+
+/// The length on the wire of the data packets that follow a start: the period at which they begin
+/// with DATA_PACKET. The recording's chunks are the link's, and do not line up with packets.
+private func packetLength(_ replies: [Reply]) -> Int? {
+    let lead = replies.first?.bytes.first == ack ? 1 : 0
+    let data = replies.dropFirst(lead).reduce(into: Data()) { $0.append($1.bytes) }
+    let bytes = [UInt8](data)
+    for length in 4...256 {
+        let packets = bytes.count / length
+        if packets < 20 { break }
+        if (0..<min(packets, 200)).allSatisfy({ bytes[$0 * length] == dataPacket }) {
+            return length
+        }
+    }
+    return nil
+}
+
+public final class RecordedSensor: Link, @unchecked Sendable {
+    /// The traces the spec names, in order, the first that recorded a write answering it.
+    public static let traces = [
+        "shimmer3r_session", "status_read_on_demand_while_ready", "config_sampling_rate_written", "data_rate_test",
+    ]
+
+    /// The recorded sensor every Capture app offers (bindings/CAPTURE.md).
+    public static func standard() throws -> RecordedSensor {
+        let texts = try traces.map { name -> String in
+            guard let url = Bundle.module.url(forResource: name, withExtension: "trace", subdirectory: "Traces") else {
+                throw LinkError("the recorded sensor's trace \(name) is missing from the app")
+            }
+            return try String(contentsOf: url, encoding: .utf8)
+        }
+        return RecordedSensor(traces: texts)
+    }
+
+    private let queue = DispatchQueue(label: "com.shimmerresearch.capture.recorded")
+    // On `queue`.
+    private var byWrite: [String: Exchange] = [:]
+    private var byOpcode: [UInt8: Exchange] = [:]
+    private var onBytes: (@Sendable (Data) -> Void)?
+    private var onLost: (@Sendable (String) -> Void)?
+    private var generation = 0
+    private var stream: (replies: [Reply], lead: Int, packetBytes: Int?, next: Int, sent: Int)?
+    private var closed = false
+    /// Every write the host made, in order.
+    public private(set) var writes: [Data] = []
+
+    public init(traces: [String]) {
+        for trace in traces {
+            for e in exchanges(of: trace) {
+                if byWrite[e.write] == nil { byWrite[e.write] = e }
+                if let opcode = UInt8(e.write.prefix(2), radix: 16), byOpcode[opcode] == nil { byOpcode[opcode] = e }
+            }
+        }
+        if byOpcode[stopStreaming] == nil {
+            byOpcode[stopStreaming] = Exchange(write: "20", replies: [Reply(bytes: stopReply, afterMs: 10)])
+        }
+    }
+
+    public var summary: String { "Recorded" }
+
+    public func open(onBytes: @escaping @Sendable (Data) -> Void, onLost: @escaping @Sendable (String) -> Void) async throws {
+        queue.sync {
+            self.onBytes = onBytes
+            self.onLost = onLost
+            closed = false
+        }
+    }
+
+    public func write(_ data: Data) {
+        queue.async { self.take(data) }
+    }
+
+    private func take(_ data: Data) {
+        guard !closed, let opcode = data.first else { return }
+        writes.append(data)
+        // A write with the time in it (SET_RWC) never matches a recording exactly: then its opcode does.
+        let exchange = byWrite[hex(data)] ?? byOpcode[opcode]
+        // A STOP ends the stream being sent, after the packet in flight, as the firmware does: a packet
+        // cut short would swallow the STOP's ACK.
+        let tail = opcode == stopStreaming ? endStream() : nil
+        if let tail { send(tail, afterMs: 0) }
+        guard let exchange else { return }
+        let isStream = opcode == startStreaming
+        if isStream {
+            let lead = exchange.replies.first?.bytes.first == ack ? 1 : 0
+            stream = (exchange.replies, lead, packetLength(exchange.replies), 0, 0)
+        }
+        let streamGeneration = generation
+        for (i, reply) in exchange.replies.enumerated() {
+            send(reply.bytes, afterMs: reply.afterMs + (tail == nil ? 0 : 1)) {
+                guard isStream, self.generation == streamGeneration, self.stream != nil else { return }
+                self.stream!.next = i + 1
+                if i >= self.stream!.lead { self.stream!.sent += reply.bytes.count }
+            }
+        }
+    }
+
+    private func send(_ bytes: Data, afterMs: Double, then: (() -> Void)? = nil) {
+        let generation = generation
+        queue.asyncAfter(deadline: .now() + max(2, afterMs) / 1000) {
+            guard !self.closed, self.generation == generation else { return }
+            then?()
+            self.onBytes?(bytes)
+        }
+    }
+
+    /// Stops the stream being sent; what is left of the packet in flight.
+    private func endStream() -> Data? {
+        let s = stream
+        stream = nil
+        generation += 1  // every reply still to come is dropped
+        guard let s, let packetBytes = s.packetBytes else { return nil }
+        var remaining = (packetBytes - s.sent % packetBytes) % packetBytes
+        var tail = Data()
+        var i = s.next
+        while i < s.replies.count && remaining > 0 {
+            let piece = s.replies[i].bytes.prefix(remaining)
+            tail.append(piece)
+            remaining -= piece.count
+            i += 1
+        }
+        return tail.isEmpty ? nil : tail
+    }
+
+    public func close() async {
+        queue.sync {
+            closed = true
+            generation += 1
+        }
+    }
+
+    /// The link drops, as a device going out of range would.
+    public func drop(_ reason: String = "the link dropped") {
+        queue.async {
+            guard !self.closed else { return }
+            self.closed = true
+            self.generation += 1
+            self.onLost?(reason)
+        }
+    }
+}
