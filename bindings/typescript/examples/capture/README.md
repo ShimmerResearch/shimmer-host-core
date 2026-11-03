@@ -2,8 +2,9 @@
 
 A Shimmer Capture page on this repository's library alone. It connects a Shimmer3R or a Shimmer3
 over BLE (Web Bluetooth) or Bluetooth Classic (Web Serial). It shows the sensor, streams, plots,
-records to CSV, writes the sampling rate, and runs the data-rate (throughput) test and the factory
-self-test. The protocol, the decoding
+records to CSV, writes the sampling rate, reads and sets the device's clock, toggles the red LED,
+reads the Bluetooth module's version, and runs the data-rate (throughput) test, the factory
+self-test and a clock-drift measurement. The protocol, the decoding
 and the calibration are the library's, built as WebAssembly, behind the TypeScript binding's host
 (`ShimmerSession`, with `BleLink` in `src/ble.ts` and `SerialLink` in `src/serial.ts`). No
 other Shimmer code runs on the page.
@@ -66,7 +67,8 @@ driver's (`Accel_LN_X`), and the CSV keeps those names with their formats and un
 - **`verify.mjs`** drives every control against the recorded sensor, and CI runs it against this
   checkout's build. The controls are: connect and handshake, battery and status, stream and plot,
   record a CSV and check its rows, stop, write the rate, run the data-rate test, run the factory
-  test (the chips pass, everything fails), then disconnect and connect again. It fails on any uncaught exception or console error. To run it here:
+  test (the chips pass, everything fails), read and set the clock, toggle the red LED, read the
+  Bluetooth module, measure and save the clock drift, then disconnect and connect again. It fails on any uncaught exception or console error. To run it here:
 
   ```
   node examples/capture/serve.mjs

@@ -35,12 +35,14 @@ own.
 - **The recorded sensor:** a device that answers from the conformance traces, for trying the app
   with nothing on the desk. Its answers are those of `shimmer3r_session`, then
   `status_read_on_demand_while_ready`, `config_sampling_rate_written`, `data_rate_test`,
-  `factory_test_leds`, `factory_test_chips_pass` and `factory_test_everything_fail`, the first that
-  recorded a write answering it: a real Shimmer3R's side of a session (GSR+, LogAndStream
-  v1.01.016, 51.2 Hz), with about 12 s of stream after a start, cut to whole packets so that a Stop
-  after it is acknowledged. It answers what was recorded and nothing more, so a sampling-rate write
-  completes but reads back 51.2 Hz; the factory test's chips pass and everything fails, and the LED
-  operating states are answered with the LEDs' report.
+  `factory_test_leds`, `factory_test_chips_pass`, `factory_test_everything_fail`,
+  `clock_read_and_set`, `bt_version_read` and `red_led_toggled`, the first that recorded a write
+  answering it: a real Shimmer3R's side of a session (GSR+, LogAndStream v1.01.016, 51.2 Hz), with
+  about 12 s of stream after a start, cut to whole packets so that a Stop after it is acknowledged.
+  It answers what was recorded and nothing more: a sampling-rate write completes but reads back
+  51.2 Hz; the factory test's chips pass and everything fails, and the LED operating states are
+  answered with the LEDs' report; its clock reads the recorded time every time, so its drift is
+  -1,000,000 ppm; its red LED stays off.
 - **Link options, where the platform has them,** shown as the platform names them: a short
   connection interval (Windows), the connection priority and the PHY (Android). Each app shows what
   it can read of its link: always the transport and the MTU, and the connection interval and PHY
@@ -67,10 +69,18 @@ own.
 | Data rate | The last data-rate test: KiB/s, packets missing and bytes dropped |
 | Hardware / firmware | The INITIALISED summary, e.g. `Shimmer3R GSR+ (SR48-8-1), LogAndStream v1.01.025, 51.2 Hz, packet size 23` |
 
-The chosen device also shows its battery (volts, percent, the charger's state) and its status (each
-of the nine flags), from the last BATTERY and STATUS events, and its last factory test: the suite and
-how it ended (PASS, FAIL with its mask, no verdict for the LED suites, refused, not answered, not
-finished, the link lost), with the report.
+The chosen device also shows:
+
+- its battery (volts, percent, the charger's state) and its status (each of the nine flags), from
+  the last BATTERY and STATUS events; the red LED is the status's flag;
+- its MAC address (`mac_address`, from its configuration), and its Bluetooth module's version once
+  read;
+- its clock once read, in this host's local time, and the difference from this host's clock (the
+  device's less this host's at the middle of the round trip, with the round trip);
+- its last factory test: the suite and how it ended (PASS, FAIL with its mask, no verdict for the
+  LED suites, refused, not answered, not finished, the link lost), with the report;
+- the clock drift while it is measured: in ppm and seconds a day, with the samples and the time
+  they span.
 
 ## Commands
 
@@ -83,6 +93,10 @@ finished, the link lost), with the report.
 | Sampling rate | `set_sampling_rate` with 51.2, 102.4, 128, 204.8, 256, 512 or 1024 Hz; the result's rate and message shown | READY |
 | Data-rate test (throughput) | `start_data_rate_test` for 5, 10 or 30 s: the link's throughput, shimmer-capture-web's Throughput; progress as it runs; the result's KiB/s, packets missing, bytes dropped and message, and the steady rate counted from 1 s in | READY |
 | Factory self-test | `start_factory_test` with one of its suites: everything, the LEDs only, the chips only, or the LED operating states. It holds the device until its report ends (about 35, 18, 15 and 75 s) and cannot be stopped, so every other command waits; it is said so while it runs. The result as the chosen device shows it, and the report with PASS, FAIL and WARNING picked out, to copy or save | READY |
+| Read clock, Set clock | `read_real_time_clock`, shown as above. `set_real_time_clock` sets the device's clock from this host's (the device keeps UTC), then reads it back | READY |
+| Toggle red LED | `toggle_led`, then `read_status`, whose red LED flag says whether it is on: the firmware's override, which holds the lower LED red to tell one device from another, and stays on across a disconnect until toggled again or the device loses power | READY or STREAMING |
+| Read Bluetooth module | `read_bluetooth_module_version`: the module's own text (an RN4678's banner, the CYW20820's version), not the firmware's | READY |
+| Clock drift | Reads the device's clock every 1, 10, 30 or 60 s while it is READY (a read is skipped while it is not, or while another command runs), and fits the differences by least squares against this host's time: the slope is the drift. A step in this host's clock (NTP setting it), seen as its wall clock moving against its monotonic one by more than a second, starts a new fit. Start, Stop, and save as CSV | READY |
 | Disconnect | Stops a stream, then `link_lost` and closes the link | Connected |
 | Remove ended | Drops the rows of devices no longer connected | Any |
 
@@ -127,6 +141,10 @@ stops, and when the link drops.
 `shimmer-factory-test-<device>-<yyyy-mm-ddThh-mm-ss>.txt` (the device's name as a recording's; the
 time the test ended, in UTC).
 
+**A clock drift** is saved as CSV, named `shimmer-clock-drift-<device>-<yyyy-mm-ddThh-mm-ss>.csv`
+(the time it started, in UTC): a row of names, `host_ms,device_ms,round_trip_ms,offset_ms,fit`, then
+a row per sample, the times in milliseconds since the Unix epoch, the fit counted from 1.
+
 **The event log** lists what each device reported (errors, discards, battery, status, results) and
 what the app did, with the time and the device's name. It can be filtered to errors, or warnings
 and errors, and saved. **Copy summary** puts the devices' figures, the platform and the library's
@@ -137,8 +155,10 @@ version on the clipboard, for a bug report.
 Each app has a check that drives every command against the recorded sensor and fails on any error:
 connect and handshake, read battery and status, start, record and check the CSV's rows, stop, write
 the sampling rate, run the data-rate test, run the factory test's chips suite and save its report,
-disconnect, connect again. CI runs it. On a real unit the check leaves out what changes it: the
-sampling-rate write, and the factory test, which writes a file to its SD card.
+read the Bluetooth module's version and the MAC address, read the clock, set it, toggle the red LED
+twice, measure the clock drift over 3 samples and save it, disconnect, connect again. CI runs it. On
+a real unit the check leaves out what changes it: the sampling-rate write, the factory test (which
+writes a file to its SD card), setting the clock, and the red LED.
 
 ## Toward retiring shimmer-capture-web
 
@@ -151,7 +171,7 @@ is to come, and whether the library does it yet:
 | Phase | What shimmer-capture-web does | The library |
 |---|---|---|
 | Done | Stream, plot and record; the battery and the status; the sampling rate; the throughput test; the factory self-test | Yes |
-| 2 | **General:** the device's clock (read it; set it from this host), the red LED, the Bluetooth module's version, the MAC address; the clock-drift monitor (the device's clock against this host's, in ppm) | Yes |
+| Done | **General:** the device's clock (read it; set it from this host), the red LED, the Bluetooth module's version, the MAC address; the clock drift (the device's clock against this host's, in ppm) | Yes |
 | 3 | **Configure:** every LogAndStream setting (sensors, ranges, rates, low-power and high-resolution modes, the GSR range, expansion power, the SD logging settings, the trial and experiment identifiers), the ExG mode and the sensor rules, written as one configuration | Yes: `Configuration`, the ExG registers |
 | 4 | **SD logging:** start and stop logging; update the SD card's configuration file | Yes |
 | 5 | **Calibration:** each sensor's offset, sensitivity and alignment at each range, the factory seed told apart from a device's own; write, and restore the seed | Writing, yes; reading a sensor's calibration to show it, not yet |

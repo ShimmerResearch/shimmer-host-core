@@ -127,6 +127,10 @@
             <div id="idHw">–</div>
             <div class="muted">Firmware</div>
             <div id="idFw">–</div>
+            <div class="muted">MAC</div>
+            <div id="idMac" class="mono">–</div>
+            <div class="muted">Bluetooth module</div>
+            <div id="idBt">–</div>
             <div class="muted">Sampling rate</div>
             <div id="idRate">–</div>
             <div class="muted">Battery</div>
@@ -143,6 +147,7 @@
 
       <nav class="tabs">
         <button data-tab="tabStream" class="active" type="button">Stream &amp; record</button>
+        <button data-tab="tabGeneral" type="button">General</button>
         <button data-tab="tabConfig" type="button">Configure</button>
         <button data-tab="tabTest" type="button">Test</button>
       </nav>
@@ -195,6 +200,57 @@
         </div>
 
         <div id="plots"></div>
+      </section>
+
+      <section class="tab" id="tabGeneral">
+        <div class="card">
+          <div class="card-title">Clock</div>
+          <div class="kv">
+            <div class="muted">The sensor's</div>
+            <div id="clockDevice" class="mono">–</div>
+            <div class="muted">This computer's</div>
+            <div id="clockHost" class="mono">–</div>
+            <div class="muted">Difference</div>
+            <div id="clockDiff" class="mono">–</div>
+          </div>
+          <div class="row" style="margin-top: 8px">
+            <button id="btnClockRead" type="button" data-requires="idle">Read</button>
+            <button id="btnClockSet" type="button" data-requires="idle">Set from this computer</button>
+          </div>
+          <div class="field-hint">
+            The sensor keeps its clock in UTC, as Consensys and the dock software write
+            it; both clocks are shown in this computer's local time. The difference is
+            the sensor's less this computer's at the middle of the round trip. Setting
+            it writes this computer's time, then reads it back. The Test tab measures
+            how fast it drifts.
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Red LED</div>
+          <div class="row">
+            <span class="pill" id="ledPill">–</span>
+            <button id="btnLed" type="button" data-requires="connected">Toggle</button>
+          </div>
+          <div class="field-hint">
+            The firmware's red-LED override, to tell this sensor from others: it holds
+            the lower LED red above the sensor's own lights. It stays on across a
+            disconnect, until it is toggled again or the sensor loses power. The pill
+            says what the sensor's status says, read after each toggle.
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Bluetooth module</div>
+          <div class="row">
+            <button id="btnBtVersion" type="button" data-requires="idle">Read version</button>
+          </div>
+          <div class="field-hint">
+            What the radio module says about itself, which is not the sensor's
+            firmware: a Shimmer3's RN4678 banner, or the CYW20820 in a Shimmer3R's
+            IF820 module. It shows on the Sensor card.
+          </div>
+        </div>
       </section>
 
       <section class="tab" id="tabConfig">
@@ -280,6 +336,43 @@
             on it. The sensor refuses the test while it is streaming or logging.
           </div>
           <pre class="log factory-report" id="factoryReport" hidden></pre>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Clock drift</div>
+          <div class="row">
+            <label
+              >Every
+              <select id="selDriftS">
+                <option value="1">1 s</option>
+                <option value="10" selected>10 s</option>
+                <option value="30">30 s</option>
+                <option value="60">60 s</option>
+              </select></label
+            >
+            <button id="btnDriftStart" type="button" data-requires="idle">Start</button>
+            <button id="btnDriftStop" type="button" disabled>Stop</button>
+            <button id="btnDriftSave" type="button" disabled>Save CSV</button>
+            <span class="pill" id="driftPill">not measuring</span>
+          </div>
+          <div class="kv">
+            <div class="muted">Drift</div>
+            <div id="driftPpm" class="mono">–</div>
+            <div class="muted">Offset now</div>
+            <div id="driftOffset" class="mono">–</div>
+            <div class="muted">Samples</div>
+            <div id="driftSamples" class="mono">–</div>
+          </div>
+          <div class="field-hint">
+            Reads the sensor's clock against this computer's at each interval and fits
+            the difference by least squares: its slope is how fast the sensor's 32 kHz
+            crystal runs fast (+) or slow (−), in ppm and seconds a day. Each sample is
+            the sensor's clock less this computer's at the middle of the round trip.
+            If this computer's clock is stepped (by NTP, say), the fit starts again.
+            It pauses while the sensor streams or another command runs. Expect a
+            usable figure within an hour or two; docked sensors read a few ppm low
+            from charging's warmth.
+          </div>
         </div>
       </section>
 

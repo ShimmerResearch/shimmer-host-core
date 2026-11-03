@@ -172,16 +172,25 @@ struct DeviceTable: View {
 }
 
 /// The chosen device: what it is, its state, battery and status, and its commands. Connect while it
-/// is not connected (or its session has ended), Disconnect while it is.
+/// is not connected (or its session has ended), Disconnect while it is. The commands are in three
+/// parts, as the web page's tabs: the stream, the device in general, and the tests.
 struct DeviceControls: View {
     @ObservedObject var model: CaptureModel
     let target: Target
     let session: DeviceSession?
     let f: DeviceFigures?
+    @SwiftUI.State private var part = Part.stream
     @SwiftUI.State private var rate = 51.2
     @SwiftUI.State private var testSeconds = 5
     @SwiftUI.State private var suite = 0
+    @SwiftUI.State private var driftSeconds = 10.0
     @SwiftUI.State private var showingReport = false
+    @SwiftUI.State private var driftSaved: String?
+
+    enum Part: String, CaseIterable, Identifiable {
+        case stream = "Stream", general = "General", tests = "Tests"
+        var id: Self { self }
+    }
 
     private var ready: Bool { f?.ready ?? false }
     private var streaming: Bool { f?.streaming ?? false }
@@ -193,6 +202,7 @@ struct DeviceControls: View {
                 Text(f.map(stateText) ?? "NOT CONNECTED").font(.caption.bold()).foregroundStyle(.secondary)
                 Text(f.map { $0.hardware ?? $0.link } ?? target.transport.rawValue)
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                if let mac = f?.macAddress { Text("MAC \(mac)").font(.caption.monospaced()).foregroundStyle(.secondary) }
             }
             HStack(spacing: 16) {
                 if let b = f?.batteryDetail {
@@ -212,6 +222,35 @@ struct DeviceControls: View {
                 }
                 Button("Read battery") { session?.readBattery() }.disabled(!(ready || streaming))
                 Button("Read status") { session?.readStatus() }.disabled(!(ready || streaming))
+                Spacer()
+                Picker("Commands", selection: $part) {
+                    ForEach(Part.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+            }
+            Group {
+                switch part {
+                case .stream: streamPart
+                case .general: generalPart
+                case .tests: testsPart
+                }
+            }
+            .frame(minHeight: 88, alignment: .top)
+            Text("Recordings: \(model.recordingFolder.path)").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .sheet(isPresented: $showingReport) {
+            if let session, let r = f?.factoryTest {
+                FactoryReportView(model: model, session: session, result: r)
+            }
+        }
+    }
+
+    private var streamPart: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
                 Button("Start") { session?.startStreaming() }.disabled(!ready)
                 Button("Stop") { session?.stopStreaming() }.disabled(!streaming)
                 if let session, f?.recording != nil, streaming {
@@ -228,6 +267,36 @@ struct DeviceControls: View {
                 Button("Write") { session?.setSamplingRate(rate) }.disabled(!ready)
                 Text(f?.configurationResult ?? "").font(.caption).lineLimit(1)
             }
+        }
+    }
+
+    private var generalPart: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Button("Read clock") { session?.readClock() }.disabled(!ready)
+                Button("Set clock from this computer") { session?.setClock() }.disabled(!ready)
+                    .help("The device keeps its clock in UTC, as Consensys and the dock software write it.")
+                if let c = f?.clock {
+                    Text("\(c.deviceMs.dateText), \(clockDifference(c.offsetMs)) from this computer's "
+                        + "(round trip \(formatted(c.roundTripMs, 0)) ms)")
+                        .font(.caption.monospaced()).lineLimit(1)
+                }
+            }
+            HStack {
+                Button("Toggle red LED") { session?.toggleLed() }.disabled(!(ready || streaming))
+                    .help("The firmware's red-LED override, to tell this device from others. It stays on across a "
+                        + "disconnect, until toggled again or the device loses power.")
+                Text("Red LED \(f?.status.map { $0.redLedOn ? "on" : "off" } ?? "-")").font(.caption)
+            }
+            HStack {
+                Button("Read Bluetooth module") { session?.readBluetoothModule() }.disabled(!ready)
+                Text(f?.bluetoothModule.map { $0.isEmpty ? "not reported" : $0 } ?? "").font(.caption).lineLimit(1)
+            }
+        }
+    }
+
+    private var testsPart: some View {
+        VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Picker("Data-rate test (throughput)", selection: $testSeconds) {
                     ForEach(CaptureModel.dataRateSeconds, id: \.self) { Text("\($0) s").tag($0) }
@@ -254,19 +323,42 @@ struct DeviceControls: View {
                     Button("Report") { showingReport = true }.disabled(r.report.isEmpty)
                 }
             }
-            .sheet(isPresented: $showingReport) {
-                if let session, let r = f?.factoryTest {
-                    FactoryReportView(model: model, session: session, result: r)
+            HStack {
+                Picker("Clock drift every", selection: $driftSeconds) {
+                    ForEach(CaptureModel.driftSeconds, id: \.self) { Text("\(Int($0)) s").tag($0) }
                 }
+                .fixedSize()
+                if f?.measuringDrift == true {
+                    Button("Stop") { session?.stopDrift() }
+                } else {
+                    Button("Start") { session?.startDrift(seconds: driftSeconds) }.disabled(!ready)
+                        .help("Reads the device's clock at each interval against this computer's and fits the drift by "
+                            + "least squares. Pauses while the device is not READY. Expect a usable figure within an hour or two.")
+                }
+                Button("Save CSV") {
+                    do {
+                        driftSaved = try session?.saveDrift(folder: model.recordingFolder).lastPathComponent
+                    } catch {
+                        driftSaved = "not saved: \(error)"
+                    }
+                }
+                .disabled(f?.drift?.samples.isEmpty ?? true)
+                Text(driftText).font(.caption.monospaced()).lineLimit(1)
             }
-            Text("Recordings: \(model.recordingFolder.path)").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func verdictColor(_ r: FactoryTestResult) -> Color {
         if r.outcome == .complete { return r.verdict == .fail ? .red : r.verdict == .pass ? .green : .secondary }
         return r.outcome == .refused ? .orange : .red
+    }
+
+    private var driftText: String {
+        guard let d = f?.drift else { return driftSaved ?? "" }
+        let slope = d.slope
+        let fit = slope.isNaN ? "3 samples first" : String(format: "%.2f ppm, %.3f s a day", slope * 1e6, slope * 86400)
+        return "\(fit); \(d.current.count) samples over \(formatted(d.seconds, 0)) s" + (d.fit > 0 ? ", fit \(d.fit + 1)" : "")
+            + (driftSaved.map { "; saved \($0)" } ?? "")
     }
 
     private var dataRateText: String {
@@ -339,5 +431,14 @@ struct FactoryReportView: View {
         #else
             UIPasteboard.general.string = text
         #endif
+    }
+}
+
+extension Double {
+    /// Milliseconds since the Unix epoch, in this computer's local time, to the millisecond.
+    var dateText: String {
+        let format = DateFormatter()
+        format.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
+        return format.string(from: Date(timeIntervalSince1970: self / 1000))
     }
 }

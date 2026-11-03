@@ -18,10 +18,10 @@ let repository = package.appendingPathComponent("../../../..").standardized
         let problems = await CaptureCheck.run(.recorded, folder: folder) { print($0) }
         #expect(problems.isEmpty, "\(problems)")
         let files = try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
-        #expect(files.count == 2)
-        #expect(files.first?.hasPrefix("shimmer-Shimmer3R__recorded_-") == true)
-        #expect(files.last?.hasPrefix("shimmer-factory-test-Shimmer3R__recorded_-") == true)
-        #expect(files.last?.hasSuffix(".txt") == true)
+        #expect(files.count == 3)
+        #expect(files.contains { $0.hasPrefix("shimmer-Shimmer3R__recorded_-") && $0.hasSuffix(".csv") })
+        #expect(files.contains { $0.hasPrefix("shimmer-factory-test-Shimmer3R__recorded_-") && $0.hasSuffix(".txt") })
+        #expect(files.contains { $0.hasPrefix("shimmer-clock-drift-Shimmer3R__recorded_-") && $0.hasSuffix(".csv") })
     }
 
     @Test func theRecordingReadsBackItsOwnRate() async throws {
@@ -134,6 +134,29 @@ final class Received: @unchecked Sendable {
         #expect(csvNumber(0.1 + 0.2) == "0.30000000000000004")
         #expect(csvNumber(.nan) == "NaN")
         #expect(csvNumber(-.infinity) == "-Infinity")
+    }
+
+    @Test func theClockDriftIsTheSlopeOfTheOffsets() {
+        // A device clock 20 ppm fast: 20 ms more every 1000 s, read every 100 s.
+        var drift = ClockDrift()
+        for i in 0..<10 {
+            let host = 1_790_000_000_000.0 + Double(i) * 100_000
+            let reading = ClockReading(deviceMs: host + 5_000 + Double(i) * 2, sentMs: host - 10, backMs: host + 10)
+            #expect(drift.add(reading, wallMinusMonotonicMs: 1_000_000) == nil)
+        }
+        #expect(abs(drift.slope - 20e-6) < 1e-12)
+        #expect(drift.samples.first?.reading.roundTripMs == 20)
+        #expect(drift.seconds == 900)
+        // This host's clock set by NTP: a new fit, and none until it has 3 samples.
+        let step = drift.add(ClockReading(deviceMs: 2e12, sentMs: 2e12, backMs: 2e12), wallMinusMonotonicMs: 1_003_000)
+        #expect(step == 3000)
+        #expect(drift.fit == 1 && drift.current.count == 1 && drift.slope.isNaN)
+        #expect(drift.csv().split(separator: "\n").count == 12)
+    }
+
+    @Test func clockDifferencesReadAsSecondsThenDays() {
+        #expect(clockDifference(1234) == "+1.234 s")
+        #expect(clockDifference(-2_729_774_931) == "-31 d 14:16:14.931")
     }
 
     @Test func statesAreNamedAsTheLibraryNamesThem() {

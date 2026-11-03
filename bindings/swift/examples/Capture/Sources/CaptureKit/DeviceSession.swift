@@ -27,6 +27,9 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
     private var recording: Recording?
     private var steadyFrom: (bytes: Int, elapsedMs: Int)?
     private var disconnecting = false
+    /// A clock read under way: when it was sent (this host's wall clock), and whether for the drift.
+    private var clockAsked: (sentMs: Double, forDrift: Bool)?
+    private var driftTimer: DispatchSourceTimer?
     private let epoch: Double
 
     public init(target: Target, epoch: Double = monotonicSeconds()) {
@@ -134,6 +137,60 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
         return url
     }
 
+    /// Reads the device's clock (`ClockReading`, in the figures).
+    public func readClock() { queue.async { self.askClock(forDrift: false) } }
+
+    /// Sets the device's clock from this host's, then reads it back.
+    public func setClock() {
+        queue.async {
+            self.call { try $0.setRealTimeClock() }
+            self.say(.info, "the clock set from this computer's")
+            self.askClock(forDrift: false)
+        }
+    }
+
+    /// Flips the firmware's red-LED override, then reads the status, which says whether it is on.
+    public func toggleLed() { queue.async { self.call { try $0.toggleLed() } } }
+
+    /// Reads the Bluetooth module's own version text (in the figures).
+    public func readBluetoothModule() { queue.async { self.call { try $0.readBluetoothModuleVersion() } } }
+
+    /// Reads the device's clock every `seconds` while it is READY, and fits its drift; a new
+    /// measurement each time.
+    public func startDrift(seconds: Double) {
+        queue.async {
+            self.driftTimer?.cancel()
+            self.f.drift = ClockDrift()
+            self.f.measuringDrift = true
+            self.say(.info, "clock drift: measuring every \(formatted(seconds, seconds < 1 ? 1 : 0)) s")
+            let timer = DispatchSource.makeTimerSource(queue: self.queue)
+            timer.schedule(deadline: .now(), repeating: seconds)
+            timer.setEventHandler { [weak self] in
+                // Paused while the device is not READY, or a read is under way.
+                guard let self, self.f.ready, self.clockAsked == nil else { return }
+                self.askClock(forDrift: true)
+            }
+            timer.resume()
+            self.driftTimer = timer
+        }
+    }
+
+    public func stopDrift() { queue.async { self.endDrift("stopped") } }
+
+    /// Saves the clock drift's samples as CSV in `folder`; its URL.
+    public func saveDrift(folder: URL) throws -> URL {
+        guard let drift = queue.sync(execute: { f.drift }), !drift.samples.isEmpty else {
+            throw LinkError("no clock drift measured")
+        }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appendingPathComponent(
+            recordingFileName(device: target.name, started: drift.startedAt)
+                .replacingOccurrences(of: "shimmer-", with: "shimmer-clock-drift-", options: .anchored))
+        try drift.csv().write(to: url, atomically: true, encoding: .utf8)
+        say(.info, "saved \(drift.samples.count) clock-drift samples to \(url.lastPathComponent)")
+        return url
+    }
+
     /// Records the stream to a new CSV file in `folder`, until it is stopped or the stream ends.
     public func startRecording(folder: URL) throws {
         try queue.sync {
@@ -163,6 +220,7 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
         let link = queue.sync { () -> Link? in
             call { try $0.linkLost(reason: "disconnected") }
             closeRecording("disconnected")
+            endDrift("disconnected")
             timer?.cancel()
             timer = nil
             f.ended = true
@@ -251,6 +309,7 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
         say(.warning, why)
         call { try $0.linkLost(reason: why) }
         closeRecording("the link was lost")
+        endDrift("the link was lost")
         timer?.cancel()
         timer = nil
         f.ended = true
@@ -285,6 +344,7 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
             index = (calibrated("Timestamp"), calibrated("System_Timestamp"),
                      calibrated("Packet_Reception_Rate_Trial"), calibrated("Batt_Percentage"))
             ring = SampleRing(capacity: min(65536, Int((p.samplingRate.isNaN ? 128 : p.samplingRate) * 31)))
+            f.macAddress = p.macAddress
             say(.info, e.message ?? "")
         case .sample:
             let v = e.values
@@ -338,9 +398,53 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
             f.factoryTestAt = Date()
             let passed = r.outcome == .complete && r.verdict != .fail
             say(passed ? .info : r.outcome == .refused ? .warning : .error, "factory test, \(factoryTestSummary(r))")
-        case .realTimeClock, .loggingResult, .commandResult:
+        case .realTimeClock:
+            guard let deviceMs = e.realTimeClockMs, let asked = clockAsked else { break }
+            clockAsked = nil
+            let back = wallMs()
+            let reading = ClockReading(deviceMs: Double(deviceMs), sentMs: asked.sentMs, backMs: back)
+            f.clock = reading
+            if asked.forDrift, f.measuringDrift, var drift = f.drift {
+                if let step = drift.add(reading, wallMinusMonotonicMs: back - monotonicSeconds() * 1000) {
+                    say(.warning, "this computer's clock stepped by \(clockDifference(step)): the drift's fit starts again")
+                }
+                f.drift = drift
+            } else if !asked.forDrift {
+                say(.info, "the clock: \(clockDifference(reading.offsetMs)) from this computer's (round trip "
+                    + "\(formatted(reading.roundTripMs, 0)) ms)")
+            }
+        case .commandResult:
+            let complete = e.values.first == 1
+            switch e.values.count > 1 ? Int(e.values[1]) : -1 {
+            case 0xA1:
+                if complete { f.bluetoothModule = (e.message ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+                say(complete ? .info : .warning, "Bluetooth module: \(f.bluetoothModule.map { $0.isEmpty ? "not reported" : $0 } ?? e.message ?? "")")
+            case 0x06:
+                say(complete ? .info : .warning, e.message ?? "red LED toggle")
+                if complete { call { try $0.readStatus() } }
+            default:
+                say(complete ? .info : .warning, e.message ?? "\(e.type)")
+            }
+        case .loggingResult:
             say(.info, e.message ?? "\(e.type)")
         }
+    }
+
+    private func wallMs() -> Double { Date().timeIntervalSince1970 * 1000 }
+
+    private func askClock(forDrift: Bool) {
+        guard clockAsked == nil else { return }
+        clockAsked = (wallMs(), forDrift)
+        call { try $0.readRealTimeClock() }
+        if f.state != .ready { clockAsked = nil }  // refused: the protocol said why
+    }
+
+    private func endDrift(_ why: String) {
+        guard f.measuringDrift else { return }
+        driftTimer?.cancel()
+        driftTimer = nil
+        f.measuringDrift = false
+        say(.info, "clock drift: \(why) after \(f.drift?.samples.count ?? 0) samples")
     }
 
     private func closeRecording(_ why: String) {

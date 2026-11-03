@@ -1,17 +1,19 @@
 // The check bindings/CAPTURE.md asks of every Capture app: every command driven on one device,
 // failing on any error. CI runs it against the recorded sensor (CaptureKitTests); the macOS app runs
-// it on a real unit with --check, leaving out the sampling-rate write, which changes the unit, and
-// the factory test, which writes a file to its SD card and holds it for a quarter of a minute.
+// it on a real unit with --check, leaving out what changes the unit: the sampling-rate write, the
+// factory test (which writes a file to its SD card), setting its clock and the red LED.
 
 import Foundation
 
 public enum CaptureCheck {
     /// Connect and handshake, read the battery and the status, start, record and check the CSV's
-    /// rows, stop, write the sampling rate (with `writeRate`), run the data-rate test, run the
-    /// factory test's chips suite and save its report (with `factoryTest`), disconnect, connect
-    /// again. What failed, in words; empty if nothing did.
+    /// rows, stop, write the sampling rate, run the data-rate test, run the factory test's chips
+    /// suite and save its report, read the Bluetooth module's version and the clock, set the clock,
+    /// toggle the red LED twice, measure the clock drift and save it, disconnect, connect again.
+    /// Without `changes`, what changes a unit is left out: the sampling rate, the factory test, the
+    /// clock's setting and the LED. What failed, in words; empty if nothing did.
     public static func run(
-        _ target: Target, folder: URL, streamSeconds: Double = 3, writeRate: Bool = true, factoryTest: Bool = true,
+        _ target: Target, folder: URL, streamSeconds: Double = 3, changes: Bool = true,
         link: Link? = nil, say: @escaping @Sendable (String) -> Void = { _ in }
     ) async -> [String] {
         var problems: [String] = []
@@ -63,7 +65,7 @@ public enum CaptureCheck {
         session.stopStreaming()
         step("stop", await session.wait(seconds: 5) { $0.ready })
 
-        if writeRate {
+        if changes {
             let configured = logged.count("sampling rate:")
             let rate = session.figures().rateHz
             session.setSamplingRate(rate == 256 ? 51.2 : 256)
@@ -77,7 +79,7 @@ public enum CaptureCheck {
         f = session.figures()
         step("data-rate test, 5 s: \(f.dataRateMessage ?? f.lastError ?? "no result")", tested)
 
-        if factoryTest {
+        if changes {
             session.startFactoryTest(suite: 2)
             let ended = await session.wait(seconds: 75) { $0.factoryTest != nil && $0.ready }
             f = session.figures()
@@ -90,6 +92,44 @@ public enum CaptureCheck {
             } catch {
                 step("save the report: \(error)", false)
             }
+        }
+
+        session.readBluetoothModule()
+        let read = await session.wait(seconds: 5) { $0.bluetoothModule != nil && $0.ready }
+        step("Bluetooth module: \(session.figures().bluetoothModule ?? "no answer")", read)
+        step("MAC address: \(session.figures().macAddress ?? "none")", session.figures().macAddress != nil)
+
+        session.readClock()
+        let clocked = await session.wait(seconds: 5) { $0.clock != nil && $0.ready }
+        step("read the clock: \(session.figures().clock.map { clockDifference($0.offsetMs) } ?? "no answer")", clocked)
+        if changes {
+            let before = session.figures().clock
+            session.setClock()
+            let set = await session.wait(seconds: 5) { $0.clock != before && $0.ready }
+            step("set the clock: \(session.figures().clock.map { clockDifference($0.offsetMs) } ?? "no answer")", set)
+            // Twice, to leave it as it was.
+            let toggles = logged.count("red LED toggle")
+            session.toggleLed()
+            _ = await eventually(5) { logged.count("red LED toggle") > toggles }
+            session.toggleLed()
+            let toggled = await eventually(5) { logged.count("red LED toggle") > toggles + 1 }
+            _ = await session.wait(seconds: 5) { $0.ready }
+            step("toggle the red LED twice", toggled)
+        }
+
+        session.startDrift(seconds: 0.5)
+        let measured = await session.wait(seconds: 10) { ($0.drift?.samples.count ?? 0) >= 3 }
+        session.stopDrift()
+        _ = await session.wait(seconds: 5) { !$0.measuringDrift && $0.ready }
+        f = session.figures()
+        step("clock drift: \(f.drift?.samples.count ?? 0) samples, slope \(f.drift.map { "\($0.slope)" } ?? "-")",
+             measured && f.drift.map { !$0.slope.isNaN } == true)
+        do {
+            let saved = try session.saveDrift(folder: folder)
+            let lines = try String(contentsOf: saved, encoding: .utf8).split(separator: "\n")
+            step("save the clock drift: \(saved.lastPathComponent)", lines.count == 1 + (f.drift?.samples.count ?? -1))
+        } catch {
+            step("save the clock drift: \(error)", false)
         }
 
         f = session.figures()
