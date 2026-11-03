@@ -5,7 +5,7 @@
 use std::fmt::Write as _;
 use std::fs;
 use std::ops::Deref;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use shimmer_logandstream::calibration::Matrix;
 use shimmer_logandstream::model::{Channel, Format};
@@ -189,14 +189,19 @@ pub fn check_trace(name: &str, lines: &[String]) {
 }
 
 fn check_trace_with_header(header: &str, name: &str, lines: &[String]) {
+    check_file(&trace_path(name), header, lines)
+}
+
+/// Compares a file of conformance lines (its header, then the lines) with the one committed, or
+/// with SHIMMER_UPDATE_TRACES set, rewrites it.
+pub fn check_file(path: &Path, header: &str, lines: &[String]) {
     let text = format!("{}\n{}\n", header, lines.join("\n"));
-    let path = trace_path(name);
     if std::env::var_os("SHIMMER_UPDATE_TRACES").is_some() {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(&path, text).unwrap();
+        fs::write(path, text).unwrap();
         return;
     }
-    let committed = fs::read_to_string(&path)
+    let committed = fs::read_to_string(path)
         .unwrap_or_default()
         .replace("\r\n", "\n");
     if committed != text {

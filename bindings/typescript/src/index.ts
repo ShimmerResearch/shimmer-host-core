@@ -17,6 +17,10 @@
  * not read (one logged with SD sync, for one) throws `SdDataFileError`. A device's configuration is
  * edited with `Configuration`, as the Java driver changes it: a connected device's from
  * `LogAndStreamProtocol.editConfiguration()`, then written with `writeConfiguration`.
+ *
+ * A Verisense speaks its own protocol over BLE: `VerisenseMessages` builds its requests, joins the
+ * messages it sends from its notifications, and reads their payloads as named fields;
+ * `VerisenseOperationalConfig` edits its operational configuration.
  */
 
 export { ABI_VERSION, type Core, type Handle } from "./core.ts";
@@ -52,6 +56,16 @@ export {
   type SerialPortLike,
 } from "./serial.ts";
 export { TraceSensor, type TraceSensorOptions } from "./traceSensor.ts";
+export {
+  VerisenseMessages,
+  VerisenseOperationalConfig,
+  VerisensePayloadKind,
+  VerisenseRequest,
+  type VerisenseBoard,
+  type VerisenseFields,
+  type VerisensePayload,
+  type VerisenseReceived,
+} from "./verisense.ts";
 export {
   EventType,
   FactoryTestOutcome,

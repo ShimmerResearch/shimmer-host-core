@@ -6,7 +6,7 @@
  */
 
 /** The ABI version this binding is written for: SHIMMER_LOGANDSTREAM_ABI_VERSION. */
-export const ABI_VERSION = 10;
+export const ABI_VERSION = 11;
 
 /** What `device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL,
  * 1 to 8 in this order. */
@@ -15,21 +15,30 @@ export const DEVICE_ITEMS = 8;
 export const OK = 0;
 /** A bug in the core: the handle can no longer be used. */
 export const ERROR_INTERNAL = -2;
-/** A configuration change refused: `configMessage` says why. */
+/** A configuration change refused: `configMessage` says why. Also a Verisense request or payload
+ * (`verisenseRefusal`) or operational configuration change (`verisenseConfigRefusal`). */
 export const ERROR_REFUSED = -3;
 
-/** A protocol, a configuration or an SD data file reader in the core; 0 is none. */
+/** What `verisenseNextReceived` returns: SHIMMER_VERISENSE_RECEIVED_. */
+export const VERISENSE_RECEIVED_NONE = 0;
+export const VERISENSE_RECEIVED_MESSAGE = 1;
+export const VERISENSE_RECEIVED_DROPPED = 2;
+
+/** A protocol, a configuration, an SD data file reader, a Verisense's messages or its operational
+ * configuration in the core; 0 is none. */
 export type Handle = number;
 
 /**
  * The C ABI's functions, named without their `shimmer_logandstream_` prefix (a protocol's
  * `shimmer_logandstream_new` is `protocolNew`, a configuration's `config_*` are `config*`, an SD
- * data file reader's `sd_data_file_*` are `sdDataFile*`), and returning what the C function does:
+ * data file reader's `sd_data_file_*` are `sdDataFile*`, a Verisense's `verisense_*` are
+ * `verisense*`), and returning what the C function does:
  * a return code, a handle or a number. Where C fills a buffer or an out-parameter, this returns the
  * value: bytes and doubles as copies, strings decoded, and null for C's NULL.
  *
  * Times are milliseconds as whole numbers, monotonic then wall-clock, where C takes uint64_t: well
- * inside 2^53, so that no engine converts to a BigInt on the way.
+ * inside 2^53, so that no engine converts to a BigInt on the way. A Verisense's time, an int64_t,
+ * is a whole number too.
  */
 export interface Core {
   abiVersion(): number;
@@ -126,6 +135,51 @@ export interface Core {
   configProblemCount(c: Handle): number;
   configProblem(c: Handle, i: number): string | null;
   configMessage(c: Handle): string | null;
+
+  verisenseNew(): Handle;
+  verisenseFree(m: Handle): void;
+  verisenseRequest(m: Handle, request: number, timeMs: number, data: Uint8Array): number;
+  verisenseRequestBytes(m: Handle): Uint8Array<ArrayBuffer> | null;
+  verisenseReceive(m: Handle, data: Uint8Array): number;
+  verisenseReset(m: Handle): number;
+  verisenseNextReceived(m: Handle): number;
+  verisenseReceivedHeader(m: Handle): number;
+  verisenseReceivedPayload(m: Handle): Uint8Array<ArrayBuffer> | null;
+  verisenseReceivedDropped(m: Handle): number;
+  verisenseParsePayload(m: Handle, kind: number, data: Uint8Array): number;
+  verisensePayloadRecordCount(m: Handle): number;
+  verisensePayloadFieldCount(m: Handle, record: number): number;
+  verisensePayloadFieldKey(m: Handle, record: number, i: number): string | null;
+  verisensePayloadFieldNumber(m: Handle, record: number, i: number): number;
+  verisensePayloadFieldText(m: Handle, record: number, i: number): string | null;
+  verisenseRefusal(m: Handle): string | null;
+  verisenseCrcCheck(data: Uint8Array): number;
+  verisenseConfigNew(
+    hardwareMajor: number,
+    hardwareMinor: number,
+    firmwareMajor: number,
+    firmwareMinor: number,
+    firmwareInternal: number,
+    data: Uint8Array,
+  ): Handle;
+  verisenseConfigFree(c: Handle): void;
+  verisenseConfigBytes(c: Handle): Uint8Array<ArrayBuffer> | null;
+  verisenseConfigSettingCount(c: Handle): number;
+  verisenseConfigSettingKey(c: Handle, i: number): string | null;
+  verisenseConfigSettingLabel(c: Handle, i: number): string | null;
+  verisenseConfigSettingOptionCount(c: Handle, i: number): number;
+  verisenseConfigSettingOptionValue(c: Handle, i: number, j: number): number;
+  verisenseConfigSettingOptionLabel(c: Handle, i: number, j: number): string | null;
+  /** The return code, and the value C writes out (meaningful only for OK). */
+  verisenseConfigGet(c: Handle, key: string): [code: number, value: number];
+  verisenseConfigSet(c: Handle, key: string, value: number): number;
+  verisenseConfigSensorCount(c: Handle): number;
+  verisenseConfigSensorKey(c: Handle, i: number): string | null;
+  verisenseConfigSensorEnabled(c: Handle, key: string): number;
+  verisenseConfigSetSensorEnabled(c: Handle, key: string, on: boolean): number;
+  verisenseConfigNoteCount(c: Handle): number;
+  verisenseConfigNote(c: Handle, i: number): string | null;
+  verisenseConfigRefusal(c: Handle): string | null;
 
   sdDataFileNew(): Handle;
   sdDataFileFree(f: Handle): void;

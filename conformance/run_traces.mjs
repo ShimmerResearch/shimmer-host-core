@@ -1,12 +1,14 @@
 // Replays every conformance trace through the core built as WebAssembly, calling its C ABI as a
 // browser or Node host would (see README.md): the protocol's through a protocol, and the SD data
-// files' through a reader. Build first:
+// files' through a reader; then every Verisense vector, through a Verisense's messages and its
+// operational configuration. Build first:
 //
 //   cargo build --release --target wasm32-unknown-unknown
 //   node conformance/run_traces.mjs [path/to/shimmer_logandstream.wasm]
 //
-// uint64_t arguments are BigInts; pointers and uint32_t are numbers. Input bytes, doubles and
-// strings are placed in the module's memory with shimmer_logandstream_buffer_alloc.
+// uint64_t and int64_t arguments and results are BigInts; pointers and uint32_t are numbers. Input
+// bytes, doubles and strings are placed in the module's memory with
+// shimmer_logandstream_buffer_alloc.
 
 import { readFile, readdir } from "node:fs/promises";
 
@@ -18,6 +20,7 @@ const x = instance.exports;
 
 const HEADER = "shimmer-logandstream-trace\t1";
 const SD_HEADER = "shimmer-logandstream-sd-trace\t1";
+const VERISENSE_HEADER = "shimmer-logandstream-verisense-vectors\t1";
 const STATES = ["DISCONNECTED", "CONNECTING", "READY", "STARTING", "STREAMING", "STOPPING", "FAILED", "TESTING", "CONFIGURING", "FACTORY_TESTING"];
 const KINDS = { 4: "error", 5: "discarded", 6: "linklost" };
 const REAL_TIME_CLOCK = 12;
@@ -288,6 +291,210 @@ function sdReplay(name, trace) {
   }
 }
 
+// --- The Verisense vectors ----------------------------------------------------------------------
+
+/** The requests as the vectors name them, in the order of their SHIMMER_VERISENSE_REQUEST_ codes. */
+const VERISENSE_REQUESTS = [
+  "read_status", "read_status2", "read_pending_events", "start_streaming", "stop_streaming",
+  "write_time", "read_time", "read_logged_data", "write_logged_data_ack", "write_logged_data_nack",
+  "write_production_config", "read_production_config", "read_operational_config",
+  "write_operational_config", "write_disconnect_device_side", "read_rwc_schedule",
+  "read_flash_lookup_table", "read_sensor_event_log", "read_record_buffer_details",
+  "read_ble_link_parameters", "write_ble_link_optimisation", "write_erase_production_configuration",
+  "write_erase_operational_configuration", "write_clear_pending_events", "write_erase_logged_data",
+];
+/** The payloads as the vectors name them, in the order of their SHIMMER_VERISENSE_PAYLOAD_ codes. */
+const VERISENSE_PAYLOADS = [
+  "status", "production_config", "time", "pending_events", "rwc_schedule", "record_buffer_details",
+  "event_log", "flash_lookup_table", "crc_error_bank_indexes", "ble_link_parameters",
+];
+const REFUSED = -3;
+
+const codeOf = (names, name) => {
+  const i = names.indexOf(name);
+  if (i < 0) throw new Error(`unknown name ${name}`);
+  return i + 1;
+};
+const doubleBits = (value) => {
+  const bits = new DataView(new ArrayBuffer(8));
+  bits.setFloat64(0, value);
+  return bits.getBigUint64(0).toString(16).padStart(16, "0");
+};
+
+/** A string's key passed NUL-terminated to f. */
+const withKey = (key, f) => withBytes(encoder.encode(key + "\0"), (ptr) => f(ptr));
+
+function configBytes(c) {
+  const ptr = x.shimmer_logandstream_verisense_config_bytes(c, scratch);
+  return hex(memory().slice(ptr, ptr + lengthOut()));
+}
+
+/** What a change to an operational configuration gave, as the vectors write it. */
+function changed(c, rc) {
+  const lines = [];
+  if (rc === 0) lines.push("ok");
+  else if (rc === REFUSED) lines.push(`refused\t${text(x.shimmer_logandstream_verisense_config_refusal(c))}`);
+  else throw new Error(`a change returned ${rc}`);
+  for (let i = 0, n = x.shimmer_logandstream_verisense_config_note_count(c); i < n; i++) {
+    lines.push(`note\t${text(x.shimmer_logandstream_verisense_config_note(c, i))}`);
+  }
+  lines.push(`bytes\t${configBytes(c)}`);
+  return lines;
+}
+
+/** A config_get's return code and value. */
+function configGet(c, keyPtr) {
+  return withBytes(new Uint8Array(15), (ptr) => {
+    const at = Math.ceil(ptr / 8) * 8;
+    const rc = x.shimmer_logandstream_verisense_config_get(c, keyPtr, at);
+    return [rc, view().getBigInt64(at, true)];
+  });
+}
+
+/** Makes one vector call (split at the tabs); what it gave, as the vectors write it. */
+function verisenseCall(m, state, call) {
+  const lines = [];
+  switch (call[1]) {
+    case "request": {
+      const rc = withBytes(unhex(call[4]), (ptr, len) =>
+        x.shimmer_logandstream_verisense_request(m, codeOf(VERISENSE_REQUESTS, call[2]), BigInt(call[3]), ptr, len),
+      );
+      if (rc === 0) {
+        const ptr = x.shimmer_logandstream_verisense_request_bytes(m, scratch);
+        lines.push(`request\t${hex(memory().slice(ptr, ptr + lengthOut()))}`);
+      } else if (rc === REFUSED) {
+        lines.push(`refused\t${text(x.shimmer_logandstream_verisense_refusal(m))}`);
+      } else {
+        throw new Error(`request returned ${rc}`);
+      }
+      break;
+    }
+    case "receive": {
+      const rc = withBytes(unhex(call[2]), (ptr, len) => x.shimmer_logandstream_verisense_receive(m, ptr, len));
+      if (rc !== 0) throw new Error(`receive returned ${rc}`);
+      for (let kind = x.shimmer_logandstream_verisense_next_received(m); kind !== 0; kind = x.shimmer_logandstream_verisense_next_received(m)) {
+        if (kind === 1) {
+          const header = x.shimmer_logandstream_verisense_received_header(m).toString(16).padStart(2, "0");
+          const ptr = x.shimmer_logandstream_verisense_received_payload(m, scratch);
+          lines.push(`message\t${header}\t${hex(memory().slice(ptr, ptr + lengthOut()))}`);
+        } else if (kind === 2) {
+          lines.push(`dropped\t${x.shimmer_logandstream_verisense_received_dropped(m)}`);
+        } else {
+          throw new Error(`unknown kind received ${kind}`);
+        }
+      }
+      break;
+    }
+    case "reset":
+      if (x.shimmer_logandstream_verisense_reset(m) !== 0) throw new Error("reset failed");
+      break;
+    case "payload": {
+      const rc = withBytes(unhex(call[3]), (ptr, len) =>
+        x.shimmer_logandstream_verisense_parse_payload(m, codeOf(VERISENSE_PAYLOADS, call[2]), ptr, len),
+      );
+      if (rc === REFUSED) {
+        lines.push(`refused\t${text(x.shimmer_logandstream_verisense_refusal(m))}`);
+        break;
+      }
+      if (rc !== 0) throw new Error(`payload returned ${rc}`);
+      for (let r = 0, records = x.shimmer_logandstream_verisense_payload_record_count(m); r < records; r++) {
+        lines.push(`record\t${r}`);
+        for (let i = 0, n = x.shimmer_logandstream_verisense_payload_field_count(m, r); i < n; i++) {
+          const key = text(x.shimmer_logandstream_verisense_payload_field_key(m, r, i));
+          const t = text(x.shimmer_logandstream_verisense_payload_field_text(m, r, i));
+          lines.push(
+            t === null
+              ? `number\t${key}\t${doubleBits(x.shimmer_logandstream_verisense_payload_field_number(m, r, i))}`
+              : `text\t${key}\t${t}`,
+          );
+        }
+      }
+      break;
+    }
+    case "crccheck":
+      lines.push(`crccheck\t${withBytes(unhex(call[2]), (ptr, len) => x.shimmer_logandstream_verisense_crc_check(ptr, len))}`);
+      break;
+    case "config": {
+      x.shimmer_logandstream_verisense_config_free(state.config);
+      const [major, minor, fwMajor, fwMinor, fwInternal] = call.slice(2, 7).map(Number);
+      state.config = withBytes(unhex(call[7]), (ptr, len) =>
+        x.shimmer_logandstream_verisense_config_new(major, minor, fwMajor, fwMinor, fwInternal, ptr, len),
+      );
+      const c = state.config;
+      if (!c) {
+        lines.push("config\tnone");
+        break;
+      }
+      lines.push(`bytes\t${configBytes(c)}`);
+      for (let i = 0, n = x.shimmer_logandstream_verisense_config_setting_count(c); i < n; i++) {
+        const keyPtr = x.shimmer_logandstream_verisense_config_setting_key(c, i);
+        const [rc, value] = configGet(c, keyPtr);
+        if (rc !== 0) throw new Error(`get returned ${rc}`);
+        lines.push(`setting\t${text(keyPtr)}\t${text(x.shimmer_logandstream_verisense_config_setting_label(c, i))}\t${value}`);
+        for (let j = 0, k = x.shimmer_logandstream_verisense_config_setting_option_count(c, i); j < k; j++) {
+          const v = x.shimmer_logandstream_verisense_config_setting_option_value(c, i, j);
+          lines.push(`option\t${v}\t${text(x.shimmer_logandstream_verisense_config_setting_option_label(c, i, j))}`);
+        }
+      }
+      for (let i = 0, n = x.shimmer_logandstream_verisense_config_sensor_count(c); i < n; i++) {
+        const keyPtr = x.shimmer_logandstream_verisense_config_sensor_key(c, i);
+        lines.push(`sensor\t${text(keyPtr)}\t${x.shimmer_logandstream_verisense_config_sensor_enabled(c, keyPtr)}`);
+      }
+      break;
+    }
+    case "set": {
+      const c = state.config;
+      const rc = withKey(call[2], (k) => x.shimmer_logandstream_verisense_config_set(c, k, BigInt(call[3])));
+      lines.push(...changed(c, rc));
+      break;
+    }
+    case "get": {
+      const c = state.config;
+      const [rc, value] = withKey(call[2], (k) => configGet(c, k));
+      lines.push(rc === 0 ? `value\t${value}` : `refused\t${text(x.shimmer_logandstream_verisense_config_refusal(c))}`);
+      break;
+    }
+    case "sensor": {
+      const c = state.config;
+      const rc = withKey(call[2], (k) => x.shimmer_logandstream_verisense_config_set_sensor_enabled(c, k, Number(call[3])));
+      lines.push(...changed(c, rc));
+      break;
+    }
+    default:
+      throw new Error(`unknown call ${call[1]}`);
+  }
+  return lines;
+}
+
+function verisenseReplay(name, vectors) {
+  const lines = vectors.split("\n").filter((l, i, all) => l !== "" || i < all.length - 1);
+  if (lines[0] !== VERISENSE_HEADER) throw new Error(`${name}: not version 1 Verisense vectors`);
+  const m = x.shimmer_logandstream_verisense_new();
+  const state = { config: 0 };
+  try {
+    for (let i = 1; i < lines.length; ) {
+      const call = lines[i].split("\t");
+      if (call[0] !== "call") throw new Error(`${name} line ${i + 1}: expected a call`);
+      let end = i + 1;
+      while (end < lines.length && !lines[end].startsWith("call\t")) end++;
+      const got = verisenseCall(m, state, call);
+      const expected = lines.slice(i + 1, end);
+      for (let j = 0; j < Math.max(got.length, expected.length); j++) {
+        if (got[j] !== expected[j]) {
+          throw new Error(
+            `${name}: the output of the call on line ${i + 1} differs at line ${i + 2 + j}:\n` +
+              `  expected ${JSON.stringify(expected[j])}\n  got      ${JSON.stringify(got[j])}`,
+          );
+        }
+      }
+      i = end;
+    }
+  } finally {
+    x.shimmer_logandstream_verisense_config_free(state.config);
+    x.shimmer_logandstream_verisense_free(m);
+  }
+}
+
 const dir = new URL("traces/", here);
 const names = (await readdir(dir)).filter((n) => n.endsWith(".trace")).sort();
 let failed = 0;
@@ -300,5 +507,17 @@ for (const name of names) {
     console.error(`FAIL ${e.message}`);
   }
 }
+const verisenseDir = new URL("verisense/", here);
+const vectorNames = (await readdir(verisenseDir)).filter((n) => n.endsWith(".vectors")).sort();
+let vectorsFailed = 0;
+for (const name of vectorNames) {
+  try {
+    verisenseReplay(name, await readFile(new URL(name, verisenseDir), "utf8"));
+  } catch (e) {
+    vectorsFailed++;
+    console.error(`FAIL ${e.message}`);
+  }
+}
 console.log(`WebAssembly: ${names.length - failed} of ${names.length} traces replayed identically (ABI ${x.shimmer_logandstream_abi_version()})`);
-process.exit(failed === 0 && names.length > 0 ? 0 : 1);
+console.log(`WebAssembly: ${vectorNames.length - vectorsFailed} of ${vectorNames.length} Verisense vector files replayed identically`);
+process.exit(failed === 0 && names.length > 0 && vectorsFailed === 0 && vectorNames.length > 0 ? 0 : 1);
