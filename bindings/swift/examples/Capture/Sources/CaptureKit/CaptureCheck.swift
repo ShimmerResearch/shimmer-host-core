@@ -8,12 +8,14 @@ import Foundation
 public enum CaptureCheck {
     /// Connect and handshake, read the battery and the status, start, record and check the CSV's
     /// rows, stop, write the sampling rate, edit the configuration (a sensor turned on, a range
-    /// changed) and write it, start and stop logging to the SD card and update its configuration file,
+    /// changed) and write it, read the calibrations and write one, start and stop logging to the SD
+    /// card and update its configuration file,
     /// run the data-rate test, run the factory test's chips suite and save its
     /// report, read the Bluetooth module's version and the clock, set the clock,
     /// toggle the red LED twice, measure the clock drift and save it, disconnect, connect again.
     /// Without `changes`, what changes a unit is left out: the sampling rate, the configuration's
-    /// write (it is only listed), SD logging, the factory test, the clock's setting and the LED. What failed, in words; empty if nothing did.
+    /// write (it is only listed), the calibration's write (they are only read), SD logging, the
+    /// factory test, the clock's setting and the LED. What failed, in words; empty if nothing did.
     public static func run(
         _ target: Target, folder: URL, streamSeconds: Double = 3, changes: Bool = true,
         link: Link? = nil, say: @escaping @Sendable (String) -> Void = { _ in }
@@ -99,6 +101,20 @@ public enum CaptureCheck {
             }
         } else {
             step("the configuration: none to edit", false)
+        }
+
+        let calibrations = session.calibrations()
+        step("the calibrations: \(calibrations.count), \(calibrations.filter(\.own).count) the device's own",
+             !calibrations.isEmpty)
+        if changes, let c = calibrations.first(where: { $0.sensor == "gyro" }) ?? calibrations.first {
+            var values = c.inForce
+            values.offset[0] += 1
+            let writes = session.figures().configurationWrites
+            session.writeCalibration(sensorId: c.sensorId, range: c.range, values)
+            let written = await session.wait(seconds: 25) { $0.configurationWrites > writes && $0.ready }
+            f = session.figures()
+            step("write the calibration (\(sensorName(c.sensor)), \(c.rangeLabel)): \(f.configurationResult ?? "no result")",
+                 written && f.configurationComplete == true)
         }
 
         if changes {

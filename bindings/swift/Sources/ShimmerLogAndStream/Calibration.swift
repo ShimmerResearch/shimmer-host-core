@@ -23,6 +23,12 @@ public struct CalibrationValues: Equatable, Sendable {
     /// Its 15 values, `writeCalibration`'s order.
     public var values: [Double] { offset + sensitivity + alignment }
 
+    public init(offset: [Double], sensitivity: [Double], alignment: [Double]) {
+        self.offset = offset
+        self.sensitivity = sensitivity
+        self.alignment = alignment
+    }
+
     init(_ v: ArraySlice<Double>) {
         let a = Array(v)
         offset = Array(a[0..<3])

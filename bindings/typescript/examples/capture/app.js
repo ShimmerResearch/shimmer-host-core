@@ -57,6 +57,7 @@ const MOCK_TRACES = [
   "logging_started",
   "logging_stopped",
   "sd_log_config_updated",
+  "calibration_written",
   // The factory test, one suite each; the LED states (3) are answered by the first, the LEDs'.
   "factory_test_leds",
   "factory_test_chips_pass",
@@ -438,6 +439,7 @@ async function finish() {
   edit = null;
   editNotes = [];
   renderConfig();
+  renderCalibration();
   if (recorder) saveRecording("the session ended");
   endStream();
   showSensor();
@@ -912,6 +914,7 @@ function takeEdit() {
   edit = session?.identity ? session.editConfiguration() : null;
   editNotes = [];
   renderConfig();
+  takeCalibrations();
 }
 
 /** A label of the Java driver's, some of which are HTML. */
@@ -1019,6 +1022,129 @@ $("btnCfgWrite").addEventListener("click", () =>
   }),
 );
 
+// ---------------------------------------------------------------------------
+// Calibration: each inertial sensor's at each range, as the library reads them
+// ---------------------------------------------------------------------------
+
+/** The configuration's range setting for each calibrated sensor, to mark the range in use. */
+const RANGE_SETTINGS = {
+  accel_ln: "accel_ln_range",
+  gyro: "gyro_range",
+  accel_wr: "wr_accel_range",
+  mag: "mag_range",
+  alt_accel: "alt_accel_range",
+  alt_mag: "alt_mag_range",
+};
+const CALIBRATION_SOURCES = { 1: "an SD file's header", 3: "the configuration", 4: "the calibration dump" };
+
+/** The calibrations as last read, and which one is shown. */
+let calibrations = [];
+
+function rangeInUse(sensor) {
+  try {
+    return edit ? edit.get(RANGE_SETTINGS[sensor]) : null;
+  } catch {
+    return null; // a sensor with one range has no such setting
+  }
+}
+
+/** The calibration the selects choose. */
+function chosenCalibration() {
+  const id = Number($("selCalSensor").value);
+  const range = Number($("selCalRange").value);
+  return calibrations.find((c) => c.sensorId === id && c.range === range) ?? null;
+}
+
+/** Reads the calibrations afresh and shows them, keeping the choice where it can. */
+function takeCalibrations() {
+  calibrations = session?.identity ? session.calibrations : [];
+  const sensors = $("selCalSensor");
+  const before = sensors.value;
+  sensors.replaceChildren();
+  for (const c of calibrations) {
+    if ([...sensors.options].some((o) => o.value === String(c.sensorId))) continue;
+    sensors.append(new Option(SENSOR_NAMES[c.sensor] ?? c.sensor, String(c.sensorId)));
+  }
+  if ([...sensors.options].some((o) => o.value === before)) sensors.value = before;
+  fillRanges(true);
+}
+
+function fillRanges(keep) {
+  const id = Number($("selCalSensor").value);
+  const ranges = $("selCalRange");
+  const before = ranges.value;
+  ranges.replaceChildren();
+  const of = calibrations.filter((c) => c.sensorId === id);
+  const inUse = of.length ? rangeInUse(of[0].sensor) : null;
+  for (const c of of) ranges.append(new Option(c.rangeLabel + (c.range === inUse ? " (in use)" : ""), String(c.range)));
+  if (keep && [...ranges.options].some((o) => o.value === before)) ranges.value = before;
+  else if (inUse !== null && of.some((c) => c.range === inUse)) ranges.value = String(inUse);
+  renderCalibration();
+}
+
+/** The inputs, filled with `values` (offset, sensitivity, alignment). */
+function fillCalibration(values) {
+  const put = (host, list) => {
+    host.replaceChildren();
+    for (const v of list) {
+      const input = document.createElement("input");
+      input.type = "number";
+      input.step = "any";
+      input.value = String(v);
+      host.append(input);
+    }
+  };
+  put($("calOffset"), values.offset);
+  put($("calSensitivity"), values.sensitivity);
+  put($("calAlignment"), values.alignment);
+}
+
+function renderCalibration() {
+  const c = session ? chosenCalibration() : null;
+  $("calEmpty").hidden = c !== null;
+  $("calBody").hidden = c === null;
+  if (!c) {
+    $("calState").textContent = "–";
+    $("calState").className = "pill";
+    return;
+  }
+  const when = c.calibratedAtMs > 0 ? `, calibrated ${new Date(c.calibratedAtMs).toLocaleString()}` : "";
+  $("calState").textContent = c.own
+    ? `the sensor's own, from ${CALIBRATION_SOURCES[c.source] ?? "the sensor"}${when}`
+    : "the defaults: not calibrated at this range";
+  $("calState").className = "pill" + (c.own ? " on" : "");
+  fillCalibration(c.inForce);
+}
+
+/** The inputs' values, as writeCalibration takes them. */
+function calibrationInputs() {
+  const read = (id) => [...$(id).querySelectorAll("input")].map((i) => Number(i.value));
+  return { offset: read("calOffset"), sensitivity: read("calSensitivity"), alignment: read("calAlignment") };
+}
+
+$("selCalSensor").addEventListener("change", () => fillRanges(false));
+$("selCalRange").addEventListener("change", renderCalibration);
+$("btnCalRevert").addEventListener("click", renderCalibration);
+$("btnCalDefaults").addEventListener("click", () => {
+  const c = chosenCalibration();
+  if (c) fillCalibration(c.defaults);
+});
+$("btnCalWrite").addEventListener("click", () =>
+  step("writing the calibration", async (s) => {
+    const c = chosenCalibration();
+    if (!c) return;
+    const v = calibrationInputs();
+    $("calResult").textContent = "writing…";
+    $("calResult").className = "pill";
+    const r = await s.writeCalibration(c.sensorId, c.range, v.offset, v.sensitivity, v.alignment);
+    $("calResult").textContent = r.complete ? "written" : "not written";
+    $("calResult").className = "pill" + (r.complete ? " on" : " warn");
+    if (r.complete) log.log(r.message);
+    else log.warn(r.message);
+    takeEdit();
+  }),
+);
+
 $("selWindow").addEventListener("change", (e) => plot.setWindow(Number(e.target.value)));
 $("selKind").addEventListener("change", (e) => plot.setKind(e.target.value));
 $("btnClearPlots").addEventListener("click", () => plot.clear({ keepOrigin: true }));
@@ -1077,6 +1203,11 @@ globalThis.capture = {
   /** The configuration under edit: its sensors on, the bytes it changes, and its problems. */
   get configuration() {
     return edit ? { sensors: edit.sensors.filter((k) => edit.sensorEnabled(k)), changed: changedBytes(), problems: edit.problems } : null;
+  },
+  /** The calibration shown: its sensor, range, whether it is the sensor's own, and the inputs. */
+  get calibration() {
+    const c = chosenCalibration();
+    return c ? { count: calibrations.length, sensorId: c.sensorId, range: c.range, own: c.own, inputs: calibrationInputs() } : null;
   },
   /** The clock drift's samples and fitted slope (a fraction; NaN under 3 samples). */
   get drift() {

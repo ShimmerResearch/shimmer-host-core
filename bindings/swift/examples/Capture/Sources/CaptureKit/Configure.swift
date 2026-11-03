@@ -3,6 +3,7 @@
 // app, and the Java driver's labels made plain.
 
 import Foundation
+import ShimmerLogAndStream
 
 /// The sensors' names, as bindings/CAPTURE.md gives them.
 public let sensorNames: [String: String] = [
@@ -25,6 +26,22 @@ public func plainLabel(_ label: String) -> String {
     label.replacingOccurrences(of: "<br\\s*/?>", with: " ", options: [.regularExpression, .caseInsensitive])
         .replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
         .trimmingCharacters(in: .whitespaces)
+}
+
+/// The configuration's range setting for each calibrated sensor, to mark the range in use.
+public let rangeSettings: [String: String] = [
+    "accel_ln": "accel_ln_range", "gyro": "gyro_range", "accel_wr": "wr_accel_range", "mag": "mag_range",
+    "alt_accel": "alt_accel_range", "alt_mag": "alt_mag_range",
+]
+
+/// Where a calibration was read, in words.
+public func calibrationSource(_ source: CalibrationSource) -> String {
+    switch source {
+    case .none: return "nowhere"
+    case .sdHeader: return "an SD file's header"
+    case .configuration: return "the configuration"
+    case .dump: return "the calibration dump"
+    }
 }
 
 /// How many bytes `edited` changes of `device`'s.
