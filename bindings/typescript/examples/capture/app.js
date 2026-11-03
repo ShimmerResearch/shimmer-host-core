@@ -5,7 +5,8 @@
  *
  * The library does the protocol: the handshake, the stream, the decoding and calibration, the
  * configuration write, the data-rate test, the factory self-test, the battery and the status, the
- * device's clock, the red LED and the Bluetooth module's version. This file does the page: it
+ * device's clock, the red LED, the Bluetooth module's version, and the configuration, edited as the
+ * Java driver edits it. This file does the page: it
  * picks a link, hands it to a session to open, and shows what the session reports. The plot, the log,
  * the theme and the tabs are the shared modules in common/.
  *
@@ -102,6 +103,39 @@ let lastFactoryTest = null;
 let btVersion = null;
 /** The clock drift being measured: its samples, and the timer that takes them. */
 let drift = null;
+/** The device's configuration under edit (`Configuration`), and what the last change noted. */
+let edit = null;
+let editNotes = [];
+
+/** The sensors' names, as bindings/CAPTURE.md gives them; a sensor not here shows its key. */
+const SENSOR_NAMES = {
+  accel_ln: "Low-noise accelerometer",
+  gyro: "Gyroscope",
+  mag: "Magnetometer",
+  accel_wr: "Wide-range accelerometer",
+  alt_accel: "High-g accelerometer",
+  alt_mag: "Second magnetometer",
+  pressure: "Pressure and temperature",
+  battery: "Battery voltage",
+  ext_exp_adc_a7: "External ADC A7",
+  ext_exp_adc_a6: "External ADC A6",
+  ext_exp_adc_a15: "External ADC A15",
+  int_exp_adc_a1: "Internal ADC A1",
+  int_exp_adc_a12: "Internal ADC A12",
+  int_exp_adc_a13: "Internal ADC A13",
+  int_exp_adc_a14: "Internal ADC A14",
+  gsr: "GSR",
+  ppg: "PPG",
+  ecg: "ECG",
+  emg: "EMG",
+  exg_test: "ExG test signal",
+  exg_respiration: "Respiration",
+  exg_three_unipolar: "ExG three unipolar inputs",
+  exg_custom: "ExG custom",
+  bridge_amp: "Bridge amplifier",
+  resistance_amp: "Resistance amplifier",
+  skin_temperature_probe: "Skin temperature probe",
+};
 
 const kindOf = (c) => (c.format === Format.CALIBRATED ? "cal" : "raw");
 
@@ -156,6 +190,7 @@ function render() {
     allowedPorts.length > 1 ? `${allowedPorts.length} ports are allowed: pick one with Connect Bluetooth Classic` : "";
   $("btnMock").disabled = lib === null || s !== null || busy;
   $("btnDisconnect").disabled = s === null;
+  if (edit && changedBytes() === 0) $("btnCfgWrite").disabled = true;
   const pill = $("statePill");
   pill.textContent = s ? nameOf(State, state).toLowerCase() : "disconnected";
   pill.className = "pill" + (state === State.STREAMING ? " on" : state === State.FAILED ? " err" : "");
@@ -327,6 +362,7 @@ async function connect(open, how) {
     await s.start();
     showSensor();
     $("selRate").value = String(s.samplingRate);
+    takeEdit();
   } catch (e) {
     if (s === session) {
       // The link did not open (the session says so), or the handshake failed.
@@ -391,6 +427,10 @@ async function finish() {
   session = null;
   stopDrift("the session ended");
   btVersion = null;
+  edit?.close();
+  edit = null;
+  editNotes = [];
+  renderConfig();
   if (recorder) saveRecording("the session ended");
   endStream();
   showSensor();
@@ -564,8 +604,9 @@ $("btnRate").addEventListener("click", () =>
     const r = await s.setSamplingRate(Number($("selRate").value));
     $("ratePill").textContent = `${fmtHz(r.samplingRate)}${r.complete ? "" : ", not all written"}`;
     $("ratePill").className = "pill" + (r.complete ? " on" : " warn");
-    log.log(`sampling rate: ${r.message}`);
+    log.log(r.message);
     showSensor();
+    takeEdit();
   }),
 );
 
@@ -835,6 +876,123 @@ $("btnDriftSave").addEventListener("click", () => {
   log.log(`saved ${d.samples.length} clock-drift samples to ${name}`);
 });
 
+// ---------------------------------------------------------------------------
+// The configuration: edited as the Java driver edits it, then written
+// ---------------------------------------------------------------------------
+
+/** The device's configuration, edited afresh. */
+function takeEdit() {
+  edit?.close();
+  edit = session?.identity ? session.editConfiguration() : null;
+  editNotes = [];
+  renderConfig();
+}
+
+/** A label of the Java driver's, some of which are HTML. */
+const plainLabel = (label) => label.replace(/<br\s*\/?>/gi, " ").replace(/<[^>]+>/g, "").trim();
+
+/** How many of the configuration's bytes the edit changes. */
+function changedBytes() {
+  if (!edit || !session) return 0;
+  const now = session.configuration;
+  const next = edit.bytes;
+  let n = 0;
+  for (let i = 0; i < next.length; i++) if (next[i] !== now[i]) n++;
+  return n;
+}
+
+/** An edit: refused ones say why, and leave the configuration as it was. */
+function change(what, run) {
+  try {
+    editNotes = run() ?? [];
+  } catch (e) {
+    editNotes = [];
+    const message = e instanceof Error ? e.message : String(e);
+    log.warn(`${what}: ${message}`);
+    showToast(`${what}: ${message}`, "warn");
+  }
+  renderConfig();
+}
+
+function renderConfig() {
+  const c = edit;
+  $("cfgEmpty").hidden = c !== null;
+  $("cfgBody").hidden = c === null;
+  const changed = changedBytes();
+  $("cfgChanges").textContent = c ? (changed ? `${changed} bytes changed` : "no changes") : "–";
+  $("cfgChanges").className = "pill" + (changed ? " warn" : "");
+  if (!c) return;
+  render(); // Write follows the changes as well as the device's state
+  const sensors = $("cfgSensors");
+  sensors.replaceChildren();
+  for (const key of c.sensors) {
+    const label = document.createElement("label");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.checked = c.sensorEnabled(key);
+    box.dataset.sensor = key;
+    box.addEventListener("change", () => change(SENSOR_NAMES[key] ?? key, () => c.setSensorEnabled(key, box.checked)));
+    label.append(box, SENSOR_NAMES[key] ?? key);
+    sensors.append(label);
+  }
+  $("cfgNotes").textContent = editNotes.length ? `Also changed: ${editNotes.join("; ")}` : "";
+  const problems = c.problems;
+  $("cfgProblems").textContent = problems.length ? `As it stands: ${problems.join("; ")}` : "";
+  const host = $("cfgSettings");
+  host.replaceChildren();
+  for (const st of c.settings) {
+    const name = document.createElement("div");
+    name.className = "muted";
+    name.textContent = plainLabel(st.label);
+    let control;
+    if (st.options.length) {
+      control = document.createElement("select");
+      const value = c.get(st.key);
+      for (const o of st.options) control.append(new Option(o.label, String(o.value), false, o.value === value));
+      if (!st.options.some((o) => o.value === value)) control.append(new Option(`${value} (not an option)`, String(value), false, true));
+      control.addEventListener("change", () => change(plainLabel(st.label), () => c.set(st.key, Number(control.value))));
+    } else {
+      control = document.createElement("input");
+      control.type = st.isText ? "text" : "number";
+      control.value = st.isText ? c.getText(st.key) : String(c.get(st.key));
+      control.addEventListener("change", () =>
+        change(plainLabel(st.label), () => (st.isText ? c.setText(st.key, control.value) : c.set(st.key, Number(control.value)))),
+      );
+    }
+    control.dataset.setting = st.key;
+    control.disabled = st.readOnly !== null;
+    if (st.readOnly) control.title = st.readOnly;
+    host.append(name, control);
+  }
+}
+
+$("btnCfgRevert").addEventListener("click", () => {
+  takeEdit();
+  log.log("the configuration taken afresh from the sensor");
+});
+$("btnCfgWrite").addEventListener("click", () =>
+  step("writing the configuration", async (s) => {
+    if (!edit) return;
+    const before = s.configuration;
+    const bytes = edit.bytes;
+    $("cfgResult").textContent = "writing…";
+    $("cfgResult").className = "pill";
+    // The ExG chips take their registers from their own command, before the configuration.
+    if (bytes.subarray(10, 30).some((b, i) => b !== before[10 + i])) {
+      const r = await s.writeExgRegisters(bytes.slice(10, 30));
+      log.log(r.message);
+      if (!r.complete) throw new Error(r.message);
+    }
+    const r = await s.writeConfiguration(bytes);
+    $("cfgResult").textContent = r.complete ? "written" : "not all written";
+    $("cfgResult").className = "pill" + (r.complete ? " on" : " warn");
+    log.log(r.message);
+    showSensor();
+    $("selRate").value = String(s.samplingRate);
+    takeEdit();
+  }),
+);
+
 $("selWindow").addEventListener("change", (e) => plot.setWindow(Number(e.target.value)));
 $("selKind").addEventListener("change", (e) => plot.setKind(e.target.value));
 $("btnClearPlots").addEventListener("click", () => plot.clear({ keepOrigin: true }));
@@ -889,6 +1047,10 @@ globalThis.capture = {
   },
   get bluetoothModule() {
     return btVersion;
+  },
+  /** The configuration under edit: its sensors on, the bytes it changes, and its problems. */
+  get configuration() {
+    return edit ? { sensors: edit.sensors.filter((k) => edit.sensorEnabled(k)), changed: changedBytes(), problems: edit.problems } : null;
   },
   /** The clock drift's samples and fitted slope (a fraction; NaN under 3 samples). */
   get drift() {

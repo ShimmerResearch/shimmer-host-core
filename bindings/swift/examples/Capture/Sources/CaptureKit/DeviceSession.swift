@@ -27,6 +27,8 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
     private var recording: Recording?
     private var steadyFrom: (bytes: Int, elapsedMs: Int)?
     private var disconnecting = false
+    /// The configuration to write once the ExG registers before it are written.
+    private var configurationAfterExg: Data?
     /// A clock read under way: when it was sent (this host's wall clock), and whether for the drift.
     private var clockAsked: (sentMs: Double, forDrift: Bool)?
     private var driftTimer: DispatchSourceTimer?
@@ -101,6 +103,33 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
         queue.async {
             self.f.configurationResult = "writing \(hz) Hz"
             self.call { try $0.setSamplingRate(hz) }
+        }
+    }
+
+    /// The device's configuration to edit (`Configuration`), from what the handshake read; nil before.
+    /// Nothing reaches the device until `writeConfiguration`.
+    public func editConfiguration() -> Configuration? {
+        queue.sync { f.hardware == nil ? nil : p?.editConfiguration() }
+    }
+
+    /// The configuration the device holds.
+    public func deviceConfiguration() -> Data {
+        queue.sync { p?.configuration ?? Data() }
+    }
+
+    /// Writes configuration bytes (an edit's): the ExG registers first if they changed, which the
+    /// chips take from their own command, then the configuration, read back as the handshake reads it.
+    public func writeConfiguration(_ bytes: Data) {
+        queue.async {
+            guard let p = self.p else { return }
+            self.f.configurationResult = "writing the configuration"
+            let exg = bytes.count >= 30 ? Data(bytes[10..<30]) : Data()
+            if !exg.isEmpty, exg != Data(p.configuration.dropFirst(10).prefix(20)) {
+                self.configurationAfterExg = bytes
+                self.call { try $0.writeExgRegisters(exg) }
+            } else {
+                self.call { try $0.writeConfiguration(bytes) }
+            }
         }
     }
 
@@ -381,9 +410,20 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
                 f.dataRate = figures + " ..."
             }
         case .configurationResult:
+            let complete = e.values.first == 1
             f.configurationResult = e.message
+            f.configurationComplete = complete
             f.rateHz = p.samplingRate
-            say(e.values.first == 1 ? .info : .warning, "sampling rate: \(e.message ?? "")")
+            // The library's message says what was written: "sampling rate 256 Hz: ...", "configuration: ...".
+            say(complete ? .info : .warning, e.message ?? "a configuration write ended")
+            if let next = configurationAfterExg {
+                configurationAfterExg = nil
+                if complete {
+                    call { try $0.writeConfiguration(next) }
+                    break
+                }
+            }
+            f.configurationWrites += 1
         case .battery:
             f.batteryDetail = e.battery
             if let b = e.battery, f.battery.isNaN || index.battery == nil { f.battery = b.percent }

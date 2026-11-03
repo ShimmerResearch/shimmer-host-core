@@ -2,7 +2,8 @@
 
 A Shimmer Capture page on this repository's library alone. It connects a Shimmer3R or a Shimmer3
 over BLE (Web Bluetooth) or Bluetooth Classic (Web Serial). It shows the sensor, streams, plots,
-records to CSV, writes the sampling rate, reads and sets the device's clock, toggles the red LED,
+records to CSV, writes the sampling rate, edits and writes the whole configuration (every sensor
+and setting the library lists, with its rules), reads and sets the device's clock, toggles the red LED,
 reads the Bluetooth module's version, and runs the data-rate (throughput) test, the factory
 self-test and a clock-drift measurement. The protocol, the decoding
 and the calibration are the library's, built as WebAssembly, behind the TypeScript binding's host
@@ -57,7 +58,7 @@ driver's (`Accel_LN_X`), and the CSV keeps those names with their formats and un
 
 - **What shimmer-capture-web does besides:** see "Toward retiring shimmer-capture-web" in
   `bindings/CAPTURE.md`.
-- **Configuration** beyond the sampling rate: sensors, ranges, calibration, device names.
+- **Calibration and device names.**
 - **The SD card's files.** The library reads them (`SdDataFile`), but the page has no import yet.
 - **A Shimmer3R's high-g accelerometer and second magnetometer**, which the library does not
   decode yet. Its ExG channels land on the plot's "other" panel.
@@ -67,7 +68,8 @@ driver's (`Accel_LN_X`), and the CSV keeps those names with their formats and un
 - **`verify.mjs`** drives every control against the recorded sensor, and CI runs it against this
   checkout's build. The controls are: connect and handshake, battery and status, stream and plot,
   record a CSV and check its rows, stop, write the rate, run the data-rate test, run the factory
-  test (the chips pass, everything fails), read and set the clock, toggle the red LED, read the
+  test (the chips pass, everything fails), configure (turn a sensor on, change a range, write,
+  revert), read and set the clock, toggle the red LED, read the
   Bluetooth module, measure and save the clock drift, then disconnect and connect again. It fails on any uncaught exception or console error. To run it here:
 
   ```

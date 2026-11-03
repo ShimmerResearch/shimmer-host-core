@@ -7,11 +7,12 @@ import Foundation
 
 public enum CaptureCheck {
     /// Connect and handshake, read the battery and the status, start, record and check the CSV's
-    /// rows, stop, write the sampling rate, run the data-rate test, run the factory test's chips
-    /// suite and save its report, read the Bluetooth module's version and the clock, set the clock,
+    /// rows, stop, write the sampling rate, edit the configuration (a sensor turned on, a range
+    /// changed) and write it, run the data-rate test, run the factory test's chips suite and save its
+    /// report, read the Bluetooth module's version and the clock, set the clock,
     /// toggle the red LED twice, measure the clock drift and save it, disconnect, connect again.
-    /// Without `changes`, what changes a unit is left out: the sampling rate, the factory test, the
-    /// clock's setting and the LED. What failed, in words; empty if nothing did.
+    /// Without `changes`, what changes a unit is left out: the sampling rate, the configuration's
+    /// write (it is only listed), the factory test, the clock's setting and the LED. What failed, in words; empty if nothing did.
     public static func run(
         _ target: Target, folder: URL, streamSeconds: Double = 3, changes: Bool = true,
         link: Link? = nil, say: @escaping @Sendable (String) -> Void = { _ in }
@@ -66,12 +67,37 @@ public enum CaptureCheck {
         step("stop", await session.wait(seconds: 5) { $0.ready })
 
         if changes {
-            let configured = logged.count("sampling rate:")
+            let configured = logged.count("sampling rate")
             let rate = session.figures().rateHz
             session.setSamplingRate(rate == 256 ? 51.2 : 256)
-            let written = await eventually(10) { logged.count("sampling rate:") > configured }
+            let written = await eventually(10) { logged.count("sampling rate") > configured }
             _ = await session.wait(seconds: 5) { $0.ready }
             step("write the sampling rate: \(session.figures().configurationResult ?? "no result")", written)
+        }
+
+        if let c = session.editConfiguration() {
+            let settings = c.settings
+            let sensors = c.sensors
+            step("the configuration: \(settings.count) settings, \(sensors.count) sensors, problems \(c.problems)",
+                 !settings.isEmpty && !sensors.isEmpty)
+            if changes {
+                let off = sensors.first { (try? c.sensorEnabled($0)) == false }
+                let noted = off.flatMap { try? c.setSensorEnabled($0, true) } ?? []
+                if let range = settings.first(where: { $0.key == "gyro_range" && $0.readOnly == nil }),
+                   let now = try? c.get(range.key), let other = range.options.first(where: { $0.value != now }) {
+                    try? c.set(range.key, to: other.value)
+                }
+                let changed = changedBytes(c.bytes, from: session.deviceConfiguration())
+                let writes = session.figures().configurationWrites
+                session.writeConfiguration(c.bytes)
+                let written = await session.wait(seconds: 25) { $0.configurationWrites > writes && $0.ready }
+                f = session.figures()
+                step("write the configuration (\(off.map(sensorName) ?? "no sensor") on\(noted.isEmpty ? "" : ", \(noted)"), "
+                    + "the gyro's range; \(changed) bytes): \(f.configurationResult ?? "no result")",
+                    written && changed > 0 && f.configurationComplete == true)
+            }
+        } else {
+            step("the configuration: none to edit", false)
         }
 
         session.startDataRateTest(seconds: 5)

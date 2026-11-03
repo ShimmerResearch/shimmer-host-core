@@ -161,6 +161,30 @@ const checks = [
     },
   ],
   [
+    "configures: every sensor and setting listed, a change written, and one reverted",
+    async () => {
+      await waitFor(`capture.configuration !== null`, 5000, "the configuration under edit");
+      const sensors = await evaluate(`document.querySelectorAll("#cfgSensors input").length`);
+      const settings = await evaluate(`document.querySelectorAll("#cfgSettings [data-setting]").length`);
+      check(sensors >= 10 && settings >= 20, `${sensors} sensors, ${settings} settings`);
+      check(/Gyroscope/.test(await text("cfgSensors")), "the sensors under their names");
+      await evaluate(`document.querySelector('#cfgSensors [data-sensor="pressure"]').click()`);
+      await evaluate(`(() => { const s = document.querySelector('#cfgSettings [data-setting="gyro_range"]'); s.value = "2"; s.dispatchEvent(new Event("change")); })()`);
+      const edited = await evaluate(`capture.configuration`);
+      check(edited.sensors.includes("pressure") && edited.changed > 0, `the edit: ${JSON.stringify(edited)}`);
+      check(/bytes changed/.test(await text("cfgChanges")), `the changes shown: ${await text("cfgChanges")}`);
+      await click("btnCfgWrite");
+      await waitFor(`/written/.test(document.getElementById("cfgResult").textContent) && !capture.busy`, 25000, "the write's result");
+      await waitFor(idle("READY"), 5000, "READY");
+      // The recorded sensor reads back what was recorded: the edit, taken afresh, changes nothing.
+      check((await evaluate(`capture.configuration.changed`)) === 0, "the edit taken afresh after the write");
+      await evaluate(`(() => { const s = document.querySelector('#cfgSettings [data-setting="gyro_range"]'); s.value = "3"; s.dispatchEvent(new Event("change")); })()`);
+      check((await evaluate(`capture.configuration.changed`)) > 0, "a change before Revert");
+      await click("btnCfgRevert");
+      check((await evaluate(`capture.configuration.changed`)) === 0, "Revert takes it afresh");
+    },
+  ],
+  [
     "runs the data-rate test",
     async () => {
       await click("btnRateTest");

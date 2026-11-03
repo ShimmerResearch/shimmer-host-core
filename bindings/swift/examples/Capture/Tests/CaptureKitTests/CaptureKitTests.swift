@@ -159,6 +159,20 @@ final class Received: @unchecked Sendable {
         #expect(clockDifference(-2_729_774_931) == "-31 d 14:16:14.931")
     }
 
+    @Test func theSensorsAreNamedAsTheSpecNamesThem() throws {
+        // bindings/CAPTURE.md's table of sensors: | `key` | Name |
+        let spec = try String(contentsOf: repository.appendingPathComponent("bindings/CAPTURE.md"), encoding: .utf8)
+        var named: [String: String] = [:]
+        for line in spec.split(separator: "\n") {
+            let cells = line.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }
+            if cells.count == 2, cells[0].hasPrefix("`"), cells[0].hasSuffix("`"), cells[0].count > 2 {
+                named[String(cells[0].dropFirst().dropLast())] = cells[1]
+            }
+        }
+        #expect(named == sensorNames)
+        #expect(plainLabel("<html>SD Log Recording<br>Only</html>") == "SD Log Recording Only")
+    }
+
     @Test func statesAreNamedAsTheLibraryNamesThem() {
         #expect(stateName(.factoryTesting) == "FACTORY_TESTING")
         #expect(stateName(.streaming) == "STREAMING")
