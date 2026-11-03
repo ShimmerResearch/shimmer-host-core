@@ -1,0 +1,147 @@
+# The SD card, device names, the dock, and the recording: design
+
+What the library and the Capture apps still need before shimmer-capture-web can be retired
+(`bindings/CAPTURE.md`, "Toward retiring shimmer-capture-web"): the recording as shimmer-capture-web
+writes it, then phases 6 to 9. Each new protocol is built the way the library is already built,
+so that one implementation serves every language and platform.
+
+## Decided (2026-11-03)
+
+1. **References.** Where the Java driver has a feature, the library is held to the Java driver's
+   output, as it is today. Where it does not (the SD card over Bluetooth), the reference is the
+   firmware's own specification and source in log-and-stream-common, cross-read against
+   shimmer-web-sdk's port and its byte fixtures, and recordings of the bench's units.
+2. **The recording** becomes shimmer-capture-web's format (below), in every Capture app, in place
+   of the format `bindings/CAPTURE.md` gives today.
+3. **Multi-slot docks** (Base6, Base15: the smart dock's slot state machine) are out of scope.
+   shimmer-capture-web does not drive them either.
+
+## How each is built
+
+The same rules as the rest of the library:
+
+- **One implementation, in Rust, behind the C ABI.** Each phase is a new ABI version that only
+  adds calls. Each binding (TypeScript over WebAssembly, Swift, Python, Java and Android) wraps it
+  thinly and typed; the Capture apps sit on the bindings.
+- **No I/O in the library.** The host owns the transport, the clocks, and now the files: the library
+  never opens one. It gives the host bytes and where they go (this file, this offset), and the host
+  writes them, so the same code runs in a browser (the File System Access API), in an iOS app's
+  sandbox, through Android's storage access, and on a desktop.
+- **Held to a reference** (above), with conformance traces every binding replays exactly:
+  synthetic cases written by the core's tests, and sessions recorded from real units on the HIL
+  bench.
+- **What the firmware cannot do is the library's to refuse,** by firmware version and hardware, not
+  each app's: an app asks, and the result says why not.
+
+## The recording, as shimmer-capture-web writes it
+
+From shimmer-web-sdk's `src/core/csv.ts` and `csvRecorder.ts`, and shimmer-capture-web's
+`recordFileName`:
+
+- **Named** `<platform>_<MAC>_<yyyymmdd_hhmmss>.csv`: the platform as the device's identity names
+  it (`Shimmer3R`, `Shimmer3`; shimmer-capture-web, which drives only a Shimmer3R, always writes
+  `Shimmer3R`), the last four hex digits of its MAC in upper case (`0000` if it has none), and when
+  the recording started, in this host's local time.
+- **A row of names:** `HostTime_ms`, then `TIMESTAMP`, then a column per channel the library
+  decodes, in its order, named `<channel>_CAL` or `<channel>_RAW` (each channel once per format).
+- **A row of units:** `ms`, `ticks`, then each channel's units as the library gives them, which are
+  the Java driver's and so Consensys': `mV`, `uS`, `kOhms`, `kPa`, `Degrees Celsius`, `m/(s^2)`,
+  `deg/s`, `local_flux`, and `no_units` for a raw column.
+- **A row per sample:** the time this host received it (ms since the Unix epoch), the device's raw
+  timestamp counter in ticks, then the values, each written as JavaScript writes a number (as now).
+- **Cells** escaped as RFC 4180 has it (a cell with a comma or a quote is quoted, its quotes
+  doubled); **lines** end CRLF.
+- **Written as it records,** not held to the end where the platform allows it, and closed, with
+  what it holds, when the stream stops or the link drops.
+
+`bindings/CAPTURE.md` changes with it, and the TypeScript, Swift and Python apps change together
+(Android records no CSV yet). The library already gives every channel and unit this needs.
+
+## Phase 6: the SD card over Bluetooth
+
+**The protocol** (`log-and-stream-common/docs/SHIMMER3R_SD_FILE_TRANSFER.md`; firmware
+`Comms/shimmer_sd_file_transfer.{c,h}`; shimmer-web-sdk `src/devices/shimmer3r/sdTransfer/`):
+list a directory (0xCC, 16 entries at a time), stat a file (0xC2), free space (0xC8), delete
+(0xCA), abort (0xC7), and read a file (0xC4) in windows, the device streaming data frames
+(`8A C5`: a session, a sequence number, a length, the bytes, a CRC) and a status frame (`8A C6`:
+the next offset, or the end) that carry their own CRC-16 whatever the link's CRC mode. The device
+does it only while idle: not sensing, not docked, not on USB.
+
+- **Only a Shimmer3R on LogAndStream v1.01.011 or later.** v1.01.009 and v1.01.010 speak the
+  protocol and corrupt every block; a Shimmer3 compiles the commands out and ignores them. The
+  library refuses the commands on anything else, saying why.
+- **In the protocol object,** as it shares the Bluetooth link with everything else: each command
+  from READY, ending with one result, as the commands of ABI 10 do; a directory's entries (name,
+  attributes, size, date) read through accessors, as a configuration's settings are.
+- **A download:** the host gives the path and the bytes it already holds (0, or its file's size, to
+  resume). The library runs the windows to the end: it checks each frame's CRC and sequence, asks
+  again from the status frame's next offset when one is bad, and handles a window superseded or
+  aborted. It reports each verified run of bytes with its offset (the host writes them), then one
+  result: complete, the size, why not. The device is TRANSFERRING meanwhile, and other commands
+  wait, as during the data-rate test.
+- **Verified before it may be deleted:** a file downloaded whole, its size the size the card
+  stated, and readable by the library's own `SdDataFile` (its header parses, its records decode),
+  which no host could check as cheaply on its own.
+- **Consensys' layout,** as a pure function of the library's, so that every app files the same
+  way: `<import date and time>/<MAC, 12 lower-case hex digits>/data/<trial>/<session>/<file>`,
+  the MAC never the name (names are editable and not unique).
+- **Checked:** synthetic traces of each command, the windows, a bad CRC re-asked, a superseded
+  window, an abort, an unanswered command, a refusal by firmware version; shimmer-web-sdk's codec
+  fixtures; and transfers recorded from the bench's Shimmer3Rs.
+- **In the apps:** an SD card view: the card's tree and free space, the download of sessions or
+  files into a folder the user chooses, with progress, a rate and the time left, abort and resume,
+  and delete once verified.
+
+## Phase 7: device names, and the reboot
+
+**The name record** (`log-and-stream-common/docs/SHIMMER3_EEPROM_MEMORY_MAP.md`; firmware
+`EEPROM/shimmer_eeprom.h`; shimmer-web-sdk `src/devices/brandRecord.ts`): 64 bytes in the
+expansion board's EEPROM, at host offset 1952, holding the names the device advertises over
+Bluetooth Classic and BLE and presents over USB, with a CRC. The firmware seeds it with its
+defaults when it is blank or invalid, and takes its names at the next Bluetooth start.
+
+- **The record, apart from any link:** a pure part that reads and builds it, holds each field to
+  the length that hardware carries (the shorter where the hardware is not known), derives the BLE
+  and USB names from the Classic name unless they are set, and knows the stock names. Read and
+  written through any link that reaches the expansion board's memory.
+- **Over Bluetooth:** GET and SET_DAUGHTER_CARD_MEM (0x66, 0x67); a write is read back and
+  compared, and its result says so.
+- **The reboot on the next disconnect** (SET_FEATURE, REBOOT_ON_DISCONNECT), which a new name needs:
+  armed, as the firmware cannot reboot while the link is up, and skipped by it while it is
+  recording.
+- **Over the dock** (phase 8), through its card-memory property, by the same record.
+- **In the apps:** a names view: the three names and the USB manufacturer, the limits, stock or
+  custom, what a write changes before it goes, the write and its check, restore the stock names,
+  and the reboot.
+
+## Phase 8: the dock protocol, over USB-C
+
+**The protocol** (`log-and-stream-common/docs/SHIMMER3_DOCK_PROTOCOL.md`, every request checked on
+the bench; the Java driver's `com.shimmerresearch.comms.wiredProtocol`, which Consensys uses;
+shimmer-web-sdk `src/devices/dock/`): a different protocol from the Bluetooth one, its own framing
+(`$`, a command, a length, a component and property, the payload, a CRC), commands and errors. A
+Shimmer3R's USB-C port speaks it; so does a docked Shimmer3, through a dock's UART.
+
+- **A second protocol object,** beside the Bluetooth one and built the same way, with no I/O: the
+  host passes in what the port receives and writes what it is given.
+- **What it reuses:** the dock reads and writes the same configuration bytes, the same expansion
+  board memory and the same clock, so the library's configuration editor, its device model, the name
+  record and the clock work over the cable with no new device logic. The dock has no streaming, no
+  calibration dump and no LED; its test command runs the factory self-test, with the same report.
+- **Held to** the Java driver's wired protocol, for each request, reply and error.
+- **In the apps:** a USB connection beside BLE and Classic (Web Serial; a serial port on macOS;
+  none on iOS), with what the dock can do; the rest greyed out, saying why.
+
+## Phase 9: the Bluetooth module's update
+
+The Shimmer3R's IF820 module is updated over BLE through Infineon's own update service (shimmer-web-sdk
+`src/devices/shimmer3r/if820Ota.ts`): two GATT characteristics, not the Shimmer byte stream. The
+library can own the update's state machine and the image's checks, with no I/O as ever; but each
+binding's BLE link must reach that service, which changes the link `bindings/HOST.md` defines. Last:
+no module image is bundled anywhere yet.
+
+## Order
+
+The recording first (small, and every app at once), then phases 6, 7, 8 and 9. Each is one pull
+request: the library, every binding and its traces, then the TypeScript and Swift apps; the Python
+and Android apps' READMEs say what they do not do yet.
