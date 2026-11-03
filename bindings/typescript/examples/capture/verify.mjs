@@ -121,10 +121,17 @@ const checks = [
     },
   ],
   [
-    "records to CSV: names, formats, units, then a row per sample",
+    "records to CSV as shimmer-capture-web does: names, units, then a row per sample, written as it records",
     async () => {
-      // Keeps the file rather than downloading it.
+      // A file picked, as the File System Access API gives one, kept rather than written to disk; and
+      // a download kept rather than made, for the other path.
       await evaluate(`(() => {
+        globalThis.savedFiles = [];
+        globalThis.showSaveFilePicker = async (o) => {
+          const f = { name: o.suggestedName, chunks: [], closed: false };
+          savedFiles.push(f);
+          return { createWritable: async () => ({ write: async (t) => void f.chunks.push(t), close: async () => void (f.closed = true) }) };
+        };
         globalThis.savedBlobs = [];
         const create = URL.createObjectURL;
         URL.createObjectURL = (blob) => (savedBlobs.push(blob), create.call(URL, blob));
@@ -132,16 +139,29 @@ const checks = [
       })()`);
       await click("btnRecStart");
       await waitFor(`capture.recording > 30`, 5000, "30 recorded samples");
+      await waitFor(`savedFiles[0]?.chunks.length > 1`, 5000, "rows written as it records");
       await click("btnRecStop");
-      const csv = await waitFor(`savedBlobs[0]?.text()`, 5000, "the saved file");
-      const lines = csv.trimEnd().split("\n").map((l) => l.split(","));
-      const [names, formats, units] = lines;
-      check(names.includes("Timestamp") && names.includes("Accel_LN_X"), `names: ${names.slice(0, 6).join(",")}…`);
-      check(formats.every((f) => f === "CAL" || f === "RAW"), `formats: ${formats.join(",")}`);
-      check(units.length === names.length, `${units.length} units for ${names.length} names`);
-      const rows = lines.slice(3);
+      const file = await waitFor(`savedFiles[0]?.closed && savedFiles[0]`, 5000, "the file closed");
+      check(/^Shimmer3R_2F31_\d{8}_\d{6}\.csv$/.test(file.name), `the file's name: ${file.name}`);
+      const csv = file.chunks.join("");
+      check(csv.endsWith("\r\n") && !/[^\r]\n/.test(csv), "lines end CRLF");
+      const lines = csv.trimEnd().split("\r\n").map((l) => l.split(","));
+      const [names, units] = lines;
+      check(names[0] === "HostTime_ms" && names[1] === "TIMESTAMP", `the leading columns: ${names.slice(0, 2)}`);
+      check(names.includes("Accel_LN_X_CAL") && names.includes("Accel_LN_X_RAW") && names.includes("Timestamp_CAL"), `names: ${names.slice(0, 8).join(",")}…`);
+      check(!names.includes("Timestamp_RAW"), "the raw timestamp only as TIMESTAMP");
+      check(units[0] === "ms" && units[1] === "ticks" && units.length === names.length, `units: ${units.slice(0, 6).join(",")}…`);
+      const rows = lines.slice(2);
       check(rows.length > 30, `${rows.length} rows`);
       check(rows.every((r) => r.length === names.length && r.every((v) => v !== "" && !Number.isNaN(Number(v)))), "a row that is not one number per column");
+      check(Math.abs(Number(rows[0][0]) - Date.now()) < 60000, "HostTime_ms is this computer's time");
+      // Without the File System Access API: held, then saved when it stops.
+      await evaluate(`delete globalThis.showSaveFilePicker`);
+      await click("btnRecStart");
+      await waitFor(`capture.recording > 5`, 5000, "5 recorded samples");
+      await click("btnRecStop");
+      const held = await waitFor(`savedBlobs[0]?.text()`, 5000, "the saved file");
+      check(held.startsWith("HostTime_ms,TIMESTAMP,") && held.split("\r\n").length > 7, "the file held, then saved");
     },
   ],
   [

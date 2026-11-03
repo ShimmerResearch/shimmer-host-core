@@ -262,10 +262,14 @@
             <span class="pill" id="recPill">not recording</span>
           </div>
           <div class="field-hint">
-            Every channel the library decodes, calibrated and raw, under the Java
-            driver's names and units: a row of names, a row of formats (CAL or RAW)
-            and a row of units, then a row per sample. Held in memory until saved,
-            and saved anyway if the link drops.
+            As shimmer-capture-web records, so one script reads either page's files:
+            Shimmer3R_&lt;last four of the MAC&gt;_&lt;date_time&gt;.csv, a row of
+            names (HostTime_ms, when this computer received each sample; TIMESTAMP,
+            the device's raw clock in ticks; then every channel the library decodes,
+            each _CAL and _RAW, under the Java driver's names) and a row of units,
+            then a row per sample. Written to the file you pick as it records where
+            the browser can (Chrome, Edge), otherwise held and saved when it stops;
+            closed, with what it holds, when the stream stops or the link drops.
           </div>
         </div>
 

@@ -97,7 +97,7 @@ let session = null;
 let busy = false;
 /** The stream being shown: the frame the plot takes, and the counters. */
 let stream = null;
-/** @type {{ channels: readonly {name: string, format: number, units: string}[], rows: Float64Array[], startedMs: number, device: string } | null} */
+/** The recording under way: its file, its columns, the rows counted, and the lines not yet written. */
 let recorder = null;
 /** The last data-rate test's result, for a test driving the page. */
 let lastDataRate = null;
@@ -198,7 +198,7 @@ function render() {
   const pill = $("statePill");
   pill.textContent = s ? nameOf(State, state).toLowerCase() : "disconnected";
   pill.className = "pill" + (state === State.STREAMING ? " on" : state === State.FAILED ? " err" : "");
-  $("recPill").textContent = recorder ? `recording, ${recorder.rows.length} samples` : "not recording";
+  $("recPill").textContent = recorder ? `recording, ${recorder.rows} samples` : "not recording";
   $("recPill").className = "pill" + (recorder ? " on" : "");
 }
 
@@ -292,7 +292,7 @@ function onEvent(e, s) {
 
 function onSample(values, s) {
   if (s !== session) return;
-  if (recorder) recorder.rows.push(values.slice());
+  if (recorder) record(values);
   const st = stream;
   if (!st) return;
   st.samples++;
@@ -527,34 +527,118 @@ setInterval(() => {
 // Recording
 // ---------------------------------------------------------------------------
 
-function startRecording() {
+// The recording, as shimmer-capture-web writes it (bindings/CAPTURE.md): a row of names
+// (HostTime_ms, TIMESTAMP, each channel _CAL or _RAW), a row of units, then a row per sample; RFC 4180
+// cells, CRLF. Written to the file as it records where the browser can (the File System Access API),
+// else held and saved at the end.
+
+/** A cell as RFC 4180 has it: runs of white space made one space, quoted if it holds a comma or a quote. */
+function csvCell(value) {
+  const text = String(value ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return /[",]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+const csvLine = (cells) => cells.map(csvCell).join(",") + "\r\n";
+
+/** `Shimmer3R_2F31_20261103_142501.csv`: the platform, the MAC's last four digits, local time. */
+function recordingName(s, startedMs) {
+  const platform = s.identity?.startsWith("Shimmer3R") ? "Shimmer3R" : "Shimmer3";
+  const mac = (s.macAddress ?? "").replace(/[^0-9A-Fa-f]/g, "");
+  const d = new Date(startedMs);
+  const p2 = (n) => String(n).padStart(2, "0");
+  const stamp = `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}_${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}`;
+  return `${platform}_${mac ? mac.slice(-4).toUpperCase() : "0000"}_${stamp}.csv`;
+}
+
+/** The columns: the raw device timestamp leads as TIMESTAMP, then every other channel once per format. */
+function recordingColumns(channels) {
+  const ticks = channels.findIndex((c) => c.name === "Timestamp" && c.format !== Format.CALIBRATED);
+  const seen = new Set();
+  const columns = [];
+  channels.forEach((c, i) => {
+    const header = `${c.name}_${c.format === Format.CALIBRATED ? "CAL" : "RAW"}`;
+    if (i === ticks || seen.has(header)) return;
+    seen.add(header);
+    columns.push({ i, header, units: c.units });
+  });
+  return { ticks, columns };
+}
+
+async function startRecording() {
   const s = session;
   if (!s || recorder) return;
-  recorder = { channels: s.channels, rows: [], startedMs: Date.now(), device: s.link.name };
-  log.log("recording");
+  const startedMs = Date.now();
+  const name = recordingName(s, startedMs);
+  let writable = null;
+  // From the click itself: the picker needs the gesture, so nothing is awaited before it.
+  if (typeof globalThis.showSaveFilePicker === "function") {
+    try {
+      const handle = await globalThis.showSaveFilePicker({
+        suggestedName: name,
+        types: [{ description: "CSV", accept: { "text/csv": [".csv"] } }],
+      });
+      writable = await handle.createWritable();
+    } catch (e) {
+      if (e?.name === "AbortError") {
+        log.log("the recording was not started: no file chosen");
+        return;
+      }
+      log.warn(`the file cannot be written as it records (${e instanceof Error ? e.message : e}): held, and saved at the end`);
+    }
+  }
+  if (!session || recorder) {
+    await writable?.close();
+    return;
+  }
+  const { ticks, columns } = recordingColumns(s.channels);
+  recorder = { name, ticks, columns, rows: 0, writable, lines: [], written: Promise.resolve(), failed: null, timer: null };
+  recorder.lines.push(csvLine(["HostTime_ms", "TIMESTAMP", ...columns.map((c) => c.header)]));
+  recorder.lines.push(csvLine(["ms", "ticks", ...columns.map((c) => c.units)]));
+  if (writable) recorder.timer = setInterval(() => flushRecording(recorder), 250);
+  log.log(`recording to ${name}${writable ? ", written as it records" : ""}: ${columns.length + 2} columns`);
   render();
 }
 
-/** Names, formats and units, then a row per sample: the Java driver's columns, in its order. */
-function saveRecording(why) {
+/** One sample's row: when this host received it, the device's ticks, then the values. */
+function record(values) {
+  const r = recorder;
+  r.lines.push(csvLine([Date.now(), r.ticks >= 0 ? values[r.ticks] : "", ...r.columns.map((c) => values[c.i])]));
+  r.rows++;
+}
+
+/** Hands the rows held to the file. A write that fails ends the recording, keeping what the file has. */
+function flushRecording(r) {
+  if (!r.writable || !r.lines.length || r.failed) return r.written;
+  const text = r.lines.join("");
+  r.lines = [];
+  r.written = r.written
+    .then(() => r.writable.write(text))
+    .catch((e) => {
+      r.failed ??= e instanceof Error ? e.message : String(e);
+    });
+  return r.written;
+}
+
+async function saveRecording(why) {
   const r = recorder;
   recorder = null;
   render();
   if (!r) return;
-  if (!r.rows.length) {
+  clearInterval(r.timer);
+  if (r.writable) {
+    await flushRecording(r);
+    await r.writable.close().catch(() => {});
+    if (r.failed) log.error(`${r.name} is incomplete: a write failed (${r.failed})`);
+    else log.log(`saved ${r.rows} samples to ${r.name} (${why})`);
+    return;
+  }
+  if (!r.rows) {
     log.log(`recording stopped (${why}): nothing to save`);
     return;
   }
-  const head = [
-    r.channels.map((c) => c.name).join(","),
-    r.channels.map((c) => (c.format === Format.CALIBRATED ? "CAL" : "RAW")).join(","),
-    r.channels.map((c) => c.units).join(","),
-  ];
-  const lines = head.concat(r.rows.map((row) => row.join(",")));
-  const stamp = new Date(r.startedMs).toISOString().replace(/[:.]/g, "-").slice(0, 19);
-  const name = `shimmer-${r.device.replace(/[^\w-]+/g, "_")}-${stamp}.csv`;
-  downloadBlob(name, new Blob([lines.join("\n") + "\n"], { type: "text/csv" }));
-  log.log(`saved ${r.rows.length} samples to ${name} (${why})`);
+  downloadBlob(r.name, new Blob(r.lines, { type: "text/csv" }));
+  log.log(`saved ${r.rows} samples to ${r.name} (${why})`);
 }
 
 // ---------------------------------------------------------------------------
@@ -1178,7 +1262,7 @@ globalThis.capture = {
     return session?.identity ? session.samplingRate : null;
   },
   get recording() {
-    return recorder?.rows.length ?? null;
+    return recorder?.rows ?? null;
   },
   /** How many Shimmer serial ports Chrome allows this page, with no chooser. */
   get allowedClassicPorts() {
