@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from shimmer_logandstream import (
+    CalibrationValues,
     Configuration,
     EventType,
     FactoryTestOutcome,
@@ -30,6 +31,7 @@ from shimmer_logandstream import (
     monotonic_ms,
 )
 
+from configure import RANGE_SETTINGS
 from links import Target, make_link
 
 TICK_S = 0.02  # how often the protocol's timeouts are checked
@@ -496,6 +498,34 @@ class DeviceSession:
         if not self.ready or self._protocol is None:
             return None, b""
         return self._protocol.edit_configuration(), self._protocol.configuration
+
+    def read_calibrations(self) -> tuple[list, dict[str, int]]:
+        """The device's calibrations (bindings/CAPTURE.md, "Calibration"), each sensor and range as
+        the library last read them, and the range each sensor's configuration has in use; nothing
+        before the handshake."""
+        if not self.ready or self._protocol is None:
+            return [], {}
+        in_use = {}
+        c = self._protocol.edit_configuration()
+        if c is not None:
+            with c:
+                for sensor, key in RANGE_SETTINGS.items():
+                    try:
+                        in_use[sensor] = c.get(key)
+                    except ValueError:
+                        pass  # a sensor this device has not, or with one range
+        return self._protocol.calibrations, in_use
+
+    def write_calibration(self, sensor_id: int, range_: int, values: CalibrationValues) -> None:
+        """Writes one sensor's calibration at one range, as the Java driver writes one, rounded to
+        what the device stores; read back and reported as a configuration write is. The device
+        rebuilds its calibrations from a configuration written, so write a calibration after one."""
+        if not self.idle:
+            return
+        self.configuration_result, self.configuration_complete = "writing the calibration", None
+        self.log(f"calibration: writing sensor {sensor_id}, range {range_}")
+        self._apply(self._protocol.write_calibration(sensor_id, range_, values.offset, values.sensitivity,
+                                                     values.alignment))
 
     def write_configuration(self, data: bytes) -> None:
         """Writes configuration bytes (an edit's): the ExG registers first if they changed, which

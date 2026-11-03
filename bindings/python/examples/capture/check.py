@@ -1,9 +1,9 @@
 """The check bindings/CAPTURE.md asks of every Capture app: every command driven on one device,
 failing on any error. CI runs it against the recorded sensor (``--self-test``, and
 tests/test_capture.py); ``--check`` runs it on real units, leaving out what changes a unit: the
-sampling-rate write, the configuration's write (it only lists the configuration), SD logging and
-the configuration file, the factory test (which writes a file to its SD card), setting the clock,
-and the red LED.
+sampling-rate write, the configuration's write (it only lists the configuration), the calibration's
+write (it only reads them), SD logging and the configuration file, the factory test (which writes a
+file to its SD card), setting the clock, and the red LED.
 
 It drives the app's own DeviceSession, on an asyncio loop, as the window does.
 """
@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 from typing import Callable, Optional
 
-from shimmer_logandstream import FactoryTestOutcome, Format
+from shimmer_logandstream import CalibrationValues, FactoryTestOutcome, Format
 
 from configure import changed_bytes, sensor_name
 from device import (RESULT_LED, RESULT_LOGGING_START, RESULT_LOGGING_STOP, RESULT_SD_CONFIG, DeviceSession,
@@ -51,14 +51,16 @@ async def eventually(seconds: float, condition: Callable[[], bool]) -> bool:
 
 async def run(target: Target, folder: Path, stream_s: float = 3, changes: bool = True,
               say: Callable[[str], None] = print) -> list[str]:
-    """Connect and handshake, read the battery and the status, start, record and check the CSV's
-    rows, stop, write the sampling rate, edit the configuration (a sensor turned on, the gyro's
-    range changed) and write it, start logging and stop it, update the SD configuration file, run
-    the data-rate test, run the factory test's chips suite and save its report, read the Bluetooth
-    module's version and the MAC address, read the clock, set it, toggle the red LED twice, measure
-    the clock drift over 3 samples and save it, disconnect, connect again. Without ``changes``, what
-    changes a unit is left out: the sampling rate, the configuration's write (it is only listed),
-    SD logging and the configuration file, the factory test, the clock's setting and the LED. What
+    """Connect and handshake, read the battery and the status, start, record and check the CSV (its
+    names, units and rows), stop, write the sampling rate, edit the configuration (a sensor turned
+    on, the gyro's range changed) and write it, read the calibrations and write one (the gyro's, its
+    offset changed), start logging and stop it, update the SD configuration file, run the data-rate
+    test, run the factory test's chips suite and save its report, read the Bluetooth module's
+    version and the MAC address, read the clock, set it, toggle the red LED twice, measure the clock
+    drift over 3 samples and save it, disconnect, connect again (bindings/CAPTURE.md, "Checked with
+    no hardware"). Without ``changes``, what changes a unit is left out: the sampling rate, the
+    configuration's write (it is only listed), the calibration's write (they are only read), SD
+    logging and the configuration file, the factory test, the clock's setting and the LED. What
     failed, in words; empty if nothing did."""
     problems: list[str] = []
 
@@ -107,6 +109,7 @@ async def run(target: Target, folder: Path, stream_s: float = 3, changes: bool =
         step(f"write the sampling rate: {s.configuration_result}", written)
 
     await configure(s, changes, step)
+    await calibrate(s, changes, step)
 
     if changes:
         for what, command, key, result in (
@@ -220,6 +223,28 @@ async def configure(s: DeviceSession, write: bool, step: Callable[[str, bool], N
     step(f"write the configuration ({sensor_name(off) if off else 'no sensor'} on"
          + (f", {'; '.join(notes)}" if notes else "") + f", the gyro's range; {changed} bytes): "
          + f"{s.configuration_result}", written and changed > 0 and s.configuration_complete is True)
+
+
+async def calibrate(s: DeviceSession, write: bool, step: Callable[[str, bool], None]) -> None:
+    """Reads the device's calibrations; with ``write``, writes the gyro's at the range in use with
+    its first offset one count more (bindings/CAPTURE.md, "Calibration")."""
+    calibrations, in_use = s.read_calibrations()
+    own = sum(c.own for c in calibrations)
+    step(f"the calibrations: {len(calibrations)}, {own} the device's own", bool(calibrations))
+    if not write:
+        return
+    gyro = [c for c in calibrations if c.sensor == "gyro"]
+    c = next((c for c in gyro if c.range == in_use.get("gyro")), gyro[0] if gyro else None)
+    if c is None:
+        step("write the calibration: the device has no gyro", False)
+        return
+    values = CalibrationValues((c.in_force.offset[0] + 1, *c.in_force.offset[1:]), c.in_force.sensitivity,
+                               c.in_force.alignment)
+    writes = s.configuration_writes
+    s.write_calibration(c.sensor_id, c.range, values)
+    written = await eventually(25, lambda: s.configuration_writes > writes and s.idle)
+    step(f"write the calibration ({sensor_name(c.sensor)}, {c.range_label}, offset {values.offset}): "
+         f"{s.configuration_result}", written and s.configuration_complete is True)
 
 
 def csv_problem(path: Path, rows: int, s: DeviceSession) -> Optional[str]:

@@ -11,13 +11,14 @@ paired device (on Windows a COM port, on macOS /dev/cu.<name>, on Linux /dev/rfc
 The recorded sensor answers from the conformance traces, for trying the app with no hardware. Each
 device's row shows how its samples are arriving; the Reception tab charts it each second. The
 Device tab has the chosen device's clock and its drift, the red LED, the Bluetooth module, SD
-logging and the factory self-test; the Configure tab edits its configuration.
+logging and the factory self-test; the Configure tab edits its configuration, and the Calibration
+tab its calibrations.
 
 With --check and devices' names (BLE names or addresses, serial ports, or `recorded`), it opens no
 window: it runs the spec's check on each device in turn (check.py), and exits 1 if anything failed.
 On a real unit the check leaves out what changes the unit: the sampling-rate write, the
-configuration's write, SD logging and the configuration file, the factory test, setting the clock
-and the red LED.
+configuration's write, the calibration's write, SD logging and the configuration file, the factory
+test, setting the clock and the red LED.
 
 With --self-test it checks, with no device and no Bluetooth, that the window builds and draws, that
 the serial ports can be listed, that the spec's check passes against the recorded sensor, and that
@@ -89,6 +90,7 @@ def drive_window(window, folder: Path) -> list:
     from PySide6.QtWidgets import QApplication
 
     import check
+    from device import csv_number
     from links import RECORDED
 
     problems = []
@@ -171,6 +173,35 @@ def drive_window(window, folder: Path) -> list:
         window._tick()
         wait("the configuration taken afresh", lambda: window._edit_changed == 0
              and window._edit_key == (id(s), s.configuration_writes))
+
+        # The calibration view, read afresh after that write: the gyro's at its range in use, its
+        # first offset one count more, written; then the defaults put in, and Revert.
+        wait("the calibrations read afresh", lambda: window._cal_key == (id(s), s.configuration_writes)
+             and window.combo_cal_sensor.count() > 0)
+        gyro = window.combo_cal_sensor.findText("Gyroscope")
+        window.combo_cal_sensor.setCurrentIndex(gyro)
+        wait("the gyro at the range in use, marked so", lambda: gyro >= 0
+             and window.combo_cal_range.currentText().endswith("(in use)"))
+        c = window._chosen_calibration()
+        if c is None:
+            problems.append("no gyro calibration shown")
+        else:
+            wait("its offsets, sensitivities and alignment shown", lambda: [b.text() for b in window.cal_inputs["offset"]]
+                 == [csv_number(v) for v in c.in_force.offset])
+            window.cal_inputs["offset"][0].setText(csv_number(c.in_force.offset[0] + 1))
+            writes = s.configuration_writes
+            press(window.btn_cal_write)
+            wait("Write the calibration", lambda: s.configuration_writes > writes and s.idle
+                 and s.configuration_complete is True, 25)
+            window._tick()
+            wait("the result, and the calibrations read afresh", lambda: window.lbl_cal_result.text().startswith(
+                "written: ") and window._cal_key == (id(s), s.configuration_writes))
+            press(window.btn_cal_defaults)
+            wait("Put the defaults in", lambda: [b.text() for b in window.cal_inputs["sensitivity"]]
+                 == [csv_number(v) for v in window._chosen_calibration().defaults.sensitivity])
+            press(window.btn_cal_revert)
+            wait("Revert", lambda: [b.text() for b in window.cal_inputs["sensitivity"]]
+                 == [csv_number(v) for v in window._chosen_calibration().in_force.sensitivity])
 
         for button, kind in ((window.btn_log_start, "LOGGING_RESULT"), (window.btn_log_stop, "LOGGING_RESULT"),
                              (window.btn_sd_config, "COMMAND_RESULT")):

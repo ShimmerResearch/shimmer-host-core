@@ -1,6 +1,7 @@
-"""Configuring a device (bindings/CAPTURE.md): what the configuration editor shows beside the
-library's own settings, which are listed with their labels: the sensors' names, the same in every
-app, and the Java driver's labels made plain."""
+"""Configuring a device (bindings/CAPTURE.md): what the configuration editor and the calibration
+view show beside the library's own settings and calibrations, which are listed with their labels:
+the sensors' names, the same in every app, the Java driver's labels made plain, each calibrated
+sensor's range setting, and where a calibration was read."""
 
 from __future__ import annotations
 
@@ -28,6 +29,16 @@ def sensor_name(key: str) -> str:
 def plain_label(label: str) -> str:
     """A label of the Java driver's, some of which are HTML ("<html>SD Log Recording<br>Only</html>")."""
     return re.sub(r"<[^>]+>", "", re.sub(r"<br\s*/?>", " ", label, flags=re.IGNORECASE)).strip()
+
+
+# The configuration's range setting for each calibrated sensor, to mark the range in use.
+RANGE_SETTINGS = {
+    "accel_ln": "accel_ln_range", "gyro": "gyro_range", "accel_wr": "wr_accel_range", "mag": "mag_range",
+    "alt_accel": "alt_accel_range", "alt_mag": "alt_mag_range",
+}
+
+# Where a calibration was read, in words, by CalibrationSource.
+CALIBRATION_SOURCES = {0: "nowhere", 1: "an SD file's header", 3: "the configuration", 4: "the calibration dump"}
 
 
 def changed_bytes(edited: bytes, device: bytes) -> int:

@@ -49,9 +49,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from shimmer_logandstream import Configuration, Format, library_version
+from shimmer_logandstream import CalibrationValues, Configuration, Format, library_version
 
-from configure import changed_bytes, plain_label, sensor_name
+from configure import CALIBRATION_SOURCES, changed_bytes, plain_label, sensor_name
 from device import (
     FACTORY_SECONDS,
     FACTORY_SUITES,
@@ -61,6 +61,7 @@ from device import (
     DeviceSession,
     Snapshot,
     clock_difference,
+    csv_number,
     factory_test_summary,
 )
 import links
@@ -163,6 +164,13 @@ class CaptureWindow(QMainWindow):
         self._edit_changed = 0
         self._edit_said = ""  # what the last change also changed, or why it was refused
         self._report_key: Optional[tuple] = None  # the factory test report shown
+        # The calibration view's: the chosen device's calibrations as last read, the range each sensor
+        # has in use, the device and its configuration writes they were read at, and a write under way.
+        self._calibrations: list = []
+        self._cal_in_use: dict[str, int] = {}
+        self._cal_session: Optional[DeviceSession] = None
+        self._cal_key: Optional[tuple] = None
+        self._cal_writing: Optional[int] = None  # the configuration writes before it
         self._build()
         self._wire()
         self._timers()
@@ -280,6 +288,7 @@ class CaptureWindow(QMainWindow):
         self.tabs.addTab(reception, "Reception")
         self.tabs.addTab(self._build_device_tab(), "Device")
         self.tabs.addTab(self._build_configure_tab(), "Configure")
+        self.tabs.addTab(self._build_calibration_tab(), "Calibration")
         self.tabs.addTab(self.log_view, "Log")
 
         right = QSplitter(Qt.Orientation.Vertical)
@@ -392,6 +401,55 @@ class CaptureWindow(QMainWindow):
         layout.addWidget(self.cfg_scroll, 1)
         return tab
 
+    def _build_calibration_tab(self) -> QWidget:
+        """The calibration view (bindings/CAPTURE.md, "Calibration"): a sensor's calibration at a
+        range, as the library reads them, edited, then Write, Put the defaults in, or Revert."""
+        self.combo_cal_sensor = QComboBox()
+        self.combo_cal_range = QComboBox()
+        self.lbl_cal_state = QLabel("Choose a connected device in the table to see its calibrations.")
+        self.lbl_cal_state.setWordWrap(True)
+        # Offset and sensitivity per axis, then the alignment row by row: write_calibration's order.
+        self.cal_inputs = {part: [QLineEdit() for _ in range(n)]
+                           for part, n in (("offset", 3), ("sensitivity", 3), ("alignment", 9))}
+        self.btn_cal_write = QPushButton("Write")
+        self.btn_cal_defaults = QPushButton("Put the defaults in")
+        self.btn_cal_revert = QPushButton("Revert")
+        self.lbl_cal_result = QLabel("not written")
+        self.btn_cal_write.setToolTip("Writes these values as the Java driver writes a calibration, rounded to what "
+                                      "the device stores, then reads them back")
+        self.btn_cal_defaults.setToolTip("Fills in the defaults, to write")
+        self.btn_cal_revert.setToolTip("Fills in the calibration in force again")
+        hint = QLabel("An offset per axis (raw counts), a sensitivity per axis (counts per unit) and the alignment, "
+                      "row by row. The device rebuilds its calibrations from its configuration when a configuration "
+                      "is written, so write a calibration after a configuration, not before. The device refuses a "
+                      "write while it is logging.")
+        hint.setWordWrap(True)
+
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        top = QHBoxLayout()
+        for widget in (QLabel("Sensor"), self.combo_cal_sensor, QLabel("Range"), self.combo_cal_range):
+            top.addWidget(widget)
+        top.addStretch(1)
+        layout.addLayout(top)
+        layout.addWidget(self.lbl_cal_state)
+        grid = QGridLayout()
+        rows = (("Offset", "offset", 0), ("Sensitivity", "sensitivity", 0), ("Alignment", "alignment", 0),
+                ("", "alignment", 3), ("", "alignment", 6))
+        for row, (label, part, start) in enumerate(rows):
+            grid.addWidget(QLabel(label), row, 0)
+            for k in range(3):
+                grid.addWidget(self.cal_inputs[part][start + k], row, 1 + k)
+        layout.addLayout(grid)
+        buttons = QHBoxLayout()
+        for widget in (self.btn_cal_write, self.btn_cal_defaults, self.btn_cal_revert):
+            buttons.addWidget(widget)
+        buttons.addWidget(self.lbl_cal_result, 1)
+        layout.addLayout(buttons)
+        layout.addWidget(hint)
+        layout.addStretch(1)
+        return tab
+
     def _wire(self) -> None:
         self.found.itemSelectionChanged.connect(self._update_buttons)
         self.found.itemDoubleClicked.connect(lambda _: self._connect_selected())
@@ -437,6 +495,11 @@ class CaptureWindow(QMainWindow):
         self.btn_report_save.clicked.connect(lambda: self._save("save_factory_report"))
         self.btn_cfg_write.clicked.connect(self._write_configuration)
         self.btn_cfg_revert.clicked.connect(self._revert_configuration)
+        self.combo_cal_sensor.currentIndexChanged.connect(lambda _: self._fill_ranges(keep=False))
+        self.combo_cal_range.currentIndexChanged.connect(lambda _: self._render_calibration())
+        self.btn_cal_write.clicked.connect(self._write_calibration)
+        self.btn_cal_defaults.clicked.connect(lambda: self._fill_calibration("defaults"))
+        self.btn_cal_revert.clicked.connect(self._render_calibration)
 
     def _timers(self) -> None:
         for interval, slot in ((1000, self._tick), (200, self._flush_log), (100, self._replot)):
@@ -770,6 +833,105 @@ class CaptureWindow(QMainWindow):
             self.log(self._edit_session, "the configuration taken afresh from the device")
         self._take_edit(self._edit_session)
 
+    # --- The calibration view ------------------------------------------------------------------------
+
+    def _follow_calibrations(self) -> None:
+        """Reads the chosen device's calibrations when another device is chosen, and afresh after
+        each configuration or calibration write it ends; and shows how a write ended."""
+        s = self._chosen()
+        s = s if s is not None and s.active and s.ready else None
+        if (self._cal_writing is not None and s is not None and self._cal_session is s
+                and s.configuration_writes > self._cal_writing):
+            self._cal_writing = None
+            self.lbl_cal_result.setText(("written: " if s.configuration_complete else "not written: ")
+                                        + (s.configuration_result or ""))
+        if (id(s), s.configuration_writes if s else 0) != self._cal_key:
+            self._take_calibrations(s)
+
+    def _take_calibrations(self, s: Optional[DeviceSession]) -> None:
+        """The calibrations read afresh, keeping the sensor and range chosen where it can."""
+        self._calibrations, self._cal_in_use = self.io.run(s.read_calibrations) if s is not None else ([], {})
+        if s is not self._cal_session:
+            self._cal_writing = None
+            self.lbl_cal_result.setText("not written")
+        self._cal_session = s
+        self._cal_key = (id(s), s.configuration_writes if s else 0)
+        before = self.combo_cal_sensor.currentData()
+        self.combo_cal_sensor.blockSignals(True)
+        self.combo_cal_sensor.clear()
+        for c in self._calibrations:
+            if self.combo_cal_sensor.findData(c.sensor_id) < 0:
+                self.combo_cal_sensor.addItem(sensor_name(c.sensor), c.sensor_id)
+        if self.combo_cal_sensor.findData(before) >= 0:
+            self.combo_cal_sensor.setCurrentIndex(self.combo_cal_sensor.findData(before))
+        self.combo_cal_sensor.blockSignals(False)
+        self._fill_ranges(keep=True)
+
+    def _fill_ranges(self, keep: bool) -> None:
+        """The chosen sensor's ranges, by label, the one in use marked so and chosen first."""
+        of = [c for c in self._calibrations if c.sensor_id == self.combo_cal_sensor.currentData()]
+        in_use = self._cal_in_use.get(of[0].sensor) if of else None
+        before = self.combo_cal_range.currentData()
+        self.combo_cal_range.blockSignals(True)
+        self.combo_cal_range.clear()
+        for c in of:
+            self.combo_cal_range.addItem(c.range_label + (" (in use)" if c.range == in_use else ""), c.range)
+        chosen = before if keep and self.combo_cal_range.findData(before) >= 0 else in_use
+        if self.combo_cal_range.findData(chosen) >= 0:
+            self.combo_cal_range.setCurrentIndex(self.combo_cal_range.findData(chosen))
+        self.combo_cal_range.blockSignals(False)
+        self._render_calibration()
+
+    def _chosen_calibration(self):
+        sensor, range_ = self.combo_cal_sensor.currentData(), self.combo_cal_range.currentData()
+        return next((c for c in self._calibrations if c.sensor_id == sensor and c.range == range_), None)
+
+    def _render_calibration(self) -> None:
+        """The chosen calibration in force, and whether it is the device's own (where it was read,
+        and when it was calibrated where the dump dates it) or the defaults."""
+        c = self._chosen_calibration()
+        if c is None:
+            self.lbl_cal_state.setText("Choose a connected device in the table to see its calibrations.")
+            for inputs in self.cal_inputs.values():
+                for box in inputs:
+                    box.clear()
+            self._update_buttons()
+            return
+        name = self._cal_session.name
+        if c.own:
+            when = (f", calibrated {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(c.calibrated_at_ms / 1000))}"
+                    if c.calibrated_at_ms > 0 else "")
+            where = CALIBRATION_SOURCES.get(int(c.source), "the device")
+            self.lbl_cal_state.setText(f"{name}: the device's own, read from {where}{when}")
+        else:
+            self.lbl_cal_state.setText(f"{name}: the defaults: not calibrated at this range")
+        self._fill_calibration("in_force")
+
+    def _fill_calibration(self, which: str) -> None:
+        """The inputs filled with the chosen calibration's ``in_force`` or ``defaults`` values."""
+        c = self._chosen_calibration()
+        if c is not None:
+            values = getattr(c, which)
+            for part, inputs in self.cal_inputs.items():
+                for box, value in zip(inputs, getattr(values, part)):
+                    box.setText(csv_number(value))
+        self._update_buttons()
+
+    def _write_calibration(self) -> None:
+        s, c = self._cal_session, self._chosen_calibration()
+        if s is None or c is None or not s.idle:
+            return
+        try:
+            values = CalibrationValues(*(tuple(float(box.text()) for box in self.cal_inputs[part])
+                                         for part in ("offset", "sensitivity", "alignment")))
+        except ValueError as e:
+            self.lbl_cal_result.setText(f"not written: {e}")
+            self.log(s, f"WARN calibration: not a number: {e}")
+            return
+        self._cal_writing = s.configuration_writes
+        self.lbl_cal_result.setText("writing...")
+        self.io.call(s.write_calibration, c.sensor_id, c.range, values)
+
     # --- Once a second -----------------------------------------------------------------------------
 
     def _tick(self) -> None:
@@ -789,6 +951,7 @@ class CaptureWindow(QMainWindow):
         self._show_device()
         self._show_general()
         self._follow_editor()
+        self._follow_calibrations()
         self.totals.setText(f"{len(self.sessions)} device(s): {connected} connected, {streaming} streaming   |   "
                             f"{received:.1f} samples/s received in all, {missing} missing")
 
@@ -926,6 +1089,10 @@ class CaptureWindow(QMainWindow):
         editing = self._edit is not None and self._edit_session is c
         self.btn_cfg_write.setEnabled(editing and ready and self._edit_changed > 0)
         self.btn_cfg_revert.setEnabled(editing)
+        shown = self._cal_session is c and self._chosen_calibration() is not None
+        self.btn_cal_write.setEnabled(shown and ready and self._cal_writing is None)
+        self.btn_cal_defaults.setEnabled(shown)
+        self.btn_cal_revert.setEnabled(shown)
         self.btn_start_all.setEnabled(any(s.idle for s in everyone))
         self.btn_stop_all.setEnabled(any(s.streaming for s in everyone))
         self.btn_disconnect_all.setEnabled(any(s.active for s in everyone))
