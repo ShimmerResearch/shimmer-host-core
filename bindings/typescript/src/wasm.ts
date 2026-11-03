@@ -150,6 +150,40 @@ export interface Exports {
   shimmer_logandstream_verisense_config_note(c: Handle, i: number): Ptr;
   shimmer_logandstream_verisense_config_refusal(c: Handle): Ptr;
 
+  shimmer_logandstream_verisense_stream_new(config: Handle): Handle;
+  shimmer_logandstream_verisense_stream_free(s: Handle): void;
+  shimmer_logandstream_verisense_stream_decode(s: Handle, data: Ptr, len: number): number;
+  shimmer_logandstream_verisense_stream_block(s: Handle): Handle;
+  shimmer_logandstream_verisense_stream_refusal(s: Handle): Ptr;
+  shimmer_logandstream_verisense_files_new(): Handle;
+  shimmer_logandstream_verisense_files_free(f: Handle): void;
+  shimmer_logandstream_verisense_files_read(f: Handle, data: Ptr, len: number): number;
+  shimmer_logandstream_verisense_files_recover_rtc(f: Handle): number;
+  shimmer_logandstream_verisense_files_count(f: Handle): number;
+  shimmer_logandstream_verisense_files_payload_count(f: Handle, file: number): number;
+  shimmer_logandstream_verisense_files_payload_field_count(f: Handle, file: number, payload: number): number;
+  shimmer_logandstream_verisense_files_payload_field_key(f: Handle, file: number, payload: number, i: number): Ptr;
+  shimmer_logandstream_verisense_files_payload_field_number(f: Handle, file: number, payload: number, i: number): number;
+  shimmer_logandstream_verisense_files_payload_field_text(f: Handle, file: number, payload: number, i: number): Ptr;
+  shimmer_logandstream_verisense_files_block_count(f: Handle, file: number, payload: number): number;
+  shimmer_logandstream_verisense_files_block(f: Handle, file: number, payload: number, block: number): Handle;
+  shimmer_logandstream_verisense_files_problem_count(f: Handle, file: number): number;
+  shimmer_logandstream_verisense_files_problem_field_count(f: Handle, file: number, problem: number): number;
+  shimmer_logandstream_verisense_files_problem_field_key(f: Handle, file: number, problem: number, i: number): Ptr;
+  shimmer_logandstream_verisense_files_problem_field_number(f: Handle, file: number, problem: number, i: number): number;
+  shimmer_logandstream_verisense_files_problem_field_text(f: Handle, file: number, problem: number, i: number): Ptr;
+  shimmer_logandstream_verisense_block_field_count(b: Handle): number;
+  shimmer_logandstream_verisense_block_field_key(b: Handle, i: number): Ptr;
+  shimmer_logandstream_verisense_block_field_number(b: Handle, i: number): number;
+  shimmer_logandstream_verisense_block_field_text(b: Handle, i: number): Ptr;
+  shimmer_logandstream_verisense_block_channel_count(b: Handle): number;
+  shimmer_logandstream_verisense_block_channel_name(b: Handle, i: number): Ptr;
+  shimmer_logandstream_verisense_block_channel_units(b: Handle, i: number): Ptr;
+  shimmer_logandstream_verisense_block_channel_has_raw(b: Handle, i: number): number;
+  shimmer_logandstream_verisense_block_times(b: Handle, count: Ptr): Ptr;
+  shimmer_logandstream_verisense_block_calibrated(b: Handle, count: Ptr): Ptr;
+  shimmer_logandstream_verisense_block_raw(b: Handle, count: Ptr): Ptr;
+
   shimmer_logandstream_sd_data_file_new(): Handle;
   shimmer_logandstream_sd_data_file_free(f: Handle): void;
   shimmer_logandstream_sd_data_file_receive(f: Handle, data: Ptr, len: number): number;
@@ -716,6 +750,140 @@ export class WasmCore implements Core {
 
   verisenseConfigRefusal(c: Handle): string | null {
     return this.text(this.x.shimmer_logandstream_verisense_config_refusal(c));
+  }
+
+  // --- A Verisense's data: its stream, its files, their blocks ------------------------------------
+
+  verisenseStreamNew(config: Handle): Handle {
+    return this.x.shimmer_logandstream_verisense_stream_new(config);
+  }
+
+  verisenseStreamFree(s: Handle): void {
+    this.x.shimmer_logandstream_verisense_stream_free(s);
+  }
+
+  verisenseStreamDecode(s: Handle, data: Uint8Array): number {
+    return this.withBytes(data, (ptr, len) => this.x.shimmer_logandstream_verisense_stream_decode(s, ptr, len));
+  }
+
+  verisenseStreamBlock(s: Handle): Handle {
+    return this.x.shimmer_logandstream_verisense_stream_block(s);
+  }
+
+  verisenseStreamRefusal(s: Handle): string | null {
+    return this.text(this.x.shimmer_logandstream_verisense_stream_refusal(s));
+  }
+
+  verisenseFilesNew(): Handle {
+    return this.x.shimmer_logandstream_verisense_files_new();
+  }
+
+  verisenseFilesFree(f: Handle): void {
+    this.x.shimmer_logandstream_verisense_files_free(f);
+  }
+
+  verisenseFilesRead(f: Handle, data: Uint8Array): number {
+    return this.withBytes(data, (ptr, len) => this.x.shimmer_logandstream_verisense_files_read(f, ptr, len));
+  }
+
+  verisenseFilesRecoverRtc(f: Handle): number {
+    return this.x.shimmer_logandstream_verisense_files_recover_rtc(f);
+  }
+
+  verisenseFilesCount(f: Handle): number {
+    return this.x.shimmer_logandstream_verisense_files_count(f);
+  }
+
+  verisenseFilesPayloadCount(f: Handle, file: number): number {
+    return this.x.shimmer_logandstream_verisense_files_payload_count(f, file);
+  }
+
+  verisenseFilesPayloadFieldCount(f: Handle, file: number, payload: number): number {
+    return this.x.shimmer_logandstream_verisense_files_payload_field_count(f, file, payload);
+  }
+
+  verisenseFilesPayloadFieldKey(f: Handle, file: number, payload: number, i: number): string | null {
+    return this.text(this.x.shimmer_logandstream_verisense_files_payload_field_key(f, file, payload, i));
+  }
+
+  verisenseFilesPayloadFieldNumber(f: Handle, file: number, payload: number, i: number): number {
+    return this.x.shimmer_logandstream_verisense_files_payload_field_number(f, file, payload, i);
+  }
+
+  verisenseFilesPayloadFieldText(f: Handle, file: number, payload: number, i: number): string | null {
+    return this.text(this.x.shimmer_logandstream_verisense_files_payload_field_text(f, file, payload, i));
+  }
+
+  verisenseFilesBlockCount(f: Handle, file: number, payload: number): number {
+    return this.x.shimmer_logandstream_verisense_files_block_count(f, file, payload);
+  }
+
+  verisenseFilesBlock(f: Handle, file: number, payload: number, block: number): Handle {
+    return this.x.shimmer_logandstream_verisense_files_block(f, file, payload, block);
+  }
+
+  verisenseFilesProblemCount(f: Handle, file: number): number {
+    return this.x.shimmer_logandstream_verisense_files_problem_count(f, file);
+  }
+
+  verisenseFilesProblemFieldCount(f: Handle, file: number, problem: number): number {
+    return this.x.shimmer_logandstream_verisense_files_problem_field_count(f, file, problem);
+  }
+
+  verisenseFilesProblemFieldKey(f: Handle, file: number, problem: number, i: number): string | null {
+    return this.text(this.x.shimmer_logandstream_verisense_files_problem_field_key(f, file, problem, i));
+  }
+
+  verisenseFilesProblemFieldNumber(f: Handle, file: number, problem: number, i: number): number {
+    return this.x.shimmer_logandstream_verisense_files_problem_field_number(f, file, problem, i);
+  }
+
+  verisenseFilesProblemFieldText(f: Handle, file: number, problem: number, i: number): string | null {
+    return this.text(this.x.shimmer_logandstream_verisense_files_problem_field_text(f, file, problem, i));
+  }
+
+  verisenseBlockFieldCount(b: Handle): number {
+    return this.x.shimmer_logandstream_verisense_block_field_count(b);
+  }
+
+  verisenseBlockFieldKey(b: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_logandstream_verisense_block_field_key(b, i));
+  }
+
+  verisenseBlockFieldNumber(b: Handle, i: number): number {
+    return this.x.shimmer_logandstream_verisense_block_field_number(b, i);
+  }
+
+  verisenseBlockFieldText(b: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_logandstream_verisense_block_field_text(b, i));
+  }
+
+  verisenseBlockChannelCount(b: Handle): number {
+    return this.x.shimmer_logandstream_verisense_block_channel_count(b);
+  }
+
+  verisenseBlockChannelName(b: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_logandstream_verisense_block_channel_name(b, i));
+  }
+
+  verisenseBlockChannelUnits(b: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_logandstream_verisense_block_channel_units(b, i));
+  }
+
+  verisenseBlockChannelHasRaw(b: Handle, i: number): number {
+    return this.x.shimmer_logandstream_verisense_block_channel_has_raw(b, i);
+  }
+
+  verisenseBlockTimes(b: Handle): Float64Array {
+    return this.doublesOut(this.x.shimmer_logandstream_verisense_block_times(b, this.scratch));
+  }
+
+  verisenseBlockCalibrated(b: Handle): Float64Array {
+    return this.doublesOut(this.x.shimmer_logandstream_verisense_block_calibrated(b, this.scratch));
+  }
+
+  verisenseBlockRaw(b: Handle): Float64Array {
+    return this.doublesOut(this.x.shimmer_logandstream_verisense_block_raw(b, this.scratch));
   }
 
   // --- SD data files ---------------------------------------------------------------------------

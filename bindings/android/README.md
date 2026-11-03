@@ -36,7 +36,8 @@ This replays every conformance trace and Verisense vector file (`../../conforman
 `../../conformance/verisense`, packaged as the test app's assets) through the binding on the device,
 with the library built for its ABI, through the same replays as the desktop's `TraceReplayTest` and
 `VerisenseVectorsTest`. The Java binding's Verisense classes (`VerisenseMessages`,
-`VerisensePayload`, `VerisenseOperationalConfig`) come with it, as every other class does.
+`VerisensePayload`, `VerisenseOperationalConfig`, and for its data `VerisenseDataStream`,
+`VerisenseDataFile` and `VerisenseDataBlock`) come with it, as every other class does.
 
 ## LogAndStream Capture, the example app
 

@@ -1,7 +1,7 @@
 // Every Verisense vector file (conformance/verisense; see conformance/README.md) replayed through the
-// Swift binding: each call made through VerisenseMessages or VerisenseOperationalConfig, and what it
-// gave written back in the vectors' form, must be the file's lines exactly. Numbers are compared as
-// their IEEE bits.
+// Swift binding: each call made through VerisenseMessages, VerisenseOperationalConfig,
+// VerisenseDataStream or VerisenseDataFile, and what it gave written back in the vectors' form, must
+// be the file's lines exactly. Numbers are compared as their IEEE bits.
 
 import Foundation
 import ShimmerLogAndStream
@@ -59,11 +59,59 @@ func hexByte(_ b: UInt8) -> String {
     hex(Data([b]))
 }
 
+/// A record's fields as the vectors write them.
+func fieldLines(_ record: VerisenseRecord) -> [String] {
+    record.fields.map { field -> String in
+        switch field.value {
+        case .number(let n): return "number\t" + field.key + "\t" + bits(n)
+        case .text(let t): return "text\t" + field.key + "\t" + t
+        }
+    }
+}
+
+/// Doubles as the vectors write them, separated by spaces.
+func allBits(_ values: [Double]) -> String {
+    values.map(bits).joined(separator: " ")
+}
+
+/// A block as the vectors write it: its fields, its channels, its times, its values channel by
+/// channel.
+func blockLines(_ b: VerisenseDataBlock) -> [String] {
+    var lines = fieldLines(b.fields)
+    for c in b.channels {
+        lines.append("channel\t" + c.name + "\t" + c.units + (c.hasRaw ? "\t1" : "\t0"))
+    }
+    lines.append("times\t" + allBits(b.times))
+    lines.append("calibrated\t" + allBits(b.calibrated.flatMap { $0 }))
+    lines.append("raw\t" + allBits(b.raw.flatMap { $0 }))
+    return lines
+}
+
+/// A file as the vectors write it: each payload's fields and blocks, then each problem's fields.
+func fileLines(_ i: Int, _ f: VerisenseDataFile) -> [String] {
+    var lines = ["file\t\(i)"]
+    for (p, payload) in f.payloads.enumerated() {
+        lines.append("payload\t\(p)")
+        lines += fieldLines(payload.fields)
+        for (n, block) in payload.blocks.enumerated() {
+            lines.append("block\t\(n)")
+            lines += blockLines(block)
+        }
+    }
+    for (k, problem) in f.problems.enumerated() {
+        lines.append("problem\t\(k)")
+        lines += fieldLines(problem)
+    }
+    return lines
+}
+
 /// One file's objects: the messages for the whole file, a configuration from each config call to
-/// the next.
+/// the next, a stream from each stream call, and the files read since each files call.
 final class VerisenseReplay {
     let m = VerisenseMessages()
     var config: VerisenseOperationalConfig?
+    var stream: VerisenseDataStream?
+    var files: [Data] = []
 
     func run(_ call: [String]) throws -> [String] {
         switch call[1] {
@@ -147,6 +195,30 @@ final class VerisenseReplay {
         case "sensor":
             let c = try #require(config)
             return try changedLines(c) { try c.setSensorEnabled(call[2], call[3] == "1") }
+        case "stream":
+            let n = call[2..<7].map { Int($0)! }
+            let board = VerisenseBoard(
+                hardwareMajor: n[0], hardwareMinor: n[1], firmwareMajor: n[2], firmwareMinor: n[3],
+                firmwareInternal: n[4])
+            let made = try VerisenseOperationalConfig(bytes(hex: call[7]), board: board)
+            stream = VerisenseDataStream(made)
+            return []
+        case "decode":
+            let s = try #require(stream)
+            do {
+                let block = try s.decode(bytes(hex: call[2]))
+                return blockLines(block)
+            } catch {
+                return [try refusedLine(error)]
+            }
+        case "files":
+            files = []
+            return []
+        case "read":
+            files.append(bytes(hex: call[2]))
+            return fileLines(files.count - 1, VerisenseDataFile.read(files[files.count - 1]))
+        case "recover":
+            return VerisenseDataFile.recoverRtc(files).enumerated().flatMap { fileLines($0.offset, $0.element) }
         default:
             Issue.record("unknown call \(call[1])")
             return []
@@ -155,7 +227,7 @@ final class VerisenseReplay {
 }
 
 @Test func thereAreVerisenseVectors() {
-    #expect(vectorNames().count == 4)
+    #expect(vectorNames().count == 6)
 }
 
 @Test(arguments: vectorNames())

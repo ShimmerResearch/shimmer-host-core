@@ -1,5 +1,5 @@
-"""A Verisense's messages and its operational configuration, by the shimmer-logandstream library
-through its C ABI.
+"""A Verisense's messages, its operational configuration and its data, streamed and in the files it
+logs, by the shimmer-logandstream library through its C ABI.
 
 A Verisense speaks its own protocol over BLE, not LogAndStream: messages of a header byte (the
 command in its high nibble, the property in its low), a payload length and the payload. Which reply
@@ -9,9 +9,10 @@ answers which request, and when to give up waiting, are the host's.
 from __future__ import annotations
 
 import ctypes
+from array import array
 from dataclasses import dataclass
 from enum import IntEnum
-from typing import Optional, Union
+from typing import Callable, Optional, Sequence, Union
 
 from . import _native
 from .configuration import Setting, SettingOption
@@ -436,3 +437,256 @@ class VerisenseOperationalConfig:
             )
         if code < 0:
             raise ValueError(f"the shimmer-logandstream library refused the call ({code})")
+
+
+# --- A Verisense's data -----------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class VerisenseDataChannel:
+    """One of a data block's channels: the Java driver's name for it ("Accel1_X") and its calibrated
+    values' units ("m/(s^2)"), and whether the block holds its raw values (False for a channel the
+    driver computes)."""
+
+    name: str
+    units: str
+    has_raw: bool
+
+
+@dataclass(frozen=True)
+class VerisenseDataBlock:
+    """A Verisense's data block, decoded by the library into samples as the Java driver decodes
+    them, each value calibrated with its sensor's default calibration: a streamed payload's
+    (``VerisenseDataStream.decode``) or a logged file's (``VerisenseDataFile``).
+
+    ``fields`` are the block's own, named fields as a payload's are: "sensor_id", "end_ticks",
+    "end_time_ms" (its last sample's), "sampling_rate" (the rate its samples are timed at) and
+    "continuous" (1.0 if it follows on from the sensor's block before it, 0.0 if not; not there for
+    the sensor's first); a file's block adds "index" (its place in its payload), "uc_end_time_ms",
+    "run" (START, GAP or MIDDAY_OR_MIDNIGHT, where a new run of the sensor's samples starts) and
+    "split_at" (the first of its samples after midday or midnight), where it has them.
+
+    Its samples are columns: ``channels``, in the order the samples first hold them; ``times``,
+    every sample's time in milliseconds (on the microcontroller's clock for a streamed block, the
+    real-world clock's for a file's); and each channel's ``calibrated`` and ``raw`` values over the
+    samples, an ``array('d')`` a channel. A value is NaN where the sample does not hold the channel
+    (an LSM6DSV block holds its accel's samples, then its gyro's, then its mag's, each timed on its
+    own), and a raw value where the channel has none."""
+
+    fields: dict[str, Union[float, str]]
+    channels: tuple[VerisenseDataChannel, ...]
+    times: array
+    calibrated: tuple[array, ...]
+    raw: tuple[array, ...]
+
+    def values(self, channel: str) -> array:
+        """A channel's calibrated values, by its name. Raises KeyError for one the block does not
+        hold."""
+        return self.calibrated[self._index(channel)]
+
+    def raw_values(self, channel: str) -> array:
+        """A channel's raw values, by its name. Raises KeyError for one the block does not hold."""
+        return self.raw[self._index(channel)]
+
+    def _index(self, channel: str) -> int:
+        for i, c in enumerate(self.channels):
+            if c.name == channel:
+                return i
+        raise KeyError(f"the block holds no {channel}")
+
+
+def _doubles(ptr: Optional[int], count: int) -> array:
+    values = array("d")
+    if ptr and count:
+        values.frombytes(ctypes.string_at(ptr, 8 * count))
+    return values
+
+
+def _record(
+    count: int, key: Callable[[int], bytes], number: Callable[[int], float], text: Callable[[int], Optional[bytes]]
+) -> dict[str, Union[float, str]]:
+    fields: dict[str, Union[float, str]] = {}
+    for i in range(count):
+        t = text(i)
+        fields[key(i).decode("utf-8")] = t.decode("utf-8") if t is not None else number(i)
+    return fields
+
+
+def _block(lib: ctypes.CDLL, b: int) -> VerisenseDataBlock:
+    """A block the core gave, copied out of it."""
+    fields = _record(
+        lib.shimmer_logandstream_verisense_block_field_count(b),
+        lambda i: lib.shimmer_logandstream_verisense_block_field_key(b, i),
+        lambda i: lib.shimmer_logandstream_verisense_block_field_number(b, i),
+        lambda i: lib.shimmer_logandstream_verisense_block_field_text(b, i),
+    )
+    channels = tuple(
+        VerisenseDataChannel(
+            lib.shimmer_logandstream_verisense_block_channel_name(b, i).decode("utf-8"),
+            lib.shimmer_logandstream_verisense_block_channel_units(b, i).decode("utf-8"),
+            lib.shimmer_logandstream_verisense_block_channel_has_raw(b, i) == 1,
+        )
+        for i in range(lib.shimmer_logandstream_verisense_block_channel_count(b))
+    )
+    n = ctypes.c_uint32()
+    times = _doubles(lib.shimmer_logandstream_verisense_block_times(b, ctypes.byref(n)), n.value)
+    calibrated = _doubles(lib.shimmer_logandstream_verisense_block_calibrated(b, ctypes.byref(n)), n.value)
+    raw = _doubles(lib.shimmer_logandstream_verisense_block_raw(b, ctypes.byref(n)), n.value)
+    s = len(times)
+    return VerisenseDataBlock(
+        fields,
+        channels,
+        times,
+        tuple(calibrated[c * s : (c + 1) * s] for c in range(len(channels))),
+        tuple(raw[c * s : (c + 1) * s] for c in range(len(channels))),
+    )
+
+
+class VerisenseDataStream:
+    """A Verisense's stream of data, decoded by the shimmer-logandstream library. Made from the
+    device's operational configuration (a copy, with its board and firmware: an edit afterwards does
+    not reach it), it decodes the payload of each STREAMING message in turn (``decode``) into a
+    ``VerisenseDataBlock``, carrying what one block passes to the next: the minutes the ticks have
+    wrapped, counted from the stream's first block, so that its times are on the microcontroller's
+    clock from then; the battery's charge; and each sensor's last block, which says whether the next
+    follows on. A new stream starts afresh.
+
+        with VerisenseDataStream(config) as s:
+            for r in m.receive(notification):
+                if r.is_message and r.header == 0x3A:
+                    block = s.decode(r.payload)
+                    x = block.values("Accel1_X")
+
+    Not thread-safe: one thread at a time. Close it when done (or use it as a context manager)."""
+
+    def __init__(self, config: VerisenseOperationalConfig) -> None:
+        self._lib = _native.lib()
+        self._s = self._lib.shimmer_logandstream_verisense_stream_new(config._config())
+        if not self._s:
+            raise RuntimeError("the shimmer-logandstream library could not make a stream")
+
+    def decode(self, payload: bytes) -> VerisenseDataBlock:
+        """Decodes a STREAMING message's payload (its CRC passed) into the stream's next block.
+        Raises ValueError with why for one the core cannot decode: too short for a block, a sensor
+        ID with no decoder, a sensor the configuration has off, a rate that is off, samples that are
+        not whole."""
+        lib, s = self._lib, self._stream()
+        payload = bytes(payload)
+        code = lib.shimmer_logandstream_verisense_stream_decode(s, payload, len(payload))
+        if code == _native.ERROR_REFUSED:
+            raise ValueError(lib.shimmer_logandstream_verisense_stream_refusal(s).decode("utf-8"))
+        if code == _native.ERROR_INTERNAL:
+            raise RuntimeError(
+                "the shimmer-logandstream library failed internally; this VerisenseDataStream can no longer be used"
+            )
+        if code < 0:
+            raise ValueError(f"the shimmer-logandstream library refused the call ({code})")
+        return _block(lib, lib.shimmer_logandstream_verisense_stream_block(s))
+
+    def close(self) -> None:
+        """Frees the core's stream. Further calls raise; closing again does nothing."""
+        if self._s:
+            self._lib.shimmer_logandstream_verisense_stream_free(self._s)
+            self._s = None
+
+    def __enter__(self) -> "VerisenseDataStream":
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()
+
+    def __del__(self) -> None:
+        if getattr(self, "_s", None):
+            self.close()
+
+    def _stream(self) -> int:
+        if not self._s:
+            raise ValueError("this VerisenseDataStream is closed")
+        return self._s
+
+
+@dataclass(frozen=True)
+class VerisenseFilePayload:
+    """A payload of a file a Verisense logged: its ``fields`` ("offset" in the file; its header's
+    "index", "length", "design", firmware and board, "reset_reason", "reset_counter",
+    "first_index_after_reset"; its footer's "temperature_raw", "temperature_c" and "battery_mv";
+    "start_time_ms" and "end_time_ms" on the real-world clock; from payload design v10
+    "uc_start_time_ms", "uc_end_time_ms", "rwc_offset_ms" and "clock_set"; and "restart",
+    CONFIGURATION_CHANGED, RESET or MIDDAY_OR_MIDNIGHT, where the parser starts afresh), and its
+    ``blocks``, decoded on the real-world clock."""
+
+    fields: dict[str, Union[float, str]]
+    blocks: tuple[VerisenseDataBlock, ...]
+
+
+@dataclass(frozen=True)
+class VerisenseDataFile:
+    """A binary file a Verisense logged and a host synced (a ``.bin``, whole), read by the library as
+    ASM_PC's file parser reads it: ``read`` reads one alone, ``recover_rtc`` one device's together.
+    ``payloads`` are those read, in order; ``problems`` what could not be read, or is warned of, each
+    a dict of fields whose "kind" is CUT_SHORT, ERASED, CRC, UNSUPPORTED_DESIGN, UNREADABLE,
+    NOT_DECODED, LIGHT_RATE or CLOCK_NOT_RECOVERED. A file is always read: what cannot be is a
+    problem.
+
+        f = VerisenseDataFile.read(Path("data.bin").read_bytes())
+        for p in f.payloads:
+            for block in p.blocks:
+                ..."""
+
+    payloads: tuple[VerisenseFilePayload, ...]
+    problems: tuple[dict[str, Union[float, str]], ...]
+
+    @staticmethod
+    def read(data: bytes) -> "VerisenseDataFile":
+        """Reads one file, alone."""
+        return _read_files([data], False)[0]
+
+    @staticmethod
+    def recover_rtc(files: Sequence[bytes]) -> list["VerisenseDataFile"]:
+        """Reads one device's files together, in order, with ASM_PC's RTC recovery: the payloads a
+        device stored before its clock was set take their real-world time from the next payload of
+        the same boot with it set, and those that cannot are each a CLOCK_NOT_RECOVERED problem."""
+        return _read_files(files, True)
+
+
+def _read_files(files: Sequence[bytes], recover: bool) -> list[VerisenseDataFile]:
+    lib = _native.lib()
+    f = lib.shimmer_logandstream_verisense_files_new()
+    try:
+        for data in files:
+            data = bytes(data)
+            if lib.shimmer_logandstream_verisense_files_read(f, data, len(data)) < 0:
+                raise RuntimeError("the shimmer-logandstream library could not read the file")
+        if recover and lib.shimmer_logandstream_verisense_files_recover_rtc(f) < 0:
+            raise RuntimeError("the shimmer-logandstream library could not recover the files' clock")
+        return [_file(lib, f, i) for i in range(lib.shimmer_logandstream_verisense_files_count(f))]
+    finally:
+        lib.shimmer_logandstream_verisense_files_free(f)
+
+
+def _file(lib: ctypes.CDLL, f: int, i: int) -> VerisenseDataFile:
+    payloads = tuple(
+        VerisenseFilePayload(
+            _record(
+                lib.shimmer_logandstream_verisense_files_payload_field_count(f, i, p),
+                lambda k: lib.shimmer_logandstream_verisense_files_payload_field_key(f, i, p, k),
+                lambda k: lib.shimmer_logandstream_verisense_files_payload_field_number(f, i, p, k),
+                lambda k: lib.shimmer_logandstream_verisense_files_payload_field_text(f, i, p, k),
+            ),
+            tuple(
+                _block(lib, lib.shimmer_logandstream_verisense_files_block(f, i, p, b))
+                for b in range(lib.shimmer_logandstream_verisense_files_block_count(f, i, p))
+            ),
+        )
+        for p in range(lib.shimmer_logandstream_verisense_files_payload_count(f, i))
+    )
+    problems = tuple(
+        _record(
+            lib.shimmer_logandstream_verisense_files_problem_field_count(f, i, k),
+            lambda j: lib.shimmer_logandstream_verisense_files_problem_field_key(f, i, k, j),
+            lambda j: lib.shimmer_logandstream_verisense_files_problem_field_number(f, i, k, j),
+            lambda j: lib.shimmer_logandstream_verisense_files_problem_field_text(f, i, k, j),
+        )
+        for k in range(lib.shimmer_logandstream_verisense_files_problem_count(f, i))
+    )
+    return VerisenseDataFile(payloads, problems)

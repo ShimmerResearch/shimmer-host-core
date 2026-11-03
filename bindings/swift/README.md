@@ -71,6 +71,17 @@ request is written), and reads every payload the same way, as named fields (`par
 production configuration gives (`VerisenseBoard`); a request, payload or change refused throws
 `LogAndStreamError.refused` with the core's reason.
 
+Its data comes as `VerisenseDataBlock`s of samples, each value calibrated with its sensor's default
+calibration: a block's `fields` (its sensor, its last sample's time, whether it follows on from the
+one before), its `channels` (names and units), and its samples in bulk, `times` and each channel's
+`calibrated` and `raw` values as `[Double]` (`values(_:)` and `rawValues(_:)` by a channel's name).
+`VerisenseDataStream(config)` decodes each STREAMING message's payload in turn (`decode(_:)`), with
+the operational configuration's sensors; a payload it cannot decode throws
+`LogAndStreamError.refused` with why. `VerisenseDataFile.read(_:)` reads a file the device logged
+into its `payloads` (each with its `fields` and `blocks`) and its `problems`, and
+`VerisenseDataFile.recoverRtc(_:)` reads one device's files together, giving the payloads stored
+before its clock was set their real-world time.
+
 Calls throw `LogAndStreamError`: a configuration change refused (with the core's reason), an
 argument it cannot pass on, or the core failing internally. A protocol failure (a timeout, an
 unsupported device) is not thrown: it is an ERROR event and the FAILED state, as in every binding.

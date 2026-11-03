@@ -11,6 +11,9 @@ use std::fs;
 use common::{bits, hex, SD_TRACE_HEADER, TRACE_HEADER};
 use shimmer_logandstream::configure::Configuration;
 use shimmer_logandstream::ffi::*;
+use shimmer_logandstream::verisense::data_block::{decode_stream_payload, DataBlock, DataState};
+use shimmer_logandstream::verisense::data_file::{read_data_file, recover_rtc, DataFile};
+use shimmer_logandstream::verisense::fields::{self, Record, Value};
 use shimmer_logandstream::verisense::message::{
     crc16_ccitt, encode, Message, MessageAssembler, Received,
 };
@@ -403,7 +406,7 @@ fn every_trace_replays_identically_through_the_c_abi() {
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_logandstream_abi_version(), 11);
+    assert_eq!(shimmer_logandstream_abi_version(), 12);
     assert_eq!(
         text(shimmer_logandstream_version()),
         env!("CARGO_PKG_VERSION")
@@ -1791,6 +1794,452 @@ fn a_host_edits_a_verisense_operational_configuration_as_the_core_does() {
     }
 }
 
+// --- A Verisense's data (ABI 12) ---------------------------------------------------------------------
+
+/// A data block read through the C ABI: its fields, its channels (name, units, whether it has raw
+/// values), and every sample's time and every channel's calibrated and raw values, channel by
+/// channel.
+struct Block {
+    fields: Vec<Field>,
+    channels: Vec<(String, String, bool)>,
+    times: Vec<f64>,
+    calibrated: Vec<f64>,
+    raw: Vec<f64>,
+}
+
+type Doubles = unsafe extern "C" fn(*mut ShimmerVerisenseBlock, *mut u32) -> *const f64;
+
+/// A block's doubles: null exactly when there are none.
+unsafe fn block_doubles(b: *mut ShimmerVerisenseBlock, doubles: Doubles) -> Vec<f64> {
+    let mut count = 99;
+    let values = doubles(b, &mut count);
+    assert_eq!(values.is_null(), count == 0);
+    if values.is_null() {
+        return Vec::new();
+    }
+    std::slice::from_raw_parts(values, count as usize).to_vec()
+}
+
+/// A record's fields through the C ABI, by its accessors: each field's name and value or text.
+unsafe fn record_fields(
+    count: u32,
+    key: impl Fn(u32) -> *const std::ffi::c_char,
+    number: impl Fn(u32) -> f64,
+    text_of: impl Fn(u32) -> *const std::ffi::c_char,
+) -> Vec<Field> {
+    assert!(key(count).is_null());
+    assert!(number(count).is_nan());
+    (0..count)
+        .map(|i| {
+            let t = text_of(i);
+            if t.is_null() {
+                (text(key(i)), Ok(number(i)))
+            } else {
+                assert!(number(i).is_nan(), "a text field has no number");
+                (text(key(i)), Err(text(t)))
+            }
+        })
+        .collect()
+}
+
+unsafe fn verisense_block(b: *mut ShimmerVerisenseBlock) -> Block {
+    assert!(!b.is_null());
+    let fields = record_fields(
+        shimmer_logandstream_verisense_block_field_count(b),
+        |i| shimmer_logandstream_verisense_block_field_key(b, i),
+        |i| shimmer_logandstream_verisense_block_field_number(b, i),
+        |i| shimmer_logandstream_verisense_block_field_text(b, i),
+    );
+    let n = shimmer_logandstream_verisense_block_channel_count(b);
+    assert!(shimmer_logandstream_verisense_block_channel_name(b, n).is_null());
+    assert!(shimmer_logandstream_verisense_block_channel_units(b, n).is_null());
+    assert_eq!(
+        shimmer_logandstream_verisense_block_channel_has_raw(b, n),
+        -1
+    );
+    let channels = (0..n)
+        .map(|i| {
+            let raw = shimmer_logandstream_verisense_block_channel_has_raw(b, i);
+            assert!(raw == 0 || raw == 1);
+            (
+                text(shimmer_logandstream_verisense_block_channel_name(b, i)),
+                text(shimmer_logandstream_verisense_block_channel_units(b, i)),
+                raw == 1,
+            )
+        })
+        .collect();
+    Block {
+        fields,
+        channels,
+        times: block_doubles(b, shimmer_logandstream_verisense_block_times),
+        calibrated: block_doubles(b, shimmer_logandstream_verisense_block_calibrated),
+        raw: block_doubles(b, shimmer_logandstream_verisense_block_raw),
+    }
+}
+
+/// A Rust record of fields as the C ABI gives it (a NUL in text is a space).
+fn abi_fields(record: &Record) -> Vec<Field> {
+    record
+        .iter()
+        .map(|(key, value)| {
+            let value = match value {
+                Value::Number(n) => Ok(*n),
+                Value::Text(t) => Err(t.replace('\0', " ")),
+            };
+            (key.to_string(), value)
+        })
+        .collect()
+}
+
+/// Two records' fields alike, numbers by their bits.
+fn same_fields(got: &[Field], want: &[Field]) -> bool {
+    got.len() == want.len()
+        && got.iter().zip(want).all(|(g, w)| {
+            g.0 == w.0
+                && match (&g.1, &w.1) {
+                    (Ok(a), Ok(b)) => a.to_bits() == b.to_bits(),
+                    (Err(a), Err(b)) => a == b,
+                    _ => false,
+                }
+        })
+}
+
+/// A block through the C ABI is the core's: its fields; its channels, those its samples hold in
+/// the order they first hold them, each with its units and whether any has a raw value; every
+/// sample's time; and each value at its channel's and sample's place, NaN where the sample holds
+/// none, all to the last bit.
+fn assert_block(got: &Block, record: &Record, block: &DataBlock, at: &str) {
+    assert!(
+        same_fields(&got.fields, &abi_fields(record)),
+        "{}: fields",
+        at
+    );
+    let mut channels: Vec<(String, String, bool)> = Vec::new();
+    for v in block.samples.iter().flat_map(|s| &s.values) {
+        match channels.iter_mut().find(|c| c.0 == v.channel) {
+            Some(c) => c.2 |= v.raw.is_some(),
+            None => channels.push((v.channel.into(), v.units.into(), v.raw.is_some())),
+        }
+    }
+    assert_eq!(got.channels, channels, "{}: channels", at);
+    let n = block.samples.len();
+    assert_eq!(got.times.len(), n, "{}: times", at);
+    assert_eq!(got.calibrated.len(), n * channels.len(), "{}", at);
+    assert_eq!(got.raw.len(), n * channels.len(), "{}", at);
+    let mut held = vec![false; n * channels.len()];
+    for (s, sample) in block.samples.iter().enumerate() {
+        assert_eq!(
+            got.times[s].to_bits(),
+            sample.time_ms.to_bits(),
+            "{}: time {}",
+            at,
+            s
+        );
+        for v in &sample.values {
+            let c = channels.iter().position(|c| c.0 == v.channel).unwrap();
+            let i = c * n + s;
+            held[i] = true;
+            assert_eq!(
+                got.calibrated[i].to_bits(),
+                v.calibrated.to_bits(),
+                "{}",
+                at
+            );
+            assert_eq!(
+                got.raw[i].to_bits(),
+                v.raw.unwrap_or(f64::NAN).to_bits(),
+                "{}: {} raw {}",
+                at,
+                v.channel,
+                s
+            );
+        }
+    }
+    for (i, held) in held.iter().enumerate() {
+        if !held {
+            assert!(got.calibrated[i].is_nan() && got.raw[i].is_nan(), "{}", at);
+        }
+    }
+}
+
+/// The Java driver's data reference's cases: (name, board, firmware, operational configuration,
+/// stream payloads).
+type DataCase = (
+    String,
+    HardwareVersion,
+    FirmwareVersion,
+    Vec<u8>,
+    Vec<Vec<u8>>,
+);
+
+fn data_cases() -> Vec<DataCase> {
+    let mut cases: Vec<DataCase> = Vec::new();
+    for line in common::repo_text("tests/data/java_verisense_data.txt").lines() {
+        let f: Vec<&str> = line.split('\t').collect();
+        let n = |i: usize| f[i].parse::<u16>().unwrap();
+        match f[0] {
+            "CASE" => cases.push((
+                f[1].to_string(),
+                HardwareVersion {
+                    major: n(2) as u8,
+                    minor: n(3) as u8,
+                },
+                FirmwareVersion {
+                    major: n(4) as u8,
+                    minor: n(5) as u8,
+                    internal: n(6),
+                },
+                unhex(f[8]),
+                Vec::new(),
+            )),
+            "BLOCK" => cases.last_mut().unwrap().4.push(unhex(f[3])),
+            _ => {}
+        }
+    }
+    cases
+}
+
+/// Every stream payload of the Java driver's data reference, decoded through the C ABI, comes out
+/// as the core decodes it: one stream a case, made from an operational configuration handle
+/// (padded, and freed at once, the stream holding its own copy), each payload in turn; a refusal
+/// with the core's reason and no block. The stream's calls refuse what is not a stream.
+#[test]
+fn a_host_decodes_a_verisense_stream_as_the_core_does() {
+    let mut blocks = 0;
+    let mut refused = 0;
+    unsafe {
+        for (name, hardware, firmware, config, payloads) in data_cases() {
+            let c = shimmer_logandstream_verisense_config_new(
+                hardware.major as u32,
+                hardware.minor as u32,
+                firmware.major as u32,
+                firmware.minor as u32,
+                firmware.internal as u32,
+                config.as_ptr(),
+                config.len() as u32,
+            );
+            let s = shimmer_logandstream_verisense_stream_new(c);
+            shimmer_logandstream_verisense_config_free(c);
+            assert!(!s.is_null(), "{}", name);
+            assert!(shimmer_logandstream_verisense_stream_block(s).is_null());
+            assert_eq!(text(shimmer_logandstream_verisense_stream_refusal(s)), "");
+            let ours = OperationalConfig::new(hardware, firmware, &config).unwrap();
+            let mut state = DataState::new();
+            for (i, p) in payloads.iter().enumerate() {
+                let at = format!("{} block {}", name, i);
+                let rc =
+                    shimmer_logandstream_verisense_stream_decode(s, p.as_ptr(), p.len() as u32);
+                let b = shimmer_logandstream_verisense_stream_block(s);
+                let why = text(shimmer_logandstream_verisense_stream_refusal(s));
+                match decode_stream_payload(&ours, p, &mut state) {
+                    Ok(block) => {
+                        assert_eq!(rc, SHIMMER_OK, "{}", at);
+                        assert_eq!(why, "", "{}", at);
+                        let got = verisense_block(b);
+                        assert_block(&got, &fields::data_block(&block), &block, &at);
+                        blocks += 1;
+                    }
+                    Err(e) => {
+                        assert_eq!(rc, SHIMMER_ERROR_REFUSED, "{}", at);
+                        assert_eq!(why, e, "{}", at);
+                        assert!(b.is_null(), "{}", at);
+                        refused += 1;
+                    }
+                }
+            }
+            shimmer_logandstream_verisense_stream_free(s);
+        }
+        assert!(blocks > 190 && refused > 15, "{} {}", blocks, refused);
+
+        // What is not a stream, or a payload, refused as an argument.
+        assert!(shimmer_logandstream_verisense_stream_new(std::ptr::null_mut()).is_null());
+        let p = [0u8; 6];
+        assert_eq!(
+            shimmer_logandstream_verisense_stream_decode(std::ptr::null_mut(), p.as_ptr(), 6),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert!(shimmer_logandstream_verisense_stream_block(std::ptr::null_mut()).is_null());
+        assert!(shimmer_logandstream_verisense_stream_refusal(std::ptr::null_mut()).is_null());
+        shimmer_logandstream_verisense_stream_free(std::ptr::null_mut());
+        let (_, hardware, firmware, config, payloads) = data_cases().swap_remove(0);
+        let c = shimmer_logandstream_verisense_config_new(
+            hardware.major as u32,
+            hardware.minor as u32,
+            firmware.major as u32,
+            firmware.minor as u32,
+            firmware.internal as u32,
+            config.as_ptr(),
+            config.len() as u32,
+        );
+        let s = shimmer_logandstream_verisense_stream_new(c);
+        assert_eq!(
+            shimmer_logandstream_verisense_stream_decode(s, std::ptr::null(), 6),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        let p = &payloads[0];
+        assert_eq!(
+            shimmer_logandstream_verisense_stream_decode(s, p.as_ptr(), p.len() as u32),
+            SHIMMER_OK
+        );
+        let b = shimmer_logandstream_verisense_stream_block(s);
+        let mut count = 7;
+        assert!(shimmer_logandstream_verisense_block_times(b, std::ptr::null_mut()).is_null());
+        assert!(
+            shimmer_logandstream_verisense_block_times(std::ptr::null_mut(), &mut count).is_null()
+        );
+        assert_eq!(count, 0);
+        let none = std::ptr::null_mut();
+        assert_eq!(shimmer_logandstream_verisense_block_field_count(none), 0);
+        assert!(shimmer_logandstream_verisense_block_field_key(none, 0).is_null());
+        assert!(shimmer_logandstream_verisense_block_field_number(none, 0).is_nan());
+        assert!(shimmer_logandstream_verisense_block_field_text(none, 0).is_null());
+        assert_eq!(shimmer_logandstream_verisense_block_channel_count(none), 0);
+        assert!(shimmer_logandstream_verisense_block_channel_name(none, 0).is_null());
+        assert_eq!(
+            shimmer_logandstream_verisense_block_channel_has_raw(none, 0),
+            -1
+        );
+        shimmer_logandstream_verisense_stream_free(s);
+        shimmer_logandstream_verisense_config_free(c);
+    }
+}
+
+/// ASM_PC's reference files: (name, bytes).
+fn data_files() -> Vec<(String, Vec<u8>)> {
+    common::repo_text("tests/data/java_verisense_files.txt")
+        .lines()
+        .map(|l| l.split('\t').collect::<Vec<_>>())
+        .filter(|f| f[0] == "FILE")
+        .map(|f| (f[1].to_string(), unhex(f[2])))
+        .collect()
+}
+
+/// File `i` of a files handle is the core's file read: each payload's fields and blocks, and each
+/// problem.
+unsafe fn assert_file(f: *mut ShimmerVerisenseFiles, i: u32, file: &DataFile, at: &str) {
+    let payloads = shimmer_logandstream_verisense_files_payload_count(f, i);
+    assert_eq!(payloads as usize, file.payloads.len(), "{}: payloads", at);
+    for (p, payload) in (0..payloads).zip(&file.payloads) {
+        let got = record_fields(
+            shimmer_logandstream_verisense_files_payload_field_count(f, i, p),
+            |k| shimmer_logandstream_verisense_files_payload_field_key(f, i, p, k),
+            |k| shimmer_logandstream_verisense_files_payload_field_number(f, i, p, k),
+            |k| shimmer_logandstream_verisense_files_payload_field_text(f, i, p, k),
+        );
+        let want = abi_fields(&fields::logged_payload(payload));
+        assert!(same_fields(&got, &want), "{} payload {}", at, p);
+        let blocks = shimmer_logandstream_verisense_files_block_count(f, i, p);
+        assert_eq!(blocks as usize, payload.blocks.len(), "{}", at);
+        assert!(shimmer_logandstream_verisense_files_block(f, i, p, blocks).is_null());
+        for (b, block) in (0..blocks).zip(&payload.blocks) {
+            let got = verisense_block(shimmer_logandstream_verisense_files_block(f, i, p, b));
+            let at = format!("{} payload {} block {}", at, p, b);
+            assert_block(&got, &fields::logged_block(block), &block.block, &at);
+        }
+    }
+    let problems = shimmer_logandstream_verisense_files_problem_count(f, i);
+    assert_eq!(problems as usize, file.problems.len(), "{}: problems", at);
+    for (k, problem) in (0..problems).zip(&file.problems) {
+        let got = record_fields(
+            shimmer_logandstream_verisense_files_problem_field_count(f, i, k),
+            |j| shimmer_logandstream_verisense_files_problem_field_key(f, i, k, j),
+            |j| shimmer_logandstream_verisense_files_problem_field_number(f, i, k, j),
+            |j| shimmer_logandstream_verisense_files_problem_field_text(f, i, k, j),
+        );
+        assert!(
+            same_fields(&got, &abi_fields(&fields::problem(problem))),
+            "{}",
+            at
+        );
+    }
+}
+
+/// Every file of ASM_PC's reference, read through the C ABI one after another into one files
+/// handle, comes out as the core reads it; RTC recovery over a boot's files, and a file read after
+/// it, as the core recovers and reads them; and what is out of range, or not files, is none.
+#[test]
+fn a_host_reads_each_verisense_file_as_the_core_reads_it() {
+    let files = data_files();
+    assert!(files.len() > 40);
+    unsafe {
+        let f = shimmer_logandstream_verisense_files_new();
+        assert_eq!(shimmer_logandstream_verisense_files_count(f), 0);
+        for (i, (name, bytes)) in files.iter().enumerate() {
+            let rc =
+                shimmer_logandstream_verisense_files_read(f, bytes.as_ptr(), bytes.len() as u32);
+            assert_eq!(rc, SHIMMER_OK);
+            assert_eq!(shimmer_logandstream_verisense_files_count(f), i as u32 + 1);
+            assert_file(f, i as u32, &read_data_file(bytes), name);
+        }
+        // Each earlier file is still as it was read.
+        assert_file(f, 0, &read_data_file(&files[0].1), &files[0].0);
+        shimmer_logandstream_verisense_files_free(f);
+
+        let bytes = |name: &str| files.iter().find(|(n, _)| n == name).unwrap().1.clone();
+        let boot = [
+            bytes("rtc_unset_file"),
+            bytes("rtc_set_file"),
+            bytes("rtc_other_boot_file"),
+        ];
+        let f = shimmer_logandstream_verisense_files_new();
+        for b in &boot {
+            shimmer_logandstream_verisense_files_read(f, b.as_ptr(), b.len() as u32);
+        }
+        assert_eq!(
+            shimmer_logandstream_verisense_files_recover_rtc(f),
+            SHIMMER_OK
+        );
+        let ours = recover_rtc(&[&boot[0], &boot[1], &boot[2]]);
+        assert_eq!(shimmer_logandstream_verisense_files_count(f), 3);
+        for (i, file) in ours.iter().enumerate() {
+            assert_file(f, i as u32, file, "recovered");
+        }
+        assert_ne!(ours[0], read_data_file(&boot[0]));
+        let later = bytes("rtc_set_within_file");
+        shimmer_logandstream_verisense_files_read(f, later.as_ptr(), later.len() as u32);
+        assert_file(f, 3, &read_data_file(&later), "read after");
+
+        // Out of range, and not files.
+        assert_eq!(shimmer_logandstream_verisense_files_payload_count(f, 4), 0);
+        assert_eq!(shimmer_logandstream_verisense_files_problem_count(f, 4), 0);
+        assert_eq!(
+            shimmer_logandstream_verisense_files_block_count(f, 0, 99),
+            0
+        );
+        assert!(shimmer_logandstream_verisense_files_block(f, 4, 0, 0).is_null());
+        assert_eq!(
+            shimmer_logandstream_verisense_files_payload_field_count(f, 0, 99),
+            0
+        );
+        assert!(shimmer_logandstream_verisense_files_payload_field_key(f, 0, 0, 99).is_null());
+        assert!(shimmer_logandstream_verisense_files_payload_field_number(f, 9, 0, 0).is_nan());
+        assert!(shimmer_logandstream_verisense_files_payload_field_text(f, 0, 0, 0).is_null());
+        assert_eq!(
+            shimmer_logandstream_verisense_files_problem_field_count(f, 0, 9),
+            0
+        );
+        assert!(shimmer_logandstream_verisense_files_problem_field_key(f, 2, 9, 0).is_null());
+        assert_eq!(
+            shimmer_logandstream_verisense_files_read(f, std::ptr::null(), 3),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(shimmer_logandstream_verisense_files_count(f), 4);
+        shimmer_logandstream_verisense_files_free(f);
+        let none = std::ptr::null_mut();
+        assert_eq!(
+            shimmer_logandstream_verisense_files_read(none, later.as_ptr(), 3),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_logandstream_verisense_files_recover_rtc(none),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(shimmer_logandstream_verisense_files_count(none), 0);
+        assert!(shimmer_logandstream_verisense_files_block(none, 0, 0, 0).is_null());
+        shimmer_logandstream_verisense_files_free(none);
+    }
+}
+
 // --- The Verisense vectors -------------------------------------------------------------------------
 
 /// The requests as the vectors name them, in the order of their SHIMMER_VERISENSE_REQUEST_ codes.
@@ -1855,11 +2304,68 @@ unsafe fn verisense_changed(c: *mut ShimmerVerisenseConfig, rc: i32) -> Vec<Stri
     lines
 }
 
+/// A record's fields as the vectors write them.
+fn field_lines(fields: &[Field]) -> Vec<String> {
+    fields
+        .iter()
+        .map(|(key, value)| match value {
+            Ok(n) => format!("number\t{}\t{}", key, bits(&[*n])),
+            Err(t) => format!("text\t{}\t{}", key, t),
+        })
+        .collect()
+}
+
+/// A block as the vectors write it, read through the ABI: its fields, its channels, its times, its
+/// values.
+unsafe fn block_lines(b: *mut ShimmerVerisenseBlock) -> Vec<String> {
+    let block = verisense_block(b);
+    let mut lines = field_lines(&block.fields);
+    for (name, units, raw) in &block.channels {
+        lines.push(format!("channel\t{}\t{}\t{}", name, units, u8::from(*raw)));
+    }
+    lines.push(format!("times\t{}", bits(&block.times)));
+    lines.push(format!("calibrated\t{}", bits(&block.calibrated)));
+    lines.push(format!("raw\t{}", bits(&block.raw)));
+    lines
+}
+
+/// File `i` of a files handle as the vectors write it, read through the ABI.
+unsafe fn file_lines(f: *mut ShimmerVerisenseFiles, i: u32) -> Vec<String> {
+    let mut lines = vec![format!("file\t{}", i)];
+    for p in 0..shimmer_logandstream_verisense_files_payload_count(f, i) {
+        lines.push(format!("payload\t{}", p));
+        lines.extend(field_lines(&record_fields(
+            shimmer_logandstream_verisense_files_payload_field_count(f, i, p),
+            |k| shimmer_logandstream_verisense_files_payload_field_key(f, i, p, k),
+            |k| shimmer_logandstream_verisense_files_payload_field_number(f, i, p, k),
+            |k| shimmer_logandstream_verisense_files_payload_field_text(f, i, p, k),
+        )));
+        for b in 0..shimmer_logandstream_verisense_files_block_count(f, i, p) {
+            lines.push(format!("block\t{}", b));
+            lines.extend(block_lines(shimmer_logandstream_verisense_files_block(
+                f, i, p, b,
+            )));
+        }
+    }
+    for k in 0..shimmer_logandstream_verisense_files_problem_count(f, i) {
+        lines.push(format!("problem\t{}", k));
+        lines.extend(field_lines(&record_fields(
+            shimmer_logandstream_verisense_files_problem_field_count(f, i, k),
+            |j| shimmer_logandstream_verisense_files_problem_field_key(f, i, k, j),
+            |j| shimmer_logandstream_verisense_files_problem_field_number(f, i, k, j),
+            |j| shimmer_logandstream_verisense_files_problem_field_text(f, i, k, j),
+        )));
+    }
+    lines
+}
+
 /// Makes one vector call (its line, split at the tabs) through the ABI; what it gave, as the
-/// vectors write it.
+/// vectors write it. The configuration, stream and files are each the last a call made.
 unsafe fn verisense_call(
     m: *mut ShimmerVerisenseMessages,
     c: &mut *mut ShimmerVerisenseConfig,
+    s: &mut *mut ShimmerVerisenseStream,
+    f: &mut *mut ShimmerVerisenseFiles,
     call: &[&str],
 ) -> Vec<String> {
     let mut lines = Vec::new();
@@ -1981,14 +2487,68 @@ unsafe fn verisense_call(
             let rc = shimmer_logandstream_verisense_config_set_sensor_enabled(*c, key.as_ptr(), on);
             lines.extend(verisense_changed(*c, rc));
         }
+        "stream" => {
+            shimmer_logandstream_verisense_stream_free(*s);
+            let n = |i: usize| call[i].parse::<u32>().unwrap();
+            let data = unhex(call[7]);
+            let config = shimmer_logandstream_verisense_config_new(
+                n(2),
+                n(3),
+                n(4),
+                n(5),
+                n(6),
+                data.as_ptr(),
+                data.len() as u32,
+            );
+            assert!(!config.is_null());
+            *s = shimmer_logandstream_verisense_stream_new(config);
+            shimmer_logandstream_verisense_config_free(config);
+        }
+        "decode" => {
+            let data = unhex(call[2]);
+            match shimmer_logandstream_verisense_stream_decode(*s, data.as_ptr(), data.len() as u32)
+            {
+                SHIMMER_OK => {
+                    lines.extend(block_lines(shimmer_logandstream_verisense_stream_block(*s)))
+                }
+                SHIMMER_ERROR_REFUSED => lines.push(format!(
+                    "refused\t{}",
+                    text(shimmer_logandstream_verisense_stream_refusal(*s))
+                )),
+                rc => panic!("decode returned {}", rc),
+            }
+        }
+        "files" => {
+            shimmer_logandstream_verisense_files_free(*f);
+            *f = shimmer_logandstream_verisense_files_new();
+        }
+        "read" => {
+            let data = unhex(call[2]);
+            let rc =
+                shimmer_logandstream_verisense_files_read(*f, data.as_ptr(), data.len() as u32);
+            assert_eq!(rc, SHIMMER_OK);
+            lines.extend(file_lines(
+                *f,
+                shimmer_logandstream_verisense_files_count(*f) - 1,
+            ));
+        }
+        "recover" => {
+            assert_eq!(
+                shimmer_logandstream_verisense_files_recover_rtc(*f),
+                SHIMMER_OK
+            );
+            for i in 0..shimmer_logandstream_verisense_files_count(*f) {
+                lines.extend(file_lines(*f, i));
+            }
+        }
         other => panic!("unknown call {}", other),
     }
     lines
 }
 
 /// Every Verisense vector, replayed through the C ABI: one messages handle per file, and an
-/// operational configuration from each `config` call to the next; what each call gives must be
-/// the file's lines up to the next call.
+/// operational configuration, a stream and files each from the call that makes it to the next;
+/// what each call gives must be the file's lines up to the next call.
 #[test]
 fn every_verisense_vector_replays_identically_through_the_c_abi() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("conformance/verisense");
@@ -2008,11 +2568,13 @@ fn every_verisense_vector_replays_identically_through_the_c_abi() {
         );
         let m = shimmer_logandstream_verisense_new();
         let mut c = std::ptr::null_mut();
+        let mut s = std::ptr::null_mut();
+        let mut f = std::ptr::null_mut();
         let mut i = 1;
         while i < lines.len() {
             let call: Vec<&str> = lines[i].split('\t').collect();
             assert_eq!(call[0], "call", "{} line {}", name, i + 1);
-            let got = unsafe { verisense_call(m, &mut c, &call) };
+            let got = unsafe { verisense_call(m, &mut c, &mut s, &mut f, &call) };
             let end = (i + 1..lines.len())
                 .find(|&j| lines[j].starts_with("call\t"))
                 .unwrap_or(lines.len());
@@ -2027,9 +2589,11 @@ fn every_verisense_vector_replays_identically_through_the_c_abi() {
         }
         unsafe {
             shimmer_logandstream_verisense_config_free(c);
+            shimmer_logandstream_verisense_stream_free(s);
+            shimmer_logandstream_verisense_files_free(f);
             shimmer_logandstream_verisense_free(m);
         }
         files += 1;
     }
-    assert_eq!(files, 4);
+    assert_eq!(files, 6);
 }

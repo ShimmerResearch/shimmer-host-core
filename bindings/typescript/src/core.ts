@@ -6,7 +6,7 @@
  */
 
 /** The ABI version this binding is written for: SHIMMER_LOGANDSTREAM_ABI_VERSION. */
-export const ABI_VERSION = 11;
+export const ABI_VERSION = 12;
 
 /** What `device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL,
  * 1 to 8 in this order. */
@@ -16,7 +16,8 @@ export const OK = 0;
 /** A bug in the core: the handle can no longer be used. */
 export const ERROR_INTERNAL = -2;
 /** A configuration change refused: `configMessage` says why. Also a Verisense request or payload
- * (`verisenseRefusal`) or operational configuration change (`verisenseConfigRefusal`). */
+ * (`verisenseRefusal`), operational configuration change (`verisenseConfigRefusal`) or streamed data
+ * payload (`verisenseStreamRefusal`). */
 export const ERROR_REFUSED = -3;
 
 /** What `verisenseNextReceived` returns: SHIMMER_VERISENSE_RECEIVED_. */
@@ -24,8 +25,8 @@ export const VERISENSE_RECEIVED_NONE = 0;
 export const VERISENSE_RECEIVED_MESSAGE = 1;
 export const VERISENSE_RECEIVED_DROPPED = 2;
 
-/** A protocol, a configuration, an SD data file reader, a Verisense's messages or its operational
- * configuration in the core; 0 is none. */
+/** A protocol, a configuration, an SD data file reader, a Verisense's messages, its operational
+ * configuration, its data stream, its files or a data block of either in the core; 0 is none. */
 export type Handle = number;
 
 /**
@@ -180,6 +181,45 @@ export interface Core {
   verisenseConfigNoteCount(c: Handle): number;
   verisenseConfigNote(c: Handle, i: number): string | null;
   verisenseConfigRefusal(c: Handle): string | null;
+
+  /** A stream from an operational configuration; 0 for none. */
+  verisenseStreamNew(config: Handle): Handle;
+  verisenseStreamFree(s: Handle): void;
+  verisenseStreamDecode(s: Handle, data: Uint8Array): number;
+  /** The block decoded; 0 for none. */
+  verisenseStreamBlock(s: Handle): Handle;
+  verisenseStreamRefusal(s: Handle): string | null;
+  verisenseFilesNew(): Handle;
+  verisenseFilesFree(f: Handle): void;
+  verisenseFilesRead(f: Handle, data: Uint8Array): number;
+  verisenseFilesRecoverRtc(f: Handle): number;
+  verisenseFilesCount(f: Handle): number;
+  verisenseFilesPayloadCount(f: Handle, file: number): number;
+  verisenseFilesPayloadFieldCount(f: Handle, file: number, payload: number): number;
+  verisenseFilesPayloadFieldKey(f: Handle, file: number, payload: number, i: number): string | null;
+  verisenseFilesPayloadFieldNumber(f: Handle, file: number, payload: number, i: number): number;
+  verisenseFilesPayloadFieldText(f: Handle, file: number, payload: number, i: number): string | null;
+  verisenseFilesBlockCount(f: Handle, file: number, payload: number): number;
+  /** 0 for none. */
+  verisenseFilesBlock(f: Handle, file: number, payload: number, block: number): Handle;
+  verisenseFilesProblemCount(f: Handle, file: number): number;
+  verisenseFilesProblemFieldCount(f: Handle, file: number, problem: number): number;
+  verisenseFilesProblemFieldKey(f: Handle, file: number, problem: number, i: number): string | null;
+  verisenseFilesProblemFieldNumber(f: Handle, file: number, problem: number, i: number): number;
+  verisenseFilesProblemFieldText(f: Handle, file: number, problem: number, i: number): string | null;
+  verisenseBlockFieldCount(b: Handle): number;
+  verisenseBlockFieldKey(b: Handle, i: number): string | null;
+  verisenseBlockFieldNumber(b: Handle, i: number): number;
+  verisenseBlockFieldText(b: Handle, i: number): string | null;
+  verisenseBlockChannelCount(b: Handle): number;
+  verisenseBlockChannelName(b: Handle, i: number): string | null;
+  verisenseBlockChannelUnits(b: Handle, i: number): string | null;
+  verisenseBlockChannelHasRaw(b: Handle, i: number): number;
+  /** Every sample's time; empty for none. */
+  verisenseBlockTimes(b: Handle): Float64Array;
+  /** Every channel's values over the samples, channel by channel. */
+  verisenseBlockCalibrated(b: Handle): Float64Array;
+  verisenseBlockRaw(b: Handle): Float64Array;
 
   sdDataFileNew(): Handle;
   sdDataFileFree(f: Handle): void;

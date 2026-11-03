@@ -1,12 +1,19 @@
 /** The library, loaded: what makes a protocol, an SD data file reader, a configuration, or a
- * Verisense's messages or operational configuration. */
+ * Verisense's messages, operational configuration or data stream, and reads a Verisense's files. */
 
 import { Configuration } from "./configuration.ts";
 import { ABI_VERSION, type Core } from "./core.ts";
 import { LogAndStreamProtocol } from "./protocol.ts";
 import { SdDataFile } from "./sdDataFile.ts";
 import type { DeviceIdentity } from "./types.ts";
-import { VerisenseMessages, VerisenseOperationalConfig, type VerisenseBoard } from "./verisense.ts";
+import {
+  VerisenseDataStream,
+  VerisenseMessages,
+  VerisenseOperationalConfig,
+  readVerisenseFiles,
+  type VerisenseBoard,
+  type VerisenseDataFile,
+} from "./verisense.ts";
 import { WasmCore, type WasmSource } from "./wasm.ts";
 
 /**
@@ -110,5 +117,23 @@ export class LogAndStream {
       );
     }
     return new VerisenseOperationalConfig(this.core, c);
+  }
+
+  /** A Verisense's stream of data, decoded with this operational configuration's sensors, board and
+   * firmware (a copy). Close it when done. */
+  verisenseDataStream(config: VerisenseOperationalConfig): VerisenseDataStream {
+    return new VerisenseDataStream(this.core, config);
+  }
+
+  /** A file a Verisense logged (a synced `.bin`, whole), read alone. */
+  readVerisenseFile(file: Uint8Array): VerisenseDataFile {
+    return readVerisenseFiles(this.core, [file], false)[0]!;
+  }
+
+  /** One device's files read together, in order, with ASM_PC's RTC recovery: the payloads a device
+   * stored before its clock was set take their real-world time from the next payload of the same
+   * boot with it set, and those that cannot are each a CLOCK_NOT_RECOVERED problem. */
+  recoverVerisenseRtc(files: readonly Uint8Array[]): VerisenseDataFile[] {
+    return readVerisenseFiles(this.core, files, true);
   }
 }

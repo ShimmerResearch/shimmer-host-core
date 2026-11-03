@@ -15,7 +15,8 @@ import com.sun.jna.ptr.LongByReference;
 /**
  * The C ABI, as declared in include/shimmer_logandstream.h, mapped one to one. uint32_t is int,
  * uint64_t and int64_t are long; a protocol, an SD data file's reader, a configuration under edit, a
- * Verisense's messages and a Verisense's operational configuration are each an opaque Pointer. Strings from the core are read as UTF-8 from
+ * Verisense's messages, a Verisense's operational configuration, its data stream, its files and a
+ * data block of either are each an opaque Pointer. Strings from the core are read as UTF-8 from
  * the returned pointers; the strings passed in (link_lost's reason, a configuration's keys and text) are encoded as UTF-8 by JNA.
  */
 interface NativeLibrary extends Library {
@@ -252,6 +253,74 @@ interface NativeLibrary extends Library {
 
 	Pointer shimmer_logandstream_verisense_config_refusal(Pointer config);
 
+	// A Verisense's streamed data, the files it logs, and their data blocks (ABI 12)
+
+	Pointer shimmer_logandstream_verisense_stream_new(Pointer config);
+
+	void shimmer_logandstream_verisense_stream_free(Pointer stream);
+
+	int shimmer_logandstream_verisense_stream_decode(Pointer stream, byte[] data, int len);
+
+	Pointer shimmer_logandstream_verisense_stream_block(Pointer stream);
+
+	Pointer shimmer_logandstream_verisense_stream_refusal(Pointer stream);
+
+	Pointer shimmer_logandstream_verisense_files_new();
+
+	void shimmer_logandstream_verisense_files_free(Pointer files);
+
+	int shimmer_logandstream_verisense_files_read(Pointer files, byte[] data, int len);
+
+	int shimmer_logandstream_verisense_files_recover_rtc(Pointer files);
+
+	int shimmer_logandstream_verisense_files_count(Pointer files);
+
+	int shimmer_logandstream_verisense_files_payload_count(Pointer files, int file);
+
+	int shimmer_logandstream_verisense_files_payload_field_count(Pointer files, int file, int payload);
+
+	Pointer shimmer_logandstream_verisense_files_payload_field_key(Pointer files, int file, int payload, int i);
+
+	double shimmer_logandstream_verisense_files_payload_field_number(Pointer files, int file, int payload, int i);
+
+	Pointer shimmer_logandstream_verisense_files_payload_field_text(Pointer files, int file, int payload, int i);
+
+	int shimmer_logandstream_verisense_files_block_count(Pointer files, int file, int payload);
+
+	Pointer shimmer_logandstream_verisense_files_block(Pointer files, int file, int payload, int block);
+
+	int shimmer_logandstream_verisense_files_problem_count(Pointer files, int file);
+
+	int shimmer_logandstream_verisense_files_problem_field_count(Pointer files, int file, int problem);
+
+	Pointer shimmer_logandstream_verisense_files_problem_field_key(Pointer files, int file, int problem, int i);
+
+	double shimmer_logandstream_verisense_files_problem_field_number(Pointer files, int file, int problem, int i);
+
+	Pointer shimmer_logandstream_verisense_files_problem_field_text(Pointer files, int file, int problem, int i);
+
+	int shimmer_logandstream_verisense_block_field_count(Pointer block);
+
+	Pointer shimmer_logandstream_verisense_block_field_key(Pointer block, int i);
+
+	double shimmer_logandstream_verisense_block_field_number(Pointer block, int i);
+
+	Pointer shimmer_logandstream_verisense_block_field_text(Pointer block, int i);
+
+	int shimmer_logandstream_verisense_block_channel_count(Pointer block);
+
+	Pointer shimmer_logandstream_verisense_block_channel_name(Pointer block, int i);
+
+	Pointer shimmer_logandstream_verisense_block_channel_units(Pointer block, int i);
+
+	int shimmer_logandstream_verisense_block_channel_has_raw(Pointer block, int i);
+
+	Pointer shimmer_logandstream_verisense_block_times(Pointer block, IntByReference count);
+
+	Pointer shimmer_logandstream_verisense_block_calibrated(Pointer block, IntByReference count);
+
+	Pointer shimmer_logandstream_verisense_block_raw(Pointer block, IntByReference count);
+
 	// SD data files (ABI 3)
 
 	Pointer shimmer_logandstream_sd_data_file_new();
@@ -284,14 +353,15 @@ interface NativeLibrary extends Library {
 
 	Pointer shimmer_logandstream_sd_data_file_event_packet(Pointer file, IntByReference len);
 
-	int ABI_VERSION = 11;
+	int ABI_VERSION = 12;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;
 	int ERROR_INTERNAL = -2;
 	/**
 	 * A configuration change refused; config_message says why. Also a Verisense request, payload or
-	 * operational configuration change; verisense_refusal or verisense_config_refusal says why.
+	 * operational configuration change; verisense_refusal or verisense_config_refusal says why. And a
+	 * Verisense's streamed data payload; verisense_stream_refusal says why.
 	 */
 	int ERROR_REFUSED = -3;
 

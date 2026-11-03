@@ -59,4 +59,47 @@ let verisenseDefaults = bytes(
             try VerisenseOperationalConfig(verisenseDefaults, board: board)
         }
     }
+
+    /// A stream payload of the LIS2DW12's whole FIFO, 32 samples of zeros, its last at these ticks.
+    func accel1Payload(_ ticks: Int) -> Data {
+        var p = Data(count: 4 + 192 + 2)
+        p[0] = 0x02
+        p[1] = UInt8(ticks & 0xFF)
+        p[2] = UInt8((ticks >> 8) & 0xFF)
+        p[3] = UInt8((ticks >> 16) & 0xFF)
+        return p
+    }
+
+    @Test func aHostDecodesAStreamWithTheConfigurationItWasMadeWith() throws {
+        let board = VerisenseBoard(
+            hardwareMajor: 61, hardwareMinor: 4, firmwareMajor: 1, firmwareMinor: 2, firmwareInternal: 110)
+        let c = try VerisenseOperationalConfig(verisenseDefaults, board: board)
+        try c.setSensorEnabled("accel1", true)
+        let s = VerisenseDataStream(c)
+        // The stream holds a copy: turning the sensor off afterwards does not reach it.
+        try c.setSensorEnabled("accel1", false)
+        let first = try s.decode(accel1Payload(32768))
+        #expect(first.fields.number("sensor_id") == 2)
+        #expect(first.fields.number("end_time_ms") == 1000)
+        #expect(first.fields["continuous"] == nil)
+        #expect(first.times.count == 32 && first.times.last == 1000)
+        #expect(first.channels.map(\.name) == ["Accel1_X", "Accel1_Y", "Accel1_Z"])
+        #expect(first.channels[0].units == "m/(s^2)" && first.channels[0].hasRaw)
+        #expect(first.values("Accel1_Y") == first.calibrated[1])
+        #expect(first.rawValues("Accel1_Z") == [Double](repeating: 0, count: 32))
+        #expect(first.values("Gyro_X") == nil)
+        #expect(try s.decode(accel1Payload(32768 + 1311)).fields["continuous"] != nil)
+        #expect(throws: LogAndStreamError.self) { try s.decode(Data(count: 5)) }
+    }
+
+    @Test func aFileIsAlwaysReadWithWhatItCannotReadAsItsProblems() {
+        let none = VerisenseDataFile.read(Data())
+        #expect(none.payloads.isEmpty && none.problems.isEmpty)
+        let cut = VerisenseDataFile.read(Data([0, 0, 10, 0]))
+        #expect(cut.payloads.isEmpty)
+        #expect(cut.problems.map { $0.text("kind") } == ["CUT_SHORT"])
+        #expect(cut.problems.first?.number("available") == 4)
+        #expect(VerisenseDataFile.recoverRtc([]).isEmpty)
+        #expect(VerisenseDataFile.recoverRtc([Data(), Data()]).count == 2)
+    }
 }

@@ -147,7 +147,8 @@ public final class VerisenseOperationalConfig implements AutoCloseable {
 
 	// --- Internals ---------------------------------------------------------------------------------
 
-	private Pointer config() {
+	/** The core's configuration, for {@link VerisenseDataStream}. */
+	Pointer config() {
 		if (mConfig == null) {
 			throw new IllegalStateException("this VerisenseOperationalConfig is closed");
 		}
