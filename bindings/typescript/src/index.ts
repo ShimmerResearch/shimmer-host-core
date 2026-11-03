@@ -74,6 +74,7 @@ export {
   type VerisenseReceived,
 } from "./verisense.ts";
 export {
+  CalibrationSource,
   EventType,
   FactoryTestOutcome,
   FactoryTestVerdict,
@@ -83,6 +84,8 @@ export {
   nameOf,
   wallMs,
   type Battery,
+  type Calibration,
+  type CalibrationValues,
   type Channel,
   type DataRate,
   type DeviceIdentity,

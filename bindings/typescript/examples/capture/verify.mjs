@@ -202,6 +202,25 @@ const checks = [
     },
   ],
   [
+    "calibration: each sensor's at each range, the range in use chosen, one written",
+    async () => {
+      await waitFor(`capture.calibration !== null`, 5000, "the calibrations");
+      check((await evaluate(`capture.calibration.count`)) === 15, "the recorded Shimmer3R's 15 calibrations");
+      check(/Gyroscope/.test(await text("selCalSensor")), "the sensors under their names");
+      await evaluate(`(() => { const s = document.getElementById("selCalSensor"); s.value = "38"; s.dispatchEvent(new Event("change")); })()`);
+      const gyro = await evaluate(`capture.calibration`);
+      check(gyro.sensorId === 38 && gyro.range === 1, `the gyro at the range in use: ${JSON.stringify(gyro)}`);
+      check(/\(in use\)/.test(await text("selCalRange")), "the range in use marked");
+      check(gyro.inputs.offset.length === 3 && gyro.inputs.alignment.length === 9, "three offsets and nine alignments");
+      await evaluate(`document.querySelector("#calOffset input").value = "5"`);
+      await click("btnCalWrite");
+      await waitFor(`/written/.test(document.getElementById("calResult").textContent) && !capture.busy`, 25000, "the write's result");
+      await waitFor(idle("READY"), 5000, "READY");
+      await click("btnCalDefaults");
+      check((await evaluate(`capture.calibration.inputs.sensitivity[0]`)) === 114, "the gyro's default sensitivity at ±250 dps");
+    },
+  ],
+  [
     "runs the data-rate test",
     async () => {
       await click("btnRateTest");

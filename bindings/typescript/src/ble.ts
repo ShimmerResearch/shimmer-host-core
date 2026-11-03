@@ -28,6 +28,7 @@ import {
   type DeviceIdentity,
   type DeviceStatus,
   type Event,
+  type Calibration,
   type FactoryTestResult,
   type Output,
 } from "./types.ts";
@@ -452,6 +453,11 @@ export class ShimmerSession {
   /** The device's Bluetooth MAC address (`LogAndStreamProtocol.macAddress`). */
   get macAddress(): string | null {
     return this.protocol.macAddress;
+  }
+
+  /** The device's calibrations (`LogAndStreamProtocol.calibrations`). */
+  get calibrations(): Calibration[] {
+    return this.protocol.calibrations;
   }
 
   /** The configuration the device holds, to edit (`LogAndStreamProtocol.editConfiguration`); write

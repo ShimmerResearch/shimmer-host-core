@@ -99,6 +99,7 @@ CALLS = {
     "updatesdlogconfig": lambda p, m, w, arg: p.update_sd_log_config(m, w),
     # A query: its answer comes first, then the deadline.
     "macaddress": lambda p, m, w, arg: Output([], []),
+    "calibrations": lambda p, m, w, arg: Output([], []),
     "readbattery": lambda p, m, w, arg: p.read_battery(m, w),
     "readstatus": lambda p, m, w, arg: p.read_status(m, w),
     "linklost": lambda p, m, w, arg: p.link_lost(arg, m, w),
@@ -123,6 +124,15 @@ def test_replays_identically(trace: Path) -> None:
             while end < len(lines) and not lines[end].startswith("call\t"):
                 end += 1
             got = [f"macaddress\t{p.mac_address or 'none'}"] if fields[1] == "macaddress" else []
+            if fields[1] == "calibrations":
+                for c in p.calibrations:
+                    values = [*c.in_force.offset, *c.in_force.sensitivity, *c.in_force.alignment]
+                    values += [*c.defaults.offset, *c.defaults.sensitivity, *c.defaults.alignment]
+                    values += [1.0 if c.own else 0.0, float(c.source), c.calibrated_at_ms]
+                    got.append(
+                        f"calibration\t{c.sensor_id}\t{c.range}\t{c.sensor}\t{c.range_label}\t"
+                        + " ".join(bits(v) for v in values)
+                    )
             got += trace_lines(out, p)
             assert got == lines[i + 1 : end], f"the output of the call on line {i + 1}"
             i = end

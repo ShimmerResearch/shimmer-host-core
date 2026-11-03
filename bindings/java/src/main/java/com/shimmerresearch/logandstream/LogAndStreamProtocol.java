@@ -319,6 +319,28 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 		return text(mLib.shimmer_logandstream_mac_address(protocol()));
 	}
 
+	/**
+	 * The device's calibrations, as the handshake read them over each sensor's defaults: one for
+	 * every inertial sensor and range it has, by the calibration dump's sensor ID then range; empty
+	 * before the handshake. Listed afresh each time: a calibration write is read back.
+	 */
+	public List<Calibration> getCalibrations() {
+		Pointer p = protocol();
+		int n = mLib.shimmer_logandstream_calibration_count(p);
+		List<Calibration> out = new ArrayList<>(n);
+		for (int i = 0; i < n; i++) {
+			IntByReference count = new IntByReference();
+			Pointer values = mLib.shimmer_logandstream_calibration_values(p, i, count);
+			double[] v = values == null ? new double[0] : values.getDoubleArray(0, count.getValue());
+			String sensor = text(mLib.shimmer_logandstream_calibration_sensor_key(p, i));
+			String rangeLabel = text(mLib.shimmer_logandstream_calibration_range_label(p, i));
+			out.add(new Calibration(mLib.shimmer_logandstream_calibration_sensor_id(p, i),
+					mLib.shimmer_logandstream_calibration_range(p, i), sensor == null ? "" : sensor,
+					rangeLabel == null ? "" : rangeLabel, v));
+		}
+		return out;
+	}
+
 	/** The device's hardware, firmware and expansion board; null before the handshake has read them. */
 	public DeviceIdentity getDeviceIdentity() {
 		int[] items = new int[8];

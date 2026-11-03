@@ -112,6 +112,23 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
         queue.sync { f.hardware == nil ? nil : p?.editConfiguration() }
     }
 
+    /// The device's calibrations, each sensor and range, as the library last read them.
+    public func calibrations() -> [Calibration] {
+        queue.sync { f.hardware == nil ? [] : p?.calibrations ?? [] }
+    }
+
+    /// Writes one sensor's calibration at one range, as the Java driver writes one; read back.
+    public func writeCalibration(sensorId: Int, range: Int, _ values: CalibrationValues) {
+        queue.async {
+            self.f.configurationResult = "writing the calibration"
+            self.call {
+                try $0.writeCalibration(
+                    sensorId: UInt32(sensorId), range: UInt32(range), offset: values.offset,
+                    sensitivity: values.sensitivity, alignment: values.alignment)
+            }
+        }
+    }
+
     /// The configuration the device holds.
     public func deviceConfiguration() -> Data {
         queue.sync { p?.configuration ?? Data() }

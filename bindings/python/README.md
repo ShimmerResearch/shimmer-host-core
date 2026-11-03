@@ -48,8 +48,9 @@ the device's SD card, and delete it.
 It also reads the Bluetooth module's version
 (`read_bluetooth_module_version`), flips the red LED (`toggle_led`, also while streaming; the STATUS
 says whether it is on) and has the device rewrite the configuration file on its SD card
-(`update_sd_log_config`), each ending with one COMMAND_RESULT; and `mac_address` is the device's
-Bluetooth MAC, from its configuration.
+(`update_sd_log_config`), each ending with one COMMAND_RESULT; `mac_address` is the device's
+Bluetooth MAC, from its configuration; and `calibrations` its calibrations, each sensor and range
+with the calibration in force and the defaults.
 
 The files the same firmware logs to its SD card are read by `SdDataFile`, as Consensys imports them,
 in chunks so that a long file need not be held in memory:
@@ -175,10 +176,10 @@ or raw. "Stream for" stops streaming after a set time, "Record each stream to CS
 start, the log can be filtered to warnings or errors, and "Copy summary" puts every device's figures
 and this machine's details on the clipboard.
 
-Not here yet, of what `bindings/CAPTURE.md` asks: the configuration editor, SD logging, the factory
-self-test, the device's clock (read, set, and its drift), the red LED, the Bluetooth module's
-version and the MAC address (the binding's `Session` has them all), and the recorded sensor's
-answers to them.
+Not here yet, of what `bindings/CAPTURE.md` asks: the configuration editor, calibration, SD logging,
+the factory self-test, the device's clock (read, set, and its drift), the red LED, the Bluetooth
+module's version and the MAC address (the binding's `Session` has them all), and the recorded
+sensor's answers to them.
 
 `--check` runs the spec's check on each device named, opening no window: connect, read the battery
 and the status, stream and record, check the CSV's rows, stop, write the sampling rate (on the

@@ -6,7 +6,7 @@
  */
 
 /** The ABI version this binding is written for: SHIMMER_LOGANDSTREAM_ABI_VERSION. */
-export const ABI_VERSION = 12;
+export const ABI_VERSION = 13;
 
 /** What `device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL,
  * 1 to 8 in this order. */
@@ -91,6 +91,15 @@ export interface Core {
   device(p: Handle, item: number): number;
   /** Null when there is none. */
   macAddress(p: Handle): string | null;
+  /** The calibrations listed afresh; the other calibration calls read that list. */
+  calibrationCount(p: Handle): number;
+  /** -1 out of range. */
+  calibrationSensorId(p: Handle, i: number): number;
+  calibrationRange(p: Handle, i: number): number;
+  calibrationSensorKey(p: Handle, i: number): string | null;
+  calibrationRangeLabel(p: Handle, i: number): string | null;
+  /** Its 33 values; empty out of range. */
+  calibrationValues(p: Handle, i: number): Float64Array;
 
   nextWrite(p: Handle): Uint8Array<ArrayBuffer> | null;
   nextEvent(p: Handle): number;

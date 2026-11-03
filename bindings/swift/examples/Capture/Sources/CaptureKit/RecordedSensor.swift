@@ -104,6 +104,7 @@ public final class RecordedSensor: Link, @unchecked Sendable {
         "shimmer3r_session", "status_read_on_demand_while_ready", "config_sampling_rate_written", "data_rate_test",
         "factory_test_leds", "factory_test_chips_pass", "factory_test_everything_fail", "clock_read_and_set",
         "bt_version_read", "red_led_toggled", "logging_started", "logging_stopped", "sd_log_config_updated",
+        "calibration_written",
     ]
 
     /// The recorded sensor every Capture app offers (bindings/CAPTURE.md).

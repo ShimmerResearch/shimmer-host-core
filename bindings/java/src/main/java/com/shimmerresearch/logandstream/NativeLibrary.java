@@ -119,6 +119,20 @@ interface NativeLibrary extends Library {
 
 	Pointer shimmer_logandstream_mac_address(Pointer protocol);
 
+	// The device's calibrations (ABI 13)
+
+	int shimmer_logandstream_calibration_count(Pointer protocol);
+
+	int shimmer_logandstream_calibration_sensor_id(Pointer protocol, int i);
+
+	int shimmer_logandstream_calibration_range(Pointer protocol, int i);
+
+	Pointer shimmer_logandstream_calibration_sensor_key(Pointer protocol, int i);
+
+	Pointer shimmer_logandstream_calibration_range_label(Pointer protocol, int i);
+
+	Pointer shimmer_logandstream_calibration_values(Pointer protocol, int i, IntByReference count);
+
 	// Editing a configuration (ABI 7)
 
 	Pointer shimmer_logandstream_config_new_from_device(Pointer protocol);
@@ -353,7 +367,7 @@ interface NativeLibrary extends Library {
 
 	Pointer shimmer_logandstream_sd_data_file_event_packet(Pointer file, IntByReference len);
 
-	int ABI_VERSION = 12;
+	int ABI_VERSION = 13;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;

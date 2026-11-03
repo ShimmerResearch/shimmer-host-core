@@ -47,6 +47,12 @@ func replaysIdentically(_ trace: String) throws {
                 "macaddress\t\(p.macAddress ?? "none")",
                 p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone",
             ]
+        } else if fields[1] == "calibrations" {
+            got = p.calibrations.map { c in
+                let values = c.inForce.values + c.defaults.values + [c.own ? 1 : 0, Double(c.source.rawValue), c.calibratedAtMs]
+                return "calibration\t\(c.sensorId)\t\(c.range)\t\(c.sensor)\t\(c.rangeLabel)\t"
+                    + values.map(bits).joined(separator: " ")
+            } + [p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone"]
         } else {
             got = traceLines(try call(p, fields[1], UInt64(fields[2])!, UInt64(fields[3])!, args), p)
         }

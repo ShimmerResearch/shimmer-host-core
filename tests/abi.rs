@@ -243,7 +243,7 @@ fn make_call(p: *mut ShimmerLogAndStream, call: &[&str]) -> i32 {
             "toggleled" => shimmer_logandstream_toggle_led(p, mono, wall),
             "updatesdlogconfig" => shimmer_logandstream_update_sd_log_config(p, mono, wall),
             // A query: its answer is the line `replay` reads first.
-            "macaddress" => SHIMMER_OK,
+            "macaddress" | "calibrations" => SHIMMER_OK,
             "readbattery" => shimmer_logandstream_read_battery(p, mono, wall),
             "readstatus" => shimmer_logandstream_read_status(p, mono, wall),
             "linklost" => {
@@ -279,6 +279,21 @@ fn replay(name: &str, trace: &str) {
                 text(mac)
             };
             got.push(format!("macaddress\t{}", mac));
+        }
+        if call[1] == "calibrations" {
+            for i in 0..shimmer_logandstream_calibration_count(p) {
+                let mut count = 0;
+                let values = unsafe { shimmer_logandstream_calibration_values(p, i, &mut count) };
+                let values = unsafe { std::slice::from_raw_parts(values, count as usize) };
+                got.push(format!(
+                    "calibration\t{}\t{}\t{}\t{}\t{}",
+                    shimmer_logandstream_calibration_sensor_id(p, i),
+                    shimmer_logandstream_calibration_range(p, i),
+                    text(shimmer_logandstream_calibration_sensor_key(p, i)),
+                    text(shimmer_logandstream_calibration_range_label(p, i)),
+                    bits(values)
+                ));
+            }
         }
         got.extend(drain(p));
         let expected: Vec<String> = lines[i + 1..end].iter().map(|l| l.to_string()).collect();
@@ -406,7 +421,7 @@ fn every_trace_replays_identically_through_the_c_abi() {
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_logandstream_abi_version(), 12);
+    assert_eq!(shimmer_logandstream_abi_version(), 13);
     assert_eq!(
         text(shimmer_logandstream_version()),
         env!("CARGO_PKG_VERSION")
@@ -511,6 +526,14 @@ fn null_pointers_are_refused_not_dereferenced() {
             SHIMMER_ERROR_ARGUMENT
         );
         assert!(shimmer_logandstream_mac_address(null).is_null());
+        assert_eq!(shimmer_logandstream_calibration_count(null), 0);
+        assert_eq!(shimmer_logandstream_calibration_sensor_id(null, 0), -1);
+        assert_eq!(shimmer_logandstream_calibration_range(null, 0), -1);
+        assert!(shimmer_logandstream_calibration_sensor_key(null, 0).is_null());
+        assert!(shimmer_logandstream_calibration_range_label(null, 0).is_null());
+        let mut count = 7;
+        assert!(shimmer_logandstream_calibration_values(null, 0, &mut count).is_null());
+        assert_eq!(count, 0);
         assert_eq!(
             shimmer_logandstream_receive(null, std::ptr::null(), 0, 0, 0),
             SHIMMER_ERROR_ARGUMENT

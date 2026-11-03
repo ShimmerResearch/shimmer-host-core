@@ -58,6 +58,23 @@
       .cfg-settings input {
         max-width: 100%;
       }
+      .cal-body {
+        display: grid;
+        grid-template-columns: 110px minmax(0, 1fr);
+        gap: 6px 10px;
+        align-items: center;
+        margin-top: 8px;
+      }
+      .cal-row,
+      .cal-matrix {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 120px));
+        gap: 4px;
+      }
+      .cal-row input,
+      .cal-matrix input {
+        width: 100%;
+      }
       .factory-report {
         height: auto;
         max-height: 420px;
@@ -179,6 +196,7 @@
         <button data-tab="tabStream" class="active" type="button">Stream &amp; record</button>
         <button data-tab="tabGeneral" type="button">General</button>
         <button data-tab="tabConfig" type="button">Configure</button>
+        <button data-tab="tabCalib" type="button">Calibration</button>
         <button data-tab="tabTest" type="button">Test</button>
       </nav>
 
@@ -355,6 +373,44 @@
             <div id="cfgProblems" class="cfg-problems"></div>
             <div class="cfg-head">Settings</div>
             <div id="cfgSettings" class="kv cfg-settings"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="tab" id="tabCalib">
+        <div class="card">
+          <div class="card-title">Calibration</div>
+          <div class="row">
+            <label>Sensor <select id="selCalSensor"></select></label>
+            <label>Range <select id="selCalRange"></select></label>
+            <span class="pill" id="calState">–</span>
+          </div>
+          <div id="calEmpty" class="muted">Connect a sensor to see its calibration.</div>
+          <div id="calBody" class="cal-body" hidden>
+            <div class="muted">Offset</div>
+            <div class="cal-row" id="calOffset"></div>
+            <div class="muted">Sensitivity</div>
+            <div class="cal-row" id="calSensitivity"></div>
+            <div class="muted">Alignment</div>
+            <div class="cal-matrix" id="calAlignment"></div>
+          </div>
+          <div class="row" style="margin-top: 8px">
+            <button id="btnCalWrite" class="primary" type="button" data-requires="idle">Write</button>
+            <button id="btnCalDefaults" type="button" data-requires="connected">Put the defaults in</button>
+            <button id="btnCalRevert" type="button" data-requires="connected">Revert</button>
+            <span class="pill" id="calResult">not written</span>
+          </div>
+          <div class="field-hint">
+            Each inertial sensor's calibration at each range, as the sensor holds
+            it: an offset per axis (raw counts), a sensitivity per axis (counts per
+            unit) and the alignment matrix, row by row. The pill says whether these
+            are the sensor's own, where they were read and when they were
+            calibrated, or the defaults, which a sensor never calibrated at that
+            range uses. Write writes them as the Java driver does, rounded to what
+            the sensor stores; "Put the defaults in" fills in the defaults, to write.
+            The sensor rebuilds its calibrations from its configuration when a
+            configuration is written, so write a calibration after a configuration,
+            not before. The sensor refuses a write while it is logging.
           </div>
         </div>
       </section>

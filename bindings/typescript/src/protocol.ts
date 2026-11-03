@@ -6,12 +6,15 @@ import {
   EventType,
   Format,
   batteryFrom,
+  calibrationValuesFrom,
   factoryTestFrom,
   dataRateFrom,
   deviceStatusFrom,
   monotonicMs,
   nameOf,
   wallMs,
+  type Calibration,
+  type CalibrationSource,
   type Channel,
   type DeviceIdentity,
   type Event,
@@ -262,6 +265,30 @@ export class LogAndStreamProtocol {
    * configuration, and for a unit not provisioned (all 0xFF). */
   get macAddress(): string | null {
     return this.core.macAddress(this.handle());
+  }
+
+  /** The device's calibrations, as the handshake read them over each sensor's defaults: one for
+   * every inertial sensor and range it has, by the calibration dump's sensor ID then range;
+   * empty before the handshake. Listed afresh each time: a calibration write is read back. */
+  get calibrations(): Calibration[] {
+    const p = this.handle();
+    const out: Calibration[] = [];
+    const n = this.core.calibrationCount(p);
+    for (let i = 0; i < n; i++) {
+      const v = this.core.calibrationValues(p, i);
+      out.push({
+        sensorId: this.core.calibrationSensorId(p, i),
+        range: this.core.calibrationRange(p, i),
+        sensor: this.core.calibrationSensorKey(p, i) ?? "",
+        rangeLabel: this.core.calibrationRangeLabel(p, i) ?? "",
+        inForce: calibrationValuesFrom(v, 0),
+        defaults: calibrationValuesFrom(v, 15),
+        own: v[30] === 1,
+        source: v[31] as CalibrationSource,
+        calibratedAtMs: v[32]!,
+      });
+    }
+    return out;
   }
 
   /** The device's hardware, firmware and expansion board; null before the handshake has read them. */
