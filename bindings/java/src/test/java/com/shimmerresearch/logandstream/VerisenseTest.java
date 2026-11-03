@@ -98,4 +98,69 @@ public class VerisenseTest {
 		} catch (IllegalArgumentException expected) {
 		}
 	}
+
+	/** A stream payload of the LIS2DW12's whole FIFO, 32 samples of zeros, its last at these ticks. */
+	private static byte[] accel1Payload(int ticks) {
+		byte[] p = new byte[4 + 192 + 2];
+		p[0] = 0x02;
+		p[1] = (byte) ticks;
+		p[2] = (byte) (ticks >> 8);
+		p[3] = (byte) (ticks >> 16);
+		return p;
+	}
+
+	@Test
+	public void aHostDecodesAStreamWithTheConfigurationItWasMadeWith() {
+		try (VerisenseOperationalConfig c = new VerisenseOperationalConfig(DEFAULTS, 61, 4, 1, 2, 110)) {
+			c.setSensorEnabled("accel1", true);
+			try (VerisenseDataStream s = new VerisenseDataStream(c)) {
+				// The stream holds a copy: turning the sensor off afterwards does not reach it.
+				c.setSensorEnabled("accel1", false);
+				VerisenseDataBlock first = s.decode(accel1Payload(32768));
+				assertEquals(2.0, first.fields.number("sensor_id"), 0);
+				assertEquals(1000.0, first.fields.number("end_time_ms"), 0);
+				assertFalse(first.fields.has("continuous"));
+				assertEquals(32, first.times.length);
+				assertEquals(1000.0, first.times[31], 0);
+				assertEquals(Arrays.asList("Accel1_X", "Accel1_Y", "Accel1_Z"),
+						Arrays.asList(first.channels.get(0).name, first.channels.get(1).name, first.channels.get(2).name));
+				assertEquals("m/(s^2)", first.channels.get(0).units);
+				assertTrue(first.channels.get(0).hasRaw);
+				assertArrayEquals(first.calibrated(1), first.calibrated("Accel1_Y"), 0);
+				assertArrayEquals(new double[32], first.raw("Accel1_Z"), 0);
+				VerisenseDataBlock next = s.decode(accel1Payload(32768 + 1311));
+				assertTrue(next.fields.has("continuous"));
+				try {
+					first.calibrated("Gyro_X");
+					fail("no such channel");
+				} catch (IllegalArgumentException expected) {
+				}
+				try {
+					s.decode(new byte[] { 0x02, 0, 0, 0, 0 });
+					fail("too short");
+				} catch (IllegalArgumentException e) {
+					assertTrue(e.getMessage(), e.getMessage().contains("at least 6 bytes"));
+				}
+				s.close();
+				try {
+					s.decode(accel1Payload(0));
+					fail("closed");
+				} catch (IllegalStateException expected) {
+				}
+			}
+		}
+	}
+
+	@Test
+	public void aFileIsAlwaysReadWithWhatItCannotReadAsItsProblems() {
+		VerisenseDataFile none = VerisenseDataFile.read(new byte[0]);
+		assertTrue(none.payloads.isEmpty() && none.problems.isEmpty());
+		VerisenseDataFile cut = VerisenseDataFile.read(new byte[] { 0, 0, 10, 0 });
+		assertTrue(cut.payloads.isEmpty());
+		assertEquals(1, cut.problems.size());
+		assertEquals("CUT_SHORT", cut.problems.get(0).text("kind"));
+		assertEquals(4.0, cut.problems.get(0).number("available"), 0);
+		assertTrue(VerisenseDataFile.recoverRtc(Arrays.<byte[]> asList()).isEmpty());
+		assertEquals(2, VerisenseDataFile.recoverRtc(Arrays.asList(new byte[0], new byte[0])).size());
+	}
 }

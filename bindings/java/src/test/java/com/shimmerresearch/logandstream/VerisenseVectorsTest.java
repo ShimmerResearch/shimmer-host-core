@@ -20,9 +20,9 @@ import org.junit.runners.Parameterized.Parameters;
 
 /**
  * Every Verisense vector file (conformance/verisense, see conformance/README.md) replayed through the
- * Java binding: each call made through {@link VerisenseMessages} or {@link VerisenseOperationalConfig},
- * and what it gave written back in the vectors' form, must be the file's lines exactly. Numbers are
- * compared as their IEEE bits.
+ * Java binding: each call made through {@link VerisenseMessages}, {@link VerisenseOperationalConfig},
+ * {@link VerisenseDataStream} or {@link VerisenseDataFile}, and what it gave written back in the
+ * vectors' form, must be the file's lines exactly. Numbers are compared as their IEEE bits.
  */
 @RunWith(Parameterized.class)
 public class VerisenseVectorsTest {
@@ -57,18 +57,20 @@ public class VerisenseVectorsTest {
 
 	/**
 	 * Replays one file's lines: one {@link VerisenseMessages} for the whole file, an operational
-	 * configuration from each config call to the next. Shared with the Android binding's test, which
-	 * reads the same files from its assets.
+	 * configuration from each config call to the next, a stream from each stream call, and the files
+	 * read since each files call. Shared with the Android binding's test, which reads the same files
+	 * from its assets.
 	 */
 	static void replay(String name, List<String> lines) {
 		assertEquals(name, HEADER, lines.get(0));
 		VerisenseOperationalConfig[] config = { null };
+		Data data = new Data();
 		try (VerisenseMessages m = new VerisenseMessages()) {
 			int i = 1;
 			while (i < lines.size()) {
 				String[] call = lines.get(i).split("\t", -1);
 				assertEquals(name + " line " + (i + 1), "call", call[0]);
-				List<String> got = call(m, config, call);
+				List<String> got = call(m, config, data, call);
 				int end = i + 1;
 				while (end < lines.size() && !lines.get(end).startsWith("call\t")) {
 					end++;
@@ -80,10 +82,20 @@ public class VerisenseVectorsTest {
 			if (config[0] != null) {
 				config[0].close();
 			}
+			if (data.stream != null) {
+				data.stream.close();
+			}
 		}
 	}
 
-	private static List<String> call(VerisenseMessages m, VerisenseOperationalConfig[] config, String[] call) {
+	/** The stream the last stream call made, and the files read since the last files call. */
+	private static final class Data {
+		VerisenseDataStream stream;
+		List<byte[]> files = new ArrayList<byte[]>();
+	}
+
+	private static List<String> call(VerisenseMessages m, VerisenseOperationalConfig[] config, Data data,
+			String[] call) {
 		List<String> lines = new ArrayList<String>();
 		switch (call[1]) {
 		case "request":
@@ -163,6 +175,36 @@ public class VerisenseVectorsTest {
 		case "sensor":
 			changed(lines, config[0], () -> config[0].setSensorEnabled(call[2], call[3].equals("1")));
 			break;
+		case "stream":
+			if (data.stream != null) {
+				data.stream.close();
+			}
+			try (VerisenseOperationalConfig made = new VerisenseOperationalConfig(TraceReplayTest.unhex(call[7]),
+					Integer.parseInt(call[2]), Integer.parseInt(call[3]), Integer.parseInt(call[4]),
+					Integer.parseInt(call[5]), Integer.parseInt(call[6]))) {
+				data.stream = new VerisenseDataStream(made);
+			}
+			break;
+		case "decode":
+			try {
+				block(lines, data.stream.decode(TraceReplayTest.unhex(call[2])));
+			} catch (IllegalArgumentException e) {
+				lines.add("refused\t" + e.getMessage());
+			}
+			break;
+		case "files":
+			data.files = new ArrayList<byte[]>();
+			break;
+		case "read":
+			data.files.add(TraceReplayTest.unhex(call[2]));
+			file(lines, data.files.size() - 1, VerisenseDataFile.read(data.files.get(data.files.size() - 1)));
+			break;
+		case "recover":
+			List<VerisenseDataFile> recovered = VerisenseDataFile.recoverRtc(data.files);
+			for (int i = 0; i < recovered.size(); i++) {
+				file(lines, i, recovered.get(i));
+			}
+			break;
 		default:
 			throw new AssertionError("unknown call " + call[1]);
 		}
@@ -184,6 +226,50 @@ public class VerisenseVectorsTest {
 			return m.writeBleLinkOptimisation(data.length == 0 ? null : data);
 		default:
 			return m.request(VerisenseMessages.Request.valueOf(name.toUpperCase(Locale.ROOT)));
+		}
+	}
+
+	/** A record's fields in the vectors' form. */
+	private static void fields(List<String> lines, VerisensePayload.Record record) {
+		for (String key : record.keys()) {
+			lines.add(record.isText(key) ? "text\t" + key + "\t" + record.text(key)
+					: "number\t" + key + "\t" + TraceReplayTest.bits(new double[] { record.number(key) }));
+		}
+	}
+
+	/** A block in the vectors' form: its fields, its channels, its times, its values channel by channel. */
+	private static void block(List<String> lines, VerisenseDataBlock b) {
+		fields(lines, b.fields);
+		for (VerisenseDataBlock.Channel c : b.channels) {
+			lines.add("channel\t" + c.name + "\t" + c.units + "\t" + (c.hasRaw ? 1 : 0));
+		}
+		int samples = b.times.length;
+		double[] calibrated = new double[b.channels.size() * samples];
+		double[] raw = new double[calibrated.length];
+		for (int c = 0; c < b.channels.size(); c++) {
+			System.arraycopy(b.calibrated(c), 0, calibrated, c * samples, samples);
+			System.arraycopy(b.raw(c), 0, raw, c * samples, samples);
+		}
+		lines.add("times\t" + TraceReplayTest.bits(b.times));
+		lines.add("calibrated\t" + TraceReplayTest.bits(calibrated));
+		lines.add("raw\t" + TraceReplayTest.bits(raw));
+	}
+
+	/** A file in the vectors' form: each payload's fields and blocks, then each problem's fields. */
+	private static void file(List<String> lines, int i, VerisenseDataFile f) {
+		lines.add("file\t" + i);
+		for (int p = 0; p < f.payloads.size(); p++) {
+			lines.add("payload\t" + p);
+			fields(lines, f.payloads.get(p).fields);
+			List<VerisenseDataBlock> blocks = f.payloads.get(p).blocks;
+			for (int b = 0; b < blocks.size(); b++) {
+				lines.add("block\t" + b);
+				block(lines, blocks.get(b));
+			}
+		}
+		for (int k = 0; k < f.problems.size(); k++) {
+			lines.add("problem\t" + k);
+			fields(lines, f.problems.get(k));
 		}
 	}
 
