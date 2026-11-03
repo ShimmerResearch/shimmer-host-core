@@ -53,8 +53,9 @@ use crate::verisense::{FirmwareVersion, HardwareVersion};
 /// built, notifications joined, payloads read as named fields) and its operational configuration
 /// under edit (verisense_*). 12: Verisense's data, its streamed data payloads decoded and its files
 /// read into blocks of samples (verisense_stream_*, verisense_files_*, verisense_block_*). 13: the
-/// device's calibrations read (calibration_*).
-pub const ABI_VERSION: u32 = 13;
+/// device's calibrations read (calibration_*). 14: the SD card over Bluetooth (sd_*,
+/// TRANSFERRING, SD_RESULT, SD_DATA).
+pub const ABI_VERSION: u32 = 14;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null handle or pointer.
@@ -84,6 +85,8 @@ pub const SHIMMER_EVENT_REAL_TIME_CLOCK: i32 = 12;
 pub const SHIMMER_EVENT_LOGGING_RESULT: i32 = 13;
 pub const SHIMMER_EVENT_FACTORY_TEST_RESULT: i32 = 14;
 pub const SHIMMER_EVENT_COMMAND_RESULT: i32 = 15;
+pub const SHIMMER_EVENT_SD_RESULT: i32 = 16;
+pub const SHIMMER_EVENT_SD_DATA: i32 = 17;
 
 /// What `shimmer_logandstream_device` returns.
 pub const SHIMMER_DEVICE_HARDWARE_VERSION: i32 = 1;
@@ -164,6 +167,11 @@ struct Events {
     current_factory_test: [f64; 5],
     /// A command result's: 1 if complete, else 0; the command's opcode.
     current_command: [f64; 2],
+    /// An SD result's, as `SdResult::values`, and its entries' names and values; an SD data
+    /// event's offset.
+    current_sd: Vec<f64>,
+    current_sd_names: Vec<CString>,
+    current_sd_entries: Vec<[f64; 4]>,
     channel_strings: Vec<(CString, CString)>,
 }
 
@@ -194,6 +202,7 @@ impl Events {
                 | Event::LoggingResult { message: t, .. }
                 | Event::CommandResult { text: t, .. },
             ) => Some(c_string(t)),
+            Some(Event::SdResult(r)) => Some(c_string(&r.message)),
             Some(Event::Battery(b)) => Some(c_string(&b.summary())),
             Some(Event::Status(s)) => Some(c_string(&s.summary())),
             Some(Event::FactoryTestResult(r)) => Some(c_string(&r.text)),
@@ -219,7 +228,17 @@ impl Events {
             Some(Event::CommandResult {
                 command, complete, ..
             }) => self.current_command = [u8::from(*complete) as f64, f64::from(*command)],
+            Some(Event::SdResult(r)) => {
+                self.current_sd = r.values();
+                self.current_sd_names = r.entries.iter().map(|e| c_string(&e.name)).collect();
+                self.current_sd_entries = r.entries.iter().map(|e| e.values()).collect();
+            }
+            Some(Event::SdData { offset, .. }) => self.current_sd = vec![*offset as f64],
             _ => {}
+        }
+        if !matches!(self.current, Some(Event::SdResult(_))) {
+            self.current_sd_names.clear();
+            self.current_sd_entries.clear();
         }
         match &self.current {
             None => SHIMMER_EVENT_NONE,
@@ -238,6 +257,8 @@ impl Events {
             Some(Event::LoggingResult { .. }) => SHIMMER_EVENT_LOGGING_RESULT,
             Some(Event::FactoryTestResult(_)) => SHIMMER_EVENT_FACTORY_TEST_RESULT,
             Some(Event::CommandResult { .. }) => SHIMMER_EVENT_COMMAND_RESULT,
+            Some(Event::SdResult(_)) => SHIMMER_EVENT_SD_RESULT,
+            Some(Event::SdData { .. }) => SHIMMER_EVENT_SD_DATA,
         }
     }
 
@@ -285,6 +306,10 @@ impl Events {
                 *count = self.current_command.len() as u32;
                 self.current_command.as_ptr()
             }
+            Some(Event::SdResult(_) | Event::SdData { .. }) => {
+                *count = self.current_sd.len() as u32;
+                self.current_sd.as_ptr()
+            }
             _ => ptr::null(),
         }
     }
@@ -294,6 +319,10 @@ impl Events {
             Some(Event::Sample(s)) => {
                 *len = s.packet.len() as u32;
                 s.packet.as_ptr()
+            }
+            Some(Event::SdData { bytes, .. }) => {
+                *len = bytes.len() as u32;
+                bytes.as_ptr()
             }
             _ => ptr::null(),
         }
@@ -332,6 +361,7 @@ pub struct ShimmerLogAndStream {
     calibrations: Vec<CalibrationView>,
     current_calibration_text: CString,
     current_calibration_values: Vec<f64>,
+    current_backup_path: CString,
     events: Events,
     poisoned: bool,
 }
@@ -441,6 +471,7 @@ fn state_code(state: State) -> i32 {
         State::Testing => 7,
         State::Configuring => 8,
         State::FactoryTesting => 9,
+        State::Transferring => 10,
     }
 }
 
@@ -553,6 +584,7 @@ pub extern "C" fn shimmer_logandstream_new() -> *mut ShimmerLogAndStream {
         calibrations: Vec::new(),
         current_calibration_text: CString::default(),
         current_calibration_values: Vec::new(),
+        current_backup_path: CString::default(),
         events: Events::default(),
         poisoned: false,
     }))
@@ -883,10 +915,175 @@ pub unsafe extern "C" fn shimmer_logandstream_link_lost(
     })
 }
 
+// --- The SD card (ABI 14) ---------------------------------------------------------------------
+
+/// The SD card's free and total space (sd_free_space): an SD_RESULT.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_sd_free_space(
+    p: *mut ShimmerLogAndStream,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    input(p, |p| p.sd_free_space(Time::new(monotonic_ms, wall_ms)))
+}
+
+/// Up to 16 entries of the directory at `path` (UTF-8), from the `start`th: an SD_RESULT with them.
+///
+/// # Safety
+/// `path` must be null or a NUL-terminated string.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_sd_list_directory(
+    p: *mut ShimmerLogAndStream,
+    path: *const c_char,
+    start: u32,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    let (Some(path), Ok(start)) = (host_str(path), u16::try_from(start)) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    input(p, |p| {
+        p.sd_list_directory(path, start, Time::new(monotonic_ms, wall_ms))
+    })
+}
+
+/// A file's or directory's size and date: an SD_RESULT with it as its one entry.
+///
+/// # Safety
+/// `path` must be null or a NUL-terminated string.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_sd_file_info(
+    p: *mut ShimmerLogAndStream,
+    path: *const c_char,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    let Some(path) = host_str(path) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    input(p, |p| p.sd_file_info(path, Time::new(monotonic_ms, wall_ms)))
+}
+
+/// Deletes a file or an empty directory inside data/: an SD_RESULT.
+///
+/// # Safety
+/// `path` must be null or a NUL-terminated string.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_sd_delete(
+    p: *mut ShimmerLogAndStream,
+    path: *const c_char,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    let Some(path) = host_str(path) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    input(p, |p| p.sd_delete(path, Time::new(monotonic_ms, wall_ms)))
+}
+
+/// Downloads a file from `offset` to its end: SD_DATA events, then an SD_RESULT.
+///
+/// # Safety
+/// `path` must be null or a NUL-terminated string.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_sd_download(
+    p: *mut ShimmerLogAndStream,
+    path: *const c_char,
+    offset: u64,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    let Some(path) = host_str(path) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    input(p, |p| {
+        p.sd_download(path, offset, Time::new(monotonic_ms, wall_ms))
+    })
+}
+
+/// Stops a download under way; nothing if none is.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_sd_abort(
+    p: *mut ShimmerLogAndStream,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    input(p, |p| p.sd_abort(Time::new(monotonic_ms, wall_ms)))
+}
+
+/// The current SD_RESULT's entries: a listing's, or a file's details' one; 0 for another event.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_sd_entry_count(p: *mut ShimmerLogAndStream) -> u32 {
+    with(p, 0, |p| p.events.current_sd_names.len() as u32)
+}
+
+/// Entry `i`'s name (a listing's) or path (a file's details'); null if out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_sd_entry_name(
+    p: *mut ShimmerLogAndStream,
+    i: u32,
+) -> *const c_char {
+    with(p, ptr::null(), |p| {
+        p.events
+            .current_sd_names
+            .get(i as usize)
+            .map_or(ptr::null(), |n| n.as_ptr())
+    })
+}
+
+/// Entry `i`'s `count` (4) values: 1 for a directory (else 0), 1 if its name was cut, its size in
+/// bytes, and when it was last written, in milliseconds since the Unix epoch (0 if it has no
+/// date). Null if out of range.
+///
+/// # Safety
+/// `count` must be a valid pointer.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_sd_entry_values(
+    p: *mut ShimmerLogAndStream,
+    i: u32,
+    count: *mut u32,
+) -> *const f64 {
+    let Some(count) = count.as_mut() else {
+        return ptr::null();
+    };
+    *count = 0;
+    with(p, ptr::null(), |p| match p.events.current_sd_entries.get(i as usize) {
+        Some(v) => {
+            *count = 4;
+            v.as_ptr()
+        }
+        None => ptr::null(),
+    })
+}
+
+/// Where a file downloaded from `card_path` goes for Consensys to import it:
+/// `<import_stamp>/<this device's MAC, 12 lower-case hex digits>/<card_path>` (the session
+/// folder's device name, else Unknown_Shimmer, without a MAC). `import_stamp` is the host's local
+/// time as yyyy-MM-dd_HH.mm.ss. Null for a null string. Valid until the next call to this function.
+///
+/// # Safety
+/// `card_path` and `import_stamp` must be null or NUL-terminated strings.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_sd_backup_path(
+    p: *mut ShimmerLogAndStream,
+    card_path: *const c_char,
+    import_stamp: *const c_char,
+) -> *const c_char {
+    let (Some(card_path), Some(stamp)) = (host_str(card_path), host_str(import_stamp)) else {
+        return ptr::null();
+    };
+    with(p, ptr::null(), |p| {
+        let mac = p.protocol.model().mac_address();
+        p.current_backup_path =
+            c_string(&crate::sd_transfer::backup_path(card_path, mac.as_deref(), stamp));
+        p.current_backup_path.as_ptr()
+    })
+}
+
 // --- Queries ----------------------------------------------------------------------------------
 
 /// DISCONNECTED 0, CONNECTING 1, READY 2, STARTING 3, STREAMING 4, STOPPING 5, FAILED 6, TESTING 7,
-/// CONFIGURING 8; or an error code.
+/// CONFIGURING 8, FACTORY_TESTING 9, TRANSFERRING 10; or an error code.
 #[no_mangle]
 pub extern "C" fn shimmer_logandstream_state(p: *mut ShimmerLogAndStream) -> i32 {
     if p.is_null() {

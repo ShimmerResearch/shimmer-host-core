@@ -67,6 +67,13 @@ def event_lines(events, channels) -> list[str]:
             lines.append(f"event\tfactorytest\t{' '.join(bits(v) for v in e.values)}\t{report}")
         elif e.type is EventType.COMMAND_RESULT:
             lines.append(f"event\tcommandresult\t{' '.join(bits(v) for v in e.values)}\t{e.message}")
+        elif e.type is EventType.SD_RESULT:
+            # From the typed result, so that its reading of the values is checked too.
+            lines.append(f"event\tsdresult\t{' '.join(bits(v) for v in e.sd.values)}\t{e.sd.message}")
+            for entry in e.sd.entries:
+                lines.append(f"sdentry\t{' '.join(bits(v) for v in entry.values)}\t{entry.name}")
+        elif e.type is EventType.SD_DATA:
+            lines.append(f"event\tsddata\t{bits(float(e.sd_offset))}\t{e.packet.hex()}")
         else:
             name = {EventType.ERROR: "error", EventType.DISCARDED: "discarded", EventType.LINK_LOST: "linklost"}
             lines.append(f"event\t{name[e.type]}\t{e.message}")
@@ -97,9 +104,16 @@ CALLS = {
     "readbtversion": lambda p, m, w, arg: p.read_bluetooth_module_version(m, w),
     "toggleled": lambda p, m, w, arg: p.toggle_led(m, w),
     "updatesdlogconfig": lambda p, m, w, arg: p.update_sd_log_config(m, w),
+    "sdfreespace": lambda p, m, w, arg: p.sd_free_space(m, w),
+    "sdlist": lambda p, m, w, start, path: p.sd_list_directory(path, int(start), m, w),
+    "sdinfo": lambda p, m, w, path: p.sd_file_info(path, m, w),
+    "sddelete": lambda p, m, w, path: p.sd_delete(path, m, w),
+    "sddownload": lambda p, m, w, offset, path: p.sd_download(path, int(offset), m, w),
+    "sdabort": lambda p, m, w, arg: p.sd_abort(m, w),
     # A query: its answer comes first, then the deadline.
     "macaddress": lambda p, m, w, arg: Output([], []),
     "calibrations": lambda p, m, w, arg: Output([], []),
+    "sdbackuppath": lambda p, m, w, stamp, card: Output([], []),
     "readbattery": lambda p, m, w, arg: p.read_battery(m, w),
     "readstatus": lambda p, m, w, arg: p.read_status(m, w),
     "linklost": lambda p, m, w, arg: p.link_lost(arg, m, w),
@@ -124,6 +138,8 @@ def test_replays_identically(trace: Path) -> None:
             while end < len(lines) and not lines[end].startswith("call\t"):
                 end += 1
             got = [f"macaddress\t{p.mac_address or 'none'}"] if fields[1] == "macaddress" else []
+            if fields[1] == "sdbackuppath":
+                got.append(f"sdbackuppath\t{p.sd_backup_path(args[1], args[0])}")
             if fields[1] == "calibrations":
                 for c in p.calibrations:
                     values = [*c.in_force.offset, *c.in_force.sensitivity, *c.in_force.alignment]

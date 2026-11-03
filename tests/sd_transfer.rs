@@ -1,0 +1,1210 @@
+//! The SD card over Bluetooth (C ABI 14): the free space, a directory's entries, a file's details,
+//! a delete, and a file downloaded in windows, as log-and-stream-common's
+//! `docs/SHIMMER3R_SD_FILE_TRANSFER.md` specifies them. The Java driver has none of it; the
+//! firmware (`Comms/shimmer_sd_file_transfer.c`) and shimmer-web-sdk's port
+//! (`src/devices/shimmer3r/sdTransfer/`) are the reference.
+//!
+//! The device is the recorded Shimmer3R (LogAndStream v1.01.016) after its handshake, with
+//! checksums on (one byte), and a card scripted after the firmware's builders: its replies laid
+//! out as the specification's appendix gives them, each window's data frames and its one status
+//! frame with their own CRC-16, and a session counter that moves on with every read. It can be
+//! told to corrupt or drop a frame, stop a window part-way, be docked mid-window, or say nothing.
+
+mod common;
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use common::*;
+use shimmer_logandstream::crc::crc;
+use shimmer_logandstream::protocol::{
+    Event, Output, State, GET_STATUS_COMMAND,
+};
+use shimmer_logandstream::sd_transfer::{
+    SdResult, ABORT_WAIT_MS, BLOCK_BYTES, COMMAND_TIMEOUT_MS, FREE_SPACE_TIMEOUT_MS,
+    SD_DELETE_COMMAND, SD_FILE_READ_COMMAND, SD_FILE_STAT_COMMAND, SD_FREE_SPACE_COMMAND,
+    SD_LIST_DIR_COMMAND, SD_TRANSFER_ABORT_COMMAND, STALL_MS, STATUS_BAD_ARGS, STATUS_BUSY,
+    WINDOW_BYTES, XFER_DENIED, XFER_EOF, XFER_HOST_ABORT, XFER_NOT_FOUND, XFER_SD_LOST,
+};
+
+const START_MS: u64 = 1790960000000;
+/// Status byte 0 of an idle unit: an SD card in, the clock set.
+const IDLE: u8 = 0x24;
+/// Docked besides.
+const DOCKED: u8 = 0x01;
+/// 2026-10-02 08:00:30 as a FAT date and time.
+const FDATE: u16 = (46 << 9) | (10 << 5) | 2;
+const FTIME: u16 = (8 << 11) | 15;
+const MODIFIED_MS: f64 = 1_790_928_030_000.0;
+
+/// The session the recorded files sit in.
+const SESSION_DIR: &str = "data/DefaultTrial_1790927000/Shimmer_2F31-000";
+
+fn framed(mut frame: Vec<u8>) -> Vec<u8> {
+    frame.push(crc(&frame)[0]);
+    frame
+}
+
+fn ack() -> Vec<u8> {
+    framed(vec![0xFF])
+}
+
+/// A data or status frame, with its own CRC-16 whatever the link's checksum.
+fn sd_framed(mut frame: Vec<u8>) -> Vec<u8> {
+    let c = crc(&frame);
+    frame.extend(c);
+    frame
+}
+
+fn data_frame(session: u8, seq: u16, payload: &[u8]) -> Vec<u8> {
+    let mut f = vec![0x8A, 0xC5, session];
+    f.extend(seq.to_le_bytes());
+    f.extend((payload.len() as u16).to_le_bytes());
+    f.extend(payload);
+    sd_framed(f)
+}
+
+fn status_frame(session: u8, status: u8, next: u32) -> Vec<u8> {
+    let mut f = vec![0x8A, 0xC6, session, status];
+    f.extend(next.to_le_bytes());
+    sd_framed(f)
+}
+
+/// A file's bytes: never 0xFF, and 0x8A never followed by a frame's opcode.
+fn content(n: usize) -> Vec<u8> {
+    (0..n).map(|i| (i * 7 % 251) as u8).collect()
+}
+
+struct Node {
+    directory: bool,
+    bytes: Vec<u8>,
+}
+
+/// The recorded Shimmer3R after its handshake, with a card.
+struct Card {
+    recorded: SessionResponder,
+    /// Every file and directory by its path, without a leading `/`.
+    nodes: BTreeMap<String, Node>,
+    free_kib: u32,
+    total_kib: u32,
+    /// Sensing, logging or streaming: the commands are refused.
+    busy: bool,
+    session: u8,
+    /// Reads asked for, counted from 1.
+    windows: u32,
+    /// Data frames sent with a payload byte flipped after the CRC: (window, block).
+    corrupt: HashSet<(u32, u16)>,
+    /// Data frames not sent.
+    missing: HashSet<(u32, u16)>,
+    /// Windows that stop after this many blocks, with no status frame.
+    stop_after: HashMap<u32, u16>,
+    /// The window and block at which the device is docked: its status pushed, the window ended
+    /// SD_LOST.
+    docked_at: Option<(u32, u16)>,
+    /// A window stopped part-way: its session, next block and offset.
+    open: Option<(u8, u16, u32)>,
+    /// A frame of an earlier session, sent after the next read's ACK.
+    leftover: Option<Vec<u8>>,
+    /// Commands it does not answer.
+    silent: HashSet<u8>,
+}
+
+impl Card {
+    fn after(session: &str) -> Self {
+        let mut nodes = BTreeMap::new();
+        let mut dir = |path: &str| {
+            nodes.insert(
+                path.to_string(),
+                Node {
+                    directory: true,
+                    bytes: Vec::new(),
+                },
+            );
+        };
+        dir("data");
+        dir("data/DefaultTrial_1790927000");
+        dir(SESSION_DIR);
+        // A trial folder whose name is longer than the 64 characters a listing gives.
+        dir(&format!("data/{}", "LongTrialName_".repeat(5)));
+        for i in 0..17 {
+            dir(&format!("data/Trial_{:02}", i));
+        }
+        let mut card = Card {
+            recorded: SessionResponder::new(load_session(session)),
+            nodes,
+            free_kib: 15_558_144,
+            total_kib: 15_558_656,
+            busy: false,
+            session: 0x40,
+            windows: 0,
+            corrupt: HashSet::new(),
+            missing: HashSet::new(),
+            stop_after: HashMap::new(),
+            docked_at: None,
+            open: None,
+            leftover: None,
+            silent: HashSet::new(),
+        };
+        card.file("sdlog.cfg", 300);
+        card.file(&format!("{}/000", SESSION_DIR), 4096);
+        card.file(&format!("{}/001", SESSION_DIR), 1500);
+        card
+    }
+
+    fn file(&mut self, path: &str, size: usize) {
+        self.nodes.insert(
+            path.into(),
+            Node {
+                directory: false,
+                bytes: content(size),
+            },
+        );
+    }
+
+    fn put(&mut self, path: &str, bytes: Vec<u8>) {
+        self.nodes.insert(
+            path.into(),
+            Node {
+                directory: false,
+                bytes,
+            },
+        );
+    }
+
+    fn path_of(command: &[u8], at: usize) -> String {
+        let n = usize::from(command[at]);
+        String::from_utf8(command[at + 1..at + 1 + n].to_vec())
+            .unwrap()
+            .trim_start_matches('/')
+            .to_string()
+    }
+
+    /// The entries of `dir` in the card's order, without the dot entries.
+    fn children(&self, dir: &str) -> Vec<(&String, &Node)> {
+        self.nodes
+            .iter()
+            .filter(|(p, _)| {
+                let parent = p.rsplit_once('/').map_or("", |(d, _)| d);
+                parent == dir && !p.is_empty()
+            })
+            .collect()
+    }
+
+    fn reply(response: u8, payload: Vec<u8>) -> Vec<Vec<u8>> {
+        let mut f = vec![0xFF, response];
+        f.extend(payload);
+        vec![framed(f)]
+    }
+
+    fn answer(&mut self, w: &[u8]) -> Vec<Vec<u8>> {
+        if self.silent.contains(&w[0]) {
+            return Vec::new();
+        }
+        let refused = self.busy.then_some(STATUS_BUSY);
+        match w[0] {
+            SD_FREE_SPACE_COMMAND => {
+                let mut p = vec![refused.unwrap_or(0)];
+                let (free, total) = if refused.is_some() {
+                    (0, 0)
+                } else {
+                    (self.free_kib, self.total_kib)
+                };
+                p.extend(free.to_le_bytes());
+                p.extend(total.to_le_bytes());
+                Self::reply(0xC9, p)
+            }
+            SD_LIST_DIR_COMMAND => {
+                let start = u16::from_le_bytes([w[1], w[2]]);
+                let max = usize::from(w[3]);
+                let path = Self::path_of(w, 4);
+                let dir = if path.is_empty() { "" } else { path.as_str() };
+                let status = refused.unwrap_or(
+                    match self.nodes.get(dir) {
+                        Some(n) if n.directory => 0,
+                        _ if dir.is_empty() => 0,
+                        _ => 5, // FR_NO_PATH
+                    },
+                );
+                let mut entries = Vec::new();
+                let mut count = 0u8;
+                let mut more = false;
+                if status == 0 {
+                    let children = self.children(dir);
+                    for (i, (p, n)) in children.iter().enumerate().skip(usize::from(start)) {
+                        if usize::from(count) == max {
+                            more = i < children.len();
+                            break;
+                        }
+                        let name = p.rsplit_once('/').map_or(p.as_str(), |(_, n)| n);
+                        let cut = name.len() > 64;
+                        let name = &name.as_bytes()[..name.len().min(64)];
+                        entries.push(u8::from(n.directory) | if cut { 2 } else { 0 });
+                        entries.extend((n.bytes.len() as u32).to_le_bytes());
+                        entries.extend(FDATE.to_le_bytes());
+                        entries.extend(FTIME.to_le_bytes());
+                        entries.push(name.len() as u8);
+                        entries.extend(name);
+                        count += 1;
+                    }
+                }
+                let mut p = vec![status];
+                p.extend(start.to_le_bytes());
+                p.extend((entries.len() as u16).to_le_bytes());
+                p.push(count);
+                p.push(u8::from(more));
+                p.extend(entries);
+                Self::reply(0xC1, p)
+            }
+            SD_FILE_STAT_COMMAND => {
+                let path = Self::path_of(w, 1);
+                let node = self.nodes.get(&path);
+                let status = refused.unwrap_or(if node.is_some() { 0 } else { 4 });
+                let mut p = vec![status];
+                match node.filter(|_| status == 0) {
+                    Some(n) => {
+                        p.extend((n.bytes.len() as u32).to_le_bytes());
+                        p.extend(FDATE.to_le_bytes());
+                        p.extend(FTIME.to_le_bytes());
+                        p.push(u8::from(n.directory));
+                    }
+                    None => p.extend([0; 9]),
+                }
+                Self::reply(0xC3, p)
+            }
+            SD_DELETE_COMMAND => {
+                let path = Self::path_of(w, 1);
+                let directory = self.nodes.get(&path).is_some_and(|n| n.directory);
+                let status = refused.unwrap_or(if !path.starts_with("data/") {
+                    STATUS_BAD_ARGS
+                } else if directory && !self.children(&path).is_empty() {
+                    7 // FR_DENIED: f_unlink refuses a directory that is not empty
+                } else if self.nodes.remove(&path).is_some() {
+                    0
+                } else {
+                    4 // FR_NO_FILE
+                });
+                Self::reply(0xCB, vec![status])
+            }
+            SD_FILE_READ_COMMAND => self.read(w),
+            SD_TRANSFER_ABORT_COMMAND => {
+                let mut out = vec![ack()];
+                if let Some((session, _, offset)) = self.open.take() {
+                    out.push(status_frame(session, XFER_HOST_ABORT, offset));
+                }
+                out
+            }
+            GET_STATUS_COMMAND => {
+                let mut f = vec![0xFF, 0x8A, 0x71, IDLE | if self.busy { 0x02 } else { 0 }];
+                f.push(0x00);
+                vec![framed(f)]
+            }
+            _ => match self.recorded.answer(w) {
+                Some((_, entries)) => entries.into_iter().map(|e| e.data).collect(),
+                None => panic!("nothing recorded for {}", hex(w)),
+            },
+        }
+    }
+
+    /// SD_FILE_READ: its ACK, then the window's frames and its status frame, a frame to a
+    /// notification.
+    fn read(&mut self, w: &[u8]) -> Vec<Vec<u8>> {
+        let offset = u32::from_le_bytes([w[1], w[2], w[3], w[4]]);
+        let window = u32::from_le_bytes([w[5], w[6], w[7], w[8]]);
+        let block = u32::from(u16::from_le_bytes([w[9], w[10]]));
+        let path = Self::path_of(w, 11);
+        self.windows += 1;
+        let n = self.windows;
+        let mut out = vec![ack()];
+        out.extend(self.leftover.take());
+        if let Some((old, seq, at)) = self.open.take() {
+            // A frame already queued for the old window, then its SUPERSEDED status.
+            if let Some(node) = self.nodes.get(&path) {
+                let end = (at + block).min(node.bytes.len() as u32);
+                out.push(data_frame(old, seq, &node.bytes[at as usize..end as usize]));
+            }
+            out.push(status_frame(old, 5, at));
+        }
+        self.session = self.session.wrapping_add(1);
+        let s = self.session;
+        if self.busy {
+            out.push(status_frame(s, XFER_DENIED, offset));
+            return out;
+        }
+        let bytes = match self.nodes.get(&path) {
+            Some(node) if !node.directory => node.bytes.clone(),
+            _ => {
+                out.push(status_frame(s, XFER_NOT_FOUND, offset));
+                return out;
+            }
+        };
+        let end = (offset + window).min(bytes.len() as u32);
+        let mut at = offset;
+        let mut seq = 0u16;
+        while at < end {
+            if self.stop_after.get(&n) == Some(&seq) {
+                self.open = Some((s, seq, at));
+                return out;
+            }
+            if self.docked_at == Some((n, seq)) {
+                out.push(framed(vec![0x8A, 0x71, IDLE | DOCKED, 0x00]));
+                out.push(status_frame(s, XFER_SD_LOST, at));
+                return out;
+            }
+            let next = (at + block).min(end);
+            let mut frame = data_frame(s, seq, &bytes[at as usize..next as usize]);
+            if self.corrupt.contains(&(n, seq)) {
+                frame[9] ^= 0x01;
+            }
+            if !self.missing.contains(&(n, seq)) {
+                out.push(frame);
+            }
+            at = next;
+            seq += 1;
+        }
+        let status = if end as usize == bytes.len() { XFER_EOF } else { 0 };
+        out.push(status_frame(s, status, end));
+        out
+    }
+}
+
+/// Every write and event of a call, and when it ended.
+struct Run {
+    writes: Vec<Vec<u8>>,
+    events: Vec<Event>,
+    end: u64,
+}
+
+/// Runs the protocol against the card from `out` until `done` holds for an event and nothing is
+/// left to answer: each write answered 20 ms after it, a notification each millisecond, each
+/// deadline ticked.
+fn run(p: &mut Traced, card: &mut Card, out: Output, start: u64, done: impl Fn(&Event) -> bool) -> Run {
+    let mut all = Run {
+        writes: out.writes.clone(),
+        events: out.events,
+        end: start,
+    };
+    let mut pending: Vec<(u64, Vec<u8>)> = out.writes.into_iter().map(|w| (start + 20, w)).collect();
+    let mut t = start;
+    while !pending.is_empty() || !all.events.iter().any(&done) {
+        assert!(t < start + 120_000, "the call did not finish: {:?}", all.events);
+        let deadline = p.next_deadline();
+        match pending.first() {
+            Some(&(when, _)) if deadline.is_none_or(|d| when <= d) => {
+                let (when, w) = pending.remove(0);
+                t = t.max(when);
+                for chunk in card.answer(&w) {
+                    let o = p.receive(&chunk, t);
+                    pending.extend(o.writes.iter().map(|w| (t + 20, w.clone())));
+                    all.writes.extend(o.writes);
+                    all.events.extend(o.events);
+                    t += 1;
+                }
+            }
+            _ => {
+                t = t.max(deadline.expect("a deadline while the call is unfinished"));
+                let o = p.tick(t);
+                pending.extend(o.writes.iter().map(|w| (t + 20, w.clone())));
+                all.writes.extend(o.writes);
+                all.events.extend(o.events);
+            }
+        }
+    }
+    all.end = t;
+    all
+}
+
+fn is_result(e: &Event) -> bool {
+    matches!(e, Event::SdResult(_))
+}
+
+/// The one SD result.
+fn result(events: &[Event]) -> SdResult {
+    let results: Vec<_> = events
+        .iter()
+        .filter_map(|e| match e {
+            Event::SdResult(r) => Some(r.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(results.len(), 1, "exactly one result: {:?}", events);
+    results[0].clone()
+}
+
+/// The bytes the SdData events gave, checked to come in order from `offset`.
+fn downloaded(events: &[Event], offset: u64) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    for e in events {
+        if let Event::SdData { offset: at, bytes: b } = e {
+            assert_eq!(*at, offset + bytes.len() as u64, "in order, with no gap");
+            bytes.extend(b);
+        }
+    }
+    bytes
+}
+
+fn states(events: &[Event]) -> Vec<State> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            Event::StateChanged(s) => Some(*s),
+            _ => None,
+        })
+        .collect()
+}
+
+fn discarded(events: &[Event]) -> Vec<&str> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            Event::Discarded(m) => Some(m.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The recorded Shimmer3R, READY: the protocol (traced as `name`, or not if empty), the time, and
+/// the card.
+fn ready(name: &str) -> (Traced, u64, Card) {
+    let mut p = if name.is_empty() {
+        Traced::untraced()
+    } else {
+        Traced::new(name)
+    };
+    let t = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
+    (p, t, Card::after(SHIMMER3R_SESSION))
+}
+
+/// The recorded Shimmer3R's handshake, its firmware version replaced.
+fn shimmer3r_on(version: (u8, u8, u8)) -> Vec<Entry> {
+    let mut entries = load_session(SHIMMER3R_SESSION);
+    let reply = entries
+        .iter_mut()
+        .find(|e| !e.tx && e.data.starts_with(&[0xFF, 0x2F]))
+        .expect("the FW_VERSION reply");
+    let (major, minor, internal) = version;
+    reply.data = vec![0xFF, 0x2F, 0x03, 0x00, major, 0x00, minor, internal];
+    entries
+}
+
+// --- One-shot commands ---------------------------------------------------------------------------
+
+/// SD_FREE_SPACE: `[0xC8]`, answered with the free and total KiB.
+#[test]
+fn the_free_space_is_read_in_kib() {
+    let (mut p, t, mut card) = ready("sd_free_space");
+    let out = p.sd_free_space(t + 10);
+    assert_eq!(out.writes, [vec![SD_FREE_SPACE_COMMAND]]);
+    let r = run(&mut p, &mut card, out, t + 10, is_result);
+    let res = result(&r.events);
+    assert!(res.complete);
+    assert_eq!(res.status, Some(0));
+    assert_eq!(res.numbers, [15_558_144.0, 15_558_656.0]);
+    assert_eq!(res.message, "SD free space: 15558144 KiB free of 15558656 KiB");
+    assert_eq!(res.values(), [1.0, 200.0, 0.0, 15_558_144.0, 15_558_656.0]);
+    assert_eq!(p.state(), State::Ready);
+}
+
+/// SD_LIST_DIR: 16 entries at a time, with more to come, then the rest from the 16th; a name over
+/// 64 characters comes cut, and flagged.
+#[test]
+fn a_directory_is_listed_16_entries_at_a_time() {
+    let (mut p, t, mut card) = ready("sd_list_directory_paged");
+    let out = p.sd_list_directory("data", 0, t + 10);
+    assert_eq!(
+        out.writes,
+        [vec![SD_LIST_DIR_COMMAND, 0, 0, 16, 4, b'd', b'a', b't', b'a']]
+    );
+    let r = run(&mut p, &mut card, out, t + 10, is_result);
+    let first = result(&r.events);
+    assert!(first.complete);
+    assert_eq!(first.numbers, [0.0, 1.0]);
+    assert_eq!(first.entries.len(), 16);
+    assert_eq!(
+        first.message,
+        "SD listing of data: 16 entries from 0, more to come"
+    );
+    assert_eq!(first.entries[0].name, "DefaultTrial_1790927000");
+    assert_eq!(first.entries[0].values(), [1.0, 0.0, 0.0, MODIFIED_MS]);
+    let long = &first.entries[1];
+    assert_eq!(long.name, "LongTrialName_".repeat(5)[..64]);
+    assert!(long.name_truncated);
+
+    let out = p.sd_list_directory("data", 16, r.end + 10);
+    let r = run(&mut p, &mut card, out, r.end + 10, is_result);
+    let rest = result(&r.events);
+    assert_eq!(rest.numbers, [16.0, 0.0]);
+    assert_eq!(
+        rest.entries.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(),
+        ["Trial_14", "Trial_15", "Trial_16"]
+    );
+    assert_eq!(rest.message, "SD listing of data: 3 entries from 16");
+
+    // The card's root, its files with their sizes.
+    let out = p.sd_list_directory("/", 0, r.end + 10);
+    let r = run(&mut p, &mut card, out, r.end + 10, is_result);
+    let root = result(&r.events);
+    assert_eq!(root.entries.len(), 2);
+    assert_eq!(root.entries[1].name, "sdlog.cfg");
+    assert_eq!(root.entries[1].values(), [0.0, 0.0, 300.0, MODIFIED_MS]);
+
+    // A path that is not there: the filesystem's own result.
+    let out = p.sd_list_directory("nothing", 0, r.end + 10);
+    let r = run(&mut p, &mut card, out, r.end + 10, is_result);
+    let none = result(&r.events);
+    assert!(!none.complete);
+    assert_eq!(none.status, Some(5));
+    assert_eq!(
+        none.message,
+        "SD listing of nothing: refused; the card's filesystem said FR_NO_PATH (5)"
+    );
+    assert!(none.entries.is_empty());
+    assert_eq!(p.state(), State::Ready);
+}
+
+/// SD_FILE_STAT: a file's size and date, a directory as one; a file not there is FR_NO_FILE.
+#[test]
+fn a_files_details_are_its_size_and_date() {
+    let (mut p, t, mut card) = ready("sd_file_info");
+    let path = format!("{}/000", SESSION_DIR);
+    let out = p.sd_file_info(&path, t + 10);
+    let r = run(&mut p, &mut card, out, t + 10, is_result);
+    let res = result(&r.events);
+    assert!(res.complete);
+    assert_eq!(res.message, format!("SD file {}: 4096 bytes", path));
+    assert_eq!(res.entries.len(), 1);
+    assert_eq!(res.entries[0].name, path);
+    assert_eq!(res.entries[0].values(), [0.0, 0.0, 4096.0, MODIFIED_MS]);
+
+    let out = p.sd_file_info("data", r.end + 10);
+    let r = run(&mut p, &mut card, out, r.end + 10, is_result);
+    assert_eq!(result(&r.events).message, "SD file data: a directory");
+
+    let out = p.sd_file_info("data/none", r.end + 10);
+    let r = run(&mut p, &mut card, out, r.end + 10, is_result);
+    let none = result(&r.events);
+    assert!(!none.complete);
+    assert_eq!(none.status, Some(4));
+    assert!(none.entries.is_empty());
+    assert_eq!(
+        none.message,
+        "SD file data/none: refused; the card's filesystem said FR_NO_FILE (4)"
+    );
+}
+
+/// SD_DELETE: inside `data/` only; the firmware refuses anything else with bad arguments.
+#[test]
+fn a_file_is_deleted_only_inside_data() {
+    let (mut p, t, mut card) = ready("sd_delete");
+    let path = format!("{}/001", SESSION_DIR);
+    let out = p.sd_delete(&path, t + 10);
+    assert_eq!(out.writes[0][..2], [SD_DELETE_COMMAND, path.len() as u8]);
+    let r = run(&mut p, &mut card, out, t + 10, is_result);
+    let res = result(&r.events);
+    assert!(res.complete);
+    assert_eq!(res.message, format!("SD delete of {}: deleted", path));
+    assert!(!card.nodes.contains_key(&path));
+
+    let out = p.sd_delete("sdlog.cfg", r.end + 10);
+    let r = run(&mut p, &mut card, out, r.end + 10, is_result);
+    let refused = result(&r.events);
+    assert!(!refused.complete);
+    assert_eq!(refused.status, Some(STATUS_BAD_ARGS));
+    assert_eq!(
+        refused.message,
+        "SD delete of sdlog.cfg: refused; bad arguments: the path is missing or too long, or (to \
+         delete) not inside data/"
+    );
+    assert!(card.nodes.contains_key("sdlog.cfg"));
+
+    // A folder still holding something: the firmware's f_unlink refuses it.
+    let out = p.sd_delete("data/DefaultTrial_1790927000", r.end + 10);
+    let r = run(&mut p, &mut card, out, r.end + 10, is_result);
+    let full = result(&r.events);
+    assert_eq!(full.status, Some(7));
+    assert_eq!(
+        full.message,
+        "SD delete of data/DefaultTrial_1790927000: refused; the card's filesystem said FR_DENIED (7)"
+    );
+}
+
+/// While the device senses, logs or streams it refuses them all: one-shots with SD_FT_STATUS_BUSY,
+/// a read with a DENIED window.
+#[test]
+fn a_busy_device_refuses_the_card() {
+    let (mut p, t, mut card) = ready("sd_refused_while_busy");
+    card.busy = true;
+    let out = p.sd_free_space(t + 10);
+    let r = run(&mut p, &mut card, out, t + 10, is_result);
+    let res = result(&r.events);
+    assert_eq!(res.status, Some(STATUS_BUSY));
+    assert_eq!(
+        res.message,
+        "SD free space: refused; the device is busy: it is sensing, logging or streaming"
+    );
+
+    let out = p.sd_download("sdlog.cfg", 0, r.end + 10);
+    let r = run(&mut p, &mut card, out, r.end + 10, is_result);
+    let res = result(&r.events);
+    assert!(!res.complete);
+    assert_eq!(res.status, Some(XFER_DENIED));
+    assert_eq!(
+        res.message,
+        "SD download of sdlog.cfg: not finished at byte 0; denied: the device is busy, or the \
+         path is bad"
+    );
+    assert_eq!(res.numbers, [0.0, 1.0, 0.0, 0.0]);
+    assert_eq!(p.state(), State::Ready);
+}
+
+/// Unanswered, a one-shot fails the protocol, as any command from READY does; the free space waits
+/// 20 s for the card to be mounted and read.
+#[test]
+fn a_one_shot_unanswered_fails_the_protocol() {
+    let (mut p, t, mut card) = ready("sd_free_space_unanswered");
+    card.silent.insert(SD_FREE_SPACE_COMMAND);
+    let out = p.sd_free_space(t + 10);
+    let r = run(&mut p, &mut card, out, t + 10, is_result);
+    let why = format!("no ACK to SD_FREE_SPACE within {} ms", FREE_SPACE_TIMEOUT_MS);
+    let res = result(&r.events);
+    assert!(!res.complete);
+    assert_eq!(res.status, None);
+    assert_eq!(res.message, format!("SD free space: not finished; {}", why));
+    assert_eq!(r.end, t + 10 + FREE_SPACE_TIMEOUT_MS);
+    assert_eq!(p.state(), State::Failed);
+}
+
+/// A path the firmware cannot take, and a device without the commands, are refused before
+/// anything is sent: the result says why, and the link stays READY.
+#[test]
+fn what_the_device_cannot_take_is_not_sent() {
+    let (mut p, t, _) = ready("sd_paths_refused");
+    for (path, why) in [
+        ("", "the path is 0 characters; the device takes 1 to 96"),
+        (&"d".repeat(97)[..], "the path is 97 characters; the device takes 1 to 96"),
+        ("data/dätä", "the path is not printable ASCII, which the device takes"),
+    ] {
+        let out = p.sd_file_info(path, t + 10);
+        assert!(out.writes.is_empty());
+        let res = result(&out.events);
+        assert_eq!(res.message, format!("SD file {}: not sent; {}", path, why));
+        assert_eq!(res.values(), [0.0, f64::from(SD_FILE_STAT_COMMAND), -1.0]);
+    }
+    let out = p.sd_download("", 0, t + 20);
+    assert!(out.writes.is_empty());
+    assert_eq!(result(&out.events).values(), [0.0, 196.0, -1.0, 0.0, 0.0, 0.0, 0.0]);
+    assert_eq!(p.state(), State::Ready);
+}
+
+/// Only a Shimmer3R on LogAndStream v1.01.011 or later: v1.01.009 and .010 corrupt the blocks,
+/// earlier releases have no transfer, and a Shimmer3's firmware ignores the commands.
+#[test]
+fn only_a_shimmer3r_from_v1_01_011_transfers() {
+    let mut p = Traced::new("sd_refused_on_shimmer3");
+    let t = handshake(&mut p, SHIMMER3_SESSION, START_MS);
+    let out = p.sd_list_directory("data", 0, t + 10);
+    assert!(out.writes.is_empty());
+    assert_eq!(
+        result(&out.events).message,
+        "SD listing of data: not sent; a Shimmer3 has no SD file transfer: its firmware ignores \
+         the commands"
+    );
+    drop(p);
+
+    let mut p = Traced::new("sd_refused_on_v1_01_010");
+    let t = handshake_with(&mut p, shimmer3r_on((1, 1, 10)), START_MS);
+    let out = p.sd_download("data/a", 0, t + 10);
+    assert!(out.writes.is_empty());
+    assert_eq!(
+        result(&out.events).message,
+        "SD download of data/a: not sent; LogAndStream v1.01.010 corrupts every block it \
+         transfers; SD file transfer needs LogAndStream v1.01.011 or later"
+    );
+    assert_eq!(p.state(), State::Ready);
+    drop(p);
+
+    let mut p = Traced::untraced();
+    let t = handshake_with(&mut p, shimmer3r_on((1, 1, 8)), START_MS);
+    let out = p.sd_free_space(t + 10);
+    assert_eq!(
+        result(&out.events).message,
+        "SD free space: not sent; LogAndStream v1.01.008 has no SD file transfer; it needs \
+         LogAndStream v1.01.011 or later"
+    );
+
+    let mut p = Traced::untraced();
+    let t = handshake_with(&mut p, shimmer3r_on((1, 1, 11)), START_MS);
+    let out = p.sd_free_space(t + 10);
+    assert_eq!(out.writes, [vec![SD_FREE_SPACE_COMMAND]]);
+}
+
+/// From READY only: while streaming, any of them fails the protocol, as the other calls do.
+#[test]
+fn the_card_is_reached_only_from_ready() {
+    let (mut p, t, _) = ready("");
+    p.start_streaming(t + 10);
+    p.receive(&ack(), t + 30);
+    assert_eq!(p.state(), State::Streaming);
+    let out = p.sd_download("data/a", 0, t + 40);
+    assert!(out.writes.is_empty());
+    assert_eq!(p.state(), State::Failed);
+    assert!(out
+        .events
+        .contains(&Event::Error("sd_download() called in state Streaming".into())));
+}
+
+// --- Downloads -----------------------------------------------------------------------------------
+
+/// A file over one window, read to its end: two windows of 128 KiB asked in turn, each verified
+/// block given as it came, TRANSFERRING meanwhile and READY after.
+#[test]
+fn a_file_is_downloaded_window_by_window() {
+    let (mut p, t, mut card) = ready("sd_download_two_windows");
+    let path = format!("{}/002", SESSION_DIR);
+    let size = WINDOW_BYTES as usize + 1000;
+    card.file(&path, size);
+    let out = p.sd_download(&path, 0, t + 10);
+    let mut first = vec![SD_FILE_READ_COMMAND, 0, 0, 0, 0];
+    first.extend(WINDOW_BYTES.to_le_bytes());
+    first.extend(BLOCK_BYTES.to_le_bytes());
+    first.push(path.len() as u8);
+    first.extend(path.as_bytes());
+    assert_eq!(out.writes, [first]);
+    let r = run(&mut p, &mut card, out, t + 10, is_result);
+    assert_eq!(downloaded(&r.events, 0), content(size));
+    let res = result(&r.events);
+    assert!(res.complete);
+    assert_eq!(res.status, Some(XFER_EOF));
+    assert_eq!(res.numbers, [size as f64, 2.0, 0.0, 0.0]);
+    assert_eq!(
+        res.message,
+        format!(
+            "SD download of {}: {} bytes from byte 0, in 2 window(s), 0 re-read(s)",
+            path, size
+        )
+    );
+    assert_eq!(r.writes.len(), 2);
+    assert_eq!(r.writes[1][1..5], WINDOW_BYTES.to_le_bytes());
+    assert_eq!(states(&r.events), [State::Transferring, State::Ready]);
+    assert!(discarded(&r.events).is_empty(), "{:?}", discarded(&r.events));
+}
+
+/// From an offset, to resume a file part held: only the rest comes.
+#[test]
+fn a_download_resumes_from_the_bytes_held() {
+    let (mut p, t, mut card) = ready("sd_download_resumed");
+    let path = format!("{}/001", SESSION_DIR);
+    let out = p.sd_download(&path, 1000, t + 10);
+    assert_eq!(out.writes[0][1..5], 1000u32.to_le_bytes());
+    let r = run(&mut p, &mut card, out, t + 10, is_result);
+    assert_eq!(downloaded(&r.events, 1000), content(1500)[1000..]);
+    let res = result(&r.events);
+    assert!(res.complete);
+    assert_eq!(res.numbers, [1500.0, 1.0, 0.0, 1000.0]);
+}
+
+/// A block that fails its CRC: the window is asked for again from the last byte held, and the old
+/// window's frames that follow are not taken for the new one's.
+#[test]
+fn a_bad_block_is_asked_for_again() {
+    let (mut p, t, mut card) = ready("sd_download_crc_reread");
+    card.corrupt.insert((1, 2));
+    let path = format!("{}/000", SESSION_DIR);
+    let out = p.sd_download(&path, 0, t + 10);
+    let r = run(&mut p, &mut card, out, t + 10, is_result);
+    assert_eq!(downloaded(&r.events, 0), content(4096));
+    let res = result(&r.events);
+    assert!(res.complete);
+    assert_eq!(res.numbers, [4096.0, 2.0, 1.0, 0.0]);
+    assert_eq!(r.writes.len(), 2);
+    assert_eq!(r.writes[1][1..5], 1024u32.to_le_bytes(), "from the bad block");
+    assert!(discarded(&r.events).contains(&&*format!(
+        "SD download of {}: a data frame failed its CRC; asked again from byte 1024",
+        path
+    )));
+}
+
+/// A block missing: the next one's sequence gives it away, and the window is asked for again.
+#[test]
+fn a_missing_block_is_asked_for_again() {
+    let (mut p, t, mut card) = ready("sd_download_gap_reread");
+    card.missing.insert((1, 3));
+    let path = format!("{}/000", SESSION_DIR);
+    let out = p.sd_download(&path, 0, t + 10);
+    let r = run(&mut p, &mut card, out, t + 10, is_result);
+    assert_eq!(downloaded(&r.events, 0), content(4096));
+    assert_eq!(result(&r.events).numbers, [4096.0, 2.0, 1.0, 0.0]);
+    assert!(discarded(&r.events).contains(&&*format!(
+        "SD download of {}: block 4 came where 3 was due; asked again from byte 1536",
+        path
+    )));
+}
+
+/// A window that stops: after 6 s it is asked for again, which supersedes it. A frame of the old
+/// window still on its way, and its SUPERSEDED status, are passed over.
+#[test]
+fn a_stalled_window_is_superseded() {
+    let (mut p, t, mut card) = ready("sd_download_stall_superseded");
+    card.stop_after.insert(1, 2);
+    let path = format!("{}/000", SESSION_DIR);
+    let out = p.sd_download(&path, 0, t + 10);
+    let r = run(&mut p, &mut card, out, t + 10, is_result);
+    assert_eq!(downloaded(&r.events, 0), content(4096));
+    let res = result(&r.events);
+    assert!(res.complete);
+    assert_eq!(res.numbers, [4096.0, 2.0, 1.0, 0.0]);
+    assert!(discarded(&r.events).contains(&&*format!(
+        "SD download of {}: nothing came for {} ms; asked again from byte 1024",
+        path, STALL_MS
+    )));
+}
+
+/// The session of the last download's last window is remembered: a late frame of it at the start
+/// of the next download is not taken for the new window's.
+#[test]
+fn the_last_downloads_late_frames_are_passed_over() {
+    let (mut p, t, mut card) = ready("sd_download_late_frame");
+    let path = format!("{}/001", SESSION_DIR);
+    let out = p.sd_download(&path, 0, t + 10);
+    let r = run(&mut p, &mut card, out, t + 10, is_result);
+    assert!(result(&r.events).complete);
+    card.leftover = Some(data_frame(card.session, 0, &[0x55; 16]));
+    let out = p.sd_download(&path, 0, r.end + 10);
+    let r = run(&mut p, &mut card, out, r.end + 10, is_result);
+    assert_eq!(downloaded(&r.events, 0), content(1500));
+    assert_eq!(result(&r.events).numbers, [1500.0, 1.0, 0.0, 0.0]);
+}
+
+/// Three re-reads in a row, and a fourth failure ends the download.
+#[test]
+fn a_download_gives_up_after_three_rereads_in_a_row() {
+    let (mut p, t, mut card) = ready("sd_download_gives_up");
+    for window in 1..=4 {
+        card.corrupt.insert((window, 0));
+    }
+    let path = format!("{}/000", SESSION_DIR);
+    let out = p.sd_download(&path, 0, t + 10);
+    let r = run(&mut p, &mut card, out, t + 10, is_result);
+    let res = result(&r.events);
+    assert!(!res.complete);
+    assert_eq!(res.status, None);
+    assert_eq!(res.numbers, [0.0, 4.0, 4.0, 0.0]);
+    assert_eq!(
+        res.message,
+        format!(
+            "SD download of {}: not finished; a data frame failed its CRC after 3 re-reads in a row",
+            path
+        )
+    );
+    assert_eq!(p.state(), State::Ready);
+}
+
+/// A file not on the card: the window says so.
+#[test]
+fn a_file_not_there_is_not_found() {
+    let (mut p, t, mut card) = ready("sd_download_not_found");
+    let out = p.sd_download("data/none", 0, t + 10);
+    let r = run(&mut p, &mut card, out, t + 10, is_result);
+    let res = result(&r.events);
+    assert!(!res.complete);
+    assert_eq!(res.status, Some(XFER_NOT_FOUND));
+    assert_eq!(
+        res.message,
+        "SD download of data/none: not finished at byte 0; the file was not found"
+    );
+}
+
+/// Docked mid-window: the status it pushes is reported, and the window ends SD_LOST at the byte
+/// it reached, from which a later download can resume.
+#[test]
+fn a_device_docked_mid_download_loses_the_card() {
+    let (mut p, t, mut card) = ready("sd_download_docked");
+    card.docked_at = Some((1, 3));
+    let path = format!("{}/000", SESSION_DIR);
+    let out = p.sd_download(&path, 0, t + 10);
+    let r = run(&mut p, &mut card, out, t + 10, is_result);
+    assert_eq!(downloaded(&r.events, 0), content(1536));
+    let res = result(&r.events);
+    assert_eq!(res.status, Some(XFER_SD_LOST));
+    assert_eq!(res.numbers, [1536.0, 1.0, 0.0, 0.0]);
+    assert_eq!(
+        res.message,
+        format!(
+            "SD download of {}: not finished at byte 1536; the card was lost: the device was \
+             docked or put on USB",
+            path
+        )
+    );
+    let docked = r.events.iter().find_map(|e| match e {
+        Event::Status(s) => Some(*s),
+        _ => None,
+    });
+    assert!(docked.expect("the pushed status").docked);
+}
+
+/// SD_TRANSFER_ABORT: the window's HOST_ABORT status ends it; with none, the wait does.
+#[test]
+fn a_download_is_aborted() {
+    let (mut p, t, mut card) = ready("sd_download_aborted");
+    card.stop_after.insert(1, 3);
+    let path = format!("{}/000", SESSION_DIR);
+    let out = p.sd_download(&path, 0, t + 10);
+    let r = run(&mut p, &mut card, out, t + 10, |e| matches!(e, Event::SdData { .. }));
+    let out = p.sd_abort(r.end + 100);
+    assert_eq!(out.writes, [vec![SD_TRANSFER_ABORT_COMMAND]]);
+    let r = run(&mut p, &mut card, out, r.end + 100, is_result);
+    let res = result(&r.events);
+    assert!(!res.complete);
+    assert_eq!(res.status, Some(XFER_HOST_ABORT));
+    assert_eq!(res.numbers, [1536.0, 1.0, 0.0, 0.0]);
+    assert_eq!(
+        res.message,
+        format!("SD download of {}: aborted by the host at byte 1536", path)
+    );
+    assert_eq!(p.state(), State::Ready);
+
+    // No status frame: ended after the wait.
+    card.stop_after.insert(2, 1);
+    card.silent.insert(SD_TRANSFER_ABORT_COMMAND);
+    let out = p.sd_download(&path, 0, r.end + 10);
+    let r = run(&mut p, &mut card, out, r.end + 10, |e| matches!(e, Event::SdData { .. }));
+    let abort_at = r.end + 100;
+    let out = p.sd_abort(abort_at);
+    let r = run(&mut p, &mut card, out, abort_at, is_result);
+    let res = result(&r.events);
+    assert_eq!(res.status, None);
+    assert_eq!(r.end, abort_at + ABORT_WAIT_MS);
+    assert_eq!(
+        res.message,
+        format!("SD download of {}: aborted by the host at byte 512", path)
+    );
+    assert_eq!(p.state(), State::Ready);
+}
+
+/// The first read waits for a command in flight (a status read) to be answered, as any command
+/// does; aborted before it is sent, it ends at once and nothing reaches the device.
+#[test]
+fn the_first_read_waits_for_the_link() {
+    let (mut p, t, mut card) = ready("sd_download_waits_for_the_link");
+    let status = p.read_status(t + 10);
+    assert_eq!(status.writes, [vec![GET_STATUS_COMMAND]]);
+    let path = format!("{}/001", SESSION_DIR);
+    let out = p.sd_download(&path, 0, t + 11);
+    assert!(out.writes.is_empty(), "queued behind the status read");
+    assert_eq!(p.state(), State::Transferring);
+    let r = run(&mut p, &mut card, status, t + 10, is_result);
+    assert_eq!(r.writes[0], [GET_STATUS_COMMAND]);
+    assert_eq!(r.writes[1][0], SD_FILE_READ_COMMAND);
+    assert!(r.events.iter().any(|e| matches!(e, Event::Status(_))));
+    assert_eq!(downloaded(&r.events, 0), content(1500));
+    assert!(result(&r.events).complete);
+
+    let status = p.read_status(r.end + 10);
+    p.sd_download(&path, 0, r.end + 11);
+    let out = p.sd_abort(r.end + 12);
+    assert!(out.writes.is_empty());
+    let res = result(&out.events);
+    assert_eq!(
+        res.message,
+        format!("SD download of {}: aborted by the host at byte 0", path)
+    );
+    assert_eq!(res.numbers, [0.0, 1.0, 0.0, 0.0]);
+    assert_eq!(p.state(), State::Ready);
+    let r = run(&mut p, &mut card, status, r.end + 10, |e| matches!(e, Event::Status(_)));
+    assert_eq!(r.writes, [vec![GET_STATUS_COMMAND]]);
+}
+
+/// The first read unacknowledged: the download ends unfinished and the link is READY, as a
+/// factory test's start unacknowledged leaves it.
+#[test]
+fn a_download_unacknowledged_ends_unfinished() {
+    let (mut p, t, mut card) = ready("sd_download_unanswered");
+    card.silent.insert(SD_FILE_READ_COMMAND);
+    let out = p.sd_download("data/a", 0, t + 10);
+    assert_eq!(p.next_deadline(), Some(t + 10 + COMMAND_TIMEOUT_MS));
+    let r = run(&mut p, &mut card, out, t + 10, is_result);
+    let res = result(&r.events);
+    assert_eq!(
+        res.message,
+        format!(
+            "SD download of data/a: not finished; no ACK to SD_FILE_READ within {} ms",
+            COMMAND_TIMEOUT_MS
+        )
+    );
+    assert_eq!(p.state(), State::Ready);
+    // READY from the timeout on, and at once due its status read.
+    assert_eq!(r.writes[1], [GET_STATUS_COMMAND]);
+}
+
+/// The link lost mid-download: the download ends unfinished at the byte it reached, then
+/// DISCONNECTED.
+#[test]
+fn a_download_ends_when_the_link_is_lost() {
+    let (mut p, t, mut card) = ready("sd_download_link_lost");
+    card.stop_after.insert(1, 2);
+    let path = format!("{}/000", SESSION_DIR);
+    let out = p.sd_download(&path, 0, t + 10);
+    let r = run(&mut p, &mut card, out, t + 10, |e| matches!(e, Event::SdData { .. }));
+    let out = p.link_lost("the device went out of range", r.end + 100);
+    let res = result(&out.events);
+    assert_eq!(
+        res.message,
+        format!("SD download of {}: not finished; the link was lost", path)
+    );
+    assert_eq!(res.numbers, [1024.0, 1.0, 0.0, 0.0]);
+    assert_eq!(p.state(), State::Disconnected);
+}
+
+/// Where a downloaded file goes for Consensys: under the import's time and the device's MAC.
+#[test]
+fn a_backup_path_is_under_the_devices_mac() {
+    let (mut p, t, _) = ready("sd_backup_path");
+    let path = format!("{}/000", SESSION_DIR);
+    let mac: String = p
+        .mac_address(t + 5)
+        .expect("the recorded MAC")
+        .chars()
+        .filter(char::is_ascii_hexdigit)
+        .collect::<String>()
+        .to_lowercase();
+    assert_eq!(mac.len(), 12);
+    let expected = format!("2026-11-03_14.25.01/{}/{}", mac, path);
+    assert_eq!(p.sd_backup_path(&path, "2026-11-03_14.25.01", t + 10), expected);
+    assert_eq!(
+        p.sd_backup_path(&format!("/{}", path), "2026-11-03_14.25.01", t + 20),
+        expected
+    );
+}
+
+// --- shimmer-web-sdk's codec fixtures --------------------------------------------------------------
+
+/// The fixtures of shimmer-web-sdk's `tests/shimmer3r/sd-transfer.test.ts`, the port the firmware's
+/// SD transfer was first used from: the CRC's known answers (the firmware's own self-test vectors,
+/// `CRC/shimmer_crc.c`), a read command's layout, a listing's entries and dates, and the Consensys
+/// layout, MAC given in each form it takes, and without one.
+#[test]
+fn the_codecs_agree_with_shimmer_web_sdks_fixtures() {
+    use shimmer_logandstream::sd_transfer::{backup_path, fat_time_ms, one_shot_result, read_command};
+
+    for (n, expected) in [(8u8, 0x48AAu16), (9, 0x2A5D), (10, 0x8B17), (11, 0x794E)] {
+        let bytes: Vec<u8> = (1..=n).collect();
+        assert_eq!(crc(&bytes), expected.to_le_bytes(), "{} bytes", n);
+    }
+
+    let cmd = read_command("data/t/000", 0x0102_0304, 0x0002_0000, 512);
+    assert_eq!(cmd[0], SD_FILE_READ_COMMAND);
+    assert_eq!(cmd[1..5], [0x04, 0x03, 0x02, 0x01]);
+    assert_eq!(cmd[5..9], [0x00, 0x00, 0x02, 0x00]);
+    assert_eq!(cmd[9..11], [0x00, 0x02]);
+    assert_eq!(cmd[11], 10);
+    assert_eq!(cmd.len(), 12 + 10);
+
+    // Its listing: Trial_123, a directory, then 000, 4096 bytes, of 2026-08-18 13:37:00.
+    let (fdate, ftime) = ((46u16 << 9) | (8 << 5) | 18, (13u16 << 11) | (37 << 5));
+    let mut entries = vec![0x01];
+    entries.extend(0u32.to_le_bytes());
+    entries.extend([0, 0, 0, 0, 9]);
+    entries.extend(b"Trial_123");
+    entries.push(0x00);
+    entries.extend(4096u32.to_le_bytes());
+    entries.extend(fdate.to_le_bytes());
+    entries.extend(ftime.to_le_bytes());
+    entries.push(3);
+    entries.extend(b"000");
+    let mut payload = vec![0x00];
+    payload.extend(2u16.to_le_bytes());
+    payload.extend((entries.len() as u16).to_le_bytes());
+    payload.extend([2, 1]);
+    payload.extend(&entries);
+    let page = one_shot_result(&shimmer_logandstream::sd_transfer::list_command("data", 2), &payload);
+    assert!(page.complete);
+    assert_eq!(page.numbers, [2.0, 1.0]);
+    assert_eq!(page.entries[0].name, "Trial_123");
+    assert!(page.entries[0].directory);
+    assert_eq!(page.entries[0].modified_ms, 0, "unset");
+    assert_eq!(page.entries[1].name, "000");
+    assert_eq!(page.entries[1].size, 4096);
+    assert_eq!(page.entries[1].modified_ms, 1_787_060_220_000);
+    assert_eq!(fat_time_ms(fdate, ftime), 1_787_060_220_000);
+    // 2024-01-01, as its unset-timestamp test reads one.
+    assert_eq!(fat_time_ms((44 << 9) | (1 << 5) | 1, 0), 1_704_067_200_000);
+
+    let session = "data/RN4678_v1_23_1669669660/RN4678_v1_00-000";
+    for mac in ["E8EB1B9767A0", "e8:eb:1b:97:67:a0", "e8-eb-1b-97-67-a0"] {
+        assert_eq!(
+            backup_path(session, Some(mac), "2022-11-29_10.36.45"),
+            format!("2022-11-29_10.36.45/e8eb1b9767a0/{}", session)
+        );
+    }
+    for mac in [Some("e8eb1b9767"), Some("(unavailable)"), None] {
+        assert_eq!(
+            backup_path("data/sync_1750856068/Shimmer_5AA4-002", mac, "2025-06-25_15.30.36"),
+            "2025-06-25_15.30.36/Shimmer_5AA4/data/sync_1750856068/Shimmer_5AA4-002"
+        );
+    }
+    assert_eq!(
+        backup_path("data/sync_1750856068/Shimmer_5AA4-002/001", None, "S"),
+        "S/Shimmer_5AA4/data/sync_1750856068/Shimmer_5AA4-002/001",
+        "a file's path names its session folder too"
+    );
+    assert_eq!(backup_path("data/oddly_named", None, "S"), "S/Unknown_Shimmer/data/oddly_named");
+}
+
+// --- The Capture apps' SD card view ----------------------------------------------------------------
+
+/// What the Capture apps do in their SD card view (bindings/CAPTURE.md), against a card whose
+/// session holds two real logged files, so that the recorded sensor answers the apps: the free space
+/// and the root; down to the session, `data` in two pages; both files downloaded, each read whole by
+/// `SdDataFile`; then each deleted, and the session's folder and the trial's, left empty, after
+/// them.
+#[test]
+fn the_capture_apps_browse_download_and_delete() {
+    use shimmer_logandstream::sd_data_file::SdDataFile;
+
+    let (mut p, mut t, mut card) = ready("sd_card_browsed");
+    let trial = "data/DefaultTrial_1790927000";
+    let files = [
+        (format!("{}/000", SESSION_DIR), repo_bytes("tests/data/sd/shimmer3r_bmp390_gsr.bin")[..3000].to_vec()),
+        (format!("{}/001", SESSION_DIR), repo_bytes("tests/data/sd/shimmer3r_exg_24bit.bin")[..2500].to_vec()),
+    ];
+    for (path, bytes) in &files {
+        card.put(path, bytes.clone());
+    }
+    let mut call = |p: &mut Traced, card: &mut Card, t: &mut u64, f: &dyn Fn(&mut Traced, u64) -> Output| {
+        let out = f(p, *t + 10);
+        let r = run(p, card, out, *t + 10, is_result);
+        *t = r.end;
+        r.events
+    };
+
+    let free = call(&mut p, &mut card, &mut t, &|p, t| p.sd_free_space(t));
+    assert!(result(&free).complete);
+    let root = call(&mut p, &mut card, &mut t, &|p, t| p.sd_list_directory("/", 0, t));
+    assert_eq!(result(&root).entries.len(), 2);
+    let first = call(&mut p, &mut card, &mut t, &|p, t| p.sd_list_directory("data", 0, t));
+    assert_eq!(result(&first).numbers, [0.0, 1.0]);
+    let rest = call(&mut p, &mut card, &mut t, &|p, t| p.sd_list_directory("data", 16, t));
+    assert_eq!(result(&rest).entries.len(), 3);
+    let trial_list = call(&mut p, &mut card, &mut t, &|p, t| p.sd_list_directory(trial, 0, t));
+    assert_eq!(result(&trial_list).entries[0].name, "Shimmer_2F31-000");
+    let session = call(&mut p, &mut card, &mut t, &|p, t| p.sd_list_directory(SESSION_DIR, 0, t));
+    let names: Vec<String> = result(&session).entries.iter().map(|e| e.name.clone()).collect();
+    assert_eq!(names, ["000", "001"]);
+
+    for (path, bytes) in &files {
+        let events = call(&mut p, &mut card, &mut t, &|p, t| p.sd_download(path, 0, t));
+        assert!(result(&events).complete);
+        let got = downloaded(&events, 0);
+        assert_eq!(&got, bytes);
+        let mut f = SdDataFile::new();
+        let mut read = f.receive(&got);
+        read.extend(f.finish());
+        assert!(!read.iter().any(|e| matches!(e, Event::Error(_))), "{} reads: {:?}", path, read);
+        assert!(f.records() > 0);
+    }
+
+    for path in [files[0].0.as_str(), files[1].0.as_str(), SESSION_DIR, trial] {
+        let events = call(&mut p, &mut card, &mut t, &|p, t| p.sd_delete(path, t));
+        assert!(result(&events).complete, "{}", path);
+    }
+    assert!(!card.nodes.contains_key(trial));
+    assert_eq!(p.state(), State::Ready);
+}

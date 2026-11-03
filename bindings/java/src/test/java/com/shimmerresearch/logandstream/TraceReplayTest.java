@@ -138,8 +138,27 @@ public class TraceReplayTest {
 				case "updatesdlogconfig":
 					out = p.updateSdLogConfig(mono, wall);
 					break;
+				case "sdfreespace":
+					out = p.sdFreeSpace(mono, wall);
+					break;
+				case "sdlist":
+					out = p.sdListDirectory(call[5], Integer.parseInt(call[4]), mono, wall);
+					break;
+				case "sdinfo":
+					out = p.sdFileInfo(call[4], mono, wall);
+					break;
+				case "sddelete":
+					out = p.sdDelete(call[4], mono, wall);
+					break;
+				case "sddownload":
+					out = p.sdDownload(call[5], Long.parseLong(call[4]), mono, wall);
+					break;
+				case "sdabort":
+					out = p.sdAbort(mono, wall);
+					break;
 				case "macaddress":
 				case "calibrations":
+				case "sdbackuppath":
 					// A query: its answer comes first, then the deadline.
 					out = new Output(new ArrayList<byte[]>(), new ArrayList<Event>());
 					break;
@@ -163,6 +182,9 @@ public class TraceReplayTest {
 				if (call[1].equals("macaddress")) {
 					String mac = p.getMacAddress();
 					got.add("macaddress\t" + (mac == null ? "none" : mac));
+				}
+				if (call[1].equals("sdbackuppath")) {
+					got.add("sdbackuppath\t" + p.sdBackupPath(call[5], call[4]));
 				}
 				if (call[1].equals("calibrations")) {
 					for (Calibration c : p.getCalibrations()) {
@@ -281,6 +303,16 @@ public class TraceReplayTest {
 				break;
 			case COMMAND_RESULT:
 				lines.add("event\tcommandresult\t" + bits(e.values) + "\t" + e.message);
+				break;
+			case SD_RESULT:
+				// From the typed result, so that its reading of the values is checked too.
+				lines.add("event\tsdresult\t" + bits(e.sd.values()) + "\t" + e.sd.message);
+				for (SdEntry entry : e.sd.entries) {
+					lines.add("sdentry\t" + bits(entry.values()) + "\t" + entry.name);
+				}
+				break;
+			case SD_DATA:
+				lines.add("event\tsddata\t" + bits(new double[] { e.sdOffset }) + "\t" + hex(e.packet));
 				break;
 			case ERROR:
 				lines.add("event\terror\t" + e.message);

@@ -21,12 +21,14 @@ const x = instance.exports;
 const HEADER = "shimmer-logandstream-trace\t1";
 const SD_HEADER = "shimmer-logandstream-sd-trace\t1";
 const VERISENSE_HEADER = "shimmer-logandstream-verisense-vectors\t1";
-const STATES = ["DISCONNECTED", "CONNECTING", "READY", "STARTING", "STREAMING", "STOPPING", "FAILED", "TESTING", "CONFIGURING", "FACTORY_TESTING"];
+const STATES = ["DISCONNECTED", "CONNECTING", "READY", "STARTING", "STREAMING", "STOPPING", "FAILED", "TESTING", "CONFIGURING", "FACTORY_TESTING", "TRANSFERRING"];
 const KINDS = { 4: "error", 5: "discarded", 6: "linklost" };
 const REAL_TIME_CLOCK = 12;
 const LOGGING_RESULT = 13;
 const FACTORY_TEST_RESULT = 14;
 const COMMAND_RESULT = 15;
+const SD_RESULT = 16;
+const SD_DATA = 17;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -63,6 +65,11 @@ function withBytes(bytes, f) {
   } finally {
     x.shimmer_logandstream_buffer_free(ptr, bytes.length);
   }
+}
+
+/** Copies a string into the module, NUL-terminated, runs f with its address, frees it. */
+function withText(string, f) {
+  return withBytes(encoder.encode(string + "\0"), (ptr) => f(ptr));
 }
 
 /** Copies doubles into the module, 8-byte aligned, runs f with their address, frees them. */
@@ -123,8 +130,21 @@ function call(p, op, mono, wall, arg, more) {
       return x.shimmer_logandstream_toggle_led(p, mono, wall);
     case "updatesdlogconfig":
       return x.shimmer_logandstream_update_sd_log_config(p, mono, wall);
+    case "sdfreespace":
+      return x.shimmer_logandstream_sd_free_space(p, mono, wall);
+    case "sdlist":
+      return withText(more[0], (path) => x.shimmer_logandstream_sd_list_directory(p, path, Number(arg), mono, wall));
+    case "sdinfo":
+      return withText(arg, (path) => x.shimmer_logandstream_sd_file_info(p, path, mono, wall));
+    case "sddelete":
+      return withText(arg, (path) => x.shimmer_logandstream_sd_delete(p, path, mono, wall));
+    case "sddownload":
+      return withText(more[0], (path) => x.shimmer_logandstream_sd_download(p, path, BigInt(arg), mono, wall));
+    case "sdabort":
+      return x.shimmer_logandstream_sd_abort(p, mono, wall);
     case "macaddress":
     case "calibrations":
+    case "sdbackuppath":
       return 0; // a query: its answer is the lines replay reads first
     case "linklost":
       return withBytes(encoder.encode(arg + "\0"), (ptr) => x.shimmer_logandstream_link_lost(p, ptr, mono, wall));
@@ -181,6 +201,16 @@ function drain(p) {
     } else if (kind === FACTORY_TEST_RESULT) {
       const report = hex(encoder.encode(text(x.shimmer_logandstream_event_text(p))));
       lines.push(`event\tfactorytest\t${valueBits(p)}\t${report}`);
+    } else if (kind === SD_RESULT) {
+      lines.push(`event\tsdresult\t${valueBits(p)}\t${text(x.shimmer_logandstream_event_text(p))}`);
+      for (let e = 0; e < x.shimmer_logandstream_sd_entry_count(p); e++) {
+        const bits = valueBits(p, (p, out) => x.shimmer_logandstream_sd_entry_values(p, e, out));
+        lines.push(`sdentry\t${bits}\t${text(x.shimmer_logandstream_sd_entry_name(p, e))}`);
+      }
+    } else if (kind === SD_DATA) {
+      const bits = valueBits(p);
+      const bytes = x.shimmer_logandstream_event_packet(p, scratch);
+      lines.push(`event\tsddata\t${bits}\t${hex(memory().slice(bytes, bytes + lengthOut()))}`);
     } else if (kind === COMMAND_RESULT) {
       lines.push(`event\tcommandresult\t${valueBits(p)}\t${text(x.shimmer_logandstream_event_text(p))}`);
     } else if (KINDS[kind]) {
@@ -210,6 +240,12 @@ function replay(name, trace) {
       if (op === "macaddress") {
         const mac = x.shimmer_logandstream_mac_address(p);
         got.push(`macaddress\t${mac ? text(mac) : "none"}`);
+      }
+      if (op === "sdbackuppath") {
+        const path = withText(more[0], (card) =>
+          withText(arg, (stamp) => text(x.shimmer_logandstream_sd_backup_path(p, card, stamp))),
+        );
+        got.push(`sdbackuppath\t${path}`);
       }
       if (op === "calibrations") {
         for (let c = 0; c < x.shimmer_logandstream_calibration_count(p); c++) {

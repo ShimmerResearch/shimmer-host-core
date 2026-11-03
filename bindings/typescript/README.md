@@ -67,6 +67,12 @@ says whether it is on) and has the device rewrite the configuration file on its 
 (`updateSdLogConfig`), each ending with one COMMAND_RESULT; `macAddress` is the device's
 Bluetooth MAC, from its configuration; and `calibrations` its calibrations, each sensor and range
 with the calibration in force and the defaults.
+A Shimmer3R's SD card (LogAndStream v1.01.011 or later) is read over Bluetooth: `sdFreeSpace`,
+`sdListDirectory` (16 entries at a time; the session's `sdListAll` asks until none follow),
+`sdFileInfo`, `sdDelete` (inside `data/`) and `sdDownload` from an offset (TRANSFERRING, each
+verified run of bytes an SD_DATA, then the SD_RESULT; `sdAbort` stops it), each ending with one
+SD_RESULT (`sd`: complete, the status, the figures, the entries); `sdBackupPath` is where a file goes
+for Consensys to import it.
 
 A Verisense speaks its own protocol over BLE. `lib.verisenseMessages()` builds each request it takes
 (`request`, and `writeTime`, `writeOperationalConfig` and the others that take something), joins the

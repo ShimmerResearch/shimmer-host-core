@@ -72,6 +72,16 @@ export interface Exports {
   shimmer_logandstream_calibration_sensor_key(p: Handle, i: number): Ptr;
   shimmer_logandstream_calibration_range_label(p: Handle, i: number): Ptr;
   shimmer_logandstream_calibration_values(p: Handle, i: number, count: Ptr): Ptr;
+  shimmer_logandstream_sd_free_space(p: Handle, mono: Time, wall: Time): number;
+  shimmer_logandstream_sd_list_directory(p: Handle, path: Ptr, start: number, mono: Time, wall: Time): number;
+  shimmer_logandstream_sd_file_info(p: Handle, path: Ptr, mono: Time, wall: Time): number;
+  shimmer_logandstream_sd_delete(p: Handle, path: Ptr, mono: Time, wall: Time): number;
+  shimmer_logandstream_sd_download(p: Handle, path: Ptr, offset: bigint, mono: Time, wall: Time): number;
+  shimmer_logandstream_sd_abort(p: Handle, mono: Time, wall: Time): number;
+  shimmer_logandstream_sd_entry_count(p: Handle): number;
+  shimmer_logandstream_sd_entry_name(p: Handle, i: number): Ptr;
+  shimmer_logandstream_sd_entry_values(p: Handle, i: number, count: Ptr): Ptr;
+  shimmer_logandstream_sd_backup_path(p: Handle, cardPath: Ptr, importStamp: Ptr): Ptr;
 
   shimmer_logandstream_config_new_from_device(p: Handle): Handle;
   shimmer_logandstream_config_new(
@@ -380,6 +390,38 @@ export class WasmCore implements Core {
     return this.x.shimmer_logandstream_update_sd_log_config(p, BigInt(monotonicMs), BigInt(wallMs));
   }
 
+  sdFreeSpace(p: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_logandstream_sd_free_space(p, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  sdListDirectory(p: Handle, path: string, start: number, monotonicMs: number, wallMs: number): number {
+    return this.withText(path, (ptr) =>
+      this.x.shimmer_logandstream_sd_list_directory(p, ptr, start, BigInt(monotonicMs), BigInt(wallMs)),
+    );
+  }
+
+  sdFileInfo(p: Handle, path: string, monotonicMs: number, wallMs: number): number {
+    return this.withText(path, (ptr) =>
+      this.x.shimmer_logandstream_sd_file_info(p, ptr, BigInt(monotonicMs), BigInt(wallMs)),
+    );
+  }
+
+  sdDelete(p: Handle, path: string, monotonicMs: number, wallMs: number): number {
+    return this.withText(path, (ptr) =>
+      this.x.shimmer_logandstream_sd_delete(p, ptr, BigInt(monotonicMs), BigInt(wallMs)),
+    );
+  }
+
+  sdDownload(p: Handle, path: string, offset: number, monotonicMs: number, wallMs: number): number {
+    return this.withText(path, (ptr) =>
+      this.x.shimmer_logandstream_sd_download(p, ptr, BigInt(offset), BigInt(monotonicMs), BigInt(wallMs)),
+    );
+  }
+
+  sdAbort(p: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_logandstream_sd_abort(p, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
   state(p: Handle): number {
     return this.x.shimmer_logandstream_state(p);
   }
@@ -442,6 +484,24 @@ export class WasmCore implements Core {
 
   calibrationValues(p: Handle, i: number): Float64Array {
     return this.doublesOut(this.x.shimmer_logandstream_calibration_values(p, i, this.scratch));
+  }
+
+  sdEntryCount(p: Handle): number {
+    return this.x.shimmer_logandstream_sd_entry_count(p);
+  }
+
+  sdEntryName(p: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_logandstream_sd_entry_name(p, i));
+  }
+
+  sdEntryValues(p: Handle, i: number): Float64Array {
+    return this.doublesOut(this.x.shimmer_logandstream_sd_entry_values(p, i, this.scratch));
+  }
+
+  sdBackupPath(p: Handle, cardPath: string, importStamp: string): string | null {
+    return this.withText(cardPath, (card) =>
+      this.withText(importStamp, (stamp) => this.text(this.x.shimmer_logandstream_sd_backup_path(p, card, stamp))),
+    );
   }
 
   nextWrite(p: Handle): Uint8Array<ArrayBuffer> | null {

@@ -26,6 +26,8 @@ class State(enum.IntEnum):
     """A configuration is being written and read back (``LogAndStreamProtocol.set_sampling_rate``)."""
     FACTORY_TESTING = 9
     """The factory test is running (``LogAndStreamProtocol.start_factory_test``)."""
+    TRANSFERRING = 10
+    """An SD file is downloading (``LogAndStreamProtocol.sd_download``)."""
 
 
 class EventType(enum.Enum):
@@ -76,6 +78,86 @@ class EventType(enum.Enum):
     answered, else 0) and the command's opcode (0xA1, 0x06 or 0x9C); ``message``: the Bluetooth
     module's version text for a version read that is complete, otherwise what happened, or why
     not."""
+    SD_RESULT = _native.EVENT_SD_RESULT
+    """How an SD card call ended (``LogAndStreamProtocol.sd_free_space``, ``sd_list_directory``,
+    ``sd_file_info``, ``sd_delete`` or ``sd_download``); each ends with exactly one. See ``sd``, and
+    ``message`` for what happened, or why not."""
+    SD_DATA = _native.EVENT_SD_DATA
+    """A download's verified bytes, in order: ``sd_offset`` and ``packet``."""
+
+
+class SdCommand(enum.IntEnum):
+    """The SD card's commands: an SD result's ``command``."""
+
+    FREE_SPACE = 0xC8
+    LIST_DIRECTORY = 0xCC
+    FILE_INFO = 0xC2
+    DELETE = 0xCA
+    DOWNLOAD = 0xC4
+
+
+@dataclass(frozen=True)
+class SdEntry:
+    """A file or directory on the card: a listing's entry, or a file's details."""
+
+    name: str
+    """Its name in a listing; its path for a file's details."""
+    directory: bool
+    name_truncated: bool
+    """Its name was longer than 64 characters and was cut: it cannot be opened by it."""
+    size: int
+    modified_ms: int
+    """When it was last written, in milliseconds since the Unix epoch (the card's FAT date and time
+    read as UTC); 0 if it has none."""
+
+    @staticmethod
+    def from_values(name: str, v: Sequence[float]) -> "SdEntry":
+        """From its name and the C ABI's four values."""
+        return SdEntry(name, v[0] != 0, v[1] != 0, int(v[2]), int(v[3]))
+
+    @property
+    def values(self) -> tuple:
+        """Its four values, as the C ABI gives them."""
+        return (
+            1.0 if self.directory else 0.0,
+            1.0 if self.name_truncated else 0.0,
+            float(self.size),
+            float(self.modified_ms),
+        )
+
+
+@dataclass(frozen=True)
+class SdResult:
+    """How an SD card call ended."""
+
+    command: int
+    """Its opcode (``SdCommand``)."""
+    complete: bool
+    """The device did it: a one-shot answered OK, a download read to the end of its file."""
+    status: Optional[int]
+    """The device's status: a one-shot reply's (0xF0 unavailable, 0xF1 busy, 0xF2 bad arguments, or
+    the card's FatFs result), or how a download's last window ended (0 delivered, 1 end of file, 2
+    aborted, 3 card lost, 4 filesystem error, 6 denied, 7 not found); None if the device gave
+    none."""
+    figures: tuple
+    """The command's figures: the free and total KiB; a listing's start and 1 if more entries
+    follow; a download's end (where to resume), windows, re-reads and start. Empty otherwise."""
+    entries: tuple
+    """A listing's ``SdEntry``s, or the file a file's details describe."""
+    message: str
+
+    @staticmethod
+    def from_values(v: Sequence[float], entries: Sequence[SdEntry], message: str) -> "SdResult":
+        """From SD_RESULT's values, its entries and its message."""
+        return SdResult(
+            int(v[1]), v[0] != 0, None if v[2] < 0 else int(v[2]), tuple(v[3:]), tuple(entries), message
+        )
+
+    @property
+    def values(self) -> tuple:
+        """Its values, as the C ABI gives them."""
+        status = -1.0 if self.status is None else float(self.status)
+        return (1.0 if self.complete else 0.0, float(self.command), status, *self.figures)
 
 
 class Format(enum.Enum):
@@ -305,6 +387,10 @@ class Event:
     driver reads it."""
     factory_test: Optional[FactoryTestResult] = None
     """FACTORY_TEST_RESULT's."""
+    sd: Optional[SdResult] = None
+    """SD_RESULT's."""
+    sd_offset: Optional[int] = None
+    """SD_DATA's: where its bytes (``packet``) go in the file."""
 
 
 @dataclass(frozen=True)
@@ -559,6 +645,89 @@ class LogAndStreamProtocol:
         (it does while logging to its SD card). Unanswered, the protocol fails."""
         return self._call(self._lib.shimmer_logandstream_update_sd_log_config, monotonic_ms, wall_ms)
 
+    # --- The SD card over Bluetooth ----------------------------------------------------------
+    #
+    # A Shimmer3R on LogAndStream v1.01.011 or later. Each call is from READY and ends with one
+    # SD_RESULT; a device or path that cannot take it is refused at once, nothing sent. Paths are 1
+    # to 96 characters of printable ASCII, "/" for the card's root. The device refuses them all
+    # while it senses, logs or streams, and while docked or on USB.
+
+    def sd_free_space(
+        self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """The card's free and total space (SD_FREE_SPACE): the result's figures are the free and
+        total KiB. The device mounts and reads the card's filesystem, which can take seconds.
+        Unanswered within 20 s, the protocol fails."""
+        return self._call(self._lib.shimmer_logandstream_sd_free_space, monotonic_ms, wall_ms)
+
+    def sd_list_directory(
+        self, path: str, start: int = 0, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Up to 16 entries of a directory from the ``start``th (SD_LIST_DIR): the result's
+        entries, and its figures the start and 1 if more follow (ask again from the start plus the
+        entries given). Unanswered within 5 s, the protocol fails."""
+        encoded = path.encode("utf-8")
+        return self._call(
+            lambda p, m, w: self._lib.shimmer_logandstream_sd_list_directory(p, encoded, start, m, w),
+            monotonic_ms,
+            wall_ms,
+        )
+
+    def sd_file_info(
+        self, path: str, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """A file's or directory's size and date (SD_FILE_STAT): complete, the result's one entry,
+        named by its path."""
+        encoded = path.encode("utf-8")
+        return self._call(
+            lambda p, m, w: self._lib.shimmer_logandstream_sd_file_info(p, encoded, m, w),
+            monotonic_ms,
+            wall_ms,
+        )
+
+    def sd_delete(
+        self, path: str, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Deletes a file or an empty directory inside data/ (SD_DELETE); the device refuses
+        anything else."""
+        encoded = path.encode("utf-8")
+        return self._call(
+            lambda p, m, w: self._lib.shimmer_logandstream_sd_delete(p, encoded, m, w),
+            monotonic_ms,
+            wall_ms,
+        )
+
+    def sd_download(
+        self, path: str, offset: int = 0, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Downloads a file from ``offset`` (0, or the bytes already held, to resume) to its end, in
+        windows of 128 KiB (SD_FILE_READ): TRANSFERRING, each verified run of bytes an SD_DATA in
+        order, a bad block or a stalled window asked for again (three times in a row at most), then
+        the SD_RESULT, complete at the end of the file, its figures the end (where to resume), the
+        windows, the re-reads and the start; then READY."""
+        encoded = path.encode("utf-8")
+        return self._call(
+            lambda p, m, w: self._lib.shimmer_logandstream_sd_download(p, encoded, offset, m, w),
+            monotonic_ms,
+            wall_ms,
+        )
+
+    def sd_abort(
+        self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Stops a download under way (SD_TRANSFER_ABORT): the window's status, or 2 s, ends it."""
+        return self._call(self._lib.shimmer_logandstream_sd_abort, monotonic_ms, wall_ms)
+
+    def sd_backup_path(self, card_path: str, import_stamp: str) -> str:
+        """Where a file downloaded from ``card_path`` goes for Consensys to import it ("Import Data
+        From Backup Directory"): ``<import_stamp>/<the device's MAC, 12 lower-case hex
+        digits>/<card_path>``, ``import_stamp`` this host's local time as yyyy-MM-dd_HH.mm.ss.
+        Without a MAC, the session folder's device name, else Unknown_Shimmer."""
+        path = self._lib.shimmer_logandstream_sd_backup_path(
+            self._protocol(), card_path.encode("utf-8"), import_stamp.encode("utf-8")
+        )
+        return "" if path is None else path.decode("utf-8")
+
     def read_battery(
         self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
     ) -> Output:
@@ -788,6 +957,31 @@ class LogAndStreamProtocol:
                 message=report,
                 values=values,
                 factory_test=FactoryTestResult.from_values(values, report),
+            )
+        if kind == _native.EVENT_SD_RESULT:
+            values = lib.shimmer_logandstream_event_values(p, ctypes.byref(n))
+            values = tuple(values[: n.value])
+            message = lib.shimmer_logandstream_event_text(p).decode("utf-8")
+            entries = []
+            for i in range(lib.shimmer_logandstream_sd_entry_count(p)):
+                v = lib.shimmer_logandstream_sd_entry_values(p, i, ctypes.byref(n))
+                name = lib.shimmer_logandstream_sd_entry_name(p, i)
+                entries.append(SdEntry.from_values("" if name is None else name.decode("utf-8"), v[: n.value]))
+            return Event(
+                EventType.SD_RESULT,
+                message=message,
+                values=values,
+                sd=SdResult.from_values(values, entries, message),
+            )
+        if kind == _native.EVENT_SD_DATA:
+            values = lib.shimmer_logandstream_event_values(p, ctypes.byref(n))
+            values = tuple(values[: n.value])
+            packet = lib.shimmer_logandstream_event_packet(p, ctypes.byref(n))
+            return Event(
+                EventType.SD_DATA,
+                values=values,
+                packet=ctypes.string_at(packet, n.value),
+                sd_offset=int(values[0]),
             )
         if kind == _native.EVENT_INITIALISED:
             self._channels = self._read_channels(p)

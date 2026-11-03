@@ -79,6 +79,7 @@ export {
   FactoryTestOutcome,
   FactoryTestVerdict,
   Format,
+  SdCommand,
   State,
   monotonicMs,
   nameOf,
@@ -93,6 +94,8 @@ export {
   type Event,
   type FactoryTestResult,
   type Output,
+  type SdEntry,
+  type SdResult,
   type Setting,
   type SettingOption,
 } from "./types.ts";

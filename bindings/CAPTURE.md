@@ -104,6 +104,7 @@ The chosen device also shows:
 | Update the SD configuration file | `update_sd_log_config`: the device rewrites the configuration file on its SD card if its configuration changed since it was written (an SD card in, not docked); the result shown | READY |
 | Configure | The configuration editor (below): edits the device's configuration, then Write writes it, or Revert takes it afresh | Edit: connected; Write: READY |
 | Calibration | The calibration view (below): a sensor's calibration at a range, edited, then Write writes it (`write_calibration`), or the defaults put in to write | View: connected; Write: READY |
+| SD card | The SD card view (below): a Shimmer3R's card over Bluetooth, its folders, a download of the files ticked, and the verified deleted | READY |
 | Disconnect | Stops a stream, then `link_lost` and closes the link | Connected |
 | Remove ended | Drops the rows of devices no longer connected | Any |
 
@@ -183,6 +184,49 @@ calibration write.
   a calibration is written after a configuration, not before; it is said so. The device refuses a
   write while it is logging.
 
+## The SD card
+
+A Shimmer3R's card over Bluetooth, without docking it, as shimmer-capture-web's SD card view does it
+(the library's SD calls, C ABI 14). LogAndStream v1.01.011 or later; the library refuses the calls
+on anything else, saying why, and the device refuses them while it streams, logs, or is docked or
+on USB.
+
+- **Read the card:** `sd_free_space`, shown as free of total, then `sd_list_directory` of `/`.
+- **A folder** opens by its name, listed the first time it is opened (all its entries, 16 at a time,
+  asking again from the next while more follow) and kept: going back up shows what was listed. The
+  path is shown, each part of it opening its folder. **Read the card** again lists afresh.
+- **Each entry:** a tick box, its name (a folder's opens it), its size, and when it was last written,
+  in this host's local time (the card's FAT time is the device's clock, which keeps UTC). An entry
+  whose name the card cut at 64 characters cannot be opened by it, and cannot be ticked.
+- **Download selected** asks for a folder where the platform has a folder picker (the browser's File
+  System Access API) or uses the app's own (the recordings', `SD card/` under it), then takes the
+  files under the ticked entries, folders walked (listing what was not listed), in listing order, and
+  downloads each with `sd_download`, writing its bytes as they come.
+  - **The layout:** with **Consensys backup layout** (on unless turned off) each file goes to
+    `sd_backup_path(<its path>, <the import stamp>)`, `<yyyy-MM-dd_HH.mm.ss>/<MAC>/<its path>`, the
+    stamp this host's local time when the download started, which Consensys' "Import Data From
+    Backup Directory" takes; without it, to its path on the card.
+  - **Progress:** the file, which of how many, the bytes done of all, the rate, and the time left.
+  - **Abort** (`sd_abort`) stops it; so does a link that drops. **Resume** carries on into the same
+    folder and stamp, with the same device (by its MAC), also after a reconnection: a file whole in
+    the folder already is not read again, one part held is downloaded from its size (`sd_download`'s
+    offset), and the rest from the start.
+- **Verified:** a file downloaded whole, its size the size the card listed, and read by the library's
+  `SdDataFile` from the folder it went to without an error and with at least one record. Each file
+  says whether it was, and why not.
+- **Delete verified from the card**, after a confirmation: `sd_delete` of each verified file, then of
+  each folder that leaves empty, deepest first, inside `data/` only (the firmware deletes nothing
+  else), as far as what was listed shows it empty; the card refuses a folder that is not. The view
+  goes up to the nearest folder still there. A result that is not complete is shown, and the rest
+  carries on.
+
+**The recorded sensor** answers this view from `sd_card_browsed`, which holds what each app does with
+it, in this order: read the card; open `data` (its 19 folders in two listings), its
+`DefaultTrial_1790927000`, and that trial's `Shimmer_2F31-000`; tick both files there (`000` and
+`001`, two real logged files) and download them; delete them, then the session's folder and the
+trial's. The recorded sensor answers a write as it was first answered, so the app lists nothing
+twice in that order.
+
 ## The plot
 
 The stream's channels, in panels by the start of their names (the library's names are the Java
@@ -239,6 +283,8 @@ time the test ended, in UTC).
 (the time it started, in UTC): a row of names, `host_ms,device_ms,round_trip_ms,offset_ms,fit`, then
 a row per sample, the times in milliseconds since the Unix epoch, the fit counted from 1.
 
+**The SD card's files** go where the SD card view says (above), each as the card holds it.
+
 **The event log** lists what each device reported (errors, discards, battery, status, results) and
 what the app did, with the time and the device's name. It can be filtered to errors, or warnings
 and errors, and saved. **Copy summary** puts the devices' figures, the platform and the library's
@@ -251,13 +297,14 @@ connect and handshake, read battery and status, start, record and check the CSV 
 and rows), stop, write
 the sampling rate, edit the configuration (a sensor turned on, the gyro's range changed) and write
 it, read the calibrations and write one (the gyro's, its offset changed), start logging and stop it,
-update the SD configuration file, run the data-rate test, run the
+update the SD configuration file, read the SD card, go down to `data/DefaultTrial_1790927000/Shimmer_2F31-000`, download both its files (verified, under `<stamp>/e747aa7d2f31/`), delete them and their folders, run the data-rate test, run the
 factory test's chips suite and save its report,
 read the Bluetooth module's version and the MAC address, read the clock, set it, toggle the red LED
 twice, measure the clock drift over 3 samples and save it, disconnect, connect again. CI runs it. On
 a real unit the check leaves out what changes it: the sampling-rate write, the configuration's write
 (it only lists the configuration), the calibration's write (it only reads them), SD logging and the
-configuration file, the factory test (which
+configuration file, the SD card past its free space and root (or the library's refusal, on a device
+without SD transfer), the factory test (which
 writes a file to its SD card), setting the clock, and the red LED.
 
 ## Toward retiring shimmer-capture-web
@@ -275,7 +322,7 @@ is to come, and whether the library does it yet:
 | Done | **Configure:** every LogAndStream setting (sensors, ranges, rates, low-power and high-resolution modes, the GSR range, expansion power, the SD logging settings, the trial and experiment identifiers), the ExG mode and the sensor rules, written as one configuration | Yes: `Configuration`, the ExG registers |
 | Done | **SD logging:** start and stop logging; update the SD card's configuration file | Yes |
 | Done | **Calibration:** each sensor's offset, sensitivity and alignment at each range, the factory seed told apart from a device's own; write, and restore the seed | Yes: reading them since C ABI 13 |
-| 6 | **The SD card:** browse it, and download sessions in the layout Consensys imports, deleting what was verified | Not yet: the SD file-transfer commands |
+| Done | **The SD card:** browse it, and download sessions in the layout Consensys imports, deleting what was verified | Yes: the SD file transfer, C ABI 14 |
 | 7 | **Device names:** the EEPROM record the advertised names come from; a reboot on the next disconnect | Not yet |
 | 8 | **USB-C:** configuring, the clock, the names and the self-test over the dock protocol, a different command set | Not yet |
 | 9 | **The Bluetooth module's update** (the Shimmer3R's IF820, over BLE) | Not the library's: the module's own BLE service, which each host drives |
@@ -287,4 +334,5 @@ Java driver has no such feature, the firmware's specification and shimmer-web-sd
 reference; multi-slot docks (Base6, Base15) are out of scope. One more difference to settle: its
 event log can show the raw bytes each way.
 
-What the library does that no app does yet, besides: importing the SD card's files (`SdDataFile`).
+What the library does that no app does yet, besides: importing the SD card's files as recordings
+(`SdDataFile`, which the apps use only to verify a download).

@@ -198,6 +198,75 @@ public final class LogAndStreamProtocol {
         try call(monotonicMs, wallMs) { shimmer_logandstream_update_sd_log_config($0, $1, $2) }
     }
 
+    // MARK: The SD card over Bluetooth
+    //
+    // A Shimmer3R on LogAndStream v1.01.011 or later. Each call is from READY and ends with one
+    // SD_RESULT; a device or path that cannot take it is refused at once, nothing sent. Paths are 1
+    // to 96 characters of printable ASCII, "/" for the card's root. The device refuses them all
+    // while it senses, logs or streams, and while docked or on USB.
+
+    /// The card's free and total space (SD_FREE_SPACE): the result's figures are the free and total
+    /// KiB. The device mounts and reads the card's filesystem, which can take seconds. Unanswered
+    /// within 20 s, the protocol fails.
+    public func sdFreeSpace(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs, wallMs) { shimmer_logandstream_sd_free_space($0, $1, $2) }
+    }
+
+    /// Up to 16 entries of a directory from the `start`th (SD_LIST_DIR): the result's entries, and
+    /// its figures the start and 1 if more follow (ask again from the start plus the entries
+    /// given). Unanswered within 5 s, the protocol fails.
+    public func sdListDirectory(
+        _ path: String, start: UInt16 = 0, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil
+    ) throws -> Output {
+        try call(monotonicMs, wallMs) { p, m, w in
+            path.withCString { shimmer_logandstream_sd_list_directory(p, $0, UInt32(start), m, w) }
+        }
+    }
+
+    /// A file's or directory's size and date (SD_FILE_STAT): complete, the result's one entry,
+    /// named by its path.
+    public func sdFileInfo(_ path: String, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs, wallMs) { p, m, w in
+            path.withCString { shimmer_logandstream_sd_file_info(p, $0, m, w) }
+        }
+    }
+
+    /// Deletes a file or an empty directory inside data/ (SD_DELETE); the device refuses anything
+    /// else.
+    public func sdDelete(_ path: String, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs, wallMs) { p, m, w in
+            path.withCString { shimmer_logandstream_sd_delete(p, $0, m, w) }
+        }
+    }
+
+    /// Downloads a file from `offset` (0, or the bytes already held, to resume) to its end, in
+    /// windows of 128 KiB (SD_FILE_READ): TRANSFERRING, each verified run of bytes an SD_DATA in
+    /// order, a bad block or a stalled window asked for again (three times in a row at most), then
+    /// the SD_RESULT, complete at the end of the file, its figures the end (where to resume), the
+    /// windows, the re-reads and the start; then READY.
+    public func sdDownload(
+        _ path: String, offset: UInt64 = 0, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil
+    ) throws -> Output {
+        try call(monotonicMs, wallMs) { p, m, w in
+            path.withCString { shimmer_logandstream_sd_download(p, $0, offset, m, w) }
+        }
+    }
+
+    /// Stops a download under way (SD_TRANSFER_ABORT): the window's status, or 2 s, ends it.
+    public func sdAbort(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs, wallMs) { shimmer_logandstream_sd_abort($0, $1, $2) }
+    }
+
+    /// Where a file downloaded from `cardPath` goes for Consensys to import it ("Import Data From
+    /// Backup Directory"): `<importStamp>/<the device's MAC, 12 lower-case hex digits>/<cardPath>`,
+    /// `importStamp` this host's local time as yyyy-MM-dd_HH.mm.ss. Without a MAC, the session
+    /// folder's device name, else Unknown_Shimmer.
+    public func sdBackupPath(_ cardPath: String, importStamp: String) -> String {
+        cardPath.withCString { card in
+            importStamp.withCString { string(shimmer_logandstream_sd_backup_path(p, card, $0)) }
+        } ?? ""
+    }
+
     /// Reads the battery now, as the Java driver's readBattery: a BATTERY event when the reply
     /// comes. While streaming, it comes among the packets; in another state than READY or
     /// STREAMING, it is read once the device is READY or streaming again. A read already on its way
@@ -336,7 +405,13 @@ public final class LogAndStreamProtocol {
         var count: UInt32 = 0
         let values = doubles(shimmer_logandstream_event_values(p, &count), count)
         let packet = shimmer_logandstream_event_packet(p, &count).map { data($0, count) }
+        let entries = (0..<shimmer_logandstream_sd_entry_count(p)).map { i in
+            SdEntry(
+                name: string(shimmer_logandstream_sd_entry_name(p, i)) ?? "",
+                values: doubles(shimmer_logandstream_sd_entry_values(p, i, &count), count))
+        }
         return Event(
-            type: type, message: string(shimmer_logandstream_event_text(p)), values: values, packet: packet)
+            type: type, message: string(shimmer_logandstream_event_text(p)), values: values, packet: packet,
+            sdEntries: entries)
     }
 }

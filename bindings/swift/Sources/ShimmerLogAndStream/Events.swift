@@ -14,6 +14,8 @@ public enum State: Int32, Sendable {
     case configuring = 8
     /// The factory test is running (`LogAndStreamProtocol.startFactoryTest`).
     case factoryTesting = 9
+    /// An SD file is downloading (`LogAndStreamProtocol.sdDownload`).
+    case transferring = 10
 }
 
 public enum EventType: Int32, Sendable {
@@ -65,6 +67,12 @@ public enum EventType: Int32, Sendable {
     /// 0) and the command's opcode (0xA1, 0x06 or 0x9C); `Event.message`: the Bluetooth module's
     /// version text for a version read that is complete, otherwise what happened, or why not.
     case commandResult = 15
+    /// How an SD card call ended (`LogAndStreamProtocol.sdFreeSpace`, `sdListDirectory`,
+    /// `sdFileInfo`, `sdDelete` or `sdDownload`); each ends with exactly one. See `Event.sd`, and
+    /// `Event.message` for what happened, or why not.
+    case sdResult = 16
+    /// A download's verified bytes, in order: `Event.sdOffset` and `Event.packet`.
+    case sdData = 17
 }
 
 /// How a factory test ended: FACTORY_TEST_RESULT's second value.
@@ -261,18 +269,32 @@ public struct Event: Equatable, Sendable {
     /// `battery`, `status` and `realTimeClockMs`). Empty for an event that has none.
     public var values: [Double]
     /// A SAMPLE's data packet as received, without its header and checksum, or its record as the
-    /// SD data file holds it.
+    /// SD data file holds it; an SD_DATA's bytes.
     public var packet: Data?
+    /// An SD_RESULT's entries: a listing's, or a file's details' one.
+    public var sdEntries: [SdEntry]
 
     public init(
         type: EventType, state: State? = nil, message: String? = nil, values: [Double] = [],
-        packet: Data? = nil
+        packet: Data? = nil, sdEntries: [SdEntry] = []
     ) {
         self.type = type
         self.state = state
         self.message = message
         self.values = values
         self.packet = packet
+        self.sdEntries = sdEntries
+    }
+
+    /// SD_RESULT's.
+    public var sd: SdResult? {
+        type == .sdResult && values.count >= 3
+            ? SdResult(values: values, entries: sdEntries, message: message ?? "") : nil
+    }
+
+    /// SD_DATA's: where its bytes go in the file.
+    public var sdOffset: UInt64? {
+        type == .sdData ? values.first.flatMap { UInt64(exactly: $0.rounded(.towardZero)) } : nil
     }
 
     /// DATA_RATE_PROGRESS's and DATA_RATE_RESULT's figures.

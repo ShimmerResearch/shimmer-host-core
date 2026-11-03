@@ -38,6 +38,8 @@ use std::ops::Range;
 use crate::calibration::{CalibrationDump, Matrix};
 use crate::crc::crc;
 use crate::factory_test::{Due, FactoryTest, FactoryTestOutcome, FactoryTestReport};
+use crate::model::SHIMMER_3R;
+use crate::sd_transfer::{self, SdDownload, SdResult, Step};
 use crate::framing::{DataPacketFramer, DataRateFramer, Frame};
 use crate::model::{BatteryStatus, Channel, DeviceModel, DeviceStatus, Sample};
 
@@ -156,6 +158,8 @@ pub enum State {
     Configuring,
     /// The factory self-test is running, from its command until the link is handed back.
     FactoryTesting,
+    /// A file on the SD card is being downloaded, from its first window to its end (C ABI 14).
+    Transferring,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -222,6 +226,11 @@ pub enum Event {
         complete: bool,
         text: String,
     },
+    /// How an SD card command ended (`sd_free_space`, `sd_list_directory`, `sd_file_info`,
+    /// `sd_delete`, `sd_download`); each ends with exactly one.
+    SdResult(SdResult),
+    /// Verified bytes of the file a download reads, at their offset in it, in order.
+    SdData { offset: u64, bytes: Vec<u8> },
 }
 
 /// What a data-rate test measured, so far or in the end.
@@ -310,6 +319,8 @@ enum Reply {
     RealTimeClock,
     /// GET_BT_VERSION_STR's: `[0xA2][length][text]`.
     BluetoothModuleVersion,
+    /// An SD card command's one-shot reply, `[response][status][...]` (sd_transfer).
+    Sd,
 }
 
 #[derive(Debug, Clone)]
@@ -615,6 +626,10 @@ pub struct LogAndStreamProtocol {
     sd_logging: bool,
     /// A factory test, from its command until the link is handed back.
     factory_test: Option<FactoryTest>,
+    /// An SD card file's download, from its first window to its end.
+    sd_download: Option<SdDownload>,
+    /// The last SD transfer session this link saw, whose late frames a new window must not take.
+    sd_session: Option<u8>,
     /// When each TOGGLE_LED sent while streaming was sent, oldest first, until its ACK arrives
     /// among the packets.
     led_toggles_asked_at: Vec<u64>,
@@ -676,6 +691,8 @@ impl LogAndStreamProtocol {
             real_time_clock: None,
             sd_logging: false,
             factory_test: None,
+            sd_download: None,
+            sd_session: None,
             led_toggles_asked_at: Vec::new(),
         }
     }
@@ -727,6 +744,9 @@ impl LogAndStreamProtocol {
         }
         if let Some(deadline) = self.factory_test.as_ref().and_then(FactoryTest::deadline) {
             return Some(deadline);
+        }
+        if let Some(download) = self.sd_download.as_ref().filter(|d| d.is_running()) {
+            return Some(download.deadline());
         }
         let command = self.in_flight.as_ref().and(self.deadline);
         let battery = match self.state {
@@ -801,6 +821,7 @@ impl LogAndStreamProtocol {
         self.end_logging_unfinished("the link was lost", &mut out);
         self.end_factory_test_unfinished(FactoryTestOutcome::LinkLost, &mut out);
         self.end_commands_unfinished("the link was lost", &mut out);
+        self.end_sd_unfinished("the link was lost", &mut out);
         self.link_lost = true;
         self.settling = false;
         self.held_until = None;
@@ -1381,6 +1402,276 @@ impl LogAndStreamProtocol {
         out
     }
 
+    // --- The SD card (C ABI 14) ------------------------------------------------------------------
+
+    /// Why this device cannot transfer SD files: only a Shimmer3R on LogAndStream v1.01.011 or
+    /// later serves the commands. None if it can.
+    fn sd_refusal(&self) -> Option<String> {
+        if self.model.hardware_version != SHIMMER_3R {
+            return Some(
+                "a Shimmer3 has no SD file transfer: its firmware ignores the commands".into(),
+            );
+        }
+        match self.model.firmware_version {
+            (1, 1, 9) | (1, 1, 10) => Some(format!(
+                "{} corrupts every block it transfers; SD file transfer needs LogAndStream v1.01.011 \
+                 or later",
+                self.model.firmware_version_text()
+            )),
+            v if v < (1, 1, 11) => Some(format!(
+                "{} has no SD file transfer; it needs LogAndStream v1.01.011 or later",
+                self.model.firmware_version_text()
+            )),
+            _ => None,
+        }
+    }
+
+    /// Queues a one-shot SD command, from READY, unless this device or the path cannot take it,
+    /// when its result says why at once and nothing is sent. Unanswered, the protocol fails, as
+    /// for any command from READY.
+    fn sd_command(
+        &mut self,
+        call: &str,
+        command: Vec<u8>,
+        response: u8,
+        path: Option<&str>,
+        timeout_ms: u64,
+        now: Time,
+    ) -> Output {
+        let out = Output::default();
+        if self.link_lost {
+            return out;
+        }
+        if self.state != State::Ready {
+            return self.failed(out, format!("{}() called in state {:?}", call, self.state));
+        }
+        let mut out = out;
+        let opcode = command[0];
+        let what = sd_transfer::command_name(opcode, path.unwrap_or(""));
+        let refusal = self
+            .sd_refusal()
+            .or_else(|| path.and_then(sd_transfer::path_problem));
+        if let Some(why) = refusal {
+            out.events.push(Event::SdResult(SdResult::without_answer(
+                opcode,
+                path.unwrap_or(""),
+                Vec::new(),
+                format!("{}: not sent; {}", what, why),
+            )));
+            return out;
+        }
+        let mut cmd = Command::reply(sd_transfer::opcode_name(opcode), command, response, Reply::Sd);
+        cmd.timeout_ms = timeout_ms;
+        self.queue.push_back(cmd);
+        self.send_next(now, &mut out);
+        out
+    }
+
+    /// The SD card's free and total space, from READY: SD_FREE_SPACE, which mounts and
+    /// interrogates the card's filesystem and so may take seconds. It ends with an `SdResult`
+    /// whose figures are the free and total KiB.
+    pub fn sd_free_space(&mut self, now: Time) -> Output {
+        self.sd_command(
+            "sd_free_space",
+            sd_transfer::free_space_command(),
+            sd_transfer::SD_FREE_SPACE_RESPONSE,
+            None,
+            sd_transfer::FREE_SPACE_TIMEOUT_MS,
+            now,
+        )
+    }
+
+    /// Up to 16 entries of a directory on the card, from the `start`th, from READY: SD_LIST_DIR.
+    /// It ends with an `SdResult` with the entries, its figures the start and whether more follow
+    /// (then ask again from `start` plus the entries given).
+    pub fn sd_list_directory(&mut self, path: &str, start: u16, now: Time) -> Output {
+        self.sd_command(
+            "sd_list_directory",
+            sd_transfer::list_command(path, start),
+            sd_transfer::SD_LIST_DIR_RESPONSE,
+            Some(path),
+            sd_transfer::COMMAND_TIMEOUT_MS,
+            now,
+        )
+    }
+
+    /// A file's or directory's size and date, from READY: SD_FILE_STAT. It ends with an
+    /// `SdResult` with it as its one entry, named by its path.
+    pub fn sd_file_info(&mut self, path: &str, now: Time) -> Output {
+        self.sd_command(
+            "sd_file_info",
+            sd_transfer::file_info_command(path),
+            sd_transfer::SD_FILE_STAT_RESPONSE,
+            Some(path),
+            sd_transfer::COMMAND_TIMEOUT_MS,
+            now,
+        )
+    }
+
+    /// Deletes a file or an empty directory inside `data/`, from READY: SD_DELETE. The firmware
+    /// refuses anything else (bad arguments). It ends with an `SdResult`.
+    pub fn sd_delete(&mut self, path: &str, now: Time) -> Output {
+        self.sd_command(
+            "sd_delete",
+            sd_transfer::delete_command(path),
+            sd_transfer::SD_DELETE_RESPONSE,
+            Some(path),
+            sd_transfer::COMMAND_TIMEOUT_MS,
+            now,
+        )
+    }
+
+    /// Downloads a file from the card, from READY: from `offset` (0, or the bytes a host already
+    /// holds of it, to resume) to its end, in windows of `sd_transfer::WINDOW_BYTES`
+    /// (SD_FILE_READ). Each verified run of bytes comes as an `SdData` with its offset, in order;
+    /// a frame that fails its CRC or its sequence, or a window that stalls, is asked for again
+    /// from the last byte held, three times in a row at most. TRANSFERRING meanwhile; it ends with
+    /// an `SdResult` (complete at the end of the file), then READY. The device refuses it while it
+    /// is sensing, logging or streaming, or docked or on USB.
+    pub fn sd_download(&mut self, path: &str, offset: u64, now: Time) -> Output {
+        let mut out = Output::default();
+        if self.link_lost {
+            return out;
+        }
+        if self.state != State::Ready {
+            return self.failed(out, format!("sd_download() called in state {:?}", self.state));
+        }
+        let what = sd_transfer::command_name(sd_transfer::SD_FILE_READ_COMMAND, path);
+        let refusal = self
+            .sd_refusal()
+            .or_else(|| sd_transfer::path_problem(path))
+            .or_else(|| {
+                (offset > u64::from(u32::MAX))
+                    .then(|| format!("offset {} is past the 4 GiB a FAT file can hold", offset))
+            });
+        if let Some(why) = refusal {
+            out.events.push(Event::SdResult(SdResult::without_answer(
+                sd_transfer::SD_FILE_READ_COMMAND,
+                path,
+                vec![offset as f64, 0.0, 0.0, offset as f64],
+                format!("{}: not sent; {}", what, why),
+            )));
+            return out;
+        }
+        let mut download = SdDownload::new(
+            path,
+            offset,
+            self.crc_bytes,
+            self.model.status_byte_count(),
+            self.sd_session,
+        );
+        let first = download.start(now.monotonic_ms);
+        self.sd_download = Some(download);
+        self.set_state(State::Transferring, &mut out);
+        // As a command, so that it waits for one in flight (a status read) to be answered.
+        let mut cmd = Command::ack(sd_transfer::opcode_name(sd_transfer::SD_FILE_READ_COMMAND), first);
+        cmd.timeout_ms = sd_transfer::COMMAND_TIMEOUT_MS;
+        self.queue.push_back(cmd);
+        self.send_next(now, &mut out);
+        out
+    }
+
+    /// Stops a download under way: SD_TRANSFER_ABORT. The window's status frame, or a wait of
+    /// `sd_transfer::ABORT_WAIT_MS`, ends it with its `SdResult` (not complete), then READY.
+    /// Nothing happens if no download is under way.
+    pub fn sd_abort(&mut self, now: Time) -> Output {
+        let mut out = Output::default();
+        let Some(download) = self.sd_download.as_mut() else {
+            return out;
+        };
+        if let Some(at) = self
+            .queue
+            .iter()
+            .position(|c| c.data[0] == sd_transfer::SD_FILE_READ_COMMAND)
+        {
+            // Not sent yet: nothing to stop on the device.
+            self.queue.remove(at);
+            let result = download.aborted();
+            self.apply_sd_steps(vec![Step::Finished(result)], &mut out);
+            return out;
+        }
+        out.writes.extend(download.abort(now.monotonic_ms));
+        out
+    }
+
+    fn receive_sd_download(&mut self, now: Time, out: &mut Output) -> bool {
+        let Some(download) = self.sd_download.as_mut() else {
+            return false;
+        };
+        let steps = download.receive(&mut self.rx, now.monotonic_ms);
+        self.apply_sd_steps(steps, out);
+        false
+    }
+
+    fn tick_sd_download(&mut self, now: Time, mut out: Output) -> Output {
+        if let Some(download) = self.sd_download.as_mut() {
+            let steps = download.due(now.monotonic_ms);
+            self.apply_sd_steps(steps, &mut out);
+        }
+        out
+    }
+
+    /// What a download did, as writes and events; its bytes in one `SdData` per run.
+    fn apply_sd_steps(&mut self, steps: Vec<Step>, out: &mut Output) {
+        for step in steps {
+            match step {
+                Step::Data { offset, bytes } => {
+                    if let Some(Event::SdData {
+                        offset: at,
+                        bytes: held,
+                    }) = out.events.last_mut()
+                    {
+                        if *at + held.len() as u64 == offset {
+                            held.extend(bytes);
+                            continue;
+                        }
+                    }
+                    out.events.push(Event::SdData { offset, bytes });
+                }
+                Step::Write(bytes) => out.writes.push(bytes),
+                Step::Status(bytes) => self.in_stream_reply(STATUS_RESPONSE, &bytes, out),
+                Step::Discarded(why) => out.events.push(Event::Discarded(why)),
+                Step::Finished(result) => {
+                    if let Some(download) = self.sd_download.take() {
+                        self.sd_session = download.last_session();
+                    }
+                    out.events.push(Event::SdResult(result));
+                    self.set_state(State::Ready, out);
+                }
+            }
+        }
+    }
+
+    /// SD commands that cannot finish (the link lost, the protocol failed): the download's
+    /// result, then the one-shot commands', in the order they were asked for.
+    fn end_sd_unfinished(&mut self, why: &str, out: &mut Output) {
+        if let Some(download) = self.sd_download.take() {
+            self.sd_session = download.last_session();
+            out.events.push(Event::SdResult(download.unfinished(why)));
+        }
+        let unfinished: Vec<Vec<u8>> = self
+            .in_flight
+            .iter()
+            .chain(&self.queue)
+            .filter(|c| c.reply == Reply::Sd)
+            .map(|c| c.data.clone())
+            .collect();
+        for data in unfinished {
+            let path = match data[0] {
+                sd_transfer::SD_LIST_DIR_COMMAND => String::from_utf8_lossy(&data[5..]).into_owned(),
+                sd_transfer::SD_FREE_SPACE_COMMAND => String::new(),
+                _ => String::from_utf8_lossy(&data[2..]).into_owned(),
+            };
+            let what = sd_transfer::command_name(data[0], &path);
+            out.events.push(Event::SdResult(SdResult::without_answer(
+                data[0],
+                &path,
+                Vec::new(),
+                format!("{}: not finished; {}", what, why),
+            )));
+        }
+    }
+
     /// A command's `CommandResult`, its text "<what>: <how>" (a version read's text, once complete,
     /// is the module's own instead).
     fn command_result(command: u8, complete: bool, how: &str, out: &mut Output) {
@@ -1491,6 +1782,8 @@ impl LogAndStreamProtocol {
                 .is_some_and(FactoryTest::is_running)
             {
                 self.receive_factory_test(now, &mut out)
+            } else if self.sd_download.as_ref().is_some_and(SdDownload::is_running) {
+                self.receive_sd_download(now, &mut out)
             } else {
                 self.receive_response(now, &mut out)
             };
@@ -1521,6 +1814,9 @@ impl LogAndStreamProtocol {
         }
         if self.test.as_ref().is_some_and(DataRateTest::is_running) {
             return self.tick_data_rate(now, out);
+        }
+        if self.sd_download.as_ref().is_some_and(SdDownload::is_running) {
+            return self.tick_sd_download(now, out);
         }
         if self
             .factory_test
@@ -1560,6 +1856,18 @@ impl LogAndStreamProtocol {
                 test.stop(now.monotonic_ms);
                 self.last_traffic_at = now.monotonic_ms;
                 out.writes.push(vec![SET_DATA_RATE_TEST, 0]);
+            } else if self
+                .in_flight
+                .as_ref()
+                .is_some_and(|c| c.data[0] == sd_transfer::SD_FILE_READ_COMMAND)
+            {
+                // The download's first window did not land: the link is READY again.
+                self.in_flight = None;
+                self.deadline = None;
+                if let Some(download) = self.sd_download.as_ref() {
+                    let result = download.unfinished(&why);
+                    self.apply_sd_steps(vec![Step::Finished(result)], &mut out);
+                }
             } else if self
                 .in_flight
                 .as_ref()
@@ -1718,6 +2026,11 @@ impl LogAndStreamProtocol {
             if let Some(test) = self.factory_test.as_mut() {
                 // The firmware runs the test, and prints its report, once this ACK is queued.
                 test.acknowledged(now.monotonic_ms);
+            }
+        } else if done.data[0] == sd_transfer::SD_FILE_READ_COMMAND {
+            // The device sends the window's frames once this ACK is queued.
+            if let Some(download) = self.sd_download.as_mut() {
+                out.writes.extend(download.acknowledged(now.monotonic_ms));
             }
         } else if let Some(start) = logging_start(done.data[0]) {
             // As the Java driver's processAckFromSetCommand: the ACK taken for the change.
@@ -1984,6 +2297,7 @@ impl LogAndStreamProtocol {
             Reply::Status => Some(1 + self.model.status_byte_count()),
             Reply::RealTimeClock => Some(8),
             Reply::BluetoothModuleVersion => length_prefixed(1),
+            Reply::Sd => sd_transfer::reply_length(self.rx[start - 1], &self.rx[start..]),
             Reply::Inquiry => {
                 let settings = self.model.inquiry_settings_length();
                 if self.rx.len() < start + settings {
@@ -2094,7 +2408,12 @@ impl LogAndStreamProtocol {
             .collect();
         self.check_response_crc(&framed, 2 + length, &cmd.name, out);
         self.rx.drain(..1 + length + self.crc_bytes);
-        self.handle_reply(cmd.reply, &payload, now, out);
+        if cmd.reply == Reply::Sd {
+            out.events
+                .push(Event::SdResult(sd_transfer::one_shot_result(&cmd.data, &payload)));
+        } else {
+            self.handle_reply(cmd.reply, &payload, now, out);
+        }
         if self.state != State::Failed {
             self.complete(now, out);
         }
@@ -2127,6 +2446,8 @@ impl LogAndStreamProtocol {
         let expected = match cmd.reply {
             Reply::Battery => VBATT_RESPONSE,
             Reply::Status => STATUS_RESPONSE,
+            // A download's frames follow its first window's ACK.
+            _ if cmd.data[0] == sd_transfer::SD_FILE_READ_COMMAND => return Some(false),
             _ => return Some(true),
         };
         self.rx.get(at + 1).map(|&opcode| opcode != expected)
@@ -2570,6 +2891,7 @@ impl LogAndStreamProtocol {
                 self.real_time_clock = Some(ms);
                 out.events.push(Event::RealTimeClock(ms));
             }
+            Reply::Sd => {}
             Reply::BluetoothModuleVersion => out.events.push(Event::CommandResult {
                 command: GET_BT_VERSION_STR_COMMAND,
                 complete: true,
@@ -2828,6 +3150,7 @@ impl LogAndStreamProtocol {
         self.end_logging_unfinished(&why, &mut out);
         self.end_factory_test_unfinished(FactoryTestOutcome::Incomplete, &mut out);
         self.end_commands_unfinished(&why, &mut out);
+        self.end_sd_unfinished(&why, &mut out);
         self.settling = false;
         self.in_flight = None;
         self.deadline = None;

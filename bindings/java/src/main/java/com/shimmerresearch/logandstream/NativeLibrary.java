@@ -17,7 +17,7 @@ import com.sun.jna.ptr.LongByReference;
  * uint64_t and int64_t are long; a protocol, an SD data file's reader, a configuration under edit, a
  * Verisense's messages, a Verisense's operational configuration, its data stream, its files and a
  * data block of either are each an opaque Pointer. Strings from the core are read as UTF-8 from
- * the returned pointers; the strings passed in (link_lost's reason, a configuration's keys and text) are encoded as UTF-8 by JNA.
+ * the returned pointers; the strings passed in (link_lost's reason, a configuration's keys and text, an SD path) are encoded as UTF-8 by JNA.
  */
 interface NativeLibrary extends Library {
 
@@ -118,6 +118,28 @@ interface NativeLibrary extends Library {
 	int shimmer_logandstream_update_sd_log_config(Pointer protocol, long monotonicMs, long wallMs);
 
 	Pointer shimmer_logandstream_mac_address(Pointer protocol);
+
+	// The SD card over Bluetooth (ABI 14)
+
+	int shimmer_logandstream_sd_free_space(Pointer protocol, long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_sd_list_directory(Pointer protocol, String path, int start, long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_sd_file_info(Pointer protocol, String path, long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_sd_delete(Pointer protocol, String path, long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_sd_download(Pointer protocol, String path, long offset, long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_sd_abort(Pointer protocol, long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_sd_entry_count(Pointer protocol);
+
+	Pointer shimmer_logandstream_sd_entry_name(Pointer protocol, int i);
+
+	Pointer shimmer_logandstream_sd_entry_values(Pointer protocol, int i, IntByReference count);
+
+	Pointer shimmer_logandstream_sd_backup_path(Pointer protocol, String cardPath, String importStamp);
 
 	// The device's calibrations (ABI 13)
 
@@ -367,7 +389,7 @@ interface NativeLibrary extends Library {
 
 	Pointer shimmer_logandstream_sd_data_file_event_packet(Pointer file, IntByReference len);
 
-	int ABI_VERSION = 13;
+	int ABI_VERSION = 14;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;
@@ -395,6 +417,8 @@ interface NativeLibrary extends Library {
 	int EVENT_LOGGING_RESULT = 13;
 	int EVENT_FACTORY_TEST_RESULT = 14;
 	int EVENT_COMMAND_RESULT = 15;
+	int EVENT_SD_RESULT = 16;
+	int EVENT_SD_DATA = 17;
 
 	int DEVICE_HARDWARE_VERSION = 1;
 	int DEVICE_FIRMWARE_IDENTIFIER = 2;

@@ -47,6 +47,11 @@ func replaysIdentically(_ trace: String) throws {
                 "macaddress\t\(p.macAddress ?? "none")",
                 p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone",
             ]
+        } else if fields[1] == "sdbackuppath" {
+            got = [
+                "sdbackuppath\t\(p.sdBackupPath(args.count > 1 ? args[1] : "", importStamp: args[0]))",
+                p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone",
+            ]
         } else if fields[1] == "calibrations" {
             got = p.calibrations.map { c in
                 let values = c.inForce.values + c.defaults.values + [c.own ? 1 : 0, Double(c.source.rawValue), c.calibratedAtMs]
@@ -94,6 +99,12 @@ func call(_ p: LogAndStreamProtocol, _ op: String, _ m: UInt64, _ w: UInt64, _ a
     case "readbtversion": return try p.readBluetoothModuleVersion(monotonicMs: m, wallMs: w)
     case "toggleled": return try p.toggleLed(monotonicMs: m, wallMs: w)
     case "updatesdlogconfig": return try p.updateSdLogConfig(monotonicMs: m, wallMs: w)
+    case "sdfreespace": return try p.sdFreeSpace(monotonicMs: m, wallMs: w)
+    case "sdlist": return try p.sdListDirectory(args[1], start: UInt16(arg)!, monotonicMs: m, wallMs: w)
+    case "sdinfo": return try p.sdFileInfo(arg, monotonicMs: m, wallMs: w)
+    case "sddelete": return try p.sdDelete(arg, monotonicMs: m, wallMs: w)
+    case "sddownload": return try p.sdDownload(args[1], offset: UInt64(arg)!, monotonicMs: m, wallMs: w)
+    case "sdabort": return try p.sdAbort(monotonicMs: m, wallMs: w)
     case "readbattery": return try p.readBattery(monotonicMs: m, wallMs: w)
     case "readstatus": return try p.readStatus(monotonicMs: m, wallMs: w)
     case "linklost": return try p.linkLost(reason: arg, monotonicMs: m, wallMs: w)
@@ -159,6 +170,14 @@ func eventLines(_ events: [Event], _ channels: [Channel]) -> [String] {
         case .loggingResult: lines.append("event\tloggingresult\t\(values)\t\(message)")
         case .factoryTestResult: lines.append("event\tfactorytest\t\(values)\t\(hex(Data(message.utf8)))")
         case .commandResult: lines.append("event\tcommandresult\t\(values)\t\(message)")
+        case .sdResult:
+            // From the typed result, so that its reading of the values is checked too.
+            let r = e.sd!
+            lines.append("event\tsdresult\t\(r.values.map(bits).joined(separator: " "))\t\(r.message)")
+            for entry in r.entries {
+                lines.append("sdentry\t\(entry.values.map(bits).joined(separator: " "))\t\(entry.name)")
+            }
+        case .sdData: lines.append("event\tsddata\t\(bits(Double(e.sdOffset!)))\t\(hex(e.packet!))")
         case .error: lines.append("event\terror\t\(message)")
         case .discarded: lines.append("event\tdiscarded\t\(message)")
         case .linkLost: lines.append("event\tlinklost\t\(message)")

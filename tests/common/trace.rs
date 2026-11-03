@@ -40,6 +40,7 @@ pub fn state_name(state: State) -> &'static str {
         State::Testing => "TESTING",
         State::Configuring => "CONFIGURING",
         State::FactoryTesting => "FACTORY_TESTING",
+        State::Transferring => "TRANSFERRING",
     }
 }
 
@@ -187,6 +188,17 @@ fn event_lines(events: &[Event], channels: &[Channel], lines: &mut Vec<String>) 
                 "event\tcommandresult\t{}\t{}",
                 bits(&[u8::from(*complete) as f64, f64::from(*command)]),
                 text
+            )),
+            Event::SdResult(r) => {
+                lines.push(format!("event\tsdresult\t{}\t{}", bits(&r.values()), r.message));
+                for e in &r.entries {
+                    lines.push(format!("sdentry\t{}\t{}", bits(&e.values()), e.name));
+                }
+            }
+            Event::SdData { offset, bytes } => lines.push(format!(
+                "event\tsddata\t{}\t{}",
+                bits(&[*offset as f64]),
+                hex(bytes)
             )),
         }
     }
@@ -406,6 +418,57 @@ impl Traced {
         let out = self.p.start_factory_test(suite, time(t));
         let call = format!("{}\t{}", Self::call_line("factorytest", time(t)), suite);
         self.record(call, out)
+    }
+
+    pub fn sd_free_space(&mut self, t: u64) -> Output {
+        let out = self.p.sd_free_space(time(t));
+        self.record(Self::call_line("sdfreespace", time(t)), out)
+    }
+
+    pub fn sd_list_directory(&mut self, path: &str, start: u16, t: u64) -> Output {
+        let out = self.p.sd_list_directory(path, start, time(t));
+        let call = format!("{}\t{}\t{}", Self::call_line("sdlist", time(t)), start, path);
+        self.record(call, out)
+    }
+
+    pub fn sd_file_info(&mut self, path: &str, t: u64) -> Output {
+        let out = self.p.sd_file_info(path, time(t));
+        let call = format!("{}\t{}", Self::call_line("sdinfo", time(t)), path);
+        self.record(call, out)
+    }
+
+    pub fn sd_delete(&mut self, path: &str, t: u64) -> Output {
+        let out = self.p.sd_delete(path, time(t));
+        let call = format!("{}\t{}", Self::call_line("sddelete", time(t)), path);
+        self.record(call, out)
+    }
+
+    pub fn sd_download(&mut self, path: &str, offset: u64, t: u64) -> Output {
+        let out = self.p.sd_download(path, offset, time(t));
+        let call = format!("{}\t{}\t{}", Self::call_line("sddownload", time(t)), offset, path);
+        self.record(call, out)
+    }
+
+    pub fn sd_abort(&mut self, t: u64) -> Output {
+        let out = self.p.sd_abort(time(t));
+        self.record(Self::call_line("sdabort", time(t)), out)
+    }
+
+    /// Where a downloaded file goes for Consensys, asked as a host asks it: a query, whose answer
+    /// the trace keeps before the deadline.
+    pub fn sd_backup_path(&mut self, card_path: &str, stamp: &str, t: u64) -> String {
+        let mac = self.p.model().mac_address();
+        let path = shimmer_logandstream::sd_transfer::backup_path(card_path, mac.as_deref(), stamp);
+        self.lines.push(format!(
+            "{}\t{}\t{}",
+            Self::call_line("sdbackuppath", time(t)),
+            stamp,
+            card_path
+        ));
+        self.lines.push(format!("sdbackuppath\t{}", path));
+        let lines = output_lines(&Output::default(), &self.p);
+        self.lines.extend(lines);
+        path
     }
 
     pub fn read_bluetooth_module_version(&mut self, t: u64) -> Output {

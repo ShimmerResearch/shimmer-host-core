@@ -18,7 +18,8 @@ let repository = package.appendingPathComponent("../../../..").standardized
         let problems = await CaptureCheck.run(.recorded, folder: folder) { print($0) }
         #expect(problems.isEmpty, "\(problems)")
         let files = try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
-        #expect(files.count == 3)
+        #expect(files.count == 4)
+        #expect(files.contains("sd"), "the SD card's downloads")
         #expect(files.contains { $0.hasPrefix("Shimmer3R_2F31_") && $0.hasSuffix(".csv") })
         #expect(files.contains { $0.hasPrefix("shimmer-factory-test-Shimmer3R__recorded_-") && $0.hasSuffix(".txt") })
         #expect(files.contains { $0.hasPrefix("shimmer-clock-drift-Shimmer3R__recorded_-") && $0.hasSuffix(".csv") })

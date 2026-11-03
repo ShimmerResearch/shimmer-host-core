@@ -35,7 +35,7 @@ fn text(ptr: *const std::ffi::c_char) -> String {
     unsafe { CStr::from_ptr(ptr) }.to_str().unwrap().to_string()
 }
 
-const STATES: [&str; 10] = [
+const STATES: [&str; 11] = [
     "DISCONNECTED",
     "CONNECTING",
     "READY",
@@ -46,6 +46,7 @@ const STATES: [&str; 10] = [
     "TESTING",
     "CONFIGURING",
     "FACTORY_TESTING",
+    "TRANSFERRING",
 ];
 
 unsafe fn values(p: *mut ShimmerLogAndStream) -> Vec<f64> {
@@ -143,6 +144,29 @@ fn drain(p: *mut ShimmerLogAndStream) -> Vec<String> {
                         bits(&values(p)),
                         hex(text(shimmer_logandstream_event_text(p)).as_bytes())
                     ));
+                }
+                SHIMMER_EVENT_SD_RESULT => {
+                    lines.push(format!(
+                        "event\tsdresult\t{}\t{}",
+                        bits(&values(p)),
+                        text(shimmer_logandstream_event_text(p))
+                    ));
+                    for i in 0..shimmer_logandstream_sd_entry_count(p) {
+                        let mut count = 0;
+                        let v = shimmer_logandstream_sd_entry_values(p, i, &mut count);
+                        lines.push(format!(
+                            "sdentry\t{}\t{}",
+                            bits(std::slice::from_raw_parts(v, count as usize)),
+                            text(shimmer_logandstream_sd_entry_name(p, i))
+                        ));
+                    }
+                }
+                SHIMMER_EVENT_SD_DATA => {
+                    let mut len = 0;
+                    let offset = bits(&values(p));
+                    let bytes = shimmer_logandstream_event_packet(p, &mut len);
+                    let bytes = hex(std::slice::from_raw_parts(bytes, len as usize));
+                    lines.push(format!("event\tsddata\t{}\t{}", offset, bytes));
                 }
                 SHIMMER_EVENT_COMMAND_RESULT => {
                     lines.push(format!(
@@ -242,8 +266,28 @@ fn make_call(p: *mut ShimmerLogAndStream, call: &[&str]) -> i32 {
             "readbtversion" => shimmer_logandstream_read_bluetooth_module_version(p, mono, wall),
             "toggleled" => shimmer_logandstream_toggle_led(p, mono, wall),
             "updatesdlogconfig" => shimmer_logandstream_update_sd_log_config(p, mono, wall),
+            "sdfreespace" => shimmer_logandstream_sd_free_space(p, mono, wall),
+            "sdlist" => {
+                let path = CString::new(call[5]).unwrap();
+                let start = call[4].parse().unwrap();
+                shimmer_logandstream_sd_list_directory(p, path.as_ptr(), start, mono, wall)
+            }
+            "sdinfo" => {
+                let path = CString::new(call[4]).unwrap();
+                shimmer_logandstream_sd_file_info(p, path.as_ptr(), mono, wall)
+            }
+            "sddelete" => {
+                let path = CString::new(call[4]).unwrap();
+                shimmer_logandstream_sd_delete(p, path.as_ptr(), mono, wall)
+            }
+            "sddownload" => {
+                let path = CString::new(call[5]).unwrap();
+                let offset = call[4].parse().unwrap();
+                shimmer_logandstream_sd_download(p, path.as_ptr(), offset, mono, wall)
+            }
+            "sdabort" => shimmer_logandstream_sd_abort(p, mono, wall),
             // A query: its answer is the line `replay` reads first.
-            "macaddress" | "calibrations" => SHIMMER_OK,
+            "macaddress" | "calibrations" | "sdbackuppath" => SHIMMER_OK,
             "readbattery" => shimmer_logandstream_read_battery(p, mono, wall),
             "readstatus" => shimmer_logandstream_read_status(p, mono, wall),
             "linklost" => {
@@ -279,6 +323,11 @@ fn replay(name: &str, trace: &str) {
                 text(mac)
             };
             got.push(format!("macaddress\t{}", mac));
+        }
+        if call[1] == "sdbackuppath" {
+            let (stamp, card) = (CString::new(call[4]).unwrap(), CString::new(call[5]).unwrap());
+            let path = unsafe { shimmer_logandstream_sd_backup_path(p, card.as_ptr(), stamp.as_ptr()) };
+            got.push(format!("sdbackuppath\t{}", text(path)));
         }
         if call[1] == "calibrations" {
             for i in 0..shimmer_logandstream_calibration_count(p) {
@@ -421,7 +470,7 @@ fn every_trace_replays_identically_through_the_c_abi() {
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_logandstream_abi_version(), 13);
+    assert_eq!(shimmer_logandstream_abi_version(), 14);
     assert_eq!(
         text(shimmer_logandstream_version()),
         env!("CARGO_PKG_VERSION")
@@ -526,6 +575,23 @@ fn null_pointers_are_refused_not_dereferenced() {
             SHIMMER_ERROR_ARGUMENT
         );
         assert!(shimmer_logandstream_mac_address(null).is_null());
+        assert_eq!(shimmer_logandstream_sd_free_space(null, 0, 0), SHIMMER_ERROR_ARGUMENT);
+        assert_eq!(shimmer_logandstream_sd_abort(null, 0, 0), SHIMMER_ERROR_ARGUMENT);
+        let path = CString::new("data").unwrap();
+        for rc in [
+            shimmer_logandstream_sd_list_directory(null, path.as_ptr(), 0, 0, 0),
+            shimmer_logandstream_sd_file_info(null, path.as_ptr(), 0, 0),
+            shimmer_logandstream_sd_delete(null, path.as_ptr(), 0, 0),
+            shimmer_logandstream_sd_download(null, path.as_ptr(), 0, 0, 0),
+        ] {
+            assert_eq!(rc, SHIMMER_ERROR_ARGUMENT);
+        }
+        assert_eq!(shimmer_logandstream_sd_entry_count(null), 0);
+        assert!(shimmer_logandstream_sd_entry_name(null, 0).is_null());
+        let mut count = 7;
+        assert!(shimmer_logandstream_sd_entry_values(null, 0, &mut count).is_null());
+        assert_eq!(count, 0);
+        assert!(shimmer_logandstream_sd_backup_path(null, path.as_ptr(), path.as_ptr()).is_null());
         assert_eq!(shimmer_logandstream_calibration_count(null), 0);
         assert_eq!(shimmer_logandstream_calibration_sensor_id(null, 0), -1);
         assert_eq!(shimmer_logandstream_calibration_range(null, 0), -1);

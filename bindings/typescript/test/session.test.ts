@@ -15,6 +15,7 @@ import {
   FactoryTestOutcome,
   FactoryTestVerdict,
   LogAndStream,
+  SdCommand,
   ShimmerSession,
   State,
   TraceSensor,
@@ -175,6 +176,51 @@ test("reads the Bluetooth module's version and the MAC address, and toggles the 
       message: "red LED toggle: acknowledged; the device's status says whether it is on",
     });
     assert.equal(s.state, State.READY);
+  } finally {
+    await s.close();
+  }
+});
+
+test("reads the SD card's free space, lists a directory whole, and downloads a file in order", async () => {
+  const link = new TraceSensor([
+    await trace("sd_free_space"),
+    await trace("sd_list_directory_paged"),
+    await trace("sd_download_two_windows"),
+  ]);
+  const states: number[] = [];
+  const s = new ShimmerSession(lib, link, {
+    onEvent: (e) => {
+      if (e.type === EventType.STATE_CHANGED) states.push(e.state);
+    },
+  });
+  try {
+    await s.start();
+    const free = await s.sdFreeSpace();
+    assert.equal(free.command, SdCommand.FREE_SPACE);
+    assert.deepEqual(free.figures, [15558144, 15558656]);
+    const entries = await s.sdListAll("data");
+    assert.equal(entries.length, 19);
+    assert.equal(entries[0]!.name, "DefaultTrial_1790927000");
+    assert.equal(entries.at(-1)!.name, "Trial_16");
+
+    const path = "data/DefaultTrial_1790927000/Shimmer_2F31-000/002";
+    const chunks: [number, Uint8Array][] = [];
+    const result = await s.sdDownload(path, { onData: (offset, bytes) => chunks.push([offset, bytes]) });
+    assert.equal(result.complete, true);
+    assert.deepEqual(result.figures, [132072, 2, 0, 0]);
+    let at = 0;
+    for (const [offset, bytes] of chunks) {
+      assert.equal(offset, at, "in order, with no gap");
+      for (let i = 0; i < bytes.length; i++) assert.equal(bytes[i], ((at + i) * 7) % 251);
+      at += bytes.length;
+    }
+    assert.equal(at, 132072);
+    assert.ok(states.includes(State.TRANSFERRING));
+    assert.equal(s.state, State.READY);
+    assert.equal(
+      s.protocol.sdBackupPath(path, "2026-11-03_14.25.01"),
+      `2026-11-03_14.25.01/e747aa7d2f31/${path}`,
+    );
   } finally {
     await s.close();
   }

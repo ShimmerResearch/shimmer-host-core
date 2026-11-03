@@ -93,6 +93,20 @@ function eventLines(events: readonly Event[], channels: readonly Channel[]): str
       case EventType.COMMAND_RESULT:
         lines.push(`event\tcommandresult\t${allBits(e.values)}\t${e.message}`);
         break;
+      case EventType.SD_RESULT: {
+        // From the typed result, so that its reading of the values is checked too.
+        const r = e.sd;
+        const values = [r.complete ? 1 : 0, r.command, r.status ?? -1, ...r.figures];
+        lines.push(`event\tsdresult\t${values.map(bits).join(" ")}\t${r.message}`);
+        for (const entry of r.entries) {
+          const v = [entry.directory ? 1 : 0, entry.nameTruncated ? 1 : 0, entry.size, entry.modifiedMs];
+          lines.push(`sdentry\t${v.map(bits).join(" ")}\t${entry.name}`);
+        }
+        break;
+      }
+      case EventType.SD_DATA:
+        lines.push(`event\tsddata\t${bits(e.offset)}\t${hex(e.bytes)}`);
+        break;
       case EventType.ERROR:
         lines.push(`event\terror\t${e.message}`);
         break;
@@ -145,9 +159,16 @@ const CALLS: Record<string, Call> = {
   readbtversion: (p, m, w) => p.readBluetoothModuleVersion(m, w),
   toggleled: (p, m, w) => p.toggleLed(m, w),
   updatesdlogconfig: (p, m, w) => p.updateSdLogConfig(m, w),
+  sdfreespace: (p, m, w) => p.sdFreeSpace(m, w),
+  sdlist: (p, m, w, start, path = "") => p.sdListDirectory(path, Number(start), m, w),
+  sdinfo: (p, m, w, path) => p.sdFileInfo(path, m, w),
+  sddelete: (p, m, w, path) => p.sdDelete(path, m, w),
+  sddownload: (p, m, w, offset, path = "") => p.sdDownload(path, Number(offset), m, w),
+  sdabort: (p, m, w) => p.sdAbort(m, w),
   // A query: its answer comes first, then the deadline.
   macaddress: () => ({ writes: [], events: [] }),
   calibrations: () => ({ writes: [], events: [] }),
+  sdbackuppath: () => ({ writes: [], events: [] }),
   readbattery: (p, m, w) => p.readBattery(m, w),
   readstatus: (p, m, w) => p.readStatus(m, w),
   linklost: (p, m, w, arg) => p.linkLost(arg, m, w),
@@ -171,6 +192,7 @@ function replay(p: LogAndStreamProtocol, lines: string[]): void {
     const out = call(p, Number(mono), Number(wall), arg, ...more);
     const [expected, end] = expectedAfter(lines, i);
     const got = op === "macaddress" ? [`macaddress\t${p.macAddress ?? "none"}`] : [];
+    if (op === "sdbackuppath") got.push(`sdbackuppath\t${p.sdBackupPath(more[0] ?? "", arg)}`);
     if (op === "calibrations") {
       for (const c of p.calibrations) {
         const values = [

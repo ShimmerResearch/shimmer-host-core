@@ -72,7 +72,16 @@ public final class Event {
 		 * the command's opcode (0xA1, 0x06 or 0x9C); {@link #message}: the Bluetooth module's version
 		 * text for a version read that is complete, otherwise what happened, or why not.
 		 */
-		COMMAND_RESULT
+		COMMAND_RESULT,
+		/**
+		 * How an SD card call ended ({@link LogAndStreamProtocol#sdFreeSpace},
+		 * {@link LogAndStreamProtocol#sdListDirectory}, {@link LogAndStreamProtocol#sdFileInfo},
+		 * {@link LogAndStreamProtocol#sdDelete} or {@link LogAndStreamProtocol#sdDownload}); each ends
+		 * with exactly one. See {@link #sd}, and {@link #message} for what happened, or why not.
+		 */
+		SD_RESULT,
+		/** A download's verified bytes, in order: {@link #sdOffset} and {@link #packet}. */
+		SD_DATA
 	}
 
 	/** FACTORY_TEST_RESULT's outcomes, its second value: the TEST END line came. */
@@ -110,7 +119,7 @@ public final class Event {
 	public final double[] values;
 	/**
 	 * A SAMPLE's data packet as received, without its header and checksum, or its record as the SD
-	 * data file holds it; null for others.
+	 * data file holds it; an SD_DATA's bytes; null for others.
 	 */
 	public final byte[] packet;
 	/** DATA_RATE_PROGRESS's and DATA_RATE_RESULT's figures; null for others. */
@@ -124,13 +133,22 @@ public final class Event {
 	 * reads it; null for others.
 	 */
 	public final Long realTimeClockMs;
+	/** SD_RESULT's; null for others. */
+	public final SdResult sd;
+	/** SD_DATA's: where its bytes ({@link #packet}) go in the file; null for others. */
+	public final Long sdOffset;
 
 	Event(Type type, LogAndStreamProtocol.State state, String message, double[] values, byte[] packet) {
-		this(type, state, message, values, packet, null);
+		this(type, state, message, values, packet, null, null);
 	}
 
 	Event(Type type, LogAndStreamProtocol.State state, String message, double[] values, byte[] packet,
 			DataRate dataRate) {
+		this(type, state, message, values, packet, dataRate, null);
+	}
+
+	Event(Type type, LogAndStreamProtocol.State state, String message, double[] values, byte[] packet,
+			DataRate dataRate, SdResult sd) {
 		this.type = type;
 		this.state = state;
 		this.message = message;
@@ -140,6 +158,8 @@ public final class Event {
 		this.battery = type == Type.BATTERY ? new Battery(values) : null;
 		this.status = type == Type.STATUS ? new DeviceStatus(values) : null;
 		this.realTimeClockMs = type == Type.REAL_TIME_CLOCK ? Long.valueOf((long) values[0]) : null;
+		this.sd = sd;
+		this.sdOffset = type == Type.SD_DATA ? Long.valueOf((long) values[0]) : null;
 	}
 
 	@Override

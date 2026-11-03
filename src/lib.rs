@@ -21,6 +21,7 @@ pub mod framing;
 pub mod model;
 pub mod protocol;
 pub mod sd_data_file;
+pub mod sd_transfer;
 pub mod sensor_rules;
 pub mod sensors;
 pub mod settings;
