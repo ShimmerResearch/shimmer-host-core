@@ -19,8 +19,8 @@ from typing import Callable
 from shimmer_logandstream import FactoryTestOutcome
 
 from configure import changed_bytes, sensor_name
-from device import (RESULT_LED, RESULT_LOGGING, RESULT_SD_CONFIG, DeviceSession, clock_difference,
-                    factory_test_summary)
+from device import (RESULT_LED, RESULT_LOGGING_START, RESULT_LOGGING_STOP, RESULT_SD_CONFIG, DeviceSession,
+                    clock_difference, factory_test_summary)
 from links import BLE, CLASSIC, RECORDED, RECORDED_TARGET, Target, scan_ble
 
 DRIFT_S = 1  # the clock drift's interval in the check: 3 samples take 2 s
@@ -103,17 +103,17 @@ async def run(target: Target, folder: Path, stream_s: float = 3, changes: bool =
     await configure(s, changes, step)
 
     if changes:
-        for what, command, key in (("start logging", s.start_logging, "LOGGING_RESULT"),
-                                   ("stop logging", s.stop_logging, "LOGGING_RESULT"),
-                                   ("update the SD configuration file", s.update_sd_log_config, "COMMAND_RESULT")):
+        for what, command, key, result in (
+                ("start logging", s.start_logging, "LOGGING_RESULT", RESULT_LOGGING_START),
+                ("stop logging", s.stop_logging, "LOGGING_RESULT", RESULT_LOGGING_STOP),
+                ("update the SD configuration file", s.update_sd_log_config, "COMMAND_RESULT", RESULT_SD_CONFIG)):
             results, statuses = s.events[key], s.events["STATUS"]
             command()
             answered = await eventually(5, lambda: s.events[key] > results)
             if key == "LOGGING_RESULT":  # then the status, whose SD logging flag says whether it logs
                 answered = answered and await eventually(5, lambda: s.events["STATUS"] > statuses)
             await eventually(5, lambda: s.idle)
-            complete, message = s.results.get(RESULT_LOGGING if key == "LOGGING_RESULT" else RESULT_SD_CONFIG,
-                                              (False, "no answer"))
+            complete, message = s.results.get(result, (False, "no answer"))
             logs = "" if key != "LOGGING_RESULT" or s.status is None else f"; logging {s.status.sd_logging}"
             step(f"{what}: {message}{logs}", answered and complete)
 
@@ -127,7 +127,7 @@ async def run(target: Target, folder: Path, stream_s: float = 3, changes: bool =
         ended = await eventually(75, lambda: s.factory_test is not None and s.idle)
         r = s.factory_test
         step(f"factory test: {factory_test_summary(r) if r else s.last_error or 'no result'}",
-             ended and r is not None and r.outcome is FactoryTestOutcome.COMPLETE)
+             ended and r is not None and r.outcome is FactoryTestOutcome.COMPLETE and r.suite == 2)
         try:
             saved = s.save_factory_report(folder)
             step(f"save the report: {saved.name}", "TEST END" in saved.read_text(encoding="utf-8"))

@@ -41,8 +41,8 @@ FACTORY_SECONDS = (35, 18, 15, 75)
 CLOCK_STEP_MS = 1000  # this host's wall clock moving this far against its monotonic one was a step
 # The commands that end in a COMMAND_RESULT, by opcode, and DeviceSession.results' names for them.
 BT_VERSION, TOGGLE_LED, UPDATE_SD_LOG_CONFIG = 0xA1, 0x06, 0x9C
-RESULT_LOGGING, RESULT_SD_CONFIG, RESULT_LED, RESULT_BT_MODULE = (
-    "SD logging", "SD configuration file", "red LED", "Bluetooth module")
+RESULT_LOGGING_START, RESULT_LOGGING_STOP, RESULT_SD_CONFIG, RESULT_LED, RESULT_BT_MODULE = (
+    "SD logging start", "SD logging stop", "SD configuration file", "red LED", "Bluetooth module")
 COMMAND_RESULTS = {BT_VERSION: RESULT_BT_MODULE, TOGGLE_LED: RESULT_LED, UPDATE_SD_LOG_CONFIG: RESULT_SD_CONFIG}
 
 
@@ -648,8 +648,8 @@ class DeviceSession:
         elif t is EventType.REAL_TIME_CLOCK:
             self._clock_read(e.real_time_clock_ms)
         elif t is EventType.LOGGING_RESULT:
-            complete = bool(e.values) and e.values[0] == 1
-            self.results[RESULT_LOGGING] = (complete, e.message)
+            complete, start = bool(e.values) and e.values[0] == 1, len(e.values) > 1 and e.values[1] == 1
+            self.results[RESULT_LOGGING_START if start else RESULT_LOGGING_STOP] = (complete, e.message)
             self.log(f"{'' if complete else 'WARN '}{e.message}")
             self.read_status()  # its SD logging flag says whether the device logs: it does only if it can
         elif t is EventType.FACTORY_TEST_RESULT:

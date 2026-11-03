@@ -55,7 +55,8 @@ from configure import changed_bytes, plain_label, sensor_name
 from device import (
     FACTORY_SECONDS,
     FACTORY_SUITES,
-    RESULT_LOGGING,
+    RESULT_LOGGING_START,
+    RESULT_LOGGING_STOP,
     RESULT_SD_CONFIG,
     DeviceSession,
     Snapshot,
@@ -838,9 +839,9 @@ class CaptureWindow(QMainWindow):
         if s.status is not None:
             lines.append(f"SD logging: {'logging' if s.status.sd_logging else 'not logging'}; red LED "
                          f"{'on' if s.status.red_led_on else 'off'} (the last status)")
-        for name in (RESULT_LOGGING, RESULT_SD_CONFIG):
-            if name in s.results:
-                lines.append(f"{name}: {s.results[name][1]}")
+        for name in (RESULT_LOGGING_START, RESULT_LOGGING_STOP, RESULT_SD_CONFIG):
+            if name in s.results:  # the library's words, which name the command
+                lines.append(s.results[name][1])
         if s.factory_testing:
             lines.append(_factory_running(s))
         elif s.factory_test is not None:
