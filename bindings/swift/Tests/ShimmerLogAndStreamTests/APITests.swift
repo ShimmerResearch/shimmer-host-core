@@ -111,6 +111,8 @@ func handshake(_ p: LogAndStreamProtocol, from trace: String, until stop: String
         #expect(FactoryTestOutcome(rawValue: Int(result.values[1])) == .complete)
         #expect(result.values[2] == 2)
         #expect(FactoryTestVerdict(rawValue: Int(result.values[3])) == .pass)
+        #expect(result.factoryTest == FactoryTestResult(
+            complete: true, outcome: .complete, suite: 2, verdict: .pass, failureMask: 0, report: report))
         #expect(try p.state == .ready)
     }
 

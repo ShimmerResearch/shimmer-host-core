@@ -17,9 +17,11 @@ let repository = package.appendingPathComponent("../../../..").standardized
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("capture-\(UUID())")
         let problems = await CaptureCheck.run(.recorded, folder: folder) { print($0) }
         #expect(problems.isEmpty, "\(problems)")
-        let files = try FileManager.default.contentsOfDirectory(atPath: folder.path)
-        #expect(files.count == 1)
+        let files = try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
+        #expect(files.count == 2)
         #expect(files.first?.hasPrefix("shimmer-Shimmer3R__recorded_-") == true)
+        #expect(files.last?.hasPrefix("shimmer-factory-test-Shimmer3R__recorded_-") == true)
+        #expect(files.last?.hasSuffix(".txt") == true)
     }
 
     @Test func theRecordingReadsBackItsOwnRate() async throws {
@@ -69,6 +71,22 @@ let repository = package.appendingPathComponent("../../../..").standardized
         #expect(model.selected == nil)
     }
 
+    @Test func aStreamIsSentInWholePacketsSoAStopAfterItIsAcknowledged() async throws {
+        // A start answered with an ACK and 20 five-byte packets, then 3 bytes of a 21st, as a
+        // recording cut inside a packet ends.
+        let stream = (0..<20).map { String(format: "00%02xaabbcc", $0) }.joined() + "00ffaa"
+        let sensor = RecordedSensor(traces: ["write\t07\ncall\treceive\t10\t0\tff\ncall\treceive\t20\t0\t\(stream)"])
+        let received = Received()
+        try await sensor.open(onBytes: { received.add($0) }, onLost: { _ in })
+        sensor.write(Data([0x07]))
+        try await Task.sleep(nanoseconds: 100_000_000)
+        #expect(received.count == 1 + 20 * 5, "the ACK and 20 whole packets")
+        sensor.write(Data([0x20]))
+        try await Task.sleep(nanoseconds: 60_000_000)
+        #expect(received.last2 == [0xFF, 0xF4], "the STOP's ACK, not the rest of a packet")
+        await sensor.close()
+    }
+
     @Test func aLinkThatDropsIsCountedAndEndsTheDevice() async throws {
         let sensor = try RecordedSensor.standard()
         let session = DeviceSession(target: .recorded)
@@ -80,6 +98,19 @@ let repository = package.appendingPathComponent("../../../..").standardized
         #expect(f.linkLost == 1)
         #expect(f.state == .disconnected)
     }
+}
+
+/// Bytes a link delivered, from its queue.
+final class Received: @unchecked Sendable {
+    private let lock = NSLock()
+    private var bytes: [UInt8] = []
+    func add(_ data: Data) {
+        lock.lock()
+        bytes += data
+        lock.unlock()
+    }
+    var count: Int { lock.withLock { bytes.count } }
+    var last2: [UInt8] { lock.withLock { Array(bytes.suffix(2)) } }
 }
 
 @Suite struct FigureTests {
@@ -103,6 +134,11 @@ let repository = package.appendingPathComponent("../../../..").standardized
         #expect(csvNumber(0.1 + 0.2) == "0.30000000000000004")
         #expect(csvNumber(.nan) == "NaN")
         #expect(csvNumber(-.infinity) == "-Infinity")
+    }
+
+    @Test func statesAreNamedAsTheLibraryNamesThem() {
+        #expect(stateName(.factoryTesting) == "FACTORY_TESTING")
+        #expect(stateName(.streaming) == "STREAMING")
     }
 
     @Test func aRecordingIsNamedForItsDeviceAndUTCStart() {

@@ -34,10 +34,13 @@ own.
   Web Serial port in Chrome). iOS has none.
 - **The recorded sensor:** a device that answers from the conformance traces, for trying the app
   with nothing on the desk. Its answers are those of `shimmer3r_session`, then
-  `status_read_on_demand_while_ready`, `config_sampling_rate_written` and `data_rate_test`, the
-  first that recorded a write answering it: a real Shimmer3R's side of a session (GSR+,
-  LogAndStream v1.01.016, 51.2 Hz), with about 12 s of stream after a start. It answers what was
-  recorded and nothing more, so a sampling-rate write completes but reads back 51.2 Hz.
+  `status_read_on_demand_while_ready`, `config_sampling_rate_written`, `data_rate_test`,
+  `factory_test_leds`, `factory_test_chips_pass` and `factory_test_everything_fail`, the first that
+  recorded a write answering it: a real Shimmer3R's side of a session (GSR+, LogAndStream
+  v1.01.016, 51.2 Hz), with about 12 s of stream after a start, cut to whole packets so that a Stop
+  after it is acknowledged. It answers what was recorded and nothing more, so a sampling-rate write
+  completes but reads back 51.2 Hz; the factory test's chips pass and everything fails, and the LED
+  operating states are answered with the LEDs' report.
 - **Link options, where the platform has them,** shown as the platform names them: a short
   connection interval (Windows), the connection priority and the PHY (Android). Each app shows what
   it can read of its link: always the transport and the MTU, and the connection interval and PHY
@@ -49,7 +52,7 @@ own.
 |---|---|
 | Device | The advertised or paired name |
 | Link | `BLE, MTU <n>` (with the interval and PHY where known), `Classic, <port>`, or `Recorded` |
-| State | The library's state: DISCONNECTED, CONNECTING, READY, STARTING, STREAMING, STOPPING, FAILED, TESTING, CONFIGURING |
+| State | The library's state: DISCONNECTED, CONNECTING, READY, STARTING, STREAMING, STOPPING, FAILED, TESTING, CONFIGURING, FACTORY_TESTING |
 | Rate Hz | The sampling rate the device is configured for |
 | Rx /s | Samples received in the last second |
 | Samples | Samples received since the stream started |
@@ -65,7 +68,9 @@ own.
 | Hardware / firmware | The INITIALISED summary, e.g. `Shimmer3R GSR+ (SR48-8-1), LogAndStream v1.01.025, 51.2 Hz, packet size 23` |
 
 The chosen device also shows its battery (volts, percent, the charger's state) and its status (each
-of the nine flags), from the last BATTERY and STATUS events.
+of the nine flags), from the last BATTERY and STATUS events, and its last factory test: the suite and
+how it ended (PASS, FAIL with its mask, no verdict for the LED suites, refused, not answered, not
+finished, the link lost), with the report.
 
 ## Commands
 
@@ -76,7 +81,8 @@ of the nine flags), from the last BATTERY and STATUS events.
 | Start, Stop | `start_streaming`, `stop_streaming` | READY; STREAMING |
 | Record to CSV | Starts and stops a recording of the stream (below) | While streaming |
 | Sampling rate | `set_sampling_rate` with 51.2, 102.4, 128, 204.8, 256, 512 or 1024 Hz; the result's rate and message shown | READY |
-| Data-rate test | `start_data_rate_test` for 5, 10 or 30 s; progress as it runs; the result's KiB/s, packets missing, bytes dropped and message, and the steady rate counted from 1 s in | READY |
+| Data-rate test (throughput) | `start_data_rate_test` for 5, 10 or 30 s: the link's throughput, shimmer-capture-web's Throughput; progress as it runs; the result's KiB/s, packets missing, bytes dropped and message, and the steady rate counted from 1 s in | READY |
+| Factory self-test | `start_factory_test` with one of its suites: everything, the LEDs only, the chips only, or the LED operating states. It holds the device until its report ends (about 35, 18, 15 and 75 s) and cannot be stopped, so every other command waits; it is said so while it runs. The result as the chosen device shows it, and the report with PASS, FAIL and WARNING picked out, to copy or save | READY |
 | Disconnect | Stops a stream, then `link_lost` and closes the link | Connected |
 | Remove ended | Drops the rows of devices no longer connected | Any |
 
@@ -117,6 +123,10 @@ back to the same double, a whole number with no decimal point (`1420786`, `9.62`
 infinities as `Infinity` and `-Infinity`. It is saved when the recording stops, when the stream
 stops, and when the link drops.
 
+**A factory test's report** is saved as text, as the device printed it, named
+`shimmer-factory-test-<device>-<yyyy-mm-ddThh-mm-ss>.txt` (the device's name as a recording's; the
+time the test ended, in UTC).
+
 **The event log** lists what each device reported (errors, discards, battery, status, results) and
 what the app did, with the time and the device's name. It can be filtered to errors, or warnings
 and errors, and saved. **Copy summary** puts the devices' figures, the platform and the library's
@@ -126,10 +136,32 @@ version on the clipboard, for a bug report.
 
 Each app has a check that drives every command against the recorded sensor and fails on any error:
 connect and handshake, read battery and status, start, record and check the CSV's rows, stop, write
-the sampling rate, run the data-rate test, disconnect, connect again. CI runs it.
+the sampling rate, run the data-rate test, run the factory test's chips suite and save its report,
+disconnect, connect again. CI runs it. On a real unit the check leaves out what changes it: the
+sampling-rate write, and the factory test, which writes a file to its SD card.
 
-## Later
+## Toward retiring shimmer-capture-web
 
-What the library does that no app does yet: the configuration editor (`Configuration`: sensors,
-ranges, ExG, names), SD logging start and stop, reading and setting the device's clock, and
-importing the SD card's files (`SdDataFile`).
+shimmer-capture-web (`ShimmerResearch/shimmer-capture-web`, on shimmer-web-sdk) is the web app in use
+today. These apps are to replace it, so that it can be retired and one implementation of the protocol
+serves every platform. In the browser it is the TypeScript app that replaces it; the others do what
+this spec says, as for everything else. What it does that these apps do not do yet, in the order it
+is to come, and whether the library does it yet:
+
+| Phase | What shimmer-capture-web does | The library |
+|---|---|---|
+| Done | Stream, plot and record; the battery and the status; the sampling rate; the throughput test; the factory self-test | Yes |
+| 2 | **General:** the device's clock (read it; set it from this host), the red LED, the Bluetooth module's version, the MAC address; the clock-drift monitor (the device's clock against this host's, in ppm) | Yes |
+| 3 | **Configure:** every LogAndStream setting (sensors, ranges, rates, low-power and high-resolution modes, the GSR range, expansion power, the SD logging settings, the trial and experiment identifiers), the ExG mode and the sensor rules, written as one configuration | Yes: `Configuration`, the ExG registers |
+| 4 | **SD logging:** start and stop logging; update the SD card's configuration file | Yes |
+| 5 | **Calibration:** each sensor's offset, sensitivity and alignment at each range, the factory seed told apart from a device's own; write, and restore the seed | Writing, yes; reading a sensor's calibration to show it, not yet |
+| 6 | **The SD card:** browse it, and download sessions in the layout Consensys imports, deleting what was verified | Not yet: the SD file-transfer commands |
+| 7 | **Device names:** the EEPROM record the advertised names come from; a reboot on the next disconnect | Not yet |
+| 8 | **USB-C:** configuring, the clock, the names and the self-test over the dock protocol, a different command set | Not yet |
+| 9 | **The Bluetooth module's update** (the Shimmer3R's IF820, over BLE) | Not the library's: the module's own BLE service, which each host drives |
+
+Two more differences to settle before it is retired: shimmer-capture-web's recording is Consensys'
+CSV (its columns and its file name) where these apps write the one above, and its event log can show
+the raw bytes each way.
+
+What the library does that no app does yet, besides: importing the SD card's files (`SdDataFile`).

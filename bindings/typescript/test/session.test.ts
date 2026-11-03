@@ -107,6 +107,24 @@ test("starts and stops SD logging, and stays READY", async () => {
   }
 });
 
+test("the recorded sensor sends a stream in whole packets, so a stop after all of it is acknowledged", async () => {
+  // A start answered with an ACK and 20 five-byte packets, then 3 bytes of a 21st, as a recording
+  // cut inside a packet ends.
+  const packet = (n: number) => `00${n.toString(16).padStart(2, "0")}aabbcc`;
+  const stream = Array.from({ length: 20 }, (_, n) => packet(n)).join("") + "00ffaa";
+  const recorded = ["write\t07", "call\treceive\t10\t0\tff", `call\treceive\t20\t0\t${stream}`].join("\n");
+  const sensor = new TraceSensor([recorded]);
+  const received: number[] = [];
+  await sensor.open((bytes) => received.push(...bytes), () => {});
+  await sensor.write(new Uint8Array([0x07]));
+  await sleep(60);
+  assert.equal(received.length, 1 + 20 * 5, "the ACK and 20 whole packets");
+  await sensor.write(new Uint8Array([0x20]));
+  await sleep(40);
+  assert.deepEqual(received.slice(-2), [0xff, 0xf4], "the STOP's ACK, not the rest of a packet");
+  await sensor.close();
+});
+
 test("runs the factory test, resolves with its report, and is READY again", async () => {
   // The chips suite, its report in 20-byte reads, then a status the device pushed.
   const link = new TraceSensor([await trace("factory_test_split_with_a_status_after_it")]);
