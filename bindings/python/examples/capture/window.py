@@ -1,15 +1,18 @@
 """LogAndStream Capture's window (bindings/CAPTURE.md): several Shimmers at once, each over BLE,
 Bluetooth Classic or the recorded sensor, with the figures that matter when testing a link, the
-chosen device's commands, a plot in panels by channel name, and the firmware's data-rate test."""
+chosen device's commands, a plot in panels by channel name, the firmware's data-rate test and
+factory self-test, the device's clock and its drift, SD logging, and the configuration editor."""
 
 from __future__ import annotations
 
 import asyncio
 import collections
+import html
 import itertools
 import math
 import platform
 import queue
+import re
 import threading
 import time
 from importlib import metadata
@@ -24,27 +27,41 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QFileDialog,
+    QFormLayout,
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QListWidget,
     QListWidgetItem,
     QMainWindow,
     QPlainTextEdit,
     QPushButton,
+    QScrollArea,
     QSpinBox,
     QSplitter,
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
+    QTextEdit,
     QVBoxLayout,
     QWidget,
 )
 
-from shimmer_logandstream import Format, library_version
+from shimmer_logandstream import Configuration, Format, library_version
 
-from device import DeviceSession, Snapshot
+from configure import changed_bytes, plain_label, sensor_name
+from device import (
+    FACTORY_SECONDS,
+    FACTORY_SUITES,
+    RESULT_LOGGING,
+    RESULT_SD_CONFIG,
+    DeviceSession,
+    Snapshot,
+    clock_difference,
+    factory_test_summary,
+)
 import links
 from links import CLASSIC, RECORDED, RECORDED_TARGET, Target, list_classic_ports, scan_ble
 from panels import PANELS, plot_panel
@@ -53,6 +70,9 @@ PLOT_WINDOWS_S = (5, 10, 30)  # the signal plot's window, as every Capture app o
 PLOT_POINTS = 2000  # at most, per line; the rest are skipped evenly
 SAMPLING_RATES_HZ = (51.2, 102.4, 128, 204.8, 256, 512, 1024)
 RATE_TEST_S = (5, 10, 30)
+DRIFT_INTERVALS_S = (1, 10, 30, 60)  # how often the clock drift reads the device's clock
+# The factory test's report, its verdicts picked out.
+REPORT_WORDS = {"PASS": "#2e9d4f", "FAIL": "#d63a3a", "WARNING": "#d08a00"}
 LOG_LEVELS = ("All", "Warnings+", "Errors")
 RECEPTION_POINTS = 600  # ten minutes at a point a second
 STALL_MS = 1000  # no sample for this long while streaming marks the row as stalled
@@ -106,6 +126,13 @@ class IoLoop:
     def call(self, fn, *args) -> None:
         self.loop.call_soon_threadsafe(fn, *args)
 
+    def run(self, fn, *args):
+        """Runs ``fn`` on the loop and waits for its result: for a quick call into a protocol."""
+        async def call():
+            return fn(*args)
+
+        return self.submit(call()).result(timeout=5)
+
 
 class CaptureWindow(QMainWindow):
     # Runs a function on the window's thread: emitted from the I/O thread, delivered queued.
@@ -126,6 +153,15 @@ class CaptureWindow(QMainWindow):
         self._log_lines: collections.deque = collections.deque(maxlen=5000)  # (level, line)
         self._reception: dict[int, tuple] = {}  # per session: its three reception curves and data
         self._scanning = False
+        # The configuration editor's: the chosen device's configuration under edit, the bytes the
+        # device held when it was taken, and the device and its configuration writes it was taken at.
+        self._edit: Optional[Configuration] = None
+        self._edit_session: Optional[DeviceSession] = None
+        self._edit_device = b""
+        self._edit_key: Optional[tuple] = None
+        self._edit_changed = 0
+        self._edit_said = ""  # what the last change also changed, or why it was refused
+        self._report_key: Optional[tuple] = None  # the factory test report shown
         self._build()
         self._wire()
         self._timers()
@@ -241,6 +277,8 @@ class CaptureWindow(QMainWindow):
         self.tabs = QTabWidget()
         self.tabs.addTab(signals, "Signals")
         self.tabs.addTab(reception, "Reception")
+        self.tabs.addTab(self._build_device_tab(), "Device")
+        self.tabs.addTab(self._build_configure_tab(), "Configure")
         self.tabs.addTab(self.log_view, "Log")
 
         right = QSplitter(Qt.Orientation.Vertical)
@@ -266,6 +304,91 @@ class CaptureWindow(QMainWindow):
                    "under rows of names, formats and units (bindings/CAPTURE.md)")
         self.btn_record.setToolTip(csv_tip)
         self.chk_csv.setToolTip(csv_tip + ", from each start")
+
+    def _build_device_tab(self) -> QWidget:
+        """The chosen device's clock and its drift, the red LED, the Bluetooth module, SD logging and
+        the factory self-test, with what it last reported of each."""
+        self.lbl_general = QLabel("Select a device in the table.")
+        self.lbl_general.setWordWrap(True)
+        self.lbl_general.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.btn_clock_read = QPushButton("Read clock")
+        self.btn_clock_set = QPushButton("Set clock")
+        self.combo_drift = _combo([f"every {s} s" for s in DRIFT_INTERVALS_S])
+        self.btn_drift_start = QPushButton("Start drift")
+        self.btn_drift_stop = QPushButton("Stop drift")
+        self.btn_drift_save = QPushButton("Save drift CSV")
+        self.btn_led = QPushButton("Toggle red LED")
+        self.btn_bt_module = QPushButton("Read Bluetooth module")
+        self.btn_log_start = QPushButton("Start logging")
+        self.btn_log_stop = QPushButton("Stop logging")
+        self.btn_sd_config = QPushButton("Update SD configuration file")
+        self.combo_factory = _combo([f"{name} (about {s} s)" for name, s in zip(FACTORY_SUITES, FACTORY_SECONDS)])
+        self.combo_factory.setCurrentIndex(2)  # the chips: the shortest that tests
+        self.btn_factory = QPushButton("Factory self-test")
+        self.btn_report_copy = QPushButton("Copy report")
+        self.btn_report_save = QPushButton("Save report")
+        self.report_view = QTextEdit()
+        self.report_view.setReadOnly(True)
+        self.report_view.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
+        self.report_view.setPlaceholderText("The last factory self-test's report, as the device printed it.")
+
+        self.btn_clock_set.setToolTip("Sets the device's clock from this computer's (the device keeps UTC), "
+                                      "then reads it back")
+        self.combo_drift.setToolTip("Reads the device's clock this often while it is ready, and fits the "
+                                    "differences from this computer's clock by least squares")
+        self.btn_led.setToolTip("The firmware's override, which holds the lower LED red to tell one device from "
+                                "another; the status read after it says whether it is on")
+        self.btn_log_start.setToolTip("Sets the device's clock first, unless it logs already. The device logs only "
+                                      "if it can (an SD card in and usable, not docked or on USB): the status says")
+        self.btn_sd_config.setToolTip("The device rewrites the configuration file on its SD card if its "
+                                      "configuration changed since it was written")
+        self.btn_factory.setToolTip("The firmware's factory self-test: it holds the device until its report ends, "
+                                    "and cannot be stopped. The everything and chips suites write a file to its SD card")
+        save_tip = f"Saves to {Path.cwd()}, as the recordings are"
+        self.btn_report_save.setToolTip(save_tip)
+        self.btn_drift_save.setToolTip(save_tip)
+
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        layout.addWidget(self.lbl_general)
+        groups = QHBoxLayout()
+        groups.addWidget(_group("Clock", [[self.btn_clock_read, self.btn_clock_set],
+                                          [self.combo_drift, self.btn_drift_start],
+                                          [self.btn_drift_stop, self.btn_drift_save]]))
+        groups.addWidget(_group("General", [[self.btn_led], [self.btn_bt_module]]))
+        groups.addWidget(_group("SD logging", [[self.btn_log_start, self.btn_log_stop], [self.btn_sd_config]]))
+        groups.addWidget(_group("Factory self-test", [[self.combo_factory], [self.btn_factory],
+                                                      [self.btn_report_copy, self.btn_report_save]]))
+        layout.addLayout(groups)
+        layout.addWidget(self.report_view, 1)
+        return tab
+
+    def _build_configure_tab(self) -> QWidget:
+        """The configuration editor (bindings/CAPTURE.md, "The configuration"): the chosen device's
+        sensors and settings, as the library lists them, then Write or Revert."""
+        self.lbl_cfg = QLabel("Choose a connected device in the table to edit its configuration.")
+        self.btn_cfg_write = QPushButton("Write")
+        self.btn_cfg_revert = QPushButton("Revert")
+        self.btn_cfg_write.setToolTip("The ExG registers first if they changed, then the configuration, read back "
+                                      "as the handshake reads it. The device refuses it while it is logging")
+        self.btn_cfg_revert.setToolTip("Takes the configuration afresh from the device")
+        self.lbl_cfg_said = QLabel("")
+        self.lbl_cfg_said.setWordWrap(True)
+        self.cfg_scroll = QScrollArea()
+        self.cfg_scroll.setWidgetResizable(True)
+        self.cfg_sensor_boxes: dict[str, QCheckBox] = {}
+        self.cfg_controls: dict[str, QWidget] = {}
+
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        top = QHBoxLayout()
+        top.addWidget(self.lbl_cfg, 1)
+        top.addWidget(self.btn_cfg_revert)
+        top.addWidget(self.btn_cfg_write)
+        layout.addLayout(top)
+        layout.addWidget(self.lbl_cfg_said)
+        layout.addWidget(self.cfg_scroll, 1)
+        return tab
 
     def _wire(self) -> None:
         self.found.itemSelectionChanged.connect(self._update_buttons)
@@ -296,6 +419,22 @@ class CaptureWindow(QMainWindow):
         self.btn_copy.clicked.connect(self._copy_summary)
         self.combo_kind.currentIndexChanged.connect(lambda _: setattr(self, "_plot_key", None))
         self.combo_log.currentIndexChanged.connect(lambda _: self._rebuild_log())
+        self.btn_clock_read.clicked.connect(lambda: self._command("read_clock"))
+        self.btn_clock_set.clicked.connect(lambda: self._command("set_clock"))
+        self.btn_drift_start.clicked.connect(lambda: self._command(
+            "start_drift", DRIFT_INTERVALS_S[self.combo_drift.currentIndex()]))
+        self.btn_drift_stop.clicked.connect(lambda: self._command("stop_drift"))
+        self.btn_drift_save.clicked.connect(lambda: self._save("save_drift"))
+        self.btn_led.clicked.connect(lambda: self._command("toggle_led"))
+        self.btn_bt_module.clicked.connect(lambda: self._command("read_bluetooth_module"))
+        self.btn_log_start.clicked.connect(lambda: self._command("start_logging"))
+        self.btn_log_stop.clicked.connect(lambda: self._command("stop_logging"))
+        self.btn_sd_config.clicked.connect(lambda: self._command("update_sd_log_config"))
+        self.btn_factory.clicked.connect(lambda: self._command("start_factory_test", self.combo_factory.currentIndex()))
+        self.btn_report_copy.clicked.connect(self._copy_report)
+        self.btn_report_save.clicked.connect(lambda: self._save("save_factory_report"))
+        self.btn_cfg_write.clicked.connect(self._write_configuration)
+        self.btn_cfg_revert.clicked.connect(self._revert_configuration)
 
     def _timers(self) -> None:
         for interval, slot in ((1000, self._tick), (200, self._flush_log), (100, self._replot)):
@@ -390,7 +529,9 @@ class CaptureWindow(QMainWindow):
 
     def _disconnect(self, sessions: list[DeviceSession]) -> None:
         for s in sessions:
-            if s.active:
+            if s.factory_testing:
+                self.log(s, "WARN the factory test holds the device until its report ends: disconnect then")
+            elif s.active:
                 self.io.submit(s.disconnect())
 
     def _data_rate(self, sessions: list[DeviceSession]) -> None:
@@ -403,6 +544,29 @@ class CaptureWindow(QMainWindow):
         for s in sessions:
             if s.active:
                 self.io.call(getattr(s, command), *args)
+
+    def _command(self, command: str, *args) -> None:
+        """A command of the Device tab, on the I/O loop, for the chosen device."""
+        s = self._chosen()
+        if s is not None:
+            self._each([s], command, *args)
+
+    def _save(self, what: str) -> None:
+        """Saves the chosen device's factory test report or clock drift to the working folder, as
+        the recordings are."""
+        s = self._chosen()
+        if s is None:
+            return
+        try:
+            getattr(s, what)(Path.cwd())
+        except (OSError, ValueError) as e:
+            self.log(s, f"ERROR not saved: {e}")
+
+    def _copy_report(self) -> None:
+        s = self._chosen()
+        if s is not None and s.factory_test is not None:
+            QGuiApplication.clipboard().setText(s.factory_test.report)
+            self.log(s, "the factory test's report copied to the clipboard")
 
     def _remove_ended(self) -> None:
         for s in [s for s in self.sessions if not s.active]:
@@ -494,6 +658,116 @@ class CaptureWindow(QMainWindow):
         end = (last - self._started_ms) / 1000.0
         next(iter(self._curves.values())).getViewBox().setXRange(end - window_ms / 1000, end, padding=0)
 
+    # --- The configuration editor --------------------------------------------------------------------
+
+    def _follow_editor(self) -> None:
+        """Takes the chosen device's configuration to edit when another device is chosen, and afresh
+        after each configuration write it ends (the sampling rate's too)."""
+        s = self._chosen()
+        s = s if s is not None and s.active and s.ready else None
+        if (id(s), s.configuration_writes if s else 0) != self._edit_key:
+            self._take_edit(s)
+
+    def _take_edit(self, s: Optional[DeviceSession]) -> None:
+        if self._edit is not None:
+            self._edit.close()
+        self._edit, self._edit_device = self.io.run(s.edit_configuration) if s is not None else (None, b"")
+        self._edit_session = s if self._edit is not None else None
+        self._edit_key = (id(s), s.configuration_writes if s else 0)
+        self._edit_said = ""
+        self._render_config()
+
+    def _render_config(self) -> None:
+        """The editor as the configuration now stands: its sensors, its settings (listed afresh, as
+        a change can change them), what the last change also changed or why it was refused, the
+        problems, and the bytes the edit changes."""
+        c, s = self._edit, self._edit_session
+        self.cfg_sensor_boxes, self.cfg_controls = {}, {}
+        body = QWidget()
+        scrolled = self.cfg_scroll.verticalScrollBar().value()
+        if c is None:
+            self.lbl_cfg.setText("Choose a connected device in the table to edit its configuration.")
+            self.lbl_cfg_said.setText("")
+            self._edit_changed = 0
+            self.cfg_scroll.setWidget(body)
+            self._update_buttons()
+            return
+        self._edit_changed = changed_bytes(c.bytes, self._edit_device)
+        self.lbl_cfg.setText(f"{s.name}: " + (f"{self._edit_changed} byte(s) changed, not yet written"
+                                               if self._edit_changed else "no changes"))
+        problems = c.problems
+        self.lbl_cfg_said.setText("\n".join(
+            ([self._edit_said] if self._edit_said else [])
+            + ([f"As it stands: {'; '.join(problems)}"] if problems else [])))
+
+        layout = QHBoxLayout(body)
+        sensors = QGroupBox("Sensors")
+        grid = QGridLayout(sensors)
+        for i, key in enumerate(c.sensors):
+            box = QCheckBox(sensor_name(key))
+            box.setChecked(c.sensor_enabled(key))
+            box.toggled.connect(lambda on, k=key: self._change(sensor_name(k), lambda: c.set_sensor_enabled(k, on)))
+            grid.addWidget(box, i // 2, i % 2)
+            self.cfg_sensor_boxes[key] = box
+        grid.setRowStretch(grid.rowCount(), 1)
+        settings = QGroupBox("Settings")
+        form = QFormLayout(settings)
+        for st in c.settings:
+            label = plain_label(st.label)
+            if st.options:
+                control = QComboBox()
+                value = c.get(st.key)
+                for o in st.options:
+                    control.addItem(o.label, o.value)
+                if control.findData(value) < 0:
+                    control.addItem(f"{value} (not an option)", value)
+                control.setCurrentIndex(control.findData(value))
+                control.currentIndexChanged.connect(
+                    lambda _, k=st.key, w=control, l=label: self._change(l, lambda: c.set(k, w.currentData())))
+            else:
+                control = QLineEdit(c.get_text(st.key) if st.is_text else str(c.get(st.key)))
+                control.editingFinished.connect(
+                    lambda k=st.key, w=control, l=label, text=st.is_text: self._edit_value(c, k, w.text(), l, text))
+            if st.read_only is not None:
+                control.setEnabled(False)
+                control.setToolTip(f"Read-only: {st.read_only}")
+                label += " (read-only)"
+            form.addRow(label, control)
+            self.cfg_controls[st.key] = control
+        layout.addWidget(sensors, 1)
+        layout.addWidget(settings, 2)
+        self.cfg_scroll.setWidget(body)
+        self.cfg_scroll.verticalScrollBar().setValue(scrolled)
+        self._update_buttons()
+
+    def _edit_value(self, c: Configuration, key: str, text: str, label: str, is_text: bool) -> None:
+        """A number or text typed into a setting, once it differs from the setting's value."""
+        if text == (c.get_text(key) if is_text else str(c.get(key))):
+            return
+        self._change(label, lambda: c.set_text(key, text) if is_text else c.set(key, int(text)))
+
+    def _change(self, what: str, edit) -> None:
+        """An edit: what else it changed is shown; one refused says why, and changes nothing."""
+        try:
+            notes = edit() or []
+            self._edit_said = f"{what}: also changed {'; '.join(notes)}" if notes else ""
+        except ValueError as e:
+            self._edit_said = f"{what}: refused: {e}"
+            self.log(self._edit_session, f"WARN configuration: {what}: refused: {e}")
+        # Later, not in the control's own signal: the editor is built afresh, that control too.
+        QTimer.singleShot(0, self._render_config)
+
+    def _write_configuration(self) -> None:
+        s, c = self._edit_session, self._edit
+        if s is not None and c is not None and s.idle:
+            self.log(s, f"configuration: writing {self._edit_changed} changed byte(s)")
+            self.io.call(s.write_configuration, c.bytes)
+
+    def _revert_configuration(self) -> None:
+        if self._edit_session is not None:
+            self.log(self._edit_session, "the configuration taken afresh from the device")
+        self._take_edit(self._edit_session)
+
     # --- Once a second -----------------------------------------------------------------------------
 
     def _tick(self) -> None:
@@ -511,6 +785,8 @@ class CaptureWindow(QMainWindow):
                 self._plot_reception(s, snap, x)
         self._refresh_table()
         self._show_device()
+        self._show_general()
+        self._follow_editor()
         self.totals.setText(f"{len(self.sessions)} device(s): {connected} connected, {streaming} streaming   |   "
                             f"{received:.1f} samples/s received in all, {missing} missing")
 
@@ -527,14 +803,66 @@ class CaptureWindow(QMainWindow):
             lines.append(f"Battery {b.volts:.2f} V, {percent}, charger 0x{b.charger_status:02X}")
         if s.status_text:
             lines.append(f"Status: {s.status_text}")
-        if s.configuration_result:
-            lines.append(f"Sampling rate: {s.configuration_result}")
+        if s.configuration_result:  # the library's words: "sampling rate 256 Hz: ...", "configuration: ..."
+            lines.append(f"Written: {s.configuration_result}")
         if s.data_rate_text:
             steady = f" (steady {s.data_rate_steady:.2f} KiB/s from 1 s)" if s.data_rate_steady else ""
             lines.append(f"Data-rate test: {s.data_rate_text}{steady}")
         if s.is_recording:
             lines.append(f"Recording: {s.recorded_rows} rows to {s.recording.name}")
+        if s.factory_testing:
+            lines.append(_factory_running(s))
         self.lbl_device.setText("\n".join(lines))
+
+    def _show_general(self) -> None:
+        """The chosen device's MAC, Bluetooth module, clock, drift, SD logging, red LED and factory
+        test, on the Device tab, with the report."""
+        s = self._chosen()
+        if s is None:
+            self.lbl_general.setText("Select a device in the table.")
+            self._show_report(None)
+            return
+        lines = [f"{s.name}: MAC address {s.mac_address or '-'}; Bluetooth module "
+                 f"{s.bluetooth_module or 'not read'}"]
+        if s.clock is not None:
+            c = s.clock
+            lines.append(f"Clock: {_local_time(c.device_ms)}, {clock_difference(c.offset_ms)} from this computer's "
+                         f"(round trip {c.round_trip_ms:.0f} ms)")
+        d = s.drift
+        if d is not None:
+            slope = d.slope
+            figures = (f"{slope * 1e6:.2f} ppm, {slope * 86400:.3f} s a day" if not math.isnan(slope)
+                       else "3 samples first")
+            lines.append(f"Clock drift: {figures}; {len(d.current())} samples over {d.seconds:.1f} s"
+                         + (f", fit {d.fit + 1}" if d.fit else "") + ("" if s.measuring_drift else "; stopped"))
+        if s.status is not None:
+            lines.append(f"SD logging: {'logging' if s.status.sd_logging else 'not logging'}; red LED "
+                         f"{'on' if s.status.red_led_on else 'off'} (the last status)")
+        for name in (RESULT_LOGGING, RESULT_SD_CONFIG):
+            if name in s.results:
+                lines.append(f"{name}: {s.results[name][1]}")
+        if s.factory_testing:
+            lines.append(_factory_running(s))
+        elif s.factory_test is not None:
+            lines.append(f"Factory test: {factory_test_summary(s.factory_test)}, ended "
+                         f"{time.strftime('%H:%M:%S', time.localtime(s.factory_test_at))}")
+        self.lbl_general.setText("\n".join(lines))
+        self._show_report(s)
+
+    def _show_report(self, s: Optional[DeviceSession]) -> None:
+        """The chosen device's last factory test report, PASS, FAIL and WARNING picked out."""
+        r = s.factory_test if s is not None else None
+        key = (id(s), s.factory_test_at) if r is not None else None
+        if key == self._report_key:
+            return
+        self._report_key = key
+        if r is None:
+            self.report_view.clear()
+            return
+        parts = re.split(r"\b(PASS|FAIL|WARNING)\b", r.report)
+        self.report_view.setHtml("<pre>" + "".join(
+            f'<b style="color:{REPORT_WORDS[p]}">{p}</b>' if p in REPORT_WORDS else html.escape(p)
+            for p in parts) + "</pre>")
 
     def _plot_reception(self, s: DeviceSession, snap: Snapshot, x: float) -> None:
         entry = self._reception.get(id(s))
@@ -579,8 +907,23 @@ class CaptureWindow(QMainWindow):
         self.btn_record.setEnabled(any(s.streaming and not s.is_recording for s in sel))
         self.btn_record_stop.setEnabled(any(s.is_recording for s in sel))
         self.btn_write_rate.setEnabled(any(s.idle for s in sel))
-        self.btn_disconnect.setEnabled(any(s.active for s in sel))
+        self.btn_disconnect.setEnabled(any(s.active and not s.factory_testing for s in sel))
         self.btn_rate.setEnabled(any(s.idle for s in sel))
+        # The Device and Configure tabs act on the chosen device.
+        c = self._chosen()
+        ready = c is not None and c.idle
+        for button in (self.btn_clock_read, self.btn_clock_set, self.btn_drift_start, self.btn_bt_module,
+                       self.btn_log_start, self.btn_log_stop, self.btn_sd_config, self.btn_factory):
+            button.setEnabled(ready)
+        self.btn_led.setEnabled(c is not None and (c.idle or c.streaming))
+        self.btn_drift_stop.setEnabled(c is not None and c.measuring_drift)
+        self.btn_drift_save.setEnabled(c is not None and c.drift is not None and bool(c.drift.samples))
+        report = c is not None and c.factory_test is not None and bool(c.factory_test.report)
+        self.btn_report_copy.setEnabled(report)
+        self.btn_report_save.setEnabled(report)
+        editing = self._edit is not None and self._edit_session is c
+        self.btn_cfg_write.setEnabled(editing and ready and self._edit_changed > 0)
+        self.btn_cfg_revert.setEnabled(editing)
         self.btn_start_all.setEnabled(any(s.idle for s in everyone))
         self.btn_stop_all.setEnabled(any(s.streaming for s in everyone))
         self.btn_disconnect_all.setEnabled(any(s.active for s in everyone))
@@ -627,6 +970,10 @@ class CaptureWindow(QMainWindow):
                 lines.append(f"    streamed {s.reception_summary()}")
             if s.data_rate_text:
                 lines.append(f"    data-rate test: {s.data_rate_text}")
+            if s.mac_address or s.bluetooth_module:
+                lines.append(f"    MAC {s.mac_address or '-'}, Bluetooth module {s.bluetooth_module or 'not read'}")
+            if s.factory_test is not None:
+                lines.append(f"    factory test: {factory_test_summary(s.factory_test)}")
             if s.link_losses or s.errors:
                 lines.append(f"    link lost {s.link_losses} time(s), {s.errors} error(s)"
                              + (f", the last: {s.last_error}" if s.last_error else ""))
@@ -711,6 +1058,17 @@ def _num(value: float, decimals: int) -> str:
 
 def _pct(value: float) -> str:
     return "-" if value is None or math.isnan(value) else f"{value:.1f}%"
+
+
+def _factory_running(s: DeviceSession) -> str:
+    suite = s.factory_suite if s.factory_suite is not None else 0
+    return (f"Factory test running ({FACTORY_SUITES[suite]}, about {FACTORY_SECONDS[suite]} s): the device answers "
+            "nothing else until its report ends, so every other command waits")
+
+
+def _local_time(ms: float) -> str:
+    """A time in this computer's local time, to the millisecond."""
+    return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(ms / 1000)) + f".{int(ms % 1000):03d}"
 
 
 def _version(package: str) -> str:

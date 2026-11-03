@@ -203,8 +203,11 @@ class SerialLink:
 
 RECORDED = "Recorded"
 # The recorded sensor's answers (bindings/CAPTURE.md): the first trace that recorded a write answers it.
+# The factory test's are one suite each; the LED operating states are answered by the first, the LEDs'.
 RECORDED_TRACES = ("shimmer3r_session", "status_read_on_demand_while_ready", "config_sampling_rate_written",
-                   "data_rate_test")
+                   "data_rate_test", "factory_test_leds", "factory_test_chips_pass", "factory_test_everything_fail",
+                   "clock_read_and_set", "bt_version_read", "red_led_toggled", "logging_started", "logging_stopped",
+                   "sd_log_config_updated")
 RECORDED_TARGET = Target("Shimmer3R (recorded)", RECORDED, "conformance traces", "no hardware")
 
 
@@ -219,7 +222,9 @@ def recorded_link_class():
     class RecordedLink(TraceLink):
         """A real Shimmer3R's side of a session, answered from the traces, for trying the app with
         nothing on the desk. It answers what was recorded, nothing more: a sampling-rate write
-        completes but reads back 51.2 Hz, and a stream runs for the 12 s or so that were recorded."""
+        completes but reads back 51.2 Hz, a configuration write reads back the configuration
+        recorded, a stream runs for the 12 s or so that were recorded, its clock reads the recorded
+        time every time, its red LED stays off and its status never says it logs."""
 
         transport = RECORDED
         description = RECORDED
