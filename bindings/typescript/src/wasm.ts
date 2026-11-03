@@ -3,7 +3,7 @@
 import { ABI_VERSION, type Core, type Handle } from "./core.ts";
 
 type Ptr = number;
-/** uint64_t arguments and int64_t results are BigInts; pointers and 32-bit values are numbers. */
+/** uint64_t and int64_t arguments and results are BigInts; pointers and 32-bit values are numbers. */
 type Time = bigint;
 
 /** The module's exports: the C ABI, one to one. */
@@ -104,6 +104,51 @@ export interface Exports {
   shimmer_logandstream_config_problem_count(c: Handle): number;
   shimmer_logandstream_config_problem(c: Handle, i: number): Ptr;
   shimmer_logandstream_config_message(c: Handle): Ptr;
+
+  shimmer_logandstream_verisense_new(): Handle;
+  shimmer_logandstream_verisense_free(m: Handle): void;
+  shimmer_logandstream_verisense_request(m: Handle, request: number, timeMs: bigint, data: Ptr, len: number): number;
+  shimmer_logandstream_verisense_request_bytes(m: Handle, len: Ptr): Ptr;
+  shimmer_logandstream_verisense_receive(m: Handle, data: Ptr, len: number): number;
+  shimmer_logandstream_verisense_reset(m: Handle): number;
+  shimmer_logandstream_verisense_next_received(m: Handle): number;
+  shimmer_logandstream_verisense_received_header(m: Handle): number;
+  shimmer_logandstream_verisense_received_payload(m: Handle, len: Ptr): Ptr;
+  shimmer_logandstream_verisense_received_dropped(m: Handle): number;
+  shimmer_logandstream_verisense_parse_payload(m: Handle, kind: number, data: Ptr, len: number): number;
+  shimmer_logandstream_verisense_payload_record_count(m: Handle): number;
+  shimmer_logandstream_verisense_payload_field_count(m: Handle, record: number): number;
+  shimmer_logandstream_verisense_payload_field_key(m: Handle, record: number, i: number): Ptr;
+  shimmer_logandstream_verisense_payload_field_number(m: Handle, record: number, i: number): number;
+  shimmer_logandstream_verisense_payload_field_text(m: Handle, record: number, i: number): Ptr;
+  shimmer_logandstream_verisense_refusal(m: Handle): Ptr;
+  shimmer_logandstream_verisense_crc_check(data: Ptr, len: number): number;
+  shimmer_logandstream_verisense_config_new(
+    hardwareMajor: number,
+    hardwareMinor: number,
+    firmwareMajor: number,
+    firmwareMinor: number,
+    firmwareInternal: number,
+    data: Ptr,
+    len: number,
+  ): Handle;
+  shimmer_logandstream_verisense_config_free(c: Handle): void;
+  shimmer_logandstream_verisense_config_bytes(c: Handle, len: Ptr): Ptr;
+  shimmer_logandstream_verisense_config_setting_count(c: Handle): number;
+  shimmer_logandstream_verisense_config_setting_key(c: Handle, i: number): Ptr;
+  shimmer_logandstream_verisense_config_setting_label(c: Handle, i: number): Ptr;
+  shimmer_logandstream_verisense_config_setting_option_count(c: Handle, i: number): number;
+  shimmer_logandstream_verisense_config_setting_option_value(c: Handle, i: number, j: number): bigint;
+  shimmer_logandstream_verisense_config_setting_option_label(c: Handle, i: number, j: number): Ptr;
+  shimmer_logandstream_verisense_config_get(c: Handle, key: Ptr, value: Ptr): number;
+  shimmer_logandstream_verisense_config_set(c: Handle, key: Ptr, value: bigint): number;
+  shimmer_logandstream_verisense_config_sensor_count(c: Handle): number;
+  shimmer_logandstream_verisense_config_sensor_key(c: Handle, i: number): Ptr;
+  shimmer_logandstream_verisense_config_sensor_enabled(c: Handle, key: Ptr): number;
+  shimmer_logandstream_verisense_config_set_sensor_enabled(c: Handle, key: Ptr, on: number): number;
+  shimmer_logandstream_verisense_config_note_count(c: Handle): number;
+  shimmer_logandstream_verisense_config_note(c: Handle, i: number): Ptr;
+  shimmer_logandstream_verisense_config_refusal(c: Handle): Ptr;
 
   shimmer_logandstream_sd_data_file_new(): Handle;
   shimmer_logandstream_sd_data_file_free(f: Handle): void;
@@ -495,6 +540,182 @@ export class WasmCore implements Core {
 
   configMessage(c: Handle): string | null {
     return this.text(this.x.shimmer_logandstream_config_message(c));
+  }
+
+  // --- A Verisense's messages ------------------------------------------------------------------
+
+  verisenseNew(): Handle {
+    return this.x.shimmer_logandstream_verisense_new();
+  }
+
+  verisenseFree(m: Handle): void {
+    this.x.shimmer_logandstream_verisense_free(m);
+  }
+
+  verisenseRequest(m: Handle, request: number, timeMs: number, data: Uint8Array): number {
+    return this.withBytes(data, (ptr, len) =>
+      this.x.shimmer_logandstream_verisense_request(m, request, BigInt(timeMs), ptr, len),
+    );
+  }
+
+  verisenseRequestBytes(m: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_logandstream_verisense_request_bytes(m, this.scratch));
+  }
+
+  verisenseReceive(m: Handle, data: Uint8Array): number {
+    return this.withBytes(data, (ptr, len) => this.x.shimmer_logandstream_verisense_receive(m, ptr, len));
+  }
+
+  verisenseReset(m: Handle): number {
+    return this.x.shimmer_logandstream_verisense_reset(m);
+  }
+
+  verisenseNextReceived(m: Handle): number {
+    return this.x.shimmer_logandstream_verisense_next_received(m);
+  }
+
+  verisenseReceivedHeader(m: Handle): number {
+    return this.x.shimmer_logandstream_verisense_received_header(m);
+  }
+
+  verisenseReceivedPayload(m: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_logandstream_verisense_received_payload(m, this.scratch));
+  }
+
+  verisenseReceivedDropped(m: Handle): number {
+    return this.x.shimmer_logandstream_verisense_received_dropped(m);
+  }
+
+  verisenseParsePayload(m: Handle, kind: number, data: Uint8Array): number {
+    return this.withBytes(data, (ptr, len) =>
+      this.x.shimmer_logandstream_verisense_parse_payload(m, kind, ptr, len),
+    );
+  }
+
+  verisensePayloadRecordCount(m: Handle): number {
+    return this.x.shimmer_logandstream_verisense_payload_record_count(m);
+  }
+
+  verisensePayloadFieldCount(m: Handle, record: number): number {
+    return this.x.shimmer_logandstream_verisense_payload_field_count(m, record);
+  }
+
+  verisensePayloadFieldKey(m: Handle, record: number, i: number): string | null {
+    return this.text(this.x.shimmer_logandstream_verisense_payload_field_key(m, record, i));
+  }
+
+  verisensePayloadFieldNumber(m: Handle, record: number, i: number): number {
+    return this.x.shimmer_logandstream_verisense_payload_field_number(m, record, i);
+  }
+
+  verisensePayloadFieldText(m: Handle, record: number, i: number): string | null {
+    return this.text(this.x.shimmer_logandstream_verisense_payload_field_text(m, record, i));
+  }
+
+  verisenseRefusal(m: Handle): string | null {
+    return this.text(this.x.shimmer_logandstream_verisense_refusal(m));
+  }
+
+  verisenseCrcCheck(data: Uint8Array): number {
+    return this.withBytes(data, (ptr, len) => this.x.shimmer_logandstream_verisense_crc_check(ptr, len));
+  }
+
+  // --- A Verisense's operational configuration ------------------------------------------------
+
+  verisenseConfigNew(
+    hardwareMajor: number,
+    hardwareMinor: number,
+    firmwareMajor: number,
+    firmwareMinor: number,
+    firmwareInternal: number,
+    data: Uint8Array,
+  ): Handle {
+    return this.withBytes(data, (ptr, len) =>
+      this.x.shimmer_logandstream_verisense_config_new(
+        hardwareMajor,
+        hardwareMinor,
+        firmwareMajor,
+        firmwareMinor,
+        firmwareInternal,
+        ptr,
+        len,
+      ),
+    );
+  }
+
+  verisenseConfigFree(c: Handle): void {
+    this.x.shimmer_logandstream_verisense_config_free(c);
+  }
+
+  verisenseConfigBytes(c: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_logandstream_verisense_config_bytes(c, this.scratch));
+  }
+
+  verisenseConfigSettingCount(c: Handle): number {
+    return this.x.shimmer_logandstream_verisense_config_setting_count(c);
+  }
+
+  verisenseConfigSettingKey(c: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_logandstream_verisense_config_setting_key(c, i));
+  }
+
+  verisenseConfigSettingLabel(c: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_logandstream_verisense_config_setting_label(c, i));
+  }
+
+  verisenseConfigSettingOptionCount(c: Handle, i: number): number {
+    return this.x.shimmer_logandstream_verisense_config_setting_option_count(c, i);
+  }
+
+  verisenseConfigSettingOptionValue(c: Handle, i: number, j: number): number {
+    return Number(this.x.shimmer_logandstream_verisense_config_setting_option_value(c, i, j));
+  }
+
+  verisenseConfigSettingOptionLabel(c: Handle, i: number, j: number): string | null {
+    return this.text(this.x.shimmer_logandstream_verisense_config_setting_option_label(c, i, j));
+  }
+
+  verisenseConfigGet(c: Handle, key: string): [code: number, value: number] {
+    return this.withText(key, (k) =>
+      this.withBuffer(8, (out) => {
+        const code = this.x.shimmer_logandstream_verisense_config_get(c, k, out);
+        return [code, Number(new DataView(this.x.memory.buffer).getBigInt64(out, true))];
+      }),
+    );
+  }
+
+  verisenseConfigSet(c: Handle, key: string, value: number): number {
+    return this.withText(key, (k) => this.x.shimmer_logandstream_verisense_config_set(c, k, BigInt(value)));
+  }
+
+  verisenseConfigSensorCount(c: Handle): number {
+    return this.x.shimmer_logandstream_verisense_config_sensor_count(c);
+  }
+
+  verisenseConfigSensorKey(c: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_logandstream_verisense_config_sensor_key(c, i));
+  }
+
+  verisenseConfigSensorEnabled(c: Handle, key: string): number {
+    return this.withText(key, (k) => this.x.shimmer_logandstream_verisense_config_sensor_enabled(c, k));
+  }
+
+  verisenseConfigSetSensorEnabled(c: Handle, key: string, on: boolean): number {
+    return this.withText(key, (k) =>
+      this.x.shimmer_logandstream_verisense_config_set_sensor_enabled(c, k, on ? 1 : 0),
+    );
+  }
+
+  verisenseConfigNoteCount(c: Handle): number {
+    return this.x.shimmer_logandstream_verisense_config_note_count(c);
+  }
+
+  verisenseConfigNote(c: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_logandstream_verisense_config_note(c, i));
+  }
+
+  verisenseConfigRefusal(c: Handle): string | null {
+    return this.text(this.x.shimmer_logandstream_verisense_config_refusal(c));
   }
 
   // --- SD data files ---------------------------------------------------------------------------

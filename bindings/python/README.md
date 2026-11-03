@@ -68,6 +68,28 @@ with SdDataFile() as f, open("000", "rb") as file:
 A file it does not read raises `SdDataFileError`: unsupported hardware or firmware, a header cut
 short, or a file logged with SD sync, which is not supported (Consensys imports those).
 
+A Verisense speaks its own protocol over BLE. `VerisenseMessages` builds each request it takes
+(`request`, and `write_time`, `write_operational_config` and the others that take something), joins
+the messages it sends from its notifications (`receive`, and `reset` as each request is written), and
+reads every payload the same way, as named fields (`parse_payload`: a `VerisensePayload`, its
+`fields` and `entries` dicts of numbers and text). `VerisenseOperationalConfig` edits its
+operational configuration, on the board and firmware the production configuration gives:
+
+```python
+from shimmer_logandstream import VerisenseMessages, VerisenseOperationalConfig, VerisensePayloadKind
+
+with VerisenseMessages() as m:
+    p = m.parse_payload(VerisensePayloadKind.PRODUCTION_CONFIG, production_payload)
+    board = [int(p.fields[k]) for k in ("hardware_major", "hardware_minor")]
+    firmware = [int(p.fields[k]) for k in ("firmware_major", "firmware_minor", "firmware_internal")]
+    with VerisenseOperationalConfig(operational_payload, *board, *firmware) as c:
+        notes = c.set_sensor_enabled("accel1", True)   # what else that changed: its rate
+        write = m.write_operational_config(c.bytes)    # the request, to write as one write
+```
+
+A request the firmware would refuse, a payload it never sends and a change the configuration refuses
+raise `ValueError` with the core's reason. Which reply answers which request is the host's for now.
+
 The transport is the host's. Over BLE, the package has one: `BleLink`, through bleak (`pip install
 shimmer-logandstream[ble]`; Windows, macOS, Linux). And `Session` runs the whole host on a link, for
 code that is not asyncio, such as a test station's script:

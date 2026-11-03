@@ -8,6 +8,10 @@
 //! (`next_event` and the `event_` accessors). Nothing calls back into the host, and nothing here
 //! blocks or keeps time. A handle is not thread-safe: one thread at a time.
 //!
+//! A Verisense has two more (ABI 11): its messages on one link (the requests a host writes, the
+//! messages joined from what it receives, and the payloads they carry, read as named fields), and
+//! its operational configuration under edit.
+//!
 //! Lengths, counts and indices are u32 (uint32_t), the same width on every platform.
 //!
 //! Pointers returned to the host stay valid until the next call that replaces them (the next
@@ -24,6 +28,11 @@ use crate::configure::Configuration;
 use crate::model::{Channel, Format};
 use crate::protocol::{Event, LogAndStreamProtocol, Output, State, Time};
 use crate::sd_data_file::SdDataFile;
+use crate::verisense::fields::{self, PayloadKind, Value};
+use crate::verisense::message::{self, MessageAssembler, Received};
+use crate::verisense::operational_config::OperationalConfig;
+use crate::verisense::payloads::ProductionConfig;
+use crate::verisense::{FirmwareVersion, HardwareVersion};
 
 /// Raised whenever the interface changes in a way a binding would notice. 2: the data-rate test.
 /// 3: SD data files. 4: configuration writes (set_sampling_rate, CONFIGURING, CONFIGURATION_RESULT),
@@ -35,8 +44,10 @@ use crate::sd_data_file::SdDataFile;
 /// LOGGING_RESULT). 9: the factory test (start_factory_test, FACTORY_TESTING,
 /// FACTORY_TEST_RESULT). 10: the Bluetooth module's version read, the red LED toggled and the SD
 /// configuration file rewritten (read_bluetooth_module_version, toggle_led, update_sd_log_config,
-/// COMMAND_RESULT), and the MAC address (mac_address).
-pub const ABI_VERSION: u32 = 10;
+/// COMMAND_RESULT), and the MAC address (mac_address). 11: Verisense, its messages (requests
+/// built, notifications joined, payloads read as named fields) and its operational configuration
+/// under edit (verisense_*).
+pub const ABI_VERSION: u32 = 11;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null handle or pointer.
@@ -44,7 +55,9 @@ pub const SHIMMER_ERROR_ARGUMENT: i32 = -1;
 /// A bug in the core: this handle can no longer be used.
 pub const SHIMMER_ERROR_INTERNAL: i32 = -2;
 /// A configuration change refused: no such setting or sensor, a read-only setting, a value it
-/// does not take. `shimmer_logandstream_config_message` says why.
+/// does not take. `shimmer_logandstream_config_message` says why. From ABI 11, also a Verisense
+/// request or payload refused (`verisense_refusal` says why), and a Verisense operational
+/// configuration change refused (`verisense_config_refusal`).
 pub const SHIMMER_ERROR_REFUSED: i32 = -3;
 
 pub const SHIMMER_EVENT_NONE: i32 = 0;
@@ -73,6 +86,52 @@ pub const SHIMMER_DEVICE_FIRMWARE_INTERNAL: i32 = 5;
 pub const SHIMMER_DEVICE_EXPANSION_BOARD_ID: i32 = 6;
 pub const SHIMMER_DEVICE_EXPANSION_BOARD_REVISION: i32 = 7;
 pub const SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL: i32 = 8;
+
+/// The requests `shimmer_logandstream_verisense_request` builds, each as the
+/// `verisense::message` function of the same name.
+pub const SHIMMER_VERISENSE_REQUEST_READ_STATUS: i32 = 1;
+pub const SHIMMER_VERISENSE_REQUEST_READ_STATUS2: i32 = 2;
+pub const SHIMMER_VERISENSE_REQUEST_READ_PENDING_EVENTS: i32 = 3;
+pub const SHIMMER_VERISENSE_REQUEST_START_STREAMING: i32 = 4;
+pub const SHIMMER_VERISENSE_REQUEST_STOP_STREAMING: i32 = 5;
+pub const SHIMMER_VERISENSE_REQUEST_WRITE_TIME: i32 = 6;
+pub const SHIMMER_VERISENSE_REQUEST_READ_TIME: i32 = 7;
+pub const SHIMMER_VERISENSE_REQUEST_READ_LOGGED_DATA: i32 = 8;
+pub const SHIMMER_VERISENSE_REQUEST_WRITE_LOGGED_DATA_ACK: i32 = 9;
+pub const SHIMMER_VERISENSE_REQUEST_WRITE_LOGGED_DATA_NACK: i32 = 10;
+pub const SHIMMER_VERISENSE_REQUEST_WRITE_PRODUCTION_CONFIG: i32 = 11;
+pub const SHIMMER_VERISENSE_REQUEST_READ_PRODUCTION_CONFIG: i32 = 12;
+pub const SHIMMER_VERISENSE_REQUEST_READ_OPERATIONAL_CONFIG: i32 = 13;
+pub const SHIMMER_VERISENSE_REQUEST_WRITE_OPERATIONAL_CONFIG: i32 = 14;
+pub const SHIMMER_VERISENSE_REQUEST_WRITE_DISCONNECT_DEVICE_SIDE: i32 = 15;
+pub const SHIMMER_VERISENSE_REQUEST_READ_RWC_SCHEDULE: i32 = 16;
+pub const SHIMMER_VERISENSE_REQUEST_READ_FLASH_LOOKUP_TABLE: i32 = 17;
+pub const SHIMMER_VERISENSE_REQUEST_READ_SENSOR_EVENT_LOG: i32 = 18;
+pub const SHIMMER_VERISENSE_REQUEST_READ_RECORD_BUFFER_DETAILS: i32 = 19;
+pub const SHIMMER_VERISENSE_REQUEST_READ_BLE_LINK_PARAMETERS: i32 = 20;
+pub const SHIMMER_VERISENSE_REQUEST_WRITE_BLE_LINK_OPTIMISATION: i32 = 21;
+pub const SHIMMER_VERISENSE_REQUEST_WRITE_ERASE_PRODUCTION_CONFIGURATION: i32 = 22;
+pub const SHIMMER_VERISENSE_REQUEST_WRITE_ERASE_OPERATIONAL_CONFIGURATION: i32 = 23;
+pub const SHIMMER_VERISENSE_REQUEST_WRITE_CLEAR_PENDING_EVENTS: i32 = 24;
+pub const SHIMMER_VERISENSE_REQUEST_WRITE_ERASE_LOGGED_DATA: i32 = 25;
+
+/// What `shimmer_logandstream_verisense_next_received` returns.
+pub const SHIMMER_VERISENSE_RECEIVED_NONE: i32 = 0;
+pub const SHIMMER_VERISENSE_RECEIVED_MESSAGE: i32 = 1;
+pub const SHIMMER_VERISENSE_RECEIVED_DROPPED: i32 = 2;
+
+/// The payloads `shimmer_logandstream_verisense_parse_payload` reads, in the order of
+/// `PayloadKind::ALL`.
+pub const SHIMMER_VERISENSE_PAYLOAD_STATUS: i32 = 1;
+pub const SHIMMER_VERISENSE_PAYLOAD_PRODUCTION_CONFIG: i32 = 2;
+pub const SHIMMER_VERISENSE_PAYLOAD_TIME: i32 = 3;
+pub const SHIMMER_VERISENSE_PAYLOAD_PENDING_EVENTS: i32 = 4;
+pub const SHIMMER_VERISENSE_PAYLOAD_RWC_SCHEDULE: i32 = 5;
+pub const SHIMMER_VERISENSE_PAYLOAD_RECORD_BUFFER_DETAILS: i32 = 6;
+pub const SHIMMER_VERISENSE_PAYLOAD_EVENT_LOG: i32 = 7;
+pub const SHIMMER_VERISENSE_PAYLOAD_FLASH_LOOKUP_TABLE: i32 = 8;
+pub const SHIMMER_VERISENSE_PAYLOAD_CRC_ERROR_BANK_INDEXES: i32 = 9;
+pub const SHIMMER_VERISENSE_PAYLOAD_BLE_LINK_PARAMETERS: i32 = 10;
 
 /// The events a handle has produced but the host has not yet drained, the one made current, and
 /// the channels' names and units, NUL-terminated.
@@ -1613,4 +1672,795 @@ pub unsafe extern "C" fn shimmer_logandstream_sd_data_file_event_packet(
     };
     *len = 0;
     with(f, ptr::null(), |f| f.events.packet(len))
+}
+
+// --- Verisense (ABI 11) ------------------------------------------------------------------------
+//
+// A Verisense speaks its own protocol over BLE (`verisense`), not LogAndStream. A messages handle
+// is one link's: the requests the host writes, built (`verisense_request`); the messages the
+// device sends, joined from its notifications (`verisense_receive`, then `verisense_next_received`
+// and its accessors); and the payloads they carry, read as named fields
+// (`verisense_parse_payload`, `verisense::fields`). An operational configuration handle edits the
+// device's operational configuration (`verisense::operational_config`); the host writes its bytes
+// with the WRITE_OPERATIONAL_CONFIG request. Which reply answers which request, and when to give
+// up waiting, are the host's.
+
+/// One Verisense link's messages: the assembler joining what it receives and the messages joined
+/// but not yet drained, the one made current, the last request built, the last payload read (its
+/// records' fields: key, number, text), and why the last request or payload was refused.
+pub struct ShimmerVerisenseMessages {
+    assembler: MessageAssembler,
+    received: VecDeque<Received>,
+    current: Option<Received>,
+    request: Vec<u8>,
+    records: Vec<Vec<(CString, f64, Option<CString>)>>,
+    refusal: CString,
+    poisoned: bool,
+}
+
+impl Handle for ShimmerVerisenseMessages {
+    fn poisoned(&mut self) -> &mut bool {
+        &mut self.poisoned
+    }
+}
+
+/// A Verisense's operational configuration under edit, and the strings it has returned, as a
+/// `ShimmerConfiguration` keeps them: the fixed names and labels, the notes the last change made,
+/// and why the last change was refused.
+pub struct ShimmerVerisenseConfig {
+    config: OperationalConfig,
+    names: HashMap<&'static str, CString>,
+    notes: Vec<CString>,
+    refusal: CString,
+    poisoned: bool,
+}
+
+impl Handle for ShimmerVerisenseConfig {
+    fn poisoned(&mut self) -> &mut bool {
+        &mut self.poisoned
+    }
+}
+
+impl ShimmerVerisenseConfig {
+    fn name(&mut self, name: &'static str) -> *const c_char {
+        self.names
+            .entry(name)
+            .or_insert_with(|| c_string(name))
+            .as_ptr()
+    }
+
+    /// A change's outcome: SHIMMER_OK with its notes kept, or SHIMMER_ERROR_REFUSED with why kept
+    /// for `verisense_config_refusal`.
+    fn outcome(&mut self, result: Result<Vec<String>, String>) -> i32 {
+        match result {
+            Ok(notes) => {
+                self.notes = notes.iter().map(|n| c_string(n)).collect();
+                self.refusal = CString::default();
+                SHIMMER_OK
+            }
+            Err(why) => {
+                self.notes.clear();
+                self.refusal = c_string(&why);
+                SHIMMER_ERROR_REFUSED
+            }
+        }
+    }
+}
+
+/// The request `request` names, built from the time or bytes it takes; None for no such request.
+/// The BLE link's requests take the production configuration the device sent, whose firmware
+/// decides: none, or bytes that are not one, leave the firmware not known.
+fn verisense_request(request: i32, time_ms: i64, data: &[u8]) -> Option<Result<Vec<u8>, String>> {
+    let firmware = || ProductionConfig::parse(data).ok().map(|p| p.firmware);
+    Some(match request {
+        SHIMMER_VERISENSE_REQUEST_READ_STATUS => Ok(message::read_status()),
+        SHIMMER_VERISENSE_REQUEST_READ_STATUS2 => Ok(message::read_status2()),
+        SHIMMER_VERISENSE_REQUEST_READ_PENDING_EVENTS => Ok(message::read_pending_events()),
+        SHIMMER_VERISENSE_REQUEST_START_STREAMING => Ok(message::start_streaming()),
+        SHIMMER_VERISENSE_REQUEST_STOP_STREAMING => Ok(message::stop_streaming()),
+        SHIMMER_VERISENSE_REQUEST_WRITE_TIME => message::write_time(time_ms),
+        SHIMMER_VERISENSE_REQUEST_READ_TIME => Ok(message::read_time()),
+        SHIMMER_VERISENSE_REQUEST_READ_LOGGED_DATA => Ok(message::read_logged_data()),
+        SHIMMER_VERISENSE_REQUEST_WRITE_LOGGED_DATA_ACK => Ok(message::write_logged_data_ack()),
+        SHIMMER_VERISENSE_REQUEST_WRITE_LOGGED_DATA_NACK => Ok(message::write_logged_data_nack()),
+        SHIMMER_VERISENSE_REQUEST_WRITE_PRODUCTION_CONFIG => message::write_production_config(data),
+        SHIMMER_VERISENSE_REQUEST_READ_PRODUCTION_CONFIG => Ok(message::read_production_config()),
+        SHIMMER_VERISENSE_REQUEST_READ_OPERATIONAL_CONFIG => Ok(message::read_operational_config()),
+        SHIMMER_VERISENSE_REQUEST_WRITE_OPERATIONAL_CONFIG => {
+            message::write_operational_config(data)
+        }
+        SHIMMER_VERISENSE_REQUEST_WRITE_DISCONNECT_DEVICE_SIDE => {
+            Ok(message::write_disconnect_device_side())
+        }
+        SHIMMER_VERISENSE_REQUEST_READ_RWC_SCHEDULE => Ok(message::read_rwc_schedule()),
+        SHIMMER_VERISENSE_REQUEST_READ_FLASH_LOOKUP_TABLE => Ok(message::read_flash_lookup_table()),
+        SHIMMER_VERISENSE_REQUEST_READ_SENSOR_EVENT_LOG => Ok(message::read_sensor_event_log()),
+        SHIMMER_VERISENSE_REQUEST_READ_RECORD_BUFFER_DETAILS => {
+            Ok(message::read_record_buffer_details())
+        }
+        SHIMMER_VERISENSE_REQUEST_READ_BLE_LINK_PARAMETERS => {
+            message::read_ble_link_parameters(firmware())
+        }
+        SHIMMER_VERISENSE_REQUEST_WRITE_BLE_LINK_OPTIMISATION => {
+            message::write_ble_link_optimisation(firmware())
+        }
+        SHIMMER_VERISENSE_REQUEST_WRITE_ERASE_PRODUCTION_CONFIGURATION => {
+            Ok(message::write_erase_production_configuration())
+        }
+        SHIMMER_VERISENSE_REQUEST_WRITE_ERASE_OPERATIONAL_CONFIGURATION => {
+            Ok(message::write_erase_operational_configuration())
+        }
+        SHIMMER_VERISENSE_REQUEST_WRITE_CLEAR_PENDING_EVENTS => {
+            Ok(message::write_clear_pending_events())
+        }
+        SHIMMER_VERISENSE_REQUEST_WRITE_ERASE_LOGGED_DATA => Ok(message::write_erase_logged_data()),
+        _ => return None,
+    })
+}
+
+/// The payload `kind` names: SHIMMER_VERISENSE_PAYLOAD_STATUS is the first of `PayloadKind::ALL`.
+fn payload_kind(kind: i32) -> Option<PayloadKind> {
+    let i = usize::try_from(kind).ok()?.checked_sub(1)?;
+    PayloadKind::ALL.get(i).copied()
+}
+
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_verisense_new() -> *mut ShimmerVerisenseMessages {
+    Box::into_raw(Box::new(ShimmerVerisenseMessages {
+        assembler: MessageAssembler::new(),
+        received: VecDeque::new(),
+        current: None,
+        request: Vec::new(),
+        records: Vec::new(),
+        refusal: CString::default(),
+        poisoned: false,
+    }))
+}
+
+/// # Safety
+/// `m` must come from `shimmer_logandstream_verisense_new` and not be used afterwards. Null is
+/// ignored.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_verisense_free(m: *mut ShimmerVerisenseMessages) {
+    if !m.is_null() {
+        drop(Box::from_raw(m));
+    }
+}
+
+/// Builds a request (`SHIMMER_VERISENSE_REQUEST_`), to write to the device as one write
+/// (`verisense_request_bytes`). WRITE_TIME takes `time_ms`; WRITE_PRODUCTION_CONFIG and
+/// WRITE_OPERATIONAL_CONFIG the configuration in `data`; READ_BLE_LINK_PARAMETERS and
+/// WRITE_BLE_LINK_OPTIMISATION the production configuration the device sent in `data`, whose
+/// firmware decides (none, or bytes that are not one: not known). The others take nothing. Refused,
+/// with why in `verisense_refusal`, as the core refuses it: a time before 1970, a configuration of
+/// a length the firmware does not take, the BLE link's requests before firmware v1.04.023 or
+/// where it is not known. An unknown request is SHIMMER_ERROR_ARGUMENT, and nothing changes.
+///
+/// # Safety
+/// `data` must point at `len` readable bytes (it may be null if `len` is 0).
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_verisense_request(
+    m: *mut ShimmerVerisenseMessages,
+    request: i32,
+    time_ms: i64,
+    data: *const u8,
+    len: u32,
+) -> i32 {
+    let Some(data) = bytes(data, len) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    if m.is_null() {
+        return SHIMMER_ERROR_ARGUMENT;
+    }
+    with(m, SHIMMER_ERROR_INTERNAL, |m| {
+        match verisense_request(request, time_ms, data) {
+            None => SHIMMER_ERROR_ARGUMENT,
+            Some(Ok(bytes)) => {
+                m.request = bytes;
+                m.refusal = CString::default();
+                SHIMMER_OK
+            }
+            Some(Err(why)) => {
+                m.request.clear();
+                m.refusal = c_string(&why);
+                SHIMMER_ERROR_REFUSED
+            }
+        }
+    })
+}
+
+/// The request last built, `len` bytes; null with `*len` 0 if the last was refused, or before
+/// any. Valid until the next `verisense_request`.
+///
+/// # Safety
+/// `len` must point at a writable u32.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_verisense_request_bytes(
+    m: *mut ShimmerVerisenseMessages,
+    len: *mut u32,
+) -> *const u8 {
+    let Some(len) = len.as_mut() else {
+        return ptr::null();
+    };
+    *len = 0;
+    with(m, ptr::null(), |m| {
+        if m.request.is_empty() {
+            return ptr::null();
+        }
+        *len = m.request.len() as u32;
+        m.request.as_ptr()
+    })
+}
+
+/// One notification from the device (or a chunk from its USB serial port), as it arrived: the
+/// messages it completes, and the bytes skipped before each, are then drained with
+/// `verisense_next_received`.
+///
+/// # Safety
+/// `data` must point at `len` readable bytes (it may be null if `len` is 0).
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_verisense_receive(
+    m: *mut ShimmerVerisenseMessages,
+    data: *const u8,
+    len: u32,
+) -> i32 {
+    let Some(data) = bytes(data, len) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    if m.is_null() {
+        return SHIMMER_ERROR_ARGUMENT;
+    }
+    with(m, SHIMMER_ERROR_INTERNAL, |m| {
+        let received = m.assembler.push(data);
+        m.received.extend(received);
+        SHIMMER_OK
+    })
+}
+
+/// Drops the bytes of a message not yet finished, if any (`MessageAssembler::reset`): call it as
+/// each request is written, so that a reply no longer awaited does not take the next reply's
+/// bytes. What was already received and not drained stays.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_verisense_reset(m: *mut ShimmerVerisenseMessages) -> i32 {
+    if m.is_null() {
+        return SHIMMER_ERROR_ARGUMENT;
+    }
+    with(m, SHIMMER_ERROR_INTERNAL, |m| {
+        m.assembler.reset();
+        SHIMMER_OK
+    })
+}
+
+/// Makes the next thing received current and returns its kind: SHIMMER_VERISENSE_RECEIVED_MESSAGE
+/// (`verisense_received_header`, `verisense_received_payload`), SHIMMER_VERISENSE_RECEIVED_DROPPED
+/// (`verisense_received_dropped`), or SHIMMER_VERISENSE_RECEIVED_NONE when there is none.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_verisense_next_received(
+    m: *mut ShimmerVerisenseMessages,
+) -> i32 {
+    with(m, SHIMMER_VERISENSE_RECEIVED_NONE, |m| {
+        m.current = m.received.pop_front();
+        match m.current {
+            None => SHIMMER_VERISENSE_RECEIVED_NONE,
+            Some(Received::Message(_)) => SHIMMER_VERISENSE_RECEIVED_MESSAGE,
+            Some(Received::Dropped(_)) => SHIMMER_VERISENSE_RECEIVED_DROPPED,
+        }
+    })
+}
+
+/// The current message's header byte (its command in the high nibble, its property in the low);
+/// -1 if the current is not a message.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_verisense_received_header(
+    m: *mut ShimmerVerisenseMessages,
+) -> i32 {
+    with(m, -1, |m| match &m.current {
+        Some(Received::Message(message)) => i32::from(message.header),
+        _ => -1,
+    })
+}
+
+/// The current message's payload, `len` bytes (0 for a message without one); null if the current
+/// is not a message.
+///
+/// # Safety
+/// `len` must point at a writable u32.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_verisense_received_payload(
+    m: *mut ShimmerVerisenseMessages,
+    len: *mut u32,
+) -> *const u8 {
+    let Some(len) = len.as_mut() else {
+        return ptr::null();
+    };
+    *len = 0;
+    with(m, ptr::null(), |m| match &m.current {
+        Some(Received::Message(message)) => {
+            *len = message.payload.len() as u32;
+            message.payload.as_ptr()
+        }
+        _ => ptr::null(),
+    })
+}
+
+/// How many bytes the current DROPPED skipped: bytes that could start no message the device
+/// sends, or that started a stream message whose CRC failed. 0 if the current is not DROPPED.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_verisense_received_dropped(
+    m: *mut ShimmerVerisenseMessages,
+) -> u32 {
+    with(m, 0, |m| match m.current {
+        Some(Received::Dropped(n)) => n as u32,
+        _ => 0,
+    })
+}
+
+/// Reads a payload of the kind given (`SHIMMER_VERISENSE_PAYLOAD_`) as records of fields
+/// (`verisense::fields`): record 0 is the payload's own fields, each record after it one of its
+/// entries. Refused, with why in `verisense_refusal`, where the core refuses the payload (too
+/// short, or of a shape the firmware never sends), and then there are no records. An unknown kind
+/// is SHIMMER_ERROR_ARGUMENT, and nothing changes.
+///
+/// # Safety
+/// `data` must point at `len` readable bytes (it may be null if `len` is 0).
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_verisense_parse_payload(
+    m: *mut ShimmerVerisenseMessages,
+    kind: i32,
+    data: *const u8,
+    len: u32,
+) -> i32 {
+    let Some(data) = bytes(data, len) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    let Some(kind) = payload_kind(kind) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    if m.is_null() {
+        return SHIMMER_ERROR_ARGUMENT;
+    }
+    with(m, SHIMMER_ERROR_INTERNAL, |m| {
+        match fields::read(kind, data) {
+            Ok(records) => {
+                m.records = records
+                    .iter()
+                    .map(|record| {
+                        record
+                            .iter()
+                            .map(|(key, value)| match value {
+                                Value::Number(n) => (c_string(key), *n, None),
+                                Value::Text(t) => (c_string(key), f64::NAN, Some(c_string(t))),
+                            })
+                            .collect()
+                    })
+                    .collect();
+                m.refusal = CString::default();
+                SHIMMER_OK
+            }
+            Err(why) => {
+                m.records.clear();
+                m.refusal = c_string(&why);
+                SHIMMER_ERROR_REFUSED
+            }
+        }
+    })
+}
+
+/// How many records the payload last read has: 1 and one for each of its entries; 0 if it was
+/// refused, or before any.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_verisense_payload_record_count(
+    m: *mut ShimmerVerisenseMessages,
+) -> u32 {
+    with(m, 0, |m| m.records.len() as u32)
+}
+
+/// How many fields record `record` has; 0 if out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_verisense_payload_field_count(
+    m: *mut ShimmerVerisenseMessages,
+    record: u32,
+) -> u32 {
+    with(m, 0, |m| {
+        m.records.get(record as usize).map_or(0, |r| r.len() as u32)
+    })
+}
+
+/// Field `i` of record `record`: its name (e.g. "battery_level_millivolts"), the same in every
+/// release and binding; null if out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_verisense_payload_field_key(
+    m: *mut ShimmerVerisenseMessages,
+    record: u32,
+    i: u32,
+) -> *const c_char {
+    with(m, ptr::null(), |m| {
+        m.records
+            .get(record as usize)
+            .and_then(|r| r.get(i as usize))
+            .map_or(ptr::null(), |(key, _, _)| key.as_ptr())
+    })
+}
+
+/// Field `i` of record `record`, a number: its value; NaN for a text field, or out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_verisense_payload_field_number(
+    m: *mut ShimmerVerisenseMessages,
+    record: u32,
+    i: u32,
+) -> f64 {
+    with(m, f64::NAN, |m| {
+        m.records
+            .get(record as usize)
+            .and_then(|r| r.get(i as usize))
+            .map_or(f64::NAN, |(_, number, _)| *number)
+    })
+}
+
+/// Field `i` of record `record`, text, UTF-8; null for a number field, or out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_verisense_payload_field_text(
+    m: *mut ShimmerVerisenseMessages,
+    record: u32,
+    i: u32,
+) -> *const c_char {
+    with(m, ptr::null(), |m| {
+        m.records
+            .get(record as usize)
+            .and_then(|r| r.get(i as usize))
+            .and_then(|(_, _, text)| text.as_ref())
+            .map_or(ptr::null(), |t| t.as_ptr())
+    })
+}
+
+/// Why the last request or payload was refused (SHIMMER_ERROR_REFUSED); empty after one that was
+/// not.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_verisense_refusal(
+    m: *mut ShimmerVerisenseMessages,
+) -> *const c_char {
+    with(m, ptr::null(), |m| m.refusal.as_ptr())
+}
+
+/// 1 if a data or stream payload's last two bytes are the CRC-16/CCITT of the bytes before them
+/// (`message::crc_check`), else 0: a host answers a data response with WRITE_LOGGED_DATA_ACK, or
+/// with WRITE_LOGGED_DATA_NACK when it fails. SHIMMER_ERROR_ARGUMENT for a null pointer with a
+/// length.
+///
+/// # Safety
+/// `data` must point at `len` readable bytes (it may be null if `len` is 0).
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_verisense_crc_check(
+    data: *const u8,
+    len: u32,
+) -> i32 {
+    match bytes(data, len) {
+        Some(payload) => i32::from(message::crc_check(payload)),
+        None => SHIMMER_ERROR_ARGUMENT,
+    }
+}
+
+// --- A Verisense's operational configuration under edit -------------------------------------------
+
+/// A Verisense's operational configuration (the bytes the device sent), on the board and firmware
+/// its production configuration gives (`hardware_major` 61-64 or 68 and `hardware_minor`, then
+/// the firmware's version), to edit; padded to the second-generation layout's 92 bytes, as
+/// `OperationalConfig::pad` pads it, so that every field is there. Null for a board that is not a
+/// Verisense's, fewer than the 50 bytes the firmware takes, bytes that are not a configuration (the
+/// first 0x5A), or a version out of range.
+///
+/// # Safety
+/// `data` must point at `len` readable bytes (it may be null if `len` is 0).
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_verisense_config_new(
+    hardware_major: u32,
+    hardware_minor: u32,
+    firmware_major: u32,
+    firmware_minor: u32,
+    firmware_internal: u32,
+    data: *const u8,
+    len: u32,
+) -> *mut ShimmerVerisenseConfig {
+    let Some(data) = bytes(data, len) else {
+        return ptr::null_mut();
+    };
+    let small = |v: u32| u8::try_from(v).ok();
+    let (Some(major), Some(minor), Some(fw_major), Some(fw_minor), Ok(internal)) = (
+        small(hardware_major),
+        small(hardware_minor),
+        small(firmware_major),
+        small(firmware_minor),
+        u16::try_from(firmware_internal),
+    ) else {
+        return ptr::null_mut();
+    };
+    let hardware = HardwareVersion { major, minor };
+    let firmware = FirmwareVersion {
+        major: fw_major,
+        minor: fw_minor,
+        internal,
+    };
+    catch_unwind(|| {
+        let mut config = OperationalConfig::new(hardware, firmware, data)?;
+        config.pad();
+        Some(config)
+    })
+    .ok()
+    .flatten()
+    .map_or(ptr::null_mut(), |config| {
+        Box::into_raw(Box::new(ShimmerVerisenseConfig {
+            config,
+            names: HashMap::new(),
+            notes: Vec::new(),
+            refusal: CString::default(),
+            poisoned: false,
+        }))
+    })
+}
+
+/// Frees an operational configuration handle; null is ignored.
+///
+/// # Safety
+/// `c` must be null or a handle from `shimmer_logandstream_verisense_config_new`, not yet freed.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_verisense_config_free(
+    c: *mut ShimmerVerisenseConfig,
+) {
+    if !c.is_null() {
+        drop(Box::from_raw(c));
+    }
+}
+
+/// The bytes as edited so far, `len` of them, to write with the WRITE_OPERATIONAL_CONFIG request;
+/// valid until the next edit or the handle is freed.
+///
+/// # Safety
+/// `len` must point at a writable u32.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_verisense_config_bytes(
+    c: *mut ShimmerVerisenseConfig,
+    len: *mut u32,
+) -> *const u8 {
+    let Some(len) = len.as_mut() else {
+        return ptr::null();
+    };
+    *len = 0;
+    with(c, ptr::null(), |c| {
+        *len = c.config.bytes().len() as u32;
+        c.config.bytes().as_ptr()
+    })
+}
+
+/// How many settings this configuration has (those its board and firmware offer). Every one is a
+/// number, and can be set.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_verisense_config_setting_count(
+    c: *mut ShimmerVerisenseConfig,
+) -> u32 {
+    with(c, 0, |c| c.config.settings().len() as u32)
+}
+
+/// Setting `i`'s name (e.g. "accel1_rate"), the same in every release; null if out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_verisense_config_setting_key(
+    c: *mut ShimmerVerisenseConfig,
+    i: u32,
+) -> *const c_char {
+    with(c, ptr::null(), |c| {
+        match c.config.settings().get(i as usize) {
+            Some(s) => c.name(s.key),
+            None => ptr::null(),
+        }
+    })
+}
+
+/// Setting `i`'s label, for display; null if out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_verisense_config_setting_label(
+    c: *mut ShimmerVerisenseConfig,
+    i: u32,
+) -> *const c_char {
+    with(c, ptr::null(), |c| {
+        match c.config.settings().get(i as usize) {
+            Some(s) => c.name(s.label),
+            None => ptr::null(),
+        }
+    })
+}
+
+/// How many values setting `i` takes, where it is a choice; 0 for a number, or out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_verisense_config_setting_option_count(
+    c: *mut ShimmerVerisenseConfig,
+    i: u32,
+) -> u32 {
+    with(c, 0, |c| {
+        c.config
+            .settings()
+            .get(i as usize)
+            .map_or(0, |s| s.options.len() as u32)
+    })
+}
+
+/// Option `j` of setting `i`: its value; 0 if out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_verisense_config_setting_option_value(
+    c: *mut ShimmerVerisenseConfig,
+    i: u32,
+    j: u32,
+) -> i64 {
+    with(c, 0, |c| {
+        c.config
+            .settings()
+            .get(i as usize)
+            .and_then(|s| s.options.get(j as usize))
+            .map_or(0, |o| o.0)
+    })
+}
+
+/// Option `j` of setting `i`: its label, worded as the firmware's documentation words it; null if
+/// out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_verisense_config_setting_option_label(
+    c: *mut ShimmerVerisenseConfig,
+    i: u32,
+    j: u32,
+) -> *const c_char {
+    with(c, ptr::null(), |c| {
+        let settings = c.config.settings();
+        match settings
+            .get(i as usize)
+            .and_then(|s| s.options.get(j as usize))
+        {
+            Some(o) => c.name(o.1),
+            None => ptr::null(),
+        }
+    })
+}
+
+/// A setting's value into `value`: the code or number its field holds. Refused for a setting this
+/// configuration does not have.
+///
+/// # Safety
+/// `key` must be a NUL-terminated string; `value` must point at a writable i64.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_verisense_config_get(
+    c: *mut ShimmerVerisenseConfig,
+    key: *const c_char,
+    value: *mut i64,
+) -> i32 {
+    let (Some(key), Some(value)) = (host_str(key), value.as_mut()) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    if c.is_null() {
+        return SHIMMER_ERROR_ARGUMENT;
+    }
+    with(c, SHIMMER_ERROR_INTERNAL, |c| match c.config.get(key) {
+        Some(v) => {
+            *value = v;
+            c.refusal = CString::default();
+            SHIMMER_OK
+        }
+        None => {
+            c.refusal = c_string(&format!("no setting {}", key));
+            SHIMMER_ERROR_REFUSED
+        }
+    })
+}
+
+/// Writes a setting into its field alone (`OperationalConfig::set`): a value past the field's
+/// limits is held to them; then Bluetooth and USB are kept as the firmware keeps them, each such
+/// change a note (`verisense_config_note_count`). Refused for a setting this configuration does
+/// not have, or a code the firmware reserves.
+///
+/// # Safety
+/// `key` must be a NUL-terminated string.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_verisense_config_set(
+    c: *mut ShimmerVerisenseConfig,
+    key: *const c_char,
+    value: i64,
+) -> i32 {
+    let Some(key) = host_str(key) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    if c.is_null() {
+        return SHIMMER_ERROR_ARGUMENT;
+    }
+    with(c, SHIMMER_ERROR_INTERNAL, |c| {
+        let result = c.config.set(key, value);
+        c.outcome(result)
+    })
+}
+
+/// How many sensors this configuration's board can turn on.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_verisense_config_sensor_count(
+    c: *mut ShimmerVerisenseConfig,
+) -> u32 {
+    with(c, 0, |c| c.config.sensors().len() as u32)
+}
+
+/// Sensor `i`'s name (e.g. "accel1", "gsr"), the same in every release; null if out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_verisense_config_sensor_key(
+    c: *mut ShimmerVerisenseConfig,
+    i: u32,
+) -> *const c_char {
+    with(c, ptr::null(), |c| {
+        match c.config.sensors().get(i as usize) {
+            Some(&key) => c.name(key),
+            None => ptr::null(),
+        }
+    })
+}
+
+/// 1 if the sensor is on, 0 if off; -1 if the board has no such sensor.
+///
+/// # Safety
+/// `key` must be a NUL-terminated string.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_verisense_config_sensor_enabled(
+    c: *mut ShimmerVerisenseConfig,
+    key: *const c_char,
+) -> i32 {
+    let Some(key) = host_str(key) else {
+        return -1;
+    };
+    with(c, -1, |c| {
+        c.config.sensor_enabled(key).map_or(-1, i32::from)
+    })
+}
+
+/// Turns a sensor on (`on` 1) or off (0) (`OperationalConfig::set_sensor_enabled`): its enable
+/// bit, a rate for it if its rate is off, its rate off with the last sensor sharing it, and
+/// Bluetooth and USB as `verisense_config_set` keeps them; what else changed is in the notes.
+/// Refused for a sensor the board does not have.
+///
+/// # Safety
+/// `key` must be a NUL-terminated string.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_verisense_config_set_sensor_enabled(
+    c: *mut ShimmerVerisenseConfig,
+    key: *const c_char,
+    on: i32,
+) -> i32 {
+    let Some(key) = host_str(key) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    if c.is_null() {
+        return SHIMMER_ERROR_ARGUMENT;
+    }
+    with(c, SHIMMER_ERROR_INTERNAL, |c| {
+        let result = c.config.set_sensor_enabled(key, on != 0);
+        c.outcome(result)
+    })
+}
+
+/// How many notes the last change (`verisense_config_set` or `verisense_config_set_sensor_enabled`)
+/// made, one for each other change it made; none after a refusal.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_verisense_config_note_count(
+    c: *mut ShimmerVerisenseConfig,
+) -> u32 {
+    with(c, 0, |c| c.notes.len() as u32)
+}
+
+/// Note `i` of the last change; null if out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_verisense_config_note(
+    c: *mut ShimmerVerisenseConfig,
+    i: u32,
+) -> *const c_char {
+    with(c, ptr::null(), |c| {
+        c.notes.get(i as usize).map_or(ptr::null(), |n| n.as_ptr())
+    })
+}
+
+/// Why the last change, or read, was refused (SHIMMER_ERROR_REFUSED); empty after one that was not.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_verisense_config_refusal(
+    c: *mut ShimmerVerisenseConfig,
+) -> *const c_char {
+    with(c, ptr::null(), |c| c.refusal.as_ptr())
 }

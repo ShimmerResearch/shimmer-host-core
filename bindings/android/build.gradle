@@ -27,9 +27,9 @@ android {
     defaultConfig {
         minSdk minApi
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
-        // The trace replay only: the desktop tests are compiled in for the replay they share,
-        // but read files a device does not have.
-        testInstrumentationRunnerArguments class: 'com.shimmerresearch.logandstream.AndroidTraceReplayTest'
+        // The trace and Verisense vector replays only: the desktop tests are compiled in for the
+        // replays they share, but read files a device does not have.
+        testInstrumentationRunnerArguments class: 'com.shimmerresearch.logandstream.AndroidTraceReplayTest,com.shimmerresearch.logandstream.AndroidVerisenseVectorsTest'
     }
 
     compileOptions {
@@ -44,7 +44,8 @@ android {
         }
         androidTest {
             java.srcDirs = ['src/androidTest/java', '../java/src/test/java']
-            // The conformance traces, under traces/ in the test app's assets.
+            // The conformance traces and the Verisense vectors, under traces/ and verisense/ in the
+            // test app's assets.
             assets.srcDirs = [new File(coreRoot, 'conformance')]
         }
     }
