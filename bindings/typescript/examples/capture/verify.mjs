@@ -189,6 +189,50 @@ const checks = [
     },
   ],
   [
+    "the General tab: the clock read and set, the red LED, the Bluetooth module, the MAC",
+    async () => {
+      await click("btnClockRead");
+      await waitFor(`document.getElementById("clockDevice").textContent !== "–"`, 5000, "the sensor's clock");
+      await waitFor(idle("READY"), 5000, "READY");
+      await click("btnClockSet");
+      await waitFor(`/round trip/.test(document.getElementById("clockDiff").textContent) && !capture.busy`, 5000, "the clock set and read back");
+      await waitFor(idle("READY"), 5000, "READY");
+      await click("btnLed");
+      await waitFor(`/^(on|off)$/.test(document.getElementById("ledPill").textContent) && !capture.busy`, 5000, "the red LED's state");
+      await waitFor(idle("READY"), 5000, "READY");
+      await click("btnBtVersion");
+      await waitFor(`capture.bluetoothModule !== null`, 5000, "the Bluetooth module's version");
+      const bt = await evaluate(`capture.bluetoothModule`);
+      check(/CYW20820/.test(bt), `the module: ${bt}`);
+      check((await text("idBt")) === bt, "the Sensor card shows the module");
+      const mac = await evaluate(`capture.macAddress`);
+      check(/^[0-9A-F]{12}$/.test(mac ?? ""), `the MAC: ${mac}`);
+      check((await text("idMac")) === mac, "the Sensor card shows the MAC");
+      await waitFor(idle("READY"), 5000, "READY");
+    },
+  ],
+  [
+    "measures clock drift, and saves it",
+    async () => {
+      await evaluate(`document.getElementById("selDriftS").value = "1"`);
+      await click("btnDriftStart");
+      await waitFor(`capture.drift?.samples >= 3`, 10000, "3 samples");
+      const d = await evaluate(`capture.drift`);
+      // The recorded sensor's clock reads the recorded time each time: it stands still.
+      check(d.running && Math.abs(d.slope + 1) < 0.01, `the fit: ${JSON.stringify(d)}`);
+      check(/ppm/.test(await text("driftPpm")), `the drift shown: ${await text("driftPpm")}`);
+      await click("btnDriftStop");
+      await waitFor(`capture.drift.running === false && !capture.busy`, 5000, "stopped");
+      await evaluate(`globalThis.savedBlobs = []`);
+      await click("btnDriftSave");
+      const csv = await waitFor(`savedBlobs[0]?.text()`, 5000, "the saved file");
+      const lines = csv.trimEnd().split("\n");
+      check(lines[0] === "host_ms,device_ms,round_trip_ms,offset_ms,fit", `the header: ${lines[0]}`);
+      check(lines.length - 1 === d.samples || lines.length - 1 > d.samples, `${lines.length - 1} rows`);
+      await waitFor(idle("READY"), 5000, "READY");
+    },
+  ],
+  [
     "disconnects, and connects again",
     async () => {
       await click("btnDisconnect");

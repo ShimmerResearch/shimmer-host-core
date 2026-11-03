@@ -102,7 +102,8 @@ public final class RecordedSensor: Link, @unchecked Sendable {
     /// test's are one suite each; the LED operating states are answered by the first, the LEDs'.
     public static let traces = [
         "shimmer3r_session", "status_read_on_demand_while_ready", "config_sampling_rate_written", "data_rate_test",
-        "factory_test_leds", "factory_test_chips_pass", "factory_test_everything_fail",
+        "factory_test_leds", "factory_test_chips_pass", "factory_test_everything_fail", "clock_read_and_set",
+        "bt_version_read", "red_led_toggled",
     ]
 
     /// The recorded sensor every Capture app offers (bindings/CAPTURE.md).

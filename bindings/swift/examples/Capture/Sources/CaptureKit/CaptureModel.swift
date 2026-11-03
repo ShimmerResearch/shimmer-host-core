@@ -24,6 +24,8 @@ public final class CaptureModel: ObservableObject {
 
     public static let samplingRates: [Double] = [51.2, 102.4, 128, 204.8, 256, 512, 1024]
     public static let dataRateSeconds = [5, 10, 30]
+    /// How often the clock drift reads the device's clock.
+    public static let driftSeconds: [Double] = [1, 10, 30, 60]
     /// The Reception chart's length: ten minutes at a point a second.
     public static let receptionPoints = 600
 

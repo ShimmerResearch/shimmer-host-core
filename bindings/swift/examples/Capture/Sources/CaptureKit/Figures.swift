@@ -102,6 +102,15 @@ public struct DeviceFigures: Sendable {
     /// The last factory test, and when it ended.
     public var factoryTest: FactoryTestResult?
     public var factoryTestAt: Date?
+    /// The device's Bluetooth MAC address, from its configuration.
+    public var macAddress: String?
+    /// The Bluetooth module's own version text, once read.
+    public var bluetoothModule: String?
+    /// The device's clock, as last read.
+    public var clock: ClockReading?
+    /// The clock drift measured, and whether it is being measured.
+    public var drift: ClockDrift?
+    public var measuringDrift = false
     public var hardware: String?
     public var batteryDetail: Battery?
     public var status: DeviceStatus?

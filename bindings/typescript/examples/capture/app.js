@@ -4,7 +4,8 @@
  * Bluetooth and Web Serial links. No other Shimmer code runs on this page.
  *
  * The library does the protocol: the handshake, the stream, the decoding and calibration, the
- * configuration write, the data-rate test, the factory self-test, the battery and the status. This file does the page: it
+ * configuration write, the data-rate test, the factory self-test, the battery and the status, the
+ * device's clock, the red LED and the Bluetooth module's version. This file does the page: it
  * picks a link, hands it to a session to open, and shows what the session reports. The plot, the log,
  * the theme and the tabs are the shared modules in common/.
  *
@@ -49,6 +50,9 @@ const MOCK_TRACES = [
   "status_read_on_demand_while_ready",
   "config_sampling_rate_written",
   "data_rate_test",
+  "clock_read_and_set",
+  "bt_version_read",
+  "red_led_toggled",
   // The factory test, one suite each; the LED states (3) are answered by the first, the LEDs'.
   "factory_test_leds",
   "factory_test_chips_pass",
@@ -94,6 +98,10 @@ let recorder = null;
 let lastDataRate = null;
 /** The last factory test's result and the device it ran on. */
 let lastFactoryTest = null;
+/** The Bluetooth module's version, once read. */
+let btVersion = null;
+/** The clock drift being measured: its samples, and the timer that takes them. */
+let drift = null;
 
 const kindOf = (c) => (c.format === Format.CALIBRATED ? "cal" : "raw");
 
@@ -162,9 +170,13 @@ function showSensor() {
   $("idHw").textContent = s?.identity ? parts[0] : "–";
   $("idFw").textContent = s?.identity ? (parts.find((p) => p.startsWith("LogAndStream")) ?? "–") : "–";
   $("idRate").textContent = s?.identity ? fmtHz(s.samplingRate) : "–";
+  $("idMac").textContent = s?.macAddress ?? "–";
+  $("idBt").textContent = s ? (btVersion ?? "not read") : "–";
   if (!s) {
     $("idBatt").textContent = "–";
     $("idStatus").textContent = "–";
+    $("ledPill").textContent = "–";
+    $("ledPill").className = "pill";
   }
 }
 
@@ -181,6 +193,8 @@ const STATUS_FLAGS = [
 ];
 
 function showStatus(status) {
+  $("ledPill").textContent = status.redLedOn ? "on" : "off";
+  $("ledPill").className = "pill" + (status.redLedOn ? " err" : "");
   const host = $("idStatus");
   host.replaceChildren();
   for (const [key, label] of STATUS_FLAGS) {
@@ -375,6 +389,8 @@ async function openRecorded() {
 async function finish() {
   const s = session;
   session = null;
+  stopDrift("the session ended");
+  btVersion = null;
   if (recorder) saveRecording("the session ended");
   endStream();
   showSensor();
@@ -661,6 +677,164 @@ $("btnFactorySave").addEventListener("click", () => {
   log.log(`saved the factory test's report to ${name}`);
 });
 
+// ---------------------------------------------------------------------------
+// The device's clock, the red LED, the Bluetooth module
+// ---------------------------------------------------------------------------
+
+/** A time in this computer's local time, to the millisecond. */
+const fmtTime = (ms) => {
+  const d = new Date(ms);
+  return `${d.toLocaleString()}.${String(d.getMilliseconds()).padStart(3, "0")}`;
+};
+/** A clock difference: "+1.234 s", or past a minute "−31 d 14:16:14.931". */
+function fmtSeconds(ms) {
+  const sign = ms >= 0 ? "+" : "−";
+  const a = Math.abs(ms) / 1000;
+  if (a < 60) return `${sign}${a.toFixed(3)} s`;
+  const d = Math.floor(a / 86400);
+  const h = Math.floor((a % 86400) / 3600);
+  const m = Math.floor((a % 3600) / 60);
+  const sec = (a % 60).toFixed(3).padStart(6, "0");
+  return `${sign}${d ? `${d} d ` : ""}${h}:${String(m).padStart(2, "0")}:${sec}`;
+}
+
+/** Reads the device's clock; with this computer's at the middle of the round trip. */
+async function readClock(s) {
+  const sent = Date.now();
+  const deviceMs = await s.readRealTimeClock();
+  const back = Date.now();
+  const hostMs = (sent + back) / 2;
+  return { deviceMs, hostMs, offsetMs: deviceMs - hostMs, roundTripMs: back - sent };
+}
+
+function showClock(c) {
+  $("clockDevice").textContent = fmtTime(c.deviceMs);
+  $("clockHost").textContent = fmtTime(c.hostMs);
+  $("clockDiff").textContent = `${fmtSeconds(c.offsetMs)} (round trip ${c.roundTripMs} ms)`;
+}
+
+$("btnClockRead").addEventListener("click", () =>
+  step("reading the clock", async (s) => {
+    const c = await readClock(s);
+    showClock(c);
+    log.log(`the sensor's clock: ${new Date(c.deviceMs).toISOString()}, ${fmtSeconds(c.offsetMs)} from this computer's`);
+  }),
+);
+$("btnClockSet").addEventListener("click", () =>
+  step("setting the clock", async (s) => {
+    await s.setRealTimeClock();
+    const c = await readClock(s);
+    showClock(c);
+    log.log(`the sensor's clock set from this computer's; it reads ${fmtSeconds(c.offsetMs)} from it`);
+  }),
+);
+$("btnLed").addEventListener("click", () =>
+  step("toggling the red LED", async (s) => {
+    const r = await s.toggleLed();
+    log.log(r.message);
+    const status = await s.readStatus();
+    log.log(`the red LED is ${status.redLedOn ? "on" : "off"}`);
+  }),
+);
+$("btnBtVersion").addEventListener("click", () =>
+  step("reading the Bluetooth module's version", async (s) => {
+    btVersion = (await s.readBluetoothModuleVersion()).trim() || "not reported";
+    showSensor();
+    log.log(`Bluetooth module: ${btVersion}`);
+  }),
+);
+
+// ---------------------------------------------------------------------------
+// Clock drift: the device's clock against this computer's, fitted by least squares
+// ---------------------------------------------------------------------------
+
+/** The slope of offset against host time by least squares, as a fraction; NaN under 3 samples. */
+function driftSlope(samples) {
+  if (samples.length < 3) return NaN;
+  const n = samples.length;
+  const mx = samples.reduce((a, p) => a + p.hostMs, 0) / n;
+  const my = samples.reduce((a, p) => a + p.offsetMs, 0) / n;
+  let sxy = 0;
+  let sxx = 0;
+  for (const p of samples) {
+    sxy += (p.hostMs - mx) * (p.offsetMs - my);
+    sxx += (p.hostMs - mx) ** 2;
+  }
+  return sxx > 0 ? sxy / sxx : NaN;
+}
+
+function showDrift() {
+  const d = drift;
+  const fit = d ? d.samples.filter((p) => p.fit === d.fit) : [];
+  const slope = driftSlope(fit);
+  $("driftPpm").textContent = Number.isFinite(slope)
+    ? `${(slope * 1e6).toFixed(2)} ppm, ${(slope * 86400).toFixed(3)} s a day`
+    : d
+      ? "– (3 samples first)"
+      : "–";
+  const last = d?.samples.at(-1);
+  $("driftOffset").textContent = last ? `${fmtSeconds(last.offsetMs)} (round trip ${last.roundTripMs} ms)` : "–";
+  const over = fit.length > 1 ? fit.at(-1).hostMs - fit[0].hostMs : 0;
+  $("driftSamples").textContent = d ? `${fit.length} over ${fmtDuration(over)}${d.fit ? `, fit ${d.fit + 1}` : ""}` : "–";
+  $("btnDriftStop").disabled = !d?.timer;
+  $("btnDriftSave").disabled = !d?.samples.length;
+}
+
+/** One sample, unless another command is under way or the device is not READY: then the next. */
+async function driftSample() {
+  const d = drift;
+  const s = session;
+  if (!d?.timer || !s || busy || s.state !== State.READY) return;
+  await step("a clock-drift sample", async () => {
+    // This computer's clock against its own monotonic one: a step means it was set.
+    const base = Date.now() - performance.now();
+    if (Math.abs(base - d.base) > 1000) {
+      log.warn(`this computer's clock stepped by ${fmtSeconds(base - d.base)}: the fit starts again`);
+      d.fit++;
+    }
+    d.base = base;
+    const c = await readClock(s);
+    if (drift !== d) return;
+    d.samples.push({ ...c, fit: d.fit });
+    showDrift();
+  });
+}
+
+function stopDrift(why) {
+  if (!drift?.timer) return;
+  clearInterval(drift.timer);
+  drift.timer = null;
+  log.log(`clock drift: stopped (${why}) after ${drift.samples.length} samples`);
+  $("driftPill").textContent = `stopped, ${drift.samples.length} samples`;
+  $("driftPill").className = "pill";
+  showDrift();
+}
+
+$("btnDriftStart").addEventListener("click", () => {
+  const s = session;
+  if (!s) return;
+  stopDrift("started again");
+  const seconds = Number($("selDriftS").value);
+  drift = { device: s.link.name, startedAt: new Date(), samples: [], fit: 0, base: Date.now() - performance.now(), timer: null };
+  drift.timer = setInterval(driftSample, seconds * 1000);
+  $("driftPill").textContent = `measuring every ${seconds} s`;
+  $("driftPill").className = "pill on";
+  log.log(`clock drift: measuring every ${seconds} s`);
+  showDrift();
+  void driftSample();
+});
+$("btnDriftStop").addEventListener("click", () => stopDrift("stopped"));
+$("btnDriftSave").addEventListener("click", () => {
+  const d = drift;
+  if (!d?.samples.length) return;
+  const rows = ["host_ms,device_ms,round_trip_ms,offset_ms,fit"];
+  for (const p of d.samples) rows.push([p.hostMs, p.deviceMs, p.roundTripMs, p.offsetMs, p.fit + 1].join(","));
+  const stamp = d.startedAt.toISOString().slice(0, 19).replace(/:/g, "-");
+  const name = `shimmer-clock-drift-${d.device.replace(/[^\w-]+/g, "_")}-${stamp}.csv`;
+  downloadBlob(name, new Blob([rows.join("\n") + "\n"], { type: "text/csv" }));
+  log.log(`saved ${d.samples.length} clock-drift samples to ${name}`);
+});
+
 $("selWindow").addEventListener("change", (e) => plot.setWindow(Number(e.target.value)));
 $("selKind").addEventListener("change", (e) => plot.setKind(e.target.value));
 $("btnClearPlots").addEventListener("click", () => plot.clear({ keepOrigin: true }));
@@ -709,6 +883,17 @@ globalThis.capture = {
   /** The last factory test's result: complete, outcome, suite, verdict, failureMask, report. */
   get factoryTest() {
     return lastFactoryTest;
+  },
+  get macAddress() {
+    return session?.macAddress ?? null;
+  },
+  get bluetoothModule() {
+    return btVersion;
+  },
+  /** The clock drift's samples and fitted slope (a fraction; NaN under 3 samples). */
+  get drift() {
+    const d = drift;
+    return d ? { samples: d.samples.length, running: !!d.timer, slope: driftSlope(d.samples.filter((p) => p.fit === d.fit)) } : null;
   },
 };
 
