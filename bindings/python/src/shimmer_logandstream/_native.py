@@ -13,7 +13,7 @@ import sys
 from ctypes import POINTER, c_char_p, c_double, c_int32, c_int64, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 
-ABI_VERSION = 12
+ABI_VERSION = 13
 
 OK = 0
 ERROR_ARGUMENT = -1
@@ -120,6 +120,13 @@ _SIGNATURES = {
     "shimmer_logandstream_toggle_led": (c_int32, [_PROTOCOL, *_TIME]),
     "shimmer_logandstream_update_sd_log_config": (c_int32, [_PROTOCOL, *_TIME]),
     "shimmer_logandstream_mac_address": (c_char_p, [_PROTOCOL]),
+    # The device's calibrations (ABI 13)
+    "shimmer_logandstream_calibration_count": (c_uint32, [_PROTOCOL]),
+    "shimmer_logandstream_calibration_sensor_id": (c_int32, [_PROTOCOL, c_uint32]),
+    "shimmer_logandstream_calibration_range": (c_int32, [_PROTOCOL, c_uint32]),
+    "shimmer_logandstream_calibration_sensor_key": (c_char_p, [_PROTOCOL, c_uint32]),
+    "shimmer_logandstream_calibration_range_label": (c_char_p, [_PROTOCOL, c_uint32]),
+    "shimmer_logandstream_calibration_values": (POINTER(c_double), [_PROTOCOL, c_uint32, POINTER(c_uint32)]),
     # Editing a configuration (ABI 7)
     "shimmer_logandstream_config_new_from_device": (_CONFIG, [_PROTOCOL]),
     "shimmer_logandstream_config_new": (_CONFIG, [*[c_uint32] * 7, c_char_p, c_uint32]),

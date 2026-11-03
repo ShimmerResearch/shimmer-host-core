@@ -333,6 +333,112 @@ impl KinematicCalibration {
     }
 }
 
+/// One of a device's calibrations as a host shows it (ABI 13): what `KinematicCalibration` holds,
+/// with the sensor and range named as the configuration names them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CalibrationView {
+    /// The calibration dump's sensor ID, as `write_calibration` takes it.
+    pub sensor_id: u16,
+    pub range: u8,
+    /// The sensor's name, as the configuration's sensors name it ("accel_ln", "gyro", ...).
+    pub sensor_key: &'static str,
+    /// The range's label, as the configuration's range setting labels it ("+/- 250dps").
+    pub range_label: String,
+    /// The calibration in force, then the defaults: each the offset, the sensitivity (its
+    /// diagonal) and the alignment (row by row), `write_calibration`'s order.
+    pub in_force: [f64; 15],
+    pub defaults: [f64; 15],
+    /// Whether the device's own calibration is in force: all three of its parts read from the
+    /// device. Each part falls back to its default on its own, as in the Java.
+    pub own: bool,
+    /// Where it was read from (`SD_HEADER`, `INFOMEM`, `RADIO_DUMP`; `UNKNOWN` for none).
+    pub source: u8,
+    /// When it was calibrated, in milliseconds since the epoch, as a calibration dump dates it; 0
+    /// if undated.
+    pub calib_time_ms: i64,
+}
+
+fn flatten(offset: [f64; 3], sensitivity: &Matrix, alignment: &Matrix) -> [f64; 15] {
+    let mut v = [0.0; 15];
+    v[..3].copy_from_slice(&offset);
+    for i in 0..3 {
+        v[3 + i] = sensitivity[i][i];
+    }
+    for (i, row) in alignment.iter().enumerate() {
+        v[6 + 3 * i..9 + 3 * i].copy_from_slice(row);
+    }
+    v
+}
+
+/// The configuration's sensor, and its range setting, that a calibration's sensor ID belongs to.
+fn sensor_of(sensor_id: u16) -> (&'static str, &'static str) {
+    use crate::model::*;
+    match sensor_id {
+        SENSOR_ANALOG_ACCEL | SENSOR_LSM6DSV_ACCEL_LN => ("accel_ln", "accel_ln_range"),
+        SENSOR_MPU9X50_GYRO | SENSOR_LSM6DSV_GYRO => ("gyro", "gyro_range"),
+        SENSOR_LSM303_ACCEL | SENSOR_LIS2DW12_ACCEL_WR => ("accel_wr", "wr_accel_range"),
+        SENSOR_LSM303_MAG | SENSOR_LIS2MDL_MAG => ("mag", "mag_range"),
+        SENSOR_ADXL371_ACCEL_HIGHG => ("alt_accel", "alt_accel_range"),
+        SENSOR_LIS3MDL_MAG_ALT => ("alt_mag", "alt_mag_range"),
+        _ => ("", ""),
+    }
+}
+
+impl DeviceModel {
+    /// Every calibration the device has, by sensor ID then range, as the calibration dump orders
+    /// them: what the handshake read (its calibration dump, and its configuration's blocks for the
+    /// ranges in use) over each sensor's defaults. A range is labelled as the configuration's range
+    /// setting labels it; a sensor with one range and no such setting (the Shimmer3's analog accel)
+    /// as "± 2g".
+    pub fn calibration_views(&self) -> Vec<CalibrationView> {
+        let settings = Configuration::of(self).map(|c| c.settings()).unwrap_or_default();
+        let mut calibrations = self.calibrations.clone();
+        calibrations.sort_by_key(|(key, _)| *key);
+        calibrations
+            .into_iter()
+            .map(|((sensor_id, range), c)| {
+                let (sensor_key, range_setting) = sensor_of(sensor_id);
+                let range_label = settings
+                    .iter()
+                    .find(|s| s.key == range_setting)
+                    .and_then(|s| s.options.iter().find(|(v, _)| *v == i64::from(range)))
+                    .map_or_else(
+                        || {
+                            if sensor_id == crate::model::SENSOR_ANALOG_ACCEL {
+                                "± 2g".to_string()
+                            } else {
+                                format!("range {}", range)
+                            }
+                        },
+                        |(_, label)| label.to_string(),
+                    );
+                let own = c.current_offset.is_some()
+                    && c.current_sensitivity.is_some()
+                    && c.current_alignment.is_some();
+                CalibrationView {
+                    sensor_id,
+                    range,
+                    sensor_key,
+                    range_label,
+                    in_force: flatten(
+                        c.current_offset.unwrap_or(c.default_offset),
+                        &c.current_sensitivity.unwrap_or(c.default_sensitivity),
+                        &c.current_alignment.unwrap_or(c.default_alignment),
+                    ),
+                    defaults: flatten(
+                        c.default_offset,
+                        &c.default_sensitivity,
+                        &c.default_alignment,
+                    ),
+                    own,
+                    source: c.source,
+                    calib_time_ms: c.calib_time_ms,
+                }
+            })
+            .collect()
+    }
+}
+
 fn no_calibration(sensor_id: u16, range: u8) -> String {
     format!(
         "the device has no calibration for sensor {} at range {}",

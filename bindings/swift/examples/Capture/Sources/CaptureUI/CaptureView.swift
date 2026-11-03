@@ -186,6 +186,7 @@ struct DeviceControls: View {
     @SwiftUI.State private var driftSeconds = 10.0
     @SwiftUI.State private var showingReport = false
     @SwiftUI.State private var showingConfiguration = false
+    @SwiftUI.State private var showingCalibration = false
     @SwiftUI.State private var driftSaved: String?
 
     enum Part: String, CaseIterable, Identifiable {
@@ -224,6 +225,7 @@ struct DeviceControls: View {
                 Button("Read battery") { session?.readBattery() }.disabled(!(ready || streaming))
                 Button("Read status") { session?.readStatus() }.disabled(!(ready || streaming))
                 Button("Configure...") { showingConfiguration = true }.disabled(!(ready || streaming))
+                Button("Calibration...") { showingCalibration = true }.disabled(!(ready || streaming))
                 Spacer()
                 Picker("Commands", selection: $part) {
                     ForEach(Part.allCases) { Text($0.rawValue).tag($0) }
@@ -251,6 +253,11 @@ struct DeviceControls: View {
         .sheet(isPresented: $showingConfiguration) {
             if let session {
                 ConfigurationView(model: model, session: session)
+            }
+        }
+        .sheet(isPresented: $showingCalibration) {
+            if let session {
+                CalibrationView(model: model, session: session)
             }
         }
     }
@@ -596,5 +603,129 @@ struct ConfigurationView: View {
         notes = []
         refused = nil
         revision += 1
+    }
+}
+
+/// The device's calibrations (bindings/CAPTURE.md): each inertial sensor's at each range, as the
+/// library reads them; one edited, then written, or the defaults put in.
+struct CalibrationView: View {
+    @ObservedObject var model: CaptureModel
+    let session: DeviceSession
+    @Environment(\.dismiss) private var dismiss
+    @SwiftUI.State private var calibrations: [Calibration] = []
+    @SwiftUI.State private var sensorId = 0
+    @SwiftUI.State private var range = 0
+    /// The fields: offset (3), sensitivity (3), alignment (9).
+    @SwiftUI.State private var fields: [Double] = Array(repeating: 0, count: 15)
+    @SwiftUI.State private var writing = false
+
+    private var f: DeviceFigures? { model.figures[session.id] }
+    private var chosen: Calibration? { calibrations.first { $0.sensorId == sensorId && $0.range == range } }
+    private var sensors: [Calibration] {
+        calibrations.reduce(into: []) { out, c in if !out.contains(where: { $0.sensorId == c.sensorId }) { out.append(c) } }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Calibration of \(session.target.name)").font(.headline)
+                Spacer()
+                if writing { ProgressView().controlSize(.small) }
+                Text(f?.configurationResult ?? "").font(.caption).lineLimit(1)
+            }
+            if calibrations.isEmpty {
+                Text("The device's calibrations are not read yet.").foregroundStyle(.secondary)
+            } else {
+                HStack {
+                    Picker("Sensor", selection: $sensorId) {
+                        ForEach(sensors, id: \.sensorId) { Text(sensorName($0.sensor)).tag($0.sensorId) }
+                    }
+                    .fixedSize()
+                    Picker("Range", selection: $range) {
+                        ForEach(calibrations.filter { $0.sensorId == sensorId }, id: \.range) { c in
+                            Text(c.rangeLabel + (c.range == rangeInUse(c.sensor) ? " (in use)" : "")).tag(c.range)
+                        }
+                    }
+                    .fixedSize()
+                }
+                if let c = chosen {
+                    Text(state(c)).font(.caption.bold()).foregroundStyle(c.own ? Color.green : Color.secondary)
+                    Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
+                        row("Offset", 0..<3)
+                        row("Sensitivity", 3..<6)
+                        row("Alignment", 6..<9)
+                        row("", 9..<12)
+                        row("", 12..<15)
+                    }
+                }
+            }
+            HStack {
+                Button("Put the defaults in") { if let c = chosen { fields = c.defaults.values } }.disabled(chosen == nil)
+                Button("Revert") { show() }.disabled(chosen == nil)
+                Spacer()
+                Button("Close") { dismiss() }
+                Button("Write") {
+                    guard let c = chosen else { return }
+                    writing = true
+                    session.writeCalibration(sensorId: c.sensorId, range: c.range, CalibrationValues(
+                        offset: Array(fields[0..<3]), sensitivity: Array(fields[3..<6]), alignment: Array(fields[6..<15])))
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(chosen == nil || writing || f?.ready != true)
+            }
+            Text("An offset per axis (raw counts), a sensitivity per axis (counts per unit) and the alignment, row by row. "
+                + "Write writes them as the Java driver does, rounded to what the device stores. The device rebuilds its "
+                + "calibrations from its configuration when a configuration is written: write a calibration after it.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .padding(16)
+        .frame(minWidth: 620, minHeight: 360)
+        .onAppear { take(choose: true) }
+        .onChange(of: sensorId) { _ in
+            let of = calibrations.filter { $0.sensorId == sensorId }
+            let inUse = of.first.flatMap { rangeInUse($0.sensor) }
+            range = of.contains { $0.range == inUse } ? inUse! : of.first?.range ?? 0
+            show()
+        }
+        .onChange(of: range) { _ in show() }
+        .onChange(of: f?.configurationWrites) { _ in
+            writing = false
+            take(choose: false)
+        }
+    }
+
+    private func row(_ label: String, _ at: Range<Int>) -> some View {
+        GridRow {
+            Text(label).foregroundStyle(.secondary)
+            ForEach(Array(at), id: \.self) { i in
+                TextField("", value: $fields[i], format: .number.grouping(.never)).frame(width: 110)
+            }
+        }
+    }
+
+    private func state(_ c: Calibration) -> String {
+        guard c.own else { return "The defaults: not calibrated at this range" }
+        let when = c.calibratedAtMs > 0 ? ", calibrated \(c.calibratedAtMs.dateText)" : ""
+        return "The device's own, from \(calibrationSource(c.source))\(when)"
+    }
+
+    private func rangeInUse(_ sensor: String) -> Int? {
+        guard let key = rangeSettings[sensor], let c = session.editConfiguration() else { return nil }
+        return (try? c.get(key)).map(Int.init)
+    }
+
+    /// The calibrations read afresh; with `choose`, the first sensor at its range in use.
+    private func take(choose: Bool) {
+        calibrations = session.calibrations()
+        if choose || chosen == nil, let first = calibrations.first {
+            sensorId = first.sensorId
+            let inUse = rangeInUse(first.sensor)
+            range = calibrations.contains { $0.sensorId == sensorId && $0.range == inUse } ? inUse! : first.range
+        }
+        show()
+    }
+
+    private func show() {
+        if let c = chosen { fields = c.inForce.values }
     }
 }

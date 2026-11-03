@@ -311,6 +311,11 @@ class Session:
         """The device's Bluetooth MAC address (``LogAndStreamProtocol.mac_address``)."""
         return self._query(lambda: self._p.mac_address)
 
+    @property
+    def calibrations(self) -> list:
+        """The device's calibrations (``LogAndStreamProtocol.calibrations``)."""
+        return self._query(lambda: self._p.calibrations)
+
     def edit_configuration(self) -> Optional[Configuration]:
         """The configuration the device holds, to edit (``LogAndStreamProtocol.edit_configuration``);
         write its bytes with ``write_configuration``, and close it when done."""

@@ -36,15 +36,16 @@ own.
   with nothing on the desk. Its answers are those of `shimmer3r_session`, then
   `status_read_on_demand_while_ready`, `config_sampling_rate_written`, `data_rate_test`,
   `factory_test_leds`, `factory_test_chips_pass`, `factory_test_everything_fail`,
-  `clock_read_and_set`, `bt_version_read`, `red_led_toggled`, `logging_started`, `logging_stopped`
-  and `sd_log_config_updated`, the first that recorded a write
+  `clock_read_and_set`, `bt_version_read`, `red_led_toggled`, `logging_started`, `logging_stopped`,
+  `sd_log_config_updated` and `calibration_written`, the first that recorded a write
   answering it: a real Shimmer3R's side of a session (GSR+, LogAndStream v1.01.016, 51.2 Hz), with
   about 12 s of stream after a start, cut to whole packets so that a Stop after it is acknowledged.
   It answers what was recorded and nothing more: a sampling-rate write completes but reads back
   51.2 Hz; the factory test's chips pass and everything fails, and the LED operating states are
   answered with the LEDs' report; its clock reads the recorded time every time, so its drift is
   -1,000,000 ppm; its red LED stays off; a configuration write completes, then reads back the
-  configuration recorded; logging starts and stops, but its status never says it logs.
+  configuration recorded, as a calibration write does the calibrations recorded; logging starts and
+  stops, but its status never says it logs.
 - **Link options, where the platform has them,** shown as the platform names them: a short
   connection interval (Windows), the connection priority and the PHY (Android). Each app shows what
   it can read of its link: always the transport and the MTU, and the connection interval and PHY
@@ -91,7 +92,7 @@ The chosen device also shows:
 | Connect | Opens the link and runs the handshake; a device already connected is only chosen | A device found |
 | Read battery, Read status | `read_battery`, `read_status` | READY or STREAMING |
 | Start, Stop | `start_streaming`, `stop_streaming` | READY; STREAMING |
-| Record to CSV | Starts and stops a recording of the stream (below) | While streaming |
+| Record to CSV | Starts and stops a recording of the stream, as shimmer-capture-web records (below) | While streaming |
 | Sampling rate | `set_sampling_rate` with 51.2, 102.4, 128, 204.8, 256, 512 or 1024 Hz; the result's rate and message shown | READY |
 | Data-rate test (throughput) | `start_data_rate_test` for 5, 10 or 30 s: the link's throughput, shimmer-capture-web's Throughput; progress as it runs; the result's KiB/s, packets missing, bytes dropped and message, and the steady rate counted from 1 s in | READY |
 | Factory self-test | `start_factory_test` with one of its suites: everything, the LEDs only, the chips only, or the LED operating states. It holds the device until its report ends (about 35, 18, 15 and 75 s) and cannot be stopped, so every other command waits; it is said so while it runs. The result as the chosen device shows it, and the report with PASS, FAIL and WARNING picked out, to copy or save | READY |
@@ -102,6 +103,7 @@ The chosen device also shows:
 | Start logging, Stop logging | `start_logging` (the device's clock set from this host's first, unless it logs already), `stop_logging`; then `read_status`, whose SD logging flag is shown: the device logs only if it can (an SD card in and usable, not docked or on USB), which an acknowledged start does not say. It logs on its own, so the app may stream meanwhile (shimmer-capture-web's stream and SD logging is a start of logging, then of the stream), disconnect, and stop it later. While it logs it refuses configuration writes and the tests | READY |
 | Update the SD configuration file | `update_sd_log_config`: the device rewrites the configuration file on its SD card if its configuration changed since it was written (an SD card in, not docked); the result shown | READY |
 | Configure | The configuration editor (below): edits the device's configuration, then Write writes it, or Revert takes it afresh | Edit: connected; Write: READY |
+| Calibration | The calibration view (below): a sensor's calibration at a range, edited, then Write writes it (`write_calibration`), or the defaults put in to write | View: connected; Write: READY |
 | Disconnect | Stops a stream, then `link_lost` and closes the link | Connected |
 | Remove ended | Drops the rows of devices no longer connected | Any |
 
@@ -162,6 +164,25 @@ The sensors' names:
 
 A sensor the library lists that is not here is shown by its key.
 
+## Calibration
+
+Each inertial sensor's calibration at each range, as the library reads them (`calibrations`): what
+the handshake read over each sensor's defaults, listed afresh after every configuration or
+calibration write.
+
+- **Chosen** by sensor (by the names above) and range (its label, the range the configuration has
+  in use marked so, and chosen first).
+- **Shown:** the offset per axis (raw counts), the sensitivity per axis (counts per unit) and the
+  alignment, row by row, of the calibration in force; and whether it is the device's own (where it
+  was read, and when it was calibrated where the dump dates it) or the defaults, which a device never
+  calibrated at that range uses.
+- **Write:** the values as edited, by `write_calibration`, which rounds them to what the device
+  stores, as the Java driver does; the result shown. **Put the defaults in** fills in the defaults,
+  to write; **Revert** the calibration in force again.
+- The device rebuilds its calibrations from its configuration when a configuration is written, so
+  a calibration is written after a configuration, not before; it is said so. The device refuses a
+  write while it is logging.
+
 ## The plot
 
 The stream's channels, in panels by the start of their names (the library's names are the Java
@@ -190,14 +211,25 @@ and the reception and the worst delay over it, for up to ten minutes.
 
 ## Files
 
-**A recording** is a CSV file per device and recording, named
-`shimmer-<device>-<yyyy-mm-ddThh-mm-ss>.csv` (the device's name with anything but letters, digits,
-`-` and `_` made `_`; the time the recording started, in UTC). Every channel the library decodes,
-calibrated and raw, in its order: a row of names, a row of formats (`CAL` or `RAW`), a row of units,
-then a row per sample. A value is written as JavaScript writes a number: the shortest text that reads
-back to the same double, a whole number with no decimal point (`1420786`, `9.62`), NaN as `NaN`,
-infinities as `Infinity` and `-Infinity`. It is saved when the recording stops, when the stream
-stops, and when the link drops.
+**A recording** is a CSV file per device and recording, as shimmer-capture-web writes it, so that one
+script reads either's files:
+
+- **Named** `<platform>_<MAC>_<yyyymmdd_hhmmss>.csv`: the platform as the device's identity names it
+  (`Shimmer3R`, `Shimmer3`), the last four hex digits of its MAC in upper case (`0000` if it has
+  none), and when the recording started, in this host's local time.
+- **A row of names:** `HostTime_ms`, `TIMESTAMP`, then every channel the library decodes, in its
+  order, as `<channel>_CAL` or `<channel>_RAW`, each name once per format; the raw `Timestamp` is
+  `TIMESTAMP` alone.
+- **A row of units:** `ms`, `ticks`, then each channel's, as the library gives them.
+- **A row per sample:** when this host received it (milliseconds since the Unix epoch), the device's
+  raw timestamp in ticks, then the values. A value is written as JavaScript writes a number: the
+  shortest text that reads back to the same double, a whole number with no decimal point
+  (`1420786`, `9.62`), NaN as `NaN`, infinities as `Infinity` and `-Infinity`.
+- **Cells** as RFC 4180 has them (one with a comma or a quote quoted, its quotes doubled); **lines**
+  end CRLF.
+- **Written as it records** where the platform allows it (in a browser, to the file picked through
+  the File System Access API; otherwise held, and saved when it stops), and closed, with what it
+  holds, when the recording stops, when the stream stops, and when the link drops.
 
 **A factory test's report** is saved as text, as the device printed it, named
 `shimmer-factory-test-<device>-<yyyy-mm-ddThh-mm-ss>.txt` (the device's name as a recording's; the
@@ -215,14 +247,17 @@ version on the clipboard, for a bug report.
 ## Checked with no hardware
 
 Each app has a check that drives every command against the recorded sensor and fails on any error:
-connect and handshake, read battery and status, start, record and check the CSV's rows, stop, write
+connect and handshake, read battery and status, start, record and check the CSV (its names, units
+and rows), stop, write
 the sampling rate, edit the configuration (a sensor turned on, the gyro's range changed) and write
-it, start logging and stop it, update the SD configuration file, run the data-rate test, run the
+it, read the calibrations and write one (the gyro's, its offset changed), start logging and stop it,
+update the SD configuration file, run the data-rate test, run the
 factory test's chips suite and save its report,
 read the Bluetooth module's version and the MAC address, read the clock, set it, toggle the red LED
 twice, measure the clock drift over 3 samples and save it, disconnect, connect again. CI runs it. On
 a real unit the check leaves out what changes it: the sampling-rate write, the configuration's write
-(it only lists the configuration), SD logging and the configuration file, the factory test (which
+(it only lists the configuration), the calibration's write (it only reads them), SD logging and the
+configuration file, the factory test (which
 writes a file to its SD card), setting the clock, and the red LED.
 
 ## Toward retiring shimmer-capture-web
@@ -239,14 +274,17 @@ is to come, and whether the library does it yet:
 | Done | **General:** the device's clock (read it; set it from this host), the red LED, the Bluetooth module's version, the MAC address; the clock drift (the device's clock against this host's, in ppm) | Yes |
 | Done | **Configure:** every LogAndStream setting (sensors, ranges, rates, low-power and high-resolution modes, the GSR range, expansion power, the SD logging settings, the trial and experiment identifiers), the ExG mode and the sensor rules, written as one configuration | Yes: `Configuration`, the ExG registers |
 | Done | **SD logging:** start and stop logging; update the SD card's configuration file | Yes |
-| 5 | **Calibration:** each sensor's offset, sensitivity and alignment at each range, the factory seed told apart from a device's own; write, and restore the seed | Writing, yes; reading a sensor's calibration to show it, not yet |
+| Done | **Calibration:** each sensor's offset, sensitivity and alignment at each range, the factory seed told apart from a device's own; write, and restore the seed | Yes: reading them since C ABI 13 |
 | 6 | **The SD card:** browse it, and download sessions in the layout Consensys imports, deleting what was verified | Not yet: the SD file-transfer commands |
 | 7 | **Device names:** the EEPROM record the advertised names come from; a reboot on the next disconnect | Not yet |
 | 8 | **USB-C:** configuring, the clock, the names and the self-test over the dock protocol, a different command set | Not yet |
 | 9 | **The Bluetooth module's update** (the Shimmer3R's IF820, over BLE) | Not the library's: the module's own BLE service, which each host drives |
 
-Two more differences to settle before it is retired: shimmer-capture-web's recording is Consensys'
-CSV (its columns and its file name) where these apps write the one above, and its event log can show
-the raw bytes each way.
+Decided 2026-11-03 (`docs/SD_NAMES_AND_DOCK.md`, the design of what is left): the recording is
+shimmer-capture-web's (its file name, its columns and their units, CRLF), in every app (the
+Python app's still to come); where the
+Java driver has no such feature, the firmware's specification and shimmer-web-sdk's port are the
+reference; multi-slot docks (Base6, Base15) are out of scope. One more difference to settle: its
+event log can show the raw bytes each way.
 
 What the library does that no app does yet, besides: importing the SD card's files (`SdDataFile`).

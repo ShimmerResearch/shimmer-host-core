@@ -57,6 +57,7 @@ const MOCK_TRACES = [
   "logging_started",
   "logging_stopped",
   "sd_log_config_updated",
+  "calibration_written",
   // The factory test, one suite each; the LED states (3) are answered by the first, the LEDs'.
   "factory_test_leds",
   "factory_test_chips_pass",
@@ -96,7 +97,7 @@ let session = null;
 let busy = false;
 /** The stream being shown: the frame the plot takes, and the counters. */
 let stream = null;
-/** @type {{ channels: readonly {name: string, format: number, units: string}[], rows: Float64Array[], startedMs: number, device: string } | null} */
+/** The recording under way: its file, its columns, the rows counted, and the lines not yet written. */
 let recorder = null;
 /** The last data-rate test's result, for a test driving the page. */
 let lastDataRate = null;
@@ -197,7 +198,7 @@ function render() {
   const pill = $("statePill");
   pill.textContent = s ? nameOf(State, state).toLowerCase() : "disconnected";
   pill.className = "pill" + (state === State.STREAMING ? " on" : state === State.FAILED ? " err" : "");
-  $("recPill").textContent = recorder ? `recording, ${recorder.rows.length} samples` : "not recording";
+  $("recPill").textContent = recorder ? `recording, ${recorder.rows} samples` : "not recording";
   $("recPill").className = "pill" + (recorder ? " on" : "");
 }
 
@@ -291,7 +292,7 @@ function onEvent(e, s) {
 
 function onSample(values, s) {
   if (s !== session) return;
-  if (recorder) recorder.rows.push(values.slice());
+  if (recorder) record(values);
   const st = stream;
   if (!st) return;
   st.samples++;
@@ -438,6 +439,7 @@ async function finish() {
   edit = null;
   editNotes = [];
   renderConfig();
+  renderCalibration();
   if (recorder) saveRecording("the session ended");
   endStream();
   showSensor();
@@ -525,34 +527,118 @@ setInterval(() => {
 // Recording
 // ---------------------------------------------------------------------------
 
-function startRecording() {
+// The recording, as shimmer-capture-web writes it (bindings/CAPTURE.md): a row of names
+// (HostTime_ms, TIMESTAMP, each channel _CAL or _RAW), a row of units, then a row per sample; RFC 4180
+// cells, CRLF. Written to the file as it records where the browser can (the File System Access API),
+// else held and saved at the end.
+
+/** A cell as RFC 4180 has it: runs of white space made one space, quoted if it holds a comma or a quote. */
+function csvCell(value) {
+  const text = String(value ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return /[",]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+const csvLine = (cells) => cells.map(csvCell).join(",") + "\r\n";
+
+/** `Shimmer3R_2F31_20261103_142501.csv`: the platform, the MAC's last four digits, local time. */
+function recordingName(s, startedMs) {
+  const platform = s.identity?.startsWith("Shimmer3R") ? "Shimmer3R" : "Shimmer3";
+  const mac = (s.macAddress ?? "").replace(/[^0-9A-Fa-f]/g, "");
+  const d = new Date(startedMs);
+  const p2 = (n) => String(n).padStart(2, "0");
+  const stamp = `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}_${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}`;
+  return `${platform}_${mac ? mac.slice(-4).toUpperCase() : "0000"}_${stamp}.csv`;
+}
+
+/** The columns: the raw device timestamp leads as TIMESTAMP, then every other channel once per format. */
+function recordingColumns(channels) {
+  const ticks = channels.findIndex((c) => c.name === "Timestamp" && c.format !== Format.CALIBRATED);
+  const seen = new Set();
+  const columns = [];
+  channels.forEach((c, i) => {
+    const header = `${c.name}_${c.format === Format.CALIBRATED ? "CAL" : "RAW"}`;
+    if (i === ticks || seen.has(header)) return;
+    seen.add(header);
+    columns.push({ i, header, units: c.units });
+  });
+  return { ticks, columns };
+}
+
+async function startRecording() {
   const s = session;
   if (!s || recorder) return;
-  recorder = { channels: s.channels, rows: [], startedMs: Date.now(), device: s.link.name };
-  log.log("recording");
+  const startedMs = Date.now();
+  const name = recordingName(s, startedMs);
+  let writable = null;
+  // From the click itself: the picker needs the gesture, so nothing is awaited before it.
+  if (typeof globalThis.showSaveFilePicker === "function") {
+    try {
+      const handle = await globalThis.showSaveFilePicker({
+        suggestedName: name,
+        types: [{ description: "CSV", accept: { "text/csv": [".csv"] } }],
+      });
+      writable = await handle.createWritable();
+    } catch (e) {
+      if (e?.name === "AbortError") {
+        log.log("the recording was not started: no file chosen");
+        return;
+      }
+      log.warn(`the file cannot be written as it records (${e instanceof Error ? e.message : e}): held, and saved at the end`);
+    }
+  }
+  if (!session || recorder) {
+    await writable?.close();
+    return;
+  }
+  const { ticks, columns } = recordingColumns(s.channels);
+  recorder = { name, ticks, columns, rows: 0, writable, lines: [], written: Promise.resolve(), failed: null, timer: null };
+  recorder.lines.push(csvLine(["HostTime_ms", "TIMESTAMP", ...columns.map((c) => c.header)]));
+  recorder.lines.push(csvLine(["ms", "ticks", ...columns.map((c) => c.units)]));
+  if (writable) recorder.timer = setInterval(() => flushRecording(recorder), 250);
+  log.log(`recording to ${name}${writable ? ", written as it records" : ""}: ${columns.length + 2} columns`);
   render();
 }
 
-/** Names, formats and units, then a row per sample: the Java driver's columns, in its order. */
-function saveRecording(why) {
+/** One sample's row: when this host received it, the device's ticks, then the values. */
+function record(values) {
+  const r = recorder;
+  r.lines.push(csvLine([Date.now(), r.ticks >= 0 ? values[r.ticks] : "", ...r.columns.map((c) => values[c.i])]));
+  r.rows++;
+}
+
+/** Hands the rows held to the file. A write that fails ends the recording, keeping what the file has. */
+function flushRecording(r) {
+  if (!r.writable || !r.lines.length || r.failed) return r.written;
+  const text = r.lines.join("");
+  r.lines = [];
+  r.written = r.written
+    .then(() => r.writable.write(text))
+    .catch((e) => {
+      r.failed ??= e instanceof Error ? e.message : String(e);
+    });
+  return r.written;
+}
+
+async function saveRecording(why) {
   const r = recorder;
   recorder = null;
   render();
   if (!r) return;
-  if (!r.rows.length) {
+  clearInterval(r.timer);
+  if (r.writable) {
+    await flushRecording(r);
+    await r.writable.close().catch(() => {});
+    if (r.failed) log.error(`${r.name} is incomplete: a write failed (${r.failed})`);
+    else log.log(`saved ${r.rows} samples to ${r.name} (${why})`);
+    return;
+  }
+  if (!r.rows) {
     log.log(`recording stopped (${why}): nothing to save`);
     return;
   }
-  const head = [
-    r.channels.map((c) => c.name).join(","),
-    r.channels.map((c) => (c.format === Format.CALIBRATED ? "CAL" : "RAW")).join(","),
-    r.channels.map((c) => c.units).join(","),
-  ];
-  const lines = head.concat(r.rows.map((row) => row.join(",")));
-  const stamp = new Date(r.startedMs).toISOString().replace(/[:.]/g, "-").slice(0, 19);
-  const name = `shimmer-${r.device.replace(/[^\w-]+/g, "_")}-${stamp}.csv`;
-  downloadBlob(name, new Blob([lines.join("\n") + "\n"], { type: "text/csv" }));
-  log.log(`saved ${r.rows.length} samples to ${name} (${why})`);
+  downloadBlob(r.name, new Blob(r.lines, { type: "text/csv" }));
+  log.log(`saved ${r.rows} samples to ${r.name} (${why})`);
 }
 
 // ---------------------------------------------------------------------------
@@ -912,6 +998,7 @@ function takeEdit() {
   edit = session?.identity ? session.editConfiguration() : null;
   editNotes = [];
   renderConfig();
+  takeCalibrations();
 }
 
 /** A label of the Java driver's, some of which are HTML. */
@@ -1019,6 +1106,129 @@ $("btnCfgWrite").addEventListener("click", () =>
   }),
 );
 
+// ---------------------------------------------------------------------------
+// Calibration: each inertial sensor's at each range, as the library reads them
+// ---------------------------------------------------------------------------
+
+/** The configuration's range setting for each calibrated sensor, to mark the range in use. */
+const RANGE_SETTINGS = {
+  accel_ln: "accel_ln_range",
+  gyro: "gyro_range",
+  accel_wr: "wr_accel_range",
+  mag: "mag_range",
+  alt_accel: "alt_accel_range",
+  alt_mag: "alt_mag_range",
+};
+const CALIBRATION_SOURCES = { 1: "an SD file's header", 3: "the configuration", 4: "the calibration dump" };
+
+/** The calibrations as last read, and which one is shown. */
+let calibrations = [];
+
+function rangeInUse(sensor) {
+  try {
+    return edit ? edit.get(RANGE_SETTINGS[sensor]) : null;
+  } catch {
+    return null; // a sensor with one range has no such setting
+  }
+}
+
+/** The calibration the selects choose. */
+function chosenCalibration() {
+  const id = Number($("selCalSensor").value);
+  const range = Number($("selCalRange").value);
+  return calibrations.find((c) => c.sensorId === id && c.range === range) ?? null;
+}
+
+/** Reads the calibrations afresh and shows them, keeping the choice where it can. */
+function takeCalibrations() {
+  calibrations = session?.identity ? session.calibrations : [];
+  const sensors = $("selCalSensor");
+  const before = sensors.value;
+  sensors.replaceChildren();
+  for (const c of calibrations) {
+    if ([...sensors.options].some((o) => o.value === String(c.sensorId))) continue;
+    sensors.append(new Option(SENSOR_NAMES[c.sensor] ?? c.sensor, String(c.sensorId)));
+  }
+  if ([...sensors.options].some((o) => o.value === before)) sensors.value = before;
+  fillRanges(true);
+}
+
+function fillRanges(keep) {
+  const id = Number($("selCalSensor").value);
+  const ranges = $("selCalRange");
+  const before = ranges.value;
+  ranges.replaceChildren();
+  const of = calibrations.filter((c) => c.sensorId === id);
+  const inUse = of.length ? rangeInUse(of[0].sensor) : null;
+  for (const c of of) ranges.append(new Option(c.rangeLabel + (c.range === inUse ? " (in use)" : ""), String(c.range)));
+  if (keep && [...ranges.options].some((o) => o.value === before)) ranges.value = before;
+  else if (inUse !== null && of.some((c) => c.range === inUse)) ranges.value = String(inUse);
+  renderCalibration();
+}
+
+/** The inputs, filled with `values` (offset, sensitivity, alignment). */
+function fillCalibration(values) {
+  const put = (host, list) => {
+    host.replaceChildren();
+    for (const v of list) {
+      const input = document.createElement("input");
+      input.type = "number";
+      input.step = "any";
+      input.value = String(v);
+      host.append(input);
+    }
+  };
+  put($("calOffset"), values.offset);
+  put($("calSensitivity"), values.sensitivity);
+  put($("calAlignment"), values.alignment);
+}
+
+function renderCalibration() {
+  const c = session ? chosenCalibration() : null;
+  $("calEmpty").hidden = c !== null;
+  $("calBody").hidden = c === null;
+  if (!c) {
+    $("calState").textContent = "–";
+    $("calState").className = "pill";
+    return;
+  }
+  const when = c.calibratedAtMs > 0 ? `, calibrated ${new Date(c.calibratedAtMs).toLocaleString()}` : "";
+  $("calState").textContent = c.own
+    ? `the sensor's own, from ${CALIBRATION_SOURCES[c.source] ?? "the sensor"}${when}`
+    : "the defaults: not calibrated at this range";
+  $("calState").className = "pill" + (c.own ? " on" : "");
+  fillCalibration(c.inForce);
+}
+
+/** The inputs' values, as writeCalibration takes them. */
+function calibrationInputs() {
+  const read = (id) => [...$(id).querySelectorAll("input")].map((i) => Number(i.value));
+  return { offset: read("calOffset"), sensitivity: read("calSensitivity"), alignment: read("calAlignment") };
+}
+
+$("selCalSensor").addEventListener("change", () => fillRanges(false));
+$("selCalRange").addEventListener("change", renderCalibration);
+$("btnCalRevert").addEventListener("click", renderCalibration);
+$("btnCalDefaults").addEventListener("click", () => {
+  const c = chosenCalibration();
+  if (c) fillCalibration(c.defaults);
+});
+$("btnCalWrite").addEventListener("click", () =>
+  step("writing the calibration", async (s) => {
+    const c = chosenCalibration();
+    if (!c) return;
+    const v = calibrationInputs();
+    $("calResult").textContent = "writing…";
+    $("calResult").className = "pill";
+    const r = await s.writeCalibration(c.sensorId, c.range, v.offset, v.sensitivity, v.alignment);
+    $("calResult").textContent = r.complete ? "written" : "not written";
+    $("calResult").className = "pill" + (r.complete ? " on" : " warn");
+    if (r.complete) log.log(r.message);
+    else log.warn(r.message);
+    takeEdit();
+  }),
+);
+
 $("selWindow").addEventListener("change", (e) => plot.setWindow(Number(e.target.value)));
 $("selKind").addEventListener("change", (e) => plot.setKind(e.target.value));
 $("btnClearPlots").addEventListener("click", () => plot.clear({ keepOrigin: true }));
@@ -1052,7 +1262,7 @@ globalThis.capture = {
     return session?.identity ? session.samplingRate : null;
   },
   get recording() {
-    return recorder?.rows.length ?? null;
+    return recorder?.rows ?? null;
   },
   /** How many Shimmer serial ports Chrome allows this page, with no chooser. */
   get allowedClassicPorts() {
@@ -1077,6 +1287,11 @@ globalThis.capture = {
   /** The configuration under edit: its sensors on, the bytes it changes, and its problems. */
   get configuration() {
     return edit ? { sensors: edit.sensors.filter((k) => edit.sensorEnabled(k)), changed: changedBytes(), problems: edit.problems } : null;
+  },
+  /** The calibration shown: its sensor, range, whether it is the sensor's own, and the inputs. */
+  get calibration() {
+    const c = chosenCalibration();
+    return c ? { count: calibrations.length, sensorId: c.sensorId, range: c.range, own: c.own, inputs: calibrationInputs() } : null;
   },
   /** The clock drift's samples and fitted slope (a fraction; NaN under 3 samples). */
   get drift() {

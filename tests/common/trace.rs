@@ -7,7 +7,7 @@ use std::fs;
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
 
-use shimmer_logandstream::calibration::Matrix;
+use shimmer_logandstream::calibration::{CalibrationView, Matrix};
 use shimmer_logandstream::model::{Channel, Format};
 use shimmer_logandstream::protocol::{Event, LogAndStreamProtocol, Output, State, Time};
 use shimmer_logandstream::sd_data_file::SdDataFile;
@@ -51,6 +51,22 @@ fn format_name(format: Format) -> &'static str {
 }
 
 /// Doubles as the 16 hex digits of their IEEE bits, separated by spaces.
+/// A calibration as a trace keeps it: `calibration  <sensor ID>  <range>  <sensor>  <range's
+/// label>  <33 values' bits>`, the values as calibration_values gives them.
+pub fn calibration_line(c: &CalibrationView) -> String {
+    let mut values = c.in_force.to_vec();
+    values.extend(c.defaults);
+    values.extend([f64::from(u8::from(c.own)), f64::from(c.source), c.calib_time_ms as f64]);
+    format!(
+        "calibration\t{}\t{}\t{}\t{}\t{}",
+        c.sensor_id,
+        c.range,
+        c.sensor_key,
+        c.range_label,
+        bits(&values)
+    )
+}
+
 pub fn bits(values: &[f64]) -> String {
     let mut text = String::new();
     for (i, v) in values.iter().enumerate() {
@@ -417,6 +433,21 @@ impl Traced {
         let lines = output_lines(&Output::default(), &self.p);
         self.lines.extend(lines);
         mac
+    }
+
+    /// The calibrations (C ABI 13), asked as a host asks them; the trace keeps the answer, a line
+    /// per calibration (none before the handshake), before the deadline.
+    pub fn calibrations(&mut self, t: u64) -> Vec<CalibrationView> {
+        let views = if self.p.model().channels().is_empty() {
+            Vec::new()
+        } else {
+            self.p.model().calibration_views()
+        };
+        self.lines.push(Self::call_line("calibrations", time(t)));
+        self.lines.extend(views.iter().map(calibration_line));
+        let lines = output_lines(&Output::default(), &self.p);
+        self.lines.extend(lines);
+        views
     }
 
     pub fn read_battery(&mut self, t: u64) -> Output {

@@ -256,6 +256,23 @@ public final class LogAndStreamProtocol {
         string(shimmer_logandstream_mac_address(p))
     }
 
+    /// The device's calibrations, as the handshake read them over each sensor's defaults: one for
+    /// every inertial sensor and range it has, by the calibration dump's sensor ID then range; empty
+    /// before the handshake. Listed afresh each time: a calibration write is read back.
+    public var calibrations: [Calibration] {
+        (0..<shimmer_logandstream_calibration_count(p)).map { i in
+            var count: UInt32 = 0
+            let v = shimmer_logandstream_calibration_values(p, i, &count)
+                .map { Array(UnsafeBufferPointer(start: $0, count: Int(count))) } ?? []
+            return Calibration(
+                sensorId: Int(shimmer_logandstream_calibration_sensor_id(p, i)),
+                range: Int(shimmer_logandstream_calibration_range(p, i)),
+                sensor: string(shimmer_logandstream_calibration_sensor_key(p, i)) ?? "",
+                rangeLabel: string(shimmer_logandstream_calibration_range_label(p, i)) ?? "",
+                values: v)
+        }
+    }
+
     /// The device's hardware, firmware and expansion board; nil before the handshake has read them.
     public var deviceIdentity: DeviceIdentity? {
         let items = (Int32(SHIMMER_DEVICE_HARDWARE_VERSION)...Int32(SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL))

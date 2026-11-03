@@ -203,6 +203,55 @@ class FactoryTestResult:
         return cls(v[0] != 0, FactoryTestOutcome(int(v[1])), int(v[2]), FactoryTestVerdict(int(v[3])), int(v[4]), report)
 
 
+class CalibrationSource(enum.IntEnum):
+    """Where a calibration was read."""
+
+    NONE = 0
+    """Not read: the defaults."""
+    SD_HEADER = 1
+    """An SD data file's header."""
+    CONFIGURATION = 3
+    """The configuration's calibration blocks."""
+    DUMP = 4
+    """The calibration dump."""
+
+
+@dataclass(frozen=True)
+class CalibrationValues:
+    """An inertial sensor's calibration at one range, as ``write_calibration`` takes it."""
+
+    offset: tuple
+    sensitivity: tuple
+    alignment: tuple
+    """Row by row."""
+
+    @classmethod
+    def from_values(cls, v: Sequence[float]) -> "CalibrationValues":
+        """From 15 values, ``write_calibration``'s order."""
+        return cls(tuple(v[0:3]), tuple(v[3:6]), tuple(v[6:15]))
+
+
+@dataclass(frozen=True)
+class Calibration:
+    """One of the device's calibrations (``LogAndStreamProtocol.calibrations``)."""
+
+    sensor_id: int
+    """The calibration dump's sensor ID, as ``write_calibration`` takes it."""
+    range: int
+    sensor: str
+    """As ``Configuration.sensors`` names it: "accel_ln", "gyro", ..."""
+    range_label: str
+    """As the configuration's range setting labels it: "+/- 250dps"."""
+    in_force: CalibrationValues
+    """The device's own, each part where it gave it, else the default."""
+    defaults: CalibrationValues
+    own: bool
+    """All of the device's own is in force."""
+    source: CalibrationSource
+    calibrated_at_ms: float
+    """When it was calibrated, in milliseconds since the Unix epoch; 0 if undated."""
+
+
 @dataclass(frozen=True)
 class DeviceIdentity:
     """What the handshake read of the device: its hardware, firmware and expansion board. A host
@@ -577,6 +626,33 @@ class LogAndStreamProtocol:
         configuration, and for a unit not provisioned (all 0xFF)."""
         mac = self._lib.shimmer_logandstream_mac_address(self._protocol())
         return None if mac is None else mac.decode("utf-8")
+
+    @property
+    def calibrations(self) -> list:
+        """The device's calibrations, as the handshake read them over each sensor's defaults: one
+        for every inertial sensor and range it has, by the calibration dump's sensor ID then range;
+        empty before the handshake. Listed afresh each time: a calibration write is read back."""
+        p = self._protocol()
+        out = []
+        for i in range(self._lib.shimmer_logandstream_calibration_count(p)):
+            n = ctypes.c_uint32()
+            ptr = self._lib.shimmer_logandstream_calibration_values(p, i, ctypes.byref(n))
+            v = [ptr[k] for k in range(n.value)] if ptr else [0.0] * 33
+            text = lambda b: "" if b is None else b.decode("utf-8")
+            out.append(
+                Calibration(
+                    self._lib.shimmer_logandstream_calibration_sensor_id(p, i),
+                    self._lib.shimmer_logandstream_calibration_range(p, i),
+                    text(self._lib.shimmer_logandstream_calibration_sensor_key(p, i)),
+                    text(self._lib.shimmer_logandstream_calibration_range_label(p, i)),
+                    CalibrationValues.from_values(v[0:15]),
+                    CalibrationValues.from_values(v[15:30]),
+                    v[30] == 1,
+                    CalibrationSource(int(v[31])),
+                    v[32],
+                )
+            )
+        return out
 
     @property
     def device_identity(self) -> Optional[DeviceIdentity]:
