@@ -665,6 +665,53 @@ fn the_light_rate_warning_is_given_once_a_run() {
     );
 }
 
+/// The ambient light's rate index the firmware stored, on firmware v2.02.000, which stores it, is
+/// not warned of (`warnIfLightRateFieldUnusable`; API_00011 test025), and its blocks are timed at
+/// its rate: index 2, 1 Hz.
+#[test]
+fn a_stored_light_rate_on_firmware_that_stores_it_is_not_warned_of() {
+    let mut d = Device::new((2, 2, 0), (68, 9));
+    d.config[25] = 0x08;
+    d.config[26] = 2 << 3;
+    let mut bytes = Vec::new();
+    for end in [100_000, 200_000] {
+        bytes.extend(d.payload(&[(LIGHT, end, vec![5u8; 180])], end + 300));
+    }
+    let file = read_data_file(&bytes);
+    assert_eq!(file.payloads[0].design, 14);
+    assert!(file.problems.is_empty(), "{:?}", file.problems);
+    let rates: Vec<f64> = file
+        .payloads
+        .iter()
+        .flat_map(|p| &p.blocks)
+        .map(|b| b.block.sampling_rate)
+        .collect();
+    assert_eq!(rates, [1.0, 1.0]);
+}
+
+/// The ambient light's reserved rate index is warned of whatever the firmware: before v2.02.000,
+/// which does not store the rate, as from it (`warnIfLightRateFieldUnusable`; API_00011 test026,
+/// on v2.00.009 and v2.02.000), as no firmware writes a reserved index.
+#[test]
+fn a_reserved_light_rate_index_is_warned_of_whatever_the_firmware() {
+    for (firmware, design) in [((2, 0, 9), 13), ((2, 2, 0), 14)] {
+        let mut d = Device::new(firmware, (68, 9));
+        d.config[25] = 0x08;
+        d.config[26] = 9 << 3;
+        let file = read_data_file(&d.payload(&[(LIGHT, 100_000, vec![5u8; 180])], 100_300));
+        assert_eq!(file.payloads[0].design, design);
+        assert_eq!(
+            file.problems,
+            [Problem::LightRate {
+                payload: 0,
+                index: 9
+            }],
+            "{:?}",
+            firmware
+        );
+    }
+}
+
 // --- The real-world clock ------------------------------------------------------------------------------
 
 /// What `recover_rtc` gives each payload of `files`: its offset, and whether it is said not to be
