@@ -15,6 +15,7 @@
  */
 
 import type { Configuration } from "./configuration.ts";
+import type { ModuleUpdateResult, UpdateService, UpdateStep } from "./if820Update.ts";
 import type { LogAndStream } from "./library.ts";
 import type { LogAndStreamProtocol } from "./protocol.ts";
 import {
@@ -62,6 +63,44 @@ export interface Link {
   write(bytes: Uint8Array<ArrayBuffer>): Promise<void>;
   /** Ends the link; `onLost` is not called. Closing again does nothing. */
   close(): Promise<void>;
+  /** The Bluetooth module's update channel on the same device (bindings/HOST.md), for a Shimmer3R
+   * over BLE; a link without one returns null or does not have the method. */
+  moduleUpdate?(): UpdateChannel | null;
+}
+
+/**
+ * A Shimmer3R's Bluetooth module update channel: Infineon's OTA firmware upgrade service, beside
+ * the serial service on the same BLE connection (bindings/HOST.md). It only reaches the service;
+ * `ShimmerSession.updateModule()` runs the library's update over it.
+ */
+export interface UpdateChannel {
+  /** Finds either service, its control point and data characteristic, and subscribes to the
+   * control point: resolves with the service, or rejects with an `UpdateChannelError`. From then on
+   * `onStatus` gets each status byte, in order, and `onLost` is called once if the connection ends
+   * without `drop()` or `close()`. A second channel on the same device fails to open until this one
+   * has ended. */
+  open(onStatus: (status: number) => void, onLost: () => void): Promise<UpdateService>;
+  /** Writes with response to the data characteristic, or else the control point; resolves once the
+   * module has taken it. */
+  write(toData: boolean, bytes: Uint8Array<ArrayBuffer>): Promise<void>;
+  /** Disconnects the device: the link is lost at the update's asking. */
+  drop(): void;
+  /** Connects to the same device again and opens the channel as `open` did. */
+  reconnect(): Promise<UpdateService>;
+  /** Unsubscribes and leaves the connection as it is; nothing from it is passed on afterwards. */
+  close(): Promise<void>;
+}
+
+/** Why an update channel did not open: `transient` for the link's trouble, worth another try, not
+ * for a device that has no update service or a page not granted it. */
+export class UpdateChannelError extends Error {
+  readonly transient: boolean;
+
+  constructor(message: string, transient: boolean) {
+    super(message);
+    this.name = "UpdateChannelError";
+    this.transient = transient;
+  }
 }
 
 /** The device's serial service over BLE. */
@@ -115,10 +154,25 @@ interface BluetoothLike {
   requestDevice(options: RequestOptions): Promise<BleDevice>;
 }
 
-/** Both devices advertise names starting "Shimmer3", and both services. */
+/** A Shimmer3R's Bluetooth module update service (Infineon's OTA firmware upgrade), and the same
+ * for signed images, with their control point and data characteristic. Neither is advertised. */
+export const IF820_UPDATE_GATT = {
+  service: "ae5d1e47-5c13-43a0-8635-82ad38a1381f",
+  secureService: "c7261110-f425-447a-a1bd-9d7246768bd8",
+  controlPoint: "a3dd50bf-f7a7-4e99-838e-570a086c661b",
+  data: "a2e86c7a-d961-4091-b74f-2409e72efe26",
+} as const;
+
+/** Both devices advertise names starting "Shimmer3", and both serial services; and the module
+ * update's two services, which Web Bluetooth must be told of when the device is chosen. */
 export const SHIMMER_REQUEST_OPTIONS: RequestOptions = {
   filters: [{ namePrefix: "Shimmer3" }],
-  optionalServices: [SHIMMER3R_GATT.service, SHIMMER3_GATT.service],
+  optionalServices: [
+    SHIMMER3R_GATT.service,
+    SHIMMER3_GATT.service,
+    IF820_UPDATE_GATT.service,
+    IF820_UPDATE_GATT.secureService,
+  ],
 };
 
 /**
@@ -214,6 +268,11 @@ export class BleLink implements Link {
     if (this.isOpen) this.teardown?.();
   }
 
+  /** The Bluetooth module's update channel on this device. */
+  moduleUpdate(): UpdateChannel {
+    return new BleUpdateChannel(this.device, this.name);
+  }
+
   private async openOnce(onBytes: (bytes: Uint8Array) => void, onLost: (reason: string) => void): Promise<void> {
     const device = this.device;
     if (!device.gatt) throw new Error(`${this.name} has no GATT server`);
@@ -269,6 +328,210 @@ function isNotFound(e: unknown): boolean {
   return (e as { name?: string } | null)?.name === "NotFoundError";
 }
 
+/** Web Bluetooth's "not granted": a service missing from the device request's optionalServices. */
+function isSecurityError(e: unknown): boolean {
+  return (e as { name?: string } | null)?.name === "SecurityError";
+}
+
+const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+/** A characteristic of the update service: written with response, its control point notified. */
+interface UpdateCharacteristic {
+  readonly value?: DataView | null;
+  startNotifications(): Promise<unknown>;
+  stopNotifications?(): Promise<unknown>;
+  writeValueWithResponse?(value: Uint8Array<ArrayBuffer>): Promise<void>;
+  writeValue?(value: Uint8Array<ArrayBuffer>): Promise<void>;
+  addEventListener(type: "characteristicvaluechanged", listener: () => void): void;
+  removeEventListener(type: "characteristicvaluechanged", listener: () => void): void;
+}
+
+/** One device's update, and the link work it has given up on but which has not yet settled. */
+interface Lease {
+  readonly pending: Set<Promise<unknown>>;
+  ended: boolean;
+  readonly idle: Promise<void>;
+  release(): void;
+}
+
+/** The leases, by GATT server: one update at a time per device, however many objects wrap it. */
+const leases = new WeakMap<object, Lease>();
+
+/** Resolves once no update holds `device`: none is running, and none has link work still settling. */
+export function whenModuleUpdateIdle(device: BleDevice): Promise<void> {
+  const lease = device.gatt ? leases.get(device.gatt) : undefined;
+  return lease ? lease.idle : Promise.resolve();
+}
+
+/**
+ * The update channel over Web Bluetooth. Each open or reconnect is numbered: one that finishes
+ * after a later one began, or after the channel was dropped or closed, leaves nothing behind (no
+ * listener, no subscription), so no status from it reaches the update.
+ */
+class BleUpdateChannel implements UpdateChannel {
+  private readonly device: BleDevice;
+  private readonly name: string;
+  private lease: Lease | null = null;
+  private generation = 0;
+  private control: UpdateCharacteristic | null = null;
+  private data: UpdateCharacteristic | null = null;
+  private detach: (() => void) | null = null;
+  private onStatus: ((status: number) => void) | null = null;
+  private onLost: (() => void) | null = null;
+  private closed = false;
+
+  constructor(device: BleDevice, name: string) {
+    this.device = device;
+    this.name = name;
+  }
+
+  open(onStatus: (status: number) => void, onLost: () => void): Promise<UpdateService> {
+    if (this.closed) return Promise.reject(new UpdateChannelError("the update channel is closed", false));
+    const server = this.device.gatt;
+    if (!server) return Promise.reject(new UpdateChannelError(`${this.name} has no GATT server`, false));
+    if (!this.lease) {
+      if (leases.has(server)) {
+        const why = "another update of this device's Bluetooth module is running, or still settling";
+        return Promise.reject(new UpdateChannelError(why, false));
+      }
+      let release = (): void => {};
+      const idle = new Promise<void>((r) => (release = r));
+      this.lease = { pending: new Set(), ended: false, idle, release };
+      leases.set(server, this.lease);
+    }
+    this.onStatus = onStatus;
+    this.onLost = onLost;
+    return this.track(this.attach(server, ++this.generation, false));
+  }
+
+  reconnect(): Promise<UpdateService> {
+    const server = this.device.gatt;
+    if (this.closed || !server) return Promise.reject(new UpdateChannelError("the update channel is closed", false));
+    return this.track(this.attach(server, ++this.generation, true));
+  }
+
+  write(toData: boolean, bytes: Uint8Array<ArrayBuffer>): Promise<void> {
+    const c = toData ? this.data : this.control;
+    if (this.closed || !c) return Promise.reject(new Error("the update channel is not open"));
+    const write = c.writeValueWithResponse ?? c.writeValue;
+    if (!write) return Promise.reject(new Error("the characteristic cannot be written with response"));
+    return this.track(write.call(c, bytes));
+  }
+
+  drop(): void {
+    this.generation++;
+    this.detach?.();
+    this.detach = null;
+    this.control = this.data = null;
+    const server = this.device.gatt;
+    if (server?.connected) server.disconnect();
+  }
+
+  async close(): Promise<void> {
+    if (this.closed) return;
+    this.closed = true;
+    this.generation++;
+    this.detach?.();
+    this.detach = null;
+    const control = this.control;
+    this.control = this.data = null;
+    if (control && this.device.gatt?.connected) await control.stopNotifications?.().catch(() => {});
+    if (this.lease) {
+      this.lease.ended = true;
+      this.settle();
+    }
+  }
+
+  /** Keeps the lease until `work` settles, even once the update has given up on it. */
+  private track<T>(work: Promise<T>): Promise<T> {
+    const lease = this.lease;
+    if (lease) {
+      lease.pending.add(work);
+      const done = (): void => {
+        lease.pending.delete(work);
+        this.settle();
+      };
+      work.then(done, done);
+    }
+    return work;
+  }
+
+  private settle(): void {
+    const lease = this.lease;
+    const server = this.device.gatt;
+    if (!lease || !lease.ended || lease.pending.size > 0) return;
+    if (server && leases.get(server) === lease) leases.delete(server);
+    lease.release();
+  }
+
+  private async attach(server: GattServer, generation: number, reconnect: boolean): Promise<UpdateService> {
+    const current = (): boolean => generation === this.generation && !this.closed;
+    const stale = (): UpdateChannelError => new UpdateChannelError("given up: a later attempt, or the update ended", true);
+    try {
+      if (reconnect || !server.connected) await server.connect();
+    } catch (e) {
+      throw new UpdateChannelError(`connecting: ${message(e)}`, true);
+    }
+    if (!current()) throw stale();
+    let found: { service: GattService; kind: UpdateService } | null = null;
+    for (const [uuid, kind] of [
+      [IF820_UPDATE_GATT.service, "plain"],
+      [IF820_UPDATE_GATT.secureService, "secure"],
+    ] as const) {
+      try {
+        found = { service: await server.getPrimaryService(uuid), kind };
+        break;
+      } catch (e) {
+        if (isSecurityError(e)) {
+          const why = "the page was not granted the update service: request the device with IF820_UPDATE_GATT's services in optionalServices (SHIMMER_REQUEST_OPTIONS has them)";
+          throw new UpdateChannelError(why, false);
+        }
+        if (!isNotFound(e)) throw new UpdateChannelError(`finding the update service: ${message(e)}`, true);
+      }
+    }
+    if (!found) throw new UpdateChannelError(`${this.name} has no Bluetooth module update service`, false);
+    let control: UpdateCharacteristic;
+    let data: UpdateCharacteristic;
+    try {
+      const service = found.service as unknown as { getCharacteristic(uuid: string): Promise<UpdateCharacteristic> };
+      control = await service.getCharacteristic(IF820_UPDATE_GATT.controlPoint);
+      data = await service.getCharacteristic(IF820_UPDATE_GATT.data);
+      if (!current()) throw stale();
+      await control.startNotifications();
+    } catch (e) {
+      if (e instanceof UpdateChannelError) throw e;
+      throw new UpdateChannelError(`opening the update characteristics: ${message(e)}`, true);
+    }
+    if (!current()) {
+      // Subscribed for an attempt given up on: undone, and nothing listens.
+      if (server.connected) void control.stopNotifications?.().catch(() => {});
+      throw stale();
+    }
+    // The listener goes on only now, for the current attempt; nothing comes before a command.
+    this.detach?.();
+    const onValue = (): void => {
+      const v = control.value;
+      if (v && v.byteLength > 0 && current()) this.onStatus?.(v.getUint8(0));
+    };
+    const onDisconnected = (): void => {
+      if (current()) {
+        this.detach?.();
+        this.detach = null;
+        this.onLost?.();
+      }
+    };
+    control.addEventListener("characteristicvaluechanged", onValue);
+    this.device.addEventListener("gattserverdisconnected", onDisconnected);
+    this.detach = () => {
+      control.removeEventListener("characteristicvaluechanged", onValue);
+      this.device.removeEventListener("gattserverdisconnected", onDisconnected);
+    };
+    this.control = control;
+    this.data = data;
+    return found.kind;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // The session
 // ---------------------------------------------------------------------------
@@ -315,6 +578,19 @@ export interface DataRateResult extends DataRate {
   readonly message: string;
 }
 
+/** What `updateModule` reports as it goes, and how it is stopped. */
+export interface ModuleUpdateOptions {
+  /** The first write's size (512 if not given; 20 at the least). */
+  firstChunk?: number;
+  /** Bytes of the image the module has taken, of the whole. */
+  onProgress?: (sent: number, total: number) => void;
+  /** What the update is doing, to show. */
+  onStatus?: (text: string) => void;
+  /** Cancels it: before VERIFY the module is sent ABORT and keeps its firmware; after VERIFY the
+   * update runs to its end. */
+  signal?: AbortSignal;
+}
+
 /** How long a step may take before the session gives up waiting for it. */
 const HANDSHAKE_MS = 30000;
 const STEP_MS = 10000;
@@ -343,8 +619,13 @@ export class ShimmerSession {
   /** The latest status, read or pushed. */
   status: DeviceStatus | null = null;
 
+  private readonly lib: LogAndStream;
   private readonly handlers: SessionHandlers;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  /** The Bluetooth module's update under way: it cancels it. */
+  private updating: (() => void) | null = null;
+  /** The session ended while the update ran: closed once it has ended. */
+  private closeAfterUpdate = false;
   private writing: Promise<void> = Promise.resolve();
   private readonly waiters = new Set<Waiter>();
   private ended: string | null = null;
@@ -353,6 +634,7 @@ export class ShimmerSession {
 
   /** A session over `link`, which `start()` opens. */
   constructor(lib: LogAndStream, link: Link, handlers: SessionHandlers = {}) {
+    this.lib = lib;
     this.link = link;
     this.handlers = handlers;
     this.protocol = lib.protocol();
@@ -659,8 +941,107 @@ export class ShimmerSession {
     );
   }
 
-  /** Ends the session and the link. Anything still awaited is rejected. */
+  /**
+   * Updates the Bluetooth module of a Shimmer3R on LogAndStream v1.01.022 or later with `image` (an
+   * IF820 OTA image), over the link's update channel, as bindings/HOST.md describes: resolves with
+   * the update's result, complete or not. Refused before anything is sent unless the session is
+   * READY with nothing under way and the link has an update channel. While it runs every other
+   * command is refused. Once the update has dropped the link (one that stalled on large writes), or
+   * the module has taken the image (it restarts, dropping the link), the session is over: open a
+   * new one to see the new module.
+   */
+  updateModule(image: Uint8Array, options: ModuleUpdateOptions = {}): Promise<ModuleUpdateResult> {
+    if (this.ended !== null) return Promise.reject(new Error(this.ended));
+    if (this.closed) return Promise.reject(new Error("the session is closed"));
+    if (this.updating) return Promise.reject(new Error("the Bluetooth module's update is running"));
+    if (this.protocol.state !== State.READY || this.waiters.size > 0) {
+      const state = nameOf(State, this.protocol.state);
+      return Promise.reject(new Error(`the update needs the device READY with nothing under way (the protocol is ${state})`));
+    }
+    const unsupported = this.protocol.if820Unsupported();
+    if (unsupported !== null) return Promise.reject(new Error(unsupported));
+    const channel = this.link.moduleUpdate?.() ?? null;
+    if (!channel) return Promise.reject(new Error(`this link (${this.link.description}) has no Bluetooth module update channel`));
+    let update: ReturnType<LogAndStream["if820Update"]>;
+    try {
+      update = this.lib.if820Update(image, options.firstChunk ?? 0);
+    } catch (e) {
+      return Promise.reject(e);
+    }
+    // The protocol rests: nothing of its own goes out beside the update's writes.
+    clearTimeout(this.timer);
+    return new Promise<ModuleUpdateResult>((resolve) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let done = false;
+      const now = monotonicMs;
+      const finish = (result: ModuleUpdateResult): void => {
+        done = true;
+        clearTimeout(timer);
+        options.signal?.removeEventListener("abort", onAbort);
+        void channel.close();
+        update.close();
+        this.updating = null;
+        if (this.closeAfterUpdate) void this.close();
+        else this.schedule();
+        resolve(result);
+      };
+      const feed = (steps: UpdateStep[]): void => {
+        if (done) return;
+        for (const s of steps) {
+          switch (s.kind) {
+            case "open":
+            case "reconnect": {
+              const attempt = s.attempt;
+              const opening = s.kind === "open" ? channel.open(onStatus, onLost) : channel.reconnect();
+              opening.then(
+                (service) => feed(update.opened(attempt, service, now())),
+                (e: unknown) => {
+                  const transient = e instanceof UpdateChannelError ? e.transient : true;
+                  feed(update.openFailed(attempt, message(e), transient, now()));
+                },
+              );
+              break;
+            }
+            case "drop":
+              channel.drop();
+              break;
+            case "write": {
+              const id = s.id;
+              channel.write(s.toData, s.bytes).then(
+                () => feed(update.written(id, true, now())),
+                () => feed(update.written(id, false, now())),
+              );
+              break;
+            }
+            case "progress":
+              options.onProgress?.(s.sent, s.total);
+              break;
+            case "status":
+              options.onStatus?.(s.text);
+              break;
+            case "finished":
+              finish(s.result);
+              return;
+          }
+        }
+        clearTimeout(timer);
+        const deadline = update.nextDeadline;
+        if (deadline !== null) timer = setTimeout(() => feed(update.tick(now())), Math.max(0, deadline - now()));
+      };
+      const onStatus = (status: number): void => feed(update.status(status, now()));
+      const onLost = (): void => feed(update.linkLost(now()));
+      const onAbort = (): void => feed(update.cancel(now()));
+      this.updating = onAbort;
+      options.signal?.addEventListener("abort", onAbort, { once: true });
+      feed(update.start(now()));
+      if (options.signal?.aborted) onAbort();
+    });
+  }
+
+  /** Ends the session and the link. Anything still awaited is rejected; a module update under way
+   * is cancelled. */
   async close(): Promise<void> {
+    this.updating?.();
     if (this.closed) return;
     this.closed = true;
     clearTimeout(this.timer);
@@ -715,6 +1096,7 @@ export class ShimmerSession {
   private step<T>(waitFor: () => Promise<T>, call: () => Output): Promise<T> {
     if (this.ended !== null) return Promise.reject(new Error(this.ended));
     if (this.closed) return Promise.reject(new Error("the session is closed"));
+    if (this.updating) return Promise.reject(new Error("the Bluetooth module's update is running"));
     const result = waitFor();
     this.apply(call());
     return result;
@@ -758,7 +1140,7 @@ export class ShimmerSession {
 
   private schedule(): void {
     clearTimeout(this.timer);
-    if (this.closed) return;
+    if (this.closed || this.updating) return;
     const deadline = this.protocol.nextDeadline;
     if (deadline === null) return;
     this.timer = setTimeout(() => {
@@ -772,7 +1154,10 @@ export class ShimmerSession {
     this.ended = reason;
     this.failWaiters(new Error(reason));
     this.handlers.onEnded?.(reason, this);
-    void this.close();
+    // An update runs on: it may have dropped the link itself, and reconnects on its own. The link
+    // is closed once it has ended.
+    if (this.updating) this.closeAfterUpdate = true;
+    else void this.close();
   }
 
   private failWaiters(error: Error): void {

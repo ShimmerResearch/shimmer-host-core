@@ -161,6 +161,7 @@ function call(p, op, mono, wall, arg, more) {
     case "sdbackuppath":
     case "names":
     case "namecheck":
+    case "if820unsupported":
       return 0; // a query: its answer is the lines replay reads first
     case "linklost":
       return withBytes(encoder.encode(arg + "\0"), (ptr) => x.shimmer_logandstream_link_lost(p, ptr, mono, wall));
@@ -258,6 +259,10 @@ function replay(name, trace) {
       if (op === "macaddress") {
         const mac = x.shimmer_logandstream_mac_address(p);
         got.push(`macaddress\t${mac ? text(mac) : "none"}`);
+      }
+      if (op === "if820unsupported") {
+        const why = x.shimmer_logandstream_if820_unsupported(p);
+        got.push(`if820unsupported\t${why ? text(why) : "none"}`);
       }
       if (op === "names") {
         const valid = x.shimmer_logandstream_names_valid(p);

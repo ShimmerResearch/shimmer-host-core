@@ -585,6 +585,23 @@ impl Traced {
 
     /// The MAC address, asked as a host asks it; the trace keeps the answer ("none" for none)
     /// before the deadline.
+    /// Why this device's Bluetooth module may not be updated, as the C ABI's if820_unsupported says.
+    pub fn if820_unsupported(&mut self, t: u64) -> Option<String> {
+        let m = self.p.model();
+        let known = m.hardware_version == SHIMMER_3 || m.hardware_version == SHIMMER_3R;
+        let why = shimmer_logandstream::if820_update::unsupported(
+            known.then_some(m.hardware_version),
+            known.then_some(m.firmware_identifier),
+            known.then_some(m.firmware_version),
+        );
+        self.lines.push(Self::call_line("if820unsupported", time(t)));
+        self.lines
+            .push(format!("if820unsupported\t{}", why.as_deref().unwrap_or("none")));
+        let lines = output_lines(&Output::default(), &self.p);
+        self.lines.extend(lines);
+        why
+    }
+
     pub fn mac_address(&mut self, t: u64) -> Option<String> {
         let mac = self.p.model().mac_address();
         self.lines.push(Self::call_line("macaddress", time(t)));

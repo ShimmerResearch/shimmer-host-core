@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 
 mod common;
 
-use common::TracedIf820Update;
+use common::{handshake, handshake_with, session_on, Traced, TracedIf820Update, SHIMMER3R_SESSION, SHIMMER3_SESSION};
 use shimmer_logandstream::if820_update::*;
 use shimmer_logandstream::model::{LOGANDSTREAM, SHIMMER_3, SHIMMER_3R};
 
@@ -819,4 +819,33 @@ fn other_sensors_and_older_firmware_are_refused() {
     let unknown = Some("the sensor's hardware and firmware versions are not known");
     assert_eq!(unsupported(Some(SHIMMER_3R), Some(LOGANDSTREAM), None).as_deref(), unknown);
     assert_eq!(unsupported(None, None, None).as_deref(), unknown);
+}
+
+/// Through the protocol, after the handshake: a Shimmer3R on LogAndStream v1.01.022 (the recorded
+/// unit, its firmware version set so) may be updated; the recorded unit as it is (v1.01.016), and
+/// the recorded Shimmer3, may not.
+#[test]
+fn the_protocol_says_which_sensor_may_be_updated() {
+    const WALL: u64 = 1790960000000;
+    let mut p = Traced::new("if820_shimmer3r_v1_01_022");
+    let t = handshake_with(&mut p, session_on(SHIMMER3R_SESSION, (1, 1, 22)), WALL);
+    assert_eq!(p.if820_unsupported(t + 5), None);
+
+    let mut p = Traced::new("if820_refused_before_v1_01_022");
+    let t = handshake(&mut p, SHIMMER3R_SESSION, WALL);
+    assert_eq!(
+        p.if820_unsupported(t + 5).as_deref(),
+        Some("the module update needs LogAndStream v1.01.022 or later on the sensor")
+    );
+
+    let mut p = Traced::new("if820_refused_on_shimmer3");
+    let t = handshake(&mut p, SHIMMER3_SESSION, WALL);
+    assert_eq!(p.if820_unsupported(t + 5).as_deref(), Some("the module update is for a Shimmer3R only"));
+
+    let mut p = Traced::untraced();
+    assert_eq!(
+        p.if820_unsupported(WALL).as_deref(),
+        Some("the sensor's hardware and firmware versions are not known"),
+        "before the handshake"
+    );
 }

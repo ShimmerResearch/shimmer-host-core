@@ -311,7 +311,9 @@ fn make_call(p: *mut ShimmerLogAndStream, call: &[&str]) -> i32 {
                 shimmer_logandstream_set_reboot_on_disconnect(p, call[4].parse().unwrap(), mono, wall)
             }
             // A query: its answer is the line `replay` reads first.
-            "macaddress" | "calibrations" | "sdbackuppath" | "names" | "namecheck" => SHIMMER_OK,
+            "macaddress" | "calibrations" | "sdbackuppath" | "names" | "namecheck" | "if820unsupported" => {
+                SHIMMER_OK
+            }
             "readbattery" => shimmer_logandstream_read_battery(p, mono, wall),
             "readstatus" => shimmer_logandstream_read_status(p, mono, wall),
             "linklost" => {
@@ -347,6 +349,10 @@ fn replay(name: &str, trace: &str) {
                 text(mac)
             };
             got.push(format!("macaddress\t{}", mac));
+        }
+        if call[1] == "if820unsupported" {
+            let why = shimmer_logandstream_if820_unsupported(p);
+            got.push(format!("if820unsupported\t{}", if why.is_null() { "none".into() } else { text(why) }));
         }
         if call[1] == "names" {
             got.push(match shimmer_logandstream_names_valid(p) {

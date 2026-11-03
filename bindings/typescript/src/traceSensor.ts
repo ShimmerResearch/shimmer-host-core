@@ -20,7 +20,8 @@
  * stream is sent cut to whole packets, so that a STOP after all of it is acknowledged too.
  */
 
-import type { Link } from "./ble.ts";
+import type { Link, UpdateChannel } from "./ble.ts";
+import type { UpdateService } from "./if820Update.ts";
 
 interface Reply {
   readonly bytes: Uint8Array<ArrayBuffer>;
@@ -238,6 +239,13 @@ export class TraceSensor implements Link {
     this.cancelReplies();
   }
 
+  /** A Bluetooth module update channel answering as a healthy IF820 would (bindings/CAPTURE.md):
+   * any image taken, checked against VERIFY's CRC-32, and after a good VERIFY the module restarts,
+   * which drops the link. */
+  moduleUpdate(): UpdateChannel {
+    return new RecordedUpdateChannel(this);
+  }
+
   /** The link drops, as a device going out of range would. */
   drop(reason = "the link dropped"): void {
     if (this.closed) return;
@@ -249,5 +257,77 @@ export class TraceSensor implements Link {
   private cancelReplies(): void {
     for (const t of this.timers) clearTimeout(t);
     this.timers.clear();
+  }
+}
+
+/** CRC-32/IEEE, which VERIFY carries. */
+function crc32(bytes: Uint8Array): number {
+  let crc = 0xffffffff;
+  for (const b of bytes) {
+    crc ^= b;
+    for (let k = 0; k < 8; k++) crc = crc & 1 ? (crc >>> 1) ^ 0xedb88320 : crc >>> 1;
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+/** The recorded sensor's update channel: a healthy module, answering after a few milliseconds. */
+class RecordedUpdateChannel implements UpdateChannel {
+  private readonly sensor: TraceSensor;
+  private onStatus: ((status: number) => void) | null = null;
+  private received: number[] = [];
+  private size = 0;
+  private closed = false;
+
+  constructor(sensor: TraceSensor) {
+    this.sensor = sensor;
+  }
+
+  open(onStatus: (status: number) => void): Promise<UpdateService> {
+    this.onStatus = onStatus;
+    return this.after(30, () => "plain" as const);
+  }
+
+  reconnect(): Promise<UpdateService> {
+    return this.after(30, () => "plain" as const);
+  }
+
+  write(toData: boolean, bytes: Uint8Array<ArrayBuffer>): Promise<void> {
+    if (toData) {
+      this.received.push(...bytes);
+      return this.after(5, () => undefined);
+    }
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const command = bytes[0];
+    let status: number | null = 0;
+    if (command === 2) {
+      this.size = view.getUint32(1, true);
+      this.received = [];
+    } else if (command === 3) {
+      const image = Uint8Array.from(this.received);
+      status = image.length === this.size && crc32(image) === view.getUint32(1, true) ? 0 : 3;
+    } else if (command === 7) {
+      status = null;
+    }
+    return this.after(5, () => {
+      if (status === null) return;
+      setTimeout(() => {
+        if (this.closed && command !== 3) return;
+        this.onStatus?.(status);
+        // The module restarts on its new image, dropping the link.
+        if (command === 3 && status === 0) setTimeout(() => this.sensor.drop("the Bluetooth module restarted on its new firmware"), 50);
+      }, 10);
+    });
+  }
+
+  drop(): void {
+    this.sensor.drop("the link was dropped for the Bluetooth module's update");
+  }
+
+  async close(): Promise<void> {
+    this.closed = true;
+  }
+
+  private after<T>(ms: number, value: () => T): Promise<T> {
+    return new Promise((resolve) => setTimeout(() => resolve(value()), ms));
   }
 }
