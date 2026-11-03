@@ -16,7 +16,7 @@
 //! whole or cut short.
 //!
 //! Where the firmware leaves the host a choice, the reader makes one for every host:
-//! - A test is known by its words, not its number. Firmware before v2.00.010 numbered the tests
+//! - A test is known by its words, not its number. Firmware before v2.00.012 numbered the tests
 //!   from the USB test on one lower, before the LF crystal test took 0003, and the words did not
 //!   change. The number printed is kept, and the mask is read through the numbers the report
 //!   printed (`FactoryTestReport::failed`). Only a line cut before its words is known by its
@@ -39,20 +39,21 @@ use super::{
 };
 use crate::factory_test::{overall_result, FactoryTestVerdict};
 
-/// The first firmware that numbers the tests as `hal_factoryTest.h` does now.
+/// The first firmware that numbers the tests as `hal_factoryTest.h` does now: the LF crystal test
+/// took WS_TEST_0003 after v2.00.011 was released, so v2.00.011 is the last with the old numbers.
 pub const CURRENT_NUMBERING: FirmwareVersion = FirmwareVersion {
     major: 2,
     minor: 0,
-    internal: 10,
+    internal: 12,
 };
 
 /// How a report numbers its tests.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Numbering {
-    /// Before v2.00.010: the first two as now, then WS_TEST_0003 the USB test through
+    /// Before v2.00.012: the first two as now, then WS_TEST_0003 the USB test through
     /// WS_TEST_0019 the battery LED, and no LF crystal, NAND health or bootloader test.
     Legacy,
-    /// From v2.00.010: `hal_factoryTest.h`'s.
+    /// From v2.00.012: `hal_factoryTest.h`'s.
     Current,
 }
 
@@ -136,7 +137,7 @@ impl Test {
             .map_or(0, |i| i as u8 + 1)
     }
 
-    /// Its number before v2.00.010, None for the tests added since.
+    /// Its number before v2.00.012, None for the tests added since.
     pub fn legacy_id(self) -> Option<u8> {
         match self {
             Test::Vcore | Test::McuTemperature => Some(self.id()),

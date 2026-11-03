@@ -9,7 +9,7 @@
 //! annotations removed, the LF crystal's WARNING in its earlier, longer wording, and without its
 //! bootloader line), the SR61-5-0 report captured in docs/VERISENSE_COMMUNICATION_PROTOCOL.md 7.9,
 //! a capture whose WARNING ran into the next line, and a report in the numbering of firmware
-//! before v2.00.010; and deliberately malformed ones (lines glued together, reports cut short, a
+//! before v2.00.012; and deliberately malformed ones (lines glued together, reports cut short, a
 //! test and a line no firmware prints, the degree sign decoded three ways). Where a test builds a
 //! report from the firmware's source instead, its lines are those hal_factoryTest.c prints, with
 //! values such a unit prints. Each report's whole reading is asserted, field by field.
@@ -127,7 +127,7 @@ fn sr61_report() -> String {
     ])
 }
 
-/// Before v2.00.010 the USB test was 0003, the EEPROM 0004 and the battery 0006.
+/// Before v2.00.012 the USB test was 0003, the EEPROM 0004 and the battery 0006.
 fn legacy_numbering_report() -> String {
     crlf(&[
         "//*** TEST START ***//",
@@ -1359,7 +1359,7 @@ fn a_line_cut_before_its_words_is_named_by_its_number_its_verdict_missing() {
         (Some(9), Some(Test::LightSensor), Verdict::Missing)
     );
     assert!(cut.values.is_empty() && cut.detail.is_empty());
-    // Before v2.00.010, 0009 was the thermal sensor.
+    // Before v2.00.012, 0009 was the thermal sensor.
     let legacy = FactoryTestReport::parse("Firmware version: v2.00.009\r\n - WS_TEST_0009 - ");
     assert_eq!(legacy.tests[0].test, Some(Test::ThermalSensor));
 }
@@ -1377,7 +1377,7 @@ fn a_mask_bit_the_report_printed_no_test_for_is_named_by_its_numbering() {
         mask_alone("v2.00.024", 0x0000_0024).failed(),
         vec![(3, Some(Test::LfCrystal)), (6, Some(Test::ShimmerModel))]
     );
-    // Before v2.00.010 the same bits were the USB and battery tests; a bit past the tests names
+    // Before v2.00.012 the same bits were the USB and battery tests; a bit past the tests names
     // none.
     assert_eq!(
         mask_alone("v2.00.009", 0x0100_0024).failed(),
@@ -1386,6 +1386,18 @@ fn a_mask_bit_the_report_printed_no_test_for_is_named_by_its_numbering() {
             (6, Some(Test::BatteryVoltage)),
             (25, None)
         ]
+    );
+    // v2.00.011 is the last release with the old numbers, v2.00.012 the first with the new.
+    assert_eq!(
+        mask_alone("v2.00.011", 0x0000_0024).failed(),
+        vec![
+            (3, Some(Test::UsbPowerGood)),
+            (6, Some(Test::BatteryVoltage))
+        ]
+    );
+    assert_eq!(
+        mask_alone("v2.00.012", 0x0000_0024).failed(),
+        vec![(3, Some(Test::LfCrystal)), (6, Some(Test::ShimmerModel))]
     );
     // Without a firmware version, the numbering now.
     let report = FactoryTestReport::parse("Overall Result = FAIL (0x00300000)\r\n");
@@ -1401,7 +1413,7 @@ fn the_tests_are_numbered_as_hal_factory_test_h_numbers_them() {
     assert_eq!(ids, (1..=22).collect::<Vec<u8>>());
     assert_eq!(Test::LfCrystal.id(), 3);
     assert_eq!(Test::Bootloader.id(), 22);
-    // Before v2.00.010: the first two as now, the rest one lower, the newer three not at all.
+    // Before v2.00.012: the first two as now, the rest one lower, the newer three not at all.
     let legacy: Vec<(Test, u8)> = Test::ALL
         .iter()
         .filter_map(|&t| t.legacy_id().map(|id| (t, id)))

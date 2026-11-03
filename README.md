@@ -518,7 +518,7 @@ and its text; an LED test is one result, its walk then its verdict. Beside them:
 reset and boot count; the production configuration the Shimmer model test prints, never its
 passkey; and the Overall Result line's verdict and `testResult` mask (read as the Shimmer's report
 reads it), each failed bit named. A test is known by its words, so that reports from firmware
-before v2.00.010, which numbered the tests from the USB test on one lower, read the same; the mask
+before v2.00.012, which numbered the tests from the USB test on one lower, read the same; the mask
 is read through the numbers the report printed. Lines the firmware's 128-byte line buffer ran
 together are split, the degree sign is read however the host decoded it, and nothing is refused:
 a line the reader does not know is kept as it came. `max86xxx_present` gives, from the board,
