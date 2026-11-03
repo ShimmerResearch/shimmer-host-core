@@ -1,0 +1,1264 @@
+//! The sensors' data blocks decoded into samples: a port of how the Java driver decodes a data
+//! block (`VerisenseDevice.parseDataBlockMetaData` and `parseDataBlockData`, the sensor classes'
+//! `processDataCustom`, `DataBlockDetails` and `VerisenseTimeDetails`), and of the sampling-rate
+//! limits that judge whether two blocks follow on (`UtilCsvSplitting`). Where the driver is wrong or
+//! has no such behaviour, the Verisense firmware is the reference (verisense-firmware:
+//! docs/VERISENSE_SENSOR_DATA_STORAGE_FORMAT.md, the doc, and
+//! Includes/ASM_common_source/SensorDataManagement/recordBuffers.c, which builds the blocks), and
+//! each such place says so.
+//!
+//! A data block is the sensor's ID, the microcontroller clock's ticks when its last sample was
+//! taken (24 bits, LSB first, wrapping each minute), and the samples. While streaming, each
+//! STREAMING message carries one (`decode_stream_payload`); a payload the device logged holds
+//! several, with the configuration and the clock in its header and footer, and reading those is
+//! the file parser's, which hands each block and its end time to `decode_data_block`. What a block
+//! holds follows from the configuration: `DataConfig` is what decoding needs of it, which
+//! `DataConfig::of` takes from the operational configuration, and the file parser from a payload
+//! header.
+//!
+//! Each sample holds the channels the driver gives it, by the driver's names and units, each raw
+//! (the driver's UNCAL) and calibrated (CAL) with the sensor's default calibration; a channel the
+//! driver computes has no raw value. A block's samples are timed back from its end time at the
+//! sensor's rate, the last at the end, as the driver times them (`calculateStartTimeMs`, then the
+//! period added sample by sample).
+
+use super::operational_config::OperationalConfig;
+use super::payloads::rtc_ms;
+use super::{FirmwareVersion, HardwareVersion, VERISENSE_GSR_PLUS};
+use crate::calibration::KinematicCalibration;
+use crate::model::{battery_percentage, battery_volts, BATTERY_ERROR_VOLTS};
+
+/// The data block sensor IDs (`DataBlockDetails.DATABLOCK_SENSOR_ID`; the firmware's SENSOR_IDS,
+/// recordBuffers.h).
+pub const ADC: u8 = 1;
+pub const ACCEL_1: u8 = 2;
+pub const GYRO_ACCEL2: u8 = 3;
+pub const PPG: u8 = 4;
+pub const BIOZ: u8 = 5;
+pub const LSM6DSV: u8 = 6;
+pub const LIGHT: u8 = 7;
+pub const ALGO_HUB: u8 = 8;
+pub const SKIN_TEMP: u8 = 9;
+pub const FLICKER: u8 = 10;
+
+/// The microcontroller clock's ticks in a minute, after which a block's ticks wrap.
+pub const TICKS_PER_MINUTE: u32 = 60 * 32768;
+
+/// The bytes before a block's samples: the sensor ID and the three tick bytes.
+const BLOCK_HEADER: usize = 4;
+/// A stream message's CRC, after the block (recordBuffers.c, streamSensorData).
+const CRC_BYTES: usize = 2;
+/// The LED currents a first-generation PPG block is streamed with, after its samples
+/// (streamSensorData, STREAM_LED_CURRENT_BYTES).
+const STREAM_LED_CURRENT_BYTES: usize = 16;
+
+// --- The configuration -----------------------------------------------------------------------------
+
+/// The LIS2DW12: its range code (0-3, ±2 g to ±16 g) and its rate.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Lis2dw12 {
+    pub range: u8,
+    pub rate_hz: f64,
+}
+
+/// The LSM6DS3: the gyro's range code (0-3, 250-2000 dps) and the accel's (0 ±2 g, 1 ±16 g, 2 ±4 g,
+/// 3 ±8 g), each where it is on, and the FIFO's rate, at which both enter the FIFO.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Lsm6ds3 {
+    pub gyro_range: Option<u8>,
+    pub accel_range: Option<u8>,
+    pub rate_hz: f64,
+}
+
+/// The LSM6DSV and the LIS2MDL behind its sensor hub: the accel's range code (0-3, ±2 g to ±16 g)
+/// and rate, the gyro's (0-4, 125-2000 dps) and the mag's rate, each where it is on.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Lsm6dsv {
+    pub accel: Option<(u8, f64)>,
+    pub gyro: Option<(u8, f64)>,
+    pub mag_rate_hz: Option<f64>,
+}
+
+/// The PPG: the channels on, in the order a first-generation block holds them (red, IR, green,
+/// blue: setupEnabledLedChannels, hal_max86xxx.c), its ADC range code (0-3) and its rate. On a
+/// second-generation board the block is the MAX86176's, three channels whichever are on.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Ppg {
+    pub red: bool,
+    pub ir: bool,
+    pub green: bool,
+    pub blue: bool,
+    pub adc_range: u8,
+    pub rate_hz: f64,
+    pub hub: bool,
+}
+
+/// The ADC's channels: the battery, the GSR at its range setting (0-3, or 4 for auto-range) and the
+/// charging voltage, each where it is on, sampled together at one rate.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Adc {
+    pub battery: bool,
+    pub gsr_range: Option<u8>,
+    pub vprog: bool,
+    pub rate_hz: f64,
+}
+
+/// The VD6283: its gain and exposure indexes, whether slot 1 holds the dark channel, and its rate
+/// index as a payload header holds it (0 not stored, 1-6 0.5-20 Hz, 7-15 reserved).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Light {
+    pub gain_index: u8,
+    pub exposure_index: u8,
+    pub dark_channel: bool,
+    pub rate_index: u8,
+}
+
+/// The MLX90632: its refresh code (0-7, 0.5-64 Hz) and whether it measures in extended mode.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SkinTemperature {
+    pub refresh_code: u8,
+    pub extended: bool,
+}
+
+/// What decoding a data block needs to know: the board, the firmware, and each sensor that is on
+/// with the settings its samples depend on; None for a sensor that is off or the board does not
+/// have.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DataConfig {
+    pub hardware: HardwareVersion,
+    pub firmware: FirmwareVersion,
+    pub accel1: Option<Lis2dw12>,
+    pub gyro_accel2: Option<Lsm6ds3>,
+    pub lsm6dsv: Option<Lsm6dsv>,
+    pub ppg: Option<Ppg>,
+    pub adc: Option<Adc>,
+    pub light: Option<Light>,
+    pub skin_temperature: Option<SkinTemperature>,
+}
+
+/// `LIS2DW12_ACCEL_RATE`: each ODR code's rate in high-performance mode and in low-power mode
+/// (lis2dw12SamplingRatesHp and Lp, hal_lis2dw12.h). Code 2 is 12.5 Hz in either, as the LIS2DW12
+/// datasheet has it (CTRL1, ODR): the driver has no high-performance entry for it and reads it as
+/// power-down, 0 Hz. A code past 9 reads as 9, as the driver reads it.
+const LIS2DW12_RATES_HP: [f64; 10] = [
+    0.0, 12.5, 12.5, 25.0, 50.0, 100.0, 200.0, 400.0, 800.0, 1600.0,
+];
+const LIS2DW12_RATES_LP: [f64; 10] = [
+    0.0, 1.6, 12.5, 25.0, 50.0, 100.0, 200.0, 200.0, 200.0, 200.0,
+];
+
+/// `LSM6DS3_RATE`, for the FIFO's rate (FIFO_CTRL5, ODR_FIFO), with the datasheet's two fastest,
+/// 3.33 and 6.66 kHz, as the table's doubling continues: the driver reads them as 1.66 kHz. A code
+/// past 10 reads as 10.
+const LSM6DS3_FIFO_RATES: [f64; 11] = [
+    0.0, 12.5, 26.0, 52.0, 104.0, 208.0, 416.0, 833.0, 1666.0, 3332.0, 6664.0,
+];
+
+/// `LSM6DSV_RATE`: ODR_XL and ODR_G; a code past 12 reads as 12, as the driver reads it.
+const LSM6DSV_RATES: [f64; 13] = [
+    0.0, 1.875, 7.5, 15.0, 30.0, 60.0, 120.0, 240.0, 480.0, 960.0, 1920.0, 3840.0, 7680.0,
+];
+
+/// `LIS2MDL_RATE`: the mag's output (sensor-hub) rate codes.
+const MAG_RATES: [f64; 4] = [15.0, 30.0, 60.0, 120.0];
+
+/// `MAX86916_SAMPLE_RATE` (PPG_SR, setPpgSampleRateHzFromConfigByte in hal_max86xxx.c).
+const PPG_RATES: [f64; 8] = [50.0, 100.0, 200.0, 400.0, 800.0, 1000.0, 1600.0, 3200.0];
+
+/// The samples the MAX86916 averages into each one in its FIFO, by SMP_AVE (MAX86916 datasheet,
+/// FIFO Configuration register): 1 to 32, and 32 for the codes past it.
+const PPG_AVERAGING: [f64; 8] = [1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 32.0, 32.0];
+
+/// `ADC_SAMPLING_RATES`: 32768 Hz divided by the code's divider, as the driver lists them; a code
+/// past 42 reads as 42, as the driver reads it.
+const ADC_RATES: [f64; 43] = [
+    0.0, 32768.0, 16384.0, 8192.0, 6553.6, 4096.0, 3276.8, 2048.0, 1638.4, 1310.72, 1024.0, 819.2,
+    655.36, 512.0, 409.6, 327.68, 256.0, 204.8, 163.84, 128.0, 102.4, 81.92, 64.0, 51.2, 40.96,
+    32.0, 25.6, 20.48, 16.0, 12.8, 10.24, 8.0, 6.4, 5.12, 4.0, 3.2, 2.56, 2.0, 1.6, 1.28, 1.0, 0.8,
+    0.64,
+];
+
+/// `SensorVD6283.EXPOSURE_US_TABLE` and `GAIN_8P8_TABLE` (vd6283_exposureIndexToUs and
+/// vd6283_gainIndexToValue, App_vd6283tx.c).
+const LIGHT_EXPOSURE_US: [i32; 8] = [100000, 1600, 6400, 12800, 25600, 51200, 102400, 204800];
+const LIGHT_GAIN_8P8: [i32; 8] = [
+    0x0100, 0x01AB, 0x0280, 0x0500, 0x0A00, 0x1900, 0x3200, 0x42AB,
+];
+/// `VD6283_RATE`: the rate indexes' rates (slowSensorRateMs, hal_slowSensorSampler.c).
+const LIGHT_RATES: [f64; 7] = [0.0, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0];
+const LIGHT_MIN_RATE_HZ: f64 = 0.5;
+const LIGHT_MAX_RATE_HZ: f64 = 20.0;
+
+/// `SensorMLX90632.REFRESH_HZ_TABLE`.
+const SKIN_TEMPERATURE_REFRESH_HZ: [f64; 8] = [0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0];
+
+fn at<const N: usize>(table: &[f64; N], code: i64) -> f64 {
+    table[code.clamp(0, N as i64 - 1) as usize]
+}
+
+impl DataConfig {
+    /// A board and firmware with every sensor off, for the sensors to be set on it one by one (a
+    /// payload header's, say).
+    pub fn new(hardware: HardwareVersion, firmware: FirmwareVersion) -> DataConfig {
+        DataConfig {
+            hardware,
+            firmware,
+            accel1: None,
+            gyro_accel2: None,
+            lsm6dsv: None,
+            ppg: None,
+            adc: None,
+            light: None,
+            skin_temperature: None,
+        }
+    }
+
+    /// What the operational configuration sets, for the board and firmware it was read with, as
+    /// the firmware reads it: a sensor is on where its enable bit is and the board has it
+    /// (`OperationalConfig::sensor_enabled`), and its settings are its fields'. The driver reads
+    /// the same fields where it has them, but the GSR's range from the ADC oversampling's bits,
+    /// and not the second generation's at all.
+    ///
+    /// The ambient light's rate index is the one the firmware runs it at, which it writes into a
+    /// payload header (the operational configuration doc, §9): the configured index, or 1 Hz for
+    /// one that is off (0) or past the table.
+    pub fn of(config: &OperationalConfig) -> DataConfig {
+        let on = |key: &str| config.sensor_enabled(key) == Some(true);
+        let get = |key: &str| config.get(key).unwrap_or(0);
+        let hardware = config.hardware();
+        let second_generation = hardware.is_second_generation();
+
+        let accel1 = on("accel1").then(|| {
+            let mode = get("accel1_mode");
+            let code = get("accel1_rate");
+            Lis2dw12 {
+                range: get("accel1_range") as u8,
+                // MODE 0 is low-power; the driver reads 2 and 3 as high-performance.
+                rate_hz: if mode == 0 {
+                    at(&LIS2DW12_RATES_LP, code)
+                } else {
+                    at(&LIS2DW12_RATES_HP, code)
+                },
+            }
+        });
+        let (gyro, accel2) = (on("gyro"), on("accel2"));
+        let gyro_accel2 = (!second_generation && (gyro || accel2)).then(|| Lsm6ds3 {
+            gyro_range: gyro.then(|| get("gyro_range") as u8),
+            accel_range: accel2.then(|| get("accel2_range") as u8),
+            rate_hz: at(&LSM6DS3_FIFO_RATES, get("accel2_gyro_fifo_rate")),
+        });
+        let mag = on("mag");
+        let lsm6dsv = (second_generation && (gyro || accel2 || mag)).then(|| Lsm6dsv {
+            accel: accel2.then(|| {
+                (
+                    get("lsm6dsv_accel_range") as u8,
+                    at(&LSM6DSV_RATES, get("lsm6dsv_accel_rate")),
+                )
+            }),
+            gyro: gyro.then(|| {
+                (
+                    get("lsm6dsv_gyro_range").min(4) as u8,
+                    at(&LSM6DSV_RATES, get("lsm6dsv_gyro_rate")),
+                )
+            }),
+            mag_rate_hz: mag.then(|| at(&MAG_RATES, get("mag_rate"))),
+        });
+        let (red, ir, green, blue) = (on("ppg_red"), on("ppg_ir"), on("ppg_green"), on("ppg_blue"));
+        let ppg = (red || ir || green || blue).then(|| Ppg {
+            red,
+            ir,
+            green,
+            blue,
+            adc_range: get("ppg_adc_resolution") as u8,
+            rate_hz: at(&PPG_RATES, get("ppg_sample_rate"))
+                / at(&PPG_AVERAGING, get("ppg_sample_average")),
+            hub: second_generation,
+        });
+        let (battery, gsr, vprog) = (on("vbatt"), on("gsr"), on("vprog"));
+        let adc = (battery || gsr || vprog).then(|| Adc {
+            battery,
+            gsr_range: gsr.then(|| get("gsr_range").min(4) as u8),
+            vprog,
+            rate_hz: at(&ADC_RATES, get("adc_sampling_rate")),
+        });
+        let light = on("ambient_light").then(|| {
+            let index = get("light_sample_rate");
+            Light {
+                gain_index: get("light_gain") as u8,
+                exposure_index: get("light_exposure") as u8,
+                dark_channel: get("light_dark_channel") != 0,
+                rate_index: if (1..=6).contains(&index) {
+                    index as u8
+                } else {
+                    2
+                },
+            }
+        });
+        let skin_temperature = on("skin_temperature").then(|| SkinTemperature {
+            refresh_code: get("skin_temperature_refresh_rate") as u8,
+            extended: get("skin_temperature_measurement") == 1,
+        });
+        DataConfig {
+            accel1,
+            gyro_accel2,
+            lsm6dsv,
+            ppg,
+            adc,
+            light,
+            skin_temperature,
+            ..DataConfig::new(hardware, config.firmware())
+        }
+    }
+
+    /// The rate a sensor's samples are timed at (`getSamplingRateForSensor`): the LSM6DSV's
+    /// accel's, or its gyro's without it, or its mag's without either; the PPG's divided by the
+    /// samples it averages into each (the driver takes the undivided rate); the ambient light's as
+    /// `light_rate_hz` gives it. None for a sensor that is off, and for the IDs no block of a
+    /// sensor here carries.
+    pub fn sampling_rate(&self, sensor_id: u8) -> Option<f64> {
+        match sensor_id {
+            ADC => self.adc.map(|a| a.rate_hz),
+            ACCEL_1 => self.accel1.map(|a| a.rate_hz),
+            GYRO_ACCEL2 => self.gyro_accel2.map(|g| g.rate_hz),
+            PPG => self.ppg.as_ref().map(|p| p.rate_hz),
+            LSM6DSV => self.lsm6dsv.and_then(|d| {
+                d.accel
+                    .map(|a| a.1)
+                    .or(d.gyro.map(|g| g.1))
+                    .or(d.mag_rate_hz)
+            }),
+            LIGHT => self.light.map(|l| light_rate_hz(&l)),
+            SKIN_TEMP => self.skin_temperature.map(|s| skin_temperature_rate_hz(&s)),
+            _ => None,
+        }
+    }
+
+    /// The sampling-rate limits that judge whether a block follows on from the sensor's block
+    /// before it (`UtilCsvSplitting`): the rate its samples have between the two blocks' ends
+    /// must be inside them (`is_continuous`). ±10% of the sensor's rate
+    /// (`calculateSamplingRateLimits`), but for the two slow sensors, whose blocks come seconds
+    /// apart and whose cadence jitters (`seedSlowSensorGapWindow`): from their rate over 1.5, so
+    /// that a lost block, which halves the rate, is a gap, to 1.1 times it; the ambient light's
+    /// over its whole table (0.5-20 Hz) where its rate is not known; the skin temperature's widened
+    /// a further 15% each way for its conversions' slip. None for a sensor that is off.
+    pub fn gap_window(&self, sensor_id: u8) -> Option<(f64, f64)> {
+        match sensor_id {
+            LIGHT => self.light.map(|l| {
+                let (low, high) = if light_rate_known(&l) {
+                    let rate = light_rate_hz(&l);
+                    (rate, rate)
+                } else {
+                    (LIGHT_MIN_RATE_HZ, LIGHT_MAX_RATE_HZ)
+                };
+                (low / SLOW_SENSOR_MAX_INTER_BLOCK_GAP_RATIO, high * UPPER)
+            }),
+            SKIN_TEMP => self.skin_temperature.map(|s| {
+                let rate = skin_temperature_rate_hz(&s);
+                (
+                    (rate / SLOW_SENSOR_CONVERSION_SLIP_TOLERANCE)
+                        / SLOW_SENSOR_MAX_INTER_BLOCK_GAP_RATIO,
+                    (rate * SLOW_SENSOR_CONVERSION_SLIP_TOLERANCE) * UPPER,
+                )
+            }),
+            _ => self
+                .sampling_rate(sensor_id)
+                .map(|rate| (rate * LOWER, rate * UPPER)),
+        }
+    }
+}
+
+// `UtilCsvSplitting.FILE_GAP_TOLERANCE_MULTIPLIER`.
+const UPPER: f64 = 1.1;
+const LOWER: f64 = 0.9;
+const SLOW_SENSOR_MAX_INTER_BLOCK_GAP_RATIO: f64 = 1.5;
+const SLOW_SENSOR_CONVERSION_SLIP_TOLERANCE: f64 = 1.15;
+
+/// Whether the ambient light's rate index is one of the table's (`VD6283_RATE.isStorable`): 0 is
+/// a payload header from firmware before v2.02.000, which did not store it, and 7-15 are
+/// reserved, which no firmware writes.
+pub fn light_rate_known(light: &Light) -> bool {
+    (1..=6).contains(&light.rate_index)
+}
+
+/// The VD6283's exposure in microseconds (`getExposureUs`): an index past the table reads as
+/// index 0's.
+fn light_exposure_us(light: &Light) -> i32 {
+    LIGHT_EXPOSURE_US
+        .get(light.exposure_index as usize)
+        .copied()
+        .unwrap_or(LIGHT_EXPOSURE_US[0])
+}
+
+/// The ambient light's rate (`SensorVD6283.getRateFreq`): its rate, but no faster than the chip
+/// can measure at its exposure (one over it, and 20 Hz at most), which the firmware's rate is held
+/// to as well (the doc, §4); and where the rate is not known, that bound alone.
+pub fn light_rate_hz(light: &Light) -> f64 {
+    let exposure_limit_hz = LIGHT_MAX_RATE_HZ.min(1e6 / light_exposure_us(light) as f64);
+    if light_rate_known(light) {
+        LIGHT_RATES[light.rate_index as usize].min(exposure_limit_hz)
+    } else {
+        exposure_limit_hz
+    }
+}
+
+/// The skin temperature's output rate (`SensorMLX90632.getRateFreq`): the refresh rate over the
+/// sub-measurements each output takes, 2 in medical mode and 3 in extended.
+pub fn skin_temperature_rate_hz(skin: &SkinTemperature) -> f64 {
+    SKIN_TEMPERATURE_REFRESH_HZ[(skin.refresh_code & 0x07) as usize]
+        / if skin.extended { 3.0 } else { 2.0 }
+}
+
+/// Whether a block follows on from the sensor's block before it: the rate of its samples over
+/// the time between the two blocks' end times (`UtilVerisenseDriver.calcSamplingRate`) is inside
+/// the window (`UtilCsvSplitting.isSamplingRateOutsideOfLimits`). A rate that cannot be worked out
+/// (no samples, or the same end time) is not, as the driver reports it.
+pub fn is_continuous(
+    window: (f64, f64),
+    previous_end_ms: f64,
+    end_ms: f64,
+    samples: usize,
+) -> bool {
+    if samples == 0 {
+        return false;
+    }
+    let rate = samples as f64 / ((end_ms - previous_end_ms) / 1000.0);
+    !rate.is_nan() && !(rate < window.0 || rate > window.1)
+}
+
+// --- The samples -----------------------------------------------------------------------------------
+
+/// One channel's value: the driver's name for the channel and its calibrated units, the raw value
+/// the block holds (None for a channel the driver computes) and the calibrated one.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Value {
+    pub channel: &'static str,
+    pub units: &'static str,
+    pub raw: Option<f64>,
+    pub calibrated: f64,
+}
+
+/// A sample: its time on the microcontroller's clock, in milliseconds, and its channels.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Sample {
+    pub time_ms: f64,
+    pub values: Vec<Value>,
+}
+
+impl Sample {
+    /// The value of a channel, by its name.
+    pub fn value(&self, channel: &str) -> Option<&Value> {
+        self.values.iter().find(|v| v.channel == channel)
+    }
+}
+
+/// A data block decoded.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DataBlock {
+    pub sensor_id: u8,
+    /// The ticks of the block's last sample, as the block holds them.
+    pub end_ticks: u32,
+    /// The time of its last sample.
+    pub end_time_ms: f64,
+    /// The rate its samples are timed at (`DataConfig::sampling_rate`).
+    pub sampling_rate: f64,
+    /// The samples in order. An LSM6DSV block's are its accel's, then its gyro's, then its mag's.
+    pub samples: Vec<Sample>,
+    /// Whether the block follows on from the sensor's block before it, by the sensor's gap window
+    /// (`is_continuous`); None for the sensor's first.
+    pub continuous: Option<bool>,
+}
+
+/// What decoding carries from one block to the next: the minutes the streamed ticks have wrapped,
+/// the battery's charge as the driver last estimated it, and each sensor's last block's end time.
+#[derive(Debug, Clone)]
+pub struct DataState {
+    minutes: i64,
+    last_ticks: Option<u32>,
+    battery_percentage: f64,
+    last_end_ms: [Option<f64>; 11],
+}
+
+impl Default for DataState {
+    fn default() -> Self {
+        DataState {
+            minutes: 0,
+            last_ticks: None,
+            battery_percentage: -1.0,
+            last_end_ms: [None; 11],
+        }
+    }
+}
+
+impl DataState {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// A streamed block's end time from its ticks (`VerisenseDevice.parseDataBlockMetaData`):
+    /// the stream carries only the ticks, so the minutes are counted here, one each time the
+    /// ticks go back, from 0 at the first block. One count serves every sensor, as the firmware
+    /// streams each block as it reads it, its ticks taken at the read (processCurrentPayloadRecBuffer,
+    /// recordBuffers.c). A stream with no block for a minute or more loses that minute.
+    fn stream_end_time_ms(&mut self, ticks: u32) -> f64 {
+        if self.last_ticks.is_some_and(|last| ticks < last) {
+            self.minutes += 1;
+        }
+        self.last_ticks = Some(ticks);
+        rtc_ms(self.minutes, ticks as i64)
+    }
+}
+
+/// Decodes a STREAMING message's payload (`message::Message::payload`, its CRC already checked):
+/// the data block, then the 16 bytes of LED currents a first-generation PPG block is streamed
+/// with, then the CRC (recordBuffers.c, streamSensorData). Its end time is its ticks with the
+/// minutes counted in `state`, so on the microcontroller's clock from the minute the stream's
+/// first block was in.
+///
+/// The samples are those the block holds: the firmware streams what it read, and the driver,
+/// which counts a full FIFO's samples whatever the length, throws on a shorter block.
+pub fn decode_stream_payload(
+    config: &OperationalConfig,
+    payload: &[u8],
+    state: &mut DataState,
+) -> Result<DataBlock, String> {
+    let config = DataConfig::of(config);
+    if payload.len() < BLOCK_HEADER + CRC_BYTES {
+        return Err(format!(
+            "a stream payload is at least {} bytes; this is {}",
+            BLOCK_HEADER + CRC_BYTES,
+            payload.len()
+        ));
+    }
+    let mut end = payload.len() - CRC_BYTES;
+    if payload[0] == PPG && !config.hardware.is_second_generation() {
+        if end < BLOCK_HEADER + STREAM_LED_CURRENT_BYTES {
+            return Err(format!(
+                "a PPG stream payload holds {} bytes of LED currents; this is {} bytes",
+                STREAM_LED_CURRENT_BYTES,
+                payload.len()
+            ));
+        }
+        end -= STREAM_LED_CURRENT_BYTES;
+    }
+    let block = &payload[..end];
+    let end_time_ms = state.stream_end_time_ms(end_ticks(block));
+    decode_data_block(&config, block, end_time_ms, state)
+}
+
+fn end_ticks(block: &[u8]) -> u32 {
+    u32::from_le_bytes([block[1], block[2], block[3], 0])
+}
+
+/// Decodes a data block, `[sensor ID][ticks, 3 bytes][samples]`, whose last sample was at
+/// `end_time_ms`. Refused for a sensor ID with no decoder (none, BioZ, the algorithm hub, flicker
+/// and any past them: the firmware emits no BioZ or flicker blocks, and the algorithm hub's
+/// values are not yet confirmed, the doc, §9.8), for a sensor the configuration has off, for a
+/// sensor whose rate is off (its samples cannot be timed: the driver times them at an infinite
+/// period), and for samples that are not whole.
+pub fn decode_data_block(
+    config: &DataConfig,
+    block: &[u8],
+    end_time_ms: f64,
+    state: &mut DataState,
+) -> Result<DataBlock, String> {
+    if block.len() < BLOCK_HEADER {
+        return Err(format!(
+            "a data block is at least {} bytes; this is {}",
+            BLOCK_HEADER,
+            block.len()
+        ));
+    }
+    let sensor_id = block[0];
+    let data = &block[BLOCK_HEADER..];
+    let off = |what: &str| {
+        format!(
+            "a {} block, but the configuration has the {} off",
+            what, what
+        )
+    };
+    let rate = config.sampling_rate(sensor_id);
+    let samples = match sensor_id {
+        ACCEL_1 => {
+            let a = config.accel1.ok_or_else(|| off("LIS2DW12"))?;
+            let calibration = accel_calibration(a.range, LIS2DW12_ALIGNMENT);
+            timed(data, 6, rate, end_time_ms, |s| {
+                xyz(ACCEL1, ACCELERATION, &calibration, s)
+            })?
+        }
+        GYRO_ACCEL2 => {
+            let g = config.gyro_accel2.ok_or_else(|| off("LSM6DS3"))?;
+            let gyro = g
+                .gyro_range
+                .map(|r| calibration(LSM6DS3_GYRO_SENSITIVITY[r as usize & 3], LSM6DS3_ALIGNMENT));
+            // The accel's range codes are the register's: 0 ±2 g, 1 ±16 g, 2 ±4 g, 3 ±8 g.
+            let accel = g
+                .accel_range
+                .map(|r| accel_calibration([0, 3, 1, 2][r as usize & 3], LSM6DS3_ALIGNMENT));
+            let size = 6 * (gyro.is_some() as usize + accel.is_some() as usize);
+            // The gyro first, then the accel (the doc, §4.2).
+            timed(data, size, rate, end_time_ms, |s| {
+                let mut values = Vec::new();
+                let mut at = 0;
+                if let Some(c) = &gyro {
+                    values.extend(xyz(GYRO, ANGULAR_RATE, c, &s[at..at + 6]));
+                    at += 6;
+                }
+                if let Some(c) = &accel {
+                    values.extend(xyz(ACCEL2, ACCELERATION, c, &s[at..at + 6]));
+                }
+                values
+            })?
+        }
+        LSM6DSV => {
+            let d = config.lsm6dsv.ok_or_else(|| off("LSM6DSV"))?;
+            lsm6dsv(&d, data, end_time_ms)?
+        }
+        PPG => {
+            let p = config.ppg.as_ref().ok_or_else(|| off("PPG"))?;
+            let channels = if p.hub {
+                3
+            } else {
+                [p.red, p.ir, p.green, p.blue]
+                    .iter()
+                    .filter(|&&c| c)
+                    .count()
+            };
+            timed(data, 3 * channels, rate, end_time_ms, |s| ppg(p, s))?
+        }
+        ADC => {
+            let a = config.adc.ok_or_else(|| off("ADC"))?;
+            let size = 2 * (a.battery as usize + a.gsr_range.is_some() as usize + a.vprog as usize);
+            let mut samples = timed(data, size, rate, end_time_ms, |_| Vec::new())?;
+            for (sample, bytes) in samples.iter_mut().zip(data.chunks(size)) {
+                sample.values = adc(config, &a, bytes, &mut state.battery_percentage);
+            }
+            samples
+        }
+        LIGHT => {
+            let l = config.light.ok_or_else(|| off("ambient light"))?;
+            timed(data, 18, rate, end_time_ms, |s| light(&l, s))?
+        }
+        SKIN_TEMP => {
+            config
+                .skin_temperature
+                .ok_or_else(|| off("skin temperature"))?;
+            timed(data, 4, rate, end_time_ms, skin_temperature)?
+        }
+        other => return Err(format!("no decoder for data block sensor ID {}", other)),
+    };
+    let sampling_rate = config.sampling_rate(sensor_id).unwrap_or(0.0);
+    // The reference stream's samples, which the driver's continuity check counts.
+    let count = match sensor_id {
+        LSM6DSV => lsm6dsv_reference_count(&config.lsm6dsv.expect("decoded"), data),
+        _ => samples.len(),
+    };
+    let previous = state.last_end_ms[sensor_id as usize].replace(end_time_ms);
+    let continuous = previous.map(|previous| {
+        let window = config.gap_window(sensor_id).expect("the sensor is on");
+        is_continuous(window, previous, end_time_ms, count)
+    });
+    Ok(DataBlock {
+        sensor_id,
+        end_ticks: end_ticks(block),
+        end_time_ms,
+        sampling_rate,
+        samples,
+        continuous,
+    })
+}
+
+/// Cuts `data` into samples of `size` bytes, decodes each with `decode` and times them back from
+/// `end_time_ms` at `rate`.
+fn timed(
+    data: &[u8],
+    size: usize,
+    rate: Option<f64>,
+    end_time_ms: f64,
+    decode: impl Fn(&[u8]) -> Vec<Value>,
+) -> Result<Vec<Sample>, String> {
+    if size == 0 {
+        return Err("the configuration has none of the block's channels on".to_string());
+    }
+    if !data.len().is_multiple_of(size) {
+        return Err(format!(
+            "samples of {} bytes, but the block holds {} bytes of them",
+            size,
+            data.len()
+        ));
+    }
+    let period_s = period_s(rate)?;
+    let count = data.len() / size;
+    Ok(data
+        .chunks(size)
+        .zip(times(end_time_ms, count, period_s))
+        .map(|(s, time_ms)| Sample {
+            time_ms,
+            values: decode(s),
+        })
+        .collect())
+}
+
+/// One over the rate (`DataBlockDetails.calculateTimestampDiffInS`); refused for a rate that is
+/// off.
+fn period_s(rate: Option<f64>) -> Result<f64, String> {
+    match rate {
+        Some(rate) if rate > 0.0 => Ok(1.0 / rate),
+        _ => Err("the sensor's rate is off, so its samples cannot be timed".to_string()),
+    }
+}
+
+/// `count` sample times, the last at `end_time_ms`, `period_s` apart, as the driver computes them:
+/// the first (`VerisenseTimeDetails.calculateStartTimeMs`), then the period added sample by sample
+/// (`parseDataBlockData`).
+fn times(end_time_ms: f64, count: usize, period_s: f64) -> Vec<f64> {
+    let mut t = end_time_ms - ((count as f64 - 1.0) * period_s * 1000.0);
+    let mut times = Vec::with_capacity(count);
+    for _ in 0..count {
+        times.push(t);
+        t += period_s * 1000.0;
+    }
+    times
+}
+
+/// `count` times spread evenly over `duration_ms`, the last at `end_time_ms`.
+fn spread(end_time_ms: f64, count: usize, duration_ms: f64) -> Vec<f64> {
+    let spacing = duration_ms / count as f64;
+    let mut t = end_time_ms - (count as f64 - 1.0) * spacing;
+    let mut times = Vec::with_capacity(count);
+    for _ in 0..count {
+        times.push(t);
+        t += spacing;
+    }
+    times
+}
+
+// --- The inertial sensors --------------------------------------------------------------------------
+
+const ACCEL1: [&str; 3] = ["Accel1_X", "Accel1_Y", "Accel1_Z"];
+const ACCEL2: [&str; 3] = ["Accel2_X", "Accel2_Y", "Accel2_Z"];
+const GYRO: [&str; 3] = ["Gyro_X", "Gyro_Y", "Gyro_Z"];
+const MAG: [&str; 3] = ["Mag_X", "Mag_Y", "Mag_Z"];
+const ACCELERATION: &str = "m/(s^2)";
+const ANGULAR_RATE: &str = "deg/s";
+/// Gauss, as the driver gives every Shimmer magnetometer.
+const MAGNETIC_FLUX: &str = "local_flux";
+const NO_UNITS: &str = "no_units";
+
+/// The accelerometers' default sensitivities in LSB per m/s², at ±2, 4, 8 and 16 g: the ST
+/// datasheets' 0.061 to 0.488 mg/LSB (`DEFAULT_SENSITIVITY_MATRIX_LIS2DW12_2G` and the others;
+/// the doc, §9.1.1).
+const ACCEL_SENSITIVITY: [f64; 4] = [1671.665922915, 835.832961457, 417.916480729, 208.958240364];
+/// The LSM6DS3's gyro at 250-2000 dps, in LSB per dps (8.75 to 70 mdps/LSB).
+const LSM6DS3_GYRO_SENSITIVITY: [f64; 4] =
+    [114.285714286, 57.142857143, 28.571428571, 14.285714286];
+/// The LSM6DSV's gyro at 125-2000 dps (4.375 to 70 mdps/LSB; `SensorLSM6DSV.SENS_GYRO_125DPS` and
+/// the others).
+const LSM6DSV_GYRO_SENSITIVITY: [f64; 5] = [
+    228.571428571,
+    114.285714286,
+    57.142857143,
+    28.571428571,
+    14.285714286,
+];
+/// The LIS2MDL's 667 LSB per gauss (`SensorLIS2MDL.DefaultSensitivityMatrixMagShimmer3r`).
+const MAG_SENSITIVITY: f64 = 667.0;
+
+/// The default alignments, as the driver holds them (the inverse of the sensor-to-device map it
+/// applies): `DEFAULT_ALIGNMENT_MATRIX_LIS2DW12`, `DEFAULT_ALIGNMENT_MATRIX_LSM6DS3`,
+/// `DEFAULT_ALIGNMENT_LSM6DSV_ACCEL_GYRO` and `DEFAULT_ALIGNMENT_LIS2MDL_MAG`.
+const LIS2DW12_ALIGNMENT: [[i8; 3]; 3] = [[0, 0, 1], [1, 0, 0], [0, 1, 0]];
+const LSM6DS3_ALIGNMENT: [[i8; 3]; 3] = [[0, 0, 1], [-1, 0, 0], [0, -1, 0]];
+const LSM6DSV_ALIGNMENT: [[i8; 3]; 3] = [[0, 0, 1], [1, 0, 0], [0, 1, 0]];
+const LIS2MDL_ALIGNMENT: [[i8; 3]; 3] = [[1, 0, 0], [0, 0, 1], [0, 1, 0]];
+
+/// A default calibration: no offset, the sensitivity on each axis, the alignment
+/// (`CalibDetailsKinematic`, applied as `UtilCalibration.calibrateInertialSensorData`).
+fn calibration(sensitivity: f64, alignment: [[i8; 3]; 3]) -> KinematicCalibration {
+    KinematicCalibration::new([0.0; 3], [sensitivity; 3], alignment, 1.0)
+}
+
+/// An accelerometer's at a range index (0 ±2 g to 3 ±16 g).
+fn accel_calibration(range: u8, alignment: [[i8; 3]; 3]) -> KinematicCalibration {
+    calibration(ACCEL_SENSITIVITY[range as usize & 3], alignment)
+}
+
+fn i16_le(b: &[u8], at: usize) -> f64 {
+    i16::from_le_bytes([b[at], b[at + 1]]) as f64
+}
+
+/// Three axes, 16-bit signed LSB first, raw and calibrated.
+fn xyz(
+    names: [&'static str; 3],
+    units: &'static str,
+    calibration: &KinematicCalibration,
+    bytes: &[u8],
+) -> Vec<Value> {
+    let raw = [i16_le(bytes, 0), i16_le(bytes, 2), i16_le(bytes, 4)];
+    let calibrated = calibration.apply(raw);
+    (0..3)
+        .map(|i| Value {
+            channel: names[i],
+            units,
+            raw: Some(raw[i]),
+            calibrated: calibrated[i],
+        })
+        .collect()
+}
+
+// The LSM6DSV's FIFO tags (TAG_CNT bits 7-3; the doc, §4.3).
+const TAG_GYRO: u8 = 0x01;
+const TAG_ACCEL: u8 = 0x02;
+const TAG_MAG: u8 = 0x0E;
+
+/// The LSM6DSV's tagged FIFO, `[entries, u16 LSB first][entries of 7 bytes]`, each entry a tag
+/// and three axes; entries of other tags (the timestamp's, the temperature's) are skipped
+/// (`parseDataBlockDataLsm6dsv`). The three streams come at their own rates, so each is timed on
+/// its own (the doc, §4.3): the reference stream, the accel's or without it the gyro's or without
+/// either the mag's, at its rate back from the end, as the driver times its samples; then each
+/// other stream spread evenly over the time the reference covers (its samples over its rate), its
+/// last at the end too. The driver pairs the gyro's samples with the accel's one for one, which
+/// holds only where they run at one rate, and spreads the mag's from the block's start, its last a
+/// period short of the end. With no reference samples, a stream is timed at its own rate.
+fn lsm6dsv(d: &Lsm6dsv, data: &[u8], end_time_ms: f64) -> Result<Vec<Sample>, String> {
+    if data.len() < 2 {
+        return Err(format!(
+            "an LSM6DSV block starts with its entry count; this one holds {} bytes",
+            data.len()
+        ));
+    }
+    let entries = u16::from_le_bytes([data[0], data[1]]) as usize;
+    if data.len() != 2 + 7 * entries {
+        return Err(format!(
+            "an LSM6DSV block of {} entries is {} bytes; this one holds {}",
+            entries,
+            2 + 7 * entries,
+            data.len()
+        ));
+    }
+    let tagged = |tag: u8| -> Vec<&[u8]> {
+        data[2..]
+            .chunks(7)
+            .filter(|e| (e[0] >> 3) & 0x1F == tag)
+            .map(|e| &e[1..])
+            .collect()
+    };
+    let (accel, gyro, mag) = (tagged(TAG_ACCEL), tagged(TAG_GYRO), tagged(TAG_MAG));
+    let reference_hz = d
+        .accel
+        .map(|a| a.1)
+        .or(d.gyro.map(|g| g.1))
+        .or(d.mag_rate_hz);
+    let period_s = period_s(reference_hz)?;
+    let reference_count = lsm6dsv_reference_count(d, data);
+    let duration_ms = (period_s * 1000.0) * reference_count as f64;
+    let stream_times = |count: usize, own_hz: f64| -> Vec<f64> {
+        if count == reference_count {
+            times(end_time_ms, count, period_s)
+        } else if duration_ms > 0.0 {
+            spread(end_time_ms, count, duration_ms)
+        } else {
+            times(end_time_ms, count, 1.0 / own_hz)
+        }
+    };
+    let mut samples = Vec::new();
+    let mut stream = |entries: &[&[u8]],
+                      own_hz: f64,
+                      names: [&'static str; 3],
+                      units: &'static str,
+                      calibration: &KinematicCalibration| {
+        for (e, time_ms) in entries.iter().zip(stream_times(entries.len(), own_hz)) {
+            samples.push(Sample {
+                time_ms,
+                values: xyz(names, units, calibration, e),
+            });
+        }
+    };
+    if let Some((range, hz)) = d.accel {
+        let c = accel_calibration(range, LSM6DSV_ALIGNMENT);
+        stream(&accel, hz, ACCEL2, ACCELERATION, &c);
+    }
+    if let Some((range, hz)) = d.gyro {
+        let sensitivity = LSM6DSV_GYRO_SENSITIVITY[(range as usize).min(4)];
+        let c = calibration(sensitivity, LSM6DSV_ALIGNMENT);
+        stream(&gyro, hz, GYRO, ANGULAR_RATE, &c);
+    }
+    if let Some(hz) = d.mag_rate_hz {
+        let c = calibration(MAG_SENSITIVITY, LIS2MDL_ALIGNMENT);
+        stream(&mag, hz, MAG, MAGNETIC_FLUX, &c);
+    }
+    Ok(samples)
+}
+
+/// The reference stream's entries in an LSM6DSV block (`countLsm6dsvAlignedSamples`).
+fn lsm6dsv_reference_count(d: &Lsm6dsv, data: &[u8]) -> usize {
+    let tag = if d.accel.is_some() {
+        TAG_ACCEL
+    } else if d.gyro.is_some() {
+        TAG_GYRO
+    } else {
+        TAG_MAG
+    };
+    data.get(2..)
+        .unwrap_or(&[])
+        .chunks(7)
+        .filter(|e| (e[0] >> 3) & 0x1F == tag)
+        .count()
+}
+
+// --- The PPG ---------------------------------------------------------------------------------------
+
+/// `MAX86XXX_ADC_RESOLUTION`: each ADC range's shift down to the LSB and the LSB in pA.
+const PPG_ADC_SHIFT: [f64; 4] = [128.0, 64.0, 32.0, 16.0];
+const PPG_ADC_LSB: [f64; 4] = [7.8125, 15.625, 31.25, 62.5];
+
+/// A PPG sample. A first-generation block holds each channel on, in turn, as 24 bits, most
+/// significant first, of which the low 19 are the MAX86916's ADC count (SensorMAX86916's
+/// processDataCustom; the doc, §4.4; the doc's §9.2 reads them least significant first, against
+/// its own §4.4 and the chip's FIFO), calibrated to nA (`calibratePpg`). A second-generation block
+/// is the MAX86176's, from the algorithm hub: green, IR and red, each 24 bits least significant
+/// first, whichever channels are on, its counts as they are (the doc, §4.4 and §9.2). The driver
+/// reads that block as a first-generation one.
+fn ppg(p: &Ppg, bytes: &[u8]) -> Vec<Value> {
+    if p.hub {
+        return ["PPG_Green", "PPG_IR", "PPG_Red"]
+            .iter()
+            .enumerate()
+            .map(|(i, &channel)| {
+                let b = &bytes[3 * i..3 * i + 3];
+                let count = u32::from_le_bytes([b[0], b[1], b[2], 0]) as f64;
+                Value {
+                    channel,
+                    units: NO_UNITS,
+                    raw: Some(count),
+                    calibrated: count,
+                }
+            })
+            .collect();
+    }
+    let range = p.adc_range as usize & 3;
+    [
+        (p.red, "PPG_Red"),
+        (p.ir, "PPG_IR"),
+        (p.green, "PPG_Green"),
+        (p.blue, "PPG_Blue"),
+    ]
+    .iter()
+    .filter(|(on, _)| *on)
+    .enumerate()
+    .map(|(i, &(_, channel))| {
+        let b = &bytes[3 * i..3 * i + 3];
+        let count = u32::from_be_bytes([0, b[0] & 0x07, b[1], b[2]]) as f64;
+        Value {
+            channel,
+            units: "nA",
+            raw: Some(count),
+            calibrated: ((count / PPG_ADC_SHIFT[range]) * PPG_ADC_LSB[range]) / 1000.0,
+        }
+    })
+    .collect()
+}
+
+// --- The ADC ---------------------------------------------------------------------------------------
+
+/// The SAADC's reference over its gain: VDD/4 at gain 1/4, 3.0 V on the GSR+ and 1.8 V on every
+/// other board (`MICROCONTROLLER_ADC_PROPERTIES`; hal_adc.c, convertAdcValueToMilliVolts).
+fn adc_reference(hardware: HardwareVersion) -> (f64, f64) {
+    if hardware.major == VERISENSE_GSR_PLUS {
+        (3.0 / 4.0, 1.0 / 4.0)
+    } else {
+        (1.8 / 4.0, 1.0 / 4.0)
+    }
+}
+
+/// A 12-bit count in volts (`SensorADC.calibrateU12AdcValueToVolts`).
+fn adc_volts(count: f64, hardware: HardwareVersion) -> f64 {
+    let (v_ref_p, gain) = adc_reference(hardware);
+    (count - 0.0) * ((v_ref_p / gain) / 4095.0)
+}
+
+/// A 12-bit count in millivolts (`SensorADC.calibrateU12AdcValueToMillivolts`).
+fn adc_millivolts(count: f64, hardware: HardwareVersion) -> f64 {
+    let (v_ref_p, gain) = adc_reference(hardware);
+    (count - 0.0) * (((v_ref_p * 1000.0) / gain) / 4095.0)
+}
+
+/// The battery's divider (hal_asm_battery.c, measureBatteryVoltage): 2.0 on the GSR+, 2.469 on a
+/// second-generation board, none on the others. The driver takes 1.988 on the GSR+, the
+/// Shimmer3's divider (`SensorBattVoltage.BATTERY_VOLTAGE_DIVIDER_RATIO`).
+fn battery_divider(hardware: HardwareVersion) -> f64 {
+    if hardware.major == VERISENSE_GSR_PLUS {
+        2.0
+    } else if hardware.is_second_generation() {
+        2.469
+    } else {
+        1.0
+    }
+}
+
+/// A GSR front end (`SensorGSR` and `SensorGSRVerisense`; the doc, §9.3.2): each range's feedback
+/// resistor in kΩ, the code below which a sample is an open circuit, and the amplifier's
+/// reference in volts.
+struct GsrFrontEnd {
+    resistors_kohms: [f64; 4],
+    open_circuit_limit: u16,
+    reference_volts: f64,
+}
+
+/// The GSR+ has the Shimmer3's front end, every other board the second generation's (a 261 kΩ and
+/// 100 kΩ divider off the 1.8 V rail for its reference).
+fn gsr_front_end(hardware: HardwareVersion) -> GsrFrontEnd {
+    if hardware.major == VERISENSE_GSR_PLUS {
+        GsrFrontEnd {
+            resistors_kohms: [40.2, 287.0, 1000.0, 3300.0],
+            open_circuit_limit: 683,
+            reference_volts: 0.5,
+        }
+    } else {
+        GsrFrontEnd {
+            resistors_kohms: [21.0, 150.0, 562.0, 1740.0],
+            open_circuit_limit: 1138,
+            reference_volts: 1.8 * 100.0 / (261.0 + 100.0),
+        }
+    }
+}
+
+/// `SHIMMER3_GSR_RESISTANCE_MIN_MAX_KOHMS`: each fixed range's window, which a resistance is held
+/// to; in auto-range, 8 kΩ is the floor.
+const GSR_RANGE_KOHMS: [(f64, f64); 4] =
+    [(8.0, 63.0), (63.0, 220.0), (220.0, 680.0), (680.0, 4700.0)];
+
+/// Math.max and Math.min, which pass a NaN through.
+fn java_max(a: f64, b: f64) -> f64 {
+    if a.is_nan() || b.is_nan() {
+        f64::NAN
+    } else {
+        a.max(b)
+    }
+}
+
+fn java_min(a: f64, b: f64) -> f64 {
+    if a.is_nan() || b.is_nan() {
+        f64::NAN
+    } else {
+        a.min(b)
+    }
+}
+
+/// An ADC sample: the battery's word, then the GSR's, then the charging voltage's, each that is
+/// on, 16 bits LSB first (hal_adc.c, the SAADC's callback).
+///
+/// The battery's word holds the voltage in bits 11-0, the USB connection in bit 15 and the
+/// charger's status in bits 14-13 (the doc, §9.3.1). The driver reads the word as 12 bits, so its
+/// USB connection is always 0, and it gives the charger's status on no board; here both are on
+/// every board, 0 where the board has no USB or no charger. The GSR+'s charge in percent is the
+/// driver's estimate from the voltage, kept until a voltage that is a battery's (at most 4.5 V)
+/// comes (`ShimmerBattStatusDetails`).
+///
+/// The GSR's word holds the code in bits 11-0 and, in auto-range, the range in bits 15-14. A code
+/// below the front end's open-circuit limit, on any range, decodes as range 3 at the limit, and
+/// on range 3 its raw conductance is the limit as well; the resistance is held to the range's
+/// window, or in auto-range to 8 kΩ at least (`processDataCustom`,
+/// `calibrateGsrDataToKOhmsWithOpenCircuitLimit`, `nudgeGsrResistance`), a floor kept as the
+/// driver keeps it which no code reaches since the limit, range 0 at full scale being 8.04 kΩ.
+///
+/// The charging voltage (VPROG, on the Pulse+ SR68-8) is a 12-bit count in millivolts, as the
+/// battery's without the divider (the doc, §9.3.1). The driver has no such channel, so it reads
+/// a block holding it at the wrong offsets.
+fn adc(config: &DataConfig, a: &Adc, bytes: &[u8], battery_estimate: &mut f64) -> Vec<Value> {
+    let hardware = config.hardware;
+    let mut words = bytes.chunks(2).map(|w| u16::from_le_bytes([w[0], w[1]]));
+    let mut values = Vec::new();
+    let flag = |channel, value: u16| Value {
+        channel,
+        units: NO_UNITS,
+        raw: None,
+        calibrated: value as f64,
+    };
+    if a.battery {
+        let word = words.next().expect("sized");
+        let count = word & 0x0FFF;
+        values.push(Value {
+            channel: "Battery",
+            units: "mV",
+            raw: Some(count as f64),
+            calibrated: adc_millivolts(count as f64, hardware) * battery_divider(hardware),
+        });
+        if hardware.major == VERISENSE_GSR_PLUS {
+            let volts = battery_volts(count);
+            if volts <= BATTERY_ERROR_VOLTS {
+                *battery_estimate = battery_percentage(volts);
+            }
+            values.push(Value {
+                channel: "Batt_Percentage",
+                units: "%",
+                raw: None,
+                calibrated: *battery_estimate,
+            });
+        }
+        values.push(flag("USB_Connection_State", (word >> 15) & 0x01));
+        values.push(flag("Charger_State", (word >> 13) & 0x03));
+    }
+    if let Some(setting) = a.gsr_range {
+        let word = words.next().expect("sized");
+        let front_end = gsr_front_end(hardware);
+        let code = word & 0x0FFF;
+        let range = if setting == 4 {
+            word >> 14
+        } else {
+            setting as u16
+        };
+        let limit = front_end.open_circuit_limit;
+        let clamped = if range == 3 && code < limit {
+            limit
+        } else {
+            code
+        };
+        let (count, decode_range) = if clamped < limit {
+            (limit, 3)
+        } else {
+            (clamped, range)
+        };
+        let feedback = front_end.resistors_kohms[decode_range as usize];
+        let volts = adc_volts(count as f64, hardware);
+        let kohms = feedback / ((volts / front_end.reference_volts) - 1.0);
+        let kohms = if setting == 4 {
+            java_max(GSR_RANGE_KOHMS[0].0, kohms)
+        } else {
+            let (low, high) = GSR_RANGE_KOHMS[setting as usize];
+            java_max(low, java_min(high, kohms))
+        };
+        values.push(Value {
+            channel: "GSR_Skin_Resistance",
+            units: "kOhms",
+            raw: Some(code as f64),
+            calibrated: kohms,
+        });
+        values.push(Value {
+            channel: "GSR_Range",
+            units: NO_UNITS,
+            raw: Some(range as f64),
+            calibrated: range as f64,
+        });
+        values.push(Value {
+            channel: "GSR_Skin_Conductance",
+            units: "uS",
+            raw: Some(clamped as f64),
+            calibrated: 1000.0 / kohms,
+        });
+    }
+    if a.vprog {
+        let count = words.next().expect("sized") & 0x0FFF;
+        values.push(Value {
+            channel: "Charging_Voltage",
+            units: "mV",
+            raw: Some(count as f64),
+            calibrated: adc_millivolts(count as f64, hardware),
+        });
+    }
+    values
+}
+
+// --- The second generation's slow sensors ----------------------------------------------------------
+
+/// `SensorVD6283.DEFAULT_EXPO_US`: the exposure the normalisation is relative to
+/// (VD6283TX_DEFAULT_EXPO, App_vd6283tx.c), not the table's default.
+const DEFAULT_EXPOSURE_US: f64 = 100800.0;
+/// The VD6283's ALS counts to XYZ (App_vd6283tx.c); rows X, Y, Z.
+const XYZ: [[f64; 3]; 3] = [
+    [0.205570, 0.416700, -0.143816],
+    [-0.028752, 0.506372, -0.120614],
+    [-0.552625, 0.335866, 0.494781],
+];
+
+/// A count normalised for the gain and the exposure (`SensorVD6283.normalizeForXyz`).
+fn normalise(l: &Light, count: f64) -> f64 {
+    let gain_8p8 = LIGHT_GAIN_8P8[(l.gain_index & 0x07) as usize] as f64;
+    let exposure_scale = DEFAULT_EXPOSURE_US / light_exposure_us(l) as f64;
+    (exposure_scale * (count / 256.0)) / (gain_8p8 / 256.0)
+}
+
+/// An ambient light sample: red, visible, blue, green, IR and clear, each 24 bits LSB first, raw
+/// and normalised for the gain and exposure; then the illuminance and the correlated colour
+/// temperature from red, green and blue (`SensorVD6283.processDataCustom`, `computeLuxCct`; the
+/// doc, §9.7). With the dark channel on, slot 1 holds the covered photodiode's reading instead of
+/// the visible light, and is named for it, as the doc names it; the driver names it visible
+/// either way.
+fn light(l: &Light, bytes: &[u8]) -> Vec<Value> {
+    let count =
+        |i: usize| u32::from_le_bytes([bytes[3 * i], bytes[3 * i + 1], bytes[3 * i + 2], 0]) as f64;
+    let slot1 = if l.dark_channel {
+        "Light_Dark"
+    } else {
+        "Light_Visible"
+    };
+    let names = [
+        "Light_Red",
+        slot1,
+        "Light_Blue",
+        "Light_Green",
+        "Light_IR",
+        "Light_Clear",
+    ];
+    let mut values: Vec<Value> = names
+        .iter()
+        .enumerate()
+        .map(|(i, &channel)| Value {
+            channel,
+            units: NO_UNITS,
+            raw: Some(count(i)),
+            calibrated: normalise(l, count(i)),
+        })
+        .collect();
+    let (r, g, b) = (
+        normalise(l, count(0)),
+        normalise(l, count(3)),
+        normalise(l, count(2)),
+    );
+    let x = XYZ[0][0] * r + XYZ[0][1] * g + XYZ[0][2] * b;
+    let y = XYZ[1][0] * r + XYZ[1][1] * g + XYZ[1][2] * b;
+    let z = XYZ[2][0] * r + XYZ[2][1] * g + XYZ[2][2] * b;
+    let lux = if y < 0.0 { 0.0 } else { y };
+    let norm = x + y + z;
+    let mut cct = 0.0;
+    if norm != 0.0 {
+        let denominator = 0.1858 - y / norm;
+        if denominator != 0.0 {
+            let n = (x / norm - 0.3320) / denominator;
+            cct = 449.0 * n * n * n + 3525.0 * n * n + 6823.3 * n + 5520.33;
+        }
+        if cct.is_nan() || cct <= 0.0 || cct.is_infinite() {
+            cct = 0.0;
+        }
+    }
+    values.push(Value {
+        channel: "Light_Lux",
+        units: "lux",
+        raw: None,
+        calibrated: lux,
+    });
+    values.push(Value {
+        channel: "Light_CCT",
+        units: "Kelvin",
+        raw: None,
+        calibrated: cct,
+    });
+    values
+}
+
+/// A skin temperature sample: the object's then the ambient's, each 16 bits signed LSB first in
+/// hundredths of a degree (`SensorMLX90632.processDataCustom`; the doc, §9.9).
+fn skin_temperature(bytes: &[u8]) -> Vec<Value> {
+    ["SkinTemp_Object", "SkinTemp_Ambient"]
+        .iter()
+        .enumerate()
+        .map(|(i, &channel)| {
+            let centi = i16_le(bytes, 2 * i);
+            Value {
+                channel,
+                units: "Degrees Celsius",
+                raw: Some(centi),
+                calibrated: centi / 100.0,
+            }
+        })
+        .collect()
+}

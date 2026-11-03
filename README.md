@@ -41,7 +41,7 @@ is the reference: the core's tests require its results to the last bit (DEV-1134
 | `src/model.rs`, `src/calibration.rs`, `src/sensors.rs` | The device: identity and firmware rules, configuration, packet layout, calibration, decoding |
 | `src/sd_data_file.rs` | The files the firmware logs to its SD card, read as Consensys imports them |
 | `src/framing.rs`, `src/crc.rs` | The streams: data packets and the data-rate test's packets, checksums, resynchronising after corruption |
-| `src/verisense/` | Verisense: its BLE messages and their checksum, the payloads a host reads (status, production configuration, time, pending events, the debug reads) and each as named fields, and the operational configuration as named settings |
+| `src/verisense/` | Verisense: its BLE messages and their checksum, the payloads a host reads (status, production configuration, time, pending events, the debug reads) and each as named fields, the operational configuration as named settings, and the sensors' data blocks decoded into samples |
 | `src/ffi.rs`, `include/shimmer_logandstream.h` | The C ABI |
 | `tests/` | Against the Java driver's output (`tests/data/`), and writing the traces |
 | `conformance/` | The traces and the Verisense vectors, their format, and the WebAssembly interpreter |
@@ -371,8 +371,32 @@ beside the driver's. Where the firmware leaves a choice to the host (an out-of-r
 setting's label, what turning a sensor on writes besides its bit), the library makes one choice
 for every host, and each item's doc says which.
 
+**The data blocks** (`verisense::data_block`): each sensor's data block decoded into samples,
+timed back from the block's end and calibrated with the sensor's default calibration, as the Java
+driver decodes them: the LIS2DW12, the LSM6DS3, the LSM6DSV's tagged FIFO with its mag, the
+battery, the GSR (both front ends, with their open-circuit limits) and the charging voltage, the
+MAX86916 and the second-generation Pulse+'s PPG through its algorithm hub, the ambient light and
+the skin temperature. A streamed payload (`decode_stream_payload`) is one block, its end time the
+ticks with the minutes counted from the stream's first block; a logged payload's blocks, whose end
+times its header and footer give, go to `decode_data_block` one by one. What a block holds follows
+from `DataConfig`, which `DataConfig::of` takes from the operational configuration and the
+production configuration's board and firmware. Each sensor's gap window (the sampling-rate limits
+that judge whether a block follows on from the one before) comes with it, and each decoded block
+says whether it follows on. Checked against the Java driver, every value and time to the last bit:
+228 payloads on 118 configurations, every range and rate code of each sensor, each board and front
+end, edge values, and payloads it refuses (`tests/data/java_verisense_data.txt`). Where the driver
+departs from the firmware, the tests assert the firmware's result beside the driver's: it reads the
+GSR's range from the wrong bits and the battery's word as 12 bits (losing the USB and charger bits),
+takes the GSR+'s battery divider as 1.988 for the firmware's 2.0, has no charging voltage, reads a
+second-generation PPG block as a MAX86916's, ignores the PPG's averaging in its rate, has no
+high-performance 12.5 Hz for the LIS2DW12 or 3.33 and 6.66 kHz for the LSM6DS3, pairs the LSM6DSV's
+gyro with its accel whatever their rates and spreads its mag from the block's start, cannot set up
+the second generation's sensors from the operational configuration, and counts a full FIFO's
+samples whatever the block holds.
+
 Not yet: the session (connecting, which reply answers which request, streaming, transferring logged
-data), and decoding the data payloads into samples.
+data), reading the files a Verisense logs, its calibration blob, the algorithm hub's blocks, and
+the data blocks through the C ABI and the bindings.
 
 ## Build and test
 
@@ -408,6 +432,7 @@ When the core's behaviour changes on purpose, regenerate the traces with
    (`bindings/typescript/REACT_NATIVE.md`); C# (P/Invoke); for Swift, the traces on an iOS Simulator
    and the BLE link on an iPhone; every binding's link and session to `bindings/HOST.md`; and
    publishing the packages (the jar, the wheels, the AAR, the npm package, the XCFramework).
-3. Verisense (DEV-1381): decoding the data payloads into samples, and the session; then a BLE
-   link for a Verisense in each binding, as `bindings/HOST.md` has one for LogAndStream.
+3. Verisense (DEV-1381): reading the files it logs; the data blocks and the files through the C
+   ABI and the bindings; and the session; then a BLE link for a Verisense in each binding, as
+   `bindings/HOST.md` has one for LogAndStream.
 4. SD data files: a session's several files (`000`, `001`, ...), read as one.
