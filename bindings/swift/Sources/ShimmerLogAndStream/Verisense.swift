@@ -300,7 +300,8 @@ public struct VerisenseBoard: Equatable, Sendable {
 ///
 /// Not thread-safe: one thread (or one actor) at a time.
 public final class VerisenseOperationalConfig {
-    private let c: OpaquePointer
+    /// The core's configuration, for `VerisenseDataStream`.
+    let c: OpaquePointer
 
     /// The operational configuration a Verisense sent, on the board and firmware its production
     /// configuration gives (its payload's hardware_major, hardware_minor, firmware_major,
@@ -403,5 +404,212 @@ public final class VerisenseOperationalConfig {
             throw LogAndStreamError.refused(string(shimmer_logandstream_verisense_config_refusal(c)) ?? "")
         }
         try ShimmerLogAndStream.check(code)
+    }
+}
+
+// MARK: - A Verisense's data
+
+/// One of a data block's channels: the Java driver's name for it ("Accel1_X") and its calibrated
+/// values' units ("m/(s^2)"), and whether the block holds its raw values (false for a channel the
+/// driver computes).
+public struct VerisenseDataChannel: Equatable, Sendable {
+    public var name: String
+    public var units: String
+    public var hasRaw: Bool
+}
+
+/// A Verisense's data block, decoded by the library into samples as the Java driver decodes them,
+/// each value calibrated with its sensor's default calibration: a streamed payload's
+/// (`VerisenseDataStream.decode(_:)`) or a logged file's (`VerisenseDataFile`).
+///
+/// `fields` are the block's own, named fields as a payload's are: "sensor_id", "end_ticks",
+/// "end_time_ms" (its last sample's), "sampling_rate" (the rate its samples are timed at) and
+/// "continuous" (1 if it follows on from the sensor's block before it, 0 if not; not there for the
+/// sensor's first); a file's block adds "index" (its place in its payload), "uc_end_time_ms", "run"
+/// (START, GAP or MIDDAY_OR_MIDNIGHT, where a new run of the sensor's samples starts) and "split_at"
+/// (the first of its samples after midday or midnight), where it has them.
+///
+/// Its samples are columns: `channels`, in the order the samples first hold them; `times`, every
+/// sample's time in milliseconds (on the microcontroller's clock for a streamed block, the
+/// real-world clock's for a file's); and each channel's `calibrated` and `raw` values over the
+/// samples. A value is NaN where the sample does not hold the channel (an LSM6DSV block holds its
+/// accel's samples, then its gyro's, then its mag's, each timed on its own), and a raw value where
+/// the channel has none.
+public struct VerisenseDataBlock: Equatable, Sendable {
+    public var fields: VerisenseRecord
+    public var channels: [VerisenseDataChannel]
+    public var times: [Double]
+    /// Each channel's calibrated values, in the order of `channels`, one per sample.
+    public var calibrated: [[Double]]
+    /// Each channel's raw values, as `calibrated`.
+    public var raw: [[Double]]
+
+    /// A channel's calibrated values, by its name; nil for one the block does not hold.
+    public func values(_ channel: String) -> [Double]? {
+        channels.firstIndex { $0.name == channel }.map { calibrated[$0] }
+    }
+
+    /// A channel's raw values, by its name; nil for one the block does not hold.
+    public func rawValues(_ channel: String) -> [Double]? {
+        channels.firstIndex { $0.name == channel }.map { raw[$0] }
+    }
+}
+
+/// A record of fields, by its accessors.
+func verisenseRecord(
+    _ count: UInt32, key: (UInt32) -> UnsafePointer<CChar>?, number: (UInt32) -> Double,
+    text: (UInt32) -> UnsafePointer<CChar>?
+) -> VerisenseRecord {
+    VerisenseRecord(
+        fields: (0..<count).map { i -> VerisenseField in
+            let k = string(key(i)) ?? ""
+            if let t = string(text(i)) {
+                return VerisenseField(key: k, value: .text(t))
+            }
+            return VerisenseField(key: k, value: .number(number(i)))
+        })
+}
+
+/// A block the core gave, copied out of it.
+func verisenseBlock(_ b: OpaquePointer?) -> VerisenseDataBlock {
+    let fields = verisenseRecord(
+        shimmer_logandstream_verisense_block_field_count(b),
+        key: { shimmer_logandstream_verisense_block_field_key(b, $0) },
+        number: { shimmer_logandstream_verisense_block_field_number(b, $0) },
+        text: { shimmer_logandstream_verisense_block_field_text(b, $0) })
+    let channels = (0..<shimmer_logandstream_verisense_block_channel_count(b)).map { i -> VerisenseDataChannel in
+        VerisenseDataChannel(
+            name: string(shimmer_logandstream_verisense_block_channel_name(b, i)) ?? "",
+            units: string(shimmer_logandstream_verisense_block_channel_units(b, i)) ?? "",
+            hasRaw: shimmer_logandstream_verisense_block_channel_has_raw(b, i) == 1)
+    }
+    var count: UInt32 = 0
+    let timesPointer = shimmer_logandstream_verisense_block_times(b, &count)
+    let times = doubles(timesPointer, count)
+    let calibratedPointer = shimmer_logandstream_verisense_block_calibrated(b, &count)
+    let calibrated = doubles(calibratedPointer, count)
+    let rawPointer = shimmer_logandstream_verisense_block_raw(b, &count)
+    let raw = doubles(rawPointer, count)
+    let n = times.count
+    let byChannel = { (values: [Double]) -> [[Double]] in
+        (0..<channels.count).map { c -> [Double] in Array(values[c * n..<(c + 1) * n]) }
+    }
+    return VerisenseDataBlock(
+        fields: fields, channels: channels, times: times, calibrated: byChannel(calibrated),
+        raw: byChannel(raw))
+}
+
+/// A Verisense's stream of data, decoded by the shimmer-logandstream library every platform uses,
+/// here through its C ABI. Made from the device's operational configuration (a copy, with its board
+/// and firmware: an edit afterwards does not reach it), it decodes the payload of each STREAMING
+/// message in turn (`decode(_:)`) into a `VerisenseDataBlock`, carrying what one block passes to
+/// the next: the minutes the ticks have wrapped, counted from the stream's first block, so that its
+/// times are on the microcontroller's clock from then; the battery's charge; and each sensor's last
+/// block, which says whether the next follows on. A new stream starts afresh.
+///
+///     let s = VerisenseDataStream(config)
+///     for case .message(0x3A, let payload) in try m.receive(notification) {
+///         let block = try s.decode(payload)
+///     }
+///
+/// Not thread-safe: one thread (or one actor) at a time.
+public final class VerisenseDataStream {
+    private let s: OpaquePointer
+
+    /// A stream decoded with this operational configuration's sensors.
+    public init(_ config: VerisenseOperationalConfig) {
+        guard let s = shimmer_logandstream_verisense_stream_new(config.c) else {
+            preconditionFailure("the shimmer-logandstream library could not make a stream")
+        }
+        self.s = s
+    }
+
+    deinit {
+        shimmer_logandstream_verisense_stream_free(s)
+    }
+
+    /// Decodes a STREAMING message's payload (its CRC passed) into the stream's next block. Throws
+    /// `LogAndStreamError.refused` with why for one the core cannot decode: too short for a block, a
+    /// sensor ID with no decoder, a sensor the configuration has off, a rate that is off, samples
+    /// that are not whole.
+    public func decode(_ payload: Data) throws -> VerisenseDataBlock {
+        let code = withBytes(payload) { shimmer_logandstream_verisense_stream_decode(s, $0, $1) }
+        if code == SHIMMER_ERROR_REFUSED {
+            throw LogAndStreamError.refused(string(shimmer_logandstream_verisense_stream_refusal(s)) ?? "")
+        }
+        try ShimmerLogAndStream.check(code)
+        return verisenseBlock(shimmer_logandstream_verisense_stream_block(s))
+    }
+}
+
+/// A binary file a Verisense logged and a host synced (a `.bin`, whole), read by the library as
+/// ASM_PC's file parser reads it: `read(_:)` reads one alone, `recoverRtc(_:)` one device's
+/// together. `payloads` are those read, in order; `problems` what could not be read, or is warned
+/// of, each a record of fields whose "kind" is CUT_SHORT, ERASED, CRC, UNSUPPORTED_DESIGN,
+/// UNREADABLE, NOT_DECODED, LIGHT_RATE or CLOCK_NOT_RECOVERED. A file is always read: what cannot
+/// be is a problem.
+public struct VerisenseDataFile: Equatable, Sendable {
+    /// A payload of the file: its `fields` ("offset" in the file; its header's "index", "length",
+    /// "design", firmware and board, "reset_reason", "reset_counter", "first_index_after_reset"; its
+    /// footer's "temperature_raw", "temperature_c" and "battery_mv"; "start_time_ms" and
+    /// "end_time_ms" on the real-world clock; from payload design v10 "uc_start_time_ms",
+    /// "uc_end_time_ms", "rwc_offset_ms" and "clock_set"; and "restart", CONFIGURATION_CHANGED,
+    /// RESET or MIDDAY_OR_MIDNIGHT, where the parser starts afresh), and its `blocks`, decoded on
+    /// the real-world clock.
+    public struct Payload: Equatable, Sendable {
+        public var fields: VerisenseRecord
+        public var blocks: [VerisenseDataBlock]
+    }
+
+    public var payloads: [Payload]
+    public var problems: [VerisenseRecord]
+
+    /// Reads one file, alone.
+    public static func read(_ file: Data) -> VerisenseDataFile {
+        verisenseFiles([file], recover: false)[0]
+    }
+
+    /// Reads one device's files together, in order, with ASM_PC's RTC recovery: the payloads a
+    /// device stored before its clock was set take their real-world time from the next payload of
+    /// the same boot with it set, and those that cannot are each a CLOCK_NOT_RECOVERED problem.
+    public static func recoverRtc(_ files: [Data]) -> [VerisenseDataFile] {
+        verisenseFiles(files, recover: true)
+    }
+}
+
+/// Files read through the core, alone or together with RTC recovery, copied out of it.
+func verisenseFiles(_ files: [Data], recover: Bool) -> [VerisenseDataFile] {
+    guard let f = shimmer_logandstream_verisense_files_new() else {
+        preconditionFailure("the shimmer-logandstream library could not make a files handle")
+    }
+    defer { shimmer_logandstream_verisense_files_free(f) }
+    for file in files {
+        _ = withBytes(file) { shimmer_logandstream_verisense_files_read(f, $0, $1) }
+    }
+    if recover {
+        _ = shimmer_logandstream_verisense_files_recover_rtc(f)
+    }
+    return (0..<shimmer_logandstream_verisense_files_count(f)).map { i -> VerisenseDataFile in
+        let payloads = (0..<shimmer_logandstream_verisense_files_payload_count(f, i)).map {
+            p -> VerisenseDataFile.Payload in
+            VerisenseDataFile.Payload(
+                fields: verisenseRecord(
+                    shimmer_logandstream_verisense_files_payload_field_count(f, i, p),
+                    key: { shimmer_logandstream_verisense_files_payload_field_key(f, i, p, $0) },
+                    number: { shimmer_logandstream_verisense_files_payload_field_number(f, i, p, $0) },
+                    text: { shimmer_logandstream_verisense_files_payload_field_text(f, i, p, $0) }),
+                blocks: (0..<shimmer_logandstream_verisense_files_block_count(f, i, p)).map {
+                    verisenseBlock(shimmer_logandstream_verisense_files_block(f, i, p, $0))
+                })
+        }
+        let problems = (0..<shimmer_logandstream_verisense_files_problem_count(f, i)).map {
+            k -> VerisenseRecord in
+            verisenseRecord(
+                shimmer_logandstream_verisense_files_problem_field_count(f, i, k),
+                key: { shimmer_logandstream_verisense_files_problem_field_key(f, i, k, $0) },
+                number: { shimmer_logandstream_verisense_files_problem_field_number(f, i, k, $0) },
+                text: { shimmer_logandstream_verisense_files_problem_field_text(f, i, k, $0) })
+        }
+        return VerisenseDataFile(payloads: payloads, problems: problems)
     }
 }
