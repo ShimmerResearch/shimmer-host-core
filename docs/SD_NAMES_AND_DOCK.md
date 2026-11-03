@@ -100,14 +100,14 @@ does it only while idle: not sensing, not docked, not on USB.
 
 **Done** (C ABI 15): the record and the reboot in the library, every binding, and the names view in
 the TypeScript and Swift apps (`bindings/CAPTURE.md`). Checked against an EEPROM scripted after the
-firmware and shimmer-web-sdk's record fixtures; not yet run on a device.
+firmware, its replies cut as BLE and RFCOMM cut them; not yet run on a device.
 
 **The name record** (`log-and-stream-common/docs/SHIMMER3_EEPROM_MEMORY_MAP.md` §5; firmware
-`EEPROM/shimmer_eeprom.h`; shimmer-web-sdk `src/devices/brandRecord.ts`): 80 bytes in the
+`EEPROM/shimmer_eeprom.h`): 80 bytes in the
 expansion board's EEPROM, at absolute byte 1952, host offset 1936 (the memory commands skip the
 identity page), holding the names the device advertises over Bluetooth Classic and BLE and presents
-over USB, with a CRC. (An earlier draft of this note said 64 bytes at host offset 1952, after a stale
-comment in shimmer-web-sdk; its constants, and the firmware, say 80 at 1936.) The firmware seeds it
+over USB, with a CRC. (An earlier draft of this note said 64 bytes at host offset 1952; the
+firmware says 80 at 1936.) The firmware seeds it
 with its defaults when it is blank or invalid, and takes its names at the next Bluetooth start. It
 came with Shimmer3R LogAndStream v1.01.009 and Shimmer3 v1.01.004 (DEV-949), and the library refuses
 the calls before them.

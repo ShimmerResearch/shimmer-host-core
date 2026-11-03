@@ -207,7 +207,7 @@ start, a COMMAND_RESULT. Apart from the device, `name_limit`, `name_problem`, `n
 `stock_name` hold a name to what the hardware carries and show the name it makes. Only a Shimmer3R
 on LogAndStream v1.01.009 or later, or a Shimmer3 on v1.01.004 or later, has the record; the
 library refuses the calls unsent on others. `tests/names.rs` drives it against an EEPROM scripted
-after the firmware, and holds the record to shimmer-web-sdk's fixtures; 16 traces carry it to every
+after the firmware, with its replies cut as BLE and RFCOMM cut them; 19 traces carry it to every
 binding. Not yet run on a device.
 
 **The SD card over Bluetooth** (DEV-1134, C ABI 14; `src/sd_transfer.rs`): a Shimmer3R's card

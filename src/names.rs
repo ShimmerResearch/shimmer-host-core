@@ -1,8 +1,7 @@
 //! The device's names (C ABI 15): the brand record in the expansion board's EEPROM, from which a
 //! Shimmer3 or Shimmer3R takes the names it advertises over Bluetooth Classic and BLE and presents
 //! over USB, as log-and-stream-common's `docs/SHIMMER3_EEPROM_MEMORY_MAP.md` §5 lays it out and
-//! `EEPROM/shimmer_eeprom.{h,c}` checks and seeds it, cross-read against shimmer-web-sdk's
-//! `src/devices/brandRecord.ts`. The Java driver has none of it.
+//! `EEPROM/shimmer_eeprom.{h,c}` checks and seeds it. The Java driver has none of it.
 //!
 //! The record is 80 bytes at absolute EEPROM byte 1952, host offset 1936 (the daughter-card memory
 //! commands skip the identity page): a magic, a layout version, the platform that wrote it, then
@@ -36,6 +35,7 @@ pub const LAYOUT_VERSION: u8 = 2;
 pub const PLATFORM_UNKNOWN: u8 = 0;
 pub const PLATFORM_SHIMMER3: u8 = 1;
 pub const PLATFORM_SHIMMER3R: u8 = 2;
+pub const PLATFORM_SHIMMER4_SDK: u8 = 3;
 
 const OFFSETS: [usize; 4] = [8, 24, 34, 50];
 const MAXIMA: [usize; 4] = [16, 10, 16, 24];
@@ -262,8 +262,15 @@ pub fn parse_record(bytes: &[u8]) -> NameRecord {
 }
 
 /// Builds a record of `names`, stamped with `platform`; why not, if a name is one the firmware
-/// would not take in its field (the record's widths: hold the BLE prefix to `name_limit` first).
+/// would not take in its field (the record's widths: hold the BLE prefix to `name_limit` first), or
+/// the platform is not one the flags' two bits hold.
 pub fn build_record(names: &Names, platform: u8) -> Result<Vec<u8>, String> {
+    if platform > PLATFORM_SHIMMER4_SDK {
+        return Err(format!(
+            "platform {} is not one the record holds (0 to {})",
+            platform, PLATFORM_SHIMMER4_SDK
+        ));
+    }
     if let Some(p) = NameField::ALL
         .iter()
         .find_map(|&f| problem_within(f, names.get(f), f.record_max()))
@@ -273,7 +280,7 @@ pub fn build_record(names: &Names, platform: u8) -> Result<Vec<u8>, String> {
     let mut bytes = vec![0u8; RECORD_SIZE];
     bytes[..2].copy_from_slice(&MAGIC.to_le_bytes());
     bytes[2] = LAYOUT_VERSION;
-    bytes[3] = (platform << 1) & 0x06;
+    bytes[3] = platform << 1;
     for field in NameField::ALL {
         let text = names.get(field).as_bytes();
         bytes[4 + field as usize] = text.len() as u8;

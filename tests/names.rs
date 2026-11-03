@@ -2,7 +2,7 @@
 //! names restored, the reboot on disconnect armed, and what the library says of a name, as
 //! log-and-stream-common's `docs/SHIMMER3_EEPROM_MEMORY_MAP.md` §5 and
 //! `docs/SHIMMER3_BT_COMMUNICATION_PROTOCOL.md` §7.10 and §7.12 specify them. The Java driver has
-//! none of it; shimmer-web-sdk's `brandRecord.ts` is the other reference, and its fixtures are here.
+//! none of it.
 //!
 //! The device is a recorded unit after its handshake, checksums on (one byte), with an EEPROM
 //! scripted after the firmware's handlers: GET_DAUGHTER_CARD_MEM answered from host offset + 16,
@@ -19,8 +19,8 @@ use shimmer_logandstream::crc::crc;
 use shimmer_logandstream::model::{SHIMMER_3, SHIMMER_3R};
 use shimmer_logandstream::names::{
     self, build_record, parse_record, stock_names, NameField, Names, GET_DAUGHTER_CARD_MEM_COMMAND,
-    PLATFORM_SHIMMER3, PLATFORM_SHIMMER3R, PLATFORM_UNKNOWN, RECORD_HOST_OFFSET, RECORD_SIZE,
-    SET_DAUGHTER_CARD_MEM_COMMAND, SET_FEATURE_COMMAND,
+    PLATFORM_SHIMMER3, PLATFORM_SHIMMER3R, PLATFORM_SHIMMER4_SDK, PLATFORM_UNKNOWN, RECORD_HOST_OFFSET,
+    RECORD_SIZE, SET_DAUGHTER_CARD_MEM_COMMAND, SET_FEATURE_COMMAND,
 };
 use shimmer_logandstream::protocol::{
     Event, Output, State, DEFAULT_TIMEOUT_MS, GET_STATUS_COMMAND, SET_RWC_COMMAND,
@@ -66,6 +66,11 @@ struct Device {
     /// SET_FEATURE refused, as by firmware without the feature.
     refuses_feature: bool,
     silent: HashSet<u8>,
+    /// Where the link cuts GET_DAUGHTER_CARD_MEM's reply (each piece's size, the rest after them);
+    /// whole if empty.
+    cuts: Vec<usize>,
+    /// Only so many bytes of that reply arrive.
+    cut_short_at: Option<usize>,
 }
 
 impl Device {
@@ -83,7 +88,26 @@ impl Device {
             reboot_armed: None,
             refuses_feature: false,
             silent: HashSet::new(),
+            cuts: Vec::new(),
+            cut_short_at: None,
         }
+    }
+
+    /// The reply in the pieces the link delivers it in.
+    fn delivered(&self, mut reply: Vec<u8>) -> Vec<Vec<u8>> {
+        if let Some(n) = self.cut_short_at {
+            reply.truncate(n);
+        }
+        let mut pieces = Vec::new();
+        for &size in &self.cuts {
+            if reply.len() <= size {
+                break;
+            }
+            let rest = reply.split_off(size);
+            pieces.push(std::mem::replace(&mut reply, rest));
+        }
+        pieces.push(reply);
+        pieces
     }
 
     fn record(&self) -> &[u8] {
@@ -106,7 +130,7 @@ impl Device {
                 }
                 let mut f = vec![0xFF, 0x68, len as u8];
                 f.extend(&self.eeprom[offset + 16..offset + 16 + len]);
-                vec![framed(f)]
+                self.delivered(framed(f))
             }
             SET_DAUGHTER_CARD_MEM_COMMAND => {
                 let (len, offset) = (usize::from(w[1]), usize::from(u16::from_le_bytes([w[2], w[3]])));
@@ -337,6 +361,54 @@ fn a_read_unanswered_fails_the_protocol() {
     assert_eq!(p.state(), State::Failed);
 }
 
+/// The reply in pieces, as BLE delivers it (42 bytes a notification at the IF820's MTU) or as
+/// RFCOMM dribbles it: the same record, wherever the pieces end, the ACK alone among them.
+#[test]
+fn the_record_reads_the_same_however_the_link_cuts_its_reply() {
+    let (mut p, t, mut device) = shimmer3r("names_read_in_ble_fragments");
+    device.cuts = vec![42, 42];
+    let out = p.read_names(t + 10);
+    let r = run(&mut p, &mut device, out, t + 10, is_names_result);
+    assert_eq!(names_result(&r.events).2, Some(true));
+    assert_eq!(p.names(r.end + 5).unwrap().names, stock_names(SHIMMER_3R));
+
+    let reply = 1 + 2 + RECORD_SIZE + 1;
+    let mut ways: Vec<Vec<usize>> = (1..reply).map(|at| vec![at]).collect();
+    ways.push(vec![1; reply]);
+    for (session, version, hardware) in [
+        (SHIMMER3R_SESSION, None, SHIMMER_3R),
+        (SHIMMER3_SESSION, Some((1, 1, 4)), SHIMMER_3),
+    ] {
+        for cuts in &ways {
+            let (mut p, t, mut device) = ready("", session, version);
+            device.cuts = cuts.clone();
+            let out = p.read_names(t + 10);
+            let r = run(&mut p, &mut device, out, t + 10, is_names_result);
+            assert_eq!(names_result(&r.events).2, Some(true), "cut {:?}", cuts);
+            assert_eq!(p.names(r.end + 5).unwrap().names, stock_names(hardware), "cut {:?}", cuts);
+        }
+    }
+}
+
+/// A reply that stops part of the way (its first notification only): not finished, as one never
+/// answered, and none of it taken for names.
+#[test]
+fn a_reply_cut_short_ends_the_read_unfinished_and_keeps_none_of_it() {
+    let (mut p, t, mut device) = shimmer3r("names_read_cut_short");
+    device.cut_short_at = Some(42);
+    let out = p.read_names(t + 10);
+    let r = run(&mut p, &mut device, out, t + 10, is_names_result);
+    let (_, complete, valid, message) = names_result(&r.events);
+    assert!(!complete);
+    assert_eq!(valid, None);
+    assert_eq!(
+        message,
+        format!("names read: not finished; no response to GET_DAUGHTER_CARD_MEM within {} ms", DEFAULT_TIMEOUT_MS)
+    );
+    assert!(p.names(r.end + 5).is_none());
+    assert_eq!(p.state(), State::Failed);
+}
+
 // --- Writing -------------------------------------------------------------------------------------
 
 /// SET_DAUGHTER_CARD_MEM of the record built of the names, stamped with the device's platform,
@@ -360,6 +432,23 @@ fn names_are_written_and_read_back() {
     );
     assert_eq!(device.record(), &record[..]);
     assert_eq!(p.names(r.end + 5).unwrap().names, acme());
+    assert_eq!(p.state(), State::Ready);
+}
+
+/// On a Shimmer3 the same: the record stamped as a Shimmer3's.
+#[test]
+fn names_are_written_and_read_back_on_a_shimmer3() {
+    let (mut p, t, mut device) = ready("names_written_on_shimmer3", SHIMMER3_SESSION, Some((1, 1, 4)));
+    let out = p.write_names(&acme(), t + 10);
+    let record = build_record(&acme(), PLATFORM_SHIMMER3).unwrap();
+    let mut set = vec![0x67, 80, 0x90, 0x07];
+    set.extend(&record);
+    assert_eq!(out.writes, [set]);
+    let r = run(&mut p, &mut device, out, t + 10, is_names_result);
+    assert_eq!(r.writes[1], [0x69, 80, 0x90, 0x07], "read back");
+    let (_, complete, valid, _) = names_result(&r.events);
+    assert_eq!((complete, valid), (true, Some(true)));
+    assert_eq!(device.record(), &record[..]);
     assert_eq!(p.state(), State::Ready);
 }
 
@@ -593,29 +682,44 @@ fn a_name_is_checked_and_previewed_for_the_device() {
     );
 }
 
-// --- The record, and shimmer-web-sdk's fixtures ----------------------------------------------------
+// --- The record ----------------------------------------------------------------------------------
 
-/// shimmer-web-sdk's `tests/core/brandRecord.test.ts`: where the record is, a customer's round
-/// trip, the stock Shimmer3 header byte for byte, a CRC flipped, a manufacturer longer than the old
-/// shared field, a layout-1 record, a blank one, and the character rules.
-#[test]
-fn the_record_agrees_with_shimmer_web_sdks_fixtures() {
-    assert_eq!(RECORD_HOST_OFFSET, 1936);
-    assert_eq!(RECORD_SIZE, 80);
-
-    let customer = Names {
+fn customer() -> Names {
+    Names {
         bt_classic: "Acme".into(),
         ble: "Acme".into(),
         usb_product: "Acme".into(),
         usb_manufacturer: "Acme Health Ltd.".into(),
-    };
-    let bytes = build_record(&customer, PLATFORM_UNKNOWN).unwrap();
+    }
+}
+
+/// Absolute EEPROM byte 1952 (host offsets skip the identity page), the five pages below the
+/// Bluetooth details at 2032; within what the firmware's card-memory handlers take (1 to 128 bytes
+/// within host offsets 0 to 2031), the only offset and length the library asks for.
+#[test]
+fn the_record_sits_where_the_firmware_keeps_it() {
+    assert_eq!(RECORD_HOST_OFFSET, 1936);
+    assert_eq!(RECORD_SIZE, 80);
+    assert!((1..=128).contains(&RECORD_SIZE) && usize::from(RECORD_HOST_OFFSET) + RECORD_SIZE <= 2032);
+    assert_eq!(names::read_command(), [0x69, 80, 0x90, 0x07]);
+    let record = build_record(&customer(), PLATFORM_UNKNOWN).unwrap();
+    assert_eq!(names::write_command(&record)[..4], [0x67, 80, 0x90, 0x07]);
+}
+
+#[test]
+fn a_customers_names_make_a_record_that_reads_back() {
+    let bytes = build_record(&customer(), PLATFORM_UNKNOWN).unwrap();
+    assert_eq!(bytes.len(), RECORD_SIZE);
     let record = parse_record(&bytes);
     assert!(record.valid);
     assert_eq!(record.problem, None);
-    assert_eq!(record.names, customer);
+    assert_eq!(record.names, customer());
     assert_eq!(record.platform, PLATFORM_UNKNOWN);
+}
 
+/// `gEepromBrandDetails` seeded on a Shimmer3: the header little-endian, the names unterminated.
+#[test]
+fn the_stock_shimmer3_record_is_the_firmwares_byte_for_byte() {
     let bytes = build_record(&stock_names(SHIMMER_3), PLATFORM_SHIMMER3).unwrap();
     assert_eq!(bytes[..8], [0x42, 0x53, 2, PLATFORM_SHIMMER3 << 1, 8, 5, 7, 21]);
     assert_eq!(&bytes[8..16], b"Shimmer3");
@@ -623,25 +727,53 @@ fn the_record_agrees_with_shimmer_web_sdks_fixtures() {
     assert_eq!(&bytes[34..41], b"Shimmer");
     assert_eq!(&bytes[50..71], b"Shimmer Research Ltd.");
     assert_eq!(bytes[74..78], [0, 0, 0, 0], "padding");
+}
 
+/// A CRC byte flipped: not valid, and why; the names still read, to be shown.
+#[test]
+fn a_record_with_its_crc_broken_is_not_valid_and_says_why() {
     let mut bytes = build_record(&stock_names(SHIMMER_3R), PLATFORM_SHIMMER3R).unwrap();
     bytes[78] ^= 0xFF;
     let record = parse_record(&bytes);
     assert!(!record.valid);
     assert_eq!(record.problem.as_deref(), Some("the record's CRC does not match"));
     assert_eq!(record.names.bt_classic, "Shimmer3R", "decoded for display");
+}
 
+/// The stock manufacturer, 21 characters, did not fit layout 1's one 16-character USB field; it is
+/// why layout 2 split the product from the manufacturer.
+#[test]
+fn a_manufacturer_longer_than_the_old_usb_field_is_held() {
     let long = Names {
         usb_manufacturer: "Shimmer Research Ltd.".into(),
-        ..customer.clone()
+        ..customer()
     };
-    assert!(parse_record(&build_record(&long, PLATFORM_UNKNOWN).unwrap()).valid);
+    let record = parse_record(&build_record(&long, PLATFORM_UNKNOWN).unwrap());
+    assert!(record.valid);
+    assert_eq!(record.names.usb_manufacturer, "Shimmer Research Ltd.");
+}
 
-    let mut v1 = build_record(&customer, PLATFORM_UNKNOWN).unwrap();
+/// Layout 1 is not valid, so the firmware seeds the record again.
+#[test]
+fn a_layout_1_record_is_not_valid() {
+    let mut v1 = build_record(&customer(), PLATFORM_UNKNOWN).unwrap();
     v1[2] = 1;
-    assert_eq!(parse_record(&v1).problem.as_deref(), Some("the record's layout is version 1, not 2"));
-    assert_eq!(parse_record(&[0xFF; 80]).problem.as_deref(), Some("the record is blank (erased)"));
+    let record = parse_record(&v1);
+    assert!(!record.valid);
+    assert_eq!(record.problem.as_deref(), Some("the record's layout is version 1, not 2"));
+}
 
+#[test]
+fn a_blank_record_is_told_apart() {
+    let record = parse_record(&[0xFF; RECORD_SIZE]);
+    assert!(!record.valid);
+    assert_eq!(record.problem.as_deref(), Some("the record is blank (erased)"));
+}
+
+/// `ShimEeprom_isBrandRecordValid`'s character rules: not empty, within the field, printable ASCII,
+/// no comma; and a record is not built of a name that breaks them.
+#[test]
+fn the_names_are_held_to_the_firmwares_character_rules() {
     let problem = |text: &str| names::name_problem(NameField::BtClassic, text, Some(SHIMMER_3R));
     assert_eq!(problem("Shimmer3"), None);
     assert!(problem("").unwrap().contains("empty"));
@@ -650,9 +782,22 @@ fn the_record_agrees_with_shimmer_web_sdks_fixtures() {
     assert!(problem("Café").unwrap().contains("not printable ASCII"));
     let bad = Names {
         bt_classic: "A,B".into(),
-        ..customer
+        ..customer()
     };
     assert!(build_record(&bad, PLATFORM_UNKNOWN).unwrap_err().contains("comma"));
+}
+
+/// The flags' two platform bits hold 0 to 3 (`EEPROM_BRAND_PLATFORM`): any other is refused, not
+/// cut to two bits; each of the four is stamped and read back.
+#[test]
+fn a_platform_the_record_cannot_hold_is_refused() {
+    for platform in [4, 99, 255] {
+        let why = build_record(&customer(), platform).unwrap_err();
+        assert_eq!(why, format!("platform {} is not one the record holds (0 to 3)", platform));
+    }
+    for platform in [PLATFORM_UNKNOWN, PLATFORM_SHIMMER3, PLATFORM_SHIMMER3R, PLATFORM_SHIMMER4_SDK] {
+        assert_eq!(parse_record(&build_record(&customer(), platform).unwrap()).platform, platform);
+    }
 }
 
 // --- The Capture apps' names view ------------------------------------------------------------------
