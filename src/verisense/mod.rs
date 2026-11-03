@@ -20,6 +20,7 @@
 
 pub mod data_block;
 pub mod data_file;
+pub mod factory_test_report;
 pub mod fields;
 pub mod message;
 pub mod operational_config;
