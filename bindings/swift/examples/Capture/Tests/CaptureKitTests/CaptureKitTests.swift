@@ -45,9 +45,28 @@ let repository = package.appendingPathComponent("../../../..").standardized
         let again = model.connect(.recorded)
         #expect(again !== first)
         #expect(model.sessions.map(\.id) == [again.id])
-        #expect(model.selection == again.id)
+        #expect(model.chosen == Target.recorded.id)
+        #expect(model.selected === again)
         #expect(await again.wait(seconds: 30) { $0.ready })
         await again.disconnect()
+    }
+
+    @MainActor @Test func aDeviceChosenIsShownConnectedOrNot() async throws {
+        // Choosing a device, in the list or by its row, is one choice: a device not connected is
+        // chosen with no session, and stays chosen once connected, ended and removed.
+        let model = CaptureModel(recordingFolder: FileManager.default.temporaryDirectory)
+        model.chosen = Target.recorded.id
+        #expect(model.chosenTarget == .recorded)
+        #expect(model.selected == nil)
+        let session = model.connect(.recorded)
+        #expect(model.selected === session)
+        #expect(await session.wait(seconds: 30) { $0.ready })
+        await session.disconnect()
+        model.refresh()
+        model.removeEnded()
+        #expect(model.sessions.isEmpty)
+        #expect(model.chosen == Target.recorded.id)
+        #expect(model.selected == nil)
     }
 
     @Test func aLinkThatDropsIsCountedAndEndsTheDevice() async throws {

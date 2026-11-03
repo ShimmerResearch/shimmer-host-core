@@ -11,7 +11,9 @@ public final class CaptureModel: ObservableObject {
     /// Devices to connect: from a BLE scan, the serial ports, and the recorded sensor.
     @Published public private(set) var found: [Target] = [.recorded]
     @Published public private(set) var sessions: [DeviceSession] = []
-    @Published public var selection: DeviceSession.ID?
+    /// The device chosen, in the list of devices or by its row: the device panel, the commands and
+    /// the plot are its. It need not be connected.
+    @Published public var chosen: Target.ID?
     @Published public private(set) var figures: [DeviceSession.ID: DeviceFigures] = [:]
     @Published public private(set) var reception: [DeviceSession.ID: [ReceptionPoint]] = [:]
     @Published public private(set) var log: [LogEntry] = []
@@ -52,7 +54,20 @@ public final class CaptureModel: ObservableObject {
         return documents.appendingPathComponent("Shimmer Capture", isDirectory: true)
     }
 
-    public var selected: DeviceSession? { sessions.first { $0.id == selection } }
+    /// The devices to list: those found, and those connected that a scan no longer finds (a BLE
+    /// device stops advertising once connected).
+    public var devices: [Target] {
+        found + sessions.map(\.target).filter { t in !found.contains { $0.id == t.id } }
+    }
+
+    /// The device chosen.
+    public var chosenTarget: Target? { devices.first { $0.id == chosen } }
+
+    /// The chosen device's session, if it has one.
+    public var selected: DeviceSession? { session(for: chosen) }
+
+    /// A device's session, if it has one (connected, connecting or ended).
+    public func session(for id: Target.ID?) -> DeviceSession? { sessions.first { $0.target.id == id } }
 
     // MARK: Finding devices
 
@@ -75,7 +90,9 @@ public final class CaptureModel: ObservableObject {
         public func listClassic() {
             let ports = classicPorts()
             found = found.filter { $0.transport != .classic } + ports
-            findStatus = "Classic: \(ports.count) paired port(s). Pair a device in System Settings first."
+            findStatus = ports.isEmpty
+                ? "Classic: no paired ports. Pair a device in System Settings first."
+                : "Classic: \(ports.count) paired port(s)."
         }
     #endif
 
@@ -89,7 +106,7 @@ public final class CaptureModel: ObservableObject {
     public func connect(_ target: Target) -> DeviceSession {
         refresh()
         if let live = sessions.first(where: { $0.target.id == target.id && figures[$0.id]?.ended == false }) {
-            selection = live.id
+            chosen = target.id
             append(LogEntry(device: target.name, level: .info, text: "already connected"))
             return live
         }
@@ -97,7 +114,7 @@ public final class CaptureModel: ObservableObject {
         let session = DeviceSession(target: target, epoch: epoch)
         session.onLog = { [weak self] entry in Task { @MainActor in self?.append(entry) } }
         sessions.append(session)
-        selection = session.id
+        chosen = target.id
         Task {
             do {
                 try await session.connect()
@@ -134,13 +151,14 @@ public final class CaptureModel: ObservableObject {
         drop { figures[$0.id]?.ended ?? false }
     }
 
-    /// Drops the rows `which` picks, with their figures and Reception points.
+    /// Drops the rows `which` picks, with their figures and Reception points. The device chosen stays
+    /// chosen while it is still listed.
     private func drop(where which: (DeviceSession) -> Bool) {
         sessions.removeAll(where: which)
         let live = Set(sessions.map(\.id))
         figures = figures.filter { live.contains($0.key) }
         reception = reception.filter { live.contains($0.key) }
-        if let selection, !live.contains(selection) { self.selection = sessions.first?.id }
+        if chosen != nil, chosenTarget == nil { chosen = sessions.first?.target.id }
     }
 
     public func startRecording(_ session: DeviceSession) {
