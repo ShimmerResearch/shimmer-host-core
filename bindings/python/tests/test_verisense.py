@@ -6,6 +6,8 @@ from __future__ import annotations
 import pytest
 
 from shimmer_logandstream import (
+    VerisenseDataFile,
+    VerisenseDataStream,
     VerisenseMessages,
     VerisenseOperationalConfig,
     VerisensePayloadKind,
@@ -66,3 +68,42 @@ def test_a_closed_object_refuses_every_call() -> None:
         c.bytes
     with pytest.raises(ValueError):
         VerisenseOperationalConfig(DEFAULTS, 65, 1, 2, 1, 3)
+
+
+def accel1_payload(ticks: int) -> bytes:
+    """A stream payload of the LIS2DW12's whole FIFO, 32 samples of zeros, its last at these ticks."""
+    return bytes([0x02]) + ticks.to_bytes(3, "little") + bytes(192 + 2)
+
+
+def test_a_host_decodes_a_stream_with_the_configuration_it_was_made_with() -> None:
+    with VerisenseOperationalConfig(DEFAULTS, 61, 4, 1, 2, 110) as c:
+        c.set_sensor_enabled("accel1", True)
+        with VerisenseDataStream(c) as s:
+            # The stream holds a copy: turning the sensor off afterwards does not reach it.
+            c.set_sensor_enabled("accel1", False)
+            first = s.decode(accel1_payload(32768))
+            assert first.fields["sensor_id"] == 2 and first.fields["end_time_ms"] == 1000
+            assert "continuous" not in first.fields
+            assert len(first.times) == 32 and first.times[-1] == 1000
+            assert [c.name for c in first.channels] == ["Accel1_X", "Accel1_Y", "Accel1_Z"]
+            assert first.channels[0].units == "m/(s^2)" and first.channels[0].has_raw
+            assert first.values("Accel1_Y") == first.calibrated[1]
+            assert list(first.raw_values("Accel1_Z")) == [0.0] * 32
+            assert "continuous" in s.decode(accel1_payload(32768 + 1311)).fields
+            with pytest.raises(KeyError):
+                first.values("Gyro_X")
+            with pytest.raises(ValueError, match="at least 6 bytes"):
+                s.decode(bytes(5))
+        with pytest.raises(ValueError):
+            s.decode(accel1_payload(0))
+
+
+def test_a_file_is_always_read_with_what_it_cannot_read_as_its_problems() -> None:
+    none = VerisenseDataFile.read(b"")
+    assert none.payloads == () and none.problems == ()
+    cut = VerisenseDataFile.read(bytes([0, 0, 10, 0]))
+    assert cut.payloads == ()
+    assert [p["kind"] for p in cut.problems] == ["CUT_SHORT"]
+    assert cut.problems[0]["available"] == 4
+    assert VerisenseDataFile.recover_rtc([]) == []
+    assert len(VerisenseDataFile.recover_rtc([b"", b""])) == 2

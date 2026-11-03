@@ -90,6 +90,27 @@ with VerisenseMessages() as m:
 A request the firmware would refuse, a payload it never sends and a change the configuration refuses
 raise `ValueError` with the core's reason. Which reply answers which request is the host's for now.
 
+Its data comes as `VerisenseDataBlock`s of samples, each value calibrated with its sensor's default
+calibration: a block's `fields` (its sensor, its last sample's time, whether it follows on from the
+one before), its `channels` (names and units), and its samples in bulk, `times` and each channel's
+`calibrated` and `raw` values as an `array('d')`. `VerisenseDataStream(config)` decodes each
+STREAMING message's payload in turn, with the operational configuration's sensors; a payload it
+cannot decode raises `ValueError` with why. `VerisenseDataFile.read(bytes)` reads a file the device
+logged into its `payloads` (each with its `fields` and `blocks`) and its `problems`, and
+`VerisenseDataFile.recover_rtc(files)` reads one device's files together, giving the payloads stored
+before its clock was set their real-world time:
+
+```python
+from shimmer_logandstream import VerisenseDataFile, VerisenseDataStream
+
+with VerisenseDataStream(c) as s:
+    block = s.decode(stream_payload)               # a STREAMING message's payload
+    x = block.values("Accel1_X")                   # one value per sample, at block.times
+
+f = VerisenseDataFile.read(Path("data.bin").read_bytes())
+problems = [p["kind"] for p in f.problems]         # CUT_SHORT, CRC, ...
+```
+
 The transport is the host's. Over BLE, the package has one: `BleLink`, through bleak (`pip install
 shimmer-logandstream[ble]`; Windows, macOS, Linux). And `Session` runs the whole host on a link, for
 code that is not asyncio, such as a test station's script:

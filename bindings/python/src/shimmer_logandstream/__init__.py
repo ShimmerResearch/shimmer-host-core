@@ -29,7 +29,9 @@ connected device's from ``LogAndStreamProtocol.edit_configuration()``, then writ
 
 A Verisense speaks its own protocol over BLE: ``VerisenseMessages`` builds its requests, joins the
 messages it sends from its notifications, and reads their payloads as named fields
-(``VerisensePayload``); ``VerisenseOperationalConfig`` edits its operational configuration.
+(``VerisensePayload``); ``VerisenseOperationalConfig`` edits its operational configuration. Its data
+is decoded into ``VerisenseDataBlock``s of samples: streamed, by ``VerisenseDataStream``; logged, in
+the files ``VerisenseDataFile`` reads.
 """
 
 from .ble import SHIMMER3_GATT, SHIMMER3R_GATT, BleLink, GattProfile
@@ -63,6 +65,11 @@ from .session import (
     SessionError,
 )
 from .verisense import (
+    VerisenseDataBlock,
+    VerisenseDataChannel,
+    VerisenseDataFile,
+    VerisenseDataStream,
+    VerisenseFilePayload,
     VerisenseMessages,
     VerisenseOperationalConfig,
     VerisensePayload,
@@ -101,6 +108,11 @@ __all__ = [
     "Setting",
     "SettingOption",
     "State",
+    "VerisenseDataBlock",
+    "VerisenseDataChannel",
+    "VerisenseDataFile",
+    "VerisenseDataStream",
+    "VerisenseFilePayload",
     "VerisenseMessages",
     "VerisenseOperationalConfig",
     "VerisensePayload",

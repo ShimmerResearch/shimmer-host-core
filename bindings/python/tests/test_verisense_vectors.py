@@ -1,7 +1,7 @@
 """Every Verisense vector file (conformance/verisense; see conformance/README.md) replayed through the
-Python binding: each call made through VerisenseMessages or VerisenseOperationalConfig, and what it
-gave written back in the vectors' form, must be the file's lines exactly. Numbers are compared as
-their IEEE bits."""
+Python binding: each call made through VerisenseMessages, VerisenseOperationalConfig,
+VerisenseDataStream or VerisenseDataFile, and what it gave written back in the vectors' form, must be
+the file's lines exactly. Numbers are compared as their IEEE bits."""
 
 from __future__ import annotations
 
@@ -12,6 +12,9 @@ from typing import Callable, Optional
 import pytest
 
 from shimmer_logandstream import (
+    VerisenseDataBlock,
+    VerisenseDataFile,
+    VerisenseDataStream,
     VerisenseMessages,
     VerisenseOperationalConfig,
     VerisensePayloadKind,
@@ -41,6 +44,37 @@ def request(m: VerisenseMessages, name: str, time_ms: int, data: bytes) -> bytes
     return m.request(VerisenseRequest[name.upper()])
 
 
+def field_lines(fields: dict) -> list[str]:
+    """A record's fields in the vectors' form."""
+    return [
+        f"text\t{key}\t{value}" if isinstance(value, str) else f"number\t{key}\t{bits(value)}"
+        for key, value in fields.items()
+    ]
+
+
+def block_lines(b: VerisenseDataBlock) -> list[str]:
+    """A block in the vectors' form: its fields, its channels, its times, its values channel by
+    channel."""
+    lines = field_lines(b.fields)
+    lines += [f"channel\t{c.name}\t{c.units}\t{int(c.has_raw)}" for c in b.channels]
+    lines.append("times\t" + " ".join(bits(t) for t in b.times))
+    lines.append("calibrated\t" + " ".join(bits(v) for column in b.calibrated for v in column))
+    lines.append("raw\t" + " ".join(bits(v) for column in b.raw for v in column))
+    return lines
+
+
+def file_lines(i: int, f: VerisenseDataFile) -> list[str]:
+    """A file in the vectors' form: each payload's fields and blocks, then each problem's fields."""
+    lines = [f"file\t{i}"]
+    for p, payload in enumerate(f.payloads):
+        lines += [f"payload\t{p}", *field_lines(payload.fields)]
+        for b, block in enumerate(payload.blocks):
+            lines += [f"block\t{b}", *block_lines(block)]
+    for k, problem in enumerate(f.problems):
+        lines += [f"problem\t{k}", *field_lines(problem)]
+    return lines
+
+
 def changed(c: VerisenseOperationalConfig, change: Callable[[], list[str]]) -> list[str]:
     """A change's outcome in the vectors' form: ok and its notes, or why it was refused; the bytes."""
     try:
@@ -52,16 +86,20 @@ def changed(c: VerisenseOperationalConfig, change: Callable[[], list[str]]) -> l
 
 class Replay:
     """One file's handles: the messages for the whole file, a configuration from each config call
-    to the next."""
+    to the next, a stream from each stream call, and the files read since each files call."""
 
     def __init__(self) -> None:
         self.m = VerisenseMessages()
         self.c: Optional[VerisenseOperationalConfig] = None
+        self.stream: Optional[VerisenseDataStream] = None
+        self.files: list[bytes] = []
 
     def close(self) -> None:
         self.m.close()
         if self.c is not None:
             self.c.close()
+        if self.stream is not None:
+            self.stream.close()
 
     def call(self, call: list[str]) -> list[str]:
         m, op = self.m, call[1]
@@ -91,6 +129,26 @@ class Replay:
             return lines
         if op == "crccheck":
             return [f"crccheck\t{int(VerisenseMessages.crc_check(bytes.fromhex(call[2])))}"]
+        if op == "stream":
+            if self.stream is not None:
+                self.stream.close()
+            with VerisenseOperationalConfig(bytes.fromhex(call[7]), *(int(n) for n in call[2:7])) as config:
+                self.stream = VerisenseDataStream(config)
+            return []
+        if op == "decode":
+            assert self.stream is not None
+            try:
+                return block_lines(self.stream.decode(bytes.fromhex(call[2])))
+            except ValueError as e:
+                return [f"refused\t{e}"]
+        if op == "files":
+            self.files = []
+            return []
+        if op == "read":
+            self.files.append(bytes.fromhex(call[2]))
+            return file_lines(len(self.files) - 1, VerisenseDataFile.read(self.files[-1]))
+        if op == "recover":
+            return [line for i, f in enumerate(VerisenseDataFile.recover_rtc(self.files)) for line in file_lines(i, f)]
         if op == "config":
             if self.c is not None:
                 self.c.close()
@@ -125,7 +183,7 @@ def vector_files() -> list[str]:
 
 
 def test_there_are_vectors() -> None:
-    assert len(vector_files()) == 4
+    assert len(vector_files()) == 6
 
 
 @pytest.mark.parametrize("name", vector_files())

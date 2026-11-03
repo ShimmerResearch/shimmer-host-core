@@ -13,12 +13,12 @@ import sys
 from ctypes import POINTER, c_char_p, c_double, c_int32, c_int64, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 
-ABI_VERSION = 11
+ABI_VERSION = 12
 
 OK = 0
 ERROR_ARGUMENT = -1
 ERROR_INTERNAL = -2
-ERROR_REFUSED = -3  # a change, a Verisense request or payload refused; *_message or *_refusal says why
+ERROR_REFUSED = -3  # a change, a Verisense request, payload or data payload refused; *_message or *_refusal says why
 
 EVENT_NONE = 0
 EVENT_STATE_CHANGED = 1
@@ -64,6 +64,9 @@ _FILE = c_void_p  # an SD data file's reader
 _CONFIG = c_void_p  # a configuration under edit
 _VERISENSE = c_void_p  # a Verisense's messages
 _VERISENSE_CONFIG = c_void_p  # a Verisense's operational configuration under edit
+_VERISENSE_STREAM = c_void_p  # a Verisense's stream of data payloads, decoded
+_VERISENSE_FILES = c_void_p  # the files a Verisense logs, read
+_VERISENSE_BLOCK = c_void_p  # a data block of either
 _TIME = [c_uint64, c_uint64]  # monotonic_ms, wall_ms
 
 # name: (restype, argtypes)
@@ -186,6 +189,40 @@ _SIGNATURES = {
     "shimmer_logandstream_verisense_config_note_count": (c_uint32, [_VERISENSE_CONFIG]),
     "shimmer_logandstream_verisense_config_note": (c_char_p, [_VERISENSE_CONFIG, c_uint32]),
     "shimmer_logandstream_verisense_config_refusal": (c_char_p, [_VERISENSE_CONFIG]),
+    # A Verisense's streamed data, the files it logs, and their data blocks (ABI 12)
+    "shimmer_logandstream_verisense_stream_new": (_VERISENSE_STREAM, [_VERISENSE_CONFIG]),
+    "shimmer_logandstream_verisense_stream_free": (None, [_VERISENSE_STREAM]),
+    "shimmer_logandstream_verisense_stream_decode": (c_int32, [_VERISENSE_STREAM, c_char_p, c_uint32]),
+    "shimmer_logandstream_verisense_stream_block": (_VERISENSE_BLOCK, [_VERISENSE_STREAM]),
+    "shimmer_logandstream_verisense_stream_refusal": (c_char_p, [_VERISENSE_STREAM]),
+    "shimmer_logandstream_verisense_files_new": (_VERISENSE_FILES, []),
+    "shimmer_logandstream_verisense_files_free": (None, [_VERISENSE_FILES]),
+    "shimmer_logandstream_verisense_files_read": (c_int32, [_VERISENSE_FILES, c_char_p, c_uint32]),
+    "shimmer_logandstream_verisense_files_recover_rtc": (c_int32, [_VERISENSE_FILES]),
+    "shimmer_logandstream_verisense_files_count": (c_uint32, [_VERISENSE_FILES]),
+    "shimmer_logandstream_verisense_files_payload_count": (c_uint32, [_VERISENSE_FILES, c_uint32]),
+    "shimmer_logandstream_verisense_files_payload_field_count": (c_uint32, [_VERISENSE_FILES, c_uint32, c_uint32]),
+    "shimmer_logandstream_verisense_files_payload_field_key": (c_char_p, [_VERISENSE_FILES, *[c_uint32] * 3]),
+    "shimmer_logandstream_verisense_files_payload_field_number": (c_double, [_VERISENSE_FILES, *[c_uint32] * 3]),
+    "shimmer_logandstream_verisense_files_payload_field_text": (c_char_p, [_VERISENSE_FILES, *[c_uint32] * 3]),
+    "shimmer_logandstream_verisense_files_block_count": (c_uint32, [_VERISENSE_FILES, c_uint32, c_uint32]),
+    "shimmer_logandstream_verisense_files_block": (_VERISENSE_BLOCK, [_VERISENSE_FILES, *[c_uint32] * 3]),
+    "shimmer_logandstream_verisense_files_problem_count": (c_uint32, [_VERISENSE_FILES, c_uint32]),
+    "shimmer_logandstream_verisense_files_problem_field_count": (c_uint32, [_VERISENSE_FILES, c_uint32, c_uint32]),
+    "shimmer_logandstream_verisense_files_problem_field_key": (c_char_p, [_VERISENSE_FILES, *[c_uint32] * 3]),
+    "shimmer_logandstream_verisense_files_problem_field_number": (c_double, [_VERISENSE_FILES, *[c_uint32] * 3]),
+    "shimmer_logandstream_verisense_files_problem_field_text": (c_char_p, [_VERISENSE_FILES, *[c_uint32] * 3]),
+    "shimmer_logandstream_verisense_block_field_count": (c_uint32, [_VERISENSE_BLOCK]),
+    "shimmer_logandstream_verisense_block_field_key": (c_char_p, [_VERISENSE_BLOCK, c_uint32]),
+    "shimmer_logandstream_verisense_block_field_number": (c_double, [_VERISENSE_BLOCK, c_uint32]),
+    "shimmer_logandstream_verisense_block_field_text": (c_char_p, [_VERISENSE_BLOCK, c_uint32]),
+    "shimmer_logandstream_verisense_block_channel_count": (c_uint32, [_VERISENSE_BLOCK]),
+    "shimmer_logandstream_verisense_block_channel_name": (c_char_p, [_VERISENSE_BLOCK, c_uint32]),
+    "shimmer_logandstream_verisense_block_channel_units": (c_char_p, [_VERISENSE_BLOCK, c_uint32]),
+    "shimmer_logandstream_verisense_block_channel_has_raw": (c_int32, [_VERISENSE_BLOCK, c_uint32]),
+    "shimmer_logandstream_verisense_block_times": (c_void_p, [_VERISENSE_BLOCK, POINTER(c_uint32)]),
+    "shimmer_logandstream_verisense_block_calibrated": (c_void_p, [_VERISENSE_BLOCK, POINTER(c_uint32)]),
+    "shimmer_logandstream_verisense_block_raw": (c_void_p, [_VERISENSE_BLOCK, POINTER(c_uint32)]),
     # SD data files (ABI 3)
     "shimmer_logandstream_sd_data_file_new": (_FILE, []),
     "shimmer_logandstream_sd_data_file_free": (None, [_FILE]),
