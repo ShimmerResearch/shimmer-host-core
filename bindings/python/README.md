@@ -52,6 +52,16 @@ says whether it is on) and has the device rewrite the configuration file on its 
 Bluetooth MAC, from its configuration; and `calibrations` its calibrations, each sensor and range
 with the calibration in force and the defaults.
 
+A Shimmer3R's SD card (LogAndStream v1.01.011 or later) is read over Bluetooth: `sd_free_space`,
+`sd_list_directory` (16 entries at a time; the session's `sd_list_all` asks until none follow),
+`sd_file_info`, `sd_delete` (inside `data/`) and `sd_download` from an offset (TRANSFERRING, each
+verified run of bytes an SD_DATA event, its `sd_offset` and `packet`, then the SD_RESULT; `sd_abort`
+stops it), each ending with one SD_RESULT (`sd`, an `SdResult`: complete, the status, the figures,
+the entries and the message). The session's calls return that result, and its `sd_download` hands
+each run of bytes to `on_data`. A device without the transfer, or a path the firmware cannot take,
+is refused before anything is sent, the result saying why. `sd_backup_path` is where a file goes for
+Consensys to import it.
+
 The files the same firmware logs to its SD card are read by `SdDataFile`, as Consensys imports them,
 in chunks so that a long file need not be held in memory:
 

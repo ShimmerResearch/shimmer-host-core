@@ -59,9 +59,9 @@ From shimmer-web-sdk's `src/core/csv.ts` and `csvRecorder.ts`, and shimmer-captu
 
 ## Phase 6: the SD card over Bluetooth
 
-**Done** (C ABI 14): the library's calls, every binding, and the SD card view in the TypeScript and
-Swift apps (`bindings/CAPTURE.md`). Checked against a scripted card and shimmer-web-sdk's codec
-fixtures; transfers recorded from the bench's Shimmer3Rs are still to come.
+**Done** (C ABI 14): the library's calls, every binding, and the SD card view in the TypeScript,
+Swift and Python apps (`bindings/CAPTURE.md`). Checked against a scripted card and shimmer-web-sdk's
+codec fixtures; transfers recorded from the bench's Shimmer3Rs are still to come.
 
 **The protocol** (`log-and-stream-common/docs/SHIMMER3R_SD_FILE_TRANSFER.md`; firmware
 `Comms/shimmer_sd_file_transfer.{c,h}`; shimmer-web-sdk `src/devices/shimmer3r/sdTransfer/`):
