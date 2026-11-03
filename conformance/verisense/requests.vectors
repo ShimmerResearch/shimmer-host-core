@@ -1,0 +1,571 @@
+shimmer-logandstream-verisense-vectors	1
+call	request	read_status	0	
+request	110000
+call	request	read_status2	0	
+request	1c0000
+call	request	read_pending_events	0	
+request	170000
+call	request	start_streaming	0	
+request	2a010001
+call	request	stop_streaming	0	
+request	2a010002
+call	request	read_time	0	
+request	150000
+call	request	read_logged_data	0	
+request	120000
+call	request	write_logged_data_ack	0	
+request	820000
+call	request	write_logged_data_nack	0	
+request	720000
+call	request	read_production_config	0	
+request	130000
+call	request	read_operational_config	0	
+request	140000
+call	request	write_disconnect_device_side	0	
+request	2b0000
+call	request	read_rwc_schedule	0	
+request	29010003
+call	request	read_flash_lookup_table	0	
+request	29010001
+call	request	read_sensor_event_log	0	
+request	29010010
+call	request	read_record_buffer_details	0	
+request	29010012
+call	request	write_erase_production_configuration	0	
+request	29010008
+call	request	write_erase_operational_configuration	0	
+request	29010007
+call	request	write_clear_pending_events	0	
+request	29010009
+call	request	write_erase_logged_data	0	
+request	2901000a
+call	request	read_status	123	010203
+request	110000
+call	request	write_time	0	
+request	25070000000000000000
+call	request	write_time	1	
+request	25070000000000200000
+call	request	write_time	60000	
+request	25070001000000000000
+call	request	write_time	1716800000000	
+request	250700d59ab40100000a
+call	request	write_time	1716800000250	
+request	250700d59ab40100200a
+call	request	write_time	1790960000000	
+request	250700f576c70100000a
+call	request	write_time	1790960012345	
+request	250700f576c701282c10
+call	request	write_time	1790960059999	
+request	250700f676c701dfff09
+call	request	write_time	-1	
+refused	the device's clock starts at 1970; -1 ms is before it
+call	request	write_time	1000000000000000	
+request	250700aa2669e1000014
+call	request	write_time	257698037759999	
+request	250700ffffffffdfff1d
+call	request	write_time	257698037760000	
+request	25070000000000000000
+call	request	write_time	1854279389286	
+request	2507005091d7019ba40e
+call	request	write_time	2409878517134	
+request	25070021dd640226911c
+call	request	write_time	2593656941131	
+request	250700df999302c49014
+call	request	write_time	2114297371465	
+request	25070091b1190285bb0f
+call	request	write_time	2497031271802	
+request	25070023077b02a7e619
+call	request	write_time	1739073608046	
+request	250700f044ba01e30504
+call	request	write_time	2429996036071	
+request	250700ddfa690216091c
+call	request	write_time	2560008369068	
+request	250700360b8b02b48804
+call	request	write_time	2022930449565	
+request	2507003375020251c80e
+call	request	write_time	1621153929223	
+request	250700e0479c018b9c04
+call	request	write_time	2444609755705	
+request	25070047b26d023dda1b
+call	request	write_time	2152718472535	
+request	250700f17623027a4406
+call	request	write_time	2553825685869	
+request	250700b17889023bef0c
+call	request	write_time	2057652052422	
+request	250700b8490b0204361a
+call	request	write_time	1624550658942	
+request	25070004259d01937809
+call	request	write_time	2137403273558	
+request	250700db911f026cc71a
+call	request	write_time	2111402381511	
+request	25070017f5180268c114
+call	request	write_time	2239862791257	
+request	25070066a03902e5a00f
+call	request	write_time	2505271562036	
+request	2507009e1f7d029b0401
+call	request	write_time	1823463691767	
+request	25070015bbcf012de20f
+call	request	write_time	2280734533832	
+request	250700520544027eea06
+call	request	write_time	1608746431147	
+request	25070018209901d0920f
+call	request	write_time	2420700584471	
+request	250700b19d6702493c16
+call	request	write_time	1911015734982	
+request	25070016ffe501b27d07
+call	request	write_time	1613074383052	
+request	250700dd399a01a78601
+call	request	write_time	2097450837227	
+request	250700c96815020e9d1c
+call	request	write_time	2263341328933	
+request	250700f3983f026c770e
+call	request	write_time	2257212187793	
+request	250700eb093e0281e503
+call	request	write_time	2254546366834	
+request	2507005c5c3d02c06a17
+call	request	write_time	2612401150085	
+request	250700335e9802e10a05
+call	request	write_time	0	
+request	25070000000000000000
+call	request	write_time	999	
+request	25070000000000df7f00
+call	request	write_time	1790960012345	
+request	250700f576c701282c10
+call	request	write_time	-1	
+refused	the device's clock starts at 1970; -1 ms is before it
+call	request	write_time	-60001	
+refused	the device's clock starts at 1970; -60001 ms is before it
+call	request	write_time	-9223372036854775808	
+refused	the device's clock starts at 1970; -9223372036854775808 ms is before it
+call	request	write_production_config	0	5a985801260918400101025b00
+request	230d005a985801260918400101025b00
+call	request	write_production_config	0	5ad74a01020419010001025700
+request	230d005ad74a01020419010001025700
+call	request	write_production_config	0	5abba201250919010001026300ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
+request	2337005abba201250919010001026300ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
+call	request	write_production_config	0	5a985801260918000401025b00
+request	230d005a985801260918000401025b00
+call	request	write_production_config	0	5a985801260918010501025b00
+request	230d005a985801260918010501025b00
+call	request	write_production_config	0	5a985801260918020e01025b00
+request	230d005a985801260918020e01025b00
+call	request	write_production_config	0	5a9858012609183d0501025b00
+request	230d005a9858012609183d0501025b00
+call	request	write_production_config	0	5a9858012609183e0601025b00
+request	230d005a9858012609183e0601025b00
+call	request	write_production_config	0	5a9858012609183f0501025b00
+request	230d005a9858012609183f0501025b00
+call	request	write_production_config	0	5a985801260918400701025b00
+request	230d005a985801260918400701025b00
+call	request	write_production_config	0	5a985801260918440901025b00
+request	230d005a985801260918440901025b00
+call	request	write_production_config	0	5a9858012609187f0b01025b00
+request	230d005a9858012609187f0b01025b00
+call	request	write_production_config	0	5a985801260918800901025b00
+request	230d005a985801260918800901025b00
+call	request	write_production_config	0	5a985801260918ff0b01025b00
+request	230d005a985801260918ff0b01025b00
+call	request	write_production_config	0	5a985801260918400100002284
+request	230d005a985801260918400100002284
+call	request	write_production_config	0	5a98580126091840010102a5ea
+request	230d005a98580126091840010102a5ea
+call	request	write_production_config	0	5a98580126091840010104d487
+request	230d005a98580126091840010104d487
+call	request	write_production_config	0	5a98580126091840010201f5f3
+request	230d005a98580126091840010201f5f3
+call	request	write_production_config	0	5a98580126091840017f805ce5
+request	230d005a98580126091840017f805ce5
+call	request	write_production_config	0	5a9858012609184001ffff92fb
+request	230d005a9858012609184001ffff92fb
+call	request	write_production_config	0	
+refused	the firmware takes a production configuration of 11 to 56 bytes; this is 0
+call	request	write_production_config	0	5a
+refused	the firmware takes a production configuration of 11 to 56 bytes; this is 1
+call	request	write_production_config	0	5a98
+refused	the firmware takes a production configuration of 11 to 56 bytes; this is 2
+call	request	write_production_config	0	5a9858
+refused	the firmware takes a production configuration of 11 to 56 bytes; this is 3
+call	request	write_production_config	0	5a985801
+refused	the firmware takes a production configuration of 11 to 56 bytes; this is 4
+call	request	write_production_config	0	5a98580126
+refused	the firmware takes a production configuration of 11 to 56 bytes; this is 5
+call	request	write_production_config	0	5a9858012609
+refused	the firmware takes a production configuration of 11 to 56 bytes; this is 6
+call	request	write_production_config	0	5a985801260918
+refused	the firmware takes a production configuration of 11 to 56 bytes; this is 7
+call	request	write_production_config	0	5a98580126091840
+refused	the firmware takes a production configuration of 11 to 56 bytes; this is 8
+call	request	write_production_config	0	5a9858012609184001
+refused	the firmware takes a production configuration of 11 to 56 bytes; this is 9
+call	request	write_production_config	0	5a985801260918400101
+refused	the firmware takes a production configuration of 11 to 56 bytes; this is 10
+call	request	write_production_config	0	5a98580126091840010102
+request	230b005a98580126091840010102
+call	request	write_production_config	0	5a985801260918400101025b
+request	230c005a985801260918400101025b
+call	request	write_production_config	0	5a985801260918400101025b0000
+request	230e005a985801260918400101025b0000
+call	request	write_production_config	0	5a985801260918400101025b00000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+request	2337005a985801260918400101025b00000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+call	request	write_production_config	0	5b985801260918400101025b00
+request	230d005b985801260918400101025b00
+call	request	write_production_config	0	ffffffffffffffffffffffffff
+request	230d00ffffffffffffffffffffffffff
+call	request	write_production_config	0	5a0d4017c1b64516398e9cca82
+request	230d005a0d4017c1b64516398e9cca82
+call	request	write_production_config	0	5ae2de8b8c1138a3a797d4a598
+request	230d005ae2de8b8c1138a3a797d4a598
+call	request	write_production_config	0	5a6ead2ac9cec11a2e0c8f4958
+request	230d005a6ead2ac9cec11a2e0c8f4958
+call	request	write_production_config	0	5a759dd86920e98a5af7930f62
+request	230d005a759dd86920e98a5af7930f62
+call	request	write_production_config	0	5ab6e0342e506c8605228e5f52
+request	230d005ab6e0342e506c8605228e5f52
+call	request	write_production_config	0	5a8ea505c65f82bad832516cec
+request	230d005a8ea505c65f82bad832516cec
+call	request	write_production_config	0	5a799f981b167d2b12d342be96
+request	230d005a799f981b167d2b12d342be96
+call	request	write_production_config	0	5aca163de90deeb488dbaad606
+request	230d005aca163de90deeb488dbaad606
+call	request	write_production_config	0	5a4d0d139099f599eccd6a613b
+request	230d005a4d0d139099f599eccd6a613b
+call	request	write_production_config	0	5aacbbe32b907b15511edd0bb0
+request	230d005aacbbe32b907b15511edd0bb0
+call	request	write_production_config	0	5a29ef011401263d0500130200
+request	230d005a29ef011401263d0500130200
+call	request	write_production_config	0	5a0fb101211125440902010300
+request	230d005a0fb101211125440902010300
+call	request	write_production_config	0	5a000000000000000000000000
+request	230d005a000000000000000000000000
+call	request	write_production_config	0	5affffffffffffffffffffffff
+request	230d005affffffffffffffffffffffff
+call	request	write_production_config	0	
+refused	the firmware takes a production configuration of 11 to 56 bytes; this is 0
+call	request	write_production_config	0	5a
+refused	the firmware takes a production configuration of 11 to 56 bytes; this is 1
+call	request	write_production_config	0	5a5a5a5a5a5a5a5a5a5a
+refused	the firmware takes a production configuration of 11 to 56 bytes; this is 10
+call	request	write_production_config	0	5a5a5a5a5a5a5a5a5a5a5a
+request	230b005a5a5a5a5a5a5a5a5a5a5a
+call	request	write_production_config	0	5a5a5a5a5a5a5a5a5a5a5a5a
+request	230c005a5a5a5a5a5a5a5a5a5a5a5a
+call	request	write_production_config	0	5a5a5a5a5a5a5a5a5a5a5a5a5a
+request	230d005a5a5a5a5a5a5a5a5a5a5a5a5a
+call	request	write_production_config	0	5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a
+request	2337005a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a
+call	request	write_production_config	0	5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a
+request	2338005a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a
+call	request	write_production_config	0	5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a
+refused	the firmware takes a production configuration of 11 to 56 bytes; this is 57
+call	request	write_production_config	0	5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a
+refused	the firmware takes a production configuration of 11 to 56 bytes; this is 100
+call	request	write_operational_config	0	5a970002003020007f00000000000000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0017ffffffff3c000e00006328cccc1e000a0000000001
+request	2448005a970002003020007f00000000000000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0017ffffffff3c000e00006328cccc1e000a0000000001
+call	request	write_operational_config	0	5a000000000020007f00000000000000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001
+request	2448005a000000000020007f00000000000000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001
+call	request	write_operational_config	0	5a9702090024ffff5f000000000000008000000000a08bc101ffffffff00c8ff0102030405060708090a0b0c0d0e0f101112ffff341280cdab0201006328cccc1e000a0000000001
+request	2448005a9702090024ffff5f000000000000008000000000a08bc101ffffffff00c8ff0102030405060708090a0b0c0d0e0f101112ffff341280cdab0201006328cccc1e000a0000000001
+call	request	write_operational_config	0	5a8000f4009b2000bf0000000000000080000000000000000000000000000300183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001
+request	2448005a8000f4009b2000bf0000000000000080000000000000000000000000000300183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001
+call	request	write_operational_config	0	5a80000000f02000e000000000000000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001
+request	2448005a80000000f02000e000000000000000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001
+call	request	write_operational_config	0	5a800000000420000000000000000000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001
+request	2448005a800000000420000000000000000000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001
+call	request	write_operational_config	0	5a800000001d20002300000000000000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001
+request	2448005a800000001d20002300000000000000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001
+call	request	write_operational_config	0	5a600000000020007f00ffffff7fffffffff00000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001
+request	2448005a600000000020007f00ffffff7fffffffff00000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001
+call	request	write_operational_config	0	5a400000000020007f00000012003400006000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001
+request	2448005a400000000020007f00000012003400006000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001
+call	request	write_operational_config	0	5a200000000020007f001234002e000000e000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001
+request	2448005a200000000020007f001234002e000000e000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001
+call	request	write_operational_config	0	5a80f000000020007f00000000000000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00ffff28cccc1e000a00000000ff
+request	2448005a80f000000020007f00000000000000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00ffff28cccc1e000a00000000ff
+call	request	write_operational_config	0	5a000400000020007f00000000000000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00408d28cccc1e000a0000000002
+request	2448005a000400000020007f00000000000000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00408d28cccc1e000a0000000002
+call	request	write_operational_config	0	5a803800000020007f00000000000000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001
+request	2448005a803800000020007f00000000000000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001
+call	request	write_operational_config	0	5a9f0002000020007f00000000000000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0017ffffffff3c000e00006328cccc1e000a0000000001
+request	2448005a9f0002000020007f00000000000000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0017ffffffff3c000e00006328cccc1e000a0000000001
+call	request	write_operational_config	0	5ae0fc02000020007f00000000000000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001
+request	2448005ae0fc02000020007f00000000000000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001
+call	request	write_operational_config	0	5af300321f0020007f09000000000000800033340100000000000000008503f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e0000630102030405060708090a014142434445464748494a4b4c4d4e
+request	2456005af300321f0020007f09000000000000800033340100000000000000008503f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e0000630102030405060708090a014142434445464748494a4b4c4d4e
+call	request	write_operational_config	0	5a00000c000020007f00000000000000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001
+request	2448005a00000c000020007f00000000000000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001
+call	request	write_operational_config	0	5a000300000020007f00000000000000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001
+request	2448005a000300000020007f00000000000000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001
+call	request	write_operational_config	0	5a000000000020007f0000000000000080000000000000000000000000000355183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001
+request	2448005a000000000020007f0000000000000080000000000000000000000000000355183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001
+call	request	write_operational_config	0	5a400000000020007f000000001a0000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001
+request	2448005a400000000020007f000000001a0000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001
+call	request	write_operational_config	0	
+refused	the firmware takes an operational configuration of 50 bytes or more; this is 0
+call	request	write_operational_config	0	5a5a5a5a5a5a5a5a5a5a5a5a5a
+refused	the firmware takes an operational configuration of 50 bytes or more; this is 13
+call	request	write_operational_config	0	5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a
+refused	the firmware takes an operational configuration of 50 bytes or more; this is 49
+call	request	write_operational_config	0	5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a
+request	2432005a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a
+call	request	write_operational_config	0	5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a
+request	2448005a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a
+call	request	write_operational_config	0	5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a
+request	245c005a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a
+call	request	write_operational_config	0	5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a
+request	2478005a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a
+call	request	read_ble_link_parameters	0	5a985801260918400101025b00
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 1.2.91
+call	request	write_ble_link_optimisation	0	5a985801260918400101025b00
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 1.2.91
+call	request	read_ble_link_parameters	0	5ad74a01020419010001025700
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 1.2.87
+call	request	write_ble_link_optimisation	0	5ad74a01020419010001025700
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 1.2.87
+call	request	read_ble_link_parameters	0	5abba201250919010001026300ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 1.2.99
+call	request	write_ble_link_optimisation	0	5abba201250919010001026300ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 1.2.99
+call	request	read_ble_link_parameters	0	5a985801260918000401025b00
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 1.2.91
+call	request	write_ble_link_optimisation	0	5a985801260918000401025b00
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 1.2.91
+call	request	read_ble_link_parameters	0	5a985801260918010501025b00
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 1.2.91
+call	request	write_ble_link_optimisation	0	5a985801260918010501025b00
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 1.2.91
+call	request	read_ble_link_parameters	0	5a985801260918020e01025b00
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 1.2.91
+call	request	write_ble_link_optimisation	0	5a985801260918020e01025b00
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 1.2.91
+call	request	read_ble_link_parameters	0	5a9858012609183d0501025b00
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 1.2.91
+call	request	write_ble_link_optimisation	0	5a9858012609183d0501025b00
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 1.2.91
+call	request	read_ble_link_parameters	0	5a9858012609183e0601025b00
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 1.2.91
+call	request	write_ble_link_optimisation	0	5a9858012609183e0601025b00
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 1.2.91
+call	request	read_ble_link_parameters	0	5a9858012609183f0501025b00
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 1.2.91
+call	request	write_ble_link_optimisation	0	5a9858012609183f0501025b00
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 1.2.91
+call	request	read_ble_link_parameters	0	5a985801260918400701025b00
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 1.2.91
+call	request	write_ble_link_optimisation	0	5a985801260918400701025b00
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 1.2.91
+call	request	read_ble_link_parameters	0	5a985801260918440901025b00
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 1.2.91
+call	request	write_ble_link_optimisation	0	5a985801260918440901025b00
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 1.2.91
+call	request	read_ble_link_parameters	0	5a9858012609187f0b01025b00
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 1.2.91
+call	request	write_ble_link_optimisation	0	5a9858012609187f0b01025b00
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 1.2.91
+call	request	read_ble_link_parameters	0	5a985801260918800901025b00
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 1.2.91
+call	request	write_ble_link_optimisation	0	5a985801260918800901025b00
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 1.2.91
+call	request	read_ble_link_parameters	0	5a985801260918ff0b01025b00
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 1.2.91
+call	request	write_ble_link_optimisation	0	5a985801260918ff0b01025b00
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 1.2.91
+call	request	read_ble_link_parameters	0	5a985801260918400100002284
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 0.0.33826
+call	request	write_ble_link_optimisation	0	5a985801260918400100002284
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 0.0.33826
+call	request	read_ble_link_parameters	0	5a98580126091840010102a5ea
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 1.2.60069
+call	request	write_ble_link_optimisation	0	5a98580126091840010102a5ea
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 1.2.60069
+call	request	read_ble_link_parameters	0	5a98580126091840010104d487
+request	29010016
+call	request	write_ble_link_optimisation	0	5a98580126091840010104d487
+request	29010017
+call	request	read_ble_link_parameters	0	5a98580126091840010201f5f3
+request	29010016
+call	request	write_ble_link_optimisation	0	5a98580126091840010201f5f3
+request	29010017
+call	request	read_ble_link_parameters	0	5a98580126091840017f805ce5
+request	29010016
+call	request	write_ble_link_optimisation	0	5a98580126091840017f805ce5
+request	29010017
+call	request	read_ble_link_parameters	0	5a9858012609184001ffff92fb
+refused	the BLE link's debug reads need firmware 1.4.23 or later; the firmware is not known
+call	request	write_ble_link_optimisation	0	5a9858012609184001ffff92fb
+refused	the BLE link's debug reads need firmware 1.4.23 or later; the firmware is not known
+call	request	read_ble_link_parameters	0	
+refused	the BLE link's debug reads need firmware 1.4.23 or later; the firmware is not known
+call	request	write_ble_link_optimisation	0	
+refused	the BLE link's debug reads need firmware 1.4.23 or later; the firmware is not known
+call	request	read_ble_link_parameters	0	5a
+refused	the BLE link's debug reads need firmware 1.4.23 or later; the firmware is not known
+call	request	write_ble_link_optimisation	0	5a
+refused	the BLE link's debug reads need firmware 1.4.23 or later; the firmware is not known
+call	request	read_ble_link_parameters	0	5a98
+refused	the BLE link's debug reads need firmware 1.4.23 or later; the firmware is not known
+call	request	write_ble_link_optimisation	0	5a98
+refused	the BLE link's debug reads need firmware 1.4.23 or later; the firmware is not known
+call	request	read_ble_link_parameters	0	5a9858
+refused	the BLE link's debug reads need firmware 1.4.23 or later; the firmware is not known
+call	request	write_ble_link_optimisation	0	5a9858
+refused	the BLE link's debug reads need firmware 1.4.23 or later; the firmware is not known
+call	request	read_ble_link_parameters	0	5a985801
+refused	the BLE link's debug reads need firmware 1.4.23 or later; the firmware is not known
+call	request	write_ble_link_optimisation	0	5a985801
+refused	the BLE link's debug reads need firmware 1.4.23 or later; the firmware is not known
+call	request	read_ble_link_parameters	0	5a98580126
+refused	the BLE link's debug reads need firmware 1.4.23 or later; the firmware is not known
+call	request	write_ble_link_optimisation	0	5a98580126
+refused	the BLE link's debug reads need firmware 1.4.23 or later; the firmware is not known
+call	request	read_ble_link_parameters	0	5a9858012609
+refused	the BLE link's debug reads need firmware 1.4.23 or later; the firmware is not known
+call	request	write_ble_link_optimisation	0	5a9858012609
+refused	the BLE link's debug reads need firmware 1.4.23 or later; the firmware is not known
+call	request	read_ble_link_parameters	0	5a985801260918
+refused	the BLE link's debug reads need firmware 1.4.23 or later; the firmware is not known
+call	request	write_ble_link_optimisation	0	5a985801260918
+refused	the BLE link's debug reads need firmware 1.4.23 or later; the firmware is not known
+call	request	read_ble_link_parameters	0	5a98580126091840
+refused	the BLE link's debug reads need firmware 1.4.23 or later; the firmware is not known
+call	request	write_ble_link_optimisation	0	5a98580126091840
+refused	the BLE link's debug reads need firmware 1.4.23 or later; the firmware is not known
+call	request	read_ble_link_parameters	0	5a9858012609184001
+refused	the BLE link's debug reads need firmware 1.4.23 or later; the firmware is not known
+call	request	write_ble_link_optimisation	0	5a9858012609184001
+refused	the BLE link's debug reads need firmware 1.4.23 or later; the firmware is not known
+call	request	read_ble_link_parameters	0	5a985801260918400101
+refused	the BLE link's debug reads need firmware 1.4.23 or later; the firmware is not known
+call	request	write_ble_link_optimisation	0	5a985801260918400101
+refused	the BLE link's debug reads need firmware 1.4.23 or later; the firmware is not known
+call	request	read_ble_link_parameters	0	5a98580126091840010102
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 1.2.0
+call	request	write_ble_link_optimisation	0	5a98580126091840010102
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 1.2.0
+call	request	read_ble_link_parameters	0	5a985801260918400101025b
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 1.2.91
+call	request	write_ble_link_optimisation	0	5a985801260918400101025b
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 1.2.91
+call	request	read_ble_link_parameters	0	5a985801260918400101025b0000
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 1.2.91
+call	request	write_ble_link_optimisation	0	5a985801260918400101025b0000
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 1.2.91
+call	request	read_ble_link_parameters	0	5a985801260918400101025b00000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 1.2.91
+call	request	write_ble_link_optimisation	0	5a985801260918400101025b00000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 1.2.91
+call	request	read_ble_link_parameters	0	5b985801260918400101025b00
+refused	the BLE link's debug reads need firmware 1.4.23 or later; the firmware is not known
+call	request	write_ble_link_optimisation	0	5b985801260918400101025b00
+refused	the BLE link's debug reads need firmware 1.4.23 or later; the firmware is not known
+call	request	read_ble_link_parameters	0	ffffffffffffffffffffffffff
+refused	the BLE link's debug reads need firmware 1.4.23 or later; the firmware is not known
+call	request	write_ble_link_optimisation	0	ffffffffffffffffffffffffff
+refused	the BLE link's debug reads need firmware 1.4.23 or later; the firmware is not known
+call	request	read_ble_link_parameters	0	5a0d4017c1b64516398e9cca82
+request	29010016
+call	request	write_ble_link_optimisation	0	5a0d4017c1b64516398e9cca82
+request	29010017
+call	request	read_ble_link_parameters	0	5ae2de8b8c1138a3a797d4a598
+request	29010016
+call	request	write_ble_link_optimisation	0	5ae2de8b8c1138a3a797d4a598
+request	29010017
+call	request	read_ble_link_parameters	0	5a6ead2ac9cec11a2e0c8f4958
+request	29010016
+call	request	write_ble_link_optimisation	0	5a6ead2ac9cec11a2e0c8f4958
+request	29010017
+call	request	read_ble_link_parameters	0	5a759dd86920e98a5af7930f62
+request	29010016
+call	request	write_ble_link_optimisation	0	5a759dd86920e98a5af7930f62
+request	29010017
+call	request	read_ble_link_parameters	0	5ab6e0342e506c8605228e5f52
+request	29010016
+call	request	write_ble_link_optimisation	0	5ab6e0342e506c8605228e5f52
+request	29010017
+call	request	read_ble_link_parameters	0	5a8ea505c65f82bad832516cec
+request	29010016
+call	request	write_ble_link_optimisation	0	5a8ea505c65f82bad832516cec
+request	29010017
+call	request	read_ble_link_parameters	0	5a799f981b167d2b12d342be96
+request	29010016
+call	request	write_ble_link_optimisation	0	5a799f981b167d2b12d342be96
+request	29010017
+call	request	read_ble_link_parameters	0	5aca163de90deeb488dbaad606
+request	29010016
+call	request	write_ble_link_optimisation	0	5aca163de90deeb488dbaad606
+request	29010017
+call	request	read_ble_link_parameters	0	5a4d0d139099f599eccd6a613b
+request	29010016
+call	request	write_ble_link_optimisation	0	5a4d0d139099f599eccd6a613b
+request	29010017
+call	request	read_ble_link_parameters	0	5aacbbe32b907b15511edd0bb0
+request	29010016
+call	request	write_ble_link_optimisation	0	5aacbbe32b907b15511edd0bb0
+request	29010017
+call	request	read_ble_link_parameters	0	5a29ef011401263d0500130200
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 0.19.2
+call	request	write_ble_link_optimisation	0	5a29ef011401263d0500130200
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 0.19.2
+call	request	read_ble_link_parameters	0	5a0fb101211125440902010300
+request	29010016
+call	request	write_ble_link_optimisation	0	5a0fb101211125440902010300
+request	29010017
+call	request	read_ble_link_parameters	0	5a000000000000000000000000
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 0.0.0
+call	request	write_ble_link_optimisation	0	5a000000000000000000000000
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 0.0.0
+call	request	read_ble_link_parameters	0	5affffffffffffffffffffffff
+refused	the BLE link's debug reads need firmware 1.4.23 or later; the firmware is not known
+call	request	write_ble_link_optimisation	0	5affffffffffffffffffffffff
+refused	the BLE link's debug reads need firmware 1.4.23 or later; the firmware is not known
+call	request	read_ble_link_parameters	0	5a29ef011401263d05010417000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01
+request	29010016
+call	request	write_ble_link_optimisation	0	5a29ef011401263d05010417000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01
+request	29010017
+call	request	read_ble_link_parameters	0	5a29ef011401263d05010500000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01
+request	29010016
+call	request	write_ble_link_optimisation	0	5a29ef011401263d05010500000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01
+request	29010017
+call	request	read_ble_link_parameters	0	5a29ef011401263d05020000000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01
+request	29010016
+call	request	write_ble_link_optimisation	0	5a29ef011401263d05020000000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01
+request	29010017
+call	request	read_ble_link_parameters	0	5a29ef011401263d05020103000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01
+request	29010016
+call	request	write_ble_link_optimisation	0	5a29ef011401263d05020103000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01
+request	29010017
+call	request	read_ble_link_parameters	0	5a29ef011401263d05010416000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 1.4.22
+call	request	write_ble_link_optimisation	0	5a29ef011401263d05010416000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 1.4.22
+call	request	read_ble_link_parameters	0	5a29ef011401263d05010363000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 1.3.99
+call	request	write_ble_link_optimisation	0	5a29ef011401263d05010363000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 1.3.99
+call	request	read_ble_link_parameters	0	5a29ef011401263d05000900000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 0.9.0
+call	request	write_ble_link_optimisation	0	5a29ef011401263d05000900000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 0.9.0
+call	request	read_ble_link_parameters	0	5a29ef011401263d05000000000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 0.0.0
+call	request	write_ble_link_optimisation	0	5a29ef011401263d05000000000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01
+refused	the BLE link's debug reads need firmware 1.4.23 or later; this is 0.0.0
+call	request	read_ble_link_parameters	0	5a29ef011401263d05ffffffff0000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01
+refused	the BLE link's debug reads need firmware 1.4.23 or later; the firmware is not known
+call	request	write_ble_link_optimisation	0	5a29ef011401263d05ffffffff0000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01
+refused	the BLE link's debug reads need firmware 1.4.23 or later; the firmware is not known
+call	request	read_ble_link_parameters	0	5a29ef011401263d05ff0000000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01
+refused	the BLE link's debug reads need firmware 1.4.23 or later; the firmware is not known
+call	request	write_ble_link_optimisation	0	5a29ef011401263d05ff0000000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01
+refused	the BLE link's debug reads need firmware 1.4.23 or later; the firmware is not known
+call	request	read_ble_link_parameters	0	
+refused	the BLE link's debug reads need firmware 1.4.23 or later; the firmware is not known
+call	request	write_ble_link_optimisation	0	
+refused	the BLE link's debug reads need firmware 1.4.23 or later; the firmware is not known
+call	request	read_ble_link_parameters	0	ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
+refused	the BLE link's debug reads need firmware 1.4.23 or later; the firmware is not known
+call	request	write_ble_link_optimisation	0	ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
+refused	the BLE link's debug reads need firmware 1.4.23 or later; the firmware is not known
+call	request	read_ble_link_parameters	0	5a5a5a5a5a5a5a5a5a5a
+refused	the BLE link's debug reads need firmware 1.4.23 or later; the firmware is not known
+call	request	write_ble_link_optimisation	0	5a5a5a5a5a5a5a5a5a5a
+refused	the BLE link's debug reads need firmware 1.4.23 or later; the firmware is not known

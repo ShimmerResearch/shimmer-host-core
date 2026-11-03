@@ -1,10 +1,12 @@
-/** The library, loaded: what makes a protocol, an SD data file reader or a configuration. */
+/** The library, loaded: what makes a protocol, an SD data file reader, a configuration, or a
+ * Verisense's messages or operational configuration. */
 
 import { Configuration } from "./configuration.ts";
 import { ABI_VERSION, type Core } from "./core.ts";
 import { LogAndStreamProtocol } from "./protocol.ts";
 import { SdDataFile } from "./sdDataFile.ts";
 import type { DeviceIdentity } from "./types.ts";
+import { VerisenseMessages, VerisenseOperationalConfig, type VerisenseBoard } from "./verisense.ts";
 import { WasmCore, type WasmSource } from "./wasm.ts";
 
 /**
@@ -17,8 +19,8 @@ import { WasmCore, type WasmSource } from "./wasm.ts";
  *     const lib = new LogAndStream(core);                                        // another engine
  *     const p = lib.protocol();
  *
- * Every protocol, SD data file reader and configuration made from one LogAndStream shares its
- * engine; each is independent of the others.
+ * Every protocol, SD data file reader, configuration and Verisense object made from one LogAndStream
+ * shares its engine; each is independent of the others.
  */
 export class LogAndStream {
   /** The engine, for the classes in this package. */
@@ -78,5 +80,35 @@ export class LogAndStream {
       throw new RangeError("bytes too short to be a configuration, or hardware or firmware this library does not support");
     }
     return new Configuration(this.core, c);
+  }
+
+  /** A Verisense's messages on one link: its requests built, its notifications joined, its payloads
+   * read. Close it when done. */
+  verisenseMessages(): VerisenseMessages {
+    return new VerisenseMessages(this.core);
+  }
+
+  /**
+   * The operational configuration a Verisense sent, to edit, on the board and firmware its production
+   * configuration gives (its payload's hardware_major, hardware_minor, firmware_major,
+   * firmware_minor and firmware_internal). Throws a RangeError for a board that is not a
+   * Verisense's, fewer than the 50 bytes the firmware takes, or bytes that are not a configuration.
+   * Close it when done.
+   */
+  verisenseOperationalConfig(data: Uint8Array, board: VerisenseBoard): VerisenseOperationalConfig {
+    const c = this.core.verisenseConfigNew(
+      board.hardwareMajor,
+      board.hardwareMinor,
+      board.firmwareMajor,
+      board.firmwareMinor,
+      board.firmwareInternal,
+      data,
+    );
+    if (!c) {
+      throw new RangeError(
+        "not a Verisense's operational configuration: a board that is not a Verisense's, fewer than 50 bytes, or bytes that are not one",
+      );
+    }
+    return new VerisenseOperationalConfig(this.core, c);
   }
 }

@@ -1,0 +1,207 @@
+package com.shimmerresearch.logandstream;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.List;
+import java.util.Locale;
+
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.junit.runners.Parameterized;
+import org.junit.runners.Parameterized.Parameters;
+
+/**
+ * Every Verisense vector file (conformance/verisense, see conformance/README.md) replayed through the
+ * Java binding: each call made through {@link VerisenseMessages} or {@link VerisenseOperationalConfig},
+ * and what it gave written back in the vectors' form, must be the file's lines exactly. Numbers are
+ * compared as their IEEE bits.
+ */
+@RunWith(Parameterized.class)
+public class VerisenseVectorsTest {
+
+	static final String HEADER = "shimmer-logandstream-verisense-vectors\t1";
+
+	@Parameters(name = "{0}")
+	public static Collection<Object[]> vectors() {
+		File dir = new File(System.getProperty("shimmer.verisense", "../../conformance/verisense"));
+		File[] files = dir.listFiles((d, name) -> name.endsWith(".vectors"));
+		assertTrue("no vectors in " + dir.getAbsolutePath(), files != null && files.length > 0);
+		Arrays.sort(files);
+		List<Object[]> vectors = new ArrayList<Object[]>();
+		for (File f : files) {
+			vectors.add(new Object[] { f.getName(), f });
+		}
+		return vectors;
+	}
+
+	private final String mName;
+	private final File mFile;
+
+	public VerisenseVectorsTest(String name, File file) {
+		mName = name;
+		mFile = file;
+	}
+
+	@Test
+	public void replaysIdentically() throws IOException {
+		replay(mName, Files.readAllLines(mFile.toPath(), StandardCharsets.UTF_8));
+	}
+
+	/**
+	 * Replays one file's lines: one {@link VerisenseMessages} for the whole file, an operational
+	 * configuration from each config call to the next. Shared with the Android binding's test, which
+	 * reads the same files from its assets.
+	 */
+	static void replay(String name, List<String> lines) {
+		assertEquals(name, HEADER, lines.get(0));
+		VerisenseOperationalConfig[] config = { null };
+		try (VerisenseMessages m = new VerisenseMessages()) {
+			int i = 1;
+			while (i < lines.size()) {
+				String[] call = lines.get(i).split("\t", -1);
+				assertEquals(name + " line " + (i + 1), "call", call[0]);
+				List<String> got = call(m, config, call);
+				int end = i + 1;
+				while (end < lines.size() && !lines.get(end).startsWith("call\t")) {
+					end++;
+				}
+				assertEquals(name + ": the output of the call on line " + (i + 1), lines.subList(i + 1, end), got);
+				i = end;
+			}
+		} finally {
+			if (config[0] != null) {
+				config[0].close();
+			}
+		}
+	}
+
+	private static List<String> call(VerisenseMessages m, VerisenseOperationalConfig[] config, String[] call) {
+		List<String> lines = new ArrayList<String>();
+		switch (call[1]) {
+		case "request":
+			try {
+				lines.add("request\t" + TraceReplayTest.hex(request(m, call[2], Long.parseLong(call[3]),
+						TraceReplayTest.unhex(call[4]))));
+			} catch (IllegalArgumentException e) {
+				lines.add("refused\t" + e.getMessage());
+			}
+			break;
+		case "receive":
+			for (VerisenseMessages.Received r : m.receive(TraceReplayTest.unhex(call[2]))) {
+				lines.add(r.isMessage() ? String.format("message\t%02x\t%s", r.header, TraceReplayTest.hex(r.payload))
+						: "dropped\t" + r.dropped);
+			}
+			break;
+		case "reset":
+			m.reset();
+			break;
+		case "payload":
+			try {
+				VerisensePayload.Kind kind = VerisensePayload.Kind.valueOf(call[2].toUpperCase(Locale.ROOT));
+				VerisensePayload p = m.parsePayload(kind, TraceReplayTest.unhex(call[3]));
+				List<VerisensePayload.Record> records = new ArrayList<VerisensePayload.Record>();
+				records.add(p.fields);
+				records.addAll(p.entries);
+				for (int r = 0; r < records.size(); r++) {
+					lines.add("record\t" + r);
+					VerisensePayload.Record record = records.get(r);
+					for (String key : record.keys()) {
+						lines.add(record.isText(key) ? "text\t" + key + "\t" + record.text(key)
+								: "number\t" + key + "\t" + TraceReplayTest.bits(new double[] { record.number(key) }));
+					}
+				}
+			} catch (IllegalArgumentException e) {
+				lines.add("refused\t" + e.getMessage());
+			}
+			break;
+		case "crccheck":
+			lines.add("crccheck\t" + (VerisenseMessages.crcCheck(TraceReplayTest.unhex(call[2])) ? 1 : 0));
+			break;
+		case "config":
+			if (config[0] != null) {
+				config[0].close();
+				config[0] = null;
+			}
+			try {
+				config[0] = new VerisenseOperationalConfig(TraceReplayTest.unhex(call[7]), (int) Long.parseLong(call[2]),
+						(int) Long.parseLong(call[3]), (int) Long.parseLong(call[4]), (int) Long.parseLong(call[5]),
+						(int) Long.parseLong(call[6]));
+			} catch (IllegalArgumentException e) {
+				lines.add("config\tnone");
+				break;
+			}
+			VerisenseOperationalConfig c = config[0];
+			lines.add("bytes\t" + TraceReplayTest.hex(c.getBytes()));
+			for (Configuration.Setting s : c.getSettings()) {
+				lines.add("setting\t" + s.key + "\t" + s.label + "\t" + c.get(s.key));
+				for (Configuration.SettingOption o : s.options) {
+					lines.add("option\t" + o.value + "\t" + o.label);
+				}
+			}
+			for (String key : c.getSensors()) {
+				lines.add("sensor\t" + key + "\t" + (c.isSensorEnabled(key) ? 1 : 0));
+			}
+			break;
+		case "set":
+			changed(lines, config[0], () -> config[0].set(call[2], Long.parseLong(call[3])));
+			break;
+		case "get":
+			try {
+				lines.add("value\t" + config[0].get(call[2]));
+			} catch (IllegalArgumentException e) {
+				lines.add("refused\t" + e.getMessage());
+			}
+			break;
+		case "sensor":
+			changed(lines, config[0], () -> config[0].setSensorEnabled(call[2], call[3].equals("1")));
+			break;
+		default:
+			throw new AssertionError("unknown call " + call[1]);
+		}
+		return lines;
+	}
+
+	/** A request by the name the vectors give it, through the method a host would call. */
+	private static byte[] request(VerisenseMessages m, String name, long timeMs, byte[] data) {
+		switch (name) {
+		case "write_time":
+			return m.writeTime(timeMs);
+		case "write_production_config":
+			return m.writeProductionConfig(data);
+		case "write_operational_config":
+			return m.writeOperationalConfig(data);
+		case "read_ble_link_parameters":
+			return m.readBleLinkParameters(data.length == 0 ? null : data);
+		case "write_ble_link_optimisation":
+			return m.writeBleLinkOptimisation(data.length == 0 ? null : data);
+		default:
+			return m.request(VerisenseMessages.Request.valueOf(name.toUpperCase(Locale.ROOT)));
+		}
+	}
+
+	private interface Change {
+		List<String> make();
+	}
+
+	/** A change's outcome in the vectors' form: ok and its notes, or why it was refused; the bytes. */
+	private static void changed(List<String> lines, VerisenseOperationalConfig c, Change change) {
+		try {
+			List<String> notes = change.make();
+			lines.add("ok");
+			for (String note : notes) {
+				lines.add("note\t" + note);
+			}
+		} catch (IllegalArgumentException e) {
+			lines.add("refused\t" + e.getMessage());
+		}
+		lines.add("bytes\t" + TraceReplayTest.hex(c.getBytes()));
+	}
+}

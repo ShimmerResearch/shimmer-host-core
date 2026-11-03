@@ -41,10 +41,10 @@ is the reference: the core's tests require its results to the last bit (DEV-1134
 | `src/model.rs`, `src/calibration.rs`, `src/sensors.rs` | The device: identity and firmware rules, configuration, packet layout, calibration, decoding |
 | `src/sd_data_file.rs` | The files the firmware logs to its SD card, read as Consensys imports them |
 | `src/framing.rs`, `src/crc.rs` | The streams: data packets and the data-rate test's packets, checksums, resynchronising after corruption |
-| `src/verisense/` | Verisense: its BLE messages and their checksum, the payloads a host reads (status, production configuration, time, pending events, the debug reads), the operational configuration as named settings, the sensors' data blocks decoded into samples, and the binary files it logs read into them |
+| `src/verisense/` | Verisense: its BLE messages and their checksum, the payloads a host reads (status, production configuration, time, pending events, the debug reads) and each as named fields, the operational configuration as named settings, the sensors' data blocks decoded into samples, and the binary files it logs read into them |
 | `src/ffi.rs`, `include/shimmer_logandstream.h` | The C ABI |
 | `tests/` | Against the Java driver's output (`tests/data/`), and writing the traces |
-| `conformance/` | The traces, their format, and the WebAssembly interpreter |
+| `conformance/` | The traces and the Verisense vectors, their format, and the WebAssembly interpreter |
 | `bindings/java/` | The Java binding (JNA), Java 8 bytecode, with the native libraries in its jar |
 | `bindings/python/` | The Python binding (ctypes), Python 3.9 on, a wheel per platform; a BLE link over bleak (`BleLink`) and a synchronous host (`Session`); a bleak example, and LogAndStream Capture (BLE and Bluetooth Classic) |
 | `bindings/typescript/` | The TypeScript binding, over the core built as WebAssembly, for browsers and Node; a host over Web Bluetooth (`ShimmerSession`), and Shimmer Capture on it alone (`examples/capture/`) |
@@ -268,7 +268,8 @@ streaming, the framer knows a status frame's length too, so one pushed, or a lat
 framed between packets rather than dropped byte by byte, where a Shimmer3R's second status byte,
 usually 0x00, could pass for a packet's header.
 
-Bindings, each replaying all 122 traces identically (109 of the protocol, 13 of SD data files):
+Bindings, each replaying all 122 traces identically (109 of the protocol, 13 of SD data files), and
+the four Verisense vector files (below):
 
 | Binding | Where it runs in CI |
 |---|---|
@@ -340,13 +341,26 @@ awaited, is dropped (the traces `the_first_command_*`, `a_late_reply_to_the_firs
 
 ### Verisense
 
-Read and written in Rust, not yet through the C ABI (DEV-1381): the BLE messages (built, and joined
-from notifications, resynchronising past bytes that cannot start one), the CRC, the status, the
-production configuration, the time, pending events, the RWC schedule, the record buffers, the event
-log and the flash lookup table; and the operational configuration as named settings, for each board
-(SR61, SR62, SR63, SR64 and SR68, the second generation included) and firmware version, with the
-firmware's rule that Bluetooth and USB are never both off and its guard that firmware before
-v2.01.003 keeps Bluetooth on.
+Read and written in Rust, and through the C ABI (11) in every binding (DEV-1381): the BLE messages
+(built, and joined from notifications, resynchronising past bytes that cannot start one), the CRC,
+the status, the production configuration, the time, pending events, the RWC schedule, the record
+buffers, the event log, the flash lookup table, the payloads' CRC-error banks and the BLE link's
+parameters; and the operational configuration as named settings, for each board (SR61, SR62, SR63,
+SR64 and SR68, the second generation included) and firmware version, with the firmware's rule that
+Bluetooth and USB are never both off and its guard that firmware before v2.01.003 keeps Bluetooth
+on.
+
+Through the C ABI, a messages handle per link builds each request, with the refusals the firmware
+would make (a time before 1970, a configuration of a length it does not take, the BLE link's reads
+before v1.04.023); joins notifications into messages, with what it skipped, until a reset; and reads
+every payload the same way, as records of named fields, numbers and text (`verisense::fields`),
+rather than with a type of its own per payload in each binding. An operational configuration handle
+edits the configuration as `ShimmerConfiguration` edits a LogAndStream one, padded to the 92-byte
+layout. Each binding wraps them in its own idiom: `VerisenseMessages`, `VerisensePayload` and
+`VerisenseOperationalConfig` in Java (and Android), Python, TypeScript and Swift. The Verisense
+vectors (`conformance/verisense/`) hold every call's inputs, from the Java driver's reference data
+and the Verisense tests, and what the core gives for each; the C ABI, the WebAssembly module and
+every binding replay them and must give the same, as the traces do for LogAndStream.
 
 The Java driver's `com.shimmerresearch.verisense` is the reference wherever it is right, and the
 tests check it against the driver's output. Where it is wrong or has no such behaviour, the
@@ -404,9 +418,9 @@ bit, keeps 12 bits of the footer's battery before the second generation, refuses
 "primary" sensor's rate is off or that records the slow sensors alone, and stops at a block it has
 no length or decoder for, where the payload's own length delimits it.
 
-Not yet: the session (connecting, requests and their replies, streaming, transferring logged
+Not yet: the session (connecting, which reply answers which request, streaming, transferring logged
 data), its calibration blob, the algorithm hub's blocks, the MAX86150, payload designs before v8,
-and the C ABI and the bindings.
+and the data blocks and the files through the C ABI and the bindings.
 
 ## Build and test
 
@@ -442,6 +456,7 @@ When the core's behaviour changes on purpose, regenerate the traces with
    (`bindings/typescript/REACT_NATIVE.md`); C# (P/Invoke); for Swift, the traces on an iOS Simulator
    and the BLE link on an iPhone; every binding's link and session to `bindings/HOST.md`; and
    publishing the packages (the jar, the wheels, the AAR, the npm package, the XCFramework).
-3. Verisense (DEV-1381): the messages, the operational configuration, the data blocks and the
-   files it logs through the C ABI and the bindings; then the session.
+3. Verisense (DEV-1381): the data blocks and the files it logs through the C ABI and the
+   bindings, and the session; then a BLE link for a Verisense in each binding, as
+   `bindings/HOST.md` has one for LogAndStream.
 4. SD data files: a session's several files (`000`, `001`, ...), read as one.

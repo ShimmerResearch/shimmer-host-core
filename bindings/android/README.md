@@ -32,9 +32,11 @@ With an emulator or a device connected (`adb devices`):
 ./gradlew :connectedDebugAndroidTest
 ```
 
-This replays every conformance trace (`../../conformance/traces`, packaged as the test app's
-assets) through the binding on the device, with the library built for its ABI, through the same
-replay as the desktop's `TraceReplayTest`.
+This replays every conformance trace and Verisense vector file (`../../conformance/traces` and
+`../../conformance/verisense`, packaged as the test app's assets) through the binding on the device,
+with the library built for its ABI, through the same replays as the desktop's `TraceReplayTest` and
+`VerisenseVectorsTest`. The Java binding's Verisense classes (`VerisenseMessages`,
+`VerisensePayload`, `VerisenseOperationalConfig`) come with it, as every other class does.
 
 ## LogAndStream Capture, the example app
 
