@@ -112,6 +112,12 @@ await link.close()
 An app that uses it says why in its Info.plist (`NSBluetoothAlwaysUsageDescription`). It is what
 the HIL through this binding runs on (`hil/swift-ble`).
 
+`link.moduleUpdate()` is the Bluetooth module's update channel (`ModuleUpdateChannel`, Infineon's
+OTA service beside the serial one: `bindings/HOST.md`), and `If820Update` the library's update to
+run over it. The package has no session yet: Shimmer Capture's `DeviceSession.updateModule(image:)`
+runs one, with the refusals and the cancel `HOST.md` asks of a session. The channel has only been
+compiled, not run on a device.
+
 ## Tests
 
 `Tests/ShimmerLogAndStreamTests/TraceReplayTests.swift` replays every conformance trace

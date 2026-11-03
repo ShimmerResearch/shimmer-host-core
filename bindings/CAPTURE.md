@@ -33,20 +33,24 @@ own.
   a paired device (a COM port on Windows, `/dev/cu.<name>` on macOS, `/dev/rfcomm<n>` on Linux; a
   Web Serial port in Chrome). iOS has none.
 - **The recorded sensor:** a device that answers from the conformance traces, for trying the app
-  with nothing on the desk. Its answers are those of `shimmer3r_session`, then
+  with nothing on the desk. Its answers are those of `if820_shimmer3r_v1_01_022` (the handshake of
+  `shimmer3r_session` with the firmware version set to v1.01.022, the first the module's update is
+  offered on), then `shimmer3r_session`, then
   `status_read_on_demand_while_ready`, `config_sampling_rate_written`, `data_rate_test`,
   `factory_test_leds`, `factory_test_chips_pass`, `factory_test_everything_fail`,
   `clock_read_and_set`, `bt_version_read`, `red_led_toggled`, `logging_started`, `logging_stopped`,
   `sd_log_config_updated`, `calibration_written`, `sd_card_browsed` and `names_view`, the first
   that recorded a write answering it, and a write made more than once answered as that trace
-  answered it each time, in turn, the last answer again after that: a real Shimmer3R's side of a session (GSR+, LogAndStream v1.01.016, 51.2 Hz), with
+  answered it each time, in turn, the last answer again after that: a real Shimmer3R's side of a session (GSR+, recorded on LogAndStream v1.01.016 and answering as v1.01.022, 51.2 Hz), with
   about 12 s of stream after a start, cut to whole packets so that a Stop after it is acknowledged.
   It answers what was recorded and nothing more: a sampling-rate write completes but reads back
   51.2 Hz; the factory test's chips pass and everything fails, and the LED operating states are
   answered with the LEDs' report; its clock reads the recorded time every time, so its drift is
   -1,000,000 ppm; its red LED stays off; a configuration write completes, then reads back the
   configuration recorded, as a calibration write does the calibrations recorded; logging starts and
-  stops, but its status never says it logs.
+  stops, but its status never says it logs. Its module update channel answers as a healthy IF820:
+  any image taken, checked against VERIFY's CRC-32, and after a good VERIFY the module restarts,
+  which drops the link.
 - **Link options, where the platform has them,** shown as the platform names them: a short
   connection interval (Windows), the connection priority and the PHY (Android). Each app shows what
   it can read of its link: always the transport and the MTU, and the connection interval and PHY
@@ -255,6 +259,24 @@ in this order: read; type `Acme`, `AcmeBLE`, `Acme`, `Acme Health Ltd.` and writ
 disconnect; restore the stock names. The record is read three times, answered in turn: the stock
 names, the Acme names, the stock names.
 
+## The Bluetooth module's update
+
+A Shimmer3R's IF820 updated over BLE with an image the user picks: nothing is bundled
+(bindings/HOST.md, the update channel; the library's update, C ABI 16). On the Bluetooth module's
+card or sheet, beside its version:
+
+- **Choose the image** (a file). **Update** once one is chosen, and only where the library and the
+  link allow it: a Shimmer3R on LogAndStream v1.01.022 or later (`if820_unsupported` says why not),
+  over BLE. It asks first, naming the device and the file.
+- **While it runs:** the bytes the module has taken, of the whole, and what the update is doing
+  (opening the service, preparing the module, sending, verifying, a stalled link reconnected); every
+  other command waits. **Cancel** stops it before the image is verified, and the module keeps its
+  firmware; after that it runs to its end.
+- **The result:** taken (the module restarts, which ends the session: connect again to read its new
+  version), cancelled, or not updated and why, with the bytes, CRC-32, write size and time taken.
+
+**The recorded sensor** takes any image as a healthy module would, and restarts after it.
+
 ## The plot
 
 The stream's channels, in panels by the start of their names (the library's names are the Java
@@ -330,12 +352,15 @@ recorded unit's `2F31`) and write them, arm the reboot on disconnect, restore th
 the SD card, go down to `data/DefaultTrial_1790927000/Shimmer_2F31-000`, download both its files (verified, under `<stamp>/e747aa7d2f31/`), delete them and their folders, run the data-rate test, run the
 factory test's chips suite and save its report,
 read the Bluetooth module's version and the MAC address, read the clock, set it, toggle the red LED
-twice, measure the clock drift over 3 samples and save it, disconnect, connect again. CI runs it. On
+twice, measure the clock drift over 3 samples and save it, update the Bluetooth module with an image
+of 1300 bytes (taken in 512-byte writes; the session ends as the module restarts) and connect again,
+disconnect, connect again. CI runs it. On
 a real unit the check leaves out what changes it: the sampling-rate write, the configuration's write
 (it only lists the configuration), the calibration's write (it only reads them), SD logging and the
 configuration file, the names past their read and the SD card past its free space and root (or the
 library's refusal, on a device without them), the factory test (which
-writes a file to its SD card), setting the clock, and the red LED.
+writes a file to its SD card), setting the clock, the red LED, and the module's update, which is
+never run on a unit from the check.
 
 ## Toward retiring shimmer-capture-web
 
@@ -355,7 +380,7 @@ is to come, and whether the library does it yet:
 | Done | **The SD card:** browse it, and download sessions in the layout Consensys imports, deleting what was verified | Yes: the SD file transfer, C ABI 14 |
 | Done | **Device names:** the EEPROM record the advertised names come from; a reboot on the next disconnect | Yes: the name record, C ABI 15 |
 | 8 | **USB-C:** configuring, the clock, the names and the self-test over the dock protocol, a different command set | Not yet |
-| 9 | **The Bluetooth module's update** (the Shimmer3R's IF820, over BLE) | Not the library's: the module's own BLE service, which each host drives |
+| Done | **The Bluetooth module's update** (the Shimmer3R's IF820, over BLE) | Yes: the update, C ABI 16; each binding's BLE link reaches the module's own service |
 
 Decided 2026-11-03 (`docs/SD_NAMES_AND_DOCK.md`, the design of what is left): the recording is
 shimmer-capture-web's (its file name, its columns and their units, CRLF), in every app; where the

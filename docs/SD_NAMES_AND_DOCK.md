@@ -156,7 +156,7 @@ characteristic. The Shimmer3R's MCU cannot reflash the module, since it reaches 
 PUART, so the host does it, on the BLE link it is already connected on. The Java driver has none of
 it.
 
-**The library** (done; `src/if820_update.rs`, no C ABI yet). `If820Update` runs one update with no
+**The library** (done; `src/if820_update.rs`; C ABI 16, `shimmer_logandstream_if820_update_*`). `If820Update` runs one update with no
 I/O, as `SdDownload` runs a download: calls in (`opened`, `open_failed`, `written`, `status`,
 `link_lost`, `cancel`, `due`), steps out (`Open`, `Reconnect`, `Drop`, `Write` to a characteristic,
 `Progress`, `Status`, `Finished`).
@@ -196,8 +196,9 @@ I/O, as `SdDownload` runs a download: calls in (`opened`, `open_failed`, `writte
     GET_BT_VERSION_STR returns).
   - `update_available`: offers an image only to an older IF820, never to another module.
 
-**The link** (next, with the C ABI, in every binding). `bindings/HOST.md`'s BLE link gains the
-update's channel. Classic links do not have it. The channel does the following:
+**The link** (done in TypeScript, Swift and Python; Java and Android have the update's handle but
+no BLE link in the binding yet). `bindings/HOST.md`'s BLE link gains the update's channel. Classic
+links do not have it. The channel does the following:
 - finds the service, plain (`ae5d1e47-…`) or secure (`c7261110-…`), neither of them advertised (Web
   Bluetooth must list both in `optionalServices`);
 - opens its control point and data characteristic, and subscribes to the control point;
@@ -210,6 +211,9 @@ update's channel. Classic links do not have it. The channel does the following:
 The session refuses to start streaming while an update runs, and the update while a stream start
 awaits its ACK. After a good VERIFY the module resets, which drops the link. On v1.01.022 the MCU
 reboots and reads the module's new version.
+
+**The apps** (done in TypeScript and Swift; `bindings/CAPTURE.md`): the image picked, the update
+run, progress and Cancel, and the result. The recorded sensor's channel answers as a healthy module.
 
 **Later.** No module image is bundled anywhere yet: the apps take one from a file the user picks.
 The image itself is not checked beyond its size, because the module checks it at VERIFY. Signed
