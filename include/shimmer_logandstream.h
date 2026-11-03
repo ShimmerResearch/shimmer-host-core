@@ -1,6 +1,6 @@
 /*
  * shimmer_logandstream.h: the C interface to shimmer-logandstream, the Shimmer LogAndStream library
- * (ABI version 14).
+ * (ABI version 15).
  *
  * The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) as an
  * I/O-free state machine, with the device model behind it: configuration, calibration and
@@ -247,6 +247,36 @@
  * path>, the stamp the host's local time as yyyy-MM-dd_HH.mm.ss; without a MAC, the session
  * folder's device name (<name>-NNN), else Unknown_Shimmer.
  *
+ * The device's names (ABI 15): the brand record in the expansion board's EEPROM, 80 bytes at host
+ * offset 1936, from which the device takes the names it advertises over Bluetooth Classic and BLE
+ * and presents over USB, as log-and-stream-common's docs/SHIMMER3_EEPROM_MEMORY_MAP.md specifies.
+ * Four names (SHIMMER_NAME_*): the Bluetooth Classic, BLE and USB product names, each a prefix the
+ * device completes with its MAC's last four hex digits, and the USB manufacturer, as it is. Only a
+ * Shimmer3R on LogAndStream v1.01.009 or later, or a Shimmer3 on v1.01.004 or later, has the record;
+ * on another the calls say so at once and send nothing. Each is from READY.
+ *   read_names: GET_DAUGHTER_CARD_MEM (0x69). A NAMES_RESULT: complete (1 if the device answered),
+ *     the command (0x69 or 0x67), and 1 if the record read is one the firmware takes (0 if not,
+ *     when it uses its stock names; -1 if none was read); its event_text says what was read, or why
+ *     not. The record's names, as far as they could be read, are names(field) afterwards, and
+ *     names_valid says whether it is valid.
+ *   write_names: the record built of the four names, stamped with this device's platform, written
+ *     (SET_DAUGHTER_CARD_MEM, 0x67), then read back: a NAMES_RESULT, complete if the record read
+ *     back is the one written. A name the device would not take (name_problem) is refused at once,
+ *     nothing sent. The device refuses the write (a NACK) while it is logging to its SD card. It
+ *     takes the names at its next Bluetooth start: reboot it, or arm the reboot on disconnect.
+ *   restore_stock_names: this hardware's stock names, written as write_names writes.
+ *   set_reboot_on_disconnect: SET_FEATURE (0xB7) with the reboot on disconnect armed (arm non-zero)
+ *     or disarmed: one-shot, and skipped if the device is sensing when the link drops. A
+ *     COMMAND_RESULT (command 0xB7); a firmware without the feature refuses it (a NACK).
+ * Unanswered, a read or write fails the protocol, as any command from READY does; if the link is
+ * lost or the protocol fails first, its result comes, not complete, before the LINK_LOST or ERROR.
+ * Apart from the device: name_limit is the most characters this hardware carries (the record's
+ * widths, 16, 10, 16 and 24, but 8 for a Shimmer3's BLE prefix, and before the handshake);
+ * name_problem why a text cannot be a name (empty, too long, not printable ASCII, a comma);
+ * name_preview the name a text makes on this device (a Shimmer3R's <Classic>-ABCD-BT and
+ * <BLE>-ABCD-BLE, a Shimmer3's <Classic>-ABCD and <BLE, 8 at most>-ABCD, <product> ABCD; XXXX before
+ * the MAC is known); and stock_name this hardware's stock names.
+ *
  * SD data files. A ShimmerSdDataFile reads one file a LogAndStream device logged to its SD card
  * (000, 001, ... in a session's folder), as Consensys imports it: the header configures the
  * device, then every record decodes to the same channels as a streamed packet, with the SD
@@ -420,6 +450,12 @@ extern "C" {
 #define SHIMMER_STATE_FACTORY_TESTING 9 /* ABI 9: the factory test is running */
 #define SHIMMER_STATE_TRANSFERRING 10   /* ABI 14: an SD file is downloading */
 
+/* The device's names (ABI 15): names, name_limit, name_problem, name_preview, stock_name. */
+#define SHIMMER_NAME_BT_CLASSIC 0
+#define SHIMMER_NAME_BLE 1
+#define SHIMMER_NAME_USB_PRODUCT 2
+#define SHIMMER_NAME_USB_MANUFACTURER 3
+
 /* Events, as returned by shimmer_logandstream_next_event. */
 #define SHIMMER_EVENT_NONE 0
 #define SHIMMER_EVENT_STATE_CHANGED 1 /* event_state: the new state */
@@ -439,6 +475,7 @@ extern "C" {
 #define SHIMMER_EVENT_COMMAND_RESULT 15  /* event_values, event_text: how a command ended (ABI 10) */
 #define SHIMMER_EVENT_SD_RESULT 16 /* event_values, event_text, sd_entry_*: how an SD call ended (ABI 14) */
 #define SHIMMER_EVENT_SD_DATA 17   /* event_values (the offset), event_packet: a download's bytes (ABI 14) */
+#define SHIMMER_EVENT_NAMES_RESULT 18 /* event_values, event_text: how a names read or write ended (ABI 15) */
 
 /* An SD_RESULT's command, its second value (ABI 14). */
 #define SHIMMER_SD_COMMAND_FREE_SPACE 0xC8
@@ -613,6 +650,17 @@ int32_t shimmer_logandstream_sd_download(ShimmerLogAndStream *protocol, const ch
                                          uint64_t offset, uint64_t monotonic_ms, uint64_t wall_ms);
 int32_t shimmer_logandstream_sd_abort(ShimmerLogAndStream *protocol, uint64_t monotonic_ms,
                                       uint64_t wall_ms);
+/* ABI 15: the device's names (see above). Names: UTF-8, NUL-terminated */
+int32_t shimmer_logandstream_read_names(ShimmerLogAndStream *protocol, uint64_t monotonic_ms,
+                                        uint64_t wall_ms);
+int32_t shimmer_logandstream_write_names(ShimmerLogAndStream *protocol, const char *bt_classic,
+                                         const char *ble, const char *usb_product,
+                                         const char *usb_manufacturer, uint64_t monotonic_ms,
+                                         uint64_t wall_ms);
+int32_t shimmer_logandstream_restore_stock_names(ShimmerLogAndStream *protocol,
+                                                 uint64_t monotonic_ms, uint64_t wall_ms);
+int32_t shimmer_logandstream_set_reboot_on_disconnect(ShimmerLogAndStream *protocol, uint32_t arm,
+                                                      uint64_t monotonic_ms, uint64_t wall_ms);
 /* reason: UTF-8, NULL-terminated, or NULL */
 int32_t shimmer_logandstream_link_lost(ShimmerLogAndStream *protocol, const char *reason,
                                        uint64_t monotonic_ms, uint64_t wall_ms);
@@ -664,6 +712,21 @@ const double *shimmer_logandstream_sd_entry_values(ShimmerLogAndStream *protocol
    Valid until the next call to this function. */
 const char *shimmer_logandstream_sd_backup_path(ShimmerLogAndStream *protocol,
                                                 const char *card_path, const char *import_stamp);
+/* ABI 15. A name (SHIMMER_NAME_*) of the record last read, as far as it could be read; NULL before
+   one is read, or for another field. Valid until the next call to it for that field. */
+const char *shimmer_logandstream_names(ShimmerLogAndStream *protocol, uint32_t field);
+/* 1 if the record last read is valid, 0 if not, -1 before one is read */
+int32_t shimmer_logandstream_names_valid(ShimmerLogAndStream *protocol);
+/* The most characters of a name this device carries; -1 for another field */
+int32_t shimmer_logandstream_name_limit(ShimmerLogAndStream *protocol, uint32_t field);
+/* Why text cannot be the name; NULL if it can. The name text makes on this device. This
+   hardware's stock name. NULL for another field or a NULL text; each valid until the next of these
+   three calls. */
+const char *shimmer_logandstream_name_problem(ShimmerLogAndStream *protocol, uint32_t field,
+                                              const char *text);
+const char *shimmer_logandstream_name_preview(ShimmerLogAndStream *protocol, uint32_t field,
+                                              const char *text);
+const char *shimmer_logandstream_stock_name(ShimmerLogAndStream *protocol, uint32_t field);
 
 /* Output: writes first, then events */
 /* The next write, or NULL: none */

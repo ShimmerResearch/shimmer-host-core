@@ -98,18 +98,29 @@ does it only while idle: not sensing, not docked, not on USB.
 
 ## Phase 7: device names, and the reboot
 
-**The name record** (`log-and-stream-common/docs/SHIMMER3_EEPROM_MEMORY_MAP.md`; firmware
-`EEPROM/shimmer_eeprom.h`; shimmer-web-sdk `src/devices/brandRecord.ts`): 64 bytes in the
-expansion board's EEPROM, at host offset 1952, holding the names the device advertises over
-Bluetooth Classic and BLE and presents over USB, with a CRC. The firmware seeds it with its
-defaults when it is blank or invalid, and takes its names at the next Bluetooth start.
+**Done** (C ABI 15): the record and the reboot in the library, every binding, and the names view in
+the TypeScript and Swift apps (`bindings/CAPTURE.md`). Checked against an EEPROM scripted after the
+firmware, its replies cut as BLE and RFCOMM cut them; not yet run on a device.
 
-- **The record, apart from any link:** a pure part that reads and builds it, holds each field to
-  the length that hardware carries (the shorter where the hardware is not known), derives the BLE
-  and USB names from the Classic name unless they are set, and knows the stock names. Read and
-  written through any link that reaches the expansion board's memory.
-- **Over Bluetooth:** GET and SET_DAUGHTER_CARD_MEM (0x66, 0x67); a write is read back and
-  compared, and its result says so.
+**The name record** (`log-and-stream-common/docs/SHIMMER3_EEPROM_MEMORY_MAP.md` §5; firmware
+`EEPROM/shimmer_eeprom.h`): 80 bytes in the
+expansion board's EEPROM, at absolute byte 1952, host offset 1936 (the memory commands skip the
+identity page), holding the names the device advertises over Bluetooth Classic and BLE and presents
+over USB, with a CRC. (An earlier draft of this note said 64 bytes at host offset 1952; the
+firmware says 80 at 1936.) The firmware seeds it
+with its defaults when it is blank or invalid, and takes its names at the next Bluetooth start. It
+came with Shimmer3R LogAndStream v1.01.009 and Shimmer3 v1.01.004 (DEV-949), and the library refuses
+the calls before them.
+
+- **The record, apart from any link** (`src/names.rs`): a pure part that reads and builds it, holds
+  each field to the length that hardware carries (a Shimmer3 cuts its BLE prefix to 8, and so where
+  the hardware is not known), knows the stock names, and makes the names a prefix gives on a device
+  (`<Classic>-ABCD-BT` and `<BLE>-ABCD-BLE` on a Shimmer3R, `<Classic>-ABCD` and `<BLE>-ABCD` on a
+  Shimmer3, `<product> ABCD`). Read and written through any link that reaches the expansion
+  board's memory. Deriving the BLE and USB names from the Classic one, as first drafted, was left
+  out: the view fills all four from the record, so there is nothing to derive.
+- **Over Bluetooth:** GET and SET_DAUGHTER_CARD_MEM (0x69, 0x67); a write is read back and
+  compared, and its result says so. The firmware NACKs the write while sensing.
 - **The reboot on the next disconnect** (SET_FEATURE, REBOOT_ON_DISCONNECT), which a new name needs:
   armed, as the firmware cannot reboot while the link is up, and skipped by it while it is
   recording.

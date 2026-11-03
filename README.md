@@ -196,6 +196,20 @@ to the Java driver's output to the bit; `tests/calibration_read.rs` holds them t
 `calibrations_read` trace to every binding.
 Not yet run on a device.
 
+**The device's names** (DEV-1134, C ABI 15; `src/names.rs`): the brand record in the expansion
+board's EEPROM, 80 bytes at host offset 1936, from which a Shimmer3 or Shimmer3R takes the names it
+advertises over Bluetooth Classic and BLE and presents over USB, as log-and-stream-common's
+`docs/SHIMMER3_EEPROM_MEMORY_MAP.md` §5 specifies (the Java driver has none of it). From READY:
+`read_names` (GET_DAUGHTER_CARD_MEM), `write_names` (SET_DAUGHTER_CARD_MEM, then read back and
+compared), `restore_stock_names`, each ending with one NAMES_RESULT, the record then `names`; and
+`set_reboot_on_disconnect` (SET_FEATURE), so that the device takes new names at its next Bluetooth
+start, a COMMAND_RESULT. Apart from the device, `name_limit`, `name_problem`, `name_preview` and
+`stock_name` hold a name to what the hardware carries and show the name it makes. Only a Shimmer3R
+on LogAndStream v1.01.009 or later, or a Shimmer3 on v1.01.004 or later, has the record; the
+library refuses the calls unsent on others. `tests/names.rs` drives it against an EEPROM scripted
+after the firmware, with its replies cut as BLE and RFCOMM cut them; 19 traces carry it to every
+binding. Not yet run on a device.
+
 **The SD card over Bluetooth** (DEV-1134, C ABI 14; `src/sd_transfer.rs`): a Shimmer3R's card
 listed, read and deleted without docking it, as log-and-stream-common's
 `docs/SHIMMER3R_SD_FILE_TRANSFER.md` specifies, cross-read against shimmer-web-sdk's port (the Java

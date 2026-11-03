@@ -6,7 +6,7 @@
  * The library does the protocol: the handshake, the stream, the decoding and calibration, the
  * configuration write, the data-rate test, the factory self-test, the battery and the status, the
  * device's clock, the red LED, the Bluetooth module's version, logging to the SD card, the card's
- * files over Bluetooth, and the configuration, edited as the Java driver edits it. This file does
+ * files over Bluetooth, the device's names, and the configuration, edited as the Java driver edits it. This file does
  * the page: it
  * picks a link, hands it to a session to open, and shows what the session reports. The plot, the log,
  * the theme and the tabs are the shared modules in common/.
@@ -22,6 +22,7 @@ import {
   FactoryTestVerdict,
   Format,
   LogAndStream,
+  NameField,
   BleLink,
   SerialLink,
   ShimmerSession,
@@ -63,6 +64,8 @@ const MOCK_TRACES = [
   "calibration_written",
   // The SD card view: down to a session, its two files downloaded, then deleted with their folders.
   "sd_card_browsed",
+  // The names: read, the Acme names written and read back, the reboot armed, the stock restored.
+  "names_view",
   // The factory test, one suite each; the LED states (3) are answered by the first, the LEDs'.
   "factory_test_leds",
   "factory_test_chips_pass",
@@ -201,6 +204,8 @@ function render() {
   $("btnDisconnect").disabled = s === null;
   if (edit && changedBytes() === 0) $("btnCfgWrite").disabled = true;
   if (!sdCard?.selected.size) $("btnSdDownload").disabled = true;
+  // Write once the record has been read, every name as typed one the sensor takes.
+  if (!session?.protocol.names || nameProblems().some((p) => p !== null)) $("btnNamesWrite").disabled = true;
   const resumable = sdRun !== null && sdRun.done.size < sdRun.files.length && sdRun.mac === (s?.macAddress ?? null);
   if (!resumable || sdCard === null) $("btnSdResume").disabled = true;
   if (!sdRun?.verified.size || sdCard === null) $("btnSdDelete").disabled = true;
@@ -455,6 +460,10 @@ async function finish() {
   renderCalibration();
   sdCard = null;
   renderSd();
+  namesResult = null;
+  takeNames();
+  $("namesResult").textContent = "not written";
+  $("namesResult").className = "pill";
   if (recorder) saveRecording("the session ended");
   endStream();
   showSensor();
@@ -1257,6 +1266,92 @@ $("btnSdDelete").addEventListener("click", () => {
 });
 
 // ---------------------------------------------------------------------------
+// Names: the name record in the expansion board's EEPROM (bindings/CAPTURE.md)
+// ---------------------------------------------------------------------------
+
+const NAME_INPUTS = [
+  [NameField.BT_CLASSIC, "BtClassic", "btClassic"],
+  [NameField.BLE, "Ble", "ble"],
+  [NameField.USB_PRODUCT, "UsbProduct", "usbProduct"],
+  [NameField.USB_MANUFACTURER, "UsbManufacturer", "usbManufacturer"],
+];
+/** The last names result, for the pill and the check. */
+let namesResult = null;
+
+/** The names as typed. */
+function namesTyped() {
+  return Object.fromEntries(NAME_INPUTS.map(([, id, key]) => [key, $(`name${id}`).value]));
+}
+
+/** Why each name as typed cannot be written; null for one that can. */
+function nameProblems() {
+  const p = session?.protocol;
+  return NAME_INPUTS.map(([field, id]) => {
+    const text = $(`name${id}`).value;
+    return p ? p.nameProblem(field, text) : "not connected";
+  });
+}
+
+/** Each name's preview and problem, as typed. */
+function renderNames() {
+  const p = session?.protocol;
+  const problems = nameProblems();
+  NAME_INPUTS.forEach(([field, id], i) => {
+    const text = $(`name${id}`).value;
+    if (p) $(`name${id}`).maxLength = p.nameLimit(field);
+    $(`namePreview${id}`).textContent = p && !problems[i] ? p.namePreview(field, text) : "";
+    $(`nameProblem${id}`).textContent = p && text !== "" ? (problems[i] ?? "") : "";
+  });
+}
+
+/** The record read (or read back) into the fields. */
+function takeNames() {
+  const r = session?.protocol.names ?? null;
+  for (const [field, id, key] of NAME_INPUTS) $(`name${id}`).value = r ? r[key] : "";
+  const stock = r && session ? NAME_INPUTS.every(([field, , key]) => r[key] === session.protocol.stockName(field)) : false;
+  $("namesPill").textContent = !r ? "not read" : !r.valid ? "not valid: the sensor uses its stock names" : stock ? "the stock names" : "the sensor's own names";
+  $("namesPill").className = "pill" + (r ? (r.valid ? " on" : " warn") : "");
+  renderNames();
+}
+
+function showNamesResult(r) {
+  namesResult = r;
+  $("namesResult").textContent = r.complete ? (r.command === 0x69 ? "read" : "written and read back") : "not done";
+  $("namesResult").className = "pill" + (r.complete ? " on" : " err");
+  if (r.complete) log.log(r.message);
+  else log.warn(r.message);
+}
+
+for (const [, id] of NAME_INPUTS) $(`name${id}`).addEventListener("input", () => (render(), renderNames()));
+$("btnNamesRead").addEventListener("click", () =>
+  step("reading the names", async (s) => {
+    showNamesResult(await s.readNames());
+    takeNames();
+  }),
+);
+$("btnNamesWrite").addEventListener("click", () =>
+  step("writing the names", async (s) => {
+    showNamesResult(await s.writeNames(namesTyped()));
+    takeNames();
+  }),
+);
+$("btnNamesStock").addEventListener("click", () =>
+  step("restoring the stock names", async (s) => {
+    showNamesResult(await s.restoreStockNames());
+    takeNames();
+  }),
+);
+$("btnNamesReboot").addEventListener("click", () =>
+  step("arming the reboot on disconnect", async (s) => {
+    const r = await s.setRebootOnDisconnect(true);
+    $("namesResult").textContent = r.complete ? "reboots on disconnect" : "reboot not armed";
+    $("namesResult").className = "pill" + (r.complete ? " on" : " err");
+    if (r.complete) log.log(r.message);
+    else log.warn(r.message);
+  }),
+);
+
+// ---------------------------------------------------------------------------
 // Clock drift: the device's clock against this computer's, fitted by least squares
 // ---------------------------------------------------------------------------
 
@@ -1651,6 +1746,17 @@ globalThis.capture = {
   get calibration() {
     const c = chosenCalibration();
     return c ? { count: calibrations.length, sensorId: c.sensorId, range: c.range, own: c.own, inputs: calibrationInputs() } : null;
+  },
+  /** The names: the record read (null before), the fields as typed, each one's preview and problem,
+   * and the last result. */
+  get names() {
+    return {
+      record: session?.protocol.names ?? null,
+      typed: namesTyped(),
+      previews: NAME_INPUTS.map(([, id]) => $(`namePreview${id}`).textContent),
+      problems: NAME_INPUTS.map(([, id]) => $(`nameProblem${id}`).textContent),
+      result: namesResult,
+    };
   },
   /** The SD card as read: its free and total KiB, the folder shown and its entries, the ticked; and
    * the last download's files, those done and those verified. */

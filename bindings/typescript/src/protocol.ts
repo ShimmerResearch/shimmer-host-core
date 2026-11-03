@@ -20,6 +20,9 @@ import {
   type Channel,
   type DeviceIdentity,
   type Event,
+  type NameField,
+  type NameRecord,
+  type Names,
   type Output,
   type SdEntry,
   type State,
@@ -256,6 +259,66 @@ export class LogAndStreamProtocol {
     return this.call((p, m, w) => this.core.sdAbort(p, m, w), t);
   }
 
+  // The device's names: the brand record in the expansion board's EEPROM. Only a Shimmer3R on
+  // LogAndStream v1.01.009 or later, or a Shimmer3 on v1.01.004 or later, has it; on another each
+  // call says so at once and sends nothing. From READY.
+
+  /** Reads the name record (GET_DAUGHTER_CARD_MEM): a NAMES_RESULT, and the record is `names`. */
+  readNames(...t: Times): Output {
+    return this.call((p, m, w) => this.core.readNames(p, m, w), t);
+  }
+
+  /** Writes the names (SET_DAUGHTER_CARD_MEM), then reads them back: a NAMES_RESULT, complete if
+   * read back as written. A name the device would not take (`nameProblem`) is refused unsent; the
+   * device refuses the write while logging. It takes them at its next Bluetooth start. */
+  writeNames(names: Names, ...t: Times): Output {
+    return this.call(
+      (p, m, w) => this.core.writeNames(p, names.btClassic, names.ble, names.usbProduct, names.usbManufacturer, m, w),
+      t,
+    );
+  }
+
+  /** Writes this hardware's stock names, as `writeNames` does. */
+  restoreStockNames(...t: Times): Output {
+    return this.call((p, m, w) => this.core.restoreStockNames(p, m, w), t);
+  }
+
+  /** Arms (or disarms) the device's reboot when the link drops (SET_FEATURE), so that it takes
+   * new names: one-shot, skipped while it is sensing. A COMMAND_RESULT. */
+  setRebootOnDisconnect(arm: boolean, ...t: Times): Output {
+    return this.call((p, m, w) => this.core.setRebootOnDisconnect(p, arm, m, w), t);
+  }
+
+  /** The name record last read, or read back after a write; null before. */
+  get names(): NameRecord | null {
+    const p = this.handle();
+    const valid = this.core.namesValid(p);
+    if (valid < 0) return null;
+    const field = (f: number) => this.core.names(p, f) ?? "";
+    return { btClassic: field(0), ble: field(1), usbProduct: field(2), usbManufacturer: field(3), valid: valid === 1 };
+  }
+
+  /** The most characters of `field` this device carries (8 for a Shimmer3's BLE prefix). */
+  nameLimit(field: NameField): number {
+    return this.core.nameLimit(this.handle(), field);
+  }
+
+  /** Why `text` cannot be `field` on this device: empty, too long, not printable ASCII, a comma;
+   * null if it can. */
+  nameProblem(field: NameField, text: string): string | null {
+    return this.core.nameProblem(this.handle(), field, text);
+  }
+
+  /** The name `text` makes on this device, e.g. "Acme-2F31-BT" (XXXX before the MAC is known). */
+  namePreview(field: NameField, text: string): string {
+    return this.core.namePreview(this.handle(), field, text) ?? "";
+  }
+
+  /** This hardware's stock name. */
+  stockName(field: NameField): string {
+    return this.core.stockName(this.handle(), field) ?? "";
+  }
+
   /** Where a file downloaded from `cardPath` goes for Consensys to import it ("Import Data From
    * Backup Directory"): `<importStamp>/<the device's MAC, 12 lower-case hex digits>/<cardPath>`,
    * `importStamp` this host's local time as yyyy-MM-dd_HH.mm.ss. Without a MAC, the session
@@ -462,6 +525,12 @@ export class LogAndStreamProtocol {
           entries.push(sdEntryFrom(this.core.sdEntryName(p, i) ?? "", this.core.sdEntryValues(p, i)));
         }
         return { type: kind, values, sd: sdResultFrom(values, entries, message), message };
+      }
+      case EventType.NAMES_RESULT: {
+        const values = this.values(p);
+        const message = this.message(p);
+        const names = { command: values[1]!, complete: values[0] !== 0, valid: values[2]! < 0 ? null : values[2] === 1, message };
+        return { type: kind, values, names, message };
       }
       case EventType.SD_DATA: {
         const values = this.values(p);

@@ -23,6 +23,7 @@ import {
   type Channel,
   type Event,
   type LogAndStreamProtocol,
+  type NameField,
   type Output,
 } from "../src/index.ts";
 
@@ -104,6 +105,12 @@ function eventLines(events: readonly Event[], channels: readonly Channel[]): str
         }
         break;
       }
+      case EventType.NAMES_RESULT: {
+        const n = e.names;
+        const values = [n.complete ? 1 : 0, n.command, n.valid === null ? -1 : n.valid ? 1 : 0];
+        lines.push(`event\tnamesresult\t${values.map(bits).join(" ")}\t${n.message}`);
+        break;
+      }
       case EventType.SD_DATA:
         lines.push(`event\tsddata\t${bits(e.offset)}\t${hex(e.bytes)}`);
         break;
@@ -165,10 +172,17 @@ const CALLS: Record<string, Call> = {
   sddelete: (p, m, w, path) => p.sdDelete(path, m, w),
   sddownload: (p, m, w, offset, path = "") => p.sdDownload(path, Number(offset), m, w),
   sdabort: (p, m, w) => p.sdAbort(m, w),
+  readnames: (p, m, w) => p.readNames(m, w),
+  writenames: (p, m, w, btClassic, ble = "", usbProduct = "", usbManufacturer = "") =>
+    p.writeNames({ btClassic, ble, usbProduct, usbManufacturer }, m, w),
+  restorestocknames: (p, m, w) => p.restoreStockNames(m, w),
+  rebootondisconnect: (p, m, w, arm) => p.setRebootOnDisconnect(arm === "1", m, w),
   // A query: its answer comes first, then the deadline.
   macaddress: () => ({ writes: [], events: [] }),
   calibrations: () => ({ writes: [], events: [] }),
   sdbackuppath: () => ({ writes: [], events: [] }),
+  names: () => ({ writes: [], events: [] }),
+  namecheck: () => ({ writes: [], events: [] }),
   readbattery: (p, m, w) => p.readBattery(m, w),
   readstatus: (p, m, w) => p.readStatus(m, w),
   linklost: (p, m, w, arg) => p.linkLost(arg, m, w),
@@ -193,6 +207,15 @@ function replay(p: LogAndStreamProtocol, lines: string[]): void {
     const [expected, end] = expectedAfter(lines, i);
     const got = op === "macaddress" ? [`macaddress\t${p.macAddress ?? "none"}`] : [];
     if (op === "sdbackuppath") got.push(`sdbackuppath\t${p.sdBackupPath(more[0] ?? "", arg)}`);
+    if (op === "names") {
+      const r = p.names;
+      got.push(r === null ? "names\tnone" : ["names", r.valid ? 1 : 0, r.btClassic, r.ble, r.usbProduct, r.usbManufacturer].join("\t"));
+    }
+    if (op === "namecheck") {
+      const field = Number(arg) as NameField;
+      const text = more[0] ?? "";
+      got.push(["namecheck", p.nameLimit(field), p.nameProblem(field, text) ?? "none", p.namePreview(field, text), p.stockName(field)].join("\t"));
+    }
     if (op === "calibrations") {
       for (const c of p.calibrations) {
         const values = [

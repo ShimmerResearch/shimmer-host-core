@@ -29,6 +29,7 @@ const FACTORY_TEST_RESULT = 14;
 const COMMAND_RESULT = 15;
 const SD_RESULT = 16;
 const SD_DATA = 17;
+const NAMES_RESULT = 18;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -142,9 +143,23 @@ function call(p, op, mono, wall, arg, more) {
       return withText(more[0], (path) => x.shimmer_logandstream_sd_download(p, path, BigInt(arg), mono, wall));
     case "sdabort":
       return x.shimmer_logandstream_sd_abort(p, mono, wall);
+    case "readnames":
+      return x.shimmer_logandstream_read_names(p, mono, wall);
+    case "writenames":
+      return withText(arg, (c) =>
+        withText(more[0], (b) =>
+          withText(more[1], (u) => withText(more[2], (m) => x.shimmer_logandstream_write_names(p, c, b, u, m, mono, wall))),
+        ),
+      );
+    case "restorestocknames":
+      return x.shimmer_logandstream_restore_stock_names(p, mono, wall);
+    case "rebootondisconnect":
+      return x.shimmer_logandstream_set_reboot_on_disconnect(p, Number(arg), mono, wall);
     case "macaddress":
     case "calibrations":
     case "sdbackuppath":
+    case "names":
+    case "namecheck":
       return 0; // a query: its answer is the lines replay reads first
     case "linklost":
       return withBytes(encoder.encode(arg + "\0"), (ptr) => x.shimmer_logandstream_link_lost(p, ptr, mono, wall));
@@ -207,6 +222,8 @@ function drain(p) {
         const bits = valueBits(p, (p, out) => x.shimmer_logandstream_sd_entry_values(p, e, out));
         lines.push(`sdentry\t${bits}\t${text(x.shimmer_logandstream_sd_entry_name(p, e))}`);
       }
+    } else if (kind === NAMES_RESULT) {
+      lines.push(`event\tnamesresult\t${valueBits(p)}\t${text(x.shimmer_logandstream_event_text(p))}`);
     } else if (kind === SD_DATA) {
       const bits = valueBits(p);
       const bytes = x.shimmer_logandstream_event_packet(p, scratch);
@@ -240,6 +257,19 @@ function replay(name, trace) {
       if (op === "macaddress") {
         const mac = x.shimmer_logandstream_mac_address(p);
         got.push(`macaddress\t${mac ? text(mac) : "none"}`);
+      }
+      if (op === "names") {
+        const valid = x.shimmer_logandstream_names_valid(p);
+        const field = (f) => text(x.shimmer_logandstream_names(p, f));
+        got.push(valid === -1 ? "names\tnone" : ["names", valid, field(0), field(1), field(2), field(3)].join("\t"));
+      }
+      if (op === "namecheck") {
+        const field = Number(arg);
+        const limit = x.shimmer_logandstream_name_limit(p, field);
+        const problem = withText(more[0], (t) => text(x.shimmer_logandstream_name_problem(p, field, t))) ?? "none";
+        const preview = withText(more[0], (t) => text(x.shimmer_logandstream_name_preview(p, field, t)));
+        const stock = text(x.shimmer_logandstream_stock_name(p, field));
+        got.push(["namecheck", limit, problem, preview, stock].join("\t"));
       }
       if (op === "sdbackuppath") {
         const path = withText(more[0], (card) =>

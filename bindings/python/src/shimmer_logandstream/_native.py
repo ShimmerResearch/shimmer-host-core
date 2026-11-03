@@ -13,7 +13,7 @@ import sys
 from ctypes import POINTER, c_char_p, c_double, c_int32, c_int64, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 
-ABI_VERSION = 14
+ABI_VERSION = 15
 
 OK = 0
 ERROR_ARGUMENT = -1
@@ -38,6 +38,7 @@ EVENT_FACTORY_TEST_RESULT = 14
 EVENT_COMMAND_RESULT = 15
 EVENT_SD_RESULT = 16
 EVENT_SD_DATA = 17
+EVENT_NAMES_RESULT = 18
 
 # What shimmer_logandstream_device returns (ABI 6).
 DEVICE_HARDWARE_VERSION = 1
@@ -133,6 +134,17 @@ _SIGNATURES = {
     "shimmer_logandstream_sd_entry_name": (c_char_p, [_PROTOCOL, c_uint32]),
     "shimmer_logandstream_sd_entry_values": (POINTER(c_double), [_PROTOCOL, c_uint32, POINTER(c_uint32)]),
     "shimmer_logandstream_sd_backup_path": (c_char_p, [_PROTOCOL, c_char_p, c_char_p]),
+    # The device's names (ABI 15)
+    "shimmer_logandstream_read_names": (c_int32, [_PROTOCOL, *_TIME]),
+    "shimmer_logandstream_write_names": (c_int32, [_PROTOCOL, c_char_p, c_char_p, c_char_p, c_char_p, *_TIME]),
+    "shimmer_logandstream_restore_stock_names": (c_int32, [_PROTOCOL, *_TIME]),
+    "shimmer_logandstream_set_reboot_on_disconnect": (c_int32, [_PROTOCOL, c_uint32, *_TIME]),
+    "shimmer_logandstream_names": (c_char_p, [_PROTOCOL, c_uint32]),
+    "shimmer_logandstream_names_valid": (c_int32, [_PROTOCOL]),
+    "shimmer_logandstream_name_limit": (c_int32, [_PROTOCOL, c_uint32]),
+    "shimmer_logandstream_name_problem": (c_char_p, [_PROTOCOL, c_uint32, c_char_p]),
+    "shimmer_logandstream_name_preview": (c_char_p, [_PROTOCOL, c_uint32, c_char_p]),
+    "shimmer_logandstream_stock_name": (c_char_p, [_PROTOCOL, c_uint32]),
     # The device's calibrations (ABI 13)
     "shimmer_logandstream_calibration_count": (c_uint32, [_PROTOCOL]),
     "shimmer_logandstream_calibration_sensor_id": (c_int32, [_PROTOCOL, c_uint32]),

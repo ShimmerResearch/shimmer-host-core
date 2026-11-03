@@ -76,8 +76,50 @@ export const EventType = {
   SD_RESULT: 16,
   /** A download's verified bytes, in order; see `offset` and `bytes`. */
   SD_DATA: 17,
+  /** How `LogAndStreamProtocol.readNames`, `writeNames` or `restoreStockNames` ended; each ends
+   * with exactly one. See `names`, and `message` for what was read, or why not. */
+  NAMES_RESULT: 18,
 } as const;
 export type EventType = (typeof EventType)[keyof typeof EventType];
+
+/** The device's four names, as the C ABI numbers them (SHIMMER_NAME_). */
+export const NameField = {
+  /** The Bluetooth Classic name's prefix. */
+  BT_CLASSIC: 0,
+  /** The BLE name's prefix. */
+  BLE: 1,
+  /** The USB product name's prefix. */
+  USB_PRODUCT: 2,
+  /** The USB manufacturer, as it is. */
+  USB_MANUFACTURER: 3,
+} as const;
+export type NameField = (typeof NameField)[keyof typeof NameField];
+
+/** The four names, each a prefix the device completes with its MAC's last four hex digits but the
+ * manufacturer. */
+export interface Names {
+  readonly btClassic: string;
+  readonly ble: string;
+  readonly usbProduct: string;
+  readonly usbManufacturer: string;
+}
+
+/** The name record as last read: its names as far as they could be read, and whether the firmware
+ * takes it (it uses its stock names otherwise). */
+export interface NameRecord extends Names {
+  readonly valid: boolean;
+}
+
+/** How a names read or write ended. */
+export interface NamesResult {
+  /** 0x69 for a read, 0x67 for a write. */
+  readonly command: number;
+  /** A read answered; a write read back as written. */
+  readonly complete: boolean;
+  /** Whether the record read (or read back) is valid; null if none was read. */
+  readonly valid: boolean | null;
+  readonly message: string;
+}
 
 /** The SD card's commands: an SD result's `command`. */
 export const SdCommand = {
@@ -389,6 +431,12 @@ export type Event =
       readonly type: typeof EventType.SD_RESULT;
       readonly values: Float64Array;
       readonly sd: SdResult;
+      readonly message: string;
+    }
+  | {
+      readonly type: typeof EventType.NAMES_RESULT;
+      readonly values: Float64Array;
+      readonly names: NamesResult;
       readonly message: string;
     }
   | {

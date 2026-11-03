@@ -141,6 +141,29 @@ interface NativeLibrary extends Library {
 
 	Pointer shimmer_logandstream_sd_backup_path(Pointer protocol, String cardPath, String importStamp);
 
+	// The device's names (ABI 15)
+
+	int shimmer_logandstream_read_names(Pointer protocol, long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_write_names(Pointer protocol, String btClassic, String ble, String usbProduct,
+			String usbManufacturer, long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_restore_stock_names(Pointer protocol, long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_set_reboot_on_disconnect(Pointer protocol, int arm, long monotonicMs, long wallMs);
+
+	Pointer shimmer_logandstream_names(Pointer protocol, int field);
+
+	int shimmer_logandstream_names_valid(Pointer protocol);
+
+	int shimmer_logandstream_name_limit(Pointer protocol, int field);
+
+	Pointer shimmer_logandstream_name_problem(Pointer protocol, int field, String text);
+
+	Pointer shimmer_logandstream_name_preview(Pointer protocol, int field, String text);
+
+	Pointer shimmer_logandstream_stock_name(Pointer protocol, int field);
+
 	// The device's calibrations (ABI 13)
 
 	int shimmer_logandstream_calibration_count(Pointer protocol);
@@ -389,7 +412,7 @@ interface NativeLibrary extends Library {
 
 	Pointer shimmer_logandstream_sd_data_file_event_packet(Pointer file, IntByReference len);
 
-	int ABI_VERSION = 14;
+	int ABI_VERSION = 15;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;
@@ -419,6 +442,7 @@ interface NativeLibrary extends Library {
 	int EVENT_COMMAND_RESULT = 15;
 	int EVENT_SD_RESULT = 16;
 	int EVENT_SD_DATA = 17;
+	int EVENT_NAMES_RESULT = 18;
 
 	int DEVICE_HARDWARE_VERSION = 1;
 	int DEVICE_FIRMWARE_IDENTIFIER = 2;

@@ -6,7 +6,7 @@
  */
 
 /** The ABI version this binding is written for: SHIMMER_LOGANDSTREAM_ABI_VERSION. */
-export const ABI_VERSION = 14;
+export const ABI_VERSION = 15;
 
 /** What `device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL,
  * 1 to 8 in this order. */
@@ -85,6 +85,18 @@ export interface Core {
   /** The offset a whole number, as the times are. */
   sdDownload(p: Handle, path: string, offset: number, monotonicMs: number, wallMs: number): number;
   sdAbort(p: Handle, monotonicMs: number, wallMs: number): number;
+  readNames(p: Handle, monotonicMs: number, wallMs: number): number;
+  writeNames(
+    p: Handle,
+    btClassic: string,
+    ble: string,
+    usbProduct: string,
+    usbManufacturer: string,
+    monotonicMs: number,
+    wallMs: number,
+  ): number;
+  restoreStockNames(p: Handle, monotonicMs: number, wallMs: number): number;
+  setRebootOnDisconnect(p: Handle, arm: boolean, monotonicMs: number, wallMs: number): number;
 
   state(p: Handle): number;
   /** On the monotonic clock; negative if nothing is pending. */
@@ -113,6 +125,15 @@ export interface Core {
   /** Its 4 values; empty out of range. */
   sdEntryValues(p: Handle, i: number): Float64Array;
   sdBackupPath(p: Handle, cardPath: string, importStamp: string): string | null;
+  /** A name of the record last read; null before one is read. */
+  names(p: Handle, field: number): string | null;
+  /** 1 valid, 0 not, -1 none read. */
+  namesValid(p: Handle): number;
+  nameLimit(p: Handle, field: number): number;
+  /** Null if the text can be the name. */
+  nameProblem(p: Handle, field: number, text: string): string | null;
+  namePreview(p: Handle, field: number, text: string): string | null;
+  stockName(p: Handle, field: number): string | null;
 
   nextWrite(p: Handle): Uint8Array<ArrayBuffer> | null;
   nextEvent(p: Handle): number;

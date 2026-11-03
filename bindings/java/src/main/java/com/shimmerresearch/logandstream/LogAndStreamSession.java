@@ -204,6 +204,26 @@ public final class LogAndStreamSession implements AutoCloseable {
 		post(() -> apply(mProtocol.sdAbort(mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
 	}
 
+	/** See {@link LogAndStreamProtocol#readNames}; its result comes as a NAMES_RESULT event. */
+	public void readNames() {
+		post(() -> apply(mProtocol.readNames(mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
+	}
+
+	/** See {@link LogAndStreamProtocol#writeNames}. */
+	public void writeNames(Names names) {
+		post(() -> apply(mProtocol.writeNames(names, mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
+	}
+
+	/** See {@link LogAndStreamProtocol#restoreStockNames}. */
+	public void restoreStockNames() {
+		post(() -> apply(mProtocol.restoreStockNames(mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
+	}
+
+	/** See {@link LogAndStreamProtocol#setRebootOnDisconnect}; its result comes as a COMMAND_RESULT event. */
+	public void setRebootOnDisconnect(boolean arm) {
+		post(() -> apply(mProtocol.setRebootOnDisconnect(arm, mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
+	}
+
 	/** See {@link LogAndStreamProtocol#readBattery}. */
 	public void readBattery() {
 		post(() -> apply(mProtocol.readBattery(mMonotonicMs.getAsLong(), mWallMs.getAsLong())));

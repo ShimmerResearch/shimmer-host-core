@@ -161,6 +161,13 @@ fn drain(p: *mut ShimmerLogAndStream) -> Vec<String> {
                         ));
                     }
                 }
+                SHIMMER_EVENT_NAMES_RESULT => {
+                    lines.push(format!(
+                        "event\tnamesresult\t{}\t{}",
+                        bits(&values(p)),
+                        text(shimmer_logandstream_event_text(p))
+                    ));
+                }
                 SHIMMER_EVENT_SD_DATA => {
                     let mut len = 0;
                     let offset = bits(&values(p));
@@ -286,8 +293,25 @@ fn make_call(p: *mut ShimmerLogAndStream, call: &[&str]) -> i32 {
                 shimmer_logandstream_sd_download(p, path.as_ptr(), offset, mono, wall)
             }
             "sdabort" => shimmer_logandstream_sd_abort(p, mono, wall),
+            "readnames" => shimmer_logandstream_read_names(p, mono, wall),
+            "writenames" => {
+                let n: Vec<CString> = call[4..8].iter().map(|s| CString::new(*s).unwrap()).collect();
+                shimmer_logandstream_write_names(
+                    p,
+                    n[0].as_ptr(),
+                    n[1].as_ptr(),
+                    n[2].as_ptr(),
+                    n[3].as_ptr(),
+                    mono,
+                    wall,
+                )
+            }
+            "restorestocknames" => shimmer_logandstream_restore_stock_names(p, mono, wall),
+            "rebootondisconnect" => {
+                shimmer_logandstream_set_reboot_on_disconnect(p, call[4].parse().unwrap(), mono, wall)
+            }
             // A query: its answer is the line `replay` reads first.
-            "macaddress" | "calibrations" | "sdbackuppath" => SHIMMER_OK,
+            "macaddress" | "calibrations" | "sdbackuppath" | "names" | "namecheck" => SHIMMER_OK,
             "readbattery" => shimmer_logandstream_read_battery(p, mono, wall),
             "readstatus" => shimmer_logandstream_read_status(p, mono, wall),
             "linklost" => {
@@ -323,6 +347,24 @@ fn replay(name: &str, trace: &str) {
                 text(mac)
             };
             got.push(format!("macaddress\t{}", mac));
+        }
+        if call[1] == "names" {
+            got.push(match shimmer_logandstream_names_valid(p) {
+                -1 => "names\tnone".to_string(),
+                valid => {
+                    let field = |f| text(shimmer_logandstream_names(p, f));
+                    format!("names\t{}\t{}\t{}\t{}\t{}", valid, field(0), field(1), field(2), field(3))
+                }
+            });
+        }
+        if call[1] == "namecheck" {
+            let (field, name) = (call[4].parse().unwrap(), CString::new(call[5]).unwrap());
+            let limit = shimmer_logandstream_name_limit(p, field);
+            let problem = unsafe { shimmer_logandstream_name_problem(p, field, name.as_ptr()) };
+            let problem = if problem.is_null() { "none".to_string() } else { text(problem) };
+            let preview = text(unsafe { shimmer_logandstream_name_preview(p, field, name.as_ptr()) });
+            let stock = text(shimmer_logandstream_stock_name(p, field));
+            got.push(format!("namecheck\t{}\t{}\t{}\t{}", limit, problem, preview, stock));
         }
         if call[1] == "sdbackuppath" {
             let (stamp, card) = (CString::new(call[4]).unwrap(), CString::new(call[5]).unwrap());
@@ -470,7 +512,7 @@ fn every_trace_replays_identically_through_the_c_abi() {
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_logandstream_abi_version(), 14);
+    assert_eq!(shimmer_logandstream_abi_version(), 15);
     assert_eq!(
         text(shimmer_logandstream_version()),
         env!("CARGO_PKG_VERSION")
@@ -586,6 +628,19 @@ fn null_pointers_are_refused_not_dereferenced() {
         ] {
             assert_eq!(rc, SHIMMER_ERROR_ARGUMENT);
         }
+        assert_eq!(shimmer_logandstream_read_names(null, 0, 0), SHIMMER_ERROR_ARGUMENT);
+        assert_eq!(shimmer_logandstream_restore_stock_names(null, 0, 0), SHIMMER_ERROR_ARGUMENT);
+        assert_eq!(shimmer_logandstream_set_reboot_on_disconnect(null, 1, 0, 0), SHIMMER_ERROR_ARGUMENT);
+        assert_eq!(
+            shimmer_logandstream_write_names(null, path.as_ptr(), path.as_ptr(), path.as_ptr(), path.as_ptr(), 0, 0),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert!(shimmer_logandstream_names(null, 0).is_null());
+        assert_eq!(shimmer_logandstream_names_valid(null), -1);
+        assert_eq!(shimmer_logandstream_name_limit(null, 0), -1);
+        assert!(shimmer_logandstream_name_problem(null, 0, path.as_ptr()).is_null());
+        assert!(shimmer_logandstream_name_preview(null, 0, path.as_ptr()).is_null());
+        assert!(shimmer_logandstream_stock_name(null, 0).is_null());
         assert_eq!(shimmer_logandstream_sd_entry_count(null), 0);
         assert!(shimmer_logandstream_sd_entry_name(null, 0).is_null());
         let mut count = 7;

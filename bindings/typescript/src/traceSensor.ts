@@ -5,8 +5,9 @@
  * A trace records a real device's side of a session: after each write the protocol made, the
  * bytes the device sent back, with their times. TraceSensor is a `Link` that does the same: when
  * the host writes, it finds that write in the traces and sends back what the device sent after
- * it, at the pace it was sent. A write it has no record of goes unanswered, as a real device
- * would leave a command it did not understand.
+ * it, at the pace it was sent. A write made more than once is answered as the first trace that
+ * recorded it answered it each time, in turn, the last answer again after that. A write it has no
+ * record of goes unanswered, as a real device would leave a command it did not understand.
  *
  *     const sensor = new TraceSensor([await (await fetch("traces/shimmer3r_session.trace")).text()]);
  *     const session = new ShimmerSession(lib, sensor);
@@ -132,8 +133,10 @@ export class TraceSensor implements Link {
 
   private onBytes: ((bytes: Uint8Array) => void) | null = null;
   private onLost: ((reason: string) => void) | null = null;
-  private readonly byWrite = new Map<string, Exchange>();
-  private readonly byOpcode = new Map<number, Exchange>();
+  private readonly byWrite = new Map<string, Exchange[]>();
+  private readonly byOpcode = new Map<number, Exchange[]>();
+  /** How many times each write (by its hex, or by its opcode) has been answered. */
+  private readonly answered = new Map<string | number, number>();
   private readonly minReplyMs: number;
   private timers = new Set<ReturnType<typeof setTimeout>>();
   private stream: Stream | null = null;
@@ -144,15 +147,19 @@ export class TraceSensor implements Link {
     this.name = options.name ?? "Shimmer3R (recorded)";
     this.minReplyMs = options.minReplyMs ?? 2;
     for (const trace of traces) {
+      const own = new Map<string, Exchange[]>();
+      const ownByOpcode = new Map<number, Exchange[]>();
       for (const e of exchangesOf(trace)) {
-        if (!this.byWrite.has(e.write)) this.byWrite.set(e.write, e);
+        own.set(e.write, [...(own.get(e.write) ?? []), e]);
         const opcode = parseInt(e.write.slice(0, 2), 16);
-        if (!this.byOpcode.has(opcode)) this.byOpcode.set(opcode, e);
+        ownByOpcode.set(opcode, [...(ownByOpcode.get(opcode) ?? []), e]);
       }
+      for (const [write, answers] of own) if (!this.byWrite.has(write)) this.byWrite.set(write, answers);
+      for (const [opcode, answers] of ownByOpcode) if (!this.byOpcode.has(opcode)) this.byOpcode.set(opcode, answers);
     }
     if (!this.byOpcode.has(STOP_STREAMING)) {
       const stop = { write: STOP_STREAMING.toString(16), replies: [{ bytes: unhex(STOP_REPLY), afterMs: 10 }] };
-      this.byOpcode.set(STOP_STREAMING, stop);
+      this.byOpcode.set(STOP_STREAMING, [stop]);
     }
   }
 
@@ -167,7 +174,7 @@ export class TraceSensor implements Link {
     if (this.closed) throw new Error("the link is closed");
     this.writes.push(bytes.slice());
     // A write with the time in it (SET_RWC) never matches a recording exactly: then its opcode does.
-    const exchange = this.byWrite.get(hex(bytes)) ?? this.byOpcode.get(bytes[0]!);
+    const exchange = this.next(this.byWrite.get(hex(bytes)), hex(bytes)) ?? this.next(this.byOpcode.get(bytes[0]!), bytes[0]!);
     // A STOP ends the stream being sent, after the packet in flight, as the firmware does: a
     // packet cut short would swallow the STOP's ACK.
     const tail = bytes[0] === STOP_STREAMING ? this.endStream() : null;
@@ -190,6 +197,14 @@ export class TraceSensor implements Link {
         }
       });
     });
+  }
+
+  /** The next of a write's recorded answers, in turn, the last again after that. */
+  private next(answers: Exchange[] | undefined, key: string | number): Exchange | undefined {
+    if (!answers?.length) return undefined;
+    const n = this.answered.get(key) ?? 0;
+    this.answered.set(key, n + 1);
+    return answers[Math.min(n, answers.length - 1)];
   }
 
   private send(bytes: Uint8Array, afterMs: number, then?: () => void): void {

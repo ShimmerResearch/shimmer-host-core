@@ -188,6 +188,7 @@ struct DeviceControls: View {
     @SwiftUI.State private var showingConfiguration = false
     @SwiftUI.State private var showingCalibration = false
     @SwiftUI.State private var showingSdCard = false
+    @SwiftUI.State private var showingNames = false
     @SwiftUI.State private var driftSaved: String?
 
     enum Part: String, CaseIterable, Identifiable {
@@ -228,6 +229,7 @@ struct DeviceControls: View {
                 Button("Configure...") { showingConfiguration = true }.disabled(!(ready || streaming))
                 Button("Calibration...") { showingCalibration = true }.disabled(!(ready || streaming))
                 Button("SD card...") { showingSdCard = true }.disabled(!ready)
+                Button("Names...") { showingNames = true }.disabled(!ready)
                 Spacer()
                 Picker("Commands", selection: $part) {
                     ForEach(Part.allCases) { Text($0.rawValue).tag($0) }
@@ -265,6 +267,11 @@ struct DeviceControls: View {
         .sheet(isPresented: $showingSdCard) {
             if let session {
                 SdCardView(model: model, card: model.sdCard(for: session))
+            }
+        }
+        .sheet(isPresented: $showingNames) {
+            if let session {
+                NamesView(card: model.namesCard(for: session))
             }
         }
     }
@@ -845,6 +852,86 @@ struct SdCardView: View {
     }
 
     private func open(_ path: String) { act { await card.openFolder(path) } }
+
+    private func act(_ body: @escaping () async -> String?) {
+        problem = nil
+        Task { problem = await body() }
+    }
+}
+
+/// The device's names (bindings/CAPTURE.md): the name record read, the four names edited, each
+/// previewed as the device will show it and checked as it would take it, written and read back; the
+/// stock names restored; the reboot on disconnect armed.
+struct NamesView: View {
+    @ObservedObject var card: NamesCard
+    @Environment(\.dismiss) private var dismiss
+    @SwiftUI.State private var problem: String?
+
+    private static let labels: [(NameField, String)] = [
+        (.btClassic, "Bluetooth Classic"), (.ble, "BLE"), (.usbProduct, "USB product"), (.usbManufacturer, "USB manufacturer"),
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Names of \(card.session.target.name)").font(.headline)
+                Spacer()
+                if card.busy { ProgressView().controlSize(.small) }
+                Text(state).font(.caption.bold()).foregroundStyle(card.record?.valid == false ? Color.orange : Color.secondary)
+            }
+            Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
+                ForEach(Self.labels, id: \.0) { field, label in
+                    let check = card.check(field)
+                    GridRow {
+                        Text(label).foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 2) {
+                            TextField("", text: Binding(get: { card.typed[field] }, set: { card.typed[field] = $0 }))
+                                .textFieldStyle(.roundedBorder)
+                                .font(.body.monospaced())
+                                .frame(width: 260)
+                                .disabled(card.busy || card.record == nil)
+                            if let why = check.problem, card.record != nil {
+                                Text(why).font(.caption).foregroundStyle(.red)
+                                    .frame(width: 260, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+                            } else if card.record != nil {
+                                Text(check.preview).font(.caption.monospaced()).foregroundStyle(.secondary)
+                            }
+                        }
+                        Text("up to \(check.limit)").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            if let r = card.result {
+                Text(r.message).font(.caption).foregroundStyle(r.complete ? Color.secondary : Color.red).lineLimit(3)
+            }
+            if let problem, problem != card.result?.message { Text(problem).font(.caption).foregroundStyle(.red) }
+            HStack {
+                Button("Read") { act { await card.read() } }.disabled(card.busy)
+                Button("Restore the stock names") { act { await card.restoreStock() } }.disabled(card.busy || card.record == nil)
+                Button("Reboot on disconnect") { act { await card.armReboot() } }.disabled(card.busy)
+                Spacer()
+                Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Write") { act { await card.write() } }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(card.busy || !card.writable)
+            }
+            Text("The names the device advertises over Bluetooth Classic and BLE and presents over USB, from the name "
+                + "record in its expansion board's memory (Shimmer3R LogAndStream v1.01.009 or later, Shimmer3 v1.01.004 "
+                + "or later). Each is a prefix the device completes with the last four digits of its MAC, as shown under "
+                + "it; printable ASCII, no commas. Write writes them and reads them back; the device refuses it while "
+                + "logging. It takes new names at its next Bluetooth start: Reboot on disconnect has it restart when you "
+                + "disconnect, unless it is logging then.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(16)
+        .frame(minWidth: 560, minHeight: 340)
+        .onAppear { if card.record == nil { act { await card.read() } } }
+    }
+
+    private var state: String {
+        guard let r = card.record else { return "NOT READ" }
+        return !r.valid ? "NOT VALID: THE STOCK NAMES IN USE" : card.stock ? "THE STOCK NAMES" : "THE DEVICE'S OWN NAMES"
+    }
 
     private func act(_ body: @escaping () async -> String?) {
         problem = nil
