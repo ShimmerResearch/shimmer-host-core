@@ -269,7 +269,7 @@ framed between packets rather than dropped byte by byte, where a Shimmer3R's sec
 usually 0x00, could pass for a packet's header.
 
 Bindings, each replaying all 122 traces identically (109 of the protocol, 13 of SD data files), and
-the four Verisense vector files (below):
+the six Verisense vector files (below):
 
 | Binding | Where it runs in CI |
 |---|---|
@@ -418,9 +418,27 @@ bit, keeps 12 bits of the footer's battery before the second generation, refuses
 "primary" sensor's rate is off or that records the slow sensors alone, and stops at a block it has
 no length or decoder for, where the payload's own length delimits it.
 
+**The data through the C ABI (12) and every binding**: a stream handle, made from an operational
+configuration handle (a copy, with its board and firmware), decodes each STREAMING message's
+payload in turn, carrying the minutes the ticks have wrapped, the battery's charge and each sensor's
+last block from one to the next; a refused payload leaves no block and says why. A files handle
+reads each file alone, or one device's files together with RTC recovery. Each block decoded is a
+block handle: its fields, read as any record of named fields is, and its samples as columns
+(`verisense::fields`): the channels once, then every time and every channel's calibrated and raw
+values, each in bulk, a buffer at a time, so that a day's file of hundreds of thousands of samples
+is not a call per value. A value is NaN where a sample does not hold its channel: an LSM6DSV block
+holds its accel's, gyro's and mag's samples one after another, each timed on its own. The few things
+beside the samples (each payload's header, footer and times, the restarts, runs and splits, and the
+problems, the light-rate warnings among them) are records of named fields too, their kinds text.
+Each binding wraps them in its own idiom: `VerisenseDataStream`, `VerisenseDataBlock` and
+`VerisenseDataFile` in Java (and Android), Python, TypeScript and Swift, each channel's values the
+language's own array. Two more vector files hold every binding to the core's decoding
+(`data_blocks`, `data_files`): each sensor, front end and board, each refusal, a stream's state
+carried across its payloads, each restart, run start, split and problem, and RTC recovery.
+
 Not yet: the session (connecting, which reply answers which request, streaming, transferring logged
 data), its calibration blob, the algorithm hub's blocks, the MAX86150, payload designs before v8,
-and the data blocks and the files through the C ABI and the bindings.
+and a file's header configuration as settings.
 
 ## Build and test
 
@@ -456,7 +474,7 @@ When the core's behaviour changes on purpose, regenerate the traces with
    (`bindings/typescript/REACT_NATIVE.md`); C# (P/Invoke); for Swift, the traces on an iOS Simulator
    and the BLE link on an iPhone; every binding's link and session to `bindings/HOST.md`; and
    publishing the packages (the jar, the wheels, the AAR, the npm package, the XCFramework).
-3. Verisense (DEV-1381): the data blocks and the files it logs through the C ABI and the
-   bindings, and the session; then a BLE link for a Verisense in each binding, as
-   `bindings/HOST.md` has one for LogAndStream.
+3. Verisense (DEV-1381): the session, which streams and transfers the logged files into the stream
+   and files handles; then a BLE link for a Verisense in each binding, as `bindings/HOST.md` has one
+   for LogAndStream.
 4. SD data files: a session's several files (`000`, `001`, ...), read as one.
