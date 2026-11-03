@@ -47,22 +47,59 @@ COMMAND_RESULTS = {BT_VERSION: RESULT_BT_MODULE, TOGGLE_LED: RESULT_LED, UPDATE_
 
 
 def csv_number(value: float) -> str:
-    """A value as a recording writes it (bindings/CAPTURE.md), as JavaScript writes a number: the
-    shortest text that reads back to the same double, a whole number with no decimal point, NaN as
-    NaN and infinities as Infinity and -Infinity."""
+    """A value as a recording writes it, as JavaScript writes a number (Number.prototype.toString):
+    the shortest digits that read back to the same double, plainly from 1e-7 up to 1e21 and with an
+    exponent outside (``1e-7``, ``1.5e+21``), a whole number with no decimal point; NaN as NaN and
+    infinities as Infinity and -Infinity."""
     if math.isnan(value):
         return "NaN"
     if math.isinf(value):
         return "-Infinity" if value < 0 else "Infinity"
     if value == int(value) and abs(value) < 1e15:
         return str(int(value))
-    return repr(value)
+    if 1e-4 <= abs(value) < 1e15:
+        return repr(value)  # plain here, as JavaScript writes it
+    # Python's repr has the same shortest digits; only where the point goes and when an exponent is
+    # written differ. n: where the point goes, counted from the first digit.
+    mantissa, _, exponent = repr(abs(value)).partition("e")
+    whole, _, fraction = mantissa.partition(".")
+    digits = (whole + fraction).lstrip("0")
+    n = len(whole) + int(exponent or 0) - (len(whole + fraction) - len(digits))
+    digits = digits.rstrip("0")
+    k = len(digits)
+    sign = "-" if value < 0 else ""
+    if k <= n <= 21:
+        return sign + digits + "0" * (n - k)
+    if 0 < n <= 21:
+        return sign + digits[:n] + "." + digits[n:]
+    if -6 < n <= 0:
+        return sign + "0." + "0" * -n + digits
+    e = f"e{'+' if n > 0 else '-'}{abs(n - 1)}"
+    return sign + digits[0] + ("." + digits[1:] if k > 1 else "") + e
 
 
-def recording_name(device: str, started: float) -> str:
-    """``shimmer-<device>-<yyyy-mm-ddThh-mm-ss>.csv``: anything in the name but letters, digits, -
-    and _ made _; the time the recording started, in UTC (bindings/CAPTURE.md)."""
-    return shimmer_file_name("shimmer", device, started, "csv")
+def csv_cell(text: str) -> str:
+    """A text cell as a recording writes it, as RFC 4180 escapes it: whitespace runs (newlines too)
+    made one space, then a cell with a comma or a quote quoted, its quotes doubled."""
+    text = " ".join(text.split())
+    return '"' + text.replace('"', '""') + '"' if '"' in text or "," in text else text
+
+
+def recording_name(platform: str, mac: Optional[str], started: float) -> str:
+    """``<platform>_<MAC>_<yyyymmdd_hhmmss>.csv``, as shimmer-capture-web names a recording: the
+    platform (Shimmer3R, Shimmer3), the last four hex digits of the MAC in upper case (0000 if it has
+    none), and when the recording started, in this host's local time."""
+    hex_digits = re.sub(r"[^0-9A-Fa-f]", "", mac or "")
+    tail = hex_digits[-4:].upper() if hex_digits else "0000"
+    return f"{platform}_{tail}_{time.strftime('%Y%m%d_%H%M%S', time.localtime(started))}.csv"
+
+
+def recording_columns(channels) -> tuple[Optional[int], list[int]]:
+    """A recording's columns, as shimmer-capture-web writes them: where the raw Timestamp is (the
+    device's tick counter, written as TIMESTAMP after HostTime_ms), and every other channel the
+    library decodes, in its order."""
+    ticks = next((i for i, c in enumerate(channels) if c.name == "Timestamp" and c.format is Format.RAW), None)
+    return ticks, [i for i in range(len(channels)) if i != ticks]
 
 
 def shimmer_file_name(prefix: str, device: str, at: float, extension: str) -> str:
@@ -327,6 +364,9 @@ class DeviceSession:
         self._tasks: list[asyncio.Task] = []
         self._settled: Optional[asyncio.Event] = None
         self._csv_file = None
+        self._csv_ticks: Optional[int] = None  # the raw Timestamp's index, the recording's TIMESTAMP
+        self._csv_columns: list[int] = []  # the channels the recording writes after it
+        self._csv_flushed = 0.0
         self._record_on_stream: Optional[Path] = None
         self._steady_from: Optional[tuple[int, int]] = None
         self._configuration_after_exg: Optional[bytes] = None  # written once the ExG registers before it are
@@ -748,8 +788,14 @@ class DeviceSession:
         if "Batt_Percentage" in i:
             self.battery = v[i["Batt_Percentage"]]
         if self._csv_file is not None:
-            self._csv_file.write(",".join(map(csv_number, v)) + "\n")
+            # This host's time it arrived, whole ms (System_Timestamp is when the bytes came), then the ticks.
+            ticks = csv_number(v[self._csv_ticks]) if self._csv_ticks is not None else ""
+            self._csv_file.write(",".join([csv_number(math.floor(arrival + 0.5)), ticks]
+                                          + [csv_number(v[k]) for k in self._csv_columns]) + "\r\n")
             self.recorded_rows += 1
+            if time.monotonic() - self._csv_flushed >= 1:  # on disk as it records, a second at a time
+                self._csv_file.flush()
+                self._csv_flushed = time.monotonic()
         self.new_samples.append((v[i["System_Timestamp_Plot"]] if "System_Timestamp_Plot" in i else arrival, v))
 
     @staticmethod
@@ -784,21 +830,26 @@ class DeviceSession:
     # --- CSV -------------------------------------------------------------------------------------
 
     def _open_csv(self, folder: Path) -> None:
-        """A recording as bindings/CAPTURE.md says, the same in every app: every channel, calibrated
-        and raw, in the library's order, under a row of names, a row of formats (CAL or RAW) and a
-        row of units."""
+        """A recording as shimmer-capture-web writes one, the same in every app: a row of names
+        (HostTime_ms, TIMESTAMP, then each channel the library decodes, in its order, as
+        <channel>_CAL or <channel>_RAW), a row of units (ms, ticks, the library's, no_units for a raw
+        column), then a row per sample; RFC 4180 cells, CRLF line ends. Written as it records."""
         self._close_csv("a new recording")
-        path = folder / recording_name(self.name, time.time())
+        path = folder / recording_name(self.platform or "Shimmer3", self.mac_address, time.time())
         try:
             folder.mkdir(parents=True, exist_ok=True)
             self._csv_file = open(path, "w", newline="", encoding="utf-8")
         except OSError as e:
             self._error(f"cannot write {path}: {e}")
             return
-        channels = self.channels
-        for row in ([c.name for c in channels], ["CAL" if c.format is Format.CALIBRATED else "RAW" for c in channels],
-                    [c.units for c in channels]):
-            self._csv_file.write(",".join(row) + "\n")
+        self._csv_ticks, self._csv_columns = recording_columns(self.channels)
+        columns = [self.channels[i] for i in self._csv_columns]
+        calibrated = [c.format is Format.CALIBRATED for c in columns]
+        names = ["HostTime_ms", "TIMESTAMP"] + [f"{c.name}_{'CAL' if cal else 'RAW'}" for c, cal in zip(columns, calibrated)]
+        units = ["ms", "ticks"] + [c.units if cal else "no_units" for c, cal in zip(columns, calibrated)]
+        for row in (names, units):
+            self._csv_file.write(",".join(map(csv_cell, row)) + "\r\n")
+        self._csv_flushed = time.monotonic()
         self.recording, self.recorded_rows = path, 0
         self.log(f"recording to {path}")
 

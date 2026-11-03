@@ -88,6 +88,7 @@ def drive_window(window, folder: Path) -> list:
     from PySide6.QtCore import QItemSelectionModel, Qt
     from PySide6.QtWidgets import QApplication
 
+    import check
     from links import RECORDED
 
     problems = []
@@ -138,6 +139,8 @@ def drive_window(window, folder: Path) -> list:
         wait("rows recorded", lambda: s.recorded_rows > 20)
         press(window.btn_record_stop)
         wait("Stop recording", lambda: not s.is_recording and s.recording is not None and s.recording.exists())
+        wrong = check.csv_problem(s.recording, s.recorded_rows, s) if s.recording is not None else "no file"
+        wait(f"the recording as shimmer-capture-web writes one{f': {wrong}' if wrong else ''}", lambda: wrong is None, 1)
         press(window.btn_stop)
         wait("Stop", lambda: s.idle)
         window.combo_rate.setCurrentIndex(4)  # 256 Hz

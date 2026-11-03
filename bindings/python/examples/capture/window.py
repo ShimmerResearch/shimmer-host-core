@@ -301,8 +301,9 @@ class CaptureWindow(QMainWindow):
                                        "while it is logging to its SD card")
         self.btn_copy.setToolTip("Copies this machine's details and every device's figures, for a ticket")
         self.chk_plot.setToolTip("Untick to see whether plotting affects reception")
-        csv_tip = (f"Each device records to its own CSV file in {Path.cwd()}: every channel, calibrated and raw, "
-                   "under rows of names, formats and units (bindings/CAPTURE.md)")
+        csv_tip = (f"Each device records to its own CSV file in {Path.cwd()}, as shimmer-capture-web writes one "
+                   "(<platform>_<MAC>_<time>.csv): this computer's time and the device's ticks, then every channel, "
+                   "calibrated and raw, under rows of names and units")
         self.btn_record.setToolTip(csv_tip)
         self.chk_csv.setToolTip(csv_tip + ", from each start")
 

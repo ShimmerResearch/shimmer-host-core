@@ -11,12 +11,15 @@ It drives the app's own DeviceSession, on an asyncio loop, as the window does.
 from __future__ import annotations
 
 import asyncio
+import csv
+import io
 import math
+import re
 import time
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Optional
 
-from shimmer_logandstream import FactoryTestOutcome
+from shimmer_logandstream import FactoryTestOutcome, Format
 
 from configure import changed_bytes, sensor_name
 from device import (RESULT_LED, RESULT_LOGGING_START, RESULT_LOGGING_STOP, RESULT_SD_CONFIG, DeviceSession,
@@ -24,6 +27,8 @@ from device import (RESULT_LED, RESULT_LOGGING_START, RESULT_LOGGING_STOP, RESUL
 from links import BLE, CLASSIC, RECORDED, RECORDED_TARGET, Target, scan_ble
 
 DRIFT_S = 1  # the clock drift's interval in the check: 3 samples take 2 s
+# A number as JavaScript writes one: no trailing zeros, no exponent's leading zero.
+JS_NUMBER = re.compile(r"NaN|-?Infinity|-?(0|[1-9]\d*)(\.\d*[1-9])?(e[+-][1-9]\d*)?")
 
 
 def target_of(name: str) -> Target:
@@ -87,8 +92,9 @@ async def run(target: Target, folder: Path, stream_s: float = 3, changes: bool =
     s.stop_recording()
     rows = s.recorded_rows
     step(f"stream {stream_s:g} s: {snap.samples} samples, {snap.missing} missing", snap.samples > 0 and snap.missing == 0)
-    step(f"record: {rows} rows in {file.name if file else 'no file'}",
-         file is not None and rows >= rows_then > 0 and csv_is_whole(file, rows))
+    wrong = csv_problem(file, rows, s) if file is not None else "no file"
+    step(f"record: {rows} rows in {file.name if file else 'no file'}" + (f": {wrong}" if wrong else ""),
+         rows >= rows_then > 0 and wrong is None)
 
     s.stop_streaming()
     step("stop", await eventually(5, lambda: s.idle))
@@ -216,14 +222,38 @@ async def configure(s: DeviceSession, write: bool, step: Callable[[str, bool], N
          + f"{s.configuration_result}", written and changed > 0 and s.configuration_complete is True)
 
 
-def csv_is_whole(path: Path, rows: int) -> bool:
-    """Three header rows, then ``rows`` rows of as many values."""
-    lines = path.read_text(encoding="utf-8").split("\n")
-    if len(lines) != 3 + rows + 1 or rows <= 0 or lines[-1] != "":
-        return False
-    columns = len(lines[0].split(","))
-    return (all(f in ("CAL", "RAW") for f in lines[1].split(","))
-            and all(len(line.split(",")) == columns for line in lines[3 : 3 + rows]))
+def csv_problem(path: Path, rows: int, s: DeviceSession) -> Optional[str]:
+    """What is wrong with a recording of ``rows`` samples of the session's channels, as
+    shimmer-capture-web writes one; None if nothing. Its name, ``<platform>_<MAC>_<yyyymmdd_hhmmss>
+    .csv``; a row of names, HostTime_ms, TIMESTAMP, then every channel but the raw Timestamp (which
+    TIMESTAMP is) as <name>_CAL or <name>_RAW; a row of units, ms, ticks, then the channels', no_units
+    for a raw one; then the rows, of as many numbers; RFC 4180 cells, every line ending CRLF."""
+    mac = re.sub(r"[^0-9A-F]", "", (s.mac_address or "").upper())
+    if not re.fullmatch(rf"{s.platform}_{mac[-4:] or '0000'}_\d{{8}}_\d{{6}}\.csv", path.name):
+        return f"named {path.name}"
+    text = path.read_bytes().decode("utf-8")
+    if not text.endswith("\r\n") or text.count("\n") != text.count("\r\n"):
+        return "a line not ending CRLF"
+    lines = list(csv.reader(io.StringIO(text, newline="")))
+    if len(lines) != 2 + rows or rows <= 0:
+        return f"{len(lines)} lines for {rows} rows under 2 header rows"
+    channels = [c for c in s.channels if not (c.name == "Timestamp" and c.format is Format.RAW)]
+    raw = [c.format is Format.RAW for c in channels]
+    names = ["HostTime_ms", "TIMESTAMP"] + [f"{c.name}_{'RAW' if r else 'CAL'}" for c, r in zip(channels, raw)]
+    units = ["ms", "ticks"] + ["no_units" if r else c.units for c, r in zip(channels, raw)]
+    if lines[0] != names:
+        return f"names {lines[0]}"
+    if lines[1] != units:
+        return f"units {lines[1]}"
+    for row in lines[2:]:
+        if len(row) != len(names):
+            return f"a row of {len(row)} cells under {len(names)} names"
+        if not (re.fullmatch(r"\d{13}", row[0]) and re.fullmatch(r"\d+", row[1]) and int(row[1]) < 1 << 24):
+            return f"a row's host time or ticks: {row[:2]}"
+        odd = next((cell for cell in row[2:] if not JS_NUMBER.fullmatch(cell)), None)
+        if odd is not None:
+            return f"a value not as JavaScript writes a number: {odd}"
+    return None
 
 
 async def resolve(target: Target) -> Target:
