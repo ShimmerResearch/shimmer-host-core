@@ -342,6 +342,56 @@
             IF820 module. It shows on the Sensor card.
           </div>
         </div>
+
+        <div class="card">
+          <div class="card-title">Names</div>
+          <div class="row">
+            <button id="btnNamesRead" type="button" data-requires="idle">Read</button>
+            <span class="pill" id="namesPill">not read</span>
+          </div>
+          <div class="kv cfg-settings" id="namesFields">
+            <label for="nameBtClassic">Bluetooth Classic</label>
+            <div>
+              <input id="nameBtClassic" type="text" autocomplete="off" spellcheck="false" data-requires="connected" />
+              <div class="brand-preview" id="namePreviewBtClassic"></div>
+              <div class="brand-error" id="nameProblemBtClassic"></div>
+            </div>
+            <label for="nameBle">BLE</label>
+            <div>
+              <input id="nameBle" type="text" autocomplete="off" spellcheck="false" data-requires="connected" />
+              <div class="brand-preview" id="namePreviewBle"></div>
+              <div class="brand-error" id="nameProblemBle"></div>
+            </div>
+            <label for="nameUsbProduct">USB product</label>
+            <div>
+              <input id="nameUsbProduct" type="text" autocomplete="off" spellcheck="false" data-requires="connected" />
+              <div class="brand-preview" id="namePreviewUsbProduct"></div>
+              <div class="brand-error" id="nameProblemUsbProduct"></div>
+            </div>
+            <label for="nameUsbManufacturer">USB manufacturer</label>
+            <div>
+              <input id="nameUsbManufacturer" type="text" autocomplete="off" spellcheck="false" data-requires="connected" />
+              <div class="brand-preview" id="namePreviewUsbManufacturer"></div>
+              <div class="brand-error" id="nameProblemUsbManufacturer"></div>
+            </div>
+          </div>
+          <div class="row" style="margin-top: 8px">
+            <button id="btnNamesWrite" class="primary" type="button" data-requires="idle">Write</button>
+            <button id="btnNamesStock" type="button" data-requires="idle">Restore the stock names</button>
+            <button id="btnNamesReboot" type="button" data-requires="idle">Reboot on disconnect</button>
+            <span class="pill" id="namesResult">not written</span>
+          </div>
+          <div class="field-hint">
+            The names the sensor advertises over Bluetooth Classic and BLE and presents over USB,
+            from the name record in its expansion board's memory: Shimmer3R LogAndStream v1.01.009
+            or later, Shimmer3 v1.01.004 or later. Each is a prefix the sensor completes with the
+            last four digits of its MAC, as shown under it; the manufacturer is shown as it is. Up
+            to 16 characters (the BLE prefix 10 on a Shimmer3R, 8 on a Shimmer3; the manufacturer
+            24) of printable ASCII, no commas. Write writes them and reads them back; the sensor
+            refuses it while logging. It takes new names at its next Bluetooth start: Reboot on
+            disconnect has it restart when you disconnect, unless it is logging then.
+          </div>
+        </div>
       </section>
 
       <section class="tab" id="tabConfig">

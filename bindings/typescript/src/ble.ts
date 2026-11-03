@@ -30,6 +30,8 @@ import {
   type Event,
   type Calibration,
   type FactoryTestResult,
+  type Names,
+  type NamesResult,
   type Output,
   type SdEntry,
   type SdResult,
@@ -600,6 +602,33 @@ export class ShimmerSession {
    * complete. */
   sdAbort(): void {
     if (this.ended === null && !this.closed) this.apply(this.protocol.sdAbort());
+  }
+
+  /** Reads the device's name record (`LogAndStreamProtocol.readNames`); resolves with its result,
+   * the record then `protocol.names`. Each names call resolves with its result, complete or not. */
+  readNames(): Promise<NamesResult> {
+    return this.step(() => this.waitForEvent(EventType.NAMES_RESULT, STEP_MS, "the names read", (e) => e.names), () =>
+      this.protocol.readNames(),
+    );
+  }
+
+  /** Writes the device's names and reads them back (`LogAndStreamProtocol.writeNames`). */
+  writeNames(names: Names): Promise<NamesResult> {
+    return this.step(() => this.waitForEvent(EventType.NAMES_RESULT, STEP_MS, "the names write", (e) => e.names), () =>
+      this.protocol.writeNames(names),
+    );
+  }
+
+  /** Writes this hardware's stock names (`LogAndStreamProtocol.restoreStockNames`). */
+  restoreStockNames(): Promise<NamesResult> {
+    return this.step(() => this.waitForEvent(EventType.NAMES_RESULT, STEP_MS, "the names write", (e) => e.names), () =>
+      this.protocol.restoreStockNames(),
+    );
+  }
+
+  /** Arms or disarms the reboot on disconnect (`LogAndStreamProtocol.setRebootOnDisconnect`). */
+  setRebootOnDisconnect(arm: boolean): Promise<CommandResult> {
+    return this.command(() => this.protocol.setRebootOnDisconnect(arm), "the reboot on disconnect");
   }
 
   /** The firmware's data-rate test for `durationMs`; resolves with its result. */

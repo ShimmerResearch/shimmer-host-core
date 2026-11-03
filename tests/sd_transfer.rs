@@ -1168,7 +1168,7 @@ fn the_capture_apps_browse_download_and_delete() {
     for (path, bytes) in &files {
         card.put(path, bytes.clone());
     }
-    let mut call = |p: &mut Traced, card: &mut Card, t: &mut u64, f: &dyn Fn(&mut Traced, u64) -> Output| {
+    let call = |p: &mut Traced, card: &mut Card, t: &mut u64, f: &dyn Fn(&mut Traced, u64) -> Output| {
         let out = f(p, *t + 10);
         let r = run(p, card, out, *t + 10, is_result);
         *t = r.end;

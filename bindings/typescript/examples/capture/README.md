@@ -5,7 +5,9 @@ over BLE (Web Bluetooth) or Bluetooth Classic (Web Serial). It shows the sensor,
 records to CSV, starts and stops logging to the SD card, writes the sampling rate, edits and writes
 the whole configuration (every sensor and setting the library lists, with its rules), shows and
 writes each sensor's calibration at each range, reads and sets the device's clock, toggles the red
-LED, reads the Bluetooth module's version, browses a Shimmer3R's SD card and downloads its files
+LED, reads the Bluetooth module's version, reads and writes the device's names (each previewed as
+the device will show it) and arms its reboot on disconnect, browses a Shimmer3R's SD card and
+downloads its files
 (verified, in the layout Consensys imports, then deleted from the card if asked), and runs the
 data-rate (throughput) test, the factory self-test and a clock-drift measurement. The protocol, the decoding and the calibration are the
 library's, built as WebAssembly, behind the TypeScript binding's host (`ShimmerSession`, with
@@ -72,7 +74,8 @@ driver's (`Accel_LN_X`), and the CSV keeps those names with their formats and un
   record a CSV and check its rows, stop, write the rate, run the data-rate test, run the factory
   test (the chips pass, everything fails), configure (turn a sensor on, change a range, write,
   revert), show and write a calibration, start and stop SD logging and update the card's
-  configuration file, read the SD card down to a session, download its two files (verified, into the
+  configuration file, read the names, write them (each previewed) and restore the stock ones, arm
+  the reboot on disconnect, read the SD card down to a session, download its two files (verified, into the
   browser's own storage: `?sdFolder=private`) and delete them, read and set the clock, toggle the red LED, read the
   Bluetooth module, measure and save the clock drift, then disconnect and connect again. It fails on any uncaught exception or console error. To run it here:
 

@@ -82,6 +82,16 @@ export interface Exports {
   shimmer_logandstream_sd_entry_name(p: Handle, i: number): Ptr;
   shimmer_logandstream_sd_entry_values(p: Handle, i: number, count: Ptr): Ptr;
   shimmer_logandstream_sd_backup_path(p: Handle, cardPath: Ptr, importStamp: Ptr): Ptr;
+  shimmer_logandstream_read_names(p: Handle, mono: Time, wall: Time): number;
+  shimmer_logandstream_write_names(p: Handle, btClassic: Ptr, ble: Ptr, usbProduct: Ptr, usbManufacturer: Ptr, mono: Time, wall: Time): number;
+  shimmer_logandstream_restore_stock_names(p: Handle, mono: Time, wall: Time): number;
+  shimmer_logandstream_set_reboot_on_disconnect(p: Handle, arm: number, mono: Time, wall: Time): number;
+  shimmer_logandstream_names(p: Handle, field: number): Ptr;
+  shimmer_logandstream_names_valid(p: Handle): number;
+  shimmer_logandstream_name_limit(p: Handle, field: number): number;
+  shimmer_logandstream_name_problem(p: Handle, field: number, text: Ptr): Ptr;
+  shimmer_logandstream_name_preview(p: Handle, field: number, text: Ptr): Ptr;
+  shimmer_logandstream_stock_name(p: Handle, field: number): Ptr;
 
   shimmer_logandstream_config_new_from_device(p: Handle): Handle;
   shimmer_logandstream_config_new(
@@ -422,6 +432,38 @@ export class WasmCore implements Core {
     return this.x.shimmer_logandstream_sd_abort(p, BigInt(monotonicMs), BigInt(wallMs));
   }
 
+  readNames(p: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_logandstream_read_names(p, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  writeNames(
+    p: Handle,
+    btClassic: string,
+    ble: string,
+    usbProduct: string,
+    usbManufacturer: string,
+    monotonicMs: number,
+    wallMs: number,
+  ): number {
+    return this.withText(btClassic, (c) =>
+      this.withText(ble, (b) =>
+        this.withText(usbProduct, (u) =>
+          this.withText(usbManufacturer, (m) =>
+            this.x.shimmer_logandstream_write_names(p, c, b, u, m, BigInt(monotonicMs), BigInt(wallMs)),
+          ),
+        ),
+      ),
+    );
+  }
+
+  restoreStockNames(p: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_logandstream_restore_stock_names(p, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  setRebootOnDisconnect(p: Handle, arm: boolean, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_logandstream_set_reboot_on_disconnect(p, arm ? 1 : 0, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
   state(p: Handle): number {
     return this.x.shimmer_logandstream_state(p);
   }
@@ -496,6 +538,30 @@ export class WasmCore implements Core {
 
   sdEntryValues(p: Handle, i: number): Float64Array {
     return this.doublesOut(this.x.shimmer_logandstream_sd_entry_values(p, i, this.scratch));
+  }
+
+  names(p: Handle, field: number): string | null {
+    return this.text(this.x.shimmer_logandstream_names(p, field));
+  }
+
+  namesValid(p: Handle): number {
+    return this.x.shimmer_logandstream_names_valid(p);
+  }
+
+  nameLimit(p: Handle, field: number): number {
+    return this.x.shimmer_logandstream_name_limit(p, field);
+  }
+
+  nameProblem(p: Handle, field: number, text: string): string | null {
+    return this.withText(text, (t) => this.text(this.x.shimmer_logandstream_name_problem(p, field, t)));
+  }
+
+  namePreview(p: Handle, field: number, text: string): string | null {
+    return this.withText(text, (t) => this.text(this.x.shimmer_logandstream_name_preview(p, field, t)));
+  }
+
+  stockName(p: Handle, field: number): string | null {
+    return this.text(this.x.shimmer_logandstream_stock_name(p, field));
   }
 
   sdBackupPath(p: Handle, cardPath: string, importStamp: string): string | null {

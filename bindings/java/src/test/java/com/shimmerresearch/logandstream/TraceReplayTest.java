@@ -156,9 +156,23 @@ public class TraceReplayTest {
 				case "sdabort":
 					out = p.sdAbort(mono, wall);
 					break;
+				case "readnames":
+					out = p.readNames(mono, wall);
+					break;
+				case "writenames":
+					out = p.writeNames(new Names(call[4], call[5], call[6], call[7]), mono, wall);
+					break;
+				case "restorestocknames":
+					out = p.restoreStockNames(mono, wall);
+					break;
+				case "rebootondisconnect":
+					out = p.setRebootOnDisconnect(call[4].equals("1"), mono, wall);
+					break;
 				case "macaddress":
 				case "calibrations":
 				case "sdbackuppath":
+				case "names":
+				case "namecheck":
 					// A query: its answer comes first, then the deadline.
 					out = new Output(new ArrayList<byte[]>(), new ArrayList<Event>());
 					break;
@@ -182,6 +196,18 @@ public class TraceReplayTest {
 				if (call[1].equals("macaddress")) {
 					String mac = p.getMacAddress();
 					got.add("macaddress\t" + (mac == null ? "none" : mac));
+				}
+				if (call[1].equals("names")) {
+					Names n = p.getNames();
+					got.add(n == null ? "names\tnone"
+							: "names\t" + (p.getNamesValid() ? 1 : 0) + "\t" + n.btClassic + "\t" + n.ble + "\t" + n.usbProduct
+									+ "\t" + n.usbManufacturer);
+				}
+				if (call[1].equals("namecheck")) {
+					int field = Integer.parseInt(call[4]);
+					String problem = p.nameProblem(field, call[5]);
+					got.add("namecheck\t" + p.nameLimit(field) + "\t" + (problem == null ? "none" : problem) + "\t"
+							+ p.namePreview(field, call[5]) + "\t" + p.stockName(field));
 				}
 				if (call[1].equals("sdbackuppath")) {
 					got.add("sdbackuppath\t" + p.sdBackupPath(call[5], call[4]));
@@ -310,6 +336,9 @@ public class TraceReplayTest {
 				for (SdEntry entry : e.sd.entries) {
 					lines.add("sdentry\t" + bits(entry.values()) + "\t" + entry.name);
 				}
+				break;
+			case NAMES_RESULT:
+				lines.add("event\tnamesresult\t" + bits(e.names.values()) + "\t" + e.names.message);
 				break;
 			case SD_DATA:
 				lines.add("event\tsddata\t" + bits(new double[] { e.sdOffset }) + "\t" + hex(e.packet));

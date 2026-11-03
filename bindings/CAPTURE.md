@@ -37,8 +37,9 @@ own.
   `status_read_on_demand_while_ready`, `config_sampling_rate_written`, `data_rate_test`,
   `factory_test_leds`, `factory_test_chips_pass`, `factory_test_everything_fail`,
   `clock_read_and_set`, `bt_version_read`, `red_led_toggled`, `logging_started`, `logging_stopped`,
-  `sd_log_config_updated` and `calibration_written`, the first that recorded a write
-  answering it: a real Shimmer3R's side of a session (GSR+, LogAndStream v1.01.016, 51.2 Hz), with
+  `sd_log_config_updated`, `calibration_written`, `sd_card_browsed` and `names_view`, the first
+  that recorded a write answering it, and a write made more than once answered as that trace
+  answered it each time, in turn, the last answer again after that: a real Shimmer3R's side of a session (GSR+, LogAndStream v1.01.016, 51.2 Hz), with
   about 12 s of stream after a start, cut to whole packets so that a Stop after it is acknowledged.
   It answers what was recorded and nothing more: a sampling-rate write completes but reads back
   51.2 Hz; the factory test's chips pass and everything fails, and the LED operating states are
@@ -105,6 +106,7 @@ The chosen device also shows:
 | Configure | The configuration editor (below): edits the device's configuration, then Write writes it, or Revert takes it afresh | Edit: connected; Write: READY |
 | Calibration | The calibration view (below): a sensor's calibration at a range, edited, then Write writes it (`write_calibration`), or the defaults put in to write | View: connected; Write: READY |
 | SD card | The SD card view (below): a Shimmer3R's card over Bluetooth, its folders, a download of the files ticked, and the verified deleted | READY |
+| Names | The names view (below): the names the device advertises, read, edited, written and read back; the stock names restored; the reboot on disconnect armed | READY |
 | Disconnect | Stops a stream, then `link_lost` and closes the link | Connected |
 | Remove ended | Drops the rows of devices no longer connected | Any |
 
@@ -224,8 +226,34 @@ on USB.
 it, in this order: read the card; open `data` (its 19 folders in two listings), its
 `DefaultTrial_1790927000`, and that trial's `Shimmer_2F31-000`; tick both files there (`000` and
 `001`, two real logged files) and download them; delete them, then the session's folder and the
-trial's. The recorded sensor answers a write as it was first answered, so the app lists nothing
-twice in that order.
+trial's. The app lists nothing twice in that order, so that each listing is answered as recorded.
+
+## The names
+
+The names the device advertises over Bluetooth Classic and BLE and presents over USB, from the name
+record in its expansion board's EEPROM (the library's names calls, C ABI 15). Shimmer3R LogAndStream
+v1.01.009 or later, Shimmer3 v1.01.004 or later; the library refuses the calls on anything else,
+saying why.
+
+- **Read** (`read_names`): the four names fill the fields: Bluetooth Classic, BLE, USB product, and
+  USB manufacturer. The view says whether they are the stock names (`stock_name`), the device's own,
+  or not valid, when the device uses its stock names.
+- **Each field** shows the most characters this device carries (`name_limit`: 16, the BLE prefix
+  10 on a Shimmer3R and 8 on a Shimmer3, the manufacturer 24), and under it, as typed, the name it
+  makes on this device (`name_preview`: `Acme-2F31-BT`, `AcmeBLE-2F31-BLE`, `Acme 2F31`, the
+  manufacturer as it is) or why the device would not take it (`name_problem`: empty, too long, not
+  printable ASCII, a comma).
+- **Write** (`write_names`), once the names are read and while every one as typed is one the
+  device takes: written and read back, the result shown. The device refuses it while it is logging.
+- **Restore the stock names** (`restore_stock_names`): this hardware's, written and read back.
+- **Reboot on disconnect** (`set_reboot_on_disconnect`): the device takes new names only at its next
+  Bluetooth start, so this has it restart when the link drops, unless it is sensing then; the result
+  shown.
+
+**The recorded sensor** answers this view from `names_view`, which holds what each app does with it,
+in this order: read; type `Acme`, `AcmeBLE`, `Acme`, `Acme Health Ltd.` and write; arm the reboot on
+disconnect; restore the stock names. The record is read three times, answered in turn: the stock
+names, the Acme names, the stock names.
 
 ## The plot
 
@@ -297,14 +325,16 @@ connect and handshake, read battery and status, start, record and check the CSV 
 and rows), stop, write
 the sampling rate, edit the configuration (a sensor turned on, the gyro's range changed) and write
 it, read the calibrations and write one (the gyro's, its offset changed), start logging and stop it,
-update the SD configuration file, read the SD card, go down to `data/DefaultTrial_1790927000/Shimmer_2F31-000`, download both its files (verified, under `<stamp>/e747aa7d2f31/`), delete them and their folders, run the data-rate test, run the
+update the SD configuration file, read the names, type the Acme names (each previewed with the
+recorded unit's `2F31`) and write them, arm the reboot on disconnect, restore the stock names, read
+the SD card, go down to `data/DefaultTrial_1790927000/Shimmer_2F31-000`, download both its files (verified, under `<stamp>/e747aa7d2f31/`), delete them and their folders, run the data-rate test, run the
 factory test's chips suite and save its report,
 read the Bluetooth module's version and the MAC address, read the clock, set it, toggle the red LED
 twice, measure the clock drift over 3 samples and save it, disconnect, connect again. CI runs it. On
 a real unit the check leaves out what changes it: the sampling-rate write, the configuration's write
 (it only lists the configuration), the calibration's write (it only reads them), SD logging and the
-configuration file, the SD card past its free space and root (or the library's refusal, on a device
-without SD transfer), the factory test (which
+configuration file, the names past their read and the SD card past its free space and root (or the
+library's refusal, on a device without them), the factory test (which
 writes a file to its SD card), setting the clock, and the red LED.
 
 ## Toward retiring shimmer-capture-web
@@ -323,7 +353,7 @@ is to come, and whether the library does it yet:
 | Done | **SD logging:** start and stop logging; update the SD card's configuration file | Yes |
 | Done | **Calibration:** each sensor's offset, sensitivity and alignment at each range, the factory seed told apart from a device's own; write, and restore the seed | Yes: reading them since C ABI 13 |
 | Done | **The SD card:** browse it, and download sessions in the layout Consensys imports, deleting what was verified | Yes: the SD file transfer, C ABI 14 |
-| 7 | **Device names:** the EEPROM record the advertised names come from; a reboot on the next disconnect | Not yet |
+| Done | **Device names:** the EEPROM record the advertised names come from; a reboot on the next disconnect | Yes: the name record, C ABI 15 |
 | 8 | **USB-C:** configuring, the clock, the names and the self-test over the dock protocol, a different command set | Not yet |
 | 9 | **The Bluetooth module's update** (the Shimmer3R's IF820, over BLE) | Not the library's: the module's own BLE service, which each host drives |
 

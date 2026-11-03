@@ -4,7 +4,8 @@
 // A trace records a real device's side of a session: after each write the protocol made, the bytes
 // the device sent back, with their times. The recorded sensor does the same: when the host writes,
 // it finds that write in the traces and sends back what the device sent after it, at the pace it
-// was sent. A write it has no record of goes unanswered, as a real device would leave a command it
+// was sent. A write made more than once is answered as the first trace that recorded it answered it
+// each time, in turn, the last answer again after that. A write it has no record of goes unanswered, as a real device would leave a command it
 // did not understand. It is not a simulation: it answers what was recorded, nothing more. A stream
 // is sent cut to whole packets, so that a STOP after all of it is acknowledged too.
 
@@ -104,7 +105,7 @@ public final class RecordedSensor: Link, @unchecked Sendable {
         "shimmer3r_session", "status_read_on_demand_while_ready", "config_sampling_rate_written", "data_rate_test",
         "factory_test_leds", "factory_test_chips_pass", "factory_test_everything_fail", "clock_read_and_set",
         "bt_version_read", "red_led_toggled", "logging_started", "logging_stopped", "sd_log_config_updated",
-        "calibration_written", "sd_card_browsed",
+        "calibration_written", "sd_card_browsed", "names_view",
     ]
 
     /// The recorded sensor every Capture app offers (bindings/CAPTURE.md).
@@ -120,8 +121,10 @@ public final class RecordedSensor: Link, @unchecked Sendable {
 
     private let queue = DispatchQueue(label: "com.shimmerresearch.capture.recorded")
     // On `queue`.
-    private var byWrite: [String: Exchange] = [:]
-    private var byOpcode: [UInt8: Exchange] = [:]
+    private var byWrite: [String: [Exchange]] = [:]
+    private var byOpcode: [UInt8: [Exchange]] = [:]
+    /// How many times each write (by its hex, or by its opcode) has been answered.
+    private var answered: [String: Int] = [:]
     private var onBytes: (@Sendable (Data) -> Void)?
     private var onLost: (@Sendable (String) -> Void)?
     private var generation = 0
@@ -132,13 +135,17 @@ public final class RecordedSensor: Link, @unchecked Sendable {
 
     public init(traces: [String]) {
         for trace in traces {
+            var own: [String: [Exchange]] = [:]
+            var ownByOpcode: [UInt8: [Exchange]] = [:]
             for e in exchanges(of: trace) {
-                if byWrite[e.write] == nil { byWrite[e.write] = e }
-                if let opcode = UInt8(e.write.prefix(2), radix: 16), byOpcode[opcode] == nil { byOpcode[opcode] = e }
+                own[e.write, default: []].append(e)
+                if let opcode = UInt8(e.write.prefix(2), radix: 16) { ownByOpcode[opcode, default: []].append(e) }
             }
+            byWrite.merge(own) { first, _ in first }
+            byOpcode.merge(ownByOpcode) { first, _ in first }
         }
         if byOpcode[stopStreaming] == nil {
-            byOpcode[stopStreaming] = Exchange(write: "20", replies: [Reply(bytes: stopReply, afterMs: 10)])
+            byOpcode[stopStreaming] = [Exchange(write: "20", replies: [Reply(bytes: stopReply, afterMs: 10)])]
         }
     }
 
@@ -160,7 +167,7 @@ public final class RecordedSensor: Link, @unchecked Sendable {
         guard !closed, let opcode = data.first else { return }
         writes.append(data)
         // A write with the time in it (SET_RWC) never matches a recording exactly: then its opcode does.
-        let exchange = byWrite[hex(data)] ?? byOpcode[opcode]
+        let exchange = next(byWrite[hex(data)], key: hex(data)) ?? next(byOpcode[opcode], key: "op\(opcode)")
         // A STOP ends the stream being sent, after the packet in flight, as the firmware does: a packet
         // cut short would swallow the STOP's ACK.
         let tail = opcode == stopStreaming ? endStream() : nil
@@ -182,6 +189,14 @@ public final class RecordedSensor: Link, @unchecked Sendable {
                 if i >= self.stream!.lead { self.stream!.sent += reply.bytes.count }
             }
         }
+    }
+
+    /// The next of a write's recorded answers, in turn, the last again after that.
+    private func next(_ answers: [Exchange]?, key: String) -> Exchange? {
+        guard let answers, !answers.isEmpty else { return nil }
+        let n = answered[key, default: 0]
+        answered[key] = n + 1
+        return answers[min(n, answers.count - 1)]
     }
 
     private func send(_ bytes: Data, afterMs: Double, then: (() -> Void)? = nil) {

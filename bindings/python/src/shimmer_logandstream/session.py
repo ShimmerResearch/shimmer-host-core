@@ -42,6 +42,8 @@ from .protocol import (
     FactoryTestResult,
     Format,
     LogAndStreamProtocol,
+    Names,
+    NamesResult,
     Output,
     SdEntry,
     SdResult,
@@ -315,6 +317,32 @@ class Session:
         """Stops the download under way, if one is: its ``sd_download`` returns a result that is not
         complete."""
         self._query(lambda: self._apply(self._p.sd_abort()))
+
+    def read_names(self) -> NamesResult:
+        """Reads the device's name record (``LogAndStreamProtocol.read_names``), until its result;
+        the record is then ``protocol.names``. Each names call returns its result, complete or
+        not."""
+        return self._do(self._p.read_names, self._when_event(EventType.NAMES_RESULT, lambda e: e.names), STEP_S, "the names read")
+
+    def write_names(self, names: Names) -> NamesResult:
+        """Writes the device's names and reads them back (``LogAndStreamProtocol.write_names``)."""
+        return self._do(
+            lambda: self._p.write_names(names),
+            self._when_event(EventType.NAMES_RESULT, lambda e: e.names),
+            STEP_S,
+            "the names write",
+        )
+
+    def restore_stock_names(self) -> NamesResult:
+        """Writes this hardware's stock names (``LogAndStreamProtocol.restore_stock_names``)."""
+        return self._do(
+            self._p.restore_stock_names, self._when_event(EventType.NAMES_RESULT, lambda e: e.names), STEP_S, "the names write"
+        )
+
+    def set_reboot_on_disconnect(self, arm: bool) -> CommandResult:
+        """Arms or disarms the reboot on disconnect (``LogAndStreamProtocol.set_reboot_on_disconnect``),
+        until its result."""
+        return self._command(lambda: self._p.set_reboot_on_disconnect(arm), "the reboot on disconnect")
 
     def data_rate_test(self, duration_ms: int) -> DataRateResult:
         """The firmware's data-rate test for ``duration_ms``, until its result."""

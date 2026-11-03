@@ -35,6 +35,8 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
     /// The SD call awaited, and where a download's bytes go: one at a time.
     private var sdWaiter: CheckedContinuation<SdResult, Never>?
     private var sdOnData: ((UInt64, Data) -> Void)?
+    /// A call awaited to the first event `match` takes: a names call's result, a command's.
+    private var eventWaiter: (match: (Event) -> Bool, c: CheckedContinuation<Event?, Never>)?
     private let epoch: Double
 
     public init(target: Target, epoch: Double = monotonicSeconds()) {
@@ -215,6 +217,33 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
         }
     }
 
+    /// A call awaited to the first event `until` takes; nil if the link is lost, the protocol fails
+    /// or the call is refused first. One at a time.
+    public func await(
+        _ body: @escaping (LogAndStreamProtocol) throws -> Output, until: @escaping (Event) -> Bool
+    ) async -> Event? {
+        await withCheckedContinuation { c in
+            queue.async {
+                guard self.p != nil, self.eventWaiter == nil else { return c.resume(returning: nil) }
+                self.eventWaiter = (until, c)
+                self.call(body)
+            }
+        }
+    }
+
+    /// The name record last read; what the library says of a name on this device (its limit, why
+    /// not, the name it makes); and this hardware's stock name.
+    public func names() -> NameRecord? { queue.sync { p?.names } }
+
+    public func nameCheck(_ field: NameField, _ text: String) -> (limit: Int, problem: String?, preview: String) {
+        queue.sync {
+            guard let p else { return (0, "not connected", "") }
+            return (p.nameLimit(field), p.nameProblem(field, text), p.namePreview(field, text))
+        }
+    }
+
+    public func stockName(_ field: NameField) -> String { queue.sync { p?.stockName(field) ?? "" } }
+
     /// Stops the download under way, if one is: its `sd` returns a result that is not complete.
     public func sdAbort() { queue.async { self.call { try $0.sdAbort() } } }
 
@@ -309,6 +338,7 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
             closeRecording("disconnected")
             endDrift("disconnected")
             endSd("disconnected")
+            endEventWait()
             timer?.cancel()
             timer = nil
             f.ended = true
@@ -399,6 +429,7 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
         closeRecording("the link was lost")
         endDrift("the link was lost")
         endSd("the link was lost")
+        endEventWait()
         timer?.cancel()
         timer = nil
         f.ended = true
@@ -417,7 +448,14 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
             f.lastError = "\(error)"
             say(.error, "\(error)")
             endSd("\(error)")
+            endEventWait()
         }
+    }
+
+    private func endEventWait() {
+        let waiter = eventWaiter
+        eventWaiter = nil
+        waiter?.c.resume(returning: nil)
     }
 
     /// The SD call awaited ends with `result`.
@@ -433,6 +471,17 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
     }
 
     private func handle(_ e: Event, _ p: LogAndStreamProtocol) {
+        apply(e, p)
+        // The call awaited ends with the event it waits for, after it is applied; or with an error.
+        if let waiter = eventWaiter, waiter.match(e) {
+            eventWaiter = nil
+            waiter.c.resume(returning: e)
+        } else if e.type == .error {
+            endEventWait()
+        }
+    }
+
+    private func apply(_ e: Event, _ p: LogAndStreamProtocol) {
         switch e.type {
         case .stateChanged:
             let was = f.state
@@ -537,6 +586,8 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
                 if complete { call { try $0.readStatus() } }
             case 0x9C:
                 say(complete ? .info : .warning, e.message ?? "SD configuration file update")
+            case 0xB7:
+                say(complete ? .info : .warning, e.message ?? "reboot on disconnect")
             default:
                 say(complete ? .info : .warning, e.message ?? "\(e.type)")
             }
@@ -550,6 +601,8 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
             endSd(r)
         case .sdData:
             if let offset = e.sdOffset, let bytes = e.packet { sdOnData?(offset, bytes) }
+        case .namesResult:
+            say(e.names?.complete == true ? .info : .warning, e.message ?? "names")
         }
     }
 

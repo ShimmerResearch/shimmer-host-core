@@ -4,18 +4,20 @@
 // factory test (which writes a file to its SD card), setting its clock and the red LED.
 
 import Foundation
+import ShimmerLogAndStream
 
 public enum CaptureCheck {
     /// Connect and handshake, read the battery and the status, start, record and check the CSV's
     /// rows (shimmer-capture-web's file), stop, write the sampling rate, edit the configuration (a sensor turned on, a range
     /// changed) and write it, read the calibrations and write one, start and stop logging to the SD
-    /// card and update its configuration file, read the SD card and go down to a session, download
-    /// its files and delete them, run the data-rate test, run the factory test's chips suite and save its
+    /// card and update its configuration file, read the names, write, preview and restore them and
+    /// arm the reboot on disconnect, read the SD card and go down to a session, download its files
+    /// and delete them, run the data-rate test, run the factory test's chips suite and save its
     /// report, read the Bluetooth module's version and the clock, set the clock,
     /// toggle the red LED twice, measure the clock drift and save it, disconnect, connect again.
     /// Without `changes`, what changes a unit is left out: the sampling rate, the configuration's
-    /// write (it is only listed), the calibration's write (they are only read), SD logging, the SD
-    /// card past its free space and root, the factory test, the clock's setting and the LED. What failed, in words; empty if nothing did.
+    /// write (it is only listed), the calibration's write (they are only read), SD logging, the
+    /// names past their read, the SD card past its free space and root, the factory test, the clock's setting and the LED. What failed, in words; empty if nothing did.
     public static func run(
         _ target: Target, folder: URL, streamSeconds: Double = 3, changes: Bool = true,
         link: Link? = nil, say: @escaping @Sendable (String) -> Void = { _ in }
@@ -131,6 +133,30 @@ public enum CaptureCheck {
                 _ = await session.wait(seconds: 5) { $0.ready }
                 step("\(what): \(logged.last(said) ?? "no answer")", answered && logged.last(said)?.contains("acknowledged") == true)
             }
+        }
+
+        // The names: read; with changes, the Acme names written and read back, the reboot armed, the
+        // stock names restored. On a unit without the record, the library's refusal.
+        let names = await NamesCard(session: session)
+        let readProblem = await names.read()
+        let record = await names.record
+        step("names: \(readProblem ?? record.map { "\($0.names.btClassic), \($0.names.ble), \($0.names.usbProduct), \($0.names.usbManufacturer)\($0.valid ? "" : " (not valid)")" } ?? "-")",
+             readProblem == nil || (!changes && readProblem?.contains("not sent") == true))
+        if changes && readProblem == nil {
+            await MainActor.run {
+                names.typed = Names(btClassic: "Acme", ble: "AcmeBLE", usbProduct: "Acme", usbManufacturer: "Acme Health Ltd.")
+            }
+            let previews = await MainActor.run { NameField.allCases.map { names.check($0).preview } }
+            step("names: previewed as \(previews)",
+                 previews == ["Acme-2F31-BT", "AcmeBLE-2F31-BLE", "Acme 2F31", "Acme Health Ltd."])
+            let written = await names.write()
+            let back = await names.record?.names.btClassic
+            step("names: written and read back\(written.map { ": \($0)" } ?? "")", written == nil && back == "Acme")
+            let armed = await names.armReboot()
+            step("names: the reboot on disconnect armed\(armed.map { ": \($0)" } ?? "")", armed == nil)
+            let restored = await names.restoreStock()
+            let stock = await names.stock
+            step("names: the stock names restored\(restored.map { ": \($0)" } ?? "")", restored == nil && stock)
         }
 
         // The SD card over Bluetooth: down to a session, its files downloaded and verified, then

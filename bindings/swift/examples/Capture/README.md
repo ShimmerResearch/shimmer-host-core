@@ -7,7 +7,9 @@ paired devices, or a recorded sensor with no hardware. It shows each device's fi
 plots, records to CSV, starts and stops logging to the SD card, reads the battery and the status,
 writes the sampling rate, edits and writes the whole configuration (Configure...: every sensor and
 setting the library lists), shows and writes each sensor's calibration (Calibration...), reads and
-sets the device's clock, toggles the red LED, reads the Bluetooth module's version, browses a
+sets the device's clock, toggles the red LED, reads the Bluetooth module's version, reads and writes
+the device's names (Names...: each previewed as the device will show it) and arms its reboot on
+disconnect, browses a
 Shimmer3R's SD card and downloads its files (SD card...: verified, in the layout Consensys imports,
 then deleted from the card if asked), and runs the data-rate (throughput) test, the factory self-test (whose report it shows, copies and saves) and a
 clock-drift measurement. The protocol, the decoding and the calibration are the library's.
@@ -46,8 +48,8 @@ cd bindings/swift/examples/Capture && swift test
 ```
 
 The app runs it on real units with `--check`, opening no window, and leaves out what changes the
-unit: the sampling-rate write, the configuration's and calibration's writes, SD logging, the SD card
-past its free space and root, the factory test (which writes a file to its SD card), setting the
+unit: the sampling-rate write, the configuration's and calibration's writes, SD logging, the names
+past their read, the SD card past its free space and root, the factory test (which writes a file to its SD card), setting the
 clock and the red LED:
 
 ```

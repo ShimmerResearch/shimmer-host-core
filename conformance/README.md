@@ -37,6 +37,7 @@ against the Java driver's own output (see `tests/data/README.md`). They are rege
 | `calibrations_read` | The device's calibrations (`tests/calibration_read.rs`): none before the recorded Shimmer3R's handshake, then every one it has, by sensor ID then range, each named and with the calibration in force and the defaults |
 | `bt_version_read*`, `red_led_*`, `sd_log_config_*`, `mac_address_*` | The commands with a COMMAND_RESULT and the MAC address (`tests/command_results.rs`, `tests/mac_address.rs`): the Bluetooth module's version as the recorded Shimmer3R sent it, in two notifications, and cut into pieces, and unanswered; the red LED toggled between two status reads, while streaming (its ACK among the packets), then a stop (the two ACKs in turn), unanswered from READY and while streaming; the SD configuration file update acknowledged, refused while logging, and unanswered; the MAC before and after the recorded handshake, and of a unit not provisioned |
 | `sd_free_space*`, `sd_list_directory_paged`, `sd_file_info`, `sd_delete`, `sd_download_*`, `sd_refused_*`, `sd_paths_refused`, `sd_backup_path`, `sd_card_browsed` | The SD card over Bluetooth (`tests/sd_transfer.rs`), after the recorded Shimmer3R handshake against a card scripted after the firmware: the free space, and unanswered; a directory listed 16 entries at a time with a name cut at 64 characters, the card's root, and a path not there; a file's details, a directory's, and a file not there; a delete inside `data/`, and one outside refused; a file downloaded in two windows, resumed from an offset, a block that fails its CRC and one missing (each asked for again), a stalled window superseded, the last download's late frame passed over, three re-reads in a row and a fourth failure, not found, docked mid-window, aborted (answered, and after the wait), waiting for a status read in flight and aborted before it was sent, unacknowledged, and the link lost; a busy device's refusals; a Shimmer3, v1.01.010 and bad paths refused unsent; where a downloaded file goes for Consensys; and what the Capture apps do in their SD card view (`bindings/CAPTURE.md`), which their recorded sensor answers |
+| `names_*`, `reboot_on_disconnect_armed` | The device's names (`tests/names.rs`), after the recorded handshakes against an EEPROM scripted after the firmware: the stock record read, a blank one and a corrupted one read (not valid, and why), a read unanswered; a write read back, the stock names restored, a write refused while logging (NACK, no read-back), one not read back, one cut short by the link; names refused unsent (empty, too long, not printable ASCII, a comma, a Shimmer3's BLE prefix over 8); a Shimmer3R before v1.01.009 and a Shimmer3 on v1.01.003 refused; each name's limit, problem, preview and stock name on both platforms; the reboot on disconnect armed, disarmed and refused |
 | `status_pushed_ahead_of_the_hardware_version`, `replies_and_pushes_in_one_read`, `status_answer_short_of_a_byte`, `shimmer3_status_read_while_streaming`, `reads_asked_while_stopping`, `stop_unacknowledged`, `inquiry_reply_cut_short`, `packets_before_the_start_ack`, `checksums_kept_across_a_stop`, `checksums_off_unanswered`, `status_push_on_v1_00_049`, `data_rate_test_status_lookalike_after_the_stop`; `sd_tcxo_real_time`, `sd_a_record_reordered_after_a_wrap`, `sd_shimmer3r_high_g_accel` | The firmware's edge cases in framing, sequencing, status and the data-rate test (`tests/framing.rs`, `tests/sequencing.rs`, `tests/status_battery.rs`, `tests/data_rate_links.rs`), and in SD data files (`tests/sd_data_file_cases.rs`): status pushes and replies in one read, a status answer a byte short, a Shimmer3's status read while streaming, reads asked while stopping, a stop never ACKed, an inquiry reply cut short, packets before the start ACK, checksums kept across a stop, an unanswered SET_CRC off, a status push on v1.00.049, test bytes after a data-rate stop that look like a status push; SD: a TCXO's real time, a record reordered after a wrap, a Shimmer3R's high-g accel at its default calibration |
 | the others | One each per protocol test: settling, a device left streaming, timeouts, the first command sent again, with a late reply to it or a late ACK before it, unsupported hardware and firmware, the BMP581 rule, a lost link, misuse |
 | `sd_shimmer3r_imu_gsr_bmp390`, `sd_shimmer3_imu_gsr_bmp280`, `sd_shimmer3r_exg_24bit` | SD data files: the header and first 200 records of three recordings, 4 KiB at a time; every sample's values (up to 42) |
@@ -95,9 +96,15 @@ digits each, no separators. Times are decimal milliseconds.
 | `sddelete` | `shimmer_logandstream_sd_delete` | the path, text |
 | `sddownload` | `shimmer_logandstream_sd_download` | two fields: the offset, decimal, then the path, text |
 | `sdabort` | `shimmer_logandstream_sd_abort` | |
+| `readnames` | `shimmer_logandstream_read_names` | |
+| `writenames` | `shimmer_logandstream_write_names` | four fields: the Bluetooth Classic, BLE, USB product and USB manufacturer names, text |
+| `restorestocknames` | `shimmer_logandstream_restore_stock_names` | |
+| `rebootondisconnect` | `shimmer_logandstream_set_reboot_on_disconnect` | 1 to arm, 0 to disarm |
 | `macaddress` | `shimmer_logandstream_mac_address`, a query: what it produced is its answer, then the deadline | |
 | `calibrations` | `shimmer_logandstream_calibration_count`, then for each calibration its sensor ID, range, sensor key, range label and values: a query, like `macaddress` | |
 | `sdbackuppath` | `shimmer_logandstream_sd_backup_path`: a query, like `macaddress` | two fields: the import stamp, then the card's path, text |
+| `names` | `shimmer_logandstream_names_valid`, then each of the four `shimmer_logandstream_names`: a query | |
+| `namecheck` | `shimmer_logandstream_name_limit`, `_name_problem`, `_name_preview` and `_stock_name` of one name: a query | two fields: the name (`SHIMMER_NAME_*`, decimal), then the text |
 | `linklost` | `shimmer_logandstream_link_lost` | the reason, text (possibly empty) |
 
 The two clocks have different origins (monotonic time starts at 1000), so a binding that swapped
@@ -140,11 +147,15 @@ them fails.
      (`sd_entry_values`) as a sample's are written, then its name (`sd_entry_name`).
    - `event  sddata  <offset>  <bytes>`: a download's bytes, the offset as a sample's values are
      written, then the bytes, hex.
+   - `event  namesresult  <values>  <text>`: a names read's or write's three values (complete, the
+     command, and the record's validity, 1, 0 or -1), as a sample's are written, then the text.
 3. For a `macaddress` call, its answer, before the deadline: `macaddress  <12 hex digits>`, or
    `macaddress  none`. For a `calibrations` call, a line per calibration, before the deadline:
    `calibration  <sensor ID>  <range>  <sensor key>  <range label>  <values>`, the 33 values as a
    sample's are written (none before the handshake). For an `sdbackuppath` call, its answer:
-   `sdbackuppath  <path>`.
+   `sdbackuppath  <path>`. For a `names` call: `names  none` before a record is read, else
+   `names  <1 or 0>  <Classic>  <BLE>  <USB product>  <USB manufacturer>`. For a `namecheck` call:
+   `namecheck  <limit>  <problem, or none>  <preview>  <stock name>`.
 4. The next deadline afterwards: `deadline  <monotonic_ms>`, or `deadline  none`.
 
 Event texts are the core's, in English, and are compared exactly.

@@ -84,6 +84,63 @@ class EventType(enum.Enum):
     ``message`` for what happened, or why not."""
     SD_DATA = _native.EVENT_SD_DATA
     """A download's verified bytes, in order: ``sd_offset`` and ``packet``."""
+    NAMES_RESULT = _native.EVENT_NAMES_RESULT
+    """How ``LogAndStreamProtocol.read_names``, ``write_names`` or ``restore_stock_names`` ended;
+    each ends with exactly one. See ``names``, and ``message`` for what was read, or why not."""
+
+
+class NameField(enum.IntEnum):
+    """The device's four names, as the C ABI numbers them (SHIMMER_NAME_)."""
+
+    BT_CLASSIC = 0
+    """The Bluetooth Classic name's prefix."""
+    BLE = 1
+    """The BLE name's prefix."""
+    USB_PRODUCT = 2
+    """The USB product name's prefix."""
+    USB_MANUFACTURER = 3
+    """The USB manufacturer, as it is."""
+
+
+@dataclass(frozen=True)
+class Names:
+    """The four names, each a prefix the device completes with its MAC's last four hex digits but
+    the manufacturer."""
+
+    bt_classic: str
+    ble: str
+    usb_product: str
+    usb_manufacturer: str
+
+    def __getitem__(self, field: NameField) -> str:
+        return (self.bt_classic, self.ble, self.usb_product, self.usb_manufacturer)[field]
+
+
+@dataclass(frozen=True)
+class NameRecord:
+    """The name record as last read: its names as far as they could be read, and whether the
+    firmware takes it (it uses its stock names otherwise)."""
+
+    names: Names
+    valid: bool
+
+
+@dataclass(frozen=True)
+class NamesResult:
+    """How a names read or write ended."""
+
+    command: int
+    """0x69 for a read, 0x67 for a write."""
+    complete: bool
+    """A read answered; a write read back as written."""
+    valid: Optional[bool]
+    """Whether the record read (or read back) is valid; None if none was read."""
+    message: str
+
+    @staticmethod
+    def from_values(v: Sequence[float], message: str) -> "NamesResult":
+        """From NAMES_RESULT's values and message."""
+        return NamesResult(int(v[1]), v[0] != 0, None if v[2] < 0 else v[2] == 1, message)
 
 
 class SdCommand(enum.IntEnum):
@@ -391,6 +448,8 @@ class Event:
     """SD_RESULT's."""
     sd_offset: Optional[int] = None
     """SD_DATA's: where its bytes (``packet``) go in the file."""
+    names: Optional[NamesResult] = None
+    """NAMES_RESULT's."""
 
 
 @dataclass(frozen=True)
@@ -728,6 +787,81 @@ class LogAndStreamProtocol:
         )
         return "" if path is None else path.decode("utf-8")
 
+    # --- The device's names ---------------------------------------------------------------
+    #
+    # The brand record in the expansion board's EEPROM. Only a Shimmer3R on LogAndStream v1.01.009
+    # or later, or a Shimmer3 on v1.01.004 or later, has it; on another each call says so at once
+    # and sends nothing. From READY.
+
+    def read_names(
+        self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Reads the name record (GET_DAUGHTER_CARD_MEM): a NAMES_RESULT, and the record is
+        ``names``."""
+        return self._call(self._lib.shimmer_logandstream_read_names, monotonic_ms, wall_ms)
+
+    def write_names(
+        self, names: Names, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Writes the names (SET_DAUGHTER_CARD_MEM), then reads them back: a NAMES_RESULT, complete
+        if read back as written. A name the device would not take (``name_problem``) is refused
+        unsent; the device refuses the write while logging. It takes them at its next Bluetooth
+        start."""
+        encoded = [n.encode("utf-8") for n in (names.bt_classic, names.ble, names.usb_product, names.usb_manufacturer)]
+        return self._call(
+            lambda p, m, w: self._lib.shimmer_logandstream_write_names(p, *encoded, m, w),
+            monotonic_ms,
+            wall_ms,
+        )
+
+    def restore_stock_names(
+        self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Writes this hardware's stock names, as ``write_names`` does."""
+        return self._call(self._lib.shimmer_logandstream_restore_stock_names, monotonic_ms, wall_ms)
+
+    def set_reboot_on_disconnect(
+        self, arm: bool, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Arms (or disarms) the device's reboot when the link drops (SET_FEATURE), so that it
+        takes new names: one-shot, skipped while it is sensing. A COMMAND_RESULT."""
+        return self._call(
+            lambda p, m, w: self._lib.shimmer_logandstream_set_reboot_on_disconnect(p, 1 if arm else 0, m, w),
+            monotonic_ms,
+            wall_ms,
+        )
+
+    @property
+    def names(self) -> Optional[NameRecord]:
+        """The name record last read, or read back after a write; None before."""
+        p = self._protocol()
+        valid = self._lib.shimmer_logandstream_names_valid(p)
+        if valid < 0:
+            return None
+        field = lambda f: (self._lib.shimmer_logandstream_names(p, f) or b"").decode("utf-8")
+        return NameRecord(Names(field(0), field(1), field(2), field(3)), valid == 1)
+
+    def name_limit(self, field: NameField) -> int:
+        """The most characters of ``field`` this device carries (8 for a Shimmer3's BLE prefix)."""
+        return self._lib.shimmer_logandstream_name_limit(self._protocol(), int(field))
+
+    def name_problem(self, field: NameField, text: str) -> Optional[str]:
+        """Why ``text`` cannot be ``field`` on this device: empty, too long, not printable ASCII, a
+        comma; None if it can."""
+        why = self._lib.shimmer_logandstream_name_problem(self._protocol(), int(field), text.encode("utf-8"))
+        return None if why is None else why.decode("utf-8")
+
+    def name_preview(self, field: NameField, text: str) -> str:
+        """The name ``text`` makes on this device, e.g. "Acme-2F31-BT" (XXXX before the MAC is
+        known)."""
+        name = self._lib.shimmer_logandstream_name_preview(self._protocol(), int(field), text.encode("utf-8"))
+        return "" if name is None else name.decode("utf-8")
+
+    def stock_name(self, field: NameField) -> str:
+        """This hardware's stock name."""
+        name = self._lib.shimmer_logandstream_stock_name(self._protocol(), int(field))
+        return "" if name is None else name.decode("utf-8")
+
     def read_battery(
         self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
     ) -> Output:
@@ -972,6 +1106,13 @@ class LogAndStreamProtocol:
                 message=message,
                 values=values,
                 sd=SdResult.from_values(values, entries, message),
+            )
+        if kind == _native.EVENT_NAMES_RESULT:
+            values = lib.shimmer_logandstream_event_values(p, ctypes.byref(n))
+            values = tuple(values[: n.value])
+            message = lib.shimmer_logandstream_event_text(p).decode("utf-8")
+            return Event(
+                EventType.NAMES_RESULT, message=message, values=values, names=NamesResult.from_values(values, message)
             )
         if kind == _native.EVENT_SD_DATA:
             values = lib.shimmer_logandstream_event_values(p, ctypes.byref(n))

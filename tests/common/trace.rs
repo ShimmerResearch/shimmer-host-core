@@ -8,7 +8,8 @@ use std::ops::Deref;
 use std::path::{Path, PathBuf};
 
 use shimmer_logandstream::calibration::{CalibrationView, Matrix};
-use shimmer_logandstream::model::{Channel, Format};
+use shimmer_logandstream::model::{Channel, Format, SHIMMER_3, SHIMMER_3R};
+use shimmer_logandstream::names::{self, NameField, NameRecord, Names};
 use shimmer_logandstream::protocol::{Event, LogAndStreamProtocol, Output, State, Time};
 use shimmer_logandstream::sd_data_file::SdDataFile;
 
@@ -195,6 +196,20 @@ fn event_lines(events: &[Event], channels: &[Channel], lines: &mut Vec<String>) 
                     lines.push(format!("sdentry\t{}\t{}", bits(&e.values()), e.name));
                 }
             }
+            Event::NamesResult {
+                command,
+                complete,
+                valid,
+                message,
+            } => lines.push(format!(
+                "event\tnamesresult\t{}\t{}",
+                bits(&[
+                    u8::from(*complete) as f64,
+                    f64::from(*command),
+                    valid.map_or(-1.0, |v| u8::from(v) as f64)
+                ]),
+                message
+            )),
             Event::SdData { offset, bytes } => lines.push(format!(
                 "event\tsddata\t{}\t{}",
                 bits(&[*offset as f64]),
@@ -469,6 +484,86 @@ impl Traced {
         let lines = output_lines(&Output::default(), &self.p);
         self.lines.extend(lines);
         path
+    }
+
+    pub fn read_names(&mut self, t: u64) -> Output {
+        let out = self.p.read_names(time(t));
+        self.record(Self::call_line("readnames", time(t)), out)
+    }
+
+    pub fn write_names(&mut self, names: &Names, t: u64) -> Output {
+        let out = self.p.write_names(names, time(t));
+        let call = format!(
+            "{}\t{}\t{}\t{}\t{}",
+            Self::call_line("writenames", time(t)),
+            names.bt_classic,
+            names.ble,
+            names.usb_product,
+            names.usb_manufacturer
+        );
+        self.record(call, out)
+    }
+
+    pub fn restore_stock_names(&mut self, t: u64) -> Output {
+        let out = self.p.restore_stock_names(time(t));
+        self.record(Self::call_line("restorestocknames", time(t)), out)
+    }
+
+    pub fn set_reboot_on_disconnect(&mut self, arm: bool, t: u64) -> Output {
+        let out = self.p.set_reboot_on_disconnect(arm, time(t));
+        let call = format!("{}\t{}", Self::call_line("rebootondisconnect", time(t)), u8::from(arm));
+        self.record(call, out)
+    }
+
+    /// The name record last read, asked as a host asks it: a query, whose answer the trace keeps
+    /// before the deadline.
+    pub fn names(&mut self, t: u64) -> Option<NameRecord> {
+        let record = self.p.names().cloned();
+        self.lines.push(Self::call_line("names", time(t)));
+        self.lines.push(match &record {
+            None => "names\tnone".to_string(),
+            Some(r) => format!(
+                "names\t{}\t{}\t{}\t{}\t{}",
+                u8::from(r.valid),
+                r.names.bt_classic,
+                r.names.ble,
+                r.names.usb_product,
+                r.names.usb_manufacturer
+            ),
+        });
+        let lines = output_lines(&Output::default(), &self.p);
+        self.lines.extend(lines);
+        record
+    }
+
+    /// What the library says of `text` as the name `field` on this device: its limit, why not (or
+    /// none), the name it makes, and the stock name; a query.
+    pub fn name_check(&mut self, field: NameField, text: &str, t: u64) -> (usize, Option<String>, String, String) {
+        let hw = self.p.model().hardware_version;
+        let hardware = (hw == SHIMMER_3 || hw == SHIMMER_3R).then_some(hw);
+        let mac = self.p.model().mac_address();
+        let answer = (
+            names::name_limit(field, hardware),
+            names::name_problem(field, text, hardware),
+            names::advertised_name(field, text, mac.as_deref(), hardware),
+            names::stock_names(hw).get(field).to_string(),
+        );
+        self.lines.push(format!(
+            "{}\t{}\t{}",
+            Self::call_line("namecheck", time(t)),
+            field as u8,
+            text
+        ));
+        self.lines.push(format!(
+            "namecheck\t{}\t{}\t{}\t{}",
+            answer.0,
+            answer.1.as_deref().unwrap_or("none"),
+            answer.2,
+            answer.3
+        ));
+        let lines = output_lines(&Output::default(), &self.p);
+        self.lines.extend(lines);
+        answer
     }
 
     pub fn read_bluetooth_module_version(&mut self, t: u64) -> Output {

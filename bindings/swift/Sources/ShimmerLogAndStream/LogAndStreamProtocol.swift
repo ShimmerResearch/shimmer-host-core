@@ -267,6 +267,75 @@ public final class LogAndStreamProtocol {
         } ?? ""
     }
 
+    // MARK: The device's names
+    //
+    // The brand record in the expansion board's EEPROM. Only a Shimmer3R on LogAndStream v1.01.009
+    // or later, or a Shimmer3 on v1.01.004 or later, has it; on another each call says so at once
+    // and sends nothing. From READY.
+
+    /// Reads the name record (GET_DAUGHTER_CARD_MEM): a NAMES_RESULT, and the record is `names`.
+    public func readNames(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs, wallMs) { shimmer_logandstream_read_names($0, $1, $2) }
+    }
+
+    /// Writes the names (SET_DAUGHTER_CARD_MEM), then reads them back: a NAMES_RESULT, complete if
+    /// read back as written. A name the device would not take (`nameProblem`) is refused unsent;
+    /// the device refuses the write while logging. It takes them at its next Bluetooth start.
+    public func writeNames(_ names: Names, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs, wallMs) { p, m, w in
+            names.btClassic.withCString { c in
+                names.ble.withCString { b in
+                    names.usbProduct.withCString { u in
+                        names.usbManufacturer.withCString { shimmer_logandstream_write_names(p, c, b, u, $0, m, w) }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Writes this hardware's stock names, as `writeNames` does.
+    public func restoreStockNames(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs, wallMs) { shimmer_logandstream_restore_stock_names($0, $1, $2) }
+    }
+
+    /// Arms (or disarms) the device's reboot when the link drops (SET_FEATURE), so that it takes
+    /// new names: one-shot, skipped while it is sensing. A COMMAND_RESULT.
+    public func setRebootOnDisconnect(_ arm: Bool, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs, wallMs) { shimmer_logandstream_set_reboot_on_disconnect($0, arm ? 1 : 0, $1, $2) }
+    }
+
+    /// The name record last read, or read back after a write; nil before.
+    public var names: NameRecord? {
+        let valid = shimmer_logandstream_names_valid(p)
+        guard valid >= 0 else { return nil }
+        var names = Names(btClassic: "", ble: "", usbProduct: "", usbManufacturer: "")
+        for f in NameField.allCases {
+            names[f] = string(shimmer_logandstream_names(p, f.rawValue)) ?? ""
+        }
+        return NameRecord(names: names, valid: valid == 1)
+    }
+
+    /// The most characters of `field` this device carries (8 for a Shimmer3's BLE prefix).
+    public func nameLimit(_ field: NameField) -> Int {
+        Int(shimmer_logandstream_name_limit(p, field.rawValue))
+    }
+
+    /// Why `text` cannot be `field` on this device: empty, too long, not printable ASCII, a comma;
+    /// nil if it can.
+    public func nameProblem(_ field: NameField, _ text: String) -> String? {
+        text.withCString { string(shimmer_logandstream_name_problem(p, field.rawValue, $0)) }
+    }
+
+    /// The name `text` makes on this device, e.g. "Acme-2F31-BT" (XXXX before the MAC is known).
+    public func namePreview(_ field: NameField, _ text: String) -> String {
+        text.withCString { string(shimmer_logandstream_name_preview(p, field.rawValue, $0)) } ?? ""
+    }
+
+    /// This hardware's stock name.
+    public func stockName(_ field: NameField) -> String {
+        string(shimmer_logandstream_stock_name(p, field.rawValue)) ?? ""
+    }
+
     /// Reads the battery now, as the Java driver's readBattery: a BATTERY event when the reply
     /// comes. While streaming, it comes among the packets; in another state than READY or
     /// STREAMING, it is read once the device is READY or streaming again. A read already on its way
