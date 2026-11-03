@@ -36,14 +36,15 @@ own.
   with nothing on the desk. Its answers are those of `shimmer3r_session`, then
   `status_read_on_demand_while_ready`, `config_sampling_rate_written`, `data_rate_test`,
   `factory_test_leds`, `factory_test_chips_pass`, `factory_test_everything_fail`,
-  `clock_read_and_set`, `bt_version_read` and `red_led_toggled`, the first that recorded a write
+  `clock_read_and_set`, `bt_version_read`, `red_led_toggled`, `logging_started`, `logging_stopped`
+  and `sd_log_config_updated`, the first that recorded a write
   answering it: a real Shimmer3R's side of a session (GSR+, LogAndStream v1.01.016, 51.2 Hz), with
   about 12 s of stream after a start, cut to whole packets so that a Stop after it is acknowledged.
   It answers what was recorded and nothing more: a sampling-rate write completes but reads back
   51.2 Hz; the factory test's chips pass and everything fails, and the LED operating states are
   answered with the LEDs' report; its clock reads the recorded time every time, so its drift is
   -1,000,000 ppm; its red LED stays off; a configuration write completes, then reads back the
-  configuration recorded.
+  configuration recorded; logging starts and stops, but its status never says it logs.
 - **Link options, where the platform has them,** shown as the platform names them: a short
   connection interval (Windows), the connection priority and the PHY (Android). Each app shows what
   it can read of its link: always the transport and the MTU, and the connection interval and PHY
@@ -98,6 +99,8 @@ The chosen device also shows:
 | Toggle red LED | `toggle_led`, then `read_status`, whose red LED flag says whether it is on: the firmware's override, which holds the lower LED red to tell one device from another, and stays on across a disconnect until toggled again or the device loses power | READY or STREAMING |
 | Read Bluetooth module | `read_bluetooth_module_version`: the module's own text (an RN4678's banner, the CYW20820's version), not the firmware's | READY |
 | Clock drift | Reads the device's clock every 1, 10, 30 or 60 s while it is READY (a read is skipped while it is not, or while another command runs), and fits the differences by least squares against this host's time: the slope is the drift. A step in this host's clock (NTP setting it), seen as its wall clock moving against its monotonic one by more than a second, starts a new fit. Start, Stop, and save as CSV | READY |
+| Start logging, Stop logging | `start_logging` (the device's clock set from this host's first, unless it logs already), `stop_logging`; then `read_status`, whose SD logging flag is shown: the device logs only if it can (an SD card in and usable, not docked or on USB), which an acknowledged start does not say. It logs on its own, so the app may stream meanwhile (shimmer-capture-web's stream and SD logging is a start of logging, then of the stream), disconnect, and stop it later. While it logs it refuses configuration writes and the tests | READY |
+| Update the SD configuration file | `update_sd_log_config`: the device rewrites the configuration file on its SD card if its configuration changed since it was written (an SD card in, not docked); the result shown | READY |
 | Configure | The configuration editor (below): edits the device's configuration, then Write writes it, or Revert takes it afresh | Edit: connected; Write: READY |
 | Disconnect | Stops a stream, then `link_lost` and closes the link | Connected |
 | Remove ended | Drops the rows of devices no longer connected | Any |
@@ -214,12 +217,13 @@ version on the clipboard, for a bug report.
 Each app has a check that drives every command against the recorded sensor and fails on any error:
 connect and handshake, read battery and status, start, record and check the CSV's rows, stop, write
 the sampling rate, edit the configuration (a sensor turned on, the gyro's range changed) and write
-it, run the data-rate test, run the factory test's chips suite and save its report,
+it, start logging and stop it, update the SD configuration file, run the data-rate test, run the
+factory test's chips suite and save its report,
 read the Bluetooth module's version and the MAC address, read the clock, set it, toggle the red LED
 twice, measure the clock drift over 3 samples and save it, disconnect, connect again. CI runs it. On
 a real unit the check leaves out what changes it: the sampling-rate write, the configuration's write
-(it only lists the configuration), the factory test (which writes a file to its SD card), setting
-the clock, and the red LED.
+(it only lists the configuration), SD logging and the configuration file, the factory test (which
+writes a file to its SD card), setting the clock, and the red LED.
 
 ## Toward retiring shimmer-capture-web
 
@@ -234,7 +238,7 @@ is to come, and whether the library does it yet:
 | Done | Stream, plot and record; the battery and the status; the sampling rate; the throughput test; the factory self-test | Yes |
 | Done | **General:** the device's clock (read it; set it from this host), the red LED, the Bluetooth module's version, the MAC address; the clock drift (the device's clock against this host's, in ppm) | Yes |
 | Done | **Configure:** every LogAndStream setting (sensors, ranges, rates, low-power and high-resolution modes, the GSR range, expansion power, the SD logging settings, the trial and experiment identifiers), the ExG mode and the sensor rules, written as one configuration | Yes: `Configuration`, the ExG registers |
-| 4 | **SD logging:** start and stop logging; update the SD card's configuration file | Yes |
+| Done | **SD logging:** start and stop logging; update the SD card's configuration file | Yes |
 | 5 | **Calibration:** each sensor's offset, sensitivity and alignment at each range, the factory seed told apart from a device's own; write, and restore the seed | Writing, yes; reading a sensor's calibration to show it, not yet |
 | 6 | **The SD card:** browse it, and download sessions in the layout Consensys imports, deleting what was verified | Not yet: the SD file-transfer commands |
 | 7 | **Device names:** the EEPROM record the advertised names come from; a reboot on the next disconnect | Not yet |

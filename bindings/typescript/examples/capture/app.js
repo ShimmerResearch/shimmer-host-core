@@ -5,8 +5,8 @@
  *
  * The library does the protocol: the handshake, the stream, the decoding and calibration, the
  * configuration write, the data-rate test, the factory self-test, the battery and the status, the
- * device's clock, the red LED, the Bluetooth module's version, and the configuration, edited as the
- * Java driver edits it. This file does the page: it
+ * device's clock, the red LED, the Bluetooth module's version, logging to the SD card, and the
+ * configuration, edited as the Java driver edits it. This file does the page: it
  * picks a link, hands it to a session to open, and shows what the session reports. The plot, the log,
  * the theme and the tabs are the shared modules in common/.
  *
@@ -54,6 +54,9 @@ const MOCK_TRACES = [
   "clock_read_and_set",
   "bt_version_read",
   "red_led_toggled",
+  "logging_started",
+  "logging_stopped",
+  "sd_log_config_updated",
   // The factory test, one suite each; the LED states (3) are answered by the first, the LEDs'.
   "factory_test_leds",
   "factory_test_chips_pass",
@@ -211,6 +214,8 @@ function showSensor() {
     $("idBatt").textContent = "–";
     $("idStatus").textContent = "–";
     $("ledPill").textContent = "–";
+    $("sdLogPill").textContent = "–";
+    $("sdLogPill").className = "pill";
     $("ledPill").className = "pill";
   }
 }
@@ -228,6 +233,8 @@ const STATUS_FLAGS = [
 ];
 
 function showStatus(status) {
+  $("sdLogPill").textContent = status.sdLogging ? "logging" : "not logging";
+  $("sdLogPill").className = "pill" + (status.sdLogging ? " on" : "");
   $("ledPill").textContent = status.redLedOn ? "on" : "off";
   $("ledPill").className = "pill" + (status.redLedOn ? " err" : "");
   const host = $("idStatus");
@@ -580,6 +587,25 @@ $("btnStreamStop").addEventListener("click", () =>
     const samples = stream?.samples ?? 0;
     endStream();
     log.log(`stopped after ${samples} samples`);
+  }),
+);
+
+/** A logging command, then the status, which alone says whether the sensor logs. */
+async function loggingCommand(s, run) {
+  const r = await run();
+  if (r.complete) log.log(r.message);
+  else log.warn(r.message);
+  const status = await s.readStatus();
+  log.log(status.sdLogging ? "the sensor is logging to its SD card" : "the sensor is not logging to its SD card");
+}
+
+$("btnSdLogStart").addEventListener("click", () => step("starting SD logging", (s) => loggingCommand(s, () => s.startLogging())));
+$("btnSdLogStop").addEventListener("click", () => step("stopping SD logging", (s) => loggingCommand(s, () => s.stopLogging())));
+$("btnSdConfig").addEventListener("click", () =>
+  step("updating the SD card's configuration file", async (s) => {
+    const r = await s.updateSdLogConfig();
+    if (r.complete) log.log(r.message);
+    else log.warn(r.message);
   }),
 );
 

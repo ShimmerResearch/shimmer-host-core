@@ -8,11 +8,12 @@ import Foundation
 public enum CaptureCheck {
     /// Connect and handshake, read the battery and the status, start, record and check the CSV's
     /// rows, stop, write the sampling rate, edit the configuration (a sensor turned on, a range
-    /// changed) and write it, run the data-rate test, run the factory test's chips suite and save its
+    /// changed) and write it, start and stop logging to the SD card and update its configuration file,
+    /// run the data-rate test, run the factory test's chips suite and save its
     /// report, read the Bluetooth module's version and the clock, set the clock,
     /// toggle the red LED twice, measure the clock drift and save it, disconnect, connect again.
     /// Without `changes`, what changes a unit is left out: the sampling rate, the configuration's
-    /// write (it is only listed), the factory test, the clock's setting and the LED. What failed, in words; empty if nothing did.
+    /// write (it is only listed), SD logging, the factory test, the clock's setting and the LED. What failed, in words; empty if nothing did.
     public static func run(
         _ target: Target, folder: URL, streamSeconds: Double = 3, changes: Bool = true,
         link: Link? = nil, say: @escaping @Sendable (String) -> Void = { _ in }
@@ -98,6 +99,22 @@ public enum CaptureCheck {
             }
         } else {
             step("the configuration: none to edit", false)
+        }
+
+        if changes {
+            for (what, command, said) in [
+                ("start logging", session.startLogging, "SD logging start"),
+                ("stop logging", session.stopLogging, "SD logging stop"),
+                ("update the SD card's configuration file", session.updateSdLogConfig, "SD configuration file update"),
+            ] {
+                let before = logged.count(said)
+                let statuses = logged.count("status:")
+                command()
+                let answered = await eventually(5) { logged.count(said) > before }
+                if said != "SD configuration file update" { _ = await eventually(5) { logged.count("status:") > statuses } }
+                _ = await session.wait(seconds: 5) { $0.ready }
+                step("\(what): \(logged.last(said) ?? "no answer")", answered && logged.last(said)?.contains("acknowledged") == true)
+            }
         }
 
         session.startDataRateTest(seconds: 5)
@@ -196,6 +213,13 @@ final class LogCounter: @unchecked Sendable {
         lock.lock()
         entries.append(entry)
         lock.unlock()
+    }
+
+    /// The last entry's text that starts with `prefix`.
+    func last(_ prefix: String) -> String? {
+        lock.lock()
+        defer { lock.unlock() }
+        return entries.last { $0.text.hasPrefix(prefix) }?.text
     }
 
     func count(_ prefix: String) -> Int {

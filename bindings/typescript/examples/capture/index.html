@@ -211,6 +211,28 @@
         </div>
 
         <div class="card">
+          <div class="card-title">Log to the SD card</div>
+          <div class="row">
+            <button id="btnSdLogStart" type="button" data-requires="idle">Start logging</button>
+            <button id="btnSdLogStop" type="button" data-requires="idle">Stop logging</button>
+            <button id="btnSdConfig" type="button" data-requires="idle">
+              Update the card's configuration file
+            </button>
+            <span class="pill" id="sdLogPill">–</span>
+          </div>
+          <div class="field-hint">
+            The sensor logs to its own SD card, on its own: stream meanwhile (start
+            logging, then the stream), disconnect, and come back later to stop it.
+            Starting sets its clock from this computer's first, unless it logs
+            already. It logs only if it can (an SD card in and usable, not docked or
+            on USB), so the status is read after each command, and the pill says what
+            it says. While it logs it refuses configuration writes and the tests.
+            Updating the configuration file has the sensor rewrite the file on its
+            card if its configuration changed since; not while it logs.
+          </div>
+        </div>
+
+        <div class="card">
           <div class="card-title">Record to CSV</div>
           <div class="row">
             <button id="btnRecStart" class="primary" type="button" data-requires="streaming">
