@@ -4,7 +4,8 @@ Shimmer Capture on the Swift binding, for macOS 13 and iOS 16 on: what `bindings
 every binding's Capture app does, in SwiftUI. It connects Shimmer3 and Shimmer3R units over BLE
 (CoreBluetooth), several at once, and on macOS over Bluetooth Classic through the serial ports of
 paired devices, or a recorded sensor with no hardware. It shows each device's figures, streams and
-plots, records to CSV, reads the battery and the status, writes the sampling rate, reads and sets
+plots, records to CSV, reads the battery and the status, writes the sampling rate, edits and writes
+the whole configuration (Configure...: every sensor and setting the library lists), reads and sets
 the device's clock, toggles the red LED, reads the Bluetooth module's version, and runs the
 data-rate (throughput) test, the factory self-test (whose report it shows, copies and saves) and a
 clock-drift measurement. The
@@ -44,8 +45,8 @@ cd bindings/swift/examples/Capture && swift test
 ```
 
 The app runs it on real units with `--check`, opening no window, and leaves out what changes the
-unit: the sampling-rate write, the factory test (which writes a file to its SD card), setting the
-clock and the red LED:
+unit: the sampling-rate write, the configuration's write, the factory test (which writes a file to
+its SD card), setting the clock and the red LED:
 
 ```
 bindings/swift/examples/Capture/build-app.sh --check recorded Shimmer3R-86F8-BLE Shimmer3-3E36

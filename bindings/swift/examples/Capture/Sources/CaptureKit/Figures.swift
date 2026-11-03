@@ -116,6 +116,11 @@ public struct DeviceFigures: Sendable {
     public var status: DeviceStatus?
     public var statusText: String?
     public var configurationResult: String?
+    /// Configuration writes ended (the sampling rate, the ExG registers, the configuration), for a
+    /// window to take the configuration afresh after each.
+    public var configurationWrites = 0
+    /// Whether the last configuration write wrote every change.
+    public var configurationComplete: Bool?
     public var recording: URL?
     public var recordedRows = 0
     public var connecting = false

@@ -154,9 +154,9 @@ or raw. "Stream for" stops streaming after a set time, "Record each stream to CS
 start, the log can be filtered to warnings or errors, and "Copy summary" puts every device's figures
 and this machine's details on the clipboard.
 
-Not here yet, of what `bindings/CAPTURE.md` asks: the factory self-test, the device's clock (read,
-set, and its drift), the red LED, the Bluetooth module's version and the MAC address (the binding's
-`Session` has them all), and the recorded sensor's answers to them.
+Not here yet, of what `bindings/CAPTURE.md` asks: the configuration editor, the factory self-test,
+the device's clock (read, set, and its drift), the red LED, the Bluetooth module's version and the
+MAC address (the binding's `Session` has them all), and the recorded sensor's answers to them.
 
 `--check` runs the spec's check on each device named, opening no window: connect, read the battery
 and the status, stream and record, check the CSV's rows, stop, write the sampling rate (on the

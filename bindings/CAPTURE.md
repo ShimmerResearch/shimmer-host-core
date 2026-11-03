@@ -42,7 +42,8 @@ own.
   It answers what was recorded and nothing more: a sampling-rate write completes but reads back
   51.2 Hz; the factory test's chips pass and everything fails, and the LED operating states are
   answered with the LEDs' report; its clock reads the recorded time every time, so its drift is
-  -1,000,000 ppm; its red LED stays off.
+  -1,000,000 ppm; its red LED stays off; a configuration write completes, then reads back the
+  configuration recorded.
 - **Link options, where the platform has them,** shown as the platform names them: a short
   connection interval (Windows), the connection priority and the PHY (Android). Each app shows what
   it can read of its link: always the transport and the MTU, and the connection interval and PHY
@@ -97,8 +98,66 @@ The chosen device also shows:
 | Toggle red LED | `toggle_led`, then `read_status`, whose red LED flag says whether it is on: the firmware's override, which holds the lower LED red to tell one device from another, and stays on across a disconnect until toggled again or the device loses power | READY or STREAMING |
 | Read Bluetooth module | `read_bluetooth_module_version`: the module's own text (an RN4678's banner, the CYW20820's version), not the firmware's | READY |
 | Clock drift | Reads the device's clock every 1, 10, 30 or 60 s while it is READY (a read is skipped while it is not, or while another command runs), and fits the differences by least squares against this host's time: the slope is the drift. A step in this host's clock (NTP setting it), seen as its wall clock moving against its monotonic one by more than a second, starts a new fit. Start, Stop, and save as CSV | READY |
+| Configure | The configuration editor (below): edits the device's configuration, then Write writes it, or Revert takes it afresh | Edit: connected; Write: READY |
 | Disconnect | Stops a stream, then `link_lost` and closes the link | Connected |
 | Remove ended | Drops the rows of devices no longer connected | Any |
+
+## The configuration
+
+The device's configuration is edited as the Java driver edits it, through the library's
+`Configuration`, taken from what the handshake read (`edit_configuration`) and taken afresh after
+every configuration write and on Revert. Nothing reaches the device until Write.
+
+- **Sensors:** every sensor the library lists for the device, by the names below, each on or off.
+  Turning one on is the library's `set_sensor_enabled`, with its rules: it turns off what the
+  sensor conflicts with and applies its defaults (an ExG sensor's registers, the expansion power),
+  and what else it changed is shown. On an ExG board its sensors (ECG, EMG, the test signal,
+  respiration) are its modes, shimmer-capture-web's ExG mode: turning one on sets the chips'
+  registers for it, and the ExG settings (resolution, gain, rate) refine them.
+- **Settings:** every setting the library lists for the device (`settings`), under the Java
+  driver's label made plain (an HTML label's tags taken out), in its order: a choice of its options,
+  a number, or text. A value that is not among a choice's options is shown as itself. A read-only
+  setting is shown, not changed, with why it is read-only. The list is read again after every
+  change, as a change can change it.
+- **What it breaks:** the configuration's problems as it stands (`problems`).
+- **A change refused** (a value the setting does not take) says why and changes nothing.
+- **How much it changes:** the bytes the edit changes of the device's configuration.
+- **Write:** the ExG registers first if they changed (`write_exg_registers`), which the chips take
+  from their own command, then the configuration (`write_configuration`), read back as the
+  handshake reads it; the result shown. The device refuses it while it is logging.
+
+The sensors' names:
+
+| Sensor | Name |
+|---|---|
+| `accel_ln` | Low-noise accelerometer |
+| `gyro` | Gyroscope |
+| `mag` | Magnetometer |
+| `accel_wr` | Wide-range accelerometer |
+| `alt_accel` | High-g accelerometer |
+| `alt_mag` | Second magnetometer |
+| `pressure` | Pressure and temperature |
+| `battery` | Battery voltage |
+| `ext_exp_adc_a7` | External ADC A7 |
+| `ext_exp_adc_a6` | External ADC A6 |
+| `ext_exp_adc_a15` | External ADC A15 |
+| `int_exp_adc_a1` | Internal ADC A1 |
+| `int_exp_adc_a12` | Internal ADC A12 |
+| `int_exp_adc_a13` | Internal ADC A13 |
+| `int_exp_adc_a14` | Internal ADC A14 |
+| `gsr` | GSR |
+| `ppg` | PPG |
+| `ecg` | ECG |
+| `emg` | EMG |
+| `exg_test` | ExG test signal |
+| `exg_respiration` | Respiration |
+| `exg_three_unipolar` | ExG three unipolar inputs |
+| `exg_custom` | ExG custom |
+| `bridge_amp` | Bridge amplifier |
+| `resistance_amp` | Resistance amplifier |
+| `skin_temperature_probe` | Skin temperature probe |
+
+A sensor the library lists that is not here is shown by its key.
 
 ## The plot
 
@@ -154,11 +213,13 @@ version on the clipboard, for a bug report.
 
 Each app has a check that drives every command against the recorded sensor and fails on any error:
 connect and handshake, read battery and status, start, record and check the CSV's rows, stop, write
-the sampling rate, run the data-rate test, run the factory test's chips suite and save its report,
+the sampling rate, edit the configuration (a sensor turned on, the gyro's range changed) and write
+it, run the data-rate test, run the factory test's chips suite and save its report,
 read the Bluetooth module's version and the MAC address, read the clock, set it, toggle the red LED
 twice, measure the clock drift over 3 samples and save it, disconnect, connect again. CI runs it. On
-a real unit the check leaves out what changes it: the sampling-rate write, the factory test (which
-writes a file to its SD card), setting the clock, and the red LED.
+a real unit the check leaves out what changes it: the sampling-rate write, the configuration's write
+(it only lists the configuration), the factory test (which writes a file to its SD card), setting
+the clock, and the red LED.
 
 ## Toward retiring shimmer-capture-web
 
@@ -172,7 +233,7 @@ is to come, and whether the library does it yet:
 |---|---|---|
 | Done | Stream, plot and record; the battery and the status; the sampling rate; the throughput test; the factory self-test | Yes |
 | Done | **General:** the device's clock (read it; set it from this host), the red LED, the Bluetooth module's version, the MAC address; the clock drift (the device's clock against this host's, in ppm) | Yes |
-| 3 | **Configure:** every LogAndStream setting (sensors, ranges, rates, low-power and high-resolution modes, the GSR range, expansion power, the SD logging settings, the trial and experiment identifiers), the ExG mode and the sensor rules, written as one configuration | Yes: `Configuration`, the ExG registers |
+| Done | **Configure:** every LogAndStream setting (sensors, ranges, rates, low-power and high-resolution modes, the GSR range, expansion power, the SD logging settings, the trial and experiment identifiers), the ExG mode and the sensor rules, written as one configuration | Yes: `Configuration`, the ExG registers |
 | 4 | **SD logging:** start and stop logging; update the SD card's configuration file | Yes |
 | 5 | **Calibration:** each sensor's offset, sensitivity and alignment at each range, the factory seed told apart from a device's own; write, and restore the seed | Writing, yes; reading a sensor's calibration to show it, not yet |
 | 6 | **The SD card:** browse it, and download sessions in the layout Consensys imports, deleting what was verified | Not yet: the SD file-transfer commands |

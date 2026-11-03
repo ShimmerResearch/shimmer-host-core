@@ -28,6 +28,36 @@
     <!-- Defines the global `Chart`, which common/plot.js reads. -->
     <script src="./common/vendor/chart.umd.min.js"></script>
     <style>
+      .cfg-head {
+        font-weight: 600;
+        margin: 12px 0 6px;
+      }
+      .cfg-sensors {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+        gap: 4px 12px;
+      }
+      .cfg-sensors label {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+      }
+      .cfg-notes,
+      .cfg-problems {
+        margin-top: 6px;
+        font-size: 12px;
+      }
+      .cfg-problems {
+        color: var(--log-warn);
+      }
+      .cfg-settings {
+        grid-template-columns: minmax(160px, 280px) minmax(0, 1fr);
+        align-items: center;
+      }
+      .cfg-settings select,
+      .cfg-settings input {
+        max-width: 100%;
+      }
       .factory-report {
         height: auto;
         max-height: 420px;
@@ -274,8 +304,35 @@
             Written as the Java driver writes it: the rate is corrected to one the
             device's clock divides to, and each sensor's own rate is re-derived so
             that every enabled sensor keeps up. The device refuses while it is
-            logging to its SD card. Sensors and ranges are not configurable on this
-            page yet, though the library writes them.
+            logging to its SD card. The configuration below holds the rest.
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Configuration</div>
+          <div class="row">
+            <button id="btnCfgWrite" class="primary" type="button" data-requires="idle">Write</button>
+            <button id="btnCfgRevert" type="button" data-requires="connected">Revert</button>
+            <span class="pill" id="cfgChanges">–</span>
+            <span class="pill" id="cfgResult">not written</span>
+          </div>
+          <div class="field-hint">
+            Every setting the library lists for this sensor, and every sensor it can
+            turn on, edited as the Java driver edits them: turning a sensor on turns
+            off what it conflicts with and applies its defaults (an ExG sensor's
+            registers), and the notes say what else changed. Nothing reaches the
+            sensor until Write, which writes the ExG registers if they changed, then
+            the configuration, and reads it back. Revert takes the sensor's
+            configuration afresh. The sensor refuses a write while it is logging.
+          </div>
+          <div id="cfgEmpty" class="muted">Connect a sensor to configure it.</div>
+          <div id="cfgBody" hidden>
+            <div class="cfg-head">Sensors</div>
+            <div id="cfgSensors" class="cfg-sensors"></div>
+            <div id="cfgNotes" class="cfg-notes"></div>
+            <div id="cfgProblems" class="cfg-problems"></div>
+            <div class="cfg-head">Settings</div>
+            <div id="cfgSettings" class="kv cfg-settings"></div>
           </div>
         </div>
       </section>

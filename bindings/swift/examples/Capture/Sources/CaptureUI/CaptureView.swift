@@ -185,6 +185,7 @@ struct DeviceControls: View {
     @SwiftUI.State private var suite = 0
     @SwiftUI.State private var driftSeconds = 10.0
     @SwiftUI.State private var showingReport = false
+    @SwiftUI.State private var showingConfiguration = false
     @SwiftUI.State private var driftSaved: String?
 
     enum Part: String, CaseIterable, Identifiable {
@@ -222,6 +223,7 @@ struct DeviceControls: View {
                 }
                 Button("Read battery") { session?.readBattery() }.disabled(!(ready || streaming))
                 Button("Read status") { session?.readStatus() }.disabled(!(ready || streaming))
+                Button("Configure...") { showingConfiguration = true }.disabled(!(ready || streaming))
                 Spacer()
                 Picker("Commands", selection: $part) {
                     ForEach(Part.allCases) { Text($0.rawValue).tag($0) }
@@ -244,6 +246,11 @@ struct DeviceControls: View {
         .sheet(isPresented: $showingReport) {
             if let session, let r = f?.factoryTest {
                 FactoryReportView(model: model, session: session, result: r)
+            }
+        }
+        .sheet(isPresented: $showingConfiguration) {
+            if let session {
+                ConfigurationView(model: model, session: session)
             }
         }
     }
@@ -440,5 +447,144 @@ extension Double {
         let format = DateFormatter()
         format.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
         return format.string(from: Date(timeIntervalSince1970: self / 1000))
+    }
+}
+
+/// The device's configuration, edited as the Java driver edits it (bindings/CAPTURE.md): every
+/// sensor it can turn on, every setting the library lists, what the configuration as it stands
+/// breaks; then written, or taken afresh.
+struct ConfigurationView: View {
+    @ObservedObject var model: CaptureModel
+    let session: DeviceSession
+    @Environment(\.dismiss) private var dismiss
+    @SwiftUI.State private var edit: Configuration?
+    /// Bumped on every change: the edit is a reference, which SwiftUI does not watch.
+    @SwiftUI.State private var revision = 0
+    @SwiftUI.State private var notes: [String] = []
+    @SwiftUI.State private var refused: String?
+    @SwiftUI.State private var writing = false
+
+    private var f: DeviceFigures? { model.figures[session.id] }
+
+    var body: some View {
+        let _ = revision
+        let changed = edit.map { changedBytes($0.bytes, from: session.deviceConfiguration()) } ?? 0
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Configure \(session.target.name)").font(.headline)
+                Text(changed == 0 ? "no changes" : "\(changed) bytes changed").font(.caption)
+                    .foregroundStyle(changed == 0 ? Color.secondary : Color.orange)
+                Spacer()
+                if writing { ProgressView().controlSize(.small) }
+                Text(f?.configurationResult ?? "").font(.caption).lineLimit(1)
+            }
+            if let c = edit {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Sensors").font(.subheadline.bold())
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), alignment: .leading)], alignment: .leading) {
+                            ForEach(c.sensors, id: \.self) { key in
+                                Toggle(sensorName(key), isOn: Binding(
+                                    get: { (try? c.sensorEnabled(key)) ?? false },
+                                    set: { on in change(sensorName(key)) { try c.setSensorEnabled(key, on) } }))
+                            }
+                        }
+                        if !notes.isEmpty { Text("Also changed: \(notes.joined(separator: "; "))").font(.caption) }
+                        let problems = c.problems
+                        if !problems.isEmpty {
+                            Text("As it stands: \(problems.joined(separator: "; "))").font(.caption).foregroundStyle(.orange)
+                        }
+                        if let refused { Text(refused).font(.caption).foregroundStyle(.red) }
+                        Text("Settings").font(.subheadline.bold())
+                        ForEach(c.settings, id: \.key) { setting in
+                            HStack {
+                                Text(plainLabel(setting.label)).frame(width: 260, alignment: .leading)
+                                control(c, setting)
+                                    .disabled(setting.readOnly != nil)
+                                    .help(setting.readOnly ?? "")
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.trailing, 8)
+                }
+            } else {
+                Text("The device's configuration is not read yet.").foregroundStyle(.secondary)
+            }
+            HStack {
+                Button("Revert") { take() }
+                Spacer()
+                Button("Close") { dismiss() }
+                Button("Write") {
+                    guard let c = edit else { return }
+                    writing = true
+                    session.writeConfiguration(c.bytes)
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(changed == 0 || writing || f?.ready != true)
+            }
+            Text("Nothing reaches the device until Write, which writes the ExG registers if they changed, then the "
+                + "configuration, and reads it back. The device refuses a write while it is logging.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .padding(16)
+        .frame(minWidth: 680, minHeight: 560)
+        .onAppear { take() }
+        .onChange(of: f?.configurationWrites) { _ in
+            writing = false
+            take()
+        }
+    }
+
+    @ViewBuilder
+    private func control(_ c: Configuration, _ setting: Setting) -> some View {
+        if !setting.options.isEmpty {
+            let value = (try? c.get(setting.key)) ?? 0
+            Picker("", selection: Binding(
+                get: { value },
+                set: { v in change(plainLabel(setting.label)) { try c.set(setting.key, to: v) } }
+            )) {
+                ForEach(setting.options, id: \.value) { Text($0.label).tag($0.value) }
+                if !setting.options.contains(where: { $0.value == value }) { Text("\(value) (not an option)").tag(value) }
+            }
+            .labelsHidden()
+            .fixedSize()
+        } else if setting.isText {
+            TextField("", text: Binding(
+                get: { (try? c.getText(setting.key)) ?? "" },
+                set: { t in change(plainLabel(setting.label)) { try c.setText(setting.key, to: t) } }))
+                .frame(maxWidth: 260)
+        } else {
+            TextField("", value: Binding(
+                get: { (try? c.get(setting.key)) ?? 0 },
+                set: { v in change(plainLabel(setting.label)) { try c.set(setting.key, to: v) } }), format: .number)
+                .frame(maxWidth: 160)
+        }
+    }
+
+    /// An edit: what else it changed, or why it was refused, which leaves the configuration as it was.
+    private func change(_ what: String, _ run: () throws -> [String]) {
+        do {
+            notes = try run()
+            refused = nil
+        } catch {
+            notes = []
+            refused = "\(what): \(error)"
+        }
+        revision += 1
+    }
+
+    private func change(_ what: String, _ run: () throws -> Void) {
+        change(what) { () throws -> [String] in
+            try run()
+            return []
+        }
+    }
+
+    private func take() {
+        edit = session.editConfiguration()
+        notes = []
+        refused = nil
+        revision += 1
     }
 }

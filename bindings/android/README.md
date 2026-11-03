@@ -40,15 +40,15 @@ with the library built for its ABI, through the same replays as the desktop's `T
 
 ## LogAndStream Capture, the example app
 
-`capture/` is an app over this library: one Shimmer3 or Shimmer3R over Android's own Bluetooth.
-It scans, connects (MTU 517, notifications, the
-connection priority and PHY chosen on screen, which can change while connected), shows the device
-and the link (MTU, connection interval, PHY), streams with a live plot of a chosen channel and the
-samples missing by device timestamp, and runs the firmware's data-rate test. The library runs the
-protocol; the app's `GattLink` only moves bytes between `BluetoothGatt` and `LogAndStreamSession`.
-Not here yet, of what `bindings/CAPTURE.md` asks: several devices at once, recording to CSV, the
-battery and status reads, the sampling-rate write, the recorded sensor, the factory self-test, the
-device's clock and its drift, the red LED, the Bluetooth module's version and the MAC address.
+`capture/` is an app over this library: one Shimmer3 or Shimmer3R over Android's own Bluetooth. It
+scans, connects (MTU 517, notifications, the connection priority and PHY chosen on screen, which can
+change while connected), shows the device and the link (MTU, connection interval, PHY), streams with
+a live plot of a chosen channel and the samples missing by device timestamp, and runs the firmware's
+data-rate test. The library runs the protocol; the app's `GattLink` only moves bytes between
+`BluetoothGatt` and `LogAndStreamSession`. Not here yet, of what `bindings/CAPTURE.md` asks: several
+devices at once, recording to CSV, the battery and status reads, the sampling-rate write, the
+configuration editor, the recorded sensor, the factory self-test, the device's clock and its drift,
+the red LED, the Bluetooth module's version and the MAC address.
 
 ```
 ./gradlew :capture:assembleDebug
