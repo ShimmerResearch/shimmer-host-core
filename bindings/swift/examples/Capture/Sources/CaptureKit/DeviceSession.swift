@@ -166,6 +166,16 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
         return url
     }
 
+    /// Tells the device to log to its SD card (its clock set first, unless it logs already), then
+    /// reads the status, which alone says whether it logs: it does only if it can.
+    public func startLogging() { queue.async { self.call { try $0.startLogging() } } }
+
+    /// Tells the device to stop logging to its SD card, then reads the status.
+    public func stopLogging() { queue.async { self.call { try $0.stopLogging() } } }
+
+    /// Has the device rewrite its SD card's configuration file, if its configuration changed since.
+    public func updateSdLogConfig() { queue.async { self.call { try $0.updateSdLogConfig() } } }
+
     /// Reads the device's clock (`ClockReading`, in the figures).
     public func readClock() { queue.async { self.askClock(forDrift: false) } }
 
@@ -462,11 +472,14 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
             case 0x06:
                 say(complete ? .info : .warning, e.message ?? "red LED toggle")
                 if complete { call { try $0.readStatus() } }
+            case 0x9C:
+                say(complete ? .info : .warning, e.message ?? "SD configuration file update")
             default:
                 say(complete ? .info : .warning, e.message ?? "\(e.type)")
             }
         case .loggingResult:
-            say(.info, e.message ?? "\(e.type)")
+            say(e.values.first == 1 ? .info : .warning, e.message ?? "SD logging")
+            call { try $0.readStatus() }
         }
     }
 

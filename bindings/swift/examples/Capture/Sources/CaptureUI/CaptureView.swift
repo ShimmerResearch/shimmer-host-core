@@ -274,6 +274,16 @@ struct DeviceControls: View {
                 Button("Write") { session?.setSamplingRate(rate) }.disabled(!ready)
                 Text(f?.configurationResult ?? "").font(.caption).lineLimit(1)
             }
+            HStack {
+                Button("Start logging") { session?.startLogging() }.disabled(!ready)
+                    .help("The device logs to its own SD card, on its own: stream meanwhile (start logging, then the "
+                        + "stream), disconnect, and stop it later. It logs only if it can (an SD card in and usable, not "
+                        + "docked or on USB), so the status is read after each command.")
+                Button("Stop logging") { session?.stopLogging() }.disabled(!ready)
+                Button("Update SD configuration file") { session?.updateSdLogConfig() }.disabled(!ready)
+                    .help("The device rewrites the configuration file on its SD card if its configuration changed since.")
+                Text("SD logging \(f?.status.map { $0.sdLogging ? "on" : "off" } ?? "-")").font(.caption)
+            }
         }
     }
 

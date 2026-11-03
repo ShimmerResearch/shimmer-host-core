@@ -152,6 +152,23 @@ const checks = [
     },
   ],
   [
+    "logs to the SD card: start, stop, and the configuration file",
+    async () => {
+      await evaluate(`document.getElementById("sdLogPill").textContent = ""`);
+      await click("btnSdLogStart");
+      await waitFor(`/logging/.test(document.getElementById("sdLogPill").textContent) && !capture.busy`, 10000, "the status after the start");
+      await waitFor(idle("READY"), 5000, "READY");
+      await evaluate(`document.getElementById("sdLogPill").textContent = ""`);
+      await click("btnSdLogStop");
+      await waitFor(`/logging/.test(document.getElementById("sdLogPill").textContent) && !capture.busy`, 10000, "the status after the stop");
+      await waitFor(idle("READY"), 5000, "READY");
+      await click("btnSdConfig");
+      await waitFor(`!capture.busy`, 5000, "the configuration file's update");
+      check(/SD configuration file update: acknowledged/.test(await text("log")), "the update acknowledged, in the log");
+      await waitFor(idle("READY"), 5000, "READY");
+    },
+  ],
+  [
     "writes a sampling rate",
     async () => {
       await evaluate(`document.getElementById("selRate").value = "102.4"`);
