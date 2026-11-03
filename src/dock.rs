@@ -149,8 +149,9 @@ pub enum DockOutcome {
     /// A reply came whose own CRC fails (SHIMMERUART_COMM_ERR_CRC): the request ends at once, as
     /// the Java driver's waitForResponse throws, rather than waiting out its time.
     DamagedReply = 5,
-    /// A reply too short for its property, or a memory reply of another length than asked
-    /// (SHIMMERUART_COMM_ERR_MESSAGE_CONTENTS).
+    /// A reply that does not hold what its property holds: too short for it
+    /// (SHIMMERUART_COMM_ERR_MESSAGE_CONTENTS), a version of other than 7 or 8 bytes, or memory of
+    /// another length than asked.
     MalformedReply = 6,
     /// The link was lost, or the protocol failed, first.
     Unfinished = 7,
