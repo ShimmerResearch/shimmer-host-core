@@ -6,14 +6,31 @@
 import Foundation
 import ShimmerLogAndStream
 
-/// A value as the CSV writes it: the shortest text that reads back to the same double, a whole
-/// number with no decimal point, NaN as `NaN` and infinities as `Infinity` and `-Infinity`, as
-/// JavaScript writes a number.
+/// A value as the CSV writes it, as JavaScript writes a number (Number.prototype.toString): the
+/// shortest digits that read back to the same double, plainly from 1e-7 up to 1e21 and with an
+/// exponent outside (`1e-7`, `1.5e+21`), a whole number with no decimal point; NaN as `NaN` and
+/// infinities as `Infinity` and `-Infinity`.
 public func csvNumber(_ value: Double) -> String {
     if value.isNaN { return "NaN" }
     if value.isInfinite { return value < 0 ? "-Infinity" : "Infinity" }
     if value == value.rounded(), abs(value) < 1e15 { return String(Int64(value)) }
-    return "\(value)"
+    // Swift's description has the same shortest digits; only where the point goes and when an
+    // exponent is written differ (`1.5e-05`). n: where the point goes, counted from the first digit.
+    let parts = "\(abs(value))".split(separator: "e")
+    let mantissa = parts[0].split(separator: ".", omittingEmptySubsequences: false)
+    let whole = String(mantissa[0])
+    let all = whole + (mantissa.count > 1 ? String(mantissa[1]) : "")
+    var digits = String(all.drop(while: { $0 == "0" }))
+    let n = whole.count + (parts.count > 1 ? Int(parts[1])! : 0) - (all.count - digits.count)
+    while digits.last == "0" { digits.removeLast() }
+    let k = digits.count
+    let sign = value < 0 ? "-" : ""
+    if k <= n, n <= 21 { return sign + digits + String(repeating: "0", count: n - k) }
+    if 0 < n, n <= 21 { return sign + String(digits.prefix(n)) + "." + String(digits.dropFirst(n)) }
+    if -6 < n, n <= 0 { return sign + "0." + String(repeating: "0", count: -n) + digits }
+    let point = k > 1 ? "." + String(digits.dropFirst()) : ""
+    let exponent = (n > 0 ? "e+" : "e-") + String(abs(n - 1))
+    return sign + String(digits.prefix(1)) + point + exponent
 }
 
 /// A cell as RFC 4180 has it: runs of white space made one space, then quoted, its quotes doubled,
@@ -82,9 +99,10 @@ final class Recording {
             + (["ms", "ticks"] + columns.map(\.units)).map(csvCell).joined(separator: ",") + "\r\n"
     }
 
-    /// One sample: when this host received it (ms since the Unix epoch), the device's ticks, the values.
+    /// One sample: when this host received it (ms since the Unix epoch, written whole), the device's
+    /// ticks, the values.
     func append(_ values: [Double], hostMs: Double) {
-        let cells = [csvNumber(hostMs), ticks.map { csvNumber(values[$0]) } ?? ""] + columns.map { csvNumber(values[$0]) }
+        let cells = [csvNumber(hostMs.rounded()), ticks.map { csvNumber(values[$0]) } ?? ""] + columns.map { csvNumber(values[$0]) }
         pending += cells.joined(separator: ",") + "\r\n"
         rows += 1
         if pending.utf8.count > 64 * 1024 { flush() }

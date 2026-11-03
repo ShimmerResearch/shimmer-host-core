@@ -1,5 +1,5 @@
 """One device in LogAndStream Capture: its link, the LogAndStream protocol over it, and the latest of
-everything it reported, for the device table.
+everything it reported, for the device table and the chosen device's panels.
 
 The protocol is not thread-safe, so every call into it happens on the app's I/O event loop: the
 link's bytes, the timer that drives its timeouts, and the commands the window sends with
@@ -18,33 +18,203 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
-from shimmer_logandstream import EventType, Format, LogAndStreamProtocol, State, monotonic_ms
+from shimmer_logandstream import (
+    CalibrationValues,
+    Configuration,
+    EventType,
+    FactoryTestOutcome,
+    FactoryTestResult,
+    FactoryTestVerdict,
+    Format,
+    LogAndStreamProtocol,
+    State,
+    monotonic_ms,
+)
 
+from configure import RANGE_SETTINGS
 from links import Target, make_link
 
 TICK_S = 0.02  # how often the protocol's timeouts are checked
 CONNECT_WAIT_S = 30  # for the handshake, once the link is open
 STEADY_FROM_MS = 1000  # the data-rate test's steady rate counts from here, past the link's first second
+# The factory test's suites, as the firmware numbers them, and about how long each holds the device.
+FACTORY_SUITES = ("Everything", "LEDs only", "Chips only", "LED operating states")
+FACTORY_SECONDS = (35, 18, 15, 75)
+CLOCK_STEP_MS = 1000  # this host's wall clock moving this far against its monotonic one was a step
+# The commands that end in a COMMAND_RESULT, by opcode, and DeviceSession.results' names for them.
+BT_VERSION, TOGGLE_LED, UPDATE_SD_LOG_CONFIG = 0xA1, 0x06, 0x9C
+RESULT_LOGGING_START, RESULT_LOGGING_STOP, RESULT_SD_CONFIG, RESULT_LED, RESULT_BT_MODULE = (
+    "SD logging start", "SD logging stop", "SD configuration file", "red LED", "Bluetooth module")
+COMMAND_RESULTS = {BT_VERSION: RESULT_BT_MODULE, TOGGLE_LED: RESULT_LED, UPDATE_SD_LOG_CONFIG: RESULT_SD_CONFIG}
 
 
 def csv_number(value: float) -> str:
-    """A value as a recording writes it (bindings/CAPTURE.md), as JavaScript writes a number: the
-    shortest text that reads back to the same double, a whole number with no decimal point, NaN as
-    NaN and infinities as Infinity and -Infinity."""
+    """A value as a recording writes it, as JavaScript writes a number (Number.prototype.toString):
+    the shortest digits that read back to the same double, plainly from 1e-7 up to 1e21 and with an
+    exponent outside (``1e-7``, ``1.5e+21``), a whole number with no decimal point; NaN as NaN and
+    infinities as Infinity and -Infinity."""
     if math.isnan(value):
         return "NaN"
     if math.isinf(value):
         return "-Infinity" if value < 0 else "Infinity"
     if value == int(value) and abs(value) < 1e15:
         return str(int(value))
-    return repr(value)
+    if 1e-4 <= abs(value) < 1e15:
+        return repr(value)  # plain here, as JavaScript writes it
+    # Python's repr has the same shortest digits; only where the point goes and when an exponent is
+    # written differ. n: where the point goes, counted from the first digit.
+    mantissa, _, exponent = repr(abs(value)).partition("e")
+    whole, _, fraction = mantissa.partition(".")
+    digits = (whole + fraction).lstrip("0")
+    n = len(whole) + int(exponent or 0) - (len(whole + fraction) - len(digits))
+    digits = digits.rstrip("0")
+    k = len(digits)
+    sign = "-" if value < 0 else ""
+    if k <= n <= 21:
+        return sign + digits + "0" * (n - k)
+    if 0 < n <= 21:
+        return sign + digits[:n] + "." + digits[n:]
+    if -6 < n <= 0:
+        return sign + "0." + "0" * -n + digits
+    e = f"e{'+' if n > 0 else '-'}{abs(n - 1)}"
+    return sign + digits[0] + ("." + digits[1:] if k > 1 else "") + e
 
 
-def recording_name(device: str, started: float) -> str:
-    """``shimmer-<device>-<yyyy-mm-ddThh-mm-ss>.csv``: anything in the name but letters, digits, -
-    and _ made _; the time the recording started, in UTC (bindings/CAPTURE.md)."""
+def csv_cell(text: str) -> str:
+    """A text cell as a recording writes it, as RFC 4180 escapes it: whitespace runs (newlines too)
+    made one space, then a cell with a comma or a quote quoted, its quotes doubled."""
+    text = " ".join(text.split())
+    return '"' + text.replace('"', '""') + '"' if '"' in text or "," in text else text
+
+
+def recording_name(platform: str, mac: Optional[str], started: float) -> str:
+    """``<platform>_<MAC>_<yyyymmdd_hhmmss>.csv``, as shimmer-capture-web names a recording: the
+    platform (Shimmer3R, Shimmer3), the last four hex digits of the MAC in upper case (0000 if it has
+    none), and when the recording started, in this host's local time."""
+    hex_digits = re.sub(r"[^0-9A-Fa-f]", "", mac or "")
+    tail = hex_digits[-4:].upper() if hex_digits else "0000"
+    return f"{platform}_{tail}_{time.strftime('%Y%m%d_%H%M%S', time.localtime(started))}.csv"
+
+
+def recording_columns(channels) -> tuple[Optional[int], list[tuple[int, str, str]]]:
+    """A recording's columns (bindings/CAPTURE.md, "Files"): where the raw Timestamp is (the device's
+    tick counter, written as TIMESTAMP after HostTime_ms), and every other channel the library
+    decodes, in its order, once per format: its index, its name (<channel>_CAL or <channel>_RAW) and
+    its units, as the library gives them."""
+    ticks = next((i for i, c in enumerate(channels) if c.name == "Timestamp" and c.format is Format.RAW), None)
+    columns, seen = [], set()
+    for i, c in enumerate(channels):
+        name = f"{c.name}_{'CAL' if c.format is Format.CALIBRATED else 'RAW'}"
+        if i != ticks and name not in seen:
+            seen.add(name)
+            columns.append((i, name, c.units))
+    return ticks, columns
+
+
+def shimmer_file_name(prefix: str, device: str, at: float, extension: str) -> str:
+    """``<prefix>-<device>-<yyyy-mm-ddThh-mm-ss>.<extension>``, as bindings/CAPTURE.md names a
+    factory test's report (``shimmer-factory-test``) and a clock drift (``shimmer-clock-drift``):
+    anything in the device's name but letters, digits, - and _ made _; the time in UTC."""
     safe = re.sub(r"[^A-Za-z0-9_-]", "_", device)
-    return f"shimmer-{safe}-{time.strftime('%Y-%m-%dT%H-%M-%S', time.gmtime(started))}.csv"
+    return f"{prefix}-{safe}-{time.strftime('%Y-%m-%dT%H-%M-%S', time.gmtime(at))}.{extension}"
+
+
+@dataclass(frozen=True)
+class ClockReading:
+    """The device's clock read once, with this host's at the middle of the round trip."""
+
+    device_ms: float  # the device's clock, in milliseconds since the Unix epoch (UTC)
+    host_ms: float  # this host's, at the middle of the round trip
+    round_trip_ms: float
+
+    @classmethod
+    def of(cls, device_ms: float, sent_ms: float, back_ms: float) -> "ClockReading":
+        return cls(device_ms, (sent_ms + back_ms) / 2, back_ms - sent_ms)
+
+    @property
+    def offset_ms(self) -> float:
+        """The device's clock less this host's."""
+        return self.device_ms - self.host_ms
+
+
+class ClockDrift:
+    """How fast the device's clock runs against this host's: readings over time, and the
+    least-squares slope of their offsets. A step in this host's own clock (NTP setting it) starts a
+    new fit. Added to on the I/O loop; the window reads it."""
+
+    def __init__(self, started: float) -> None:
+        self.started = started  # this host's time, in seconds since the Unix epoch
+        self.samples: list[tuple[ClockReading, int]] = []  # each with the fit it belongs to, from 0
+        self.fit = 0
+        self._base: Optional[float] = None  # this host's wall clock less its monotonic one, last time
+
+    def add(self, reading: ClockReading, wall_minus_monotonic_ms: float) -> Optional[float]:
+        """Adds a reading; the step in this host's clock since the last, if there was one."""
+        step = None
+        if self._base is not None and abs(wall_minus_monotonic_ms - self._base) > CLOCK_STEP_MS:
+            step = wall_minus_monotonic_ms - self._base
+            self.fit += 1
+        self._base = wall_minus_monotonic_ms
+        self.samples.append((reading, self.fit))
+        return step
+
+    def current(self) -> list[ClockReading]:
+        """The readings of the fit under way."""
+        fit = self.fit
+        return [r for r, f in list(self.samples) if f == fit]
+
+    @property
+    def slope(self) -> float:
+        """The slope of offset against this host's time, a fraction (1e-6 is 1 ppm); NaN under 3
+        samples."""
+        points = [(r.host_ms, r.offset_ms) for r in self.current()]
+        if len(points) < 3:
+            return math.nan
+        mx = sum(x for x, _ in points) / len(points)
+        my = sum(y for _, y in points) / len(points)
+        sxx = sum((x - mx) ** 2 for x, _ in points)
+        sxy = sum((x - mx) * (y - my) for x, y in points)
+        return sxy / sxx if sxx > 0 else math.nan
+
+    @property
+    def seconds(self) -> float:
+        """Over how long the fit under way has measured."""
+        c = self.current()
+        return (c[-1].host_ms - c[0].host_ms) / 1000 if c else 0.0
+
+    def csv(self) -> str:
+        """A row of names, then a row per sample (bindings/CAPTURE.md)."""
+        lines = ["host_ms,device_ms,round_trip_ms,offset_ms,fit"]
+        for r, fit in list(self.samples):
+            lines.append(",".join(map(csv_number, (r.host_ms, r.device_ms, r.round_trip_ms, r.offset_ms)))
+                         + f",{fit + 1}")
+        return "\n".join(lines) + "\n"
+
+
+def clock_difference(ms: float) -> str:
+    """A clock difference: "+1.234 s", or past a minute "-31 d 14:16:14.931"."""
+    sign = "+" if ms >= 0 else "-"
+    a = abs(ms) / 1000
+    if a < 60:
+        return f"{sign}{a:.3f} s"
+    d, h, m, s = int(a // 86400), int(a % 86400 // 3600), int(a % 3600 // 60), a % 60
+    return sign + (f"{d} d " if d else "") + f"{h}:{m:02d}:{s:06.3f}"
+
+
+def factory_test_summary(r: FactoryTestResult) -> str:
+    """A factory test's result in a few words: the suite, then PASS, FAIL and its mask, or how it ended."""
+    suite = FACTORY_SUITES[r.suite] if r.suite < len(FACTORY_SUITES) else f"Suite {r.suite}"
+    if r.outcome is FactoryTestOutcome.COMPLETE:
+        if r.verdict is FactoryTestVerdict.PASS:
+            return f"{suite}: PASS"
+        if r.verdict is FactoryTestVerdict.FAIL:
+            return f"{suite}: FAIL (0x{r.failure_mask:X})"
+        return f"{suite}: done, no verdict: the LEDs are checked by eye"
+    return suite + {
+        FactoryTestOutcome.REFUSED: ": refused, the sensor is streaming or logging",
+        FactoryTestOutcome.UNANSWERED: ": not answered",
+        FactoryTestOutcome.INCOMPLETE: ": the report did not finish",
+    }.get(r.outcome, ": the link was lost")
 
 
 @dataclass(frozen=True)
@@ -170,9 +340,22 @@ class DeviceSession:
         # Batt_Percentage, else the last BATTERY event's percent; -1 where the device does not report it
         self.battery = math.nan
         self.battery_detail = None  # the last BATTERY event's Battery: volts, percent, charger
-        self.status = None  # the last STATUS event's DeviceStatus
+        self.status = None  # the last STATUS event's DeviceStatus: its SD logging and red LED flags
         self.status_text: Optional[str] = None
-        self.configuration_result: Optional[str] = None  # the last sampling-rate write's message
+        self.configuration_result: Optional[str] = None  # the last configuration write's message
+        self.configuration_complete: Optional[bool] = None
+        self.configuration_writes = 0  # configuration writes ended, the sampling rate's included
+        self.platform: Optional[str] = None  # Shimmer3R or Shimmer3, from the handshake
+        self.mac_address: Optional[str] = None  # from its configuration
+        self.bluetooth_module: Optional[str] = None  # the module's own version text, once read
+        self.clock: Optional[ClockReading] = None  # the last reading of the device's clock
+        self.drift: Optional[ClockDrift] = None
+        self.measuring_drift = False
+        self.factory_suite: Optional[int] = None  # the suite running or last run
+        self.factory_test: Optional[FactoryTestResult] = None  # the last result, with the report
+        self.factory_test_at: Optional[float] = None  # when it ended
+        # The last result of each command that ends in one (RESULT_*): whether complete, and the message.
+        self.results: dict[str, tuple[bool, str]] = {}
         self.data_rate: Optional[str] = None
         self.data_rate_text: Optional[str] = None
         self.data_rate_steady: Optional[float] = None  # KiB/s from STEADY_FROM_MS on
@@ -190,8 +373,14 @@ class DeviceSession:
         self._tasks: list[asyncio.Task] = []
         self._settled: Optional[asyncio.Event] = None
         self._csv_file = None
+        self._csv_ticks: Optional[int] = None  # the raw Timestamp's index, the recording's TIMESTAMP
+        self._csv_columns: list[int] = []  # the channels the recording writes after it
+        self._csv_flushed = 0.0
         self._record_on_stream: Optional[Path] = None
         self._steady_from: Optional[tuple[int, int]] = None
+        self._configuration_after_exg: Optional[bytes] = None  # written once the ExG registers before it are
+        self._clock_asked: Optional[tuple[float, bool]] = None  # a read under way: sent (wall ms), for the drift
+        self._drift_task: Optional[asyncio.Task] = None
         self._run = 0
         self._stream_rate = math.nan
         # On the window's thread only: the end-of-stream report.
@@ -210,6 +399,11 @@ class DeviceSession:
     @property
     def streaming(self) -> bool:
         return self.active and self.protocol_state is State.STREAMING
+
+    @property
+    def factory_testing(self) -> bool:
+        """The factory test holds the device: it answers nothing else until its report ends."""
+        return self.active and self.protocol_state is State.FACTORY_TESTING
 
     @property
     def is_recording(self) -> bool:
@@ -297,6 +491,141 @@ class DeviceSession:
             self.log(f"data-rate test for {seconds} s")
             self._apply(self._protocol.start_data_rate_test(seconds * 1000))
 
+    def edit_configuration(self) -> tuple[Optional[Configuration], bytes]:
+        """The device's configuration to edit, from what the handshake or the last write read, and
+        the bytes the device holds; None before the handshake. Nothing reaches the device until
+        ``write_configuration``. The Configuration is the caller's from then on."""
+        if not self.ready or self._protocol is None:
+            return None, b""
+        return self._protocol.edit_configuration(), self._protocol.configuration
+
+    def read_calibrations(self) -> tuple[list, dict[str, int]]:
+        """The device's calibrations (bindings/CAPTURE.md, "Calibration"), each sensor and range as
+        the library last read them, and the range each sensor's configuration has in use; nothing
+        before the handshake."""
+        if not self.ready or self._protocol is None:
+            return [], {}
+        in_use = {}
+        c = self._protocol.edit_configuration()
+        if c is not None:
+            with c:
+                for sensor, key in RANGE_SETTINGS.items():
+                    try:
+                        in_use[sensor] = c.get(key)
+                    except ValueError:
+                        pass  # a sensor this device has not, or with one range
+        return self._protocol.calibrations, in_use
+
+    def write_calibration(self, sensor_id: int, range_: int, values: CalibrationValues) -> None:
+        """Writes one sensor's calibration at one range, as the Java driver writes one, rounded to
+        what the device stores; read back and reported as a configuration write is. The device
+        rebuilds its calibrations from a configuration written, so write a calibration after one."""
+        if not self.idle:
+            return
+        self.configuration_result, self.configuration_complete = "writing the calibration", None
+        self.log(f"calibration: writing sensor {sensor_id}, range {range_}")
+        self._apply(self._protocol.write_calibration(sensor_id, range_, values.offset, values.sensitivity,
+                                                     values.alignment))
+
+    def write_configuration(self, data: bytes) -> None:
+        """Writes configuration bytes (an edit's): the ExG registers first if they changed, which
+        the chips take from their own command, then the configuration, read back as the handshake
+        reads it (bindings/CAPTURE.md)."""
+        if not self.idle:
+            return
+        self.configuration_result, self.configuration_complete = "writing the configuration", None
+        exg = data[10:30]
+        if len(exg) == 20 and exg != self._protocol.configuration[10:30]:
+            self._configuration_after_exg = data
+            self.log("configuration: writing the ExG registers first")
+            self._apply(self._protocol.write_exg_registers(exg))
+        else:
+            self._apply(self._protocol.write_configuration(data))
+
+    def start_logging(self) -> None:
+        """Tells the device to log to its SD card (its clock set first, unless it logs already),
+        then reads the status, which alone says whether it logs: it does only if it can."""
+        if self.idle:
+            self.log("SD logging: start")
+            self._apply(self._protocol.start_logging())
+
+    def stop_logging(self) -> None:
+        """Tells the device to stop logging to its SD card, then reads the status."""
+        if self.idle:
+            self.log("SD logging: stop")
+            self._apply(self._protocol.stop_logging())
+
+    def update_sd_log_config(self) -> None:
+        """Has the device rewrite its SD card's configuration file, if its configuration changed since."""
+        if self.idle:
+            self.log("SD configuration file: update")
+            self._apply(self._protocol.update_sd_log_config())
+
+    def start_factory_test(self, suite: int) -> None:
+        """Runs the firmware's factory self-test with one of its suites (FACTORY_SUITES). The device
+        answers nothing else until its report ends, and the test cannot be stopped."""
+        if self.idle:
+            self.factory_suite, self.factory_test, self.factory_test_at = suite, None, None
+            self.log(f"factory test: {FACTORY_SUITES[suite]}; the device answers nothing else until it ends "
+                     f"(about {FACTORY_SECONDS[suite]} s)")
+            self._apply(self._protocol.start_factory_test(suite))
+
+    def save_factory_report(self, folder: Path) -> Path:
+        """Saves the last factory test's report, as the device printed it, in ``folder``; its path."""
+        if self.factory_test is None or self.factory_test_at is None:
+            raise ValueError("no factory test has run")
+        path = folder / shimmer_file_name("shimmer-factory-test", self.name, self.factory_test_at, "txt")
+        folder.mkdir(parents=True, exist_ok=True)
+        path.write_text(self.factory_test.report, encoding="utf-8", newline="")
+        self.log(f"saved the factory test's report to {path}")
+        return path
+
+    def read_bluetooth_module(self) -> None:
+        """Reads the Bluetooth module's own version text: an RN4678's banner, the CYW20820's version."""
+        if self.idle:
+            self._apply(self._protocol.read_bluetooth_module_version())
+
+    def toggle_led(self) -> None:
+        """Flips the firmware's red-LED override, then reads the status, which says whether it is on."""
+        if self.idle or self.streaming:
+            self._apply(self._protocol.toggle_led())
+
+    def read_clock(self) -> None:
+        if self.idle:
+            self._ask_clock(for_drift=False)
+
+    def set_clock(self) -> None:
+        """Sets the device's clock from this host's (the device keeps UTC), then reads it back."""
+        if self.idle:
+            self._apply(self._protocol.set_real_time_clock())
+            self.log("the clock set from this computer's")
+            self._ask_clock(for_drift=False)
+
+    def start_drift(self, seconds: float) -> None:
+        """Reads the device's clock every ``seconds`` while it is READY, and fits its drift; a new
+        measurement each time."""
+        if not self.active:
+            return
+        self._end_drift("started again")
+        self.drift = ClockDrift(time.time())
+        self.measuring_drift = True
+        self.log(f"clock drift: measuring every {seconds:g} s")
+        self._drift_task = asyncio.ensure_future(self._drift_loop(seconds))
+
+    def stop_drift(self) -> None:
+        self._end_drift("stopped")
+
+    def save_drift(self, folder: Path) -> Path:
+        """Saves the clock drift's samples as CSV in ``folder``; its path."""
+        drift = self.drift
+        if drift is None or not drift.samples:
+            raise ValueError("no clock drift measured")
+        path = folder / shimmer_file_name("shimmer-clock-drift", self.name, drift.started, "csv")
+        folder.mkdir(parents=True, exist_ok=True)
+        path.write_text(drift.csv(), encoding="utf-8", newline="")
+        self.log(f"saved {len(drift.samples)} clock-drift samples to {path}")
+        return path
+
     async def disconnect(self) -> None:
         if not self.active:
             return
@@ -383,9 +712,31 @@ class DeviceSession:
             warn = "" if r.complete and not r.missing_packets and not r.dropped_bytes else "WARN "
             self.log(f"{warn}data-rate test: {e.message}{steady}")
         elif t is EventType.CONFIGURATION_RESULT:
-            self.configuration_result = e.message
+            complete = bool(e.values) and e.values[0] == 1
+            self.configuration_result, self.configuration_complete = e.message, complete
             self.sampling_rate = self._protocol.sampling_rate
-            self.log(f"{'' if e.values and e.values[0] == 1 else 'WARN '}sampling rate: {e.message}")
+            # The library's message says what was written: "sampling rate 256 Hz: ...", "configuration: ...".
+            self.log(f"{'' if complete else 'WARN '}{e.message}")
+            after, self._configuration_after_exg = self._configuration_after_exg, None
+            if after is not None and complete:
+                self._apply(self._protocol.write_configuration(after))
+            else:
+                self.configuration_writes += 1
+        elif t is EventType.REAL_TIME_CLOCK:
+            self._clock_read(e.real_time_clock_ms)
+        elif t is EventType.LOGGING_RESULT:
+            complete, start = bool(e.values) and e.values[0] == 1, len(e.values) > 1 and e.values[1] == 1
+            self.results[RESULT_LOGGING_START if start else RESULT_LOGGING_STOP] = (complete, e.message)
+            self.log(f"{'' if complete else 'WARN '}{e.message}")
+            self.read_status()  # its SD logging flag says whether the device logs: it does only if it can
+        elif t is EventType.FACTORY_TEST_RESULT:
+            r = e.factory_test
+            self.factory_test, self.factory_test_at = r, time.time()
+            passed = r.outcome is FactoryTestOutcome.COMPLETE and r.verdict is not FactoryTestVerdict.FAIL
+            level = "" if passed else "WARN " if r.outcome is FactoryTestOutcome.REFUSED else "ERROR "
+            self.log(f"{level}factory test, {factory_test_summary(r)}")
+        elif t is EventType.COMMAND_RESULT:
+            self._command_result(e)
         elif t is EventType.BATTERY:
             self.battery_detail = e.battery
             if "Batt_Percentage" not in self._index or math.isnan(self.battery):
@@ -396,7 +747,7 @@ class DeviceSession:
             self.log(f"status: {e.message}")
         elif t is EventType.DISCARDED:
             self.log(f"WARN {e.message}")
-        else:  # the clock and SD logging, which the app does not ask for
+        else:
             self.log(e.message or t.name)
 
     def _initialised(self, summary: str) -> None:
@@ -405,9 +756,65 @@ class DeviceSession:
         self.channels = p.channels
         self.sampling_rate = p.sampling_rate
         self._index = {c.name: i for i, c in enumerate(self.channels) if c.format is Format.CALIBRATED}
+        identity = p.device_identity
+        self.platform = "Shimmer3R" if identity is not None and identity.hardware_version == 10 else "Shimmer3"
+        self.mac_address = p.mac_address
         self.ready = True
         self.log(f"ready: {summary}")
         self._settled.set()
+
+    def _command_result(self, e) -> None:
+        """The Bluetooth module's version, the red LED's toggle or the SD configuration file's update."""
+        complete = bool(e.values) and e.values[0] == 1
+        opcode = int(e.values[1]) if len(e.values) > 1 else -1
+        warn = "" if complete else "WARN "
+        if opcode in COMMAND_RESULTS:
+            self.results[COMMAND_RESULTS[opcode]] = (complete, e.message)
+        if opcode == BT_VERSION and complete:
+            self.bluetooth_module = e.message.strip() or "not reported"
+            self.log(f"Bluetooth module: {self.bluetooth_module}")
+            return
+        self.log(f"{warn}{e.message}")
+        if opcode == TOGGLE_LED and complete:
+            self.read_status()  # its red LED flag says whether the LED is on
+
+    # --- The clock, on the I/O loop ----------------------------------------------------------
+
+    def _ask_clock(self, for_drift: bool) -> None:
+        if self._clock_asked is not None:
+            return
+        self._clock_asked = (time.time() * 1000.0, for_drift)
+        self._apply(self._protocol.read_real_time_clock())
+
+    def _clock_read(self, device_ms: Optional[int]) -> None:
+        if device_ms is None or self._clock_asked is None:
+            return
+        (sent_ms, for_drift), self._clock_asked = self._clock_asked, None
+        back_ms = time.time() * 1000.0
+        reading = ClockReading.of(float(device_ms), sent_ms, back_ms)
+        self.clock = reading
+        if for_drift and self.measuring_drift and self.drift is not None:
+            step = self.drift.add(reading, back_ms - time.monotonic() * 1000.0)
+            if step is not None:
+                self.log(f"WARN this computer's clock stepped by {clock_difference(step)}: the drift's fit starts again")
+        elif not for_drift:
+            self.log(f"the clock: {clock_difference(reading.offset_ms)} from this computer's "
+                     f"(round trip {reading.round_trip_ms:.0f} ms)")
+
+    async def _drift_loop(self, seconds: float) -> None:
+        """A read every ``seconds``, skipped while the device is not READY or a read is under way."""
+        while True:
+            if self.idle and self._clock_asked is None:
+                self._ask_clock(for_drift=True)
+            await asyncio.sleep(seconds)
+
+    def _end_drift(self, why: str) -> None:
+        if self._drift_task is not None:
+            self._drift_task.cancel()
+            self._drift_task = None
+        if self.measuring_drift:
+            self.measuring_drift = False
+            self.log(f"clock drift: {why} after {len(self.drift.samples) if self.drift else 0} samples")
 
     def _on_sample(self, v) -> None:
         i = self._index
@@ -418,8 +825,14 @@ class DeviceSession:
         if "Batt_Percentage" in i:
             self.battery = v[i["Batt_Percentage"]]
         if self._csv_file is not None:
-            self._csv_file.write(",".join(map(csv_number, v)) + "\n")
+            # This host's time it arrived, whole ms (System_Timestamp is when the bytes came), then the ticks.
+            ticks = csv_number(v[self._csv_ticks]) if self._csv_ticks is not None else ""
+            self._csv_file.write(",".join([csv_number(math.floor(arrival + 0.5)), ticks]
+                                          + [csv_number(v[k]) for k in self._csv_columns]) + "\r\n")
             self.recorded_rows += 1
+            if time.monotonic() - self._csv_flushed >= 1:  # on disk as it records, a second at a time
+                self._csv_file.flush()
+                self._csv_flushed = time.monotonic()
         self.new_samples.append((v[i["System_Timestamp_Plot"]] if "System_Timestamp_Plot" in i else arrival, v))
 
     @staticmethod
@@ -440,6 +853,7 @@ class DeviceSession:
         self.ready = False
         if self._settled is not None:
             self._settled.set()
+        self._end_drift(why)
         for task in self._tasks:
             task.cancel()
         await self.link.close()
@@ -453,21 +867,25 @@ class DeviceSession:
     # --- CSV -------------------------------------------------------------------------------------
 
     def _open_csv(self, folder: Path) -> None:
-        """A recording as bindings/CAPTURE.md says, the same in every app: every channel, calibrated
-        and raw, in the library's order, under a row of names, a row of formats (CAL or RAW) and a
-        row of units."""
+        """A recording as shimmer-capture-web writes one (bindings/CAPTURE.md, "Files"), the same in
+        every app: a row of names (HostTime_ms, TIMESTAMP, then each channel the library decodes, in
+        its order, as <channel>_CAL or <channel>_RAW), a row of units (ms, ticks, then the library's),
+        then a row per sample; RFC 4180 cells, CRLF line ends. Written as it records."""
         self._close_csv("a new recording")
-        path = folder / recording_name(self.name, time.time())
+        path = folder / recording_name(self.platform or "Shimmer3", self.mac_address, time.time())
         try:
             folder.mkdir(parents=True, exist_ok=True)
             self._csv_file = open(path, "w", newline="", encoding="utf-8")
         except OSError as e:
             self._error(f"cannot write {path}: {e}")
             return
-        channels = self.channels
-        for row in ([c.name for c in channels], ["CAL" if c.format is Format.CALIBRATED else "RAW" for c in channels],
-                    [c.units for c in channels]):
-            self._csv_file.write(",".join(row) + "\n")
+        self._csv_ticks, columns = recording_columns(self.channels)
+        self._csv_columns = [i for i, _, _ in columns]
+        names = ["HostTime_ms", "TIMESTAMP"] + [name for _, name, _ in columns]
+        units = ["ms", "ticks"] + [units for _, _, units in columns]
+        for row in (names, units):
+            self._csv_file.write(",".join(map(csv_cell, row)) + "\r\n")
+        self._csv_flushed = time.monotonic()
         self.recording, self.recorded_rows = path, 0
         self.log(f"recording to {path}")
 

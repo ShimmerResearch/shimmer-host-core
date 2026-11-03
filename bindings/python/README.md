@@ -168,40 +168,106 @@ For testing a link, each device's row shows its configured and received rate, sa
 gaps in the device's own timestamps, reception beside the protocol's own PRR, the arrival delay
 (which grows when a link falls behind), time since the last sample, the battery, link losses and
 errors, and the firmware's data-rate test; the Reception tab charts reception, received rate and
-delay each second. The selected devices can read the battery and the status, record to CSV (the
-spec's format: every channel, under rows of names, formats and units, in
-`shimmer-<device>-<time>.csv`), write the sampling rate and run the data-rate test for 5, 10 or 30
-s. The Signals tab plots the chosen device in panels by channel name, over 5, 10 or 30 s, calibrated
-or raw. "Stream for" stops streaming after a set time, "Record each stream to CSV" records every
-start, the log can be filtered to warnings or errors, and "Copy summary" puts every device's figures
-and this machine's details on the clipboard.
+delay each second. The selected devices can read the battery and the status, record to CSV, write
+the sampling rate and run the data-rate test for 5, 10 or 30 s. The Signals tab plots the chosen
+device in panels by channel name, over 5, 10 or 30 s, calibrated or raw. "Stream for" stops
+streaming after a set time, "Record each stream to CSV" records every start, the log can be
+filtered to warnings or errors, and "Copy summary" puts every device's figures and this machine's
+details on the clipboard.
 
-Not here yet, of what `bindings/CAPTURE.md` asks: the configuration editor, calibration, SD logging,
-the factory self-test, the device's clock (read, set, and its drift), the red LED, the Bluetooth
-module's version and the MAC address (the binding's `Session` has them all), and the recorded
-sensor's answers to them.
+The **Device** tab acts on the chosen device and shows what it last reported:
 
-`--check` runs the spec's check on each device named, opening no window: connect, read the battery
-and the status, stream and record, check the CSV's rows, stop, write the sampling rate (on the
-recorded sensor only: it changes a unit), run the data-rate test, disconnect, connect again. It
-exits 1 if anything failed. A BLE device is named by the start of its advertised name.
+- **its clock,** read, or set from this computer's and read back, shown in this computer's local
+  time with its difference from this computer's clock and the round trip;
+- **the clock drift:** the clock read every 1, 10, 30 or 60 s while the device is ready, the
+  differences fitted by least squares (ppm, and seconds a day), a new fit when this computer's own
+  clock steps, saved as CSV;
+- **the red LED** toggled, then the status read, whose flag says whether it is on; **the Bluetooth
+  module's version**; **the MAC address**;
+- **SD logging** started (the device's clock set first, unless it logs already) and stopped, then
+  the status read for its SD logging flag; **the SD configuration file** updated;
+- **the factory self-test,** any of its four suites. It holds the device until its report ends:
+  every other command waits, and the app says so. Then the result, and the report with PASS, FAIL
+  and WARNING picked out, to copy or save.
+
+The **Configure** tab edits the chosen device's configuration through the library's
+`Configuration`: every sensor and setting it lists, what a change also changed or why it was
+refused, the problems, and the bytes the edit changes; then Write (the ExG registers first, if they
+changed) or Revert. It is taken afresh after every configuration write.
+
+The **Calibration** tab shows the chosen device's calibrations as the library reads them
+(`calibrations`): a sensor, under the spec's names, at a range, the range the configuration has in
+use marked so and chosen first; the offset, sensitivity and alignment in force, and whether they are
+the device's own (where they were read, and when calibrated where the dump dates it) or the
+defaults. They can be edited, then Write (`write_calibration`, its result shown), Put the defaults
+in, or Revert. They are read afresh after every configuration or calibration write; write a
+calibration after a configuration, as the device rebuilds its calibrations from one written.
+
+It writes these files in the working folder:
+
+- **A recording,** as `bindings/CAPTURE.md` "Files" has it (shimmer-capture-web's CSV), the same as
+  the other apps': `<platform>_<MAC>_<yyyymmdd_hhmmss>.csv`, a row of names (`HostTime_ms`,
+  `TIMESTAMP`, then each channel as `<channel>_CAL` or `<channel>_RAW`), a row of units (`ms`,
+  `ticks`, then the library's), a row per sample; RFC 4180 cells, CRLF line ends. It is written as it
+  records, flushed once a second, and closed when it is stopped, the stream stops or the link drops.
+- **A factory test's report,** as the device printed it: `shimmer-factory-test-<device>-<time>.txt`,
+  the time it ended, in UTC.
+- **A clock drift:** `shimmer-clock-drift-<device>-<time>.csv`, the time it started, in UTC: a row
+  `host_ms,device_ms,round_trip_ms,offset_ms,fit`, then a row per reading.
+
+`--check` runs the spec's check on each device named, opening no window:
+
+1. connect, read the battery and the status;
+2. stream and record, check the recording (its name, its rows of names and units, every row's cells,
+   CRLF), stop;
+3. write the sampling rate;
+4. list the configuration, turn a sensor on, change the gyro's range, and write it;
+5. read the calibrations, and write the gyro's at its range in use, its offset changed;
+6. start logging, stop it, update the SD configuration file;
+7. run the data-rate test;
+8. run the factory test's chips suite and save its report;
+9. read the Bluetooth module's version and the MAC address;
+10. read the clock, set it, toggle the red LED twice;
+11. measure the clock drift over 3 readings and save it;
+12. disconnect, connect again.
+
+On a real unit it leaves out what changes the unit: the sampling-rate write, the configuration's
+write (it only lists the configuration), the calibration's write (it only reads them), SD logging
+and the configuration file, the factory test (which writes a file to its SD card), setting the
+clock, and the red LED. It exits 1 if anything failed. A BLE device is named by the start of its
+advertised name.
+
+The recorded sensor answers all of it from the traces `bindings/CAPTURE.md` lists, read from
+`conformance/traces`. It answers what was recorded and nothing more:
+
+- a configuration write reads back the configuration recorded, and a calibration write the
+  calibrations recorded;
+- its clock reads the recorded time every time, so its drift is -1,000,000 ppm;
+- its red LED stays off;
+- its status never says it logs.
 
 On Windows 11 it asks for a short BLE connection interval (Windows' throughput-optimized
 parameters, 7.5-15 ms), as the Java driver's native BLE library does for the Shimmer3; untick
 "Short BLE interval" to compare. On the interval Windows chose itself, a Shimmer3R's samples at
 51.2 Hz arrived up to 270 ms late; with the request, at most 31 ms.
 
-It has run against devices on Windows, and on macOS: there, `--check` passed every step on a
-Shimmer3R (86F8, LogAndStream v1.01.025: 499 samples in 10 s, none missing; data-rate test 28.3
-KiB/s) and a Shimmer3 (3E36, v1.01.009: 2534 samples, none missing; 6.5 KiB/s), its recordings'
-header rows the same as the Swift app's.
+It has run against devices on Windows, and on macOS: there, `--check` passed every step it then had
+on a Shimmer3R (86F8, LogAndStream v1.01.025: 499 samples in 10 s, none missing; data-rate test
+28.3 KiB/s) and a Shimmer3 (3E36, v1.01.009: 2534 samples, none missing; 6.5 KiB/s). The Device,
+Configure and Calibration tabs, and the recording's format, have run against the recorded sensor
+only so far.
 
 CI starts it on Windows, macOS and Linux with no device, off-screen (`python examples/capture
 --self-test`): the window must draw, the spec's check must pass against the recorded sensor, and the
-window's own controls are pressed in turn on the recorded sensor (connect, battery, status, start,
-the plot, record, stop, the sampling rate, the data-rate test, disconnect, remove). The check runs
-again under pytest (`tests/test_capture.py`), with no window. On macOS, allow the terminal under
-Privacy & Security > Bluetooth; on Linux, bind a paired device's port first (`sudo rfcomm bind 0
+window's own controls are pressed in turn on the recorded sensor: connect, battery, status, start,
+the plot, record (and the recording checked), stop, the sampling rate, the configuration (a sensor
+on, the gyro's range, Write), the calibration (the gyro's at its range in use, an offset changed,
+Write, the defaults put in, Revert), start and stop logging, the SD configuration file, the
+data-rate test, the factory test (said to hold the device, every other command waiting, then the
+report saved), the Bluetooth module and the MAC, the clock read and set, the red LED twice, the
+clock drift (3 readings, saved), disconnect, remove. The check runs again under pytest
+(`tests/test_capture.py`), with no window. On macOS, allow the terminal under Privacy & Security >
+Bluetooth; on Linux, bind a paired device's port first (`sudo rfcomm bind 0
 <address>`), as a user in the `dialout` group.
 
 ## Develop and test
