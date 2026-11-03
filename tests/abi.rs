@@ -8,7 +8,7 @@ mod common;
 use std::ffi::{CStr, CString};
 use std::fs;
 
-use common::{bits, hex, SD_TRACE_HEADER, TRACE_HEADER};
+use common::{bits, hex, IF820_TRACE_HEADER, SD_TRACE_HEADER, TRACE_HEADER};
 use shimmer_logandstream::configure::Configuration;
 use shimmer_logandstream::ffi::*;
 use shimmer_logandstream::verisense::data_block::{decode_stream_payload, DataBlock, DataState};
@@ -488,10 +488,134 @@ fn sd_replay(name: &str, trace: &str) {
     unsafe { shimmer_logandstream_sd_data_file_free(f) };
 }
 
+/// Drains the update's steps as trace lines, then its deadline.
+fn if820_drain(u: *mut ShimmerIf820Update) -> Vec<String> {
+    let mut lines = Vec::new();
+    loop {
+        let kind = shimmer_logandstream_if820_update_next_step(u);
+        if kind == SHIMMER_IF820_STEP_NONE {
+            break;
+        }
+        let mut count = 0u32;
+        let values: Vec<i64> = unsafe {
+            let ptr = shimmer_logandstream_if820_update_step_values(u, &mut count);
+            if ptr.is_null() {
+                Vec::new()
+            } else {
+                std::slice::from_raw_parts(ptr, count as usize).iter().map(|&v| v as i64).collect()
+            }
+        };
+        let step_text = || text(shimmer_logandstream_if820_update_step_text(u));
+        lines.push(match kind {
+            SHIMMER_IF820_STEP_OPEN => format!("step\topen\t{}", values[0]),
+            SHIMMER_IF820_STEP_RECONNECT => format!("step\treconnect\t{}", values[0]),
+            SHIMMER_IF820_STEP_DROP => "step\tdrop".to_string(),
+            SHIMMER_IF820_STEP_WRITE => {
+                let mut len = 0u32;
+                let bytes = unsafe {
+                    let ptr = shimmer_logandstream_if820_update_step_bytes(u, &mut len);
+                    std::slice::from_raw_parts(ptr, len as usize).to_vec()
+                };
+                format!("step\twrite\t{}\t{}\t{}", values[0], values[1], hex(&bytes))
+            }
+            SHIMMER_IF820_STEP_PROGRESS => format!("step\tprogress\t{}\t{}", values[0], values[1]),
+            SHIMMER_IF820_STEP_STATUS => format!("step\tstatus\t{}", step_text()),
+            SHIMMER_IF820_STEP_FINISHED => {
+                let numbers: Vec<String> = values.iter().map(i64::to_string).collect();
+                format!("step\tfinished\t{}\t{}", numbers.join("\t"), step_text())
+            }
+            other => panic!("unknown step {}", other),
+        });
+    }
+    let deadline = shimmer_logandstream_if820_update_next_deadline(u);
+    lines.push(if deadline < 0 { "deadline\tnone".to_string() } else { format!("deadline\t{}", deadline) });
+    lines
+}
+
+/// Replays one update's trace through the update's handle.
+fn if820_replay(name: &str, trace: &str) {
+    let lines: Vec<&str> = trace.lines().collect();
+    assert_eq!(lines[0], IF820_TRACE_HEADER, "{}", name);
+    let new: Vec<&str> = lines[1].split('\t').collect();
+    assert_eq!(new[0], "new", "{}", name);
+    let image = unhex(new[1]);
+    let u = unsafe {
+        shimmer_logandstream_if820_update_new(image.as_ptr(), image.len() as u32, new[2].parse().unwrap())
+    };
+    let mut i = 2;
+    while i < lines.len() {
+        let call: Vec<&str> = lines[i].split('\t').collect();
+        assert_eq!(call[0], "call", "{} line {}", name, i + 1);
+        let n = |k: usize| call[k].parse::<u64>().unwrap();
+        let rc = unsafe {
+            match call[1] {
+                "start" => shimmer_logandstream_if820_update_start(u, n(2)),
+                "opened" => shimmer_logandstream_if820_update_opened(u, n(2) as u32, n(3) as u32, n(4)),
+                "openfailed" => {
+                    let why = CString::new(call[5]).unwrap();
+                    shimmer_logandstream_if820_update_open_failed(u, n(2) as u32, why.as_ptr(), n(3) as u32, n(4))
+                }
+                "written" => shimmer_logandstream_if820_update_written(u, n(2) as u32, n(3) as u32, n(4)),
+                "status" => shimmer_logandstream_if820_update_status(u, n(2) as u32, n(3)),
+                "linklost" => shimmer_logandstream_if820_update_link_lost(u, n(2)),
+                "cancel" => shimmer_logandstream_if820_update_cancel(u, n(2)),
+                "tick" => shimmer_logandstream_if820_update_tick(u, n(2)),
+                other => panic!("{} line {}: unknown call {}", name, i + 1, other),
+            }
+        };
+        assert_eq!(rc, SHIMMER_OK, "{} line {}", name, i + 1);
+        let end = (i + 1..lines.len())
+            .find(|&j| lines[j].starts_with("call\t"))
+            .unwrap_or(lines.len());
+        let expected: Vec<String> = lines[i + 1..end].iter().map(|l| l.to_string()).collect();
+        assert_eq!(if820_drain(u), expected, "{}: the output of the call on line {}", name, i + 1);
+        i = end;
+    }
+    unsafe { shimmer_logandstream_if820_update_free(u) };
+}
+
+/// An empty image: the update's start ends it, once.
+#[test]
+fn an_update_of_an_empty_image_ends_at_its_start() {
+    let u = unsafe { shimmer_logandstream_if820_update_new(std::ptr::null(), 0, 0) };
+    assert!(!u.is_null());
+    assert_eq!(shimmer_logandstream_if820_update_start(u, 1000), SHIMMER_OK);
+    assert_eq!(
+        if820_drain(u),
+        ["step\tfinished\t0\t0\t0\t-1\t0\t0\t0\t-1\t0\tthe image is empty", "deadline\tnone"]
+    );
+    shimmer_logandstream_if820_update_start(u, 1001);
+    assert_eq!(if820_drain(u), ["deadline\tnone"]);
+    unsafe { shimmer_logandstream_if820_update_free(u) };
+    let refused = unsafe { shimmer_logandstream_if820_update_new(std::ptr::null(), 4, 0) };
+    assert!(refused.is_null(), "a null image with a length");
+}
+
+/// Which modules an image is offered to, through the C ABI.
+#[test]
+fn the_update_is_offered_through_the_c_abi_only_to_an_older_if820() {
+    let banner = CString::new("CYW20820 app=v01.04.16.16, stack=0x00000000, protocol=0x0103, hardware=0x00").unwrap();
+    let rn = CString::new("RN4678 V1.23").unwrap();
+    let latest = CString::new("1.4.18.18").unwrap();
+    unsafe {
+        assert_eq!(shimmer_logandstream_if820_update_available(banner.as_ptr(), latest.as_ptr()), 1);
+        assert_eq!(shimmer_logandstream_if820_update_available(rn.as_ptr(), latest.as_ptr()), 0);
+        assert_eq!(shimmer_logandstream_if820_update_available(std::ptr::null(), latest.as_ptr()), SHIMMER_ERROR_ARGUMENT);
+        let p = shimmer_logandstream_new();
+        assert_eq!(text(shimmer_logandstream_if820_module_version(p, banner.as_ptr())), "1.4.16.16");
+        assert!(shimmer_logandstream_if820_module_version(p, rn.as_ptr()).is_null());
+        assert_eq!(
+            text(shimmer_logandstream_if820_unsupported(p)),
+            "the sensor's hardware and firmware versions are not known"
+        );
+        shimmer_logandstream_free(p);
+    }
+}
+
 #[test]
 fn every_trace_replays_identically_through_the_c_abi() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("conformance/traces");
-    let (mut protocol, mut sd) = (0, 0);
+    let (mut protocol, mut sd, mut if820) = (0, 0, 0);
     for entry in fs::read_dir(&dir).unwrap() {
         let path = entry.unwrap().path();
         if path.extension().is_some_and(|e| e == "trace") {
@@ -500,6 +624,9 @@ fn every_trace_replays_identically_through_the_c_abi() {
             if trace.starts_with(SD_TRACE_HEADER) {
                 sd_replay(name, &trace);
                 sd += 1;
+            } else if trace.starts_with(IF820_TRACE_HEADER) {
+                if820_replay(name, &trace);
+                if820 += 1;
             } else {
                 replay(name, &trace);
                 protocol += 1;
@@ -508,11 +635,12 @@ fn every_trace_replays_identically_through_the_c_abi() {
     }
     assert!(protocol >= 20, "only {} protocol traces", protocol);
     assert!(sd >= 7, "only {} SD data file traces", sd);
+    assert!(if820 >= 10, "only {} module update traces", if820);
 }
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_logandstream_abi_version(), 15);
+    assert_eq!(shimmer_logandstream_abi_version(), 16);
     assert_eq!(
         text(shimmer_logandstream_version()),
         env!("CARGO_PKG_VERSION")

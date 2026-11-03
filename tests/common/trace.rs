@@ -8,6 +8,7 @@ use std::ops::Deref;
 use std::path::{Path, PathBuf};
 
 use shimmer_logandstream::calibration::{CalibrationView, Matrix};
+use shimmer_logandstream::if820_update::{Characteristic, If820Update, Service, Step as UpdateStep};
 use shimmer_logandstream::model::{Channel, Format, SHIMMER_3, SHIMMER_3R};
 use shimmer_logandstream::names::{self, NameField, NameRecord, Names};
 use shimmer_logandstream::protocol::{Event, LogAndStreamProtocol, Output, State, Time};
@@ -15,6 +16,7 @@ use shimmer_logandstream::sd_data_file::SdDataFile;
 
 pub const TRACE_HEADER: &str = "shimmer-logandstream-trace\t1";
 pub const SD_TRACE_HEADER: &str = "shimmer-logandstream-sd-trace\t1";
+pub const IF820_TRACE_HEADER: &str = "shimmer-logandstream-if820-trace\t1";
 
 /// The tests keep one clock, the wall clock. The monotonic clock is derived from it with a
 /// different origin, so that a trace tells the two apart: a binding that swapped them would
@@ -688,6 +690,127 @@ impl Drop for TracedSdDataFile {
     fn drop(&mut self) {
         if !std::thread::panicking() {
             check_trace_with_header(SD_TRACE_HEADER, &self.name, &self.lines);
+        }
+    }
+}
+
+/// The Bluetooth module's update, recording every call and the steps it produced, then its
+/// deadline; checks the trace when dropped (unless the test already failed). Untraced if `name` is
+/// empty. Times are monotonic milliseconds.
+pub struct TracedIf820Update {
+    update: If820Update,
+    name: String,
+    lines: Vec<String>,
+}
+
+impl TracedIf820Update {
+    pub fn new(name: &str, image: &[u8], first_chunk: Option<usize>) -> Self {
+        TracedIf820Update {
+            update: If820Update::new(image, first_chunk).unwrap(),
+            name: name.to_string(),
+            lines: vec![format!("new\t{}\t{}", hex(image), first_chunk.unwrap_or(0))],
+        }
+    }
+
+    fn record(&mut self, call: String, steps: Vec<UpdateStep>) -> Vec<UpdateStep> {
+        self.lines.push(call);
+        for step in &steps {
+            self.lines.push(if820_step_line(step));
+        }
+        let deadline = self.update.deadline().map_or("none".to_string(), |d| d.to_string());
+        self.lines.push(format!("deadline\t{}", deadline));
+        steps
+    }
+
+    pub fn start(&mut self, now: u64) -> Vec<UpdateStep> {
+        let steps = self.update.start(now);
+        self.record(format!("call\tstart\t{}", now), steps)
+    }
+
+    pub fn opened(&mut self, attempt: u32, service: Service, now: u64) -> Vec<UpdateStep> {
+        let steps = self.update.opened(attempt, service, now);
+        let secure = u8::from(service == Service::Secure);
+        self.record(format!("call\topened\t{}\t{}\t{}", attempt, secure, now), steps)
+    }
+
+    pub fn open_failed(&mut self, attempt: u32, why: &str, transient: bool, now: u64) -> Vec<UpdateStep> {
+        let steps = self.update.open_failed(attempt, why, transient, now);
+        let call = format!("call\topenfailed\t{}\t{}\t{}\t{}", attempt, u8::from(transient), now, why);
+        self.record(call, steps)
+    }
+
+    pub fn written(&mut self, id: u32, ok: bool, now: u64) -> Vec<UpdateStep> {
+        let steps = self.update.written(id, ok, now);
+        self.record(format!("call\twritten\t{}\t{}\t{}", id, u8::from(ok), now), steps)
+    }
+
+    pub fn status(&mut self, status: u8, now: u64) -> Vec<UpdateStep> {
+        let steps = self.update.status(status, now);
+        self.record(format!("call\tstatus\t{}\t{}", status, now), steps)
+    }
+
+    pub fn link_lost(&mut self, now: u64) -> Vec<UpdateStep> {
+        let steps = self.update.link_lost(now);
+        self.record(format!("call\tlinklost\t{}", now), steps)
+    }
+
+    pub fn cancel(&mut self, now: u64) -> Vec<UpdateStep> {
+        let steps = self.update.cancel(now);
+        self.record(format!("call\tcancel\t{}", now), steps)
+    }
+
+    pub fn due(&mut self, now: u64) -> Vec<UpdateStep> {
+        let steps = self.update.due(now);
+        self.record(format!("call\ttick\t{}", now), steps)
+    }
+}
+
+impl Deref for TracedIf820Update {
+    type Target = If820Update;
+    fn deref(&self) -> &If820Update {
+        &self.update
+    }
+}
+
+impl Drop for TracedIf820Update {
+    fn drop(&mut self) {
+        if !self.name.is_empty() && !std::thread::panicking() {
+            check_trace_with_header(IF820_TRACE_HEADER, &self.name, &self.lines);
+        }
+    }
+}
+
+/// A step, as a trace line.
+pub fn if820_step_line(step: &UpdateStep) -> String {
+    match step {
+        UpdateStep::Open { attempt } => format!("step\topen\t{}", attempt),
+        UpdateStep::Reconnect { attempt } => format!("step\treconnect\t{}", attempt),
+        UpdateStep::Drop => "step\tdrop".to_string(),
+        UpdateStep::Write { id, to, bytes } => {
+            let data = u8::from(*to == Characteristic::Data);
+            format!("step\twrite\t{}\t{}\t{}", id, data, hex(bytes))
+        }
+        UpdateStep::Progress { sent, total } => format!("step\tprogress\t{}\t{}", sent, total),
+        UpdateStep::Status(text) => format!("step\tstatus\t{}", text),
+        UpdateStep::Finished(r) => {
+            let service = match r.service {
+                None => -1,
+                Some(Service::Plain) => 0,
+                Some(Service::Secure) => 1,
+            };
+            format!(
+                "step\tfinished\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+                u8::from(r.complete),
+                u8::from(r.cancelled),
+                u8::from(r.transient),
+                r.status.map_or(-1, i32::from),
+                r.bytes,
+                r.crc32,
+                r.chunk,
+                service,
+                r.duration_ms,
+                r.message
+            )
         }
     }
 }

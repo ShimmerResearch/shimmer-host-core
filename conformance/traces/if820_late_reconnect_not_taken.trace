@@ -1,0 +1,82 @@
+shimmer-logandstream-if820-trace	1
+new	030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930	0
+call	start	1000
+step	status	opening the Bluetooth module's update service
+step	open	0
+deadline	11000
+call	opened	0	0	1030
+step	status	preparing the Bluetooth module for the update
+step	write	1	0	01
+deadline	11030
+call	written	1	1	1040
+deadline	11040
+call	status	0	1050
+step	write	2	0	022c010000
+deadline	11050
+call	written	2	1	1060
+deadline	11060
+call	status	0	1070
+step	status	sending the firmware to the Bluetooth module
+step	progress	0	300
+step	write	3	1	030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930
+deadline	5070
+call	tick	5070
+step	status	the link stalled on 512-byte writes; reconnecting to go on at 63
+step	drop
+deadline	7070
+call	linklost	5075
+deadline	7070
+call	tick	7070
+step	status	reconnecting to the Bluetooth module (attempt 1 of 5)
+step	reconnect	1
+deadline	17070
+call	tick	17070
+deadline	19070
+call	tick	19070
+step	status	reconnecting to the Bluetooth module (attempt 2 of 5)
+step	reconnect	2
+deadline	29070
+call	opened	1	1	19100
+deadline	29070
+call	opened	2	0	19570
+step	status	preparing the Bluetooth module for the update
+step	write	4	0	01
+deadline	29570
+call	written	4	1	19580
+deadline	29580
+call	status	0	19590
+step	write	5	0	022c010000
+deadline	29590
+call	written	5	1	19600
+deadline	29600
+call	status	0	19610
+step	status	sending the firmware to the Bluetooth module
+step	progress	0	300
+step	write	6	1	030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5
+deadline	23610
+call	written	6	1	19620
+step	progress	63	300
+step	write	7	1	bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e
+deadline	29620
+call	written	7	1	19630
+step	progress	126	300
+step	write	8	1	757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b12192027
+deadline	29630
+call	written	8	1	19640
+step	progress	189	300
+step	write	9	1	2e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0
+deadline	29640
+call	written	9	1	19650
+step	progress	252	300
+step	write	10	1	e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930
+deadline	29650
+call	written	10	1	19660
+step	progress	300	300
+step	status	verifying the firmware on the Bluetooth module
+step	write	11	0	03ce570ede
+deadline	29660
+call	written	11	1	19670
+deadline	49670
+call	status	0	19680
+step	finished	1	0	0	-1	300	3725481934	63	0	18680	the module took the firmware and is restarting on it
+deadline	none
