@@ -9,13 +9,13 @@ public enum CaptureCheck {
     /// Connect and handshake, read the battery and the status, start, record and check the CSV's
     /// rows (shimmer-capture-web's file), stop, write the sampling rate, edit the configuration (a sensor turned on, a range
     /// changed) and write it, read the calibrations and write one, start and stop logging to the SD
-    /// card and update its configuration file,
-    /// run the data-rate test, run the factory test's chips suite and save its
+    /// card and update its configuration file, read the SD card and go down to a session, download
+    /// its files and delete them, run the data-rate test, run the factory test's chips suite and save its
     /// report, read the Bluetooth module's version and the clock, set the clock,
     /// toggle the red LED twice, measure the clock drift and save it, disconnect, connect again.
     /// Without `changes`, what changes a unit is left out: the sampling rate, the configuration's
-    /// write (it is only listed), the calibration's write (they are only read), SD logging, the
-    /// factory test, the clock's setting and the LED. What failed, in words; empty if nothing did.
+    /// write (it is only listed), the calibration's write (they are only read), SD logging, the SD
+    /// card past its free space and root, the factory test, the clock's setting and the LED. What failed, in words; empty if nothing did.
     public static func run(
         _ target: Target, folder: URL, streamSeconds: Double = 3, changes: Bool = true,
         link: Link? = nil, say: @escaping @Sendable (String) -> Void = { _ in }
@@ -132,6 +132,43 @@ public enum CaptureCheck {
                 step("\(what): \(logged.last(said) ?? "no answer")", answered && logged.last(said)?.contains("acknowledged") == true)
             }
         }
+
+        // The SD card over Bluetooth: down to a session, its files downloaded and verified, then
+        // deleted with the folders they leave; on a unit, its free space and root only, or the
+        // library's refusal where the unit has no SD transfer.
+        let card = await SdCard(session: session)
+        let opened = await card.open()
+        let free = await card.free
+        let rootCount = await card.entries.count
+        let refusedUnsent = opened?.contains("not sent") == true
+        step("SD card: \(opened ?? free.map { "\(byteCount(UInt64($0[0]) * 1024)) free, \(rootCount) entries at its root" } ?? "-")",
+             opened == nil || (!changes && refusedUnsent))
+        if changes && opened == nil {
+            let trial = "data/DefaultTrial_1790927000"
+            let sessionFolder = "\(trial)/Shimmer_2F31-000"
+            var problem: String?
+            for path in ["data", trial, sessionFolder] where problem == nil {
+                problem = await card.openFolder(path)
+            }
+            let names = await card.entries.map(\.name)
+            step("SD card: down to the session\(problem.map { ": \($0)" } ?? ""), \(names)", problem == nil && names == ["000", "001"])
+            await MainActor.run { card.selected = Set(names.map { SdCard.child(sessionFolder, $0) }) }
+            let into = folder.appendingPathComponent("sd")
+            let downloaded = await card.download(into: into)
+            let run = await card.run
+            let stamp = run?.stamp ?? "-"
+            let sizes = names.map { name -> UInt64 in
+                let url = into.appendingPathComponent("\(stamp)/e747aa7d2f31/\(sessionFolder)/\(name)")
+                return (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? UInt64) ?? 0
+            }
+            step("SD card: downloaded under <stamp>/<MAC>/, \(run?.verified.count ?? 0) verified\(downloaded.map { ": \($0)" } ?? "")",
+                 downloaded == nil && run?.verified.count == 2 && sizes == [3000, 2500])
+            let deleted = await card.deleteVerified()
+            let left = await (card.at, card.entries.map(\.name))
+            step("SD card: the verified deleted, and their folders\(deleted.map { ": \($0)" } ?? "")",
+                 deleted == nil && left.0 == "data" && left.1.count == 18 && !left.1.contains("DefaultTrial_1790927000"))
+        }
+        _ = await session.wait(seconds: 5) { $0.ready }
 
         session.startDataRateTest(seconds: 5)
         let tested = await session.wait(seconds: 15) { $0.dataRateMessage != nil && $0.ready }

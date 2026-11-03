@@ -31,6 +31,8 @@ public final class CaptureModel: ObservableObject {
 
     private let epoch = monotonicSeconds()
     private var timers: [Timer] = []
+    /// Each device's SD card view, kept across its reconnections to resume a download.
+    private var sdCards: [Target.ID: SdCard] = [:]
 
     public init(recordingFolder: URL? = nil) {
         self.recordingFolder = recordingFolder ?? Self.defaultFolder()
@@ -70,6 +72,14 @@ public final class CaptureModel: ObservableObject {
 
     /// A device's session, if it has one (connected, connecting or ended).
     public func session(for id: Target.ID?) -> DeviceSession? { sessions.first { $0.target.id == id } }
+
+    /// The device's SD card view, on its session now.
+    public func sdCard(for session: DeviceSession) -> SdCard {
+        let card = sdCards[session.target.id] ?? SdCard(session: session)
+        card.attach(session)
+        sdCards[session.target.id] = card
+        return card
+    }
 
     // MARK: Finding devices
 

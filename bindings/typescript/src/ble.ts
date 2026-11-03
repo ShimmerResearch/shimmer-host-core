@@ -31,6 +31,8 @@ import {
   type Calibration,
   type FactoryTestResult,
   type Output,
+  type SdEntry,
+  type SdResult,
 } from "./types.ts";
 
 // ---------------------------------------------------------------------------
@@ -314,6 +316,8 @@ export interface DataRateResult extends DataRate {
 /** How long a step may take before the session gives up waiting for it. */
 const HANDSHAKE_MS = 30000;
 const STEP_MS = 10000;
+/** The free space is given 20 s by the protocol. */
+const SD_FREE_SPACE_MS = 30000;
 
 interface Waiter {
   /** Settles it from an event, or from the state; true when it did. */
@@ -536,6 +540,68 @@ export class ShimmerSession {
     return this.command(() => this.protocol.updateSdLogConfig(), "the SD configuration file update");
   }
 
+  /** The SD card's free and total space (`LogAndStreamProtocol.sdFreeSpace`); resolves with the
+   * result, whose figures are the free and total KiB. Every SD call resolves with its result,
+   * complete or not: its message says why not. */
+  sdFreeSpace(): Promise<SdResult> {
+    return this.sdCall(() => this.protocol.sdFreeSpace(), SD_FREE_SPACE_MS, "the SD free space");
+  }
+
+  /** Up to 16 entries of a directory from the `start`th (`LogAndStreamProtocol.sdListDirectory`). */
+  sdListDirectory(path: string, start = 0): Promise<SdResult> {
+    return this.sdCall(() => this.protocol.sdListDirectory(path, start), STEP_MS, `the SD listing of ${path}`);
+  }
+
+  /** Every entry of a directory, asked for 16 at a time until none follow; rejects with the
+   * message of a listing that is not complete. */
+  async sdListAll(path: string): Promise<SdEntry[]> {
+    const entries: SdEntry[] = [];
+    for (;;) {
+      const r = await this.sdListDirectory(path, entries.length);
+      if (!r.complete) throw new Error(r.message);
+      entries.push(...r.entries);
+      if (r.figures[1] !== 1 || r.entries.length === 0) return entries;
+    }
+  }
+
+  /** A file's or directory's size and date (`LogAndStreamProtocol.sdFileInfo`). */
+  sdFileInfo(path: string): Promise<SdResult> {
+    return this.sdCall(() => this.protocol.sdFileInfo(path), STEP_MS, `the SD file ${path}`);
+  }
+
+  /** Deletes a file or an empty directory inside data/ (`LogAndStreamProtocol.sdDelete`). */
+  sdDelete(path: string): Promise<SdResult> {
+    return this.sdCall(() => this.protocol.sdDelete(path), STEP_MS, `the SD delete of ${path}`);
+  }
+
+  /** Downloads a file from `offset` to its end (`LogAndStreamProtocol.sdDownload`): `onData` gets
+   * each verified run of bytes, in order, with its offset in the file; resolves with the result
+   * once READY again. The protocol ends every download itself (a stalled window is asked for
+   * again, three times in a row at most), so this does not time out. `sdAbort` stops it. */
+  sdDownload(
+    path: string,
+    { offset = 0, onData }: { offset?: number; onData?: (offset: number, bytes: Uint8Array<ArrayBuffer>) => void } = {},
+  ): Promise<SdResult> {
+    let result: SdResult | null = null;
+    return this.step(
+      () =>
+        this.wait<SdResult>(null, `the SD download of ${path}`, (event, resolve) => {
+          if (event?.type === EventType.SD_DATA) onData?.(event.offset, event.bytes);
+          if (event?.type === EventType.SD_RESULT) result = event.sd;
+          if (result === null || this.protocol.state === State.TRANSFERRING) return false;
+          resolve(result);
+          return true;
+        }),
+      () => this.protocol.sdDownload(path, offset),
+    );
+  }
+
+  /** Stops the download under way, if one is: its promise resolves with a result that is not
+   * complete. */
+  sdAbort(): void {
+    if (this.ended === null && !this.closed) this.apply(this.protocol.sdAbort());
+  }
+
   /** The firmware's data-rate test for `durationMs`; resolves with its result. */
   dataRateTest(durationMs: number): Promise<DataRateResult> {
     return this.step(
@@ -599,6 +665,10 @@ export class ShimmerSession {
         })),
       call,
     );
+  }
+
+  private sdCall(call: () => Output, ms: number, what: string): Promise<SdResult> {
+    return this.step(() => this.waitForEvent(EventType.SD_RESULT, ms, what, (e) => e.sd), call);
   }
 
   private loggingCall(call: () => Output): Promise<LoggingResult> {
@@ -702,14 +772,22 @@ export class ShimmerSession {
     });
   }
 
-  private wait<T>(ms: number, what: string, settle: (event: Event | null, resolve: (value: T) => void) => boolean): Promise<T> {
+  /** Waits for `settle` to settle it, failing after `ms`, or never for null. */
+  private wait<T>(
+    ms: number | null,
+    what: string,
+    settle: (event: Event | null, resolve: (value: T) => void) => boolean,
+  ): Promise<T> {
     if (this.ended !== null) return Promise.reject(new Error(this.ended));
     if (this.closed) return Promise.reject(new Error("the session is closed"));
     return new Promise<T>((resolve, reject) => {
-      const timeout = setTimeout(() => {
-        this.waiters.delete(waiter);
-        reject(new Error(`${what} did not finish within ${ms / 1000} s (the protocol is ${nameOf(State, this.protocol.state)})`));
-      }, ms);
+      const timeout =
+        ms === null
+          ? undefined
+          : setTimeout(() => {
+              this.waiters.delete(waiter);
+              reject(new Error(`${what} did not finish within ${ms / 1000} s (the protocol is ${nameOf(State, this.protocol.state)})`));
+            }, ms);
       const waiter: Waiter = {
         check: (event) =>
           settle(event, (value) => {

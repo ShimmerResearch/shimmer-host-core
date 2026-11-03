@@ -5,8 +5,9 @@
  *
  * The library does the protocol: the handshake, the stream, the decoding and calibration, the
  * configuration write, the data-rate test, the factory self-test, the battery and the status, the
- * device's clock, the red LED, the Bluetooth module's version, logging to the SD card, and the
- * configuration, edited as the Java driver edits it. This file does the page: it
+ * device's clock, the red LED, the Bluetooth module's version, logging to the SD card, the card's
+ * files over Bluetooth, and the configuration, edited as the Java driver edits it. This file does
+ * the page: it
  * picks a link, hands it to a session to open, and shows what the session reports. The plot, the log,
  * the theme and the tabs are the shared modules in common/.
  *
@@ -38,6 +39,8 @@ import {
   createGate,
   createLog,
   downloadBlob,
+  el,
+  fmtBytes,
   fmtDuration,
   fmtHz,
   initTabs,
@@ -58,6 +61,8 @@ const MOCK_TRACES = [
   "logging_stopped",
   "sd_log_config_updated",
   "calibration_written",
+  // The SD card view: down to a session, its two files downloaded, then deleted with their folders.
+  "sd_card_browsed",
   // The factory test, one suite each; the LED states (3) are answered by the first, the LEDs'.
   "factory_test_leds",
   "factory_test_chips_pass",
@@ -195,6 +200,10 @@ function render() {
   $("btnMock").disabled = lib === null || s !== null || busy;
   $("btnDisconnect").disabled = s === null;
   if (edit && changedBytes() === 0) $("btnCfgWrite").disabled = true;
+  if (!sdCard?.selected.size) $("btnSdDownload").disabled = true;
+  const resumable = sdRun !== null && sdRun.done.size < sdRun.files.length && sdRun.mac === (s?.macAddress ?? null);
+  if (!resumable || sdCard === null) $("btnSdResume").disabled = true;
+  if (!sdRun?.verified.size || sdCard === null) $("btnSdDelete").disabled = true;
   const pill = $("statePill");
   pill.textContent = s ? nameOf(State, state).toLowerCase() : "disconnected";
   pill.className = "pill" + (state === State.STREAMING ? " on" : state === State.FAILED ? " err" : "");
@@ -281,6 +290,10 @@ function onEvent(e, s) {
         `${d.kibPerS.toFixed(1)} KiB/s average so far${Number.isFinite(steady) ? `, ${steady.toFixed(1)} steady` : ""}, ${d.packets} packets`;
       break;
     }
+    case EventType.SD_RESULT:
+      // Each SD call says how it ended where it is made; a refusal before sending is said here.
+      if (e.sd.status === null && !e.sd.complete) log.warn(e.message);
+      break;
     case EventType.ERROR:
       log.error(`the library failed: ${e.message}`);
       break;
@@ -440,6 +453,8 @@ async function finish() {
   editNotes = [];
   renderConfig();
   renderCalibration();
+  sdCard = null;
+  renderSd();
   if (recorder) saveRecording("the session ended");
   endStream();
   showSensor();
@@ -898,6 +913,350 @@ $("btnBtVersion").addEventListener("click", () =>
 );
 
 // ---------------------------------------------------------------------------
+// The SD card over Bluetooth (bindings/CAPTURE.md)
+// ---------------------------------------------------------------------------
+
+/** What has been read of the card: its free space, each folder listed by its path ("/" the root),
+ * the folder shown, and the entries ticked there. */
+let sdCard = null;
+/** The last download: the sensor's MAC, where it went (the folder, the import stamp, the layout),
+ * each file with its size on the card, those done, those verified. Kept, to resume, until another. */
+let sdRun = null;
+/** The download under way: its progress, for the bar. */
+let sdTransfer = null;
+
+const sdChild = (dir, name) => (dir === "/" ? name : `${dir}/${name}`);
+const sdParent = (path) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "/");
+
+/** This host's local time as Consensys names an import's folder: 2026-11-03_14.25.01. */
+function importStamp(ms = Date.now()) {
+  const d = new Date(ms);
+  const p2 = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}_${p2(d.getHours())}.${p2(d.getMinutes())}.${p2(d.getSeconds())}`;
+}
+
+/** A time in this computer's local time, to the minute: 2026-10-02 16:00. */
+function localMinute(ms) {
+  const d = new Date(ms);
+  const p2 = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
+}
+
+/** Every entry of a folder, 16 at a time, kept for the view. */
+async function sdList(s, path) {
+  const entries = await s.sdListAll(path);
+  sdCard.folders.set(path, entries);
+  return entries;
+}
+
+function renderSd() {
+  const card = sdCard;
+  const crumbs = $("sdCrumbs");
+  const tree = $("sdTree");
+  if (!card) {
+    $("sdFreePill").textContent = "not read";
+    $("sdFreePill").className = "pill";
+    crumbs.replaceChildren();
+    tree.replaceChildren(el("div", { class: "muted" }, "Read the card to see its files."));
+  } else {
+    const [freeKib, totalKib] = card.free;
+    $("sdFreePill").textContent = `${fmtBytes(freeKib * 1024)} free of ${fmtBytes(totalKib * 1024)}`;
+    $("sdFreePill").className = "pill on";
+    const parts = card.at === "/" ? [] : card.at.split("/");
+    crumbs.replaceChildren(
+      el("button", { type: "button", class: "sd-crumb", onclick: () => sdOpen("/") }, "card"),
+      ...parts.map((name, i) =>
+        el("button", { type: "button", class: "sd-crumb", onclick: () => sdOpen(parts.slice(0, i + 1).join("/")) }, `/ ${name}`),
+      ),
+    );
+    const entries = card.folders.get(card.at) ?? [];
+    tree.replaceChildren(
+      entries.length
+        ? el(
+            "ul",
+            null,
+            entries.map((e) => {
+              const path = sdChild(card.at, e.name);
+              const box = el("input", { type: "checkbox", checked: card.selected.has(path) || null, disabled: e.nameTruncated || null });
+              box.addEventListener("change", () => {
+                if (box.checked) card.selected.add(path);
+                else card.selected.delete(path);
+                render();
+              });
+              const name = e.directory
+                ? el("button", { type: "button", class: "sd-open", onclick: () => sdOpen(path) }, `${e.name}/`)
+                : el("span", { class: "sd-file" }, e.name);
+              const verified = sdRun?.verified.has(path) ? " ✓ verified" : "";
+              const when = e.modifiedMs ? localMinute(e.modifiedMs) : "";
+              return el(
+                "li",
+                { dataset: { path } },
+                el("label", null, box, name),
+                el("span", { class: "sd-size" }, [e.directory ? "" : fmtBytes(e.size), when, verified].filter(Boolean).join("  ")),
+              );
+            }),
+          )
+        : el("div", { class: "muted" }, "This folder is empty."),
+    );
+  }
+  const t = sdTransfer;
+  $("sdProgress").hidden = !t;
+  if (t) {
+    $("sdProgress").max = Math.max(1, t.total);
+    $("sdProgress").value = t.done;
+    const seconds = (performance.now() - t.startedMs) / 1000;
+    const rate = seconds > 0 ? (t.done - t.resumedFrom) / seconds : 0;
+    const left = rate > 0 ? ((t.total - t.done) / rate) * 1000 : NaN;
+    $("sdProgressText").textContent =
+      `file ${t.index + 1} of ${t.count}: ${t.path}, ${fmtBytes(t.done)} of ${fmtBytes(t.total)}` +
+      (rate > 0 ? `, ${(rate / 1024).toFixed(1)} KiB/s, ${fmtDuration(left)} left` : "");
+  } else {
+    const r = sdRun;
+    $("sdProgressText").textContent = r
+      ? `last download: ${r.done.size} of ${r.files.length} file(s) done, ${r.verified.size} verified and not yet deleted`
+      : "";
+  }
+}
+
+/** Shows a folder, listing it the first time. */
+function sdOpen(path) {
+  if (!sdCard) return;
+  if (sdCard.folders.has(path)) {
+    sdCard.at = path;
+    sdCard.selected.clear();
+    renderSd();
+    render();
+    return;
+  }
+  void step(`listing ${path}`, async (s) => {
+    await sdList(s, path);
+    sdCard.at = path;
+    sdCard.selected.clear();
+    renderSd();
+  });
+}
+
+$("btnSdOpen").addEventListener("click", () =>
+  step("reading the SD card", async (s) => {
+    const free = await s.sdFreeSpace();
+    if (!free.complete) throw new Error(free.message);
+    sdCard = { free: free.figures, folders: new Map(), at: "/", selected: new Set() };
+    log.log(free.message);
+    await sdList(s, "/");
+    renderSd();
+  }),
+);
+
+/** The files under the ticked entries, folders walked (listing what has not been listed). */
+async function sdFilesSelected(s) {
+  const files = [];
+  const walk = async (dir) => {
+    for (const e of sdCard.folders.get(dir) ?? (await sdList(s, dir))) {
+      const path = sdChild(dir, e.name);
+      if (e.nameTruncated) log.warn(`${path} is skipped: its name is longer than the card gives`);
+      else if (e.directory) await walk(path);
+      else files.push({ path, size: e.size });
+    }
+  };
+  for (const e of sdCard.folders.get(sdCard.at) ?? []) {
+    const path = sdChild(sdCard.at, e.name);
+    if (!sdCard.selected.has(path)) continue;
+    if (e.directory) await walk(path);
+    else files.push({ path, size: e.size });
+  }
+  return files;
+}
+
+/** Where a download goes: a folder the user picks, or with ?sdFolder=private the browser's own
+ * storage (for the page's check, where no picker can be answered); null for neither, when each file
+ * is saved as a download instead. */
+async function sdDestination() {
+  if (params.get("sdFolder") === "private") return navigator.storage.getDirectory();
+  if (typeof globalThis.showDirectoryPicker !== "function") return null;
+  return globalThis.showDirectoryPicker({ id: "shimmer-sd", mode: "readwrite" });
+}
+
+async function sdFileHandle(root, path) {
+  const parts = path.split("/");
+  let dir = root;
+  for (const p of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(p, { create: true });
+  return dir.getFileHandle(parts.at(-1), { create: true });
+}
+
+/** A file downloaded whole and read by the library as a logged file: its header parses, its records
+ * decode. Why not, or null if it is. */
+function sdUnverified(bytes, size) {
+  if (bytes.length !== size) return `${bytes.length} bytes where the card has ${size}`;
+  const reader = lib.sdDataFile();
+  try {
+    reader.receive(bytes);
+    reader.finish();
+    return reader.records > 0 ? null : "no records";
+  } catch (e) {
+    return e instanceof Error ? e.message : String(e);
+  } finally {
+    reader.close();
+  }
+}
+
+/** Downloads what is left of the run, file by file: a file already whole is not read again, one
+ * part held resumes from its size. Stops at the first that does not finish (aborted, the card lost),
+ * which Resume carries on from. */
+async function sdDownloadRun(s) {
+  const run = sdRun;
+  const total = run.files.reduce((n, f) => n + f.size, 0);
+  sdTransfer = { index: 0, count: run.files.length, path: "", total, done: 0, resumedFrom: 0, startedMs: performance.now() };
+  try {
+    for (const [index, f] of run.files.entries()) {
+      sdTransfer.index = index;
+      sdTransfer.path = f.path;
+      if (run.done.has(f.path)) {
+        sdTransfer.done += f.size;
+        continue;
+      }
+      const target = run.consensys ? s.protocol.sdBackupPath(f.path, run.stamp) : f.path;
+      let handle = null;
+      let offset = 0;
+      if (run.root) {
+        handle = await sdFileHandle(run.root, target);
+        const held = (await handle.getFile()).size;
+        offset = held <= f.size ? held : 0;
+      }
+      const base = sdTransfer.done;
+      sdTransfer.done += offset;
+      sdTransfer.resumedFrom += offset;
+      let result;
+      let bytes = null;
+      if (offset === f.size) {
+        result = { complete: true, message: `${f.path}: already whole in the folder` };
+      } else {
+        const writable = handle ? await handle.createWritable({ keepExistingData: offset > 0 }) : null;
+        const chunks = [];
+        let writing = Promise.resolve();
+        try {
+          result = await s.sdDownload(f.path, {
+            offset,
+            onData: (at, data) => {
+              if (writable) writing = writing.then(() => writable.write({ type: "write", position: at, data }));
+              else chunks.push(data);
+              sdTransfer.done = base + at + data.length;
+            },
+          });
+          await writing;
+        } finally {
+          await writable?.close();
+        }
+        if (!writable) bytes = new Uint8Array(await new Blob(chunks).arrayBuffer());
+      }
+      if (!result.complete) {
+        log.warn(result.message);
+        return false;
+      }
+      log.log(result.message);
+      if (handle) bytes = new Uint8Array(await (await handle.getFile()).arrayBuffer());
+      else downloadBlob(target.replaceAll("/", "_"), new Blob([bytes]));
+      run.done.add(f.path);
+      const why = sdUnverified(bytes, f.size);
+      if (why === null) {
+        run.verified.set(f.path, f.size);
+        log.log(`${f.path}: verified, ${fmtBytes(f.size)}`);
+      } else {
+        log.warn(`${f.path}: not verified, so not to be deleted (${why})`);
+      }
+      sdTransfer.done = base + f.size;
+      renderSd();
+    }
+    log.log(`downloaded ${run.done.size} file(s), ${run.verified.size} verified${run.root ? `, into ${run.root.name || "the folder"}${run.consensys ? `/${run.stamp}` : ""}` : ""}`);
+    return true;
+  } finally {
+    sdTransfer = null;
+    renderSd();
+  }
+}
+
+/** A download in a step, with Abort live while it runs. */
+function sdDownloadStep(what) {
+  return step(what, async (s) => {
+    $("btnSdAbort").disabled = false;
+    try {
+      await sdDownloadRun(s);
+    } finally {
+      $("btnSdAbort").disabled = true;
+    }
+  });
+}
+
+$("btnSdDownload").addEventListener("click", async () => {
+  const s = session;
+  if (!s || !sdCard || busy) return;
+  // The picker first, from the click itself: it needs the gesture.
+  let root;
+  try {
+    root = await sdDestination();
+  } catch (e) {
+    if (e?.name === "AbortError") log.log("nothing downloaded: no folder chosen");
+    else log.error(`the folder cannot be written: ${e instanceof Error ? e.message : e}`);
+    return;
+  }
+  await step("collecting the files ticked", async (s) => {
+    const files = await sdFilesSelected(s);
+    if (!files.length) throw new Error("nothing ticked to download");
+    sdRun = { mac: s.macAddress, root, stamp: importStamp(), consensys: $("chkSdConsensys").checked, files, done: new Set(), verified: new Map() };
+    log.log(`downloading ${files.length} file(s), ${fmtBytes(files.reduce((n, f) => n + f.size, 0))}`);
+  });
+  if (sdRun?.files.length && sdRun.done.size === 0) await sdDownloadStep("downloading from the SD card");
+});
+
+$("btnSdResume").addEventListener("click", () => sdDownloadStep("resuming the download"));
+
+$("btnSdAbort").addEventListener("click", () => {
+  log.log("aborting the download");
+  session?.sdAbort();
+});
+
+$("btnSdDelete").addEventListener("click", () => {
+  const run = sdRun;
+  if (!run?.verified.size) return;
+  if (!globalThis.confirm(`Delete the ${run.verified.size} verified file(s) from the sensor's card? They are in the folder you chose.`)) return;
+  void step("deleting from the SD card", async (s) => {
+    const emptied = new Set();
+    for (const path of [...run.verified.keys()]) {
+      const r = await s.sdDelete(path);
+      if (!r.complete) {
+        log.warn(r.message);
+        continue;
+      }
+      log.log(r.message);
+      run.verified.delete(path);
+      const dir = sdParent(path);
+      const left = (sdCard.folders.get(dir) ?? []).filter((e) => sdChild(dir, e.name) !== path);
+      if (sdCard.folders.has(dir)) sdCard.folders.set(dir, left);
+      emptied.add(dir);
+    }
+    // Folders left empty, deepest first, inside data/ only (the firmware deletes nothing else); a
+    // folder not listed here is left alone, and one not empty the card refuses.
+    const deepestFirst = (a, b) => b.split("/").length - a.split("/").length;
+    for (let dirs = [...emptied].sort(deepestFirst); dirs.length; dirs = dirs.sort(deepestFirst)) {
+      const dir = dirs.shift();
+      if (!dir.startsWith("data/") || sdCard.folders.get(dir)?.length !== 0) continue;
+      const r = await s.sdDelete(dir);
+      if (!r.complete) {
+        log.warn(r.message);
+        continue;
+      }
+      log.log(r.message);
+      sdCard.folders.delete(dir);
+      const parent = sdParent(dir);
+      if (sdCard.folders.has(parent)) sdCard.folders.set(parent, sdCard.folders.get(parent).filter((e) => sdChild(parent, e.name) !== dir));
+      if (!dirs.includes(parent)) dirs.push(parent);
+    }
+    while (sdCard.at !== "/" && !sdCard.folders.has(sdCard.at)) sdCard.at = sdParent(sdCard.at);
+    sdCard.selected.clear();
+    renderSd();
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Clock drift: the device's clock against this computer's, fitted by least squares
 // ---------------------------------------------------------------------------
 
@@ -1292,6 +1651,19 @@ globalThis.capture = {
   get calibration() {
     const c = chosenCalibration();
     return c ? { count: calibrations.length, sensorId: c.sensorId, range: c.range, own: c.own, inputs: calibrationInputs() } : null;
+  },
+  /** The SD card as read: its free and total KiB, the folder shown and its entries, the ticked; and
+   * the last download's files, those done and those verified. */
+  get sd() {
+    const c = sdCard;
+    return {
+      free: c?.free ?? null,
+      at: c?.at ?? null,
+      entries: c ? (c.folders.get(c.at) ?? []).map((e) => e.name) : [],
+      selected: c ? [...c.selected] : [],
+      downloading: sdTransfer !== null,
+      run: sdRun ? { stamp: sdRun.stamp, files: sdRun.files.map((f) => f.path), done: [...sdRun.done], verified: [...sdRun.verified.keys()] } : null,
+    };
   },
   /** The clock drift's samples and fitted slope (a fraction; NaN under 3 samples). */
   get drift() {

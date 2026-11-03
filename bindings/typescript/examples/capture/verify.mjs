@@ -3,13 +3,15 @@
 //
 //   node examples/capture/serve.mjs &
 //   chrome --headless=new --remote-debugging-port=9333 --user-data-dir=<a new folder> about:blank &
-//   node examples/capture/verify.mjs [9333] [http://localhost:8129/?mock=1]
+//   node examples/capture/verify.mjs [9333] [http://localhost:8129/?mock=1&sdFolder=private]
 //
 // Node's own fetch and WebSocket, nothing installed. It prints a line per check and exits 1 if
 // one fails; it writes nothing to disk. The hardware run is common/dev/hil.mjs's.
 
 const port = Number(process.argv[2] ?? 9333);
-const pageUrl = process.argv[3] ?? "http://localhost:8129/?mock=1";
+// sdFolder=private: the SD card's downloads go to the browser's own storage, as no folder picker can
+// be answered here.
+const pageUrl = process.argv[3] ?? "http://localhost:8129/?mock=1&sdFolder=private";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const target = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: "PUT" })).json();
@@ -238,6 +240,42 @@ const checks = [
       await waitFor(idle("READY"), 5000, "READY");
       await click("btnCalDefaults");
       check((await evaluate(`capture.calibration.inputs.sensitivity[0]`)) === 114, "the gyro's default sensitivity at ±250 dps");
+    },
+  ],
+  [
+    "SD card: down to a session, its files downloaded and verified, then deleted with their folders",
+    async () => {
+      const trial = "data/DefaultTrial_1790927000";
+      const sessionDir = `${trial}/Shimmer_2F31-000`;
+      const open = (name) =>
+        evaluate(`[...document.querySelectorAll("#sdTree .sd-open")].find((b) => b.textContent === ${JSON.stringify(name + "/")}).click()`);
+      await click("btnSdOpen");
+      await waitFor(`capture.sd.entries.includes("data") && !capture.busy`, 10000, "the card's root");
+      check(/ free of /.test(await text("sdFreePill")), `the free space: ${await text("sdFreePill")}`);
+      await open("data");
+      await waitFor(`capture.sd.at === "data" && !capture.busy`, 10000, "data listed");
+      check((await evaluate(`capture.sd.entries.length`)) === 19, "data's 19 folders, in two pages");
+      await open("DefaultTrial_1790927000");
+      await waitFor(`capture.sd.at === ${JSON.stringify(trial)} && !capture.busy`, 10000, "the trial listed");
+      await open("Shimmer_2F31-000");
+      await waitFor(`capture.sd.at === ${JSON.stringify(sessionDir)} && !capture.busy`, 10000, "the session listed");
+      check((await evaluate(`capture.sd.entries.join()`)) === "000,001", "the session's two files");
+      await evaluate(`document.querySelectorAll("#sdTree input[type=checkbox]").forEach((b) => { b.checked = true; b.dispatchEvent(new Event("change")); })`);
+      await click("btnSdDownload");
+      await waitFor(`capture.sd.run?.verified.length === 2 && !capture.busy`, 20000, "both files downloaded and verified");
+      const sizes = await evaluate(`(async () => {
+        let dir = await navigator.storage.getDirectory();
+        for (const p of [capture.sd.run.stamp, "e747aa7d2f31", ...${JSON.stringify(sessionDir)}.split("/")]) dir = await dir.getDirectoryHandle(p);
+        const size = async (name) => (await (await dir.getFileHandle(name)).getFile()).size;
+        return [await size("000"), await size("001")];
+      })()`);
+      check(sizes.join() === "3000,2500", `under <stamp>/<MAC>/ as Consensys imports it: ${sizes}`);
+      await evaluate(`globalThis.confirm = () => true`);
+      await click("btnSdDelete");
+      await waitFor(`capture.sd.at === "data" && !capture.busy`, 10000, "back in data, the session's folders gone");
+      const left = await evaluate(`capture.sd.entries`);
+      check(left.length === 18 && !left.includes("DefaultTrial_1790927000"), `data after the delete: ${left.length}`);
+      await waitFor(idle("READY"), 5000, "READY");
     },
   ],
   [

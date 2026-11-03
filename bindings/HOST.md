@@ -79,11 +79,18 @@ READY within 30 s.
 | Read the Bluetooth module's version; toggle the red LED; update the SD log configuration | The device's answer | The version text; complete and the message |
 | Read the battery; read the status | The reply | Battery; device status |
 | Read the clock; set the clock | The reply; the write | The device's time in ms since the epoch; nothing |
+| The SD card: free space, list a folder (from an entry), a file's details, delete | Its result | The SD result: complete, the command, the status, the figures, the entries, the message |
+| The SD card: every entry of a folder | The last listing | The entries; fails with a listing's message if one is not complete |
+| The SD card: download a file, from an offset | Its result, once READY again | The SD result; and each verified run of bytes, with its offset, handed over as it comes |
+| The SD card: abort the download | At once | Nothing: the download completes, not complete |
 | Close | The link closed | Stops a stream first, then tells the protocol the link is lost and closes it |
 
 A command completes within 10 s, or fails. The writes take longer: each completes within 20 s, being
-written, read back and taken in. The data-rate test completes within its duration and 10 s, and the
-factory test within its suite's time (90, 45, 60 or 120 s) and 10 s. Commands
+written, read back and taken in. The data-rate test completes within its duration and 10 s, the
+factory test within its suite's time (90, 45, 60 or 120 s) and 10 s, and the SD card's free space
+within 30 s. A download has no time limit of the session's own: the protocol ends every one (a
+stalled window asked for again, three times in a row at most). An SD result that is not complete is
+a result, not a failure: its message says why. Commands
 go one at a time, but for battery and status reads, which may be asked while streaming.
 
 **It fails one way.** A command that cannot finish fails with the binding's session error, saying

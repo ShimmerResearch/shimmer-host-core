@@ -12,6 +12,8 @@ import {
   deviceStatusFrom,
   monotonicMs,
   nameOf,
+  sdEntryFrom,
+  sdResultFrom,
   wallMs,
   type Calibration,
   type CalibrationSource,
@@ -19,6 +21,7 @@ import {
   type DeviceIdentity,
   type Event,
   type Output,
+  type SdEntry,
   type State,
 } from "./types.ts";
 
@@ -206,6 +209,59 @@ export class LogAndStreamProtocol {
    * while logging to its SD card). Unanswered, the protocol fails. */
   updateSdLogConfig(...t: Times): Output {
     return this.call((p, m, w) => this.core.updateSdLogConfig(p, m, w), t);
+  }
+
+  // The SD card over Bluetooth: a Shimmer3R on LogAndStream v1.01.011 or later. Each call is from
+  // READY and ends with one SD_RESULT; a device or path that cannot take it is refused at once,
+  // nothing sent. Paths are 1 to 96 characters of printable ASCII, "/" for the card's root. The
+  // device refuses them all while it senses, logs or streams, and while docked or on USB.
+
+  /** The card's free and total space (SD_FREE_SPACE): the result's figures are the free and total
+   * KiB. The device mounts and reads the card's filesystem, which can take seconds. Unanswered
+   * within 20 s, the protocol fails. */
+  sdFreeSpace(...t: Times): Output {
+    return this.call((p, m, w) => this.core.sdFreeSpace(p, m, w), t);
+  }
+
+  /** Up to 16 entries of a directory from the `start`th (SD_LIST_DIR): the result's entries, and
+   * its figures the start and 1 if more follow (ask again from the start plus the entries given).
+   * Unanswered within 5 s, the protocol fails. */
+  sdListDirectory(path: string, start = 0, ...t: Times): Output {
+    return this.call((p, m, w) => this.core.sdListDirectory(p, path, start, m, w), t);
+  }
+
+  /** A file's or directory's size and date (SD_FILE_STAT): complete, the result's one entry, named
+   * by its path. */
+  sdFileInfo(path: string, ...t: Times): Output {
+    return this.call((p, m, w) => this.core.sdFileInfo(p, path, m, w), t);
+  }
+
+  /** Deletes a file or an empty directory inside data/ (SD_DELETE); the device refuses anything
+   * else. */
+  sdDelete(path: string, ...t: Times): Output {
+    return this.call((p, m, w) => this.core.sdDelete(p, path, m, w), t);
+  }
+
+  /** Downloads a file from `offset` (0, or the bytes already held, to resume) to its end, in
+   * windows of 128 KiB (SD_FILE_READ): TRANSFERRING, each verified run of bytes an SD_DATA in
+   * order, a bad block or a stalled window asked for again (three times in a row at most), then the
+   * SD_RESULT, complete at the end of the file, its figures the end (where to resume), the
+   * windows, the re-reads and the start; then READY. */
+  sdDownload(path: string, offset = 0, ...t: Times): Output {
+    return this.call((p, m, w) => this.core.sdDownload(p, path, offset, m, w), t);
+  }
+
+  /** Stops a download under way (SD_TRANSFER_ABORT): the window's status, or 2 s, ends it. */
+  sdAbort(...t: Times): Output {
+    return this.call((p, m, w) => this.core.sdAbort(p, m, w), t);
+  }
+
+  /** Where a file downloaded from `cardPath` goes for Consensys to import it ("Import Data From
+   * Backup Directory"): `<importStamp>/<the device's MAC, 12 lower-case hex digits>/<cardPath>`,
+   * `importStamp` this host's local time as yyyy-MM-dd_HH.mm.ss. Without a MAC, the session
+   * folder's device name, else Unknown_Shimmer. */
+  sdBackupPath(cardPath: string, importStamp: string): string {
+    return this.core.sdBackupPath(this.handle(), cardPath, importStamp) ?? "";
   }
 
   /**
@@ -398,6 +454,19 @@ export class LogAndStreamProtocol {
       }
       case EventType.COMMAND_RESULT:
         return { type: kind, values: this.values(p), message: this.message(p) };
+      case EventType.SD_RESULT: {
+        const values = this.values(p);
+        const message = this.message(p);
+        const entries: SdEntry[] = [];
+        for (let i = 0, n = this.core.sdEntryCount(p); i < n; i++) {
+          entries.push(sdEntryFrom(this.core.sdEntryName(p, i) ?? "", this.core.sdEntryValues(p, i)));
+        }
+        return { type: kind, values, sd: sdResultFrom(values, entries, message), message };
+      }
+      case EventType.SD_DATA: {
+        const values = this.values(p);
+        return { type: kind, values, offset: values[0]!, bytes: this.core.eventPacket(p) ?? new Uint8Array(0) };
+      }
       case EventType.BATTERY: {
         const values = this.values(p);
         return { type: kind, values, battery: batteryFrom(values), message: this.message(p) };

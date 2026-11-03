@@ -17,6 +17,8 @@ export const State = {
   CONFIGURING: 8,
   /** The factory test is running (`LogAndStreamProtocol.startFactoryTest`). */
   FACTORY_TESTING: 9,
+  /** An SD file is downloading (`LogAndStreamProtocol.sdDownload`). */
+  TRANSFERRING: 10,
 } as const;
 export type State = (typeof State)[keyof typeof State];
 
@@ -68,8 +70,72 @@ export const EventType = {
    * command's opcode (0xA1, 0x06 or 0x9C); `message`: the Bluetooth module's version text for a
    * version read that is complete, otherwise what happened, or why not. */
   COMMAND_RESULT: 15,
+  /** How an SD card call ended (`LogAndStreamProtocol.sdFreeSpace`, `sdListDirectory`,
+   * `sdFileInfo`, `sdDelete` or `sdDownload`); each ends with exactly one. See `sd`, and `message`
+   * for what happened, or why not. */
+  SD_RESULT: 16,
+  /** A download's verified bytes, in order; see `offset` and `bytes`. */
+  SD_DATA: 17,
 } as const;
 export type EventType = (typeof EventType)[keyof typeof EventType];
+
+/** The SD card's commands: an SD result's `command`. */
+export const SdCommand = {
+  FREE_SPACE: 0xc8,
+  LIST_DIRECTORY: 0xcc,
+  FILE_INFO: 0xc2,
+  DELETE: 0xca,
+  DOWNLOAD: 0xc4,
+} as const;
+export type SdCommand = (typeof SdCommand)[keyof typeof SdCommand];
+
+/** A file or directory on the card: a listing's entry, or a file's details. */
+export interface SdEntry {
+  /** Its name in a listing; its path for a file's details. */
+  readonly name: string;
+  readonly directory: boolean;
+  /** Its name was longer than 64 characters and was cut: it cannot be opened by it. */
+  readonly nameTruncated: boolean;
+  readonly size: number;
+  /** When it was last written, in milliseconds since the Unix epoch (the card's FAT date and time
+   * read as UTC); 0 if it has none. */
+  readonly modifiedMs: number;
+}
+
+/** How an SD card call ended. */
+export interface SdResult {
+  readonly command: SdCommand;
+  /** The device did it: a one-shot answered OK, a download read to the end of its file. */
+  readonly complete: boolean;
+  /** The device's status: a one-shot reply's (0xF0 unavailable, 0xF1 busy, 0xF2 bad arguments, or
+   * the card's FatFs result), or how a download's last window ended (0 delivered, 1 end of file, 2
+   * aborted, 3 card lost, 4 filesystem error, 6 denied, 7 not found); null if the device gave none. */
+  readonly status: number | null;
+  /** The command's figures: the free and total KiB; a listing's start and 1 if more entries
+   * follow; a download's end (where to resume), windows, re-reads and start. Empty otherwise. */
+  readonly figures: readonly number[];
+  /** A listing's entries, or the file a file's details describe. */
+  readonly entries: readonly SdEntry[];
+  readonly message: string;
+}
+
+/** An entry from its name and the C ABI's four values. */
+export function sdEntryFrom(name: string, v: ArrayLike<number>): SdEntry {
+  return { name, directory: v[0] !== 0, nameTruncated: v[1] !== 0, size: v[2]!, modifiedMs: v[3]! };
+}
+
+/** A result from SD_RESULT's values, its entries and its message. */
+export function sdResultFrom(values: ArrayLike<number>, entries: SdEntry[], message: string): SdResult {
+  const v = Array.from(values);
+  return {
+    command: v[1] as SdCommand,
+    complete: v[0] !== 0,
+    status: v[2]! < 0 ? null : v[2]!,
+    figures: v.slice(3),
+    entries,
+    message,
+  };
+}
 
 /** How a factory test ended: FACTORY_TEST_RESULT's second value. */
 export const FactoryTestOutcome = {
@@ -318,6 +384,20 @@ export type Event =
       readonly values: Float64Array;
       /** The device's clock, in milliseconds since the Unix epoch, as the Java driver reads it. */
       readonly realTimeClockMs: number;
+    }
+  | {
+      readonly type: typeof EventType.SD_RESULT;
+      readonly values: Float64Array;
+      readonly sd: SdResult;
+      readonly message: string;
+    }
+  | {
+      readonly type: typeof EventType.SD_DATA;
+      /** The offset, as the C ABI gives it. */
+      readonly values: Float64Array;
+      /** Where the bytes go in the file. */
+      readonly offset: number;
+      readonly bytes: Uint8Array<ArrayBuffer>;
     }
   | {
       readonly type: typeof EventType.FACTORY_TEST_RESULT;

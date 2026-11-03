@@ -174,6 +174,36 @@ public final class LogAndStreamSession implements AutoCloseable {
 		post(() -> apply(mProtocol.updateSdLogConfig(mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
 	}
 
+	/** See {@link LogAndStreamProtocol#sdFreeSpace}; its result comes as an SD_RESULT event. */
+	public void sdFreeSpace() {
+		post(() -> apply(mProtocol.sdFreeSpace(mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
+	}
+
+	/** See {@link LogAndStreamProtocol#sdListDirectory}. */
+	public void sdListDirectory(String path, int start) {
+		post(() -> apply(mProtocol.sdListDirectory(path, start, mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
+	}
+
+	/** See {@link LogAndStreamProtocol#sdFileInfo}. */
+	public void sdFileInfo(String path) {
+		post(() -> apply(mProtocol.sdFileInfo(path, mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
+	}
+
+	/** See {@link LogAndStreamProtocol#sdDelete}. */
+	public void sdDelete(String path) {
+		post(() -> apply(mProtocol.sdDelete(path, mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
+	}
+
+	/** See {@link LogAndStreamProtocol#sdDownload}; its bytes come as SD_DATA events, then its SD_RESULT. */
+	public void sdDownload(String path, long offset) {
+		post(() -> apply(mProtocol.sdDownload(path, offset, mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
+	}
+
+	/** See {@link LogAndStreamProtocol#sdAbort}. */
+	public void sdAbort() {
+		post(() -> apply(mProtocol.sdAbort(mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
+	}
+
 	/** See {@link LogAndStreamProtocol#readBattery}. */
 	public void readBattery() {
 		post(() -> apply(mProtocol.readBattery(mMonotonicMs.getAsLong(), mWallMs.getAsLong())));

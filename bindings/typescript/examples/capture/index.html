@@ -32,6 +32,22 @@
         font-weight: 600;
         margin: 12px 0 6px;
       }
+      .sd-crumbs {
+        margin: 6px 0;
+        gap: 2px;
+      }
+      .sd-crumb,
+      .sd-open {
+        background: none;
+        border: none;
+        padding: 0 2px;
+        font: inherit;
+        color: var(--accent);
+        cursor: pointer;
+      }
+      .sd-open {
+        font-weight: 600;
+      }
       .cfg-sensors {
         display: grid;
         grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
@@ -197,6 +213,7 @@
         <button data-tab="tabGeneral" type="button">General</button>
         <button data-tab="tabConfig" type="button">Configure</button>
         <button data-tab="tabCalib" type="button">Calibration</button>
+        <button data-tab="tabSd" type="button">SD card</button>
         <button data-tab="tabTest" type="button">Test</button>
       </nav>
 
@@ -415,6 +432,38 @@
             The sensor rebuilds its calibrations from its configuration when a
             configuration is written, so write a calibration after a configuration,
             not before. The sensor refuses a write while it is logging.
+          </div>
+        </div>
+      </section>
+
+      <section class="tab" id="tabSd">
+        <div class="card">
+          <div class="card-title">SD card</div>
+          <div class="row">
+            <button id="btnSdOpen" type="button" data-requires="idle">Read the card</button>
+            <span class="pill" id="sdFreePill">not read</span>
+          </div>
+          <div class="row sd-crumbs" id="sdCrumbs"></div>
+          <div class="sd-tree" id="sdTree"><div class="muted">Read the card to see its files.</div></div>
+          <div class="row" style="margin-top: 8px">
+            <button id="btnSdDownload" class="primary" type="button" data-requires="idle">Download selected…</button>
+            <button id="btnSdResume" type="button" data-requires="idle" disabled>Resume</button>
+            <button id="btnSdAbort" type="button" disabled>Abort</button>
+            <button id="btnSdDelete" type="button" data-requires="idle" disabled>Delete verified from the card</button>
+            <label><input type="checkbox" id="chkSdConsensys" checked /> Consensys backup layout</label>
+          </div>
+          <progress class="sd-progress" id="sdProgress" max="1" value="0" hidden></progress>
+          <div class="muted mono" id="sdProgressText"></div>
+          <div class="field-hint">
+            A Shimmer3R's card over Bluetooth, without docking it: LogAndStream v1.01.011 or later,
+            and not while it is streaming, logging or docked. Open a folder to list it; tick files
+            or folders, then Download selected… copies them into a folder you choose, checking every
+            block, at about 10 to 30 KB/s. With the Consensys backup layout they go under
+            <span class="mono">&lt;date and time&gt;/&lt;MAC&gt;/</span>, which Consensys' "Import Data
+            From Backup Directory" takes; without it, as the card lays them out. Abort stops the
+            download; Resume carries on where it stopped, into the same folder. A file downloaded
+            whole, its size the card's, and read by the library as a logged file is verified, and
+            only verified files can be deleted from the card; folders left empty go with them.
           </div>
         </div>
       </section>

@@ -187,6 +187,7 @@ struct DeviceControls: View {
     @SwiftUI.State private var showingReport = false
     @SwiftUI.State private var showingConfiguration = false
     @SwiftUI.State private var showingCalibration = false
+    @SwiftUI.State private var showingSdCard = false
     @SwiftUI.State private var driftSaved: String?
 
     enum Part: String, CaseIterable, Identifiable {
@@ -226,6 +227,7 @@ struct DeviceControls: View {
                 Button("Read status") { session?.readStatus() }.disabled(!(ready || streaming))
                 Button("Configure...") { showingConfiguration = true }.disabled(!(ready || streaming))
                 Button("Calibration...") { showingCalibration = true }.disabled(!(ready || streaming))
+                Button("SD card...") { showingSdCard = true }.disabled(!ready)
                 Spacer()
                 Picker("Commands", selection: $part) {
                     ForEach(Part.allCases) { Text($0.rawValue).tag($0) }
@@ -258,6 +260,11 @@ struct DeviceControls: View {
         .sheet(isPresented: $showingCalibration) {
             if let session {
                 CalibrationView(model: model, session: session)
+            }
+        }
+        .sheet(isPresented: $showingSdCard) {
+            if let session {
+                SdCardView(model: model, card: model.sdCard(for: session))
             }
         }
     }
@@ -727,5 +734,120 @@ struct CalibrationView: View {
 
     private func show() {
         if let c = chosen { fields = c.inForce.values }
+    }
+}
+
+/// A Shimmer3R's SD card over Bluetooth (bindings/CAPTURE.md): its folders and free space; the files
+/// ticked downloaded, each verified; the verified deleted, with the folders they leave empty.
+struct SdCardView: View {
+    @ObservedObject var model: CaptureModel
+    @ObservedObject var card: SdCard
+    @Environment(\.dismiss) private var dismiss
+    @SwiftUI.State private var problem: String?
+    @SwiftUI.State private var confirmingDelete = false
+
+    private var folder: URL { model.recordingFolder.appendingPathComponent("SD card", isDirectory: true) }
+    private var downloading: Bool { card.progress != nil }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("SD card of \(card.session.target.name)").font(.headline)
+                Spacer()
+                if card.busy && !downloading { ProgressView().controlSize(.small) }
+                if let free = card.free {
+                    Text("\(byteCount(UInt64(free[0]) * 1024)) free of \(byteCount(UInt64(free[1]) * 1024))").font(.caption)
+                }
+            }
+            HStack(spacing: 2) {
+                Button("card") { open("/") }.buttonStyle(.borderless)
+                let parts = card.at == "/" ? [] : card.at.split(separator: "/").map(String.init)
+                ForEach(parts.indices, id: \.self) { i in
+                    Text("/").foregroundStyle(.secondary)
+                    Button(parts[i]) { open(parts[...i].joined(separator: "/")) }.buttonStyle(.borderless)
+                }
+            }
+            .font(.callout.monospaced())
+            .disabled(card.busy)
+            List {
+                ForEach(card.entries, id: \.name) { e in row(e) }
+            }
+            .frame(minHeight: 220)
+            .overlay {
+                if card.free == nil {
+                    Text(card.busy ? "Reading the card..." : "The card is not read.").foregroundStyle(.secondary)
+                } else if card.entries.isEmpty {
+                    Text("This folder is empty.").foregroundStyle(.secondary)
+                }
+            }
+            if let p = card.progress {
+                ProgressView(value: Double(p.done), total: Double(max(1, p.total)))
+                Text("file \(p.index + 1) of \(p.count): \(p.path), \(byteCount(p.done)) of \(byteCount(p.total))"
+                    + (p.bytesPerSecond > 0
+                        ? String(format: ", %.1f KiB/s, ", p.bytesPerSecond / 1024) + "\(Int(p.secondsLeft.rounded())) s left" : ""))
+                    .font(.caption.monospaced()).lineLimit(1)
+            } else if let r = card.run {
+                Text("Last download: \(r.done.count) of \(r.files.count) file(s) done, \(r.verified.count) verified and not yet deleted")
+                    .font(.caption)
+            }
+            if let problem { Text(problem).font(.caption).foregroundStyle(.red).lineLimit(2) }
+            HStack {
+                Button("Download selected") { act { await card.download(into: folder) } }
+                    .disabled(card.busy || card.selected.isEmpty)
+                Button("Resume") { act { await card.resume() } }.disabled(card.busy || !card.resumable)
+                Button("Abort") { card.abort() }.disabled(!downloading)
+                Button("Delete verified from the card") { confirmingDelete = true }
+                    .disabled(card.busy || (card.run?.verified.isEmpty ?? true))
+                Toggle("Consensys backup layout", isOn: $card.consensys).disabled(card.busy)
+                Spacer()
+                Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            Text("Into \(folder.path). LogAndStream v1.01.011 or later, and not while streaming, logging or docked; "
+                + "about 10 to 30 KB/s. With the Consensys backup layout the files go under <date and time>/<MAC>/, which "
+                + "Consensys' Import Data From Backup Directory takes. A file downloaded whole, its size the card's, and read "
+                + "by the library as a logged file is verified; only verified files can be deleted, and folders left empty "
+                + "go with them.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .padding(16)
+        .frame(minWidth: 640, minHeight: 460)
+        .onAppear { if card.free == nil { act { await card.open() } } }
+        .confirmationDialog(
+            "Delete \(card.run?.verified.count ?? 0) verified file(s) from the card?", isPresented: $confirmingDelete
+        ) {
+            Button("Delete", role: .destructive) { act { await card.deleteVerified() } }
+        } message: {
+            Text("They are in \(folder.path).")
+        }
+    }
+
+    private func row(_ e: SdEntry) -> some View {
+        let path = SdCard.child(card.at, e.name)
+        return HStack {
+            Toggle("", isOn: Binding(
+                get: { card.selected.contains(path) },
+                set: { if $0 { card.selected.insert(path) } else { card.selected.remove(path) } }))
+                .labelsHidden()
+                .disabled(card.busy || e.nameTruncated)
+            if e.directory {
+                Button("\(e.name)/") { open(path) }.buttonStyle(.borderless).fontWeight(.semibold)
+            } else {
+                Text(e.name)
+            }
+            Spacer()
+            if card.run?.verified.contains(path) == true { Text("verified").font(.caption).foregroundStyle(.green) }
+            if !e.directory { Text(byteCount(e.size)).font(.caption.monospaced()).foregroundStyle(.secondary) }
+            if e.modifiedMs > 0 {
+                Text(Double(e.modifiedMs).dateText.prefix(16) + "").font(.caption.monospaced()).foregroundStyle(.secondary)
+            }
+        }
+        .font(.callout.monospaced())
+    }
+
+    private func open(_ path: String) { act { await card.openFolder(path) } }
+
+    private func act(_ body: @escaping () async -> String?) {
+        problem = nil
+        Task { problem = await body() }
     }
 }

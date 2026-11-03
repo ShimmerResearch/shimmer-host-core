@@ -127,6 +127,29 @@ def test_the_sd_configuration_file_update_refused_while_logging_says_so() -> Non
         assert s.state is State.READY
 
 
+def test_the_sd_card_is_listed_whole_and_a_file_downloaded_in_order() -> None:
+    link = TraceLink("sd_free_space", "sd_list_directory_paged", "sd_download_two_windows", pace=FAST)
+    with Session(link) as s:
+        assert s.sd_free_space().figures == (15558144.0, 15558656.0)
+        entries = s.sd_list_all("data")
+        assert len(entries) == 19
+        assert entries[0].name == "DefaultTrial_1790927000" and entries[0].directory
+        assert entries[-1].name == "Trial_16"
+
+        path = "data/DefaultTrial_1790927000/Shimmer_2F31-000/002"
+        chunks: list = []
+        result = s.sd_download(path, on_data=lambda offset, data: chunks.append((offset, data)))
+        assert result.complete
+        assert result.figures == (132072.0, 2.0, 0.0, 0.0)
+        at = 0
+        for offset, data in chunks:
+            assert offset == at, "in order, with no gap"
+            assert data == bytes((i * 7) % 251 for i in range(at, at + len(data)))
+            at += len(data)
+        assert at == 132072
+        assert s.state is State.READY
+
+
 def test_the_battery_and_the_clock_are_read_and_the_clock_set() -> None:
     with Session(TraceLink("battery_read_on_demand_while_ready", "clock_read_and_set", pace=FAST)) as s:
         battery = s.read_battery()

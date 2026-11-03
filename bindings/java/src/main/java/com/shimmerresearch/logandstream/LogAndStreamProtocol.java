@@ -32,7 +32,9 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 		/** A configuration is being written and read back ({@link LogAndStreamProtocol#setSamplingRate}). */
 		CONFIGURING,
 		/** The factory test is running ({@link LogAndStreamProtocol#startFactoryTest}). */
-		FACTORY_TESTING
+		FACTORY_TESTING,
+		/** An SD file is downloading ({@link LogAndStreamProtocol#sdDownload}). */
+		TRANSFERRING
 	}
 
 	private static final State[] STATES = State.values();
@@ -242,6 +244,74 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	public Output updateSdLogConfig(long monotonicMs, long wallMs) {
 		check(mLib.shimmer_logandstream_update_sd_log_config(protocol(), monotonicMs, wallMs));
 		return drain();
+	}
+
+	// --- The SD card over Bluetooth -----------------------------------------------------------------
+	//
+	// A Shimmer3R on LogAndStream v1.01.011 or later. Each call is from READY and ends with one
+	// SD_RESULT; a device or path that cannot take it is refused at once, nothing sent. Paths are 1 to
+	// 96 characters of printable ASCII, "/" for the card's root. The device refuses them all while it
+	// senses, logs or streams, and while docked or on USB.
+
+	/**
+	 * The card's free and total space (SD_FREE_SPACE): the result's figures are the free and total KiB.
+	 * The device mounts and reads the card's filesystem, which can take seconds. Unanswered within 20 s,
+	 * the protocol fails.
+	 */
+	public Output sdFreeSpace(long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_sd_free_space(protocol(), monotonicMs, wallMs));
+		return drain();
+	}
+
+	/**
+	 * Up to 16 entries of a directory from the {@code start}th (SD_LIST_DIR), 0 to 65535: the result's
+	 * entries, and its figures the start and 1 if more follow (ask again from the start plus the
+	 * entries given). Unanswered within 5 s, the protocol fails.
+	 */
+	public Output sdListDirectory(String path, int start, long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_sd_list_directory(protocol(), path, start, monotonicMs, wallMs));
+		return drain();
+	}
+
+	/** A file's or directory's size and date (SD_FILE_STAT): complete, the result's one entry, named by its path. */
+	public Output sdFileInfo(String path, long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_sd_file_info(protocol(), path, monotonicMs, wallMs));
+		return drain();
+	}
+
+	/** Deletes a file or an empty directory inside data/ (SD_DELETE); the device refuses anything else. */
+	public Output sdDelete(String path, long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_sd_delete(protocol(), path, monotonicMs, wallMs));
+		return drain();
+	}
+
+	/**
+	 * Downloads a file from {@code offset} (0, or the bytes already held, to resume) to its end, in
+	 * windows of 128 KiB (SD_FILE_READ): {@link State#TRANSFERRING}, each verified run of bytes an
+	 * {@link Event.Type#SD_DATA} in order, a bad block or a stalled window asked for again (three times
+	 * in a row at most), then the {@link Event.Type#SD_RESULT}, complete at the end of the file, its
+	 * figures the end (where to resume), the windows, the re-reads and the start; then READY.
+	 */
+	public Output sdDownload(String path, long offset, long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_sd_download(protocol(), path, offset, monotonicMs, wallMs));
+		return drain();
+	}
+
+	/** Stops a download under way (SD_TRANSFER_ABORT): the window's status, or 2 s, ends it. */
+	public Output sdAbort(long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_sd_abort(protocol(), monotonicMs, wallMs));
+		return drain();
+	}
+
+	/**
+	 * Where a file downloaded from {@code cardPath} goes for Consensys to import it ("Import Data From
+	 * Backup Directory"): {@code <importStamp>/<the device's MAC, 12 lower-case hex digits>/<cardPath>},
+	 * {@code importStamp} this host's local time as yyyy-MM-dd_HH.mm.ss. Without a MAC, the session
+	 * folder's device name, else Unknown_Shimmer.
+	 */
+	public String sdBackupPath(String cardPath, String importStamp) {
+		String path = text(mLib.shimmer_logandstream_sd_backup_path(protocol(), cardPath, importStamp));
+		return path == null ? "" : path;
 	}
 
 	/**
@@ -468,6 +538,24 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 		case NativeLibrary.EVENT_COMMAND_RESULT:
 			return new Event(Event.Type.COMMAND_RESULT, null, text(mLib.shimmer_logandstream_event_text(p)),
 					mLib.shimmer_logandstream_event_values(p, len).getDoubleArray(0, len.getValue()), null);
+		case NativeLibrary.EVENT_SD_RESULT: {
+			double[] sdValues = mLib.shimmer_logandstream_event_values(p, len).getDoubleArray(0, len.getValue());
+			String message = text(mLib.shimmer_logandstream_event_text(p));
+			int n = mLib.shimmer_logandstream_sd_entry_count(p);
+			List<SdEntry> entries = new ArrayList<SdEntry>(n);
+			for (int i = 0; i < n; i++) {
+				String name = text(mLib.shimmer_logandstream_sd_entry_name(p, i));
+				Pointer entry = mLib.shimmer_logandstream_sd_entry_values(p, i, len);
+				entries.add(new SdEntry(name == null ? "" : name, entry.getDoubleArray(0, len.getValue())));
+			}
+			return new Event(Event.Type.SD_RESULT, null, message, sdValues, null, null,
+					new SdResult(sdValues, entries, message));
+		}
+		case NativeLibrary.EVENT_SD_DATA: {
+			double[] offset = mLib.shimmer_logandstream_event_values(p, len).getDoubleArray(0, len.getValue());
+			Pointer bytes = mLib.shimmer_logandstream_event_packet(p, len);
+			return new Event(Event.Type.SD_DATA, null, null, offset, bytes.getByteArray(0, len.getValue()));
+		}
 		default:
 			throw new IllegalStateException("unknown event kind " + kind + " from the shimmer-logandstream library");
 		}

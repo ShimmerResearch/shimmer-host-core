@@ -1,6 +1,6 @@
 /*
  * shimmer_logandstream.h: the C interface to shimmer-logandstream, the Shimmer LogAndStream library
- * (ABI version 13).
+ * (ABI version 14).
  *
  * The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) as an
  * I/O-free state machine, with the device model behind it: configuration, calibration and
@@ -205,6 +205,48 @@
  * three parts falls back to its default on its own, as in the Java; "own" means all three are the
  * device's.
  *
+ * The SD card over Bluetooth (ABI 14): a Shimmer3R's card listed, read and deleted without docking
+ * it, as log-and-stream-common's docs/SHIMMER3R_SD_FILE_TRANSFER.md specifies. Only a Shimmer3R on
+ * LogAndStream v1.01.011 or later (v1.01.009 and .010 corrupt every block; a Shimmer3 ignores the
+ * commands); paths are 1 to 96 characters of printable ASCII, "/" for the card's root. Each call
+ * is from READY and ends with exactly one SD_RESULT. Its event_values are complete (1 if the device
+ * did it, else 0), the command (SHIMMER_SD_COMMAND_*), the device's status (-1 for none: refused
+ * before sending, unanswered, cut short), then the command's figures; its event_text says what
+ * happened, or why not. A device or path that cannot take the call is refused at once, nothing
+ * sent and the link kept READY. The device refuses them all while it senses, logs or streams
+ * (status 0xF1), and while docked or on USB (0xF0); a one-shot's other statuses are 0xF2 (bad
+ * arguments) or the card's FatFs result (1 to 19).
+ *   sd_free_space: SD_FREE_SPACE (0xC8). Figures: the free and total KiB. The device mounts and
+ *     reads the card's filesystem, which can take seconds; it is given 20 s.
+ *   sd_list_directory: SD_LIST_DIR (0xCC), up to 16 entries from the start'th. Figures: the start,
+ *     and 1 if more entries follow (ask again from start plus the entries given). The entries are
+ *     read with sd_entry_count, sd_entry_name and sd_entry_values while the SD_RESULT is current:
+ *     a directory (1 or 0), its name cut at 64 characters (1 or 0: it cannot be opened by it), its
+ *     size in bytes, and when it was last written, ms since the Unix epoch (the card's FAT date and
+ *     time read as UTC; 0 for none).
+ *   sd_file_info: SD_FILE_STAT (0xC2). No figures; complete, its one entry is the file or
+ *     directory, named by its path.
+ *   sd_delete: SD_DELETE (0xCA), a file or an empty directory inside data/ only (else 0xF2). No
+ *     figures.
+ *   sd_download: SD_FILE_READ (0xC4), the file from offset (0, or the bytes already held, to
+ *     resume) to its end, in windows of 128 KiB of 512-byte blocks, each frame with its own CRC.
+ *     TRANSFERRING from the call; each verified run of bytes comes as an SD_DATA, in order: event_values is its offset in the file, event_packet its bytes. A block
+ *     that fails its CRC or its sequence, or a window with nothing for 6 s, is asked for again from
+ *     the last byte held (superseding it), three times in a row at most. Its SD_RESULT's status is
+ *     how the last window ended (0 delivered, 1 end of file, 2 aborted, 3 card lost: docked or on
+ *     USB, 4 filesystem error, 6 denied, 7 not found), complete only at the end of the file; its
+ *     figures the end (the offset after the last byte held, where to resume), the windows, the
+ *     re-reads and the start offset. Then READY. The first window waits for a command in flight,
+ *     as any command does; without its ACK within 5 s the download ends unfinished, READY.
+ *   sd_abort: SD_TRANSFER_ABORT (0xC7) for a download under way; the window's status frame, or 2 s
+ *     without one, ends it. Before its first window is sent, it ends at once. Nothing if none.
+ * Unanswered, a one-shot fails the protocol, as any command from READY does; if the link is lost
+ * or the protocol fails first, the result comes, not complete, before the LINK_LOST or ERROR.
+ * sd_backup_path says where a downloaded file goes for Consensys to import it ("Import Data From
+ * Backup Directory"): <import stamp>/<the device's MAC, 12 lower-case hex digits>/<the card's
+ * path>, the stamp the host's local time as yyyy-MM-dd_HH.mm.ss; without a MAC, the session
+ * folder's device name (<name>-NNN), else Unknown_Shimmer.
+ *
  * SD data files. A ShimmerSdDataFile reads one file a LogAndStream device logged to its SD card
  * (000, 001, ... in a session's folder), as Consensys imports it: the header configures the
  * device, then every record decodes to the same channels as a streamed packet, with the SD
@@ -376,6 +418,7 @@ extern "C" {
 #define SHIMMER_STATE_TESTING 7 /* the data-rate test is running */
 #define SHIMMER_STATE_CONFIGURING 8 /* a configuration is being written and read back */
 #define SHIMMER_STATE_FACTORY_TESTING 9 /* ABI 9: the factory test is running */
+#define SHIMMER_STATE_TRANSFERRING 10   /* ABI 14: an SD file is downloading */
 
 /* Events, as returned by shimmer_logandstream_next_event. */
 #define SHIMMER_EVENT_NONE 0
@@ -394,6 +437,15 @@ extern "C" {
 #define SHIMMER_EVENT_LOGGING_RESULT 13  /* event_values, event_text: how a logging call ended (ABI 8) */
 #define SHIMMER_EVENT_FACTORY_TEST_RESULT 14 /* event_values, event_text: a factory test's end and report (ABI 9) */
 #define SHIMMER_EVENT_COMMAND_RESULT 15  /* event_values, event_text: how a command ended (ABI 10) */
+#define SHIMMER_EVENT_SD_RESULT 16 /* event_values, event_text, sd_entry_*: how an SD call ended (ABI 14) */
+#define SHIMMER_EVENT_SD_DATA 17   /* event_values (the offset), event_packet: a download's bytes (ABI 14) */
+
+/* An SD_RESULT's command, its second value (ABI 14). */
+#define SHIMMER_SD_COMMAND_FREE_SPACE 0xC8
+#define SHIMMER_SD_COMMAND_LIST_DIRECTORY 0xCC
+#define SHIMMER_SD_COMMAND_FILE_INFO 0xC2
+#define SHIMMER_SD_COMMAND_DELETE 0xCA
+#define SHIMMER_SD_COMMAND_DOWNLOAD 0xC4
 
 /* A factory test's outcome, FACTORY_TEST_RESULT's second value (ABI 9). */
 #define SHIMMER_FACTORY_TEST_COMPLETE 0   /* the TEST END line came */
@@ -547,6 +599,20 @@ int32_t shimmer_logandstream_toggle_led(ShimmerLogAndStream *protocol, uint64_t 
                                         uint64_t wall_ms);
 int32_t shimmer_logandstream_update_sd_log_config(ShimmerLogAndStream *protocol,
                                                   uint64_t monotonic_ms, uint64_t wall_ms);
+/* ABI 14: the SD card (see above). path: UTF-8, NUL-terminated; start: 0 to 65535 */
+int32_t shimmer_logandstream_sd_free_space(ShimmerLogAndStream *protocol, uint64_t monotonic_ms,
+                                           uint64_t wall_ms);
+int32_t shimmer_logandstream_sd_list_directory(ShimmerLogAndStream *protocol, const char *path,
+                                               uint32_t start, uint64_t monotonic_ms,
+                                               uint64_t wall_ms);
+int32_t shimmer_logandstream_sd_file_info(ShimmerLogAndStream *protocol, const char *path,
+                                          uint64_t monotonic_ms, uint64_t wall_ms);
+int32_t shimmer_logandstream_sd_delete(ShimmerLogAndStream *protocol, const char *path,
+                                       uint64_t monotonic_ms, uint64_t wall_ms);
+int32_t shimmer_logandstream_sd_download(ShimmerLogAndStream *protocol, const char *path,
+                                         uint64_t offset, uint64_t monotonic_ms, uint64_t wall_ms);
+int32_t shimmer_logandstream_sd_abort(ShimmerLogAndStream *protocol, uint64_t monotonic_ms,
+                                      uint64_t wall_ms);
 /* reason: UTF-8, NULL-terminated, or NULL */
 int32_t shimmer_logandstream_link_lost(ShimmerLogAndStream *protocol, const char *reason,
                                        uint64_t monotonic_ms, uint64_t wall_ms);
@@ -587,6 +653,17 @@ const char *shimmer_logandstream_calibration_range_label(ShimmerLogAndStream *pr
    undated). NULL if out of range. Valid until the next call to this function. */
 const double *shimmer_logandstream_calibration_values(ShimmerLogAndStream *protocol, uint32_t i,
                                                       uint32_t *count);
+/* ABI 14. The current SD_RESULT's entries (0 for another event): each one's name (a listing's) or
+   path (a file's details'), and its 4 values (see above); NULL if out of range. Valid while the
+   event is current. */
+uint32_t shimmer_logandstream_sd_entry_count(ShimmerLogAndStream *protocol);
+const char *shimmer_logandstream_sd_entry_name(ShimmerLogAndStream *protocol, uint32_t i);
+const double *shimmer_logandstream_sd_entry_values(ShimmerLogAndStream *protocol, uint32_t i,
+                                                   uint32_t *count);
+/* ABI 14. Where the file at card_path goes for Consensys (see above); NULL for a NULL string.
+   Valid until the next call to this function. */
+const char *shimmer_logandstream_sd_backup_path(ShimmerLogAndStream *protocol,
+                                                const char *card_path, const char *import_stamp);
 
 /* Output: writes first, then events */
 /* The next write, or NULL: none */
@@ -599,7 +676,7 @@ int32_t shimmer_logandstream_event_state(ShimmerLogAndStream *protocol);
 const char *shimmer_logandstream_event_text(ShimmerLogAndStream *protocol);
 /* NULL: no values */
 const double *shimmer_logandstream_event_values(ShimmerLogAndStream *protocol, uint32_t *count);
-/* NULL: not SAMPLE */
+/* NULL: not SAMPLE or SD_DATA */
 const uint8_t *shimmer_logandstream_event_packet(ShimmerLogAndStream *protocol, uint32_t *len);
 
 /* Editing a configuration (ABI 7) */

@@ -13,7 +13,7 @@ import sys
 from ctypes import POINTER, c_char_p, c_double, c_int32, c_int64, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 
-ABI_VERSION = 13
+ABI_VERSION = 14
 
 OK = 0
 ERROR_ARGUMENT = -1
@@ -36,6 +36,8 @@ EVENT_REAL_TIME_CLOCK = 12
 EVENT_LOGGING_RESULT = 13
 EVENT_FACTORY_TEST_RESULT = 14
 EVENT_COMMAND_RESULT = 15
+EVENT_SD_RESULT = 16
+EVENT_SD_DATA = 17
 
 # What shimmer_logandstream_device returns (ABI 6).
 DEVICE_HARDWARE_VERSION = 1
@@ -120,6 +122,17 @@ _SIGNATURES = {
     "shimmer_logandstream_toggle_led": (c_int32, [_PROTOCOL, *_TIME]),
     "shimmer_logandstream_update_sd_log_config": (c_int32, [_PROTOCOL, *_TIME]),
     "shimmer_logandstream_mac_address": (c_char_p, [_PROTOCOL]),
+    # The SD card over Bluetooth (ABI 14)
+    "shimmer_logandstream_sd_free_space": (c_int32, [_PROTOCOL, *_TIME]),
+    "shimmer_logandstream_sd_list_directory": (c_int32, [_PROTOCOL, c_char_p, c_uint32, *_TIME]),
+    "shimmer_logandstream_sd_file_info": (c_int32, [_PROTOCOL, c_char_p, *_TIME]),
+    "shimmer_logandstream_sd_delete": (c_int32, [_PROTOCOL, c_char_p, *_TIME]),
+    "shimmer_logandstream_sd_download": (c_int32, [_PROTOCOL, c_char_p, c_uint64, *_TIME]),
+    "shimmer_logandstream_sd_abort": (c_int32, [_PROTOCOL, *_TIME]),
+    "shimmer_logandstream_sd_entry_count": (c_uint32, [_PROTOCOL]),
+    "shimmer_logandstream_sd_entry_name": (c_char_p, [_PROTOCOL, c_uint32]),
+    "shimmer_logandstream_sd_entry_values": (POINTER(c_double), [_PROTOCOL, c_uint32, POINTER(c_uint32)]),
+    "shimmer_logandstream_sd_backup_path": (c_char_p, [_PROTOCOL, c_char_p, c_char_p]),
     # The device's calibrations (ABI 13)
     "shimmer_logandstream_calibration_count": (c_uint32, [_PROTOCOL]),
     "shimmer_logandstream_calibration_sensor_id": (c_int32, [_PROTOCOL, c_uint32]),

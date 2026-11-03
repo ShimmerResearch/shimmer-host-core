@@ -1,6 +1,7 @@
 """One device on one link, for a host that runs one link at a time from ordinary (not asyncio) code:
 the handshake, streaming, configuration writes, SD logging, the data-rate test, the factory test,
-the battery, the status and the device's clock, each a call that returns once it is done.
+the battery, the status, the device's clock and its SD card, each a call that returns once it is
+done.
 
     from shimmer_logandstream import Session
 
@@ -42,6 +43,8 @@ from .protocol import (
     Format,
     LogAndStreamProtocol,
     Output,
+    SdEntry,
+    SdResult,
     State,
     monotonic_ms,
 )
@@ -53,6 +56,8 @@ STEP_S = 10.0
 CONFIGURATION_S = 20.0
 """How long a configuration write may take: written, read back and taken in."""
 FACTORY_TEST_S = 250.0
+# The SD free space, which the protocol gives 20 s.
+SD_FREE_SPACE_S = 30.0
 """How long a factory test may take: its longest suite's time twice, for a report given up and the
 rest of it swallowed, and the quiet that ends that."""
 OPEN_S = 60.0
@@ -255,6 +260,62 @@ class Session:
         """``LogAndStreamProtocol.update_sd_log_config``, until its result."""
         return self._command(self._p.update_sd_log_config, "the SD configuration file update")
 
+    def sd_free_space(self) -> SdResult:
+        """The SD card's free and total space (``LogAndStreamProtocol.sd_free_space``): the result's
+        figures are the free and total KiB. Every SD call returns its result, complete or not: its
+        message says why not."""
+        return self._sd_call(self._p.sd_free_space, SD_FREE_SPACE_S, "the SD free space")
+
+    def sd_list_directory(self, path: str, start: int = 0) -> SdResult:
+        """Up to 16 entries of a directory from the ``start``th
+        (``LogAndStreamProtocol.sd_list_directory``)."""
+        return self._sd_call(lambda: self._p.sd_list_directory(path, start), STEP_S, f"the SD listing of {path}")
+
+    def sd_list_all(self, path: str) -> list:
+        """Every entry of a directory (``SdEntry``s), asked for 16 at a time until none follow;
+        raises ``SessionError`` with the message of a listing that is not complete."""
+        entries: list = []
+        while True:
+            r = self.sd_list_directory(path, len(entries))
+            if not r.complete:
+                raise SessionError(r.message)
+            entries += r.entries
+            if r.figures[1] != 1 or not r.entries:
+                return entries
+
+    def sd_file_info(self, path: str) -> SdResult:
+        """A file's or directory's size and date (``LogAndStreamProtocol.sd_file_info``)."""
+        return self._sd_call(lambda: self._p.sd_file_info(path), STEP_S, f"the SD file {path}")
+
+    def sd_delete(self, path: str) -> SdResult:
+        """Deletes a file or an empty directory inside data/ (``LogAndStreamProtocol.sd_delete``)."""
+        return self._sd_call(lambda: self._p.sd_delete(path), STEP_S, f"the SD delete of {path}")
+
+    def sd_download(
+        self, path: str, offset: int = 0, on_data: Optional[Callable[[int, bytes], None]] = None
+    ) -> SdResult:
+        """Downloads a file from ``offset`` to its end (``LogAndStreamProtocol.sd_download``):
+        ``on_data`` gets each verified run of bytes, in order, with its offset in the file (on the
+        session's thread, like ``on_event``); returns the result once READY again. The protocol
+        ends every download itself (a stalled window is asked for again, three times in a row at
+        most), so this does not time out. ``sd_abort``, from another thread, stops it."""
+        seen: list = []
+
+        def settle(event: Optional[Event]) -> tuple:
+            if event is not None and event.type is EventType.SD_DATA and on_data is not None:
+                on_data(event.sd_offset, event.packet)
+            if event is not None and event.type is EventType.SD_RESULT:
+                seen.append(event.sd)
+            done = bool(seen) and self._p.state is not State.TRANSFERRING
+            return done, seen[0] if done else None
+
+        return self._do(lambda: self._p.sd_download(path, offset), settle, None, f"the SD download of {path}")
+
+    def sd_abort(self) -> None:
+        """Stops the download under way, if one is: its ``sd_download`` returns a result that is not
+        complete."""
+        self._query(lambda: self._apply(self._p.sd_abort()))
+
     def data_rate_test(self, duration_ms: int) -> DataRateResult:
         """The firmware's data-rate test for ``duration_ms``, until its result."""
         return self._do(
@@ -352,8 +413,9 @@ class Session:
 
     # --- Internals: the caller's side ---------------------------------------------------------
 
-    def _run(self, coro: Any, seconds: float) -> Any:
-        """Runs a coroutine on the session's loop and waits for it."""
+    def _run(self, coro: Any, seconds: Optional[float]) -> Any:
+        """Runs a coroutine on the session's loop and waits for it; for as long as it takes for
+        None."""
         if self._closed:
             coro.close()
             raise SessionError("the session is closed")
@@ -363,12 +425,12 @@ class Session:
         future = asyncio.run_coroutine_threadsafe(coro, self._loop)
         try:
             # The coroutine keeps its own time; this only guards against a loop that stopped.
-            return future.result(seconds + CLOSE_S)
+            return future.result(None if seconds is None else seconds + CLOSE_S)
         except concurrent.futures.TimeoutError:
             future.cancel()
             raise SessionError(f"the session's loop gave no answer in {seconds + CLOSE_S:g} s") from None
 
-    def _do(self, call: Callable[[], Output], settle: Callable, seconds: float, what: str) -> Any:
+    def _do(self, call: Callable[[], Output], settle: Callable, seconds: Optional[float], what: str) -> Any:
         return self._run(self._step(call, settle, seconds, what), seconds)
 
     def _query(self, f: Callable[[], Any]) -> Any:
@@ -397,6 +459,9 @@ class Session:
             STEP_S,
             what,
         )
+
+    def _sd_call(self, call: Callable[[], Output], seconds: float, what: str) -> SdResult:
+        return self._do(call, self._when_event(EventType.SD_RESULT, lambda e: e.sd), seconds, what)
 
     def _logging_call(self, call: Callable[[], Output]) -> LoggingResult:
         return self._do(
@@ -432,7 +497,9 @@ class Session:
         if not self._closed:
             self._apply(self._p.link_lost(reason))
 
-    async def _step(self, call: Callable[[], Output], settle: Callable, seconds: float, what: str) -> Any:
+    async def _step(
+        self, call: Callable[[], Output], settle: Callable, seconds: Optional[float], what: str
+    ) -> Any:
         """Makes one call and waits for what settles it, armed before the call so that no reply
         can be missed."""
         if self._ended is not None:

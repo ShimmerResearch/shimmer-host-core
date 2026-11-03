@@ -32,6 +32,9 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
     /// A clock read under way: when it was sent (this host's wall clock), and whether for the drift.
     private var clockAsked: (sentMs: Double, forDrift: Bool)?
     private var driftTimer: DispatchSourceTimer?
+    /// The SD call awaited, and where a download's bytes go: one at a time.
+    private var sdWaiter: CheckedContinuation<SdResult, Never>?
+    private var sdOnData: ((UInt64, Data) -> Void)?
     private let epoch: Double
 
     public init(target: Target, epoch: Double = monotonicSeconds()) {
@@ -191,6 +194,35 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
     /// Has the device rewrite its SD card's configuration file, if its configuration changed since.
     public func updateSdLogConfig() { queue.async { self.call { try $0.updateSdLogConfig() } } }
 
+    /// An SD card call (`sdFreeSpace`, `sdListDirectory`, `sdFileInfo`, `sdDelete`, `sdDownload`),
+    /// awaited to its result, which every one ends with: a refusal, the link lost or the protocol
+    /// failing included. A download's bytes go to `onData` as they come, in order, on the session's
+    /// queue. One at a time.
+    public func sd(
+        _ body: @escaping (LogAndStreamProtocol) throws -> Output, onData: ((UInt64, Data) -> Void)? = nil
+    ) async -> SdResult {
+        await withCheckedContinuation { c in
+            queue.async {
+                guard self.p != nil, self.sdWaiter == nil else {
+                    let why = self.p == nil ? "not connected" : "another SD call is under way"
+                    c.resume(returning: SdResult(values: [0, 0, -1], entries: [], message: "SD card: \(why)"))
+                    return
+                }
+                self.sdWaiter = c
+                self.sdOnData = onData
+                self.call(body)
+            }
+        }
+    }
+
+    /// Stops the download under way, if one is: its `sd` returns a result that is not complete.
+    public func sdAbort() { queue.async { self.call { try $0.sdAbort() } } }
+
+    /// Where a file from the card goes for Consensys to import it (`sdBackupPath`).
+    public func sdBackupPath(_ cardPath: String, importStamp: String) -> String {
+        queue.sync { p?.sdBackupPath(cardPath, importStamp: importStamp) ?? "" }
+    }
+
     /// Reads the device's clock (`ClockReading`, in the figures).
     public func readClock() { queue.async { self.askClock(forDrift: false) } }
 
@@ -276,6 +308,7 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
             call { try $0.linkLost(reason: "disconnected") }
             closeRecording("disconnected")
             endDrift("disconnected")
+            endSd("disconnected")
             timer?.cancel()
             timer = nil
             f.ended = true
@@ -365,6 +398,7 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
         call { try $0.linkLost(reason: why) }
         closeRecording("the link was lost")
         endDrift("the link was lost")
+        endSd("the link was lost")
         timer?.cancel()
         timer = nil
         f.ended = true
@@ -382,7 +416,20 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
             f.errors += 1
             f.lastError = "\(error)"
             say(.error, "\(error)")
+            endSd("\(error)")
         }
+    }
+
+    /// The SD call awaited ends with `result`.
+    private func endSd(_ result: SdResult) {
+        let waiter = sdWaiter
+        sdWaiter = nil
+        sdOnData = nil
+        waiter?.resume(returning: result)
+    }
+
+    private func endSd(_ why: String) {
+        if sdWaiter != nil { endSd(SdResult(values: [0, 0, -1], entries: [], message: "SD card: \(why)")) }
     }
 
     private func handle(_ e: Event, _ p: LogAndStreamProtocol) {
@@ -496,6 +543,13 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
         case .loggingResult:
             say(e.values.first == 1 ? .info : .warning, e.message ?? "SD logging")
             call { try $0.readStatus() }
+        case .sdResult:
+            guard let r = e.sd else { break }
+            // A listing says itself in the view; each other result is logged.
+            if r.command != .listDirectory || !r.complete { say(r.complete ? .info : .warning, r.message) }
+            endSd(r)
+        case .sdData:
+            if let offset = e.sdOffset, let bytes = e.packet { sdOnData?(offset, bytes) }
         }
     }
 
@@ -523,6 +577,9 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
         self.recording = nil
         say(.info, "saved \(recording.rows) samples to \(recording.url.lastPathComponent) (\(why))")
     }
+
+    /// Logs a line as this device's: for what the window does with it (the SD card's files).
+    public func note(_ level: LogEntry.Level, _ text: String) { say(level, text) }
 
     private func say(_ level: LogEntry.Level, _ text: String) {
         onLog?(LogEntry(device: target.name, level: level, text: text))

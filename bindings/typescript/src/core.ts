@@ -6,7 +6,7 @@
  */
 
 /** The ABI version this binding is written for: SHIMMER_LOGANDSTREAM_ABI_VERSION. */
-export const ABI_VERSION = 13;
+export const ABI_VERSION = 14;
 
 /** What `device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL,
  * 1 to 8 in this order. */
@@ -78,6 +78,13 @@ export interface Core {
   readBluetoothModuleVersion(p: Handle, monotonicMs: number, wallMs: number): number;
   toggleLed(p: Handle, monotonicMs: number, wallMs: number): number;
   updateSdLogConfig(p: Handle, monotonicMs: number, wallMs: number): number;
+  sdFreeSpace(p: Handle, monotonicMs: number, wallMs: number): number;
+  sdListDirectory(p: Handle, path: string, start: number, monotonicMs: number, wallMs: number): number;
+  sdFileInfo(p: Handle, path: string, monotonicMs: number, wallMs: number): number;
+  sdDelete(p: Handle, path: string, monotonicMs: number, wallMs: number): number;
+  /** The offset a whole number, as the times are. */
+  sdDownload(p: Handle, path: string, offset: number, monotonicMs: number, wallMs: number): number;
+  sdAbort(p: Handle, monotonicMs: number, wallMs: number): number;
 
   state(p: Handle): number;
   /** On the monotonic clock; negative if nothing is pending. */
@@ -100,6 +107,12 @@ export interface Core {
   calibrationRangeLabel(p: Handle, i: number): string | null;
   /** Its 33 values; empty out of range. */
   calibrationValues(p: Handle, i: number): Float64Array;
+  /** The current SD_RESULT's entries. */
+  sdEntryCount(p: Handle): number;
+  sdEntryName(p: Handle, i: number): string | null;
+  /** Its 4 values; empty out of range. */
+  sdEntryValues(p: Handle, i: number): Float64Array;
+  sdBackupPath(p: Handle, cardPath: string, importStamp: string): string | null;
 
   nextWrite(p: Handle): Uint8Array<ArrayBuffer> | null;
   nextEvent(p: Handle): number;
