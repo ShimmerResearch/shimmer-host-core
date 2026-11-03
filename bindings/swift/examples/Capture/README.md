@@ -52,7 +52,7 @@ bindings/swift/examples/Capture/build-app.sh --check recorded Shimmer3R-86F8-BLE
 | Path | What it is |
 |---|---|
 | `Sources/CaptureKit` | The devices, links, figures, files and the check, with no UI: `CaptureModel`, `DeviceSession`, `Links.swift` (BLE, Classic, `RecordedSensor`), `Figures.swift`, `Recording.swift`, `Plot.swift`, `CaptureCheck.swift` |
-| `Sources/CaptureUI` | The SwiftUI window: the devices found, the device table, the chosen device's commands, the plot, the Reception chart and the log |
+| `Sources/CaptureUI` | The SwiftUI window: the devices, the chosen device and its commands (chosen in the list or by its row), the device table, the plot, the Reception chart and the log |
 | `App` | The app: the window, or `--check` |
 | `Tests/CaptureKitTests` | The check against the recorded sensor; the figures, files and panels as the spec defines them |
 | `ShimmerCapture.xcodeproj` | The app for iOS and macOS, from Xcode |

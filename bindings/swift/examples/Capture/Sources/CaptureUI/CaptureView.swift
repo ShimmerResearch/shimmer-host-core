@@ -1,6 +1,6 @@
-// Shimmer Capture's window (bindings/CAPTURE.md), for macOS and iOS: the devices found, a row of
-// figures per device connected, the chosen device's commands, and the plot, the Reception chart
-// and the event log.
+// Shimmer Capture's window (bindings/CAPTURE.md), for macOS and iOS: the devices found, the chosen
+// device and its commands, a row of figures per device connected, and the plot, the Reception chart
+// and the event log. Choosing a device in the list or by its row chooses it in both.
 
 import CaptureKit
 import ShimmerLogAndStream
@@ -15,18 +15,27 @@ public struct CaptureView: View {
 
     public var body: some View {
         NavigationSplitView {
-            FindView(model: model)
+            DevicesView(model: model)
                 .navigationTitle("Shimmer Capture")
+                .navigationSplitViewColumnWidth(min: 230, ideal: 270, max: 400)
         } detail: {
             VStack(spacing: 0) {
-                DeviceTable(model: model)
-                    .frame(minHeight: 120, idealHeight: 180, maxHeight: 260)
-                Divider()
-                if let session = model.selected, let f = model.figures[session.id] {
-                    DeviceControls(model: model, session: session, f: f)
-                        .padding(10)
-                    Divider()
+                Group {
+                    if let target = model.chosenTarget {
+                        let session = model.session(for: target.id)
+                        DeviceControls(model: model, target: target, session: session,
+                                       f: session.flatMap { model.figures[$0.id] })
+                    } else {
+                        Text("Choose a device: Scan BLE finds the Shimmers in range, and the recorded sensor needs no hardware.")
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
+                .padding(10)
+                Divider()
+                DeviceTable(model: model)
+                    .frame(minHeight: 120, idealHeight: 160, maxHeight: 240)
+                Divider()
                 TabView {
                     PlotView(model: model).tabItem { Label("Plot", systemImage: "waveform.path.ecg") }
                     ReceptionView(model: model).tabItem { Label("Reception", systemImage: "chart.xyaxis.line") }
@@ -45,10 +54,10 @@ public struct CaptureView: View {
     }
 }
 
-/// Finding devices: a BLE scan, the serial ports of paired devices (macOS), and the recorded sensor.
-struct FindView: View {
+/// The devices: a BLE scan, the serial ports of paired devices (macOS), the recorded sensor, and
+/// those connected. Choosing one shows it; double-click or Return (macOS) connects it.
+struct DevicesView: View {
     @ObservedObject var model: CaptureModel
-    @SwiftUI.State private var chosen: Target.ID?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -60,24 +69,52 @@ struct FindView: View {
                 #endif
             }
             Text(model.findStatus).font(.caption).foregroundStyle(.secondary)
-            List(model.found, selection: $chosen) { target in
-                HStack {
-                    Text(target.name)
-                    Spacer()
-                    Text(target.transport.rawValue).font(.caption).foregroundStyle(.secondary)
+            List(model.devices, selection: $model.chosen) { target in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(target.name).lineLimit(1)
+                    Text(caption(target)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
                 .tag(target.id)
-                .contentShape(Rectangle())
-                .onTapGesture(count: 2) { model.connect(target) }
             }
-            Button("Connect") {
-                if let target = model.found.first(where: { $0.id == chosen }) { model.connect(target) }
-            }
-            .disabled(chosen == nil)
-            .keyboardShortcut(.defaultAction)
+            #if os(macOS)
+                .contextMenu(forSelectionType: Target.ID.self) { ids in
+                    if let target = target(ids) {
+                        if live(target) {
+                            Button("Disconnect") { model.session(for: target.id).map(model.disconnect) }
+                        } else {
+                            Button("Connect") { model.connect(target) }
+                        }
+                    }
+                } primaryAction: { ids in
+                    if let target = target(ids) { model.connect(target) }
+                }
+            #endif
         }
         .padding(10)
     }
+
+    private func target(_ ids: Set<Target.ID>) -> Target? {
+        ids.first.flatMap { id in model.devices.first { $0.id == id } }
+    }
+
+    private func figures(_ target: Target) -> DeviceFigures? {
+        model.session(for: target.id).flatMap { model.figures[$0.id] }
+    }
+
+    private func live(_ target: Target) -> Bool { figures(target).map { !$0.ended } ?? false }
+
+    /// The transport, and the state once connected: `BLE`, `Classic · STREAMING`.
+    private func caption(_ target: Target) -> String {
+        target.transport.rawValue + (figures(target).map { " · " + stateText($0) } ?? "")
+    }
+}
+
+/// The State figure: the library's state, CONNECTING until the handshake is done, and ENDED once
+/// the session is over.
+func stateText(_ f: DeviceFigures) -> String {
+    if f.connecting && f.state != .ready { return "CONNECTING" }
+    if f.ended { return "ENDED" }
+    return f.state.map { "\($0)".uppercased() } ?? "-"
 }
 
 /// A row of figures per device, as bindings/CAPTURE.md names them.
@@ -86,16 +123,12 @@ struct DeviceTable: View {
 
     /// A device's figures as the table shows them.
     struct Row: Identifiable {
-        var id: DeviceSession.ID
+        var id: Target.ID
         var f: DeviceFigures
 
         var device: String { f.name }
         var link: String { f.link }
-        var state: String {
-            if f.connecting && f.state != .ready { return "CONNECTING" }
-            if f.ended { return "ENDED" }
-            return f.state.map { "\($0)".uppercased() } ?? "-"
-        }
+        var state: String { stateText(f) }
         var rate: String { formatted(f.rateHz, 1) }
         var rx: String { formatted(f.rxPerSecond, 0) }
         var samples: String { "\(f.samples)" }
@@ -112,8 +145,8 @@ struct DeviceTable: View {
     }
 
     var body: some View {
-        let rows = model.sessions.compactMap { s in model.figures[s.id].map { Row(id: s.id, f: $0) } }
-        Table(rows, selection: $model.selection) {
+        let rows = model.sessions.compactMap { s in model.figures[s.id].map { Row(id: s.target.id, f: $0) } }
+        Table(rows, selection: $model.chosen) {
             Group {
                 TableColumn("Device", value: \Row.device).width(min: 110, ideal: 150)
                 TableColumn("Link", value: \Row.link).width(min: 80, ideal: 120)
@@ -138,61 +171,76 @@ struct DeviceTable: View {
     }
 }
 
-/// The chosen device: what it is, its battery and status, and its commands.
+/// The chosen device: what it is, its state, battery and status, and its commands. Connect while it
+/// is not connected (or its session has ended), Disconnect while it is.
 struct DeviceControls: View {
     @ObservedObject var model: CaptureModel
-    let session: DeviceSession
-    let f: DeviceFigures
+    let target: Target
+    let session: DeviceSession?
+    let f: DeviceFigures?
     @SwiftUI.State private var rate = 51.2
     @SwiftUI.State private var testSeconds = 5
+
+    private var ready: Bool { f?.ready ?? false }
+    private var streaming: Bool { f?.streaming ?? false }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
-                Text(f.name).font(.headline)
-                Text(f.hardware ?? f.link).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(target.name).font(.headline)
+                Text(f.map(stateText) ?? "NOT CONNECTED").font(.caption.bold()).foregroundStyle(.secondary)
+                Text(f.map { $0.hardware ?? $0.link } ?? target.transport.rawValue)
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             HStack(spacing: 16) {
-                if let b = f.batteryDetail {
+                if let b = f?.batteryDetail {
                     Text(String(format: "Battery %.2f V, %@, charger 0x%02X", b.volts,
                                 b.percent < 0 ? "not a battery" : String(format: "%.0f %%", b.percent), b.chargerStatus))
+                } else {
+                    Text("Battery -")
                 }
-                if let status = f.statusText { Text("Status: \(status)").lineLimit(1) }
+                Text("Status: \(f?.statusText ?? "-")").lineLimit(1)
             }
             .font(.caption)
             HStack {
-                Button("Read battery") { session.readBattery() }.disabled(!(f.ready || f.streaming))
-                Button("Read status") { session.readStatus() }.disabled(!(f.ready || f.streaming))
-                Button("Start") { session.startStreaming() }.disabled(!f.ready)
-                Button("Stop") { session.stopStreaming() }.disabled(!f.streaming)
-                if f.recording == nil || !f.streaming {
-                    Button("Record to CSV") { model.startRecording(session) }.disabled(!f.streaming)
+                if let session, let f, !f.ended {
+                    Button("Disconnect") { model.disconnect(session) }
                 } else {
-                    Button("Stop recording (\(f.recordedRows))") { session.stopRecording() }
+                    Button("Connect") { model.connect(target) }
                 }
-                Button("Disconnect") { model.disconnect(session) }.disabled(f.ended)
+                Button("Read battery") { session?.readBattery() }.disabled(!(ready || streaming))
+                Button("Read status") { session?.readStatus() }.disabled(!(ready || streaming))
+                Button("Start") { session?.startStreaming() }.disabled(!ready)
+                Button("Stop") { session?.stopStreaming() }.disabled(!streaming)
+                if let session, f?.recording != nil, streaming {
+                    Button("Stop recording (\(f?.recordedRows ?? 0))") { session.stopRecording() }
+                } else {
+                    Button("Record to CSV") { session.map(model.startRecording) }.disabled(!streaming)
+                }
             }
             HStack {
                 Picker("Sampling rate", selection: $rate) {
                     ForEach(CaptureModel.samplingRates, id: \.self) { Text(String(format: "%g Hz", $0)).tag($0) }
                 }
                 .fixedSize()
-                Button("Write") { session.setSamplingRate(rate) }.disabled(!f.ready)
-                Text(f.configurationResult ?? "").font(.caption).lineLimit(1)
+                Button("Write") { session?.setSamplingRate(rate) }.disabled(!ready)
+                Text(f?.configurationResult ?? "").font(.caption).lineLimit(1)
             }
             HStack {
                 Picker("Data-rate test", selection: $testSeconds) {
                     ForEach(CaptureModel.dataRateSeconds, id: \.self) { Text("\($0) s").tag($0) }
                 }
                 .fixedSize()
-                Button("Run") { session.startDataRateTest(seconds: testSeconds) }.disabled(!f.ready)
+                Button("Run") { session?.startDataRateTest(seconds: testSeconds) }.disabled(!ready)
                 Text(dataRateText).font(.caption).lineLimit(2)
             }
             Text("Recordings: \(model.recordingFolder.path)").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var dataRateText: String {
+        guard let f else { return "" }
         var text = f.dataRate ?? ""
         if let steady = f.dataRateSteadyKiBs { text += String(format: ", steady %.2f KiB/s from 1 s", steady) }
         if let message = f.dataRateMessage { text += " - \(message)" }

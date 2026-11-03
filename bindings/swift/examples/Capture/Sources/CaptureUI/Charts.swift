@@ -25,7 +25,8 @@ struct PlotView: View {
                 .fixedSize()
                 Button("Clear") { model.selected?.clearPlot() }
                 Spacer()
-                Text(model.selected?.target.name ?? "No device chosen").foregroundStyle(.secondary)
+                Text(model.chosenTarget.map { $0.name + (model.selected == nil ? ": not connected" : "") } ?? "No device chosen")
+                    .foregroundStyle(.secondary)
             }
             TimelineView(.periodic(from: .now, by: 0.1)) { _ in
                 let panels = model.selected?.plot(seconds: seconds, raw: raw) ?? []
