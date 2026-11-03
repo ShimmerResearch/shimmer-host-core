@@ -245,8 +245,10 @@ is to come, and whether the library does it yet:
 | 8 | **USB-C:** configuring, the clock, the names and the self-test over the dock protocol, a different command set | Not yet |
 | 9 | **The Bluetooth module's update** (the Shimmer3R's IF820, over BLE) | Not the library's: the module's own BLE service, which each host drives |
 
-Two more differences to settle before it is retired: shimmer-capture-web's recording is Consensys'
-CSV (its columns and its file name) where these apps write the one above, and its event log can show
-the raw bytes each way.
+Decided 2026-11-03 (`docs/SD_NAMES_AND_DOCK.md`, the design of what is left): the recording becomes
+shimmer-capture-web's (its file name, its columns and their units, CRLF), in every app; where the
+Java driver has no such feature, the firmware's specification and shimmer-web-sdk's port are the
+reference; multi-slot docks (Base6, Base15) are out of scope. One more difference to settle: its
+event log can show the raw bytes each way.
 
 What the library does that no app does yet, besides: importing the SD card's files (`SdDataFile`).
