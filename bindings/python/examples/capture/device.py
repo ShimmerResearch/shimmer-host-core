@@ -576,7 +576,8 @@ class DeviceSession:
             raise ValueError("no factory test has run")
         path = folder / shimmer_file_name("shimmer-factory-test", self.name, self.factory_test_at, "txt")
         folder.mkdir(parents=True, exist_ok=True)
-        path.write_text(self.factory_test.report, encoding="utf-8", newline="")
+        with open(path, "w", encoding="utf-8", newline="") as f:  # Path.write_text has no newline before 3.10
+            f.write(self.factory_test.report)
         self.log(f"saved the factory test's report to {path}")
         return path
 
@@ -622,7 +623,8 @@ class DeviceSession:
             raise ValueError("no clock drift measured")
         path = folder / shimmer_file_name("shimmer-clock-drift", self.name, drift.started, "csv")
         folder.mkdir(parents=True, exist_ok=True)
-        path.write_text(drift.csv(), encoding="utf-8", newline="")
+        with open(path, "w", encoding="utf-8", newline="") as f:
+            f.write(drift.csv())
         self.log(f"saved {len(drift.samples)} clock-drift samples to {path}")
         return path
 
