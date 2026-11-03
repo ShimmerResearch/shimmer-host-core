@@ -104,6 +104,56 @@ fn known(firmware: FirmwareVersion) -> bool {
     firmware.major != 0xFF && firmware != version(0, 0, 0)
 }
 
+/// The first firmware that can be reached over USB with Bluetooth off, v2.01.003 (DEV-1096).
+pub const BLUETOOTH_OFF_MIN_FIRMWARE: FirmwareVersion = USB_WITH_BLUETOOTH_OFF;
+
+/// Whether firmware of this version may have Bluetooth off: v2.01.003 or later. Never for a version
+/// not known: none read, an erased production configuration's 0xFF, a blank one's 0.0.0.
+pub fn supports_bluetooth_off(firmware: Option<FirmwareVersion>) -> bool {
+    firmware.is_some_and(|f| known(f) && f >= USB_WITH_BLUETOOTH_OFF)
+}
+
+/// Whether an operational configuration has Bluetooth on (GEN_CFG_0's BLUETOOTH_EN); false for
+/// bytes too short to hold it.
+pub fn bluetooth_enabled(config: &[u8]) -> bool {
+    config.get(GEN_CFG_0).is_some_and(|g| g & BLUETOOTH_EN != 0)
+}
+
+/// The firmware's comms interlock (enforceCommsChannelInterlock, main.c) on a configuration's
+/// bytes: Bluetooth and USB never both off. Both turned on if they were, saying so; nothing else
+/// touched, and nothing done to bytes too short to hold them.
+pub fn enforce_comms_interlock(config: &mut [u8]) -> Option<String> {
+    let g = config.get_mut(GEN_CFG_0)?;
+    if *g & (BLUETOOTH_EN | USB_EN) != 0 {
+        return None;
+    }
+    *g |= BLUETOOTH_EN | USB_EN;
+    Some("bluetooth_enabled and usb_enabled turned on: the firmware never has both off".to_string())
+}
+
+/// Bluetooth kept on, saying so, for firmware that cannot be reached over USB with it off: before
+/// v2.01.003, or of no known version (DEV-1096). Nothing else touched; nothing done to bytes too
+/// short, or with Bluetooth on.
+pub fn enforce_bluetooth_off_guard(
+    config: &mut [u8],
+    firmware: Option<FirmwareVersion>,
+) -> Option<String> {
+    let g = config.get_mut(GEN_CFG_0)?;
+    if *g & BLUETOOTH_EN != 0 || supports_bluetooth_off(firmware) {
+        return None;
+    }
+    *g |= BLUETOOTH_EN;
+    Some(if firmware.is_some_and(known) {
+        "bluetooth_enabled kept on: firmware before v2.01.003 cannot be reached over USB with \
+         Bluetooth off"
+            .to_string()
+    } else {
+        "bluetooth_enabled kept on: the firmware's version is not known, and firmware before \
+         v2.01.003 cannot be reached over USB with Bluetooth off"
+            .to_string()
+    })
+}
+
 /// The parts whose settings the configuration holds, each a firmware driver.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Part {
@@ -576,28 +626,9 @@ impl OperationalConfig {
 
     /// Bluetooth and USB as the firmware keeps them, after a change.
     fn comms(&mut self) -> Vec<String> {
-        let mut notes = Vec::new();
-        let (known, old) = (known(self.firmware), self.firmware < USB_WITH_BLUETOOTH_OFF);
-        let g = &mut self.bytes[GEN_CFG_0];
-        if *g & (BLUETOOTH_EN | USB_EN) == 0 {
-            *g |= BLUETOOTH_EN | USB_EN;
-            notes.push(
-                "bluetooth_enabled and usb_enabled turned on: the firmware never has both off"
-                    .to_string(),
-            );
-        }
-        if *g & BLUETOOTH_EN == 0 && (!known || old) {
-            *g |= BLUETOOTH_EN;
-            notes.push(if known {
-                "bluetooth_enabled kept on: firmware before v2.01.003 cannot be reached over USB \
-                 with Bluetooth off"
-                    .to_string()
-            } else {
-                "bluetooth_enabled kept on: the firmware's version is not known, and firmware \
-                 before v2.01.003 cannot be reached over USB with Bluetooth off"
-                    .to_string()
-            });
-        }
-        notes
+        let firmware = Some(self.firmware);
+        let interlock = enforce_comms_interlock(&mut self.bytes);
+        let guard = enforce_bluetooth_off_guard(&mut self.bytes, firmware);
+        interlock.into_iter().chain(guard).collect()
     }
 }
