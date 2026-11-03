@@ -214,6 +214,23 @@ one session), and holds the codec to shimmer-web-sdk's fixtures (the firmware's 
 read command, a listing, its dates, the layout); 24 traces carry it to every binding.
 Not yet run on a device.
 
+**The Bluetooth module's update** (DEV-1134; `src/if820_update.rs`, the library only, not yet in the
+C ABI): a Shimmer3R's IF820 updated over BLE through Infineon's OTA firmware upgrade service, which
+the Java driver does not have. `If820Update` runs it with no I/O, as `SdDownload` runs a download:
+- PREPARE_DOWNLOAD, DOWNLOAD with the size, the image in chunks (each written with response), then
+  VERIFY with its CRC-32.
+- A first write refused is tried smaller on the same link. One unanswered for 4 s is a stalled link:
+  it is dropped and reconnected (five tries) to go on at the next size (512, 63, 20).
+- Each answer is bounded (10 s, VERIFY 30 s). A refusal ends the update with the module's status,
+  and a timeout drops the link.
+- A cancel before VERIFY sends ABORT and the module keeps its firmware. After VERIFY the update runs
+  to its end.
+
+`unsupported` allows a Shimmer3R on LogAndStream v1.01.022 or later. `module_version` and
+`update_available` read the IF820's banner and offer an image only to an older one.
+`tests/if820_update.rs` drives it against a module scripted after the service. The link it needs in
+every binding comes with its C ABI (`docs/SD_NAMES_AND_DOCK.md`, Phase 9). Not yet run on a device.
+
 **SD data files** (`SdDataFile`): the files the firmware logs to its SD card, read as Consensys
 imports them (the Java `ShimmerSDLog`), from the same firmware: the header configures the device,
 then each record decodes to the same channels as a streamed packet, with the SD clocks (real time
