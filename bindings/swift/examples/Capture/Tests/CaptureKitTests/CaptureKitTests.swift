@@ -80,11 +80,14 @@ let repository = package.appendingPathComponent("../../../..").standardized
         let received = Received()
         try await sensor.open(onBytes: { received.add($0) }, onLost: { _ in })
         sensor.write(Data([0x07]))
-        try await Task.sleep(nanoseconds: 100_000_000)
-        #expect(received.count == 1 + 20 * 5, "the ACK and 20 whole packets")
+        // Waited for, not slept on: the sensor sends on its own clock, which a loaded runner delays.
+        let streamed = await eventually(5) { received.count >= 1 + 20 * 5 }
+        try await Task.sleep(nanoseconds: 100_000_000)  // time for anything more to come
+        #expect(streamed && received.count == 1 + 20 * 5, "the ACK and 20 whole packets")
+        let before = received.count
         sensor.write(Data([0x20]))
-        try await Task.sleep(nanoseconds: 60_000_000)
-        #expect(received.last2 == [0xFF, 0xF4], "the STOP's ACK, not the rest of a packet")
+        let answered = await eventually(5) { received.count >= before + 2 }
+        #expect(answered && received.last2 == [0xFF, 0xF4], "the STOP's ACK, not the rest of a packet")
         await sensor.close()
     }
 
