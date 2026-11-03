@@ -31,6 +31,7 @@ from dataclasses import asdict, dataclass
 from typing import Any, Callable, Optional, Sequence
 
 from .configuration import Configuration
+from .if820_update import If820Update, ModuleUpdateResult
 from .protocol import (
     Battery,
     Channel,
@@ -141,6 +142,8 @@ class Session:
         self._collect: Optional[list] = None
         self._writes: Optional[asyncio.Queue] = None
         self._writer: Optional[asyncio.Task] = None
+        self._updating: Optional[Callable[[], None]] = None
+        """The module's update under way: it cancels it."""
         self._loop = asyncio.new_event_loop()
         self._thread = threading.Thread(target=self._loop.run_forever, daemon=True, name="shimmer session")
         self._thread.start()
@@ -410,6 +413,32 @@ class Session:
         write its bytes with ``write_configuration``, and close it when done."""
         return self._query(self._p.edit_configuration)
 
+    # --- The Bluetooth module's update (bindings/HOST.md) ----------------------------------------
+
+    def update_module(
+        self,
+        image: bytes,
+        *,
+        first_chunk: int = 0,
+        on_progress: Optional[Callable[[int, int], None]] = None,
+        on_status: Optional[Callable[[str], None]] = None,
+    ) -> ModuleUpdateResult:
+        """Updates the Bluetooth module of a Shimmer3R on LogAndStream v1.01.022 or later with
+        ``image``, over the link's update channel (``BleLink.module_update``); returns the result,
+        complete or not. Raises SessionError before anything is sent unless the session is READY
+        with nothing under way and the link has an update channel. While it runs every other call
+        raises; ``cancel_module_update`` stops it before VERIFY. Once the update has dropped the
+        link (one that stalled on large writes), or the module has taken the image (it restarts,
+        dropping the link), the session has ended: open a new one. ``on_progress`` and ``on_status``
+        are called on the session's thread."""
+        return self._run(self._update(bytes(image), first_chunk, on_progress, on_status), None)
+
+    def cancel_module_update(self) -> None:
+        """Cancels the module's update under way, from any thread: before VERIFY the module keeps
+        its firmware; after it the update runs to its end."""
+        if not self._closed and self._loop.is_running():
+            self._loop.call_soon_threadsafe(lambda: self._updating() if self._updating else None)
+
     # --- The end ------------------------------------------------------------------------------
 
     def close(self) -> None:
@@ -525,6 +554,106 @@ class Session:
         if not self._closed:
             self._apply(self._p.link_lost(reason))
 
+    async def _update(
+        self,
+        image: bytes,
+        first_chunk: int,
+        on_progress: Optional[Callable[[int, int], None]],
+        on_status: Optional[Callable[[str], None]],
+    ) -> ModuleUpdateResult:
+        if self._ended is not None:
+            raise SessionError(self._ended)
+        if self._updating is not None:
+            raise SessionError("the Bluetooth module's update is running")
+        if self._p.state is not State.READY or any(not f.done() for _, f in self._waiters):
+            raise SessionError(f"the update needs the device READY with nothing under way (the protocol is {self._p.state.name})")
+        why = self._p.if820_unsupported
+        if why is not None:
+            raise SessionError(why)
+        make = getattr(self.link, "module_update", None)
+        channel = make() if make is not None else None
+        if channel is None:
+            raise SessionError("this link has no Bluetooth module update channel")
+        loop = asyncio.get_running_loop()
+        done: asyncio.Future = loop.create_future()
+        u = If820Update(image, first_chunk)
+        tasks: set = set()
+        timer: list = [None]
+        # The protocol rests: nothing of its own goes out beside the update's writes.
+        if self._timer is not None:
+            self._timer.cancel()
+            self._timer = None
+
+        def spawn(work: Any) -> None:
+            task = loop.create_task(work)
+            tasks.add(task)
+            task.add_done_callback(tasks.discard)
+
+        def feed(next_steps: Callable[[], list]) -> None:
+            """The update's next steps, unless it has ended: a channel's late news reaches nothing."""
+            if done.done():
+                return
+            for s in next_steps():
+                if s.kind in ("open", "reconnect"):
+                    spawn(opening(s.kind, s.attempt))
+                elif s.kind == "drop":
+                    channel.drop()
+                elif s.kind == "write":
+                    spawn(writing(s.id, s.to_data, s.data))
+                elif s.kind == "progress":
+                    if on_progress is not None:
+                        on_progress(s.sent, s.total)
+                elif s.kind == "status":
+                    if on_status is not None:
+                        on_status(s.text)
+                elif s.kind == "finished":
+                    done.set_result(s.result)
+                    return
+            if timer[0] is not None:
+                timer[0].cancel()
+            deadline = u.next_deadline
+            if deadline is not None:
+                wait = max(0.0, (deadline - monotonic_ms()) / 1000)
+                timer[0] = loop.call_later(wait, feed, lambda: u.tick(monotonic_ms()))
+
+        async def opening(kind: str, attempt: int) -> None:
+            try:
+                service = await (channel.open(on_status_byte, on_lost) if kind == "open" else channel.reconnect())
+            except Exception as e:
+                transient = getattr(e, "transient", True)
+                feed(lambda: u.open_failed(attempt, str(e), transient, monotonic_ms()))
+            else:
+                feed(lambda: u.opened(attempt, service, monotonic_ms()))
+
+        async def writing(id: int, to_data: bool, data: bytes) -> None:
+            try:
+                await channel.write(to_data, data)
+                ok = True
+            except Exception:
+                ok = False
+            feed(lambda: u.written(id, ok, monotonic_ms()))
+
+        def on_status_byte(status: int) -> None:
+            loop.call_soon_threadsafe(feed, lambda: u.status(status, monotonic_ms()))
+
+        def on_lost() -> None:
+            loop.call_soon_threadsafe(feed, lambda: u.link_lost(monotonic_ms()))
+
+        self._updating = lambda: feed(lambda: u.cancel(monotonic_ms()))
+        try:
+            feed(lambda: u.start(monotonic_ms()))
+            return await done
+        finally:
+            if timer[0] is not None:
+                timer[0].cancel()
+            self._updating = None
+            try:
+                await channel.close()
+            except Exception:
+                pass
+            u.close()
+            self._schedule()
+
     async def _step(
         self, call: Callable[[], Output], settle: Callable, seconds: Optional[float], what: str
     ) -> Any:
@@ -532,6 +661,8 @@ class Session:
         can be missed."""
         if self._ended is not None:
             raise SessionError(self._ended)
+        if self._updating is not None:
+            raise SessionError("the Bluetooth module's update is running")
         waiter = (settle, asyncio.get_running_loop().create_future())
         self._waiters.append(waiter)
         try:
@@ -548,6 +679,8 @@ class Session:
         """Makes one call and waits until its writes have gone."""
         if self._ended is not None:
             raise SessionError(self._ended)
+        if self._updating is not None:
+            raise SessionError("the Bluetooth module's update is running")
         self._apply(call())
         await self._writes.join()
         if self._ended is not None:
@@ -620,7 +753,7 @@ class Session:
         if self._timer is not None:
             self._timer.cancel()
             self._timer = None
-        if self._closed:
+        if self._closed or self._updating is not None:
             return
         deadline = self._p.next_deadline
         if deadline is not None:
@@ -642,7 +775,10 @@ class Session:
                 self._writes.task_done()
 
     async def _shut(self) -> None:
-        """Stops a stream, as a host leaving should, then closes the link."""
+        """Stops a stream, as a host leaving should, then closes the link. A module update under way
+        is cancelled."""
+        if self._updating is not None:
+            self._updating()
         if self._ended is None and self._p.state is State.STREAMING:
             try:
                 stopped = self._when_state(State.READY)

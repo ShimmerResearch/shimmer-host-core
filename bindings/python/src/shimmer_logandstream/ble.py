@@ -69,6 +69,28 @@ one."""
 
 PROFILES = (SHIMMER3R_GATT, SHIMMER3_GATT)
 
+IF820_UPDATE_SERVICE = "ae5d1e47-5c13-43a0-8635-82ad38a1381f"
+"""A Shimmer3R's Bluetooth module update service (Infineon's OTA firmware upgrade); not advertised."""
+IF820_UPDATE_SECURE_SERVICE = "c7261110-f425-447a-a1bd-9d7246768bd8"
+"""The same, for signed images."""
+IF820_UPDATE_CONTROL_POINT = "a3dd50bf-f7a7-4e99-838e-570a086c661b"
+"""Commands in, one status byte a notification out."""
+IF820_UPDATE_DATA = "a2e86c7a-d961-4091-b74f-2409e72efe26"
+"""The image, written in chunks with response."""
+
+
+class UpdateChannelError(ConnectionError):
+    """Why an update channel did not open: ``transient`` for the link's trouble, worth another try,
+    not for a device without the update service."""
+
+    def __init__(self, message: str, transient: bool) -> None:
+        super().__init__(message)
+        self.transient = transient
+
+
+_LEASED: set = set()
+"""The devices whose module an update holds, by address: one update at a time per device."""
+
 
 def profile_of(services: Any) -> Optional[GattProfile]:
     """The serial service among a connected device's services (bleak's ``client.services``), or
@@ -116,6 +138,7 @@ class BleLink:
         """Windows 11: the connection interval in use."""
         self.flow_indications = 0
         """Indications on CYSPP's RX flow characteristic."""
+        self._update_lost: Optional[Callable[[], None]] = None
 
     @property
     def description(self) -> str:
@@ -196,8 +219,15 @@ class BleLink:
         self.flow_indications += 1
 
     def _lost(self, on_lost: Callable[[str], None]) -> None:
+        if self._update_lost is not None:
+            self._update_lost()
         if not self._closing:
             on_lost("the BLE link was lost")
+
+    def module_update(self) -> "BleUpdateChannel":
+        """The Bluetooth module's update channel on this device, once the link is open
+        (bindings/HOST.md)."""
+        return BleUpdateChannel(self)
 
     async def write(self, data: bytes) -> None:
         """One protocol write, in pieces of at most ``write_size`` bytes, in order: a write without
@@ -225,3 +255,128 @@ def _write_size(client: Any, profile: GattProfile) -> int:
     characteristic = client.services.get_characteristic(profile.write)
     size = getattr(characteristic, "max_write_without_response_size", 0) if characteristic is not None else 0
     return max(MIN_WRITE, size or client.mtu_size - ATT_HEADER)
+
+
+class BleUpdateChannel:
+    """A Shimmer3R's Bluetooth module update channel over bleak: Infineon's OTA firmware upgrade
+    service, beside the serial service on the same connection (bindings/HOST.md). It only reaches
+    the service; ``Session.update_module`` runs the library's update over it. Each open or reconnect
+    is numbered: one that finishes after a later one began, or after the channel was dropped or
+    closed, passes nothing on."""
+
+    def __init__(self, link: BleLink) -> None:
+        self._link = link
+        self._client: Any = None
+        self._own_client = False
+        self._leased = False
+        self._generation = 0
+        self._on_status: Optional[Callable[[int], None]] = None
+        self._on_lost: Optional[Callable[[], None]] = None
+        self._dropped = False
+        self._closed = False
+
+    async def open(self, on_status: Callable[[int], None], on_lost: Callable[[], None]) -> str:
+        """Finds either service on the link's connection and subscribes to its control point;
+        "plain" or "secure", or raises UpdateChannelError."""
+        client = self._link._client
+        if client is None or not getattr(client, "is_connected", True):
+            raise UpdateChannelError("the device is not connected", True)
+        if not self._leased:
+            if self._link._address in _LEASED:
+                raise UpdateChannelError("another update of this device's Bluetooth module is running", False)
+            _LEASED.add(self._link._address)
+            self._leased = True
+        self._on_status, self._on_lost = on_status, on_lost
+        self._generation += 1
+        generation = self._generation
+        self._link._update_lost = lambda: self._lost(generation)
+        return await self._attach(client, generation)
+
+    async def reconnect(self) -> str:
+        """Connects to the same device again and opens the channel as ``open`` did."""
+        if self._closed:
+            raise UpdateChannelError("the update channel is closed", False)
+        self._generation += 1
+        generation = self._generation
+        self._dropped = False
+        if self._link._client_class is None:
+            from bleak import BleakClient as client_class
+        else:
+            client_class = self._link._client_class
+        client = client_class(self._link._device, lambda _: self._lost(generation), timeout=20)
+        try:
+            await client.connect()
+        except Exception as e:
+            raise UpdateChannelError(f"reconnecting: {type(e).__name__}: {e}", True) from e
+        if generation != self._generation or self._closed:
+            await _quietly(client.disconnect())
+            raise UpdateChannelError("given up: a later attempt, or the update ended", True)
+        self._own_client = True
+        return await self._attach(client, generation)
+
+    async def _attach(self, client: Any, generation: int) -> str:
+        services = client.services
+        if services.get_service(IF820_UPDATE_SERVICE) is not None:
+            kind = "plain"
+        elif services.get_service(IF820_UPDATE_SECURE_SERVICE) is not None:
+            kind = "secure"
+        else:
+            raise UpdateChannelError("the device has no Bluetooth module update service", False)
+
+        def on_value(_characteristic: Any, data: bytearray) -> None:
+            if generation == self._generation and not self._closed and data and self._on_status is not None:
+                self._on_status(data[0])
+
+        try:
+            await client.start_notify(IF820_UPDATE_CONTROL_POINT, on_value)
+        except Exception as e:
+            raise UpdateChannelError(f"subscribing to the update control point: {e}", True) from e
+        if generation != self._generation or self._closed:
+            await _quietly(client.stop_notify(IF820_UPDATE_CONTROL_POINT))
+            raise UpdateChannelError("given up: a later attempt, or the update ended", True)
+        self._client = client
+        return kind
+
+    async def write(self, to_data: bool, data: bytes) -> None:
+        """Writes with response to the data characteristic, or else the control point."""
+        if self._client is None or self._closed:
+            raise UpdateChannelError("the update channel is not open", True)
+        uuid = IF820_UPDATE_DATA if to_data else IF820_UPDATE_CONTROL_POINT
+        await self._client.write_gatt_char(uuid, bytes(data), response=True)
+
+    def drop(self) -> None:
+        """Disconnects the device: the link is lost at the update's asking."""
+        self._generation += 1
+        self._dropped = True
+        client, self._client = self._client, None
+        if client is not None:
+            asyncio.get_running_loop().create_task(_quietly(client.disconnect()))
+
+    async def close(self) -> None:
+        """Unsubscribes; nothing from the channel is passed on afterwards. A connection the channel
+        made itself is closed."""
+        if self._closed:
+            return
+        self._closed = True
+        self._generation += 1
+        self._link._update_lost = None
+        client, self._client = self._client, None
+        if client is not None:
+            await _quietly(client.stop_notify(IF820_UPDATE_CONTROL_POINT))
+            if self._own_client:
+                await _quietly(client.disconnect())
+        if self._leased:
+            _LEASED.discard(self._link._address)
+            self._leased = False
+
+    def _lost(self, generation: int) -> None:
+        if generation == self._generation and not self._dropped and not self._closed and self._on_lost is not None:
+            self._dropped = True
+            self._on_lost()
+
+
+async def _quietly(work: Any) -> None:
+    try:
+        await work
+    except Exception:
+        pass

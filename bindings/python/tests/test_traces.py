@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from shimmer_logandstream import (
+    If820Update,
     EventType,
     Format,
     LogAndStreamProtocol,
@@ -24,6 +25,7 @@ from shimmer_logandstream import (
 TRACES = Path(__file__).resolve().parents[3] / "conformance" / "traces"
 HEADER = "shimmer-logandstream-trace\t1"
 SD_HEADER = "shimmer-logandstream-sd-trace\t1"
+IF820_HEADER = "shimmer-logandstream-if820-trace\t1"
 
 
 def bits(value: float) -> str:
@@ -133,6 +135,7 @@ CALLS = {
     "sdbackuppath": lambda p, m, w, stamp, card: Output([], []),
     "names": lambda p, m, w, arg: Output([], []),
     "namecheck": lambda p, m, w, field, text: Output([], []),
+    "if820unsupported": lambda p, m, w, arg: Output([], []),
     "readbattery": lambda p, m, w, arg: p.read_battery(m, w),
     "readstatus": lambda p, m, w, arg: p.read_status(m, w),
     "linklost": lambda p, m, w, arg: p.link_lost(arg, m, w),
@@ -144,6 +147,9 @@ def test_replays_identically(trace: Path) -> None:
     lines = trace.read_text(encoding="utf-8").splitlines()
     if lines[0] == SD_HEADER:
         replay_sd_data_file(lines)
+        return
+    if lines[0] == IF820_HEADER:
+        replay_if820_update(lines)
         return
     assert lines[0] == HEADER
     with LogAndStreamProtocol() as p:
@@ -168,6 +174,8 @@ def test_replays_identically(trace: Path) -> None:
                 field, text = NameField(int(args[0])), args[1]
                 problem = p.name_problem(field, text) or "none"
                 got.append(f"namecheck\t{p.name_limit(field)}\t{problem}\t{p.name_preview(field, text)}\t{p.stock_name(field)}")
+            if fields[1] == "if820unsupported":
+                got.append(f"if820unsupported\t{p.if820_unsupported or 'none'}")
             if fields[1] == "sdbackuppath":
                 got.append(f"sdbackuppath\t{p.sd_backup_path(args[1], args[0])}")
             if fields[1] == "calibrations":
@@ -180,6 +188,66 @@ def test_replays_identically(trace: Path) -> None:
                         + " ".join(bits(v) for v in values)
                     )
             got += trace_lines(out, p)
+            assert got == lines[i + 1 : end], f"the output of the call on line {i + 1}"
+            i = end
+
+
+def step_lines(steps: list) -> list[str]:
+    """An update's steps, as trace lines."""
+    out = []
+    for s in steps:
+        if s.kind in ("open", "reconnect"):
+            out.append(f"step\t{s.kind}\t{s.attempt}")
+        elif s.kind == "drop":
+            out.append("step\tdrop")
+        elif s.kind == "write":
+            out.append(f"step\twrite\t{s.id}\t{int(s.to_data)}\t{s.data.hex()}")
+        elif s.kind == "progress":
+            out.append(f"step\tprogress\t{s.sent}\t{s.total}")
+        elif s.kind == "status":
+            out.append(f"step\tstatus\t{s.text}")
+        else:
+            r = s.result
+            service = -1 if r.service is None else (1 if r.service == "secure" else 0)
+            values = [int(r.complete), int(r.cancelled), int(r.transient), -1 if r.status is None else r.status]
+            values += [r.bytes, r.crc32, r.chunk, service, r.duration_ms]
+            out.append("\t".join(["step", "finished", *(str(v) for v in values), r.message]))
+    return out
+
+
+def replay_if820_update(lines: list[str]) -> None:
+    """A module update's trace through If820Update."""
+    _, image, chunk = lines[1].split("\t")
+    with If820Update(bytes.fromhex(image), int(chunk)) as u:
+        i = 2
+        while i < len(lines):
+            f = lines[i].split("\t")
+            assert f[0] == "call", f"line {i + 1}"
+            n = [int(x) for x in f[2:5] if x.lstrip("-").isdigit()]
+            op = f[1]
+            if op == "start":
+                steps = u.start(n[0])
+            elif op == "opened":
+                steps = u.opened(n[0], "secure" if n[1] == 1 else "plain", n[2])
+            elif op == "openfailed":
+                steps = u.open_failed(n[0], f[5], n[1] == 1, n[2])
+            elif op == "written":
+                steps = u.written(n[0], n[1] == 1, n[2])
+            elif op == "status":
+                steps = u.status(n[0], n[1])
+            elif op == "linklost":
+                steps = u.link_lost(n[0])
+            elif op == "cancel":
+                steps = u.cancel(n[0])
+            elif op == "tick":
+                steps = u.tick(n[0])
+            else:
+                raise AssertionError(f"line {i + 1}: unknown call {op}")
+            deadline = u.next_deadline
+            got = step_lines(steps) + [f"deadline\t{'none' if deadline is None else deadline}"]
+            end = i + 1
+            while end < len(lines) and not lines[end].startswith("call\t"):
+                end += 1
             assert got == lines[i + 1 : end], f"the output of the call on line {i + 1}"
             i = end
 
@@ -212,3 +280,4 @@ def test_there_are_traces() -> None:
     traces = list(TRACES.glob("*.trace"))
     assert len(traces) >= 20
     assert len([t for t in traces if t.name.startswith("sd_")]) >= 7
+    assert len([t for t in traces if t.name.startswith("if820_")]) >= 10

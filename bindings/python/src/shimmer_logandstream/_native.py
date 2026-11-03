@@ -13,7 +13,7 @@ import sys
 from ctypes import POINTER, c_char_p, c_double, c_int32, c_int64, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 
-ABI_VERSION = 15
+ABI_VERSION = 16
 
 OK = 0
 ERROR_ARGUMENT = -1
@@ -70,6 +70,7 @@ _VERISENSE_CONFIG = c_void_p  # a Verisense's operational configuration under ed
 _VERISENSE_STREAM = c_void_p  # a Verisense's stream of data payloads, decoded
 _VERISENSE_FILES = c_void_p  # the files a Verisense logs, read
 _VERISENSE_BLOCK = c_void_p  # a data block of either
+_UPDATE = c_void_p  # a Shimmer3R's Bluetooth module update
 _TIME = [c_uint64, c_uint64]  # monotonic_ms, wall_ms
 
 # name: (restype, argtypes)
@@ -271,6 +272,24 @@ _SIGNATURES = {
     "shimmer_logandstream_sd_data_file_event_text": (c_char_p, [_FILE]),
     "shimmer_logandstream_sd_data_file_event_values": (POINTER(c_double), [_FILE, POINTER(c_uint32)]),
     "shimmer_logandstream_sd_data_file_event_packet": (c_void_p, [_FILE, POINTER(c_uint32)]),
+    "shimmer_logandstream_if820_update_new": (_UPDATE, [c_char_p, c_uint32, c_uint32]),
+    "shimmer_logandstream_if820_update_free": (None, [_UPDATE]),
+    "shimmer_logandstream_if820_update_start": (c_int32, [_UPDATE, c_uint64]),
+    "shimmer_logandstream_if820_update_opened": (c_int32, [_UPDATE, c_uint32, c_uint32, c_uint64]),
+    "shimmer_logandstream_if820_update_open_failed": (c_int32, [_UPDATE, c_uint32, c_char_p, c_uint32, c_uint64]),
+    "shimmer_logandstream_if820_update_written": (c_int32, [_UPDATE, c_uint32, c_uint32, c_uint64]),
+    "shimmer_logandstream_if820_update_status": (c_int32, [_UPDATE, c_uint32, c_uint64]),
+    "shimmer_logandstream_if820_update_link_lost": (c_int32, [_UPDATE, c_uint64]),
+    "shimmer_logandstream_if820_update_cancel": (c_int32, [_UPDATE, c_uint64]),
+    "shimmer_logandstream_if820_update_tick": (c_int32, [_UPDATE, c_uint64]),
+    "shimmer_logandstream_if820_update_next_deadline": (c_int64, [_UPDATE]),
+    "shimmer_logandstream_if820_update_next_step": (c_int32, [_UPDATE]),
+    "shimmer_logandstream_if820_update_step_values": (POINTER(c_double), [_UPDATE, POINTER(c_uint32)]),
+    "shimmer_logandstream_if820_update_step_bytes": (c_void_p, [_UPDATE, POINTER(c_uint32)]),
+    "shimmer_logandstream_if820_update_step_text": (c_char_p, [_UPDATE]),
+    "shimmer_logandstream_if820_unsupported": (c_char_p, [_PROTOCOL]),
+    "shimmer_logandstream_if820_module_version": (c_char_p, [_PROTOCOL, c_char_p]),
+    "shimmer_logandstream_if820_update_available": (c_int32, [c_char_p, c_char_p]),
 }
 
 
