@@ -91,6 +91,26 @@ m.close();                                         // with the link
 A request the firmware would refuse, a payload it never sends and a change the configuration refuses
 throw a `RangeError` with the core's reason. Which reply answers which request is the host's for now.
 
+Its data comes as `VerisenseDataBlock`s of samples, each value calibrated with its sensor's default
+calibration: a block's `fields` (its sensor, its last sample's time, whether it follows on from the
+one before), its `channels` (names and units), and its samples in bulk, `times` and each channel's
+`calibrated` and `raw` values as a `Float64Array`. `lib.verisenseDataStream(config)` decodes each
+STREAMING message's payload in turn, with the operational configuration's sensors; a payload it
+cannot decode throws a `RangeError` with why. `lib.readVerisenseFile(bytes)` reads a file the device
+logged into its `payloads` (each with its `fields` and `blocks`) and its `problems`, and
+`lib.recoverVerisenseRtc(files)` reads one device's files together, giving the payloads stored
+before its clock was set their real-world time:
+
+```ts
+const s = lib.verisenseDataStream(c);
+const block = s.decode(streamPayload);              // a STREAMING message's payload
+const x = block.calibrated[block.channels.findIndex((ch) => ch.name === "Accel1_X")];
+s.close();
+
+const f = lib.readVerisenseFile(await readFile("data.bin"));
+const problems = f.problems.map((p) => p["kind"]);  // CUT_SHORT, CRC, ...
+```
+
 ## A host over Web Bluetooth
 
 The package carries a host too, so that a page handles samples and states rather than bytes and

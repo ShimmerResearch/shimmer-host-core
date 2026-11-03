@@ -1,8 +1,8 @@
 /**
  * Every Verisense vector file (conformance/verisense; see conformance/README.md) replayed through
- * the TypeScript binding: each call made through VerisenseMessages or VerisenseOperationalConfig,
- * and what it gave written back in the vectors' form, must be the file's lines exactly. Numbers are
- * compared as their IEEE bits.
+ * the TypeScript binding: each call made through VerisenseMessages, VerisenseOperationalConfig,
+ * VerisenseDataStream or the library's file reading, and what it gave written back in the vectors'
+ * form, must be the file's lines exactly. Numbers are compared as their IEEE bits.
  */
 
 import assert from "node:assert/strict";
@@ -13,6 +13,10 @@ import {
   LogAndStream,
   VerisensePayloadKind,
   VerisenseRequest,
+  type VerisenseDataBlock,
+  type VerisenseDataFile,
+  type VerisenseDataStream,
+  type VerisenseFields,
   type VerisenseMessages,
   type VerisenseOperationalConfig,
 } from "../src/index.ts";
@@ -56,6 +60,38 @@ function request(m: VerisenseMessages, name: string, timeMs: number, data: Uint8
   }
 }
 
+/** A record's fields in the vectors' form. */
+function fieldLines(fields: VerisenseFields): string[] {
+  return Object.entries(fields).map(([key, value]) =>
+    typeof value === "string" ? `text\t${key}\t${value}` : `number\t${key}\t${bits(value)}`,
+  );
+}
+
+/** Doubles in the vectors' form, separated by spaces. */
+const allBits = (values: Iterable<number>): string => Array.from(values, bits).join(" ");
+
+/** A block in the vectors' form: its fields, its channels, its times, its values channel by channel. */
+function blockLines(b: VerisenseDataBlock): string[] {
+  return [
+    ...fieldLines(b.fields),
+    ...b.channels.map((c) => `channel\t${c.name}\t${c.units}\t${c.hasRaw ? 1 : 0}`),
+    `times\t${allBits(b.times)}`,
+    `calibrated\t${allBits(b.calibrated.flatMap((values) => Array.from(values)))}`,
+    `raw\t${allBits(b.raw.flatMap((values) => Array.from(values)))}`,
+  ];
+}
+
+/** A file in the vectors' form: each payload's fields and blocks, then each problem's fields. */
+function fileLines(i: number, f: VerisenseDataFile): string[] {
+  const lines = [`file\t${i}`];
+  f.payloads.forEach((p, n) => {
+    lines.push(`payload\t${n}`, ...fieldLines(p.fields));
+    p.blocks.forEach((b, k) => lines.push(`block\t${k}`, ...blockLines(b)));
+  });
+  f.problems.forEach((p, k) => lines.push(`problem\t${k}`, ...fieldLines(p)));
+  return lines;
+}
+
 /** A change's outcome in the vectors' form: ok and its notes, or why it was refused; the bytes. */
 function changed(c: VerisenseOperationalConfig, change: () => string[]): string[] {
   let lines: string[];
@@ -68,11 +104,13 @@ function changed(c: VerisenseOperationalConfig, change: () => string[]): string[
 }
 
 /** One file's objects: the messages for the whole file, a configuration from each config call to the
- * next. */
+ * next, a stream from each stream call, and the files read since each files call. */
 class Replay {
   private readonly lib: LogAndStream;
   readonly m: VerisenseMessages;
   c: VerisenseOperationalConfig | null = null;
+  stream: VerisenseDataStream | null = null;
+  files: Uint8Array[] = [];
 
   constructor(lib: LogAndStream) {
     this.lib = lib;
@@ -82,6 +120,7 @@ class Replay {
   close(): void {
     this.m.close();
     this.c?.close();
+    this.stream?.close();
   }
 
   call(call: string[]): string[] {
@@ -162,6 +201,40 @@ class Replay {
         const c = this.c!;
         return changed(c, () => c.setSensorEnabled(a, b === "1"));
       }
+      case "stream": {
+        this.stream?.close();
+        const [hardwareMajor, hardwareMinor, firmwareMajor, firmwareMinor, firmwareInternal] = call
+          .slice(2, 7)
+          .map(Number) as [number, number, number, number, number];
+        const config = this.lib.verisenseOperationalConfig(unhex(call[7] ?? ""), {
+          hardwareMajor,
+          hardwareMinor,
+          firmwareMajor,
+          firmwareMinor,
+          firmwareInternal,
+        });
+        try {
+          this.stream = this.lib.verisenseDataStream(config);
+        } finally {
+          config.close();
+        }
+        return [];
+      }
+      case "decode":
+        try {
+          return blockLines(this.stream!.decode(unhex(a)));
+        } catch (e) {
+          return [refused(e)];
+        }
+      case "files":
+        this.files = [];
+        return [];
+      case "read": {
+        this.files.push(unhex(a));
+        return fileLines(this.files.length - 1, this.lib.readVerisenseFile(this.files.at(-1)!));
+      }
+      case "recover":
+        return this.lib.recoverVerisenseRtc(this.files).flatMap((f, i) => fileLines(i, f));
       default:
         throw new Error(`unknown call ${op}`);
     }
@@ -172,7 +245,7 @@ const lib = await LogAndStream.load(await readFile(wasm));
 const names = (await readdir(VECTORS)).filter((n) => n.endsWith(".vectors")).sort();
 
 test("there are Verisense vectors", () => {
-  assert.equal(names.length, 4);
+  assert.equal(names.length, 6);
 });
 
 for (const name of names) {

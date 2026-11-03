@@ -1,5 +1,5 @@
-/** A Verisense's messages and its operational configuration, by the shimmer-logandstream library
- * through its C ABI. */
+/** A Verisense's messages, its operational configuration and its data, streamed and in the files it
+ * logs, by the shimmer-logandstream library through its C ABI. */
 
 import {
   ERROR_INTERNAL,
@@ -382,7 +382,8 @@ export class VerisenseOperationalConfig {
 
   // --- Internals -----------------------------------------------------------------------------
 
-  private handle(): Handle {
+  /** @internal The core's configuration, for `VerisenseDataStream`. */
+  handle(): Handle {
     if (!this.c) throw new Error("this VerisenseOperationalConfig is closed");
     return this.c;
   }
@@ -396,5 +397,208 @@ export class VerisenseOperationalConfig {
 
   private check(code: number): void {
     check(code, () => this.core.verisenseConfigRefusal(this.handle()), "this VerisenseOperationalConfig");
+  }
+}
+
+// --- A Verisense's data ------------------------------------------------------------------------
+
+/** One of a data block's channels: the Java driver's name for it ("Accel1_X") and its calibrated
+ * values' units ("m/(s^2)"), and whether the block holds its raw values (false for a channel the
+ * driver computes). */
+export interface VerisenseDataChannel {
+  readonly name: string;
+  readonly units: string;
+  readonly hasRaw: boolean;
+}
+
+/**
+ * A Verisense's data block, decoded by the library into samples as the Java driver decodes them,
+ * each value calibrated with its sensor's default calibration: a streamed payload's
+ * (`VerisenseDataStream.decode`) or a logged file's (`LogAndStream.readVerisenseFile`).
+ *
+ * `fields` are the block's own, named fields as a payload's are: "sensor_id", "end_ticks",
+ * "end_time_ms" (its last sample's), "sampling_rate" (the rate its samples are timed at) and
+ * "continuous" (1 if it follows on from the sensor's block before it, 0 if not; not there for the
+ * sensor's first); a file's block adds "index" (its place in its payload), "uc_end_time_ms", "run"
+ * (START, GAP or MIDDAY_OR_MIDNIGHT, where a new run of the sensor's samples starts) and "split_at"
+ * (the first of its samples after midday or midnight), where it has them.
+ *
+ * Its samples are columns: `channels`, in the order the samples first hold them; `times`, every
+ * sample's time in milliseconds (on the microcontroller's clock for a streamed block, the
+ * real-world clock's for a file's); and each channel's `calibrated` and `raw` values over the
+ * samples, a `Float64Array` a channel. A value is NaN where the sample does not hold the channel
+ * (an LSM6DSV block holds its accel's samples, then its gyro's, then its mag's, each timed on its
+ * own), and a raw value where the channel has none.
+ */
+export interface VerisenseDataBlock {
+  readonly fields: VerisenseFields;
+  readonly channels: readonly VerisenseDataChannel[];
+  readonly times: Float64Array;
+  readonly calibrated: readonly Float64Array[];
+  readonly raw: readonly Float64Array[];
+}
+
+/**
+ * A payload of a file a Verisense logged: its `fields` ("offset" in the file; its header's "index",
+ * "length", "design", firmware and board, "reset_reason", "reset_counter",
+ * "first_index_after_reset"; its footer's "temperature_raw", "temperature_c" and "battery_mv";
+ * "start_time_ms" and "end_time_ms" on the real-world clock; from payload design v10
+ * "uc_start_time_ms", "uc_end_time_ms", "rwc_offset_ms" and "clock_set"; and "restart",
+ * CONFIGURATION_CHANGED, RESET or MIDDAY_OR_MIDNIGHT, where the parser starts afresh), and its
+ * `blocks`, decoded on the real-world clock.
+ */
+export interface VerisenseFilePayload {
+  readonly fields: VerisenseFields;
+  readonly blocks: readonly VerisenseDataBlock[];
+}
+
+/**
+ * A binary file a Verisense logged and a host synced (a `.bin`, whole), read by the library as
+ * ASM_PC's file parser reads it (`LogAndStream.readVerisenseFile`, or one device's files together,
+ * `LogAndStream.recoverVerisenseRtc`). `payloads` are those read, in order; `problems` what could not
+ * be read, or is warned of, each a record of fields whose "kind" is CUT_SHORT, ERASED, CRC,
+ * UNSUPPORTED_DESIGN, UNREADABLE, NOT_DECODED, LIGHT_RATE or CLOCK_NOT_RECOVERED. A file is always
+ * read: what cannot be is a problem.
+ */
+export interface VerisenseDataFile {
+  readonly payloads: readonly VerisenseFilePayload[];
+  readonly problems: readonly VerisenseFields[];
+}
+
+/** A record of fields, by its accessors. */
+function readFields(
+  count: number,
+  key: (i: number) => string | null,
+  number: (i: number) => number,
+  text: (i: number) => string | null,
+): VerisenseFields {
+  const fields: Record<string, number | string> = {};
+  for (let i = 0; i < count; i++) fields[key(i) ?? ""] = text(i) ?? number(i);
+  return fields;
+}
+
+/** A block the core gave, copied out of it. */
+function readBlock(core: Core, b: Handle): VerisenseDataBlock {
+  const fields = readFields(
+    core.verisenseBlockFieldCount(b),
+    (i) => core.verisenseBlockFieldKey(b, i),
+    (i) => core.verisenseBlockFieldNumber(b, i),
+    (i) => core.verisenseBlockFieldText(b, i),
+  );
+  const channels: VerisenseDataChannel[] = [];
+  for (let i = 0, n = core.verisenseBlockChannelCount(b); i < n; i++) {
+    channels.push({
+      name: core.verisenseBlockChannelName(b, i) ?? "",
+      units: core.verisenseBlockChannelUnits(b, i) ?? "",
+      hasRaw: core.verisenseBlockChannelHasRaw(b, i) === 1,
+    });
+  }
+  const times = core.verisenseBlockTimes(b);
+  const byChannel = (values: Float64Array): Float64Array[] =>
+    channels.map((_, c) => values.subarray(c * times.length, (c + 1) * times.length));
+  return {
+    fields,
+    channels,
+    times,
+    calibrated: byChannel(core.verisenseBlockCalibrated(b)),
+    raw: byChannel(core.verisenseBlockRaw(b)),
+  };
+}
+
+/**
+ * A Verisense's stream of data, decoded by the library. Made from the device's operational
+ * configuration (`LogAndStream.verisenseDataStream`: a copy, with its board and firmware, which an
+ * edit afterwards does not reach), it decodes the payload of each STREAMING message in turn
+ * (`decode`) into a `VerisenseDataBlock`, carrying what one block passes to the next: the minutes
+ * the ticks have wrapped, counted from the stream's first block, so that its times are on the
+ * microcontroller's clock from then; the battery's charge; and each sensor's last block, which says
+ * whether the next follows on. A new stream starts afresh.
+ *
+ *     const s = lib.verisenseDataStream(config);
+ *     for (const r of m.receive(notification)) {
+ *       if (r.type === "message" && r.header === 0x3a) block = s.decode(r.payload);
+ *     }
+ *
+ * Close it when done (or `using` it).
+ */
+export class VerisenseDataStream {
+  private readonly core: Core;
+  private s: Handle;
+
+  /** @internal Use `LogAndStream.verisenseDataStream()`. */
+  constructor(core: Core, config: VerisenseOperationalConfig) {
+    this.core = core;
+    this.s = core.verisenseStreamNew(config.handle());
+    if (!this.s) throw new Error("the shimmer-logandstream library could not make a stream");
+  }
+
+  /** Decodes a STREAMING message's payload (its CRC passed) into the stream's next block. Throws a
+   * RangeError with why for one the core cannot decode: too short for a block, a sensor ID with no
+   * decoder, a sensor the configuration has off, a rate that is off, samples that are not whole. */
+  decode(payload: Uint8Array): VerisenseDataBlock {
+    const s = this.handle();
+    check(this.core.verisenseStreamDecode(s, payload), () => this.core.verisenseStreamRefusal(s), "this VerisenseDataStream");
+    return readBlock(this.core, this.core.verisenseStreamBlock(s));
+  }
+
+  /** Frees the core's stream. Further calls throw; closing again does nothing. */
+  close(): void {
+    if (this.s) {
+      this.core.verisenseStreamFree(this.s);
+      this.s = 0;
+    }
+  }
+
+  [Symbol.dispose](): void {
+    this.close();
+  }
+
+  private handle(): Handle {
+    if (!this.s) throw new Error("this VerisenseDataStream is closed");
+    return this.s;
+  }
+}
+
+/** @internal Files read, alone or together with RTC recovery: `LogAndStream.readVerisenseFile`
+ * and `LogAndStream.recoverVerisenseRtc`. */
+export function readVerisenseFiles(core: Core, files: readonly Uint8Array[], recover: boolean): VerisenseDataFile[] {
+  const f = core.verisenseFilesNew();
+  try {
+    for (const file of files) check(core.verisenseFilesRead(f, file), () => null, "the files");
+    if (recover) check(core.verisenseFilesRecoverRtc(f), () => null, "the files");
+    const read: VerisenseDataFile[] = [];
+    for (let i = 0, n = core.verisenseFilesCount(f); i < n; i++) {
+      const payloads: VerisenseFilePayload[] = [];
+      for (let p = 0, k = core.verisenseFilesPayloadCount(f, i); p < k; p++) {
+        const blocks: VerisenseDataBlock[] = [];
+        for (let b = 0, m = core.verisenseFilesBlockCount(f, i, p); b < m; b++) {
+          blocks.push(readBlock(core, core.verisenseFilesBlock(f, i, p, b)));
+        }
+        payloads.push({
+          fields: readFields(
+            core.verisenseFilesPayloadFieldCount(f, i, p),
+            (j) => core.verisenseFilesPayloadFieldKey(f, i, p, j),
+            (j) => core.verisenseFilesPayloadFieldNumber(f, i, p, j),
+            (j) => core.verisenseFilesPayloadFieldText(f, i, p, j),
+          ),
+          blocks,
+        });
+      }
+      const problems: VerisenseFields[] = [];
+      for (let k = 0, m = core.verisenseFilesProblemCount(f, i); k < m; k++) {
+        problems.push(
+          readFields(
+            core.verisenseFilesProblemFieldCount(f, i, k),
+            (j) => core.verisenseFilesProblemFieldKey(f, i, k, j),
+            (j) => core.verisenseFilesProblemFieldNumber(f, i, k, j),
+            (j) => core.verisenseFilesProblemFieldText(f, i, k, j),
+          ),
+        );
+      }
+      read.push({ payloads, problems });
+    }
+    return read;
+  } finally {
+    core.verisenseFilesFree(f);
   }
 }

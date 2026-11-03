@@ -102,3 +102,62 @@ test("a closed object refuses every call", () => {
     RangeError,
   );
 });
+
+/** A stream payload of the LIS2DW12's whole FIFO, 32 samples of zeros, its last at these ticks. */
+function accel1Payload(ticks: number): Uint8Array {
+  const p = new Uint8Array(4 + 192 + 2);
+  p.set([0x02, ticks & 0xff, (ticks >> 8) & 0xff, (ticks >> 16) & 0xff]);
+  return p;
+}
+
+test("a host decodes a stream with the configuration it was made with", () => {
+  const c = lib.verisenseOperationalConfig(DEFAULTS, {
+    hardwareMajor: 61,
+    hardwareMinor: 4,
+    firmwareMajor: 1,
+    firmwareMinor: 2,
+    firmwareInternal: 110,
+  });
+  try {
+    c.setSensorEnabled("accel1", true);
+    const s = lib.verisenseDataStream(c);
+    try {
+      // The stream holds a copy: turning the sensor off afterwards does not reach it.
+      c.setSensorEnabled("accel1", false);
+      const first = s.decode(accel1Payload(32768));
+      assert.equal(first.fields["sensor_id"], 2);
+      assert.equal(first.fields["end_time_ms"], 1000);
+      assert.ok(!("continuous" in first.fields));
+      assert.equal(first.times.length, 32);
+      assert.equal(first.times[31], 1000);
+      assert.deepEqual(
+        first.channels.map((ch) => ch.name),
+        ["Accel1_X", "Accel1_Y", "Accel1_Z"],
+      );
+      assert.equal(first.channels[0]!.units, "m/(s^2)");
+      assert.ok(first.channels[0]!.hasRaw);
+      assert.deepEqual(Array.from(first.raw[2]!), new Array(32).fill(0));
+      assert.ok("continuous" in s.decode(accel1Payload(32768 + 1311)).fields);
+      assert.throws(() => s.decode(new Uint8Array(5)), (e: unknown) => e instanceof RangeError && /at least 6 bytes/.test(e.message));
+    } finally {
+      s.close();
+    }
+    assert.throws(() => s.decode(accel1Payload(0)), /closed/);
+  } finally {
+    c.close();
+  }
+});
+
+test("a file is always read, with what it cannot read as its problems", () => {
+  const none = lib.readVerisenseFile(new Uint8Array(0));
+  assert.deepEqual(none, { payloads: [], problems: [] });
+  const cut = lib.readVerisenseFile(Uint8Array.from([0, 0, 10, 0]));
+  assert.deepEqual(cut.payloads, []);
+  assert.deepEqual(
+    cut.problems.map((p) => p["kind"]),
+    ["CUT_SHORT"],
+  );
+  assert.equal(cut.problems[0]!["available"], 4);
+  assert.deepEqual(lib.recoverVerisenseRtc([]), []);
+  assert.equal(lib.recoverVerisenseRtc([new Uint8Array(0), new Uint8Array(0)]).length, 2);
+});

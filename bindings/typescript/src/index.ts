@@ -20,7 +20,9 @@
  *
  * A Verisense speaks its own protocol over BLE: `VerisenseMessages` builds its requests, joins the
  * messages it sends from its notifications, and reads their payloads as named fields;
- * `VerisenseOperationalConfig` edits its operational configuration.
+ * `VerisenseOperationalConfig` edits its operational configuration. Its data is decoded into
+ * `VerisenseDataBlock`s of samples: streamed, by `VerisenseDataStream`; logged, in the files
+ * `LogAndStream.readVerisenseFile` reads.
  */
 
 export { ABI_VERSION, type Core, type Handle } from "./core.ts";
@@ -57,12 +59,17 @@ export {
 } from "./serial.ts";
 export { TraceSensor, type TraceSensorOptions } from "./traceSensor.ts";
 export {
+  VerisenseDataStream,
   VerisenseMessages,
   VerisenseOperationalConfig,
   VerisensePayloadKind,
   VerisenseRequest,
   type VerisenseBoard,
+  type VerisenseDataBlock,
+  type VerisenseDataChannel,
+  type VerisenseDataFile,
   type VerisenseFields,
+  type VerisenseFilePayload,
   type VerisensePayload,
   type VerisenseReceived,
 } from "./verisense.ts";
