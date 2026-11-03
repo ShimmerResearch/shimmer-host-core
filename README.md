@@ -41,7 +41,7 @@ is the reference: the core's tests require its results to the last bit (DEV-1134
 | `src/model.rs`, `src/calibration.rs`, `src/sensors.rs` | The device: identity and firmware rules, configuration, packet layout, calibration, decoding |
 | `src/sd_data_file.rs` | The files the firmware logs to its SD card, read as Consensys imports them |
 | `src/framing.rs`, `src/crc.rs` | The streams: data packets and the data-rate test's packets, checksums, resynchronising after corruption |
-| `src/verisense/` | Verisense: its BLE messages and their checksum, the payloads a host reads (status, production configuration, time, pending events, the debug reads) and each as named fields, the operational configuration as named settings, and the sensors' data blocks decoded into samples |
+| `src/verisense/` | Verisense: its BLE messages and their checksum, the payloads a host reads (status, production configuration, time, pending events, the debug reads) and each as named fields, the operational configuration as named settings, the sensors' data blocks decoded into samples, and the binary files it logs read into them |
 | `src/ffi.rs`, `include/shimmer_logandstream.h` | The C ABI |
 | `tests/` | Against the Java driver's output (`tests/data/`), and writing the traces |
 | `conformance/` | The traces and the Verisense vectors, their format, and the WebAssembly interpreter |
@@ -394,9 +394,33 @@ gyro with its accel whatever their rates and spreads its mag from the block's st
 the second generation's sensors from the operational configuration, and counts a full FIFO's
 samples whatever the block holds.
 
+**The files it logs** (`verisense::data_file`): the binary file a Verisense logs and a host syncs
+(a `.zip` of them is the host's to unpack), read as ASM_PC's file parser reads it
+(`AsmBinaryFileParse`): each payload's header, its configuration (into a `DataConfig`), its blocks
+and its footer, each block's end back-filled from the footer's minutes and the real-world clock's
+offset, and each block decoded in order with one `DataState` for the file, on the real-world clock.
+Payload designs from v8 (firmware v1.02.073) are read; each header holds its board and firmware,
+so a file needs nothing from outside. Beside the samples, it gives what the parser decides about
+them: where it starts afresh (a configuration change, a reset, midday or midnight between
+payloads), where a sensor's samples stop following on (a lost block, midday or midnight inside a
+payload, where the parser splits a block), its warnings of the ambient light's rate field, and what
+it cannot read (a file cut short, an erased bank, a payload whose CRC fails, a payload from before
+design v8). `recover_rtc` gives the payloads of a boot stored before its clock was set the offset
+of its next payload with it set, as ASM_PC's RTC recovery does. Checked against ASM_PC's own parser,
+every value and time to the last bit, on 45 synthetic files built from the firmware's storage
+format, each sensor and board, several payloads a file, every payload design from v8, each restart,
+gaps, midday and midnight inside and between blocks, damaged files, and the clock never set or set
+near 1970 (`tests/data/java_verisense_files.txt`). Where the parser departs from the firmware, the tests
+assert the firmware's result beside the parser's: it takes the LSM6DSV from firmware v2.00.004
+whatever the board (and so throws on a first-generation board on that firmware), takes the
+second-generation PPG block for the MAX86916's 17 samples, ignores the charging voltage's header
+bit, keeps 12 bits of the footer's battery before the second generation, refuses a file whose
+"primary" sensor's rate is off or that records the slow sensors alone, and stops at a block it has
+no length or decoder for, where the payload's own length delimits it.
+
 Not yet: the session (connecting, which reply answers which request, streaming, transferring logged
-data), reading the files a Verisense logs, its calibration blob, the algorithm hub's blocks, and
-the data blocks through the C ABI and the bindings.
+data), its calibration blob, the algorithm hub's blocks, the MAX86150, payload designs before v8,
+and the data blocks and the files through the C ABI and the bindings.
 
 ## Build and test
 
@@ -432,7 +456,7 @@ When the core's behaviour changes on purpose, regenerate the traces with
    (`bindings/typescript/REACT_NATIVE.md`); C# (P/Invoke); for Swift, the traces on an iOS Simulator
    and the BLE link on an iPhone; every binding's link and session to `bindings/HOST.md`; and
    publishing the packages (the jar, the wheels, the AAR, the npm package, the XCFramework).
-3. Verisense (DEV-1381): reading the files it logs; the data blocks and the files through the C
-   ABI and the bindings; and the session; then a BLE link for a Verisense in each binding, as
+3. Verisense (DEV-1381): the data blocks and the files it logs through the C ABI and the
+   bindings, and the session; then a BLE link for a Verisense in each binding, as
    `bindings/HOST.md` has one for LogAndStream.
 4. SD data files: a session's several files (`000`, `001`, ...), read as one.

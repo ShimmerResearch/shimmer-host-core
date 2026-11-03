@@ -1,0 +1,817 @@
+//! ASM_PC's file parser tests (DEV-1381), ported as their scenarios on synthetic files: the
+//! settings a payload header holds, the payloads a malformed one leaves, midday and midnight, and
+//! recovering the clock of payloads stored before it was set. Where a test read a recording, the
+//! file here is built from the firmware's storage format (docs/VERISENSE_SENSOR_DATA_STORAGE_FORMAT.md;
+//! recordBuffers.c, PayloadPackaging), or taken from tests/data/java_verisense_files.txt, whose
+//! files ASM_PC's parser itself has read (tests/verisense_data_file.rs).
+
+mod common;
+
+use common::repo_text;
+use shimmer_logandstream::verisense::data_block::{ACCEL_1, LIGHT, LSM6DSV, PPG};
+use shimmer_logandstream::verisense::data_file::{
+    read_data_file, recover_rtc, DataFile, Problem, Restart, RunStart, RESET_REASON_REPORTED,
+};
+use shimmer_logandstream::verisense::message::crc16_ccitt;
+use shimmer_logandstream::verisense::{FirmwareVersion, HardwareVersion};
+
+const TICKS_PER_MINUTE: u64 = 60 * 32768;
+
+/// A file of the reference, by its name.
+fn reference_file(name: &str) -> Vec<u8> {
+    let line = repo_text("tests/data/java_verisense_files.txt")
+        .lines()
+        .find(|l| l.starts_with(&format!("FILE\t{}\t", name)))
+        .unwrap()
+        .to_string();
+    let hex = line.rsplit('\t').next().unwrap();
+    (0..hex.len() / 2)
+        .map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap())
+        .collect()
+}
+
+/// A device storing payloads, as recordBuffers.c's PayloadPackaging writes them: its firmware and
+/// board, its configuration bytes (from the header's byte 4), its counters and its clocks.
+#[derive(Clone)]
+struct Device {
+    firmware: (u8, u8, u16),
+    board: (u8, u8),
+    design: u8,
+    config: Vec<u8>,
+    index: u16,
+    reset_counter: u16,
+    first_index: u16,
+    reset_reason: u8,
+    /// The real-world clock's offset from the microcontroller's, in minutes and ticks.
+    offset: (u64, u64),
+}
+
+impl Device {
+    fn new(firmware: (u8, u8, u16), board: (u8, u8)) -> Device {
+        let fw = FirmwareVersion {
+            major: firmware.0,
+            minor: firmware.1,
+            internal: firmware.2,
+        };
+        let design = shimmer_logandstream::verisense::data_file::payload_design(fw);
+        let n = match design {
+            13.. => 32,
+            12 => 25,
+            _ => 24,
+        };
+        let mut config = vec![0u8; n];
+        config[0] = 0x10;
+        Device {
+            firmware,
+            board,
+            design,
+            config,
+            index: 0,
+            reset_counter: 0,
+            first_index: 0,
+            reset_reason: RESET_REASON_REPORTED,
+            offset: (0, 0),
+        }
+    }
+
+    /// The LIS2DW12 at 25 Hz in low-power mode, ±4 g.
+    fn with_lis2dw12(mut self) -> Device {
+        self.config[0] |= 0x80 | (1 << 2);
+        self.config[1] = (3 << 4) | 1;
+        self
+    }
+
+    /// A reset: the counter on, the reason in the next payload, the first index after it, and the
+    /// clock's offsets lost.
+    fn boot(&mut self, reason: u8) {
+        self.reset_counter += 1;
+        self.reset_reason = reason;
+        self.first_index = self.index;
+        self.offset = (0, 0);
+    }
+
+    fn set_clock(&mut self, minutes: u64, ticks: u64) {
+        self.offset = (minutes, ticks);
+    }
+
+    /// A payload of `blocks` ((sensor ID, its last sample's ticks since boot, its samples)),
+    /// packaged at `packaged` ticks since boot.
+    fn payload(&mut self, blocks: &[(u8, u64, Vec<u8>)], packaged: u64) -> Vec<u8> {
+        let mut c = self.config.clone();
+        c[2] = self.firmware.0;
+        c[3] = self.firmware.1;
+        c[4..6].copy_from_slice(&self.firmware.2.to_le_bytes());
+        c[6] = self.reset_reason;
+        c[7..9].copy_from_slice(&self.reset_counter.to_le_bytes());
+        c[9..11].copy_from_slice(&self.first_index.to_le_bytes());
+        c[11] = self.board.0;
+        c[12] = self.board.1;
+        self.reset_reason = RESET_REASON_REPORTED;
+        let offset = self.offset.0 * TICKS_PER_MINUTE + self.offset.1;
+        let mut body = c;
+        for (id, end, data) in blocks {
+            // Before payload design v11 the blocks carry the real-world clock's ticks.
+            let t = if self.design >= 11 {
+                *end
+            } else {
+                end + offset
+            } % TICKS_PER_MINUTE;
+            body.push(*id);
+            body.extend_from_slice(&t.to_le_bytes()[..3]);
+            body.extend_from_slice(data);
+        }
+        let le =
+            |body: &mut Vec<u8>, v: u64, n: usize| body.extend_from_slice(&v.to_le_bytes()[..n]);
+        let rwc = packaged + offset;
+        if self.design >= 11 {
+            le(&mut body, self.offset.0, 4);
+            le(&mut body, self.offset.1, 3);
+        } else {
+            le(&mut body, rwc / TICKS_PER_MINUTE, 4);
+            le(&mut body, rwc % TICKS_PER_MINUTE, 3);
+        }
+        le(&mut body, 92, 2);
+        le(&mut body, 3900, 2);
+        if self.design >= 10 {
+            le(&mut body, packaged / TICKS_PER_MINUTE, 4);
+            le(&mut body, packaged % TICKS_PER_MINUTE, 3);
+        }
+        let mut p = self.index.to_le_bytes().to_vec();
+        p.extend_from_slice(&(body.len() as u16).to_le_bytes());
+        p.extend_from_slice(&body);
+        let crc = crc16_ccitt(&p);
+        p.extend_from_slice(&crc.to_le_bytes());
+        self.index = self.index.wrapping_add(1);
+        p
+    }
+
+    /// `n` payloads of two LIS2DW12 blocks each at 25 Hz, the first block ending at `from` ticks
+    /// since boot; returns the bytes and where the last block ended.
+    fn lis2dw12_payloads(&mut self, n: usize, from: u64) -> (Vec<u8>, u64) {
+        let span = (32.0 / 25.0 * 32768.0_f64).round() as u64;
+        let mut file = Vec::new();
+        let mut end = from;
+        for _ in 0..n {
+            let blocks = [
+                (ACCEL_1, end, vec![7u8; 192]),
+                (ACCEL_1, end + span, vec![9u8; 192]),
+            ];
+            file.extend(self.payload(&blocks, end + span + 300));
+            end += 2 * span;
+        }
+        (file, end - span)
+    }
+}
+
+/// One payload of one LIS2DW12 block, its configuration edited.
+fn one_payload(device: &mut Device, edit: impl Fn(&mut Vec<u8>)) -> DataFile {
+    edit(&mut device.config);
+    let p = device.payload(&[(ACCEL_1, 200_000, vec![1u8; 192])], 200_300);
+    read_data_file(&p)
+}
+
+// --- The payload header -----------------------------------------------------------------------------
+
+/// ASM_PC_00010 (Test_01-21) and ASM_PC_00009's ASM_0320 and ASM_0324: the LIS2DW12's rate, range,
+/// mode and low-power mode, each from a payload header (byte 5's ODR, MODE and LP_MODE, byte 4's
+/// range): the rate the mode's table gives the ODR, the range as it is.
+#[test]
+fn each_lis2dw12_setting_is_read_from_the_payload_header() {
+    // (ODR code, range, mode, LP mode, rate)
+    let settings: [(u8, u8, u8, u8, f64); 23] = [
+        (1, 1, 0, 0, 1.6),
+        (3, 1, 0, 0, 25.0),
+        (3, 0, 0, 0, 25.0),
+        (3, 1, 0, 0, 25.0),
+        (3, 2, 0, 0, 25.0),
+        (3, 3, 0, 0, 25.0),
+        (2, 1, 0, 1, 12.5),
+        (3, 0, 0, 1, 25.0),
+        (3, 1, 0, 1, 25.0),
+        (3, 2, 0, 1, 25.0),
+        (3, 3, 0, 1, 25.0),
+        (4, 1, 0, 2, 50.0),
+        (5, 1, 0, 3, 100.0),
+        (9, 1, 0, 3, 200.0),
+        (1, 1, 1, 3, 12.5),
+        (4, 1, 1, 3, 50.0),
+        (9, 1, 1, 3, 1600.0),
+        (3, 0, 1, 3, 25.0),
+        (3, 1, 1, 3, 25.0),
+        (3, 2, 1, 3, 25.0),
+        (3, 3, 1, 3, 25.0),
+        // ASM_0320 and ASM_0324: 200 Hz in low-power mode 1, ±4 g.
+        (6, 1, 0, 0, 200.0),
+        (8, 1, 0, 0, 200.0),
+    ];
+    for (odr, range, mode, lp, rate) in settings {
+        let mut device = Device::new((1, 2, 99), (61, 2));
+        let file = one_payload(&mut device, |c| {
+            c[0] = 0x80 | 0x10 | (range << 2);
+            c[1] = (odr << 4) | (mode << 2) | lp;
+        });
+        let p = &file.payloads[0];
+        let accel = p.data_config.accel1.unwrap();
+        assert_eq!(
+            (accel.range, accel.rate_hz),
+            (range, rate),
+            "{:?}",
+            (odr, mode)
+        );
+        assert_eq!((p.config[1] >> 2 & 0x03, p.config[1] & 0x03), (mode, lp));
+        assert_eq!(p.blocks[0].block.sampling_rate, rate);
+    }
+}
+
+/// ASM_PC_00005 Test_006 and Test_007, ASM_PC_00009's ASM_0701 and ASM_2372, and ASM_PC_00020's
+/// generated files: the firmware version (an internal version past 127 among them), the reset
+/// reason in the first payload after a boot and cleared after it, the reset counter and the first
+/// payload index after the boot, each payload's own.
+#[test]
+fn the_header_holds_the_firmware_the_reset_reason_the_counter_and_the_first_index() {
+    let mut device = Device::new((1, 2, 200), (61, 2)).with_lis2dw12();
+    device.reset_counter = 6;
+    device.index = 35;
+    device.boot(0x02);
+    let (mut bytes, end) = device.lis2dw12_payloads(2, 400_000);
+    device.boot(0x01 | 0x04);
+    bytes.extend(device.lis2dw12_payloads(1, end + 40_000).0);
+    let file = read_data_file(&bytes);
+    let headers: Vec<(u8, u16, u16, u16)> = file
+        .payloads
+        .iter()
+        .map(|p| {
+            (
+                p.reset_reason,
+                p.reset_counter,
+                p.first_index_after_reset,
+                p.index,
+            )
+        })
+        .collect();
+    assert_eq!(
+        headers,
+        [(0x02, 7, 35, 35), (0xFF, 7, 35, 36), (0x05, 8, 37, 37)]
+    );
+    for p in &file.payloads {
+        assert_eq!(
+            p.firmware,
+            FirmwareVersion {
+                major: 1,
+                minor: 2,
+                internal: 200
+            }
+        );
+        assert_eq!(
+            p.hardware,
+            HardwareVersion {
+                major: 61,
+                minor: 2
+            }
+        );
+        assert_eq!(p.design, 12);
+    }
+    // A reset reason starts the parser afresh; the cleared one does not.
+    let restarts: Vec<Option<Restart>> = file.payloads.iter().map(|p| p.restart).collect();
+    assert_eq!(restarts, [None, None, Some(Restart::Reset)]);
+}
+
+/// ASM_PC_00009's ASM_0166_OriginalFile: a payload of the format before the extended configuration
+/// (byte 4's EXT_CFG clear: no firmware version, two configuration bytes) fails to parse.
+#[test]
+fn a_payload_without_the_extended_configuration_is_refused() {
+    let mut p = vec![0u8, 0, 10, 0, 0x80, 0x31];
+    p.extend_from_slice(&[0u8; 10]);
+    let crc = crc16_ccitt(&p);
+    p.extend_from_slice(&crc.to_le_bytes());
+    let file = read_data_file(&p);
+    assert!(file.payloads.is_empty());
+    assert_eq!(
+        file.problems,
+        [Problem::UnsupportedDesign {
+            offset: 0,
+            index: 0,
+            firmware: None
+        }]
+    );
+}
+
+/// ASM_PC_00005 Test_028-043: the second generation's LSM6DSV, from a payload header's bytes
+/// 18-20 and 29 (each a raw register value but the mag's rate code): the accel alone, the gyro
+/// alone, with the mag, each range of each, and the rates from 15 to 1920 Hz.
+#[test]
+fn each_lsm6dsv_setting_is_read_from_the_payload_header() {
+    // (accel on, gyro on, mag on, accel ODR and range, gyro ODR and range, mag code), and the
+    // expected (accel, gyro, mag rate).
+    type Expected = (Option<(u8, f64)>, Option<(u8, f64)>, Option<f64>);
+    type Case = (bool, bool, bool, (u8, u8), (u8, u8), u8, Expected);
+    let cases: [Case; 16] = [
+        (
+            true,
+            false,
+            false,
+            (5, 1),
+            (0, 0),
+            0,
+            (Some((1, 60.0)), None, None),
+        ),
+        (
+            false,
+            true,
+            false,
+            (0, 0),
+            (5, 2),
+            0,
+            (None, Some((2, 60.0)), None),
+        ),
+        (
+            true,
+            false,
+            true,
+            (5, 1),
+            (0, 0),
+            1,
+            (Some((1, 60.0)), None, Some(30.0)),
+        ),
+        (
+            true,
+            true,
+            false,
+            (5, 1),
+            (5, 2),
+            0,
+            (Some((1, 60.0)), Some((2, 60.0)), None),
+        ),
+        (
+            true,
+            true,
+            true,
+            (5, 1),
+            (5, 2),
+            1,
+            (Some((1, 60.0)), Some((2, 60.0)), Some(30.0)),
+        ),
+        (
+            true,
+            false,
+            false,
+            (5, 0),
+            (0, 0),
+            0,
+            (Some((0, 60.0)), None, None),
+        ),
+        (
+            true,
+            false,
+            false,
+            (5, 2),
+            (0, 0),
+            0,
+            (Some((2, 60.0)), None, None),
+        ),
+        (
+            true,
+            false,
+            false,
+            (5, 3),
+            (0, 0),
+            0,
+            (Some((3, 60.0)), None, None),
+        ),
+        (
+            false,
+            true,
+            false,
+            (0, 0),
+            (5, 0),
+            0,
+            (None, Some((0, 60.0)), None),
+        ),
+        (
+            false,
+            true,
+            false,
+            (0, 0),
+            (5, 3),
+            0,
+            (None, Some((3, 60.0)), None),
+        ),
+        (
+            false,
+            true,
+            false,
+            (0, 0),
+            (5, 4),
+            0,
+            (None, Some((4, 60.0)), None),
+        ),
+        (
+            true,
+            true,
+            false,
+            (10, 1),
+            (10, 2),
+            0,
+            (Some((1, 1920.0)), Some((2, 1920.0)), None),
+        ),
+        (
+            true,
+            true,
+            false,
+            (3, 1),
+            (3, 2),
+            0,
+            (Some((1, 15.0)), Some((2, 15.0)), None),
+        ),
+        (
+            true,
+            false,
+            true,
+            (5, 1),
+            (0, 0),
+            0,
+            (Some((1, 60.0)), None, Some(15.0)),
+        ),
+        (
+            true,
+            false,
+            true,
+            (5, 1),
+            (0, 0),
+            2,
+            (Some((1, 60.0)), None, Some(60.0)),
+        ),
+        (
+            true,
+            false,
+            true,
+            (5, 1),
+            (0, 0),
+            3,
+            (Some((1, 60.0)), None, Some(120.0)),
+        ),
+    ];
+    for (accel, gyro, mag, xl, g, m, expected) in cases {
+        let mut device = Device::new((2, 0, 9), (68, 9));
+        device.config[0] |= (accel as u8) << 6 | (gyro as u8) << 5;
+        device.config[14] = xl.0 | xl.1 << 4;
+        device.config[15] = g.0 | g.1 << 4;
+        device.config[16] = m;
+        device.config[25] = (mag as u8) << 2;
+        let p = device.payload(&[], 1000);
+        let file = read_data_file(&p);
+        let d = file.payloads[0].data_config.lsm6dsv.unwrap();
+        assert_eq!((d.accel, d.gyro, d.mag_rate_hz), expected);
+    }
+}
+
+/// ASM_PC_00005 Test_024-026 and Test_044-053 and 056: the GSR at each fixed range and in
+/// auto-range, and the battery, from a payload header (byte 17's enables, byte 20's range, byte
+/// 28's rate), on the GSR+, the second-generation IMU and the Pulse+; and before payload design
+/// v12, which has no ADC rate, none.
+#[test]
+fn each_gsr_range_and_the_battery_are_read_from_the_payload_header() {
+    for board in [(62, 2), (61, 5), (68, 9)] {
+        let firmware = if board.0 == 62 {
+            (1, 2, 91)
+        } else {
+            (2, 0, 13)
+        };
+        for range in 0..5u8 {
+            let mut device = Device::new(firmware, board);
+            device.config[13] = 0x80 | 0x02;
+            device.config[16] = range << 5;
+            device.config[24] = 33; // 5.12 Hz
+            let file = read_data_file(&device.payload(&[], 1000));
+            let adc = file.payloads[0].data_config.adc.unwrap();
+            assert_eq!(
+                (adc.battery, adc.gsr_range, adc.vprog),
+                (true, Some(range), false)
+            );
+            assert_eq!(adc.rate_hz, 5.12);
+        }
+        let mut device = Device::new(firmware, board);
+        device.config[13] = 0x02;
+        device.config[24] = 19;
+        let file = read_data_file(&device.payload(&[], 1000));
+        let adc = file.payloads[0].data_config.adc.unwrap();
+        assert_eq!(
+            (adc.battery, adc.gsr_range, adc.rate_hz),
+            (true, None, 128.0)
+        );
+    }
+    let mut device = Device::new((1, 2, 87), (62, 2));
+    device.config[13] = 0x80 | 0x02;
+    assert!(read_data_file(&device.payload(&[], 1000)).payloads[0]
+        .data_config
+        .adc
+        .is_none());
+}
+
+// --- Files the parser cannot read whole ---------------------------------------------------------------
+
+/// ASM_PC_00009's ASM_0707: the payloads read before a malformed one are kept: a file cut short in
+/// its last payload, and a payload with a block of no known length.
+#[test]
+fn the_payloads_before_a_malformed_one_are_kept() {
+    let cut = read_data_file(&reference_file("cut_short"));
+    assert_eq!(cut.payloads.len(), 1);
+    assert_eq!(cut.payloads[0].blocks.len(), 2);
+    assert!(matches!(cut.problems[..], [Problem::CutShort { .. }]));
+    let mut device = Device::new((1, 2, 99), (61, 2)).with_lis2dw12();
+    let (mut bytes, _) = device.lis2dw12_payloads(2, 300_000);
+    bytes.extend(device.payload(&[(10, 500_000, vec![0u8; 8])], 500_100));
+    let file = read_data_file(&bytes);
+    assert_eq!(file.payloads.len(), 2);
+    assert!(matches!(
+        file.problems[..],
+        [Problem::Unreadable { index: 2, .. }]
+    ));
+}
+
+/// ASM_PC_00011's Test_004_ASM_1248: a 24-byte file of an erased bank does not hang the parser.
+#[test]
+fn a_24_byte_erased_file_is_read_at_once() {
+    let file = read_data_file(&[0xFF; 24]);
+    assert!(file.payloads.is_empty());
+    assert_eq!(file.problems, [Problem::Erased { offset: 0 }]);
+}
+
+/// ASM_PC_00009's ASM_0319: an LIS2DW12 rate the header has off (its ODR 0) raises an error: its
+/// blocks cannot be timed and are refused, and the parser refuses the whole file.
+#[test]
+fn an_lis2dw12_rate_of_off_refuses_its_blocks() {
+    let file = read_data_file(&reference_file("rate_off"));
+    let refused = file
+        .problems
+        .iter()
+        .filter(|p| matches!(p, Problem::NotDecoded { sensor_id: ACCEL_1, reason, .. } if reason.contains("rate is off")))
+        .count();
+    assert_eq!(refused, 2);
+}
+
+// --- Midday and midnight ------------------------------------------------------------------------------
+
+/// ASM_PC_00009's ASM_1665, ASM_2201 and ASM_2211: midnight inside a block splits it at the sample
+/// after it, a second and no more off, and the block's second half keeps its place: its samples
+/// are its bytes', and the blocks after it are read where they are.
+#[test]
+fn a_block_split_at_midnight_keeps_its_place() {
+    let bytes = reference_file("midnight_inside_a_payload");
+    let file = read_data_file(&bytes);
+    let p = &file.payloads[0];
+    let accel: Vec<_> = p
+        .blocks
+        .iter()
+        .filter(|b| b.block.sensor_id == ACCEL_1)
+        .collect();
+    let split = accel.iter().find(|b| b.split_at.is_some()).unwrap();
+    let k = split.split_at.unwrap();
+    let samples = &split.block.samples;
+    let day = |ms: f64| (ms / 86_400_000.0).floor();
+    assert!(day(samples[k - 1].time_ms) < day(samples[k].time_ms));
+    assert!(samples[k].time_ms - samples[k - 1].time_ms < 1000.0);
+    // Its second half's values are its bytes' (32 samples of 6 bytes after the 4-byte header);
+    // every block before it is 4 bytes and 192.
+    let at = p.offset + 4 + p.config.len() + split.index * (4 + 192) + 4;
+    let x = |i: usize| i16::from_le_bytes([bytes[at + 6 * i], bytes[at + 6 * i + 1]]) as f64;
+    for (i, s) in samples.iter().enumerate().skip(k) {
+        assert_eq!(s.values[0].raw, Some(x(i)), "sample {}", i);
+    }
+    assert_eq!(accel.len(), 4);
+}
+
+/// ASM_PC_00009's ASM_1802: midday between two blocks of a payload starts a new run at the second.
+#[test]
+fn midday_between_blocks_starts_a_run() {
+    let file = read_data_file(&reference_file("midday_between_blocks"));
+    let runs: Vec<Option<RunStart>> = file.payloads[0].blocks.iter().map(|b| b.run).collect();
+    assert_eq!(
+        runs,
+        [
+            Some(RunStart::Start),
+            None,
+            Some(RunStart::MiddayOrMidnight),
+            None
+        ]
+    );
+    // Midday between payloads starts the parser afresh.
+    let file = read_data_file(&reference_file("midday_between_payloads"));
+    let restarts: Vec<_> = file.payloads.iter().map(|p| p.restart).collect();
+    assert_eq!(
+        restarts,
+        [None, None, Some(Restart::MiddayOrMidnight), None]
+    );
+}
+
+/// ASM_PC_00005 Test_060 and Test_061: midnight and midday through the second generation's LSM6DSV,
+/// whose block is split by its reference stream, beside fixed-length ADC blocks.
+#[test]
+fn an_lsm6dsv_block_split_at_midnight_is_split_by_its_reference_stream() {
+    for name in [
+        "gen2_midnight_lsm6dsv_and_adc_sr61_5",
+        "gen2_midday_lsm6dsv_sr68_10",
+    ] {
+        let file = read_data_file(&reference_file(name));
+        let split: Vec<_> = file
+            .payloads
+            .iter()
+            .flat_map(|p| &p.blocks)
+            .filter(|b| b.split_at.is_some())
+            .collect();
+        assert_eq!(split.len(), 1, "{}", name);
+        assert_eq!(split[0].block.sensor_id, LSM6DSV);
+        let k = split[0].split_at.unwrap();
+        let s = &split[0].block.samples;
+        assert!(s[k - 1].values[0].channel.starts_with("Accel2"));
+        assert!(s[k].values[0].channel.starts_with("Accel2"));
+    }
+}
+
+/// The ambient light's reserved rate index is warned of once a run, not at each payload
+/// (`warnIfLightRateFieldUnusable`); its flag is cleared with the gap windows when midday between
+/// payloads starts the parser afresh, which it decides after reading the payload's contents, so the
+/// warning comes again at the payload after.
+#[test]
+fn the_light_rate_warning_is_given_once_a_run() {
+    let mut d = Device::new((2, 2, 0), (68, 9));
+    d.config[25] = 0x08;
+    d.config[26] = 9 << 3;
+    // Midday at 250,000 ticks since boot.
+    let noon = 20_578 * 1440 + 720;
+    d.set_clock(noon - 1, TICKS_PER_MINUTE - 250_000);
+    let mut bytes = Vec::new();
+    for end in [100_000, 200_000, 300_000, 400_000] {
+        bytes.extend(d.payload(&[(LIGHT, end, vec![5u8; 180])], end + 300));
+    }
+    let file = read_data_file(&bytes);
+    let restarts: Vec<Option<Restart>> = file.payloads.iter().map(|p| p.restart).collect();
+    assert_eq!(
+        restarts,
+        [None, None, Some(Restart::MiddayOrMidnight), None]
+    );
+    assert_eq!(
+        file.problems,
+        [
+            Problem::LightRate {
+                payload: 0,
+                index: 9
+            },
+            Problem::LightRate {
+                payload: 3,
+                index: 9
+            }
+        ]
+    );
+}
+
+// --- The real-world clock ------------------------------------------------------------------------------
+
+/// What `recover_rtc` gives each payload of `files`: its offset, and whether it is said not to be
+/// recovered.
+fn offsets(files: &[DataFile]) -> Vec<Vec<(u16, Option<f64>, bool)>> {
+    files
+        .iter()
+        .map(|f| {
+            f.payloads
+                .iter()
+                .enumerate()
+                .map(|(n, p)| {
+                    let unrecovered = f
+                        .problems
+                        .contains(&Problem::ClockNotRecovered { payload: n });
+                    (p.reset_counter, p.rwc_offset_ms, unrecovered)
+                })
+                .collect()
+        })
+        .collect()
+}
+
+const SET: (u64, u64) = (29_600_000, 12_345);
+const SET_LATER: (u64, u64) = (29_600_900, 777);
+
+fn ms((minutes, ticks): (u64, u64)) -> f64 {
+    (minutes as f64 * 60.0 + ticks as f64 / 32768.0) * 1000.0
+}
+
+/// ASM_PC_00019 Test_001, Test_003, Test_008, Test_010 and Test_014, and its ASM-1207 and ASM-1111:
+/// a device's boots, each a group by its reset counter. Boot 1 has its clock set; boot 2 records
+/// without it, then has it set; boot 3 records without it and is powered off; boot 4 has it set.
+/// Boot 2's payloads before the clock was set take the offset of its first after; boot 3's are
+/// recovered from nothing, not even boot 4's, and are said not to be; and a boot whose payloads'
+/// index starts again (an erase) is recovered whole.
+#[test]
+fn the_payloads_of_each_boot_before_its_clock_was_set_are_recovered_by_boot() {
+    let mut d = Device::new((1, 2, 91), (62, 2)).with_lis2dw12();
+    d.config[13] = 0x02;
+    d.config[24] = 22;
+    d.boot(0x01);
+    d.set_clock(SET.0, SET.1);
+    let (mut first, end) = d.lis2dw12_payloads(2, 300_000);
+    d.boot(0x01);
+    first.extend(d.lis2dw12_payloads(2, 100_000).0);
+    // The host sets the clock; the next file starts with the payload after.
+    d.set_clock(SET_LATER.0, SET_LATER.1);
+    let (mut second, end2) = d.lis2dw12_payloads(2, end + 200_000);
+    d.boot(0x01);
+    second.extend(d.lis2dw12_payloads(2, 50_000).0);
+    d.boot(0x01);
+    d.set_clock(SET.0 + 2000, 0);
+    second.extend(d.lis2dw12_payloads(1, end2).0);
+
+    let files = recover_rtc(&[&first, &second]);
+    let set = Some(ms(SET));
+    let later_ms = ms(SET_LATER);
+    let later = Some(later_ms);
+    let other = Some(ms((SET.0 + 2000, 0)));
+    assert_eq!(
+        offsets(&files),
+        [
+            vec![
+                (1, set, false),
+                (1, set, false),
+                (2, later, false),
+                (2, later, false)
+            ],
+            vec![
+                (2, later, false),
+                (2, later, false),
+                (3, Some(0.0), true),
+                (3, Some(0.0), true),
+                (4, other, false)
+            ]
+        ]
+    );
+    // Recovered, a sample is its microcontroller time plus the offset.
+    let plain = read_data_file(&first);
+    let (p, q) = (&files[0].payloads[2], &plain.payloads[2]);
+    let (b, c) = (&p.blocks[0].block, &q.blocks[0].block);
+    assert_eq!(b.end_time_ms, c.end_time_ms + later_ms);
+
+    // ASM-1111: an erase starts the boot's payload index again; the boot is still one group.
+    let mut d = Device::new((1, 2, 99), (61, 2)).with_lis2dw12();
+    d.reset_counter = 11;
+    d.index = 400;
+    let (mut bytes, end) = d.lis2dw12_payloads(2, 100_000);
+    d.index = 0;
+    bytes.extend(d.lis2dw12_payloads(2, end + 300_000).0);
+    d.set_clock(SET.0, SET.1);
+    bytes.extend(d.lis2dw12_payloads(1, end + 900_000).0);
+    let files = recover_rtc(&[&bytes]);
+    let indexes: Vec<(u16, Option<f64>)> = files[0]
+        .payloads
+        .iter()
+        .map(|p| (p.index, p.rwc_offset_ms))
+        .collect();
+    assert_eq!(indexes, [400, 401, 0, 1, 2].map(|i| (i, Some(ms(SET)))));
+    assert!(files[0].problems.is_empty());
+}
+
+/// The payload that recovers a boot is the one after its last without the clock, its index the
+/// next: where that payload is missing (a file not synced), the boot is not recovered, though a
+/// later payload of it has the clock set.
+#[test]
+fn a_boot_whose_next_payload_is_missing_is_not_recovered() {
+    let mut d = Device::new((1, 2, 99), (61, 2)).with_lis2dw12();
+    d.reset_counter = 3;
+    let (mut bytes, end) = d.lis2dw12_payloads(2, 100_000);
+    d.index += 1;
+    d.set_clock(SET.0, SET.1);
+    bytes.extend(d.lis2dw12_payloads(1, end + 200_000).0);
+    let files = recover_rtc(&[&bytes]);
+    assert_eq!(
+        offsets(&files),
+        [vec![
+            (3, Some(0.0), true),
+            (3, Some(0.0), true),
+            (3, Some(ms(SET)), false)
+        ]]
+    );
+}
+
+/// ASM_PC_00019 Test_009 and Test_013 (ASM-1705), and Test_010: payloads from before design v10
+/// (here v1.02.083, design v9) hold no microcontroller clock, so are not recovered; from v10
+/// (v1.02.085) they are, PPG among them.
+#[test]
+fn payloads_without_the_microcontroller_clock_are_not_recovered() {
+    for (firmware, recovered) in [((1, 2, 83), false), ((1, 2, 85), true)] {
+        let mut d = Device::new(firmware, (63, 3)).with_lis2dw12();
+        d.config[13] = 0x20 | 0x10 | 0x40 | 0x04;
+        d.config[17] = 3;
+        d.reset_counter = 4;
+        let mut bytes = d.payload(&[(PPG, 280_000, vec![3u8; 17 * 12])], 280_300);
+        d.set_clock(SET.0, SET.1);
+        bytes.extend(d.payload(&[(PPG, 300_000, vec![3u8; 17 * 12])], 300_300));
+        let files = recover_rtc(&[&bytes]);
+        let p = &files[0].payloads[0];
+        assert_eq!(p.design, if recovered { 10 } else { 9 });
+        if recovered {
+            assert_eq!(p.rwc_offset_ms, Some(ms(SET)));
+            assert!(p.blocks[0].block.end_time_ms > 1.7e12);
+        } else {
+            assert_eq!(p.rwc_offset_ms, None);
+            assert!(p.blocks[0].block.end_time_ms < 1e6);
+        }
+        assert!(files[0].problems.is_empty());
+    }
+}

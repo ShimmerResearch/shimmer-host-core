@@ -11,7 +11,8 @@
 //! taken (24 bits, LSB first, wrapping each minute), and the samples. While streaming, each
 //! STREAMING message carries one (`decode_stream_payload`); a payload the device logged holds
 //! several, with the configuration and the clock in its header and footer, and reading those is
-//! the file parser's, which hands each block and its end time to `decode_data_block`. What a block
+//! the file reader's (`data_file`), which hands each block and its end time to
+//! `decode_logged_block`. What a block
 //! holds follows from the configuration: `DataConfig` is what decoding needs of it, which
 //! `DataConfig::of` takes from the operational configuration, and the file parser from a payload
 //! header.
@@ -20,7 +21,8 @@
 //! (the driver's UNCAL) and calibrated (CAL) with the sensor's default calibration; a channel the
 //! driver computes has no raw value. A block's samples are timed back from its end time at the
 //! sensor's rate, the last at the end, as the driver times them (`calculateStartTimeMs`, then the
-//! period added sample by sample).
+//! period added sample by sample), on the clock the end time is on: the microcontroller's while
+//! streaming, the real-world clock's in a file.
 
 use super::operational_config::OperationalConfig;
 use super::payloads::rtc_ms;
@@ -140,38 +142,38 @@ pub struct DataConfig {
 /// (lis2dw12SamplingRatesHp and Lp, hal_lis2dw12.h). Code 2 is 12.5 Hz in either, as the LIS2DW12
 /// datasheet has it (CTRL1, ODR): the driver has no high-performance entry for it and reads it as
 /// power-down, 0 Hz. A code past 9 reads as 9, as the driver reads it.
-const LIS2DW12_RATES_HP: [f64; 10] = [
+pub(super) const LIS2DW12_RATES_HP: [f64; 10] = [
     0.0, 12.5, 12.5, 25.0, 50.0, 100.0, 200.0, 400.0, 800.0, 1600.0,
 ];
-const LIS2DW12_RATES_LP: [f64; 10] = [
+pub(super) const LIS2DW12_RATES_LP: [f64; 10] = [
     0.0, 1.6, 12.5, 25.0, 50.0, 100.0, 200.0, 200.0, 200.0, 200.0,
 ];
 
 /// `LSM6DS3_RATE`, for the FIFO's rate (FIFO_CTRL5, ODR_FIFO), with the datasheet's two fastest,
 /// 3.33 and 6.66 kHz, as the table's doubling continues: the driver reads them as 1.66 kHz. A code
 /// past 10 reads as 10.
-const LSM6DS3_FIFO_RATES: [f64; 11] = [
+pub(super) const LSM6DS3_FIFO_RATES: [f64; 11] = [
     0.0, 12.5, 26.0, 52.0, 104.0, 208.0, 416.0, 833.0, 1666.0, 3332.0, 6664.0,
 ];
 
 /// `LSM6DSV_RATE`: ODR_XL and ODR_G; a code past 12 reads as 12, as the driver reads it.
-const LSM6DSV_RATES: [f64; 13] = [
+pub(super) const LSM6DSV_RATES: [f64; 13] = [
     0.0, 1.875, 7.5, 15.0, 30.0, 60.0, 120.0, 240.0, 480.0, 960.0, 1920.0, 3840.0, 7680.0,
 ];
 
 /// `LIS2MDL_RATE`: the mag's output (sensor-hub) rate codes.
-const MAG_RATES: [f64; 4] = [15.0, 30.0, 60.0, 120.0];
+pub(super) const MAG_RATES: [f64; 4] = [15.0, 30.0, 60.0, 120.0];
 
 /// `MAX86916_SAMPLE_RATE` (PPG_SR, setPpgSampleRateHzFromConfigByte in hal_max86xxx.c).
-const PPG_RATES: [f64; 8] = [50.0, 100.0, 200.0, 400.0, 800.0, 1000.0, 1600.0, 3200.0];
+pub(super) const PPG_RATES: [f64; 8] = [50.0, 100.0, 200.0, 400.0, 800.0, 1000.0, 1600.0, 3200.0];
 
 /// The samples the MAX86916 averages into each one in its FIFO, by SMP_AVE (MAX86916 datasheet,
 /// FIFO Configuration register): 1 to 32, and 32 for the codes past it.
-const PPG_AVERAGING: [f64; 8] = [1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 32.0, 32.0];
+pub(super) const PPG_AVERAGING: [f64; 8] = [1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 32.0, 32.0];
 
 /// `ADC_SAMPLING_RATES`: 32768 Hz divided by the code's divider, as the driver lists them; a code
 /// past 42 reads as 42, as the driver reads it.
-const ADC_RATES: [f64; 43] = [
+pub(super) const ADC_RATES: [f64; 43] = [
     0.0, 32768.0, 16384.0, 8192.0, 6553.6, 4096.0, 3276.8, 2048.0, 1638.4, 1310.72, 1024.0, 819.2,
     655.36, 512.0, 409.6, 327.68, 256.0, 204.8, 163.84, 128.0, 102.4, 81.92, 64.0, 51.2, 40.96,
     32.0, 25.6, 20.48, 16.0, 12.8, 10.24, 8.0, 6.4, 5.12, 4.0, 3.2, 2.56, 2.0, 1.6, 1.28, 1.0, 0.8,
@@ -192,7 +194,7 @@ const LIGHT_MAX_RATE_HZ: f64 = 20.0;
 /// `SensorMLX90632.REFRESH_HZ_TABLE`.
 const SKIN_TEMPERATURE_REFRESH_HZ: [f64; 8] = [0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0];
 
-fn at<const N: usize>(table: &[f64; N], code: i64) -> f64 {
+pub(super) fn at<const N: usize>(table: &[f64; N], code: i64) -> f64 {
     table[code.clamp(0, N as i64 - 1) as usize]
 }
 
@@ -437,7 +439,7 @@ pub struct Value {
     pub calibrated: f64,
 }
 
-/// A sample: its time on the microcontroller's clock, in milliseconds, and its channels.
+/// A sample: its time in milliseconds, on the clock of its block's end time, and its channels.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Sample {
     pub time_ms: f64,
@@ -492,6 +494,14 @@ impl Default for DataState {
 impl DataState {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Forgets each sensor's last block, so that the next of each follows on from none: the file
+    /// parser starts afresh at a configuration change, a reset, and midday or midnight between
+    /// payloads (`AsmBinaryFileParse.writeAllStringBuildersToFiles`). The battery's estimate is
+    /// kept, as the driver keeps it on the device.
+    pub fn restart(&mut self) {
+        self.last_end_ms = [None; 11];
     }
 
     /// A streamed block's end time from its ticks (`VerisenseDevice.parseDataBlockMetaData`):
@@ -561,6 +571,50 @@ pub fn decode_data_block(
     end_time_ms: f64,
     state: &mut DataState,
 ) -> Result<DataBlock, String> {
+    decode(config, block, BlockTime::at(end_time_ms, 0.0), state)
+}
+
+/// Decodes a block of a payload a device logged, whose last sample was at `end_time_ms` on the
+/// microcontroller's clock, onto the real-world clock `offset_ms` from it: each sample is timed
+/// back from the end on the microcontroller's clock and then moved by the offset, as the file
+/// parser times them (`PayloadContentsDetailsV8orAbove.applyRwcOffsetToDataBlockRwcClockTimestamps`,
+/// then `parseDataBlockData` from the block's start). Its end time, and the time its continuity is
+/// judged by, is the end plus the offset. Before payload design v11 the blocks carry the
+/// real-world clock's ticks, and the offset is 0. Refused as `decode_data_block` refuses.
+pub fn decode_logged_block(
+    config: &DataConfig,
+    block: &[u8],
+    end_time_ms: f64,
+    offset_ms: f64,
+    state: &mut DataState,
+) -> Result<DataBlock, String> {
+    decode(config, block, BlockTime::at(end_time_ms, offset_ms), state)
+}
+
+/// A block's end time on the clock its ticks are on, and the offset its samples are moved by.
+#[derive(Debug, Clone, Copy)]
+struct BlockTime {
+    end_ms: f64,
+    offset_ms: f64,
+}
+
+impl BlockTime {
+    fn at(end_ms: f64, offset_ms: f64) -> BlockTime {
+        BlockTime { end_ms, offset_ms }
+    }
+
+    /// The end on the clock the samples are given on.
+    fn end(&self) -> f64 {
+        self.end_ms + self.offset_ms
+    }
+}
+
+fn decode(
+    config: &DataConfig,
+    block: &[u8],
+    at: BlockTime,
+    state: &mut DataState,
+) -> Result<DataBlock, String> {
     if block.len() < BLOCK_HEADER {
         return Err(format!(
             "a data block is at least {} bytes; this is {}",
@@ -581,7 +635,7 @@ pub fn decode_data_block(
         ACCEL_1 => {
             let a = config.accel1.ok_or_else(|| off("LIS2DW12"))?;
             let calibration = accel_calibration(a.range, LIS2DW12_ALIGNMENT);
-            timed(data, 6, rate, end_time_ms, |s| {
+            timed(data, 6, rate, at, |s| {
                 xyz(ACCEL1, ACCELERATION, &calibration, s)
             })?
         }
@@ -596,7 +650,7 @@ pub fn decode_data_block(
                 .map(|r| accel_calibration([0, 3, 1, 2][r as usize & 3], LSM6DS3_ALIGNMENT));
             let size = 6 * (gyro.is_some() as usize + accel.is_some() as usize);
             // The gyro first, then the accel (the doc, §4.2).
-            timed(data, size, rate, end_time_ms, |s| {
+            timed(data, size, rate, at, |s| {
                 let mut values = Vec::new();
                 let mut at = 0;
                 if let Some(c) = &gyro {
@@ -611,7 +665,7 @@ pub fn decode_data_block(
         }
         LSM6DSV => {
             let d = config.lsm6dsv.ok_or_else(|| off("LSM6DSV"))?;
-            lsm6dsv(&d, data, end_time_ms)?
+            lsm6dsv(&d, data, at)?
         }
         PPG => {
             let p = config.ppg.as_ref().ok_or_else(|| off("PPG"))?;
@@ -623,12 +677,12 @@ pub fn decode_data_block(
                     .filter(|&&c| c)
                     .count()
             };
-            timed(data, 3 * channels, rate, end_time_ms, |s| ppg(p, s))?
+            timed(data, 3 * channels, rate, at, |s| ppg(p, s))?
         }
         ADC => {
             let a = config.adc.ok_or_else(|| off("ADC"))?;
             let size = 2 * (a.battery as usize + a.gsr_range.is_some() as usize + a.vprog as usize);
-            let mut samples = timed(data, size, rate, end_time_ms, |_| Vec::new())?;
+            let mut samples = timed(data, size, rate, at, |_| Vec::new())?;
             for (sample, bytes) in samples.iter_mut().zip(data.chunks(size)) {
                 sample.values = adc(config, &a, bytes, &mut state.battery_percentage);
             }
@@ -636,13 +690,13 @@ pub fn decode_data_block(
         }
         LIGHT => {
             let l = config.light.ok_or_else(|| off("ambient light"))?;
-            timed(data, 18, rate, end_time_ms, |s| light(&l, s))?
+            timed(data, 18, rate, at, |s| light(&l, s))?
         }
         SKIN_TEMP => {
             config
                 .skin_temperature
                 .ok_or_else(|| off("skin temperature"))?;
-            timed(data, 4, rate, end_time_ms, skin_temperature)?
+            timed(data, 4, rate, at, skin_temperature)?
         }
         other => return Err(format!("no decoder for data block sensor ID {}", other)),
     };
@@ -652,6 +706,7 @@ pub fn decode_data_block(
         LSM6DSV => lsm6dsv_reference_count(&config.lsm6dsv.expect("decoded"), data),
         _ => samples.len(),
     };
+    let end_time_ms = at.end();
     let previous = state.last_end_ms[sensor_id as usize].replace(end_time_ms);
     let continuous = previous.map(|previous| {
         let window = config.gap_window(sensor_id).expect("the sensor is on");
@@ -668,12 +723,12 @@ pub fn decode_data_block(
 }
 
 /// Cuts `data` into samples of `size` bytes, decodes each with `decode` and times them back from
-/// `end_time_ms` at `rate`.
+/// the end at `rate`.
 fn timed(
     data: &[u8],
     size: usize,
     rate: Option<f64>,
-    end_time_ms: f64,
+    at: BlockTime,
     decode: impl Fn(&[u8]) -> Vec<Value>,
 ) -> Result<Vec<Sample>, String> {
     if size == 0 {
@@ -690,7 +745,7 @@ fn timed(
     let count = data.len() / size;
     Ok(data
         .chunks(size)
-        .zip(times(end_time_ms, count, period_s))
+        .zip(times(at, count, period_s))
         .map(|(s, time_ms)| Sample {
             time_ms,
             values: decode(s),
@@ -707,11 +762,11 @@ fn period_s(rate: Option<f64>) -> Result<f64, String> {
     }
 }
 
-/// `count` sample times, the last at `end_time_ms`, `period_s` apart, as the driver computes them:
-/// the first (`VerisenseTimeDetails.calculateStartTimeMs`), then the period added sample by sample
-/// (`parseDataBlockData`).
-fn times(end_time_ms: f64, count: usize, period_s: f64) -> Vec<f64> {
-    let mut t = end_time_ms - ((count as f64 - 1.0) * period_s * 1000.0);
+/// `count` sample times, the last at the end, `period_s` apart, as the driver computes them: the
+/// first (`VerisenseTimeDetails.calculateStartTimeMs`, then moved by the offset), then the period
+/// added sample by sample (`parseDataBlockData`).
+fn times(at: BlockTime, count: usize, period_s: f64) -> Vec<f64> {
+    let mut t = (at.end_ms - ((count as f64 - 1.0) * period_s * 1000.0)) + at.offset_ms;
     let mut times = Vec::with_capacity(count);
     for _ in 0..count {
         times.push(t);
@@ -720,10 +775,10 @@ fn times(end_time_ms: f64, count: usize, period_s: f64) -> Vec<f64> {
     times
 }
 
-/// `count` times spread evenly over `duration_ms`, the last at `end_time_ms`.
-fn spread(end_time_ms: f64, count: usize, duration_ms: f64) -> Vec<f64> {
+/// `count` times spread evenly over `duration_ms`, the last at the end.
+fn spread(at: BlockTime, count: usize, duration_ms: f64) -> Vec<f64> {
     let spacing = duration_ms / count as f64;
-    let mut t = end_time_ms - (count as f64 - 1.0) * spacing;
+    let mut t = (at.end_ms - (count as f64 - 1.0) * spacing) + at.offset_ms;
     let mut times = Vec::with_capacity(count);
     for _ in 0..count {
         times.push(t);
@@ -819,7 +874,7 @@ const TAG_MAG: u8 = 0x0E;
 /// last at the end too. The driver pairs the gyro's samples with the accel's one for one, which
 /// holds only where they run at one rate, and spreads the mag's from the block's start, its last a
 /// period short of the end. With no reference samples, a stream is timed at its own rate.
-fn lsm6dsv(d: &Lsm6dsv, data: &[u8], end_time_ms: f64) -> Result<Vec<Sample>, String> {
+fn lsm6dsv(d: &Lsm6dsv, data: &[u8], at: BlockTime) -> Result<Vec<Sample>, String> {
     if data.len() < 2 {
         return Err(format!(
             "an LSM6DSV block starts with its entry count; this one holds {} bytes",
@@ -853,11 +908,11 @@ fn lsm6dsv(d: &Lsm6dsv, data: &[u8], end_time_ms: f64) -> Result<Vec<Sample>, St
     let duration_ms = (period_s * 1000.0) * reference_count as f64;
     let stream_times = |count: usize, own_hz: f64| -> Vec<f64> {
         if count == reference_count {
-            times(end_time_ms, count, period_s)
+            times(at, count, period_s)
         } else if duration_ms > 0.0 {
-            spread(end_time_ms, count, duration_ms)
+            spread(at, count, duration_ms)
         } else {
-            times(end_time_ms, count, 1.0 / own_hz)
+            times(at, count, 1.0 / own_hz)
         }
     };
     let mut samples = Vec::new();
@@ -890,7 +945,7 @@ fn lsm6dsv(d: &Lsm6dsv, data: &[u8], end_time_ms: f64) -> Result<Vec<Sample>, St
 }
 
 /// The reference stream's entries in an LSM6DSV block (`countLsm6dsvAlignedSamples`).
-fn lsm6dsv_reference_count(d: &Lsm6dsv, data: &[u8]) -> usize {
+pub(super) fn lsm6dsv_reference_count(d: &Lsm6dsv, data: &[u8]) -> usize {
     let tag = if d.accel.is_some() {
         TAG_ACCEL
     } else if d.gyro.is_some() {
