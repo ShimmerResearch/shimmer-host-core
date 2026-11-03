@@ -1,13 +1,14 @@
 /*
  * shimmer_logandstream.h: the C interface to shimmer-logandstream, the Shimmer LogAndStream library
- * (ABI version 11).
+ * (ABI version 12).
  *
  * The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) as an
  * I/O-free state machine, with the device model behind it: configuration, calibration and
  * decoding; and a reader for the files the same firmware logs to its SD card (see "SD data files"
  * below). And a Verisense's own BLE protocol: its messages and payloads, and its operational
- * configuration (see "Verisense" below). Every language binds this one interface; the core itself
- * is Rust (src/ffi.rs).
+ * configuration (see "Verisense" below), and its sensors' data, streamed or in the files it logs
+ * (see "A Verisense's data" below). Every language binds this one interface; the core itself is
+ * Rust (src/ffi.rs).
  *
  * The host owns the transport and the clocks. It creates one protocol per link and calls:
  *
@@ -263,6 +264,48 @@
  * refused (no such setting or sensor, a code the firmware reserves) returns SHIMMER_ERROR_REFUSED
  * and changes nothing; verisense_config_refusal says why.
  *
+ * A Verisense's data (ABI 12). Its sensors' data blocks, decoded into samples as the Java driver
+ * decodes them, each value calibrated with its sensor's default calibration. A block is a
+ * ShimmerVerisenseBlock, which the stream or files it came from own, read with the verisense_block_
+ * calls. First its fields, read as any record of named fields is (verisense_block_field_count,
+ * _key, _number, _text): sensor_id; end_ticks and end_time_ms, its last sample's; sampling_rate,
+ * the rate its samples are timed at; and continuous, 1 if it follows on from the sensor's block
+ * before it by the sensor's gap window, 0 if not, and not there for the sensor's first. Then its
+ * samples, in bulk: its channels once (verisense_block_channel_count, _name and _units, the Java
+ * driver's, and _has_raw, 0 for a channel the driver computes), in the order the samples first
+ * hold them; every sample's time in milliseconds (verisense_block_times); and every channel's
+ * calibrated and raw values, channel by channel (verisense_block_calibrated, verisense_block_raw:
+ * channel c's value of sample s at c * samples + s). A value is NaN where the sample does not hold
+ * the channel (an LSM6DSV block holds its accel's samples, then its gyro's, then its mag's, each
+ * timed on its own), and a raw value where the channel has none.
+ *   A ShimmerVerisenseStream (verisense_stream_new) decodes a stream. Made from an operational
+ *     configuration (a copy, with its board and firmware), it takes the payload of each STREAMING
+ *     message in turn (verisense_stream_decode), carrying what one block passes to the next: the
+ *     minutes the ticks have wrapped, counted from the stream's first block, so that its times are
+ *     on the microcontroller's clock from then; the battery's charge; each sensor's last block.
+ *     verisense_stream_block is the block decoded. A payload the core cannot decode (too short for
+ *     a block, a sensor ID with no decoder, a sensor the configuration has off, a rate that is off,
+ *     samples that are not whole) is refused, SHIMMER_ERROR_REFUSED with why in
+ *     verisense_stream_refusal, and there is no block. A new stream starts afresh.
+ *   A ShimmerVerisenseFiles (verisense_files_new) reads the binary files a Verisense logs, as
+ *     ASM_PC's file parser reads them. verisense_files_read reads one file's bytes, alone, as file
+ *     verisense_files_count - 1: into its payloads (verisense_files_payload_count), each a record of
+ *     fields (verisense_files_payload_field_count, _key, _number, _text: its offset in the file, its
+ *     header, its footer, its times, and restart, CONFIGURATION_CHANGED, RESET or
+ *     MIDDAY_OR_MIDNIGHT, where the parser starts afresh) with its blocks
+ *     (verisense_files_block_count, verisense_files_block), timed on the real-world clock, whose
+ *     fields add index (its place in the payload), uc_end_time_ms (from payload design v10), run
+ *     (START, GAP or MIDDAY_OR_MIDNIGHT, where a new run of the sensor's samples starts) and
+ *     split_at (the first of its samples after midday or midnight); and its problems
+ *     (verisense_files_problem_count, then each a record of fields, its kind first: CUT_SHORT,
+ *     ERASED, CRC, UNSUPPORTED_DESIGN, UNREADABLE, NOT_DECODED, LIGHT_RATE, CLOCK_NOT_RECOVERED).
+ *     A file is always read; what cannot be read is a problem. verisense_files_recover_rtc reads
+ *     every file read so far again, together, as one device's files in order, with ASM_PC's RTC
+ *     recovery: a boot's payloads stored before its clock was set take the real-world clock's
+ *     offset of the boot's next payload with it set.
+ * Every field is a number or text by its name, the same in every release and binding; one a block
+ * or payload does not have is not there.
+ *
  * Memory. A handle owns everything it returns. A returned pointer stays valid until the next
  * call that replaces it (next_write for a write; next_event for an event's text, values and
  * packet; configuration for the configuration; for a configuration handle, the next edit for its
@@ -270,8 +313,10 @@
  * config_problem_count for its problems, the next change for its message; for a Verisense's
  * messages, the next verisense_request for a request, the next verisense_next_received for what was
  * received, the next verisense_parse_payload for a payload's fields, and either for the refusal; for
- * an operational configuration, the next change for its bytes, notes and refusal) or until the
- * handle is freed; a configuration handle's setting and sensor names, labels and option labels last
+ * an operational configuration, the next change for its bytes, notes and refusal; for a stream, the
+ * next verisense_stream_decode for its block and refusal; for files, the next verisense_files_read
+ * or verisense_files_recover_rtc for all they hold, their blocks among it) or until the handle is
+ * freed; a configuration handle's setting and sensor names, labels and option labels last
  * as long as the handle. Copy what you keep.
  *
  * Lengths, counts and indices are uint32_t, the same width on every platform.
@@ -295,7 +340,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_LOGANDSTREAM_ABI_VERSION 11
+#define SHIMMER_LOGANDSTREAM_ABI_VERSION 12
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -303,7 +348,9 @@ extern "C" {
 #define SHIMMER_ERROR_REFUSED (-3)  /* ABI 7: a configuration change refused; config_message says why.
                                      ABI 11: also a Verisense request, payload or operational
                                      configuration change; verisense_refusal or
-                                     verisense_config_refusal says why */
+                                     verisense_config_refusal says why. ABI 12: also a
+                                     Verisense's streamed data payload;
+                                     verisense_stream_refusal says why */
 
 /* States, as returned by shimmer_logandstream_state and shimmer_logandstream_event_state. */
 #define SHIMMER_STATE_DISCONNECTED 0
@@ -409,6 +456,9 @@ typedef struct ShimmerSdDataFile ShimmerSdDataFile;
 typedef struct ShimmerConfiguration ShimmerConfiguration;
 typedef struct ShimmerVerisenseMessages ShimmerVerisenseMessages; /* ABI 11 */
 typedef struct ShimmerVerisenseConfig ShimmerVerisenseConfig;     /* ABI 11 */
+typedef struct ShimmerVerisenseStream ShimmerVerisenseStream;     /* ABI 12 */
+typedef struct ShimmerVerisenseFiles ShimmerVerisenseFiles;       /* ABI 12 */
+typedef struct ShimmerVerisenseBlock ShimmerVerisenseBlock;       /* ABI 12: a stream's or files' */
 
 /* The library */
 /* SHIMMER_LOGANDSTREAM_ABI_VERSION of the library loaded */
@@ -685,6 +735,81 @@ uint32_t shimmer_logandstream_verisense_config_note_count(ShimmerVerisenseConfig
 const char *shimmer_logandstream_verisense_config_note(ShimmerVerisenseConfig *config, uint32_t i);
 /* Why the last change was refused; empty after one that was not */
 const char *shimmer_logandstream_verisense_config_refusal(ShimmerVerisenseConfig *config);
+
+/* A Verisense's streamed data (ABI 12) */
+/* A copy of the configuration's sensors, board and firmware; NULL for a NULL configuration */
+ShimmerVerisenseStream *shimmer_logandstream_verisense_stream_new(ShimmerVerisenseConfig *config);
+void shimmer_logandstream_verisense_stream_free(ShimmerVerisenseStream *stream); /* NULL is ignored */
+/* A STREAMING message's payload. SHIMMER_OK, or SHIMMER_ERROR_REFUSED (verisense_stream_refusal) */
+int32_t shimmer_logandstream_verisense_stream_decode(ShimmerVerisenseStream *stream, const uint8_t *data,
+                                                     uint32_t len);
+/* The block decoded; NULL before any and after a refusal */
+ShimmerVerisenseBlock *shimmer_logandstream_verisense_stream_block(ShimmerVerisenseStream *stream);
+/* Why the last payload was refused; empty after one that was not */
+const char *shimmer_logandstream_verisense_stream_refusal(ShimmerVerisenseStream *stream);
+
+/* The files a Verisense logs (ABI 12) */
+ShimmerVerisenseFiles *shimmer_logandstream_verisense_files_new(void);
+void shimmer_logandstream_verisense_files_free(ShimmerVerisenseFiles *files); /* NULL is ignored */
+/* A file's bytes, read alone as the next file. SHIMMER_OK */
+int32_t shimmer_logandstream_verisense_files_read(ShimmerVerisenseFiles *files, const uint8_t *data,
+                                                  uint32_t len);
+/* Every file read so far, read again together, with RTC recovery. SHIMMER_OK */
+int32_t shimmer_logandstream_verisense_files_recover_rtc(ShimmerVerisenseFiles *files);
+uint32_t shimmer_logandstream_verisense_files_count(ShimmerVerisenseFiles *files);
+/* A file's payloads, each a record of fields with its blocks. 0, NULL or NaN out of range */
+uint32_t shimmer_logandstream_verisense_files_payload_count(ShimmerVerisenseFiles *files, uint32_t file);
+uint32_t shimmer_logandstream_verisense_files_payload_field_count(ShimmerVerisenseFiles *files,
+                                                                  uint32_t file, uint32_t payload);
+const char *shimmer_logandstream_verisense_files_payload_field_key(ShimmerVerisenseFiles *files,
+                                                                   uint32_t file, uint32_t payload,
+                                                                   uint32_t i);
+/* NaN for a text field */
+double shimmer_logandstream_verisense_files_payload_field_number(ShimmerVerisenseFiles *files,
+                                                                uint32_t file, uint32_t payload,
+                                                                uint32_t i);
+/* NULL for a number field */
+const char *shimmer_logandstream_verisense_files_payload_field_text(ShimmerVerisenseFiles *files,
+                                                                    uint32_t file, uint32_t payload,
+                                                                    uint32_t i);
+uint32_t shimmer_logandstream_verisense_files_block_count(ShimmerVerisenseFiles *files, uint32_t file,
+                                                          uint32_t payload);
+ShimmerVerisenseBlock *shimmer_logandstream_verisense_files_block(ShimmerVerisenseFiles *files,
+                                                                  uint32_t file, uint32_t payload,
+                                                                  uint32_t block);
+/* A file's problems, each a record of fields, its kind first. 0, NULL or NaN out of range */
+uint32_t shimmer_logandstream_verisense_files_problem_count(ShimmerVerisenseFiles *files, uint32_t file);
+uint32_t shimmer_logandstream_verisense_files_problem_field_count(ShimmerVerisenseFiles *files,
+                                                                  uint32_t file, uint32_t problem);
+const char *shimmer_logandstream_verisense_files_problem_field_key(ShimmerVerisenseFiles *files,
+                                                                   uint32_t file, uint32_t problem,
+                                                                   uint32_t i);
+double shimmer_logandstream_verisense_files_problem_field_number(ShimmerVerisenseFiles *files,
+                                                                uint32_t file, uint32_t problem,
+                                                                uint32_t i);
+const char *shimmer_logandstream_verisense_files_problem_field_text(ShimmerVerisenseFiles *files,
+                                                                    uint32_t file, uint32_t problem,
+                                                                    uint32_t i);
+
+/* A Verisense's data block (ABI 12), a stream's or files'. 0, NULL, NaN or -1 out of range */
+uint32_t shimmer_logandstream_verisense_block_field_count(ShimmerVerisenseBlock *block);
+const char *shimmer_logandstream_verisense_block_field_key(ShimmerVerisenseBlock *block, uint32_t i);
+/* NaN for a text field */
+double shimmer_logandstream_verisense_block_field_number(ShimmerVerisenseBlock *block, uint32_t i);
+/* NULL for a number field */
+const char *shimmer_logandstream_verisense_block_field_text(ShimmerVerisenseBlock *block, uint32_t i);
+uint32_t shimmer_logandstream_verisense_block_channel_count(ShimmerVerisenseBlock *block);
+const char *shimmer_logandstream_verisense_block_channel_name(ShimmerVerisenseBlock *block, uint32_t i);
+const char *shimmer_logandstream_verisense_block_channel_units(ShimmerVerisenseBlock *block, uint32_t i);
+/* 1 if the block holds the channel's raw values, 0 if not */
+int32_t shimmer_logandstream_verisense_block_channel_has_raw(ShimmerVerisenseBlock *block, uint32_t i);
+/* One per sample; NULL with *count 0 for none */
+const double *shimmer_logandstream_verisense_block_times(ShimmerVerisenseBlock *block, uint32_t *count);
+/* Channel by channel, *count channels times samples; NaN where a sample does not hold the channel */
+const double *shimmer_logandstream_verisense_block_calibrated(ShimmerVerisenseBlock *block,
+                                                              uint32_t *count);
+/* As calibrated; NaN too for a channel without raw values */
+const double *shimmer_logandstream_verisense_block_raw(ShimmerVerisenseBlock *block, uint32_t *count);
 
 #ifdef __cplusplus
 }

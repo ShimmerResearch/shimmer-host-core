@@ -10,7 +10,14 @@
 //! is there exactly where the payload gives it. A flag is 1 or 0. A whole number is exact up to
 //! 2^53, which an eight-byte alarm passes only past any time a device keeps. An enum's value is
 //! text, its name as the Java driver and the firmware write it (CHARGING, BATTERY_VOLTAGE).
+//!
+//! The sensors' data takes the same shape where it is few: a data block's own fields
+//! (`data_block`, `logged_block`), a file's payloads' (`logged_payload`) and what a file's reader
+//! could not read (`problem`). A block's samples are many, hundreds of thousands in a day's file,
+//! so they are `Columns`: the channels once, then every time and value in bulk.
 
+use super::data_block::DataBlock;
+use super::data_file::{LoggedBlock, Payload, Problem};
 use super::payloads::{
     charger_chip, is_lipo_present, parse_event_log, payload_crc_error_bank_indexes,
     BleLinkParameters, EventLogEntry, LogEvent, MemoryLookupTable, PendingEvents, ProductionConfig,
@@ -417,4 +424,216 @@ fn record_buffer(b: &RecordBufferDetails) -> Record {
         f.number("data_ts_uc_clock_ticks", ticks as f64);
     }
     f.0
+}
+
+// --- The sensors' data -----------------------------------------------------------------------------
+
+/// A data block's own fields (`DataBlock`): its sensor ID, the ticks and the time of its last
+/// sample, the rate its samples are timed at, and whether it follows on from the sensor's block
+/// before it, a flag not there for the sensor's first. Its samples are `Columns::of` it.
+pub fn data_block(b: &DataBlock) -> Record {
+    let mut f = Fields::default();
+    block_fields(b, &mut f);
+    f.0
+}
+
+fn block_fields(b: &DataBlock, f: &mut Fields) {
+    f.number("sensor_id", b.sensor_id as f64);
+    f.number("end_ticks", b.end_ticks as f64);
+    f.number("end_time_ms", b.end_time_ms);
+    f.number("sampling_rate", b.sampling_rate);
+    f.some(
+        "continuous",
+        b.continuous.map(|c| if c { 1.0 } else { 0.0 }),
+    );
+}
+
+/// A block of a file's payload (`LoggedBlock`): its place among the payload's blocks, then the
+/// block's own fields (`data_block`), its end on the microcontroller's clock, why a new run of the
+/// sensor's samples starts at its first sample (START, GAP, MIDDAY_OR_MIDNIGHT) and the first of
+/// its samples after midday or midnight, each where the block has it.
+pub fn logged_block(b: &LoggedBlock) -> Record {
+    let mut f = Fields::default();
+    f.number("index", b.index as f64);
+    block_fields(&b.block, &mut f);
+    f.some("uc_end_time_ms", b.uc_end_time_ms);
+    f.some_text("run", b.run.map(name));
+    f.some("split_at", b.split_at.map(|s| s as f64));
+    f.0
+}
+
+/// A file's payload (`Payload`): its place in the file, its header (index, length, payload design,
+/// firmware, board, reset reason and counter, first index after the reset), its footer
+/// (temperature, battery), its times on the real-world clock, and on the microcontroller's with the
+/// real-world clock's offset and whether the clock was set, from payload design v10; then why the
+/// parser starts afresh at it (CONFIGURATION_CHANGED, RESET, MIDDAY_OR_MIDNIGHT), where it does.
+pub fn logged_payload(p: &Payload) -> Record {
+    let mut f = Fields::default();
+    f.number("offset", p.offset as f64);
+    f.number("index", p.index as f64);
+    f.number("length", p.length as f64);
+    f.number("design", p.design as f64);
+    f.number("firmware_major", p.firmware.major as f64);
+    f.number("firmware_minor", p.firmware.minor as f64);
+    f.number("firmware_internal", p.firmware.internal as f64);
+    f.number("hardware_major", p.hardware.major as f64);
+    f.number("hardware_minor", p.hardware.minor as f64);
+    f.number("reset_reason", p.reset_reason as f64);
+    f.number("reset_counter", p.reset_counter as f64);
+    f.number("first_index_after_reset", p.first_index_after_reset as f64);
+    f.number("temperature_raw", p.temperature_raw as f64);
+    f.number("temperature_c", p.temperature_c);
+    f.number("battery_mv", p.battery_mv as f64);
+    f.number("start_time_ms", p.start_time_ms);
+    f.number("end_time_ms", p.end_time_ms);
+    f.some("uc_start_time_ms", p.uc_start_time_ms);
+    f.some("uc_end_time_ms", p.uc_end_time_ms);
+    f.some("rwc_offset_ms", p.rwc_offset_ms);
+    f.some(
+        "clock_set",
+        p.is_clock_set().map(|s| if s { 1.0 } else { 0.0 }),
+    );
+    f.some_text("restart", p.restart.map(name));
+    f.0
+}
+
+/// What a file's reader could not read, or warns of (`Problem`): its kind first (CUT_SHORT,
+/// ERASED, CRC, UNSUPPORTED_DESIGN, UNREADABLE, NOT_DECODED, LIGHT_RATE, CLOCK_NOT_RECOVERED), then
+/// the kind's own fields; a payload's or block's number is its place among those read, a payload's
+/// offset its first byte in the file.
+pub fn problem(p: &Problem) -> Record {
+    let mut f = Fields::default();
+    match p {
+        Problem::CutShort {
+            offset,
+            needed,
+            available,
+        } => {
+            f.text("kind", "CUT_SHORT");
+            f.number("offset", *offset as f64);
+            f.number("needed", *needed as f64);
+            f.number("available", *available as f64);
+        }
+        Problem::Erased { offset } => {
+            f.text("kind", "ERASED");
+            f.number("offset", *offset as f64);
+        }
+        Problem::Crc {
+            offset,
+            index,
+            stored,
+            computed,
+        } => {
+            f.text("kind", "CRC");
+            f.number("offset", *offset as f64);
+            f.number("index", *index as f64);
+            f.number("stored", *stored as f64);
+            f.number("computed", *computed as f64);
+        }
+        Problem::UnsupportedDesign {
+            offset,
+            index,
+            firmware,
+        } => {
+            f.text("kind", "UNSUPPORTED_DESIGN");
+            f.number("offset", *offset as f64);
+            f.number("index", *index as f64);
+            if let Some(fw) = firmware {
+                f.number("firmware_major", fw.major as f64);
+                f.number("firmware_minor", fw.minor as f64);
+                f.number("firmware_internal", fw.internal as f64);
+            }
+        }
+        Problem::Unreadable {
+            offset,
+            index,
+            reason,
+        } => {
+            f.text("kind", "UNREADABLE");
+            f.number("offset", *offset as f64);
+            f.number("index", *index as f64);
+            f.text("reason", reason.clone());
+        }
+        Problem::NotDecoded {
+            payload,
+            block,
+            sensor_id,
+            reason,
+        } => {
+            f.text("kind", "NOT_DECODED");
+            f.number("payload", *payload as f64);
+            f.number("block", *block as f64);
+            f.number("sensor_id", *sensor_id as f64);
+            f.text("reason", reason.clone());
+        }
+        Problem::LightRate { payload, index } => {
+            f.text("kind", "LIGHT_RATE");
+            f.number("payload", *payload as f64);
+            f.number("index", *index as f64);
+        }
+        Problem::ClockNotRecovered { payload } => {
+            f.text("kind", "CLOCK_NOT_RECOVERED");
+            f.number("payload", *payload as f64);
+        }
+    }
+    f.0
+}
+
+/// One of a block's channels: the driver's name for it and its calibrated units, and whether the
+/// block holds its raw values (a channel the driver computes, such as the illuminance, has none).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Column {
+    pub name: &'static str,
+    pub units: &'static str,
+    pub raw: bool,
+}
+
+/// A data block's samples as columns: the channels, in the order the samples first hold them;
+/// every sample's time; and each channel's calibrated and raw values over the samples, channel by
+/// channel (channel `c`'s value of sample `s` at `c * samples + s`). A value is NaN where the
+/// sample does not hold the channel (an LSM6DSV block's accel samples hold no gyro), and a raw one
+/// where the channel has none. The C ABI gives a host a block's samples in this shape, in bulk.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Columns {
+    pub channels: Vec<Column>,
+    pub times: Vec<f64>,
+    pub calibrated: Vec<f64>,
+    pub raw: Vec<f64>,
+}
+
+impl Columns {
+    pub fn of(block: &DataBlock) -> Columns {
+        let mut channels: Vec<Column> = Vec::new();
+        for v in block.samples.iter().flat_map(|s| &s.values) {
+            match channels.iter_mut().find(|c| c.name == v.channel) {
+                Some(c) => c.raw |= v.raw.is_some(),
+                None => channels.push(Column {
+                    name: v.channel,
+                    units: v.units,
+                    raw: v.raw.is_some(),
+                }),
+            }
+        }
+        let samples = block.samples.len();
+        let mut calibrated = vec![f64::NAN; channels.len() * samples];
+        let mut raw = calibrated.clone();
+        for (s, sample) in block.samples.iter().enumerate() {
+            for v in &sample.values {
+                let c = channels
+                    .iter()
+                    .position(|c| c.name == v.channel)
+                    .expect("listed above");
+                calibrated[c * samples + s] = v.calibrated;
+                if let Some(r) = v.raw {
+                    raw[c * samples + s] = r;
+                }
+            }
+        }
+        Columns {
+            channels,
+            times: block.samples.iter().map(|s| s.time_ms).collect(),
+            calibrated,
+            raw,
+        }
+    }
 }

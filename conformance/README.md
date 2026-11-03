@@ -6,8 +6,9 @@ A trace records a run of the protocol: every call made into it, with the time on
 everything that call produced (the writes, the events with every sample value to the last bit, the
 next deadline). An SD trace records the same of an SD data file's reader: every chunk of the file
 passed in, and the events each produced. The Verisense vectors (`verisense/`, below) do the same for
-a Verisense's own protocol: each request built, notifications joined, each payload read and each
-operational configuration edited, with what each gave. A binding passes when replaying each trace
+a Verisense's own protocol: each request built, notifications joined, each payload read, each
+operational configuration edited, each streamed data payload decoded and each logged file read, with
+what each gave. A binding passes when replaying each trace
 and each vector file through its own API reproduces every line exactly. The traces are the specification of the interface's behaviour; the C header
 (`include/shimmer_logandstream.h`) is the specification of its form.
 
@@ -147,7 +148,8 @@ those dropped, `records  <records>  <dropped>` (`sd_data_file_records`,
 A Verisense speaks its own protocol, not LogAndStream, and has no session in the core yet, so its
 vectors record calls rather than a protocol's run. They are written by `tests/verisense_vectors.rs`
 from the Java driver's reference data (`tests/data/java_verisense_messages.txt`,
-`tests/data/verisense_operational_config_devices.txt`) and the cases of the Verisense tests, and
+`tests/data/verisense_operational_config_devices.txt`, `tests/data/java_verisense_data.txt`),
+ASM_PC's (`tests/data/java_verisense_files.txt`) and the cases of the Verisense tests, and
 regenerated, like the traces, with `SHIMMER_UPDATE_TRACES=1 cargo test`.
 
 | File | What it covers |
@@ -156,13 +158,16 @@ regenerated, like the traces, with `SHIMMER_UPDATE_TRACES=1 cargo test`.
 | `received` | Notifications joined into messages: the reference's scenarios (one message in one notification and across several, a header split, the rest of one notification starting the next message, gaps, stream messages back to back), each from a reset; the firmware's framing (a stream message whole, cut short, in 5-byte notifications, after garbage and leading zeros, corrupted then a good one, 2,005 bytes in 244-byte notifications), a reply's payload byte equal to its header, a status cut short and kept across an ACK until a reset, the firmware's NACKs and its newer properties, and the host's own requests, which a device never sends; and the reference's data payloads through the CRC check |
 | `payloads` | Every payload kind empty; the reference's 114 statuses, and one built from the firmware's layout at every length from 23 to 66 bytes, with each charger status; the reference's production configurations, one of 56 bytes at every length from 10, its optional fields, each board's charger chip, the DFU flag, an erased one; the reference's times, pending events, record buffers, RWC schedules (and one at each length where a field arrives), event logs (the recorded one among them, and every event code), flash lookup tables (but its 50,692-byte one) and CRC-error banks; the BLE link's parameters |
 | `operational_config` | Operational configurations made: each of the reference's devices (its configuration on its board and firmware), each board on firmware v2.01.003, and each firmware where a field or rule arrives on a board that shows it; then every sensor turned on and off. Every setting set, on a first-generation board, both second-generation boards and the passkey's firmware; Bluetooth and USB kept as the firmware keeps them; values held to their fields; the codes the firmware reserves, and settings and sensors a board does not have, refused; configurations from 50 to 93 bytes; and bytes or versions that make none |
+| `data_blocks` | Streamed data payloads decoded, a stream per case of the reference, its payloads in turn: the LIS2DW12 and the LSM6DS3; the GSR on each front end, with the battery and the GSR+'s charge carried from block to block; the battery behind the second generation's divider; the charging voltage; the MAX86916 with all four channels and on the dev board; the second generation's PPG through the algorithm hub; the LSM6DSV with its accel, gyro and mag on both second-generation boards; the ambient light, with and without its dark channel; the skin temperature. The payloads the core refuses: sensor IDs without a decoder, the second generation's on a first-generation board, a sensor off, a rate off, samples not whole, an LSM6DSV entry count past its bytes, a PPG on a board without one, and the reference's payloads cut too short for a block or for a PPG's LED currents; two it decodes, half a FIFO and none. And ten blocks whose ticks wrap twice, the minutes counted across them |
+| `data_files` | Logged files read, from ASM_PC's reference: a GSR+'s three payloads of LIS2DW12, GSR and battery; the first generation's PPG; the second generation's LSM6DSV, ambient light and skin temperature, and its PPG through the hub; payload designs v8 and v11. Each restart (a configuration change, a reset, midday between payloads), a run started at midday between blocks, a block split at midnight. Each problem: a payload whose CRC fails, the run after it a gap; a file cut short; an erased bank; a payload before design v8; one whose blocks cannot be walked; a block with no decoder; the ambient light's rate field reserved. Then RTC recovery over a boot's files, another boot's file left on its own clock, and within one file |
 
 The format is the traces': UTF-8 text, LF line endings, fields separated by tabs, bytes as
 lowercase hex, two digits each, and doubles as the 16 lowercase hex digits of their IEEE 754 bits.
 The first line is `shimmer-logandstream-verisense-vectors<TAB>1`. One messages handle
 (`shimmer_logandstream_verisense_new`) serves a whole file; an operational configuration lives from
-its `config` call to the next. For each `call` line: make that call, then write what it gave, in
-the form below, and compare it with the lines up to the next `call` line.
+its `config` call to the next, a stream from its `stream` call to the next, and files from their
+`files` call to the next. For each `call` line: make that call, then write what it gave, in the form
+below, and compare it with the lines up to the next `call` line.
 
 | Call | The call | What it gave |
 |---|---|---|
@@ -175,6 +180,20 @@ the form below, and compare it with the lines up to the next `call` line.
 | `call  set  <key>  <value>` | `verisense_config_set` | `ok` and each note, `note  <text>`; or `refused  <why>`, `verisense_config_refusal`. Then `bytes  <bytes>` |
 | `call  get  <key>` | `verisense_config_get` | `value  <value>`, or `refused  <why>` |
 | `call  sensor  <key>  <1 or 0>` | `verisense_config_set_sensor_enabled` | As `set` |
+| `call  stream  <hardware major>  <hardware minor>  <firmware major>  <firmware minor>  <firmware internal>  <bytes>` | `verisense_config_new` (the numbers decimal), then `verisense_stream_new` from it; the configuration is then freed | Nothing |
+| `call  decode  <bytes>` | `verisense_stream_decode` | `refused  <why>`, `verisense_stream_refusal`; or the block, `verisense_stream_block`, as below |
+| `call  files` | `verisense_files_new` | Nothing |
+| `call  read  <bytes>` | `verisense_files_read` | The file just read, as below |
+| `call  recover` | `verisense_files_recover_rtc` | Every file, in order, as below |
+
+A block is written as its fields, as a payload's record's are (`number  <key>  <bits>` or
+`text  <key>  <text>`, `verisense_block_field_`); then each of its channels,
+`channel  <name>  <units>  <1 or 0>` (`verisense_block_channel_has_raw`); then
+`times  <values>`, `calibrated  <values>` and `raw  <values>` (`verisense_block_times`,
+`verisense_block_calibrated`, `verisense_block_raw`), the values as a sample's are written in the
+traces, channel by channel, and empty for a block of no samples. A file is `file  <i>`; then each of
+its payloads, `payload  <p>` and its fields, then each of the payload's blocks, `block  <b>` and the
+block; then each problem, `problem  <k>` and its fields.
 
 Text is the C ABI's, in English, and compared exactly; a NUL in it is a space, as in every string
 the C ABI returns (a passkey the firmware masks reads as six).

@@ -5,8 +5,9 @@
 //! otherwise these tests fail if a file differs.
 //!
 //! The inputs are the Java driver's reference data (tests/data/java_verisense_messages.txt,
-//! tests/data/verisense_operational_config_devices.txt) and the cases of the Verisense tests
-//! (tests/verisense_*.rs), where the firmware decides.
+//! tests/data/verisense_operational_config_devices.txt, tests/data/java_verisense_data.txt), ASM_PC's
+//! (tests/data/java_verisense_files.txt) and the cases of the Verisense tests (tests/verisense_*.rs),
+//! where the firmware decides.
 
 mod common;
 
@@ -15,7 +16,9 @@ use std::path::PathBuf;
 
 use common::trace::{bits, check_file, hex};
 use common::{java_double, repo_text};
-use shimmer_logandstream::verisense::fields::{self, PayloadKind, Value};
+use shimmer_logandstream::verisense::data_block::{decode_stream_payload, DataBlock, DataState};
+use shimmer_logandstream::verisense::data_file::{read_data_file, recover_rtc, DataFile};
+use shimmer_logandstream::verisense::fields::{self, Columns, PayloadKind, Record, Value};
 use shimmer_logandstream::verisense::message::{self as vm, MessageAssembler, Received};
 use shimmer_logandstream::verisense::operational_config::OperationalConfig;
 use shimmer_logandstream::verisense::payloads::{LogEvent, ProductionConfig, TimePayload};
@@ -26,6 +29,8 @@ const VECTORS_HEADER: &str = "shimmer-logandstream-verisense-vectors\t1";
 const REFERENCE: &str = "tests/data/java_verisense_messages.txt";
 const DEVICES: &str = "tests/data/verisense_operational_config_devices.txt";
 const EVENT_LOG_MESSAGE: &str = "tests/data/verisense_event_log_message.txt";
+const DATA: &str = "tests/data/java_verisense_data.txt";
+const FILES: &str = "tests/data/java_verisense_files.txt";
 
 fn path(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -400,6 +405,16 @@ fn kind_name(kind: PayloadKind) -> &'static str {
 }
 
 impl Vectors {
+    /// A record's fields, in order: a number's bits, or text.
+    fn fields(&mut self, record: &Record) {
+        for (key, value) in record {
+            self.push(match value {
+                Value::Number(n) => format!("number\t{}\t{}", key, bits(&[*n])),
+                Value::Text(t) => format!("text\t{}\t{}", key, text(t)),
+            });
+        }
+    }
+
     fn payload(&mut self, kind: PayloadKind, payload: &[u8]) {
         self.push(format!(
             "call\tpayload\t{}\t{}",
@@ -411,12 +426,7 @@ impl Vectors {
             Ok(records) => {
                 for (i, record) in records.iter().enumerate() {
                     self.push(format!("record\t{}", i));
-                    for (key, value) in record {
-                        self.push(match value {
-                            Value::Number(n) => format!("number\t{}\t{}", key, bits(&[*n])),
-                            Value::Text(t) => format!("text\t{}\t{}", key, text(t)),
-                        });
-                    }
+                    self.fields(record);
                 }
             }
         }
@@ -902,4 +912,269 @@ fn operational_configurations_and_their_edits_are_written_as_vectors() {
     ] {
         v.config(board, firmware, b);
     }
+}
+
+// --- The sensors' data -------------------------------------------------------------------------------
+
+/// A stream as the C ABI makes one: from an operational configuration, padded, and a state of its
+/// own.
+struct Stream {
+    config: OperationalConfig,
+    state: DataState,
+}
+
+impl Vectors {
+    /// A block: its fields, then its channels, every sample's time, and every channel's calibrated
+    /// and raw values, channel by channel (`fields::Columns`).
+    fn block(&mut self, record: &Record, block: &DataBlock) {
+        self.fields(record);
+        let columns = Columns::of(block);
+        for c in &columns.channels {
+            self.push(format!(
+                "channel\t{}\t{}\t{}",
+                text(c.name),
+                text(c.units),
+                u8::from(c.raw)
+            ));
+        }
+        self.push(format!("times\t{}", bits(&columns.times)));
+        self.push(format!("calibrated\t{}", bits(&columns.calibrated)));
+        self.push(format!("raw\t{}", bits(&columns.raw)));
+    }
+
+    fn stream(
+        &mut self,
+        hardware: HardwareVersion,
+        firmware: FirmwareVersion,
+        bytes: &[u8],
+    ) -> Stream {
+        self.push(format!(
+            "call\tstream\t{}\t{}\t{}\t{}\t{}\t{}",
+            hardware.major,
+            hardware.minor,
+            firmware.major,
+            firmware.minor,
+            firmware.internal,
+            hex(bytes)
+        ));
+        let mut config =
+            OperationalConfig::new(hardware, firmware, bytes).expect("a configuration");
+        config.pad();
+        Stream {
+            config,
+            state: DataState::new(),
+        }
+    }
+
+    fn decode(&mut self, s: &mut Stream, payload: &[u8]) {
+        self.push(format!("call\tdecode\t{}", hex(payload)));
+        match decode_stream_payload(&s.config, payload, &mut s.state) {
+            Ok(b) => self.block(&fields::data_block(&b), &b),
+            Err(why) => self.push(format!("refused\t{}", text(&why))),
+        }
+    }
+
+    /// A file as read: each payload's fields and its blocks, then each problem's fields.
+    fn file(&mut self, i: usize, file: &DataFile) {
+        self.push(format!("file\t{}", i));
+        for (p, payload) in file.payloads.iter().enumerate() {
+            self.push(format!("payload\t{}", p));
+            self.fields(&fields::logged_payload(payload));
+            for (b, block) in payload.blocks.iter().enumerate() {
+                self.push(format!("block\t{}", b));
+                self.block(&fields::logged_block(block), &block.block);
+            }
+        }
+        for (k, problem) in file.problems.iter().enumerate() {
+            self.push(format!("problem\t{}", k));
+            self.fields(&fields::problem(problem));
+        }
+    }
+
+    /// A files handle, and the bytes of each file it has read.
+    fn files(&mut self) -> Vec<Vec<u8>> {
+        self.push("call\tfiles".to_string());
+        Vec::new()
+    }
+
+    fn read(&mut self, files: &mut Vec<Vec<u8>>, bytes: &[u8]) {
+        self.push(format!("call\tread\t{}", hex(bytes)));
+        files.push(bytes.to_vec());
+        self.file(files.len() - 1, &read_data_file(bytes));
+    }
+
+    fn recover(&mut self, files: &[Vec<u8>]) {
+        self.push("call\trecover".to_string());
+        let files: Vec<&[u8]> = files.iter().map(Vec::as_slice).collect();
+        for (i, file) in recover_rtc(&files).iter().enumerate() {
+            self.file(i, file);
+        }
+    }
+}
+
+/// A case of the Java driver's data reference: its board, firmware and operational
+/// configuration, and its stream payloads in order.
+struct DataCase {
+    name: String,
+    hardware: HardwareVersion,
+    firmware: FirmwareVersion,
+    config: Vec<u8>,
+    payloads: Vec<Vec<u8>>,
+}
+
+fn data_case(name: &str) -> DataCase {
+    let mut case: Option<DataCase> = None;
+    for f in repo_text(DATA)
+        .lines()
+        .map(|l| l.split('\t').collect::<Vec<_>>())
+        .filter(|f| f.len() > 3 && f[1] == name)
+    {
+        let n = |i: usize| f[i].parse::<u16>().unwrap();
+        match f[0] {
+            "CASE" => {
+                case = Some(DataCase {
+                    name: name.to_string(),
+                    hardware: hw(n(2) as u8, n(3) as u8),
+                    firmware: fw(n(4) as u8, n(5) as u8, n(6)),
+                    config: unhex(f[8]),
+                    payloads: Vec::new(),
+                })
+            }
+            "BLOCK" => case.as_mut().unwrap().payloads.push(unhex(f[3])),
+            _ => {}
+        }
+    }
+    case.unwrap_or_else(|| panic!("no case {}", name))
+}
+
+/// A file of ASM_PC's reference, by its case's name.
+fn data_file(name: &str) -> Vec<u8> {
+    repo_text(FILES)
+        .lines()
+        .map(|l| l.split('\t').collect::<Vec<_>>())
+        .find(|f| f[0] == "FILE" && f[1] == name)
+        .map(|f| unhex(f[2]))
+        .unwrap_or_else(|| panic!("no file {}", name))
+}
+
+/// Streamed data payloads decoded, each case's in turn through one stream
+/// (tests/verisense_data_block*.rs): each sensor, front end and board from the Java driver's
+/// reference, the second generation's LSM6DSV with its mag among them; the blocks the core refuses,
+/// and two too short for their header; and ten blocks whose ticks wrap twice, the minutes counted
+/// across them.
+#[test]
+fn streamed_data_payloads_are_written_as_vectors() {
+    let mut v = Vectors::new("data_blocks");
+    for name in [
+        // The LIS2DW12 and the LSM6DS3, on first-generation boards.
+        "lis2dw12_range0",
+        "lsm6ds3_range1_1",
+        // The GSR on the GSR+ (with the battery's charge, carried from block to block), the first
+        // generation's Pulse+ and the second generation's; the battery behind the second
+        // generation's divider; the charging voltage.
+        "gsr_sr62_range4",
+        "gsr_sr68_range1",
+        "gsr_sr68_9_auto",
+        "battery_sr68_10",
+        "vprog_sr68_8",
+        // The MAX86916 with all four channels and its LED currents; on the dev board; the second
+        // generation's PPG through the algorithm hub.
+        "ppg_channels3",
+        "ppg_adc_range1",
+        "ppg_hub_sr68_9",
+        // The LSM6DSV with its accel, gyro and mag, on both second-generation boards; the ambient
+        // light, with its dark channel; the skin temperature.
+        "lsm6dsv_0",
+        "lsm6dsv_3",
+        "light_0",
+        "light_5",
+        "skin_temperature_0",
+        // Refused: sensor IDs without a decoder, the second generation's on a first-generation
+        // board, a sensor off, a sample cut short, an LSM6DSV entry count past its bytes, a rate
+        // that is off, a PPG on a board without one; and decoded, half a FIFO and none.
+        "refused",
+        "refused_lsm6dsv",
+        "lis2dw12_lp0",
+        "hosts_ppg",
+    ] {
+        let case = data_case(name);
+        let mut s = v.stream(case.hardware, case.firmware, &case.config);
+        for p in &case.payloads {
+            v.decode(&mut s, p);
+        }
+        // A payload too short for a block's header, and a PPG payload too short for its LED
+        // currents: the reference's first, cut short.
+        match case.name.as_str() {
+            "refused" => v.decode(&mut s, &case.payloads[0][..5]),
+            "ppg_channels3" => v.decode(&mut s, &case.payloads[0][..21]),
+            _ => {}
+        }
+    }
+
+    // The ticks wrapping twice (tests/verisense_data_block_cases.rs,
+    // the_streamed_ticks_count_the_minutes_from_the_first_block): a LIS2DW12 at 25 Hz, ±8 g.
+    let mut op = vec![0u8; 72];
+    op[0] = 0x5A;
+    op[1] = 0x98;
+    op[5] = 0x30;
+    op[6] = 0x20;
+    let mut s = v.stream(hw(61, 4), fw(1, 2, 110), &op);
+    for ticks in [
+        1551929u32, 1594006, 1636085, 1930631, 6628, 48704, 1437284, 1942215, 18213, 60292,
+    ] {
+        let mut p = vec![0x02];
+        p.extend_from_slice(&ticks.to_le_bytes()[..3]);
+        p.resize(4 + 192 + 2, 0);
+        v.decode(&mut s, &p);
+    }
+}
+
+/// Logged files read (tests/verisense_data_file*.rs), from ASM_PC's reference: several payloads,
+/// each sensor and board's blocks, payload designs v8 to v14; each restart, run start and split;
+/// each problem; then RTC recovery over a boot's files, and within one.
+#[test]
+fn logged_files_and_their_rtc_recovery_are_written_as_vectors() {
+    let mut v = Vectors::new("data_files");
+    let mut files = v.files();
+    for name in [
+        // A GSR+'s LIS2DW12, GSR and battery over three payloads; the first generation's PPG; the
+        // second generation's LSM6DSV, ambient light and skin temperature; its PPG through the hub.
+        "lis2dw12_gsr_sr62",
+        "ppg_sr63",
+        "gen2_lsm6dsv_light_skin_sr68_9",
+        "gen2_ppg_hub_sr68_9",
+        // Payload designs v8, before the footer's ticks, and v11, the real-world clock's offset.
+        "design_v8",
+        "design_v11",
+        // Restarts at a configuration change and a reset, and at midday between payloads; a run
+        // started at midday between blocks; a block split at midnight.
+        "config_change_and_reset",
+        "midday_between_payloads",
+        "midday_between_blocks",
+        "midnight_inside_a_payload",
+        // The problems: a payload whose CRC fails, with the run after it a gap; a file cut short;
+        // an erased bank; a payload before design v8; one whose blocks cannot be walked; a block
+        // with no decoder; the ambient light's rate field reserved.
+        "bad_crc",
+        "cut_short",
+        "erased_bank",
+        "design_v7",
+        "unknown_block",
+        "algo_hub_block",
+        "light_rate_reserved",
+    ] {
+        v.read(&mut files, &data_file(name));
+    }
+
+    // RTC recovery: a boot's payloads before its clock was set in a file of their own, the next
+    // with it set in the next file, and another boot's never set; then the clock set part way
+    // through a file.
+    let mut files = v.files();
+    for name in ["rtc_unset_file", "rtc_set_file", "rtc_other_boot_file"] {
+        v.read(&mut files, &data_file(name));
+    }
+    v.recover(&files);
+    let mut files = v.files();
+    v.read(&mut files, &data_file("rtc_set_within_file"));
+    v.recover(&files);
 }

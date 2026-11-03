@@ -1,7 +1,7 @@
 // Replays every conformance trace through the core built as WebAssembly, calling its C ABI as a
 // browser or Node host would (see README.md): the protocol's through a protocol, and the SD data
-// files' through a reader; then every Verisense vector, through a Verisense's messages and its
-// operational configuration. Build first:
+// files' through a reader; then every Verisense vector, through a Verisense's messages, its
+// operational configuration, a stream of its data and the files it logs. Build first:
 //
 //   cargo build --release --target wasm32-unknown-unknown
 //   node conformance/run_traces.mjs [path/to/shimmer_logandstream.wasm]
@@ -351,6 +351,77 @@ function configGet(c, keyPtr) {
   });
 }
 
+/** A record's fields, by its accessors, as the vectors write them. */
+function fieldLines(count, key, number, textOf) {
+  const lines = [];
+  for (let i = 0; i < count; i++) {
+    const t = text(textOf(i));
+    lines.push(t !== null ? `text\t${text(key(i))}\t${t}` : `number\t${text(key(i))}\t${doubleBits(number(i))}`);
+  }
+  return lines;
+}
+
+/** A block's doubles, as the 16 hex digits of their IEEE bits, separated by spaces. */
+function blockBits(b, doubles) {
+  const ptr = doubles(b, scratch);
+  const count = lengthOut();
+  const bits = [];
+  for (let i = 0; i < count; i++) {
+    bits.push(view().getBigUint64(ptr + 8 * i, true).toString(16).padStart(16, "0"));
+  }
+  return bits.join(" ");
+}
+
+/** A block as the vectors write it: its fields, its channels, its times, its values. */
+function blockLines(b) {
+  const lines = fieldLines(
+    x.shimmer_logandstream_verisense_block_field_count(b),
+    (i) => x.shimmer_logandstream_verisense_block_field_key(b, i),
+    (i) => x.shimmer_logandstream_verisense_block_field_number(b, i),
+    (i) => x.shimmer_logandstream_verisense_block_field_text(b, i),
+  );
+  for (let i = 0, n = x.shimmer_logandstream_verisense_block_channel_count(b); i < n; i++) {
+    const name = text(x.shimmer_logandstream_verisense_block_channel_name(b, i));
+    const units = text(x.shimmer_logandstream_verisense_block_channel_units(b, i));
+    lines.push(`channel\t${name}\t${units}\t${x.shimmer_logandstream_verisense_block_channel_has_raw(b, i)}`);
+  }
+  lines.push(`times\t${blockBits(b, x.shimmer_logandstream_verisense_block_times)}`);
+  lines.push(`calibrated\t${blockBits(b, x.shimmer_logandstream_verisense_block_calibrated)}`);
+  lines.push(`raw\t${blockBits(b, x.shimmer_logandstream_verisense_block_raw)}`);
+  return lines;
+}
+
+/** File `i` of a files handle as the vectors write it. */
+function fileLines(f, i) {
+  const lines = [`file\t${i}`];
+  for (let p = 0, n = x.shimmer_logandstream_verisense_files_payload_count(f, i); p < n; p++) {
+    lines.push(`payload\t${p}`);
+    lines.push(
+      ...fieldLines(
+        x.shimmer_logandstream_verisense_files_payload_field_count(f, i, p),
+        (k) => x.shimmer_logandstream_verisense_files_payload_field_key(f, i, p, k),
+        (k) => x.shimmer_logandstream_verisense_files_payload_field_number(f, i, p, k),
+        (k) => x.shimmer_logandstream_verisense_files_payload_field_text(f, i, p, k),
+      ),
+    );
+    for (let b = 0, k = x.shimmer_logandstream_verisense_files_block_count(f, i, p); b < k; b++) {
+      lines.push(`block\t${b}`, ...blockLines(x.shimmer_logandstream_verisense_files_block(f, i, p, b)));
+    }
+  }
+  for (let k = 0, n = x.shimmer_logandstream_verisense_files_problem_count(f, i); k < n; k++) {
+    lines.push(`problem\t${k}`);
+    lines.push(
+      ...fieldLines(
+        x.shimmer_logandstream_verisense_files_problem_field_count(f, i, k),
+        (j) => x.shimmer_logandstream_verisense_files_problem_field_key(f, i, k, j),
+        (j) => x.shimmer_logandstream_verisense_files_problem_field_number(f, i, k, j),
+        (j) => x.shimmer_logandstream_verisense_files_problem_field_text(f, i, k, j),
+      ),
+    );
+  }
+  return lines;
+}
+
 /** Makes one vector call (split at the tabs); what it gave, as the vectors write it. */
 function verisenseCall(m, state, call) {
   const lines = [];
@@ -460,6 +531,42 @@ function verisenseCall(m, state, call) {
       lines.push(...changed(c, rc));
       break;
     }
+    case "stream": {
+      x.shimmer_logandstream_verisense_stream_free(state.stream);
+      const [major, minor, fwMajor, fwMinor, fwInternal] = call.slice(2, 7).map(Number);
+      const c = withBytes(unhex(call[7]), (ptr, len) =>
+        x.shimmer_logandstream_verisense_config_new(major, minor, fwMajor, fwMinor, fwInternal, ptr, len),
+      );
+      if (!c) throw new Error("no operational configuration for the stream");
+      state.stream = x.shimmer_logandstream_verisense_stream_new(c);
+      x.shimmer_logandstream_verisense_config_free(c);
+      break;
+    }
+    case "decode": {
+      const s = state.stream;
+      const rc = withBytes(unhex(call[2]), (ptr, len) => x.shimmer_logandstream_verisense_stream_decode(s, ptr, len));
+      if (rc === 0) lines.push(...blockLines(x.shimmer_logandstream_verisense_stream_block(s)));
+      else if (rc === REFUSED) lines.push(`refused\t${text(x.shimmer_logandstream_verisense_stream_refusal(s))}`);
+      else throw new Error(`decode returned ${rc}`);
+      break;
+    }
+    case "files":
+      x.shimmer_logandstream_verisense_files_free(state.files);
+      state.files = x.shimmer_logandstream_verisense_files_new();
+      break;
+    case "read": {
+      const f = state.files;
+      const rc = withBytes(unhex(call[2]), (ptr, len) => x.shimmer_logandstream_verisense_files_read(f, ptr, len));
+      if (rc !== 0) throw new Error(`read returned ${rc}`);
+      lines.push(...fileLines(f, x.shimmer_logandstream_verisense_files_count(f) - 1));
+      break;
+    }
+    case "recover": {
+      const f = state.files;
+      if (x.shimmer_logandstream_verisense_files_recover_rtc(f) !== 0) throw new Error("recover failed");
+      for (let i = 0, n = x.shimmer_logandstream_verisense_files_count(f); i < n; i++) lines.push(...fileLines(f, i));
+      break;
+    }
     default:
       throw new Error(`unknown call ${call[1]}`);
   }
@@ -470,7 +577,7 @@ function verisenseReplay(name, vectors) {
   const lines = vectors.split("\n").filter((l, i, all) => l !== "" || i < all.length - 1);
   if (lines[0] !== VERISENSE_HEADER) throw new Error(`${name}: not version 1 Verisense vectors`);
   const m = x.shimmer_logandstream_verisense_new();
-  const state = { config: 0 };
+  const state = { config: 0, stream: 0, files: 0 };
   try {
     for (let i = 1; i < lines.length; ) {
       const call = lines[i].split("\t");
@@ -491,6 +598,8 @@ function verisenseReplay(name, vectors) {
     }
   } finally {
     x.shimmer_logandstream_verisense_config_free(state.config);
+    x.shimmer_logandstream_verisense_stream_free(state.stream);
+    x.shimmer_logandstream_verisense_files_free(state.files);
     x.shimmer_logandstream_verisense_free(m);
   }
 }
