@@ -5,7 +5,8 @@
 // the device sent back, with their times. The recorded sensor does the same: when the host writes,
 // it finds that write in the traces and sends back what the device sent after it, at the pace it
 // was sent. A write it has no record of goes unanswered, as a real device would leave a command it
-// did not understand. It is not a simulation: it answers what was recorded, nothing more.
+// did not understand. It is not a simulation: it answers what was recorded, nothing more. A stream
+// is sent cut to whole packets, so that a STOP after all of it is acknowledged too.
 
 import Foundation
 
@@ -77,10 +78,31 @@ private func packetLength(_ replies: [Reply]) -> Int? {
     return nil
 }
 
+/// A stream's replies cut to a whole number of packets. A recording ends where it was cut, usually
+/// inside a packet; a STOP sent once all of it has gone would have its ACK taken for the rest of
+/// that packet, and the stop would never be acknowledged.
+private func wholePackets(_ replies: [Reply], lead: Int, packetBytes: Int?) -> [Reply] {
+    guard let packetBytes else { return replies }
+    var excess = replies.dropFirst(lead).reduce(0) { $0 + $1.bytes.count } % packetBytes
+    var out = replies
+    while excess > 0, out.count > lead {
+        var last = out.removeLast()
+        let count = last.bytes.count
+        if count > excess {
+            last.bytes = last.bytes.prefix(count - excess)
+            out.append(last)
+        }
+        excess -= min(excess, count)
+    }
+    return out
+}
+
 public final class RecordedSensor: Link, @unchecked Sendable {
-    /// The traces the spec names, in order, the first that recorded a write answering it.
+    /// The traces the spec names, in order, the first that recorded a write answering it. The factory
+    /// test's are one suite each; the LED operating states are answered by the first, the LEDs'.
     public static let traces = [
         "shimmer3r_session", "status_read_on_demand_while_ready", "config_sampling_rate_written", "data_rate_test",
+        "factory_test_leds", "factory_test_chips_pass", "factory_test_everything_fail",
     ]
 
     /// The recorded sensor every Capture app offers (bindings/CAPTURE.md).
@@ -143,12 +165,15 @@ public final class RecordedSensor: Link, @unchecked Sendable {
         if let tail { send(tail, afterMs: 0) }
         guard let exchange else { return }
         let isStream = opcode == startStreaming
+        var replies = exchange.replies
         if isStream {
-            let lead = exchange.replies.first?.bytes.first == ack ? 1 : 0
-            stream = (exchange.replies, lead, packetLength(exchange.replies), 0, 0)
+            let lead = replies.first?.bytes.first == ack ? 1 : 0
+            let packetBytes = packetLength(replies)
+            replies = wholePackets(replies, lead: lead, packetBytes: packetBytes)
+            stream = (replies, lead, packetBytes, 0, 0)
         }
         let streamGeneration = generation
-        for (i, reply) in exchange.replies.enumerated() {
+        for (i, reply) in replies.enumerated() {
             send(reply.bytes, afterMs: reply.afterMs + (tail == nil ? 0 : 1)) {
                 guard isStream, self.generation == streamGeneration, self.stream != nil else { return }
                 self.stream!.next = i + 1

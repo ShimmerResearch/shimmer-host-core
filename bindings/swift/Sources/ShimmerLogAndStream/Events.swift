@@ -103,6 +103,41 @@ public struct Channel: Equatable, Sendable {
     public var units: String
 }
 
+/// How a factory test ended, and the report the device printed: FACTORY_TEST_RESULT's.
+public struct FactoryTestResult: Equatable, Sendable {
+    /// Whether the report's TEST END line came.
+    public var complete: Bool
+    public var outcome: FactoryTestOutcome
+    /// 0 everything, 1 the LEDs, 2 the chips, 3 the LEDs in the device's operating states.
+    public var suite: Int
+    /// The report's Overall Result line; none for the LED suites.
+    public var verdict: FactoryTestVerdict
+    /// The mask that line prints with FAIL (a bit per test, bit n-1 for test n), raw; 0 if none.
+    public var failureMask: UInt32
+    /// The report, from its TEST START line, as far as it came.
+    public var report: String
+
+    /// From the event's five values, in the C ABI's order, and its text.
+    init(_ v: [Double], report: String) {
+        self.init(
+            complete: v[0] != 0, outcome: FactoryTestOutcome(rawValue: integer(v[1])) ?? .incomplete, suite: integer(v[2]),
+            verdict: FactoryTestVerdict(rawValue: integer(v[3])) ?? .none, failureMask: UInt32(clamping: integer(v[4])),
+            report: report)
+    }
+
+    public init(
+        complete: Bool, outcome: FactoryTestOutcome, suite: Int, verdict: FactoryTestVerdict, failureMask: UInt32,
+        report: String
+    ) {
+        self.complete = complete
+        self.outcome = outcome
+        self.suite = suite
+        self.verdict = verdict
+        self.failureMask = failureMask
+        self.report = report
+    }
+}
+
 /// What the firmware's data-rate test measured, so far or in the end.
 public struct DataRate: Equatable, Sendable {
     /// Bytes received from the device's start ACK to the end of the test, whole packets or not.
@@ -243,6 +278,11 @@ public struct Event: Equatable, Sendable {
     /// DATA_RATE_PROGRESS's and DATA_RATE_RESULT's figures.
     public var dataRate: DataRate? {
         (type == .dataRateProgress || type == .dataRateResult) && values.count >= 7 ? DataRate(values) : nil
+    }
+
+    /// FACTORY_TEST_RESULT's.
+    public var factoryTest: FactoryTestResult? {
+        type == .factoryTestResult && values.count >= 5 ? FactoryTestResult(values, report: message ?? "") : nil
     }
 
     /// BATTERY's.

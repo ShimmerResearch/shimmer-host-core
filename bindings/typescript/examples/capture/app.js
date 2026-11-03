@@ -4,7 +4,7 @@
  * Bluetooth and Web Serial links. No other Shimmer code runs on this page.
  *
  * The library does the protocol: the handshake, the stream, the decoding and calibration, the
- * configuration write, the data-rate test, the battery and the status. This file does the page: it
+ * configuration write, the data-rate test, the factory self-test, the battery and the status. This file does the page: it
  * picks a link, hands it to a session to open, and shows what the session reports. The plot, the log,
  * the theme and the tabs are the shared modules in common/.
  *
@@ -15,6 +15,8 @@
 
 import {
   EventType,
+  FactoryTestOutcome,
+  FactoryTestVerdict,
   Format,
   LogAndStream,
   BleLink,
@@ -47,7 +49,13 @@ const MOCK_TRACES = [
   "status_read_on_demand_while_ready",
   "config_sampling_rate_written",
   "data_rate_test",
+  // The factory test, one suite each; the LED states (3) are answered by the first, the LEDs'.
+  "factory_test_leds",
+  "factory_test_chips_pass",
+  "factory_test_everything_fail",
 ];
+/** The factory test's suites, as the firmware numbers them. */
+const FACTORY_SUITES = ["everything", "the LEDs", "the chips", "the LED operating states"];
 /** The data-rate test's steady rate starts this far in, past the link's first second. */
 const STEADY_FROM_MS = 1000;
 /** The data-rate test in progress: where its steady rate starts counting. */
@@ -84,6 +92,8 @@ let stream = null;
 let recorder = null;
 /** The last data-rate test's result, for a test driving the page. */
 let lastDataRate = null;
+/** The last factory test's result and the device it ran on. */
+let lastFactoryTest = null;
 
 const kindOf = (c) => (c.format === Format.CALIBRATED ? "cal" : "raw");
 
@@ -571,6 +581,86 @@ $("btnRateTest").addEventListener("click", () =>
   }),
 );
 
+/** A factory test's result in a few words, and the pill's class. */
+function factoryVerdict(r) {
+  const suite = FACTORY_SUITES[r.suite] ?? `suite ${r.suite}`;
+  switch (r.outcome) {
+    case FactoryTestOutcome.COMPLETE:
+      if (r.verdict === FactoryTestVerdict.PASS) return [`${suite}: PASS`, " on"];
+      if (r.verdict === FactoryTestVerdict.FAIL)
+        return [`${suite}: FAIL (0x${r.failureMask.toString(16).toUpperCase()})`, " err"];
+      return [`${suite}: done, no verdict: the LEDs are checked by eye`, ""];
+    case FactoryTestOutcome.REFUSED:
+      return [`${suite}: refused, the sensor is streaming or logging`, " warn"];
+    case FactoryTestOutcome.UNANSWERED:
+      return [`${suite}: not answered`, " err"];
+    case FactoryTestOutcome.INCOMPLETE:
+      return [`${suite}: the report did not finish`, " err"];
+    default:
+      return [`${suite}: the link was lost`, " err"];
+  }
+}
+
+/** The report, with PASS, FAIL and WARNING picked out. */
+function showFactoryReport(report) {
+  const host = $("factoryReport");
+  host.replaceChildren();
+  for (const part of report.split(/(\bPASS\b|\bFAIL\b|\bWARNING\b)/)) {
+    if (part === "PASS" || part === "FAIL" || part === "WARNING") {
+      const b = document.createElement("b");
+      b.className = part === "PASS" ? "ok" : part === "FAIL" ? "err" : "warn";
+      b.textContent = part;
+      host.append(b);
+    } else host.append(part);
+  }
+  host.hidden = report.length === 0;
+}
+
+$("btnFactoryTest").addEventListener("click", () =>
+  step("the factory test", async (s) => {
+    const suite = Number($("selFactorySuite").value);
+    $("factoryPill").textContent = `running ${FACTORY_SUITES[suite]}…`;
+    $("factoryPill").className = "pill";
+    $("factoryReport").hidden = true;
+    log.log(`factory test: ${FACTORY_SUITES[suite]}; the sensor answers nothing else until it ends`);
+    let r;
+    try {
+      r = await s.factoryTest(suite);
+    } catch (e) {
+      $("factoryPill").textContent = "failed";
+      $("factoryPill").className = "pill err";
+      throw e;
+    }
+    const [text, cls] = factoryVerdict(r);
+    lastFactoryTest = { ...r, device: s.link.name, at: new Date() };
+    $("factoryPill").textContent = text;
+    $("factoryPill").className = "pill" + cls;
+    showFactoryReport(r.report);
+    $("btnFactoryCopy").disabled = $("btnFactorySave").disabled = r.report.length === 0;
+    const line = `factory test, ${text}`;
+    if (cls === " err") log.error(line);
+    else if (cls === " warn") log.warn(line);
+    else log.log(line);
+  }),
+);
+$("btnFactoryCopy").addEventListener("click", async () => {
+  if (!lastFactoryTest) return;
+  try {
+    await navigator.clipboard.writeText(lastFactoryTest.report);
+    showToast("the report is on the clipboard");
+  } catch (e) {
+    showToast(`the report was not copied: ${e instanceof Error ? e.message : e}`, "err");
+  }
+});
+$("btnFactorySave").addEventListener("click", () => {
+  const r = lastFactoryTest;
+  if (!r) return;
+  const stamp = r.at.toISOString().slice(0, 19).replace(/:/g, "-");
+  const name = `shimmer-factory-test-${r.device.replace(/[^\w-]+/g, "_")}-${stamp}.txt`;
+  downloadBlob(name, new Blob([r.report], { type: "text/plain" }));
+  log.log(`saved the factory test's report to ${name}`);
+});
+
 $("selWindow").addEventListener("change", (e) => plot.setWindow(Number(e.target.value)));
 $("selKind").addEventListener("change", (e) => plot.setKind(e.target.value));
 $("btnClearPlots").addEventListener("click", () => plot.clear({ keepOrigin: true }));
@@ -615,6 +705,10 @@ globalThis.capture = {
   },
   get dataRate() {
     return lastDataRate;
+  },
+  /** The last factory test's result: complete, outcome, suite, verdict, failureMask, report. */
+  get factoryTest() {
+    return lastFactoryTest;
   },
 };
 

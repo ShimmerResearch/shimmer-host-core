@@ -172,6 +172,23 @@ const checks = [
     },
   ],
   [
+    "runs the factory test: the chips pass, everything fails",
+    async () => {
+      await evaluate(`document.getElementById("selFactorySuite").value = "2"`);
+      await click("btnFactoryTest");
+      await waitFor(`document.getElementById("btnStreamStart").disabled && capture.state === "FACTORY_TESTING"`, 5000, "FACTORY_TESTING, the stream held off");
+      await waitFor(`/^the chips: PASS$/.test(document.getElementById("factoryPill").textContent)`, 20000, "the chips' verdict");
+      const r = await evaluate(`capture.factoryTest`);
+      check(r.complete && r.suite === 2 && /TEST END/.test(r.report), `the chips' result: ${JSON.stringify({ ...r, report: r.report.length })}`);
+      check(!(await evaluate(`document.getElementById("factoryReport").hidden`)), "the report is shown");
+      await waitFor(idle("READY"), 5000, "READY");
+      await evaluate(`document.getElementById("selFactorySuite").value = "0"`);
+      await click("btnFactoryTest");
+      await waitFor(`/^everything: FAIL \\(0x[0-9A-F]+\\)$/.test(document.getElementById("factoryPill").textContent)`, 20000, "everything's verdict");
+      await waitFor(idle("READY"), 5000, "READY");
+    },
+  ],
+  [
     "disconnects, and connects again",
     async () => {
       await click("btnDisconnect");

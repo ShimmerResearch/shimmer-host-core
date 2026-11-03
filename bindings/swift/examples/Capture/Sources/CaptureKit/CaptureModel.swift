@@ -183,7 +183,7 @@ public final class CaptureModel: ObservableObject {
         for s in sessions {
             guard let f = figures[s.id] else { continue }
             lines.append(
-                "\(f.name): \(f.link), \(f.state.map { "\($0)".uppercased() } ?? "-"), \(formatted(f.rateHz, 1)) Hz; "
+                "\(f.name): \(f.link), \(f.state.map(stateName) ?? "-"), \(formatted(f.rateHz, 1)) Hz; "
                     + "\(f.samples) samples, \(f.missing) missing, reception \(formatted(f.reception, 2)) %, "
                     + "PRR \(formatted(f.prr, 1)) %, delay \(formatted(f.delayMs, 0))/\(formatted(f.worstDelayMs, 0)) ms, "
                     + "battery \(formatted(f.battery, 0)) %, link lost \(f.linkLost), errors \(f.errors)"

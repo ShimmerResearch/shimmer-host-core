@@ -114,7 +114,7 @@ struct DevicesView: View {
 func stateText(_ f: DeviceFigures) -> String {
     if f.connecting && f.state != .ready { return "CONNECTING" }
     if f.ended { return "ENDED" }
-    return f.state.map { "\($0)".uppercased() } ?? "-"
+    return f.state.map(stateName) ?? "-"
 }
 
 /// A row of figures per device, as bindings/CAPTURE.md names them.
@@ -180,6 +180,8 @@ struct DeviceControls: View {
     let f: DeviceFigures?
     @SwiftUI.State private var rate = 51.2
     @SwiftUI.State private var testSeconds = 5
+    @SwiftUI.State private var suite = 0
+    @SwiftUI.State private var showingReport = false
 
     private var ready: Bool { f?.ready ?? false }
     private var streaming: Bool { f?.streaming ?? false }
@@ -227,16 +229,44 @@ struct DeviceControls: View {
                 Text(f?.configurationResult ?? "").font(.caption).lineLimit(1)
             }
             HStack {
-                Picker("Data-rate test", selection: $testSeconds) {
+                Picker("Data-rate test (throughput)", selection: $testSeconds) {
                     ForEach(CaptureModel.dataRateSeconds, id: \.self) { Text("\($0) s").tag($0) }
                 }
                 .fixedSize()
                 Button("Run") { session?.startDataRateTest(seconds: testSeconds) }.disabled(!ready)
+                    .help("The firmware's own throughput test: the device sends test packets as fast as the link carries them")
                 Text(dataRateText).font(.caption).lineLimit(2)
+            }
+            HStack {
+                Picker("Factory self-test", selection: $suite) {
+                    ForEach(factoryTestSuites.indices, id: \.self) { Text(factoryTestSuites[$0]).tag($0) }
+                }
+                .fixedSize()
+                Button("Run") { session?.startFactoryTest(suite: suite) }.disabled(!ready)
+                    .help("The suite the firmware runs on the production line. It holds the device until its report ends "
+                        + "(about 15 s for the chips, 18 s for the LEDs, 35 s for everything, 75 s for the LED operating "
+                        + "states) and cannot be stopped. Everything and the chips write a file to the SD card.")
+                if f?.factoryTesting == true {
+                    ProgressView().controlSize(.small)
+                    Text("Running: the device answers nothing else until its report ends").font(.caption)
+                } else if let r = f?.factoryTest {
+                    Text(factoryTestSummary(r)).font(.caption.bold()).foregroundStyle(verdictColor(r))
+                    Button("Report") { showingReport = true }.disabled(r.report.isEmpty)
+                }
+            }
+            .sheet(isPresented: $showingReport) {
+                if let session, let r = f?.factoryTest {
+                    FactoryReportView(model: model, session: session, result: r)
+                }
             }
             Text("Recordings: \(model.recordingFolder.path)").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func verdictColor(_ r: FactoryTestResult) -> Color {
+        if r.outcome == .complete { return r.verdict == .fail ? .red : r.verdict == .pass ? .green : .secondary }
+        return r.outcome == .refused ? .orange : .red
     }
 
     private var dataRateText: String {
@@ -245,5 +275,69 @@ struct DeviceControls: View {
         if let steady = f.dataRateSteadyKiBs { text += String(format: ", steady %.2f KiB/s from 1 s", steady) }
         if let message = f.dataRateMessage { text += " - \(message)" }
         return text
+    }
+}
+
+/// A factory test's report, as the device printed it, with PASS, FAIL and WARNING picked out; to
+/// copy, or save beside the recordings.
+struct FactoryReportView: View {
+    @ObservedObject var model: CaptureModel
+    let session: DeviceSession
+    let result: FactoryTestResult
+    @Environment(\.dismiss) private var dismiss
+    @SwiftUI.State private var saved: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("\(session.target.name): \(factoryTestSummary(result))").font(.headline)
+                Spacer()
+            }
+            ScrollView {
+                Text(highlighted)
+                    .font(.system(.caption, design: .monospaced))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(8)
+            }
+            .background(Color.secondary.opacity(0.08))
+            HStack {
+                Button("Copy") { copy(result.report) }
+                Button("Save") {
+                    do {
+                        saved = "Saved to \(try session.saveFactoryReport(folder: model.recordingFolder).path)"
+                    } catch {
+                        saved = "Not saved: \(error)"
+                    }
+                }
+                Text(saved ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(16)
+        .frame(minWidth: 620, minHeight: 480)
+    }
+
+    private var highlighted: AttributedString {
+        var text = AttributedString(result.report)
+        for (word, color) in [("PASS", Color.green), ("FAIL", .red), ("WARNING", .orange)] {
+            var from = text.startIndex
+            while let range = text[from...].range(of: word) {
+                text[range].foregroundColor = color
+                text[range].font = .system(.caption, design: .monospaced).bold()
+                from = range.upperBound
+            }
+        }
+        return text
+    }
+
+    private func copy(_ text: String) {
+        #if os(macOS)
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+        #else
+            UIPasteboard.general.string = text
+        #endif
     }
 }

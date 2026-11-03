@@ -99,6 +99,9 @@ public struct DeviceFigures: Sendable {
     public var dataRate: String?
     public var dataRateMessage: String?
     public var dataRateSteadyKiBs: Double?
+    /// The last factory test, and when it ended.
+    public var factoryTest: FactoryTestResult?
+    public var factoryTestAt: Date?
     public var hardware: String?
     public var batteryDetail: Battery?
     public var status: DeviceStatus?
@@ -112,6 +115,32 @@ public struct DeviceFigures: Sendable {
     public var connected: Bool { state != nil && state != .disconnected && state != .failed && !ended }
     public var streaming: Bool { state == .streaming }
     public var ready: Bool { state == .ready }
+    public var factoryTesting: Bool { state == .factoryTesting }
+}
+
+/// The factory test's suites, as the firmware numbers them.
+public let factoryTestSuites = ["Everything", "LEDs only", "Chips only", "LED operating states"]
+
+/// A factory test's result in a few words: the suite, then PASS, FAIL and its mask, or how it ended.
+public func factoryTestSummary(_ r: FactoryTestResult) -> String {
+    let suite = r.suite < factoryTestSuites.count ? factoryTestSuites[r.suite] : "Suite \(r.suite)"
+    switch r.outcome {
+    case .complete:
+        switch r.verdict {
+        case .pass: return "\(suite): PASS"
+        case .fail: return "\(suite): FAIL (0x\(String(r.failureMask, radix: 16, uppercase: true)))"
+        case .none: return "\(suite): done, no verdict: the LEDs are checked by eye"
+        }
+    case .refused: return "\(suite): refused, the sensor is streaming or logging"
+    case .unanswered: return "\(suite): not answered"
+    case .incomplete: return "\(suite): the report did not finish"
+    case .linkLost: return "\(suite): the link was lost"
+    }
+}
+
+/// A state as the library names it: `factoryTesting` is FACTORY_TESTING.
+public func stateName(_ state: State) -> String {
+    "\(state)".replacingOccurrences(of: "([a-z])([A-Z])", with: "$1_$2", options: .regularExpression).uppercased()
 }
 
 public func formatted(_ value: Double, _ decimals: Int) -> String {

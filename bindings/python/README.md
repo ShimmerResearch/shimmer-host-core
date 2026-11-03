@@ -154,6 +154,9 @@ or raw. "Stream for" stops streaming after a set time, "Record each stream to CS
 start, the log can be filtered to warnings or errors, and "Copy summary" puts every device's figures
 and this machine's details on the clipboard.
 
+Not here yet: the factory self-test (the binding's `Session.factory_test` runs it), and with it the
+recorded sensor's factory-test answers, which `bindings/CAPTURE.md` asks for.
+
 `--check` runs the spec's check on each device named, opening no window: connect, read the battery
 and the status, stream and record, check the CSV's rows, stop, write the sampling rate (on the
 recorded sensor only: it changes a unit), run the data-rate test, disconnect, connect again. It
