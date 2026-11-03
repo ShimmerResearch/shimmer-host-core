@@ -10,7 +10,16 @@ from pathlib import Path
 
 import pytest
 
-from shimmer_logandstream import EventType, Format, LogAndStreamProtocol, Output, SdDataFile, SdDataFileError
+from shimmer_logandstream import (
+    EventType,
+    Format,
+    LogAndStreamProtocol,
+    NameField,
+    Names,
+    Output,
+    SdDataFile,
+    SdDataFileError,
+)
 
 TRACES = Path(__file__).resolve().parents[3] / "conformance" / "traces"
 HEADER = "shimmer-logandstream-trace\t1"
@@ -72,6 +81,10 @@ def event_lines(events, channels) -> list[str]:
             lines.append(f"event\tsdresult\t{' '.join(bits(v) for v in e.sd.values)}\t{e.sd.message}")
             for entry in e.sd.entries:
                 lines.append(f"sdentry\t{' '.join(bits(v) for v in entry.values)}\t{entry.name}")
+        elif e.type is EventType.NAMES_RESULT:
+            n = e.names
+            values = (1.0 if n.complete else 0.0, float(n.command), -1.0 if n.valid is None else float(n.valid))
+            lines.append(f"event\tnamesresult\t{' '.join(bits(v) for v in values)}\t{n.message}")
         elif e.type is EventType.SD_DATA:
             lines.append(f"event\tsddata\t{bits(float(e.sd_offset))}\t{e.packet.hex()}")
         else:
@@ -110,10 +123,16 @@ CALLS = {
     "sddelete": lambda p, m, w, path: p.sd_delete(path, m, w),
     "sddownload": lambda p, m, w, offset, path: p.sd_download(path, int(offset), m, w),
     "sdabort": lambda p, m, w, arg: p.sd_abort(m, w),
+    "readnames": lambda p, m, w, arg: p.read_names(m, w),
+    "writenames": lambda p, m, w, c, b, u, mf: p.write_names(Names(c, b, u, mf), m, w),
+    "restorestocknames": lambda p, m, w, arg: p.restore_stock_names(m, w),
+    "rebootondisconnect": lambda p, m, w, arm: p.set_reboot_on_disconnect(arm == "1", m, w),
     # A query: its answer comes first, then the deadline.
     "macaddress": lambda p, m, w, arg: Output([], []),
     "calibrations": lambda p, m, w, arg: Output([], []),
     "sdbackuppath": lambda p, m, w, stamp, card: Output([], []),
+    "names": lambda p, m, w, arg: Output([], []),
+    "namecheck": lambda p, m, w, field, text: Output([], []),
     "readbattery": lambda p, m, w, arg: p.read_battery(m, w),
     "readstatus": lambda p, m, w, arg: p.read_status(m, w),
     "linklost": lambda p, m, w, arg: p.link_lost(arg, m, w),
@@ -138,6 +157,17 @@ def test_replays_identically(trace: Path) -> None:
             while end < len(lines) and not lines[end].startswith("call\t"):
                 end += 1
             got = [f"macaddress\t{p.mac_address or 'none'}"] if fields[1] == "macaddress" else []
+            if fields[1] == "names":
+                r = p.names
+                got.append(
+                    "names\tnone"
+                    if r is None
+                    else "\t".join(["names", "1" if r.valid else "0", *(r.names[f] for f in NameField)])
+                )
+            if fields[1] == "namecheck":
+                field, text = NameField(int(args[0])), args[1]
+                problem = p.name_problem(field, text) or "none"
+                got.append(f"namecheck\t{p.name_limit(field)}\t{problem}\t{p.name_preview(field, text)}\t{p.stock_name(field)}")
             if fields[1] == "sdbackuppath":
                 got.append(f"sdbackuppath\t{p.sd_backup_path(args[1], args[0])}")
             if fields[1] == "calibrations":

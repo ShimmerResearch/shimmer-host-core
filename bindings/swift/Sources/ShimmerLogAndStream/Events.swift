@@ -73,6 +73,9 @@ public enum EventType: Int32, Sendable {
     case sdResult = 16
     /// A download's verified bytes, in order: `Event.sdOffset` and `Event.packet`.
     case sdData = 17
+    /// How `LogAndStreamProtocol.readNames`, `writeNames` or `restoreStockNames` ended; each ends
+    /// with exactly one. See `Event.names`, and `Event.message` for what was read, or why not.
+    case namesResult = 18
 }
 
 /// How a factory test ended: FACTORY_TEST_RESULT's second value.
@@ -290,6 +293,11 @@ public struct Event: Equatable, Sendable {
     public var sd: SdResult? {
         type == .sdResult && values.count >= 3
             ? SdResult(values: values, entries: sdEntries, message: message ?? "") : nil
+    }
+
+    /// NAMES_RESULT's.
+    public var names: NamesResult? {
+        type == .namesResult && values.count >= 3 ? NamesResult(values: values, message: message ?? "") : nil
     }
 
     /// SD_DATA's: where its bytes go in the file.

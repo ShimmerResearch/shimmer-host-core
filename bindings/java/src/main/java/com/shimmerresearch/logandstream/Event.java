@@ -81,7 +81,13 @@ public final class Event {
 		 */
 		SD_RESULT,
 		/** A download's verified bytes, in order: {@link #sdOffset} and {@link #packet}. */
-		SD_DATA
+		SD_DATA,
+		/**
+		 * How {@link LogAndStreamProtocol#readNames}, {@link LogAndStreamProtocol#writeNames} or
+		 * {@link LogAndStreamProtocol#restoreStockNames} ended; each ends with exactly one. See
+		 * {@link #names}, and {@link #message} for what was read, or why not.
+		 */
+		NAMES_RESULT
 	}
 
 	/** FACTORY_TEST_RESULT's outcomes, its second value: the TEST END line came. */
@@ -137,6 +143,8 @@ public final class Event {
 	public final SdResult sd;
 	/** SD_DATA's: where its bytes ({@link #packet}) go in the file; null for others. */
 	public final Long sdOffset;
+	/** NAMES_RESULT's; null for others. */
+	public final NamesResult names;
 
 	Event(Type type, LogAndStreamProtocol.State state, String message, double[] values, byte[] packet) {
 		this(type, state, message, values, packet, null, null);
@@ -160,6 +168,7 @@ public final class Event {
 		this.realTimeClockMs = type == Type.REAL_TIME_CLOCK ? Long.valueOf((long) values[0]) : null;
 		this.sd = sd;
 		this.sdOffset = type == Type.SD_DATA ? Long.valueOf((long) values[0]) : null;
+		this.names = type == Type.NAMES_RESULT ? new NamesResult(values, message) : null;
 	}
 
 	@Override

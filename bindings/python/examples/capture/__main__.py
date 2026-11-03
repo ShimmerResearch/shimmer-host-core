@@ -12,13 +12,14 @@ The recorded sensor answers from the conformance traces, for trying the app with
 device's row shows how its samples are arriving; the Reception tab charts it each second. The
 Device tab has the chosen device's clock and its drift, the red LED, the Bluetooth module, SD
 logging and the factory self-test; the Configure tab edits its configuration, and the Calibration
-tab its calibrations.
+tab its calibrations. The SD card tab reads a Shimmer3R's card over Bluetooth, downloads the files
+ticked into the SD card folder in the working folder (sdcard.py), and deletes the verified.
 
 With --check and devices' names (BLE names or addresses, serial ports, or `recorded`), it opens no
 window: it runs the spec's check on each device in turn (check.py), and exits 1 if anything failed.
 On a real unit the check leaves out what changes the unit: the sampling-rate write, the
-configuration's write, the calibration's write, SD logging and the configuration file, the factory
-test, setting the clock and the red LED.
+configuration's write, the calibration's write, SD logging and the configuration file, the SD card
+past its free space and root, the factory test, setting the clock and the red LED.
 
 With --self-test it checks, with no device and no Bluetooth, that the window builds and draws, that
 the serial ports can be listed, that the spec's check passes against the recorded sensor, and that
@@ -92,6 +93,7 @@ def drive_window(window, folder: Path) -> list:
     import check
     from device import csv_number
     from links import RECORDED
+    from sdcard import SD_FOLDER, child
 
     problems = []
 
@@ -211,6 +213,46 @@ def drive_window(window, folder: Path) -> list:
                  and (kind != "LOGGING_RESULT" or s.events["STATUS"] > statuses))
         window._tick()
         wait("the SD logging flag", lambda: "SD logging: not logging" in window.lbl_general.text())
+
+        # The SD card tab: the card read, down to the recorded session, both its files ticked and
+        # downloaded (verified, under <stamp>/<MAC>/), then deleted with their folders, the
+        # confirmation accepted.
+        window._tick()
+        card = window._sd_card
+        if card is None or card.session is not s:
+            problems.append("no SD card view for the device")
+            return problems
+        press(window.btn_sd_read)
+        wait("Read the card: its free space and root", lambda: card.free is not None and not card.busy
+             and "data" in window.sd_open, 10)
+        for path in ("data", check.SD_TRIAL, check.SD_SESSION):
+            wait(f"{path} offered", lambda: path in window.sd_open and window.sd_open[path].isEnabled(), 5)
+            if path in window.sd_open:
+                window.sd_open[path].click()
+            wait(f"{path} opened and shown", lambda: card.at == path and not card.busy
+                 and window._sd_shown == (id(card), card.changes), 10)
+        wait("the session's files, each with its size and when it was written", lambda: [
+            (window.sd_table.item(row, 1).text(), window.sd_table.item(row, 2).text(), bool(
+                window.sd_table.item(row, 3).text())) for row in range(window.sd_table.rowCount())]
+            == [("000", "2.9 KB", True), ("001", "2.4 KB", True)], 2)
+        for name in check.SD_FILES:
+            window.sd_boxes[child(check.SD_SESSION, name)].click()
+        press(window.btn_sd_download)
+        wait("Download selected: both verified", lambda: card.run is not None and len(card.run.verified) == 2
+             and not card.busy, 20)
+        wrong = check.sd_download_problem(card, folder / SD_FOLDER)
+        wait(f"under <stamp>/<MAC>/ in {SD_FOLDER}, as Consensys imports them{f': {wrong}' if wrong else ''}",
+             lambda: wrong is None, 1)
+        window._tick()
+        wait("each shown verified", lambda: [window.sd_table.item(row, 4).text()
+                                             for row in range(window.sd_table.rowCount())] == ["verified"] * 2)
+        window._confirm = lambda question: True  # the delete's confirmation, accepted
+        press(window.btn_sd_delete)
+        wait("Delete verified from the card, then their folders", lambda: not card.busy and card.deleted == (
+            *(child(check.SD_SESSION, name) for name in check.SD_FILES), check.SD_SESSION, check.SD_TRIAL), 10)
+        window._tick()
+        wait("data shown again, the trial gone", lambda: card.at == "data" and window.sd_table.rowCount() == 18
+             and check.SD_TRIAL not in window.sd_open)
 
         tests = s.events["DATA_RATE_RESULT"]
         press(window.btn_rate)

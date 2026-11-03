@@ -39,6 +39,7 @@ use crate::calibration::{CalibrationDump, Matrix};
 use crate::crc::crc;
 use crate::factory_test::{Due, FactoryTest, FactoryTestOutcome, FactoryTestReport};
 use crate::model::SHIMMER_3R;
+use crate::names::{self, NameField, NameRecord, Names};
 use crate::sd_transfer::{self, SdDownload, SdResult, Step};
 use crate::framing::{DataPacketFramer, DataRateFramer, Frame};
 use crate::model::{BatteryStatus, Channel, DeviceModel, DeviceStatus, Sample};
@@ -231,6 +232,16 @@ pub enum Event {
     SdResult(SdResult),
     /// Verified bytes of the file a download reads, at their offset in it, in order.
     SdData { offset: u64, bytes: Vec<u8> },
+    /// How a names read or write ended (`read_names`, `write_names`, `restore_stock_names`); each
+    /// ends with exactly one. `command` is GET_DAUGHTER_CARD_MEM for a read and
+    /// SET_DAUGHTER_CARD_MEM for a write; `valid` is whether the record read (or read back) is one
+    /// the firmware takes, None where none was read. The record is `names()`.
+    NamesResult {
+        command: u8,
+        complete: bool,
+        valid: Option<bool>,
+        message: String,
+    },
 }
 
 /// What a data-rate test measured, so far or in the end.
@@ -321,6 +332,8 @@ enum Reply {
     BluetoothModuleVersion,
     /// An SD card command's one-shot reply, `[response][status][...]` (sd_transfer).
     Sd,
+    /// GET_DAUGHTER_CARD_MEM's: `[0x68][length][bytes]`.
+    CardMemory,
 }
 
 #[derive(Debug, Clone)]
@@ -546,6 +559,7 @@ fn command_result_name(opcode: u8) -> Option<&'static str> {
         GET_BT_VERSION_STR_COMMAND => Some("Bluetooth module version"),
         TOGGLE_LED_COMMAND => Some("red LED toggle"),
         UPD_SDLOG_CFG_COMMAND => Some("SD configuration file update"),
+        names::SET_FEATURE_COMMAND => Some("reboot on disconnect"),
         _ => None,
     }
 }
@@ -630,6 +644,10 @@ pub struct LogAndStreamProtocol {
     sd_download: Option<SdDownload>,
     /// The last SD transfer session this link saw, whose late frames a new window must not take.
     sd_session: Option<u8>,
+    /// The name record last read, or read back after a write.
+    names_record: Option<NameRecord>,
+    /// The record being written, until its read-back.
+    names_write: Option<Vec<u8>>,
     /// When each TOGGLE_LED sent while streaming was sent, oldest first, until its ACK arrives
     /// among the packets.
     led_toggles_asked_at: Vec<u64>,
@@ -693,6 +711,8 @@ impl LogAndStreamProtocol {
             factory_test: None,
             sd_download: None,
             sd_session: None,
+            names_record: None,
+            names_write: None,
             led_toggles_asked_at: Vec::new(),
         }
     }
@@ -718,6 +738,11 @@ impl LogAndStreamProtocol {
     /// start or stop once acknowledged or unanswered. False until one of those.
     pub fn sd_logging(&self) -> bool {
         self.sd_logging
+    }
+
+    /// The name record last read from the device, or read back after a write; None before.
+    pub fn names(&self) -> Option<&NameRecord> {
+        self.names_record.as_ref()
     }
 
     /// The device as configured by the handshake; complete once the state is READY.
@@ -822,6 +847,7 @@ impl LogAndStreamProtocol {
         self.end_factory_test_unfinished(FactoryTestOutcome::LinkLost, &mut out);
         self.end_commands_unfinished("the link was lost", &mut out);
         self.end_sd_unfinished("the link was lost", &mut out);
+        self.end_names_unfinished("the link was lost", &mut out);
         self.link_lost = true;
         self.settling = false;
         self.held_until = None;
@@ -1400,6 +1426,228 @@ impl LogAndStreamProtocol {
             .push_back(Command::ack("UPD_SDLOG_CFG", vec![UPD_SDLOG_CFG_COMMAND]));
         self.send_next(now, &mut out);
         out
+    }
+
+    // --- The device's names (C ABI 15) -----------------------------------------------------------
+
+    fn names_result(command: u8, complete: bool, valid: Option<bool>, message: String, out: &mut Output) {
+        out.events.push(Event::NamesResult {
+            command,
+            complete,
+            valid,
+            message,
+        });
+    }
+
+    /// Why a names call cannot be sent: not READY fails the protocol (as any call does); a firmware
+    /// without the record, its result. True if it was not sent.
+    fn names_refused(&mut self, call: &str, what: &str, command: u8, out: &mut Output) -> bool {
+        if self.state != State::Ready {
+            let why = format!("{}() called in state {:?}", call, self.state);
+            self.fail_in_place(out, why);
+            return true;
+        }
+        let m = &self.model;
+        if let Some(why) = names::unsupported(m.hardware_version, m.firmware_version, &m.firmware_version_text()) {
+            Self::names_result(command, false, None, format!("{}: not sent; {}", what, why), out);
+            return true;
+        }
+        false
+    }
+
+    /// Reads the device's names, from READY: the brand record, by GET_DAUGHTER_CARD_MEM. It ends
+    /// with a `NamesResult` saying whether the record is one the firmware takes (it uses its stock
+    /// names otherwise), and the record is `names()`. Only a Shimmer3R on LogAndStream v1.01.009 or
+    /// later, or a Shimmer3 on v1.01.004 or later, has the record: on another its result says so
+    /// at once and nothing is sent. Unanswered, the protocol fails, as for any command from READY.
+    pub fn read_names(&mut self, now: Time) -> Output {
+        let mut out = Output::default();
+        if self.link_lost || self.names_refused("read_names", "names read", names::GET_DAUGHTER_CARD_MEM_COMMAND, &mut out) {
+            return out;
+        }
+        self.queue.push_back(Command::reply(
+            "GET_DAUGHTER_CARD_MEM",
+            names::read_command(),
+            names::DAUGHTER_CARD_MEM_RESPONSE,
+            Reply::CardMemory,
+        ));
+        self.send_next(now, &mut out);
+        out
+    }
+
+    /// Writes the device's names, from READY: the brand record built of them, stamped with this
+    /// device's platform, by SET_DAUGHTER_CARD_MEM, then read back and compared. It ends with a
+    /// `NamesResult`, complete if the record read back is the one written. A name the device
+    /// would not take (`names::name_problem`, on this hardware) is refused at once and nothing is
+    /// sent. The device refuses the write (a NACK) while it is sensing, which from READY means
+    /// logging to its SD card. It takes the names at its next Bluetooth start: reboot it, or arm
+    /// the reboot on disconnect (`set_reboot_on_disconnect`).
+    pub fn write_names(&mut self, names: &Names, now: Time) -> Output {
+        let mut out = Output::default();
+        let set = names::SET_DAUGHTER_CARD_MEM_COMMAND;
+        if self.link_lost || self.names_refused("write_names", "names write", set, &mut out) {
+            return out;
+        }
+        let hardware = self.model.hardware_version;
+        let problem = NameField::ALL
+            .iter()
+            .find_map(|&f| names::name_problem(f, names.get(f), Some(hardware)));
+        let record = match problem {
+            Some(why) => Err(why),
+            None => names::build_record(names, names::platform_of(hardware)),
+        };
+        let record = match record {
+            Ok(record) => record,
+            Err(why) => {
+                Self::names_result(set, false, None, format!("names write: not sent; {}", why), &mut out);
+                return out;
+            }
+        };
+        self.names_write = Some(record.clone());
+        self.queue
+            .push_back(Command::ack("SET_DAUGHTER_CARD_MEM", names::write_command(&record)));
+        self.queue.push_back(Command::reply(
+            "GET_DAUGHTER_CARD_MEM",
+            names::read_command(),
+            names::DAUGHTER_CARD_MEM_RESPONSE,
+            Reply::CardMemory,
+        ));
+        self.send_next(now, &mut out);
+        out
+    }
+
+    /// Writes this hardware's stock names (`names::stock_names`), as `write_names` does.
+    pub fn restore_stock_names(&mut self, now: Time) -> Output {
+        let stock = names::stock_names(self.model.hardware_version);
+        self.write_names(&stock, now)
+    }
+
+    /// Arms (or disarms) the device's reboot when the link drops, from READY: SET_FEATURE with
+    /// FEATURE_REBOOT_ON_DISCONNECT, so that it takes new names without being switched off and on.
+    /// One-shot, and skipped if the device is sensing when the link drops. It ends with a
+    /// `CommandResult`; on a firmware without the record it says so at once and nothing is sent.
+    pub fn set_reboot_on_disconnect(&mut self, arm: bool, now: Time) -> Output {
+        let mut out = Output::default();
+        if self.link_lost {
+            return out;
+        }
+        if self.state != State::Ready {
+            let why = format!("set_reboot_on_disconnect() called in state {:?}", self.state);
+            return self.failed(out, why);
+        }
+        let m = &self.model;
+        if let Some(why) = names::unsupported(m.hardware_version, m.firmware_version, &m.firmware_version_text()) {
+            Self::command_result(names::SET_FEATURE_COMMAND, false, &format!("not sent; {}", why), &mut out);
+            return out;
+        }
+        self.queue.push_back(Command::ack(
+            "SET_FEATURE",
+            vec![names::SET_FEATURE_COMMAND, names::FEATURE_REBOOT_ON_DISCONNECT, u8::from(arm)],
+        ));
+        self.send_next(now, &mut out);
+        out
+    }
+
+    /// The record read: a read's result, or the write's after its read-back.
+    fn on_names_record(&mut self, bytes: &[u8], out: &mut Output) {
+        let record = names::parse_record(bytes);
+        let valid = Some(record.valid);
+        match self.names_write.take() {
+            Some(written) => {
+                let same = written == bytes;
+                let message = if same {
+                    "names write: written and read back; the device takes them at its next \
+                     Bluetooth start (reboot it, or arm the reboot on disconnect)"
+                        .to_string()
+                } else {
+                    "names write: written, but the record read back differs".to_string()
+                };
+                Self::names_result(names::SET_DAUGHTER_CARD_MEM_COMMAND, same, valid, message, out);
+            }
+            None => {
+                let message = if record.valid {
+                    let n = &record.names;
+                    format!(
+                        "names read: Bluetooth Classic \"{}\", BLE \"{}\", USB product \"{}\", USB \
+                         manufacturer \"{}\"",
+                        n.bt_classic, n.ble, n.usb_product, n.usb_manufacturer
+                    )
+                } else {
+                    format!(
+                        "names read: {}, so the device uses its stock names",
+                        record.problem.as_deref().unwrap_or("the record is not valid")
+                    )
+                };
+                Self::names_result(names::GET_DAUGHTER_CARD_MEM_COMMAND, true, valid, message, out);
+            }
+        }
+        self.names_record = Some(record);
+    }
+
+    /// SET_DAUGHTER_CARD_MEM refused (NACK): its read-back is not asked for, and the write's
+    /// result says why.
+    fn names_write_refused(&mut self, now: Time, out: &mut Output) -> bool {
+        if self.rx.len() < 1 + self.crc_bytes {
+            return false;
+        }
+        self.rx.drain(..1 + self.crc_bytes);
+        self.report_dropped(out);
+        self.in_flight = None;
+        self.deadline = None;
+        if self.names_write.take().is_some()
+            && self.queue.front().is_some_and(|c| c.data[0] == names::GET_DAUGHTER_CARD_MEM_COMMAND)
+        {
+            self.queue.pop_front();
+        }
+        let how = "names write: refused (NACK); the device does not write its EEPROM while it is \
+                   sensing (logging to its SD card), or the write failed";
+        Self::names_result(names::SET_DAUGHTER_CARD_MEM_COMMAND, false, None, how.into(), out);
+        self.send_next(now, out);
+        true
+    }
+
+    /// SET_FEATURE refused (NACK): the firmware does not have the feature.
+    fn reboot_on_disconnect_refused(&mut self, now: Time, out: &mut Output) -> bool {
+        if self.rx.len() < 1 + self.crc_bytes {
+            return false;
+        }
+        self.rx.drain(..1 + self.crc_bytes);
+        self.report_dropped(out);
+        self.in_flight = None;
+        self.deadline = None;
+        let how = "refused (NACK); the firmware does not have the feature";
+        Self::command_result(names::SET_FEATURE_COMMAND, false, how, out);
+        self.send_next(now, out);
+        true
+    }
+
+    /// Names reads and writes that cannot finish (the link lost, the protocol failed): their
+    /// results, in the order they were asked for. A write's read-back is the write's.
+    fn end_names_unfinished(&mut self, why: &str, out: &mut Output) {
+        let mut write_pending = self.names_write.take().is_some();
+        let commands: Vec<u8> = self
+            .in_flight
+            .iter()
+            .chain(&self.queue)
+            .map(|c| c.data[0])
+            .filter(|&c| c == names::GET_DAUGHTER_CARD_MEM_COMMAND || c == names::SET_DAUGHTER_CARD_MEM_COMMAND)
+            .collect();
+        let set_waiting = commands.contains(&names::SET_DAUGHTER_CARD_MEM_COMMAND);
+        let mut after_set = false;
+        for command in commands {
+            if command == names::SET_DAUGHTER_CARD_MEM_COMMAND {
+                after_set = true;
+                continue;
+            }
+            if write_pending && (after_set || !set_waiting) {
+                write_pending = false;
+                let message = format!("names write: not finished; {}", why);
+                Self::names_result(names::SET_DAUGHTER_CARD_MEM_COMMAND, false, None, message, out);
+            } else {
+                let message = format!("names read: not finished; {}", why);
+                Self::names_result(command, false, None, message, out);
+            }
+        }
     }
 
     // --- The SD card (C ABI 14) ------------------------------------------------------------------
@@ -2048,6 +2296,14 @@ impl LogAndStreamProtocol {
             let how = "acknowledged; the device rewrites the file if its configuration has \
                        changed since it was written, it has an SD card in and it is not docked";
             Self::command_result(done.data[0], true, how, out);
+        } else if done.data[0] == names::SET_FEATURE_COMMAND {
+            let how = if done.data[2] != 0 {
+                "armed; the device reboots when the link drops, and so takes the names it holds, \
+                 unless it is sensing then"
+            } else {
+                "disarmed"
+            };
+            Self::command_result(done.data[0], true, how, out);
         }
         if done.pause_after_ms > 0 {
             self.held_until = Some(now.monotonic_ms + done.pause_after_ms);
@@ -2296,7 +2552,7 @@ impl LogAndStreamProtocol {
             Reply::Battery => Some(4),
             Reply::Status => Some(1 + self.model.status_byte_count()),
             Reply::RealTimeClock => Some(8),
-            Reply::BluetoothModuleVersion => length_prefixed(1),
+            Reply::BluetoothModuleVersion | Reply::CardMemory => length_prefixed(1),
             Reply::Sd => sd_transfer::reply_length(self.rx[start - 1], &self.rx[start..]),
             Reply::Inquiry => {
                 let settings = self.model.inquiry_settings_length();
@@ -2326,6 +2582,8 @@ impl LogAndStreamProtocol {
                     | SET_EXG_REGS_COMMAND
                     | SET_FACTORY_TEST
                     | UPD_SDLOG_CFG_COMMAND
+                    | names::SET_DAUGHTER_CARD_MEM_COMMAND
+                    | names::SET_FEATURE_COMMAND
             );
             let Some(ack) = self
                 .rx
@@ -2343,6 +2601,8 @@ impl LogAndStreamProtocol {
                     SET_DATA_RATE_TEST => self.data_rate_test_refused(now, out),
                     SET_FACTORY_TEST => self.factory_test_refused(out),
                     UPD_SDLOG_CFG_COMMAND => self.sd_log_config_refused(now, out),
+                    names::SET_DAUGHTER_CARD_MEM_COMMAND => self.names_write_refused(now, out),
+                    names::SET_FEATURE_COMMAND => self.reboot_on_disconnect_refused(now, out),
                     _ => self.config_write_refused(now, out),
                 };
             }
@@ -2892,6 +3152,7 @@ impl LogAndStreamProtocol {
                 out.events.push(Event::RealTimeClock(ms));
             }
             Reply::Sd => {}
+            Reply::CardMemory => self.on_names_record(&payload[1..], out),
             Reply::BluetoothModuleVersion => out.events.push(Event::CommandResult {
                 command: GET_BT_VERSION_STR_COMMAND,
                 complete: true,
@@ -3151,6 +3412,7 @@ impl LogAndStreamProtocol {
         self.end_factory_test_unfinished(FactoryTestOutcome::Incomplete, &mut out);
         self.end_commands_unfinished(&why, &mut out);
         self.end_sd_unfinished(&why, &mut out);
+        self.end_names_unfinished(&why, &mut out);
         self.settling = false;
         self.in_flight = None;
         self.deadline = None;

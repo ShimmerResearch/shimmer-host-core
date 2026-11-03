@@ -2,8 +2,8 @@
 failing on any error. CI runs it against the recorded sensor (``--self-test``, and
 tests/test_capture.py); ``--check`` runs it on real units, leaving out what changes a unit: the
 sampling-rate write, the configuration's write (it only lists the configuration), the calibration's
-write (it only reads them), SD logging and the configuration file, the factory test (which writes a
-file to its SD card), setting the clock, and the red LED.
+write (it only reads them), SD logging and the configuration file, the SD card past its free space
+and root, the factory test (which writes a file to its SD card), setting the clock, and the red LED.
 
 It drives the app's own DeviceSession, on an asyncio loop, as the window does.
 """
@@ -12,9 +12,11 @@ from __future__ import annotations
 
 import asyncio
 import csv
+import hashlib
 import io
 import math
 import re
+import tempfile
 import time
 from pathlib import Path
 from typing import Callable, Optional
@@ -25,8 +27,16 @@ from configure import changed_bytes, sensor_name
 from device import (RESULT_LED, RESULT_LOGGING_START, RESULT_LOGGING_STOP, RESULT_SD_CONFIG, DeviceSession,
                     clock_difference, factory_test_summary)
 from links import BLE, CLASSIC, RECORDED, RECORDED_TARGET, Target, scan_ble
+from sdcard import SD_FOLDER, SdCard, byte_count, child, unverified
 
 DRIFT_S = 1  # the clock drift's interval in the check: 3 samples take 2 s
+# The recorded sensor's card (sd_card_browsed): a session of two logged files, each with its size and
+# SHA-256, under the unit's MAC as Consensys' backup layout names it.
+SD_TRIAL = "data/DefaultTrial_1790927000"
+SD_SESSION = f"{SD_TRIAL}/Shimmer_2F31-000"
+SD_FILES = {"000": (3000, "a5b7f905311295228ae436f39bc72694efb0c6355cb4ffe4337391578530dda1"),
+            "001": (2500, "dc585c9754c25cfa416b7b94f005f4042d4302336c2d5e788b9a721bff1caf43")}
+SD_MAC = "e747aa7d2f31"
 # A number as JavaScript writes one: no trailing zeros, no exponent's leading zero.
 JS_NUMBER = re.compile(r"NaN|-?Infinity|-?(0|[1-9]\d*)(\.\d*[1-9])?(e[+-][1-9]\d*)?")
 
@@ -54,14 +64,15 @@ async def run(target: Target, folder: Path, stream_s: float = 3, changes: bool =
     """Connect and handshake, read the battery and the status, start, record and check the CSV (its
     names, units and rows), stop, write the sampling rate, edit the configuration (a sensor turned
     on, the gyro's range changed) and write it, read the calibrations and write one (the gyro's, its
-    offset changed), start logging and stop it, update the SD configuration file, run the data-rate
-    test, run the factory test's chips suite and save its report, read the Bluetooth module's
-    version and the MAC address, read the clock, set it, toggle the red LED twice, measure the clock
-    drift over 3 samples and save it, disconnect, connect again (bindings/CAPTURE.md, "Checked with
-    no hardware"). Without ``changes``, what changes a unit is left out: the sampling rate, the
-    configuration's write (it is only listed), the calibration's write (they are only read), SD
-    logging and the configuration file, the factory test, the clock's setting and the LED. What
-    failed, in words; empty if nothing did."""
+    offset changed), start logging and stop it, update the SD configuration file, read the SD card,
+    go down to a session, download both its files (verified) and delete them and their folders, run
+    the data-rate test, run the factory test's chips suite and save its report, read the Bluetooth
+    module's version and the MAC address, read the clock, set it, toggle the red LED twice, measure
+    the clock drift over 3 samples and save it, disconnect, connect again (bindings/CAPTURE.md,
+    "Checked with no hardware"). Without ``changes``, what changes a unit is left out: the sampling
+    rate, the configuration's write (it is only listed), the calibration's write (they are only
+    read), SD logging and the configuration file, the SD card past its free space and root, the
+    factory test, the clock's setting and the LED. What failed, in words; empty if nothing did."""
     problems: list[str] = []
 
     def step(what: str, ok: bool) -> None:
@@ -125,6 +136,8 @@ async def run(target: Target, folder: Path, stream_s: float = 3, changes: bool =
             complete, message = s.results.get(result, (False, "no answer"))
             logs = "" if key != "LOGGING_RESULT" or s.status is None else f"; logging {s.status.sd_logging}"
             step(f"{what}: {message}{logs}", answered and complete)
+
+    await sd_card(s, folder, changes, step)
 
     results = s.events["DATA_RATE_RESULT"]
     s.start_data_rate_test(5)
@@ -245,6 +258,72 @@ async def calibrate(s: DeviceSession, write: bool, step: Callable[[str, bool], N
     written = await eventually(25, lambda: s.configuration_writes > writes and s.idle)
     step(f"write the calibration ({sensor_name(c.sensor)}, {c.range_label}, offset {values.offset}): "
          f"{s.configuration_result}", written and s.configuration_complete is True)
+
+
+async def sd_card(s: DeviceSession, folder: Path, changes: bool, step: Callable[[str, bool], None]) -> None:
+    """Reads the SD card, its free space and its root; with ``changes`` (the recorded sensor's card),
+    goes down to its session, downloads both its files into SD card/, verified, and deletes them and
+    their folders (bindings/CAPTURE.md, "The SD card"). Without, a device with no SD transfer passes
+    with the library's refusal, which sends nothing."""
+    card = SdCard(s)
+    problem = await card.open()
+    said = problem
+    if problem is None:
+        free, total = card.free
+        said = f"{byte_count(free * 1024)} free of {byte_count(total * 1024)}, {len(card.entries)} at its root"
+    step(f"read the SD card: {said}", problem is None or (not changes and "not sent" in problem))
+    if not changes or problem is not None:
+        return
+
+    for path in ("data", SD_TRIAL, SD_SESSION):
+        problem = problem or await card.open_folder(path)
+    data, names = card.folders.get("data", ()), [e.name for e in card.entries]
+    step(f"the SD card: down to {SD_SESSION}: " + (problem or f"data's {len(data)} folders, then {names}"),
+         problem is None and card.at == SD_SESSION and len(data) == 19 and names == list(SD_FILES))
+
+    into = folder / SD_FOLDER
+    problem = await card.download(into, [child(SD_SESSION, name) for name in names])
+    wrong = problem or sd_download_problem(card, into)
+    step(f"the SD card: both files downloaded under <stamp>/{SD_MAC}/, verified" + (f": {wrong}" if wrong else ""),
+         wrong is None)
+
+    problem = await card.delete_verified()
+    left = [e.name for e in card.entries]
+    step(f"the SD card: deleted {', '.join(card.deleted) or 'nothing'}" + (f": {problem}" if problem else "")
+         + f"; {len(left)} left in {card.at}",
+         problem is None and card.deleted == (*(child(SD_SESSION, name) for name in SD_FILES), SD_SESSION, SD_TRIAL)
+         and card.at == "data" and len(left) == 18 and SD_TRIAL.split("/")[1] not in left)
+    await eventually(5, lambda: s.idle)
+
+
+def sd_download_problem(card: SdCard, into: Path) -> Optional[str]:
+    """What is wrong with the recorded session's download; None if nothing. Each file where
+    Consensys imports it, ``<stamp>/<MAC>/<its path on the card>``, as the card holds it (its size
+    and SHA-256), and verified; and the verification refusing a file cut short and one that is not a
+    logged file."""
+    r = card.run
+    if r is None:
+        return "no download"
+    if not re.fullmatch(r"\d{4}-\d\d-\d\d_\d\d\.\d\d\.\d\d", r.stamp):
+        return f"the import stamp {r.stamp}"
+    files = into / r.stamp / SD_MAC / SD_SESSION
+    for name, (size, sha256) in SD_FILES.items():
+        try:
+            data = (files / name).read_bytes()
+        except OSError as e:
+            return f"{name}: {e}"
+        if len(data) != size or hashlib.sha256(data).hexdigest() != sha256:
+            return f"{name}: {len(data)} bytes, not the {size} the card holds"
+    if r.verified != tuple(child(SD_SESSION, name) for name in SD_FILES):
+        return f"verified {list(r.verified)}, not verified {r.unverified}"
+    whole = (files / "000").read_bytes()
+    with tempfile.TemporaryDirectory() as scratch:
+        for probe, data in (("cut short", whole[:-1]), ("not a logged file", bytes(len(whole)))):
+            path = Path(scratch) / "probe"
+            path.write_bytes(data)
+            if unverified(path, len(whole)) is None:
+                return f"a file {probe} verified"
+    return None
 
 
 def csv_problem(path: Path, rows: int, s: DeviceSession) -> Optional[str]:

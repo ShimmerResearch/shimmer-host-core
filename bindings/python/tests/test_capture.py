@@ -10,14 +10,16 @@ import time
 from pathlib import Path
 
 import pytest
+from trace_link import TraceLink
 
 CAPTURE = Path(__file__).resolve().parents[1] / "examples" / "capture"
 sys.path.insert(0, str(CAPTURE))
 
 import check  # noqa: E402
-from device import csv_cell, csv_number, recording_name  # noqa: E402
-from links import RECORDED_TARGET  # noqa: E402
+from device import DeviceSession, csv_cell, csv_number, recording_name  # noqa: E402
+from links import RECORDED, RECORDED_TARGET, RECORDED_TRACES  # noqa: E402
 from panels import plot_panel  # noqa: E402
+from sdcard import SdCard, child, resume_offset  # noqa: E402
 
 
 def test_every_command_works_against_the_recorded_sensor(tmp_path: Path) -> None:
@@ -35,6 +37,101 @@ def test_every_command_works_against_the_recorded_sensor(tmp_path: Path) -> None
     assert unit["Clock 3_LSB_RAW"] == "Ticks"
     assert len(list(tmp_path.glob("shimmer-factory-test-Shimmer3R__recorded_-*.txt"))) == 1
     assert len(list(tmp_path.glob("shimmer-clock-drift-Shimmer3R__recorded_-*.csv"))) == 1
+    # The SD card's files, in the app's folder under Consensys' backup layout: <stamp>/<MAC>/<card path>.
+    downloaded = sorted(tmp_path.glob("SD card/*/e747aa7d2f31/data/DefaultTrial_1790927000/Shimmer_2F31-000/*"))
+    assert [(f.name, f.stat().st_size) for f in downloaded] == [("000", 3000), ("001", 2500)]
+
+
+def session_on(*traces: str) -> DeviceSession:
+    """A device answering from these traces, as the recorded sensor answers from its own."""
+    s = DeviceSession(RECORDED_TARGET, lambda _session, _message: None)
+    s.link = TraceLink(*traces)
+    s.link.transport = s.link.description = RECORDED
+    return s
+
+
+def test_where_a_download_starts_from_what_the_folder_holds() -> None:
+    assert resume_offset(None, 3000) == 0  # none of it: from the start
+    assert resume_offset(1000, 3000) == 1000  # part of it: from its size
+    assert resume_offset(3000, 3000) == 3000  # all of it: nothing left to read
+    assert resume_offset(4000, 3000) == 0  # more than the card has: another file, from the start
+
+
+def test_a_download_resumed_after_a_reconnection_skips_a_whole_file_and_continues_a_part_held(tmp_path: Path) -> None:
+    session = check.SD_SESSION
+    files = [child(session, name) for name in check.SD_FILES]
+
+    async def run():
+        first = session_on(*RECORDED_TRACES)
+        assert await first.connect()
+        card = SdCard(first)
+        assert await card.open() is None
+        for path in ("data", check.SD_TRIAL, session):
+            assert await card.open_folder(path) is None
+        assert await card.download(tmp_path, files) is None
+        await first.disconnect()
+        # As if the link had dropped while 001 came: 1000 of its bytes held, and neither file done.
+        r = card.run
+        held = tmp_path / r.stamp / check.SD_MAC / session / "001"
+        held.write_bytes(held.read_bytes()[:1000])
+        r.done, r.verified = frozenset(), ()
+        # The device again, by its MAC: sd_download_resumed answers a download of 001 from byte 1000.
+        again = session_on(*RECORDED_TRACES, "sd_download_resumed")
+        assert await again.connect()
+        card.attach(again)
+        assert card.resumable and card.free is None  # the card is read afresh; the download is kept
+        problem = await card.resume()
+        await again.disconnect()
+        return problem, r, [w for w in again.link.writes if w[0] == 0xC4]
+
+    problem, r, downloads = asyncio.run(run())
+    assert problem is None and r.done == set(files)
+    # 000, whole in the folder, is only verified; 001 is asked for from the 1000 bytes held, and nothing else.
+    assert len(downloads) == 1 and int.from_bytes(downloads[0][1:5], "little") == 1000
+    assert downloads[0].endswith(files[1].encode())
+    assert r.verified == (files[0],)
+    # That trace's card holds a 001 of 1500 bytes, not the 2500 listed: so it is not verified, nor to be deleted.
+    assert r.unverified == {files[1]: "1500 bytes where the card has 2500"}
+
+
+def test_an_aborted_download_leaves_its_file_part_held_to_resume(tmp_path: Path) -> None:
+    async def run():
+        # sd_download_aborted answers a download of 000 with three blocks, then its abort.
+        s = session_on("sd_download_aborted", *RECORDED_TRACES)
+        assert await s.connect()
+        card = SdCard(s)
+        assert await card.open() is None
+        for path in ("data", check.SD_TRIAL, check.SD_SESSION):
+            assert await card.open_folder(path) is None
+        download = asyncio.ensure_future(card.download(tmp_path, [child(check.SD_SESSION, "000")]))
+        assert await check.eventually(5, lambda: card.progress is not None and card.progress.done >= 1536)
+        card.abort()
+        problem = await download
+        resumable, idle = card.resumable, s.idle
+        await s.disconnect()
+        return problem, card, resumable, idle
+
+    problem, card, resumable, idle = asyncio.run(run())
+    assert "aborted" in problem and card.progress is None and resumable and idle
+    assert card.run.done == frozenset() and card.run.verified == ()
+    held = tmp_path / card.run.stamp / check.SD_MAC / check.SD_SESSION / "000"
+    assert held.stat().st_size == 1536  # what came before the abort, for Resume to continue from
+
+
+def test_the_card_of_a_device_without_sd_transfer_says_why(tmp_path: Path) -> None:
+    async def run():
+        s = session_on("sd_refused_on_shimmer3")
+        assert await s.connect()
+        problem = await SdCard(s).open()
+        steps: list = []
+        await check.sd_card(s, tmp_path, False, lambda what, ok: steps.append((what, ok)))
+        await s.disconnect()
+        return problem, steps, s.link.writes
+
+    problem, steps, writes = asyncio.run(run())
+    assert problem == "SD free space: not sent; a Shimmer3 has no SD file transfer: its firmware ignores the commands"
+    assert steps == [(f"read the SD card: {problem}", True)]  # on a real unit the check passes with the refusal
+    assert not any(w[0] == 0xC8 for w in writes)  # and nothing was sent
 
 
 def test_values_are_written_as_javascript_writes_them() -> None:

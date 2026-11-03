@@ -204,10 +204,11 @@ class SerialLink:
 RECORDED = "Recorded"
 # The recorded sensor's answers (bindings/CAPTURE.md): the first trace that recorded a write answers it.
 # The factory test's are one suite each; the LED operating states are answered by the first, the LEDs'.
+# The SD card view's come from sd_card_browsed: a card down to a session of two logged files.
 RECORDED_TRACES = ("shimmer3r_session", "status_read_on_demand_while_ready", "config_sampling_rate_written",
                    "data_rate_test", "factory_test_leds", "factory_test_chips_pass", "factory_test_everything_fail",
                    "clock_read_and_set", "bt_version_read", "red_led_toggled", "logging_started", "logging_stopped",
-                   "sd_log_config_updated", "calibration_written")
+                   "sd_log_config_updated", "calibration_written", "sd_card_browsed")
 RECORDED_TARGET = Target("Shimmer3R (recorded)", RECORDED, "conformance traces", "no hardware")
 
 
@@ -225,7 +226,9 @@ def recorded_link_class():
         completes but reads back 51.2 Hz, a configuration write reads back the configuration
         recorded and a calibration write the calibrations recorded, a stream runs for the 12 s or
         so that were recorded, its clock reads the recorded time every time, its red LED stays off
-        and its status never says it logs."""
+        and its status never says it logs. Its SD card answers what every app does with it: read,
+        down to data/DefaultTrial_1790927000/Shimmer_2F31-000, its two files downloaded, then
+        deleted with their folders."""
 
         transport = RECORDED
         description = RECORDED

@@ -73,6 +73,11 @@ A Shimmer3R's SD card (LogAndStream v1.01.011 or later) is read over Bluetooth: 
 verified run of bytes an SD_DATA, then the SD_RESULT; `sdAbort` stops it), each ending with one
 SD_RESULT (`sd`: complete, the status, the figures, the entries); `sdBackupPath` is where a file goes
 for Consensys to import it.
+The device's names (Shimmer3R LogAndStream v1.01.009 or later, Shimmer3 v1.01.004 or later) are read
+(`readNames`) and written and read back (`writeNames`, `restoreStockNames`), each ending with one
+NAMES_RESULT, the record then `names`; `setRebootOnDisconnect` has the device take them when the
+link drops. `nameLimit`, `nameProblem`, `namePreview` and `stockName` say what each name may be on
+this device and what it makes.
 
 A Verisense speaks its own protocol over BLE. `lib.verisenseMessages()` builds each request it takes
 (`request`, and `writeTime`, `writeOperationalConfig` and the others that take something), joins the

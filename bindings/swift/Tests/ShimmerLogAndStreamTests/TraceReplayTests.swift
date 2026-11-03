@@ -52,6 +52,18 @@ func replaysIdentically(_ trace: String) throws {
                 "sdbackuppath\t\(p.sdBackupPath(args.count > 1 ? args[1] : "", importStamp: args[0]))",
                 p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone",
             ]
+        } else if fields[1] == "names" {
+            let line = p.names.map { r in
+                "names\t\(r.valid ? 1 : 0)\t\(r.names.btClassic)\t\(r.names.ble)\t\(r.names.usbProduct)\t\(r.names.usbManufacturer)"
+            }
+            got = [line ?? "names\tnone", p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone"]
+        } else if fields[1] == "namecheck" {
+            let field = NameField(rawValue: UInt32(args[0])!)!
+            let text = args.count > 1 ? args[1] : ""
+            got = [
+                "namecheck\t\(p.nameLimit(field))\t\(p.nameProblem(field, text) ?? "none")\t\(p.namePreview(field, text))\t\(p.stockName(field))",
+                p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone",
+            ]
         } else if fields[1] == "calibrations" {
             got = p.calibrations.map { c in
                 let values = c.inForce.values + c.defaults.values + [c.own ? 1 : 0, Double(c.source.rawValue), c.calibratedAtMs]
@@ -105,6 +117,12 @@ func call(_ p: LogAndStreamProtocol, _ op: String, _ m: UInt64, _ w: UInt64, _ a
     case "sddelete": return try p.sdDelete(arg, monotonicMs: m, wallMs: w)
     case "sddownload": return try p.sdDownload(args[1], offset: UInt64(arg)!, monotonicMs: m, wallMs: w)
     case "sdabort": return try p.sdAbort(monotonicMs: m, wallMs: w)
+    case "readnames": return try p.readNames(monotonicMs: m, wallMs: w)
+    case "writenames":
+        let names = Names(btClassic: args[0], ble: args[1], usbProduct: args[2], usbManufacturer: args[3])
+        return try p.writeNames(names, monotonicMs: m, wallMs: w)
+    case "restorestocknames": return try p.restoreStockNames(monotonicMs: m, wallMs: w)
+    case "rebootondisconnect": return try p.setRebootOnDisconnect(arg == "1", monotonicMs: m, wallMs: w)
     case "readbattery": return try p.readBattery(monotonicMs: m, wallMs: w)
     case "readstatus": return try p.readStatus(monotonicMs: m, wallMs: w)
     case "linklost": return try p.linkLost(reason: arg, monotonicMs: m, wallMs: w)
@@ -177,6 +195,10 @@ func eventLines(_ events: [Event], _ channels: [Channel]) -> [String] {
             for entry in r.entries {
                 lines.append("sdentry\t\(entry.values.map(bits).joined(separator: " "))\t\(entry.name)")
             }
+        case .namesResult:
+            let n = e.names!
+            let values: [Double] = [n.complete ? 1 : 0, Double(n.command), n.valid.map { $0 ? 1 : 0 } ?? -1]
+            lines.append("event\tnamesresult\t\(values.map(bits).joined(separator: " "))\t\(n.message)")
         case .sdData: lines.append("event\tsddata\t\(bits(Double(e.sdOffset!)))\t\(hex(e.packet!))")
         case .error: lines.append("event\terror\t\(message)")
         case .discarded: lines.append("event\tdiscarded\t\(message)")

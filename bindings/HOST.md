@@ -83,6 +83,8 @@ READY within 30 s.
 | The SD card: every entry of a folder | The last listing | The entries; fails with a listing's message if one is not complete |
 | The SD card: download a file, from an offset | Its result, once READY again | The SD result; and each verified run of bytes, with its offset, handed over as it comes |
 | The SD card: abort the download | At once | Nothing: the download completes, not complete |
+| The names: read, write (read back), restore the stock names | Its result | The names result: complete, the command, whether the record is valid, the message; the record is the protocol's |
+| The reboot on disconnect: arm or disarm | The device's answer | Complete and the message |
 | Close | The link closed | Stops a stream first, then tells the protocol the link is lost and closes it |
 
 A command completes within 10 s, or fails. The writes take longer: each completes within 20 s, being

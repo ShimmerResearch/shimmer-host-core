@@ -314,6 +314,86 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 		return path == null ? "" : path;
 	}
 
+	// --- The device's names -------------------------------------------------------------------------
+	//
+	// The brand record in the expansion board's EEPROM. Only a Shimmer3R on LogAndStream v1.01.009 or
+	// later, or a Shimmer3 on v1.01.004 or later, has it; on another each call says so at once and
+	// sends nothing. From READY.
+
+	/** Reads the name record (GET_DAUGHTER_CARD_MEM): a NAMES_RESULT, and the record is {@link #getNames}. */
+	public Output readNames(long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_read_names(protocol(), monotonicMs, wallMs));
+		return drain();
+	}
+
+	/**
+	 * Writes the names (SET_DAUGHTER_CARD_MEM), then reads them back: a NAMES_RESULT, complete if read
+	 * back as written. A name the device would not take ({@link #nameProblem}) is refused unsent; the
+	 * device refuses the write while logging. It takes them at its next Bluetooth start.
+	 */
+	public Output writeNames(Names names, long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_write_names(protocol(), names.btClassic, names.ble, names.usbProduct,
+				names.usbManufacturer, monotonicMs, wallMs));
+		return drain();
+	}
+
+	/** Writes this hardware's stock names, as {@link #writeNames} does. */
+	public Output restoreStockNames(long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_restore_stock_names(protocol(), monotonicMs, wallMs));
+		return drain();
+	}
+
+	/**
+	 * Arms (or disarms) the device's reboot when the link drops (SET_FEATURE), so that it takes new
+	 * names: one-shot, skipped while it is sensing. A COMMAND_RESULT.
+	 */
+	public Output setRebootOnDisconnect(boolean arm, long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_set_reboot_on_disconnect(protocol(), arm ? 1 : 0, monotonicMs, wallMs));
+		return drain();
+	}
+
+	/** The names of the record last read, or read back after a write; null before. */
+	public Names getNames() {
+		Pointer p = protocol();
+		if (mLib.shimmer_logandstream_names_valid(p) < 0) {
+			return null;
+		}
+		String[] n = new String[4];
+		for (int f = 0; f < 4; f++) {
+			String text = text(mLib.shimmer_logandstream_names(p, f));
+			n[f] = text == null ? "" : text;
+		}
+		return new Names(n[0], n[1], n[2], n[3]);
+	}
+
+	/** Whether the record last read is one the firmware takes (it uses its stock names otherwise); null before. */
+	public Boolean getNamesValid() {
+		int valid = mLib.shimmer_logandstream_names_valid(protocol());
+		return valid < 0 ? null : Boolean.valueOf(valid == 1);
+	}
+
+	/** The most characters of a name ({@link Names#BT_CLASSIC} and the others) this device carries. */
+	public int nameLimit(int field) {
+		return mLib.shimmer_logandstream_name_limit(protocol(), field);
+	}
+
+	/** Why {@code text} cannot be the name on this device: empty, too long, not printable ASCII, a comma; null if it can. */
+	public String nameProblem(int field, String text) {
+		return text(mLib.shimmer_logandstream_name_problem(protocol(), field, text));
+	}
+
+	/** The name {@code text} makes on this device, e.g. "Acme-2F31-BT" (XXXX before the MAC is known). */
+	public String namePreview(int field, String text) {
+		String name = text(mLib.shimmer_logandstream_name_preview(protocol(), field, text));
+		return name == null ? "" : name;
+	}
+
+	/** This hardware's stock name. */
+	public String stockName(int field) {
+		String name = text(mLib.shimmer_logandstream_stock_name(protocol(), field));
+		return name == null ? "" : name;
+	}
+
 	/**
 	 * Reads the battery now, as the Java driver's readBattery: a {@link Event.Type#BATTERY} event when
 	 * the reply comes. While streaming, it comes among the packets; in another state than READY or
@@ -551,6 +631,9 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 			return new Event(Event.Type.SD_RESULT, null, message, sdValues, null, null,
 					new SdResult(sdValues, entries, message));
 		}
+		case NativeLibrary.EVENT_NAMES_RESULT:
+			return new Event(Event.Type.NAMES_RESULT, null, text(mLib.shimmer_logandstream_event_text(p)),
+					mLib.shimmer_logandstream_event_values(p, len).getDoubleArray(0, len.getValue()), null);
 		case NativeLibrary.EVENT_SD_DATA: {
 			double[] offset = mLib.shimmer_logandstream_event_values(p, len).getDoubleArray(0, len.getValue());
 			Pointer bytes = mLib.shimmer_logandstream_event_packet(p, len);

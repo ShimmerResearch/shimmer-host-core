@@ -21,6 +21,7 @@ pub mod ffi;
 pub mod framing;
 pub mod if820_update;
 pub mod model;
+pub mod names;
 pub mod protocol;
 pub mod sd_data_file;
 pub mod sd_transfer;

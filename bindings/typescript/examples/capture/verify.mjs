@@ -279,6 +279,38 @@ const checks = [
     },
   ],
   [
+    "names: read, written as typed (each previewed), the reboot armed, the stock names restored",
+    async () => {
+      await click("btnNamesRead");
+      await waitFor(`capture.names.result?.complete && !capture.busy`, 10000, "the names read");
+      const read = await evaluate(`capture.names`);
+      check(read.record?.valid && read.typed.btClassic === "Shimmer3R" && read.typed.usbManufacturer === "Shimmer Research Ltd.", `the stock record: ${JSON.stringify(read.record)}`);
+      check((await text("namesPill")) === "the stock names", `the pill: ${await text("namesPill")}`);
+      const type = (id, value) =>
+        evaluate(`(() => { const i = document.getElementById(${JSON.stringify(id)}); i.value = ${JSON.stringify(value)}; i.dispatchEvent(new Event("input")); })()`);
+      await type("nameBtClassic", "A,B");
+      check((await evaluate(`capture.names.problems[0]`)).includes("comma"), "a comma refused as typed");
+      check(await evaluate(`document.getElementById("btnNamesWrite").disabled`), "Write held while a name cannot be written");
+      await type("nameBtClassic", "Acme");
+      await type("nameBle", "AcmeBLE");
+      await type("nameUsbProduct", "Acme");
+      await type("nameUsbManufacturer", "Acme Health Ltd.");
+      const previews = await evaluate(`capture.names.previews.join("|")`);
+      check(previews === "Acme-2F31-BT|AcmeBLE-2F31-BLE|Acme 2F31|Acme Health Ltd.", `the previews: ${previews}`);
+      await click("btnNamesWrite");
+      await waitFor(`capture.names.result?.command === 0x67 && !capture.busy`, 10000, "the write's result");
+      const written = await evaluate(`capture.names`);
+      check(written.result.complete && written.record.btClassic === "Acme", `written and read back: ${JSON.stringify(written.result)}`);
+      check((await text("namesPill")) === "the sensor's own names", `the pill: ${await text("namesPill")}`);
+      await click("btnNamesReboot");
+      await waitFor(`/reboots on disconnect/.test(document.getElementById("namesResult").textContent) && !capture.busy`, 10000, "the reboot armed");
+      await click("btnNamesStock");
+      await waitFor(`capture.names.result?.command === 0x67 && capture.names.record?.btClassic === "Shimmer3R" && !capture.busy`, 10000, "the stock names restored");
+      check((await text("namesPill")) === "the stock names", `the pill: ${await text("namesPill")}`);
+      await waitFor(idle("READY"), 5000, "READY");
+    },
+  ],
+  [
     "runs the data-rate test",
     async () => {
       await click("btnRateTest");

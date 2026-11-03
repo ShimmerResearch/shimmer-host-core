@@ -29,6 +29,7 @@ use std::ptr;
 use crate::calibration::CalibrationView;
 use crate::configure::Configuration;
 use crate::model::{Channel, Format};
+use crate::names::{self, NameField, Names};
 use crate::protocol::{Event, LogAndStreamProtocol, Output, State, Time};
 use crate::sd_data_file::SdDataFile;
 use crate::verisense::data_block::{decode_stream_payload, DataBlock, DataState};
@@ -55,7 +56,7 @@ use crate::verisense::{FirmwareVersion, HardwareVersion};
 /// read into blocks of samples (verisense_stream_*, verisense_files_*, verisense_block_*). 13: the
 /// device's calibrations read (calibration_*). 14: the SD card over Bluetooth (sd_*,
 /// TRANSFERRING, SD_RESULT, SD_DATA).
-pub const ABI_VERSION: u32 = 14;
+pub const ABI_VERSION: u32 = 15;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null handle or pointer.
@@ -87,6 +88,7 @@ pub const SHIMMER_EVENT_FACTORY_TEST_RESULT: i32 = 14;
 pub const SHIMMER_EVENT_COMMAND_RESULT: i32 = 15;
 pub const SHIMMER_EVENT_SD_RESULT: i32 = 16;
 pub const SHIMMER_EVENT_SD_DATA: i32 = 17;
+pub const SHIMMER_EVENT_NAMES_RESULT: i32 = 18;
 
 /// What `shimmer_logandstream_device` returns.
 pub const SHIMMER_DEVICE_HARDWARE_VERSION: i32 = 1;
@@ -167,6 +169,7 @@ struct Events {
     current_factory_test: [f64; 5],
     /// A command result's: 1 if complete, else 0; the command's opcode.
     current_command: [f64; 2],
+    current_names: [f64; 3],
     /// An SD result's, as `SdResult::values`, and its entries' names and values; an SD data
     /// event's offset.
     current_sd: Vec<f64>,
@@ -200,7 +203,8 @@ impl Events {
                 | Event::DataRateResult { message: t, .. }
                 | Event::ConfigurationResult { message: t, .. }
                 | Event::LoggingResult { message: t, .. }
-                | Event::CommandResult { text: t, .. },
+                | Event::CommandResult { text: t, .. }
+                | Event::NamesResult { message: t, .. },
             ) => Some(c_string(t)),
             Some(Event::SdResult(r)) => Some(c_string(&r.message)),
             Some(Event::Battery(b)) => Some(c_string(&b.summary())),
@@ -234,6 +238,18 @@ impl Events {
                 self.current_sd_entries = r.entries.iter().map(|e| e.values()).collect();
             }
             Some(Event::SdData { offset, .. }) => self.current_sd = vec![*offset as f64],
+            Some(Event::NamesResult {
+                command,
+                complete,
+                valid,
+                ..
+            }) => {
+                self.current_names = [
+                    u8::from(*complete) as f64,
+                    f64::from(*command),
+                    valid.map_or(-1.0, |v| u8::from(v) as f64),
+                ]
+            }
             _ => {}
         }
         if !matches!(self.current, Some(Event::SdResult(_))) {
@@ -259,6 +275,7 @@ impl Events {
             Some(Event::CommandResult { .. }) => SHIMMER_EVENT_COMMAND_RESULT,
             Some(Event::SdResult(_)) => SHIMMER_EVENT_SD_RESULT,
             Some(Event::SdData { .. }) => SHIMMER_EVENT_SD_DATA,
+            Some(Event::NamesResult { .. }) => SHIMMER_EVENT_NAMES_RESULT,
         }
     }
 
@@ -309,6 +326,10 @@ impl Events {
             Some(Event::SdResult(_) | Event::SdData { .. }) => {
                 *count = self.current_sd.len() as u32;
                 self.current_sd.as_ptr()
+            }
+            Some(Event::NamesResult { .. }) => {
+                *count = self.current_names.len() as u32;
+                self.current_names.as_ptr()
             }
             _ => ptr::null(),
         }
@@ -362,6 +383,9 @@ pub struct ShimmerLogAndStream {
     current_calibration_text: CString,
     current_calibration_values: Vec<f64>,
     current_backup_path: CString,
+    /// The names of the record last read, and the text last asked of a name.
+    current_names: [CString; 4],
+    current_name_text: CString,
     events: Events,
     poisoned: bool,
 }
@@ -585,6 +609,8 @@ pub extern "C" fn shimmer_logandstream_new() -> *mut ShimmerLogAndStream {
         current_calibration_text: CString::default(),
         current_calibration_values: Vec::new(),
         current_backup_path: CString::default(),
+        current_names: Default::default(),
+        current_name_text: CString::default(),
         events: Events::default(),
         poisoned: false,
     }))
@@ -1078,6 +1104,166 @@ pub unsafe extern "C" fn shimmer_logandstream_sd_backup_path(
             c_string(&crate::sd_transfer::backup_path(card_path, mac.as_deref(), stamp));
         p.current_backup_path.as_ptr()
     })
+}
+
+// --- The device's names (ABI 15) ----------------------------------------------------------------
+
+/// Reads the device's name record (read_names): a NAMES_RESULT.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_read_names(
+    p: *mut ShimmerLogAndStream,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    input(p, |p| p.read_names(Time::new(monotonic_ms, wall_ms)))
+}
+
+/// Writes the device's names (write_names), each UTF-8: a NAMES_RESULT once read back.
+///
+/// # Safety
+/// Each name must be null or a NUL-terminated string.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_write_names(
+    p: *mut ShimmerLogAndStream,
+    bt_classic: *const c_char,
+    ble: *const c_char,
+    usb_product: *const c_char,
+    usb_manufacturer: *const c_char,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    let (Some(c), Some(b), Some(u), Some(m)) =
+        (host_str(bt_classic), host_str(ble), host_str(usb_product), host_str(usb_manufacturer))
+    else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    let names = Names {
+        bt_classic: c.into(),
+        ble: b.into(),
+        usb_product: u.into(),
+        usb_manufacturer: m.into(),
+    };
+    input(p, |p| p.write_names(&names, Time::new(monotonic_ms, wall_ms)))
+}
+
+/// Writes this hardware's stock names (restore_stock_names): a NAMES_RESULT once read back.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_restore_stock_names(
+    p: *mut ShimmerLogAndStream,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    input(p, |p| p.restore_stock_names(Time::new(monotonic_ms, wall_ms)))
+}
+
+/// Arms (`arm` non-zero) or disarms the reboot on disconnect: a COMMAND_RESULT.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_set_reboot_on_disconnect(
+    p: *mut ShimmerLogAndStream,
+    arm: u32,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    input(p, |p| {
+        p.set_reboot_on_disconnect(arm != 0, Time::new(monotonic_ms, wall_ms))
+    })
+}
+
+/// A name of the record last read (SHIMMER_NAME_*), as far as it could be read; null before a
+/// record has been read, or for another field.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_names(p: *mut ShimmerLogAndStream, field: u32) -> *const c_char {
+    with(p, ptr::null(), |p| {
+        let (Some(record), Some(f)) = (p.protocol.names(), NameField::from_index(field)) else {
+            return ptr::null();
+        };
+        p.current_names[f as usize] = c_string(record.names.get(f));
+        p.current_names[f as usize].as_ptr()
+    })
+}
+
+/// 1 if the record last read is one the firmware takes, 0 if not, -1 before one has been read.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_names_valid(p: *mut ShimmerLogAndStream) -> i32 {
+    with(p, -1, |p| p.protocol.names().map_or(-1, |r| i32::from(r.valid)))
+}
+
+/// The most characters of a name this device carries; -1 for another field.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_name_limit(p: *mut ShimmerLogAndStream, field: u32) -> i32 {
+    with(p, -1, |p| {
+        NameField::from_index(field).map_or(-1, |f| {
+            names::name_limit(f, known_hardware(&p.protocol)) as i32
+        })
+    })
+}
+
+/// Why `text` cannot be the name `field` on this device; null if it can, or for a null string or
+/// another field. Valid until the next of these name calls.
+///
+/// # Safety
+/// `text` must be null or a NUL-terminated string.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_name_problem(
+    p: *mut ShimmerLogAndStream,
+    field: u32,
+    text: *const c_char,
+) -> *const c_char {
+    let (Some(f), Some(text)) = (NameField::from_index(field), host_str(text)) else {
+        return ptr::null();
+    };
+    with(p, ptr::null(), |p| {
+        match names::name_problem(f, text, known_hardware(&p.protocol)) {
+            Some(why) => {
+                p.current_name_text = c_string(&why);
+                p.current_name_text.as_ptr()
+            }
+            None => ptr::null(),
+        }
+    })
+}
+
+/// The name `text` makes on this device, its MAC's last four hex digits added as its firmware adds
+/// them (XXXX before the MAC is known); null for a null string or another field. Valid until the
+/// next of these name calls.
+///
+/// # Safety
+/// `text` must be null or a NUL-terminated string.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_name_preview(
+    p: *mut ShimmerLogAndStream,
+    field: u32,
+    text: *const c_char,
+) -> *const c_char {
+    let (Some(f), Some(text)) = (NameField::from_index(field), host_str(text)) else {
+        return ptr::null();
+    };
+    with(p, ptr::null(), |p| {
+        let mac = p.protocol.model().mac_address();
+        let name = names::advertised_name(f, text, mac.as_deref(), known_hardware(&p.protocol));
+        p.current_name_text = c_string(&name);
+        p.current_name_text.as_ptr()
+    })
+}
+
+/// This hardware's stock name `field` (a Shimmer3's before the handshake); null for another field.
+/// Valid until the next of these name calls.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_stock_name(p: *mut ShimmerLogAndStream, field: u32) -> *const c_char {
+    with(p, ptr::null(), |p| match NameField::from_index(field) {
+        Some(f) => {
+            let stock = names::stock_names(p.protocol.model().hardware_version);
+            p.current_name_text = c_string(stock.get(f));
+            p.current_name_text.as_ptr()
+        }
+        None => ptr::null(),
+    })
+}
+
+/// The device's hardware once the handshake has read it.
+fn known_hardware(p: &LogAndStreamProtocol) -> Option<u8> {
+    let hw = p.model().hardware_version;
+    (hw == crate::model::SHIMMER_3 || hw == crate::model::SHIMMER_3R).then_some(hw)
 }
 
 // --- Queries ----------------------------------------------------------------------------------

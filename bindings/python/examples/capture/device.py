@@ -27,6 +27,9 @@ from shimmer_logandstream import (
     FactoryTestVerdict,
     Format,
     LogAndStreamProtocol,
+    Output,
+    SdCommand,
+    SdResult,
     State,
     monotonic_ms,
 )
@@ -381,6 +384,8 @@ class DeviceSession:
         self._configuration_after_exg: Optional[bytes] = None  # written once the ExG registers before it are
         self._clock_asked: Optional[tuple[float, bool]] = None  # a read under way: sent (wall ms), for the drift
         self._drift_task: Optional[asyncio.Task] = None
+        self._sd_waiting: Optional[asyncio.Future] = None  # the SD call awaited: one at a time
+        self._sd_on_data: Optional[Callable[[int, bytes], None]] = None  # where a download's bytes go
         self._run = 0
         self._stream_rate = math.nan
         # On the window's thread only: the end-of-stream report.
@@ -561,6 +566,35 @@ class DeviceSession:
             self.log("SD configuration file: update")
             self._apply(self._protocol.update_sd_log_config())
 
+    async def sd(self, call: Callable[[LogAndStreamProtocol], Output],
+                 on_data: Optional[Callable[[int, bytes], None]] = None) -> SdResult:
+        """An SD card call, from READY: ``call`` makes it on the protocol (``sd_free_space``,
+        ``sd_list_directory``, ``sd_file_info``, ``sd_delete`` or ``sd_download``), and this awaits
+        its result, which every one ends with: the library's refusal of a device without SD
+        transfer, the link lost and the session ended included. A download's bytes go to
+        ``on_data`` as they come, in order, with their offset in the file. One at a time
+        (sdcard.py)."""
+        if self._sd_waiting is not None or not self.idle:
+            why = "another SD call is under way" if self._sd_waiting is not None else "the device is not ready"
+            return _sd_unanswered(f"SD card: {why}")
+        waiting = self._sd_waiting = asyncio.get_running_loop().create_future()
+        self._sd_on_data = on_data
+        try:
+            self._apply(call(self._protocol))
+        except ValueError as e:  # the library refused the call itself
+            self._end_sd(_sd_unanswered(f"SD card: {e}"))
+        return await waiting
+
+    def sd_abort(self) -> None:
+        """Stops the download under way, if one is: its ``sd`` returns a result that is not complete."""
+        if self._protocol is not None and self.protocol_state is State.TRANSFERRING:
+            self._apply(self._protocol.sd_abort())
+
+    def sd_backup_path(self, card_path: str, import_stamp: str) -> str:
+        """Where a file from the card goes for Consensys to import it, ``<import_stamp>/<MAC>/<card_path>``
+        (the library's ``sd_backup_path``); empty once the session has ended."""
+        return self._protocol.sd_backup_path(card_path, import_stamp) if self._protocol is not None else ""
+
     def start_factory_test(self, suite: int) -> None:
         """Runs the firmware's factory self-test with one of its suites (FACTORY_SUITES). The device
         answers nothing else until its report ends, and the test cannot be stopped."""
@@ -739,6 +773,15 @@ class DeviceSession:
             self.log(f"{level}factory test, {factory_test_summary(r)}")
         elif t is EventType.COMMAND_RESULT:
             self._command_result(e)
+        elif t is EventType.SD_RESULT:
+            r = e.sd
+            # A listing says itself in the SD card view; every other result is logged.
+            if r.command != SdCommand.LIST_DIRECTORY or not r.complete:
+                self.log(f"{'' if r.complete else 'WARN '}{r.message}")
+            self._end_sd(r)
+        elif t is EventType.SD_DATA:
+            if self._sd_on_data is not None:
+                self._sd_on_data(e.sd_offset, e.packet)
         elif t is EventType.BATTERY:
             self.battery_detail = e.battery
             if "Batt_Percentage" not in self._index or math.isnan(self.battery):
@@ -818,6 +861,12 @@ class DeviceSession:
             self.measuring_drift = False
             self.log(f"clock drift: {why} after {len(self.drift.samples) if self.drift else 0} samples")
 
+    def _end_sd(self, result: SdResult) -> None:
+        """The SD call awaited, if one is, ends with ``result``."""
+        waiting, self._sd_waiting, self._sd_on_data = self._sd_waiting, None, None
+        if waiting is not None and not waiting.done():
+            waiting.set_result(result)
+
     def _on_sample(self, v) -> None:
         i = self._index
         arrival = v[i["System_Timestamp"]] if "System_Timestamp" in i else time.time() * 1000.0
@@ -856,6 +905,7 @@ class DeviceSession:
         if self._settled is not None:
             self._settled.set()
         self._end_drift(why)
+        self._end_sd(_sd_unanswered(f"SD card: {why}"))
         for task in self._tasks:
             task.cancel()
         await self.link.close()
@@ -925,3 +975,8 @@ def _num(value: float, decimals: int) -> str:
 
 def _pct(value: float) -> str:
     return "-" if value is None or math.isnan(value) else f"{value:.1f}%"
+
+
+def _sd_unanswered(message: str) -> SdResult:
+    """An SD call's result where the device gave none: not complete, saying why."""
+    return SdResult(0, False, None, (), (), message)
