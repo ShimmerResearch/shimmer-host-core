@@ -38,6 +38,73 @@ public struct GattProfile: Equatable, Sendable {
     public static let all = [shimmer3R, shimmer3]
 }
 
+/// A Shimmer3R's Bluetooth module update service (Infineon's OTA firmware upgrade), and the same for
+/// signed images, with their control point and data characteristic (bindings/HOST.md). Neither is
+/// advertised.
+public enum If820UpdateGatt {
+    public static let service = "AE5D1E47-5C13-43A0-8635-82AD38A1381F"
+    public static let secureService = "C7261110-F425-447A-A1BD-9D7246768BD8"
+    public static let controlPoint = "A3DD50BF-F7A7-4E99-838E-570A086C661B"
+    public static let data = "A2E86C7A-D961-4091-B74F-2409E72EFE26"
+}
+
+/// Which of the two update services a link found.
+public enum UpdateService: Equatable, Sendable {
+    case plain, secure
+}
+
+/// Why an update channel did not open, or a write did not go: `transient` for the link's trouble,
+/// worth another try, not for a device without the update service.
+public struct UpdateChannelError: Error, Equatable, Sendable, CustomStringConvertible {
+    public var description: String
+    public var transient: Bool
+
+    public init(_ description: String, transient: Bool) {
+        self.description = description
+        self.transient = transient
+    }
+}
+
+/// A Shimmer3R's Bluetooth module update channel: Infineon's OTA firmware upgrade service, beside
+/// the serial service on the same BLE connection (bindings/HOST.md). It only reaches the service; a
+/// host runs the library's update (`If820Update`) over it.
+public protocol ModuleUpdateChannel: AnyObject, Sendable {
+    /// Finds either service, its control point and data characteristic, and subscribes to the
+    /// control point. From then on `onStatus` gets each status byte, in order, and `onLost` is
+    /// called once if the connection ends without `drop()` or `close()`. A second channel on the
+    /// same device fails to open until this one has closed.
+    func open(onStatus: @escaping @Sendable (UInt8) -> Void, onLost: @escaping @Sendable () -> Void) async throws
+        -> UpdateService
+    /// Writes with response to the data characteristic, or else the control point; returns once
+    /// the module has taken it.
+    func write(toData: Bool, _ bytes: Data) async throws
+    /// Disconnects the device: the link is lost at the update's asking.
+    func drop()
+    /// Connects to the same device again and opens the channel as `open` did.
+    func reconnect() async throws -> UpdateService
+    /// Unsubscribes and leaves the connection as it is; nothing from it is passed on afterwards.
+    func close() async
+}
+
+/// The devices whose module an update holds, by peripheral: one update at a time per device.
+private final class UpdateLeases: @unchecked Sendable {
+    static let shared = UpdateLeases()
+    private let lock = NSLock()
+    private var held = Set<UUID>()
+
+    func take(_ id: UUID) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return held.insert(id).inserted
+    }
+
+    func give(_ id: UUID) {
+        lock.lock()
+        held.remove(id)
+        lock.unlock()
+    }
+}
+
 public enum BleError: Error, Equatable, Sendable, CustomStringConvertible {
     /// Bluetooth is off, unsupported, or this process may not use it.
     case unavailable(String)
@@ -86,6 +153,23 @@ public final class BleLink: NSObject, @unchecked Sendable {
     private var _writeSize = 20
     private var _flowIndications = 0
     private var _advertisedName: String?
+    /// The module update's channel, while one is open (bindings/HOST.md).
+    private var update: UpdateState?
+
+    private struct UpdateState {
+        /// Bumped by each open, reconnect, drop and close: a callback for an earlier one is passed over.
+        var generation = 0
+        var leased: UUID?
+        var service: UpdateService?
+        var control: CBCharacteristic?
+        var data: CBCharacteristic?
+        var onStatus: (@Sendable (UInt8) -> Void)?
+        var onLost: (@Sendable () -> Void)?
+        var opening: CheckedContinuation<UpdateService, Error>?
+        var connecting: CheckedContinuation<Void, Error>?
+        var writing: CheckedContinuation<Void, Error>?
+        var dropped = false
+    }
 
     // Read from the host, never from `onBytes` or `onLost`, which run on the link's queue.
 
@@ -151,6 +235,11 @@ public final class BleLink: NSObject, @unchecked Sendable {
             }
             self.flush()
         }
+    }
+
+    /// The Bluetooth module's update channel on this device, once the link is open.
+    public func moduleUpdate() -> ModuleUpdateChannel {
+        BleUpdateChannel(link: self)
     }
 
     /// Disconnects; `onLost` is not called for it.
@@ -222,6 +311,170 @@ public final class BleLink: NSObject, @unchecked Sendable {
         self.closed = nil
         closed.resume()
     }
+
+    // MARK: The module update's channel (on `queue`)
+
+    fileprivate func updateOpen(
+        onStatus: @escaping @Sendable (UInt8) -> Void, onLost: @escaping @Sendable () -> Void
+    ) async throws -> UpdateService {
+        try await withCheckedThrowingContinuation { (c: CheckedContinuation<UpdateService, Error>) in
+            queue.async {
+                guard let peripheral = self.peripheral, peripheral.state == .connected else {
+                    c.resume(throwing: UpdateChannelError("the device is not connected", transient: true))
+                    return
+                }
+                var u = self.update ?? UpdateState()
+                if u.leased == nil {
+                    guard UpdateLeases.shared.take(peripheral.identifier) else {
+                        let why = "another update of this device's Bluetooth module is running"
+                        c.resume(throwing: UpdateChannelError(why, transient: false))
+                        return
+                    }
+                    u.leased = peripheral.identifier
+                }
+                u.onStatus = onStatus
+                u.onLost = onLost
+                self.update = u
+                self.updateDiscover(c)
+            }
+        }
+    }
+
+    fileprivate func updateReconnect() async throws -> UpdateService {
+        try await withCheckedThrowingContinuation { (connected: CheckedContinuation<Void, Error>) in
+            queue.async {
+                guard let central = self.central, let peripheral = self.peripheral, self.update?.leased != nil else {
+                    connected.resume(throwing: UpdateChannelError("the update channel is closed", transient: false))
+                    return
+                }
+                // A reconnect given up on, still waiting, ends here: this one is the update's now.
+                self.update?.connecting?.resume(throwing: UpdateChannelError("given up: a later attempt", transient: true))
+                self.update?.generation += 1
+                self.update?.dropped = false
+                self.update?.connecting = connected
+                central.connect(peripheral, options: nil)
+            }
+        }
+        return try await withCheckedThrowingContinuation { (c: CheckedContinuation<UpdateService, Error>) in
+            queue.async {
+                guard self.update != nil else {
+                    c.resume(throwing: UpdateChannelError("the update channel was closed", transient: true))
+                    return
+                }
+                self.updateDiscover(c)
+            }
+        }
+    }
+
+    /// Discovers the update service on the connection as it is, then its characteristics, then
+    /// subscribes: `c` ends with the service, or why not.
+    private func updateDiscover(_ c: CheckedContinuation<UpdateService, Error>) {
+        update?.generation += 1
+        update?.opening?.resume(throwing: UpdateChannelError("given up: a later attempt", transient: true))
+        update?.opening = c
+        update?.control = nil
+        update?.data = nil
+        peripheral?.discoverServices([CBUUID(string: If820UpdateGatt.service), CBUUID(string: If820UpdateGatt.secureService)])
+    }
+
+    private func updateOpened(_ result: Result<UpdateService, Error>) {
+        guard let c = update?.opening else { return }
+        update?.opening = nil
+        if case .success(let service) = result { update?.service = service }
+        c.resume(with: result)
+    }
+
+    fileprivate func updateWrite(toData: Bool, _ bytes: Data) async throws {
+        try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
+            queue.async {
+                guard let peripheral = self.peripheral, let u = self.update,
+                    let characteristic = toData ? u.data : u.control
+                else {
+                    c.resume(throwing: UpdateChannelError("the update channel is not open", transient: true))
+                    return
+                }
+                self.update?.writing = c
+                peripheral.writeValue(bytes, for: characteristic, type: .withResponse)
+            }
+        }
+    }
+
+    fileprivate func updateDrop() {
+        queue.async {
+            guard let central = self.central, let peripheral = self.peripheral else { return }
+            self.update?.generation += 1
+            self.update?.dropped = true
+            self.updateFailPending("the link was dropped for the update")
+            central.cancelPeripheralConnection(peripheral)
+        }
+    }
+
+    fileprivate func updateClose() async {
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+            queue.async {
+                guard let u = self.update else {
+                    c.resume()
+                    return
+                }
+                self.updateFailPending("the update channel was closed")
+                if let control = u.control, let peripheral = self.peripheral, peripheral.state == .connected {
+                    peripheral.setNotifyValue(false, for: control)
+                }
+                if let connecting = u.connecting {
+                    self.update?.connecting = nil
+                    connecting.resume(throwing: UpdateChannelError("the update channel was closed", transient: true))
+                    if let central = self.central, let peripheral = self.peripheral { central.cancelPeripheralConnection(peripheral) }
+                }
+                if let id = u.leased { UpdateLeases.shared.give(id) }
+                self.update = nil
+                c.resume()
+            }
+        }
+    }
+
+    /// Ends what is under way on the channel, saying why.
+    private func updateFailPending(_ why: String) {
+        let error = UpdateChannelError(why, transient: true)
+        if let c = update?.opening {
+            update?.opening = nil
+            c.resume(throwing: error)
+        }
+        if let c = update?.writing {
+            update?.writing = nil
+            c.resume(throwing: error)
+        }
+    }
+}
+
+/// The update channel over CoreBluetooth, on its link's queue.
+private final class BleUpdateChannel: ModuleUpdateChannel, @unchecked Sendable {
+    private let link: BleLink
+
+    init(link: BleLink) {
+        self.link = link
+    }
+
+    func open(onStatus: @escaping @Sendable (UInt8) -> Void, onLost: @escaping @Sendable () -> Void) async throws
+        -> UpdateService
+    {
+        try await link.updateOpen(onStatus: onStatus, onLost: onLost)
+    }
+
+    func write(toData: Bool, _ bytes: Data) async throws {
+        try await link.updateWrite(toData: toData, bytes)
+    }
+
+    func drop() {
+        link.updateDrop()
+    }
+
+    func reconnect() async throws -> UpdateService {
+        try await link.updateReconnect()
+    }
+
+    func close() async {
+        await link.updateClose()
+    }
 }
 
 extension BleLink: CBCentralManagerDelegate {
@@ -253,18 +506,36 @@ extension BleLink: CBCentralManagerDelegate {
     }
 
     public func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
+        if let connecting = update?.connecting {
+            update?.connecting = nil
+            connecting.resume()
+            return
+        }
         finish(.success(()))
     }
 
     public func centralManager(
         _ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?
     ) {
+        if let connecting = update?.connecting {
+            update?.connecting = nil
+            let why = "could not reconnect: \(error?.localizedDescription ?? "no reason given")"
+            connecting.resume(throwing: UpdateChannelError(why, transient: true))
+            return
+        }
         finish(.failure(BleError.failed("could not connect: \(error?.localizedDescription ?? "no reason given")")))
     }
 
     public func centralManager(
         _ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?
     ) {
+        if let u = update, !u.dropped {
+            // Lost under the update, not at its asking: it hears once, and nothing pending waits on.
+            updateFailPending("the BLE link was lost")
+            update?.generation += 1
+            update?.dropped = true
+            u.onLost?()
+        }
         if closing {
             finishClose()
             return
@@ -281,6 +552,21 @@ extension BleLink: CBCentralManagerDelegate {
 extension BleLink: CBPeripheralDelegate {
     public func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
         let offered = peripheral.services ?? []
+        if update?.opening != nil {
+            let plain = offered.first { $0.uuid == CBUUID(string: If820UpdateGatt.service) }
+            let secure = offered.first { $0.uuid == CBUUID(string: If820UpdateGatt.secureService) }
+            guard let service = plain ?? secure else {
+                updateOpened(
+                    .failure(
+                        error.map { UpdateChannelError("finding the update service: \($0.localizedDescription)", transient: true) }
+                            ?? UpdateChannelError("the device has no Bluetooth module update service", transient: false)))
+                return
+            }
+            update?.service = plain != nil ? .plain : .secure
+            let wanted = [If820UpdateGatt.controlPoint, If820UpdateGatt.data].map { CBUUID(string: $0) }
+            peripheral.discoverCharacteristics(wanted, for: service)
+            return
+        }
         for profile in GattProfile.all {
             if let service = offered.first(where: { $0.uuid == CBUUID(string: profile.service) }) {
                 _profile = profile
@@ -295,6 +581,21 @@ extension BleLink: CBPeripheralDelegate {
     public func peripheral(
         _ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?
     ) {
+        let updateServices = [If820UpdateGatt.service, If820UpdateGatt.secureService].map { CBUUID(string: $0) }
+        if updateServices.contains(service.uuid) {
+            guard update?.opening != nil else { return }
+            let found = service.characteristics ?? []
+            let control = found.first { $0.uuid == CBUUID(string: If820UpdateGatt.controlPoint) }
+            let data = found.first { $0.uuid == CBUUID(string: If820UpdateGatt.data) }
+            guard let control, let data else {
+                updateOpened(.failure(UpdateChannelError("the update service lacks its characteristics", transient: false)))
+                return
+            }
+            update?.control = control
+            update?.data = data
+            peripheral.setNotifyValue(true, for: control)
+            return
+        }
         guard let profile = _profile else { return }
         let found = service.characteristics ?? []
         notifyCharacteristic = found.first { $0.uuid == CBUUID(string: profile.notify) }
@@ -314,6 +615,15 @@ extension BleLink: CBPeripheralDelegate {
     public func peripheral(
         _ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: Error?
     ) {
+        if let control = update?.control, characteristic == control, update?.opening != nil {
+            if let error {
+                let why = "could not subscribe to the update control point: \(error.localizedDescription)"
+                updateOpened(.failure(UpdateChannelError(why, transient: true)))
+            } else if characteristic.isNotifying, let service = update?.service {
+                updateOpened(.success(service))
+            }
+            return
+        }
         guard characteristic == notifyCharacteristic else { return }
         if let error {
             finish(.failure(BleError.failed("could not subscribe: \(error.localizedDescription)")))
@@ -325,6 +635,10 @@ extension BleLink: CBPeripheralDelegate {
     public func peripheral(
         _ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?
     ) {
+        if let control = update?.control, characteristic == control {
+            if let status = characteristic.value?.first, update?.opening == nil { update?.onStatus?(status) }
+            return
+        }
         if characteristic == notifyCharacteristic, let value = characteristic.value {
             onBytes?(value)
         } else if characteristic != notifyCharacteristic {
@@ -334,5 +648,15 @@ extension BleLink: CBPeripheralDelegate {
 
     public func peripheralIsReady(toSendWriteWithoutResponse peripheral: CBPeripheral) {
         flush()
+    }
+
+    public func peripheral(_ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?) {
+        guard let c = update?.writing else { return }
+        update?.writing = nil
+        if let error {
+            c.resume(throwing: UpdateChannelError("the write failed: \(error.localizedDescription)", transient: true))
+        } else {
+            c.resume()
+        }
     }
 }

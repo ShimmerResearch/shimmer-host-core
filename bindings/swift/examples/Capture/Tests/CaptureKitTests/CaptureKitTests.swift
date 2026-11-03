@@ -102,6 +102,33 @@ let repository = package.appendingPathComponent("../../../..").standardized
         #expect(f.linkLost == 1)
         #expect(f.state == .disconnected)
     }
+
+    @Test func theModuleUpdateIsRefusedWhereItCannotRunAndHoldsEveryOtherCommand() async throws {
+        let image = Data(repeating: 0x5A, count: 3000)
+        // The recorded unit as it was recorded, on v1.01.016: refused before anything is sent.
+        let old = DeviceSession(target: .recorded)
+        old.testLink = RecordedSensor(traces: [try String(contentsOf: repository.appendingPathComponent("conformance/traces/shimmer3r_session.trace"), encoding: .utf8)])
+        try await old.connect()
+        await #expect(throws: LinkError.self) { try await old.updateModule(image: image) }
+        #expect(old.moduleUpdateBlocked() == "the module update needs LogAndStream v1.01.022 or later on the sensor")
+        await old.disconnect()
+
+        // On v1.01.022: while it runs, a second update and a stream are refused; a cancel before
+        // VERIFY ends it, and the session goes on, READY.
+        let session = DeviceSession(target: .recorded)
+        session.testLink = try RecordedSensor.standard()
+        try await session.connect()
+        #expect(session.moduleUpdateBlocked() == nil)
+        async let running = session.updateModule(image: image)
+        #expect(await session.wait(seconds: 5) { $0.moduleSent > 0 })
+        await #expect(throws: LinkError.self) { try await session.updateModule(image: image) }
+        session.startStreaming()
+        session.cancelModuleUpdate()
+        let r = try await running
+        #expect(r.cancelled && !r.complete, "\(r.message)")
+        #expect(session.figures().state == .ready && !session.figures().streaming)
+        await session.disconnect()
+    }
 }
 
 /// Bytes a link delivered, from its queue.

@@ -42,6 +42,13 @@ public protocol Link: AnyObject, Sendable {
     func close() async
     /// What the Link figure shows: `BLE, MTU 515`, `Classic, /dev/cu.X`, `Recorded`.
     var summary: String { get }
+    /// The Bluetooth module's update channel on the same device (bindings/HOST.md): over BLE, and the
+    /// recorded sensor's; nil for a link without one.
+    func moduleUpdate() -> ModuleUpdateChannel?
+}
+
+extension Link {
+    public func moduleUpdate() -> ModuleUpdateChannel? { nil }
 }
 
 public func makeLink(_ target: Target) throws -> Link {
@@ -81,6 +88,8 @@ final class BleTransport: Link, @unchecked Sendable {
     }
 
     var summary: String { link.description }
+
+    func moduleUpdate() -> ModuleUpdateChannel? { link.moduleUpdate() }
 }
 
 /// The Shimmers in range over BLE.
