@@ -183,6 +183,17 @@ where the driver gives `FFFFFFFFFFFF`. Checked against the Java driver: the text
 replies on four firmware (the recorded units', each module it knows, bytes that are not UTF-8),
 what it sends, the red LED as it reads it from the status, the link kept or dropped when no reply
 comes, and the MAC of 70 configurations on both platforms (`tests/data/java_bt_version_mac_led.txt`).
+
+**The device's calibrations** (DEV-1134, C ABI 13): `calibration_count` lists every inertial
+calibration the device has, one per sensor and range, by the calibration dump's sensor ID then
+range, as the handshake read them (the dump, and the configuration's blocks for the ranges in use)
+over each sensor's defaults; and for each, its sensor ID and range as `write_calibration` takes
+them, its sensor as the configuration names it (`gyro`), its range as the configuration's range
+setting labels it (`+/- 250dps`), and `calibration_values`: the calibration in force (each part the
+device's where it gave it, else the default) and the defaults, whether all of the device's own is
+in force, where it was read and when it was calibrated. They are the model's own, which decodes
+to the Java driver's output to the bit; `tests/calibration_read.rs` holds them to it, and the
+`calibrations_read` trace to every binding.
 Not yet run on a device.
 
 **SD data files** (`SdDataFile`): the files the firmware logs to its SD card, read as Consensys

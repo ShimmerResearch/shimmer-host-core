@@ -64,8 +64,9 @@ device's SD card, and delete it.
 It also reads the Bluetooth module's version
 (`readBluetoothModuleVersion`), flips the red LED (`toggleLed`, also while streaming; the STATUS
 says whether it is on) and has the device rewrite the configuration file on its SD card
-(`updateSdLogConfig`), each ending with one COMMAND_RESULT; and `macAddress` is the device's
-Bluetooth MAC, from its configuration.
+(`updateSdLogConfig`), each ending with one COMMAND_RESULT; `macAddress` is the device's
+Bluetooth MAC, from its configuration; and `calibrations` its calibrations, each sensor and range
+with the calibration in force and the defaults.
 
 A Verisense speaks its own protocol over BLE. `lib.verisenseMessages()` builds each request it takes
 (`request`, and `writeTime`, `writeOperationalConfig` and the others that take something), joins the

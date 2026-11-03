@@ -26,6 +26,7 @@ use std::ffi::{c_char, CStr, CString};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::ptr;
 
+use crate::calibration::CalibrationView;
 use crate::configure::Configuration;
 use crate::model::{Channel, Format};
 use crate::protocol::{Event, LogAndStreamProtocol, Output, State, Time};
@@ -51,8 +52,9 @@ use crate::verisense::{FirmwareVersion, HardwareVersion};
 /// COMMAND_RESULT), and the MAC address (mac_address). 11: Verisense, its messages (requests
 /// built, notifications joined, payloads read as named fields) and its operational configuration
 /// under edit (verisense_*). 12: Verisense's data, its streamed data payloads decoded and its files
-/// read into blocks of samples (verisense_stream_*, verisense_files_*, verisense_block_*).
-pub const ABI_VERSION: u32 = 12;
+/// read into blocks of samples (verisense_stream_*, verisense_files_*, verisense_block_*). 13: the
+/// device's calibrations read (calibration_*).
+pub const ABI_VERSION: u32 = 13;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null handle or pointer.
@@ -325,6 +327,11 @@ pub struct ShimmerLogAndStream {
     current_write: Vec<u8>,
     current_configuration: Vec<u8>,
     current_mac_address: CString,
+    /// The calibrations as calibration_count last listed them, and the text and values last asked
+    /// of one.
+    calibrations: Vec<CalibrationView>,
+    current_calibration_text: CString,
+    current_calibration_values: Vec<f64>,
     events: Events,
     poisoned: bool,
 }
@@ -543,6 +550,9 @@ pub extern "C" fn shimmer_logandstream_new() -> *mut ShimmerLogAndStream {
         current_write: Vec::new(),
         current_configuration: Vec::new(),
         current_mac_address: CString::default(),
+        calibrations: Vec::new(),
+        current_calibration_text: CString::default(),
+        current_calibration_values: Vec::new(),
         events: Events::default(),
         poisoned: false,
     }))
@@ -967,6 +977,120 @@ pub extern "C" fn shimmer_logandstream_mac_address(p: *mut ShimmerLogAndStream) 
         Some(mac) => {
             p.current_mac_address = c_string(&mac);
             p.current_mac_address.as_ptr()
+        }
+        None => ptr::null(),
+    })
+}
+
+// --- The device's calibrations (ABI 13) -----------------------------------------------------
+
+/// How many calibrations the device has: one for every inertial sensor and range, by sensor ID
+/// then range, as the calibration dump orders them; what the handshake read (the calibration dump,
+/// and the configuration's blocks for the ranges in use) over each sensor's defaults. 0 before the
+/// handshake. It lists them afresh; the other calibration_ functions read that list.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_calibration_count(p: *mut ShimmerLogAndStream) -> u32 {
+    with(p, 0, |p| {
+        p.calibrations = if p.protocol.model().channels().is_empty() {
+            Vec::new()
+        } else {
+            p.protocol.model().calibration_views()
+        };
+        p.calibrations.len() as u32
+    })
+}
+
+/// Calibration `i`'s sensor ID, the calibration dump's, as write_calibration takes it; -1 if out
+/// of range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_calibration_sensor_id(
+    p: *mut ShimmerLogAndStream,
+    i: u32,
+) -> i32 {
+    with(p, -1, |p| {
+        p.calibrations
+            .get(i as usize)
+            .map_or(-1, |c| i32::from(c.sensor_id))
+    })
+}
+
+/// Calibration `i`'s range, as write_calibration takes it; -1 if out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_calibration_range(
+    p: *mut ShimmerLogAndStream,
+    i: u32,
+) -> i32 {
+    with(p, -1, |p| {
+        p.calibrations
+            .get(i as usize)
+            .map_or(-1, |c| i32::from(c.range))
+    })
+}
+
+/// Calibration `i`'s sensor, as config_sensor_key names it ("accel_ln", "gyro", "accel_wr", "mag",
+/// "alt_accel", "alt_mag"); null if out of range. Valid until the next calibration_ text call.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_calibration_sensor_key(
+    p: *mut ShimmerLogAndStream,
+    i: u32,
+) -> *const c_char {
+    with(p, ptr::null(), |p| match p.calibrations.get(i as usize) {
+        Some(c) => {
+            p.current_calibration_text = c_string(c.sensor_key);
+            p.current_calibration_text.as_ptr()
+        }
+        None => ptr::null(),
+    })
+}
+
+/// Calibration `i`'s range, as the configuration's range setting labels it ("+/- 250dps", "± 2g");
+/// null if out of range. Valid until the next calibration_ text call.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_calibration_range_label(
+    p: *mut ShimmerLogAndStream,
+    i: u32,
+) -> *const c_char {
+    with(p, ptr::null(), |p| match p.calibrations.get(i as usize) {
+        Some(c) => {
+            p.current_calibration_text = c_string(&c.range_label);
+            p.current_calibration_text.as_ptr()
+        }
+        None => ptr::null(),
+    })
+}
+
+/// Calibration `i`'s values, `count` (33) doubles: the calibration in force (the device's own,
+/// each part where the device gave it, else the default), then the defaults, each the offset (3),
+/// the sensitivity (3) and the alignment (9, row by row), write_calibration's order; then 1 if all
+/// of the device's own is in force (else 0), where it was read (SHIMMER_CALIBRATION_FROM_*), and
+/// when it was calibrated, in milliseconds since the Unix epoch (0 if undated). Null if out of
+/// range. Valid until the next call to this function.
+///
+/// # Safety
+/// `count` must be a valid pointer.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_calibration_values(
+    p: *mut ShimmerLogAndStream,
+    i: u32,
+    count: *mut u32,
+) -> *const f64 {
+    let Some(count) = count.as_mut() else {
+        return ptr::null();
+    };
+    *count = 0;
+    with(p, ptr::null(), |p| match p.calibrations.get(i as usize) {
+        Some(c) => {
+            let mut v = Vec::with_capacity(33);
+            v.extend(c.in_force);
+            v.extend(c.defaults);
+            v.extend([
+                f64::from(u8::from(c.own)),
+                f64::from(c.source),
+                c.calib_time_ms as f64,
+            ]);
+            p.current_calibration_values = v;
+            *count = p.current_calibration_values.len() as u32;
+            p.current_calibration_values.as_ptr()
         }
         None => ptr::null(),
     })

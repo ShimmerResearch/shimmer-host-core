@@ -139,6 +139,7 @@ public class TraceReplayTest {
 					out = p.updateSdLogConfig(mono, wall);
 					break;
 				case "macaddress":
+				case "calibrations":
 					// A query: its answer comes first, then the deadline.
 					out = new Output(new ArrayList<byte[]>(), new ArrayList<Event>());
 					break;
@@ -162,6 +163,18 @@ public class TraceReplayTest {
 				if (call[1].equals("macaddress")) {
 					String mac = p.getMacAddress();
 					got.add("macaddress\t" + (mac == null ? "none" : mac));
+				}
+				if (call[1].equals("calibrations")) {
+					for (Calibration c : p.getCalibrations()) {
+						double[] values = new double[33];
+						System.arraycopy(c.inForce, 0, values, 0, 15);
+						System.arraycopy(c.defaults, 0, values, 15, 15);
+						values[30] = c.own ? 1 : 0;
+						values[31] = c.source;
+						values[32] = c.calibratedAtMs;
+						got.add("calibration\t" + c.sensorId + "\t" + c.range + "\t" + c.sensor + "\t" + c.rangeLabel + "\t"
+								+ bits(values));
+					}
 				}
 				got.addAll(traceLines(out, p));
 				assertEquals(name + ": the output of the call on line " + (i + 1), lines.subList(i + 1, end), got);

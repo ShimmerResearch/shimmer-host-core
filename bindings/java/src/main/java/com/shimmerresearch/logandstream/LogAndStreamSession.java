@@ -58,6 +58,7 @@ public final class LogAndStreamSession implements AutoCloseable {
 	private volatile byte[] mConfiguration = new byte[0];
 	private volatile DeviceIdentity mDeviceIdentity = null;
 	private volatile String mMacAddress = null;
+	private volatile List<Calibration> mCalibrations = Collections.emptyList();
 	private volatile boolean mClosed = false;
 
 	public LogAndStreamSession(Transport transport, Listener listener) {
@@ -242,6 +243,11 @@ public final class LogAndStreamSession implements AutoCloseable {
 		return mMacAddress;
 	}
 
+	/** See {@link LogAndStreamProtocol#getCalibrations()}: as of the handshake or the last write. */
+	public List<Calibration> getCalibrations() {
+		return mCalibrations;
+	}
+
 	// --- On the protocol thread ----------------------------------------------------------------
 
 	private void tick() {
@@ -267,6 +273,13 @@ public final class LogAndStreamSession implements AutoCloseable {
 		mConfiguration = mProtocol.getConfiguration();
 		mDeviceIdentity = mProtocol.getDeviceIdentity();
 		mMacAddress = mProtocol.getMacAddress();
+		for (Event e : events) {
+			// Listed again when the handshake or a write has read them, not with every packet.
+			if (e.type == Event.Type.INITIALISED || e.type == Event.Type.CONFIGURATION_RESULT) {
+				mCalibrations = Collections.unmodifiableList(mProtocol.getCalibrations());
+				break;
+			}
+		}
 		if (events.isEmpty()) {
 			return;
 		}

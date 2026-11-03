@@ -147,6 +147,7 @@ const CALLS: Record<string, Call> = {
   updatesdlogconfig: (p, m, w) => p.updateSdLogConfig(m, w),
   // A query: its answer comes first, then the deadline.
   macaddress: () => ({ writes: [], events: [] }),
+  calibrations: () => ({ writes: [], events: [] }),
   readbattery: (p, m, w) => p.readBattery(m, w),
   readstatus: (p, m, w) => p.readStatus(m, w),
   linklost: (p, m, w, arg) => p.linkLost(arg, m, w),
@@ -170,6 +171,22 @@ function replay(p: LogAndStreamProtocol, lines: string[]): void {
     const out = call(p, Number(mono), Number(wall), arg, ...more);
     const [expected, end] = expectedAfter(lines, i);
     const got = op === "macaddress" ? [`macaddress\t${p.macAddress ?? "none"}`] : [];
+    if (op === "calibrations") {
+      for (const c of p.calibrations) {
+        const values = [
+          ...c.inForce.offset,
+          ...c.inForce.sensitivity,
+          ...c.inForce.alignment,
+          ...c.defaults.offset,
+          ...c.defaults.sensitivity,
+          ...c.defaults.alignment,
+          c.own ? 1 : 0,
+          c.source,
+          c.calibratedAtMs,
+        ];
+        got.push(["calibration", c.sensorId, c.range, c.sensor, c.rangeLabel, values.map(bits).join(" ")].join("\t"));
+      }
+    }
     got.push(...traceLines(out, p));
     assert.deepEqual(got, expected, `the output of the call on line ${i + 1}`);
     i = end;

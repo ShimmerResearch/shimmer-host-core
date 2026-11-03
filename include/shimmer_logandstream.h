@@ -1,6 +1,6 @@
 /*
  * shimmer_logandstream.h: the C interface to shimmer-logandstream, the Shimmer LogAndStream library
- * (ABI version 12).
+ * (ABI version 13).
  *
  * The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) as an
  * I/O-free state machine, with the device model behind it: configuration, calibration and
@@ -192,6 +192,19 @@
  * Java driver gives it: 12 upper-case hex digits, e.g. "E747AA7D2F31". NULL before the handshake
  * has read the configuration, and for a unit not provisioned (all 0xFF).
  *
+ * The device's calibrations (ABI 13). calibration_count lists the device's inertial calibrations:
+ * one for every sensor and range it has, by the calibration dump's sensor ID then range, as the
+ * handshake read them (the calibration dump, and the configuration's calibration blocks for the
+ * ranges in use) over each sensor's defaults, as the Java driver holds them; 0 before the
+ * handshake. It lists them afresh each time (a calibration write is read back), and the other
+ * calibration_ calls read that list. Each has its sensor ID and range, as write_calibration takes
+ * them; its sensor, as config_sensor_key names it; its range, as the configuration's range setting
+ * labels it; and calibration_values: the calibration in force, then the defaults (each an offset,
+ * a sensitivity and an alignment, write_calibration's order), whether the device's own is in
+ * force, where it was read (SHIMMER_CALIBRATION_FROM_*) and when it was calibrated. Each of the
+ * three parts falls back to its default on its own, as in the Java; "own" means all three are the
+ * device's.
+ *
  * SD data files. A ShimmerSdDataFile reads one file a LogAndStream device logged to its SD card
  * (000, 001, ... in a session's folder), as Consensys imports it: the header configures the
  * device, then every record decodes to the same channels as a streamed packet, with the SD
@@ -340,7 +353,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_LOGANDSTREAM_ABI_VERSION 12
+#define SHIMMER_LOGANDSTREAM_ABI_VERSION 13
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -392,6 +405,12 @@ extern "C" {
 #define SHIMMER_FACTORY_TEST_VERDICT_NONE 0
 #define SHIMMER_FACTORY_TEST_VERDICT_PASS 1
 #define SHIMMER_FACTORY_TEST_VERDICT_FAIL 2
+
+/* Where a calibration was read, calibration_values' 32nd value (ABI 13). */
+#define SHIMMER_CALIBRATION_FROM_NONE 0          /* not read: the defaults */
+#define SHIMMER_CALIBRATION_FROM_SD_HEADER 1     /* an SD data file's header */
+#define SHIMMER_CALIBRATION_FROM_CONFIGURATION 3 /* the configuration's calibration blocks */
+#define SHIMMER_CALIBRATION_FROM_DUMP 4          /* the calibration dump */
 
 /* Channel formats, as returned by shimmer_logandstream_channel_format. */
 #define SHIMMER_FORMAT_CALIBRATED 0
@@ -553,6 +572,21 @@ int32_t shimmer_logandstream_device(ShimmerLogAndStream *protocol, int32_t item)
 /* ABI 10. The Bluetooth MAC address, 12 hex digits; NULL before the configuration is read or for a
  * unit not provisioned. Valid until the next call to this function */
 const char *shimmer_logandstream_mac_address(ShimmerLogAndStream *protocol);
+/* ABI 13. The device's calibrations, listed afresh (see above) */
+uint32_t shimmer_logandstream_calibration_count(ShimmerLogAndStream *protocol);
+/* Calibration i's sensor ID and range, as write_calibration takes them; -1 if out of range */
+int32_t shimmer_logandstream_calibration_sensor_id(ShimmerLogAndStream *protocol, uint32_t i);
+int32_t shimmer_logandstream_calibration_range(ShimmerLogAndStream *protocol, uint32_t i);
+/* Its sensor ("gyro") and its range's label ("+/- 250dps"); NULL if out of range. Valid until the
+   next of these two calls. */
+const char *shimmer_logandstream_calibration_sensor_key(ShimmerLogAndStream *protocol, uint32_t i);
+const char *shimmer_logandstream_calibration_range_label(ShimmerLogAndStream *protocol, uint32_t i);
+/* Its 33 values: the calibration in force (offset 3, sensitivity 3, alignment 9 row by row), then
+   the defaults, the same way; then 1 if all of the device's own is in force (else 0), where it was
+   read (SHIMMER_CALIBRATION_FROM_*), and when it was calibrated, ms since the Unix epoch (0 if
+   undated). NULL if out of range. Valid until the next call to this function. */
+const double *shimmer_logandstream_calibration_values(ShimmerLogAndStream *protocol, uint32_t i,
+                                                      uint32_t *count);
 
 /* Output: writes first, then events */
 /* The next write, or NULL: none */

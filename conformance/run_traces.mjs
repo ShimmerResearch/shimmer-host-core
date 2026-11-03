@@ -124,7 +124,8 @@ function call(p, op, mono, wall, arg, more) {
     case "updatesdlogconfig":
       return x.shimmer_logandstream_update_sd_log_config(p, mono, wall);
     case "macaddress":
-      return 0; // a query: its answer is the line replay reads first
+    case "calibrations":
+      return 0; // a query: its answer is the lines replay reads first
     case "linklost":
       return withBytes(encoder.encode(arg + "\0"), (ptr) => x.shimmer_logandstream_link_lost(p, ptr, mono, wall));
     default:
@@ -209,6 +210,24 @@ function replay(name, trace) {
       if (op === "macaddress") {
         const mac = x.shimmer_logandstream_mac_address(p);
         got.push(`macaddress\t${mac ? text(mac) : "none"}`);
+      }
+      if (op === "calibrations") {
+        for (let c = 0; c < x.shimmer_logandstream_calibration_count(p); c++) {
+          const at = x.shimmer_logandstream_calibration_values(p, c, scratch);
+          const values = Array.from({ length: lengthOut() }, (_, k) =>
+            view().getBigUint64(at + 8 * k, true).toString(16).padStart(16, "0"),
+          );
+          got.push(
+            [
+              "calibration",
+              x.shimmer_logandstream_calibration_sensor_id(p, c),
+              x.shimmer_logandstream_calibration_range(p, c),
+              text(x.shimmer_logandstream_calibration_sensor_key(p, c)),
+              text(x.shimmer_logandstream_calibration_range_label(p, c)),
+              values.join(" "),
+            ].join("\t"),
+          );
+        }
       }
       got.push(...drain(p));
       const expected = lines.slice(i + 1, end);

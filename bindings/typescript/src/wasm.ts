@@ -66,6 +66,12 @@ export interface Exports {
   shimmer_logandstream_toggle_led(p: Handle, mono: Time, wall: Time): number;
   shimmer_logandstream_update_sd_log_config(p: Handle, mono: Time, wall: Time): number;
   shimmer_logandstream_mac_address(p: Handle): Ptr;
+  shimmer_logandstream_calibration_count(p: Handle): number;
+  shimmer_logandstream_calibration_sensor_id(p: Handle, i: number): number;
+  shimmer_logandstream_calibration_range(p: Handle, i: number): number;
+  shimmer_logandstream_calibration_sensor_key(p: Handle, i: number): Ptr;
+  shimmer_logandstream_calibration_range_label(p: Handle, i: number): Ptr;
+  shimmer_logandstream_calibration_values(p: Handle, i: number, count: Ptr): Ptr;
 
   shimmer_logandstream_config_new_from_device(p: Handle): Handle;
   shimmer_logandstream_config_new(
@@ -412,6 +418,30 @@ export class WasmCore implements Core {
 
   macAddress(p: Handle): string | null {
     return this.text(this.x.shimmer_logandstream_mac_address(p));
+  }
+
+  calibrationCount(p: Handle): number {
+    return this.x.shimmer_logandstream_calibration_count(p);
+  }
+
+  calibrationSensorId(p: Handle, i: number): number {
+    return this.x.shimmer_logandstream_calibration_sensor_id(p, i);
+  }
+
+  calibrationRange(p: Handle, i: number): number {
+    return this.x.shimmer_logandstream_calibration_range(p, i);
+  }
+
+  calibrationSensorKey(p: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_logandstream_calibration_sensor_key(p, i));
+  }
+
+  calibrationRangeLabel(p: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_logandstream_calibration_range_label(p, i));
+  }
+
+  calibrationValues(p: Handle, i: number): Float64Array {
+    return this.doublesOut(this.x.shimmer_logandstream_calibration_values(p, i, this.scratch));
   }
 
   nextWrite(p: Handle): Uint8Array<ArrayBuffer> | null {

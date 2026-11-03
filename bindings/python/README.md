@@ -48,8 +48,9 @@ the device's SD card, and delete it.
 It also reads the Bluetooth module's version
 (`read_bluetooth_module_version`), flips the red LED (`toggle_led`, also while streaming; the STATUS
 says whether it is on) and has the device rewrite the configuration file on its SD card
-(`update_sd_log_config`), each ending with one COMMAND_RESULT; and `mac_address` is the device's
-Bluetooth MAC, from its configuration.
+(`update_sd_log_config`), each ending with one COMMAND_RESULT; `mac_address` is the device's
+Bluetooth MAC, from its configuration; and `calibrations` its calibrations, each sensor and range
+with the calibration in force and the defaults.
 
 The files the same firmware logs to its SD card are read by `SdDataFile`, as Consensys imports them,
 in chunks so that a long file need not be held in memory:

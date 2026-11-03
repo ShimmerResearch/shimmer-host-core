@@ -165,6 +165,56 @@ export interface Battery {
  * builds configuration bytes needs these to read the device's own (the Java driver's
  * configBytesParse depends on them).
  */
+/** Where a calibration was read: calibration values' 32nd (`Calibration.source`). */
+export const CalibrationSource = {
+  /** Not read: the defaults. */
+  NONE: 0,
+  /** An SD data file's header. */
+  SD_HEADER: 1,
+  /** The configuration's calibration blocks. */
+  CONFIGURATION: 3,
+  /** The calibration dump. */
+  DUMP: 4,
+} as const;
+export type CalibrationSource = (typeof CalibrationSource)[keyof typeof CalibrationSource];
+
+/** An inertial sensor's calibration at one range, as `writeCalibration` takes it. */
+export interface CalibrationValues {
+  readonly offset: readonly [number, number, number];
+  readonly sensitivity: readonly [number, number, number];
+  /** Row by row. */
+  readonly alignment: readonly [number, number, number, number, number, number, number, number, number];
+}
+
+/** One of the device's calibrations (`LogAndStreamProtocol.calibrations`). */
+export interface Calibration {
+  /** The calibration dump's sensor ID, and the range, as `writeCalibration` takes them. */
+  readonly sensorId: number;
+  readonly range: number;
+  /** The sensor, as `Configuration.sensors` names it: "accel_ln", "gyro", ... */
+  readonly sensor: string;
+  /** The range, as the configuration's range setting labels it: "+/- 250dps". */
+  readonly rangeLabel: string;
+  /** The calibration in force: the device's own, each part where it gave it, else the default. */
+  readonly inForce: CalibrationValues;
+  readonly defaults: CalibrationValues;
+  /** All of the device's own is in force. */
+  readonly own: boolean;
+  readonly source: CalibrationSource;
+  /** When it was calibrated, in milliseconds since the Unix epoch; 0 if undated. */
+  readonly calibratedAtMs: number;
+}
+
+/** A calibration's 15 values, write_calibration's order, as `CalibrationValues`. */
+export function calibrationValuesFrom(v: ArrayLike<number>, at = 0): CalibrationValues {
+  const a = (from: number, n: number) => Array.from({ length: n }, (_, k) => v[at + from + k]!);
+  return {
+    offset: a(0, 3) as unknown as CalibrationValues["offset"],
+    sensitivity: a(3, 3) as unknown as CalibrationValues["sensitivity"],
+    alignment: a(6, 9) as unknown as CalibrationValues["alignment"],
+  };
+}
+
 export interface DeviceIdentity {
   /** The Java driver's HW_ID: 3 Shimmer3, 10 Shimmer3R. */
   readonly hardwareVersion: number;

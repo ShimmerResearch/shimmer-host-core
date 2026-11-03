@@ -95,7 +95,8 @@ every event (states, errors, what was discarded, battery and status replies, res
 end, with why: the link lost or the protocol failed, not a `close()`.
 
 **What it can be asked at any time:** the state, the sampling rate, the channels, the configuration
-bytes the device holds, the device's identity (hardware, firmware, expansion board), and a
+bytes the device holds, the device's identity (hardware, firmware, expansion board), its MAC address,
+its calibrations (each sensor and range: the calibration in force and the defaults), and a
 configuration to edit (`Configuration`).
 
 ## Where each binding stands
