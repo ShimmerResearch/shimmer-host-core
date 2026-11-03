@@ -26,7 +26,7 @@ def test_every_command_works_against_the_recorded_sensor(tmp_path: Path) -> None
     assert not problems, "\n".join(lines)
     files = list(tmp_path.glob("Shimmer3R_2F31_*.csv"))  # the recorded unit's MAC is E747AA7D2F31
     assert len(files) == 1
-    names, units = (row.split(",") for row in files[0].read_text(encoding="utf-8", newline="").split("\r\n")[:2])
+    names, units = (row.split(",") for row in files[0].read_bytes().decode("utf-8").split("\r\n")[:2])
     assert names[:2] == ["HostTime_ms", "TIMESTAMP"] and units[:2] == ["ms", "ticks"]
     assert "Timestamp_CAL" in names and "Timestamp_RAW" not in names  # the raw counter is TIMESTAMP
     assert len(names) == len(set(names)) == len(units)  # each name once per format
