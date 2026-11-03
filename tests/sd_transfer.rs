@@ -106,6 +106,9 @@ struct Card {
     leftover: Option<Vec<u8>>,
     /// Commands it does not answer.
     silent: HashSet<u8>,
+    /// Its replies cut into reads of this many bytes, across frames, as a serial port or 20-byte
+    /// notifications deliver them; otherwise a frame to a read.
+    cut: Option<usize>,
 }
 
 impl Card {
@@ -143,6 +146,7 @@ impl Card {
             open: None,
             leftover: None,
             silent: HashSet::new(),
+            cut: None,
         };
         card.file("sdlog.cfg", 300);
         card.file(&format!("{}/000", SESSION_DIR), 4096);
@@ -391,7 +395,11 @@ fn run(p: &mut Traced, card: &mut Card, out: Output, start: u64, done: impl Fn(&
             Some(&(when, _)) if deadline.is_none_or(|d| when <= d) => {
                 let (when, w) = pending.remove(0);
                 t = t.max(when);
-                for chunk in card.answer(&w) {
+                let mut reads = card.answer(&w);
+                if let Some(n) = card.cut {
+                    reads = reads.concat().chunks(n).map(<[u8]>::to_vec).collect();
+                }
+                for chunk in reads {
                     let o = p.receive(&chunk, t);
                     pending.extend(o.writes.iter().map(|w| (t + 20, w.clone())));
                     all.writes.extend(o.writes);
@@ -1072,6 +1080,42 @@ fn a_backup_path_is_under_the_devices_mac() {
         p.sd_backup_path(&format!("/{}", path), "2026-11-03_14.25.01", t + 20),
         expected
     );
+}
+
+/// The card's replies cut anywhere, as a serial port delivers them (reads of 1 or 3 bytes) or a
+/// BLE link in 20-byte notifications: every call ends as it does when each frame comes whole. The
+/// free space, a listing over two pages, a refusal, a download with a block that fails its CRC,
+/// and a delete.
+#[test]
+fn how_the_reads_cut_the_replies_makes_no_difference() {
+    let path = format!("{}/000", SESSION_DIR);
+    let calls: [&dyn Fn(&mut Traced, u64) -> Output; 6] = [
+        &|p, t| p.sd_free_space(t),
+        &|p, t| p.sd_list_directory("data", 0, t),
+        &|p, t| p.sd_list_directory("data", 16, t),
+        &|p, t| p.sd_file_info("data/none", t),
+        &|p, t| p.sd_download(&path, 0, t),
+        &|p, t| p.sd_delete(&path, t),
+    ];
+    let all = |cut: Option<usize>| {
+        let (mut p, mut t, mut card) = ready("");
+        card.cut = cut;
+        card.corrupt.insert((1, 2));
+        let mut events = Vec::new();
+        for call in &calls {
+            let out = call(&mut p, t + 10);
+            let r = run(&mut p, &mut card, out, t + 10, is_result);
+            t = r.end;
+            events.extend(r.events);
+        }
+        assert_eq!(p.state(), State::Ready);
+        events
+    };
+    let whole = all(None);
+    assert_eq!(downloaded(&whole, 0), content(4096));
+    for n in [1, 3, 20] {
+        assert_eq!(all(Some(n)), whole, "in reads of {} bytes", n);
+    }
 }
 
 // --- shimmer-web-sdk's codec fixtures --------------------------------------------------------------
