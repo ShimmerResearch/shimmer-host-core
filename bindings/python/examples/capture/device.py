@@ -94,12 +94,19 @@ def recording_name(platform: str, mac: Optional[str], started: float) -> str:
     return f"{platform}_{tail}_{time.strftime('%Y%m%d_%H%M%S', time.localtime(started))}.csv"
 
 
-def recording_columns(channels) -> tuple[Optional[int], list[int]]:
-    """A recording's columns, as shimmer-capture-web writes them: where the raw Timestamp is (the
-    device's tick counter, written as TIMESTAMP after HostTime_ms), and every other channel the
-    library decodes, in its order."""
+def recording_columns(channels) -> tuple[Optional[int], list[tuple[int, str, str]]]:
+    """A recording's columns (bindings/CAPTURE.md, "Files"): where the raw Timestamp is (the device's
+    tick counter, written as TIMESTAMP after HostTime_ms), and every other channel the library
+    decodes, in its order, once per format: its index, its name (<channel>_CAL or <channel>_RAW) and
+    its units, as the library gives them."""
     ticks = next((i for i, c in enumerate(channels) if c.name == "Timestamp" and c.format is Format.RAW), None)
-    return ticks, [i for i in range(len(channels)) if i != ticks]
+    columns, seen = [], set()
+    for i, c in enumerate(channels):
+        name = f"{c.name}_{'CAL' if c.format is Format.CALIBRATED else 'RAW'}"
+        if i != ticks and name not in seen:
+            seen.add(name)
+            columns.append((i, name, c.units))
+    return ticks, columns
 
 
 def shimmer_file_name(prefix: str, device: str, at: float, extension: str) -> str:
@@ -830,10 +837,10 @@ class DeviceSession:
     # --- CSV -------------------------------------------------------------------------------------
 
     def _open_csv(self, folder: Path) -> None:
-        """A recording as shimmer-capture-web writes one, the same in every app: a row of names
-        (HostTime_ms, TIMESTAMP, then each channel the library decodes, in its order, as
-        <channel>_CAL or <channel>_RAW), a row of units (ms, ticks, the library's, no_units for a raw
-        column), then a row per sample; RFC 4180 cells, CRLF line ends. Written as it records."""
+        """A recording as shimmer-capture-web writes one (bindings/CAPTURE.md, "Files"), the same in
+        every app: a row of names (HostTime_ms, TIMESTAMP, then each channel the library decodes, in
+        its order, as <channel>_CAL or <channel>_RAW), a row of units (ms, ticks, then the library's),
+        then a row per sample; RFC 4180 cells, CRLF line ends. Written as it records."""
         self._close_csv("a new recording")
         path = folder / recording_name(self.platform or "Shimmer3", self.mac_address, time.time())
         try:
@@ -842,11 +849,10 @@ class DeviceSession:
         except OSError as e:
             self._error(f"cannot write {path}: {e}")
             return
-        self._csv_ticks, self._csv_columns = recording_columns(self.channels)
-        columns = [self.channels[i] for i in self._csv_columns]
-        calibrated = [c.format is Format.CALIBRATED for c in columns]
-        names = ["HostTime_ms", "TIMESTAMP"] + [f"{c.name}_{'CAL' if cal else 'RAW'}" for c, cal in zip(columns, calibrated)]
-        units = ["ms", "ticks"] + [c.units if cal else "no_units" for c, cal in zip(columns, calibrated)]
+        self._csv_ticks, columns = recording_columns(self.channels)
+        self._csv_columns = [i for i, _, _ in columns]
+        names = ["HostTime_ms", "TIMESTAMP"] + [name for _, name, _ in columns]
+        units = ["ms", "ticks"] + [units for _, _, units in columns]
         for row in (names, units):
             self._csv_file.write(",".join(map(csv_cell, row)) + "\r\n")
         self._csv_flushed = time.monotonic()

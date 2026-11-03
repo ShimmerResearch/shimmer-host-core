@@ -224,10 +224,11 @@ async def configure(s: DeviceSession, write: bool, step: Callable[[str, bool], N
 
 def csv_problem(path: Path, rows: int, s: DeviceSession) -> Optional[str]:
     """What is wrong with a recording of ``rows`` samples of the session's channels, as
-    shimmer-capture-web writes one; None if nothing. Its name, ``<platform>_<MAC>_<yyyymmdd_hhmmss>
-    .csv``; a row of names, HostTime_ms, TIMESTAMP, then every channel but the raw Timestamp (which
-    TIMESTAMP is) as <name>_CAL or <name>_RAW; a row of units, ms, ticks, then the channels', no_units
-    for a raw one; then the rows, of as many numbers; RFC 4180 cells, every line ending CRLF."""
+    bindings/CAPTURE.md "Files" has it (shimmer-capture-web's); None if nothing. Its name,
+    ``<platform>_<MAC>_<yyyymmdd_hhmmss>.csv``; a row of names, HostTime_ms, TIMESTAMP, then every
+    channel but the raw Timestamp (which TIMESTAMP is) as <name>_CAL or <name>_RAW, each name once; a
+    row of units, ms, ticks, then the channels' as the library gives them; then the rows, of as many
+    numbers; RFC 4180 cells, every line ending CRLF."""
     mac = re.sub(r"[^0-9A-F]", "", (s.mac_address or "").upper())
     if not re.fullmatch(rf"{s.platform}_{mac[-4:] or '0000'}_\d{{8}}_\d{{6}}\.csv", path.name):
         return f"named {path.name}"
@@ -237,10 +238,12 @@ def csv_problem(path: Path, rows: int, s: DeviceSession) -> Optional[str]:
     lines = list(csv.reader(io.StringIO(text, newline="")))
     if len(lines) != 2 + rows or rows <= 0:
         return f"{len(lines)} lines for {rows} rows under 2 header rows"
-    channels = [c for c in s.channels if not (c.name == "Timestamp" and c.format is Format.RAW)]
-    raw = [c.format is Format.RAW for c in channels]
-    names = ["HostTime_ms", "TIMESTAMP"] + [f"{c.name}_{'RAW' if r else 'CAL'}" for c, r in zip(channels, raw)]
-    units = ["ms", "ticks"] + ["no_units" if r else c.units for c, r in zip(channels, raw)]
+    names, units = ["HostTime_ms", "TIMESTAMP"], ["ms", "ticks"]
+    for c in s.channels:
+        name = c.name + ("_RAW" if c.format is Format.RAW else "_CAL")
+        if name != "Timestamp_RAW" and name not in names:
+            names.append(name)
+            units.append(c.units)
     if lines[0] != names:
         return f"names {lines[0]}"
     if lines[1] != units:
