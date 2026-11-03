@@ -92,7 +92,7 @@ The chosen device also shows:
 | Connect | Opens the link and runs the handshake; a device already connected is only chosen | A device found |
 | Read battery, Read status | `read_battery`, `read_status` | READY or STREAMING |
 | Start, Stop | `start_streaming`, `stop_streaming` | READY; STREAMING |
-| Record to CSV | Starts and stops a recording of the stream (below) | While streaming |
+| Record to CSV | Starts and stops a recording of the stream, as shimmer-capture-web records (below) | While streaming |
 | Sampling rate | `set_sampling_rate` with 51.2, 102.4, 128, 204.8, 256, 512 or 1024 Hz; the result's rate and message shown | READY |
 | Data-rate test (throughput) | `start_data_rate_test` for 5, 10 or 30 s: the link's throughput, shimmer-capture-web's Throughput; progress as it runs; the result's KiB/s, packets missing, bytes dropped and message, and the steady rate counted from 1 s in | READY |
 | Factory self-test | `start_factory_test` with one of its suites: everything, the LEDs only, the chips only, or the LED operating states. It holds the device until its report ends (about 35, 18, 15 and 75 s) and cannot be stopped, so every other command waits; it is said so while it runs. The result as the chosen device shows it, and the report with PASS, FAIL and WARNING picked out, to copy or save | READY |
@@ -211,14 +211,25 @@ and the reception and the worst delay over it, for up to ten minutes.
 
 ## Files
 
-**A recording** is a CSV file per device and recording, named
-`shimmer-<device>-<yyyy-mm-ddThh-mm-ss>.csv` (the device's name with anything but letters, digits,
-`-` and `_` made `_`; the time the recording started, in UTC). Every channel the library decodes,
-calibrated and raw, in its order: a row of names, a row of formats (`CAL` or `RAW`), a row of units,
-then a row per sample. A value is written as JavaScript writes a number: the shortest text that reads
-back to the same double, a whole number with no decimal point (`1420786`, `9.62`), NaN as `NaN`,
-infinities as `Infinity` and `-Infinity`. It is saved when the recording stops, when the stream
-stops, and when the link drops.
+**A recording** is a CSV file per device and recording, as shimmer-capture-web writes it, so that one
+script reads either's files:
+
+- **Named** `<platform>_<MAC>_<yyyymmdd_hhmmss>.csv`: the platform as the device's identity names it
+  (`Shimmer3R`, `Shimmer3`), the last four hex digits of its MAC in upper case (`0000` if it has
+  none), and when the recording started, in this host's local time.
+- **A row of names:** `HostTime_ms`, `TIMESTAMP`, then every channel the library decodes, in its
+  order, as `<channel>_CAL` or `<channel>_RAW`, each name once per format; the raw `Timestamp` is
+  `TIMESTAMP` alone.
+- **A row of units:** `ms`, `ticks`, then each channel's, as the library gives them.
+- **A row per sample:** when this host received it (milliseconds since the Unix epoch), the device's
+  raw timestamp in ticks, then the values. A value is written as JavaScript writes a number: the
+  shortest text that reads back to the same double, a whole number with no decimal point
+  (`1420786`, `9.62`), NaN as `NaN`, infinities as `Infinity` and `-Infinity`.
+- **Cells** as RFC 4180 has them (one with a comma or a quote quoted, its quotes doubled); **lines**
+  end CRLF.
+- **Written as it records** where the platform allows it (in a browser, to the file picked through
+  the File System Access API; otherwise held, and saved when it stops), and closed, with what it
+  holds, when the recording stops, when the stream stops, and when the link drops.
 
 **A factory test's report** is saved as text, as the device printed it, named
 `shimmer-factory-test-<device>-<yyyy-mm-ddThh-mm-ss>.txt` (the device's name as a recording's; the
@@ -236,7 +247,8 @@ version on the clipboard, for a bug report.
 ## Checked with no hardware
 
 Each app has a check that drives every command against the recorded sensor and fails on any error:
-connect and handshake, read battery and status, start, record and check the CSV's rows, stop, write
+connect and handshake, read battery and status, start, record and check the CSV (its names, units
+and rows), stop, write
 the sampling rate, edit the configuration (a sensor turned on, the gyro's range changed) and write
 it, read the calibrations and write one (the gyro's, its offset changed), start logging and stop it,
 update the SD configuration file, run the data-rate test, run the
@@ -268,8 +280,9 @@ is to come, and whether the library does it yet:
 | 8 | **USB-C:** configuring, the clock, the names and the self-test over the dock protocol, a different command set | Not yet |
 | 9 | **The Bluetooth module's update** (the Shimmer3R's IF820, over BLE) | Not the library's: the module's own BLE service, which each host drives |
 
-Decided 2026-11-03 (`docs/SD_NAMES_AND_DOCK.md`, the design of what is left): the recording becomes
-shimmer-capture-web's (its file name, its columns and their units, CRLF), in every app; where the
+Decided 2026-11-03 (`docs/SD_NAMES_AND_DOCK.md`, the design of what is left): the recording is
+shimmer-capture-web's (its file name, its columns and their units, CRLF), in every app (the
+Python app's still to come); where the
 Java driver has no such feature, the firmware's specification and shimmer-web-sdk's port are the
 reference; multi-slot docks (Base6, Base15) are out of scope. One more difference to settle: its
 event log can show the raw bytes each way.

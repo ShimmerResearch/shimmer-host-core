@@ -19,7 +19,7 @@ let repository = package.appendingPathComponent("../../../..").standardized
         #expect(problems.isEmpty, "\(problems)")
         let files = try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
         #expect(files.count == 3)
-        #expect(files.contains { $0.hasPrefix("shimmer-Shimmer3R__recorded_-") && $0.hasSuffix(".csv") })
+        #expect(files.contains { $0.hasPrefix("Shimmer3R_2F31_") && $0.hasSuffix(".csv") })
         #expect(files.contains { $0.hasPrefix("shimmer-factory-test-Shimmer3R__recorded_-") && $0.hasSuffix(".txt") })
         #expect(files.contains { $0.hasPrefix("shimmer-clock-drift-Shimmer3R__recorded_-") && $0.hasSuffix(".csv") })
     }
@@ -178,10 +178,17 @@ final class Received: @unchecked Sendable {
         #expect(stateName(.streaming) == "STREAMING")
     }
 
-    @Test func aRecordingIsNamedForItsDeviceAndUTCStart() {
+    @Test func aRecordingIsNamedAsShimmerCaptureWebNamesIt() {
         let started = Date(timeIntervalSince1970: 1_793_000_000)
-        #expect(recordingFileName(device: "Shimmer3R-86F8-BLE", started: started) == "shimmer-Shimmer3R-86F8-BLE-2026-10-26T07-33-20.csv")
-        #expect(recordingFileName(device: "Shimmer3 (recorded)", started: started).hasPrefix("shimmer-Shimmer3__recorded_-"))
+        let utc = TimeZone(identifier: "UTC")!
+        #expect(recordingFileName(platform: "Shimmer3R", macAddress: "E747AA7D2F31", started: started, timeZone: utc)
+            == "Shimmer3R_2F31_20261026_073320.csv")
+        #expect(recordingFileName(platform: "Shimmer3", macAddress: nil, started: started, timeZone: utc)
+            == "Shimmer3_0000_20261026_073320.csv")
+        #expect(deviceFileName("shimmer-clock-drift", device: "Shimmer3 (recorded)", started: started, extension: "csv")
+            .hasPrefix("shimmer-clock-drift-Shimmer3__recorded_-"))
+        #expect(csvCell("a, \"b\"") == "\"a, \"\"b\"\"\"")
+        #expect(csvCell("Degrees Celsius") == "Degrees Celsius")
     }
 
     @Test func channelsGoToThePanelsTheSpecNames() {

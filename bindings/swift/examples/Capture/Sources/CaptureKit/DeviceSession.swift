@@ -175,9 +175,7 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
         guard let report, let at else { throw LinkError("no factory test has run") }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let url = folder.appendingPathComponent(
-            recordingFileName(device: target.name, started: at)
-                .replacingOccurrences(of: "shimmer-", with: "shimmer-factory-test-", options: .anchored)
-                .replacingOccurrences(of: ".csv", with: ".txt"))
+            deviceFileName("shimmer-factory-test", device: target.name, started: at, extension: "txt"))
         try report.write(to: url, atomically: true, encoding: .utf8)
         say(.info, "saved the factory test's report to \(url.lastPathComponent)")
         return url
@@ -240,8 +238,7 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
         }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let url = folder.appendingPathComponent(
-            recordingFileName(device: target.name, started: drift.startedAt)
-                .replacingOccurrences(of: "shimmer-", with: "shimmer-clock-drift-", options: .anchored))
+            deviceFileName("shimmer-clock-drift", device: target.name, started: drift.startedAt, extension: "csv"))
         try drift.csv().write(to: url, atomically: true, encoding: .utf8)
         say(.info, "saved \(drift.samples.count) clock-drift samples to \(url.lastPathComponent)")
         return url
@@ -252,7 +249,9 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
         try queue.sync {
             guard f.streaming, !channels.isEmpty else { throw LinkError("not streaming") }
             recording?.close()
-            recording = try Recording(folder: folder, device: target.name, channels: channels)
+            recording = try Recording(
+                folder: folder, platform: (f.hardware ?? "").hasPrefix("Shimmer3R") ? "Shimmer3R" : "Shimmer3",
+                macAddress: f.macAddress, channels: channels)
             f.recording = recording?.url
             f.recordedRows = 0
         }
@@ -408,7 +407,7 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
             stats.sample(deviceMs: value(index.timestamp), arrivalMs: value(index.arrival), now: now())
             if let i = index.prr { f.prr = v[i] }
             if let i = index.battery { f.battery = v[i] }
-            recording?.append(v)
+            recording?.append(v, hostMs: wallMs())
             ring.append(time: value(index.arrival).isNaN ? now() : value(index.arrival) / 1000, values: v)
         case .error:
             f.errors += 1
