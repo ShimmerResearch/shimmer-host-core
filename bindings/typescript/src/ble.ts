@@ -950,7 +950,7 @@ export class ShimmerSession {
    * the module has taken the image (it restarts, dropping the link), the session is over: open a
    * new one to see the new module.
    */
-  updateModule(image: Uint8Array, options: ModuleUpdateOptions = {}): Promise<ModuleUpdateResult> {
+  updateModule(image: Uint8Array | ArrayBuffer, options: ModuleUpdateOptions = {}): Promise<ModuleUpdateResult> {
     if (this.ended !== null) return Promise.reject(new Error(this.ended));
     if (this.closed) return Promise.reject(new Error("the session is closed"));
     if (this.updating) return Promise.reject(new Error("the Bluetooth module's update is running"));
@@ -964,7 +964,7 @@ export class ShimmerSession {
     if (!channel) return Promise.reject(new Error(`this link (${this.link.description}) has no Bluetooth module update channel`));
     let update: ReturnType<LogAndStream["if820Update"]>;
     try {
-      update = this.lib.if820Update(image, options.firstChunk ?? 0);
+      update = this.lib.if820Update(new Uint8Array(image), options.firstChunk ?? 0);
     } catch (e) {
       return Promise.reject(e);
     }
@@ -985,19 +985,20 @@ export class ShimmerSession {
         else this.schedule();
         resolve(result);
       };
-      const feed = (steps: UpdateStep[]): void => {
+      /** The update's next steps, unless it has ended: a channel's late news reaches nothing. */
+      const feed = (next: () => UpdateStep[]): void => {
         if (done) return;
-        for (const s of steps) {
+        for (const s of next()) {
           switch (s.kind) {
             case "open":
             case "reconnect": {
               const attempt = s.attempt;
               const opening = s.kind === "open" ? channel.open(onStatus, onLost) : channel.reconnect();
               opening.then(
-                (service) => feed(update.opened(attempt, service, now())),
+                (service) => feed(() => update.opened(attempt, service, now())),
                 (e: unknown) => {
                   const transient = e instanceof UpdateChannelError ? e.transient : true;
-                  feed(update.openFailed(attempt, message(e), transient, now()));
+                  feed(() => update.openFailed(attempt, message(e), transient, now()));
                 },
               );
               break;
@@ -1008,8 +1009,8 @@ export class ShimmerSession {
             case "write": {
               const id = s.id;
               channel.write(s.toData, s.bytes).then(
-                () => feed(update.written(id, true, now())),
-                () => feed(update.written(id, false, now())),
+                () => feed(() => update.written(id, true, now())),
+                () => feed(() => update.written(id, false, now())),
               );
               break;
             }
@@ -1026,14 +1027,14 @@ export class ShimmerSession {
         }
         clearTimeout(timer);
         const deadline = update.nextDeadline;
-        if (deadline !== null) timer = setTimeout(() => feed(update.tick(now())), Math.max(0, deadline - now()));
+        if (deadline !== null) timer = setTimeout(() => feed(() => update.tick(now())), Math.max(0, deadline - now()));
       };
-      const onStatus = (status: number): void => feed(update.status(status, now()));
-      const onLost = (): void => feed(update.linkLost(now()));
-      const onAbort = (): void => feed(update.cancel(now()));
+      const onStatus = (status: number): void => feed(() => update.status(status, now()));
+      const onLost = (): void => feed(() => update.linkLost(now()));
+      const onAbort = (): void => feed(() => update.cancel(now()));
       this.updating = onAbort;
       options.signal?.addEventListener("abort", onAbort, { once: true });
-      feed(update.start(now()));
+      feed(() => update.start(now()));
       if (options.signal?.aborted) onAbort();
     });
   }
