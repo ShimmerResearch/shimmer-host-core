@@ -1,7 +1,8 @@
 """LogAndStream Capture's window (bindings/CAPTURE.md): several Shimmers at once, each over BLE,
 Bluetooth Classic or the recorded sensor, with the figures that matter when testing a link, the
 chosen device's commands, a plot in panels by channel name, the firmware's data-rate test and
-factory self-test, the device's clock and its drift, SD logging, and the configuration editor."""
+factory self-test, the device's clock and its drift, SD logging, the configuration editor, the
+calibration view and the SD card view."""
 
 from __future__ import annotations
 
@@ -36,7 +37,9 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QMainWindow,
+    QMessageBox,
     QPlainTextEdit,
+    QProgressBar,
     QPushButton,
     QScrollArea,
     QSpinBox,
@@ -67,6 +70,7 @@ from device import (
 import links
 from links import CLASSIC, RECORDED, RECORDED_TARGET, Target, list_classic_ports, scan_ble
 from panels import PANELS, plot_panel
+from sdcard import SD_FOLDER, SdCard, byte_count, child, last_written
 
 PLOT_WINDOWS_S = (5, 10, 30)  # the signal plot's window, as every Capture app offers it
 PLOT_POINTS = 2000  # at most, per line; the rest are skipped evenly
@@ -171,6 +175,13 @@ class CaptureWindow(QMainWindow):
         self._cal_session: Optional[DeviceSession] = None
         self._cal_key: Optional[tuple] = None
         self._cal_writing: Optional[int] = None  # the configuration writes before it
+        # The SD card view's: each device's card, by its target, kept across its reconnections to resume
+        # a download; the one shown, what of it the listing shows, and the entries ticked in its folder.
+        self._sd_cards: dict[str, SdCard] = {}
+        self._sd_card: Optional[SdCard] = None
+        self._sd_shown: Optional[tuple] = None
+        self._sd_ticked: set[str] = set()
+        self._sd_ticked_in: Optional[tuple] = None  # the card and folder they were ticked in
         self._build()
         self._wire()
         self._timers()
@@ -289,6 +300,7 @@ class CaptureWindow(QMainWindow):
         self.tabs.addTab(self._build_device_tab(), "Device")
         self.tabs.addTab(self._build_configure_tab(), "Configure")
         self.tabs.addTab(self._build_calibration_tab(), "Calibration")
+        self.tabs.addTab(self._build_sd_tab(), "SD card")
         self.tabs.addTab(self.log_view, "Log")
 
         right = QSplitter(Qt.Orientation.Vertical)
@@ -450,6 +462,74 @@ class CaptureWindow(QMainWindow):
         layout.addStretch(1)
         return tab
 
+    def _build_sd_tab(self) -> QWidget:
+        """The SD card view (bindings/CAPTURE.md, "The SD card"): the chosen Shimmer3R's card over
+        Bluetooth, its folders, a download of the files ticked, each verified, and the verified
+        deleted."""
+        self.btn_sd_read = QPushButton("Read the card")
+        self.lbl_sd_free = QLabel("")
+        self.sd_path = QHBoxLayout()  # the folder shown: "card", then each part of its path, each opening its folder
+        self.sd_path.addStretch(1)
+        self.sd_crumbs: list[QPushButton] = []
+        self.sd_table = QTableWidget(0, 5)
+        self.sd_table.setHorizontalHeaderLabels(["", "Name", "Size", "Last written", "Verified"])
+        for i, width in enumerate((28, 320, 80, 130)):
+            self.sd_table.setColumnWidth(i, width)
+        self.sd_table.horizontalHeader().setStretchLastSection(True)
+        self.sd_table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        self.sd_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.sd_table.verticalHeader().setVisible(False)
+        self.sd_boxes: dict[str, QCheckBox] = {}  # each entry's tick box, by its path
+        self.sd_open: dict[str, QPushButton] = {}  # each folder's name, which opens it, by its path
+        self.sd_progress = QProgressBar()
+        self.sd_progress.setRange(0, 1000)
+        self.sd_progress.setVisible(False)
+        self.lbl_sd_progress = QLabel("")
+        self.lbl_sd_progress.setWordWrap(True)
+        self.btn_sd_download = QPushButton("Download selected")
+        self.btn_sd_resume = QPushButton("Resume")
+        self.btn_sd_abort = QPushButton("Abort")
+        self.btn_sd_delete = QPushButton("Delete verified from the card")
+        self.chk_sd_consensys = QCheckBox("Consensys backup layout")
+        self.chk_sd_consensys.setChecked(True)
+        self.lbl_sd_problem = QLabel("")
+        self.lbl_sd_problem.setWordWrap(True)
+        self.lbl_sd_problem.setStyleSheet("color: #d63a3a")
+        self.btn_sd_read.setToolTip("The card's free space, then its root; listed afresh")
+        self.btn_sd_download.setToolTip("Downloads the files under the entries ticked, folders walked, into the "
+                                        f"{SD_FOLDER} folder in {Path.cwd()}, each file then verified")
+        self.btn_sd_resume.setToolTip("Carries on with the last download from this device, into the same folder: "
+                                      "a file whole there already is not read again, one part held continues")
+        self.chk_sd_consensys.setToolTip("Each file to <date and time>/<MAC>/<its path on the card>, which Consensys' "
+                                         "Import Data From Backup Directory takes; unticked, to its path on the card")
+        self.btn_sd_delete.setToolTip("After a confirmation: the verified files, then the folders they leave empty, "
+                                      "inside data/ only")
+        hint = QLabel(f"Into {Path.cwd() / SD_FOLDER}. A Shimmer3R on LogAndStream v1.01.011 or later, not while it "
+                      "streams or logs, or is docked or on USB; about 10 to 30 KB/s. A file downloaded whole, its size "
+                      "the card's, and read by the library as a logged file is verified; only verified files can be "
+                      "deleted, and the folders they leave empty go with them.")
+        hint.setWordWrap(True)
+
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        top = QHBoxLayout()
+        top.addWidget(self.btn_sd_read)
+        top.addWidget(self.lbl_sd_free, 1)
+        layout.addLayout(top)
+        layout.addLayout(self.sd_path)
+        layout.addWidget(self.sd_table, 1)
+        layout.addWidget(self.sd_progress)
+        layout.addWidget(self.lbl_sd_progress)
+        buttons = QHBoxLayout()
+        for widget in (self.btn_sd_download, self.btn_sd_resume, self.btn_sd_abort, self.btn_sd_delete,
+                       self.chk_sd_consensys):
+            buttons.addWidget(widget)
+        buttons.addStretch(1)
+        layout.addLayout(buttons)
+        layout.addWidget(self.lbl_sd_problem)
+        layout.addWidget(hint)
+        return tab
+
     def _wire(self) -> None:
         self.found.itemSelectionChanged.connect(self._update_buttons)
         self.found.itemDoubleClicked.connect(lambda _: self._connect_selected())
@@ -500,6 +580,11 @@ class CaptureWindow(QMainWindow):
         self.btn_cal_write.clicked.connect(self._write_calibration)
         self.btn_cal_defaults.clicked.connect(lambda: self._fill_calibration("defaults"))
         self.btn_cal_revert.clicked.connect(self._render_calibration)
+        self.btn_sd_read.clicked.connect(lambda: self._sd_step(lambda card: card.open()))
+        self.btn_sd_download.clicked.connect(self._sd_download)
+        self.btn_sd_resume.clicked.connect(lambda: self._sd_step(lambda card: card.resume()))
+        self.btn_sd_abort.clicked.connect(self._sd_abort)
+        self.btn_sd_delete.clicked.connect(self._sd_delete)
 
     def _timers(self) -> None:
         for interval, slot in ((1000, self._tick), (200, self._flush_log), (100, self._replot)):
@@ -932,6 +1017,159 @@ class CaptureWindow(QMainWindow):
         self.lbl_cal_result.setText("writing...")
         self.io.call(s.write_calibration, c.sensor_id, c.range, values)
 
+    # --- The SD card view ----------------------------------------------------------------------------
+
+    def _follow_sd(self) -> None:
+        """Shows the chosen device's SD card view, on its session now: kept across its reconnections,
+        to resume a download."""
+        s = self._chosen()
+        card = None
+        if s is not None:
+            card = self._sd_cards.setdefault(s.target.key, SdCard(s))
+            if card.session is not s and not card.busy:
+                card.attach(s)
+        if card is not self._sd_card:
+            self._sd_card = card
+            self.lbl_sd_problem.setText("")
+        self._show_sd()
+
+    def _sd_step(self, step) -> None:
+        """One of the SD card view's steps, on the I/O loop; what failed is shown when it ends."""
+        card = self._sd_card
+        if card is None:
+            return
+        self.lbl_sd_problem.setText("")
+        future = self.io.submit(step(card))
+        future.add_done_callback(lambda f: self._run_on_ui(lambda: self._sd_ended(card, f)))
+
+    def _sd_ended(self, card: SdCard, future) -> None:
+        try:
+            problem = future.result()
+        except Exception as e:
+            problem = f"{type(e).__name__}: {e}"
+            self.log(card.session, f"ERROR SD card: {problem}")
+        if card is self._sd_card:
+            self.lbl_sd_problem.setText(problem or "")
+        self._show_sd()
+
+    def _sd_download(self) -> None:
+        """The files under the entries ticked, into the SD card folder in the working folder, where
+        the recordings go."""
+        ticked, consensys = set(self._sd_ticked), self.chk_sd_consensys.isChecked()
+        folder = Path.cwd() / SD_FOLDER
+        self._sd_step(lambda card: card.download(folder, ticked, consensys))
+
+    def _sd_abort(self) -> None:
+        if self._sd_card is not None:
+            self.io.call(self._sd_card.abort)
+
+    def _sd_delete(self) -> None:
+        card = self._sd_card
+        r = card.run if card is not None else None
+        if r is None or not r.verified:
+            return
+        if self._confirm(f"Delete the {len(r.verified)} verified file(s) from {card.session.name}'s SD card, and "
+                         f"the folders they leave empty? They are in {r.folder / r.stamp if r.consensys else r.folder}."):
+            self._sd_step(lambda c: c.delete_verified())
+
+    def _confirm(self, question: str) -> bool:
+        """Asks before what cannot be undone."""
+        return QMessageBox.question(self, "LogAndStream Capture", question) == QMessageBox.StandardButton.Yes
+
+    def _sd_tick(self, path: str, on: bool) -> None:
+        if on:
+            self._sd_ticked.add(path)
+        else:
+            self._sd_ticked.discard(path)
+        self._update_buttons()
+
+    def _show_sd(self) -> None:
+        """The SD card view as the card stands: its free space, the folder shown when it changed, and
+        the download under way or the last one."""
+        card = self._sd_card
+        if card is None:
+            self.lbl_sd_free.setText("Choose a connected Shimmer3R in the table to read its card.")
+        elif card.free is None:
+            self.lbl_sd_free.setText(f"{card.session.name}: " + ("reading the card..." if card.busy else "not read"))
+        else:
+            free, total = card.free
+            self.lbl_sd_free.setText(f"{card.session.name}: {byte_count(free * 1024)} free of "
+                                     f"{byte_count(total * 1024)}" + (", working..." if card.busy else ""))
+        shown = (id(card), card.changes) if card is not None else None
+        if shown != self._sd_shown:
+            self._sd_shown = shown
+            self._render_sd_folder(card)
+        p = card.progress if card is not None else None
+        self.sd_progress.setVisible(p is not None)
+        if p is not None:
+            self.sd_progress.setValue(int(1000 * p.done / p.total) if p.total else 0)
+            rate, left = p.bytes_per_second, p.seconds_left
+            self.lbl_sd_progress.setText(
+                f"file {p.index + 1} of {p.count}: {p.path}, {byte_count(p.done)} of {byte_count(p.total)}"
+                + (f", {rate / 1024:.1f} KiB/s, {left:.0f} s left" if rate > 0 and left is not None else ""))
+        elif card is not None and card.run is not None:
+            r = card.run
+            self.lbl_sd_progress.setText(f"Last download: {len(r.done)} of {len(r.files)} file(s) done, "
+                                         f"{len(r.verified)} verified and not yet deleted, into "
+                                         f"{r.folder / r.stamp if r.consensys else r.folder}")
+        else:
+            self.lbl_sd_progress.setText("")
+        self._update_buttons()
+
+    def _render_sd_folder(self, card: Optional[SdCard]) -> None:
+        """The folder shown: its path, each part opening its folder, and its entries, each with a tick
+        box, its name (a folder's opens it), its size, when it was last written, and whether it was
+        verified. An entry whose name the card cut cannot be opened or ticked."""
+        for button in self.sd_crumbs:
+            self.sd_path.removeWidget(button)
+            button.deleteLater()
+        self.sd_crumbs = []
+        listed = card is not None and card.free is not None
+        if listed:
+            parts = [] if card.at == "/" else card.at.split("/")
+            for i, label in enumerate(["card"] + [f"/ {part}" for part in parts]):
+                button = QPushButton(label)
+                button.setFlat(True)
+                path = "/".join(parts[:i]) or "/"
+                button.clicked.connect(lambda _=False, p=path: self._sd_step(lambda c: c.open_folder(p)))
+                self.sd_path.insertWidget(i, button)
+                self.sd_crumbs.append(button)
+        where = (id(card), card.at) if listed else None
+        if where != self._sd_ticked_in:
+            self._sd_ticked_in = where
+            self._sd_ticked = set()
+        entries = card.entries if listed else ()
+        r = card.run if card is not None else None
+        self.sd_boxes, self.sd_open = {}, {}
+        self.sd_table.setRowCount(0)
+        self.sd_table.setRowCount(len(entries))
+        for row, e in enumerate(entries):
+            path = child(card.at, e.name)
+            box = QCheckBox()
+            box.setChecked(path in self._sd_ticked)
+            box.setEnabled(not e.name_truncated)
+            box.toggled.connect(lambda on, p=path: self._sd_tick(p, on))
+            self.sd_table.setCellWidget(row, 0, box)
+            self.sd_boxes[path] = box
+            if e.directory and not e.name_truncated:
+                name = QPushButton(f"{e.name}/")
+                name.setFlat(True)
+                name.setStyleSheet("text-align: left; font-weight: bold")
+                name.clicked.connect(lambda _=False, p=path: self._sd_step(lambda c: c.open_folder(p)))
+                self.sd_table.setCellWidget(row, 1, name)
+                self.sd_open[path] = name
+            else:
+                cut = "  (its name cut at 64 characters: it cannot be opened)" if e.name_truncated else ""
+                self.sd_table.setItem(row, 1, QTableWidgetItem(e.name + ("/" if e.directory else "") + cut))
+            verified = ("verified" if r is not None and path in r.verified
+                        else f"not verified: {r.unverified[path]}" if r is not None and path in r.unverified else "")
+            for column, text in ((2, "" if e.directory else byte_count(e.size)), (3, last_written(e.modified_ms)),
+                                 (4, verified)):
+                self.sd_table.setItem(row, column, QTableWidgetItem(text))
+        if listed and not entries:
+            self.sd_table.setRowCount(1)
+            self.sd_table.setItem(0, 1, QTableWidgetItem("This folder is empty."))
+
     # --- Once a second -----------------------------------------------------------------------------
 
     def _tick(self) -> None:
@@ -952,6 +1190,7 @@ class CaptureWindow(QMainWindow):
         self._show_general()
         self._follow_editor()
         self._follow_calibrations()
+        self._follow_sd()
         self.totals.setText(f"{len(self.sessions)} device(s): {connected} connected, {streaming} streaming   |   "
                             f"{received:.1f} samples/s received in all, {missing} missing")
 
@@ -1093,6 +1332,19 @@ class CaptureWindow(QMainWindow):
         self.btn_cal_write.setEnabled(shown and ready and self._cal_writing is None)
         self.btn_cal_defaults.setEnabled(shown)
         self.btn_cal_revert.setEnabled(shown)
+        # The SD card view: one step at a time, each from READY; Abort while a download runs.
+        card = self._sd_card
+        sd_idle = card is not None and not card.busy
+        sd_ready = sd_idle and ready and card.session is c
+        self.btn_sd_read.setEnabled(sd_ready)
+        self.btn_sd_download.setEnabled(sd_ready and card.free is not None and bool(self._sd_ticked))
+        self.btn_sd_resume.setEnabled(sd_ready and card.resumable)
+        self.btn_sd_abort.setEnabled(card is not None and card.progress is not None)
+        self.btn_sd_delete.setEnabled(sd_ready and card.run is not None and bool(card.run.verified))
+        self.chk_sd_consensys.setEnabled(sd_idle)
+        self.sd_table.setEnabled(sd_idle)
+        for button in self.sd_crumbs:
+            button.setEnabled(sd_idle)
         self.btn_start_all.setEnabled(any(s.idle for s in everyone))
         self.btn_stop_all.setEnabled(any(s.streaming for s in everyone))
         self.btn_disconnect_all.setEnabled(any(s.active for s in everyone))

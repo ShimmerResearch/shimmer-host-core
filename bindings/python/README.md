@@ -203,6 +203,29 @@ defaults. They can be edited, then Write (`write_calibration`, its result shown)
 in, or Revert. They are read afresh after every configuration or calibration write; write a
 calibration after a configuration, as the device rebuilds its calibrations from one written.
 
+The **SD card** tab reads the chosen Shimmer3R's card over Bluetooth, without docking it
+(`examples/capture/sdcard.py`, over the library's SD calls; LogAndStream v1.01.011 or later, and not
+while the device streams, logs, or is docked or on USB):
+
+- **Read the card:** its free space, then its root. A folder opens by its name, listed 16 entries at
+  a time until no more follow, and is kept; each part of the path shown opens its folder.
+- **Each entry** has a tick box, its size, and when it was last written, in this computer's local
+  time. One whose name the card cut at 64 characters cannot be opened or ticked.
+- **Download selected** takes the files under the entries ticked, folders walked, into `SD card/` in
+  the working folder. With **Consensys backup layout** (on unless unticked) each goes under
+  `<yyyy-MM-dd_HH.mm.ss>/<MAC>/`, which Consensys' "Import Data From Backup Directory" takes; without
+  it, to its path on the card. It shows the file, which of how many, the bytes, the rate and the
+  time left.
+- **Abort** stops it. **Resume** carries on into the same folder under the same stamp, with the same
+  device (by its MAC), also after a reconnection: a file whole in the folder already is not read
+  again, one part held continues from its size.
+- **Verified:** each file downloaded whole, its size the size the card listed, and read by
+  `SdDataFile` with no error and at least one record. Each says whether it was, and why not.
+- **Delete verified from the card,** after a confirmation: the verified files, then the folders they
+  leave empty, deepest first, inside `data/` only.
+- On a device without SD transfer (a Shimmer3, or a Shimmer3R before v1.01.011) the library refuses,
+  sending nothing, and the tab says why.
+
 It writes these files in the working folder:
 
 - **A recording,** as `bindings/CAPTURE.md` "Files" has it (shimmer-capture-web's CSV), the same as
@@ -214,6 +237,9 @@ It writes these files in the working folder:
   the time it ended, in UTC.
 - **A clock drift:** `shimmer-clock-drift-<device>-<time>.csv`, the time it started, in UTC: a row
   `host_ms,device_ms,round_trip_ms,offset_ms,fit`, then a row per reading.
+- **The SD card's files,** each as the card holds it, under `SD card/`: for instance
+  `SD card/2026-11-03_15.20.15/e747aa7d2f31/data/DefaultTrial_1790927000/Shimmer_2F31-000/000`, or
+  `SD card/data/DefaultTrial_1790927000/Shimmer_2F31-000/000` without the Consensys layout.
 
 `--check` runs the spec's check on each device named, opening no window:
 
@@ -224,18 +250,23 @@ It writes these files in the working folder:
 4. list the configuration, turn a sensor on, change the gyro's range, and write it;
 5. read the calibrations, and write the gyro's at its range in use, its offset changed;
 6. start logging, stop it, update the SD configuration file;
-7. run the data-rate test;
-8. run the factory test's chips suite and save its report;
-9. read the Bluetooth module's version and the MAC address;
-10. read the clock, set it, toggle the red LED twice;
-11. measure the clock drift over 3 readings and save it;
-12. disconnect, connect again.
+7. read the SD card, go down to `data/DefaultTrial_1790927000/Shimmer_2F31-000`, download both its
+   files under `<stamp>/e747aa7d2f31/` in `SD card/` (each as the card holds it, and verified; and a
+   file cut short, and one not logged, refused by the verification), then delete them and their
+   folders, in that order;
+8. run the data-rate test;
+9. run the factory test's chips suite and save its report;
+10. read the Bluetooth module's version and the MAC address;
+11. read the clock, set it, toggle the red LED twice;
+12. measure the clock drift over 3 readings and save it;
+13. disconnect, connect again.
 
 On a real unit it leaves out what changes the unit: the sampling-rate write, the configuration's
 write (it only lists the configuration), the calibration's write (it only reads them), SD logging
-and the configuration file, the factory test (which writes a file to its SD card), setting the
-clock, and the red LED. It exits 1 if anything failed. A BLE device is named by the start of its
-advertised name.
+and the configuration file, the SD card past its free space and root (on a device without SD
+transfer, the library's refusal passes), the factory test (which writes a file to its SD card),
+setting the clock, and the red LED. It exits 1 if anything failed. A BLE device is named by the
+start of its advertised name.
 
 The recorded sensor answers all of it from the traces `bindings/CAPTURE.md` lists, read from
 `conformance/traces`. It answers what was recorded and nothing more:
@@ -244,7 +275,9 @@ The recorded sensor answers all of it from the traces `bindings/CAPTURE.md` list
   calibrations recorded;
 - its clock reads the recorded time every time, so its drift is -1,000,000 ppm;
 - its red LED stays off;
-- its status never says it logs.
+- its status never says it logs;
+- its SD card answers from `sd_card_browsed`: what each app does with it, down to a session of two
+  real logged files, downloaded, then deleted with their folders.
 
 On Windows 11 it asks for a short BLE connection interval (Windows' throughput-optimized
 parameters, 7.5-15 ms), as the Java driver's native BLE library does for the Shimmer3; untick
@@ -254,19 +287,22 @@ parameters, 7.5-15 ms), as the Java driver's native BLE library does for the Shi
 It has run against devices on Windows, and on macOS: there, `--check` passed every step it then had
 on a Shimmer3R (86F8, LogAndStream v1.01.025: 499 samples in 10 s, none missing; data-rate test
 28.3 KiB/s) and a Shimmer3 (3E36, v1.01.009: 2534 samples, none missing; 6.5 KiB/s). The Device,
-Configure and Calibration tabs, and the recording's format, have run against the recorded sensor
-only so far.
+Configure, Calibration and SD card tabs, and the recording's format, have run against the recorded
+sensor only so far.
 
 CI starts it on Windows, macOS and Linux with no device, off-screen (`python examples/capture
 --self-test`): the window must draw, the spec's check must pass against the recorded sensor, and the
 window's own controls are pressed in turn on the recorded sensor: connect, battery, status, start,
 the plot, record (and the recording checked), stop, the sampling rate, the configuration (a sensor
 on, the gyro's range, Write), the calibration (the gyro's at its range in use, an offset changed,
-Write, the defaults put in, Revert), start and stop logging, the SD configuration file, the
-data-rate test, the factory test (said to hold the device, every other command waiting, then the
+Write, the defaults put in, Revert), start and stop logging, the SD configuration file, the SD card
+(read, down to the recorded session, both files ticked and downloaded, each shown verified, then
+deleted with their folders, the confirmation accepted), the data-rate test, the factory test (said to hold the device, every other command waiting, then the
 report saved), the Bluetooth module and the MAC, the clock read and set, the red LED twice, the
 clock drift (3 readings, saved), disconnect, remove. The check runs again under pytest
-(`tests/test_capture.py`), with no window. On macOS, allow the terminal under Privacy & Security >
+(`tests/test_capture.py`), with no window, beside what it leaves to the SD card's other traces: a
+download aborted, one resumed after a reconnection (a whole file not read again, one part held
+continued from its size), and a Shimmer3's refusal. On macOS, allow the terminal under Privacy & Security >
 Bluetooth; on Linux, bind a paired device's port first (`sudo rfcomm bind 0
 <address>`), as a user in the `dialout` group.
 
