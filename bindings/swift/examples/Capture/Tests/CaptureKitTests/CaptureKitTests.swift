@@ -135,6 +135,12 @@ final class Received: @unchecked Sendable {
         #expect(csvNumber(0.1 + 0.2) == "0.30000000000000004")
         #expect(csvNumber(.nan) == "NaN")
         #expect(csvNumber(-.infinity) == "-Infinity")
+        #expect(csvNumber(0.000015) == "0.000015")
+        #expect(csvNumber(-1.5e-7) == "-1.5e-7")
+        #expect(csvNumber(5e-324) == "5e-324")
+        #expect(csvNumber(1e16) == "10000000000000000")
+        #expect(csvNumber(1.5e21) == "1.5e+21")
+        #expect(csvNumber(123_456.789) == "123456.789")
     }
 
     @Test func theClockDriftIsTheSlopeOfTheOffsets() {

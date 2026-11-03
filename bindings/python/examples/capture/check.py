@@ -1,7 +1,9 @@
 """The check bindings/CAPTURE.md asks of every Capture app: every command driven on one device,
 failing on any error. CI runs it against the recorded sensor (``--self-test``, and
-tests/test_capture_check.py); ``--check`` runs it on real units, leaving out the sampling-rate
-write, which changes the unit.
+tests/test_capture.py); ``--check`` runs it on real units, leaving out what changes a unit: the
+sampling-rate write, the configuration's write (it only lists the configuration), the calibration's
+write (it only reads them), SD logging and the configuration file, the factory test (which writes a
+file to its SD card), setting the clock, and the red LED.
 
 It drives the app's own DeviceSession, on an asyncio loop, as the window does.
 """
@@ -9,12 +11,24 @@ It drives the app's own DeviceSession, on an asyncio loop, as the window does.
 from __future__ import annotations
 
 import asyncio
+import csv
+import io
+import math
+import re
 import time
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Optional
 
-from device import DeviceSession
+from shimmer_logandstream import CalibrationValues, FactoryTestOutcome, Format
+
+from configure import changed_bytes, sensor_name
+from device import (RESULT_LED, RESULT_LOGGING_START, RESULT_LOGGING_STOP, RESULT_SD_CONFIG, DeviceSession,
+                    clock_difference, factory_test_summary)
 from links import BLE, CLASSIC, RECORDED, RECORDED_TARGET, Target, scan_ble
+
+DRIFT_S = 1  # the clock drift's interval in the check: 3 samples take 2 s
+# A number as JavaScript writes one: no trailing zeros, no exponent's leading zero.
+JS_NUMBER = re.compile(r"NaN|-?Infinity|-?(0|[1-9]\d*)(\.\d*[1-9])?(e[+-][1-9]\d*)?")
 
 
 def target_of(name: str) -> Target:
@@ -35,11 +49,19 @@ async def eventually(seconds: float, condition: Callable[[], bool]) -> bool:
     return condition()
 
 
-async def run(target: Target, folder: Path, stream_s: float = 3, write_rate: bool = True,
+async def run(target: Target, folder: Path, stream_s: float = 3, changes: bool = True,
               say: Callable[[str], None] = print) -> list[str]:
-    """Connect and handshake, read the battery and the status, start, record and check the CSV's
-    rows, stop, write the sampling rate (with ``write_rate``), run the data-rate test, disconnect,
-    connect again. What failed, in words; empty if nothing did."""
+    """Connect and handshake, read the battery and the status, start, record and check the CSV (its
+    names, units and rows), stop, write the sampling rate, edit the configuration (a sensor turned
+    on, the gyro's range changed) and write it, read the calibrations and write one (the gyro's, its
+    offset changed), start logging and stop it, update the SD configuration file, run the data-rate
+    test, run the factory test's chips suite and save its report, read the Bluetooth module's
+    version and the MAC address, read the clock, set it, toggle the red LED twice, measure the clock
+    drift over 3 samples and save it, disconnect, connect again (bindings/CAPTURE.md, "Checked with
+    no hardware"). Without ``changes``, what changes a unit is left out: the sampling rate, the
+    configuration's write (it is only listed), the calibration's write (they are only read), SD
+    logging and the configuration file, the factory test, the clock's setting and the LED. What
+    failed, in words; empty if nothing did."""
     problems: list[str] = []
 
     def step(what: str, ok: bool) -> None:
@@ -72,23 +94,95 @@ async def run(target: Target, folder: Path, stream_s: float = 3, write_rate: boo
     s.stop_recording()
     rows = s.recorded_rows
     step(f"stream {stream_s:g} s: {snap.samples} samples, {snap.missing} missing", snap.samples > 0 and snap.missing == 0)
-    step(f"record: {rows} rows in {file.name if file else 'no file'}",
-         file is not None and rows >= rows_then > 0 and csv_is_whole(file, rows))
+    wrong = csv_problem(file, rows, s) if file is not None else "no file"
+    step(f"record: {rows} rows in {file.name if file else 'no file'}" + (f": {wrong}" if wrong else ""),
+         rows >= rows_then > 0 and wrong is None)
 
     s.stop_streaming()
     step("stop", await eventually(5, lambda: s.idle))
 
-    if write_rate:
+    if changes:
         results = s.events["CONFIGURATION_RESULT"]
         s.set_sampling_rate(51.2 if s.sampling_rate == 256 else 256)
         written = await eventually(10, lambda: s.events["CONFIGURATION_RESULT"] > results)
         await eventually(5, lambda: s.idle)
         step(f"write the sampling rate: {s.configuration_result}", written)
 
+    await configure(s, changes, step)
+    await calibrate(s, changes, step)
+
+    if changes:
+        for what, command, key, result in (
+                ("start logging", s.start_logging, "LOGGING_RESULT", RESULT_LOGGING_START),
+                ("stop logging", s.stop_logging, "LOGGING_RESULT", RESULT_LOGGING_STOP),
+                ("update the SD configuration file", s.update_sd_log_config, "COMMAND_RESULT", RESULT_SD_CONFIG)):
+            results, statuses = s.events[key], s.events["STATUS"]
+            command()
+            answered = await eventually(5, lambda: s.events[key] > results)
+            if key == "LOGGING_RESULT":  # then the status, whose SD logging flag says whether it logs
+                answered = answered and await eventually(5, lambda: s.events["STATUS"] > statuses)
+            await eventually(5, lambda: s.idle)
+            complete, message = s.results.get(result, (False, "no answer"))
+            logs = "" if key != "LOGGING_RESULT" or s.status is None else f"; logging {s.status.sd_logging}"
+            step(f"{what}: {message}{logs}", answered and complete)
+
     results = s.events["DATA_RATE_RESULT"]
     s.start_data_rate_test(5)
     tested = await eventually(15, lambda: s.events["DATA_RATE_RESULT"] > results and s.idle)
     step(f"data-rate test, 5 s: {s.data_rate_text or s.last_error or 'no result'}", tested)
+
+    if changes:
+        s.start_factory_test(2)
+        ended = await eventually(75, lambda: s.factory_test is not None and s.idle)
+        r = s.factory_test
+        step(f"factory test: {factory_test_summary(r) if r else s.last_error or 'no result'}",
+             ended and r is not None and r.outcome is FactoryTestOutcome.COMPLETE and r.suite == 2)
+        try:
+            saved = s.save_factory_report(folder)
+            step(f"save the report: {saved.name}", "TEST END" in saved.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as e:
+            step(f"save the report: {e}", False)
+
+    s.read_bluetooth_module()
+    read = await eventually(5, lambda: s.bluetooth_module is not None and s.idle)
+    step(f"Bluetooth module: {s.bluetooth_module or 'no answer'}", read)
+    step(f"MAC address: {s.mac_address or 'none'}", s.mac_address is not None)
+
+    s.read_clock()
+    clocked = await eventually(5, lambda: s.clock is not None and s.idle)
+    step(f"read the clock: {clock_difference(s.clock.offset_ms) if s.clock else 'no answer'}", clocked)
+    if changes:
+        before = s.clock
+        s.set_clock()
+        clocked = await eventually(5, lambda: s.clock is not before and s.idle)
+        step(f"set the clock: {clock_difference(s.clock.offset_ms) if s.clock else 'no answer'}", clocked)
+        # Twice, to leave it as it was; each toggle is followed by a status read.
+        results, statuses = s.events["COMMAND_RESULT"], s.events["STATUS"]
+        s.toggle_led()
+        await eventually(5, lambda: s.events["COMMAND_RESULT"] > results and s.events["STATUS"] > statuses)
+        s.toggle_led()
+        toggled = await eventually(5, lambda: s.events["COMMAND_RESULT"] > results + 1
+                                   and s.events["STATUS"] > statuses + 1)
+        await eventually(5, lambda: s.idle)
+        complete = s.results.get(RESULT_LED, (False, ""))[0]
+        led = "" if s.status is None else f": red LED on {s.status.red_led_on}"
+        step(f"toggle the red LED twice{led}", toggled and complete)
+
+    s.start_drift(DRIFT_S)
+    measured = await eventually(10, lambda: s.drift is not None and len(s.drift.samples) >= 3)
+    s.stop_drift()
+    await eventually(5, lambda: s.idle)
+    drift = s.drift
+    slope = drift.slope if drift else math.nan
+    step(f"clock drift: {len(drift.samples) if drift else 0} samples, slope {slope:g}",
+         measured and not math.isnan(slope))
+    try:
+        saved = s.save_drift(folder)
+        lines = saved.read_text(encoding="utf-8").split("\n")
+        step(f"save the clock drift: {saved.name}", lines[0] == "host_ms,device_ms,round_trip_ms,offset_ms,fit"
+             and len(lines) == 1 + len(drift.samples) + 1 and lines[-1] == "")
+    except (OSError, ValueError) as e:
+        step(f"save the clock drift: {e}", False)
 
     step("no errors" + (f": {s.errors}, the last {s.last_error}" if s.errors else ""), s.errors == 0)
     await s.disconnect()
@@ -102,14 +196,92 @@ async def run(target: Target, folder: Path, stream_s: float = 3, write_rate: boo
     return problems
 
 
-def csv_is_whole(path: Path, rows: int) -> bool:
-    """Three header rows, then ``rows`` rows of as many values."""
-    lines = path.read_text(encoding="utf-8").split("\n")
-    if len(lines) != 3 + rows + 1 or rows <= 0 or lines[-1] != "":
-        return False
-    columns = len(lines[0].split(","))
-    return (all(f in ("CAL", "RAW") for f in lines[1].split(","))
-            and all(len(line.split(",")) == columns for line in lines[3 : 3 + rows]))
+async def configure(s: DeviceSession, write: bool, step: Callable[[str, bool], None]) -> None:
+    """Lists the device's configuration; with ``write``, turns on the first sensor that is off,
+    changes the gyro's range, and writes it (bindings/CAPTURE.md, "The configuration")."""
+    c, device = s.edit_configuration()
+    if c is None:
+        step("the configuration: none to edit", False)
+        return
+    with c:
+        settings, sensors = c.settings, c.sensors
+        step(f"the configuration: {len(settings)} settings, {len(sensors)} sensors, problems {list(c.problems)}",
+             bool(settings) and bool(sensors))
+        if not write:
+            return
+        off = next((k for k in sensors if not c.sensor_enabled(k)), None)
+        notes = c.set_sensor_enabled(off, True) if off else []
+        gyro = next((g for g in settings if g.key == "gyro_range" and g.read_only is None), None)
+        if gyro is not None:
+            now = c.get(gyro.key)
+            c.set(gyro.key, next(o.value for o in gyro.options if o.value != now))
+        data = c.bytes
+    changed = changed_bytes(data, device)
+    writes = s.configuration_writes
+    s.write_configuration(data)
+    written = await eventually(25, lambda: s.configuration_writes > writes and s.idle)
+    step(f"write the configuration ({sensor_name(off) if off else 'no sensor'} on"
+         + (f", {'; '.join(notes)}" if notes else "") + f", the gyro's range; {changed} bytes): "
+         + f"{s.configuration_result}", written and changed > 0 and s.configuration_complete is True)
+
+
+async def calibrate(s: DeviceSession, write: bool, step: Callable[[str, bool], None]) -> None:
+    """Reads the device's calibrations; with ``write``, writes the gyro's at the range in use with
+    its first offset one count more (bindings/CAPTURE.md, "Calibration")."""
+    calibrations, in_use = s.read_calibrations()
+    own = sum(c.own for c in calibrations)
+    step(f"the calibrations: {len(calibrations)}, {own} the device's own", bool(calibrations))
+    if not write:
+        return
+    gyro = [c for c in calibrations if c.sensor == "gyro"]
+    c = next((c for c in gyro if c.range == in_use.get("gyro")), gyro[0] if gyro else None)
+    if c is None:
+        step("write the calibration: the device has no gyro", False)
+        return
+    values = CalibrationValues((c.in_force.offset[0] + 1, *c.in_force.offset[1:]), c.in_force.sensitivity,
+                               c.in_force.alignment)
+    writes = s.configuration_writes
+    s.write_calibration(c.sensor_id, c.range, values)
+    written = await eventually(25, lambda: s.configuration_writes > writes and s.idle)
+    step(f"write the calibration ({sensor_name(c.sensor)}, {c.range_label}, offset {values.offset}): "
+         f"{s.configuration_result}", written and s.configuration_complete is True)
+
+
+def csv_problem(path: Path, rows: int, s: DeviceSession) -> Optional[str]:
+    """What is wrong with a recording of ``rows`` samples of the session's channels, as
+    bindings/CAPTURE.md "Files" has it (shimmer-capture-web's); None if nothing. Its name,
+    ``<platform>_<MAC>_<yyyymmdd_hhmmss>.csv``; a row of names, HostTime_ms, TIMESTAMP, then every
+    channel but the raw Timestamp (which TIMESTAMP is) as <name>_CAL or <name>_RAW, each name once; a
+    row of units, ms, ticks, then the channels' as the library gives them; then the rows, of as many
+    numbers; RFC 4180 cells, every line ending CRLF."""
+    mac = re.sub(r"[^0-9A-F]", "", (s.mac_address or "").upper())
+    if not re.fullmatch(rf"{s.platform}_{mac[-4:] or '0000'}_\d{{8}}_\d{{6}}\.csv", path.name):
+        return f"named {path.name}"
+    text = path.read_bytes().decode("utf-8")
+    if not text.endswith("\r\n") or text.count("\n") != text.count("\r\n"):
+        return "a line not ending CRLF"
+    lines = list(csv.reader(io.StringIO(text, newline="")))
+    if len(lines) != 2 + rows or rows <= 0:
+        return f"{len(lines)} lines for {rows} rows under 2 header rows"
+    names, units = ["HostTime_ms", "TIMESTAMP"], ["ms", "ticks"]
+    for c in s.channels:
+        name = c.name + ("_RAW" if c.format is Format.RAW else "_CAL")
+        if name != "Timestamp_RAW" and name not in names:
+            names.append(name)
+            units.append(c.units)
+    if lines[0] != names:
+        return f"names {lines[0]}"
+    if lines[1] != units:
+        return f"units {lines[1]}"
+    for row in lines[2:]:
+        if len(row) != len(names):
+            return f"a row of {len(row)} cells under {len(names)} names"
+        if not (re.fullmatch(r"\d{13}", row[0]) and re.fullmatch(r"\d+", row[1]) and int(row[1]) < 1 << 24):
+            return f"a row's host time or ticks: {row[:2]}"
+        odd = next((cell for cell in row[2:] if not JS_NUMBER.fullmatch(cell)), None)
+        if odd is not None:
+            return f"a value not as JavaScript writes a number: {odd}"
+    return None
 
 
 async def resolve(target: Target) -> Target:
@@ -138,7 +310,7 @@ def main(names: list[str], folder: Path) -> int:
                 continue
             print(f"\n{target.name} ({target.transport})", flush=True)
             problems = await run(target, folder, stream_s=3 if target.transport == RECORDED else 10,
-                                 write_rate=target.transport == RECORDED,
+                                 changes=target.transport == RECORDED,
                                  say=lambda line: print(line, flush=True))
             print(f"PASS {target.name}" if not problems else f"FAIL {target.name}: {'; '.join(problems)}", flush=True)
             failed = failed or bool(problems)

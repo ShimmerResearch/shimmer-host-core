@@ -265,9 +265,9 @@ script reads either's files:
   order, as `<channel>_CAL` or `<channel>_RAW`, each name once per format; the raw `Timestamp` is
   `TIMESTAMP` alone.
 - **A row of units:** `ms`, `ticks`, then each channel's, as the library gives them.
-- **A row per sample:** when this host received it (milliseconds since the Unix epoch), the device's
-  raw timestamp in ticks, then the values. A value is written as JavaScript writes a number: the
-  shortest text that reads back to the same double, a whole number with no decimal point
+- **A row per sample:** when this host received it (whole milliseconds since the Unix epoch), the
+  device's raw timestamp in ticks, then the values. A value is written as JavaScript writes a
+  number: the shortest text that reads back to the same double, a whole number with no decimal point
   (`1420786`, `9.62`), NaN as `NaN`, infinities as `Infinity` and `-Infinity`.
 - **Cells** as RFC 4180 has them (one with a comma or a quote quoted, its quotes doubled); **lines**
   end CRLF.
@@ -328,8 +328,7 @@ is to come, and whether the library does it yet:
 | 9 | **The Bluetooth module's update** (the Shimmer3R's IF820, over BLE) | Not the library's: the module's own BLE service, which each host drives |
 
 Decided 2026-11-03 (`docs/SD_NAMES_AND_DOCK.md`, the design of what is left): the recording is
-shimmer-capture-web's (its file name, its columns and their units, CRLF), in every app (the
-Python app's still to come); where the
+shimmer-capture-web's (its file name, its columns and their units, CRLF), in every app; where the
 Java driver has no such feature, the firmware's specification and shimmer-web-sdk's port are the
 reference; multi-slot docks (Base6, Base15) are out of scope. One more difference to settle: its
 event log can show the raw bytes each way.

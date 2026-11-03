@@ -9,15 +9,21 @@ app does.
 BLE comes from a scan. Bluetooth Classic uses the serial port the operating system made for a
 paired device (on Windows a COM port, on macOS /dev/cu.<name>, on Linux /dev/rfcomm<n> once bound).
 The recorded sensor answers from the conformance traces, for trying the app with no hardware. Each
-device's row shows how its samples are arriving; the Reception tab charts it each second.
+device's row shows how its samples are arriving; the Reception tab charts it each second. The
+Device tab has the chosen device's clock and its drift, the red LED, the Bluetooth module, SD
+logging and the factory self-test; the Configure tab edits its configuration, and the Calibration
+tab its calibrations.
 
 With --check and devices' names (BLE names or addresses, serial ports, or `recorded`), it opens no
 window: it runs the spec's check on each device in turn (check.py), and exits 1 if anything failed.
-On a real unit the check leaves out the sampling-rate write, which changes the unit.
+On a real unit the check leaves out what changes the unit: the sampling-rate write, the
+configuration's write, the calibration's write, SD logging and the configuration file, the factory
+test, setting the clock and the red LED.
 
 With --self-test it checks, with no device and no Bluetooth, that the window builds and draws, that
-the serial ports can be listed, and that the spec's check passes against the recorded sensor, then
-exits: 0 if so. CI runs it off-screen on every OS (QT_QPA_PLATFORM=offscreen).
+the serial ports can be listed, that the spec's check passes against the recorded sensor, and that
+the window's own controls drive the recorded sensor, then exits: 0 if so. CI runs it off-screen on
+every OS (QT_QPA_PLATFORM=offscreen).
 """
 
 import sys
@@ -83,6 +89,8 @@ def drive_window(window, folder: Path) -> list:
     from PySide6.QtCore import QItemSelectionModel, Qt
     from PySide6.QtWidgets import QApplication
 
+    import check
+    from device import csv_number
     from links import RECORDED
 
     problems = []
@@ -133,18 +141,125 @@ def drive_window(window, folder: Path) -> list:
         wait("rows recorded", lambda: s.recorded_rows > 20)
         press(window.btn_record_stop)
         wait("Stop recording", lambda: not s.is_recording and s.recording is not None and s.recording.exists())
+        wrong = check.csv_problem(s.recording, s.recorded_rows, s) if s.recording is not None else "no file"
+        wait(f"the recording as shimmer-capture-web writes one{f': {wrong}' if wrong else ''}", lambda: wrong is None, 1)
         press(window.btn_stop)
         wait("Stop", lambda: s.idle)
         window.combo_rate.setCurrentIndex(4)  # 256 Hz
         results = s.events["CONFIGURATION_RESULT"]
         press(window.btn_write_rate)
         wait("Write rate", lambda: s.events["CONFIGURATION_RESULT"] > results and s.idle)
+
+        # The configuration editor, taken afresh after that write: a sensor on, the gyro's range, Write.
+        wait("the configuration to edit", lambda: window._edit is not None
+             and window._edit_key == (id(s), s.configuration_writes) and bool(window.cfg_sensor_boxes))
+        off = next((key for key, box in window.cfg_sensor_boxes.items() if not box.isChecked()), None)
+        if off is None:
+            problems.append("no sensor to turn on")
+        else:
+            window.cfg_sensor_boxes[off].click()
+            wait(f"{off} turned on", lambda: window.cfg_sensor_boxes[off].isChecked() and window._edit_changed > 0)
+        gyro = window.cfg_controls.get("gyro_range")
+        if gyro is None:
+            problems.append("no gyro range to change")
+        else:
+            changed = window._edit_changed
+            gyro.setCurrentIndex((gyro.currentIndex() + 1) % gyro.count())
+            wait("the gyro's range changed", lambda: window._edit_changed > changed)
+        writes = s.configuration_writes
+        press(window.btn_cfg_write)
+        wait("Write the configuration", lambda: s.configuration_writes > writes and s.idle
+             and s.configuration_complete is True, 25)
+        window._tick()
+        wait("the configuration taken afresh", lambda: window._edit_changed == 0
+             and window._edit_key == (id(s), s.configuration_writes))
+
+        # The calibration view, read afresh after that write: the gyro's at its range in use, its
+        # first offset one count more, written; then the defaults put in, and Revert.
+        wait("the calibrations read afresh", lambda: window._cal_key == (id(s), s.configuration_writes)
+             and window.combo_cal_sensor.count() > 0)
+        gyro = window.combo_cal_sensor.findText("Gyroscope")
+        window.combo_cal_sensor.setCurrentIndex(gyro)
+        wait("the gyro at the range in use, marked so", lambda: gyro >= 0
+             and window.combo_cal_range.currentText().endswith("(in use)"))
+        c = window._chosen_calibration()
+        if c is None:
+            problems.append("no gyro calibration shown")
+        else:
+            wait("its offsets, sensitivities and alignment shown", lambda: [b.text() for b in window.cal_inputs["offset"]]
+                 == [csv_number(v) for v in c.in_force.offset])
+            window.cal_inputs["offset"][0].setText(csv_number(c.in_force.offset[0] + 1))
+            writes = s.configuration_writes
+            press(window.btn_cal_write)
+            wait("Write the calibration", lambda: s.configuration_writes > writes and s.idle
+                 and s.configuration_complete is True, 25)
+            window._tick()
+            wait("the result, and the calibrations read afresh", lambda: window.lbl_cal_result.text().startswith(
+                "written: ") and window._cal_key == (id(s), s.configuration_writes))
+            press(window.btn_cal_defaults)
+            wait("Put the defaults in", lambda: [b.text() for b in window.cal_inputs["sensitivity"]]
+                 == [csv_number(v) for v in window._chosen_calibration().defaults.sensitivity])
+            press(window.btn_cal_revert)
+            wait("Revert", lambda: [b.text() for b in window.cal_inputs["sensitivity"]]
+                 == [csv_number(v) for v in window._chosen_calibration().in_force.sensitivity])
+
+        for button, kind in ((window.btn_log_start, "LOGGING_RESULT"), (window.btn_log_stop, "LOGGING_RESULT"),
+                             (window.btn_sd_config, "COMMAND_RESULT")):
+            results, statuses = s.events[kind], s.events["STATUS"]
+            press(button)
+            wait(button.text(), lambda: s.events[kind] > results and s.idle
+                 and (kind != "LOGGING_RESULT" or s.events["STATUS"] > statuses))
+        window._tick()
+        wait("the SD logging flag", lambda: "SD logging: not logging" in window.lbl_general.text())
+
         tests = s.events["DATA_RATE_RESULT"]
         press(window.btn_rate)
         wait("Data-rate test", lambda: s.events["DATA_RATE_RESULT"] > tests and s.idle, 15)
         window._tick()
         wait("the device line", lambda: "Data-rate test:" in window.lbl_device.text()
              and "Battery" in window.lbl_device.text())
+
+        window.combo_factory.setCurrentIndex(2)  # the chips
+        press(window.btn_factory)
+        wait("the factory test said to hold the device", lambda: s.factory_testing
+             and "Factory test running" in window.lbl_device.text(), 5)
+        wait("every other command waiting", lambda: not any(
+            b.isEnabled() for b in (window.btn_battery, window.btn_clock_read, window.btn_led, window.btn_disconnect)))
+        wait("Factory self-test", lambda: s.factory_test is not None and s.idle, 30)
+        window._tick()
+        wait("the report, PASS picked out", lambda: "TEST END" in window.report_view.toPlainText()
+             and "PASS" in window.report_view.toPlainText() and "#2e9d4f" in window.report_view.toHtml())
+        press(window.btn_report_save)
+        wait("Save report", lambda: any(folder.glob("shimmer-factory-test-*.txt")))
+
+        press(window.btn_bt_module)
+        wait("Read Bluetooth module", lambda: s.bluetooth_module is not None and s.idle)
+        window._tick()
+        wait("the MAC and the module shown", lambda: f"MAC address {s.mac_address}" in window.lbl_general.text()
+             and s.bluetooth_module in window.lbl_general.text())
+
+        press(window.btn_clock_read)
+        wait("Read clock", lambda: s.clock is not None and s.idle)
+        before = s.clock
+        press(window.btn_clock_set)
+        wait("Set clock", lambda: s.clock is not before and s.idle)
+        window._tick()
+        wait("the clock shown", lambda: "from this computer's" in window.lbl_general.text())
+        for n in (1, 2):
+            results, statuses = s.events["COMMAND_RESULT"], s.events["STATUS"]
+            press(window.btn_led)
+            wait(f"Toggle red LED, {n}", lambda: s.events["COMMAND_RESULT"] > results and s.events["STATUS"] > statuses)
+
+        window.combo_drift.setCurrentIndex(0)  # every 1 s
+        press(window.btn_drift_start)
+        wait("Start drift: 3 samples", lambda: s.drift is not None and len(s.drift.samples) >= 3, 10)
+        press(window.btn_drift_stop)
+        wait("Stop drift", lambda: not s.measuring_drift)
+        window._tick()
+        wait("the drift shown", lambda: "ppm" in window.lbl_general.text())
+        press(window.btn_drift_save)
+        wait("Save drift CSV", lambda: any(folder.glob("shimmer-clock-drift-*.csv")))
+
         press(window.btn_disconnect)
         wait("Disconnect", lambda: not s.active)
         press(window.btn_remove)
