@@ -2,13 +2,15 @@
 
 A Shimmer Capture page on this repository's library alone. It connects a Shimmer3R or a Shimmer3
 over BLE (Web Bluetooth) or Bluetooth Classic (Web Serial). It shows the sensor, streams, plots,
-records to CSV, writes the sampling rate and runs the data-rate test. The protocol, the decoding
+records to CSV, writes the sampling rate, and runs the data-rate (throughput) test and the factory
+self-test. The protocol, the decoding
 and the calibration are the library's, built as WebAssembly, behind the TypeScript binding's host
 (`ShimmerSession`, with `BleLink` in `src/ble.ts` and `SerialLink` in `src/serial.ts`). No
 other Shimmer code runs on the page.
 
-It is here to prove the library behind a real UI, and is a candidate to replace the
-JavaScript pages (webBLEDemos, Shimmer Capture), which are not replaced yet.
+It is here to prove the library behind a real UI, and to replace the JavaScript pages (webBLEDemos,
+and shimmer-capture-web, the Shimmer Capture in use today), which are not replaced yet.
+`bindings/CAPTURE.md` lists, in order, what shimmer-capture-web does that this page does not do yet.
 
 ## Running it
 
@@ -52,8 +54,9 @@ driver's (`Accel_LN_X`), and the CSV keeps those names with their formats and un
 
 ## Not here yet
 
-- **Configuration** beyond the sampling rate: sensors, ranges, calibration, device names. The
-  library does not write them yet (DEV-1256).
+- **What shimmer-capture-web does besides:** see "Toward retiring shimmer-capture-web" in
+  `bindings/CAPTURE.md`.
+- **Configuration** beyond the sampling rate: sensors, ranges, calibration, device names.
 - **The SD card's files.** The library reads them (`SdDataFile`), but the page has no import yet.
 - **A Shimmer3R's high-g accelerometer and second magnetometer**, which the library does not
   decode yet. Its ExG channels land on the plot's "other" panel.
@@ -62,8 +65,8 @@ driver's (`Accel_LN_X`), and the CSV keeps those names with their formats and un
 
 - **`verify.mjs`** drives every control against the recorded sensor, and CI runs it against this
   checkout's build. The controls are: connect and handshake, battery and status, stream and plot,
-  record a CSV and check its rows, stop, write the rate, run the data-rate test, then disconnect
-  and connect again. It fails on any uncaught exception or console error. To run it here:
+  record a CSV and check its rows, stop, write the rate, run the data-rate test, run the factory
+  test (the chips pass, everything fails), then disconnect and connect again. It fails on any uncaught exception or console error. To run it here:
 
   ```
   node examples/capture/serve.mjs

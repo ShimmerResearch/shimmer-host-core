@@ -15,7 +15,8 @@
  * It is not a simulation. It answers what was recorded: the shimmer3r_session trace gives the
  * whole handshake, then about 12 s of stream after a start, from a real Shimmer3R (GSR+, LogAndStream
  * v1.01.016, 51.2 Hz). Pass more traces for more answers. A STOP it has no record of is answered
- * with the ACK a Shimmer3R sends under the 1-byte link CRC the recorded handshake asks for.
+ * with the ACK a Shimmer3R sends under the 1-byte link CRC the recorded handshake asks for. A
+ * stream is sent cut to whole packets, so that a STOP after all of it is acknowledged too.
  */
 
 import type { Link } from "./ble.ts";
@@ -87,6 +88,23 @@ function packetLength(replies: Reply[]): number | null {
   return null;
 }
 
+/**
+ * A stream's replies cut to a whole number of packets. A recording ends where it was cut, usually
+ * inside a packet; a STOP sent once all of it has gone would have its ACK taken for the rest of
+ * that packet, and the stop would never be acknowledged.
+ */
+function wholePackets(replies: Reply[], lead: number, packetBytes: number | null): Reply[] {
+  if (!packetBytes) return replies;
+  let excess = replies.slice(lead).reduce((n, r) => n + r.bytes.length, 0) % packetBytes;
+  const out = replies.slice();
+  while (excess > 0 && out.length > lead) {
+    const last = out.pop()!;
+    if (last.bytes.length > excess) out.push({ ...last, bytes: last.bytes.slice(0, last.bytes.length - excess) });
+    excess -= Math.min(excess, last.bytes.length);
+  }
+  return out;
+}
+
 /** A start's stream, while its replies are being sent. */
 interface Stream {
   readonly replies: Reply[];
@@ -156,12 +174,15 @@ export class TraceSensor implements Link {
     if (tail) this.send(tail, 0);
     if (!exchange) return;
     let stream: Stream | null = null;
+    let replies = exchange.replies;
     if (bytes[0] === START_STREAMING) {
-      const lead = exchange.replies[0]?.bytes[0] === ACK ? 1 : 0;
-      stream = { replies: exchange.replies, lead, packetBytes: packetLength(exchange.replies), next: 0, sent: 0 };
+      const lead = replies[0]?.bytes[0] === ACK ? 1 : 0;
+      const packetBytes = packetLength(replies);
+      replies = wholePackets(replies, lead, packetBytes);
+      stream = { replies, lead, packetBytes, next: 0, sent: 0 };
       this.stream = stream;
     }
-    exchange.replies.forEach((reply, i) => {
+    replies.forEach((reply, i) => {
       this.send(reply.bytes, reply.afterMs + (tail ? 1 : 0), () => {
         if (stream && this.stream === stream) {
           stream.next = i + 1;

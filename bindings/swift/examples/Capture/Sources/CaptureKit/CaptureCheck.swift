@@ -1,15 +1,17 @@
 // The check bindings/CAPTURE.md asks of every Capture app: every command driven on one device,
 // failing on any error. CI runs it against the recorded sensor (CaptureKitTests); the macOS app runs
-// it on a real unit with --check, leaving out the sampling-rate write, which changes the unit.
+// it on a real unit with --check, leaving out the sampling-rate write, which changes the unit, and
+// the factory test, which writes a file to its SD card and holds it for a quarter of a minute.
 
 import Foundation
 
 public enum CaptureCheck {
     /// Connect and handshake, read the battery and the status, start, record and check the CSV's
-    /// rows, stop, write the sampling rate (with `writeRate`), run the data-rate test, disconnect,
-    /// connect again. What failed, in words; empty if nothing did.
+    /// rows, stop, write the sampling rate (with `writeRate`), run the data-rate test, run the
+    /// factory test's chips suite and save its report (with `factoryTest`), disconnect, connect
+    /// again. What failed, in words; empty if nothing did.
     public static func run(
-        _ target: Target, folder: URL, streamSeconds: Double = 3, writeRate: Bool = true,
+        _ target: Target, folder: URL, streamSeconds: Double = 3, writeRate: Bool = true, factoryTest: Bool = true,
         link: Link? = nil, say: @escaping @Sendable (String) -> Void = { _ in }
     ) async -> [String] {
         var problems: [String] = []
@@ -74,6 +76,21 @@ public enum CaptureCheck {
         let tested = await session.wait(seconds: 15) { $0.dataRateMessage != nil && $0.ready }
         f = session.figures()
         step("data-rate test, 5 s: \(f.dataRateMessage ?? f.lastError ?? "no result")", tested)
+
+        if factoryTest {
+            session.startFactoryTest(suite: 2)
+            let ended = await session.wait(seconds: 75) { $0.factoryTest != nil && $0.ready }
+            f = session.figures()
+            step("factory test: \(f.factoryTest.map(factoryTestSummary) ?? f.lastError ?? "no result")",
+                 ended && f.factoryTest?.outcome == .complete)
+            do {
+                let saved = try session.saveFactoryReport(folder: folder)
+                let text = try String(contentsOf: saved, encoding: .utf8)
+                step("save the report: \(saved.lastPathComponent)", text.contains("TEST END"))
+            } catch {
+                step("save the report: \(error)", false)
+            }
+        }
 
         f = session.figures()
         step("no errors\(f.errors > 0 ? ": \(f.errors), the last \(f.lastError ?? "")" : "")", f.errors == 0)

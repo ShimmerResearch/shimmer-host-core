@@ -46,6 +46,8 @@ connection priority and PHY chosen on screen, which can change while connected),
 and the link (MTU, connection interval, PHY), streams with a live plot of a chosen channel and the
 samples missing by device timestamp, and runs the firmware's data-rate test. The library runs the
 protocol; the app's `GattLink` only moves bytes between `BluetoothGatt` and `LogAndStreamSession`.
+Not here yet, of what `bindings/CAPTURE.md` asks: several devices at once, recording to CSV, the
+battery and status reads, the sampling-rate write, the recorded sensor, and the factory self-test.
 
 ```
 ./gradlew :capture:assembleDebug

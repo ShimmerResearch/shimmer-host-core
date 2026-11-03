@@ -75,12 +75,15 @@ READY within 30 s.
 | Set the sampling rate, write a configuration, write the ExG registers, write a calibration | The write's result | Complete, the sampling rate afterwards, the message |
 | Start logging, stop logging | The device's answer | Complete, the message |
 | Data-rate test | Its result | The figures (bytes, KiB/s, packets, missing, dropped, complete) and the message |
+| Factory test, with its suite | Its result | Complete, the outcome, the suite, the verdict, the failure mask, and the report |
+| Read the Bluetooth module's version; toggle the red LED; update the SD log configuration | The device's answer | The version text; complete and the message |
 | Read the battery; read the status | The reply | Battery; device status |
 | Read the clock; set the clock | The reply; the write | The device's time in ms since the epoch; nothing |
 | Close | The link closed | Stops a stream first, then tells the protocol the link is lost and closes it |
 
 A command completes within 10 s, or fails. The writes take longer: each completes within 20 s, being
-written, read back and taken in. The data-rate test completes within its duration and 10 s. Commands
+written, read back and taken in. The data-rate test completes within its duration and 10 s, and the
+factory test within its suite's time (90, 45, 60 or 120 s) and 10 s. Commands
 go one at a time, but for battery and status reads, which may be asked while streaming.
 
 **It fails one way.** A command that cannot finish fails with the binding's session error, saying

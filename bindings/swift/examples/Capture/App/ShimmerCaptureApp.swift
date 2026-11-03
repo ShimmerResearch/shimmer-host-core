@@ -3,7 +3,8 @@
 //
 // With --check and devices' names (BLE names, /dev/cu.* ports, or `recorded`), it opens no window:
 // it runs the check of bindings/CAPTURE.md on each device in turn, prints it, and exits 1 if
-// anything failed. On a real unit the check leaves out the sampling-rate write, which changes it.
+// anything failed. On a real unit the check leaves out the sampling-rate write, which changes it,
+// and the factory test, which writes to its SD card.
 
 import CaptureKit
 import CaptureUI
@@ -29,7 +30,8 @@ enum Launcher {
                 print("\n\(target.name) (\(target.transport.rawValue))")
                 let problems = await CaptureCheck.run(
                     target, folder: CaptureModel.defaultFolder(), streamSeconds: target.transport == .recorded ? 3 : 10,
-                    writeRate: target.transport == .recorded, say: { print($0) })
+                    writeRate: target.transport == .recorded, factoryTest: target.transport == .recorded,
+                    say: { print($0) })
                 print(problems.isEmpty ? "PASS \(target.name)" : "FAIL \(target.name): \(problems.joined(separator: "; "))")
                 failed = failed || !problems.isEmpty
             }

@@ -28,6 +28,20 @@
     <!-- Defines the global `Chart`, which common/plot.js reads. -->
     <script src="./common/vendor/chart.umd.min.js"></script>
     <style>
+      .factory-report {
+        height: auto;
+        max-height: 420px;
+        margin-top: 8px;
+      }
+      .factory-report b.ok {
+        color: var(--log-ok);
+      }
+      .factory-report b.err {
+        color: var(--log-bad);
+      }
+      .factory-report b.warn {
+        color: var(--log-warn);
+      }
       .page-head {
         display: flex;
         align-items: flex-start;
@@ -204,15 +218,15 @@
             Written as the Java driver writes it: the rate is corrected to one the
             device's clock divides to, and each sensor's own rate is re-derived so
             that every enabled sensor keeps up. The device refuses while it is
-            logging to its SD card. Sensors and ranges are not configurable here
-            yet: the library does not write them (DEV-1256).
+            logging to its SD card. Sensors and ranges are not configurable on this
+            page yet, though the library writes them.
           </div>
         </div>
       </section>
 
       <section class="tab" id="tabTest">
         <div class="card">
-          <div class="card-title">Data-rate test</div>
+          <div class="card-title">Data-rate test (throughput)</div>
           <div class="row">
             <label
               >For
@@ -236,6 +250,36 @@
             5 s figures. The <b>steady</b> rate leaves out the first second, while
             the link gets going, so a longer test does not change it much.
           </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Factory self-test</div>
+          <div class="row">
+            <label
+              >Suite
+              <select id="selFactorySuite">
+                <option value="0" selected>Everything</option>
+                <option value="1">LEDs only</option>
+                <option value="2">Chips only</option>
+                <option value="3">LED operating states</option>
+              </select></label
+            >
+            <button id="btnFactoryTest" type="button" data-requires="idle">Run</button>
+            <span class="pill" id="factoryPill">not run</span>
+            <button id="btnFactoryCopy" type="button" disabled>Copy report</button>
+            <button id="btnFactorySave" type="button" disabled>Save report</button>
+          </div>
+          <div class="field-hint">
+            The suite the firmware runs on the production line, and the report it
+            prints. It holds the sensor until the report ends, about 15 s for the
+            chips, 18 s for the LEDs, 35 s for everything and 75 s for the LED
+            operating states, and the firmware has no way to stop it, so nothing
+            else can be asked meanwhile. The LED suites are for watching: each line
+            names the LED that should be lit, and they print no verdict. Everything
+            and the chips test the SD card by writing, reading and deleting a file
+            on it. The sensor refuses the test while it is streaming or logging.
+          </div>
+          <pre class="log factory-report" id="factoryReport" hidden></pre>
         </div>
       </section>
 

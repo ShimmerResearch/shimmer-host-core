@@ -111,6 +111,29 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
         }
     }
 
+    /// Runs the firmware's factory self-test with one of its suites (`factoryTestSuites`). The device
+    /// answers nothing else until its report ends.
+    public func startFactoryTest(suite: Int) {
+        queue.async {
+            self.say(.info, "factory test: \(factoryTestSuites[suite]); the device answers nothing else until it ends")
+            self.call { try $0.startFactoryTest(suite: UInt32(suite)) }
+        }
+    }
+
+    /// Saves the last factory test's report as a text file in `folder`; its URL.
+    public func saveFactoryReport(folder: URL) throws -> URL {
+        let (report, at) = queue.sync { (f.factoryTest?.report, f.factoryTestAt) }
+        guard let report, let at else { throw LinkError("no factory test has run") }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appendingPathComponent(
+            recordingFileName(device: target.name, started: at)
+                .replacingOccurrences(of: "shimmer-", with: "shimmer-factory-test-", options: .anchored)
+                .replacingOccurrences(of: ".csv", with: ".txt"))
+        try report.write(to: url, atomically: true, encoding: .utf8)
+        say(.info, "saved the factory test's report to \(url.lastPathComponent)")
+        return url
+    }
+
     /// Records the stream to a new CSV file in `folder`, until it is stopped or the stream ends.
     public func startRecording(folder: URL) throws {
         try queue.sync {
@@ -309,7 +332,13 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
             f.status = e.status
             f.statusText = e.message
             say(.info, "status: \(e.message ?? "")")
-        case .realTimeClock, .loggingResult, .factoryTestResult, .commandResult:
+        case .factoryTestResult:
+            guard let r = e.factoryTest else { break }
+            f.factoryTest = r
+            f.factoryTestAt = Date()
+            let passed = r.outcome == .complete && r.verdict != .fail
+            say(passed ? .info : r.outcome == .refused ? .warning : .error, "factory test, \(factoryTestSummary(r))")
+        case .realTimeClock, .loggingResult, .commandResult:
             say(.info, e.message ?? "\(e.type)")
         }
     }
