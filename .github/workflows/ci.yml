@@ -237,6 +237,51 @@ jobs:
           xcodebuild -project ShimmerCapture.xcodeproj -scheme ShimmerCapture -destination 'platform=macOS' \
             CODE_SIGNING_ALLOWED=NO build
 
+  dart:
+    name: Dart (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: bindings/dart
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the pinned toolchain
+        working-directory: .
+        run: rustup toolchain install && rustc --version
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: 3.13.7
+      - name: Dart - get the packages, and analyze
+        run: dart pub get && dart analyze --fatal-infos
+      - name: Dart - the bindings are the header's (ffigen, with Xcode's libclang)
+        if: runner.os == 'macOS'
+        run: dart run tool/ffigen.dart && git diff --exit-code lib/src/native.dart
+      - name: Dart - replay the traces and the Verisense vectors, and test the API (the build hook builds the core)
+        run: dart test
+
+  flutter:
+    name: Flutter (the BLE link; Shimmer Capture's check and window on the recorded sensor)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the pinned toolchain
+        run: rustup toolchain install && rustc --version
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.9
+          channel: stable
+      - name: The BLE link - analyze
+        working-directory: bindings/dart/ble
+        run: flutter pub get && flutter analyze --fatal-infos
+      - name: Shimmer Capture - analyze, then the check and the window against the recorded sensor
+        working-directory: bindings/dart/capture
+        run: flutter pub get && flutter analyze --fatal-infos && flutter test
+
   capture:
     name: Shimmer Capture (Rust) example, against the recorded sensor
     runs-on: ubuntu-latest

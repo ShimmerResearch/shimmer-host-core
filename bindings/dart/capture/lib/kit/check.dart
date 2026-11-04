@@ -1,0 +1,352 @@
+// The check bindings/CAPTURE.md asks of every Capture app: every command driven on one device,
+// failing on any error. CI runs it against the recorded sensor (test/check_test.dart); the app runs
+// it on a real unit with --check, leaving out what changes the unit.
+
+import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:shimmer_logandstream/shimmer_logandstream.dart';
+
+import 'clock.dart';
+import 'configure.dart';
+import 'device.dart';
+import 'event_log.dart';
+import 'figures.dart';
+import 'names_card.dart';
+import 'sd_card.dart';
+
+/// Waits until [condition] holds, for up to [seconds]; whether it did.
+Future<bool> eventually(double seconds, bool Function() condition) async {
+  final end = DateTime.now().add(Duration(milliseconds: (seconds * 1000).round()));
+  while (DateTime.now().isBefore(end)) {
+    if (condition()) return true;
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+  }
+  return condition();
+}
+
+/// shimmer-capture-web's file: names led by HostTime_ms and TIMESTAMP, units led by ms and ticks,
+/// then [rows] rows of as many values; CRLF.
+bool csvIsWhole(File file, int rows) {
+  final String text;
+  try {
+    text = file.readAsStringSync();
+  } catch (_) {
+    return false;
+  }
+  if (!text.endsWith('\r\n') || rows <= 0) return false;
+  final lines = text.split('\r\n');
+  if (lines.length != 2 + rows + 1) return false;
+  final names = lines[0].split(',');
+  final units = lines[1].split(',');
+  return names.take(2).join(',') == 'HostTime_ms,TIMESTAMP' &&
+      units.take(2).join(',') == 'ms,ticks' &&
+      units.length == names.length &&
+      names.skip(2).every((n) => n.endsWith('_CAL') || n.endsWith('_RAW')) &&
+      lines.sublist(2, 2 + rows).every((l) => l.split(',').length == names.length);
+}
+
+/// Connect and handshake, read the battery and the status, start, record and check the CSV, stop,
+/// write the sampling rate, edit the configuration and write it, read the calibrations and write
+/// one, start and stop logging and update the SD configuration file, the names, the SD card, the
+/// data-rate test, the factory test and its report, the Bluetooth module's version, the MAC, the
+/// clock read and set, the red LED twice, the clock drift and its file, the module's update (the
+/// recorded sensor only), disconnect, connect again. Without [changes], what changes a unit is left
+/// out. What failed, in words; empty if nothing did.
+Future<List<String>> runCheck(
+  Target target,
+  Directory folder, {
+  double streamSeconds = 3,
+  bool changes = true,
+  void Function(String line) say = _ignore,
+}) async {
+  final problems = <String>[];
+  final logged = <LogEntry>[];
+  int count(String prefix) => logged.where((e) => e.text.startsWith(prefix)).length;
+  String? last(String prefix) => logged.where((e) => e.text.startsWith(prefix)).lastOrNull?.text;
+  Device make() => Device(
+    target,
+    onChange: () {},
+    onLog: (e) {
+      logged.add(e);
+      say('  ${e.line}');
+    },
+  );
+  void step(String what, bool ok) {
+    say('${ok ? 'ok  ' : 'FAIL'} $what');
+    if (!ok) problems.add(what);
+  }
+
+  final d = make();
+  try {
+    await d.connect();
+  } catch (e) {
+    step('connect and handshake: $e', false);
+    return problems;
+  }
+  var f = d.figures();
+  step('connect and handshake: ${f.hardware ?? '-'}', f.ready);
+
+  final batteries = count('battery:');
+  await d.readBattery();
+  step('read battery', count('battery:') > batteries);
+  final statuses = count('status:');
+  await d.readStatus();
+  step('read status', count('status:') > statuses);
+
+  await d.startStreaming();
+  step('start', d.figures().streaming);
+  try {
+    d.startRecording(folder);
+  } catch (e) {
+    step('record: $e', false);
+  }
+  await Future<void>.delayed(Duration(milliseconds: (streamSeconds * 1000).round()));
+  f = d.figures();
+  final file = f.recording;
+  await d.stopRecording();
+  final rows = d.f.recordedRows;
+  step(
+    'stream $streamSeconds s: ${f.samples} samples, ${f.missing} missing, reception ${formatted(f.reception, 2)} %',
+    f.samples > 0 && f.missing == 0,
+  );
+  step('record: $rows rows in ${file ?? 'no file'}', file != null && csvIsWhole(File(file), rows));
+  await d.stopStreaming();
+  step('stop', d.figures().ready);
+
+  if (changes) {
+    final rate = d.f.rateHz;
+    final writes = d.f.configurationWrites;
+    await d.setSamplingRate(rate == 256 ? 51.2 : 256);
+    step('write the sampling rate: ${d.f.configurationResult ?? 'no result'}', d.f.configurationWrites > writes);
+  }
+
+  final c = d.editConfiguration();
+  if (c == null) {
+    step('the configuration: none to edit', false);
+  } else {
+    final settings = c.settings;
+    final sensors = c.sensors;
+    step(
+      'the configuration: ${settings.length} settings, ${sensors.length} sensors, problems ${c.problems}',
+      settings.isNotEmpty && sensors.isNotEmpty,
+    );
+    if (changes) {
+      final off = sensors.where((s) => !c.sensorEnabled(s)).firstOrNull;
+      final noted = off == null ? const <String>[] : c.setSensorEnabled(off, true);
+      final range = settings.where((s) => s.key == 'gyro_range' && s.readOnly == null).firstOrNull;
+      if (range != null) {
+        final now = c.get(range.key);
+        final other = range.options.where((o) => o.value != now).firstOrNull;
+        if (other != null) c.set(range.key, other.value);
+      }
+      final changed = changedBytes(c.bytes, d.deviceConfiguration);
+      final writes = d.f.configurationWrites;
+      await d.writeConfiguration(c.bytes);
+      f = d.figures();
+      step(
+        'write the configuration (${off == null ? 'no sensor' : sensorName(off)} on'
+        '${noted.isEmpty ? '' : ', $noted'}, the gyro\'s range; $changed bytes): ${f.configurationResult ?? 'no result'}',
+        f.configurationWrites > writes && changed > 0 && f.configurationComplete == true && f.ready,
+      );
+    }
+    c.dispose();
+  }
+
+  final calibrations = d.calibrations;
+  step(
+    'the calibrations: ${calibrations.length}, ${calibrations.where((c) => c.own).length} the device\'s own',
+    calibrations.isNotEmpty,
+  );
+  if (changes && calibrations.isNotEmpty) {
+    final c = calibrations.where((c) => c.sensor == 'gyro').firstOrNull ?? calibrations.first;
+    final values = CalibrationValues(
+      offset: [c.inForce.offset[0] + 1, ...c.inForce.offset.skip(1)],
+      sensitivity: c.inForce.sensitivity,
+      alignment: c.inForce.alignment,
+    );
+    final writes = d.f.configurationWrites;
+    await d.writeCalibration(c.sensorId, c.range, values);
+    f = d.figures();
+    step(
+      'write the calibration (${sensorName(c.sensor)}, ${c.rangeLabel}): ${f.configurationResult ?? 'no result'}',
+      f.configurationWrites > writes && f.configurationComplete == true,
+    );
+  }
+
+  if (changes) {
+    for (final (what, command, said) in [
+      ('start logging', d.startLogging, 'SD logging start'),
+      ('stop logging', d.stopLogging, 'SD logging stop'),
+      ("update the SD card's configuration file", d.updateSdLogConfig, 'SD configuration file update'),
+    ]) {
+      final before = count(said);
+      await command();
+      final answered = count(said) > before;
+      step('$what: ${last(said) ?? 'no answer'}', answered && (last(said)?.contains('acknowledged') ?? false));
+    }
+  }
+
+  // The names: read; with changes, the Acme names written and read back, the reboot armed, the
+  // stock names restored. On a unit without the record, the library's refusal.
+  final names = NamesCard(d, onChange: () {});
+  final readProblem = await names.read();
+  final record = names.record;
+  step(
+    'names: ${readProblem ?? (record == null ? '-' : '${NameField.values.map((x) => record.names[x]).join(', ')}${record.valid ? '' : ' (not valid)'}')}',
+    readProblem == null || (!changes && readProblem.contains('not sent')),
+  );
+  if (changes && readProblem == null) {
+    names.typed = {
+      NameField.btClassic: 'Acme',
+      NameField.ble: 'AcmeBLE',
+      NameField.usbProduct: 'Acme',
+      NameField.usbManufacturer: 'Acme Health Ltd.',
+    };
+    final previews = NameField.values.map((x) => names.check(x).preview).toList();
+    step(
+      'names: previewed as $previews',
+      previews.join('|') == 'Acme-2F31-BT|AcmeBLE-2F31-BLE|Acme 2F31|Acme Health Ltd.',
+    );
+    final written = await names.write();
+    step(
+      'names: written and read back${written == null ? '' : ': $written'}',
+      written == null && names.record?.names.btClassic == 'Acme',
+    );
+    final armed = await names.armReboot();
+    step('names: the reboot on disconnect armed${armed == null ? '' : ': $armed'}', armed == null);
+    final restored = await names.restoreStock();
+    step('names: the stock names restored${restored == null ? '' : ': $restored'}', restored == null && names.stock);
+  }
+
+  // The SD card over Bluetooth: down to a session, its files downloaded and verified, then deleted
+  // with the folders they leave; on a unit, its free space and root only.
+  final card = SdCard(d, onChange: () {});
+  final opened = await card.open();
+  step(
+    'SD card: ${opened ?? (card.free == null ? '-' : '${byteCount(card.free![0].round() * 1024)} free, ${card.entries.length} entries at its root')}',
+    opened == null || (!changes && opened.contains('not sent')),
+  );
+  if (changes && opened == null) {
+    const trial = 'data/DefaultTrial_1790927000';
+    const sessionFolder = '$trial/Shimmer_2F31-000';
+    String? problem;
+    for (final path in ['data', trial, sessionFolder]) {
+      problem ??= await card.openFolder(path);
+    }
+    final listed = card.entries.map((e) => e.name).toList();
+    step(
+      'SD card: down to the session${problem == null ? '' : ': $problem'}, $listed',
+      problem == null && listed.join(',') == '000,001',
+    );
+    card.selected = {for (final n in listed) SdCard.child(sessionFolder, n)};
+    final into = Directory('${folder.path}/sd');
+    final downloaded = await card.download(into);
+    final run = card.run;
+    final stamp = run?.stamp ?? '-';
+    final sizes = [
+      for (final n in listed)
+        File('${into.path}/$stamp/e747aa7d2f31/$sessionFolder/$n').existsSync()
+            ? File('${into.path}/$stamp/e747aa7d2f31/$sessionFolder/$n').lengthSync()
+            : 0,
+    ];
+    step(
+      'SD card: downloaded under <stamp>/<MAC>/, ${run?.verified.length ?? 0} verified${downloaded == null ? '' : ': $downloaded'}',
+      downloaded == null && run?.verified.length == 2 && sizes.join(',') == '3000,2500',
+    );
+    final deleted = await card.deleteVerified();
+    final left = card.entries.map((e) => e.name).toList();
+    step(
+      'SD card: the verified deleted, and their folders${deleted == null ? '' : ': $deleted'}',
+      deleted == null && card.at == 'data' && left.length == 18 && !left.contains('DefaultTrial_1790927000'),
+    );
+  }
+
+  await d.dataRateTest(5);
+  f = d.figures();
+  step('data-rate test, 5 s: ${f.dataRateMessage ?? f.lastError ?? 'no result'}', f.dataRateMessage != null && f.ready);
+
+  if (changes) {
+    await d.factoryTest(2);
+    f = d.figures();
+    step(
+      'factory test: ${f.factoryTest == null ? f.lastError ?? 'no result' : factoryTestSummary(f.factoryTest!)}',
+      f.factoryTest?.outcome == FactoryTestOutcome.complete && f.ready,
+    );
+    try {
+      final saved = await d.saveFactoryReport(folder);
+      step('save the report: ${saved.uri.pathSegments.last}', saved.readAsStringSync().contains('TEST END'));
+    } catch (e) {
+      step('save the report: $e', false);
+    }
+  }
+
+  await d.readBluetoothModule();
+  step('Bluetooth module: ${d.f.bluetoothModule ?? 'no answer'}', d.f.bluetoothModule != null);
+  step('MAC address: ${d.f.macAddress ?? 'none'}', d.f.macAddress != null);
+  await d.readClock();
+  final clock = d.f.clock;
+  step('read the clock: ${clock == null ? 'no answer' : clockDifference(clock.offsetMs)}', clock != null);
+
+  if (changes) {
+    final before = d.f.clock;
+    await d.setClock();
+    final after = d.f.clock;
+    step(
+      'set the clock: ${after == null ? 'no answer' : clockDifference(after.offsetMs)}',
+      after != null && !identical(after, before),
+    );
+    // Twice, to leave it as it was.
+    final toggles = count('red LED toggle');
+    await d.toggleLed();
+    await d.toggleLed();
+    step('toggle the red LED twice', count('red LED toggle') >= toggles + 2);
+  }
+
+  d.startDrift(0.5);
+  final measured = await eventually(10, () => (d.f.drift?.samples.length ?? 0) >= 3);
+  d.stopDrift();
+  await eventually(5, () => d.figures().ready);
+  f = d.figures();
+  step(
+    'clock drift: ${f.drift?.samples.length ?? 0} samples, slope ${f.drift?.slope ?? '-'}',
+    measured && !(f.drift?.slope.isNaN ?? true),
+  );
+  try {
+    final saved = await d.saveDrift(folder);
+    final lines = saved.readAsStringSync().trim().split('\n');
+    step('save the clock drift: ${saved.uri.pathSegments.last}', lines.length == 1 + (f.drift?.samples.length ?? -1));
+  } catch (e) {
+    step('save the clock drift: $e', false);
+  }
+  f = d.figures();
+  step('no errors${f.errors > 0 ? ': ${f.errors}, the last ${f.lastError ?? ''}' : ''}', f.errors == 0);
+
+  // The Bluetooth module's update: an image taken and verified; the module restarts, which ends the
+  // session. Never on a real unit from here.
+  if (changes && target.transport == Transport.recorded) {
+    final image = Uint8List.fromList(List.generate(1300, (i) => (i * 7 + 3) & 0xFF));
+    final r = await d.updateModule(image);
+    final ended = await eventually(5, () => d.f.ended);
+    step(
+      'update the Bluetooth module: ${r?.message ?? 'refused'}, ${r?.chunk ?? 0}-byte writes; the session ended',
+      r != null && r.complete && r.chunk == 512 && d.f.moduleSent == 1300 && ended,
+    );
+  }
+
+  await d.disconnect();
+  step('disconnect', d.f.ended);
+  if (target.transport != Transport.recorded) await Future<void>.delayed(const Duration(seconds: 8));
+  final again = make();
+  try {
+    await again.connect();
+    step('connect again', again.figures().ready);
+  } catch (e) {
+    step('connect again: $e', false);
+  }
+  await again.disconnect();
+  return problems;
+}
+
+void _ignore(String _) {}
