@@ -199,7 +199,7 @@ configuration to edit (`Configuration`).
 | Swift | `BleLink` meets it (with the update channel), but the `Link` protocol is in the Capture example (`CaptureKit`): to move into the package, with the Classic link (macOS) and the recorded sensor. `DockProtocol` is in the package; the USB link is to come | None in the package; Capture's `DeviceSession` and the HIL's `Host` are two hosts. To be one `Session`, with async/await |
 | C# | `ILink` meets it (with `IUpdateChannel`): `BleLink` (with the update channel) over any GATT, Windows' own through `WinRtBle` (`ShimmerResearch.LogAndStream.Ble`); `SerialLink` (Bluetooth Classic, a serial port; or any stream); `RecordedSensor` (with a recorded update channel). `DockProtocol` is in the package; the USB link is to come | `ShimmerSession` meets it, with async/await (opening is `OpenAsync()`) |
 | Dart (Flutter) | `Link` meets it: `BleLink` (`dart/ble`, over universal_ble, with the update channel), `TraceSensor` (with a recorded update channel). No Classic link yet. The dock (C ABI 17) is to come | `ShimmerSession` meets it, with futures (opening is `start()`) |
-| React Native | New: a `react-native-ble-plx` link, and the TypeScript session (`typescript/REACT_NATIVE.md`) | TypeScript's |
+| React Native | `BlePlxLink` meets it (react-native-ble-plx, with the update channel): the TypeScript binding's shared link (`typescript/src/gatt.ts`), which `BleLink` runs too, over ble-plx; not yet run against a unit (`typescript/REACT_NATIVE.md`, S2) | TypeScript's |
 
 Bringing a binding to this contract is its own change, with its own tests: a link against the rules
 above (a byte at a time in, a write cut to the MTU out, `onLost` once and never after `close()`), and
