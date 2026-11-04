@@ -165,7 +165,7 @@ configuration to edit (`Configuration`).
 | Java | The update's handle (`If820Update`), but no link to run it over. `LogAndStreamSession.Transport` only writes: the application opens the link, passes bytes in (`onBytes`) and reports a loss (`onLinkLost`). To become a link with `open` and `close` | Commands return nothing; results come only as events. To return futures with their results |
 | Android | `GattLink` is in the example app, not the AAR: to move into the AAR as its BLE link | Java's |
 | Swift | `BleLink` meets it (with the update channel), but the `Link` protocol is in the Capture example (`CaptureKit`): to move into the package, with the Classic link (macOS) and the recorded sensor | None in the package; Capture's `DeviceSession` and the HIL's `Host` are two hosts. To be one `Session`, with async/await |
-| React Native | New: a `react-native-ble-plx` link, and the TypeScript session (`typescript/REACT_NATIVE.md`) | TypeScript's |
+| React Native | `BlePlxLink` meets it (react-native-ble-plx, with the update channel): the TypeScript binding's shared link (`typescript/src/gatt.ts`), which `BleLink` runs too, over ble-plx; not yet run against a unit (`typescript/REACT_NATIVE.md`, S2) | TypeScript's |
 
 Bringing a binding to this contract is its own change, with its own tests: a link against the rules
 above (a byte at a time in, a write cut to the MTU out, `onLost` once and never after `close()`), and

@@ -650,7 +650,8 @@ When the core's behaviour changes on purpose, regenerate the traces with
 2. Android over a real device: the AAR behind ShimmerAndroidAPI's Bluetooth transport, beside its
    ShimmerBluetooth driver, as the desktop capture example does.
 3. More bindings on the same ABI: React Native, through the TypeScript binding, whose native core
-   is in (`bindings/typescript/react-native`), its link to come (`bindings/typescript/REACT_NATIVE.md`);
+   and BLE link are in (`bindings/typescript/react-native`), S2 on a phone and Capture to come
+   (`bindings/typescript/REACT_NATIVE.md`);
    C# (P/Invoke); for Swift, the traces on an iOS Simulator
    and the BLE link on an iPhone; every binding's link and session to `bindings/HOST.md`; and
    publishing the packages (the jar, the wheels, the AAR, the npm package, the XCFramework).

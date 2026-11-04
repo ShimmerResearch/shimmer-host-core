@@ -7,15 +7,40 @@ binding (`ShimmerSession`, `Configuration`, `SdDataFile`, the Verisense classes,
 types) is the same code as on the web, from `@shimmerresearch/logandstream`.
 
 ```ts
+import { BleManager } from 'react-native-ble-plx';
 import { ShimmerSession } from '@shimmerresearch/logandstream';
-import { loadNative } from '@shimmerresearch/logandstream-react-native';
+import { BlePlxLink, loadNative, scanForShimmers } from '@shimmerresearch/logandstream-react-native';
 
 const lib = loadNative();          // new LogAndStream(nativeCore())
-const p = lib.protocol();
+const stop = scanForShimmers(new BleManager(), (device) => found.push(device));
+const session = new ShimmerSession(lib, new BlePlxLink(device));
+await session.start();             // the link opened, then the handshake: READY
 ```
 
-The BLE link (`react-native-ble-plx`) is not here yet: this is the engine alone, plan step 4's first
-half.
+## The BLE link
+
+`BlePlxLink` is a Shimmer3R's or a Shimmer3's serial service over `react-native-ble-plx`, as
+`bindings/HOST.md` defines a link, with the Bluetooth module's update channel (`moduleUpdate()`, for
+`session.updateModule()`). The rules are the TypeScript binding's shared link (`../src/gatt.ts`), the
+same code the web's `BleLink` runs: the service found by its UUID, an attempt that fails undone and
+tried again, `onLost` once and never after `close()`, one update at a time per device. What is
+ble-plx's own:
+
+- **MTU 517** asked for when it connects (Android; iOS settles the MTU itself), and shown in the Link
+  figure (`BLE, MTU 247`). A write longer than the MTU's payload is cut, and the pieces of two writes
+  never interleave.
+- **Base64:** ble-plx gives each notification as base64, decoded once (`src/base64.ts`, which needs
+  neither `atob` nor `Buffer`), and takes each write so.
+- **The IF820's RX flow** (CA103) is subscribed to as well, best effort.
+- **A connection already there is taken,** as ble-plx refuses a second connect: the update channel
+  on the serial link's connection, or another link on the device.
+- **ble-plx is not imported:** its `Device` and `BleManager` are taken as structural types, so the
+  package does not depend on it at run time (an optional peer dependency) and a test double stands in.
+
+`scanForShimmers(manager, onFound)` reports each Shimmer once, by its advertised name. The app asks
+for Bluetooth: Android's `BLUETOOTH_SCAN` and `BLUETOOTH_CONNECT` (location before Android 12), and
+iOS's usage description, as `example/` has them. It has not yet run against a unit: that is spike
+S2, on a phone (`../REACT_NATIVE.md`).
 
 ## The native core
 
@@ -43,18 +68,22 @@ the C ABI. Each takes and returns what `WasmCore` does, so the classes see the s
 
 | Path | What it is |
 |---|---|
-| `src/` | The JavaScript side: the codegen spec, `nativeCore()` and `loadNative()` |
+| `src/` | The JavaScript side: the codegen spec, `nativeCore()` and `loadNative()`; the BLE link (`blePlx.ts`) and base64 |
 | `cpp/` | The native module: the Turbo Module, the support layer, and the generated functions |
 | `android/CMakeLists.txt`, `react-native.config.js` | Android: the app's CMake build takes the module |
 | `ios/OnLoad.mm`, `ShimmerLogAndStreamReactNative.podspec` | iOS: the module's registration, and its pod |
 | `scripts/` | The generator, and the core's build |
 | `test/core.test.ts` | The generated functions held to the header and to `Core` |
+| `test/blePlx.test.ts` | The BLE link held to `bindings/HOST.md`'s rules, against a stand-in for a ble-plx device |
 | `example/` | The example app: for now, its test mode (below); Shimmer Capture is to come here |
 
 ## How it is checked
 
 - **In Node** (`npm test`): the generated file is what the header makes, with one function for each of
-  `Core`'s methods, by the same name, taking as many arguments.
+  `Core`'s methods, by the same name, taking as many arguments. And the BLE link, against a stand-in
+  for a ble-plx device of a Shimmer3R or a Shimmer3: the rules the web's `BleLink` is held to, and
+  what is ble-plx's own (base64, the MTU and the writes cut to it, the RX flow, a connection already
+  there, the scan), with the update run through `ShimmerSession` on the recorded Shimmer3R.
 - **On a device** (`example/`, `npm run replay:android`): the example app, built for release (its
   JavaScript compiled to Hermes bytecode, as an app ships), runs at start what the Node tests run on
   the WebAssembly core, from the same source (`bindings/typescript/test/conformance`): every
