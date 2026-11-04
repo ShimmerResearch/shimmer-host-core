@@ -592,3 +592,11 @@ pub fn write_clear_pending_events() -> Vec<u8> {
 pub fn write_erase_logged_data() -> Vec<u8> {
     debug_request(debug_mode::ERASE_FLASH_AND_LOOKUP)
 }
+
+/// DFU_MODE, with no payload (asm_payload_parse.c, CMD_AR_DFU_MODE): over BLE the application turns
+/// on its DFU service and ACKs; over USB a unit whose bootloader takes USB DFU ACKs and reboots into
+/// it ~300 ms later, and one whose bootloader does not NACKs (`dfu::usb_dfu_refused`). The update
+/// itself is `dfu`'s.
+pub fn write_dfu_mode() -> Vec<u8> {
+    request(Command::Write, Property::DfuMode, &[])
+}
