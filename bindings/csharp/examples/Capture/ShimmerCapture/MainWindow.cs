@@ -120,10 +120,12 @@ namespace ShimmerCapture
             var left = new DockPanel { Width = 270, Margin = new Thickness(12) };
             var top = Ui.Column(8,
                 Ui.Label("Devices", 15, true),
-                Ui.Label("The recorded sensor needs no hardware. Bluetooth Classic: pair a Shimmer with this computer, then list its serial ports.", 11, brush: Ui.Muted, wrap: true),
+                Ui.Label("The recorded sensor needs no hardware. BLE: scan for the Shimmers in range. Bluetooth Classic: pair a Shimmer with this computer, then list its serial ports.", 11, brush: Ui.Muted, wrap: true),
+                CaptureModel.BleScan == null
+                    ? Ui.Label("BLE is in the C# binding on Windows only.", 11, brush: Ui.Muted, wrap: true)
+                    : Ui.Button("Scan BLE", async () => { var scan = _m.ScanBleAsync(); Refresh(); await scan; Refresh(); }),
                 Ui.Button("List Classic ports", () => { _m.ListClassic(); Refresh(); }),
-                _findStatus,
-                Ui.Label("BLE is not in the C# binding yet.", 11, brush: Ui.Muted, wrap: true));
+                _findStatus);
             DockPanel.SetDock(top, Dock.Top);
             left.Children.Add(top);
             var all = Ui.Column(6,

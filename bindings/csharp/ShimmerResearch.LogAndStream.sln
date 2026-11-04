@@ -23,6 +23,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ShimmerCapture.Tests", "exa
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ShimmerCapture.UiTests", "examples\Capture\ShimmerCapture.UiTests\ShimmerCapture.UiTests.csproj", "{998BC957-1966-417A-994B-6CECBB0F21DA}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ShimmerResearch.LogAndStream.Ble", "src\ShimmerResearch.LogAndStream.Ble\ShimmerResearch.LogAndStream.Ble.csproj", "{A467C563-C244-4535-8A9F-1C245938B189}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -105,6 +107,18 @@ Global
 		{998BC957-1966-417A-994B-6CECBB0F21DA}.Release|x64.Build.0 = Release|Any CPU
 		{998BC957-1966-417A-994B-6CECBB0F21DA}.Release|x86.ActiveCfg = Release|Any CPU
 		{998BC957-1966-417A-994B-6CECBB0F21DA}.Release|x86.Build.0 = Release|Any CPU
+		{A467C563-C244-4535-8A9F-1C245938B189}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{A467C563-C244-4535-8A9F-1C245938B189}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{A467C563-C244-4535-8A9F-1C245938B189}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{A467C563-C244-4535-8A9F-1C245938B189}.Debug|x64.Build.0 = Debug|Any CPU
+		{A467C563-C244-4535-8A9F-1C245938B189}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{A467C563-C244-4535-8A9F-1C245938B189}.Debug|x86.Build.0 = Debug|Any CPU
+		{A467C563-C244-4535-8A9F-1C245938B189}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{A467C563-C244-4535-8A9F-1C245938B189}.Release|Any CPU.Build.0 = Release|Any CPU
+		{A467C563-C244-4535-8A9F-1C245938B189}.Release|x64.ActiveCfg = Release|Any CPU
+		{A467C563-C244-4535-8A9F-1C245938B189}.Release|x64.Build.0 = Release|Any CPU
+		{A467C563-C244-4535-8A9F-1C245938B189}.Release|x86.ActiveCfg = Release|Any CPU
+		{A467C563-C244-4535-8A9F-1C245938B189}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -117,5 +131,6 @@ Global
 		{20BD9AF3-BD46-458D-997E-C2DF4AC4AEAF} = {861F029A-A76B-B8D2-CD48-5093772E7466}
 		{FC295129-3855-4584-9DBF-35CABD280B83} = {861F029A-A76B-B8D2-CD48-5093772E7466}
 		{998BC957-1966-417A-994B-6CECBB0F21DA} = {861F029A-A76B-B8D2-CD48-5093772E7466}
+		{A467C563-C244-4535-8A9F-1C245938B189} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 	EndGlobalSection
 EndGlobal
