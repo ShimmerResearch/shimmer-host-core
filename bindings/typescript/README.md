@@ -7,13 +7,22 @@ spelling: `LogAndStreamProtocol`, `SdDataFile`, the same events and the same val
 
 The classes reach the core through `Core` (`src/core.ts`): the C ABI one to one, with values where
 it has pointers. `WasmCore` (`src/wasm.ts`) is the WebAssembly one, and holds all the work with
-the module's memory; `LogAndStream.load` loads it. Another engine is `new LogAndStream(core)`:
+the module's memory; `loadWasm` loads the library on it. Another engine is `new LogAndStream(core)`:
 React Native's, which has no WebAssembly, is to be a native module (`REACT_NATIVE.md`).
 
-```ts
-import { EventType, LogAndStream, State } from "@shimmerresearch/logandstream";
+The package has three entry points, so that an app carries only what its platform runs:
+- `@shimmerresearch/logandstream`: what every platform shares. The protocol, the session
+  (`ShimmerSession`, `src/session.ts`) and `HOST.md`'s link (`src/link.ts`), the configuration, the
+  SD data file reader, the Verisense classes, `TraceSensor`, the types and `Core`.
+- `@shimmerresearch/logandstream/wasm`: the WebAssembly engine, `WasmCore` and `loadWasm`.
+- `@shimmerresearch/logandstream/web`: the browser's links, `BleLink` with `requestShimmer` (Web
+  Bluetooth) and `SerialLink` with `requestSerialPort` (Web Serial).
 
-const lib = await LogAndStream.load(fetch("shimmer_logandstream.wasm")); // Node: readFile(path)
+```ts
+import { EventType, State } from "@shimmerresearch/logandstream";
+import { loadWasm } from "@shimmerresearch/logandstream/wasm";
+
+const lib = await loadWasm(fetch("shimmer_logandstream.wasm")); // Node: readFile(path)
 const p = lib.protocol();
 let out = p.connect();              // once the link is open
 out = p.receive(notification);      // every chunk of bytes from the device
@@ -132,6 +141,9 @@ tries again when an attempt fails, as one does while the previous link is still 
 `ShimmerSession` opens the link and drives the protocol over it, each step a promise:
 
 ```ts
+import { ShimmerSession } from "@shimmerresearch/logandstream";
+import { BleLink, requestShimmer } from "@shimmerresearch/logandstream/web";
+
 const link = new BleLink(await requestShimmer());   // from a click: the browser's chooser
 const session = new ShimmerSession(lib, link, { onSample: (values) => show(values) });
 await session.start();                 // opens the link, then the handshake: READY

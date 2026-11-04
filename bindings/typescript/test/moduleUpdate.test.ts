@@ -13,25 +13,27 @@ import { readFile } from "node:fs/promises";
 import { after, describe, test } from "node:test";
 
 import {
-  BleLink,
   IF820_UPDATE_GATT,
-  LogAndStream,
   SHIMMER3R_GATT,
-  SHIMMER_REQUEST_OPTIONS,
   ShimmerSession,
   TraceSensor,
   UpdateChannelError,
-  whenModuleUpdateIdle,
-  type BleDevice,
   type Link,
   type UpdateChannel,
 } from "../src/index.ts";
+import { loadWasm } from "../src/wasm.ts";
+import {
+  BleLink,
+  SHIMMER_REQUEST_OPTIONS,
+  whenModuleUpdateIdle,
+  type BleDevice,
+} from "../src/web.ts";
 
 const root = new URL("../../../", import.meta.url);
 const wasm =
   process.env.SHIMMER_LOGANDSTREAM_WASM ??
   new URL("target/wasm32-unknown-unknown/release/shimmer_logandstream.wasm", root);
-const lib = await LogAndStream.load(await readFile(wasm));
+const lib = await loadWasm(await readFile(wasm));
 const trace = (name: string) => readFile(new URL(`conformance/traces/${name}.trace`, root), "utf8");
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 

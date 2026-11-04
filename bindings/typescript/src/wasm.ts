@@ -1,6 +1,19 @@
-/** The core built as WebAssembly: its exports, and `WasmCore`, the `Core` over them. */
+/**
+ * The core built as WebAssembly: its exports, `WasmCore`, the `Core` over them, and `loadWasm`, the
+ * library on it. The package's `/wasm`, apart from what every platform shares, so that an app on an
+ * engine without WebAssembly (React Native's Hermes) does not carry it.
+ *
+ *     const lib = await loadWasm(fetch("shimmer_logandstream.wasm"));   // a browser
+ *     const lib = await loadWasm(await readFile(path));                 // Node
+ */
 
 import { ABI_VERSION, type Core, type Handle } from "./core.ts";
+import { LogAndStream } from "./library.ts";
+
+/** The library on the core built as WebAssembly: `new LogAndStream(await WasmCore.load(source))`. */
+export async function loadWasm(source: WasmSource): Promise<LogAndStream> {
+  return new LogAndStream(await WasmCore.load(source));
+}
 
 type Ptr = number;
 /** uint64_t and int64_t arguments and results are BigInts; pointers and 32-bit values are numbers. */

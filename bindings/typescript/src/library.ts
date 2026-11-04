@@ -15,16 +15,16 @@ import {
   type VerisenseBoard,
   type VerisenseDataFile,
 } from "./verisense.ts";
-import { WasmCore, type WasmSource } from "./wasm.ts";
 
 /**
  * The shimmer-logandstream library, loaded: the one implementation of the Shimmer LogAndStream
  * protocol and device model every platform uses. Its engine is a `Core`: in a browser, a worker or
- * Node, the core built as WebAssembly, which needs no imports.
+ * Node, the core built as WebAssembly, which needs no imports (`loadWasm`, from the package's
+ * `/wasm`); on React Native, which has no WebAssembly, a native module.
  *
- *     const lib = await LogAndStream.load(fetch("shimmer_logandstream.wasm"));   // a browser
- *     const lib = await LogAndStream.load(await readFile(path));                 // Node
- *     const lib = new LogAndStream(core);                                        // another engine
+ *     const lib = await loadWasm(fetch("shimmer_logandstream.wasm"));   // a browser
+ *     const lib = await loadWasm(await readFile(path));                 // Node
+ *     const lib = new LogAndStream(core);                               // any engine
  *     const p = lib.protocol();
  *
  * Every protocol, SD data file reader, configuration and Verisense object made from one LogAndStream
@@ -39,11 +39,6 @@ export class LogAndStream {
     const abi = core.abiVersion();
     if (abi !== ABI_VERSION) throw new Error(`the core has ABI version ${abi}; this binding needs ${ABI_VERSION}`);
     this.core = core;
-  }
-
-  /** Loads the core built as WebAssembly (`WasmCore`). */
-  static async load(source: WasmSource): Promise<LogAndStream> {
-    return new LogAndStream(await WasmCore.load(source));
   }
 
   /** The ABI version of the core loaded. */

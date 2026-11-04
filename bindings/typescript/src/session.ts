@@ -1,0 +1,725 @@
+/**
+ * One device on one link, through the protocol: the host every platform shares, so that an app
+ * handles samples and states rather than bytes and timers.
+ *
+ *     const lib = await loadWasm(fetch("shimmer_logandstream.wasm"));   // or new LogAndStream(core)
+ *     const link = new BleLink(await requestShimmer());   // a browser's: the package's /web
+ *     const session = new ShimmerSession(lib, link, { onSample: (values) => ... });
+ *     await session.start();             // opens the link, then the handshake; READY
+ *     await session.startStreaming();
+ *     await session.stopStreaming();
+ *     await session.close();
+ *
+ * `ShimmerSession` takes any `Link` (bindings/HOST.md), so the same host runs over a fake one:
+ * `TraceSensor` answers from a recorded session, for an app with no hardware.
+ */
+
+import type { Configuration } from "./configuration.ts";
+import type { ModuleUpdateResult, UpdateStep } from "./if820Update.ts";
+import type { LogAndStream } from "./library.ts";
+import { UpdateChannelError, type Link } from "./link.ts";
+import type { LogAndStreamProtocol } from "./protocol.ts";
+import {
+  EventType,
+  State,
+  monotonicMs,
+  nameOf,
+  type Battery,
+  type Channel,
+  type DataRate,
+  type DeviceIdentity,
+  type DeviceStatus,
+  type Event,
+  type Calibration,
+  type FactoryTestResult,
+  type Names,
+  type NamesResult,
+  type Output,
+  type SdEntry,
+  type SdResult,
+} from "./types.ts";
+
+const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+export interface SessionHandlers {
+  /** Every event, as it happens, before the session acts on it. */
+  onEvent?: (event: Event, session: ShimmerSession) => void;
+  /** Each sample: one value per channel, in the order of `session.channels`. */
+  onSample?: (values: Float64Array, session: ShimmerSession) => void;
+  /** The session ended without close(): the link dropped, or the protocol failed. */
+  onEnded?: (reason: string, session: ShimmerSession) => void;
+}
+
+/** What a configuration write did. */
+export interface ConfigurationResult {
+  /** Every change was written. */
+  readonly complete: boolean;
+  /** The sampling rate afterwards, in Hz. */
+  readonly samplingRate: number;
+  readonly message: string;
+}
+
+/** How a logging start or stop ended. */
+export interface LoggingResult {
+  /** The device acknowledged the command. A start acknowledged does not say the device logs: its
+   * status does (`readStatus`). */
+  readonly complete: boolean;
+  readonly message: string;
+}
+
+/** How long a factory test may take: its longest suite's time twice, for a report given up and the
+ * rest of it swallowed, and the quiet that ends that. */
+const FACTORY_TEST_MS = 250000;
+
+/** How a red LED toggle or an SD configuration file update ended. */
+export interface CommandResult {
+  /** The device acknowledged the command. */
+  readonly complete: boolean;
+  readonly message: string;
+}
+
+/** How a data-rate test ended. */
+export interface DataRateResult extends DataRate {
+  readonly message: string;
+}
+
+/** What `updateModule` reports as it goes, and how it is stopped. */
+export interface ModuleUpdateOptions {
+  /** The first write's size (512 if not given; 20 at the least). */
+  firstChunk?: number;
+  /** Bytes of the image the module has taken, of the whole. */
+  onProgress?: (sent: number, total: number) => void;
+  /** What the update is doing, to show. */
+  onStatus?: (text: string) => void;
+  /** Cancels it: before VERIFY the module is sent ABORT and keeps its firmware; after VERIFY the
+   * update runs to its end. */
+  signal?: AbortSignal;
+}
+
+/** How long a step may take before the session gives up waiting for it. */
+const HANDSHAKE_MS = 30000;
+const STEP_MS = 10000;
+/** The free space is given 20 s by the protocol. */
+const SD_FREE_SPACE_MS = 30000;
+
+interface Waiter {
+  /** Settles it from an event, or from the state; true when it did. */
+  check(event: Event | null): boolean;
+  fail(error: Error): void;
+}
+
+/**
+ * One device on one link, through the protocol: the handshake, streaming, configuration, the
+ * data-rate test, the factory test, battery, status and the device's clock, each a promise. It drives the protocol
+ * from the link: each chunk goes to `receive()` as it arrives, each call's writes go out one at a
+ * time in order, and `tick()` runs when the protocol's next deadline is due.
+ */
+export class ShimmerSession {
+  readonly link: Link;
+  readonly protocol: LogAndStreamProtocol;
+  /** The handshake's summary, e.g. "Shimmer3R GSR+ (SR48-8-1), LogAndStream v1.01.022, 256 Hz, packet size 9". */
+  identity: string | null = null;
+  /** The latest battery reading, from the handshake, a read, or the protocol's minute poll. */
+  battery: Battery | null = null;
+  /** The latest status, read or pushed. */
+  status: DeviceStatus | null = null;
+
+  private readonly lib: LogAndStream;
+  private readonly handlers: SessionHandlers;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  /** The Bluetooth module's update under way: it cancels it. */
+  private updating: (() => void) | null = null;
+  /** The session ended while the update ran: closed once it has ended. */
+  private closeAfterUpdate = false;
+  private writing: Promise<void> = Promise.resolve();
+  private readonly waiters = new Set<Waiter>();
+  private ended: string | null = null;
+  private started = false;
+  private closed = false;
+
+  /** A session over `link`, which `start()` opens. */
+  constructor(lib: LogAndStream, link: Link, handlers: SessionHandlers = {}) {
+    this.lib = lib;
+    this.link = link;
+    this.handlers = handlers;
+    this.protocol = lib.protocol();
+  }
+
+  get state(): State {
+    return this.protocol.state;
+  }
+
+  get channels(): readonly Channel[] {
+    return this.protocol.channels;
+  }
+
+  get samplingRate(): number {
+    return this.protocol.samplingRate;
+  }
+
+  /**
+   * Opens the link, then runs the handshake: resolves once the device is READY. Rejects if the link
+   * does not open (saying why, and the session can then only be closed), if the protocol fails, or
+   * if the device is not READY within 30 s of the link opening.
+   */
+  async start(): Promise<void> {
+    if (this.ended !== null) throw new Error(this.ended);
+    if (this.closed) throw new Error("the session is closed");
+    if (this.started) throw new Error("the session is started already");
+    this.started = true;
+    try {
+      await this.link.open(
+        (bytes) => {
+          if (!this.closed) this.apply(this.protocol.receive(bytes));
+        },
+        (reason) => {
+          if (!this.closed) this.apply(this.protocol.linkLost(reason));
+        },
+      );
+    } catch (e) {
+      this.ended ??= `the link did not open: ${e instanceof Error ? e.message : String(e)}`;
+      throw new Error(this.ended, { cause: e });
+    }
+    return this.step(
+      () => this.waitForState([State.READY], HANDSHAKE_MS, "the handshake"),
+      () => this.protocol.connect(),
+    );
+  }
+
+  /** Resolves once the device is streaming. */
+  startStreaming(): Promise<void> {
+    return this.step(
+      () => this.waitForState([State.STREAMING], STEP_MS, "the stream to start"),
+      () => this.protocol.startStreaming(),
+    );
+  }
+
+  /** Resolves once the device is READY again. */
+  stopStreaming(): Promise<void> {
+    return this.step(
+      () => this.waitForState([State.READY], STEP_MS, "the stream to stop"),
+      () => this.protocol.stopStreaming(),
+    );
+  }
+
+  /** Sets the sampling rate, as the Java driver does; resolves with what was written. */
+  setSamplingRate(rateHz: number): Promise<ConfigurationResult> {
+    return this.configurationWrite(() => this.protocol.setSamplingRate(rateHz));
+  }
+
+  /** Writes configuration bytes the host built (`LogAndStreamProtocol.writeConfiguration`);
+   * resolves with what was written. */
+  writeConfiguration(data: Uint8Array): Promise<ConfigurationResult> {
+    return this.configurationWrite(() => this.protocol.writeConfiguration(data));
+  }
+
+  /** Writes the ExG chips' registers (`LogAndStreamProtocol.writeExgRegisters`); resolves with
+   * what was written. */
+  writeExgRegisters(registers: Uint8Array): Promise<ConfigurationResult> {
+    return this.configurationWrite(() => this.protocol.writeExgRegisters(registers));
+  }
+
+  /** Writes one sensor's calibration at one range (`LogAndStreamProtocol.writeCalibration`);
+   * resolves with what was written. */
+  writeCalibration(
+    sensorId: number,
+    range: number,
+    offset: ArrayLike<number>,
+    sensitivity: ArrayLike<number>,
+    alignment: ArrayLike<number>,
+  ): Promise<ConfigurationResult> {
+    return this.configurationWrite(() =>
+      this.protocol.writeCalibration(sensorId, range, offset, sensitivity, alignment),
+    );
+  }
+
+  /** The configuration bytes the device holds (`LogAndStreamProtocol.configuration`). */
+  get configuration(): Uint8Array<ArrayBuffer> {
+    return this.protocol.configuration;
+  }
+
+  /** The device's hardware, firmware and expansion board (`LogAndStreamProtocol.deviceIdentity`). */
+  get deviceIdentity(): DeviceIdentity | null {
+    return this.protocol.deviceIdentity;
+  }
+
+  /** The device's Bluetooth MAC address (`LogAndStreamProtocol.macAddress`). */
+  get macAddress(): string | null {
+    return this.protocol.macAddress;
+  }
+
+  /** The device's calibrations (`LogAndStreamProtocol.calibrations`). */
+  get calibrations(): Calibration[] {
+    return this.protocol.calibrations;
+  }
+
+  /** The configuration the device holds, to edit (`LogAndStreamProtocol.editConfiguration`); write
+   * its bytes with `writeConfiguration`, and close it when done. */
+  editConfiguration(): Configuration | null {
+    return this.protocol.editConfiguration();
+  }
+
+  /** Reads the device's clock; resolves with it, in milliseconds since the Unix epoch. */
+  readRealTimeClock(): Promise<number> {
+    return this.step(
+      () => this.waitForEvent(EventType.REAL_TIME_CLOCK, STEP_MS, "the device's clock", (e) => e.realTimeClockMs),
+      () => this.protocol.readRealTimeClock(),
+    );
+  }
+
+  /** Sets the device's clock to now (`LogAndStreamProtocol.setRealTimeClock`); resolves once the
+   * command is sent. Its ACK is the protocol's: one that never comes fails it, and ends the
+   * session. */
+  async setRealTimeClock(): Promise<void> {
+    await this.step(
+      async () => undefined,
+      () => this.protocol.setRealTimeClock(),
+    );
+    await this.writing;
+  }
+
+  /** Starts logging to the device's SD card (`LogAndStreamProtocol.startLogging`); resolves with
+   * its result. The device then logs on its own, and the session stays READY. */
+  startLogging(): Promise<LoggingResult> {
+    return this.loggingCall(() => this.protocol.startLogging());
+  }
+
+  /** Stops logging to the device's SD card (`LogAndStreamProtocol.stopLogging`); resolves with its
+   * result. */
+  stopLogging(): Promise<LoggingResult> {
+    return this.loggingCall(() => this.protocol.stopLogging());
+  }
+
+  /** The firmware's factory test (`LogAndStreamProtocol.startFactoryTest`); resolves with its result
+   * once the session is READY again: a report given up is swallowed to its end first. The
+   * everything and chips suites (0 and 2) write a test file to the device's SD card, and delete
+   * it. */
+  factoryTest(suite: number): Promise<FactoryTestResult> {
+    let result: FactoryTestResult | null = null;
+    return this.step(
+      () =>
+        this.wait<FactoryTestResult>(FACTORY_TEST_MS, "the factory test", (event, resolve) => {
+          if (event?.type === EventType.FACTORY_TEST_RESULT) result = event.factoryTest;
+          if (result === null || this.protocol.state === State.FACTORY_TESTING) return false;
+          resolve(result);
+          return true;
+        }),
+      () => this.protocol.startFactoryTest(suite),
+    );
+  }
+
+  /** Reads the Bluetooth module's version (`LogAndStreamProtocol.readBluetoothModuleVersion`);
+   * resolves with the module's own text. */
+  readBluetoothModuleVersion(): Promise<string> {
+    return this.step(
+      () => this.waitForEvent(EventType.COMMAND_RESULT, STEP_MS, "the Bluetooth module's version", (e) => e.message),
+      () => this.protocol.readBluetoothModuleVersion(),
+    );
+  }
+
+  /** Flips the red LED (`LogAndStreamProtocol.toggleLed`), also while streaming; resolves with its
+   * result. */
+  toggleLed(): Promise<CommandResult> {
+    return this.command(() => this.protocol.toggleLed(), "the red LED toggle");
+  }
+
+  /** Has the device rewrite its SD configuration file (`LogAndStreamProtocol.updateSdLogConfig`);
+   * resolves with its result. */
+  updateSdLogConfig(): Promise<CommandResult> {
+    return this.command(() => this.protocol.updateSdLogConfig(), "the SD configuration file update");
+  }
+
+  /** The SD card's free and total space (`LogAndStreamProtocol.sdFreeSpace`); resolves with the
+   * result, whose figures are the free and total KiB. Every SD call resolves with its result,
+   * complete or not: its message says why not. */
+  sdFreeSpace(): Promise<SdResult> {
+    return this.sdCall(() => this.protocol.sdFreeSpace(), SD_FREE_SPACE_MS, "the SD free space");
+  }
+
+  /** Up to 16 entries of a directory from the `start`th (`LogAndStreamProtocol.sdListDirectory`). */
+  sdListDirectory(path: string, start = 0): Promise<SdResult> {
+    return this.sdCall(() => this.protocol.sdListDirectory(path, start), STEP_MS, `the SD listing of ${path}`);
+  }
+
+  /** Every entry of a directory, asked for 16 at a time until none follow; rejects with the
+   * message of a listing that is not complete. */
+  async sdListAll(path: string): Promise<SdEntry[]> {
+    const entries: SdEntry[] = [];
+    for (;;) {
+      const r = await this.sdListDirectory(path, entries.length);
+      if (!r.complete) throw new Error(r.message);
+      entries.push(...r.entries);
+      if (r.figures[1] !== 1 || r.entries.length === 0) return entries;
+    }
+  }
+
+  /** A file's or directory's size and date (`LogAndStreamProtocol.sdFileInfo`). */
+  sdFileInfo(path: string): Promise<SdResult> {
+    return this.sdCall(() => this.protocol.sdFileInfo(path), STEP_MS, `the SD file ${path}`);
+  }
+
+  /** Deletes a file or an empty directory inside data/ (`LogAndStreamProtocol.sdDelete`). */
+  sdDelete(path: string): Promise<SdResult> {
+    return this.sdCall(() => this.protocol.sdDelete(path), STEP_MS, `the SD delete of ${path}`);
+  }
+
+  /** Downloads a file from `offset` to its end (`LogAndStreamProtocol.sdDownload`): `onData` gets
+   * each verified run of bytes, in order, with its offset in the file; resolves with the result
+   * once READY again. The protocol ends every download itself (a stalled window is asked for
+   * again, three times in a row at most), so this does not time out. `sdAbort` stops it. */
+  sdDownload(
+    path: string,
+    { offset = 0, onData }: { offset?: number; onData?: (offset: number, bytes: Uint8Array<ArrayBuffer>) => void } = {},
+  ): Promise<SdResult> {
+    let result: SdResult | null = null;
+    return this.step(
+      () =>
+        this.wait<SdResult>(null, `the SD download of ${path}`, (event, resolve) => {
+          if (event?.type === EventType.SD_DATA) onData?.(event.offset, event.bytes);
+          if (event?.type === EventType.SD_RESULT) result = event.sd;
+          if (result === null || this.protocol.state === State.TRANSFERRING) return false;
+          resolve(result);
+          return true;
+        }),
+      () => this.protocol.sdDownload(path, offset),
+    );
+  }
+
+  /** Stops the download under way, if one is: its promise resolves with a result that is not
+   * complete. */
+  sdAbort(): void {
+    if (this.ended === null && !this.closed) this.apply(this.protocol.sdAbort());
+  }
+
+  /** Reads the device's name record (`LogAndStreamProtocol.readNames`); resolves with its result,
+   * the record then `protocol.names`. Each names call resolves with its result, complete or not. */
+  readNames(): Promise<NamesResult> {
+    return this.step(() => this.waitForEvent(EventType.NAMES_RESULT, STEP_MS, "the names read", (e) => e.names), () =>
+      this.protocol.readNames(),
+    );
+  }
+
+  /** Writes the device's names and reads them back (`LogAndStreamProtocol.writeNames`). */
+  writeNames(names: Names): Promise<NamesResult> {
+    return this.step(() => this.waitForEvent(EventType.NAMES_RESULT, STEP_MS, "the names write", (e) => e.names), () =>
+      this.protocol.writeNames(names),
+    );
+  }
+
+  /** Writes this hardware's stock names (`LogAndStreamProtocol.restoreStockNames`). */
+  restoreStockNames(): Promise<NamesResult> {
+    return this.step(() => this.waitForEvent(EventType.NAMES_RESULT, STEP_MS, "the names write", (e) => e.names), () =>
+      this.protocol.restoreStockNames(),
+    );
+  }
+
+  /** Arms or disarms the reboot on disconnect (`LogAndStreamProtocol.setRebootOnDisconnect`). */
+  setRebootOnDisconnect(arm: boolean): Promise<CommandResult> {
+    return this.command(() => this.protocol.setRebootOnDisconnect(arm), "the reboot on disconnect");
+  }
+
+  /** The firmware's data-rate test for `durationMs`; resolves with its result. */
+  dataRateTest(durationMs: number): Promise<DataRateResult> {
+    return this.step(
+      () =>
+        this.waitForEvent(EventType.DATA_RATE_RESULT, durationMs + STEP_MS, "the data-rate test", (e) => ({
+          ...e.dataRate,
+          message: e.message,
+        })),
+      () => this.protocol.startDataRateTest(durationMs),
+    );
+  }
+
+  /** Reads the battery now, also while streaming. */
+  readBattery(): Promise<Battery> {
+    return this.step(
+      () => this.waitForEvent(EventType.BATTERY, STEP_MS, "the battery", (e) => e.battery),
+      () => this.protocol.readBattery(),
+    );
+  }
+
+  /** Reads the device's status now, also while streaming. */
+  readStatus(): Promise<DeviceStatus> {
+    return this.step(
+      () => this.waitForEvent(EventType.STATUS, STEP_MS, "the status", (e) => e.status),
+      () => this.protocol.readStatus(),
+    );
+  }
+
+  /**
+   * Updates the Bluetooth module of a Shimmer3R on LogAndStream v1.01.022 or later with `image` (an
+   * IF820 OTA image), over the link's update channel, as bindings/HOST.md describes: resolves with
+   * the update's result, complete or not. Refused before anything is sent unless the session is
+   * READY with nothing under way and the link has an update channel. While it runs every other
+   * command is refused. Once the update has dropped the link (one that stalled on large writes), or
+   * the module has taken the image (it restarts, dropping the link), the session is over: open a
+   * new one to see the new module.
+   */
+  updateModule(image: Uint8Array | ArrayBuffer, options: ModuleUpdateOptions = {}): Promise<ModuleUpdateResult> {
+    if (this.ended !== null) return Promise.reject(new Error(this.ended));
+    if (this.closed) return Promise.reject(new Error("the session is closed"));
+    if (this.updating) return Promise.reject(new Error("the Bluetooth module's update is running"));
+    if (this.protocol.state !== State.READY || this.waiters.size > 0) {
+      const state = nameOf(State, this.protocol.state);
+      return Promise.reject(new Error(`the update needs the device READY with nothing under way (the protocol is ${state})`));
+    }
+    const unsupported = this.protocol.if820Unsupported();
+    if (unsupported !== null) return Promise.reject(new Error(unsupported));
+    const channel = this.link.moduleUpdate?.() ?? null;
+    if (!channel) return Promise.reject(new Error(`this link (${this.link.description}) has no Bluetooth module update channel`));
+    let update: ReturnType<LogAndStream["if820Update"]>;
+    try {
+      update = this.lib.if820Update(new Uint8Array(image), options.firstChunk ?? 0);
+    } catch (e) {
+      return Promise.reject(e);
+    }
+    // The protocol rests: nothing of its own goes out beside the update's writes.
+    clearTimeout(this.timer);
+    return new Promise<ModuleUpdateResult>((resolve) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let done = false;
+      const now = monotonicMs;
+      const finish = (result: ModuleUpdateResult): void => {
+        done = true;
+        clearTimeout(timer);
+        options.signal?.removeEventListener("abort", onAbort);
+        void channel.close();
+        update.close();
+        this.updating = null;
+        if (this.closeAfterUpdate) void this.close();
+        else this.schedule();
+        resolve(result);
+      };
+      /** The update's next steps, unless it has ended: a channel's late news reaches nothing. */
+      const feed = (next: () => UpdateStep[]): void => {
+        if (done) return;
+        for (const s of next()) {
+          switch (s.kind) {
+            case "open":
+            case "reconnect": {
+              const attempt = s.attempt;
+              const opening = s.kind === "open" ? channel.open(onStatus, onLost) : channel.reconnect();
+              opening.then(
+                (service) => feed(() => update.opened(attempt, service, now())),
+                (e: unknown) => {
+                  const transient = e instanceof UpdateChannelError ? e.transient : true;
+                  feed(() => update.openFailed(attempt, message(e), transient, now()));
+                },
+              );
+              break;
+            }
+            case "drop":
+              channel.drop();
+              break;
+            case "write": {
+              const id = s.id;
+              channel.write(s.toData, s.bytes).then(
+                () => feed(() => update.written(id, true, now())),
+                () => feed(() => update.written(id, false, now())),
+              );
+              break;
+            }
+            case "progress":
+              options.onProgress?.(s.sent, s.total);
+              break;
+            case "status":
+              options.onStatus?.(s.text);
+              break;
+            case "finished":
+              finish(s.result);
+              return;
+          }
+        }
+        clearTimeout(timer);
+        const deadline = update.nextDeadline;
+        if (deadline !== null) timer = setTimeout(() => feed(() => update.tick(now())), Math.max(0, deadline - now()));
+      };
+      const onStatus = (status: number): void => feed(() => update.status(status, now()));
+      const onLost = (): void => feed(() => update.linkLost(now()));
+      const onAbort = (): void => feed(() => update.cancel(now()));
+      this.updating = onAbort;
+      options.signal?.addEventListener("abort", onAbort, { once: true });
+      feed(() => update.start(now()));
+      if (options.signal?.aborted) onAbort();
+    });
+  }
+
+  /** Ends the session and the link. Anything still awaited is rejected; a module update under way
+   * is cancelled. */
+  async close(): Promise<void> {
+    this.updating?.();
+    if (this.closed) return;
+    this.closed = true;
+    clearTimeout(this.timer);
+    this.failWaiters(new Error("the session was closed"));
+    await this.writing;
+    await this.link.close();
+    this.protocol.close();
+  }
+
+  // --- Internals -----------------------------------------------------------------------------
+
+  /** A configuration write: resolves with its CONFIGURATION_RESULT. */
+  private configurationWrite(call: () => Output): Promise<ConfigurationResult> {
+    return this.step(
+      () =>
+        this.waitForEvent(EventType.CONFIGURATION_RESULT, STEP_MS * 2, "the configuration write", (e) => ({
+          complete: e.values[0] !== 0,
+          samplingRate: e.values[1]!,
+          message: e.message,
+        })),
+      call,
+    );
+  }
+
+  private command(call: () => Output, what: string): Promise<CommandResult> {
+    return this.step(
+      () =>
+        this.waitForEvent(EventType.COMMAND_RESULT, STEP_MS, what, (e) => ({
+          complete: e.values[0] !== 0,
+          message: e.message,
+        })),
+      call,
+    );
+  }
+
+  private sdCall(call: () => Output, ms: number, what: string): Promise<SdResult> {
+    return this.step(() => this.waitForEvent(EventType.SD_RESULT, ms, what, (e) => e.sd), call);
+  }
+
+  private loggingCall(call: () => Output): Promise<LoggingResult> {
+    return this.step(
+      () =>
+        this.waitForEvent(EventType.LOGGING_RESULT, STEP_MS, "SD logging", (e) => ({
+          complete: e.values[0] !== 0,
+          message: e.message,
+        })),
+      call,
+    );
+  }
+
+  /** Waits for a step's result, armed before the call that starts it, so no reply can be missed. */
+  private step<T>(waitFor: () => Promise<T>, call: () => Output): Promise<T> {
+    if (this.ended !== null) return Promise.reject(new Error(this.ended));
+    if (this.closed) return Promise.reject(new Error("the session is closed"));
+    if (this.updating) return Promise.reject(new Error("the Bluetooth module's update is running"));
+    const result = waitFor();
+    this.apply(call());
+    return result;
+  }
+
+  /** One call's output: its writes queued, its events handled, the next tick scheduled. */
+  private apply(out: Output): void {
+    for (const w of out.writes) {
+      this.writing = this.writing
+        .then(() => this.link.write(w))
+        .catch((e: unknown) => this.end(`a write failed: ${e instanceof Error ? e.message : String(e)}`));
+    }
+    for (const e of out.events) this.onEvent(e);
+    for (const w of [...this.waiters]) if (w.check(null)) this.waiters.delete(w);
+    if (this.protocol.state === State.FAILED) this.end("the protocol failed");
+    this.schedule();
+  }
+
+  private onEvent(e: Event): void {
+    this.handlers.onEvent?.(e, this);
+    switch (e.type) {
+      case EventType.SAMPLE:
+        this.handlers.onSample?.(e.values, this);
+        break;
+      case EventType.INITIALISED:
+        this.identity = e.message;
+        break;
+      case EventType.BATTERY:
+        this.battery = e.battery;
+        break;
+      case EventType.STATUS:
+        this.status = e.status;
+        break;
+      case EventType.ERROR:
+      case EventType.LINK_LOST:
+        this.end(e.message);
+        return;
+    }
+    for (const w of [...this.waiters]) if (w.check(e)) this.waiters.delete(w);
+  }
+
+  private schedule(): void {
+    clearTimeout(this.timer);
+    if (this.closed || this.updating) return;
+    const deadline = this.protocol.nextDeadline;
+    if (deadline === null) return;
+    this.timer = setTimeout(() => {
+      if (!this.closed) this.apply(this.protocol.tick());
+    }, Math.max(0, deadline - monotonicMs()));
+  }
+
+  /** The session cannot go on: every wait fails, the link closes, and onEnded hears why. */
+  private end(reason: string): void {
+    if (this.ended !== null || this.closed) return;
+    this.ended = reason;
+    this.failWaiters(new Error(reason));
+    this.handlers.onEnded?.(reason, this);
+    // An update runs on: it may have dropped the link itself, and reconnects on its own. The link
+    // is closed once it has ended.
+    if (this.updating) this.closeAfterUpdate = true;
+    else void this.close();
+  }
+
+  private failWaiters(error: Error): void {
+    for (const w of this.waiters) w.fail(error);
+    this.waiters.clear();
+  }
+
+  private waitForState(states: State[], ms: number, what: string): Promise<void> {
+    return this.wait<void>(ms, what, (event, resolve) => {
+      if (event !== null || !states.includes(this.protocol.state)) return false;
+      resolve();
+      return true;
+    });
+  }
+
+  private waitForEvent<K extends Event["type"], T>(
+    type: K,
+    ms: number,
+    what: string,
+    take: (event: Extract<Event, { type: K }>) => T,
+  ): Promise<T> {
+    return this.wait<T>(ms, what, (event, resolve) => {
+      if (event?.type !== type) return false;
+      resolve(take(event as Extract<Event, { type: K }>));
+      return true;
+    });
+  }
+
+  /** Waits for `settle` to settle it, failing after `ms`, or never for null. */
+  private wait<T>(
+    ms: number | null,
+    what: string,
+    settle: (event: Event | null, resolve: (value: T) => void) => boolean,
+  ): Promise<T> {
+    if (this.ended !== null) return Promise.reject(new Error(this.ended));
+    if (this.closed) return Promise.reject(new Error("the session is closed"));
+    return new Promise<T>((resolve, reject) => {
+      const timeout =
+        ms === null
+          ? undefined
+          : setTimeout(() => {
+              this.waiters.delete(waiter);
+              reject(new Error(`${what} did not finish within ${ms / 1000} s (the protocol is ${nameOf(State, this.protocol.state)})`));
+            }, ms);
+      const waiter: Waiter = {
+        check: (event) =>
+          settle(event, (value) => {
+            clearTimeout(timeout);
+            resolve(value);
+          }),
+        fail: (error) => {
+          clearTimeout(timeout);
+          reject(error);
+        },
+      };
+      this.waiters.add(waiter);
+    });
+  }
+}

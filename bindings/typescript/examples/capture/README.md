@@ -10,8 +10,8 @@ the device will show it) and arms its reboot on disconnect, browses a Shimmer3R'
 downloads its files
 (verified, in the layout Consensys imports, then deleted from the card if asked), and runs the
 data-rate (throughput) test, the factory self-test and a clock-drift measurement. The protocol, the decoding and the calibration are the
-library's, built as WebAssembly, behind the TypeScript binding's host (`ShimmerSession`, with
-`BleLink` in `src/ble.ts` and `SerialLink` in `src/serial.ts`). No other Shimmer code runs on the
+library's, built as WebAssembly, behind the TypeScript binding's host (`ShimmerSession` in
+`src/session.ts`, with `BleLink` in `src/ble.ts` and `SerialLink` in `src/serial.ts`). No other Shimmer code runs on the
 page.
 
 It is here to prove the library behind a real UI, and to replace the JavaScript pages (webBLEDemos,

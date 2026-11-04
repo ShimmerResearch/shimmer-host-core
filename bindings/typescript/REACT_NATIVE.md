@@ -14,7 +14,9 @@ What is new on React Native is only what has to be: how the core is loaded, and 
    Hermes, React Native's engine, does not run WebAssembly (spike S1, below). The classes now call a
    `Core` (step 3 of the plan); the native one is still to come.
 2. **The transport.** The links are Web Bluetooth and Web Serial, which a phone's app does not have.
-3. **The package.** One npm package, for browsers and Node.
+3. **The package.** One npm package, for browsers and Node. Its entry points now keep the
+   WebAssembly engine and the web links apart from what every platform shares (Decision 3); the
+   React Native package is still to come.
 
 `shimmer-web-sdk` met the second already: its clients take a `ShimmerTransport`, and its README tells
 React Native users to inject one over `react-native-ble-plx`. It never had the first, being written
@@ -80,6 +82,11 @@ with the New Architecture and an Expo config plugin:
 | `@shimmerresearch/logandstream` | What every platform shares: the types, `Core`, `LogAndStreamProtocol`, `ShimmerSession`, `Configuration`, `SdDataFile`, `Link`, `TraceSensor`. The WebAssembly engine and the web links behind their own entry points (`/wasm`, `/web`), so that a React Native bundle does not carry them |
 | `@shimmerresearch/logandstream-react-native` | The native module and the core's libraries, the `ble-plx` link and its config plugin. Depends on the first; `react-native` and `react-native-ble-plx` as peer dependencies |
 
+The entry points are in. `.` is `src/index.ts`; `/wasm` is `src/wasm.ts`, `WasmCore` and
+`loadWasm(source)`, the library on it; `/web` is `src/web.ts`, `BleLink`, `SerialLink` and the
+browser's choosers. `ShimmerSession` is in `src/session.ts` and `HOST.md`'s link in `src/link.ts`,
+apart from the Web Bluetooth link, and nothing `.` imports reaches WebAssembly or a browser API.
+
 An example app, `examples/react-native`, is Shimmer Capture as `bindings/CAPTURE.md` defines it, in
 React Native components.
 
@@ -109,7 +116,8 @@ the same TypeScript API, in a design of its own.
 3. The binding to `HOST.md`'s link (`open` on the link), and the `Core` seam: done (2026-11-02).
    No change in behaviour, shown by `npm test`, `verify.mjs` and the web HIL (a Shimmer3R and a
    Shimmer3 over Web Bluetooth).
-4. The React Native package: the native module and the link; the traces on the emulator in CI.
+4. The React Native package: the entry points first (Decision 3), done (2026-11-04); then the
+   native module and the link; the traces on the emulator in CI.
 5. **S2** on an Android phone: BLE and throughput.
 6. Shimmer Capture on React Native, to `CAPTURE.md`.
 7. iOS: the Simulator, then an iPhone.

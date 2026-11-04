@@ -1,6 +1,8 @@
 /** The page in index.html: picks a Shimmer with the browser's chooser, streams, shows the values. */
 
-import { Format, LogAndStream, requestShimmer, type BleDevice, type LogAndStreamProtocol } from "../../src/index.ts";
+import { Format, type LogAndStreamProtocol } from "../../src/index.ts";
+import { loadWasm } from "../../src/wasm.ts";
+import { requestShimmer, type BleDevice } from "../../src/web.ts";
 import { StreamSummary, runSession } from "../shimmer-ble.ts";
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -15,7 +17,7 @@ const log = (line: string): void => {
   logEl.scrollTop = logEl.scrollHeight;
 };
 
-const lib = await LogAndStream.load(fetch("/shimmer_logandstream.wasm"));
+const lib = await loadWasm(fetch("/shimmer_logandstream.wasm"));
 log(`shimmer-logandstream ${lib.version} (ABI ${lib.abiVersion}), as WebAssembly`);
 if (!("bluetooth" in navigator)) {
   log("This browser has no Web Bluetooth: use Chrome or Edge.");
