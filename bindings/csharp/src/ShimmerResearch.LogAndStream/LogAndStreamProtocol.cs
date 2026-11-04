@@ -1,0 +1,543 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using ShimmerResearch.LogAndStream.Interop;
+
+namespace ShimmerResearch.LogAndStream
+{
+    /// <summary>
+    /// The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) and the
+    /// device model behind it: the shimmer-logandstream library every platform uses, here through its
+    /// C ABI.
+    /// </summary>
+    /// <remarks>
+    /// <para>The host owns the transport and the clocks. It calls <see cref="Connect"/> once the link is
+    /// open, passes every received chunk to <see cref="Receive"/>, and calls <see cref="Tick"/> when
+    /// <see cref="NextDeadline"/> is due. Each call returns an <see cref="Output"/>: the bytes to write,
+    /// then the events. Nothing here blocks, starts a thread or calls back into the host.</para>
+    /// <para>Every call takes the time on two clocks: <c>monotonicMs</c>, which the timeouts use, and
+    /// <c>wallMs</c>, which sets the device's clock and stamps each sample. Both default to now
+    /// (<see cref="Library.MonotonicMs"/>, <see cref="Library.WallMs"/>).</para>
+    /// <para>Not thread-safe: one thread at a time. One object serves one link; dispose of it when done.</para>
+    /// </remarks>
+    public sealed class LogAndStreamProtocol : IDisposable
+    {
+        private readonly ProtocolHandle _p;
+        private IReadOnlyList<Channel> _channels = Array.Empty<Channel>();
+
+        public LogAndStreamProtocol()
+        {
+            Library.EnsureLoaded();
+            _p = Native.shimmer_logandstream_new();
+            if (_p.IsInvalid) throw new OutOfMemoryException("the shimmer-logandstream library could not make a protocol");
+        }
+
+        // --- Calls from the host ------------------------------------------------------------
+
+        /// <summary>Call once the link is open. The handshake starts from <see cref="Tick"/> once it is quiet.</summary>
+        public Output Connect(long? monotonicMs = null, long? wallMs = null) =>
+            Call(Native.shimmer_logandstream_connect, monotonicMs, wallMs);
+
+        /// <summary>Bytes received from the device, in the order they arrived, in chunks of any size.</summary>
+        public Output Receive(byte[] data, long? monotonicMs = null, long? wallMs = null) =>
+            Call((p, m, w) => Native.shimmer_logandstream_receive(p, data, (uint)data.Length, m, w), monotonicMs, wallMs);
+
+        /// <summary>Starts the handshake once the link is quiet, and fires whatever timeout is due.</summary>
+        public Output Tick(long? monotonicMs = null, long? wallMs = null) =>
+            Call(Native.shimmer_logandstream_tick, monotonicMs, wallMs);
+
+        public Output StartStreaming(long? monotonicMs = null, long? wallMs = null) =>
+            Call(Native.shimmer_logandstream_start_streaming, monotonicMs, wallMs);
+
+        public Output StopStreaming(long? monotonicMs = null, long? wallMs = null) =>
+            Call(Native.shimmer_logandstream_stop_streaming, monotonicMs, wallMs);
+
+        /// <summary>
+        /// Runs the firmware's data-rate test for <paramref name="durationMs"/>, from READY: the device
+        /// sends test packets as fast as the link carries them. TESTING meanwhile; DataRateProgress
+        /// every 250 ms, then exactly one DataRateResult, and READY again. The device refuses it while
+        /// logging to its SD card: a result that is not complete.
+        /// </summary>
+        public Output StartDataRateTest(uint durationMs, long? monotonicMs = null, long? wallMs = null) =>
+            Call((p, m, w) => Native.shimmer_logandstream_start_data_rate_test(p, durationMs, m, w), monotonicMs, wallMs);
+
+        /// <summary>
+        /// Sets the sampling rate, from READY, as the Java driver does: corrected to a rate the
+        /// device's clock divides to, every sensor's own rate re-derived. Written, read back and taken
+        /// in (CONFIGURING meanwhile); then an Initialised (the channels may have changed), exactly one
+        /// ConfigurationResult, and READY again.
+        /// </summary>
+        public Output SetSamplingRate(double rateHz, long? monotonicMs = null, long? wallMs = null) =>
+            Call((p, m, w) => Native.shimmer_logandstream_set_sampling_rate(p, rateHz, m, w), monotonicMs, wallMs);
+
+        /// <summary>
+        /// Writes configuration bytes the host built (the device's whole <see cref="Configuration"/>
+        /// with its changes; see <see cref="EditConfiguration"/>), from READY, as the Java driver's
+        /// writeConfigBytes. Reported as <see cref="SetSamplingRate"/>. Another length than the
+        /// device's configuration fails the protocol.
+        /// </summary>
+        public Output WriteConfiguration(byte[] data, long? monotonicMs = null, long? wallMs = null) =>
+            Call((p, m, w) => Native.shimmer_logandstream_write_configuration(p, data, (uint)data.Length, m, w), monotonicMs, wallMs);
+
+        /// <summary>
+        /// Writes the two ExG chips' registers, from READY: 20 bytes, chip 1's ten then chip 2's. Each
+        /// chip that differs is sent, then the configuration read back and reported as
+        /// <see cref="SetSamplingRate"/>.
+        /// </summary>
+        public Output WriteExgRegisters(byte[] registers, long? monotonicMs = null, long? wallMs = null) =>
+            Call((p, m, w) => Native.shimmer_logandstream_write_exg_registers(p, registers, (uint)registers.Length, m, w), monotonicMs, wallMs);
+
+        /// <summary>
+        /// Writes one sensor's calibration at one range, from READY: the device's whole calibration
+        /// dump with that one set, read back and reported as <see cref="SetSamplingRate"/>. One the
+        /// device has no place for, or a value that is not a number, ends with a result that is not
+        /// complete, and nothing is written.
+        /// </summary>
+        /// <param name="offset">3 values.</param>
+        /// <param name="sensitivity">3 values.</param>
+        /// <param name="alignment">9 values, row by row.</param>
+        /// <exception cref="ArgumentException">The values are not 3, 3 and 9.</exception>
+        public Output WriteCalibration(uint sensorId, uint range, IReadOnlyList<double> offset, IReadOnlyList<double> sensitivity,
+            IReadOnlyList<double> alignment, long? monotonicMs = null, long? wallMs = null)
+        {
+            var o = Doubles(offset, 3, nameof(offset));
+            var s = Doubles(sensitivity, 3, nameof(sensitivity));
+            var a = Doubles(alignment, 9, nameof(alignment));
+            return Call((p, m, w) => Native.shimmer_logandstream_write_calibration(p, sensorId, range, o, s, a, m, w), monotonicMs, wallMs);
+        }
+
+        /// <summary>Reads the device's clock, from READY: a RealTimeClock event when the reply comes.</summary>
+        public Output ReadRealTimeClock(long? monotonicMs = null, long? wallMs = null) =>
+            Call(Native.shimmer_logandstream_read_real_time_clock, monotonicMs, wallMs);
+
+        /// <summary>Sets the device's clock to the wall clock, from READY.</summary>
+        public Output SetRealTimeClock(long? monotonicMs = null, long? wallMs = null) =>
+            Call(Native.shimmer_logandstream_set_real_time_clock, monotonicMs, wallMs);
+
+        /// <summary>
+        /// Starts logging to the device's SD card, from READY, as the Java driver's startSDLogging. It
+        /// ends with one LoggingResult; an acknowledged start does not say the device logs, so read its
+        /// status (<see cref="ReadStatus"/>).
+        /// </summary>
+        public Output StartLogging(long? monotonicMs = null, long? wallMs = null) =>
+            Call(Native.shimmer_logandstream_start_logging, monotonicMs, wallMs);
+
+        /// <summary>Stops logging to the device's SD card, from READY; it ends as <see cref="StartLogging"/> ends.</summary>
+        public Output StopLogging(long? monotonicMs = null, long? wallMs = null) =>
+            Call(Native.shimmer_logandstream_stop_logging, monotonicMs, wallMs);
+
+        /// <summary>
+        /// Runs the firmware's factory self-test, from READY, with a suite: 0 everything, 1 the LEDs,
+        /// 2 the chips, 3 the LEDs in the device's operating states. FACTORY_TESTING meanwhile; one
+        /// FactoryTestResult, then READY.
+        /// </summary>
+        public Output StartFactoryTest(uint suite, long? monotonicMs = null, long? wallMs = null) =>
+            Call((p, m, w) => Native.shimmer_logandstream_start_factory_test(p, suite, m, w), monotonicMs, wallMs);
+
+        /// <summary>Reads the Bluetooth module's version, from READY: one CommandResult, its message the module's own text.</summary>
+        public Output ReadBluetoothModuleVersion(long? monotonicMs = null, long? wallMs = null) =>
+            Call(Native.shimmer_logandstream_read_bluetooth_module_version, monotonicMs, wallMs);
+
+        /// <summary>Flips the red LED, from READY or while streaming: one CommandResult. The status says whether it is on.</summary>
+        public Output ToggleLed(long? monotonicMs = null, long? wallMs = null) =>
+            Call(Native.shimmer_logandstream_toggle_led, monotonicMs, wallMs);
+
+        /// <summary>Has the device rewrite the configuration file on its SD card, from READY: one CommandResult.</summary>
+        public Output UpdateSdLogConfig(long? monotonicMs = null, long? wallMs = null) =>
+            Call(Native.shimmer_logandstream_update_sd_log_config, monotonicMs, wallMs);
+
+        // --- The SD card over Bluetooth -----------------------------------------------------
+        // A Shimmer3R on LogAndStream v1.01.011 or later. Each call is from READY and ends with one
+        // SdResult; paths are 1 to 96 characters of printable ASCII, "/" for the card's root.
+
+        /// <summary>The card's free and total space: the result's figures, in KiB.</summary>
+        public Output SdFreeSpace(long? monotonicMs = null, long? wallMs = null) =>
+            Call(Native.shimmer_logandstream_sd_free_space, monotonicMs, wallMs);
+
+        /// <summary>Up to 16 entries of a directory from the <paramref name="start"/>th; the figures are the start and 1 if more follow.</summary>
+        public Output SdListDirectory(string path, uint start = 0, long? monotonicMs = null, long? wallMs = null)
+        {
+            var z = Utf8.Z(path);
+            return Call((p, m, w) => Native.shimmer_logandstream_sd_list_directory(p, z, start, m, w), monotonicMs, wallMs);
+        }
+
+        /// <summary>A file's or directory's size and date: complete, the result's one entry, named by its path.</summary>
+        public Output SdFileInfo(string path, long? monotonicMs = null, long? wallMs = null)
+        {
+            var z = Utf8.Z(path);
+            return Call((p, m, w) => Native.shimmer_logandstream_sd_file_info(p, z, m, w), monotonicMs, wallMs);
+        }
+
+        /// <summary>Deletes a file or an empty directory inside data/; the device refuses anything else.</summary>
+        public Output SdDelete(string path, long? monotonicMs = null, long? wallMs = null)
+        {
+            var z = Utf8.Z(path);
+            return Call((p, m, w) => Native.shimmer_logandstream_sd_delete(p, z, m, w), monotonicMs, wallMs);
+        }
+
+        /// <summary>
+        /// Downloads a file from <paramref name="offset"/> (0, or the bytes already held, to resume) to
+        /// its end: TRANSFERRING, each verified run of bytes an SdData in order, then the SdResult.
+        /// </summary>
+        public Output SdDownload(string path, ulong offset = 0, long? monotonicMs = null, long? wallMs = null)
+        {
+            var z = Utf8.Z(path);
+            return Call((p, m, w) => Native.shimmer_logandstream_sd_download(p, z, offset, m, w), monotonicMs, wallMs);
+        }
+
+        /// <summary>Stops a download under way: the window's status, or 2 s, ends it.</summary>
+        public Output SdAbort(long? monotonicMs = null, long? wallMs = null) =>
+            Call(Native.shimmer_logandstream_sd_abort, monotonicMs, wallMs);
+
+        /// <summary>
+        /// Where a file downloaded from <paramref name="cardPath"/> goes for Consensys to import it:
+        /// &lt;importStamp&gt;/&lt;MAC, lower-case&gt;/&lt;cardPath&gt;, the stamp this host's local time as
+        /// yyyy-MM-dd_HH.mm.ss.
+        /// </summary>
+        public string SdBackupPath(string cardPath, string importStamp) =>
+            Utf8.Read(Native.shimmer_logandstream_sd_backup_path(Handle, Utf8.Z(cardPath), Utf8.Z(importStamp))) ?? "";
+
+        // --- The device's names -------------------------------------------------------------
+        // The brand record in the expansion board's EEPROM: a Shimmer3R on LogAndStream v1.01.009 or
+        // later, or a Shimmer3 on v1.01.004 or later. From READY.
+
+        /// <summary>Reads the name record: a NamesResult, and the record is <see cref="NameRecord"/>.</summary>
+        public Output ReadNames(long? monotonicMs = null, long? wallMs = null) =>
+            Call(Native.shimmer_logandstream_read_names, monotonicMs, wallMs);
+
+        /// <summary>Writes the names, then reads them back: a NamesResult, complete if read back as written.</summary>
+        public Output WriteNames(Names names, long? monotonicMs = null, long? wallMs = null)
+        {
+            var c = Utf8.Z(names.BtClassic);
+            var b = Utf8.Z(names.Ble);
+            var u = Utf8.Z(names.UsbProduct);
+            var f = Utf8.Z(names.UsbManufacturer);
+            return Call((p, m, w) => Native.shimmer_logandstream_write_names(p, c, b, u, f, m, w), monotonicMs, wallMs);
+        }
+
+        /// <summary>Writes this hardware's stock names, as <see cref="WriteNames"/> does.</summary>
+        public Output RestoreStockNames(long? monotonicMs = null, long? wallMs = null) =>
+            Call(Native.shimmer_logandstream_restore_stock_names, monotonicMs, wallMs);
+
+        /// <summary>Arms (or disarms) the device's reboot when the link drops, so that it takes new names: a CommandResult.</summary>
+        public Output SetRebootOnDisconnect(bool arm, long? monotonicMs = null, long? wallMs = null) =>
+            Call((p, m, w) => Native.shimmer_logandstream_set_reboot_on_disconnect(p, arm ? 1u : 0u, m, w), monotonicMs, wallMs);
+
+        /// <summary>The name record last read, or read back after a write; null before.</summary>
+        public NameRecord? NameRecord
+        {
+            get
+            {
+                var valid = Native.shimmer_logandstream_names_valid(Handle);
+                if (valid < 0) return null;
+                string Field(NameField f) => Utf8.Read(Native.shimmer_logandstream_names(Handle, (uint)f)) ?? "";
+                return new NameRecord(
+                    new Names(Field(NameField.BtClassic), Field(NameField.Ble), Field(NameField.UsbProduct), Field(NameField.UsbManufacturer)),
+                    valid == 1);
+            }
+        }
+
+        /// <summary>The most characters of <paramref name="field"/> this device carries (8 for a Shimmer3's BLE prefix).</summary>
+        public int NameLimit(NameField field) => Native.shimmer_logandstream_name_limit(Handle, (uint)field);
+
+        /// <summary>Why <paramref name="text"/> cannot be <paramref name="field"/> on this device; null if it can.</summary>
+        public string? NameProblem(NameField field, string text) =>
+            Utf8.Read(Native.shimmer_logandstream_name_problem(Handle, (uint)field, Utf8.Z(text)));
+
+        /// <summary>The name <paramref name="text"/> makes on this device (XXXX before the MAC is known).</summary>
+        public string NamePreview(NameField field, string text) =>
+            Utf8.Read(Native.shimmer_logandstream_name_preview(Handle, (uint)field, Utf8.Z(text))) ?? "";
+
+        /// <summary>This hardware's stock name.</summary>
+        public string StockName(NameField field) => Utf8.Read(Native.shimmer_logandstream_stock_name(Handle, (uint)field)) ?? "";
+
+        // --- The Bluetooth module ------------------------------------------------------------
+
+        /// <summary>
+        /// Why this device's Bluetooth module may not be updated; null if it may (a Shimmer3R on
+        /// LogAndStream v1.01.022 or later). Not known before the handshake. See <see cref="If820Update"/>.
+        /// </summary>
+        public string? If820Unsupported => Utf8.Read(Native.shimmer_logandstream_if820_unsupported(Handle));
+
+        /// <summary>An IF820's version from its banner (<see cref="ReadBluetoothModuleVersion"/>'s text), e.g. "1.4.18.18"; null for another module.</summary>
+        public string? If820ModuleVersion(string banner) =>
+            Utf8.Read(Native.shimmer_logandstream_if820_module_version(Handle, Utf8.Z(banner)));
+
+        // --- The battery, the status, the link ------------------------------------------------
+
+        /// <summary>Reads the battery now: a Battery event when the reply comes (among the packets while streaming).</summary>
+        public Output ReadBattery(long? monotonicMs = null, long? wallMs = null) =>
+            Call(Native.shimmer_logandstream_read_battery, monotonicMs, wallMs);
+
+        /// <summary>Reads the device's status now: a Status event when the reply comes.</summary>
+        public Output ReadStatus(long? monotonicMs = null, long? wallMs = null) =>
+            Call(Native.shimmer_logandstream_read_status, monotonicMs, wallMs);
+
+        /// <summary>The host lost the link. The protocol then stays DISCONNECTED.</summary>
+        public Output LinkLost(string? reason, long? monotonicMs = null, long? wallMs = null)
+        {
+            var z = reason == null ? null : Utf8.Z(reason);
+            return Call((p, m, w) => Native.shimmer_logandstream_link_lost(p, z, m, w), monotonicMs, wallMs);
+        }
+
+        // --- Queries ---------------------------------------------------------------------------
+
+        public State State
+        {
+            get
+            {
+                var code = Native.shimmer_logandstream_state(Handle);
+                Library.Check(code, "protocol");
+                return (State)code;
+            }
+        }
+
+        /// <summary>When to call <see cref="Tick"/> next, on the monotonic clock; null if nothing is pending.</summary>
+        public long? NextDeadline
+        {
+            get
+            {
+                var d = Native.shimmer_logandstream_next_deadline(Handle);
+                return d < 0 ? (long?)null : d;
+            }
+        }
+
+        /// <summary>The sampling rate in Hz, from the handshake; NaN before.</summary>
+        public double SamplingRate => Native.shimmer_logandstream_sampling_rate(Handle);
+
+        /// <summary>
+        /// The columns of every sample, in the order of <see cref="Event.Values"/>: known from the
+        /// Initialised event on, read again at each one. Empty before.
+        /// </summary>
+        public IReadOnlyList<Channel> Channels => _channels;
+
+        /// <summary>Where a channel is in a sample's values.</summary>
+        /// <exception cref="KeyNotFoundException">There is no such channel.</exception>
+        public int ChannelIndex(string name, Format format = Format.Calibrated) => IndexOf(_channels, name, format);
+
+        /// <summary>The configuration bytes the device holds, as the handshake or the last write read them back; empty before.</summary>
+        public unsafe byte[] ConfigurationBytes
+        {
+            get
+            {
+                var ptr = Native.shimmer_logandstream_configuration(Handle, out var len);
+                return Utf8.Bytes(ptr, len);
+            }
+        }
+
+        /// <summary>The device's Bluetooth MAC address, 12 upper-case hex digits; null before the handshake and for a unit not provisioned.</summary>
+        public string? MacAddress => Utf8.Read(Native.shimmer_logandstream_mac_address(Handle));
+
+        /// <summary>
+        /// The device's calibrations, as the handshake read them over each sensor's defaults: one for
+        /// every inertial sensor and range, by sensor ID then range; empty before the handshake. Listed
+        /// afresh each time.
+        /// </summary>
+        public unsafe IReadOnlyList<Calibration> Calibrations
+        {
+            get
+            {
+                var p = Handle;
+                var count = Native.shimmer_logandstream_calibration_count(p);
+                var list = new List<Calibration>((int)count);
+                for (uint i = 0; i < count; i++)
+                {
+                    var ptr = Native.shimmer_logandstream_calibration_values(p, i, out var n);
+                    var v = ptr == null ? new double[33] : Utf8.Doubles(ptr, n);
+                    list.Add(new Calibration(
+                        Native.shimmer_logandstream_calibration_sensor_id(p, i),
+                        Native.shimmer_logandstream_calibration_range(p, i),
+                        Utf8.Read(Native.shimmer_logandstream_calibration_sensor_key(p, i)) ?? "",
+                        Utf8.Read(Native.shimmer_logandstream_calibration_range_label(p, i)) ?? "",
+                        CalibrationValues.FromValues(v, 0),
+                        CalibrationValues.FromValues(v, 15),
+                        v[30] == 1,
+                        (CalibrationSource)(int)v[31],
+                        v[32]));
+                }
+                return list;
+            }
+        }
+
+        /// <summary>The device's hardware, firmware and expansion board; null before the handshake has read them.</summary>
+        public DeviceIdentity? DeviceIdentity
+        {
+            get
+            {
+                var items = Enumerable.Range(0, 8).Select(i => Native.shimmer_logandstream_device(Handle, Abi.DeviceHardwareVersion + i)).ToArray();
+                if (items.Min() < 0) return null;
+                return new DeviceIdentity(items[0], items[1], items[2], items[3], items[4], items[5], items[6], items[7]);
+            }
+        }
+
+        /// <summary>
+        /// The configuration the device holds, to edit as the Java driver changes it; null before the
+        /// handshake has read it. It does not depend on this protocol afterwards; write its bytes with
+        /// <see cref="WriteConfiguration"/>, and dispose of it when done.
+        /// </summary>
+        public Configuration? EditConfiguration()
+        {
+            var handle = Native.shimmer_logandstream_config_new_from_device(Handle);
+            if (handle.IsInvalid) { handle.Dispose(); return null; }
+            return new Configuration(handle);
+        }
+
+        /// <summary>Frees the core's protocol. Further calls throw ObjectDisposedException; disposing again does nothing.</summary>
+        public void Dispose() => _p.Dispose();
+
+        // --- Internals -------------------------------------------------------------------------
+
+        private ProtocolHandle Handle
+        {
+            get
+            {
+                if (_p.IsClosed) throw new ObjectDisposedException(nameof(LogAndStreamProtocol));
+                return _p;
+            }
+        }
+
+        internal static int IndexOf(IReadOnlyList<Channel> channels, string name, Format format)
+        {
+            for (var i = 0; i < channels.Count; i++)
+                if (channels[i].Name == name && channels[i].Format == format) return i;
+            throw new KeyNotFoundException($"{name} ({format.ToString().ToLowerInvariant()}) is not a channel");
+        }
+
+        private static double[] Doubles(IReadOnlyList<double> values, int count, string what)
+        {
+            if (values.Count != count)
+                throw new ArgumentException($"a calibration's {what} is {count} values, not {values.Count}", what);
+            return values.ToArray();
+        }
+
+        private Output Call(Func<ProtocolHandle, ulong, ulong, int> f, long? monotonicMs, long? wallMs)
+        {
+            var p = Handle;
+            var m = (ulong)(monotonicMs ?? Library.MonotonicMs());
+            var w = (ulong)(wallMs ?? Library.WallMs());
+            Library.Check(f(p, m, w), "protocol");
+            return Drain(p);
+        }
+
+        /// <summary>Everything the last call produced: every write, then every event.</summary>
+        private unsafe Output Drain(ProtocolHandle p)
+        {
+            List<byte[]>? writes = null;
+            while (true)
+            {
+                var ptr = Native.shimmer_logandstream_next_write(p, out var len);
+                if (ptr == null) break;
+                (writes ??= new List<byte[]>()).Add(Utf8.Bytes(ptr, len));
+            }
+            List<Event>? events = null;
+            while (true)
+            {
+                var kind = Native.shimmer_logandstream_next_event(p);
+                if (kind == Abi.EventNone) break;
+                (events ??= new List<Event>()).Add(ReadEvent(p, kind));
+            }
+            if (writes == null && events == null) return Output.Empty;
+            return new Output((IReadOnlyList<byte[]>?)writes ?? Array.Empty<byte[]>(), (IReadOnlyList<Event>?)events ?? Array.Empty<Event>());
+        }
+
+        private unsafe Event ReadEvent(ProtocolHandle p, int kind)
+        {
+            double[] Values() { var v = Native.shimmer_logandstream_event_values(p, out var n); return Utf8.Doubles(v, n); }
+            byte[] Packet() { var b = Native.shimmer_logandstream_event_packet(p, out var n); return Utf8.Bytes(b, n); }
+            string Text() => Utf8.Read(Native.shimmer_logandstream_event_text(p)) ?? "";
+
+            if (!Enum.IsDefined(typeof(EventType), kind))
+                throw new ShimmerLibraryException($"unknown event kind {kind} from the shimmer-logandstream library");
+            var e = new Event((EventType)kind);
+            switch (e.Type)
+            {
+                case EventType.StateChanged:
+                    e.State = (State)Native.shimmer_logandstream_event_state(p);
+                    break;
+                case EventType.Sample:
+                    e.Values = Values();
+                    e.Packet = Packet();
+                    break;
+                case EventType.DataRateProgress:
+                    e.Values = Values();
+                    e.DataRate = DataRate.FromValues((double[])e.Values);
+                    break;
+                case EventType.DataRateResult:
+                    e.Values = Values();
+                    e.DataRate = DataRate.FromValues((double[])e.Values);
+                    e.Message = Text();
+                    break;
+                case EventType.ConfigurationResult:
+                case EventType.LoggingResult:
+                case EventType.CommandResult:
+                    e.Values = Values();
+                    e.Message = Text();
+                    break;
+                case EventType.Battery:
+                    e.Values = Values();
+                    e.Battery = Battery.FromValues((double[])e.Values);
+                    e.Message = Text();
+                    break;
+                case EventType.Status:
+                    e.Values = Values();
+                    e.Status = DeviceStatus.FromValues((double[])e.Values);
+                    e.Message = Text();
+                    break;
+                case EventType.RealTimeClock:
+                    e.Values = Values();
+                    e.RealTimeClockMs = (long)e.Values[0];
+                    break;
+                case EventType.FactoryTestResult:
+                    e.Values = Values();
+                    e.Message = Text();
+                    e.FactoryTest = FactoryTestResult.FromValues((double[])e.Values, e.Message);
+                    break;
+                case EventType.SdResult:
+                {
+                    e.Values = Values();
+                    e.Message = Text();
+                    var count = Native.shimmer_logandstream_sd_entry_count(p);
+                    var entries = new List<SdEntry>((int)count);
+                    for (uint i = 0; i < count; i++)
+                    {
+                        var v = Native.shimmer_logandstream_sd_entry_values(p, i, out var n);
+                        var name = Utf8.Read(Native.shimmer_logandstream_sd_entry_name(p, i)) ?? "";
+                        entries.Add(SdEntry.FromValues(name, Utf8.Doubles(v, n)));
+                    }
+                    e.Sd = SdResult.FromValues((double[])e.Values, entries, e.Message);
+                    break;
+                }
+                case EventType.SdData:
+                    e.Values = Values();
+                    e.Packet = Packet();
+                    e.SdOffset = (long)e.Values[0];
+                    break;
+                case EventType.NamesResult:
+                    e.Values = Values();
+                    e.Message = Text();
+                    e.Names = NamesResult.FromValues((double[])e.Values, e.Message);
+                    break;
+                case EventType.Initialised:
+                    _channels = ReadChannels(p);
+                    e.Message = Text();
+                    break;
+                default: // Error, Discarded, LinkLost
+                    e.Message = Text();
+                    break;
+            }
+            return e;
+        }
+
+        private static IReadOnlyList<Channel> ReadChannels(ProtocolHandle p)
+        {
+            var count = Native.shimmer_logandstream_channel_count(p);
+            var channels = new Channel[count];
+            for (uint i = 0; i < count; i++)
+                channels[i] = new Channel(
+                    Utf8.Read(Native.shimmer_logandstream_channel_name(p, i)) ?? "",
+                    (Format)Native.shimmer_logandstream_channel_format(p, i),
+                    Utf8.Read(Native.shimmer_logandstream_channel_units(p, i)) ?? "");
+            return channels;
+        }
+    }
+}

@@ -6,7 +6,7 @@
  */
 
 /** The ABI version this binding is written for: SHIMMER_LOGANDSTREAM_ABI_VERSION. */
-export const ABI_VERSION = 16;
+export const ABI_VERSION = 17;
 
 /** What `device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL,
  * 1 to 8 in this order. */
@@ -26,14 +26,16 @@ export const VERISENSE_RECEIVED_MESSAGE = 1;
 export const VERISENSE_RECEIVED_DROPPED = 2;
 
 /** A protocol, a configuration, an SD data file reader, a Verisense's messages, its operational
- * configuration, its data stream, its files or a data block of either in the core; 0 is none. */
+ * configuration, its data stream, its files, a data block of either, a module update or a dock in
+ * the core; 0 is none. */
 export type Handle = number;
 
 /**
  * The C ABI's functions, named without their `shimmer_logandstream_` prefix (a protocol's
  * `shimmer_logandstream_new` is `protocolNew`, a configuration's `config_*` are `config*`, an SD
  * data file reader's `sd_data_file_*` are `sdDataFile*`, a Verisense's `verisense_*` are
- * `verisense*`, the Bluetooth module's update's `if820_update_*` are `if820Update*`), and returning what the C function does:
+ * `verisense*`, the Bluetooth module's update's `if820_update_*` are `if820Update*`, a dock's
+ * `dock_*` are `dock*`), and returning what the C function does:
  * a return code, a handle or a number. Where C fills a buffer or an out-parameter, this returns the
  * value: bytes and doubles as copies, strings decoded, and null for C's NULL.
  *
@@ -301,6 +303,55 @@ export interface Core {
   if820ModuleVersion(p: Handle, banner: string): string | null;
   /** 1 or 0. */
   if820UpdateAvailable(banner: string, latest: string): number;
+
+  /** The dock protocol (ABI 17): a handle per serial port, fed and drained as a protocol is. */
+  dockNew(): Handle;
+  dockFree(d: Handle): void;
+  dockConnect(d: Handle, monotonicMs: number, wallMs: number): number;
+  dockReceive(d: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number;
+  dockTick(d: Handle, monotonicMs: number, wallMs: number): number;
+  dockLinkLost(d: Handle, reason: string, monotonicMs: number, wallMs: number): number;
+  dockReadBattery(d: Handle, monotonicMs: number, wallMs: number): number;
+  dockReadRealTimeClock(d: Handle, monotonicMs: number, wallMs: number): number;
+  dockSetRealTimeClock(d: Handle, monotonicMs: number, wallMs: number): number;
+  dockReadConfiguration(d: Handle, monotonicMs: number, wallMs: number): number;
+  dockWriteConfiguration(d: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number;
+  dockReadExpansionBoardMemory(d: Handle, offset: number, length: number, monotonicMs: number, wallMs: number): number;
+  dockWriteExpansionBoardMemory(d: Handle, offset: number, data: Uint8Array, monotonicMs: number, wallMs: number): number;
+  dockReadBluetoothModuleVersion(d: Handle, monotonicMs: number, wallMs: number): number;
+  dockStartFactoryTest(d: Handle, suite: number, monotonicMs: number, wallMs: number): number;
+  dockState(d: Handle): number;
+  /** On the monotonic clock; negative if nothing is pending. */
+  dockNextDeadline(d: Handle): number;
+  dockMacAddress(d: Handle): string | null;
+  dockConfiguration(d: Handle): Uint8Array<ArrayBuffer> | null;
+  dockDevice(d: Handle, item: number): number;
+  configNewFromDock(d: Handle): Handle;
+  dockNextWrite(d: Handle): Uint8Array<ArrayBuffer> | null;
+  dockNextEvent(d: Handle): number;
+  dockEventState(d: Handle): number;
+  dockEventText(d: Handle): string | null;
+  /** Empty for an event without values. */
+  dockEventValues(d: Handle): Float64Array;
+  dockEventBytes(d: Handle): Uint8Array<ArrayBuffer> | null;
+  dockNamesUnsupported(d: Handle): string | null;
+  /** 1 valid, 0 not. */
+  dockReadNames(d: Handle, record: Uint8Array): number;
+  /** A name of the record last read; null before one is read. */
+  dockNames(d: Handle, field: number): string | null;
+  dockNamesProblem(d: Handle): string | null;
+  /** Null before the device is identified, or for a name it would not take. */
+  dockBuildNames(
+    d: Handle,
+    btClassic: string,
+    ble: string,
+    usbProduct: string,
+    usbManufacturer: string,
+  ): Uint8Array<ArrayBuffer> | null;
+  dockNameLimit(d: Handle, field: number): number;
+  dockNameProblem(d: Handle, field: number, text: string): string | null;
+  dockNamePreview(d: Handle, field: number, text: string): string | null;
+  dockStockName(d: Handle, field: number): string | null;
 }
 
 /** Throws for a negative return code. */

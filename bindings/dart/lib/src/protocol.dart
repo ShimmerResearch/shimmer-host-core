@@ -1,0 +1,454 @@
+import 'dart:ffi';
+import 'dart:typed_data';
+
+import 'package:ffi/ffi.dart';
+
+import 'configuration.dart';
+import 'core.dart';
+import 'errors.dart';
+import 'native.dart';
+import 'types.dart';
+
+final _finalizer = NativeFinalizer(
+  Native.addressOf<NativeFunction<Void Function(Pointer<ShimmerLogAndStream>)>>(shimmer_logandstream_free).cast(),
+);
+
+/// The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) and the
+/// device model behind it: the shimmer-logandstream library every platform uses, here through its
+/// C ABI.
+///
+/// The host owns the transport and the clocks. It calls [connect] once the link is open, passes
+/// every received chunk to [receive], and calls [tick] when [nextDeadline] is due. Each call
+/// returns an [Output]: the bytes to write, then the events. Nothing here blocks, starts an isolate
+/// or calls back into the host.
+///
+/// Every call takes the time on two clocks: `monotonicMs`, which the timeouts use, and `wallMs`,
+/// which sets the device's clock and stamps each sample. Both default to now.
+///
+/// One object serves one link, from one isolate. Its native memory is freed by [dispose], or when
+/// it is garbage collected.
+final class LogAndStreamProtocol implements Finalizable {
+  LogAndStreamProtocol() : _p = shimmer_logandstream_new() {
+    if (_p == nullptr) throw StateError('the shimmer-logandstream library could not make a protocol');
+    _finalizer.attach(this, _p.cast(), detach: this);
+  }
+
+  Pointer<ShimmerLogAndStream> _p;
+
+  /// The columns of every sample, in the order of [Event.values]: known from the INITIALISED event
+  /// on, and the same until the next one (a configuration write). Empty before.
+  List<Channel> get channels => _channels;
+  List<Channel> _channels = const [];
+
+  /// Frees the core's protocol now. The object cannot be used afterwards.
+  void dispose() {
+    if (_p == nullptr) return;
+    _finalizer.detach(this);
+    shimmer_logandstream_free(_p);
+    _p = nullptr;
+  }
+
+  Pointer<ShimmerLogAndStream> get _handle {
+    if (_p == nullptr) throw StateError('this protocol has been disposed of');
+    return _p;
+  }
+
+  // Calls from the host
+
+  /// Call once the link is open. The handshake starts from [tick] once it is quiet.
+  Output connect({int? monotonicMs, int? wallMs}) =>
+      _call(monotonicMs, wallMs, (p, m, w) => shimmer_logandstream_connect(p, m, w));
+
+  /// Bytes received from the device, in the order they arrived.
+  Output receive(List<int> data, {int? monotonicMs, int? wallMs}) => _call(
+    monotonicMs,
+    wallMs,
+    (p, m, w) => using((a) => shimmer_logandstream_receive(p, bytesIn(a, data), data.length, m, w)),
+  );
+
+  /// Starts the handshake once the link is quiet, and fires a command timeout if one is due.
+  Output tick({int? monotonicMs, int? wallMs}) =>
+      _call(monotonicMs, wallMs, (p, m, w) => shimmer_logandstream_tick(p, m, w));
+
+  Output startStreaming({int? monotonicMs, int? wallMs}) =>
+      _call(monotonicMs, wallMs, (p, m, w) => shimmer_logandstream_start_streaming(p, m, w));
+
+  Output stopStreaming({int? monotonicMs, int? wallMs}) =>
+      _call(monotonicMs, wallMs, (p, m, w) => shimmer_logandstream_stop_streaming(p, m, w));
+
+  /// Runs the firmware's data-rate test for [durationMs], from READY, to measure the link itself.
+  /// The state is TESTING meanwhile; DATA_RATE_PROGRESS events come every 250 ms, then exactly one
+  /// DATA_RATE_RESULT, and READY again.
+  Output startDataRateTest(int durationMs, {int? monotonicMs, int? wallMs}) =>
+      _call(monotonicMs, wallMs, (p, m, w) => shimmer_logandstream_start_data_rate_test(p, durationMs, m, w));
+
+  /// Sets the sampling rate, from READY, as the Java driver's writeShimmerAndSensorsSamplingRate
+  /// does: corrected to a rate the device's clock divides to, with every sensor's own rate
+  /// re-derived. Written, read back, then an INITIALISED, exactly one CONFIGURATION_RESULT, and
+  /// READY again.
+  Output setSamplingRate(double rateHz, {int? monotonicMs, int? wallMs}) =>
+      _call(monotonicMs, wallMs, (p, m, w) => shimmer_logandstream_set_sampling_rate(p, rateHz, m, w));
+
+  /// Writes configuration bytes the host built (the device's whole [configuration] with its
+  /// changes, e.g. a [Configuration]'s bytes), from READY, as the Java driver's writeConfigBytes.
+  /// Written, read back and reported as [setSamplingRate].
+  Output writeConfiguration(List<int> data, {int? monotonicMs, int? wallMs}) => _call(
+    monotonicMs,
+    wallMs,
+    (p, m, w) => using((a) => shimmer_logandstream_write_configuration(p, bytesIn(a, data), data.length, m, w)),
+  );
+
+  /// Writes the two ExG chips' registers, 20 bytes, chip 1's ten then chip 2's, from READY.
+  Output writeExgRegisters(List<int> registers, {int? monotonicMs, int? wallMs}) => _call(
+    monotonicMs,
+    wallMs,
+    (p, m, w) =>
+        using((a) => shimmer_logandstream_write_exg_registers(p, bytesIn(a, registers), registers.length, m, w)),
+  );
+
+  /// Writes one sensor's calibration at one range, from READY, as the Java driver writes one: its
+  /// sensor ID and range, then the offset (3 values), sensitivity (3) and alignment (9, by rows).
+  /// Throws [InvalidArgument] if the values are not 3, 3 and 9.
+  Output writeCalibration({
+    required int sensorId,
+    required int range,
+    required List<double> offset,
+    required List<double> sensitivity,
+    required List<double> alignment,
+    int? monotonicMs,
+    int? wallMs,
+  }) {
+    for (final (values, count, what) in [
+      (offset, 3, 'offset'),
+      (sensitivity, 3, 'sensitivity'),
+      (alignment, 9, 'alignment'),
+    ]) {
+      if (values.length != count) {
+        throw InvalidArgument("a calibration's $what is $count values, not ${values.length}");
+      }
+    }
+    Pointer<Double> doubles(Arena a, List<double> v) {
+      final p = a<Double>(v.length);
+      p.asTypedList(v.length).setAll(0, v);
+      return p;
+    }
+
+    return _call(
+      monotonicMs,
+      wallMs,
+      (p, m, w) => using(
+        (a) => shimmer_logandstream_write_calibration(
+          p,
+          sensorId,
+          range,
+          doubles(a, offset),
+          doubles(a, sensitivity),
+          doubles(a, alignment),
+          m,
+          w,
+        ),
+      ),
+    );
+  }
+
+  /// Reads the device's clock, from READY: a REAL_TIME_CLOCK event when the reply comes.
+  Output readRealTimeClock({int? monotonicMs, int? wallMs}) =>
+      _call(monotonicMs, wallMs, (p, m, w) => shimmer_logandstream_read_real_time_clock(p, m, w));
+
+  /// Sets the device's clock to the wall clock, from READY.
+  Output setRealTimeClock({int? monotonicMs, int? wallMs}) =>
+      _call(monotonicMs, wallMs, (p, m, w) => shimmer_logandstream_set_real_time_clock(p, m, w));
+
+  /// Starts logging to the device's SD card, from READY, as the Java driver's startSDLogging. It
+  /// ends with one LOGGING_RESULT; an acknowledged start does not say the device logs, so read its
+  /// status ([readStatus]).
+  Output startLogging({int? monotonicMs, int? wallMs}) =>
+      _call(monotonicMs, wallMs, (p, m, w) => shimmer_logandstream_start_logging(p, m, w));
+
+  /// Stops logging to the device's SD card, from READY; it ends as [startLogging] ends.
+  Output stopLogging({int? monotonicMs, int? wallMs}) =>
+      _call(monotonicMs, wallMs, (p, m, w) => shimmer_logandstream_stop_logging(p, m, w));
+
+  /// Runs the firmware's factory self-test, from READY: suite 0 everything, 1 the LEDs, 2 the
+  /// chips, 3 the LEDs in the device's operating states. FACTORY_TESTING meanwhile, then exactly
+  /// one FACTORY_TEST_RESULT with the report.
+  Output startFactoryTest(int suite, {int? monotonicMs, int? wallMs}) =>
+      _call(monotonicMs, wallMs, (p, m, w) => shimmer_logandstream_start_factory_test(p, suite, m, w));
+
+  /// Reads the Bluetooth module's version text, from READY: a COMMAND_RESULT.
+  Output readBluetoothModuleVersion({int? monotonicMs, int? wallMs}) =>
+      _call(monotonicMs, wallMs, (p, m, w) => shimmer_logandstream_read_bluetooth_module_version(p, m, w));
+
+  /// Flips the firmware's red-LED override, from READY or while streaming: a COMMAND_RESULT.
+  Output toggleLed({int? monotonicMs, int? wallMs}) =>
+      _call(monotonicMs, wallMs, (p, m, w) => shimmer_logandstream_toggle_led(p, m, w));
+
+  /// Has the device rewrite the configuration file on its SD card, from READY: a COMMAND_RESULT.
+  Output updateSdLogConfig({int? monotonicMs, int? wallMs}) =>
+      _call(monotonicMs, wallMs, (p, m, w) => shimmer_logandstream_update_sd_log_config(p, m, w));
+
+  // The SD card over Bluetooth: a Shimmer3R on LogAndStream v1.01.011 or later. Each call is from
+  // READY and ends with one SD_RESULT; a device or path that cannot take it is refused at once.
+  // Paths are 1 to 96 characters of printable ASCII, "/" for the card's root.
+
+  /// The card's free and total KiB.
+  Output sdFreeSpace({int? monotonicMs, int? wallMs}) =>
+      _call(monotonicMs, wallMs, (p, m, w) => shimmer_logandstream_sd_free_space(p, m, w));
+
+  /// Up to 16 entries of a directory, from the [start]'th.
+  Output sdListDirectory(String path, {int start = 0, int? monotonicMs, int? wallMs}) => _call(
+    monotonicMs,
+    wallMs,
+    (p, m, w) => using((a) => shimmer_logandstream_sd_list_directory(p, stringIn(a, path), start, m, w)),
+  );
+
+  /// A file's or directory's details: the result's one entry.
+  Output sdFileInfo(String path, {int? monotonicMs, int? wallMs}) => _call(
+    monotonicMs,
+    wallMs,
+    (p, m, w) => using((a) => shimmer_logandstream_sd_file_info(p, stringIn(a, path), m, w)),
+  );
+
+  /// Deletes a file or an empty directory inside data/.
+  Output sdDelete(String path, {int? monotonicMs, int? wallMs}) =>
+      _call(monotonicMs, wallMs, (p, m, w) => using((a) => shimmer_logandstream_sd_delete(p, stringIn(a, path), m, w)));
+
+  /// Downloads a file from [offset] (0, or the bytes already held, to resume) to its end: SD_DATA
+  /// events in order, then one SD_RESULT.
+  Output sdDownload(String path, {int offset = 0, int? monotonicMs, int? wallMs}) => _call(
+    monotonicMs,
+    wallMs,
+    (p, m, w) => using((a) => shimmer_logandstream_sd_download(p, stringIn(a, path), offset, m, w)),
+  );
+
+  /// Aborts a download under way.
+  Output sdAbort({int? monotonicMs, int? wallMs}) =>
+      _call(monotonicMs, wallMs, (p, m, w) => shimmer_logandstream_sd_abort(p, m, w));
+
+  /// Where the file at [cardPath] goes for Consensys to import it; [importStamp] is the host's
+  /// local time as yyyy-MM-dd_HH.mm.ss.
+  String sdBackupPath(String cardPath, {required String importStamp}) => using(
+    (a) => string(shimmer_logandstream_sd_backup_path(_handle, stringIn(a, cardPath), stringIn(a, importStamp))) ?? '',
+  );
+
+  // The device's names: the brand record in the expansion board's EEPROM. Only a Shimmer3R on
+  // LogAndStream v1.01.009 or later, or a Shimmer3 on v1.01.004 or later, has it. From READY.
+
+  /// Reads the record: a NAMES_RESULT, and [names] afterwards.
+  Output readNames({int? monotonicMs, int? wallMs}) =>
+      _call(monotonicMs, wallMs, (p, m, w) => shimmer_logandstream_read_names(p, m, w));
+
+  /// Writes the four names, then reads them back: a NAMES_RESULT. The device takes them at its next
+  /// Bluetooth start.
+  Output writeNames(Names names, {int? monotonicMs, int? wallMs}) => _call(
+    monotonicMs,
+    wallMs,
+    (p, m, w) => using(
+      (a) => shimmer_logandstream_write_names(
+        p,
+        stringIn(a, names.btClassic),
+        stringIn(a, names.ble),
+        stringIn(a, names.usbProduct),
+        stringIn(a, names.usbManufacturer),
+        m,
+        w,
+      ),
+    ),
+  );
+
+  /// Writes this hardware's stock names, as [writeNames] writes.
+  Output restoreStockNames({int? monotonicMs, int? wallMs}) =>
+      _call(monotonicMs, wallMs, (p, m, w) => shimmer_logandstream_restore_stock_names(p, m, w));
+
+  /// Arms or disarms the one-shot reboot on disconnect: a COMMAND_RESULT.
+  Output setRebootOnDisconnect(bool arm, {int? monotonicMs, int? wallMs}) =>
+      _call(monotonicMs, wallMs, (p, m, w) => shimmer_logandstream_set_reboot_on_disconnect(p, arm ? 1 : 0, m, w));
+
+  /// The record last read; null before one is read.
+  NameRecord? get names {
+    final valid = shimmer_logandstream_names_valid(_handle);
+    if (valid < 0) return null;
+    String name(NameField f) => string(shimmer_logandstream_names(_handle, f.index)) ?? '';
+    return NameRecord(
+      Names(
+        btClassic: name(NameField.btClassic),
+        ble: name(NameField.ble),
+        usbProduct: name(NameField.usbProduct),
+        usbManufacturer: name(NameField.usbManufacturer),
+      ),
+      valid == 1,
+    );
+  }
+
+  /// The most characters of a name this device carries.
+  int nameLimit(NameField field) => shimmer_logandstream_name_limit(_handle, field.index);
+
+  /// Why [text] cannot be the name; null if it can.
+  String? nameProblem(NameField field, String text) =>
+      using((a) => string(shimmer_logandstream_name_problem(_handle, field.index, stringIn(a, text))));
+
+  /// The name [text] makes on this device.
+  String namePreview(NameField field, String text) =>
+      using((a) => string(shimmer_logandstream_name_preview(_handle, field.index, stringIn(a, text)))) ?? '';
+
+  /// This hardware's stock name.
+  String stockName(NameField field) => string(shimmer_logandstream_stock_name(_handle, field.index)) ?? '';
+
+  /// Why this device's Bluetooth module may not be updated; null if it may.
+  String? get if820Unsupported => string(shimmer_logandstream_if820_unsupported(_handle));
+
+  /// An IF820's version from [readBluetoothModuleVersion]'s text; null for another module.
+  String? if820ModuleVersion(String banner) =>
+      using((a) => string(shimmer_logandstream_if820_module_version(_handle, stringIn(a, banner))));
+
+  /// Reads the battery now: a BATTERY event when the reply comes.
+  Output readBattery({int? monotonicMs, int? wallMs}) =>
+      _call(monotonicMs, wallMs, (p, m, w) => shimmer_logandstream_read_battery(p, m, w));
+
+  /// Reads the device's status now: a STATUS event when the reply comes.
+  Output readStatus({int? monotonicMs, int? wallMs}) =>
+      _call(monotonicMs, wallMs, (p, m, w) => shimmer_logandstream_read_status(p, m, w));
+
+  /// The host lost the link. The protocol then stays DISCONNECTED.
+  Output linkLost(String reason, {int? monotonicMs, int? wallMs}) => _call(
+    monotonicMs,
+    wallMs,
+    (p, m, w) => using((a) => shimmer_logandstream_link_lost(p, stringIn(a, reason), m, w)),
+  );
+
+  // Queries
+
+  State get state {
+    final code = shimmer_logandstream_state(_handle);
+    check(code);
+    return State.fromCode(code) ?? (throw UnknownState(code));
+  }
+
+  /// When to call [tick] next, on the monotonic clock; null if nothing is pending.
+  int? get nextDeadline {
+    final d = shimmer_logandstream_next_deadline(_handle);
+    return d < 0 ? null : d;
+  }
+
+  /// The sampling rate in Hz, from the handshake; NaN before.
+  double get samplingRate => shimmer_logandstream_sampling_rate(_handle);
+
+  /// The configuration bytes the device holds, as the handshake or the last write read them back;
+  /// empty before.
+  Uint8List get configuration => using((a) {
+    final count = a<Uint32>();
+    final bytes = shimmer_logandstream_configuration(_handle, count);
+    return bytesOf(bytes, count.value);
+  });
+
+  /// The Bluetooth MAC address, 12 upper-case hex digits; null before the configuration is read,
+  /// or for a unit not provisioned.
+  String? get macAddress => string(shimmer_logandstream_mac_address(_handle));
+
+  /// The device's inertial calibrations, one for every sensor and range; empty before the
+  /// handshake.
+  List<Calibration> get calibrations => using((a) {
+    final count = a<Uint32>();
+    return List.generate(shimmer_logandstream_calibration_count(_handle), (i) {
+      final sensorId = shimmer_logandstream_calibration_sensor_id(_handle, i);
+      final range = shimmer_logandstream_calibration_range(_handle, i);
+      final sensor = string(shimmer_logandstream_calibration_sensor_key(_handle, i)) ?? '';
+      final label = string(shimmer_logandstream_calibration_range_label(_handle, i)) ?? '';
+      final values = doublesOf(shimmer_logandstream_calibration_values(_handle, i, count), count.value);
+      return Calibration.fromC(sensorId, range, sensor, label, values);
+    });
+  });
+
+  /// The device's hardware, firmware and expansion board; null before the handshake has read them.
+  DeviceIdentity? get deviceIdentity {
+    final items = [
+      for (var item = SHIMMER_DEVICE_HARDWARE_VERSION; item <= SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL; item++)
+        shimmer_logandstream_device(_handle, item),
+    ];
+    if (items.any((v) => v < 0)) return null;
+    return DeviceIdentity(
+      hardwareVersion: items[0],
+      firmwareIdentifier: items[1],
+      firmwareMajor: items[2],
+      firmwareMinor: items[3],
+      firmwareInternal: items[4],
+      expansionBoardId: items[5],
+      expansionBoardRevision: items[6],
+      expansionBoardSpecial: items[7],
+    );
+  }
+
+  /// The configuration the device holds, to edit as the Java driver changes it; null before the
+  /// handshake has read it. Write its bytes with [writeConfiguration].
+  Configuration? editConfiguration() {
+    final c = shimmer_logandstream_config_new_from_device(_handle);
+    return c == nullptr ? null : Configuration.fromHandle(c);
+  }
+
+  /// Where a channel is in [Event.values]; null if there is none.
+  int? channelIndex(String name, {Format format = Format.calibrated}) => channelIndexIn(_channels, name, format);
+
+  // Internals
+
+  Output _call(int? monotonic, int? wall, int Function(Pointer<ShimmerLogAndStream>, int, int) f) {
+    check(f(_handle, monotonic ?? monotonicMs(), wall ?? wallMs()));
+    return _drain();
+  }
+
+  /// Everything the last call produced: every write, then every event.
+  Output _drain() => using((a) {
+    final p = _handle;
+    final count = a<Uint32>();
+    final writes = <Uint8List>[];
+    for (
+      var w = shimmer_logandstream_next_write(p, count);
+      w != nullptr;
+      w = shimmer_logandstream_next_write(p, count)
+    ) {
+      writes.add(bytesOf(w, count.value));
+    }
+    final events = <Event>[];
+    for (
+      var kind = shimmer_logandstream_next_event(p);
+      kind != SHIMMER_EVENT_NONE;
+      kind = shimmer_logandstream_next_event(p)
+    ) {
+      events.add(_event(kind, count));
+    }
+    return Output(writes, events);
+  });
+
+  Event _event(int kind, Pointer<Uint32> count) {
+    final p = _handle;
+    final type = EventType.fromCode(kind) ?? (throw UnknownEvent(kind));
+    if (type == EventType.stateChanged) {
+      final code = shimmer_logandstream_event_state(p);
+      return Event(type, state: State.fromCode(code) ?? (throw UnknownState(code)));
+    }
+    if (type == EventType.initialised) {
+      _channels = readChannels(
+        shimmer_logandstream_channel_count(p),
+        (i) => shimmer_logandstream_channel_name(p, i),
+        (i) => shimmer_logandstream_channel_units(p, i),
+        (i) => shimmer_logandstream_channel_format(p, i),
+      );
+    }
+    final values = doublesOf(shimmer_logandstream_event_values(p, count), count.value);
+    final packetPointer = shimmer_logandstream_event_packet(p, count);
+    final packet = packetPointer == nullptr ? null : bytesOf(packetPointer, count.value);
+    final entries = List.generate(
+      shimmer_logandstream_sd_entry_count(p),
+      (i) => SdEntry(
+        string(shimmer_logandstream_sd_entry_name(p, i)) ?? '',
+        doublesOf(shimmer_logandstream_sd_entry_values(p, i, count), count.value),
+      ),
+    );
+    return Event(
+      type,
+      message: string(shimmer_logandstream_event_text(p)),
+      values: values,
+      packet: packet,
+      sdEntries: entries,
+    );
+  }
+}

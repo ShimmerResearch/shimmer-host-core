@@ -118,6 +118,13 @@ run over it. The package has no session yet: Shimmer Capture's `DeviceSession.up
 runs one, with the refusals and the cancel `HOST.md` asks of a session. The channel has only been
 compiled, not run on a device.
 
+`DockProtocol` is the dock protocol (C ABI 17): what a Shimmer3R speaks over its USB-C port, and a
+docked Shimmer3 over its dock's UART, driven as `LogAndStreamProtocol` is over a serial port the host
+opens (`bindings/HOST.md`, the USB link). Each request ends with a `.dockResult` event (`Event.dock`,
+a `DockRequest` and a `DockOutcome`); `editConfiguration()` edits what it read, and
+`readNames(_:)` and `buildNames(_:)` read and build the name record in the expansion board's memory.
+The binding has no USB link yet, and Shimmer Capture no USB connection (`examples/Capture/README.md`).
+
 ## Tests
 
 `Tests/ShimmerLogAndStreamTests/TraceReplayTests.swift` replays every conformance trace

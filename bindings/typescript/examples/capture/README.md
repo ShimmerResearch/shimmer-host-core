@@ -1,7 +1,8 @@
 # Shimmer Capture (Rust)
 
 A Shimmer Capture page on this repository's library alone. It connects a Shimmer3R or a Shimmer3
-over BLE (Web Bluetooth) or Bluetooth Classic (Web Serial). It shows the sensor, streams, plots,
+over BLE (Web Bluetooth) or Bluetooth Classic (Web Serial), or over USB (Web Serial: a Shimmer3R's
+USB-C port, or a Shimmer3 in its dock), which speaks the dock protocol. It shows the sensor, streams, plots,
 records to CSV, starts and stops logging to the SD card, writes the sampling rate, edits and writes
 the whole configuration (every sensor and setting the library lists, with its rules), shows and
 writes each sensor's calibration at each range, reads and sets the device's clock, toggles the red
@@ -11,8 +12,16 @@ downloads its files
 (verified, in the layout Consensys imports, then deleted from the card if asked), and runs the
 data-rate (throughput) test, the factory self-test and a clock-drift measurement. The protocol, the decoding and the calibration are the
 library's, built as WebAssembly, behind the TypeScript binding's host (`ShimmerSession` in
-`src/session.ts`, with `BleLink` in `src/ble.ts` and `SerialLink` in `src/serial.ts`). No other Shimmer code runs on the
+`src/session.ts`, with `BleLink` in `src/ble.ts` and `SerialLink` in `src/serial.ts`; over USB,
+`DockSession` in `src/dockSession.ts` with `UsbSerialLink`). No other Shimmer code runs on the
 page.
+
+Over USB the page does what the dock protocol does: the sensor's identity (the MAC, the firmware,
+the expansion board), the battery, the clock (read, set, the drift), the configuration (read, edited,
+written), the names (read and written through the expansion board's memory), the factory self-test
+and the Bluetooth module's version. What it cannot do (streaming and recording, the status, the
+sampling-rate shortcut, the data-rate test, SD logging and the card, the calibration, the red LED,
+the reboot on disconnect, the module's update) is greyed out, its tooltip saying why.
 
 It is here to prove the library behind a real UI, and to replace the JavaScript pages (webBLEDemos,
 and shimmer-capture-web, the Shimmer Capture in use today), which are not replaced yet.
@@ -33,13 +42,16 @@ Open http://localhost:8129/ in Chrome or Edge, and connect a sensor:
 - **Connect Bluetooth Classic:** pair the Shimmer with the computer first. The chooser then lists
   the serial ports that offer Bluetooth's serial port profile, and the computer makes the Bluetooth
   connection as the port opens, which can take some seconds.
+- **Connect USB:** plug the Shimmer3R in by its USB-C cable, or dock the Shimmer3, and pick its
+  serial port in the chooser (bindings/HOST.md, the USB link).
 
 `?mock=1` adds **Connect (recorded)**, a sensor that answers from the conformance traces
 (`TraceSensor`): a real Shimmer3R's side of a session (GSR+, recorded on LogAndStream v1.01.016 and
 answering as v1.01.022, on which the Bluetooth module's update is offered; 51.2 Hz),
 for trying the page with no hardware. It answers what was recorded, nothing more. A
 sampling-rate write therefore completes but reads back the recording's 51.2 Hz, and a stream
-runs for the 12 s or so that were recorded.
+runs for the 12 s or so that were recorded. It also adds **Connect (recorded, USB)**, the same
+sensor on USB, answering the dock protocol from `dock_capture_view`.
 
 `serve.mjs` serves this folder as the site root, plus two paths that are not copies:
 - `vendor/logandstream/`: this checkout's own build, the binding's `dist/` and the core's `.wasm`;

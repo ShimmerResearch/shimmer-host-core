@@ -93,8 +93,11 @@ the C ABI. Each takes and returns what `WasmCore` does, so the classes see the s
   with the wrong arguments. It counts the calls each of the core's functions gets, and says which
   none called.
 
-On an Android 16 emulator (arm64) every file replays identically, every shared test and check holds,
-and every one of the 196 functions is called. It has not run on iOS yet: the Mac it was written on
+On an Android 16 emulator (arm64), at C ABI 16, every file replays identically, every shared test and
+check holds, and every one of the 196 functions is called. C ABI 17 adds the dock (`dock_*`, a
+handle of its own, Kind::Dock), so 232 functions; the shared replays and tests call all of them on
+the WebAssembly core, with the dock traces among the files, but they have not yet run on a device.
+It has not run on iOS yet: the Mac it was written on
 has no iOS platform installed, which Xcode needs even to build for the Simulator
 (`npm run replay:ios` is ready for when one is). Nor in CI, which is off for now.
 

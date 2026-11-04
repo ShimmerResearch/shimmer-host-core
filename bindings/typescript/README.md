@@ -182,6 +182,16 @@ that calls `requestDevice` itself must list `IF820_UPDATE_GATT`'s. One update ru
 (`whenModuleUpdateIdle(device)`). `TraceSensor`'s channel answers as a healthy module
 (`test/moduleUpdate.test.ts` holds the Web Bluetooth one to its rules). Not run on a device yet.
 
+**The dock protocol** (C ABI 17): `lib.dock()` is a `DockProtocol`, what a Shimmer3R speaks over its
+USB-C port and a docked Shimmer3 over its dock's UART, driven as `LogAndStreamProtocol` is. Each
+request ends with a DOCK_RESULT event (`dock`: a `DockRequest` and a `DockOutcome`), the battery, the
+clock and the factory test's result being the protocol's own events; `editConfiguration()` edits what
+it read, and `readNames(record)` and `buildNames(names)` read and build the name record in the
+expansion board's memory. `DockSession` runs one over a `Link`, each command resolving with its
+result, and `UsbSerialLink` (`/web`) is the USB link over Web Serial (`bindings/HOST.md`: 115200 8N1,
+no flow control, RTS and DTR asserted). `TraceSensor` given the dock traces answers as a sensor on
+USB (`test/dock.test.ts`).
+
 ## Build and test
 
 From the repository's root, the module; then here:

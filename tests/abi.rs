@@ -8,7 +8,7 @@ mod common;
 use std::ffi::{CStr, CString};
 use std::fs;
 
-use common::{bits, hex, IF820_TRACE_HEADER, SD_TRACE_HEADER, TRACE_HEADER};
+use common::{bits, hex, DOCK_TRACE_HEADER, IF820_TRACE_HEADER, SD_TRACE_HEADER, TRACE_HEADER};
 use shimmer_logandstream::configure::Configuration;
 use shimmer_logandstream::ffi::*;
 use shimmer_logandstream::verisense::data_block::{decode_stream_payload, DataBlock, DataState};
@@ -22,6 +22,7 @@ use shimmer_logandstream::verisense::payloads::{
     LogEvent, ProductionConfig, RecordBufferDetails, RwcSchedule, StatusPayload, TimePayload,
 };
 use shimmer_logandstream::verisense::{FirmwareVersion, HardwareVersion};
+use shimmer_logandstream::{dock, names};
 
 fn unhex(text: &str) -> Vec<u8> {
     (0..text.len())
@@ -621,7 +622,7 @@ fn the_update_is_offered_through_the_c_abi_only_to_an_older_if820() {
 #[test]
 fn every_trace_replays_identically_through_the_c_abi() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("conformance/traces");
-    let (mut protocol, mut sd, mut if820) = (0, 0, 0);
+    let (mut protocol, mut sd, mut if820, mut docks) = (0, 0, 0, 0);
     for entry in fs::read_dir(&dir).unwrap() {
         let path = entry.unwrap().path();
         if path.extension().is_some_and(|e| e == "trace") {
@@ -633,6 +634,9 @@ fn every_trace_replays_identically_through_the_c_abi() {
             } else if trace.starts_with(IF820_TRACE_HEADER) {
                 if820_replay(name, &trace);
                 if820 += 1;
+            } else if trace.starts_with(DOCK_TRACE_HEADER) {
+                dock_replay(name, &trace);
+                docks += 1;
             } else {
                 replay(name, &trace);
                 protocol += 1;
@@ -642,11 +646,12 @@ fn every_trace_replays_identically_through_the_c_abi() {
     assert!(protocol >= 20, "only {} protocol traces", protocol);
     assert!(sd >= 7, "only {} SD data file traces", sd);
     assert!(if820 >= 10, "only {} module update traces", if820);
+    assert!(docks >= 20, "only {} dock traces", docks);
 }
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_logandstream_abi_version(), 16);
+    assert_eq!(shimmer_logandstream_abi_version(), 17);
     assert_eq!(
         text(shimmer_logandstream_version()),
         env!("CARGO_PKG_VERSION")
@@ -2874,4 +2879,446 @@ fn every_verisense_vector_replays_identically_through_the_c_abi() {
         files += 1;
     }
     assert_eq!(files, 6);
+}
+
+// --- The dock protocol (ABI 17) ------------------------------------------------------------------
+
+unsafe fn dock_values(d: *mut ShimmerDock) -> Vec<f64> {
+    let mut count = 0;
+    let values = shimmer_logandstream_dock_event_values(d, &mut count);
+    if values.is_null() {
+        return Vec::new();
+    }
+    std::slice::from_raw_parts(values, count as usize).to_vec()
+}
+
+/// Everything one dock call produced, in the trace's form: writes, events, the next deadline.
+fn dock_drain(d: *mut ShimmerDock) -> Vec<String> {
+    let mut lines = Vec::new();
+    unsafe {
+        loop {
+            let mut len = 0;
+            let w = shimmer_logandstream_dock_next_write(d, &mut len);
+            if w.is_null() {
+                break;
+            }
+            let bytes = std::slice::from_raw_parts(w, len as usize);
+            lines.push(format!("write\t{}", hex(bytes)));
+        }
+        loop {
+            let kind = shimmer_logandstream_dock_next_event(d);
+            let event_text = || text(shimmer_logandstream_dock_event_text(d));
+            lines.push(match kind {
+                SHIMMER_EVENT_NONE => break,
+                SHIMMER_EVENT_STATE_CHANGED => {
+                    let state = shimmer_logandstream_dock_event_state(d);
+                    format!("event\tstate\t{}", STATES[state as usize])
+                }
+                SHIMMER_EVENT_INITIALISED => format!("event\tinitialised\t{}", event_text()),
+                SHIMMER_EVENT_ERROR => format!("event\terror\t{}", event_text()),
+                SHIMMER_EVENT_DISCARDED => format!("event\tdiscarded\t{}", event_text()),
+                SHIMMER_EVENT_LINK_LOST => format!("event\tlinklost\t{}", event_text()),
+                SHIMMER_EVENT_BATTERY => {
+                    format!(
+                        "event\tbattery\t{}\t{}",
+                        bits(&dock_values(d)),
+                        event_text()
+                    )
+                }
+                SHIMMER_EVENT_REAL_TIME_CLOCK => {
+                    format!("event\tclock\t{}", bits(&dock_values(d)))
+                }
+                SHIMMER_EVENT_EXPANSION_BOARD_MEMORY => {
+                    let mut len = 0;
+                    let bytes = shimmer_logandstream_dock_event_bytes(d, &mut len);
+                    let bytes = std::slice::from_raw_parts(bytes, len as usize);
+                    format!("event\tmemory\t{}\t{}", bits(&dock_values(d)), hex(bytes))
+                }
+                SHIMMER_EVENT_DOCK_RESULT => {
+                    format!(
+                        "event\tdockresult\t{}\t{}",
+                        bits(&dock_values(d)),
+                        event_text()
+                    )
+                }
+                SHIMMER_EVENT_FACTORY_TEST_RESULT => format!(
+                    "event\tfactorytest\t{}\t{}",
+                    bits(&dock_values(d)),
+                    hex(event_text().as_bytes())
+                ),
+                other => panic!("a dock has no event kind {}", other),
+            });
+        }
+        lines.push(match shimmer_logandstream_dock_next_deadline(d) {
+            -1 => "deadline\tnone".to_string(),
+            t => format!("deadline\t{}", t),
+        });
+    }
+    lines
+}
+
+/// A query's answer, the trace's lines before the deadline.
+unsafe fn dock_answer(d: *mut ShimmerDock, call: &[&str]) -> Vec<String> {
+    let maybe = |p: *const std::ffi::c_char| {
+        if p.is_null() {
+            "none".to_string()
+        } else {
+            text(p)
+        }
+    };
+    match call[1] {
+        "identity" => {
+            let device: Vec<String> = (1..=8)
+                .map(|item| shimmer_logandstream_dock_device(d, item))
+                .map(|v| v.to_string())
+                .collect();
+            let device = if device[0] == "-1" {
+                "none".to_string()
+            } else {
+                device.join("\t")
+            };
+            let mut len = 0;
+            let config = shimmer_logandstream_dock_configuration(d, &mut len);
+            let config = if config.is_null() {
+                "none".to_string()
+            } else {
+                hex(std::slice::from_raw_parts(config, len as usize))
+            };
+            vec![
+                format!(
+                    "identity\t{}\t{}",
+                    maybe(shimmer_logandstream_dock_mac_address(d)),
+                    device
+                ),
+                format!("configuration\t{}", config),
+            ]
+        }
+        "namesunsupported" => vec![format!(
+            "namesunsupported\t{}",
+            maybe(shimmer_logandstream_dock_names_unsupported(d))
+        )],
+        "readnames" => {
+            let record = unhex(call[4]);
+            let valid =
+                shimmer_logandstream_dock_read_names(d, record.as_ptr(), record.len() as u32);
+            let names: Vec<String> = (0..4)
+                .map(|f| text(shimmer_logandstream_dock_names(d, f)))
+                .collect();
+            let problem = maybe(shimmer_logandstream_dock_names_problem(d));
+            vec![format!(
+                "names\t{}\t{}\t{}",
+                valid,
+                names.join("\t"),
+                problem
+            )]
+        }
+        "buildnames" => {
+            let names: Vec<CString> = call[4..8]
+                .iter()
+                .map(|n| CString::new(*n).unwrap())
+                .collect();
+            let mut len = 0;
+            let record = shimmer_logandstream_dock_build_names(
+                d,
+                names[0].as_ptr(),
+                names[1].as_ptr(),
+                names[2].as_ptr(),
+                names[3].as_ptr(),
+                &mut len,
+            );
+            let record = if record.is_null() {
+                "none".to_string()
+            } else {
+                hex(std::slice::from_raw_parts(record, len as usize))
+            };
+            vec![format!("record\t{}", record)]
+        }
+        "namecheck" => {
+            let field: u32 = call[4].parse().unwrap();
+            let name = CString::new(call[5]).unwrap();
+            let limit = shimmer_logandstream_dock_name_limit(d, field);
+            let problem = maybe(shimmer_logandstream_dock_name_problem(
+                d,
+                field,
+                name.as_ptr(),
+            ));
+            let preview = text(shimmer_logandstream_dock_name_preview(
+                d,
+                field,
+                name.as_ptr(),
+            ));
+            let stock = text(shimmer_logandstream_dock_stock_name(d, field));
+            vec![format!(
+                "namecheck\t{}\t{}\t{}\t{}",
+                limit, problem, preview, stock
+            )]
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// Makes one dock trace call through the ABI; a query makes none.
+unsafe fn dock_call(d: *mut ShimmerDock, call: &[&str]) -> i32 {
+    let (mono, wall): (u64, u64) = (call[2].parse().unwrap(), call[3].parse().unwrap());
+    match call[1] {
+        "connect" => shimmer_logandstream_dock_connect(d, mono, wall),
+        "receive" => {
+            let data = unhex(call[4]);
+            shimmer_logandstream_dock_receive(d, data.as_ptr(), data.len() as u32, mono, wall)
+        }
+        "tick" => shimmer_logandstream_dock_tick(d, mono, wall),
+        "linklost" => {
+            let reason = CString::new(call[4]).unwrap();
+            shimmer_logandstream_dock_link_lost(d, reason.as_ptr(), mono, wall)
+        }
+        "readbattery" => shimmer_logandstream_dock_read_battery(d, mono, wall),
+        "readclock" => shimmer_logandstream_dock_read_real_time_clock(d, mono, wall),
+        "setclock" => shimmer_logandstream_dock_set_real_time_clock(d, mono, wall),
+        "readconfig" => shimmer_logandstream_dock_read_configuration(d, mono, wall),
+        "writeconfig" => {
+            let data = unhex(call[4]);
+            let len = data.len() as u32;
+            shimmer_logandstream_dock_write_configuration(d, data.as_ptr(), len, mono, wall)
+        }
+        "readmemory" => {
+            let (offset, length) = (call[4].parse().unwrap(), call[5].parse().unwrap());
+            shimmer_logandstream_dock_read_expansion_board_memory(d, offset, length, mono, wall)
+        }
+        "writememory" => {
+            let (offset, data) = (call[4].parse().unwrap(), unhex(call[5]));
+            let len = data.len() as u32;
+            shimmer_logandstream_dock_write_expansion_board_memory(
+                d,
+                offset,
+                data.as_ptr(),
+                len,
+                mono,
+                wall,
+            )
+        }
+        "readbtversion" => shimmer_logandstream_dock_read_bluetooth_module_version(d, mono, wall),
+        "factorytest" => {
+            shimmer_logandstream_dock_start_factory_test(d, call[4].parse().unwrap(), mono, wall)
+        }
+        "identity" | "namesunsupported" | "readnames" | "buildnames" | "namecheck" => SHIMMER_OK,
+        other => panic!("unknown dock call {}", other),
+    }
+}
+
+/// Replays one dock trace through a dock handle.
+fn dock_replay(name: &str, trace: &str) {
+    let lines: Vec<&str> = trace.lines().collect();
+    assert_eq!(lines[0], DOCK_TRACE_HEADER, "{}", name);
+    let d = shimmer_logandstream_dock_new();
+    let mut i = 1;
+    while i < lines.len() {
+        let call: Vec<&str> = lines[i].split('\t').collect();
+        assert_eq!(call[0], "call", "{} line {}", name, i + 1);
+        let rc = unsafe { dock_call(d, &call) };
+        assert_eq!(rc, SHIMMER_OK, "{} line {}", name, i + 1);
+        let end = (i + 1..lines.len())
+            .find(|&j| lines[j].starts_with("call\t"))
+            .unwrap_or(lines.len());
+        let mut got = unsafe { dock_answer(d, &call) };
+        got.extend(dock_drain(d));
+        let expected: Vec<String> = lines[i + 1..end].iter().map(|l| l.to_string()).collect();
+        assert_eq!(
+            got,
+            expected,
+            "{}: the output of the call on line {}",
+            name,
+            i + 1
+        );
+        i = end;
+    }
+    unsafe { shimmer_logandstream_dock_free(d) };
+}
+
+/// The codes a binding takes from the header are the library's: each `#define` of the dock's
+/// requests and outcomes, and its two events.
+#[test]
+fn the_header_gives_the_dock_codes_the_library_uses() {
+    let header = fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("include/shimmer_logandstream.h"),
+    )
+    .unwrap();
+    let defined = |name: &str| -> i32 {
+        let line = header
+            .lines()
+            .find(|l| l.split_whitespace().nth(1) == Some(name) && l.starts_with("#define"))
+            .unwrap_or_else(|| panic!("the header does not define {}", name));
+        line.split_whitespace().nth(2).unwrap().parse().unwrap()
+    };
+    let codes = [
+        (
+            "SHIMMER_EVENT_EXPANSION_BOARD_MEMORY",
+            SHIMMER_EVENT_EXPANSION_BOARD_MEMORY,
+        ),
+        ("SHIMMER_EVENT_DOCK_RESULT", SHIMMER_EVENT_DOCK_RESULT),
+        (
+            "SHIMMER_DOCK_REQUEST_READ_BATTERY",
+            SHIMMER_DOCK_REQUEST_READ_BATTERY,
+        ),
+        (
+            "SHIMMER_DOCK_REQUEST_READ_REAL_TIME_CLOCK",
+            SHIMMER_DOCK_REQUEST_READ_REAL_TIME_CLOCK,
+        ),
+        (
+            "SHIMMER_DOCK_REQUEST_SET_REAL_TIME_CLOCK",
+            SHIMMER_DOCK_REQUEST_SET_REAL_TIME_CLOCK,
+        ),
+        (
+            "SHIMMER_DOCK_REQUEST_READ_CONFIGURATION",
+            SHIMMER_DOCK_REQUEST_READ_CONFIGURATION,
+        ),
+        (
+            "SHIMMER_DOCK_REQUEST_WRITE_CONFIGURATION",
+            SHIMMER_DOCK_REQUEST_WRITE_CONFIGURATION,
+        ),
+        (
+            "SHIMMER_DOCK_REQUEST_READ_EXPANSION_BOARD_MEMORY",
+            SHIMMER_DOCK_REQUEST_READ_EXPANSION_BOARD_MEMORY,
+        ),
+        (
+            "SHIMMER_DOCK_REQUEST_WRITE_EXPANSION_BOARD_MEMORY",
+            SHIMMER_DOCK_REQUEST_WRITE_EXPANSION_BOARD_MEMORY,
+        ),
+        (
+            "SHIMMER_DOCK_REQUEST_READ_BLUETOOTH_MODULE_VERSION",
+            SHIMMER_DOCK_REQUEST_READ_BLUETOOTH_MODULE_VERSION,
+        ),
+        ("SHIMMER_DOCK_COMPLETE", SHIMMER_DOCK_COMPLETE),
+        ("SHIMMER_DOCK_BAD_COMMAND", SHIMMER_DOCK_BAD_COMMAND),
+        ("SHIMMER_DOCK_BAD_ARGUMENT", SHIMMER_DOCK_BAD_ARGUMENT),
+        ("SHIMMER_DOCK_BAD_CRC", SHIMMER_DOCK_BAD_CRC),
+        ("SHIMMER_DOCK_UNANSWERED", SHIMMER_DOCK_UNANSWERED),
+        ("SHIMMER_DOCK_DAMAGED_REPLY", SHIMMER_DOCK_DAMAGED_REPLY),
+        ("SHIMMER_DOCK_MALFORMED_REPLY", SHIMMER_DOCK_MALFORMED_REPLY),
+        ("SHIMMER_DOCK_UNFINISHED", SHIMMER_DOCK_UNFINISHED),
+        ("SHIMMER_DOCK_EXPANSION_BOARD_MEMORY_SIZE", 2032),
+        (
+            "SHIMMER_NAME_RECORD_OFFSET",
+            i32::from(names::RECORD_HOST_OFFSET),
+        ),
+        ("SHIMMER_NAME_RECORD_SIZE", names::RECORD_SIZE as i32),
+        ("SHIMMER_LOGANDSTREAM_ABI_VERSION", ABI_VERSION as i32),
+    ];
+    for (name, code) in codes {
+        assert_eq!(defined(name), code, "{}", name);
+    }
+    assert_eq!(
+        dock::EXPANSION_BOARD_MEMORY_SIZE,
+        2032,
+        "the memory the dock reaches"
+    );
+}
+
+/// What a dock takes that is not a byte or 16 bits is an argument error, and nothing happens;
+/// null handles and pointers are refused.
+#[test]
+fn a_dock_refuses_arguments_it_cannot_take() {
+    let d = shimmer_logandstream_dock_new();
+    unsafe {
+        assert_eq!(shimmer_logandstream_dock_connect(d, 1000, 2000), SHIMMER_OK);
+        dock_drain(d);
+        assert_eq!(
+            shimmer_logandstream_dock_start_factory_test(d, 256, 1010, 2010),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_logandstream_dock_read_expansion_board_memory(d, 65536, 1, 1010, 2010),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        let data = [0u8; 4];
+        assert_eq!(
+            shimmer_logandstream_dock_write_expansion_board_memory(
+                d,
+                70000,
+                data.as_ptr(),
+                4,
+                1010,
+                2010
+            ),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(dock_drain(d), ["deadline\t1500"]);
+        assert_eq!(shimmer_logandstream_dock_state(d), 1, "still CONNECTING");
+        let null = std::ptr::null_mut();
+        assert_eq!(
+            shimmer_logandstream_dock_connect(null, 1, 1),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_logandstream_dock_state(null),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_logandstream_dock_receive(d, std::ptr::null(), 3, 1, 1),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_logandstream_dock_read_names(d, std::ptr::null(), 80),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert!(shimmer_logandstream_dock_next_write(d, std::ptr::null_mut()).is_null());
+        assert!(shimmer_logandstream_dock_configuration(d, std::ptr::null_mut()).is_null());
+        assert!(
+            shimmer_logandstream_config_new_from_dock(d).is_null(),
+            "nothing read yet"
+        );
+        let mut len = 9;
+        let none = CString::new("Acme").unwrap();
+        let record = shimmer_logandstream_dock_build_names(
+            d,
+            none.as_ptr(),
+            none.as_ptr(),
+            none.as_ptr(),
+            none.as_ptr(),
+            &mut len,
+        );
+        assert!(
+            record.is_null() && len == 0,
+            "no record before the device is known"
+        );
+        shimmer_logandstream_dock_free(d);
+        shimmer_logandstream_dock_free(null);
+    }
+}
+
+/// The configuration a dock read is edited with the configuration handle, as a connected
+/// protocol's is: the same bytes, the same settings.
+#[test]
+fn a_host_edits_the_docked_device_s_configuration() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("conformance/traces");
+    let trace = fs::read_to_string(dir.join("dock_connect_shimmer3r.trace")).unwrap();
+    let d = shimmer_logandstream_dock_new();
+    unsafe {
+        for line in trace.lines().filter(|l| l.starts_with("call\t")) {
+            let call: Vec<&str> = line.split('\t').collect();
+            assert_eq!(dock_call(d, &call), SHIMMER_OK);
+            dock_drain(d);
+        }
+        let c = shimmer_logandstream_config_new_from_dock(d);
+        assert!(!c.is_null());
+        let (mut a, mut b) = (0, 0);
+        let edited = shimmer_logandstream_config_bytes(c, &mut a);
+        let held = shimmer_logandstream_dock_configuration(d, &mut b);
+        assert_eq!(
+            std::slice::from_raw_parts(edited, a as usize),
+            std::slice::from_raw_parts(held, b as usize)
+        );
+        let key = CString::new("gyro_range").unwrap();
+        assert_eq!(
+            shimmer_logandstream_config_set(c, key.as_ptr(), 2),
+            SHIMMER_OK
+        );
+        let mut value = 0;
+        assert_eq!(
+            shimmer_logandstream_config_get(c, key.as_ptr(), &mut value),
+            SHIMMER_OK
+        );
+        assert_eq!(value, 2);
+        shimmer_logandstream_config_free(c);
+        shimmer_logandstream_dock_free(d);
+    }
 }

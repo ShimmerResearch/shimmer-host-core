@@ -1,7 +1,7 @@
 /**
  * What the traces do not cover of the library, once it is loaded: a protocol before and after
  * close, a host reading the configuration and the device, the Bluetooth module's version from its
- * banner, and an SD data file reader's sampling rate. Shared: test/api.test.ts runs these on the
+ * banner, an SD data file reader's sampling rate, and a docked device's configuration to edit. Shared: test/api.test.ts runs these on the
  * WebAssembly core, and the React Native example app on the native one.
  */
 
@@ -10,6 +10,28 @@ import { handshakeUntilWrite, unhex, type Assert, type SharedTest, type Traces }
 
 export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): SharedTest[] {
   return [
+    [
+      "a docked device's configuration, as the dock read it, is edited as a connected device's",
+      () => {
+        const d = lib.dock();
+        assert.equal(d.editConfiguration(), null, "nothing before the dock has read it");
+        for (const line of traces["dock_connect_shimmer3r.trace"]!.split("\n")) {
+          const [kind, op, m, w, arg = ""] = line.split("\t");
+          if (kind !== "call") continue;
+          if (op === "connect") d.connect(Number(m), Number(w));
+          else if (op === "receive") d.receive(unhex(arg), Number(m), Number(w));
+        }
+        assert.equal(d.state, State.READY);
+        const c = d.editConfiguration()!;
+        assert.deepEqual(c.bytes, d.configuration);
+        c.set("gyro_range", 2);
+        assert.equal(c.get("gyro_range"), 2);
+        assert.notDeepEqual(c.bytes, d.configuration);
+        c.close();
+        d.close();
+        assert.throws(() => d.state, /closed/);
+      },
+    ],
     [
       "the core says its version",
       () => {

@@ -1473,6 +1473,280 @@ jsi::Value verisenseBlockRaw(jsi::Runtime& rt, Handles& h, const jsi::Value* a, 
   return doubles(rt, out, outLen);
 }
 
+// ShimmerDock *shimmer_logandstream_dock_new(void)
+jsi::Value dockNew(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockNew", a, n, 0);
+  return h.own(Kind::Dock, shimmer_logandstream_dock_new());
+}
+
+// void shimmer_logandstream_dock_free(ShimmerDock *dock)
+jsi::Value dockFree(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockFree", a, n, 1);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  shimmer_logandstream_dock_free(dock_);
+  h.remove(args.handle(0));
+  return jsi::Value::undefined();
+}
+
+// int32_t shimmer_logandstream_dock_connect(ShimmerDock *dock, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value dockConnect(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockConnect", a, n, 3);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_logandstream_dock_connect(dock_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_logandstream_dock_receive(ShimmerDock *dock, const uint8_t *data, uint32_t len, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value dockReceive(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockReceive", a, n, 4);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  Bytes data_(args, 1);
+  return number(shimmer_logandstream_dock_receive(dock_, data_.data(), data_.size(), args.u64(2), args.u64(3)));
+}
+
+// int32_t shimmer_logandstream_dock_tick(ShimmerDock *dock, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value dockTick(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockTick", a, n, 3);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_logandstream_dock_tick(dock_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_logandstream_dock_link_lost(ShimmerDock *dock, const char *reason, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value dockLinkLost(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockLinkLost", a, n, 4);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  std::string reason_ = args.text(1);
+  return number(shimmer_logandstream_dock_link_lost(dock_, reason_.c_str(), args.u64(2), args.u64(3)));
+}
+
+// int32_t shimmer_logandstream_dock_read_battery(ShimmerDock *dock, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value dockReadBattery(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockReadBattery", a, n, 3);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_logandstream_dock_read_battery(dock_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_logandstream_dock_read_real_time_clock(ShimmerDock *dock, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value dockReadRealTimeClock(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockReadRealTimeClock", a, n, 3);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_logandstream_dock_read_real_time_clock(dock_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_logandstream_dock_set_real_time_clock(ShimmerDock *dock, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value dockSetRealTimeClock(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockSetRealTimeClock", a, n, 3);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_logandstream_dock_set_real_time_clock(dock_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_logandstream_dock_read_configuration(ShimmerDock *dock, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value dockReadConfiguration(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockReadConfiguration", a, n, 3);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_logandstream_dock_read_configuration(dock_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_logandstream_dock_write_configuration(ShimmerDock *dock, const uint8_t *data, uint32_t len, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value dockWriteConfiguration(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockWriteConfiguration", a, n, 4);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  Bytes data_(args, 1);
+  return number(shimmer_logandstream_dock_write_configuration(dock_, data_.data(), data_.size(), args.u64(2), args.u64(3)));
+}
+
+// int32_t shimmer_logandstream_dock_read_expansion_board_memory(ShimmerDock *dock, uint32_t offset, uint32_t length, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value dockReadExpansionBoardMemory(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockReadExpansionBoardMemory", a, n, 5);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_logandstream_dock_read_expansion_board_memory(dock_, args.u32(1), args.u32(2), args.u64(3), args.u64(4)));
+}
+
+// int32_t shimmer_logandstream_dock_write_expansion_board_memory(ShimmerDock *dock, uint32_t offset, const uint8_t *data, uint32_t len, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value dockWriteExpansionBoardMemory(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockWriteExpansionBoardMemory", a, n, 5);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  Bytes data_(args, 2);
+  return number(shimmer_logandstream_dock_write_expansion_board_memory(dock_, args.u32(1), data_.data(), data_.size(), args.u64(3), args.u64(4)));
+}
+
+// int32_t shimmer_logandstream_dock_read_bluetooth_module_version(ShimmerDock *dock, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value dockReadBluetoothModuleVersion(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockReadBluetoothModuleVersion", a, n, 3);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_logandstream_dock_read_bluetooth_module_version(dock_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_logandstream_dock_start_factory_test(ShimmerDock *dock, uint32_t suite, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value dockStartFactoryTest(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockStartFactoryTest", a, n, 4);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_logandstream_dock_start_factory_test(dock_, args.u32(1), args.u64(2), args.u64(3)));
+}
+
+// int32_t shimmer_logandstream_dock_state(ShimmerDock *dock)
+jsi::Value dockState(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockState", a, n, 1);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_logandstream_dock_state(dock_));
+}
+
+// int64_t shimmer_logandstream_dock_next_deadline(ShimmerDock *dock)
+jsi::Value dockNextDeadline(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockNextDeadline", a, n, 1);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_logandstream_dock_next_deadline(dock_));
+}
+
+// const char *shimmer_logandstream_dock_mac_address(ShimmerDock *dock)
+jsi::Value dockMacAddress(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockMacAddress", a, n, 1);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  return text(rt, shimmer_logandstream_dock_mac_address(dock_));
+}
+
+// const uint8_t *shimmer_logandstream_dock_configuration(ShimmerDock *dock, uint32_t *len)
+jsi::Value dockConfiguration(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockConfiguration", a, n, 1);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  uint32_t outLen = 0;
+  const uint8_t* out = shimmer_logandstream_dock_configuration(dock_, &outLen);
+  return bytes(rt, out, outLen);
+}
+
+// int32_t shimmer_logandstream_dock_device(ShimmerDock *dock, int32_t item)
+jsi::Value dockDevice(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockDevice", a, n, 2);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_logandstream_dock_device(dock_, args.i32(1)));
+}
+
+// ShimmerConfiguration *shimmer_logandstream_config_new_from_dock(ShimmerDock *dock)
+jsi::Value configNewFromDock(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "configNewFromDock", a, n, 1);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  return h.own(Kind::Configuration, shimmer_logandstream_config_new_from_dock(dock_));
+}
+
+// const uint8_t *shimmer_logandstream_dock_next_write(ShimmerDock *dock, uint32_t *len)
+jsi::Value dockNextWrite(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockNextWrite", a, n, 1);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  uint32_t outLen = 0;
+  const uint8_t* out = shimmer_logandstream_dock_next_write(dock_, &outLen);
+  return bytes(rt, out, outLen);
+}
+
+// int32_t shimmer_logandstream_dock_next_event(ShimmerDock *dock)
+jsi::Value dockNextEvent(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockNextEvent", a, n, 1);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_logandstream_dock_next_event(dock_));
+}
+
+// int32_t shimmer_logandstream_dock_event_state(ShimmerDock *dock)
+jsi::Value dockEventState(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockEventState", a, n, 1);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_logandstream_dock_event_state(dock_));
+}
+
+// const char *shimmer_logandstream_dock_event_text(ShimmerDock *dock)
+jsi::Value dockEventText(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockEventText", a, n, 1);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  return text(rt, shimmer_logandstream_dock_event_text(dock_));
+}
+
+// const double *shimmer_logandstream_dock_event_values(ShimmerDock *dock, uint32_t *count)
+jsi::Value dockEventValues(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockEventValues", a, n, 1);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  uint32_t outLen = 0;
+  const double* out = shimmer_logandstream_dock_event_values(dock_, &outLen);
+  return doubles(rt, out, outLen);
+}
+
+// const uint8_t *shimmer_logandstream_dock_event_bytes(ShimmerDock *dock, uint32_t *len)
+jsi::Value dockEventBytes(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockEventBytes", a, n, 1);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  uint32_t outLen = 0;
+  const uint8_t* out = shimmer_logandstream_dock_event_bytes(dock_, &outLen);
+  return bytes(rt, out, outLen);
+}
+
+// const char *shimmer_logandstream_dock_names_unsupported(ShimmerDock *dock)
+jsi::Value dockNamesUnsupported(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockNamesUnsupported", a, n, 1);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  return text(rt, shimmer_logandstream_dock_names_unsupported(dock_));
+}
+
+// int32_t shimmer_logandstream_dock_read_names(ShimmerDock *dock, const uint8_t *data, uint32_t len)
+jsi::Value dockReadNames(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockReadNames", a, n, 2);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  Bytes data_(args, 1);
+  return number(shimmer_logandstream_dock_read_names(dock_, data_.data(), data_.size()));
+}
+
+// const char *shimmer_logandstream_dock_names(ShimmerDock *dock, uint32_t field)
+jsi::Value dockNames(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockNames", a, n, 2);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  return text(rt, shimmer_logandstream_dock_names(dock_, args.u32(1)));
+}
+
+// const char *shimmer_logandstream_dock_names_problem(ShimmerDock *dock)
+jsi::Value dockNamesProblem(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockNamesProblem", a, n, 1);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  return text(rt, shimmer_logandstream_dock_names_problem(dock_));
+}
+
+// const uint8_t *shimmer_logandstream_dock_build_names(ShimmerDock *dock, const char *bt_classic, const char *ble, const char *usb_product, const char *usb_manufacturer, uint32_t *len)
+jsi::Value dockBuildNames(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockBuildNames", a, n, 5);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  std::string bt_classic_ = args.text(1);
+  std::string ble_ = args.text(2);
+  std::string usb_product_ = args.text(3);
+  std::string usb_manufacturer_ = args.text(4);
+  uint32_t outLen = 0;
+  const uint8_t* out = shimmer_logandstream_dock_build_names(dock_, bt_classic_.c_str(), ble_.c_str(), usb_product_.c_str(), usb_manufacturer_.c_str(), &outLen);
+  return bytes(rt, out, outLen);
+}
+
+// int32_t shimmer_logandstream_dock_name_limit(ShimmerDock *dock, uint32_t field)
+jsi::Value dockNameLimit(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockNameLimit", a, n, 2);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_logandstream_dock_name_limit(dock_, args.u32(1)));
+}
+
+// const char *shimmer_logandstream_dock_name_problem(ShimmerDock *dock, uint32_t field, const char *text)
+jsi::Value dockNameProblem(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockNameProblem", a, n, 3);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  std::string text_ = args.text(2);
+  return text(rt, shimmer_logandstream_dock_name_problem(dock_, args.u32(1), text_.c_str()));
+}
+
+// const char *shimmer_logandstream_dock_name_preview(ShimmerDock *dock, uint32_t field, const char *text)
+jsi::Value dockNamePreview(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockNamePreview", a, n, 3);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  std::string text_ = args.text(2);
+  return text(rt, shimmer_logandstream_dock_name_preview(dock_, args.u32(1), text_.c_str()));
+}
+
+// const char *shimmer_logandstream_dock_stock_name(ShimmerDock *dock, uint32_t field)
+jsi::Value dockStockName(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockStockName", a, n, 2);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  return text(rt, shimmer_logandstream_dock_stock_name(dock_, args.u32(1)));
+}
+
 }  // namespace
 
 const CoreFunction kCoreFunctions[] = {
@@ -1672,9 +1946,45 @@ const CoreFunction kCoreFunctions[] = {
     {"verisenseBlockTimes", 1, verisenseBlockTimes},
     {"verisenseBlockCalibrated", 1, verisenseBlockCalibrated},
     {"verisenseBlockRaw", 1, verisenseBlockRaw},
+    {"dockNew", 0, dockNew},
+    {"dockFree", 1, dockFree},
+    {"dockConnect", 3, dockConnect},
+    {"dockReceive", 4, dockReceive},
+    {"dockTick", 3, dockTick},
+    {"dockLinkLost", 4, dockLinkLost},
+    {"dockReadBattery", 3, dockReadBattery},
+    {"dockReadRealTimeClock", 3, dockReadRealTimeClock},
+    {"dockSetRealTimeClock", 3, dockSetRealTimeClock},
+    {"dockReadConfiguration", 3, dockReadConfiguration},
+    {"dockWriteConfiguration", 4, dockWriteConfiguration},
+    {"dockReadExpansionBoardMemory", 5, dockReadExpansionBoardMemory},
+    {"dockWriteExpansionBoardMemory", 5, dockWriteExpansionBoardMemory},
+    {"dockReadBluetoothModuleVersion", 3, dockReadBluetoothModuleVersion},
+    {"dockStartFactoryTest", 4, dockStartFactoryTest},
+    {"dockState", 1, dockState},
+    {"dockNextDeadline", 1, dockNextDeadline},
+    {"dockMacAddress", 1, dockMacAddress},
+    {"dockConfiguration", 1, dockConfiguration},
+    {"dockDevice", 2, dockDevice},
+    {"configNewFromDock", 1, configNewFromDock},
+    {"dockNextWrite", 1, dockNextWrite},
+    {"dockNextEvent", 1, dockNextEvent},
+    {"dockEventState", 1, dockEventState},
+    {"dockEventText", 1, dockEventText},
+    {"dockEventValues", 1, dockEventValues},
+    {"dockEventBytes", 1, dockEventBytes},
+    {"dockNamesUnsupported", 1, dockNamesUnsupported},
+    {"dockReadNames", 2, dockReadNames},
+    {"dockNames", 2, dockNames},
+    {"dockNamesProblem", 1, dockNamesProblem},
+    {"dockBuildNames", 5, dockBuildNames},
+    {"dockNameLimit", 2, dockNameLimit},
+    {"dockNameProblem", 3, dockNameProblem},
+    {"dockNamePreview", 3, dockNamePreview},
+    {"dockStockName", 2, dockStockName},
 };
 
-const size_t kCoreFunctionCount = 196;
+const size_t kCoreFunctionCount = 232;
 
 void freeOwned(Kind kind, void* ptr) {
   switch (kind) {
@@ -1703,6 +2013,9 @@ void freeOwned(Kind kind, void* ptr) {
       return;  // lent, never owned
     case Kind::If820Update:
       shimmer_logandstream_if820_update_free(static_cast<ShimmerIf820Update*>(ptr));
+      return;
+    case Kind::Dock:
+      shimmer_logandstream_dock_free(static_cast<ShimmerDock*>(ptr));
       return;
   }
 }

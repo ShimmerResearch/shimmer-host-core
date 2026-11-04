@@ -15,8 +15,8 @@ import com.sun.jna.ptr.LongByReference;
 /**
  * The C ABI, as declared in include/shimmer_logandstream.h, mapped one to one. uint32_t is int,
  * uint64_t and int64_t are long; a protocol, an SD data file's reader, a configuration under edit, a
- * Verisense's messages, a Verisense's operational configuration, its data stream, its files and a
- * data block of either are each an opaque Pointer. Strings from the core are read as UTF-8 from
+ * Verisense's messages, a Verisense's operational configuration, its data stream, its files, a
+ * data block of either, a module update and a dock are each an opaque Pointer. Strings from the core are read as UTF-8 from
  * the returned pointers; the strings passed in (link_lost's reason, a configuration's keys and text, an SD path) are encoded as UTF-8 by JNA.
  */
 interface NativeLibrary extends Library {
@@ -451,7 +451,85 @@ interface NativeLibrary extends Library {
 
 	int shimmer_logandstream_if820_update_available(String banner, String latest);
 
-	int ABI_VERSION = 16;
+	// The dock protocol (ABI 17): a handle per serial port.
+
+	Pointer shimmer_logandstream_dock_new();
+
+	void shimmer_logandstream_dock_free(Pointer dock);
+
+	int shimmer_logandstream_dock_connect(Pointer dock, long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_dock_receive(Pointer dock, byte[] data, int len, long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_dock_tick(Pointer dock, long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_dock_link_lost(Pointer dock, String reason, long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_dock_read_battery(Pointer dock, long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_dock_read_real_time_clock(Pointer dock, long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_dock_set_real_time_clock(Pointer dock, long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_dock_read_configuration(Pointer dock, long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_dock_write_configuration(Pointer dock, byte[] data, int len, long monotonicMs,
+			long wallMs);
+
+	int shimmer_logandstream_dock_read_expansion_board_memory(Pointer dock, int offset, int length,
+			long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_dock_write_expansion_board_memory(Pointer dock, int offset, byte[] data, int len,
+			long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_dock_read_bluetooth_module_version(Pointer dock, long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_dock_start_factory_test(Pointer dock, int suite, long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_dock_state(Pointer dock);
+
+	long shimmer_logandstream_dock_next_deadline(Pointer dock);
+
+	Pointer shimmer_logandstream_dock_mac_address(Pointer dock);
+
+	Pointer shimmer_logandstream_dock_configuration(Pointer dock, IntByReference len);
+
+	int shimmer_logandstream_dock_device(Pointer dock, int item);
+
+	Pointer shimmer_logandstream_config_new_from_dock(Pointer dock);
+
+	Pointer shimmer_logandstream_dock_next_write(Pointer dock, IntByReference len);
+
+	int shimmer_logandstream_dock_next_event(Pointer dock);
+
+	int shimmer_logandstream_dock_event_state(Pointer dock);
+
+	Pointer shimmer_logandstream_dock_event_text(Pointer dock);
+
+	Pointer shimmer_logandstream_dock_event_values(Pointer dock, IntByReference count);
+
+	Pointer shimmer_logandstream_dock_event_bytes(Pointer dock, IntByReference len);
+
+	Pointer shimmer_logandstream_dock_names_unsupported(Pointer dock);
+
+	int shimmer_logandstream_dock_read_names(Pointer dock, byte[] data, int len);
+
+	Pointer shimmer_logandstream_dock_names(Pointer dock, int field);
+
+	Pointer shimmer_logandstream_dock_names_problem(Pointer dock);
+
+	Pointer shimmer_logandstream_dock_build_names(Pointer dock, String btClassic, String ble, String usbProduct,
+			String usbManufacturer, IntByReference len);
+
+	int shimmer_logandstream_dock_name_limit(Pointer dock, int field);
+
+	Pointer shimmer_logandstream_dock_name_problem(Pointer dock, int field, String text);
+
+	Pointer shimmer_logandstream_dock_name_preview(Pointer dock, int field, String text);
+
+	Pointer shimmer_logandstream_dock_stock_name(Pointer dock, int field);
+
+	int ABI_VERSION = 17;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;
@@ -482,6 +560,8 @@ interface NativeLibrary extends Library {
 	int EVENT_SD_RESULT = 16;
 	int EVENT_SD_DATA = 17;
 	int EVENT_NAMES_RESULT = 18;
+	int EVENT_EXPANSION_BOARD_MEMORY = 19;
+	int EVENT_DOCK_RESULT = 20;
 
 	int DEVICE_HARDWARE_VERSION = 1;
 	int DEVICE_FIRMWARE_IDENTIFIER = 2;

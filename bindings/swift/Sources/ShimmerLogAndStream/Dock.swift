@@ -1,0 +1,333 @@
+import CShimmerLogAndStream
+import Foundation
+
+// The dock protocol (C ABI 17).
+
+/// What a `DockProtocol` call asked, by the C ABI's fixed codes (SHIMMER_DOCK_REQUEST_).
+public enum DockRequest: Int32, CaseIterable, Sendable {
+    case readBattery = 0
+    case readRealTimeClock = 1
+    case setRealTimeClock = 2
+    case readConfiguration = 3
+    case writeConfiguration = 4
+    case readExpansionBoardMemory = 5
+    case writeExpansionBoardMemory = 6
+    case readBluetoothModuleVersion = 7
+}
+
+/// How it ended, by the C ABI's fixed codes (SHIMMER_DOCK_).
+public enum DockOutcome: Int32, CaseIterable, Sendable {
+    case complete = 0
+    /// BAD_CMD: the device does not take that component and property.
+    case badCommand = 1
+    /// BAD_ARG: it takes that property with another length or argument.
+    case badArgument = 2
+    /// BAD_CRC: it received the request damaged; asking again may work.
+    case badCrc = 3
+    /// No reply within 500 ms.
+    case unanswered = 4
+    /// The reply's own CRC failed.
+    case damagedReply = 5
+    /// The reply does not hold what its property holds.
+    case malformedReply = 6
+    /// The link was lost, or the protocol failed, first.
+    case unfinished = 7
+}
+
+/// How a `DockProtocol` request ended (`Event.dock`): every call but `connect` and
+/// `startFactoryTest` ends with exactly one, in the order the calls were made.
+public struct DockResult: Equatable, Sendable {
+    public var request: DockRequest
+    public var outcome: DockOutcome
+    /// What was done, or why not; for a complete `readBluetoothModuleVersion`, the module's own
+    /// text (empty if the firmware has none).
+    public var message: String
+
+    public var complete: Bool { outcome == .complete }
+
+    /// The request and the outcome as the C ABI gives them.
+    public var values: [Double] { [Double(request.rawValue), Double(outcome.rawValue)] }
+
+    /// From DOCK_RESULT's values and message; nil for codes this binding does not know.
+    public init?(values v: [Double], message: String) {
+        guard v.count >= 2, let request = DockRequest(rawValue: Int32(v[0])),
+            let outcome = DockOutcome(rawValue: Int32(v[1]))
+        else { return nil }
+        self.request = request
+        self.outcome = outcome
+        self.message = message
+    }
+}
+
+/// The dock protocol: what a Shimmer3R speaks over its USB-C port, and a docked Shimmer3 over its
+/// dock's UART, as the Java driver's CommsProtocolWiredShimmerViaDock speaks it. A different
+/// protocol from the Bluetooth one, with no streaming: the device's identity, its configuration,
+/// battery and clock, its expansion board's memory (where its names are), the Bluetooth module's
+/// version and the factory self-test.
+///
+/// Driven as `LogAndStreamProtocol` is: the host opens the serial port (bindings/HOST.md), calls
+/// `connect()`, passes every chunk it reads to `receive(_:)`, calls `tick()` when `nextDeadline` is
+/// due, writes each of `Output.writes` as one write, and calls `linkLost(reason:)` when the port
+/// goes. Every request ends with one DOCK_RESULT (`Event.dock`), in the order made; calls made while
+/// one is under way wait their turn. Both clocks default to now.
+///
+/// Not thread-safe: one thread (or one actor) at a time. One object serves one port; the core's dock
+/// is freed with it.
+public final class DockProtocol {
+    /// The expansion board memory the dock reaches: host offsets 0 to 2031.
+    public static let expansionBoardMemorySize = Int(SHIMMER_DOCK_EXPANSION_BOARD_MEMORY_SIZE)
+    /// Where the name record is in that memory, and its size.
+    public static let nameRecordOffset = UInt32(SHIMMER_NAME_RECORD_OFFSET)
+    public static let nameRecordSize = UInt32(SHIMMER_NAME_RECORD_SIZE)
+
+    private let d: OpaquePointer
+
+    public init() {
+        guard let d = shimmer_logandstream_dock_new() else {
+            preconditionFailure("the shimmer-logandstream library could not make a dock")
+        }
+        self.d = d
+    }
+
+    deinit {
+        shimmer_logandstream_dock_free(d)
+    }
+
+    // MARK: Calls from the host
+
+    /// Call once the port is open: identifies the device (its MAC, asked twice if need be, its
+    /// versions and expansion board) and reads its configuration; INITIALISED and READY, or an
+    /// ERROR and FAILED.
+    public func connect(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs, wallMs) { shimmer_logandstream_dock_connect($0, $1, $2) }
+    }
+
+    /// Bytes read from the port, in the order they arrived.
+    public func receive(_ data: Data, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs, wallMs) { d, m, w in
+            withBytes(data) { shimmer_logandstream_dock_receive(d, $0, $1, m, w) }
+        }
+    }
+
+    /// Call when `nextDeadline` is due: a reply not come in 500 ms ends its request.
+    public func tick(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs, wallMs) { shimmer_logandstream_dock_tick($0, $1, $2) }
+    }
+
+    /// The port went: every request not yet ended ends unfinished; DISCONNECTED for good.
+    public func linkLost(reason: String, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs, wallMs) { shimmer_logandstream_dock_link_lost($0, reason, $1, $2) }
+    }
+
+    /// READ BAT VALUE, as the Java driver's readBattStatus: a BATTERY, then its result.
+    public func readBattery(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs, wallMs) { shimmer_logandstream_dock_read_battery($0, $1, $2) }
+    }
+
+    /// READ CURR_LOCAL_TIME, as the Java driver's readCurrentTime: a REAL_TIME_CLOCK, then its
+    /// result.
+    public func readRealTimeClock(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs, wallMs) { shimmer_logandstream_dock_read_real_time_clock($0, $1, $2) }
+    }
+
+    /// Sets the device's clock to `wallMs` when the frame is sent (WRITE RTC_CFG_TIME).
+    public func setRealTimeClock(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs, wallMs) { shimmer_logandstream_dock_set_real_time_clock($0, $1, $2) }
+    }
+
+    /// Reads the configuration again, as `connect()` reads it, into `configuration`.
+    public func readConfiguration(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs, wallMs) { shimmer_logandstream_dock_read_configuration($0, $1, $2) }
+    }
+
+    /// Writes the device's whole configuration as the host built it (`editConfiguration()`): the
+    /// 128-byte chunks that differ from what it holds, then read back. Its result counts the chunks
+    /// written and the bytes the device stored otherwise. Bytes of another length fail the protocol.
+    public func writeConfiguration(_ data: Data, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws
+        -> Output
+    {
+        try call(monotonicMs, wallMs) { d, m, w in
+            withBytes(data) { shimmer_logandstream_dock_write_configuration(d, $0, $1, m, w) }
+        }
+    }
+
+    /// Reads `length` bytes of the expansion board's memory from host `offset` (0 to 2031), in
+    /// chunks of 128: an EXPANSION_BOARD_MEMORY, then its result. A range outside the memory fails
+    /// the protocol.
+    public func readExpansionBoardMemory(
+        offset: UInt32, length: UInt32, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil
+    ) throws -> Output {
+        try call(monotonicMs, wallMs) { shimmer_logandstream_dock_read_expansion_board_memory($0, offset, length, $1, $2) }
+    }
+
+    /// Writes bytes to the expansion board's memory at host `offset`, in chunks of 128.
+    public func writeExpansionBoardMemory(
+        offset: UInt32, _ data: Data, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil
+    ) throws -> Output {
+        try call(monotonicMs, wallMs) { d, m, w in
+            withBytes(data) { shimmer_logandstream_dock_write_expansion_board_memory(d, offset, $0, $1, m, w) }
+        }
+    }
+
+    /// READ RADIO_BLUETOOTH BT_FW_VER, as the Java driver's readBtFwVersion: complete, the result's
+    /// message is the module's own text (empty if the firmware has none).
+    public func readBluetoothModuleVersion(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs, wallMs) { shimmer_logandstream_dock_read_bluetooth_module_version($0, $1, $2) }
+    }
+
+    /// Runs the factory self-test's suite (0 everything, 1 the LEDs, 2 the chips, 3 the LED states),
+    /// as over Bluetooth: FACTORY_TESTING, then one FACTORY_TEST_RESULT with the report, then READY.
+    /// Calls made meanwhile wait.
+    public func startFactoryTest(suite: UInt32, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws
+        -> Output
+    {
+        try call(monotonicMs, wallMs) { shimmer_logandstream_dock_start_factory_test($0, suite, $1, $2) }
+    }
+
+    // MARK: Queries
+
+    /// DISCONNECTED, CONNECTING, READY, FAILED or FACTORY_TESTING.
+    public var state: State {
+        get throws {
+            let code = shimmer_logandstream_dock_state(d)
+            try check(code)
+            guard let state = State(rawValue: code) else { throw LogAndStreamError.unknownState(code) }
+            return state
+        }
+    }
+
+    /// When to call `tick()` next, on the monotonic clock; nil if nothing is pending.
+    public var nextDeadline: UInt64? {
+        let deadline = shimmer_logandstream_dock_next_deadline(d)
+        return deadline < 0 ? nil : UInt64(deadline)
+    }
+
+    /// The MAC the device answered READ MAC with, 12 upper-case hex digits; nil before.
+    public var macAddress: String? {
+        string(shimmer_logandstream_dock_mac_address(d))
+    }
+
+    /// The configuration bytes the device holds, as last read; empty before.
+    public var configuration: Data {
+        var count: UInt32 = 0
+        let bytes = shimmer_logandstream_dock_configuration(d, &count)
+        return data(bytes, count)
+    }
+
+    /// The device's hardware, firmware and expansion board; nil before the configuration is read.
+    public var deviceIdentity: DeviceIdentity? {
+        let items = (Int32(SHIMMER_DEVICE_HARDWARE_VERSION)...Int32(SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL))
+            .map { Int(shimmer_logandstream_dock_device(d, $0)) }
+        guard items.allSatisfy({ $0 >= 0 }) else { return nil }
+        return DeviceIdentity(
+            hardwareVersion: items[0], firmwareIdentifier: items[1], firmwareMajor: items[2],
+            firmwareMinor: items[3], firmwareInternal: items[4], expansionBoardId: items[5],
+            expansionBoardRevision: items[6], expansionBoardSpecial: items[7])
+    }
+
+    /// The configuration the device holds, to edit as `LogAndStreamProtocol.editConfiguration()`
+    /// gives a Bluetooth device's; nil before it is read. Write its bytes with
+    /// `writeConfiguration(_:)`.
+    public func editConfiguration() -> Configuration? {
+        shimmer_logandstream_config_new_from_dock(d).map(Configuration.init(handle:))
+    }
+
+    // MARK: The names, in the expansion board's memory
+
+    /// Why this device's firmware has no name record; nil if it has one (and before connect).
+    public var namesUnsupported: String? {
+        string(shimmer_logandstream_dock_names_unsupported(d))
+    }
+
+    /// Reads a name record, the bytes an EXPANSION_BOARD_MEMORY at `nameRecordOffset` gave: true if
+    /// the firmware takes it (it uses its stock names otherwise). The record is then `names`, and
+    /// why it is not valid `namesProblem`.
+    @discardableResult
+    public func readNames(_ record: Data) throws -> Bool {
+        let valid = withBytes(record) { shimmer_logandstream_dock_read_names(d, $0, $1) }
+        try check(valid)
+        return valid == 1
+    }
+
+    /// The record `readNames(_:)` last read: its names, as far as they could be read, and whether
+    /// the firmware takes it; nil before.
+    public var names: NameRecord? {
+        var names = Names(btClassic: "", ble: "", usbProduct: "", usbManufacturer: "")
+        for f in NameField.allCases {
+            guard let name = string(shimmer_logandstream_dock_names(d, f.rawValue)) else { return nil }
+            names[f] = name
+        }
+        return NameRecord(names: names, valid: namesProblem == nil)
+    }
+
+    /// Why the record `readNames(_:)` last read is not valid; nil if it is, or before one is read.
+    public var namesProblem: String? {
+        string(shimmer_logandstream_dock_names_problem(d))
+    }
+
+    /// The 80-byte record of these names for this device, to write at `nameRecordOffset` with
+    /// `writeExpansionBoardMemory(offset:_:)`; nil before the device is identified, or for a name it
+    /// would not take (`nameProblem(_:_:)` says why).
+    public func buildNames(_ names: Names) -> Data? {
+        var count: UInt32 = 0
+        let record = shimmer_logandstream_dock_build_names(
+            d, names.btClassic, names.ble, names.usbProduct, names.usbManufacturer, &count)
+        return record.map { data($0, count) }
+    }
+
+    /// As `LogAndStreamProtocol.nameLimit(_:)`, for the docked device.
+    public func nameLimit(_ field: NameField) -> Int {
+        Int(shimmer_logandstream_dock_name_limit(d, field.rawValue))
+    }
+
+    /// As `LogAndStreamProtocol.nameProblem(_:_:)`, for the docked device.
+    public func nameProblem(_ field: NameField, _ text: String) -> String? {
+        string(shimmer_logandstream_dock_name_problem(d, field.rawValue, text))
+    }
+
+    /// As `LogAndStreamProtocol.namePreview(_:_:)`, with the MAC the device answered READ MAC with.
+    public func namePreview(_ field: NameField, _ text: String) -> String {
+        string(shimmer_logandstream_dock_name_preview(d, field.rawValue, text)) ?? ""
+    }
+
+    /// As `LogAndStreamProtocol.stockName(_:)`, for the docked device.
+    public func stockName(_ field: NameField) -> String {
+        string(shimmer_logandstream_dock_stock_name(d, field.rawValue)) ?? ""
+    }
+
+    // MARK: Internals
+
+    private func call(_ monotonic: UInt64?, _ wall: UInt64?, _ f: (OpaquePointer, UInt64, UInt64) -> Int32)
+        throws -> Output
+    {
+        try check(f(d, monotonic ?? monotonicMs(), wall ?? wallMs()))
+        return try drain()
+    }
+
+    /// Everything the last call produced: every write, then every event.
+    private func drain() throws -> Output {
+        var count: UInt32 = 0
+        var writes: [Data] = []
+        while let write = shimmer_logandstream_dock_next_write(d, &count) {
+            writes.append(data(write, count))
+        }
+        var events: [Event] = []
+        while case let kind = shimmer_logandstream_dock_next_event(d), kind != SHIMMER_EVENT_NONE {
+            events.append(try event(kind))
+        }
+        return Output(writes: writes, events: events)
+    }
+
+    private func event(_ kind: Int32) throws -> Event {
+        guard let type = EventType(rawValue: kind) else { throw LogAndStreamError.unknownEvent(kind) }
+        if type == .stateChanged {
+            let code = shimmer_logandstream_dock_event_state(d)
+            guard let state = State(rawValue: code) else { throw LogAndStreamError.unknownState(code) }
+            return Event(type: type, state: state)
+        }
+        var count: UInt32 = 0
+        let values = doubles(shimmer_logandstream_dock_event_values(d, &count), count)
+        let bytes = shimmer_logandstream_dock_event_bytes(d, &count).map { data($0, count) }
+        return Event(type: type, message: string(shimmer_logandstream_dock_event_text(d)), values: values, packet: bytes)
+    }
+}

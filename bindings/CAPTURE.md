@@ -11,7 +11,9 @@ something yet, its README says so.
 | TypeScript | `typescript/examples/capture` (Shimmer Capture, Rust) | Chrome and Edge: Web Bluetooth, Web Serial |
 | Python | `python/examples/capture` (LogAndStream Capture) | Windows, macOS, Linux: bleak, the OS's serial ports |
 | Android | `android/capture` (LogAndStream Capture) | Android 7.0 on |
-| Swift | `swift/examples/Capture` (Shimmer Capture) | macOS 13 and iOS 16 on: CoreBluetooth; on macOS the serial ports too |
+| Swift | `swift/examples/Capture` (Shimmer Capture) | macOS 13 and iOS 16 on: CoreBluetooth; on macOS the serial ports too (Bluetooth Classic; USB is to come) |
+| C# | `csharp/examples/Capture` (Shimmer Capture, Avalonia) | Windows: WinRT BLE and the serial ports; macOS and Linux: the serial ports (USB is to come) |
+| Dart | `dart/capture` (Shimmer Capture, Flutter) | macOS, Windows, Linux, iOS, Android: BLE over universal_ble; no Bluetooth Classic or USB yet |
 
 The protocol, the decoding and the calibration are the library's in every app. An app moves bytes
 between a link and the library, and shows what the library reports. It has no Shimmer code of its
@@ -32,6 +34,10 @@ own.
 - **Bluetooth Classic,** where the platform has it: the serial port the operating system makes for
   a paired device (a COM port on Windows, `/dev/cu.<name>` on macOS, `/dev/rfcomm<n>` on Linux; a
   Web Serial port in Chrome). iOS has none.
+- **USB,** where the platform has it: a Shimmer3R's USB-C port or a Shimmer3's dock, a serial port
+  that speaks the dock protocol (`HOST.md`, the USB link; a docked device, below): in Chrome a Web
+  Serial port, in the Python app the operating system's USB serial ports. The Swift app's (serial
+  ports on macOS; none on iOS) and the Android app's (it needs a USB serial driver) are to come.
 - **The recorded sensor:** a device that answers from the conformance traces, for trying the app
   with nothing on the desk. Its answers are those of `if820_shimmer3r_v1_01_022` (the handshake of
   `shimmer3r_session` with the firmware version set to v1.01.022, the first the module's update is
@@ -61,7 +67,7 @@ own.
 | Figure | What it is |
 |---|---|
 | Device | The advertised or paired name |
-| Link | `BLE, MTU <n>` (with the interval and PHY where known), `Classic, <port>`, or `Recorded` |
+| Link | `BLE, MTU <n>` (with the interval and PHY where known), `Classic, <port>`, `USB, <port>`, or `Recorded` |
 | State | The library's state: DISCONNECTED, CONNECTING, READY, STARTING, STREAMING, STOPPING, FAILED, TESTING, CONFIGURING, FACTORY_TESTING |
 | Rate Hz | The sampling rate the device is configured for |
 | Rx /s | Samples received in the last second |
@@ -277,6 +283,45 @@ card or sheet, beside its version:
 
 **The recorded sensor** takes any image as a healthy module would, and restarts after it.
 
+## A docked device (USB)
+
+A Shimmer3R on its USB-C cable, or a Shimmer3 in its dock, speaks the dock protocol (the library's
+`DockProtocol`, C ABI 17; `HOST.md`, the USB link), not LogAndStream. The app connects it beside BLE
+and Classic devices, in a row of its own, and does what the dock protocol does:
+
+- **Connect:** the device identified, its MAC, its firmware and its expansion board shown (the
+  Hardware / firmware figure is the dock's summary: `Shimmer3R GSR+ (SR48-8-1), LogAndStream
+  v1.01.016, MAC E747AA7D2F31`); the Rate Hz figure is the configuration's.
+- **The battery:** Read battery, the BATTERY event as over Bluetooth.
+- **The clock:** read it, set it from this host's, and the clock drift, as over Bluetooth.
+- **The configuration:** the configuration editor (above), on what the dock read; Write writes the
+  changed 128-byte chunks and reads them back. The dock has no command for the ExG registers: they
+  go as configuration bytes.
+- **The names** (where the app has the names view): the name record, 80 bytes of the expansion
+  board's memory at host offset 1936, read and written through the dock's memory calls and the
+  library's name record (`dock_read_names`, `dock_build_names`), each name previewed and checked as
+  over Bluetooth; Write writes the record and reads it back. The device takes new names at its next
+  Bluetooth start.
+- **The factory self-test:** each suite, its report saved as over Bluetooth. A docked Shimmer3 does
+  not test its ExG chips, and says so with a FAIL line.
+- **The Bluetooth module's version.**
+
+**Greyed out, saying why** (a tooltip): Start, Stop and Record (the dock protocol cannot stream),
+Read status, the sampling-rate shortcut (set it in the configuration), the data-rate test (it
+measures a Bluetooth link), SD logging (a docked device does not log) and the SD configuration
+file, the calibration's write (the dock reaches no calibration dump), the SD card (it is the
+computer's drive while docked), the red LED, the reboot on disconnect and the Bluetooth module's
+update (only over BLE).
+
+**The recorded sensor on USB** answers from `dock_capture_view`, which holds what each app does
+over USB, in this order: connect; read the battery; read the clock, set it, read it back; read the
+Bluetooth module's version; write a configuration edited (pressure on, the gyro's range); read the
+names, write the Acme names and read them back, restore the stock names and read them back; run the
+chips suite; close the port. Like the recorded sensor over Bluetooth, it answers what was recorded:
+a frame recorded with another clock or configuration is answered as the recorded one of its
+command, length, component and property, so a configuration write completes and reads back the
+configuration recorded, and its clock reads the recorded time every time.
+
 ## The plot
 
 The stream's channels, in panels by the start of their names (the library's names are the Java
@@ -354,7 +399,12 @@ factory test's chips suite and save its report,
 read the Bluetooth module's version and the MAC address, read the clock, set it, toggle the red LED
 twice, measure the clock drift over 3 samples and save it, update the Bluetooth module with an image
 of 1300 bytes (taken in 512-byte writes; the session ends as the module restarts) and connect again,
-disconnect, connect again. CI runs it. On
+disconnect, connect again. Then over USB, against the recorded sensor on USB: connect (the MAC, the
+firmware, the board), check that what the dock protocol cannot do is greyed out saying why, read the
+battery, read the clock, set it, read the Bluetooth module's version, edit the configuration (a
+sensor turned on, the gyro's range) and write it, read the names, write the Acme names (each
+previewed) and restore the stock names (where the app has the names view), run the chips suite and
+save its report, measure the clock drift, disconnect. CI runs it. On
 a real unit the check leaves out what changes it: the sampling-rate write, the configuration's write
 (it only lists the configuration), the calibration's write (it only reads them), SD logging and the
 configuration file, the names past their read and the SD card past its free space and root (or the
@@ -379,7 +429,7 @@ is to come, and whether the library does it yet:
 | Done | **Calibration:** each sensor's offset, sensitivity and alignment at each range, the factory seed told apart from a device's own; write, and restore the seed | Yes: reading them since C ABI 13 |
 | Done | **The SD card:** browse it, and download sessions in the layout Consensys imports, deleting what was verified | Yes: the SD file transfer, C ABI 14 |
 | Done | **Device names:** the EEPROM record the advertised names come from; a reboot on the next disconnect | Yes: the name record, C ABI 15 |
-| 8 | **USB-C:** configuring, the clock, the names and the self-test over the dock protocol, a different command set | Not yet |
+| Done | **USB-C:** configuring, the clock, the names and the self-test over the dock protocol, a different command set | Yes: the dock protocol, C ABI 17; the USB link in the TypeScript and Python apps |
 | Done | **The Bluetooth module's update** (the Shimmer3R's IF820, over BLE) | Yes: the update, C ABI 16; each binding's BLE link reaches the module's own service |
 
 Decided 2026-11-03 (`docs/SD_NAMES_AND_DOCK.md`, the design of what is left): the recording is

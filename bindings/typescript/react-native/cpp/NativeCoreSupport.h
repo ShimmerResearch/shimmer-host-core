@@ -30,6 +30,7 @@ enum class Kind : uint8_t {
   VerisenseFiles,
   VerisenseBlock,
   If820Update,
+  Dock,
 };
 
 const char* kindName(Kind kind);

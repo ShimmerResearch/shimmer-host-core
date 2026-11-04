@@ -35,6 +35,7 @@ test("there are traces", () => {
   assert.ok(names.length >= 20);
   assert.ok(names.filter((n) => n.startsWith("sd_")).length >= 7);
   assert.ok(names.filter((n) => n.startsWith("if820_")).length >= 10);
+  assert.ok(names.filter((n) => n.startsWith("dock_")).length >= 20);
 });
 
 test("a chunk size that is not a whole positive number is refused before anything", () => {
