@@ -42,6 +42,23 @@ import {
   requestShimmer,
   requestUsbSerialPort,
 } from "./vendor/logandstream/web.js";
+import {
+  FACTORY_SUITES,
+  StreamFigures,
+  changedBytes as changedBytesOf,
+  csvLine,
+  driftSlope,
+  factoryVerdict,
+  importStamp,
+  localMinute,
+  plainLabel,
+  recordingColumns,
+  recordingName,
+  sdChild,
+  sdParent,
+  sdUnverified,
+  steadyKibPerS,
+} from "./vendor/logandstream/capture.js";
 import { createStreamPlot } from "./common/plot.js";
 import { initThemeToggle } from "./common/theme.js";
 import {
@@ -110,8 +127,6 @@ const NOT_OVER_USB = {
 };
 const overUsb = (s) => s instanceof DockSession;
 
-/** The factory test's suites, as the firmware numbers them. */
-const FACTORY_SUITES = ["everything", "the LEDs", "the chips", "the LED operating states"];
 /** The data-rate test's steady rate starts this far in, past the link's first second. */
 const STEADY_FROM_MS = 1000;
 /** The data-rate test in progress: where its steady rate starts counting. */
@@ -196,31 +211,11 @@ const SENSOR_NAMES = {
 
 const kindOf = (c) => (c.format === Format.CALIBRATED ? "cal" : "raw");
 
-/** The plot's view of a session's channels, one field per column, and the x axis. */
+/** The stream's figures (the package's StreamFigures), with the plot's view of its channels: one
+ * field per column. */
 function planStream(channels, rateHz) {
   const fields = channels.map((c) => ({ name: c.name, unit: c.units, kind: kindOf(c), value: NaN }));
-  const find = (name) => channels.findIndex((c) => c.name === name && c.format === Format.CALIBRATED);
-  // Time of day when the library gives the host's plot time, else the device's own clock.
-  const unixAt = find("System_Timestamp_Plot");
-  const deviceAt = find("Timestamp");
-  return {
-    frame: { fields },
-    xAt: unixAt >= 0 ? unixAt : deviceAt,
-    xIsUnix: unixAt >= 0,
-    // The share of the samples due since the start that arrived, by the device's timestamps.
-    receivedAt: find("Packet_Reception_Rate_Trial"),
-    received: NaN,
-    // Where samples went missing, by the device's timestamps: a step longer than one period.
-    deviceAt,
-    periodMs: 1000 / rateHz,
-    lastDeviceMs: NaN,
-    gaps: [],
-    missing: 0,
-    samples: 0,
-    discarded: 0,
-    startedMs: performance.now(),
-    rate: { at: performance.now(), samples: 0, hz: NaN },
-  };
+  return Object.assign(new StreamFigures(channels, rateHz, performance.now()), { frame: { fields } });
 }
 
 // ---------------------------------------------------------------------------
@@ -348,7 +343,7 @@ function onEvent(e, s) {
     case EventType.DATA_RATE_PROGRESS: {
       const d = e.dataRate;
       if (rateTest && !rateTest.from && d.elapsedMs >= STEADY_FROM_MS) rateTest.from = { bytes: d.bytes, elapsedMs: d.elapsedMs };
-      const steady = steadyKibPerS(d);
+      const steady = steadyKibPerS(rateTest?.from, d);
       $("rateTestPill").textContent =
         `${d.kibPerS.toFixed(1)} KiB/s average so far${Number.isFinite(steady) ? `, ${steady.toFixed(1)} steady` : ""}, ${d.packets} packets`;
       break;
@@ -371,19 +366,7 @@ function onSample(values, s) {
   if (recorder) record(values);
   const st = stream;
   if (!st) return;
-  st.samples++;
-  if (st.receivedAt >= 0) st.received = values[st.receivedAt];
-  if (st.deviceAt >= 0) {
-    const t = values[st.deviceAt];
-    const step = t - st.lastDeviceMs;
-    if (step > st.periodMs * 1.5) {
-      const missing = Math.round(step / st.periodMs) - 1;
-      st.missing += missing;
-      // Kept to the first 100: enough to see the pattern, bounded on a bad link.
-      if (st.gaps.length < 100) st.gaps.push({ atMs: performance.now(), afterSample: st.samples - 1, missing });
-    }
-    st.lastDeviceMs = t;
-  }
+  st.sample(values, performance.now());
   const { fields } = st.frame;
   for (let k = 0; k < fields.length; k++) fields[k].value = values[k];
   if (st.xAt >= 0) plot.push(st.frame, values[st.xAt] / 1000, { unix: st.xIsUnix });
@@ -594,22 +577,9 @@ function showStats() {
     host.replaceChildren();
     return;
   }
-  const now = performance.now();
-  if (now - st.rate.at >= 1000) {
-    st.rate.hz = ((st.samples - st.rate.samples) * 1000) / (now - st.rate.at);
-    st.rate.at = now;
-    st.rate.samples = st.samples;
-  }
-  const expected = session?.samplingRate ?? NaN;
-  const low = Number.isFinite(st.rate.hz) && st.rate.hz < expected * 0.9;
-  const rows = [
-    ["Samples", String(st.samples), ""],
-    ["Rate", fmtHz(Number.isFinite(st.rate.hz) ? Math.round(st.rate.hz * 10) / 10 : NaN), low ? "warn" : ""],
-    ["Expected", fmtHz(expected), ""],
-    ["Received", Number.isFinite(st.received) ? `${st.received.toFixed(1)} %` : "–", st.received < 99 ? "warn" : ""],
-    ["Streaming for", fmtDuration(now - st.startedMs), ""],
-    ["Discarded", String(st.discarded), st.discarded ? "warn" : ""],
-  ];
+  const rows = st
+    .figures(performance.now(), session?.samplingRate ?? NaN)
+    .map((f) => [f.label, f.value, f.warn ? "warn" : ""]);
   host.replaceChildren(
     ...rows.map(([label, value, cls]) => {
       const div = document.createElement("div");
@@ -639,44 +609,14 @@ setInterval(() => {
 // cells, CRLF. Written to the file as it records where the browser can (the File System Access API),
 // else held and saved at the end.
 
-/** A cell as RFC 4180 has it: runs of white space made one space, quoted if it holds a comma or a quote. */
-function csvCell(value) {
-  const text = String(value ?? "")
-    .replace(/\s+/g, " ")
-    .trim();
-  return /[",]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-}
-const csvLine = (cells) => cells.map(csvCell).join(",") + "\r\n";
 
-/** `Shimmer3R_2F31_20261103_142501.csv`: the platform, the MAC's last four digits, local time. */
-function recordingName(s, startedMs) {
-  const platform = s.identity?.startsWith("Shimmer3R") ? "Shimmer3R" : "Shimmer3";
-  const mac = (s.macAddress ?? "").replace(/[^0-9A-Fa-f]/g, "");
-  const d = new Date(startedMs);
-  const p2 = (n) => String(n).padStart(2, "0");
-  const stamp = `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}_${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}`;
-  return `${platform}_${mac ? mac.slice(-4).toUpperCase() : "0000"}_${stamp}.csv`;
-}
 
-/** The columns: the raw device timestamp leads as TIMESTAMP, then every other channel once per format. */
-function recordingColumns(channels) {
-  const ticks = channels.findIndex((c) => c.name === "Timestamp" && c.format !== Format.CALIBRATED);
-  const seen = new Set();
-  const columns = [];
-  channels.forEach((c, i) => {
-    const header = `${c.name}_${c.format === Format.CALIBRATED ? "CAL" : "RAW"}`;
-    if (i === ticks || seen.has(header)) return;
-    seen.add(header);
-    columns.push({ i, header, units: c.units });
-  });
-  return { ticks, columns };
-}
 
 async function startRecording() {
   const s = session;
   if (!s || recorder) return;
   const startedMs = Date.now();
-  const name = recordingName(s, startedMs);
+  const name = recordingName(s.identity, s.macAddress, startedMs);
   let writable = null;
   // From the click itself: the picker needs the gesture, so nothing is awaited before it.
   if (typeof globalThis.showSaveFilePicker === "function") {
@@ -832,11 +772,6 @@ $("btnRate").addEventListener("click", () =>
 );
 
 /** KiB/s from STEADY_FROM_MS into the test to `d`; NaN before there is a second of it. */
-function steadyKibPerS(d) {
-  const from = rateTest?.from;
-  if (!from || d.elapsedMs - from.elapsedMs < 1000) return NaN;
-  return (d.bytes - from.bytes) / 1024 / ((d.elapsedMs - from.elapsedMs) / 1000);
-}
 
 $("btnRateTest").addEventListener("click", () =>
   step("the data-rate test", async (s) => {
@@ -845,7 +780,7 @@ $("btnRateTest").addEventListener("click", () =>
     $("rateTestPill").textContent = "measuring…";
     $("rateTestPill").className = "pill";
     const r = await s.dataRateTest(seconds * 1000);
-    const steady = steadyKibPerS(r);
+    const steady = steadyKibPerS(rateTest?.from, r);
     rateTest = null;
     lastDataRate = { ...r, seconds, steadyKibPerS: Number.isFinite(steady) ? steady : null };
     $("rateTestPill").textContent =
@@ -859,25 +794,6 @@ $("btnRateTest").addEventListener("click", () =>
   }),
 );
 
-/** A factory test's result in a few words, and the pill's class. */
-function factoryVerdict(r) {
-  const suite = FACTORY_SUITES[r.suite] ?? `suite ${r.suite}`;
-  switch (r.outcome) {
-    case FactoryTestOutcome.COMPLETE:
-      if (r.verdict === FactoryTestVerdict.PASS) return [`${suite}: PASS`, " on"];
-      if (r.verdict === FactoryTestVerdict.FAIL)
-        return [`${suite}: FAIL (0x${r.failureMask.toString(16).toUpperCase()})`, " err"];
-      return [`${suite}: done, no verdict: the LEDs are checked by eye`, ""];
-    case FactoryTestOutcome.REFUSED:
-      return [`${suite}: refused, the sensor is streaming or logging`, " warn"];
-    case FactoryTestOutcome.UNANSWERED:
-      return [`${suite}: not answered`, " err"];
-    case FactoryTestOutcome.INCOMPLETE:
-      return [`${suite}: the report did not finish`, " err"];
-    default:
-      return [`${suite}: the link was lost`, " err"];
-  }
-}
 
 /** The report, with PASS, FAIL and WARNING picked out. */
 function showFactoryReport(report) {
@@ -909,7 +825,8 @@ $("btnFactoryTest").addEventListener("click", () =>
       $("factoryPill").className = "pill err";
       throw e;
     }
-    const [text, cls] = factoryVerdict(r);
+    const { text, tone } = factoryVerdict(r);
+    const cls = tone ? ` ${tone}` : "";
     lastFactoryTest = { ...r, device: s.link.name, at: new Date() };
     $("factoryPill").textContent = text;
     $("factoryPill").className = "pill" + cls;
@@ -1096,22 +1013,8 @@ let sdRun = null;
 /** The download under way: its progress, for the bar. */
 let sdTransfer = null;
 
-const sdChild = (dir, name) => (dir === "/" ? name : `${dir}/${name}`);
-const sdParent = (path) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "/");
 
-/** This host's local time as Consensys names an import's folder: 2026-11-03_14.25.01. */
-function importStamp(ms = Date.now()) {
-  const d = new Date(ms);
-  const p2 = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}_${p2(d.getHours())}.${p2(d.getMinutes())}.${p2(d.getSeconds())}`;
-}
 
-/** A time in this computer's local time, to the minute: 2026-10-02 16:00. */
-function localMinute(ms) {
-  const d = new Date(ms);
-  const p2 = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
-}
 
 /** Every entry of a folder, 16 at a time, kept for the view. */
 async function sdList(s, path) {
@@ -1256,19 +1159,6 @@ async function sdFileHandle(root, path) {
 
 /** A file downloaded whole and read by the library as a logged file: its header parses, its records
  * decode. Why not, or null if it is. */
-function sdUnverified(bytes, size) {
-  if (bytes.length !== size) return `${bytes.length} bytes where the card has ${size}`;
-  const reader = lib.sdDataFile();
-  try {
-    reader.receive(bytes);
-    reader.finish();
-    return reader.records > 0 ? null : "no records";
-  } catch (e) {
-    return e instanceof Error ? e.message : String(e);
-  } finally {
-    reader.close();
-  }
-}
 
 /** Downloads what is left of the run, file by file: a file already whole is not read again, one
  * part held resumes from its size. Stops at the first that does not finish (aborted, the card lost),
@@ -1327,7 +1217,7 @@ async function sdDownloadRun(s) {
       if (handle) bytes = new Uint8Array(await (await handle.getFile()).arrayBuffer());
       else downloadBlob(target.replaceAll("/", "_"), new Blob([bytes]));
       run.done.add(f.path);
-      const why = sdUnverified(bytes, f.size);
+      const why = sdUnverified(lib, bytes, f.size);
       if (why === null) {
         run.verified.set(f.path, f.size);
         log.log(`${f.path}: verified, ${fmtBytes(f.size)}`);
@@ -1518,19 +1408,6 @@ $("btnNamesReboot").addEventListener("click", () =>
 // ---------------------------------------------------------------------------
 
 /** The slope of offset against host time by least squares, as a fraction; NaN under 3 samples. */
-function driftSlope(samples) {
-  if (samples.length < 3) return NaN;
-  const n = samples.length;
-  const mx = samples.reduce((a, p) => a + p.hostMs, 0) / n;
-  const my = samples.reduce((a, p) => a + p.offsetMs, 0) / n;
-  let sxy = 0;
-  let sxx = 0;
-  for (const p of samples) {
-    sxy += (p.hostMs - mx) * (p.offsetMs - my);
-    sxx += (p.hostMs - mx) ** 2;
-  }
-  return sxx > 0 ? sxy / sxx : NaN;
-}
 
 function showDrift() {
   const d = drift;
@@ -1618,16 +1495,10 @@ function takeEdit() {
 }
 
 /** A label of the Java driver's, some of which are HTML. */
-const plainLabel = (label) => label.replace(/<br\s*\/?>/gi, " ").replace(/<[^>]+>/g, "").trim();
 
 /** How many of the configuration's bytes the edit changes. */
 function changedBytes() {
-  if (!edit || !session) return 0;
-  const now = session.configuration;
-  const next = edit.bytes;
-  let n = 0;
-  for (let i = 0; i < next.length; i++) if (next[i] !== now[i]) n++;
-  return n;
+  return edit && session ? changedBytesOf(session.configuration, edit.bytes) : 0;
 }
 
 /** An edit: refused ones say why, and leave the configuration as it was. */

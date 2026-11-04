@@ -1,3 +1,4 @@
+export { fmtBytes, fmtDuration, fmtHz } from "../vendor/logandstream/capture.js";
 /**
  * Page chrome for Shimmer Capture (Rust): tiny DOM helpers, the event log
  * panel, toasts, declarative control gating, ARIA tabs, downloads and value
@@ -584,50 +585,5 @@ export function downloadBlob(filename, blob) {
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
-/**
- * Byte count as B / KB / MB / GB.
- *
- * @param {number|null|undefined} n
- * @returns {string}
- */
-export function fmtBytes(n) {
-  if (n == null || !Number.isFinite(n)) return "–";
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  if (n < 1024 * 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`;
-  return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`;
-}
 
-/**
- * Sample rate in Hz. Shimmer rates are divisor-derived and rarely integral
- * (32768/640 = 51.2), so one decimal is kept unless the value is whole.
- *
- * No kHz below 10 kHz: a Shimmer3R rate of 1024 Hz reads worse as
- * "1.02 kHz" than as the exact number the config actually holds.
- *
- * @param {number|null|undefined} hz
- * @returns {string}
- */
-export function fmtHz(hz) {
-  if (hz == null || !Number.isFinite(hz)) return "–";
-  if (hz >= 10000) return `${(hz / 1000).toFixed(hz % 1000 === 0 ? 0 : 2)} kHz`;
-  if (Number.isInteger(hz)) return `${hz} Hz`;
-  return `${hz.toFixed(hz < 10 ? 2 : 1)} Hz`;
-}
 
-/**
- * Elapsed time from milliseconds: `12.3 s`, `4:07`, `1:02:33`.
- *
- * @param {number|null|undefined} ms
- * @returns {string}
- */
-export function fmtDuration(ms) {
-  if (ms == null || !Number.isFinite(ms)) return "–";
-  const total = Math.max(0, Math.floor(ms / 1000));
-  if (ms < 60000) return `${(ms / 1000).toFixed(1)} s`;
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const s = total % 60;
-  const p2 = (n) => String(n).padStart(2, "0");
-  return h ? `${h}:${p2(m)}:${p2(s)}` : `${m}:${p2(s)}`;
-}

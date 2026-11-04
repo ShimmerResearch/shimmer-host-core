@@ -30,8 +30,8 @@ test("the package's entry points: what every platform shares, the WebAssembly en
   const pkg = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8")) as {
     exports: Record<string, { types: string; default: string }>;
   };
-  assert.deepEqual(Object.keys(pkg.exports), [".", "./wasm", "./web"]);
-  for (const [entry, file] of [[".", "index"], ["./wasm", "wasm"], ["./web", "web"]] as const) {
+  assert.deepEqual(Object.keys(pkg.exports), [".", "./wasm", "./web", "./capture"]);
+  for (const [entry, file] of [[".", "index"], ["./wasm", "wasm"], ["./web", "web"], ["./capture", "capture"]] as const) {
     assert.deepEqual(pkg.exports[entry], { types: `./dist/${file}.d.ts`, default: `./dist/${file}.js` });
   }
   const shared: Record<string, unknown> = await import("../src/index.ts");
@@ -48,11 +48,11 @@ test("the package's entry points: what every platform shares, the WebAssembly en
   assert.equal(lib.constructor, shared.LogAndStream, "/wasm's library is the shared LogAndStream");
 });
 
-test("nothing the shared entry point imports reaches WebAssembly or a browser's API", async () => {
+test("nothing the shared or the capture entry point imports reaches WebAssembly or a browser's API", async () => {
   // React Native's engine has neither; an app there imports the shared entry point and its own engine.
   const src = new URL("../src/", import.meta.url);
   const reached = new Set<string>();
-  const todo = ["index.ts"];
+  const todo = ["index.ts", "capture.ts"];
   while (todo.length > 0) {
     const file = todo.pop()!;
     if (reached.has(file)) continue;
