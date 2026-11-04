@@ -25,6 +25,7 @@ pub mod model;
 pub mod names;
 pub mod protocol;
 pub mod sd_data_file;
+pub mod sd_session;
 pub mod sd_transfer;
 pub mod sensor_rules;
 pub mod sensors;

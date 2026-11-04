@@ -286,6 +286,18 @@ calibration runs as it does when streaming. Each file starts at its first record
 synchronised while logging) is refused: SD sync is not supported, and Consensys imports those files.
 Through the C ABI (version 3) and in every binding: `SdDataFile` in Java and Python, where a file it
 does not read is thrown as `SdDataFileException` (Java) or raised as `SdDataFileError` (Python).
+A session's files (`000`, `001`, ...) are read as one recording by `SdSession` (`sd_session`; the
+library only, not yet in the C ABI), as Consensys imports a session (the Java `UtilDock` and
+`ParserLoggedDataToDatabase`): `session_files` chooses them from the names in the session's
+directory, in the order of their numbers, leaving out a name with a dot and refusing any other name
+that is not a number, a number given twice, or no data file at all; each file is then read by an
+`SdDataFile` of its own, with INITIALISED once. A file whose header is not the first's (the MAC
+address, the sampling rate, the enabled sensors, the trial ID, and so the channels) is refused with
+an ERROR that names it and says why, and the session goes on; a file holding only its header adds
+nothing, and a session with no sample in any file ends with an ERROR. Each file keeps its own
+header's clocks, which run on across the files, and the gyro's on-the-fly calibration starts afresh
+in each, as the Java's CSV export has it; the records counted and dropped are the session's
+(`tests/sd_session.rs`).
 
 Checked against the Java driver, every value to the last bit:
 
