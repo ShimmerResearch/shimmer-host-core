@@ -18,6 +18,7 @@ pub mod crc;
 pub mod dock;
 pub mod exg;
 pub mod factory_test;
+pub mod factory_test_report;
 pub mod ffi;
 pub mod framing;
 pub mod if820_update;

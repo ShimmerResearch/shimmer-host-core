@@ -164,8 +164,22 @@ mask that line prints, raw, and the report. Only that envelope is read; the test
 left as printed. A suite the firmware would acknowledge and then print nothing for (above 3, and
 the LED states on a Shimmer3R before LogAndStream v1.00.031) fails the protocol. Checked with
 reports built from what the firmware prints, after both recorded units' handshakes; not yet run on
-a device. Reading the report line by line into results is left out. The dock runs the same test
-(below).
+a device. `factory_test_report` (the library only, not yet in the C ABI) reads the report line by
+line: which board printed it (a Shimmer3R numbers its tests, S3R_TEST_00nn; a Shimmer3 numbers
+none); each test's number, which test it is (known by its words, a Shimmer3R line without words by
+its number), its verdict (pass, fail, warning, not applicable, a line that reports without judging,
+or none where the report was cut mid-line; a test printed over several lines, as the ExG chips and
+the LED walk are, is one result with the worst of their verdicts), its values (each rail's reading
+and limits, the temperatures, the LSE crystal's error, limit and caps, the charger's status, a
+chip's failure, the model's name and SR revision) and its text; the MCU's lines, the I/O status, the
+SD card's and the Bluetooth module's lines and a Shimmer3's Bluetooth fault counts; and each bit of
+the mask named, through the numbers the report printed, or by print order where it printed none.
+Lines the firmware ran together are split, the degree sign is read however the host decoded it, and
+nothing is refused: a line no rule reads is kept as it came. Where the firmware prints otherwise than
+these rules read, they are kept all the same: a GSR+ board's model line reads as its GSR signal
+test, the SD card's size as part of its manufacturer, and a Shimmer3R's Bluetooth module version and
+a Shimmer3's stack high-water line are left unread. Checked with reports built from the firmware's
+source, and malformed ones. The dock runs the same test (below).
 
 **The Bluetooth module, the red LED, the SD configuration file and the MAC** (DEV-1397, C ABI 10):
 three commands that each end with one COMMAND_RESULT (complete, and the command's opcode; and a
