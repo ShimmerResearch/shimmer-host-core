@@ -166,6 +166,7 @@ configuration to edit (`Configuration`).
 | Android | `GattLink` is in the example app, not the AAR: to move into the AAR as its BLE link | Java's |
 | Swift | `BleLink` meets it (with the update channel), but the `Link` protocol is in the Capture example (`CaptureKit`): to move into the package, with the Classic link (macOS) and the recorded sensor | None in the package; Capture's `DeviceSession` and the HIL's `Host` are two hosts. To be one `Session`, with async/await |
 | C# | `ILink` meets it (with `IUpdateChannel`): `SerialLink` (Bluetooth Classic, a serial port; or any stream), `RecordedSensor` (with a recorded update channel). No BLE link yet: to come for Windows | `ShimmerSession` meets it, with async/await (opening is `OpenAsync()`) |
+| Dart (Flutter) | `Link` meets it: `BleLink` (`dart/ble`, over universal_ble, with the update channel), `TraceSensor` (with a recorded update channel). No Classic link yet | `ShimmerSession` meets it, with futures (opening is `start()`) |
 | React Native | New: a `react-native-ble-plx` link, and the TypeScript session (`typescript/REACT_NATIVE.md`) | TypeScript's |
 
 Bringing a binding to this contract is its own change, with its own tests: a link against the rules

@@ -1,0 +1,592 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'configuration.dart';
+import 'core.dart';
+import 'if820_update.dart';
+import 'link.dart';
+import 'protocol.dart';
+import 'types.dart';
+
+/// What a configuration write did.
+final class ConfigurationResult {
+  const ConfigurationResult(this.complete, this.samplingRate, this.message);
+
+  /// Every change was written.
+  final bool complete;
+
+  /// The sampling rate afterwards, in Hz.
+  final double samplingRate;
+  final String message;
+}
+
+/// How a command with a result ended: a logging start or stop, a red LED toggle, an SD
+/// configuration file update, the reboot on disconnect.
+final class CommandResult {
+  const CommandResult(this.complete, this.message);
+
+  /// The device acknowledged the command. A logging start acknowledged does not say the device
+  /// logs: its status does.
+  final bool complete;
+  final String message;
+}
+
+/// How a data-rate test ended.
+final class DataRateResult {
+  const DataRateResult(this.dataRate, this.message);
+  final DataRate dataRate;
+  final String message;
+}
+
+/// Why a session's command did not finish: the link was lost, the protocol failed, the session was
+/// closed, or it took too long.
+final class SessionException implements Exception {
+  const SessionException(this.message);
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// How long a step may take before the session gives up waiting for it.
+const _handshake = Duration(seconds: 30);
+const _step = Duration(seconds: 10);
+
+/// The free space is given 20 s by the protocol.
+const _sdFreeSpace = Duration(seconds: 30);
+
+/// A factory test: its longest suite's time twice, for a report given up and the rest of it
+/// swallowed, and the quiet that ends that.
+const _factoryTest = Duration(seconds: 250);
+
+class _Waiter {
+  _Waiter(this.check, this.fail);
+
+  /// Settles it from an event, or from the state (null); true when it did.
+  final bool Function(Event? event) check;
+  final void Function(Object error) fail;
+}
+
+/// One device on one link, through the protocol: the host every binding offers
+/// (bindings/HOST.md), so that an app handles samples and states rather than bytes and timers.
+///
+/// ```dart
+/// final session = ShimmerSession(link, onSample: (values, s) => ...);
+/// await session.start();             // opens the link, then the handshake; READY
+/// await session.startStreaming();
+/// await session.stopStreaming();
+/// await session.close();
+/// ```
+///
+/// It drives the protocol from the link: each chunk goes to `receive` as it arrives, each call's
+/// writes go out one at a time in order, and `tick` runs when the protocol's next deadline is due.
+/// Each command completes when it is done, with its result, or fails with a [SessionException].
+/// Once the link is lost or the protocol has failed, every command fails; close the session.
+///
+/// It takes any [Link], so the same host runs over [TraceSensor] for an app with no hardware.
+final class ShimmerSession {
+  ShimmerSession(this.link, {this.onEvent, this.onSample, this.onEnded});
+
+  final Link link;
+  final LogAndStreamProtocol protocol = LogAndStreamProtocol();
+
+  /// Every event, as it happens, before the session acts on it.
+  final void Function(Event event, ShimmerSession session)? onEvent;
+
+  /// Each sample: one value per channel, in the order of [channels].
+  final void Function(List<double> values, ShimmerSession session)? onSample;
+
+  /// The session ended without [close]: the link dropped, or the protocol failed. Once.
+  final void Function(String reason, ShimmerSession session)? onEnded;
+
+  /// The handshake's summary, e.g. "Shimmer3R GSR+ (SR48-8-1), LogAndStream v1.01.022, 51.2 Hz,
+  /// packet size 23".
+  String? identity;
+
+  /// The latest battery reading, from the handshake, a read, or the protocol's minute poll.
+  Battery? battery;
+
+  /// The latest status, read or pushed.
+  DeviceStatus? status;
+
+  Timer? _timer;
+
+  /// The Bluetooth module's update under way: it cancels it.
+  void Function()? _updating;
+  bool _closeAfterUpdate = false;
+  Future<void> _writing = Future.value();
+  final _waiters = <_Waiter>{};
+  String? _ended;
+  bool _started = false;
+  bool _closed = false;
+
+  State get state => protocol.state;
+  List<Channel> get channels => protocol.channels;
+  double get samplingRate => protocol.samplingRate;
+
+  /// Why the session ended, without [close]; null while it has not.
+  String? get ended => _ended;
+  bool get isClosed => _closed;
+
+  /// The configuration bytes the device holds.
+  Uint8List get configuration => protocol.configuration;
+  DeviceIdentity? get deviceIdentity => protocol.deviceIdentity;
+  String? get macAddress => protocol.macAddress;
+  List<Calibration> get calibrations => protocol.calibrations;
+
+  /// The configuration the device holds, to edit; write its bytes with [writeConfiguration].
+  Configuration? editConfiguration() => protocol.editConfiguration();
+
+  /// Opens the link, then runs the handshake: completes once the device is READY. Fails if the
+  /// link does not open (saying why; the session can then only be closed), if the protocol fails,
+  /// or if the device is not READY within 30 s of the link opening.
+  Future<void> start() async {
+    if (_ended != null) throw SessionException(_ended!);
+    if (_closed) throw const SessionException('the session is closed');
+    if (_started) throw const SessionException('the session is started already');
+    _started = true;
+    try {
+      await link.open(
+        (bytes) {
+          if (!_closed) _apply(protocol.receive(bytes));
+        },
+        (reason) {
+          if (!_closed) _apply(protocol.linkLost(reason));
+        },
+      );
+    } catch (e) {
+      _ended ??= 'the link did not open: $e';
+      throw SessionException(_ended!);
+    }
+    return _stepOf(() => _waitForState([State.ready], _handshake, 'the handshake'), protocol.connect);
+  }
+
+  /// Completes once the device is streaming.
+  Future<void> startStreaming() =>
+      _stepOf(() => _waitForState([State.streaming], _step, 'the stream to start'), protocol.startStreaming);
+
+  /// Completes once the device is READY again.
+  Future<void> stopStreaming() =>
+      _stepOf(() => _waitForState([State.ready], _step, 'the stream to stop'), protocol.stopStreaming);
+
+  /// Sets the sampling rate, as the Java driver does; completes with what was written.
+  Future<ConfigurationResult> setSamplingRate(double rateHz) =>
+      _configurationWrite(() => protocol.setSamplingRate(rateHz));
+
+  /// Writes configuration bytes the host built; completes with what was written.
+  Future<ConfigurationResult> writeConfiguration(List<int> data) =>
+      _configurationWrite(() => protocol.writeConfiguration(data));
+
+  /// Writes the ExG chips' registers; completes with what was written.
+  Future<ConfigurationResult> writeExgRegisters(List<int> registers) =>
+      _configurationWrite(() => protocol.writeExgRegisters(registers));
+
+  /// Writes one sensor's calibration at one range; completes with what was written.
+  Future<ConfigurationResult> writeCalibration({
+    required int sensorId,
+    required int range,
+    required List<double> offset,
+    required List<double> sensitivity,
+    required List<double> alignment,
+  }) => _configurationWrite(
+    () => protocol.writeCalibration(
+      sensorId: sensorId,
+      range: range,
+      offset: offset,
+      sensitivity: sensitivity,
+      alignment: alignment,
+    ),
+  );
+
+  /// Reads the device's clock; completes with it, in milliseconds since the Unix epoch.
+  Future<int> readRealTimeClock() => _stepOf(
+    () => _waitForEvent(EventType.realTimeClock, _step, "the device's clock", (e) => e.realTimeClockMs!),
+    protocol.readRealTimeClock,
+  );
+
+  /// Sets the device's clock to now; completes once the command is sent. Its ACK is the
+  /// protocol's: one that never comes fails it, and ends the session.
+  Future<void> setRealTimeClock() async {
+    await _stepOf(() async {}, protocol.setRealTimeClock);
+    await _writing;
+  }
+
+  /// Starts logging to the device's SD card; completes with its result. The device then logs on
+  /// its own, and the session stays READY.
+  Future<CommandResult> startLogging() => _resultOf(EventType.loggingResult, protocol.startLogging, 'SD logging');
+
+  /// Stops logging to the device's SD card; completes with its result.
+  Future<CommandResult> stopLogging() => _resultOf(EventType.loggingResult, protocol.stopLogging, 'SD logging');
+
+  /// The firmware's factory test; completes with its result once the session is READY again. The
+  /// everything and chips suites (0 and 2) write a test file to the device's SD card, and delete it.
+  Future<FactoryTestResult> factoryTest(int suite) {
+    FactoryTestResult? result;
+    return _stepOf(
+      () => _wait<FactoryTestResult>(_factoryTest, 'the factory test', (event, resolve) {
+        if (event?.type == EventType.factoryTestResult) result = event!.factoryTest;
+        if (result == null || protocol.state == State.factoryTesting) return false;
+        resolve(result!);
+        return true;
+      }),
+      () => protocol.startFactoryTest(suite),
+    );
+  }
+
+  /// Reads the Bluetooth module's version; completes with the module's own text.
+  Future<String> readBluetoothModuleVersion() => _stepOf(
+    () => _waitForEvent(EventType.commandResult, _step, "the Bluetooth module's version", (e) => e.message ?? ''),
+    protocol.readBluetoothModuleVersion,
+  );
+
+  /// Flips the red LED, also while streaming; completes with its result.
+  Future<CommandResult> toggleLed() => _resultOf(EventType.commandResult, protocol.toggleLed, 'the red LED toggle');
+
+  /// Has the device rewrite its SD configuration file; completes with its result.
+  Future<CommandResult> updateSdLogConfig() =>
+      _resultOf(EventType.commandResult, protocol.updateSdLogConfig, 'the SD configuration file update');
+
+  /// The SD card's free and total space; its figures are the free and total KiB. Every SD call
+  /// completes with its result, complete or not: its message says why not.
+  Future<SdResult> sdFreeSpace() => _sdCall(protocol.sdFreeSpace, _sdFreeSpace, 'the SD free space');
+
+  /// Up to 16 entries of a directory from the [start]th.
+  Future<SdResult> sdListDirectory(String path, {int start = 0}) =>
+      _sdCall(() => protocol.sdListDirectory(path, start: start), _step, 'the SD listing of $path');
+
+  /// Every entry of a directory, asked for 16 at a time until none follow; fails with the message
+  /// of a listing that is not complete.
+  Future<List<SdEntry>> sdListAll(String path) async {
+    final entries = <SdEntry>[];
+    for (;;) {
+      final r = await sdListDirectory(path, start: entries.length);
+      if (!r.complete) throw SessionException(r.message);
+      entries.addAll(r.entries);
+      if (r.figures.length < 2 || r.figures[1] != 1 || r.entries.isEmpty) return entries;
+    }
+  }
+
+  /// A file's or directory's size and date.
+  Future<SdResult> sdFileInfo(String path) => _sdCall(() => protocol.sdFileInfo(path), _step, 'the SD file $path');
+
+  /// Deletes a file or an empty directory inside data/.
+  Future<SdResult> sdDelete(String path) => _sdCall(() => protocol.sdDelete(path), _step, 'the SD delete of $path');
+
+  /// Downloads a file from [offset] to its end: [onData] gets each verified run of bytes, in order,
+  /// with its offset in the file; completes with the result once READY again. The protocol ends
+  /// every download itself, so this does not time out. [sdAbort] stops it.
+  Future<SdResult> sdDownload(String path, {int offset = 0, void Function(int offset, Uint8List bytes)? onData}) {
+    SdResult? result;
+    return _stepOf(
+      () => _wait<SdResult>(null, 'the SD download of $path', (event, resolve) {
+        if (event?.type == EventType.sdData) onData?.call(event!.sdOffset!, event.packet!);
+        if (event?.type == EventType.sdResult) result = event!.sd;
+        if (result == null || protocol.state == State.transferring) return false;
+        resolve(result!);
+        return true;
+      }),
+      () => protocol.sdDownload(path, offset: offset),
+    );
+  }
+
+  /// Stops the download under way, if one is: its future completes with a result that is not
+  /// complete.
+  void sdAbort() {
+    if (_ended == null && !_closed) _apply(protocol.sdAbort());
+  }
+
+  /// Reads the device's name record; completes with its result, the record then `protocol.names`.
+  Future<NamesResult> readNames() => _namesCall(protocol.readNames, 'the names read');
+
+  /// Writes the device's names and reads them back.
+  Future<NamesResult> writeNames(Names names) => _namesCall(() => protocol.writeNames(names), 'the names write');
+
+  /// Writes this hardware's stock names.
+  Future<NamesResult> restoreStockNames() => _namesCall(protocol.restoreStockNames, 'the names write');
+
+  /// Arms or disarms the reboot on disconnect.
+  Future<CommandResult> setRebootOnDisconnect(bool arm) =>
+      _resultOf(EventType.commandResult, () => protocol.setRebootOnDisconnect(arm), 'the reboot on disconnect');
+
+  /// The firmware's data-rate test for [durationMs]; completes with its result.
+  Future<DataRateResult> dataRateTest(int durationMs) => _stepOf(
+    () => _waitForEvent(
+      EventType.dataRateResult,
+      _step + Duration(milliseconds: durationMs),
+      'the data-rate test',
+      (e) => DataRateResult(e.dataRate!, e.message ?? ''),
+    ),
+    () => protocol.startDataRateTest(durationMs),
+  );
+
+  /// Reads the battery now, also while streaming.
+  Future<Battery> readBattery() =>
+      _stepOf(() => _waitForEvent(EventType.battery, _step, 'the battery', (e) => e.battery!), protocol.readBattery);
+
+  /// Reads the device's status now, also while streaming.
+  Future<DeviceStatus> readStatus() =>
+      _stepOf(() => _waitForEvent(EventType.status, _step, 'the status', (e) => e.status!), protocol.readStatus);
+
+  /// Updates the Bluetooth module of a Shimmer3R on LogAndStream v1.01.022 or later with [image]
+  /// (an IF820 OTA image), over the link's update channel: completes with the update's result,
+  /// complete or not. Refused before anything is sent unless the session is READY with nothing
+  /// under way and the link has an update channel. While it runs every other command is refused.
+  /// [cancel] completing cancels it: before VERIFY the module is sent ABORT and keeps its firmware;
+  /// after VERIFY the update runs to its end. Once the update has dropped the link, or the module
+  /// has taken the image (it restarts, dropping the link), the session is over.
+  Future<ModuleUpdateResult> updateModule(
+    List<int> image, {
+    int firstChunk = 0,
+    void Function(int sent, int total)? onProgress,
+    void Function(String text)? onStatus,
+    Future<void>? cancel,
+  }) {
+    if (_ended != null) return Future.error(SessionException(_ended!));
+    if (_closed) return Future.error(const SessionException('the session is closed'));
+    if (_updating != null) return Future.error(const SessionException("the Bluetooth module's update is running"));
+    if (protocol.state != State.ready || _waiters.isNotEmpty) {
+      return Future.error(
+        SessionException(
+          'the update needs the device READY with nothing under way (the protocol is ${protocol.state.name})',
+        ),
+      );
+    }
+    final unsupported = protocol.if820Unsupported;
+    if (unsupported != null) return Future.error(SessionException(unsupported));
+    final channel = link.moduleUpdate();
+    if (channel == null) {
+      return Future.error(SessionException('this link (${link.description}) has no Bluetooth module update channel'));
+    }
+    final update = If820Update(image, firstChunk: firstChunk);
+    // The protocol rests: nothing of its own goes out beside the update's writes.
+    _timer?.cancel();
+    final completer = Completer<ModuleUpdateResult>();
+    Timer? timer;
+    var done = false;
+
+    void finish(ModuleUpdateResult result) {
+      done = true;
+      timer?.cancel();
+      unawaited(channel.close());
+      update.dispose();
+      _updating = null;
+      if (_closeAfterUpdate) {
+        unawaited(close());
+      } else {
+        _schedule();
+      }
+      completer.complete(result);
+    }
+
+    late void Function(List<If820Step> Function()) feed;
+    void onChannelStatus(int status) => feed(() => update.status(status, monotonicMs()));
+    void onChannelLost() => feed(() => update.linkLost(monotonicMs()));
+    void onCancel() => feed(() => update.cancel(monotonicMs()));
+
+    feed = (next) {
+      if (done) return;
+      for (final s in next()) {
+        switch (s) {
+          case If820Open(:final attempt) || If820Reconnect(:final attempt):
+            final opening = s is If820Open ? channel.open(onChannelStatus, onChannelLost) : channel.reconnect();
+            opening.then(
+              (service) => feed(() => update.opened(attempt, service, monotonicMs())),
+              onError: (Object e) => feed(
+                () => update.openFailed(
+                  attempt,
+                  '$e',
+                  transient: e is UpdateChannelException ? e.transient : true,
+                  monotonicMs: monotonicMs(),
+                ),
+              ),
+            );
+          case If820Drop():
+            channel.drop();
+          case If820Write(:final id, :final toData, :final bytes):
+            channel
+                .write(toData, bytes)
+                .then(
+                  (_) => feed(() => update.written(id, true, monotonicMs())),
+                  onError: (Object _) => feed(() => update.written(id, false, monotonicMs())),
+                );
+          case If820Progress(:final sent, :final total):
+            onProgress?.call(sent, total);
+          case If820Status(:final text):
+            onStatus?.call(text);
+          case If820Finished(:final result):
+            finish(result);
+            return;
+        }
+      }
+      timer?.cancel();
+      final deadline = update.nextDeadline;
+      if (deadline != null) {
+        final wait = deadline - monotonicMs();
+        timer = Timer(Duration(milliseconds: wait > 0 ? wait : 0), () => feed(() => update.tick(monotonicMs())));
+      }
+    };
+    _updating = onCancel;
+    cancel?.then((_) => onCancel());
+    feed(() => update.start(monotonicMs()));
+    return completer.future;
+  }
+
+  /// Ends the session and the link. Anything still awaited fails; a module update under way is
+  /// cancelled.
+  Future<void> close() async {
+    _updating?.call();
+    if (_closed) return;
+    _closed = true;
+    _timer?.cancel();
+    _failWaiters(const SessionException('the session was closed'));
+    await _writing;
+    await link.close();
+    protocol.dispose();
+  }
+
+  // Internals
+
+  Future<ConfigurationResult> _configurationWrite(Output Function() call) => _stepOf(
+    () => _waitForEvent(
+      EventType.configurationResult,
+      _step * 2,
+      'the configuration write',
+      (e) => ConfigurationResult(e.values[0] != 0, e.values[1], e.message ?? ''),
+    ),
+    call,
+  );
+
+  Future<CommandResult> _resultOf(EventType type, Output Function() call, String what) =>
+      _stepOf(() => _waitForEvent(type, _step, what, (e) => CommandResult(e.values[0] != 0, e.message ?? '')), call);
+
+  Future<SdResult> _sdCall(Output Function() call, Duration timeout, String what) =>
+      _stepOf(() => _waitForEvent(EventType.sdResult, timeout, what, (e) => e.sd!), call);
+
+  Future<NamesResult> _namesCall(Output Function() call, String what) =>
+      _stepOf(() => _waitForEvent(EventType.namesResult, _step, what, (e) => e.names!), call);
+
+  /// Waits for a step's result, armed before the call that starts it, so no reply can be missed.
+  Future<T> _stepOf<T>(Future<T> Function() waitFor, Output Function() call) {
+    if (_ended != null) return Future.error(SessionException(_ended!));
+    if (_closed) return Future.error(const SessionException('the session is closed'));
+    if (_updating != null) return Future.error(const SessionException("the Bluetooth module's update is running"));
+    final result = waitFor();
+    _apply(call());
+    return result;
+  }
+
+  /// One call's output: its writes queued, its events handled, the next tick scheduled.
+  void _apply(Output out) {
+    for (final w in out.writes) {
+      _writing = _writing.then((_) => link.write(w)).catchError((Object e) => _end('a write failed: $e'));
+    }
+    for (final e in out.events) {
+      _onEvent(e);
+    }
+    for (final w in List.of(_waiters)) {
+      if (w.check(null)) _waiters.remove(w);
+    }
+    if (!_closed && protocol.state == State.failed) _end('the protocol failed');
+    _schedule();
+  }
+
+  void _onEvent(Event e) {
+    onEvent?.call(e, this);
+    switch (e.type) {
+      case EventType.sample:
+        onSample?.call(e.values, this);
+      case EventType.initialised:
+        identity = e.message;
+      case EventType.battery:
+        battery = e.battery;
+      case EventType.status:
+        status = e.status;
+      case EventType.error || EventType.linkLost:
+        _end(e.message ?? e.type.name);
+        return;
+      default:
+    }
+    for (final w in List.of(_waiters)) {
+      if (w.check(e)) _waiters.remove(w);
+    }
+  }
+
+  void _schedule() {
+    _timer?.cancel();
+    if (_closed || _updating != null) return;
+    final deadline = protocol.nextDeadline;
+    if (deadline == null) return;
+    final wait = deadline - monotonicMs();
+    _timer = Timer(Duration(milliseconds: wait > 0 ? wait : 0), () {
+      if (!_closed) _apply(protocol.tick());
+    });
+  }
+
+  /// The session cannot go on: every wait fails, the link closes, and onEnded hears why.
+  void _end(String reason) {
+    if (_ended != null || _closed) return;
+    _ended = reason;
+    _failWaiters(SessionException(reason));
+    onEnded?.call(reason, this);
+    // An update runs on: it may have dropped the link itself, and reconnects on its own. The link
+    // is closed once it has ended.
+    if (_updating != null) {
+      _closeAfterUpdate = true;
+    } else {
+      unawaited(close());
+    }
+  }
+
+  void _failWaiters(Object error) {
+    final waiters = List.of(_waiters);
+    _waiters.clear();
+    for (final w in waiters) {
+      w.fail(error);
+    }
+  }
+
+  Future<void> _waitForState(List<State> states, Duration timeout, String what) =>
+      _wait<void>(timeout, what, (event, resolve) {
+        if (event != null || !states.contains(protocol.state)) return false;
+        resolve(null);
+        return true;
+      });
+
+  Future<T> _waitForEvent<T>(EventType type, Duration timeout, String what, T Function(Event e) take) =>
+      _wait<T>(timeout, what, (event, resolve) {
+        if (event?.type != type) return false;
+        resolve(take(event!));
+        return true;
+      });
+
+  /// Waits for [settle] to settle it, failing after [timeout], or never for null.
+  Future<T> _wait<T>(Duration? timeout, String what, bool Function(Event? event, void Function(T) resolve) settle) {
+    if (_ended != null) return Future.error(SessionException(_ended!));
+    if (_closed) return Future.error(const SessionException('the session is closed'));
+    final completer = Completer<T>();
+    late _Waiter waiter;
+    final timer = timeout == null
+        ? null
+        : Timer(timeout, () {
+            _waiters.remove(waiter);
+            completer.completeError(
+              SessionException(
+                '$what did not finish within ${timeout.inMilliseconds / 1000} s '
+                '(the protocol is ${protocol.state.name})',
+              ),
+            );
+          });
+    waiter = _Waiter(
+      (event) => settle(event, (value) {
+        timer?.cancel();
+        if (!completer.isCompleted) completer.complete(value);
+      }),
+      (error) {
+        timer?.cancel();
+        if (!completer.isCompleted) completer.completeError(error);
+      },
+    );
+    _waiters.add(waiter);
+    return completer.future;
+  }
+}

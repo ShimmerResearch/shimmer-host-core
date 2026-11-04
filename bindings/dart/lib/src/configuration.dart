@@ -1,0 +1,211 @@
+import 'dart:ffi';
+import 'dart:typed_data';
+
+import 'package:ffi/ffi.dart';
+
+import 'core.dart' as core;
+import 'core.dart' show bytesIn, bytesOf, string, stringIn;
+import 'errors.dart';
+import 'native.dart';
+import 'types.dart';
+
+final _finalizer = NativeFinalizer(
+  Native.addressOf<NativeFunction<Void Function(Pointer<ShimmerConfiguration>)>>(
+    shimmer_logandstream_config_free,
+  ).cast(),
+);
+
+/// One value a setting takes, with the Java driver's label for it.
+final class SettingOption {
+  const SettingOption(this.value, this.label);
+  final int value;
+  final String label;
+}
+
+/// A setting a configuration has ([Configuration.settings]).
+final class Setting {
+  const Setting({
+    required this.key,
+    required this.label,
+    required this.isText,
+    required this.readOnly,
+    required this.options,
+  });
+
+  /// Its name, e.g. "gyro_range": the same in every release and binding.
+  final String key;
+
+  /// What the Java driver calls it, for display.
+  final String label;
+
+  /// Text (a name: [Configuration.getText], [Configuration.setText]) rather than a number.
+  final bool isText;
+
+  /// Why it can be read but not set; null if it can be set.
+  final String? readOnly;
+
+  /// The values it takes where it is a choice; empty for a number or text.
+  final List<SettingOption> options;
+}
+
+/// A device's configuration bytes under edit, changed as the Java driver changes them: a connected
+/// device's (`LogAndStreamProtocol.editConfiguration()`), or bytes read some other way with the
+/// device's hardware, firmware and expansion board ([Configuration.new]).
+///
+/// Each change is edited into the bytes; only the fields it owns change, and nothing reaches the
+/// device until the host writes [bytes] with `LogAndStreamProtocol.writeConfiguration`. Settings
+/// are numbers or text, by name ("gyro_range", "gsr_range", "device_name", ...): [settings] lists
+/// those this device has. Sensors are turned on and off by name ("gyro", "gsr", ...) with the
+/// driver's rules: [setSensorEnabled] returns what else it changed. [problems] says what the bytes
+/// as they stand break. A change that is refused throws [Refused] with the core's reason, and
+/// changes nothing. The settings and their options can change with an edit: list them again after
+/// one.
+///
+/// ```dart
+/// final c = protocol.editConfiguration()!;
+/// c.set('gsr_range', 1);
+/// final notes = c.setSensorEnabled('gsr', true); // what else the rules changed
+/// final out = protocol.writeConfiguration(c.bytes);
+/// ```
+final class Configuration implements Finalizable {
+  /// Configuration bytes read some other way (a docked device's, a file's), from a LogAndStream
+  /// device with this hardware, firmware and expansion board. Throws [InvalidArgument] for bytes
+  /// too short to be a configuration, or hardware or firmware this library does not support.
+  factory Configuration(List<int> data, DeviceIdentity device) {
+    final handle = using(
+      (a) => shimmer_logandstream_config_new(
+        device.hardwareVersion,
+        device.firmwareMajor,
+        device.firmwareMinor,
+        device.firmwareInternal,
+        device.expansionBoardId,
+        device.expansionBoardRevision,
+        device.expansionBoardSpecial,
+        bytesIn(a, data),
+        data.length,
+      ),
+    );
+    if (handle == nullptr) {
+      throw const InvalidArgument(
+        'bytes too short to be a configuration, or hardware or firmware this library does not support',
+      );
+    }
+    return Configuration.fromHandle(handle);
+  }
+
+  /// Takes ownership of a handle the core made.
+  Configuration.fromHandle(this._c) {
+    _finalizer.attach(this, _c.cast(), detach: this);
+  }
+
+  Pointer<ShimmerConfiguration> _c;
+
+  /// Frees the core's configuration now. The object cannot be used afterwards.
+  void dispose() {
+    if (_c == nullptr) return;
+    _finalizer.detach(this);
+    shimmer_logandstream_config_free(_c);
+    _c = nullptr;
+  }
+
+  Pointer<ShimmerConfiguration> get _handle {
+    if (_c == nullptr) throw StateError('this configuration has been disposed of');
+    return _c;
+  }
+
+  /// The bytes as edited so far.
+  Uint8List get bytes => using((a) {
+    final count = a<Uint32>();
+    return bytesOf(shimmer_logandstream_config_bytes(_handle, count), count.value);
+  });
+
+  /// The sampling rate the bytes hold, in Hz.
+  double get samplingRate => shimmer_logandstream_config_sampling_rate(_handle);
+
+  /// Sets the sampling rate as the Java driver does: corrected to one the device's clock divides
+  /// to, and every sensor's own rate re-derived from it.
+  void setSamplingRate(double rateHz) => _check(shimmer_logandstream_config_set_sampling_rate(_handle, rateHz));
+
+  /// The settings this device has, as they stand: read them again after an edit.
+  List<Setting> get settings {
+    final c = _handle;
+    return List.generate(shimmer_logandstream_config_setting_count(c), (i) {
+      final options = List.generate(
+        shimmer_logandstream_config_setting_option_count(c, i),
+        (j) => SettingOption(
+          shimmer_logandstream_config_setting_option_value(c, i, j),
+          string(shimmer_logandstream_config_setting_option_label(c, i, j)) ?? '',
+        ),
+      );
+      return Setting(
+        key: string(shimmer_logandstream_config_setting_key(c, i)) ?? '',
+        label: string(shimmer_logandstream_config_setting_label(c, i)) ?? '',
+        isText: shimmer_logandstream_config_setting_is_text(c, i) == 1,
+        readOnly: string(shimmer_logandstream_config_setting_read_only(c, i)),
+        options: options,
+      );
+    });
+  }
+
+  /// A number setting's value: an option's value, or the number itself. Throws for a setting this
+  /// configuration does not have, or a text one.
+  int get(String key) => using((a) {
+    final value = a<Int64>();
+    _check(shimmer_logandstream_config_get(_handle, stringIn(a, key), value));
+    return value.value;
+  });
+
+  /// Sets a number setting as the Java driver sets it. Throws [Refused] with why for a setting
+  /// this configuration does not have, one that is read-only, or a value it does not take.
+  void set(String key, int value) =>
+      using((a) => _check(shimmer_logandstream_config_set(_handle, stringIn(a, key), value)));
+
+  /// A text setting's value. Throws for a setting this configuration does not have, or a number
+  /// one.
+  String getText(String key) =>
+      using((a) => string(shimmer_logandstream_config_get_text(_handle, stringIn(a, key)))) ??
+      (throw Refused('no text setting $key'));
+
+  /// Sets a text setting as the Java driver sets it. Throws with why, as [set].
+  void setText(String key, String text) =>
+      using((a) => _check(shimmer_logandstream_config_set_text(_handle, stringIn(a, key), stringIn(a, text))));
+
+  /// The sensors this device can turn on, by name (e.g. "gyro", "gsr").
+  List<String> get sensors => List.generate(
+    shimmer_logandstream_config_sensor_count(_handle),
+    (i) => string(shimmer_logandstream_config_sensor_key(_handle, i)) ?? '',
+  );
+
+  /// Whether a sensor is on. Throws for a sensor this device does not have.
+  bool sensorEnabled(String key) {
+    final on = using((a) => shimmer_logandstream_config_sensor_enabled(_handle, stringIn(a, key)));
+    if (on < 0) throw Refused('this device has no sensor $key');
+    return on == 1;
+  }
+
+  /// Turns a sensor on or off with the Java driver's rules; what else that changed (a conflicting
+  /// sensor turned off, the expansion power), one note each. Throws [Refused] with why for a
+  /// sensor this device does not have.
+  List<String> setSensorEnabled(String key, bool on) {
+    using((a) => _check(shimmer_logandstream_config_set_sensor_enabled(_handle, stringIn(a, key), on ? 1 : 0)));
+    return List.generate(
+      shimmer_logandstream_config_note_count(_handle),
+      (i) => string(shimmer_logandstream_config_note(_handle, i)) ?? '',
+    );
+  }
+
+  /// What the bytes as they stand break: sensors on that conflict, a sensor the board lacks, an
+  /// IMU slower than the sampling rate. Empty if nothing.
+  List<String> get problems => List.generate(
+    shimmer_logandstream_config_problem_count(_handle),
+    (i) => string(shimmer_logandstream_config_problem(_handle, i)) ?? '',
+  );
+
+  /// A change's outcome: a refusal throws with the core's reason, read at once.
+  void _check(int code) {
+    if (code == SHIMMER_ERROR_REFUSED) {
+      throw Refused(string(shimmer_logandstream_config_message(_handle)) ?? '');
+    }
+    core.check(code);
+  }
+}
