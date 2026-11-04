@@ -1,0 +1,1878 @@
+//! The dock protocol (`dock`): a Shimmer3R over its USB-C port, or a Shimmer3 in its dock, through
+//! the frames, requests and errors of the Java driver's `com.shimmerresearch.comms.wiredProtocol`.
+//! Every frame the library writes is the one the driver writes for the same call, and every reply
+//! is read as the driver reads it (`CommsProtocolWiredShimmerViaDock`); each frame's bytes below
+//! are the driver's own, CRC included. Where the driver is silent or wrong, the reference is the
+//! firmware (log-and-stream-common `Comms/shimmer_dock_usart.c`, `docs/SHIMMER3_DOCK_PROTOCOL.md`),
+//! and each test says so.
+//!
+//! The device is scripted after the firmware's handlers (ShimDock_rxCallback, ShimDock_processCmd,
+//! ShimDock_sendRsp): it checks each request's length and CRC, answers a READ with a
+//! DATA_RESPONSE, a WRITE with an ACK, and either with BAD_CMD, BAD_ARG or BAD_CRC as the firmware
+//! does, holding the recorded units' identity and configuration.
+
+mod common;
+
+use common::*;
+use shimmer_logandstream::configure::Configuration;
+use shimmer_logandstream::crc::crc;
+use shimmer_logandstream::dock::{
+    request_frame, DockEvent, DockOutcome, DockOutput, DockProtocol, DockRequest, ACK_RESPONSE,
+    BAD_ARG_RESPONSE, BAD_CMD_RESPONSE, BAD_CRC_RESPONSE, COMPONENT_BAT, COMPONENT_DAUGHTER_CARD,
+    COMPONENT_MAIN_PROCESSOR, COMPONENT_RADIO_BLUETOOTH, COMPONENT_TEST, DATA_RESPONSE,
+    EXPANSION_BOARD_MEMORY_SIZE, PROPERTY_BAT_VALUE, PROPERTY_BT_FW_VER, PROPERTY_CARD_ID,
+    PROPERTY_CARD_MEM, PROPERTY_CURR_LOCAL_TIME, PROPERTY_INFOMEM, PROPERTY_MAC,
+    PROPERTY_RTC_CFG_TIME, PROPERTY_VER, READ, REPLY_TIMEOUT_MS, WRITE,
+};
+use shimmer_logandstream::factory_test::{
+    FactoryTestOutcome, FactoryTestReport, FactoryTestVerdict, FACTORY_TEST_LIMIT_MS,
+};
+use shimmer_logandstream::model::{SHIMMER_3, SHIMMER_3R};
+use shimmer_logandstream::protocol::{State, Time};
+
+const START_MS: u64 = 1790960000000;
+
+fn unhex(text: &str) -> Vec<u8> {
+    text.split_whitespace()
+        .map(|h| u8::from_str_radix(h, 16).unwrap())
+        .collect()
+}
+
+/// A frame as the firmware sends one (ShimDock_sendRsp): a DATA_RESPONSE with its payload.
+fn data_response(component: u8, property: u8, payload: &[u8]) -> Vec<u8> {
+    let mut frame = vec![
+        b'$',
+        DATA_RESPONSE,
+        2 + payload.len() as u8,
+        component,
+        property,
+    ];
+    frame.extend_from_slice(payload);
+    let check = crc(&frame);
+    frame.extend_from_slice(&check);
+    frame
+}
+
+/// An ACK or an error: `$`, the code, and the CRC over those two.
+fn short_reply(code: u8) -> Vec<u8> {
+    let mut frame = vec![b'$', code];
+    let check = crc(&frame);
+    frame.extend_from_slice(&check);
+    frame
+}
+
+/// A recorded unit's identity and configuration, as its Bluetooth handshake read them.
+struct Unit {
+    hardware: u8,
+    firmware: (u16, u8, u8),
+    board: [u8; 3],
+    config: Vec<u8>,
+}
+
+fn recorded(session: &str) -> Unit {
+    let mut p = Traced::untraced();
+    handshake(&mut p, session, START_MS);
+    let m = p.model();
+    Unit {
+        hardware: m.hardware_version,
+        firmware: m.firmware_version,
+        board: m.expansion_board,
+        config: m.config.clone(),
+    }
+}
+
+/// The device on the other end of the cable, as the firmware's handlers answer each request.
+struct Device {
+    mac: Vec<u8>,
+    /// READ VER's payload: `[hardware][identifier LSB][MSB][major LSB][MSB][minor][internal]`.
+    version: Vec<u8>,
+    config: Vec<u8>,
+    card_id: Vec<u8>,
+    /// The EEPROM past the identity page, by host offset.
+    eeprom: Vec<u8>,
+    battery: Vec<u8>,
+    clock: [u8; 8],
+    clock_set: Option<Vec<u8>>,
+    bt_version: Vec<u8>,
+    /// The factory test's report, printed after its ACK.
+    report: Vec<u8>,
+    /// Requests that start so get no reply, an error code, or a reply whose last byte is flipped.
+    silent: Vec<Vec<u8>>,
+    errors: Vec<(Vec<u8>, u8)>,
+    damaged: Vec<Vec<u8>>,
+    /// Bytes the firmware changes after a configuration write (ShimConfig_checkAndCorrectConfig).
+    corrects: Vec<(usize, u8)>,
+    /// Where the replies are cut (each piece's size, repeated); whole if 0.
+    cut: usize,
+    /// Every frame received.
+    requests: Vec<Vec<u8>>,
+}
+
+impl Device {
+    fn of(unit: &Unit) -> Self {
+        let (major, minor, internal) = unit.firmware;
+        let mut card_id = vec![0xFF; 16];
+        card_id[..3].copy_from_slice(&unit.board);
+        Device {
+            mac: unhex("E7 47 AA 7D 2F 31"),
+            version: vec![
+                unit.hardware,
+                0x03,
+                0x00,
+                (major & 0xFF) as u8,
+                (major >> 8) as u8,
+                minor,
+                internal,
+            ],
+            config: unit.config.clone(),
+            card_id,
+            eeprom: (0..EXPANSION_BOARD_MEMORY_SIZE)
+                .map(|i| (i * 7) as u8)
+                .collect(),
+            battery: vec![0x00, 0x0A, 0x40],
+            clock: (1790960000000_i64 * 32768 / 1000).to_le_bytes(),
+            clock_set: None,
+            bt_version:
+                b"CYW20820 app=v01.04.18.18, stack=0x00000233, protocol=0x0104, hardware=0x50"
+                    .to_vec(),
+            report: Vec::new(),
+            silent: Vec::new(),
+            errors: Vec::new(),
+            damaged: Vec::new(),
+            corrects: Vec::new(),
+            cut: 0,
+            requests: Vec::new(),
+        }
+    }
+
+    fn shimmer3r() -> Self {
+        Device::of(&recorded(SHIMMER3R_SESSION))
+    }
+
+    fn shimmer3() -> Self {
+        Device::of(&recorded(SHIMMER3_SESSION))
+    }
+
+    fn matching(list: &[Vec<u8>], frame: &[u8]) -> bool {
+        list.iter().any(|prefix| frame.starts_with(prefix))
+    }
+
+    /// The reply to one request frame, as the firmware gives it.
+    fn answer(&mut self, frame: &[u8]) -> Vec<u8> {
+        self.requests.push(frame.to_vec());
+        if Self::matching(&self.silent, frame) {
+            return Vec::new();
+        }
+        if let Some((_, code)) = self.errors.iter().find(|(p, _)| frame.starts_with(p)) {
+            return short_reply(*code);
+        }
+        let mut reply = self.handle(frame);
+        if Self::matching(&self.damaged, frame) {
+            let last = reply.len() - 1;
+            reply[last] ^= 0xFF;
+        }
+        reply
+    }
+
+    fn handle(&mut self, frame: &[u8]) -> Vec<u8> {
+        assert_eq!(frame[0], b'$');
+        let command = frame[1];
+        if command != WRITE && command != READ {
+            return short_reply(BAD_CMD_RESPONSE);
+        }
+        let length = frame[2] as usize;
+        if length == 0 || length > 133 {
+            return short_reply(BAD_ARG_RESPONSE);
+        }
+        assert_eq!(frame.len(), length + 5, "one frame per write");
+        if crc(&frame[..length + 3])[..] != frame[length + 3..] {
+            return short_reply(BAD_CRC_RESPONSE);
+        }
+        let (component, property, data) = (frame[3], frame[4], &frame[5..length + 3]);
+        let offset16 = |d: &[u8]| u16::from_le_bytes([d[1], d[2]]) as usize;
+        let reply = |payload: &[u8]| data_response(component, property, payload);
+        let fixed = |payload: &[u8]| {
+            if length == 2 {
+                data_response(component, property, payload)
+            } else {
+                short_reply(BAD_ARG_RESPONSE)
+            }
+        };
+        match (command, component, property) {
+            (READ, COMPONENT_MAIN_PROCESSOR, PROPERTY_MAC) => fixed(&self.mac),
+            (READ, COMPONENT_MAIN_PROCESSOR, PROPERTY_VER) => fixed(&self.version),
+            (READ, COMPONENT_MAIN_PROCESSOR, PROPERTY_CURR_LOCAL_TIME) => fixed(&self.clock),
+            (READ, COMPONENT_MAIN_PROCESSOR, PROPERTY_INFOMEM) => {
+                let (n, at) = (data[0] as usize, offset16(data));
+                if n > 128 || at > 0x1FF || n + at > 0x200 {
+                    return short_reply(BAD_ARG_RESPONSE);
+                }
+                let mut infomem = self.config.clone();
+                infomem.resize(0x200, 0xFF);
+                reply(&infomem[at..at + n])
+            }
+            (READ, COMPONENT_BAT, PROPERTY_BAT_VALUE) => fixed(&self.battery),
+            (READ, COMPONENT_DAUGHTER_CARD, PROPERTY_CARD_ID) => {
+                let (n, at) = (data[0] as usize, data[1] as usize);
+                if n > 16 || at > 15 || n + at > 16 {
+                    return short_reply(BAD_ARG_RESPONSE);
+                }
+                reply(&self.card_id[at..at + n])
+            }
+            (READ, COMPONENT_DAUGHTER_CARD, PROPERTY_CARD_MEM) => {
+                let (n, at) = (data[0] as usize, offset16(data));
+                if n > 128 || at > 2031 || n + at > 2032 {
+                    return short_reply(BAD_ARG_RESPONSE);
+                }
+                reply(&self.eeprom[at..at + n])
+            }
+            (READ, COMPONENT_RADIO_BLUETOOTH, PROPERTY_BT_FW_VER) => {
+                let version = self.bt_version.clone();
+                fixed(&version)
+            }
+            (WRITE, COMPONENT_MAIN_PROCESSOR, PROPERTY_RTC_CFG_TIME) if length == 10 => {
+                self.clock_set = Some(data.to_vec());
+                short_reply(ACK_RESPONSE)
+            }
+            (WRITE, COMPONENT_MAIN_PROCESSOR, PROPERTY_INFOMEM) => {
+                let (n, at) = (data[0] as usize, offset16(data));
+                if n > 128 || at > 383 || n + at > 384 {
+                    return short_reply(BAD_ARG_RESPONSE);
+                }
+                self.config[at..at + n].copy_from_slice(&data[3..3 + n]);
+                for &(i, b) in &self.corrects {
+                    self.config[i] = b;
+                }
+                short_reply(ACK_RESPONSE)
+            }
+            (WRITE, COMPONENT_DAUGHTER_CARD, PROPERTY_CARD_MEM) => {
+                let (n, at) = (data[0] as usize, offset16(data));
+                if n == 0 || n > 128 || at + n > 2032 {
+                    return short_reply(BAD_ARG_RESPONSE);
+                }
+                self.eeprom[at..at + n].copy_from_slice(&data[3..3 + n]);
+                short_reply(ACK_RESPONSE)
+            }
+            (WRITE, COMPONENT_TEST, suite) if suite < 4 => {
+                let mut out = short_reply(ACK_RESPONSE);
+                out.extend_from_slice(&self.report);
+                out
+            }
+            (WRITE, COMPONENT_MAIN_PROCESSOR, PROPERTY_RTC_CFG_TIME) => {
+                short_reply(BAD_ARG_RESPONSE)
+            }
+            _ => short_reply(BAD_CMD_RESPONSE),
+        }
+    }
+}
+
+/// Runs the protocol against the device from `out` on: each write answered at once, cut as the
+/// device cuts its replies, and each deadline ticked, until nothing is pending. Every event, in
+/// order; `now` ends at the last call's time.
+fn run(p: &mut DockProtocol, dev: &mut Device, out: DockOutput, now: &mut u64) -> Vec<DockEvent> {
+    let mut events = out.events;
+    let mut writes: Vec<Vec<u8>> = out.writes;
+    loop {
+        if let Some(w) = (!writes.is_empty()).then(|| writes.remove(0)) {
+            let reply = dev.answer(&w);
+            let size = if dev.cut == 0 {
+                reply.len().max(1)
+            } else {
+                dev.cut
+            };
+            for piece in reply.chunks(size) {
+                let out = p.receive(piece, time(*now));
+                events.extend(out.events);
+                writes.extend(out.writes);
+            }
+            continue;
+        }
+        let Some(deadline) = p.next_deadline() else {
+            return events;
+        };
+        *now = (*now).max(deadline + WALL_MINUS_MONOTONIC);
+        let out = p.tick(time(*now));
+        events.extend(out.events);
+        writes.extend(out.writes);
+    }
+}
+
+/// Connected to the device, READY.
+fn connected(dev: &mut Device) -> (DockProtocol, u64, Vec<DockEvent>) {
+    let mut p = DockProtocol::new();
+    let mut now = START_MS;
+    let out = p.connect(time(now));
+    let events = run(&mut p, dev, out, &mut now);
+    assert_eq!(p.state(), State::Ready, "{:?}", events);
+    dev.requests.clear();
+    (p, now, events)
+}
+
+fn results(events: &[DockEvent]) -> Vec<(DockRequest, DockOutcome, String)> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            DockEvent::RequestResult {
+                request,
+                outcome,
+                text,
+            } => Some((*request, *outcome, text.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+fn one_result(events: &[DockEvent]) -> (DockRequest, DockOutcome, String) {
+    let all = results(events);
+    assert_eq!(all.len(), 1, "{:?}", events);
+    all[0].clone()
+}
+
+fn errors(events: &[DockEvent]) -> Vec<String> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            DockEvent::Error(why) => Some(why.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+// --- Frames ----------------------------------------------------------------------------------
+
+/// A Java driver call, the command, component, property and payload it sends, and its frame.
+type FrameCase<'a> = (&'a str, u8, u8, u8, &'a [u8], &'a str);
+
+#[test]
+fn every_request_is_framed_as_the_java_driver_frames_it() {
+    // `$`, READ or WRITE, the length of the component, property and payload, the component, the
+    // property, the payload, the CRC LSB first: each as AbstractCommsProtocolWired.assembleTxPacket
+    // writes it for these CommsProtocolWiredShimmerViaDock calls.
+    let cases: &[FrameCase] = &[
+        ("readMacId", READ, 0x01, 0x02, &[], "24 03 02 01 02 FB EF"),
+        (
+            "readHwFwVersion",
+            READ,
+            0x01,
+            0x03,
+            &[],
+            "24 03 02 01 03 CA DC",
+        ),
+        (
+            "readBattStatus",
+            READ,
+            0x02,
+            0x02,
+            &[],
+            "24 03 02 02 02 AB B6",
+        ),
+        (
+            "readCurrentTime",
+            READ,
+            0x01,
+            0x05,
+            &[],
+            "24 03 02 01 05 6C 76",
+        ),
+        (
+            "readRealWorldClockConfigTime",
+            READ,
+            0x01,
+            0x04,
+            &[],
+            "24 03 02 01 04 5D 45",
+        ),
+        (
+            "readInfoMem(0x0102, 0x80)",
+            READ,
+            0x01,
+            0x06,
+            &[0x80, 0x02, 0x01],
+            "24 03 05 01 06 80 02 01 51 11",
+        ),
+        (
+            "readDaughterCardID",
+            READ,
+            0x03,
+            0x02,
+            &[0x10, 0x00],
+            "24 03 04 03 02 10 00 F9 D4",
+        ),
+        (
+            "readDaughterCardMemory(1936, 80)",
+            READ,
+            0x03,
+            0x03,
+            &[0x50, 0x90, 0x07],
+            "24 03 05 03 03 50 90 07 4C 92",
+        ),
+        (
+            "readBtFwVersion",
+            READ,
+            0x0A,
+            0x03,
+            &[],
+            "24 03 02 0A 03 3B 2C",
+        ),
+        (
+            "writeInfoMem(0x10, AA BB)",
+            WRITE,
+            0x01,
+            0x06,
+            &[0x02, 0x10, 0x00, 0xAA, 0xBB],
+            "24 01 07 01 06 02 10 00 AA BB FE 70",
+        ),
+        (
+            "writeDaughterCardMemory(1936, DE AD BE EF)",
+            WRITE,
+            0x03,
+            0x03,
+            &[0x04, 0x90, 0x07, 0xDE, 0xAD, 0xBE, 0xEF],
+            "24 01 09 03 03 04 90 07 DE AD BE EF F0 EB",
+        ),
+        (
+            "writeRealWorldClock(1000000)",
+            WRITE,
+            0x01,
+            0x04,
+            &[0x00, 0x00, 0xF4, 0x01, 0, 0, 0, 0],
+            "24 01 0A 01 04 00 00 F4 01 00 00 00 00 63 84",
+        ),
+        // The length counts the component, the property and the payload (3), whatever the
+        // property: GSR RANGE, which the firmware does not answer, set to 2.
+        (
+            "GSR RANGE 2",
+            WRITE,
+            0x05,
+            0x03,
+            &[0x02],
+            "24 01 03 05 03 02 7F 12",
+        ),
+        (
+            "readMainTest(IC_TEST)",
+            WRITE,
+            0x0B,
+            0x02,
+            &[],
+            "24 01 02 0B 02 B9 6C",
+        ),
+    ];
+    for &(call, command, component, property, payload, java) in cases {
+        let frame = request_frame(command, component, property, payload);
+        assert_eq!(frame, unhex(java), "{}", call);
+        assert_eq!(frame[0], b'$', "{}", call);
+    }
+}
+
+#[test]
+fn the_calls_write_the_frames_the_java_driver_writes() {
+    let mut dev = Device::shimmer3r();
+    let mut p = DockProtocol::new();
+    let mut now = START_MS;
+    let out = p.connect(time(now));
+    run(&mut p, &mut dev, out, &mut now);
+    // Identifying the device: readMacId, readHwFwVersion, readDaughterCardID, then the
+    // configuration as BasicDock.internalReadInfoMemByUart reads it, 128 at a time from 0.
+    let connect = [
+        "24 03 02 01 02 FB EF",
+        "24 03 02 01 03 CA DC",
+        "24 03 04 03 02 10 00 F9 D4",
+        "24 03 05 01 06 80 00 00 12 67",
+        "24 03 05 01 06 80 80 00 8A 7C",
+        "24 03 05 01 06 80 00 01 33 77",
+    ];
+    assert_eq!(dev.requests, connect.map(unhex));
+    dev.requests.clear();
+
+    let mut events = Vec::new();
+    for call in 0..6 {
+        let t = time(now);
+        let out = match call {
+            0 => p.read_battery(t),
+            1 => p.read_real_time_clock(t),
+            2 => p.set_real_time_clock(t),
+            3 => p.read_expansion_board_memory(1936, 80, t),
+            4 => p.write_expansion_board_memory(1936, &unhex("DE AD BE EF"), t),
+            _ => p.read_bluetooth_module_version(t),
+        };
+        events.extend(run(&mut p, &mut dev, out, &mut now));
+    }
+    let calls = [
+        "24 03 02 02 02 AB B6",
+        "24 03 02 01 05 6C 76",
+        // writeRealWorldClock(1790960000000), the wall clock when it was sent.
+        "24 01 0A 01 04 00 00 C0 F0 5F 35 00 00 53 28",
+        "24 03 05 03 03 50 90 07 4C 92",
+        "24 01 09 03 03 04 90 07 DE AD BE EF F0 EB",
+        "24 03 02 0A 03 3B 2C",
+    ];
+    assert_eq!(dev.requests, calls.map(unhex));
+    assert!(results(&events)
+        .iter()
+        .all(|(_, outcome, _)| *outcome == DockOutcome::Complete));
+}
+
+#[test]
+fn an_acknowledgement_is_four_bytes_with_the_crc_of_its_first_two() {
+    // The firmware's ACK, as the Java driver's TEST_ACK spells it: `$`, 0xFF, and the CRC over
+    // those two bytes, D9 B2. A WRITE ends with it.
+    assert_eq!(short_reply(ACK_RESPONSE), unhex("24 FF D9 B2"));
+    let mut dev = Device::shimmer3r();
+    let (mut p, now, _) = connected(&mut dev);
+    let out = p.set_real_time_clock(time(now));
+    assert_eq!(out.writes.len(), 1);
+    let done = p.receive(&unhex("24 FF D9 B2"), time(now));
+    assert!(done.writes.is_empty());
+    let (request, outcome, _) = one_result(&done.events);
+    assert_eq!(
+        (request, outcome),
+        (DockRequest::SetRealTimeClock, DockOutcome::Complete)
+    );
+    // The same with its checksum zeroed is no ACK: the request ends at once, its reply damaged.
+    let out = p.set_real_time_clock(time(now));
+    assert_eq!(out.writes.len(), 1);
+    let done = p.receive(&unhex("24 FF 00 00"), time(now));
+    let (_, outcome, text) = one_result(&done.events);
+    assert_eq!(outcome, DockOutcome::DamagedReply, "{}", text);
+}
+
+#[test]
+fn each_error_reply_ends_the_request_with_its_meaning() {
+    // AbstractCommsProtocolWired.processUnexpectedResponse: 0xFC BAD_CMD (7010), 0xFD BAD_ARG
+    // (7011), 0xFE BAD_CRC (7012), whatever the request, at once, the link kept.
+    let cases = [
+        ("24 FC BA 82", DockOutcome::BadCommand, "BAD_CMD"),
+        ("24 FD 9B 92", DockOutcome::BadArgument, "BAD_ARG"),
+        ("24 FE F8 A2", DockOutcome::BadCrc, "BAD_CRC"),
+    ];
+    for (reply, meaning, name) in cases {
+        let code = unhex(reply)[1];
+        assert_eq!(DockOutcome::of_error_reply(code), Some(meaning));
+        assert_eq!(short_reply(code), unhex(reply));
+        let mut dev = Device::shimmer3r();
+        let (mut p, now, _) = connected(&mut dev);
+        for read in [true, false] {
+            let out = if read {
+                p.read_battery(time(now))
+            } else {
+                p.set_real_time_clock(time(now))
+            };
+            assert_eq!(out.writes.len(), 1);
+            let done = p.receive(&unhex(reply), time(now + 5));
+            let (_, outcome, text) = one_result(&done.events);
+            assert_eq!(outcome, meaning, "{}", text);
+            assert!(text.contains(name), "{}", text);
+            assert_eq!(p.state(), State::Ready);
+        }
+    }
+    assert_eq!(DockOutcome::of_error_reply(ACK_RESPONSE), None);
+    assert_eq!(DockOutcome::of_error_reply(DATA_RESPONSE), None);
+    // The device's own: a request whose CRC it finds bad is answered BAD_CRC, one it does not
+    // know BAD_CMD, a known one with the wrong length BAD_ARG.
+    let mut dev = Device::shimmer3r();
+    let mut bad_crc = request_frame(READ, COMPONENT_BAT, PROPERTY_BAT_VALUE, &[]);
+    bad_crc[5] ^= 0x01;
+    assert_eq!(dev.answer(&bad_crc), unhex("24 FE F8 A2"));
+    let unknown = request_frame(WRITE, 0x05, 0x03, &[0x02]);
+    assert_eq!(dev.answer(&unknown), unhex("24 FC BA 82"));
+    let long_mac = request_frame(READ, COMPONENT_MAIN_PROCESSOR, PROPERTY_MAC, &[0x00]);
+    assert_eq!(dev.answer(&long_mac), unhex("24 FD 9B 92"));
+}
+
+#[test]
+fn a_reply_whose_crc_fails_ends_the_request_at_once() {
+    // As the Java driver: parseSinglePacket finds the CRC bad (7006, "Bad CRC on received
+    // packet"), and waitForResponse throws it rather than waiting out its 500 ms. Nothing is
+    // ticked here: the result comes with the bytes.
+    for (call, prefix) in [
+        ("read_battery", "24 03 02 02 02"),
+        ("read_configuration", "24 03 05 01 06 80 80"),
+        ("read_bluetooth_module_version", "24 03 02 0A 03"),
+    ] {
+        let mut dev = Device::shimmer3r();
+        let (mut p, now, _) = connected(&mut dev);
+        dev.damaged.push(unhex(prefix));
+        let out = match call {
+            "read_battery" => p.read_battery(time(now)),
+            "read_configuration" => p.read_configuration(time(now)),
+            _ => p.read_bluetooth_module_version(time(now)),
+        };
+        let mut events = out.events;
+        let mut writes = out.writes;
+        while let Some(w) = writes.pop() {
+            let reply = dev.answer(&w);
+            let out = p.receive(&reply, time(now));
+            events.extend(out.events);
+            writes.extend(out.writes);
+        }
+        let (_, outcome, text) = one_result(&events);
+        assert_eq!(outcome, DockOutcome::DamagedReply, "{}: {}", call, text);
+        assert!(p.next_deadline().is_none(), "{}", call);
+        // The link is kept: the next request is answered.
+        dev.damaged.clear();
+        let mut t = now;
+        let out = p.read_battery(time(t));
+        let events = run(&mut p, &mut dev, out, &mut t);
+        assert_eq!(one_result(&events).1, DockOutcome::Complete, "{}", call);
+    }
+    // A valid reply after a damaged frame in the same bytes is taken: the damaged frame was not
+    // the reply, as the Java driver's list holds the response by the time it looks.
+    let mut dev = Device::shimmer3r();
+    let (mut p, now, _) = connected(&mut dev);
+    let out = p.read_battery(time(now));
+    let mut bytes = short_reply(ACK_RESPONSE);
+    bytes[3] ^= 0xFF;
+    bytes.extend(dev.answer(&out.writes[0]));
+    let done = p.receive(&bytes, time(now));
+    assert_eq!(one_result(&done.events).1, DockOutcome::Complete);
+}
+
+#[test]
+fn a_reply_is_read_however_the_reads_cut_it() {
+    // The port delivers bytes as it likes: one at a time, a few, or two frames in one read. The
+    // whole session reads the same.
+    let whole = {
+        let mut dev = Device::shimmer3r();
+        let (mut p, mut now, connect) = connected(&mut dev);
+        let out = p.read_bluetooth_module_version(time(now));
+        let mut events = connect;
+        events.extend(run(&mut p, &mut dev, out, &mut now));
+        events
+    };
+    for cut in [1, 2, 3, 7, 64] {
+        let mut dev = Device::shimmer3r();
+        dev.cut = cut;
+        let mut p = DockProtocol::new();
+        let mut now = START_MS;
+        let out = p.connect(time(now));
+        let mut events = run(&mut p, &mut dev, out, &mut now);
+        let out = p.read_bluetooth_module_version(time(now));
+        events.extend(run(&mut p, &mut dev, out, &mut now));
+        assert_eq!(events, whole, "cut {}", cut);
+    }
+    // An ACK in the same read as a READ's reply, before it, is not its reply: dropped, and the
+    // reply taken. Two ACKs in one read: the first ends the WRITE, the second is dropped.
+    let mut dev = Device::shimmer3r();
+    let (mut p, now, _) = connected(&mut dev);
+    let out = p.read_battery(time(now));
+    let mut bytes = short_reply(ACK_RESPONSE);
+    bytes.extend(dev.answer(&out.writes[0]));
+    let done = p.receive(&bytes, time(now));
+    assert_eq!(one_result(&done.events).1, DockOutcome::Complete);
+    assert!(done
+        .events
+        .contains(&DockEvent::Discarded("4 unexpected byte(s) dropped".into())));
+    let out = p.set_real_time_clock(time(now));
+    assert_eq!(out.writes.len(), 1);
+    let mut bytes = short_reply(ACK_RESPONSE);
+    bytes.extend(short_reply(ACK_RESPONSE));
+    let done = p.receive(&bytes, time(now));
+    assert_eq!(one_result(&done.events).1, DockOutcome::Complete);
+    assert!(done
+        .events
+        .contains(&DockEvent::Discarded("4 unexpected byte(s) dropped".into())));
+}
+
+#[test]
+fn bytes_that_start_no_frame_are_dropped_and_the_reply_after_them_read() {
+    // Junk before the `$`; a `$` and a command byte that is none (0x7A); a `$` repeated; a
+    // DATA_RESPONSE whose length cannot hold a component and property, or is longer than the
+    // firmware's buffer gives: each is dropped a byte at a time, as processRxBuf drops them, until
+    // the reply.
+    for junk in [
+        "11 22",
+        "24 7A",
+        "24",
+        "24 24 24",
+        "24 02 00",
+        "24 02 01 11",
+        "24 02 FA 01",
+    ] {
+        let mut dev = Device::shimmer3r();
+        let (mut p, now, _) = connected(&mut dev);
+        let out = p.read_battery(time(now));
+        let mut bytes = unhex(junk);
+        bytes.extend(dev.answer(&out.writes[0]));
+        let done = p.receive(&bytes, time(now));
+        let (_, outcome, text) = one_result(&done.events);
+        assert_eq!(outcome, DockOutcome::Complete, "{}: {}", junk, text);
+        let dropped = format!("{} unexpected byte(s) dropped", unhex(junk).len());
+        assert!(
+            done.events.contains(&DockEvent::Discarded(dropped)),
+            "{}",
+            junk
+        );
+    }
+    // Bytes with no request awaiting them are dropped too.
+    let mut dev = Device::shimmer3r();
+    let (mut p, now, _) = connected(&mut dev);
+    let done = p.receive(&data_response(1, 2, &dev.mac.clone()), time(now));
+    assert_eq!(
+        done.events,
+        vec![DockEvent::Discarded("13 unexpected byte(s) dropped".into())]
+    );
+}
+
+#[test]
+fn a_data_reply_is_its_length_and_five_bytes_its_payload_from_the_sixth() {
+    // UartRxPacketObject: the length byte counts the component, the property and the payload, so
+    // a MAC reply's length is 8, its frame 13 bytes, its payload the 6 from byte 5. The frame is
+    // the Java driver's own, CRC 82 FE.
+    let frame = unhex("24 02 08 01 02 00 06 66 66 80 01 82 FE");
+    assert_eq!(data_response(1, 2, &unhex("00 06 66 66 80 01")), frame);
+    let mut p = DockProtocol::new();
+    let out = p.connect(time(START_MS));
+    assert_eq!(out.writes, vec![unhex("24 03 02 01 02 FB EF")]);
+    let out = p.receive(&frame, time(START_MS + 10));
+    assert_eq!(p.mac_address(), Some("000666668001"));
+    assert_eq!(out.writes, vec![unhex("24 03 02 01 03 CA DC")]);
+}
+
+// --- Identifying the device --------------------------------------------------------------------
+
+#[test]
+fn connecting_identifies_the_device_and_reads_its_configuration() {
+    for (session, hardware, text) in [
+        (SHIMMER3R_SESSION, SHIMMER_3R, "Shimmer3R"),
+        (SHIMMER3_SESSION, SHIMMER_3, "Shimmer3 "),
+    ] {
+        let unit = recorded(session);
+        let mut dev = Device::of(&unit);
+        let mut p = DockProtocol::new();
+        let mut now = START_MS;
+        let out = p.connect(time(now));
+        assert_eq!(out.events, vec![DockEvent::StateChanged(State::Connecting)]);
+        let events = run(&mut p, &mut dev, out, &mut now);
+        // The order the Java dock reads them in: MAC, versions, expansion board, configuration.
+        let asked: Vec<(u8, u8, u8)> = dev.requests.iter().map(|r| (r[1], r[3], r[4])).collect();
+        assert_eq!(
+            asked,
+            vec![
+                (READ, 0x01, 0x02),
+                (READ, 0x01, 0x03),
+                (READ, 0x03, 0x02),
+                (READ, 0x01, 0x06),
+                (READ, 0x01, 0x06),
+                (READ, 0x01, 0x06),
+            ]
+        );
+        let offsets: Vec<u16> = dev.requests[3..]
+            .iter()
+            .map(|r| u16::from_le_bytes([r[6], r[7]]))
+            .collect();
+        assert_eq!(offsets, vec![0, 128, 256]);
+        assert_eq!(p.state(), State::Ready);
+        let m = p.model();
+        assert_eq!(m.hardware_version, hardware);
+        assert_eq!(m.firmware_version, unit.firmware);
+        assert_eq!(m.expansion_board, unit.board);
+        assert_eq!(m.config, unit.config);
+        assert_eq!(p.mac_address(), Some("E747AA7D2F31"));
+        let Some(DockEvent::Initialised(name)) = events
+            .iter()
+            .find(|e| matches!(e, DockEvent::Initialised(_)))
+        else {
+            panic!("{:?}", events);
+        };
+        assert!(name.starts_with(text), "{}", name);
+        assert!(name.contains(&m.firmware_version_text()), "{}", name);
+        assert!(name.ends_with("MAC E747AA7D2F31"), "{}", name);
+        assert_eq!(events.last(), Some(&DockEvent::Initialised(name.clone())));
+        assert!(p.next_deadline().is_none());
+    }
+}
+
+#[test]
+fn the_mac_is_twelve_upper_case_hex_digits_of_its_first_six_bytes() {
+    // CommsProtocolWiredShimmerViaDock.readMacId: the first six bytes, in the order sent, through
+    // UtilShimmer.bytesToHexString, upper case; fewer than six is the driver's
+    // SHIMMERUART_COMM_ERR_MESSAGE_CONTENTS.
+    for (mac, text) in [
+        ("DE AD BE EF CA FE", "DEADBEEFCAFE"),
+        ("0A 0B 0C 1D 2E FF 77", "0A0B0C1D2EFF"),
+        ("00 06 66 66 80 01", "000666668001"),
+    ] {
+        let mut dev = Device::shimmer3r();
+        dev.mac = unhex(mac);
+        let (p, _, _) = connected(&mut dev);
+        assert_eq!(p.mac_address(), Some(text));
+    }
+    let mut dev = Device::shimmer3r();
+    dev.mac = unhex("00 06");
+    let mut p = DockProtocol::new();
+    let mut now = START_MS;
+    let out = p.connect(time(now));
+    let events = run(&mut p, &mut dev, out, &mut now);
+    assert_eq!(p.state(), State::Failed);
+    assert_eq!(dev.requests.len(), 2, "asked twice");
+    let why = errors(&events);
+    assert!(
+        why[0].contains("READ MAIN_PROCESSOR MAC") && why[0].contains("2 byte(s); it holds 6"),
+        "{:?}",
+        why
+    );
+}
+
+#[test]
+fn the_mac_read_is_sent_twice_before_the_connection_fails() {
+    // AbstractDock.readMacId asks READ_MAC_RETRY_ATTEMPTS (2) times, whatever the failure.
+    let mac = request_frame(READ, COMPONENT_MAIN_PROCESSOR, PROPERTY_MAC, &[]);
+    for refuse in [None, Some(BAD_ARG_RESPONSE)] {
+        let mut dev = Device::shimmer3r();
+        match refuse {
+            Some(code) => dev.errors.push((mac.clone(), code)),
+            None => dev.silent.push(mac.clone()),
+        }
+        let mut p = DockProtocol::new();
+        let mut now = START_MS;
+        let out = p.connect(time(now));
+        let events = run(&mut p, &mut dev, out, &mut now);
+        assert_eq!(dev.requests, vec![mac.clone(), mac.clone()]);
+        assert_eq!(p.state(), State::Failed);
+        assert_eq!(errors(&events).len(), 1, "{:?}", events);
+        let elapsed = now - START_MS;
+        assert_eq!(
+            elapsed,
+            if refuse.is_some() {
+                0
+            } else {
+                2 * REPLY_TIMEOUT_MS
+            }
+        );
+    }
+    // One failure, then an answer: connected.
+    let mut dev = Device::shimmer3r();
+    let mut p = DockProtocol::new();
+    let _ = p.connect(time(START_MS));
+    let out = p.tick(time(START_MS + REPLY_TIMEOUT_MS));
+    assert_eq!(out.writes, vec![mac.clone()]);
+    assert!(matches!(&out.events[..], [DockEvent::Discarded(why)] if why.contains("asking again")));
+    let mut now = START_MS + REPLY_TIMEOUT_MS;
+    run(&mut p, &mut dev, out, &mut now);
+    assert_eq!(p.state(), State::Ready);
+}
+
+#[test]
+fn the_version_is_read_as_the_java_driver_reads_it() {
+    // ShimmerVerObject.parseVersionByteArray: 7 bytes, the hardware version in one; 8 bytes, in
+    // two. Fewer than 7 is the driver's SHIMMERUART_COMM_ERR_MESSAGE_CONTENTS; more than 8 it
+    // leaves unparsed, which the library refuses as well.
+    let mut dev = Device::shimmer3r();
+    dev.version = unhex("0A 00 03 00 01 00 01 10");
+    let (p, _, _) = connected(&mut dev);
+    assert_eq!(p.model().hardware_version, SHIMMER_3R);
+    assert_eq!(p.model().firmware_identifier, 3);
+    assert_eq!(p.model().firmware_version, (1, 1, 16));
+    let mut dev = Device::shimmer3();
+    dev.version = unhex("03 03 00 01 00 01 03");
+    let (p, _, _) = connected(&mut dev);
+    assert_eq!(p.model().hardware_version, SHIMMER_3);
+    assert_eq!(p.model().firmware_version, (1, 1, 3));
+    for version in ["0A 03 00 01 00 01", "0A 03 00 01 00 01 10 00 00"] {
+        let mut dev = Device::shimmer3r();
+        dev.version = unhex(version);
+        let mut p = DockProtocol::new();
+        let mut now = START_MS;
+        let out = p.connect(time(now));
+        let events = run(&mut p, &mut dev, out, &mut now);
+        assert_eq!(p.state(), State::Failed, "{}", version);
+        assert!(
+            errors(&events)[0].contains("READ MAIN_PROCESSOR VER"),
+            "{:?}",
+            events
+        );
+        assert_eq!(dev.requests.len(), 2, "nothing after the version");
+    }
+}
+
+#[test]
+fn a_device_the_library_does_not_support_fails_the_connection() {
+    // Only LogAndStream, on a Shimmer3 from v1.01.003 or any Shimmer3R, as over Bluetooth: so the
+    // clock can be set over the dock on every device connected (ShimmerVerObject
+    // .isSupportedRtcConfigViaUart is true for both), and the configuration is always at offset 0.
+    for (version, why) in [
+        ("03 01 00 00 00 06 00", "is not LogAndStream"),
+        ("03 02 00 00 00 08 44", "is not LogAndStream"),
+        ("03 03 00 00 00 10 0B", "older than LogAndStream v1.01.003"),
+        ("05 05 00 00 00 05 00", "hardware version 5"),
+    ] {
+        let mut dev = Device::shimmer3();
+        dev.version = unhex(version);
+        let mut p = DockProtocol::new();
+        let mut now = START_MS;
+        let out = p.connect(time(now));
+        let events = run(&mut p, &mut dev, out, &mut now);
+        assert_eq!(p.state(), State::Failed, "{}", version);
+        assert!(errors(&events)[0].contains(why), "{:?}", events);
+        assert_eq!(dev.requests.len(), 2, "nothing after the version");
+    }
+}
+
+#[test]
+fn the_configuration_is_the_one_the_bluetooth_handshake_reads() {
+    // The same bytes, so the same configuration to edit, setting for setting.
+    for session in [SHIMMER3R_SESSION, SHIMMER3_SESSION] {
+        let mut bt = Traced::untraced();
+        handshake(&mut bt, session, START_MS);
+        let mut dev = Device::of(&recorded(session));
+        let (p, _, _) = connected(&mut dev);
+        assert_eq!(p.model().config, bt.model().config);
+        assert_eq!(p.model().mac_address(), bt.model().mac_address());
+        let dock = Configuration::of(p.model()).expect("a configuration");
+        let over_bt = Configuration::of(bt.model()).expect("a configuration");
+        assert_eq!(dock.bytes(), over_bt.bytes());
+        assert_eq!(dock.sampling_rate(), over_bt.sampling_rate());
+        assert_eq!(dock.sensors(), over_bt.sensors());
+        for setting in dock.settings() {
+            if setting.text {
+                assert_eq!(dock.get_text(setting.key), over_bt.get_text(setting.key));
+            } else if over_bt.settings().iter().any(|s| s.key == setting.key) {
+                assert_eq!(
+                    dock.get(setting.key),
+                    over_bt.get(setting.key),
+                    "{}",
+                    setting.key
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_call_before_the_device_is_identified_fails_the_protocol_and_sends_nothing() {
+    let mut p = DockProtocol::new();
+    let out = p.read_configuration(time(START_MS));
+    assert!(out.writes.is_empty());
+    assert_eq!(
+        out.events,
+        vec![
+            DockEvent::Error("read_configuration() called in state Disconnected".into()),
+            DockEvent::StateChanged(State::Failed),
+        ]
+    );
+    let mut p = DockProtocol::new();
+    p.connect(time(START_MS));
+    let out = p.read_battery(time(START_MS));
+    assert!(out.writes.is_empty());
+    assert_eq!(
+        errors(&out.events),
+        vec!["read_battery() called in state Connecting"]
+    );
+    assert_eq!(p.state(), State::Failed);
+    // And a second connect.
+    let mut dev = Device::shimmer3r();
+    let (mut p, now, _) = connected(&mut dev);
+    let out = p.connect(time(now));
+    assert!(out.writes.is_empty());
+    assert_eq!(errors(&out.events), vec!["connect() called in state Ready"]);
+}
+
+// --- The battery and the clock -------------------------------------------------------------
+
+#[test]
+fn the_battery_is_read_as_the_java_driver_reads_it() {
+    // readBattStatus: [adc LSB][adc MSB][charger status] through ShimmerBattStatusDetails, which
+    // gives 2560, 3.7284102564102564 V and "Fully charged" for 00 0A 40.
+    let mut dev = Device::shimmer3r();
+    let (mut p, mut now, _) = connected(&mut dev);
+    let out = p.read_battery(time(now));
+    let events = run(&mut p, &mut dev, out, &mut now);
+    let [DockEvent::Battery(battery), DockEvent::RequestResult {
+        request,
+        outcome,
+        text,
+    }] = &events[..]
+    else {
+        panic!("{:?}", events);
+    };
+    assert_eq!(battery.adc, 2560);
+    assert_eq!(battery.volts, 3.7284102564102564);
+    assert_eq!(battery.charger_status, 0x40);
+    assert_eq!(battery.charging_text(), "fully charged");
+    assert!(battery.percent > 0.0 && battery.percent <= 100.0);
+    assert_eq!(
+        (*request, *outcome),
+        (DockRequest::ReadBattery, DockOutcome::Complete)
+    );
+    assert_eq!(text, &battery.summary());
+    // Fewer than three bytes: the driver's SHIMMERUART_COMM_ERR_MESSAGE_CONTENTS.
+    dev.battery = unhex("00 0A");
+    let out = p.read_battery(time(now));
+    let events = run(&mut p, &mut dev, out, &mut now);
+    let (_, outcome, text) = one_result(&events);
+    assert_eq!(outcome, DockOutcome::MalformedReply);
+    assert!(text.contains("2 byte(s); it holds 3"), "{}", text);
+    assert!(!events.iter().any(|e| matches!(e, DockEvent::Battery(_))));
+}
+
+#[test]
+fn the_clock_is_read_and_set_as_the_java_driver_converts_it() {
+    // writeRealWorldClock: the milliseconds times 32.768, truncated, 8 bytes LSB first
+    // (UtilShimmer.convertMilliSecondsToShimmerRtcDataBytesLSB); readCurrentTime back the other
+    // way. At 1790960000000 ms: 00 00 C0 F0 5F 35 00 00, and 1000000 ms: 00 00 F4 01 00 00 00 00.
+    for dev in [Device::shimmer3r(), Device::shimmer3()] {
+        let mut dev = dev;
+        let (mut p, mut now, _) = connected(&mut dev);
+        let out = p.read_real_time_clock(time(now));
+        let events = run(&mut p, &mut dev, out, &mut now);
+        assert_eq!(events[0], DockEvent::RealTimeClock(1790960000000));
+        assert_eq!(one_result(&events).1, DockOutcome::Complete);
+
+        let out = p.set_real_time_clock(time(1790960000000));
+        assert_eq!(
+            out.writes,
+            vec![unhex("24 01 0A 01 04 00 00 C0 F0 5F 35 00 00 53 28")]
+        );
+        let events = run(&mut p, &mut dev, out, &mut now);
+        assert_eq!(dev.clock_set, Some(unhex("00 00 C0 F0 5F 35 00 00")));
+        assert_eq!(one_result(&events).1, DockOutcome::Complete);
+        let out = p.set_real_time_clock(Time::new(time(now).monotonic_ms, 1_000_000));
+        assert_eq!(
+            out.writes,
+            vec![unhex("24 01 0A 01 04 00 00 F4 01 00 00 00 00 63 84")]
+        );
+        run(&mut p, &mut dev, out, &mut now);
+
+        // Stamped when it is sent, not when it is called: behind a read, it goes when the
+        // read's reply comes.
+        let out = p.read_battery(time(now));
+        let read = out.writes[0].clone();
+        assert!(p.set_real_time_clock(time(now)).writes.is_empty());
+        let out = p.receive(&dev.answer(&read), time(now + 40));
+        assert_eq!(out.writes.len(), 1);
+        let ticks = ((now + 40) as f64 * 32.768) as i64;
+        assert_eq!(out.writes[0][5..13], ticks.to_le_bytes());
+    }
+}
+
+#[test]
+fn calls_go_one_at_a_time_in_the_order_made() {
+    // A clock set and a configuration write made together go in that order, each frame after the
+    // one before it is answered; their results come in the same order.
+    let mut dev = Device::shimmer3r();
+    let (mut p, mut now, _) = connected(&mut dev);
+    let mut bytes = p.model().config.clone();
+    bytes[3] ^= 0x01;
+    let first = p.set_real_time_clock(time(now));
+    assert_eq!(first.writes.len(), 1);
+    let second = p.write_configuration(&bytes, time(now));
+    assert!(second.writes.is_empty());
+    let third = p.read_battery(time(now));
+    assert!(third.writes.is_empty());
+    let events = run(&mut p, &mut dev, first, &mut now);
+    let kinds: Vec<(u8, u8, u8)> = dev.requests.iter().map(|r| (r[1], r[3], r[4])).collect();
+    assert_eq!(
+        kinds,
+        vec![
+            (WRITE, 0x01, 0x04),
+            (WRITE, 0x01, 0x06),
+            (READ, 0x01, 0x06),
+            (READ, 0x01, 0x06),
+            (READ, 0x01, 0x06),
+            (READ, 0x02, 0x02),
+        ]
+    );
+    let order: Vec<DockRequest> = results(&events).iter().map(|r| r.0).collect();
+    assert_eq!(
+        order,
+        vec![
+            DockRequest::SetRealTimeClock,
+            DockRequest::WriteConfiguration,
+            DockRequest::ReadBattery
+        ]
+    );
+}
+
+#[test]
+fn a_request_unanswered_ends_after_500_ms_and_the_next_goes() {
+    // SERIAL_PORT_TIMEOUT: the driver's 7005, "COM port timeout". The link is kept.
+    let mut dev = Device::shimmer3r();
+    let (mut p, now, _) = connected(&mut dev);
+    let battery = request_frame(READ, COMPONENT_BAT, PROPERTY_BAT_VALUE, &[]);
+    dev.silent.push(battery.clone());
+    let out = p.read_battery(time(now));
+    assert_eq!(out.writes, vec![battery]);
+    assert!(p.read_real_time_clock(time(now)).writes.is_empty());
+    assert_eq!(
+        p.next_deadline(),
+        Some(time(now + REPLY_TIMEOUT_MS).monotonic_ms)
+    );
+    assert!(p.tick(time(now + REPLY_TIMEOUT_MS - 1)).is_empty());
+    let out = p.tick(time(now + REPLY_TIMEOUT_MS));
+    let (request, outcome, text) = one_result(&out.events);
+    assert_eq!(
+        (request, outcome),
+        (DockRequest::ReadBattery, DockOutcome::Unanswered)
+    );
+    assert_eq!(
+        text,
+        "battery read: no reply to READ BAT VALUE within 500 ms"
+    );
+    assert_eq!(out.writes, vec![unhex("24 03 02 01 05 6C 76")]);
+    // A late reply to the first, arriving while the second is awaited, is not the second's.
+    let late = data_response(COMPONENT_BAT, PROPERTY_BAT_VALUE, &dev.battery.clone());
+    let dropped = p.receive(&late, time(now + REPLY_TIMEOUT_MS + 5));
+    assert_eq!(
+        dropped.events,
+        vec![DockEvent::Discarded("10 unexpected byte(s) dropped".into())]
+    );
+    let mut t = now + REPLY_TIMEOUT_MS + 5;
+    let clock_read = DockOutput {
+        writes: out.writes,
+        ..Default::default()
+    };
+    let events = run(&mut p, &mut dev, clock_read, &mut t);
+    assert_eq!(events[0], DockEvent::RealTimeClock(1790960000000));
+    // A write left unanswered does not take the next write's ACK: it has ended before that one
+    // is sent.
+    dev.silent.push(unhex("24 01 0A 01 04"));
+    let out = p.set_real_time_clock(time(t));
+    p.write_expansion_board_memory(0, &[1, 2, 3], time(t));
+    let events = run(&mut p, &mut dev, out, &mut t);
+    let outcomes: Vec<DockOutcome> = results(&events).iter().map(|r| r.1).collect();
+    assert_eq!(
+        outcomes,
+        vec![DockOutcome::Unanswered, DockOutcome::Complete]
+    );
+    assert_eq!(dev.eeprom[..3], [1, 2, 3]);
+}
+
+// --- The configuration -----------------------------------------------------------------------
+
+#[test]
+fn the_configuration_is_read_in_three_chunks_of_128_from_offset_0() {
+    let mut dev = Device::shimmer3r();
+    let (mut p, mut now, _) = connected(&mut dev);
+    // The device's configuration changed since it was read (written by another host, say).
+    dev.config = (0..384).map(|i| (i % 251) as u8).collect();
+    let out = p.read_configuration(time(now));
+    let events = run(&mut p, &mut dev, out, &mut now);
+    assert_eq!(
+        dev.requests,
+        vec![
+            unhex("24 03 05 01 06 80 00 00 12 67"),
+            unhex("24 03 05 01 06 80 80 00 8A 7C"),
+            unhex("24 03 05 01 06 80 00 01 33 77"),
+        ]
+    );
+    assert_eq!(p.model().config, dev.config);
+    assert_eq!(
+        one_result(&events),
+        (
+            DockRequest::ReadConfiguration,
+            DockOutcome::Complete,
+            "384 bytes read".to_string()
+        )
+    );
+    // A chunk of another length than asked: the driver takes it as it comes (BasicDock copies
+    // it in); the firmware always sends the length asked, so the library refuses it, and keeps
+    // what it held.
+    let held = p.model().config.clone();
+    let mut out = p.read_configuration(time(now));
+    for _ in 0..2 {
+        out = p.receive(&dev.answer(&out.writes[0]), time(now));
+    }
+    assert_eq!(out.writes, vec![unhex("24 03 05 01 06 80 00 01 33 77")]);
+    let short = data_response(COMPONENT_MAIN_PROCESSOR, PROPERTY_INFOMEM, &[0; 100]);
+    let events = p.receive(&short, time(now)).events;
+    let (_, outcome, text) = one_result(&events);
+    assert_eq!(outcome, DockOutcome::MalformedReply);
+    assert!(text.contains("READ MAIN_PROCESSOR INFOMEM@256"), "{}", text);
+    assert_eq!(p.model().config, held);
+}
+
+#[test]
+fn a_configuration_write_sends_each_changed_chunk_then_reads_it_back() {
+    let mut dev = Device::shimmer3r();
+    let (mut p, mut now, _) = connected(&mut dev);
+    let held = p.model().config.clone();
+
+    // Every chunk changed: three WRITEs at 0, 128 and 256, [length][offset LSB][MSB][bytes],
+    // each acknowledged before the next, then the three READs.
+    let pattern: Vec<u8> = (0..384).map(|i| ((i * 7) & 0xFF) as u8).collect();
+    let out = p.write_configuration(&pattern, time(now));
+    assert_eq!(out.writes.len(), 1);
+    let events = run(&mut p, &mut dev, out, &mut now);
+    let writes: Vec<&Vec<u8>> = dev.requests.iter().filter(|r| r[1] == WRITE).collect();
+    assert_eq!(writes.len(), 3);
+    for (i, w) in writes.iter().enumerate() {
+        let at = i * 128;
+        let mut payload = vec![0x80, (at & 0xFF) as u8, (at >> 8) as u8];
+        payload.extend_from_slice(&pattern[at..at + 128]);
+        assert_eq!(**w, request_frame(WRITE, 0x01, 0x06, &payload));
+        assert_eq!(w[2], 0x85);
+    }
+    assert_eq!(dev.requests.iter().filter(|r| r[1] == READ).count(), 3);
+    assert_eq!(dev.config, pattern);
+    assert_eq!(p.model().config, pattern);
+    assert_eq!(
+        one_result(&events),
+        (
+            DockRequest::WriteConfiguration,
+            DockOutcome::Complete,
+            "3 of 3 configuration chunk(s) written and read back".to_string()
+        )
+    );
+
+    // One byte changed in the second chunk: that chunk alone.
+    dev.requests.clear();
+    let mut one = pattern.clone();
+    one[200] ^= 0xFF;
+    let out = p.write_configuration(&one, time(now));
+    let events = run(&mut p, &mut dev, out, &mut now);
+    let writes: Vec<&Vec<u8>> = dev.requests.iter().filter(|r| r[1] == WRITE).collect();
+    assert_eq!(writes.len(), 1);
+    assert_eq!(writes[0][5..8], [0x80, 0x80, 0x00]);
+    assert_eq!(
+        one_result(&events).2,
+        "1 of 1 configuration chunk(s) written and read back"
+    );
+
+    // Nothing changed: nothing sent.
+    dev.requests.clear();
+    let out = p.write_configuration(&one, time(now));
+    let events = run(&mut p, &mut dev, out, &mut now);
+    assert!(dev.requests.is_empty());
+    assert_eq!(
+        one_result(&events),
+        (
+            DockRequest::WriteConfiguration,
+            DockOutcome::Complete,
+            "already the device's; nothing written".to_string()
+        )
+    );
+    let _ = held;
+}
+
+#[test]
+fn a_configuration_edited_by_name_is_written_over_the_cable() {
+    // The library's configuration editor on the bytes the dock read, written back.
+    let mut dev = Device::shimmer3();
+    let (mut p, mut now, _) = connected(&mut dev);
+    let mut c = Configuration::of(p.model()).expect("a configuration");
+    c.set_sampling_rate(256.0);
+    c.set_text("device_name", "DockDev").unwrap();
+    let out = p.write_configuration(c.bytes(), time(now));
+    let events = run(&mut p, &mut dev, out, &mut now);
+    assert_eq!(one_result(&events).1, DockOutcome::Complete);
+    let again = Configuration::of(p.model()).unwrap();
+    assert_eq!(again.sampling_rate(), 256.0);
+    assert_eq!(again.get_text("device_name").as_deref(), Some("DockDev"));
+}
+
+#[test]
+fn a_configuration_of_another_length_fails_the_protocol() {
+    let mut dev = Device::shimmer3r();
+    let (mut p, now, _) = connected(&mut dev);
+    let out = p.write_configuration(&[0; 100], time(now));
+    assert!(out.writes.is_empty());
+    assert_eq!(
+        errors(&out.events),
+        vec!["write_configuration() given 100 bytes; the device's configuration is 384"]
+    );
+    assert_eq!(p.state(), State::Failed);
+}
+
+#[test]
+fn bytes_the_firmware_owns_are_not_counted_as_stored_otherwise() {
+    // The firmware puts its module's MAC in bytes 224-229 and clears its configuration file's flag
+    // (byte 230, bit 0): no byte stored otherwise. A sensor byte it changes is one.
+    let mut dev = Device::shimmer3r();
+    let (mut p, mut now, _) = connected(&mut dev);
+    let mut bytes = p.model().config.clone();
+    for b in &mut bytes[224..231] {
+        *b = 0xFF;
+    }
+    bytes[3] ^= 0x10;
+    dev.corrects = (224..230).map(|i| (i, 0x11 + i as u8)).collect();
+    dev.corrects.push((230, 0xFE));
+    let out = p.write_configuration(&bytes, time(now));
+    let events = run(&mut p, &mut dev, out, &mut now);
+    assert_eq!(
+        one_result(&events).2,
+        "2 of 2 configuration chunk(s) written and read back"
+    );
+    dev.corrects.push((3, bytes[3] ^ 0x03));
+    let mut again = p.model().config.clone();
+    again[3] ^= 0x01;
+    let out = p.write_configuration(&again, time(now));
+    let events = run(&mut p, &mut dev, out, &mut now);
+    assert_eq!(
+        one_result(&events),
+        (
+            DockRequest::WriteConfiguration,
+            DockOutcome::Complete,
+            "1 of 1 configuration chunk(s) written and read back; the device stored 1 byte(s) other \
+             than written"
+                .to_string()
+        )
+    );
+}
+
+#[test]
+fn a_chunk_refused_ends_the_writes_and_the_configuration_is_read_back() {
+    let mut dev = Device::shimmer3r();
+    let (mut p, mut now, _) = connected(&mut dev);
+    let pattern: Vec<u8> = (0..384).map(|i| ((i * 3) & 0xFF) as u8).collect();
+    dev.errors
+        .push((unhex("24 01 85 01 06 80 80 00"), BAD_ARG_RESPONSE));
+    let out = p.write_configuration(&pattern, time(now));
+    let events = run(&mut p, &mut dev, out, &mut now);
+    let kinds: Vec<(u8, u8)> = dev.requests.iter().map(|r| (r[1], r[6])).collect();
+    // The chunk at 0 written, the one at 128 refused, the one at 256 not sent; then the reads.
+    assert_eq!(
+        kinds,
+        vec![
+            (WRITE, 0x00),
+            (WRITE, 0x80),
+            (READ, 0x00),
+            (READ, 0x80),
+            (READ, 0x00)
+        ]
+    );
+    let (_, outcome, text) = one_result(&events);
+    assert_eq!(outcome, DockOutcome::BadArgument);
+    assert!(
+        text.starts_with(
+            "configuration write: WRITE MAIN_PROCESSOR INFOMEM@128: refused (BAD_ARG)"
+        ),
+        "{}",
+        text
+    );
+    assert!(
+        text.ends_with("1 of 3 configuration chunk(s) written and read back"),
+        "{}",
+        text
+    );
+    assert_eq!(p.model().config, dev.config);
+    assert_eq!(p.model().config[..128], pattern[..128]);
+}
+
+// --- The expansion board's memory ------------------------------------------------------------
+
+#[test]
+fn expansion_board_memory_is_read_and_written_in_chunks_of_128() {
+    let mut dev = Device::shimmer3r();
+    let (mut p, mut now, _) = connected(&mut dev);
+    // The name record, 80 bytes at host offset 1936: one READ.
+    let out = p.read_expansion_board_memory(1936, 80, time(now));
+    let events = run(&mut p, &mut dev, out, &mut now);
+    assert_eq!(dev.requests, vec![unhex("24 03 05 03 03 50 90 07 4C 92")]);
+    assert_eq!(
+        events[0],
+        DockEvent::ExpansionBoardMemory {
+            offset: 1936,
+            bytes: dev.eeprom[1936..2016].to_vec()
+        }
+    );
+    assert_eq!(one_result(&events).2, "80 byte(s) read at offset 1936");
+
+    // 300 bytes from 0: 128, 128 and 44.
+    dev.requests.clear();
+    let out = p.read_expansion_board_memory(0, 300, time(now));
+    let events = run(&mut p, &mut dev, out, &mut now);
+    let asked: Vec<(u8, u16)> = dev
+        .requests
+        .iter()
+        .map(|r| (r[5], u16::from_le_bytes([r[6], r[7]])))
+        .collect();
+    assert_eq!(asked, vec![(128, 0), (128, 128), (44, 256)]);
+    assert_eq!(dev.requests[0], unhex("24 03 05 03 03 80 00 00 D4 9F"));
+    assert!(events.contains(&DockEvent::ExpansionBoardMemory {
+        offset: 0,
+        bytes: dev.eeprom[..300].to_vec()
+    }));
+
+    // 200 bytes written at 1800: 128 then 72, each acknowledged before the next.
+    dev.requests.clear();
+    let data: Vec<u8> = (0..200).map(|i| 255 - i as u8).collect();
+    let out = p.write_expansion_board_memory(1800, &data, time(now));
+    assert_eq!(out.writes.len(), 1);
+    let events = run(&mut p, &mut dev, out, &mut now);
+    let written: Vec<(u8, u16)> = dev
+        .requests
+        .iter()
+        .map(|r| (r[5], u16::from_le_bytes([r[6], r[7]])))
+        .collect();
+    assert_eq!(written, vec![(128, 1800), (72, 1928)]);
+    assert_eq!(dev.eeprom[1800..2000], data[..]);
+    assert_eq!(
+        one_result(&events),
+        (
+            DockRequest::WriteExpansionBoardMemory,
+            DockOutcome::Complete,
+            "200 byte(s) written at offset 1800".to_string()
+        )
+    );
+    // A reply of another length than asked is refused.
+    dev.errors.clear();
+    let short = data_response(COMPONENT_DAUGHTER_CARD, PROPERTY_CARD_MEM, &[1, 2]);
+    let out = p.read_expansion_board_memory(10, 4, time(now));
+    let done = p.receive(&short, time(now));
+    assert!(!out.writes.is_empty());
+    assert_eq!(one_result(&done.events).1, DockOutcome::MalformedReply);
+}
+
+#[test]
+fn memory_outside_the_eeprom_fails_the_protocol_and_sends_nothing() {
+    // Host offsets 0 to 2031 (the EEPROM's 16 to 2047), at least one byte, as the firmware's
+    // ShimEeprom_writeDaughterCardMem and its READ check them.
+    for (offset, length, write) in [
+        (0, 0, false),
+        (2000, 64, false),
+        (2032, 1, false),
+        (0, 0, true),
+        (2000, 64, true),
+        (65535, 1, true),
+    ] {
+        let mut dev = Device::shimmer3r();
+        let (mut p, now, _) = connected(&mut dev);
+        let out = if write {
+            p.write_expansion_board_memory(offset, &vec![0; length], time(now))
+        } else {
+            p.read_expansion_board_memory(offset, length, time(now))
+        };
+        assert!(out.writes.is_empty());
+        assert_eq!(p.state(), State::Failed);
+        assert!(errors(&out.events)[0].contains("the expansion board memory is offsets 0 to 2031"));
+    }
+    let mut dev = Device::shimmer3r();
+    let (mut p, mut now, _) = connected(&mut dev);
+    let out = p.read_expansion_board_memory(2031, 1, time(now));
+    let events = run(&mut p, &mut dev, out, &mut now);
+    assert_eq!(one_result(&events).1, DockOutcome::Complete);
+}
+
+// --- The Bluetooth module's version ----------------------------------------------------------
+
+#[test]
+fn the_bluetooth_module_version_is_the_text_the_module_gave() {
+    // readBtFwVersion keeps the text whole (BluetoothModuleVersionDetails
+    // .parseBtModuleVerBytes): a Shimmer3's RN4678 banner, a Shimmer3R's IF820 line, one no table
+    // knows, and NULs from a fixed buffer, which the driver keeps. Naming the module is display.
+    let mut padded = b"RN4678 V1.23".to_vec();
+    padded.resize(40, 0);
+    let padded_text = format!("RN4678 V1.23{}", "\0".repeat(28));
+    let cases: Vec<(Vec<u8>, String)> = vec![
+        (
+            b"RN4678 V1.23 06/30/2021 (c)Microchip Technology Inc".to_vec(),
+            "RN4678 V1.23 06/30/2021 (c)Microchip Technology Inc".into(),
+        ),
+        (
+            b"CYW20820 app=v01.04.18.18, stack=0x00000000, protocol=0x0000, hardware=0x00".to_vec(),
+            "CYW20820 app=v01.04.18.18, stack=0x00000000, protocol=0x0000, hardware=0x00".into(),
+        ),
+        (
+            b"IF820 V9.9 (c)Someone".to_vec(),
+            "IF820 V9.9 (c)Someone".into(),
+        ),
+        (padded, padded_text),
+    ];
+    for (reply, text) in cases {
+        let mut dev = Device::shimmer3r();
+        dev.bt_version = reply;
+        let (mut p, mut now, _) = connected(&mut dev);
+        let out = p.read_bluetooth_module_version(time(now));
+        let events = run(&mut p, &mut dev, out, &mut now);
+        assert_eq!(dev.requests, vec![unhex("24 03 02 0A 03 3B 2C")]);
+        assert_eq!(
+            one_result(&events),
+            (
+                DockRequest::ReadBluetoothModuleVersion,
+                DockOutcome::Complete,
+                text
+            )
+        );
+    }
+}
+
+#[test]
+fn an_empty_bluetooth_module_version_is_an_empty_text_not_a_failure() {
+    // The firmware sends what it read from its module, nothing if it has not read it since it
+    // started (a docked unit's radio may have been off since). The driver throws
+    // SHIMMERUART_COMM_ERR_MESSAGE_CONTENTS; the library, as over Bluetooth, gives an empty text.
+    let mut dev = Device::shimmer3r();
+    dev.bt_version = Vec::new();
+    let (mut p, mut now, _) = connected(&mut dev);
+    let out = p.read_bluetooth_module_version(time(now));
+    let events = run(&mut p, &mut dev, out, &mut now);
+    assert_eq!(
+        one_result(&events),
+        (
+            DockRequest::ReadBluetoothModuleVersion,
+            DockOutcome::Complete,
+            String::new()
+        )
+    );
+}
+
+// --- The link --------------------------------------------------------------------------------
+
+#[test]
+fn a_lost_link_ends_every_call_not_yet_ended() {
+    let mut dev = Device::shimmer3r();
+    let (mut p, now, _) = connected(&mut dev);
+    let out = p.read_battery(time(now));
+    assert_eq!(out.writes.len(), 1);
+    p.read_real_time_clock(time(now));
+    p.start_factory_test(1, time(now));
+    let out = p.link_lost("the port closed", time(now + 10));
+    let results = results(&out.events);
+    assert_eq!(
+        results,
+        vec![
+            (
+                DockRequest::ReadBattery,
+                DockOutcome::Unfinished,
+                "battery read: not finished; the link was lost".to_string()
+            ),
+            (
+                DockRequest::ReadRealTimeClock,
+                DockOutcome::Unfinished,
+                "clock read: not finished; the link was lost".to_string()
+            ),
+        ]
+    );
+    let Some(DockEvent::FactoryTestResult(test)) = out
+        .events
+        .iter()
+        .find(|e| matches!(e, DockEvent::FactoryTestResult(_)))
+    else {
+        panic!("{:?}", out.events);
+    };
+    assert_eq!(
+        (test.suite, test.outcome),
+        (1, FactoryTestOutcome::LinkLost)
+    );
+    assert_eq!(
+        out.events[out.events.len() - 2..],
+        [
+            DockEvent::LinkLost("the port closed".into()),
+            DockEvent::StateChanged(State::Disconnected)
+        ]
+    );
+    // Once: after it, nothing is reported, sent or taken.
+    assert!(p.link_lost("again", time(now + 20)).is_empty());
+    assert!(p
+        .receive(&short_reply(ACK_RESPONSE), time(now + 20))
+        .is_empty());
+    assert!(p.tick(time(now + 5000)).is_empty());
+    assert!(p.read_battery(time(now + 20)).is_empty());
+    assert!(p.next_deadline().is_none());
+    assert_eq!(
+        errors(&p.connect(time(now + 30)).events),
+        vec!["this link was lost; use a new DockProtocol for a new connection"]
+    );
+}
+
+// --- The factory test --------------------------------------------------------------------------
+
+/// The banners, as ShimFactoryTest_run prints them.
+fn test_start() -> String {
+    format!("//{} TEST START {}//\r\n", "*".repeat(28), "*".repeat(36))
+}
+
+fn test_end() -> String {
+    format!("//{} TEST END {}//\r\n", "*".repeat(29), "*".repeat(37))
+}
+
+/// A docked Shimmer3's chips suite as its firmware prints it to the dock, whose ExG chips it does
+/// not test from there (shimmer3-firmware `hal_FactoryTest.c`, SPI_test).
+fn docked_report() -> String {
+    [
+        test_start().as_str(),
+        "Firmware version: v1.01.003\r\n",
+        "\r\n",
+        "SPI:\r\n",
+        "- FAIL: ADS1292R test will not work from dock\r\n",
+        "I2C:\r\n",
+        " - PASS: LSM303AHTR\r\n",
+        " - PASS: BMP280\r\n",
+        "\r\n",
+        "Overall Result = PASS\r\n",
+        test_end().as_str(),
+    ]
+    .concat()
+}
+
+fn factory_results(events: &[DockEvent]) -> Vec<FactoryTestReport> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            DockEvent::FactoryTestResult(r) => Some(r.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn each_suite_is_sent_as_the_java_driver_sends_it() {
+    // readMainTest: a WRITE to the TEST component, the suite as its property, no payload. MAIN_TEST,
+    // LED_TEST and IC_TEST as the driver writes them; the LED states (3), which its table lacks,
+    // the same way.
+    let java = [
+        "24 01 02 0B 00 DB 0A",
+        "24 01 02 0B 01 EA 39",
+        "24 01 02 0B 02 B9 6C",
+    ];
+    for suite in 0..4u8 {
+        let mut dev = Device::shimmer3r();
+        dev.report = docked_report().into_bytes();
+        let (mut p, mut now, _) = connected(&mut dev);
+        let out = p.start_factory_test(suite, time(now));
+        let expected = java
+            .get(suite as usize)
+            .map(|j| unhex(j))
+            .unwrap_or_else(|| request_frame(WRITE, COMPONENT_TEST, 3, &[]));
+        assert_eq!(out.writes, vec![expected], "suite {}", suite);
+        assert_eq!(
+            out.events,
+            vec![DockEvent::StateChanged(State::FactoryTesting)]
+        );
+        let events = run(&mut p, &mut dev, out, &mut now);
+        let reports = factory_results(&events);
+        assert_eq!(reports.len(), 1);
+        assert_eq!(reports[0].suite, suite);
+        assert!(reports[0].complete());
+        assert_eq!(p.state(), State::Ready);
+    }
+}
+
+#[test]
+fn the_report_after_the_acknowledgement_is_the_result_however_the_reads_cut_it() {
+    // The ACK, then the report as plain text on the same link (the firmware prints it to the dock
+    // UART, or to a Shimmer3R's USB port when that is plugged in). In one read with the ACK, or a
+    // few bytes at a time: the same report, from its TEST START line to the end of its TEST END
+    // line.
+    let report = docked_report();
+    let mut whole = None;
+    for cut in [0, 1, 4, 7, 50] {
+        let mut dev = Device::shimmer3();
+        dev.report = report.clone().into_bytes();
+        dev.cut = cut;
+        let (mut p, mut now, _) = connected(&mut dev);
+        let out = p.start_factory_test(2, time(now));
+        let events = run(&mut p, &mut dev, out, &mut now);
+        let reports = factory_results(&events);
+        assert_eq!(reports.len(), 1, "cut {}: {:?}", cut, events);
+        let r = &reports[0];
+        assert_eq!(r.outcome, FactoryTestOutcome::Complete);
+        assert_eq!(r.verdict, FactoryTestVerdict::Pass);
+        assert_eq!(r.text, report);
+        assert_eq!(events.last(), Some(&DockEvent::StateChanged(State::Ready)));
+        assert!(
+            !events.iter().any(|e| matches!(e, DockEvent::Discarded(_))),
+            "{:?}",
+            events
+        );
+        match &whole {
+            None => whole = Some(events),
+            Some(w) => assert_eq!(&events, w, "cut {}", cut),
+        }
+    }
+    // The ACK alone, then the report in a later read.
+    let mut dev = Device::shimmer3();
+    let (mut p, now, _) = connected(&mut dev);
+    let _ = p.start_factory_test(2, time(now));
+    let acked = p.receive(&short_reply(ACK_RESPONSE), time(now + 3));
+    assert!(acked.is_empty());
+    assert_eq!(p.state(), State::FactoryTesting);
+    let done = p.receive(report.as_bytes(), time(now + 900));
+    assert_eq!(factory_results(&done.events)[0].text, report);
+}
+
+#[test]
+fn an_error_reply_ends_it_refused_and_the_next_call_goes() {
+    // BAD_CMD, as the firmware answers a suite it does not run; the link is READY again at once.
+    let mut dev = Device::shimmer3r();
+    let (mut p, mut now, _) = connected(&mut dev);
+    dev.errors.push((unhex("24 01 02 0B"), BAD_CMD_RESPONSE));
+    let out = p.start_factory_test(1, time(now));
+    let _ = p.read_battery(time(now));
+    let events = run(&mut p, &mut dev, out, &mut now);
+    let reports = factory_results(&events);
+    assert_eq!(reports.len(), 1);
+    assert_eq!(reports[0].outcome, FactoryTestOutcome::Refused);
+    assert!(reports[0].text.is_empty());
+    assert!(events
+        .iter()
+        .any(|e| matches!(e, DockEvent::Discarded(why) if why.contains("BAD_CMD"))));
+    assert_eq!(one_result(&events).0, DockRequest::ReadBattery);
+    assert_eq!(dev.requests.len(), 2);
+    assert_eq!(p.state(), State::Ready);
+}
+
+#[test]
+fn a_suite_the_firmware_does_not_run_fails_the_protocol_and_sends_nothing() {
+    // The firmware answers BAD_CMD for a suite at or past its FACTORY_TEST_COUNT, so the library
+    // refuses it before sending, as over Bluetooth: any suite past 3, and the LED states on a
+    // Shimmer3R before LogAndStream v1.00.031.
+    let mut dev = Device::shimmer3r();
+    let (mut p, now, _) = connected(&mut dev);
+    let out = p.start_factory_test(4, time(now));
+    assert!(out.writes.is_empty());
+    assert_eq!(p.state(), State::Failed);
+    assert!(errors(&out.events)[0].contains("given suite 4"));
+    let mut dev = Device::shimmer3r();
+    dev.version = unhex("0A 03 00 01 00 00 1E");
+    let (mut p, now, _) = connected(&mut dev);
+    let out = p.start_factory_test(3, time(now));
+    assert!(out.writes.is_empty());
+    assert!(
+        errors(&out.events)[0].contains("LogAndStream v1.00.030 does not run"),
+        "{:?}",
+        out.events
+    );
+}
+
+#[test]
+fn calls_made_while_it_runs_wait_for_its_end() {
+    // The firmware's main loop is blocked while the suite runs: a call made meanwhile is sent once
+    // the report has ended, in the same output as the result.
+    let report = docked_report();
+    let (head, tail) = report.split_at(report.find("I2C").unwrap());
+    let mut dev = Device::shimmer3();
+    let (mut p, now, _) = connected(&mut dev);
+    let _ = p.start_factory_test(2, time(now));
+    let mut first = short_reply(ACK_RESPONSE);
+    first.extend_from_slice(head.as_bytes());
+    assert!(p.receive(&first, time(now + 5)).is_empty());
+    let asked = p.read_battery(time(now + 6));
+    assert!(asked.is_empty());
+    assert_eq!(p.state(), State::FactoryTesting);
+    let done = p.receive(tail.as_bytes(), time(now + 3000));
+    assert_eq!(
+        factory_results(&done.events)[0].outcome,
+        FactoryTestOutcome::Complete
+    );
+    assert_eq!(done.writes, vec![unhex("24 03 02 02 02 AB B6")]);
+    assert_eq!(
+        done.events.last(),
+        Some(&DockEvent::StateChanged(State::Ready))
+    );
+}
+
+#[test]
+fn the_report_is_kept_from_the_frame_reader_and_what_follows_it_is_read_as_frames() {
+    // A `$` in the report is text, not a frame; the bytes after the TEST END line are frames again
+    // (here a stray ACK, which nothing awaits), and the next request is answered.
+    let report = docked_report().replace("I2C:", "I2C ($24):");
+    let mut dev = Device::shimmer3();
+    dev.report = report.clone().into_bytes();
+    dev.report.extend(short_reply(ACK_RESPONSE));
+    let (mut p, mut now, _) = connected(&mut dev);
+    let out = p.start_factory_test(2, time(now));
+    let events = run(&mut p, &mut dev, out, &mut now);
+    assert_eq!(factory_results(&events)[0].text, report);
+    assert!(events.contains(&DockEvent::Discarded("4 unexpected byte(s) dropped".into())));
+    let out = p.read_battery(time(now));
+    let events = run(&mut p, &mut dev, out, &mut now);
+    assert_eq!(one_result(&events).1, DockOutcome::Complete);
+}
+
+#[test]
+fn a_report_past_its_suite_s_time_ends_incomplete_and_calls_wait_for_the_rest() {
+    // The firmware cannot be stopped: past the suite's time the result is given, incomplete, and
+    // the rest of the report swallowed until its TEST END line, with calls held meanwhile.
+    let mut dev = Device::shimmer3r();
+    let (mut p, now, _) = connected(&mut dev);
+    let _ = p.start_factory_test(1, time(now));
+    let mut first = short_reply(ACK_RESPONSE);
+    first.extend_from_slice(test_start().as_bytes());
+    let _ = p.receive(&first, time(now + 5));
+    let mut t = now + 5;
+    let mut given = Vec::new();
+    while given.is_empty() {
+        let due = p.next_deadline().unwrap() + WALL_MINUS_MONOTONIC;
+        if due <= t + 5000 {
+            given = factory_results(&p.tick(time(due)).events);
+            t = due;
+        } else {
+            t += 5000;
+            let _ = p.receive(b"LED step\r\n", time(t));
+        }
+    }
+    assert_eq!(given[0].outcome, FactoryTestOutcome::Incomplete);
+    assert_eq!(t - now, FACTORY_TEST_LIMIT_MS[1]);
+    assert_eq!(p.state(), State::FactoryTesting);
+    assert!(p.read_battery(time(t + 1)).writes.is_empty());
+    assert!(p.receive(b"LED step\r\n", time(t + 2000)).writes.is_empty());
+    let done = p.receive(test_end().as_bytes(), time(t + 4000));
+    assert!(factory_results(&done.events).is_empty(), "given once");
+    assert_eq!(done.writes, vec![unhex("24 03 02 02 02 AB B6")]);
+    assert_eq!(p.state(), State::Ready);
+}
+
+#[test]
+fn a_lost_link_ends_it_with_what_came() {
+    let mut dev = Device::shimmer3();
+    let (mut p, now, _) = connected(&mut dev);
+    let _ = p.start_factory_test(0, time(now));
+    let mut first = short_reply(ACK_RESPONSE);
+    first.extend_from_slice(test_start().as_bytes());
+    first.extend_from_slice(b"Firmware version: v1.01.003\r\n");
+    let _ = p.receive(&first, time(now + 5));
+    let out = p.link_lost("unplugged", time(now + 50));
+    let reports = factory_results(&out.events);
+    assert_eq!(reports.len(), 1);
+    assert_eq!(reports[0].outcome, FactoryTestOutcome::LinkLost);
+    assert_eq!(
+        reports[0].text,
+        format!("{}Firmware version: v1.01.003\r\n", test_start())
+    );
+    assert_eq!(p.state(), State::Disconnected);
+}
+
+#[test]
+fn bytes_before_the_acknowledgement_are_not_the_report() {
+    // Before the ACK, what is not a frame is dropped as before any reply: text, a `$` and a byte
+    // that is no command, a `$` repeated. The ACK behind them is found, and the report after it.
+    let report = docked_report();
+    let mut dev = Device::shimmer3();
+    let (mut p, now, _) = connected(&mut dev);
+    let _ = p.start_factory_test(2, time(now));
+    let mut bytes = b"//*** TEST".to_vec();
+    bytes.extend(unhex("24 55 00 00 24"));
+    bytes.extend(short_reply(ACK_RESPONSE));
+    bytes.extend_from_slice(report.as_bytes());
+    let done = p.receive(&bytes, time(now + 5));
+    let reports = factory_results(&done.events);
+    assert_eq!(reports[0].outcome, FactoryTestOutcome::Complete);
+    assert_eq!(reports[0].text, report);
+    assert!(done.events.contains(&DockEvent::Discarded(
+        "15 unexpected byte(s) dropped".into()
+    )));
+}
+
+#[test]
+fn an_acknowledgement_unanswered_or_damaged_ends_it_unanswered() {
+    // No ACK within 500 ms, as for any request; or an ACK whose CRC fails, which ends a request at
+    // once as the Java driver's waitForResponse does. The report the firmware may then print is
+    // dropped as bytes that start no frame.
+    let mut dev = Device::shimmer3r();
+    let (mut p, mut now, _) = connected(&mut dev);
+    dev.silent.push(unhex("24 01 02 0B"));
+    let out = p.start_factory_test(2, time(now));
+    let start = now;
+    let events = run(&mut p, &mut dev, out, &mut now);
+    assert_eq!(
+        factory_results(&events)[0].outcome,
+        FactoryTestOutcome::Unanswered
+    );
+    assert_eq!(now - start, REPLY_TIMEOUT_MS);
+    assert_eq!(p.state(), State::Ready);
+
+    let mut dev = Device::shimmer3r();
+    let (mut p, now, _) = connected(&mut dev);
+    let _ = p.start_factory_test(2, time(now));
+    let mut bytes = unhex("24 FF D9 4D");
+    bytes.extend_from_slice(docked_report().as_bytes());
+    let done = p.receive(&bytes, time(now + 5));
+    let reports = factory_results(&done.events);
+    assert_eq!(reports[0].outcome, FactoryTestOutcome::Unanswered);
+    assert!(done
+        .events
+        .iter()
+        .any(|e| matches!(e, DockEvent::Discarded(why) if why.contains("its reply's CRC failed"))));
+    assert_eq!(p.state(), State::Ready);
+}

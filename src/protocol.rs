@@ -568,7 +568,7 @@ fn command_result_name(opcode: u8) -> Option<&'static str> {
 /// U+FFFD, one for each malformed sequence as the JDK cuts them. Those are the maximal subparts
 /// `from_utf8_lossy` replaces, except an encoded surrogate, ED A0-BF and a continuation byte if one
 /// follows, which the JDK takes as one sequence where UTF-8's rule ends it at ED.
-fn java_utf8(bytes: &[u8]) -> String {
+pub(crate) fn java_utf8(bytes: &[u8]) -> String {
     let surrogate = |b: &[u8]| b.len() >= 2 && b[0] == 0xED && (0xA0..=0xBF).contains(&b[1]);
     let mut text = String::new();
     let mut rest = bytes;
