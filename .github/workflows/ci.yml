@@ -11,7 +11,7 @@ on:
 
 jobs:
   core-and-bindings:
-    name: core, Java, Python (${{ matrix.os }})
+    name: core, Java, C#, Python (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -43,6 +43,13 @@ jobs:
         with:
           name: native-${{ matrix.os }}
           path: bindings/java/build/resources/main/
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: C# - replay the traces, and test the API
+        working-directory: bindings/csharp
+        run: dotnet test --configuration Release
 
       - uses: actions/setup-python@v7
         with:
