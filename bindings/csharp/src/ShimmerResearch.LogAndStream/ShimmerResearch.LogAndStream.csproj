@@ -19,4 +19,14 @@
     <Description>The Shimmer LogAndStream protocol and device model (Shimmer3, Shimmer3R), SD data files and the Bluetooth module update, from the shimmer-logandstream core through its C ABI.</Description>
   </PropertyGroup>
 
+  <ItemGroup>
+    <!-- SerialLink: Bluetooth Classic's serial ports, on Windows, macOS and Linux. -->
+    <PackageReference Include="System.IO.Ports" Version="8.0.0" />
+  </ItemGroup>
+
+  <!-- The async session on netstandard2.0. -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'netstandard2.0'">
+    <PackageReference Include="Microsoft.Bcl.AsyncInterfaces" Version="8.0.0" />
+  </ItemGroup>
+
 </Project>
