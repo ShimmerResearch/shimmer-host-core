@@ -1,7 +1,7 @@
 // Every conformance trace (conformance/traces; see conformance/README.md) replayed through the
 // Swift binding: each call made through LogAndStreamProtocol, or for an SD trace through
-// SdDataFile, and what it produced written back in the trace's form, must be the trace's lines
-// exactly. Values are compared as their IEEE bits.
+// SdDataFile, a module update's through If820Update and a dock's through DockProtocol, and what it
+// produced written back in the trace's form, must be the trace's lines exactly. Values are compared as their IEEE bits.
 
 import Foundation
 import ShimmerLogAndStream
@@ -15,6 +15,7 @@ let traces = repository.appendingPathComponent("conformance/traces")
 let header = "shimmer-logandstream-trace\t1"
 let sdHeader = "shimmer-logandstream-sd-trace\t1"
 let if820Header = "shimmer-logandstream-if820-trace\t1"
+let dockHeader = "shimmer-logandstream-dock-trace\t1"
 
 func traceNames() -> [String] {
     let names = (try? FileManager.default.contentsOfDirectory(atPath: traces.path)) ?? []
@@ -36,6 +37,10 @@ func replaysIdentically(_ trace: String) throws {
     }
     if lines[0] == if820Header {
         try replayIf820Update(lines)
+        return
+    }
+    if lines[0] == dockHeader {
+        try replayDock(lines)
         return
     }
     try #require(lines[0] == header)
@@ -215,6 +220,85 @@ func replaySdDataFile(_ lines: [String]) throws {
     }
 }
 
+/// A dock query's answer, the trace's lines before the deadline.
+func dockAnswer(_ d: DockProtocol, _ op: String, _ args: [String]) throws -> [String] {
+    switch op {
+    case "identity":
+        let device = d.deviceIdentity.map { i in
+            [i.hardwareVersion, i.firmwareIdentifier, i.firmwareMajor, i.firmwareMinor, i.firmwareInternal,
+             i.expansionBoardId, i.expansionBoardRevision, i.expansionBoardSpecial].map(String.init)
+                .joined(separator: "\t")
+        }
+        let config = d.configuration
+        return [
+            "identity\t\(d.macAddress ?? "none")\t\(device ?? "none")",
+            "configuration\t\(config.isEmpty ? "none" : hex(config))",
+        ]
+    case "namesunsupported":
+        return ["namesunsupported\t\(d.namesUnsupported ?? "none")"]
+    case "readnames":
+        let valid = try d.readNames(bytes(hex: args[0]))
+        let r = try #require(d.names)
+        try #require(r.valid == valid)
+        let names = NameField.allCases.map { r.names[$0] }.joined(separator: "\t")
+        return ["names\t\(valid ? 1 : 0)\t\(names)\t\(d.namesProblem ?? "none")"]
+    case "buildnames":
+        let record = d.buildNames(Names(btClassic: args[0], ble: args[1], usbProduct: args[2], usbManufacturer: args[3]))
+        return ["record\t\(record.map(hex) ?? "none")"]
+    case "namecheck":
+        let field = try #require(NameField(rawValue: UInt32(args[0])!))
+        let text = args[1]
+        return [
+            "namecheck\t\(d.nameLimit(field))\t\(d.nameProblem(field, text) ?? "none")\t"
+                + "\(d.namePreview(field, text))\t\(d.stockName(field))"
+        ]
+    default:
+        return []
+    }
+}
+
+/// Makes one dock trace call; nil for a query, which makes none.
+func dockCall(_ d: DockProtocol, _ op: String, _ m: UInt64, _ w: UInt64, _ args: [String]) throws -> Output? {
+    switch op {
+    case "connect": return try d.connect(monotonicMs: m, wallMs: w)
+    case "receive": return try d.receive(bytes(hex: args[0]), monotonicMs: m, wallMs: w)
+    case "tick": return try d.tick(monotonicMs: m, wallMs: w)
+    case "linklost": return try d.linkLost(reason: args.first ?? "", monotonicMs: m, wallMs: w)
+    case "readbattery": return try d.readBattery(monotonicMs: m, wallMs: w)
+    case "readclock": return try d.readRealTimeClock(monotonicMs: m, wallMs: w)
+    case "setclock": return try d.setRealTimeClock(monotonicMs: m, wallMs: w)
+    case "readconfig": return try d.readConfiguration(monotonicMs: m, wallMs: w)
+    case "writeconfig": return try d.writeConfiguration(bytes(hex: args[0]), monotonicMs: m, wallMs: w)
+    case "readmemory":
+        return try d.readExpansionBoardMemory(
+            offset: UInt32(args[0])!, length: UInt32(args[1])!, monotonicMs: m, wallMs: w)
+    case "writememory":
+        return try d.writeExpansionBoardMemory(offset: UInt32(args[0])!, bytes(hex: args[1]), monotonicMs: m, wallMs: w)
+    case "readbtversion": return try d.readBluetoothModuleVersion(monotonicMs: m, wallMs: w)
+    case "factorytest": return try d.startFactoryTest(suite: UInt32(args[0])!, monotonicMs: m, wallMs: w)
+    default: return nil
+    }
+}
+
+/// A dock trace through one DockProtocol.
+func replayDock(_ lines: [String]) throws {
+    let d = DockProtocol()
+    var i = 1
+    while i < lines.count {
+        let fields = lines[i].split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+        try #require(fields[0] == "call", "line \(i + 1)")
+        let args = Array(fields.dropFirst(4))
+        var got = try dockAnswer(d, fields[1], args)
+        let out = try dockCall(d, fields[1], UInt64(fields[2])!, UInt64(fields[3])!, args)
+        got += (out?.writes ?? []).map { "write\t\(hex($0))" }
+        got += eventLines(out?.events ?? [], [])
+        got.append(d.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone")
+        let end = nextCall(lines, after: i)
+        try #require(got == Array(lines[i + 1..<end]), "the output of the call on line \(i + 1)")
+        i = end
+    }
+}
+
 /// A call's output in the trace's form: writes, events, the next deadline.
 func traceLines(_ out: Output, _ p: LogAndStreamProtocol) -> [String] {
     var lines = out.writes.map { "write\t\(hex($0))" }
@@ -259,6 +343,12 @@ func eventLines(_ events: [Event], _ channels: [Channel]) -> [String] {
             let values: [Double] = [n.complete ? 1 : 0, Double(n.command), n.valid.map { $0 ? 1 : 0 } ?? -1]
             lines.append("event\tnamesresult\t\(values.map(bits).joined(separator: " "))\t\(n.message)")
         case .sdData: lines.append("event\tsddata\t\(bits(Double(e.sdOffset!)))\t\(hex(e.packet!))")
+        case .expansionBoardMemory:
+            lines.append("event\tmemory\t\(bits(Double(e.memoryOffset!)))\t\(hex(e.packet!))")
+        case .dockResult:
+            // From the typed result, so that its reading of the codes is checked too.
+            let r = e.dock!
+            lines.append("event\tdockresult\t\(r.values.map(bits).joined(separator: " "))\t\(r.message)")
         case .error: lines.append("event\terror\t\(message)")
         case .discarded: lines.append("event\tdiscarded\t\(message)")
         case .linkLost: lines.append("event\tlinklost\t\(message)")

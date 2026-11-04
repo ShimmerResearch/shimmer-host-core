@@ -25,8 +25,8 @@ from shimmer_logandstream import CalibrationValues, FactoryTestOutcome, Format
 
 from configure import changed_bytes, sensor_name
 from device import (RESULT_LED, RESULT_LOGGING_START, RESULT_LOGGING_STOP, RESULT_SD_CONFIG, DeviceSession,
-                    clock_difference, factory_test_summary)
-from links import BLE, CLASSIC, RECORDED, RECORDED_TARGET, Target, scan_ble
+                    clock_difference, factory_test_summary, make_session)
+from links import BLE, CLASSIC, RECORDED, RECORDED_TARGET, RECORDED_USB, RECORDED_USB_TARGET, USB, Target, scan_ble
 from sdcard import SD_FOLDER, SdCard, byte_count, child, unverified
 
 DRIFT_S = 1  # the clock drift's interval in the check: 3 samples take 2 s
@@ -42,9 +42,14 @@ JS_NUMBER = re.compile(r"NaN|-?Infinity|-?(0|[1-9]\d*)(\.\d*[1-9])?(e[+-][1-9]\d
 
 
 def target_of(name: str) -> Target:
-    """`recorded`, a serial port (`/dev/...`, `COM...`), or a BLE device's advertised name or address."""
+    """`recorded`, `recorded-usb`, a USB serial port (`usb:COM5`, `usb:/dev/cu.usbmodem1`), a
+    Bluetooth serial port (`/dev/...`, `COM...`), or a BLE device's advertised name or address."""
     if name == "recorded":
         return RECORDED_TARGET
+    if name == "recorded-usb":
+        return RECORDED_USB_TARGET
+    if name.startswith("usb:"):
+        return Target(name[4:], USB, name[4:])
     if name.startswith("/dev/") or name.upper().startswith("COM"):
         return Target(name, CLASSIC, name)
     return Target(name, BLE, name)
@@ -206,6 +211,63 @@ async def run(target: Target, folder: Path, stream_s: float = 3, changes: bool =
     again = DeviceSession(target, log)
     step("connect again", await again.connect())
     await again.disconnect()
+    return problems
+
+
+async def run_usb(target: Target, folder: Path, changes: bool = True, say: Callable[[str], None] = print) -> list[str]:
+    """The check over USB (bindings/CAPTURE.md, "Checked with no hardware"), through the dock
+    protocol: connect (the MAC, the firmware, the expansion board), read the battery, read the
+    clock, set it, read the Bluetooth module's version, edit the configuration (a sensor turned on,
+    the gyro's range changed) and write it, run the factory test's chips suite and save its report,
+    measure the clock drift over 3 samples, disconnect; and what the dock cannot do refused.
+    Without ``changes``, the clock's setting, the configuration's write and the factory test are
+    left out. What failed, in words; empty if nothing did."""
+    problems: list[str] = []
+
+    def step(what: str, ok: bool) -> None:
+        say(f"{'ok  ' if ok else 'FAIL'} {what}")
+        if not ok:
+            problems.append(what)
+
+    s = make_session(target, lambda _session, message: say(f"  {message}"))
+    if not await s.connect():
+        step(f"connect over USB: {s.last_error or s.state}", False)
+        return problems
+    step(f"connect over USB: {s.summary}", s.idle and s.mac_address is not None and s.over_usb)
+    step(f"no channels and no stream over USB; the configuration's rate {s.sampling_rate:g} Hz",
+         not s.channels and not math.isnan(s.sampling_rate))
+    batteries = s.events["BATTERY"]
+    s.read_battery()
+    read = await eventually(5, lambda: s.events["BATTERY"] > batteries and s.idle)
+    step(f"read battery: {s.battery_detail}", read and s.battery_detail is not None)
+    s.read_clock()
+    clocked = await eventually(5, lambda: s.clock is not None and s._clock_asked is None and s.idle)
+    step(f"read the clock: {clock_difference(s.clock.offset_ms) if s.clock else 'no answer'}", clocked)
+    if changes:
+        s.clock = None
+        s.set_clock()
+        clocked = await eventually(5, lambda: s.clock is not None and s._clock_asked is None and s.idle)
+        step(f"set the clock: {clock_difference(s.clock.offset_ms) if s.clock else 'no answer'}", clocked)
+    s.read_bluetooth_module()
+    read = await eventually(5, lambda: s.bluetooth_module is not None and s.idle)
+    step(f"Bluetooth module: {s.bluetooth_module or 'no answer'}", read)
+    await configure(s, changes, step)
+    if changes:
+        s.start_factory_test(2)
+        tested = await eventually(30, lambda: s.factory_test is not None and s.idle)
+        r = s.factory_test
+        step(f"factory test: {factory_test_summary(r) if r else s.last_error or 'no result'}",
+             tested and r is not None and r.outcome is FactoryTestOutcome.COMPLETE)
+        if r is not None:
+            saved = s.save_factory_report(folder)
+            step(f"save the report: {saved.name}", "TEST END" in saved.read_text(encoding="utf-8"))
+    s.start_drift(DRIFT_S)
+    drifted = await eventually(10, lambda: s.drift is not None and len(s.drift.samples) >= 3)
+    s.stop_drift()
+    step(f"clock drift: {len(s.drift.samples) if s.drift else 0} samples", drifted)
+    step("no errors" + (f": {s.errors}, the last {s.last_error}" if s.errors else ""), s.errors == 0)
+    await s.disconnect()
+    step("disconnect", not s.active)
     return problems
 
 
@@ -388,9 +450,12 @@ def main(names: list[str], folder: Path) -> int:
                 failed = True
                 continue
             print(f"\n{target.name} ({target.transport})", flush=True)
-            problems = await run(target, folder, stream_s=3 if target.transport == RECORDED else 10,
-                                 changes=target.transport == RECORDED,
-                                 say=lambda line: print(line, flush=True))
+            say = lambda line: print(line, flush=True)  # noqa: E731
+            if target.over_usb:
+                problems = await run_usb(target, folder, changes=target.transport == RECORDED_USB, say=say)
+            else:
+                problems = await run(target, folder, stream_s=3 if target.transport == RECORDED else 10,
+                                     changes=target.transport == RECORDED, say=say)
             print(f"PASS {target.name}" if not problems else f"FAIL {target.name}: {'; '.join(problems)}", flush=True)
             failed = failed or bool(problems)
 

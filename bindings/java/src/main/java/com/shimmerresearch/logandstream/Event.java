@@ -1,6 +1,6 @@
 package com.shimmerresearch.logandstream;
 
-/** Something the protocol, or an SD data file's reader, reports. */
+/** Something the protocol, an SD data file's reader, or a {@link DockProtocol} reports. */
 public final class Event {
 
 	public enum Type {
@@ -87,7 +87,14 @@ public final class Event {
 		 * {@link LogAndStreamProtocol#restoreStockNames} ended; each ends with exactly one. See
 		 * {@link #names}, and {@link #message} for what was read, or why not.
 		 */
-		NAMES_RESULT
+		NAMES_RESULT,
+		/**
+		 * The bytes {@link DockProtocol#readExpansionBoardMemory} read, just before its
+		 * {@link #DOCK_RESULT}: {@link #memoryOffset} and {@link #packet}.
+		 */
+		EXPANSION_BOARD_MEMORY,
+		/** How a {@link DockProtocol} request ended; see {@link #dock}. */
+		DOCK_RESULT
 	}
 
 	/** FACTORY_TEST_RESULT's outcomes, its second value: the TEST END line came. */
@@ -125,7 +132,7 @@ public final class Event {
 	public final double[] values;
 	/**
 	 * A SAMPLE's data packet as received, without its header and checksum, or its record as the SD
-	 * data file holds it; an SD_DATA's bytes; null for others.
+	 * data file holds it; an SD_DATA's and an EXPANSION_BOARD_MEMORY's bytes; null for others.
 	 */
 	public final byte[] packet;
 	/** DATA_RATE_PROGRESS's and DATA_RATE_RESULT's figures; null for others. */
@@ -145,6 +152,10 @@ public final class Event {
 	public final Long sdOffset;
 	/** NAMES_RESULT's; null for others. */
 	public final NamesResult names;
+	/** EXPANSION_BOARD_MEMORY's: the host offset its bytes ({@link #packet}) were read from; null for others. */
+	public final Integer memoryOffset;
+	/** DOCK_RESULT's; null for others. */
+	public final DockResult dock;
 
 	Event(Type type, LogAndStreamProtocol.State state, String message, double[] values, byte[] packet) {
 		this(type, state, message, values, packet, null, null);
@@ -169,6 +180,8 @@ public final class Event {
 		this.sd = sd;
 		this.sdOffset = type == Type.SD_DATA ? Long.valueOf((long) values[0]) : null;
 		this.names = type == Type.NAMES_RESULT ? new NamesResult(values, message) : null;
+		this.memoryOffset = type == Type.EXPANSION_BOARD_MEMORY ? Integer.valueOf((int) values[0]) : null;
+		this.dock = type == Type.DOCK_RESULT ? new DockResult(values, message) : null;
 	}
 
 	@Override

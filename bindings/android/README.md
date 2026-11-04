@@ -51,7 +51,9 @@ devices at once, recording to CSV, the battery and status reads, the sampling-ra
 configuration editor, calibration, SD logging, the recorded sensor, the factory self-test, the
 device's clock and its drift, the red LED, the Bluetooth module's version and the MAC address, and
 the Bluetooth module's update: the Java binding has the update's handle (`If820Update`), but no BLE
-link in the AAR to run it over yet (`GattLink` is the app's).
+link in the AAR to run it over yet (`GattLink` is the app's). Nor the USB connection: the AAR has
+the dock protocol (`DockProtocol`, C ABI 17, its traces replayed by the instrumented tests), but
+reaching a Shimmer3R's USB-C port needs a USB serial driver, which the app does not have yet.
 
 ```
 ./gradlew :capture:assembleDebug

@@ -6,8 +6,10 @@ library. It is the same implementation every other language uses, called through
 (`include/shimmer_logandstream.h`) with `dart:ffi`. It is a plain Dart package, so a Flutter app
 and a Dart command-line program use it the same way.
 
-Every call in the C ABI (16) is here, and every conformance trace and Verisense vector file replays
-identically. It also has the link and session `bindings/HOST.md` defines: `Link`, `TraceSensor`
+Every call in C ABI 16 is here, and every conformance trace and Verisense vector file replays
+identically, but the dock's. C ABI 17 adds the dock protocol (`dock_*`); its calls, with
+`lib/src/native.dart` regenerated from the header by `tool/ffigen.dart`, and the replay of its
+traces (`dock_*.trace`) are to come in this binding. It also has the link and session `bindings/HOST.md` defines: `Link`, `TraceSensor`
 (the recorded sensor) and `ShimmerSession`, whose commands return futures. Beside it:
 
 | Path | What it is |

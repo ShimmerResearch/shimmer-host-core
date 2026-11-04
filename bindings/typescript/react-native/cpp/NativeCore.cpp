@@ -62,6 +62,8 @@ const char* kindName(Kind kind) {
       return "Verisense data block";
     case Kind::If820Update:
       return "Bluetooth module update";
+    case Kind::Dock:
+      return "dock";
   }
   return "handle";
 }

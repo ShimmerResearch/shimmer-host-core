@@ -15,15 +15,20 @@ logging and the factory self-test; the Configure tab edits its configuration, an
 tab its calibrations. The SD card tab reads a Shimmer3R's card over Bluetooth, downloads the files
 ticked into the SD card folder in the working folder (sdcard.py), and deletes the verified.
 
-With --check and devices' names (BLE names or addresses, serial ports, or `recorded`), it opens no
-window: it runs the spec's check on each device in turn (check.py), and exits 1 if anything failed.
+A USB serial port (a Shimmer3R's USB-C port, or a Shimmer3's dock) speaks the dock protocol, which
+has no streaming: the app reads its battery, clock, configuration, factory test and Bluetooth
+module there, and greys out the rest, saying why.
+
+With --check and devices' names (BLE names or addresses, serial ports, `usb:<port>` for a USB one,
+`recorded` or `recorded-usb`), it opens no window: it runs the spec's check on each device in turn (check.py), and exits 1 if anything failed.
 On a real unit the check leaves out what changes the unit: the sampling-rate write, the
 configuration's write, the calibration's write, SD logging and the configuration file, the SD card
 past its free space and root, the factory test, setting the clock and the red LED.
 
 With --self-test it checks, with no device and no Bluetooth, that the window builds and draws, that
-the serial ports can be listed, that the spec's check passes against the recorded sensor, and that
-the window's own controls drive the recorded sensor, then exits: 0 if so. CI runs it off-screen on
+the serial ports can be listed, that the spec's check passes against the recorded sensor, over
+Bluetooth and over USB, and that the window's own controls drive the recorded sensor, then exits: 0
+if so. CI runs it off-screen on
 every OS (QT_QPA_PLATFORM=offscreen).
 """
 
@@ -57,7 +62,7 @@ def main() -> int:
 def self_test(window) -> int:
     try:
         import check
-        from links import RECORDED_TARGET, list_classic_ports
+        from links import RECORDED_TARGET, RECORDED_USB_TARGET, list_classic_ports
 
         if window.grab().isNull():
             raise RuntimeError("the window did not draw")
@@ -69,6 +74,11 @@ def self_test(window) -> int:
         if problems:
             raise RuntimeError(f"the check against the recorded sensor failed: {'; '.join(problems)}")
         print("self-test: the check against the recorded sensor passed", flush=True)
+        with tempfile.TemporaryDirectory() as folder:
+            problems = window.io.submit(check.run_usb(RECORDED_USB_TARGET, Path(folder))).result(timeout=120)
+        if problems:
+            raise RuntimeError(f"the check over USB failed: {'; '.join(problems)}")
+        print("self-test: the check against the recorded sensor on USB passed", flush=True)
         with tempfile.TemporaryDirectory() as folder:
             problems = drive_window(window, Path(folder))
         if problems:

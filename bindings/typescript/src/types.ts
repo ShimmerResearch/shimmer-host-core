@@ -79,8 +79,63 @@ export const EventType = {
   /** How `LogAndStreamProtocol.readNames`, `writeNames` or `restoreStockNames` ended; each ends
    * with exactly one. See `names`, and `message` for what was read, or why not. */
   NAMES_RESULT: 18,
+  /** The bytes `DockProtocol.readExpansionBoardMemory` read, just before its DOCK_RESULT; see
+   * `offset` and `bytes`. */
+  EXPANSION_BOARD_MEMORY: 19,
+  /** How a `DockProtocol` request ended; see `dock`. */
+  DOCK_RESULT: 20,
 } as const;
 export type EventType = (typeof EventType)[keyof typeof EventType];
+
+/** What a `DockProtocol` call asked, by the C ABI's fixed codes (SHIMMER_DOCK_REQUEST_). */
+export const DockRequest = {
+  READ_BATTERY: 0,
+  READ_REAL_TIME_CLOCK: 1,
+  SET_REAL_TIME_CLOCK: 2,
+  READ_CONFIGURATION: 3,
+  WRITE_CONFIGURATION: 4,
+  READ_EXPANSION_BOARD_MEMORY: 5,
+  WRITE_EXPANSION_BOARD_MEMORY: 6,
+  READ_BLUETOOTH_MODULE_VERSION: 7,
+} as const;
+export type DockRequest = (typeof DockRequest)[keyof typeof DockRequest];
+
+/** How it ended, by the C ABI's fixed codes (SHIMMER_DOCK_). */
+export const DockOutcome = {
+  COMPLETE: 0,
+  /** BAD_CMD: the device does not take that component and property. */
+  BAD_COMMAND: 1,
+  /** BAD_ARG: it takes that property with another length or argument. */
+  BAD_ARGUMENT: 2,
+  /** BAD_CRC: it received the request damaged; asking again may work. */
+  BAD_CRC: 3,
+  /** No reply within 500 ms. */
+  UNANSWERED: 4,
+  /** The reply's own CRC failed. */
+  DAMAGED_REPLY: 5,
+  /** The reply does not hold what its property holds. */
+  MALFORMED_REPLY: 6,
+  /** The link was lost, or the protocol failed, first. */
+  UNFINISHED: 7,
+} as const;
+export type DockOutcome = (typeof DockOutcome)[keyof typeof DockOutcome];
+
+/** How a `DockProtocol` request ended: every call but `connect` and `startFactoryTest` ends with
+ * exactly one, in the order the calls were made. */
+export interface DockResult {
+  readonly request: DockRequest;
+  readonly outcome: DockOutcome;
+  readonly complete: boolean;
+  /** What was done, or why not; for a complete READ_BLUETOOTH_MODULE_VERSION, the module's own text
+   * (empty if the firmware has none). */
+  readonly message: string;
+}
+
+/** From DOCK_RESULT's two values, in the C ABI's order. */
+export function dockResultFrom(v: ArrayLike<number>, message: string): DockResult {
+  const outcome = v[1] as DockOutcome;
+  return { request: v[0] as DockRequest, outcome, complete: outcome === DockOutcome.COMPLETE, message };
+}
 
 /** The device's four names, as the C ABI numbers them (SHIMMER_NAME_). */
 export const NameField = {
@@ -446,6 +501,21 @@ export type Event =
       /** Where the bytes go in the file. */
       readonly offset: number;
       readonly bytes: Uint8Array<ArrayBuffer>;
+    }
+  | {
+      readonly type: typeof EventType.EXPANSION_BOARD_MEMORY;
+      /** The offset, as the C ABI gives it. */
+      readonly values: Float64Array;
+      /** The host offset the bytes were read from. */
+      readonly offset: number;
+      readonly bytes: Uint8Array<ArrayBuffer>;
+    }
+  | {
+      readonly type: typeof EventType.DOCK_RESULT;
+      /** The request and the outcome, as the C ABI gives them. */
+      readonly values: Float64Array;
+      readonly dock: DockResult;
+      readonly message: string;
     }
   | {
       readonly type: typeof EventType.FACTORY_TEST_RESULT;

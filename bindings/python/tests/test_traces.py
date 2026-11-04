@@ -1,16 +1,19 @@
 """Every conformance trace (conformance/traces; see conformance/README.md) replayed through the
 Python binding: each call made through LogAndStreamProtocol, or for an SD trace through SdDataFile,
-and what it produced written back in the trace's form, must be the trace's lines exactly. Values
+a module update's through If820Update and a dock's through DockProtocol, and what it produced
+written back in the trace's form, must be the trace's lines exactly. Values
 are compared as their IEEE bits."""
 
 from __future__ import annotations
 
 import struct
+from dataclasses import astuple
 from pathlib import Path
 
 import pytest
 
 from shimmer_logandstream import (
+    DockProtocol,
     If820Update,
     EventType,
     Format,
@@ -26,6 +29,7 @@ TRACES = Path(__file__).resolve().parents[3] / "conformance" / "traces"
 HEADER = "shimmer-logandstream-trace\t1"
 SD_HEADER = "shimmer-logandstream-sd-trace\t1"
 IF820_HEADER = "shimmer-logandstream-if820-trace\t1"
+DOCK_HEADER = "shimmer-logandstream-dock-trace\t1"
 
 
 def bits(value: float) -> str:
@@ -150,6 +154,9 @@ def test_replays_identically(trace: Path) -> None:
         return
     if lines[0] == IF820_HEADER:
         replay_if820_update(lines)
+        return
+    if lines[0] == DOCK_HEADER:
+        replay_dock(lines)
         return
     assert lines[0] == HEADER
     with LogAndStreamProtocol() as p:
@@ -281,3 +288,80 @@ def test_there_are_traces() -> None:
     assert len(traces) >= 20
     assert len([t for t in traces if t.name.startswith("sd_")]) >= 7
     assert len([t for t in traces if t.name.startswith("if820_")]) >= 10
+    assert len([t for t in traces if t.name.startswith("dock_")]) >= 20
+
+DOCK_CALLS = {
+    "connect": lambda d, m, w, args: d.connect(m, w),
+    "receive": lambda d, m, w, args: d.receive(bytes.fromhex(args[0]), m, w),
+    "tick": lambda d, m, w, args: d.tick(m, w),
+    "linklost": lambda d, m, w, args: d.link_lost(args[0], m, w),
+    "readbattery": lambda d, m, w, args: d.read_battery(m, w),
+    "readclock": lambda d, m, w, args: d.read_real_time_clock(m, w),
+    "setclock": lambda d, m, w, args: d.set_real_time_clock(m, w),
+    "readconfig": lambda d, m, w, args: d.read_configuration(m, w),
+    "writeconfig": lambda d, m, w, args: d.write_configuration(bytes.fromhex(args[0]), m, w),
+    "readmemory": lambda d, m, w, args: d.read_expansion_board_memory(int(args[0]), int(args[1]), m, w),
+    "writememory": lambda d, m, w, args: d.write_expansion_board_memory(int(args[0]), bytes.fromhex(args[1]), m, w),
+    "readbtversion": lambda d, m, w, args: d.read_bluetooth_module_version(m, w),
+    "factorytest": lambda d, m, w, args: d.start_factory_test(int(args[0]), m, w),
+}
+
+
+def dock_answer(d: DockProtocol, op: str, args: list) -> list:
+    """A dock query's answer, the trace's lines before the deadline."""
+    if op == "identity":
+        i = d.device_identity
+        device = "none" if i is None else "\t".join(str(v) for v in astuple(i))
+        config = d.configuration.hex() or "none"
+        return [f"identity\t{d.mac_address or 'none'}\t{device}", f"configuration\t{config}"]
+    if op == "namesunsupported":
+        return [f"namesunsupported\t{d.names_unsupported or 'none'}"]
+    if op == "readnames":
+        valid = d.read_names(bytes.fromhex(args[0]))
+        r = d.names
+        assert r.valid == valid
+        return ["\t".join(["names", "1" if valid else "0", *(r.names[f] for f in NameField), d.names_problem or "none"])]
+    if op == "buildnames":
+        record = d.build_names(Names(*args[:4]))
+        return [f"record\t{'none' if record is None else record.hex()}"]
+    if op == "namecheck":
+        field, text = NameField(int(args[0])), args[1]
+        problem = d.name_problem(field, text) or "none"
+        return [f"namecheck\t{d.name_limit(field)}\t{problem}\t{d.name_preview(field, text)}\t{d.stock_name(field)}"]
+    return []
+
+
+def dock_event_lines(events) -> list:
+    """A dock's events in the trace's form: the protocol's, and its own two from their typed
+    results."""
+    lines = []
+    for e in events:
+        if e.type is EventType.EXPANSION_BOARD_MEMORY:
+            lines.append(f"event\tmemory\t{bits(float(e.memory_offset))}\t{e.packet.hex()}")
+        elif e.type is EventType.DOCK_RESULT:
+            lines.append(f"event\tdockresult\t{' '.join(bits(v) for v in e.dock.values)}\t{e.dock.message}")
+        else:
+            lines += event_lines([e], ())
+    return lines
+
+
+def replay_dock(lines: list) -> None:
+    """A dock trace through DockProtocol."""
+    with DockProtocol() as d:
+        i = 1
+        while i < len(lines):
+            fields = lines[i].split("\t")
+            assert fields[0] == "call", f"line {i + 1}"
+            op, m, w, args = fields[1], int(fields[2]), int(fields[3]), fields[4:]
+            got = dock_answer(d, op, args)
+            out = DOCK_CALLS[op](d, m, w, args) if op in DOCK_CALLS else Output([], [])
+            got += [f"write\t{x.hex()}" for x in out.writes]
+            got += dock_event_lines(out.events)
+            deadline = d.next_deadline
+            got.append("deadline\tnone" if deadline is None else f"deadline\t{deadline}")
+            end = i + 1
+            while end < len(lines) and not lines[end].startswith("call\t"):
+                end += 1
+            assert got == lines[i + 1 : end], f"the output of the call on line {i + 1}"
+            i = end
+

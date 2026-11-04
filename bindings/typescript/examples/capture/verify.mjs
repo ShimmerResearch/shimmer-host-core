@@ -412,6 +412,77 @@ const checks = [
     },
   ],
   [
+    "connects over USB to the recorded sensor: identified, what the dock cannot do greyed out, saying why",
+    async () => {
+      await click("btnMockUsb");
+      await waitFor(idle("READY"), 30000, "READY over USB");
+      const [hw, fw, mac, rate] = [await text("idHw"), await text("idFw"), await text("idMac"), await text("idRate")];
+      check(hw === "Shimmer3R GSR+ (SR48-8-1)", `hardware: ${hw}`);
+      check(fw === "LogAndStream v1.01.016", `firmware: ${fw}`);
+      check(mac === "E747AA7D2F31", `the MAC: ${mac}`);
+      check(rate === "51.2 Hz", `the sampling rate, from the configuration: ${rate}`);
+      for (const id of ["btnStreamStart", "btnStatus", "btnRateTest", "btnSdLogStart", "btnSdOpen", "btnLed", "btnCalWrite", "btnNamesReboot", "btnModuleUpdate"]) {
+        const why = await evaluate(`(() => { const b = document.getElementById(${JSON.stringify(id)}); return b.disabled ? b.title : ""; })()`);
+        check(/not over USB|only over BLE/.test(why), `${id} over USB: ${why || "enabled"}`);
+      }
+    },
+  ],
+  [
+    "over USB: the battery, the clock read and set, the Bluetooth module",
+    async () => {
+      await evaluate(`document.getElementById("idBatt").textContent = ""`);
+      await click("btnBattery");
+      await waitFor(`/ V\\b/.test(document.getElementById("idBatt").textContent)`, 5000, "the battery");
+      await waitFor(idle("READY"), 5000, "READY");
+      await click("btnClockRead");
+      await waitFor(`/round trip/.test(document.getElementById("clockDiff").textContent) && !capture.busy`, 5000, "the clock");
+      await click("btnClockSet");
+      await waitFor(`/round trip/.test(document.getElementById("clockDiff").textContent) && !capture.busy`, 5000, "the clock set and read back");
+      await click("btnBtVersion");
+      await waitFor(`/CYW20820/.test(document.getElementById("idBt").textContent) && !capture.busy`, 5000, "the Bluetooth module's version");
+      await waitFor(idle("READY"), 5000, "READY");
+    },
+  ],
+  [
+    "over USB: the configuration edited and written, the names read, written and restored",
+    async () => {
+      await waitFor(`capture.configuration !== null`, 5000, "the configuration under edit");
+      await evaluate(`document.querySelector('#cfgSensors [data-sensor="pressure"]').click()`);
+      await evaluate(`(() => { const s = document.querySelector('#cfgSettings [data-setting="gyro_range"]'); s.value = "2"; s.dispatchEvent(new Event("change")); })()`);
+      await click("btnCfgWrite");
+      await waitFor(`/written/.test(document.getElementById("cfgResult").textContent) && !capture.busy`, 10000, "the write's result");
+      await click("btnNamesRead");
+      await waitFor(`capture.names.result?.complete && !capture.busy`, 5000, "the names read");
+      check((await evaluate(`capture.names.record?.btClassic`)) === "Shimmer3R", "the stock record");
+      const type = (id, value) =>
+        evaluate(`(() => { const i = document.getElementById(${JSON.stringify(id)}); i.value = ${JSON.stringify(value)}; i.dispatchEvent(new Event("input")); })()`);
+      await type("nameBtClassic", "Acme");
+      await type("nameBle", "AcmeBLE");
+      await type("nameUsbProduct", "Acme");
+      await type("nameUsbManufacturer", "Acme Health Ltd.");
+      const previews = await evaluate(`capture.names.previews.join("|")`);
+      check(previews === "Acme-2F31-BT|AcmeBLE-2F31-BLE|Acme 2F31|Acme Health Ltd.", `the previews: ${previews}`);
+      await click("btnNamesWrite");
+      await waitFor(`capture.names.result?.command === 0x67 && !capture.busy`, 5000, "the write's result");
+      const written = await evaluate(`capture.names`);
+      check(written.result.complete && written.record.btClassic === "Acme", `written and read back: ${JSON.stringify(written.result)}`);
+      await click("btnNamesStock");
+      await waitFor(`capture.names.record?.btClassic === "Shimmer3R" && !capture.busy`, 5000, "the stock names restored");
+      await waitFor(idle("READY"), 5000, "READY");
+    },
+  ],
+  [
+    "over USB: the factory test's chips pass; then disconnect",
+    async () => {
+      await evaluate(`document.getElementById("selFactorySuite").value = "2"`);
+      await click("btnFactoryTest");
+      await waitFor(`/^the chips: PASS$/.test(document.getElementById("factoryPill").textContent)`, 10000, "the chips' verdict");
+      await waitFor(idle("READY"), 5000, "READY");
+      await click("btnDisconnect");
+      await waitFor(`capture.state === "DISCONNECTED" && !document.getElementById("btnMockUsb").disabled`, 10000, "DISCONNECTED");
+    },
+  ],
+  [
     "nothing went wrong on the page",
     async () => check(problems.length === 0, problems.join("\n  ")),
   ],

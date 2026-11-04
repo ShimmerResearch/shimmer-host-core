@@ -76,6 +76,11 @@ public enum EventType: Int32, Sendable {
     /// How `LogAndStreamProtocol.readNames`, `writeNames` or `restoreStockNames` ended; each ends
     /// with exactly one. See `Event.names`, and `Event.message` for what was read, or why not.
     case namesResult = 18
+    /// The bytes `DockProtocol.readExpansionBoardMemory` read, just before its DOCK_RESULT:
+    /// `Event.memoryOffset` and `Event.packet`.
+    case expansionBoardMemory = 19
+    /// How a `DockProtocol` request ended; see `Event.dock`.
+    case dockResult = 20
 }
 
 /// How a factory test ended: FACTORY_TEST_RESULT's second value.
@@ -272,7 +277,7 @@ public struct Event: Equatable, Sendable {
     /// `battery`, `status` and `realTimeClockMs`). Empty for an event that has none.
     public var values: [Double]
     /// A SAMPLE's data packet as received, without its header and checksum, or its record as the
-    /// SD data file holds it; an SD_DATA's bytes.
+    /// SD data file holds it; an SD_DATA's and an EXPANSION_BOARD_MEMORY's bytes.
     public var packet: Data?
     /// An SD_RESULT's entries: a listing's, or a file's details' one.
     public var sdEntries: [SdEntry]
@@ -298,6 +303,16 @@ public struct Event: Equatable, Sendable {
     /// NAMES_RESULT's.
     public var names: NamesResult? {
         type == .namesResult && values.count >= 3 ? NamesResult(values: values, message: message ?? "") : nil
+    }
+
+    /// EXPANSION_BOARD_MEMORY's: the host offset its bytes (`packet`) were read from.
+    public var memoryOffset: UInt32? {
+        type == .expansionBoardMemory ? values.first.flatMap { UInt32(exactly: $0) } : nil
+    }
+
+    /// DOCK_RESULT's.
+    public var dock: DockResult? {
+        type == .dockResult ? DockResult(values: values, message: message ?? "") : nil
     }
 
     /// SD_DATA's: where its bytes go in the file.

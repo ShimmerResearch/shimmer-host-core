@@ -72,5 +72,8 @@ bindings/swift/examples/Capture/build-app.sh --check recorded Shimmer3R-86F8-BLE
 
 - Link options: CoreBluetooth gives an app neither the connection interval nor the PHY, to set or
   to read, so the Link figure shows the transport and the MTU only.
+- USB: the spec's USB connection (a Shimmer3R's USB-C port, or a dock's, over the dock protocol) is
+  in the TypeScript and Python apps, not yet here. The binding has `DockProtocol`; the serial ports
+  on macOS, a dock session in CaptureKit and the recorded sensor on USB are to come. iOS has none.
 - What shimmer-capture-web does that no Capture app does yet: see "Toward retiring
   shimmer-capture-web" in the spec.

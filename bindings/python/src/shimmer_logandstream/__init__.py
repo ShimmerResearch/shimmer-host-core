@@ -27,6 +27,9 @@ A device's configuration is edited with ``Configuration``, as the Java driver ch
 connected device's from ``LogAndStreamProtocol.edit_configuration()``, then written with
 ``write_configuration``.
 
+A Shimmer3R's USB-C port, and a Shimmer3 in its dock, speak the dock protocol: ``DockProtocol``
+drives it over a serial port the host opens, as ``LogAndStreamProtocol`` drives a Bluetooth link.
+
 A Verisense speaks its own protocol over BLE: ``VerisenseMessages`` builds its requests, joins the
 messages it sends from its notifications, and reads their payloads as named fields
 (``VerisensePayload``); ``VerisenseOperationalConfig`` edits its operational configuration. Its data
@@ -42,6 +45,9 @@ from .protocol import (
     DataRate,
     DeviceIdentity,
     DeviceStatus,
+    DockOutcome,
+    DockRequest,
+    DockResult,
     Event,
     EventType,
     FactoryTestOutcome,
@@ -65,6 +71,7 @@ from .protocol import (
     monotonic_ms,
     wall_ms,
 )
+from .dock import DockProtocol
 from .if820_update import If820Update, ModuleUpdateResult, UpdateStep, update_available
 from .sd_data_file import SdDataFile, SdDataFileError
 from .session import (
@@ -102,6 +109,10 @@ __all__ = [
     "DataRateResult",
     "DeviceIdentity",
     "DeviceStatus",
+    "DockOutcome",
+    "DockProtocol",
+    "DockRequest",
+    "DockResult",
     "Event",
     "EventType",
     "FactoryTestOutcome",

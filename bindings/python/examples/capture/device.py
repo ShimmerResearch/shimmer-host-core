@@ -21,6 +21,9 @@ from typing import Callable, Optional
 from shimmer_logandstream import (
     CalibrationValues,
     Configuration,
+    DockProtocol,
+    DockRequest,
+    DockResult,
     EventType,
     FactoryTestOutcome,
     FactoryTestResult,
@@ -49,6 +52,20 @@ BT_VERSION, TOGGLE_LED, UPDATE_SD_LOG_CONFIG = 0xA1, 0x06, 0x9C
 RESULT_LOGGING_START, RESULT_LOGGING_STOP, RESULT_SD_CONFIG, RESULT_LED, RESULT_BT_MODULE = (
     "SD logging start", "SD logging stop", "SD configuration file", "red LED", "Bluetooth module")
 COMMAND_RESULTS = {BT_VERSION: RESULT_BT_MODULE, TOGGLE_LED: RESULT_LED, UPDATE_SD_LOG_CONFIG: RESULT_SD_CONFIG}
+# What the dock protocol cannot do, by DeviceSession's command, and why: greyed out over USB.
+NOT_OVER_USB = {
+    "start_streaming": "not over USB: the dock protocol cannot stream; connect over BLE or Bluetooth Classic",
+    "stop_streaming": "not over USB: the dock protocol cannot stream",
+    "read_status": "not over USB: the dock protocol has no status read",
+    "set_sampling_rate": "over USB, set the sampling rate in the Configure tab",
+    "start_data_rate_test": "not over USB: the data-rate test measures a Bluetooth link",
+    "start_logging": "not over USB: the sensor does not log while docked or on USB",
+    "stop_logging": "not over USB: the sensor does not log while docked or on USB",
+    "update_sd_log_config": "not over USB: the dock protocol has no command for the SD card's configuration file",
+    "toggle_led": "not over USB: the dock protocol has no LED command",
+    "write_calibration": "not over USB: the dock protocol reaches no calibration dump",
+    "sd_card": "not over USB: the SD card is read over Bluetooth; on USB it is the computer's drive",
+}
 
 
 def csv_number(value: float) -> str:
@@ -325,6 +342,9 @@ def _percent(received: int, missing: int) -> float:
 class DeviceSession:
     """One device: connect, stream, test, disconnect. See the module's note on threads."""
 
+    over_usb = False
+    """It speaks the dock protocol (DockDeviceSession)."""
+
     def __init__(self, target: Target, log: Callable[["DeviceSession", str], None]):
         self.target = target
         self._log_to = log
@@ -437,7 +457,7 @@ class DeviceSession:
         self.log(f"{self.link.description}: open in {time.monotonic() - started:.1f} s")
         self._writes = asyncio.Queue()
         self._settled = asyncio.Event()
-        self._protocol = LogAndStreamProtocol()
+        self._protocol = self._new_protocol()
         self._tasks = [asyncio.create_task(self._write_loop()), asyncio.create_task(self._tick_loop())]
         self._apply(self._protocol.connect())
         try:
@@ -446,6 +466,9 @@ class DeviceSession:
             self._error(f"not ready after {CONNECT_WAIT_S} s")
             await self._shut("the handshake did not finish")
         return self.ready
+
+    def _new_protocol(self):
+        return LogAndStreamProtocol()
 
     def start_streaming(self, record_to: Optional[Path] = None) -> int:
         """Starts streaming; with ``record_to``, records it to a CSV file there once it streams.
@@ -980,3 +1003,114 @@ def _pct(value: float) -> str:
 def _sd_unanswered(message: str) -> SdResult:
     """An SD call's result where the device gave none: not complete, saying why."""
     return SdResult(0, False, None, (), (), message)
+
+
+class DockDeviceSession(DeviceSession):
+    """One device over USB: a Shimmer3R's USB-C port, or a Shimmer3 in its dock, through the dock
+    protocol (bindings/HOST.md, the USB link), which has no streaming. Its commands are
+    DeviceSession's where the dock has them: the battery, the clock (read, set, the drift), the
+    configuration, the factory test and the Bluetooth module's version. The window greys out the
+    rest, saying why (NOT_OVER_USB)."""
+
+    over_usb = True
+
+    def _new_protocol(self):
+        return DockProtocol()
+
+    def _refused(self, command: str) -> None:
+        self.log(f"WARN {NOT_OVER_USB[command]}")
+
+    def start_streaming(self, record_to: Optional[Path] = None) -> int:
+        self._refused("start_streaming")
+        return self._run
+
+    def stop_streaming(self, run: Optional[int] = None) -> None:
+        self._refused("stop_streaming")
+
+    def read_status(self) -> None:
+        self._refused("read_status")
+
+    def set_sampling_rate(self, rate_hz: float) -> None:
+        self._refused("set_sampling_rate")
+
+    def start_data_rate_test(self, seconds: int) -> None:
+        self._refused("start_data_rate_test")
+
+    def start_logging(self) -> None:
+        self._refused("start_logging")
+
+    def stop_logging(self) -> None:
+        self._refused("stop_logging")
+
+    def update_sd_log_config(self) -> None:
+        self._refused("update_sd_log_config")
+
+    def toggle_led(self) -> None:
+        self._refused("toggle_led")
+
+    def read_calibrations(self) -> tuple[list, dict[str, int]]:
+        return [], {}
+
+    def write_calibration(self, sensor_id: int, range_: int, values: CalibrationValues) -> None:
+        self._refused("write_calibration")
+
+    def write_configuration(self, data: bytes) -> None:
+        """Writes configuration bytes (an edit's): the changed chunks, then read back. The dock has
+        no command for the ExG registers: they go as configuration bytes."""
+        if not self.idle:
+            return
+        self.configuration_result, self.configuration_complete = "writing the configuration", None
+        self._apply(self._protocol.write_configuration(data))
+
+    def _initialised(self, summary: str) -> None:
+        p = self._protocol
+        self.summary = summary
+        self.sampling_rate = self._configured_rate()
+        identity = p.device_identity
+        self.platform = "Shimmer3R" if identity is not None and identity.hardware_version == 10 else "Shimmer3"
+        self.mac_address = p.mac_address
+        self.ready = True
+        self.log(f"ready: {summary}")
+        self._settled.set()
+
+    def _configured_rate(self) -> float:
+        """The sampling rate the configuration sets: the dock has no channel list to give it."""
+        c = self._protocol.edit_configuration()
+        if c is None:
+            return math.nan
+        try:
+            return c.sampling_rate
+        finally:
+            c.close()
+
+    def _on_event(self, e) -> None:
+        if e.type is EventType.DOCK_RESULT:
+            self.events[e.type.name] += 1
+            self._dock_result(e.dock)
+        elif e.type is EventType.EXPANSION_BOARD_MEMORY:
+            self.events[e.type.name] += 1
+        else:
+            super()._on_event(e)
+
+    def _dock_result(self, r: DockResult) -> None:
+        warn = "" if r.complete else "WARN "
+        if r.request is DockRequest.READ_BLUETOOTH_MODULE_VERSION:
+            self.results[RESULT_BT_MODULE] = (r.complete, r.message)
+            if r.complete:
+                self.bluetooth_module = r.message.strip() or "not reported"
+                self.log(f"Bluetooth module: {self.bluetooth_module}")
+                return
+        elif r.request is DockRequest.WRITE_CONFIGURATION:
+            self.configuration_result, self.configuration_complete = r.message, r.complete
+            self.sampling_rate = self._configured_rate()
+            self.configuration_writes += 1
+        elif r.request is DockRequest.READ_REAL_TIME_CLOCK and not r.complete:
+            self._clock_asked = None  # the next read may go
+        elif r.complete:
+            return  # the battery's and the clock's own events said it
+        self.log(f"{warn}{r.message}")
+
+
+def make_session(target: Target, log: Callable[[DeviceSession, str], None]) -> DeviceSession:
+    """The session for a target: over USB, the dock protocol's."""
+    return DockDeviceSession(target, log) if target.over_usb else DeviceSession(target, log)

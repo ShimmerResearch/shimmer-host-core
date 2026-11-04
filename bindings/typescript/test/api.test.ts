@@ -76,7 +76,7 @@ test("nothing the shared entry point imports reaches WebAssembly or a browser's 
 
 const traces = Object.fromEntries(
   await Promise.all(
-    ["config_bytes_unchanged.trace", "sd_a_record_reordered_after_a_wrap.trace"].map(async (name) => [
+    ["config_bytes_unchanged.trace", "sd_a_record_reordered_after_a_wrap.trace", "dock_connect_shimmer3r.trace"].map(async (name) => [
       name,
       await readFile(new URL(`../../../conformance/traces/${name}`, import.meta.url), "utf8"),
     ]),

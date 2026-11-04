@@ -8,6 +8,7 @@ use std::ops::Deref;
 use std::path::{Path, PathBuf};
 
 use shimmer_logandstream::calibration::{CalibrationView, Matrix};
+use shimmer_logandstream::dock::{DockEvent, DockOutput, DockProtocol};
 use shimmer_logandstream::if820_update::{Characteristic, If820Update, Service, Step as UpdateStep};
 use shimmer_logandstream::model::{Channel, Format, SHIMMER_3, SHIMMER_3R};
 use shimmer_logandstream::names::{self, NameField, NameRecord, Names};
@@ -17,6 +18,7 @@ use shimmer_logandstream::sd_data_file::SdDataFile;
 pub const TRACE_HEADER: &str = "shimmer-logandstream-trace\t1";
 pub const SD_TRACE_HEADER: &str = "shimmer-logandstream-sd-trace\t1";
 pub const IF820_TRACE_HEADER: &str = "shimmer-logandstream-if820-trace\t1";
+pub const DOCK_TRACE_HEADER: &str = "shimmer-logandstream-dock-trace\t1";
 
 /// The tests keep one clock, the wall clock. The monotonic clock is derived from it with a
 /// different origin, so that a trace tells the two apart: a binding that swapped them would
@@ -830,4 +832,325 @@ pub fn if820_step_line(step: &UpdateStep) -> String {
             )
         }
     }
+}
+
+/// The dock protocol, recording every call and its output; checks the trace when dropped (unless
+/// the test already failed). Untraced if `name` is empty. Times are wall-clock milliseconds, as in
+/// the tests; see `time`.
+pub struct TracedDock {
+    p: DockProtocol,
+    name: String,
+    lines: Vec<String>,
+}
+
+impl TracedDock {
+    pub fn new(name: &str) -> Self {
+        TracedDock {
+            p: DockProtocol::new(),
+            name: name.to_string(),
+            lines: Vec::new(),
+        }
+    }
+
+    fn record(&mut self, call: String, out: DockOutput) -> DockOutput {
+        self.lines.push(call);
+        let lines = dock_output_lines(&out, &self.p);
+        self.lines.extend(lines);
+        out
+    }
+
+    /// A query's answer, then the deadline, as a call with no output.
+    fn answer(&mut self, call: String, answer: Vec<String>) {
+        self.lines.push(call);
+        self.lines.extend(answer);
+        let lines = dock_output_lines(&DockOutput::default(), &self.p);
+        self.lines.extend(lines);
+    }
+
+    fn call_line(op: &str, t: u64) -> String {
+        let now = time(t);
+        format!("call\t{}\t{}\t{}", op, now.monotonic_ms, now.wall_ms)
+    }
+
+    pub fn connect(&mut self, t: u64) -> DockOutput {
+        let out = self.p.connect(time(t));
+        self.record(Self::call_line("connect", t), out)
+    }
+
+    pub fn receive(&mut self, data: &[u8], t: u64) -> DockOutput {
+        let out = self.p.receive(data, time(t));
+        let call = format!("{}\t{}", Self::call_line("receive", t), hex(data));
+        self.record(call, out)
+    }
+
+    pub fn tick(&mut self, t: u64) -> DockOutput {
+        let out = self.p.tick(time(t));
+        self.record(Self::call_line("tick", t), out)
+    }
+
+    pub fn link_lost(&mut self, reason: &str, t: u64) -> DockOutput {
+        let out = self.p.link_lost(reason, time(t));
+        let call = format!("{}\t{}", Self::call_line("linklost", t), reason);
+        self.record(call, out)
+    }
+
+    pub fn read_battery(&mut self, t: u64) -> DockOutput {
+        let out = self.p.read_battery(time(t));
+        self.record(Self::call_line("readbattery", t), out)
+    }
+
+    pub fn read_real_time_clock(&mut self, t: u64) -> DockOutput {
+        let out = self.p.read_real_time_clock(time(t));
+        self.record(Self::call_line("readclock", t), out)
+    }
+
+    pub fn set_real_time_clock(&mut self, t: u64) -> DockOutput {
+        let out = self.p.set_real_time_clock(time(t));
+        self.record(Self::call_line("setclock", t), out)
+    }
+
+    pub fn read_configuration(&mut self, t: u64) -> DockOutput {
+        let out = self.p.read_configuration(time(t));
+        self.record(Self::call_line("readconfig", t), out)
+    }
+
+    pub fn write_configuration(&mut self, bytes: &[u8], t: u64) -> DockOutput {
+        let out = self.p.write_configuration(bytes, time(t));
+        let call = format!("{}\t{}", Self::call_line("writeconfig", t), hex(bytes));
+        self.record(call, out)
+    }
+
+    pub fn read_expansion_board_memory(
+        &mut self,
+        offset: u16,
+        length: usize,
+        t: u64,
+    ) -> DockOutput {
+        let out = self.p.read_expansion_board_memory(offset, length, time(t));
+        let call = format!(
+            "{}\t{}\t{}",
+            Self::call_line("readmemory", t),
+            offset,
+            length
+        );
+        self.record(call, out)
+    }
+
+    pub fn write_expansion_board_memory(
+        &mut self,
+        offset: u16,
+        bytes: &[u8],
+        t: u64,
+    ) -> DockOutput {
+        let out = self.p.write_expansion_board_memory(offset, bytes, time(t));
+        let call = format!(
+            "{}\t{}\t{}",
+            Self::call_line("writememory", t),
+            offset,
+            hex(bytes)
+        );
+        self.record(call, out)
+    }
+
+    pub fn read_bluetooth_module_version(&mut self, t: u64) -> DockOutput {
+        let out = self.p.read_bluetooth_module_version(time(t));
+        self.record(Self::call_line("readbtversion", t), out)
+    }
+
+    pub fn start_factory_test(&mut self, suite: u8, t: u64) -> DockOutput {
+        let out = self.p.start_factory_test(suite, time(t));
+        let call = format!("{}\t{}", Self::call_line("factorytest", t), suite);
+        self.record(call, out)
+    }
+
+    /// What a host reads of the device once it is identified, as the C ABI's dock_mac_address,
+    /// dock_device and dock_configuration give it: `identity  <MAC, or none>  <the eight
+    /// SHIMMER_DEVICE_ items, or none>`, then `configuration  <bytes, or none>`.
+    pub fn identity(&mut self, t: u64) {
+        let m = self.p.model();
+        let mac = self.p.mac_address().unwrap_or("none").to_string();
+        let device = if m.config.is_empty() {
+            "none".to_string()
+        } else {
+            let (major, minor, internal) = m.firmware_version;
+            let [id, revision, special] = m.expansion_board;
+            let items = [
+                u16::from(m.hardware_version),
+                m.firmware_identifier,
+                major,
+                u16::from(minor),
+                u16::from(internal),
+                u16::from(id),
+                u16::from(revision),
+                u16::from(special),
+            ];
+            let items: Vec<String> = items.iter().map(u16::to_string).collect();
+            items.join("\t")
+        };
+        let config = if m.config.is_empty() {
+            "none".to_string()
+        } else {
+            hex(&m.config)
+        };
+        let answer = vec![
+            format!("identity\t{}\t{}", mac, device),
+            format!("configuration\t{}", config),
+        ];
+        self.answer(Self::call_line("identity", t), answer);
+    }
+
+    fn known_hardware(&self) -> Option<u8> {
+        let hw = self.p.model().hardware_version;
+        (hw == SHIMMER_3 || hw == SHIMMER_3R).then_some(hw)
+    }
+
+    /// Why this firmware has no name record, as dock_names_unsupported says:
+    /// `namesunsupported  <why, or none>`.
+    pub fn names_unsupported(&mut self, t: u64) -> Option<String> {
+        let m = self.p.model();
+        let why = self.known_hardware().and_then(|_| {
+            names::unsupported(
+                m.hardware_version,
+                m.firmware_version,
+                &m.firmware_version_text(),
+            )
+        });
+        let answer = vec![format!(
+            "namesunsupported\t{}",
+            why.as_deref().unwrap_or("none")
+        )];
+        self.answer(Self::call_line("namesunsupported", t), answer);
+        why
+    }
+
+    /// A record read as dock_read_names reads it: `names  <1 or 0>  <the four names>  <why it is
+    /// not valid, or none>`.
+    pub fn read_names(&mut self, record: &[u8], t: u64) -> NameRecord {
+        let r = names::parse_record(record);
+        let n = &r.names;
+        let answer = vec![format!(
+            "names\t{}\t{}\t{}\t{}\t{}\t{}",
+            u8::from(r.valid),
+            n.bt_classic,
+            n.ble,
+            n.usb_product,
+            n.usb_manufacturer,
+            r.problem.as_deref().unwrap_or("none")
+        )];
+        let call = format!("{}\t{}", Self::call_line("readnames", t), hex(record));
+        self.answer(call, answer);
+        r
+    }
+
+    /// The record dock_build_names builds of four names for this device: `record  <bytes, or
+    /// none>`.
+    pub fn build_names(&mut self, names: &Names, t: u64) -> Option<Vec<u8>> {
+        let record = self.known_hardware().and_then(|hw| {
+            let taken = NameField::ALL
+                .iter()
+                .all(|&f| names::name_problem(f, names.get(f), Some(hw)).is_none());
+            names::build_record(names, names::platform_of(hw))
+                .ok()
+                .filter(|_| taken)
+        });
+        let answer = vec![format!(
+            "record\t{}",
+            record.as_deref().map_or("none".to_string(), hex)
+        )];
+        let call = format!(
+            "{}\t{}\t{}\t{}\t{}",
+            Self::call_line("buildnames", t),
+            names.bt_classic,
+            names.ble,
+            names.usb_product,
+            names.usb_manufacturer
+        );
+        self.answer(call, answer);
+        record
+    }
+
+    /// One name's limit, problem, preview and stock name on the docked device, as the
+    /// dock_name_ calls give them: `namecheck  <limit>  <problem, or none>  <preview>  <stock
+    /// name>`.
+    pub fn name_check(&mut self, field: NameField, text: &str, t: u64) {
+        let hw = self.known_hardware();
+        let limit = names::name_limit(field, hw);
+        let problem = names::name_problem(field, text, hw);
+        let preview = names::advertised_name(field, text, self.p.mac_address(), hw);
+        let stock = names::stock_names(self.p.model().hardware_version);
+        let answer = vec![format!(
+            "namecheck\t{}\t{}\t{}\t{}",
+            limit,
+            problem.as_deref().unwrap_or("none"),
+            preview,
+            stock.get(field)
+        )];
+        let call = format!(
+            "{}\t{}\t{}",
+            Self::call_line("namecheck", t),
+            field as u32,
+            text
+        );
+        self.answer(call, answer);
+    }
+}
+
+impl Deref for TracedDock {
+    type Target = DockProtocol;
+    fn deref(&self) -> &DockProtocol {
+        &self.p
+    }
+}
+
+impl Drop for TracedDock {
+    fn drop(&mut self) {
+        if !self.name.is_empty() && !std::thread::panicking() {
+            check_trace_with_header(DOCK_TRACE_HEADER, &self.name, &self.lines);
+        }
+    }
+}
+
+/// The lines for one dock call's output: writes, then events, then the next deadline.
+pub fn dock_output_lines(out: &DockOutput, p: &DockProtocol) -> Vec<String> {
+    let mut lines = Vec::new();
+    for w in &out.writes {
+        lines.push(format!("write\t{}", hex(w)));
+    }
+    for e in &out.events {
+        lines.push(match e {
+            DockEvent::StateChanged(s) => format!("event\tstate\t{}", state_name(*s)),
+            DockEvent::Initialised(text) => format!("event\tinitialised\t{}", text),
+            DockEvent::Error(text) => format!("event\terror\t{}", text),
+            DockEvent::Discarded(text) => format!("event\tdiscarded\t{}", text),
+            DockEvent::LinkLost(text) => format!("event\tlinklost\t{}", text),
+            DockEvent::Battery(b) => {
+                format!("event\tbattery\t{}\t{}", bits(&b.values()), b.summary())
+            }
+            DockEvent::RealTimeClock(ms) => format!("event\tclock\t{}", bits(&[*ms as f64])),
+            DockEvent::ExpansionBoardMemory { offset, bytes } => format!(
+                "event\tmemory\t{}\t{}",
+                bits(&[f64::from(*offset)]),
+                hex(bytes)
+            ),
+            DockEvent::RequestResult {
+                request,
+                outcome,
+                text,
+            } => format!(
+                "event\tdockresult\t{}\t{}",
+                bits(&[*request as i32 as f64, *outcome as i32 as f64]),
+                text
+            ),
+            DockEvent::FactoryTestResult(r) => format!(
+                "event\tfactorytest\t{}\t{}",
+                bits(&r.values()),
+                hex(r.text.as_bytes())
+            ),
+        });
+    }
+    lines.push(match p.next_deadline() {
+        Some(d) => format!("deadline\t{}", d),
+        None => "deadline\tnone".to_string(),
+    });
+    lines
 }

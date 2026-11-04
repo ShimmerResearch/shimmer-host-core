@@ -1,8 +1,9 @@
 /**
  * Every conformance trace (conformance/traces; see conformance/README.md) replayed through the
  * TypeScript binding, on whatever engine `lib` has: each call made through LogAndStreamProtocol, or
- * for an SD trace through SdDataFile, or for a module update's through If820Update, and what it
- * produced written back in the trace's form, must be the trace's lines exactly. Values are compared
+ * for an SD trace through SdDataFile, for a module update's through If820Update, or for a dock's
+ * through DockProtocol, and what it produced written back in the trace's form, must be the trace's
+ * lines exactly. Values are compared
  * as their IEEE bits. The Node tests (test/traces.test.ts) run it on the WebAssembly core, and the
  * React Native example app on the native one.
  */
@@ -15,6 +16,7 @@ import {
   State,
   nameOf,
   type Channel,
+  type DockProtocol,
   type Event,
   type LogAndStream,
   type LogAndStreamProtocol,
@@ -27,6 +29,7 @@ import { bits, expectedAfter, fileLines, hex, unhex, type Equal } from "./common
 const HEADER = "shimmer-logandstream-trace\t1";
 const SD_HEADER = "shimmer-logandstream-sd-trace\t1";
 const IF820_HEADER = "shimmer-logandstream-if820-trace\t1";
+const DOCK_HEADER = "shimmer-logandstream-dock-trace\t1";
 
 function unknownCall(i: number, op: string | undefined): never {
   throw new Error(`line ${i + 1}: unknown call ${op}`);
@@ -97,6 +100,13 @@ function eventLines(events: readonly Event[], channels: readonly Channel[]): str
       }
       case EventType.SD_DATA:
         lines.push(`event\tsddata\t${bits(e.offset)}\t${hex(e.bytes)}`);
+        break;
+      case EventType.EXPANSION_BOARD_MEMORY:
+        lines.push(`event\tmemory\t${bits(e.offset)}\t${hex(e.bytes)}`);
+        break;
+      case EventType.DOCK_RESULT:
+        // From the typed result, so that its reading of the codes is checked too.
+        lines.push(`event\tdockresult\t${bits(e.dock.request)} ${bits(e.dock.outcome)}\t${e.dock.message}`);
         break;
       case EventType.ERROR:
         lines.push(`event\terror\t${e.message}`);
@@ -296,10 +306,86 @@ function replayIf820Update(lib: LogAndStream, lines: string[], equal: Equal): vo
   }
 }
 
+/** A dock's call, from its trace line's fields after the times. */
+type DockCall = (d: DockProtocol, mono: number, wall: number, args: string[]) => Output;
+
+const DOCK_CALLS: Record<string, DockCall> = {
+  connect: (d, m, w) => d.connect(m, w),
+  receive: (d, m, w, a) => d.receive(unhex(a[0]!), m, w),
+  tick: (d, m, w) => d.tick(m, w),
+  linklost: (d, m, w, a) => d.linkLost(a[0] ?? "", m, w),
+  readbattery: (d, m, w) => d.readBattery(m, w),
+  readclock: (d, m, w) => d.readRealTimeClock(m, w),
+  setclock: (d, m, w) => d.setRealTimeClock(m, w),
+  readconfig: (d, m, w) => d.readConfiguration(m, w),
+  writeconfig: (d, m, w, a) => d.writeConfiguration(unhex(a[0]!), m, w),
+  readmemory: (d, m, w, a) => d.readExpansionBoardMemory(Number(a[0]), Number(a[1]), m, w),
+  writememory: (d, m, w, a) => d.writeExpansionBoardMemory(Number(a[0]), unhex(a[1]!), m, w),
+  readbtversion: (d, m, w) => d.readBluetoothModuleVersion(m, w),
+  factorytest: (d, m, w, a) => d.startFactoryTest(Number(a[0]), m, w),
+};
+
+/** A dock query's answer, the trace's lines before the deadline. */
+function dockAnswer(d: DockProtocol, op: string, args: string[]): string[] {
+  switch (op) {
+    case "identity": {
+      const i = d.deviceIdentity;
+      const device = i === null ? "none" : Object.values(i).join("\t");
+      const config = d.configuration;
+      return [`identity\t${d.macAddress ?? "none"}\t${device}`, `configuration\t${config.length ? hex(config) : "none"}`];
+    }
+    case "namesunsupported":
+      return [`namesunsupported\t${d.namesUnsupported() ?? "none"}`];
+    case "readnames": {
+      const valid = d.readNames(unhex(args[0]!));
+      const n = d.names!;
+      return [["names", valid ? 1 : 0, n.btClassic, n.ble, n.usbProduct, n.usbManufacturer, d.namesProblem ?? "none"].join("\t")];
+    }
+    case "buildnames": {
+      const [btClassic = "", ble = "", usbProduct = "", usbManufacturer = ""] = args;
+      const record = d.buildNames({ btClassic, ble, usbProduct, usbManufacturer });
+      return [`record\t${record ? hex(record) : "none"}`];
+    }
+    case "namecheck": {
+      const field = Number(args[0]) as NameField;
+      const text = args[1] ?? "";
+      return [["namecheck", d.nameLimit(field), d.nameProblem(field, text) ?? "none", d.namePreview(field, text), d.stockName(field)].join("\t")];
+    }
+    default:
+      return [];
+  }
+}
+
+/** A dock trace through one DockProtocol. Its state at the end is the last the trace reported. */
+function replayDock(lib: LogAndStream, lines: string[], equal: Equal): void {
+  const d = lib.dock();
+  let last = "DISCONNECTED";
+  try {
+    for (let i = 1; i < lines.length; ) {
+      const [kind, op = "", mono = "", wall = "", ...args] = lines[i]!.split("\t");
+      equal([kind!], ["call"], `line ${i + 1}`);
+      const got = dockAnswer(d, op, args);
+      const call = DOCK_CALLS[op];
+      const out = call ? call(d, Number(mono), Number(wall), args) : { writes: [], events: [] };
+      got.push(...out.writes.map((w) => `write\t${hex(w)}`), ...eventLines(out.events, []));
+      const deadline = d.nextDeadline;
+      got.push(deadline === null ? "deadline\tnone" : `deadline\t${deadline}`);
+      const [expected, end] = expectedAfter(lines, i);
+      equal(got, expected, `the output of the call on line ${i + 1}`);
+      for (const line of expected) if (line.startsWith("event\tstate\t")) last = line.slice("event\tstate\t".length);
+      i = end;
+    }
+    equal([nameOf(State, d.state)], [last], "the state at the end");
+  } finally {
+    d.close();
+  }
+}
+
 /** Replays one trace's text; `equal` compares each call's output with the trace's. */
 export function replayTrace(lib: LogAndStream, text: string, equal: Equal): void {
   const lines = fileLines(text);
   if (lines[0] === IF820_HEADER) return replayIf820Update(lib, lines, equal);
+  if (lines[0] === DOCK_HEADER) return replayDock(lib, lines, equal);
   // One protocol serves the whole trace; for an SD trace, one reader.
   const handle = lines[0] === SD_HEADER ? lib.sdDataFile() : lib.protocol();
   try {

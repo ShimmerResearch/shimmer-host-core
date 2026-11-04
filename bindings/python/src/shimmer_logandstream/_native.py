@@ -13,7 +13,7 @@ import sys
 from ctypes import POINTER, c_char_p, c_double, c_int32, c_int64, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 
-ABI_VERSION = 16
+ABI_VERSION = 17
 
 OK = 0
 ERROR_ARGUMENT = -1
@@ -39,6 +39,8 @@ EVENT_COMMAND_RESULT = 15
 EVENT_SD_RESULT = 16
 EVENT_SD_DATA = 17
 EVENT_NAMES_RESULT = 18
+EVENT_EXPANSION_BOARD_MEMORY = 19  # a dock's (ABI 17)
+EVENT_DOCK_RESULT = 20
 
 # What shimmer_logandstream_device returns (ABI 6).
 DEVICE_HARDWARE_VERSION = 1
@@ -71,6 +73,7 @@ _VERISENSE_STREAM = c_void_p  # a Verisense's stream of data payloads, decoded
 _VERISENSE_FILES = c_void_p  # the files a Verisense logs, read
 _VERISENSE_BLOCK = c_void_p  # a data block of either
 _UPDATE = c_void_p  # a Shimmer3R's Bluetooth module update
+_DOCK = c_void_p  # a serial port's dock protocol
 _TIME = [c_uint64, c_uint64]  # monotonic_ms, wall_ms
 
 # name: (restype, argtypes)
@@ -290,6 +293,49 @@ _SIGNATURES = {
     "shimmer_logandstream_if820_unsupported": (c_char_p, [_PROTOCOL]),
     "shimmer_logandstream_if820_module_version": (c_char_p, [_PROTOCOL, c_char_p]),
     "shimmer_logandstream_if820_update_available": (c_int32, [c_char_p, c_char_p]),
+    # The dock protocol (ABI 17)
+    "shimmer_logandstream_dock_new": (_DOCK, []),
+    "shimmer_logandstream_dock_free": (None, [_DOCK]),
+    "shimmer_logandstream_dock_connect": (c_int32, [_DOCK, *_TIME]),
+    "shimmer_logandstream_dock_receive": (c_int32, [_DOCK, c_char_p, c_uint32, *_TIME]),
+    "shimmer_logandstream_dock_tick": (c_int32, [_DOCK, *_TIME]),
+    "shimmer_logandstream_dock_link_lost": (c_int32, [_DOCK, c_char_p, *_TIME]),
+    "shimmer_logandstream_dock_read_battery": (c_int32, [_DOCK, *_TIME]),
+    "shimmer_logandstream_dock_read_real_time_clock": (c_int32, [_DOCK, *_TIME]),
+    "shimmer_logandstream_dock_set_real_time_clock": (c_int32, [_DOCK, *_TIME]),
+    "shimmer_logandstream_dock_read_configuration": (c_int32, [_DOCK, *_TIME]),
+    "shimmer_logandstream_dock_write_configuration": (c_int32, [_DOCK, c_char_p, c_uint32, *_TIME]),
+    "shimmer_logandstream_dock_read_expansion_board_memory": (c_int32, [_DOCK, c_uint32, c_uint32, *_TIME]),
+    "shimmer_logandstream_dock_write_expansion_board_memory": (
+        c_int32,
+        [_DOCK, c_uint32, c_char_p, c_uint32, *_TIME],
+    ),
+    "shimmer_logandstream_dock_read_bluetooth_module_version": (c_int32, [_DOCK, *_TIME]),
+    "shimmer_logandstream_dock_start_factory_test": (c_int32, [_DOCK, c_uint32, *_TIME]),
+    "shimmer_logandstream_dock_state": (c_int32, [_DOCK]),
+    "shimmer_logandstream_dock_next_deadline": (c_int64, [_DOCK]),
+    "shimmer_logandstream_dock_mac_address": (c_char_p, [_DOCK]),
+    "shimmer_logandstream_dock_configuration": (c_void_p, [_DOCK, POINTER(c_uint32)]),
+    "shimmer_logandstream_dock_device": (c_int32, [_DOCK, c_int32]),
+    "shimmer_logandstream_config_new_from_dock": (_CONFIG, [_DOCK]),
+    "shimmer_logandstream_dock_next_write": (c_void_p, [_DOCK, POINTER(c_uint32)]),
+    "shimmer_logandstream_dock_next_event": (c_int32, [_DOCK]),
+    "shimmer_logandstream_dock_event_state": (c_int32, [_DOCK]),
+    "shimmer_logandstream_dock_event_text": (c_char_p, [_DOCK]),
+    "shimmer_logandstream_dock_event_values": (POINTER(c_double), [_DOCK, POINTER(c_uint32)]),
+    "shimmer_logandstream_dock_event_bytes": (c_void_p, [_DOCK, POINTER(c_uint32)]),
+    "shimmer_logandstream_dock_names_unsupported": (c_char_p, [_DOCK]),
+    "shimmer_logandstream_dock_read_names": (c_int32, [_DOCK, c_char_p, c_uint32]),
+    "shimmer_logandstream_dock_names": (c_char_p, [_DOCK, c_uint32]),
+    "shimmer_logandstream_dock_names_problem": (c_char_p, [_DOCK]),
+    "shimmer_logandstream_dock_build_names": (
+        c_void_p,
+        [_DOCK, c_char_p, c_char_p, c_char_p, c_char_p, POINTER(c_uint32)],
+    ),
+    "shimmer_logandstream_dock_name_limit": (c_int32, [_DOCK, c_uint32]),
+    "shimmer_logandstream_dock_name_problem": (c_char_p, [_DOCK, c_uint32, c_char_p]),
+    "shimmer_logandstream_dock_name_preview": (c_char_p, [_DOCK, c_uint32, c_char_p]),
+    "shimmer_logandstream_dock_stock_name": (c_char_p, [_DOCK, c_uint32]),
 }
 
 

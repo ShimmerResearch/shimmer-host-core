@@ -87,6 +87,69 @@ class EventType(enum.Enum):
     NAMES_RESULT = _native.EVENT_NAMES_RESULT
     """How ``LogAndStreamProtocol.read_names``, ``write_names`` or ``restore_stock_names`` ended;
     each ends with exactly one. See ``names``, and ``message`` for what was read, or why not."""
+    EXPANSION_BOARD_MEMORY = _native.EVENT_EXPANSION_BOARD_MEMORY
+    """The bytes ``DockProtocol.read_expansion_board_memory`` read, just before its DOCK_RESULT:
+    ``memory_offset`` and ``packet``."""
+    DOCK_RESULT = _native.EVENT_DOCK_RESULT
+    """How a ``DockProtocol`` request ended; see ``dock``."""
+
+
+class DockRequest(enum.IntEnum):
+    """What a ``DockProtocol`` call asked, by the C ABI's fixed codes (SHIMMER_DOCK_REQUEST_)."""
+
+    READ_BATTERY = 0
+    READ_REAL_TIME_CLOCK = 1
+    SET_REAL_TIME_CLOCK = 2
+    READ_CONFIGURATION = 3
+    WRITE_CONFIGURATION = 4
+    READ_EXPANSION_BOARD_MEMORY = 5
+    WRITE_EXPANSION_BOARD_MEMORY = 6
+    READ_BLUETOOTH_MODULE_VERSION = 7
+
+
+class DockOutcome(enum.IntEnum):
+    """How it ended, by the C ABI's fixed codes (SHIMMER_DOCK_)."""
+
+    COMPLETE = 0
+    BAD_COMMAND = 1
+    """BAD_CMD: the device does not take that component and property."""
+    BAD_ARGUMENT = 2
+    """BAD_ARG: it takes that property with another length or argument."""
+    BAD_CRC = 3
+    """BAD_CRC: it received the request damaged; asking again may work."""
+    UNANSWERED = 4
+    """No reply within 500 ms."""
+    DAMAGED_REPLY = 5
+    """The reply's own CRC failed."""
+    MALFORMED_REPLY = 6
+    """The reply does not hold what its property holds."""
+    UNFINISHED = 7
+    """The link was lost, or the protocol failed, first."""
+
+
+@dataclass(frozen=True)
+class DockResult:
+    """How a ``DockProtocol`` request ended: every call but ``connect`` and ``start_factory_test``
+    ends with exactly one, in the order the calls were made."""
+
+    request: DockRequest
+    outcome: DockOutcome
+    message: str
+    """What was done, or why not; for a complete READ_BLUETOOTH_MODULE_VERSION, the module's own
+    text (empty if the firmware has none)."""
+
+    @property
+    def complete(self) -> bool:
+        return self.outcome is DockOutcome.COMPLETE
+
+    @property
+    def values(self) -> tuple:
+        """The request and the outcome as the C ABI gives them."""
+        return (float(self.request), float(self.outcome))
+
+    @staticmethod
+    def from_values(v: Sequence[float], message: str) -> "DockResult":
+        return DockResult(DockRequest(int(v[0])), DockOutcome(int(v[1])), message)
 
 
 class NameField(enum.IntEnum):
@@ -450,6 +513,10 @@ class Event:
     """SD_DATA's: where its bytes (``packet``) go in the file."""
     names: Optional[NamesResult] = None
     """NAMES_RESULT's."""
+    memory_offset: Optional[int] = None
+    """EXPANSION_BOARD_MEMORY's: the host offset its bytes (``packet``) were read from."""
+    dock: Optional[DockResult] = None
+    """DOCK_RESULT's."""
 
 
 @dataclass(frozen=True)
