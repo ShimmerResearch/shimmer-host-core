@@ -66,6 +66,10 @@ namespace ShimmerResearch.LogAndStream
         SdData = Abi.EventSdData,
         /// <summary>How a names read or write ended; see <see cref="Event.Names"/>.</summary>
         NamesResult = Abi.EventNamesResult,
+        /// <summary>A dock's: bytes of the expansion board's memory, <see cref="Event.MemoryOffset"/> and <see cref="Event.Packet"/>.</summary>
+        ExpansionBoardMemory = Abi.EventExpansionBoardMemory,
+        /// <summary>How a dock's request ended; see <see cref="Event.Dock"/>.</summary>
+        DockResult = Abi.EventDockResult,
     }
 
     /// <summary>A channel's format.</summary>
@@ -287,8 +291,8 @@ namespace ShimmerResearch.LogAndStream
 
         /// <summary>
         /// The text of Initialised, Error, Discarded, LinkLost, DataRateResult, ConfigurationResult,
-        /// LoggingResult, CommandResult, SdResult and NamesResult; Battery's and Status's summary;
-        /// FactoryTestResult's report.
+        /// LoggingResult, CommandResult, SdResult, NamesResult and DockResult; Battery's and Status's
+        /// summary; FactoryTestResult's report.
         /// </summary>
         public string? Message { get; internal set; }
 
@@ -298,7 +302,7 @@ namespace ShimmerResearch.LogAndStream
         /// </summary>
         public IReadOnlyList<double>? Values { get; internal set; }
 
-        /// <summary>A Sample's data packet as received (or its record as an SD data file holds it); SdData's bytes.</summary>
+        /// <summary>A Sample's data packet as received (or its record as an SD data file holds it); SdData's and ExpansionBoardMemory's bytes.</summary>
         public byte[]? Packet { get; internal set; }
 
         public DataRate? DataRate { get; internal set; }
@@ -315,6 +319,11 @@ namespace ShimmerResearch.LogAndStream
         public long? SdOffset { get; internal set; }
 
         public NamesResult? Names { get; internal set; }
+
+        /// <summary>ExpansionBoardMemory's: where its bytes are in the memory, as a host offset.</summary>
+        public long? MemoryOffset { get; internal set; }
+
+        public DockResult? Dock { get; internal set; }
 
         public override string ToString() => Message == null ? Type.ToString() : $"{Type}: {Message}";
     }

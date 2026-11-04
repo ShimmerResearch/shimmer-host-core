@@ -14,7 +14,7 @@ namespace ShimmerResearch.LogAndStream.Interop
     public static class Abi
     {
         /// <summary>The ABI version this binding declares (SHIMMER_LOGANDSTREAM_ABI_VERSION).</summary>
-        public const uint Version = 16;
+        public const uint Version = 17;
 
         public const int Ok = 0;
         public const int ErrorArgument = -1;
@@ -40,8 +40,32 @@ namespace ShimmerResearch.LogAndStream.Interop
         public const int EventSdResult = 16;
         public const int EventSdData = 17;
         public const int EventNamesResult = 18;
+        public const int EventExpansionBoardMemory = 19;
+        public const int EventDockResult = 20;
 
         public const int DeviceHardwareVersion = 1;
+
+        public const int DockRequestReadBattery = 0;
+        public const int DockRequestReadRealTimeClock = 1;
+        public const int DockRequestSetRealTimeClock = 2;
+        public const int DockRequestReadConfiguration = 3;
+        public const int DockRequestWriteConfiguration = 4;
+        public const int DockRequestReadExpansionBoardMemory = 5;
+        public const int DockRequestWriteExpansionBoardMemory = 6;
+        public const int DockRequestReadBluetoothModuleVersion = 7;
+
+        public const int DockComplete = 0;
+        public const int DockBadCommand = 1;
+        public const int DockBadArgument = 2;
+        public const int DockBadCrc = 3;
+        public const int DockUnanswered = 4;
+        public const int DockDamagedReply = 5;
+        public const int DockMalformedReply = 6;
+        public const int DockUnfinished = 7;
+
+        public const int DockExpansionBoardMemorySize = 2032;
+        public const int NameRecordOffset = 1936;
+        public const int NameRecordSize = 80;
 
         public const int If820StepNone = 0;
         public const int If820StepOpen = 1;
@@ -87,6 +111,14 @@ namespace ShimmerResearch.LogAndStream.Interop
         public If820UpdateHandle() : base(IntPtr.Zero, true) { }
         public override bool IsInvalid => handle == IntPtr.Zero;
         protected override bool ReleaseHandle() { Native.shimmer_logandstream_if820_update_free(handle); return true; }
+    }
+
+    /// <summary>A dock protocol (ShimmerDock *).</summary>
+    public sealed class DockHandle : SafeHandle
+    {
+        public DockHandle() : base(IntPtr.Zero, true) { }
+        public override bool IsInvalid => handle == IntPtr.Zero;
+        protected override bool ReleaseHandle() { Native.shimmer_logandstream_dock_free(handle); return true; }
     }
 
     /// <summary>A Verisense's messages (ShimmerVerisenseMessages *).</summary>
@@ -350,5 +382,43 @@ namespace ShimmerResearch.LogAndStream.Interop
         [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_if820_unsupported(ProtocolHandle p);
         [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_if820_module_version(ProtocolHandle p, byte[] banner);
         [DllImport(Lib)] public static extern int shimmer_logandstream_if820_update_available(byte[] banner, byte[] latest);
+
+        // The dock protocol (ABI 17)
+        [DllImport(Lib)] public static extern DockHandle shimmer_logandstream_dock_new();
+        [DllImport(Lib)] public static extern void shimmer_logandstream_dock_free(IntPtr dock);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_dock_connect(DockHandle d, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_dock_receive(DockHandle d, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_dock_tick(DockHandle d, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_dock_link_lost(DockHandle d, byte[]? reason, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_dock_read_battery(DockHandle d, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_dock_read_real_time_clock(DockHandle d, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_dock_set_real_time_clock(DockHandle d, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_dock_read_configuration(DockHandle d, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_dock_write_configuration(DockHandle d, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_dock_read_expansion_board_memory(DockHandle d, uint offset, uint length, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_dock_write_expansion_board_memory(DockHandle d, uint offset, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_dock_read_bluetooth_module_version(DockHandle d, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_dock_start_factory_test(DockHandle d, uint suite, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_dock_state(DockHandle d);
+        [DllImport(Lib)] public static extern long shimmer_logandstream_dock_next_deadline(DockHandle d);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_dock_mac_address(DockHandle d);
+        [DllImport(Lib)] public static extern byte* shimmer_logandstream_dock_configuration(DockHandle d, out uint len);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_dock_device(DockHandle d, int item);
+        [DllImport(Lib)] public static extern ConfigurationHandle shimmer_logandstream_config_new_from_dock(DockHandle d);
+        [DllImport(Lib)] public static extern byte* shimmer_logandstream_dock_next_write(DockHandle d, out uint len);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_dock_next_event(DockHandle d);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_dock_event_state(DockHandle d);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_dock_event_text(DockHandle d);
+        [DllImport(Lib)] public static extern double* shimmer_logandstream_dock_event_values(DockHandle d, out uint count);
+        [DllImport(Lib)] public static extern byte* shimmer_logandstream_dock_event_bytes(DockHandle d, out uint len);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_dock_names_unsupported(DockHandle d);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_dock_read_names(DockHandle d, byte[] data, uint len);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_dock_names(DockHandle d, uint field);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_dock_names_problem(DockHandle d);
+        [DllImport(Lib)] public static extern byte* shimmer_logandstream_dock_build_names(DockHandle d, byte[] btClassic, byte[] ble, byte[] usbProduct, byte[] usbManufacturer, out uint len);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_dock_name_limit(DockHandle d, uint field);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_dock_name_problem(DockHandle d, uint field, byte[] text);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_dock_name_preview(DockHandle d, uint field, byte[] text);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_dock_stock_name(DockHandle d, uint field);
     }
 }

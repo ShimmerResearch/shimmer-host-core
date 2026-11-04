@@ -1,6 +1,7 @@
 // The C# binding as a host uses it, beyond what the traces replay: its lifecycle, its exceptions,
 // the configuration editor on the configuration the config_bytes_unchanged trace's handshake leaves
-// (a Shimmer3R GSR+, LogAndStream v1.01.016, at 51.2 Hz with GSR off), and a whole SD recording.
+// (a Shimmer3R GSR+, LogAndStream v1.01.016, at 51.2 Hz with GSR off), a whole SD recording, and a
+// docked device's configuration as the dock_connect_shimmer3r trace's dock reads it.
 
 using System;
 using System.Collections.Generic;
@@ -230,6 +231,43 @@ namespace ShimmerResearch.LogAndStream.Tests
             Assert.Empty(e.EventsBefore);
             Assert.Empty(reader.Receive(data));
             Assert.Empty(reader.Channels);
+        }
+
+        [Fact]
+        public void ADockedDevicesConfigurationIsEditedAsAConnectedDevicesIs()
+        {
+            using var d = new DockProtocol();
+            Assert.Equal(State.Disconnected, d.State);
+            Assert.Null(d.EditConfiguration());
+            Assert.Null(d.DeviceIdentity);
+            Assert.Null(d.NameRecord);
+            foreach (var line in File.ReadLines(Trace("dock_connect_shimmer3r")))
+            {
+                var call = line.Split('\t');
+                if (call[0] != "call") continue;
+                long m = long.Parse(call[2]), w = long.Parse(call[3]);
+                if (call[1] == "connect") d.Connect(m, w);
+                else if (call[1] == "receive") d.Receive(TraceReplayTests.FromHex(call[4]), m, w);
+            }
+            Assert.Equal(State.Ready, d.State);
+            using var c = d.EditConfiguration()!;
+            Assert.Equal(d.ConfigurationBytes, c.Bytes);
+            c.Set("gyro_range", 2);
+            Assert.Equal(2, c.Get("gyro_range"));
+            Assert.NotEqual(d.ConfigurationBytes, c.Bytes);
+        }
+
+        [Fact]
+        public void ADockRefusesWhatItsFramesCannotCarry()
+        {
+            using var d = new DockProtocol();
+            Assert.Throws<ShimmerLibraryException>(() => d.ReadExpansionBoardMemory(65536, 1, 1000, 0));
+            Assert.Throws<ShimmerLibraryException>(() => d.WriteExpansionBoardMemory(65536, new byte[] { 1 }, 1000, 0));
+            Assert.Throws<ShimmerLibraryException>(() => d.StartFactoryTest(256, 1000, 0));
+            d.Dispose();
+            d.Dispose(); // a second dispose does nothing
+            Assert.Throws<ObjectDisposedException>(() => d.State);
+            Assert.Throws<ObjectDisposedException>(() => d.Connect(1000, 0));
         }
 
         [Fact]

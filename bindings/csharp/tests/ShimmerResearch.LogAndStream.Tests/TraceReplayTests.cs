@@ -1,7 +1,8 @@
 // Every conformance trace (conformance/traces; see conformance/README.md) replayed through the C#
-// binding: each call made through LogAndStreamProtocol, or for an SD trace through SdDataFile, or
-// for a module update trace through If820Update, and what it produced written back in the trace's
-// form, must be the trace's lines exactly. Values are compared as their IEEE bits.
+// binding: each call made through LogAndStreamProtocol, or for an SD trace through SdDataFile, for
+// a module update trace through If820Update, or for a dock trace through DockProtocol, and what it
+// produced written back in the trace's form, must be the trace's lines exactly. Values are compared
+// as their IEEE bits.
 
 using System;
 using System.Collections.Generic;
@@ -18,6 +19,7 @@ namespace ShimmerResearch.LogAndStream.Tests
         private const string Header = "shimmer-logandstream-trace\t1";
         private const string SdHeader = "shimmer-logandstream-sd-trace\t1";
         private const string If820Header = "shimmer-logandstream-if820-trace\t1";
+        private const string DockHeader = "shimmer-logandstream-dock-trace\t1";
 
         internal static readonly string Root = FindRoot();
 
@@ -41,6 +43,7 @@ namespace ShimmerResearch.LogAndStream.Tests
             Assert.True(names.Count >= 20);
             Assert.True(names.Count(n => n.StartsWith("sd_", StringComparison.Ordinal)) >= 7);
             Assert.True(names.Count(n => n.StartsWith("if820_", StringComparison.Ordinal)) >= 10);
+            Assert.True(names.Count(n => n.StartsWith("dock_", StringComparison.Ordinal)) >= 20);
         }
 
         [Theory]
@@ -54,6 +57,7 @@ namespace ShimmerResearch.LogAndStream.Tests
             {
                 case SdHeader: ReplaySdDataFile(lines); return;
                 case If820Header: ReplayIf820Update(lines); return;
+                case DockHeader: ReplayDock(lines); return;
                 default: Assert.Equal(Header, lines[0]); ReplayProtocol(lines); return;
             }
         }
@@ -358,6 +362,129 @@ namespace ShimmerResearch.LogAndStream.Tests
                 };
                 var got = StepLines(steps);
                 var deadline = u.NextDeadline;
+                got.Add(deadline == null ? "deadline\tnone" : $"deadline\t{deadline}");
+                var expected = Expected(lines, i, out var end);
+                Assert.True(expected.SequenceEqual(got), Difference($"the output of the call on line {i + 1}", expected, got));
+                i = end;
+            }
+        }
+
+        // --- Dock traces ---------------------------------------------------------------------------
+
+        private static Output? DockCall(DockProtocol d, string op, long m, long w, string[] a)
+        {
+            switch (op)
+            {
+                case "connect": return d.Connect(m, w);
+                case "receive": return d.Receive(FromHex(a[0]), m, w);
+                case "tick": return d.Tick(m, w);
+                case "linklost": return d.LinkLost(a[0], m, w);
+                case "readbattery": return d.ReadBattery(m, w);
+                case "readclock": return d.ReadRealTimeClock(m, w);
+                case "setclock": return d.SetRealTimeClock(m, w);
+                case "readconfig": return d.ReadConfiguration(m, w);
+                case "writeconfig": return d.WriteConfiguration(FromHex(a[0]), m, w);
+                case "readmemory": return d.ReadExpansionBoardMemory(uint.Parse(a[0]), uint.Parse(a[1]), m, w);
+                case "writememory": return d.WriteExpansionBoardMemory(uint.Parse(a[0]), FromHex(a[1]), m, w);
+                case "readbtversion": return d.ReadBluetoothModuleVersion(m, w);
+                case "factorytest": return d.StartFactoryTest(uint.Parse(a[0]), m, w);
+                // Queries: their answers come first, below.
+                case "identity":
+                case "namesunsupported":
+                case "readnames":
+                case "buildnames":
+                case "namecheck":
+                    return null;
+                default: throw new InvalidOperationException($"unknown dock call {op}");
+            }
+        }
+
+        /// <summary>A dock query's answer, the trace's lines before the call's writes and events.</summary>
+        private static List<string> DockAnswer(DockProtocol d, string op, string[] a)
+        {
+            var got = new List<string>();
+            switch (op)
+            {
+                case "identity":
+                {
+                    var i = d.DeviceIdentity;
+                    var device = i == null
+                        ? "none"
+                        : string.Join("\t", i.HardwareVersion, i.FirmwareIdentifier, i.FirmwareMajor, i.FirmwareMinor, i.FirmwareInternal,
+                            i.ExpansionBoardId, i.ExpansionBoardRevision, i.ExpansionBoardSpecial);
+                    var config = d.ConfigurationBytes;
+                    got.Add($"identity\t{d.MacAddress ?? "none"}\t{device}");
+                    got.Add($"configuration\t{(config.Length == 0 ? "none" : Hex(config))}");
+                    break;
+                }
+                case "namesunsupported":
+                    got.Add($"namesunsupported\t{d.NamesUnsupported ?? "none"}");
+                    break;
+                case "readnames":
+                {
+                    var valid = d.ReadNames(FromHex(a[0]));
+                    var r = d.NameRecord!;
+                    Assert.Equal(valid, r.Valid);
+                    var n = r.Names;
+                    got.Add($"names\t{(valid ? "1" : "0")}\t{n.BtClassic}\t{n.Ble}\t{n.UsbProduct}\t{n.UsbManufacturer}\t{d.NamesProblem ?? "none"}");
+                    break;
+                }
+                case "buildnames":
+                {
+                    var record = d.BuildNames(new Names(a[0], a[1], a[2], a[3]));
+                    got.Add($"record\t{(record == null ? "none" : Hex(record))}");
+                    break;
+                }
+                case "namecheck":
+                {
+                    var field = (NameField)int.Parse(a[0]);
+                    var text = a[1];
+                    got.Add($"namecheck\t{d.NameLimit(field)}\t{d.NameProblem(field, text) ?? "none"}\t{d.NamePreview(field, text)}\t{d.StockName(field)}");
+                    break;
+                }
+            }
+            return got;
+        }
+
+        /// <summary>A dock's events in the trace's form: the protocol's, and its own two from their typed results.</summary>
+        private static List<string> DockEventLines(IEnumerable<Event> events)
+        {
+            var lines = new List<string>();
+            foreach (var e in events)
+            {
+                switch (e.Type)
+                {
+                    case EventType.ExpansionBoardMemory:
+                        lines.Add($"event\tmemory\t{Bits((double)e.MemoryOffset!.Value)}\t{Hex(e.Packet!)}");
+                        break;
+                    case EventType.DockResult:
+                        lines.Add($"event\tdockresult\t{Bits(e.Dock!.Values)}\t{e.Dock.Message}");
+                        break;
+                    default:
+                        lines.AddRange(EventLines(new[] { e }, Array.Empty<Channel>()));
+                        break;
+                }
+            }
+            return lines;
+        }
+
+        private static void ReplayDock(string[] lines)
+        {
+            using var d = new DockProtocol();
+            var i = 1;
+            while (i < lines.Length)
+            {
+                var f = lines[i].Split('\t');
+                Assert.True(f[0] == "call", $"line {i + 1}: {lines[i]}");
+                var args = f.Skip(4).ToArray();
+                var got = DockAnswer(d, f[1], args);
+                var output = DockCall(d, f[1], long.Parse(f[2]), long.Parse(f[3]), args);
+                if (output != null)
+                {
+                    got.AddRange(output.Writes.Select(w => $"write\t{Hex(w)}"));
+                    got.AddRange(DockEventLines(output.Events));
+                }
+                var deadline = d.NextDeadline;
                 got.Add(deadline == null ? "deadline\tnone" : $"deadline\t{deadline}");
                 var expected = Expected(lines, i, out var end);
                 Assert.True(expected.SequenceEqual(got), Difference($"the output of the call on line {i + 1}", expected, got));
