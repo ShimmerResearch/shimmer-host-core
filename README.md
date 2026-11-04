@@ -50,7 +50,7 @@ is the reference: the core's tests require its results to the last bit (DEV-1134
 | `bindings/python/` | The Python binding (ctypes), Python 3.9 on, a wheel per platform; a BLE link over bleak (`BleLink`) and a synchronous host (`Session`); a bleak example, and LogAndStream Capture (BLE and Bluetooth Classic) |
 | `bindings/typescript/` | The TypeScript binding, over the core built as WebAssembly, for browsers and Node; a host over Web Bluetooth (`ShimmerSession`), and Shimmer Capture on it alone (`examples/capture/`); on React Native, over the core as a native module (`react-native/`) |
 | `bindings/android/` | The Java binding as an Android library (AAR), Android 7.0 on, with the library for each ABI; LogAndStream Capture, an example app (`capture/`) |
-| `bindings/csharp/` | The C# binding (P/Invoke), .NET Standard 2.0 and .NET 8: the protocol, configuration editing, SD data files and the Bluetooth module's update; a host with async/await (`ShimmerSession`) over a link (`SerialLink` for Bluetooth Classic, `RecordedSensor`); no BLE link or Verisense classes yet |
+| `bindings/csharp/` | The C# binding (P/Invoke), .NET Standard 2.0 and .NET 8: the protocol, configuration editing, SD data files and the Bluetooth module's update; a host with async/await (`ShimmerSession`) over a link (`SerialLink` for Bluetooth Classic, `RecordedSensor`); Shimmer Capture on Avalonia (`examples/Capture`); no BLE link or Verisense classes yet |
 | `bindings/swift/` | The Swift binding, a Swift package over the core built as an XCFramework (`build-xcframework.sh`: iOS, the iOS Simulator, macOS), iOS 13 and macOS 11 on; a BLE link over CoreBluetooth (`ShimmerLogAndStreamBLE`); Shimmer Capture for macOS and iOS (`examples/Capture`) |
 | `bindings/CAPTURE.md` | Shimmer Capture, the app every binding ships: what it does, the figures it shows and the files it writes, the same in each |
 | `bindings/HOST.md` | The link and the session every binding offers: the contract a transport and a host meet in each, and where each binding stands against it |
@@ -653,7 +653,7 @@ When the core's behaviour changes on purpose, regenerate the traces with
    ShimmerBluetooth driver, as the desktop capture example does.
 3. More bindings on the same ABI: React Native, through the TypeScript binding, whose native core
    is in (`bindings/typescript/react-native`), its link to come (`bindings/typescript/REACT_NATIVE.md`);
-   for C# (`bindings/csharp`), a BLE link on Windows, Shimmer Capture, and the Verisense classes and vectors; for Swift, the traces on an iOS Simulator
+   for C# (`bindings/csharp`), a BLE link on Windows, and the Verisense classes and vectors; for Swift, the traces on an iOS Simulator
    and the BLE link on an iPhone; every binding's link and session to `bindings/HOST.md`; and
    publishing the packages (the jar, the wheels, the AAR, the npm package, the XCFramework, the NuGet
    package).

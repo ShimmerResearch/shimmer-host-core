@@ -1,0 +1,196 @@
+// How well one device's samples are arriving, counted as bindings/CAPTURE.md says (and as the
+// Python, Swift and TypeScript apps count them), so that the apps compare; and what a device's row
+// and panel show.
+
+using System;
+using System.Globalization;
+using System.Text.RegularExpressions;
+using ShimmerResearch.LogAndStream;
+
+namespace ShimmerCapture
+{
+    /// <summary>A device's reception over the window since the last one ended: a point of the Reception chart.</summary>
+    public sealed record ReceptionPoint(double At, int Samples, int Missing, double Seconds, double WorstDelayMs)
+    {
+        public double Rate => Seconds > 0 ? Samples / Seconds : 0;
+        public double Reception => Text.Percent(Samples, Missing);
+    }
+
+    /// <summary>
+    /// Missing: a step of more than one sampling period between consecutive device timestamps counts the
+    /// samples that should have filled it. Delay: each sample's arrival minus its device time, less the
+    /// least such difference so far; it grows when the link falls behind and data queues up.
+    /// </summary>
+    public sealed class ReceptionStats
+    {
+        private readonly double _periodMs;
+        private double _lastDeviceMs = double.NaN;
+        private double _minOffset = double.NaN;
+        private double _lastOffset = double.NaN;
+        private int _windowSamples;
+        private int _windowMissing;
+        private double _windowWorst = double.NaN;
+        private double _windowStart;
+
+        public ReceptionStats(double samplingRateHz = double.NaN, double now = 0)
+        {
+            _periodMs = samplingRateHz > 0 ? 1000 / samplingRateHz : double.NaN;
+            _windowStart = now;
+        }
+
+        public int Samples { get; private set; }
+        public int Missing { get; private set; }
+        public double WorstDelayMs { get; private set; } = double.NaN;
+        /// <summary>When the last sample arrived, in the app's seconds; null before any.</summary>
+        public double? LastReceived { get; private set; }
+        public double DelayMs => _lastOffset - _minOffset;
+        public double Reception => Text.Percent(Samples, Missing);
+
+        public void Sample(double deviceMs, double arrivalMs, double now)
+        {
+            Samples++;
+            _windowSamples++;
+            LastReceived = now;
+            if (double.IsNaN(deviceMs)) return;
+            if (!double.IsNaN(_lastDeviceMs) && !double.IsNaN(_periodMs))
+            {
+                var gap = (int)Math.Round((deviceMs - _lastDeviceMs) / _periodMs, MidpointRounding.AwayFromZero) - 1;
+                if (gap > 0)
+                {
+                    Missing += gap;
+                    _windowMissing += gap;
+                }
+            }
+            _lastDeviceMs = deviceMs;
+            if (double.IsNaN(arrivalMs)) return;
+            var offset = arrivalMs - deviceMs;
+            if (double.IsNaN(_minOffset) || offset < _minOffset) _minOffset = offset;
+            _lastOffset = offset;
+            var delay = offset - _minOffset;
+            WorstDelayMs = double.IsNaN(WorstDelayMs) ? delay : Math.Max(WorstDelayMs, delay);
+            _windowWorst = double.IsNaN(_windowWorst) ? delay : Math.Max(_windowWorst, delay);
+        }
+
+        /// <summary>Ends the window: its figures, and a new one from <paramref name="now"/>.</summary>
+        public ReceptionPoint EndWindow(double now, double at)
+        {
+            var point = new ReceptionPoint(at, _windowSamples, _windowMissing, now - _windowStart, _windowWorst);
+            _windowSamples = 0;
+            _windowMissing = 0;
+            _windowWorst = double.NaN;
+            _windowStart = now;
+            return point;
+        }
+    }
+
+    /// <summary>One row of the device table, and what the chosen device shows besides. A copy: the device's own is behind its lock.</summary>
+    public sealed class DeviceFigures
+    {
+        public string Name { get; set; } = "";
+        public string Link { get; set; } = "";
+        public State? State { get; set; }
+        public double RateHz { get; set; } = double.NaN;
+        public double RxPerSecond { get; set; }
+        public int Samples { get; set; }
+        public int Missing { get; set; }
+        public double Reception { get; set; } = double.NaN;
+        public double Prr { get; set; } = double.NaN;
+        public double DelayMs { get; set; } = double.NaN;
+        public double WorstDelayMs { get; set; } = double.NaN;
+        /// <summary>Since the last sample; null before any.</summary>
+        public double? SinceLastMs { get; set; }
+        public bool Stalled { get; set; }
+        public double Battery { get; set; } = double.NaN;
+        public int LinkLost { get; set; }
+        public int Errors { get; set; }
+        public string? LastError { get; set; }
+        /// <summary>The last data-rate test: figures, then the result's message.</summary>
+        public string? DataRate { get; set; }
+        public string? DataRateMessage { get; set; }
+        public double? DataRateSteadyKiBs { get; set; }
+        public FactoryTestResult? FactoryTest { get; set; }
+        public DateTimeOffset? FactoryTestAt { get; set; }
+        public string? MacAddress { get; set; }
+        /// <summary>The Bluetooth module's own version text, once read.</summary>
+        public string? BluetoothModule { get; set; }
+        public ClockReading? Clock { get; set; }
+        public ClockDrift? Drift { get; set; }
+        public bool MeasuringDrift { get; set; }
+        /// <summary>The INITIALISED summary.</summary>
+        public string? Hardware { get; set; }
+        public Battery? BatteryDetail { get; set; }
+        public DeviceStatus? Status { get; set; }
+        public string? StatusText { get; set; }
+        public string? ConfigurationResult { get; set; }
+        /// <summary>Configuration writes ended, for a window to take the configuration afresh after each.</summary>
+        public int ConfigurationWrites { get; set; }
+        public bool? ConfigurationComplete { get; set; }
+        /// <summary>The last recording's file.</summary>
+        public string? Recording { get; set; }
+        /// <summary>Whether a recording is being written now.</summary>
+        public bool RecordingNow { get; set; }
+        public int RecordedRows { get; set; }
+        public bool Connecting { get; set; }
+        public bool Ended { get; set; }
+        /// <summary>A command under way, which the clock drift waits for.</summary>
+        public bool Busy { get; set; }
+        public bool UpdatingModule { get; set; }
+        public long ModuleSent { get; set; }
+        public long ModuleTotal { get; set; }
+        public string? ModuleStatus { get; set; }
+        public ModuleUpdateResult? ModuleResult { get; set; }
+
+        public bool Connected => State != null && State != ShimmerResearch.LogAndStream.State.Disconnected
+            && State != ShimmerResearch.LogAndStream.State.Failed && !Ended;
+        public bool Streaming => State == ShimmerResearch.LogAndStream.State.Streaming && !Ended;
+        public bool Ready => State == ShimmerResearch.LogAndStream.State.Ready && !Ended;
+
+        public DeviceFigures Copy() => (DeviceFigures)MemberwiseClone();
+    }
+
+    /// <summary>Words and numbers as every Capture app shows them.</summary>
+    public static class Text
+    {
+        /// <summary>The factory test's suites, as the firmware numbers them.</summary>
+        public static readonly string[] FactoryTestSuites = { "Everything", "LEDs only", "Chips only", "LED operating states" };
+
+        public static double Percent(int received, int missing) =>
+            received + missing > 0 ? 100.0 * received / (received + missing) : double.NaN;
+
+        /// <summary>A factory test's result in a few words: the suite, then PASS, FAIL and its mask, or how it ended.</summary>
+        public static string FactoryTestSummary(FactoryTestResult r)
+        {
+            var suite = r.Suite >= 0 && r.Suite < FactoryTestSuites.Length ? FactoryTestSuites[r.Suite] : $"Suite {r.Suite}";
+            return r.Outcome switch
+            {
+                FactoryTestOutcome.Complete => r.Verdict switch
+                {
+                    FactoryTestVerdict.Pass => $"{suite}: PASS",
+                    FactoryTestVerdict.Fail => $"{suite}: FAIL (0x{r.FailureMask:X})",
+                    _ => $"{suite}: done, no verdict: the LEDs are checked by eye",
+                },
+                FactoryTestOutcome.Refused => $"{suite}: refused, the sensor is streaming or logging",
+                FactoryTestOutcome.Unanswered => $"{suite}: not answered",
+                FactoryTestOutcome.Incomplete => $"{suite}: the report did not finish",
+                _ => $"{suite}: the link was lost",
+            };
+        }
+
+        /// <summary>A state as the library names it: FactoryTesting is FACTORY_TESTING.</summary>
+        public static string StateName(State state) =>
+            Regex.Replace(state.ToString(), "([a-z])([A-Z])", "$1_$2").ToUpperInvariant();
+
+        public static string Number(double value, int decimals) =>
+            double.IsNaN(value) ? "-" : value.ToString("F" + decimals, CultureInfo.InvariantCulture);
+
+        /// <summary>Bytes as the app shows them: 512 B, 2.9 KB, 1.4 MB, 14.84 GB.</summary>
+        public static string Bytes(long n)
+        {
+            double d = n;
+            if (n < 1024) return $"{n} B";
+            if (d < 1024 * 1024) return (d / 1024).ToString("F1", CultureInfo.InvariantCulture) + " KB";
+            if (d < 1024.0 * 1024 * 1024) return (d / 1024 / 1024).ToString("F1", CultureInfo.InvariantCulture) + " MB";
+            return (d / 1024 / 1024 / 1024).ToString("F2", CultureInfo.InvariantCulture) + " GB";
+        }
+    }
+}
