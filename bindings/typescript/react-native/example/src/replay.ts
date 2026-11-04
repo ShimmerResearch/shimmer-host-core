@@ -15,6 +15,7 @@ import { configurationTests } from '../../../test/conformance/configuration.ts';
 import { replayTrace } from '../../../test/conformance/traces.ts';
 import { replayVerisenseVectors } from '../../../test/conformance/verisense.ts';
 import { assert } from './assert';
+import { captureCheck } from './capture/check';
 import { runChecks } from './checks';
 import conformance from './conformance.generated.json';
 
@@ -94,6 +95,7 @@ export async function replayAll(onProgress: (done: number, total: number) => voi
     await new Promise<void>((resolve) => setTimeout(() => resolve(), 0));
   }
   for (const check of await runChecks()) outcomes.push({ file: `check: ${check.name}`, error: check.error });
+  for (const step of await captureCheck(lib)) outcomes.push({ file: `capture: ${step.name}`, error: step.error });
   const notCalled = [...calls].filter(([, n]) => n === 0).map(([name]) => name);
   return { outcomes, functions: calls.size, notCalled, ms: Date.now() - started };
 }

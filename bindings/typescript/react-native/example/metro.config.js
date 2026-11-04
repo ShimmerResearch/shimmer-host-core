@@ -26,9 +26,8 @@ config.watchFolders = [...config.watchFolders, path.join(binding, 'src'), path.j
 config.resolver.nodeModulesPaths = [path.join(__dirname, 'node_modules'), ...(config.resolver.nodeModulesPaths ?? [])];
 const resolveRequest = config.resolver.resolveRequest;
 config.resolver.resolveRequest = (context, name, platform) => {
-  if (name === '@shimmerresearch/logandstream') {
-    return { type: 'sourceFile', filePath: path.join(binding, 'src', 'index.ts') };
-  }
+  const entries = { '@shimmerresearch/logandstream': 'index.ts', '@shimmerresearch/logandstream/capture': 'capture.ts' };
+  if (entries[name]) return { type: 'sourceFile', filePath: path.join(binding, 'src', entries[name]) };
   return (resolveRequest ?? context.resolveRequest)(context, name, platform);
 };
 

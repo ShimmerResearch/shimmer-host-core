@@ -16,7 +16,7 @@ bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist
 xcrun simctl install "$device" "$app"
 xcrun simctl terminate "$device" "$bundle" 2>/dev/null || true
 started=$(date '+%Y-%m-%d %H:%M:%S')
-xcrun simctl launch "$device" "$bundle" >/dev/null
+xcrun simctl openurl "$device" "logandstream://test"
 
 # The replay ends with a PASS or a FAILED line; it is given 10 minutes. React Native writes the
 # app's console to the unified log at the info level.
