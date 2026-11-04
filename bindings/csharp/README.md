@@ -20,13 +20,42 @@ ABI 16), by P/Invoke. It is the way for .NET hosts, such as Consensys's C# tooli
 | `Configuration` | A configuration under edit: settings by name with their options, sensors with the driver's rules, problems; a refusal is a `ShimmerRefusedException` with the core's reason |
 | `SdDataFile` | A file logged to the SD card, read as Consensys imports it; a file it does not read is an `SdDataFileException` |
 | `If820Update` | A Shimmer3R's IF820 update over BLE, as steps for the link to take |
+| `ShimmerSession` | The host (`bindings/HOST.md`'s session): one device on one link, every command a task that completes with its result |
+| `ILink`, `IUpdateChannel` | The link a session runs over, and the Bluetooth module's update channel beside it (`bindings/HOST.md`) |
+| `SerialLink` | Bluetooth Classic: the serial port the OS makes for a paired device (`System.IO.Ports`), or any byte stream |
+| `RecordedSensor` | The recorded sensor: answers from the conformance traces, with a healthy IF820's update channel; `ForCapture` gives Shimmer Capture's (`bindings/CAPTURE.md`) |
 | `Interop.Native` | Every function of ABI 16 declared, Verisense's included, for anything the classes do not cover yet |
 
-Not yet: the Verisense classes (messages, operational configuration, stream and files; the
-functions are declared in `Native`) and their vectors, and the link and session of
-`bindings/HOST.md`. Until the session exists, a host drives the protocol itself, as below.
+Not yet: a BLE link (to come for Windows, over WinRT), Shimmer Capture, and the Verisense classes
+(messages, operational configuration, stream and files; the functions are declared in `Native`) and
+their vectors.
 
 ## Use
+
+```csharp
+using ShimmerResearch.LogAndStream;
+
+await using var session = new ShimmerSession(new SerialLink("COM5"));   // or RecordedSensor.ForCapture(traces)
+session.Sample += values => Console.WriteLine(string.Join(", ", values));   // in session.Channels' order
+session.Ended += why => Console.WriteLine($"ended: {why}");                // the link lost, or the protocol failed
+await session.OpenAsync();                 // opens the link, then the handshake: READY
+Console.WriteLine(session.Identity);       // "Shimmer3R GSR+ (SR48-8-1), LogAndStream v1.01.022, 51.2 Hz, ..."
+var battery = await session.ReadBatteryAsync();
+await session.StartStreamingAsync();
+await Task.Delay(10_000);
+await session.StopStreamingAsync();
+```
+
+Each command completes when it is done, with its result, as `bindings/HOST.md` lists them: within
+10 s, the writes within 20 s, the tests within their own time; a download has no limit of the
+session's own. A command that cannot finish throws `ShimmerSessionException`, saying why. Once the
+link is lost or the protocol has failed every command throws, and `Ended` has said why. A session is
+safe to call from any thread; its events are raised inside it, on the link's thread, so handle them
+quickly. Closing it stops a stream first, then closes the link.
+
+### The protocol on its own
+
+A host that moves the bytes itself drives `LogAndStreamProtocol` directly:
 
 ```csharp
 using ShimmerResearch.LogAndStream;
@@ -75,4 +104,5 @@ cargo build --release
 cd bindings/csharp && dotnet test
 ```
 
-The tests run on .NET 8 or any later runtime installed (`RollForward` is `Major`).
+The tests run on .NET 8 or any later runtime installed (`RollForward` is `Major`). The session's
+tests run against the recorded sensor at the pace it was recorded, a handshake taking about 2 s.
