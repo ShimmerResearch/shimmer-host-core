@@ -19,6 +19,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../../src/ShimmerResearch.LogAndStream/ShimmerResearch.LogAndStream.csproj" />
+    <ProjectReference Include="../../src/ShimmerResearch.LogAndStream.Ble/ShimmerResearch.LogAndStream.Ble.csproj" />
   </ItemGroup>
 
 </Project>

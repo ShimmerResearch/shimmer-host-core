@@ -4,6 +4,9 @@
        the recorded sensor; each view saved as a picture. -->
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
+    <!-- As the app's: on Windows it is built with Windows' Bluetooth stack. -->
+    <TargetFramework Condition="$([MSBuild]::IsOSPlatform('Windows')) Or '$(WindowsBle)' == 'true'">net8.0-windows10.0.22621.0</TargetFramework>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <RollForward>Major</RollForward>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>

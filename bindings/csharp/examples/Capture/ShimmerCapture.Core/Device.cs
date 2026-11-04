@@ -12,18 +12,22 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using ShimmerResearch.LogAndStream;
+using ShimmerResearch.LogAndStream.Ble;
 
 namespace ShimmerCapture
 {
     public enum Transport { Ble, Classic, Recorded }
 
     /// <summary>A device to connect: its name, and where to find it.</summary>
-    /// <param name="Address">Classic: the serial port; recorded: empty.</param>
+    /// <param name="Address">BLE: the device's address; Classic: the serial port; recorded: empty.</param>
     public sealed record Target(string Name, Transport Transport, string Address)
     {
         public string Id => $"{Transport} {Address}";
 
         public static readonly Target Recorded = new Target("Shimmer3R (recorded)", Transport.Recorded, "");
+
+        /// <summary>The platform's BLE central, where the app has one (Windows); null where it has none.</summary>
+        public static IBleCentral? Ble { get; set; }
 
         /// <summary>Where the recorded sensor's traces are: beside the app.</summary>
         public static string TracesDirectory { get; set; } = Path.Combine(AppContext.BaseDirectory, "Traces");
@@ -32,7 +36,9 @@ namespace ShimmerCapture
         {
             Transport.Recorded => RecordedSensor.ForCapture(TracesDirectory, Name),
             Transport.Classic => new SerialLink(Address, Name),
-            _ => throw new NotSupportedException("BLE is not in the C# binding yet: use Bluetooth Classic, or the recorded sensor"),
+            _ => Ble == null
+                ? throw new NotSupportedException("BLE is in the C# binding on Windows only: use Bluetooth Classic, or the recorded sensor")
+                : new BleLink(Ble, Address, Name),
         };
     }
 

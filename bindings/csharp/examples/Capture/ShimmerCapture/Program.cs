@@ -21,6 +21,12 @@ namespace ShimmerCapture
         [STAThread]
         public static int Main(string[] args)
         {
+#if WINDOWS
+            // Windows' own Bluetooth stack: the scan, and each BLE device's link.
+            var ble = new ShimmerResearch.LogAndStream.Ble.WinRtBle();
+            Target.Ble = ble;
+            CaptureModel.BleScan = duration => ble.ScanAsync(duration);
+#endif
             if (args.Length > 0 && args[0] == "--check") return Check(args.Skip(1).ToArray()).GetAwaiter().GetResult();
             BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
             return 0;
@@ -29,14 +35,16 @@ namespace ShimmerCapture
         public static AppBuilder BuildAvaloniaApp() =>
             AppBuilder.Configure<App>().UsePlatformDetect().WithInterFont().LogToTrace();
 
-        /// <summary>The check on each device named: "recorded", or a serial port. 0 if nothing failed.</summary>
+        /// <summary>The check on each device named: "recorded", a serial port, or (on Windows) a BLE address. 0 if nothing failed.</summary>
         private static async Task<int> Check(string[] names)
         {
             if (names.Length == 0) names = new[] { "recorded" };
             var failed = 0;
             foreach (var name in names)
             {
-                var target = name == "recorded" ? Target.Recorded : new Target(Path.GetFileName(name), Transport.Classic, name);
+                var target = name == "recorded" ? Target.Recorded
+                    : System.Text.RegularExpressions.Regex.IsMatch(name, "^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$") ? new Target(name, Transport.Ble, name)
+                    : new Target(Path.GetFileName(name), Transport.Classic, name);
                 var folder = Path.Combine(CaptureModel.DefaultFolder(), "check");
                 Console.WriteLine($"== {target.Name} ({target.Transport}), files in {folder}");
                 var problems = await CaptureCheck.RunAsync(target, folder, changes: target.Transport == Transport.Recorded, say: Console.WriteLine);

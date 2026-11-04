@@ -9,6 +9,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using ShimmerResearch.LogAndStream;
+using ShimmerResearch.LogAndStream.Ble;
 
 namespace ShimmerCapture
 {
@@ -44,6 +45,11 @@ namespace ShimmerCapture
         public string RecordingFolder { get; set; }
 
         public string FindStatus { get; private set; } = "";
+
+        /// <summary>The platform's BLE scan, where the app has one (Windows); null where it has none.</summary>
+        public static Func<TimeSpan, Task<IReadOnlyList<BleDevice>>>? BleScan { get; set; }
+
+        public bool Scanning { get; private set; }
 
         /// <summary>The device chosen, in the list or by its row: the device panel, the commands and the plot are its. It need not be connected.</summary>
         public string? Chosen { get; set; } = Target.Recorded.Id;
@@ -87,6 +93,31 @@ namespace ShimmerCapture
 
         // --- Finding devices -------------------------------------------------------------------------
 
+        /// <summary>Scans BLE for 8 s: the Shimmers advertising, strongest first, listed in place of the last scan's.</summary>
+        public async Task ScanBleAsync()
+        {
+            var scan = BleScan;
+            if (scan == null || Scanning) return;
+            Scanning = true;
+            FindStatus = "Scanning BLE for 8 s...";
+            try
+            {
+                var found = await scan(TimeSpan.FromSeconds(8)).ConfigureAwait(false);
+                var ble = found.Select(d => new Target(d.Name, Transport.Ble, d.Address)).ToList();
+                lock (_gate) _found = _found.Where(t => t.Transport != Transport.Ble).Concat(ble).ToList();
+                FindStatus = $"BLE: {ble.Count} Shimmer(s) found.";
+            }
+            catch (Exception e)
+            {
+                FindStatus = $"BLE scan failed: {e.Message}";
+                Say(LogLevel.Error, FindStatus);
+            }
+            finally
+            {
+                Scanning = false;
+            }
+        }
+
         /// <summary>The serial ports of paired devices: Bluetooth Classic.</summary>
         public void ListClassic()
         {
@@ -97,7 +128,7 @@ namespace ShimmerCapture
             var classic = ports.Where(p => !p.StartsWith("/dev/tty.", StringComparison.Ordinal))
                 .Where(p => !p.Contains("Bluetooth-Incoming-Port") && !p.Contains("debug-console"))
                 .Select(p => new Target(Path.GetFileName(p).Replace("cu.", ""), Transport.Classic, p)).ToList();
-            lock (_gate) _found = new[] { Target.Recorded }.Concat(classic).ToList();
+            lock (_gate) _found = new[] { Target.Recorded }.Concat(_found.Where(t => t.Transport == Transport.Ble)).Concat(classic).ToList();
             FindStatus = classic.Count == 0 ? "Classic: no serial ports. Pair a Shimmer with this computer first." : $"Classic: {classic.Count} serial port(s).";
         }
 

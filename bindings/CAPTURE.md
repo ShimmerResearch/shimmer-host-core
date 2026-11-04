@@ -12,7 +12,7 @@ something yet, its README says so.
 | Python | `python/examples/capture` (LogAndStream Capture) | Windows, macOS, Linux: bleak, the OS's serial ports |
 | Android | `android/capture` (LogAndStream Capture) | Android 7.0 on |
 | Swift | `swift/examples/Capture` (Shimmer Capture) | macOS 13 and iOS 16 on: CoreBluetooth; on macOS the serial ports too |
-| C# | `csharp/examples/Capture` (Shimmer Capture, Avalonia) | Windows, macOS, Linux: the OS's serial ports (no BLE yet) |
+| C# | `csharp/examples/Capture` (Shimmer Capture, Avalonia) | Windows: WinRT BLE and the serial ports; macOS and Linux: the serial ports |
 | Dart | `dart/capture` (Shimmer Capture, Flutter) | macOS, Windows, Linux, iOS, Android: BLE over universal_ble; no Bluetooth Classic yet |
 
 The protocol, the decoding and the calibration are the library's in every app. An app moves bytes
