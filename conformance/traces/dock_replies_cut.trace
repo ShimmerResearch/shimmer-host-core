@@ -1,0 +1,1404 @@
+shimmer-logandstream-dock-trace	1
+call	connect	1000	1790960000000
+write	2403020102fbef
+event	state	CONNECTING
+deadline	1500
+call	receive	1000	1790960000000	24
+deadline	1500
+call	receive	1000	1790960000000	02
+deadline	1500
+call	receive	1000	1790960000000	08
+deadline	1500
+call	receive	1000	1790960000000	01
+deadline	1500
+call	receive	1000	1790960000000	02
+deadline	1500
+call	receive	1000	1790960000000	e7
+deadline	1500
+call	receive	1000	1790960000000	47
+deadline	1500
+call	receive	1000	1790960000000	aa
+deadline	1500
+call	receive	1000	1790960000000	7d
+deadline	1500
+call	receive	1000	1790960000000	2f
+deadline	1500
+call	receive	1000	1790960000000	31
+deadline	1500
+call	receive	1000	1790960000000	86
+deadline	1500
+call	receive	1000	1790960000000	f9
+write	2403020103cadc
+deadline	1500
+call	receive	1000	1790960000000	24
+deadline	1500
+call	receive	1000	1790960000000	02
+deadline	1500
+call	receive	1000	1790960000000	09
+deadline	1500
+call	receive	1000	1790960000000	01
+deadline	1500
+call	receive	1000	1790960000000	03
+deadline	1500
+call	receive	1000	1790960000000	0a
+deadline	1500
+call	receive	1000	1790960000000	03
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	01
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	01
+deadline	1500
+call	receive	1000	1790960000000	10
+deadline	1500
+call	receive	1000	1790960000000	96
+deadline	1500
+call	receive	1000	1790960000000	93
+write	24030403021000f9d4
+deadline	1500
+call	receive	1000	1790960000000	24
+deadline	1500
+call	receive	1000	1790960000000	02
+deadline	1500
+call	receive	1000	1790960000000	12
+deadline	1500
+call	receive	1000	1790960000000	03
+deadline	1500
+call	receive	1000	1790960000000	02
+deadline	1500
+call	receive	1000	1790960000000	30
+deadline	1500
+call	receive	1000	1790960000000	08
+deadline	1500
+call	receive	1000	1790960000000	01
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	c9
+deadline	1500
+call	receive	1000	1790960000000	29
+write	24030501068000001267
+deadline	1500
+call	receive	1000	1790960000000	24
+deadline	1500
+call	receive	1000	1790960000000	02
+deadline	1500
+call	receive	1000	1790960000000	82
+deadline	1500
+call	receive	1000	1790960000000	01
+deadline	1500
+call	receive	1000	1790960000000	06
+deadline	1500
+call	receive	1000	1790960000000	80
+deadline	1500
+call	receive	1000	1790960000000	02
+deadline	1500
+call	receive	1000	1790960000000	01
+deadline	1500
+call	receive	1000	1790960000000	e0
+deadline	1500
+call	receive	1000	1790960000000	20
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	02
+deadline	1500
+call	receive	1000	1790960000000	05
+deadline	1500
+call	receive	1000	1790960000000	0d
+deadline	1500
+call	receive	1000	1790960000000	08
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	80
+deadline	1500
+call	receive	1000	1790960000000	10
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	02
+deadline	1500
+call	receive	1000	1790960000000	01
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	80
+deadline	1500
+call	receive	1000	1790960000000	10
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	02
+deadline	1500
+call	receive	1000	1790960000000	01
+deadline	1500
+call	receive	1000	1790960000000	0c
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	06
+deadline	1500
+call	receive	1000	1790960000000	88
+deadline	1500
+call	receive	1000	1790960000000	06
+deadline	1500
+call	receive	1000	1790960000000	88
+deadline	1500
+call	receive	1000	1790960000000	06
+deadline	1500
+call	receive	1000	1790960000000	88
+deadline	1500
+call	receive	1000	1790960000000	9c
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	64
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	9c
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	2c
+deadline	1500
+call	receive	1000	1790960000000	88
+deadline	1500
+call	receive	1000	1790960000000	2c
+deadline	1500
+call	receive	1000	1790960000000	88
+deadline	1500
+call	receive	1000	1790960000000	2c
+deadline	1500
+call	receive	1000	1790960000000	88
+deadline	1500
+call	receive	1000	1790960000000	9c
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	64
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	9c
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	02
+deadline	1500
+call	receive	1000	1790960000000	9b
+deadline	1500
+call	receive	1000	1790960000000	02
+deadline	1500
+call	receive	1000	1790960000000	9b
+deadline	1500
+call	receive	1000	1790960000000	02
+deadline	1500
+call	receive	1000	1790960000000	9b
+deadline	1500
+call	receive	1000	1790960000000	9c
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	9c
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	9c
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	06
+deadline	1500
+call	receive	1000	1790960000000	87
+deadline	1500
+call	receive	1000	1790960000000	06
+deadline	1500
+call	receive	1000	1790960000000	87
+deadline	1500
+call	receive	1000	1790960000000	06
+deadline	1500
+call	receive	1000	1790960000000	87
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	9c
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	9c
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	9c
+deadline	1500
+call	receive	1000	1790960000000	20
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	51
+deadline	1500
+call	receive	1000	1790960000000	ee
+write	24030501068080008a7c
+deadline	1500
+call	receive	1000	1790960000000	24
+deadline	1500
+call	receive	1000	1790960000000	02
+deadline	1500
+call	receive	1000	1790960000000	82
+deadline	1500
+call	receive	1000	1790960000000	01
+deadline	1500
+call	receive	1000	1790960000000	06
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	53
+deadline	1500
+call	receive	1000	1790960000000	68
+deadline	1500
+call	receive	1000	1790960000000	69
+deadline	1500
+call	receive	1000	1790960000000	6d
+deadline	1500
+call	receive	1000	1790960000000	6d
+deadline	1500
+call	receive	1000	1790960000000	65
+deadline	1500
+call	receive	1000	1790960000000	72
+deadline	1500
+call	receive	1000	1790960000000	5f
+deadline	1500
+call	receive	1000	1790960000000	32
+deadline	1500
+call	receive	1000	1790960000000	46
+deadline	1500
+call	receive	1000	1790960000000	33
+deadline	1500
+call	receive	1000	1790960000000	31
+deadline	1500
+call	receive	1000	1790960000000	44
+deadline	1500
+call	receive	1000	1790960000000	65
+deadline	1500
+call	receive	1000	1790960000000	66
+deadline	1500
+call	receive	1000	1790960000000	61
+deadline	1500
+call	receive	1000	1790960000000	75
+deadline	1500
+call	receive	1000	1790960000000	6c
+deadline	1500
+call	receive	1000	1790960000000	74
+deadline	1500
+call	receive	1000	1790960000000	54
+deadline	1500
+call	receive	1000	1790960000000	72
+deadline	1500
+call	receive	1000	1790960000000	69
+deadline	1500
+call	receive	1000	1790960000000	61
+deadline	1500
+call	receive	1000	1790960000000	6c
+deadline	1500
+call	receive	1000	1790960000000	6a
+deadline	1500
+call	receive	1000	1790960000000	86
+deadline	1500
+call	receive	1000	1790960000000	9f
+deadline	1500
+call	receive	1000	1790960000000	27
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	01
+deadline	1500
+call	receive	1000	1790960000000	b1
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	01
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	e7
+deadline	1500
+call	receive	1000	1790960000000	47
+deadline	1500
+call	receive	1000	1790960000000	aa
+deadline	1500
+call	receive	1000	1790960000000	7d
+deadline	1500
+call	receive	1000	1790960000000	2f
+deadline	1500
+call	receive	1000	1790960000000	31
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	e4
+deadline	1500
+call	receive	1000	1790960000000	c0
+write	24030501068000013377
+deadline	1500
+call	receive	1000	1790960000000	24
+deadline	1500
+call	receive	1000	1790960000000	02
+deadline	1500
+call	receive	1000	1790960000000	82
+deadline	1500
+call	receive	1000	1790960000000	01
+deadline	1500
+call	receive	1000	1790960000000	06
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	ff
+deadline	1500
+call	receive	1000	1790960000000	5c
+deadline	1500
+call	receive	1000	1790960000000	1c
+event	state	READY
+event	initialised	Shimmer3R GSR+ (SR48-8-1), LogAndStream v1.01.016, MAC E747AA7D2F31
+deadline	none
+call	readbattery	1000	1790960000000
+write	2403020202abb6
+deadline	1500
+call	receive	1000	1790960000000	24
+deadline	1500
+call	receive	1000	1790960000000	02
+deadline	1500
+call	receive	1000	1790960000000	05
+deadline	1500
+call	receive	1000	1790960000000	02
+deadline	1500
+call	receive	1000	1790960000000	02
+deadline	1500
+call	receive	1000	1790960000000	00
+deadline	1500
+call	receive	1000	1790960000000	0a
+deadline	1500
+call	receive	1000	1790960000000	40
+deadline	1500
+call	receive	1000	1790960000000	05
+deadline	1500
+call	receive	1000	1790960000000	67
+event	battery	400dd3c8c1aad2ff 40405721fe480000 4050000000000000	3.73 V, 32.7 %, fully charged
+event	dockresult	0000000000000000 0000000000000000	3.73 V, 32.7 %, fully charged
+deadline	none
+call	readbtversion	1000	1790960000000
+write	2403020a033b2c
+deadline	1500
+call	receive	1000	1790960000000	24
+deadline	1500
+call	receive	1000	1790960000000	02
+deadline	1500
+call	receive	1000	1790960000000	4d
+deadline	1500
+call	receive	1000	1790960000000	0a
+deadline	1500
+call	receive	1000	1790960000000	03
+deadline	1500
+call	receive	1000	1790960000000	43
+deadline	1500
+call	receive	1000	1790960000000	59
+deadline	1500
+call	receive	1000	1790960000000	57
+deadline	1500
+call	receive	1000	1790960000000	32
+deadline	1500
+call	receive	1000	1790960000000	30
+deadline	1500
+call	receive	1000	1790960000000	38
+deadline	1500
+call	receive	1000	1790960000000	32
+deadline	1500
+call	receive	1000	1790960000000	30
+deadline	1500
+call	receive	1000	1790960000000	20
+deadline	1500
+call	receive	1000	1790960000000	61
+deadline	1500
+call	receive	1000	1790960000000	70
+deadline	1500
+call	receive	1000	1790960000000	70
+deadline	1500
+call	receive	1000	1790960000000	3d
+deadline	1500
+call	receive	1000	1790960000000	76
+deadline	1500
+call	receive	1000	1790960000000	30
+deadline	1500
+call	receive	1000	1790960000000	31
+deadline	1500
+call	receive	1000	1790960000000	2e
+deadline	1500
+call	receive	1000	1790960000000	30
+deadline	1500
+call	receive	1000	1790960000000	34
+deadline	1500
+call	receive	1000	1790960000000	2e
+deadline	1500
+call	receive	1000	1790960000000	31
+deadline	1500
+call	receive	1000	1790960000000	38
+deadline	1500
+call	receive	1000	1790960000000	2e
+deadline	1500
+call	receive	1000	1790960000000	31
+deadline	1500
+call	receive	1000	1790960000000	38
+deadline	1500
+call	receive	1000	1790960000000	2c
+deadline	1500
+call	receive	1000	1790960000000	20
+deadline	1500
+call	receive	1000	1790960000000	73
+deadline	1500
+call	receive	1000	1790960000000	74
+deadline	1500
+call	receive	1000	1790960000000	61
+deadline	1500
+call	receive	1000	1790960000000	63
+deadline	1500
+call	receive	1000	1790960000000	6b
+deadline	1500
+call	receive	1000	1790960000000	3d
+deadline	1500
+call	receive	1000	1790960000000	30
+deadline	1500
+call	receive	1000	1790960000000	78
+deadline	1500
+call	receive	1000	1790960000000	30
+deadline	1500
+call	receive	1000	1790960000000	30
+deadline	1500
+call	receive	1000	1790960000000	30
+deadline	1500
+call	receive	1000	1790960000000	30
+deadline	1500
+call	receive	1000	1790960000000	30
+deadline	1500
+call	receive	1000	1790960000000	32
+deadline	1500
+call	receive	1000	1790960000000	33
+deadline	1500
+call	receive	1000	1790960000000	33
+deadline	1500
+call	receive	1000	1790960000000	2c
+deadline	1500
+call	receive	1000	1790960000000	20
+deadline	1500
+call	receive	1000	1790960000000	70
+deadline	1500
+call	receive	1000	1790960000000	72
+deadline	1500
+call	receive	1000	1790960000000	6f
+deadline	1500
+call	receive	1000	1790960000000	74
+deadline	1500
+call	receive	1000	1790960000000	6f
+deadline	1500
+call	receive	1000	1790960000000	63
+deadline	1500
+call	receive	1000	1790960000000	6f
+deadline	1500
+call	receive	1000	1790960000000	6c
+deadline	1500
+call	receive	1000	1790960000000	3d
+deadline	1500
+call	receive	1000	1790960000000	30
+deadline	1500
+call	receive	1000	1790960000000	78
+deadline	1500
+call	receive	1000	1790960000000	30
+deadline	1500
+call	receive	1000	1790960000000	31
+deadline	1500
+call	receive	1000	1790960000000	30
+deadline	1500
+call	receive	1000	1790960000000	34
+deadline	1500
+call	receive	1000	1790960000000	2c
+deadline	1500
+call	receive	1000	1790960000000	20
+deadline	1500
+call	receive	1000	1790960000000	68
+deadline	1500
+call	receive	1000	1790960000000	61
+deadline	1500
+call	receive	1000	1790960000000	72
+deadline	1500
+call	receive	1000	1790960000000	64
+deadline	1500
+call	receive	1000	1790960000000	77
+deadline	1500
+call	receive	1000	1790960000000	61
+deadline	1500
+call	receive	1000	1790960000000	72
+deadline	1500
+call	receive	1000	1790960000000	65
+deadline	1500
+call	receive	1000	1790960000000	3d
+deadline	1500
+call	receive	1000	1790960000000	30
+deadline	1500
+call	receive	1000	1790960000000	78
+deadline	1500
+call	receive	1000	1790960000000	35
+deadline	1500
+call	receive	1000	1790960000000	30
+deadline	1500
+call	receive	1000	1790960000000	b8
+deadline	1500
+call	receive	1000	1790960000000	9d
+event	dockresult	401c000000000000 0000000000000000	CYW20820 app=v01.04.18.18, stack=0x00000233, protocol=0x0104, hardware=0x50
+deadline	none
+call	readmemory	1000	1790960000000	1936	80
+write	24030503035090074c92
+deadline	1500
+call	receive	1000	1790960000000	24
+deadline	1500
+call	receive	1000	1790960000000	02
+deadline	1500
+call	receive	1000	1790960000000	52
+deadline	1500
+call	receive	1000	1790960000000	03
+deadline	1500
+call	receive	1000	1790960000000	03
+deadline	1500
+call	receive	1000	1790960000000	f0
+deadline	1500
+call	receive	1000	1790960000000	f7
+deadline	1500
+call	receive	1000	1790960000000	fe
+deadline	1500
+call	receive	1000	1790960000000	05
+deadline	1500
+call	receive	1000	1790960000000	0c
+deadline	1500
+call	receive	1000	1790960000000	13
+deadline	1500
+call	receive	1000	1790960000000	1a
+deadline	1500
+call	receive	1000	1790960000000	21
+deadline	1500
+call	receive	1000	1790960000000	28
+deadline	1500
+call	receive	1000	1790960000000	2f
+deadline	1500
+call	receive	1000	1790960000000	36
+deadline	1500
+call	receive	1000	1790960000000	3d
+deadline	1500
+call	receive	1000	1790960000000	44
+deadline	1500
+call	receive	1000	1790960000000	4b
+deadline	1500
+call	receive	1000	1790960000000	52
+deadline	1500
+call	receive	1000	1790960000000	59
+deadline	1500
+call	receive	1000	1790960000000	60
+deadline	1500
+call	receive	1000	1790960000000	67
+deadline	1500
+call	receive	1000	1790960000000	6e
+deadline	1500
+call	receive	1000	1790960000000	75
+deadline	1500
+call	receive	1000	1790960000000	7c
+deadline	1500
+call	receive	1000	1790960000000	83
+deadline	1500
+call	receive	1000	1790960000000	8a
+deadline	1500
+call	receive	1000	1790960000000	91
+deadline	1500
+call	receive	1000	1790960000000	98
+deadline	1500
+call	receive	1000	1790960000000	9f
+deadline	1500
+call	receive	1000	1790960000000	a6
+deadline	1500
+call	receive	1000	1790960000000	ad
+deadline	1500
+call	receive	1000	1790960000000	b4
+deadline	1500
+call	receive	1000	1790960000000	bb
+deadline	1500
+call	receive	1000	1790960000000	c2
+deadline	1500
+call	receive	1000	1790960000000	c9
+deadline	1500
+call	receive	1000	1790960000000	d0
+deadline	1500
+call	receive	1000	1790960000000	d7
+deadline	1500
+call	receive	1000	1790960000000	de
+deadline	1500
+call	receive	1000	1790960000000	e5
+deadline	1500
+call	receive	1000	1790960000000	ec
+deadline	1500
+call	receive	1000	1790960000000	f3
+deadline	1500
+call	receive	1000	1790960000000	fa
+deadline	1500
+call	receive	1000	1790960000000	01
+deadline	1500
+call	receive	1000	1790960000000	08
+deadline	1500
+call	receive	1000	1790960000000	0f
+deadline	1500
+call	receive	1000	1790960000000	16
+deadline	1500
+call	receive	1000	1790960000000	1d
+deadline	1500
+call	receive	1000	1790960000000	24
+deadline	1500
+call	receive	1000	1790960000000	2b
+deadline	1500
+call	receive	1000	1790960000000	32
+deadline	1500
+call	receive	1000	1790960000000	39
+deadline	1500
+call	receive	1000	1790960000000	40
+deadline	1500
+call	receive	1000	1790960000000	47
+deadline	1500
+call	receive	1000	1790960000000	4e
+deadline	1500
+call	receive	1000	1790960000000	55
+deadline	1500
+call	receive	1000	1790960000000	5c
+deadline	1500
+call	receive	1000	1790960000000	63
+deadline	1500
+call	receive	1000	1790960000000	6a
+deadline	1500
+call	receive	1000	1790960000000	71
+deadline	1500
+call	receive	1000	1790960000000	78
+deadline	1500
+call	receive	1000	1790960000000	7f
+deadline	1500
+call	receive	1000	1790960000000	86
+deadline	1500
+call	receive	1000	1790960000000	8d
+deadline	1500
+call	receive	1000	1790960000000	94
+deadline	1500
+call	receive	1000	1790960000000	9b
+deadline	1500
+call	receive	1000	1790960000000	a2
+deadline	1500
+call	receive	1000	1790960000000	a9
+deadline	1500
+call	receive	1000	1790960000000	b0
+deadline	1500
+call	receive	1000	1790960000000	b7
+deadline	1500
+call	receive	1000	1790960000000	be
+deadline	1500
+call	receive	1000	1790960000000	c5
+deadline	1500
+call	receive	1000	1790960000000	cc
+deadline	1500
+call	receive	1000	1790960000000	d3
+deadline	1500
+call	receive	1000	1790960000000	da
+deadline	1500
+call	receive	1000	1790960000000	e1
+deadline	1500
+call	receive	1000	1790960000000	e8
+deadline	1500
+call	receive	1000	1790960000000	ef
+deadline	1500
+call	receive	1000	1790960000000	f6
+deadline	1500
+call	receive	1000	1790960000000	fd
+deadline	1500
+call	receive	1000	1790960000000	04
+deadline	1500
+call	receive	1000	1790960000000	0b
+deadline	1500
+call	receive	1000	1790960000000	12
+deadline	1500
+call	receive	1000	1790960000000	19
+deadline	1500
+call	receive	1000	1790960000000	92
+deadline	1500
+call	receive	1000	1790960000000	d2
+event	memory	409e400000000000	f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b1219
+event	dockresult	4014000000000000 0000000000000000	80 byte(s) read at offset 1936
+deadline	none
+call	factorytest	1000	1790960000000	2
+write	2401020b02b96c
+event	state	FACTORY_TESTING
+deadline	1500
+call	receive	1000	1790960000000	24ffd9b22f2f2a
+deadline	61000
+call	receive	1000	1790960000000	2a2a2a2a2a2a2a
+deadline	61000
+call	receive	1000	1790960000000	2a2a2a2a2a2a2a
+deadline	61000
+call	receive	1000	1790960000000	2a2a2a2a2a2a2a
+deadline	61000
+call	receive	1000	1790960000000	2a2a2a2a2a2a20
+deadline	61000
+call	receive	1000	1790960000000	54455354205354
+deadline	61000
+call	receive	1000	1790960000000	415254202a2a2a
+deadline	61000
+call	receive	1000	1790960000000	2a2a2a2a2a2a2a
+deadline	61000
+call	receive	1000	1790960000000	2a2a2a2a2a2a2a
+deadline	61000
+call	receive	1000	1790960000000	2a2a2a2a2a2a2a
+deadline	61000
+call	receive	1000	1790960000000	2a2a2a2a2a2a2a
+deadline	61000
+call	receive	1000	1790960000000	2a2a2a2a2a2f2f
+deadline	61000
+call	receive	1000	1790960000000	0d0a4669726d77
+deadline	11000
+call	receive	1000	1790960000000	61726520766572
+deadline	11000
+call	receive	1000	1790960000000	73696f6e3a2076
+deadline	11000
+call	receive	1000	1790960000000	312e30312e3031
+deadline	11000
+call	receive	1000	1790960000000	360d0a0d0a4932
+deadline	11000
+call	receive	1000	1790960000000	433a0d0a202d20
+deadline	11000
+call	receive	1000	1790960000000	5333525f544553
+deadline	11000
+call	receive	1000	1790960000000	545f3030313620
+deadline	11000
+call	receive	1000	1790960000000	2d20504153533a
+deadline	11000
+call	receive	1000	1790960000000	204c534d364453
+deadline	11000
+call	receive	1000	1790960000000	56202832362e38
+deadline	11000
+call	receive	1000	1790960000000	35206465674329
+deadline	11000
+call	receive	1000	1790960000000	0d0a202d205333
+deadline	11000
+call	receive	1000	1790960000000	525f544553545f
+deadline	11000
+call	receive	1000	1790960000000	30303137202d20
+deadline	11000
+call	receive	1000	1790960000000	504153533a2042
+deadline	11000
+call	receive	1000	1790960000000	4d503339302028
+deadline	11000
+call	receive	1000	1790960000000	32372e31322064
+deadline	11000
+call	receive	1000	1790960000000	656743290d0a20
+deadline	11000
+call	receive	1000	1790960000000	2d205333525f54
+deadline	11000
+call	receive	1000	1790960000000	4553545f303032
+deadline	11000
+call	receive	1000	1790960000000	33202d20504153
+deadline	11000
+call	receive	1000	1790960000000	533a2043415432
+deadline	11000
+call	receive	1000	1790960000000	344331360d0a0d
+deadline	11000
+call	receive	1000	1790960000000	0a4f766572616c
+deadline	11000
+call	receive	1000	1790960000000	6c20526573756c
+deadline	11000
+call	receive	1000	1790960000000	74203d20504153
+deadline	11000
+call	receive	1000	1790960000000	530d0a2f2f2a2a
+deadline	11000
+call	receive	1000	1790960000000	2a2a2a2a2a2a2a
+deadline	11000
+call	receive	1000	1790960000000	2a2a2a2a2a2a2a
+deadline	11000
+call	receive	1000	1790960000000	2a2a2a2a2a2a2a
+deadline	11000
+call	receive	1000	1790960000000	2a2a2a2a2a2a20
+deadline	11000
+call	receive	1000	1790960000000	5445535420454e
+deadline	11000
+call	receive	1000	1790960000000	44202a2a2a2a2a
+deadline	11000
+call	receive	1000	1790960000000	2a2a2a2a2a2a2a
+deadline	11000
+call	receive	1000	1790960000000	2a2a2a2a2a2a2a
+deadline	11000
+call	receive	1000	1790960000000	2a2a2a2a2a2a2a
+deadline	11000
+call	receive	1000	1790960000000	2a2a2a2a2a2a2a
+deadline	11000
+call	receive	1000	1790960000000	2a2a2a2a2f2f0d
+deadline	11000
+call	receive	1000	1790960000000	0a
+event	factorytest	3ff0000000000000 0000000000000000 4000000000000000 3ff0000000000000 0000000000000000	2f2f2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2054455354205354415254202a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2f2f0d0a4669726d776172652076657273696f6e3a2076312e30312e3031360d0a0d0a4932433a0d0a202d205333525f544553545f30303136202d20504153533a204c534d36445356202832362e38352064656743290d0a202d205333525f544553545f30303137202d20504153533a20424d50333930202832372e31322064656743290d0a202d205333525f544553545f30303233202d20504153533a2043415432344331360d0a0d0a4f766572616c6c20526573756c74203d20504153530d0a2f2f2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a205445535420454e44202a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2f2f0d0a
+event	state	READY
+deadline	none

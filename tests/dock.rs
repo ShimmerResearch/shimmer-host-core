@@ -28,6 +28,7 @@ use shimmer_logandstream::factory_test::{
     FactoryTestOutcome, FactoryTestReport, FactoryTestVerdict, FACTORY_TEST_LIMIT_MS,
 };
 use shimmer_logandstream::model::{SHIMMER_3, SHIMMER_3R};
+use shimmer_logandstream::names::{self, NameField, Names};
 use shimmer_logandstream::protocol::{State, Time};
 
 const START_MS: u64 = 1790960000000;
@@ -266,10 +267,41 @@ impl Device {
     }
 }
 
+/// What `run` drives: the protocol, or the protocol recording a trace.
+trait Driven {
+    fn take(&mut self, data: &[u8], now: u64) -> DockOutput;
+    fn tick_at(&mut self, now: u64) -> DockOutput;
+    fn due(&self) -> Option<u64>;
+}
+
+impl Driven for DockProtocol {
+    fn take(&mut self, data: &[u8], now: u64) -> DockOutput {
+        self.receive(data, time(now))
+    }
+    fn tick_at(&mut self, now: u64) -> DockOutput {
+        self.tick(time(now))
+    }
+    fn due(&self) -> Option<u64> {
+        self.next_deadline()
+    }
+}
+
+impl Driven for TracedDock {
+    fn take(&mut self, data: &[u8], now: u64) -> DockOutput {
+        self.receive(data, now)
+    }
+    fn tick_at(&mut self, now: u64) -> DockOutput {
+        self.tick(now)
+    }
+    fn due(&self) -> Option<u64> {
+        self.next_deadline()
+    }
+}
+
 /// Runs the protocol against the device from `out` on: each write answered at once, cut as the
 /// device cuts its replies, and each deadline ticked, until nothing is pending. Every event, in
 /// order; `now` ends at the last call's time.
-fn run(p: &mut DockProtocol, dev: &mut Device, out: DockOutput, now: &mut u64) -> Vec<DockEvent> {
+fn run(p: &mut impl Driven, dev: &mut Device, out: DockOutput, now: &mut u64) -> Vec<DockEvent> {
     let mut events = out.events;
     let mut writes: Vec<Vec<u8>> = out.writes;
     loop {
@@ -281,17 +313,17 @@ fn run(p: &mut DockProtocol, dev: &mut Device, out: DockOutput, now: &mut u64) -
                 dev.cut
             };
             for piece in reply.chunks(size) {
-                let out = p.receive(piece, time(*now));
+                let out = p.take(piece, *now);
                 events.extend(out.events);
                 writes.extend(out.writes);
             }
             continue;
         }
-        let Some(deadline) = p.next_deadline() else {
+        let Some(deadline) = p.due() else {
             return events;
         };
         *now = (*now).max(deadline + WALL_MINUS_MONOTONIC);
-        let out = p.tick(time(*now));
+        let out = p.tick_at(*now);
         events.extend(out.events);
         writes.extend(out.writes);
     }
@@ -1875,4 +1907,527 @@ fn an_acknowledgement_unanswered_or_damaged_ends_it_unanswered() {
         .iter()
         .any(|e| matches!(e, DockEvent::Discarded(why) if why.contains("its reply's CRC failed"))));
     assert_eq!(p.state(), State::Ready);
+}
+
+// --- Conformance traces ------------------------------------------------------------------------
+//
+// The cases above, recorded through `TracedDock` as dock traces (conformance/README.md), which the
+// C ABI, the WebAssembly module and every binding replay, and the Capture apps' recorded sensor
+// answers from.
+
+/// Connected through a traced protocol, READY.
+fn traced(name: &str, dev: &mut Device) -> (TracedDock, u64) {
+    let mut p = TracedDock::new(name);
+    let mut now = START_MS;
+    let out = p.connect(now);
+    run(&mut p, dev, out, &mut now);
+    assert_eq!(p.state(), State::Ready);
+    dev.requests.clear();
+    (p, now)
+}
+
+/// Every DOCK_RESULT's outcome, in order.
+fn outcomes(events: &[DockEvent]) -> Vec<DockOutcome> {
+    results(events).iter().map(|r| r.1).collect()
+}
+
+/// A Shimmer3R's chips suite, as its firmware prints it to the USB-C port.
+fn shimmer3r_chips_report() -> String {
+    [
+        test_start().as_str(),
+        "Firmware version: v1.01.016\r\n",
+        "\r\n",
+        "I2C:\r\n",
+        " - S3R_TEST_0016 - PASS: LSM6DSV (26.85 degC)\r\n",
+        " - S3R_TEST_0017 - PASS: BMP390 (27.12 degC)\r\n",
+        " - S3R_TEST_0023 - PASS: CAT24C16\r\n",
+        "\r\n",
+        "Overall Result = PASS\r\n",
+        test_end().as_str(),
+    ]
+    .concat()
+}
+
+/// The name record as the device holds it: these names, stamped with the platform.
+fn name_record(names: &Names, hardware: u8) -> Vec<u8> {
+    names::build_record(names, names::platform_of(hardware)).unwrap()
+}
+
+fn acme() -> Names {
+    Names {
+        bt_classic: "Acme".into(),
+        ble: "AcmeBLE".into(),
+        usb_product: "Acme".into(),
+        usb_manufacturer: "Acme Health Ltd.".into(),
+    }
+}
+
+#[test]
+fn a_shimmer3r_identified_over_its_usb_c_port_is_traced() {
+    // Nothing is known before the connection; then the MAC, the versions, the board and the
+    // configuration, and the name record its firmware has.
+    let mut dev = Device::shimmer3r();
+    let mut p = TracedDock::new("dock_connect_shimmer3r");
+    let mut now = START_MS;
+    p.identity(now);
+    assert_eq!(p.names_unsupported(now), None);
+    let out = p.connect(now);
+    run(&mut p, &mut dev, out, &mut now);
+    assert_eq!(p.state(), State::Ready);
+    p.identity(now);
+    assert_eq!(p.names_unsupported(now), None);
+}
+
+#[test]
+fn a_docked_shimmer3_identified_is_traced() {
+    // The recorded Shimmer3 is on LogAndStream v1.01.003, before the name record.
+    let mut dev = Device::shimmer3();
+    let (mut p, now) = traced("dock_connect_shimmer3", &mut dev);
+    p.identity(now);
+    let why = p
+        .names_unsupported(now)
+        .expect("no name record before v1.01.004");
+    assert!(why.contains("came with LogAndStream v1.01.004"), "{}", why);
+}
+
+#[test]
+fn the_mac_asked_again_after_a_timeout_is_traced() {
+    let mut dev = Device::shimmer3r();
+    let mut p = TracedDock::new("dock_mac_asked_again");
+    let _ = p.connect(START_MS);
+    let mut now = START_MS + REPLY_TIMEOUT_MS;
+    let out = p.tick(now);
+    assert_eq!(out.writes.len(), 1, "asked again");
+    run(&mut p, &mut dev, out, &mut now);
+    assert_eq!(p.state(), State::Ready);
+}
+
+#[test]
+fn the_mac_unanswered_twice_fails_the_connection_traced() {
+    let mut dev = Device::shimmer3r();
+    dev.silent.push(request_frame(
+        READ,
+        COMPONENT_MAIN_PROCESSOR,
+        PROPERTY_MAC,
+        &[],
+    ));
+    let mut p = TracedDock::new("dock_mac_unanswered");
+    let mut now = START_MS;
+    let out = p.connect(now);
+    let events = run(&mut p, &mut dev, out, &mut now);
+    assert_eq!(p.state(), State::Failed);
+    assert_eq!(errors(&events).len(), 1);
+    p.identity(now);
+}
+
+#[test]
+fn a_firmware_the_library_does_not_support_is_traced() {
+    let mut dev = Device::shimmer3();
+    dev.version = unhex("03 03 00 00 00 10 0B");
+    let mut p = TracedDock::new("dock_unsupported_firmware");
+    let mut now = START_MS;
+    let out = p.connect(now);
+    let events = run(&mut p, &mut dev, out, &mut now);
+    assert!(errors(&events)[0].contains("older than LogAndStream v1.01.003"));
+}
+
+#[test]
+fn the_battery_and_the_clock_are_traced() {
+    let mut dev = Device::shimmer3r();
+    let (mut p, mut now) = traced("dock_battery_and_clock", &mut dev);
+    let mut events = Vec::new();
+    for call in 0..4 {
+        let out = match call {
+            0 => p.read_battery(now),
+            1 => p.read_real_time_clock(now),
+            2 => p.set_real_time_clock(now),
+            _ => p.read_real_time_clock(now),
+        };
+        events.extend(run(&mut p, &mut dev, out, &mut now));
+        now += 250;
+    }
+    // A clock set behind a read goes, stamped, when the read's reply comes.
+    let out = p.read_battery(now);
+    assert!(p.set_real_time_clock(now).writes.is_empty());
+    events.extend(run(&mut p, &mut dev, out, &mut now));
+    assert_eq!(outcomes(&events), vec![DockOutcome::Complete; 6]);
+}
+
+#[test]
+fn the_configuration_read_and_written_by_its_changed_chunks_is_traced() {
+    let mut dev = Device::shimmer3r();
+    let (mut p, mut now) = traced("dock_configuration_written", &mut dev);
+    let mut events = Vec::new();
+    // Changed on the device since it was read: read again.
+    dev.config[200] ^= 0x01;
+    let out = p.read_configuration(now);
+    events.extend(run(&mut p, &mut dev, out, &mut now));
+    // One byte in the second chunk: that chunk alone, then read back.
+    let mut one = p.model().config.clone();
+    one[150] ^= 0x10;
+    let out = p.write_configuration(&one, now);
+    events.extend(run(&mut p, &mut dev, out, &mut now));
+    // Nothing changed: nothing written.
+    let out = p.write_configuration(&one, now);
+    events.extend(run(&mut p, &mut dev, out, &mut now));
+    // Edited by name, as a host does with the dock's configuration.
+    let mut c = Configuration::of(p.model()).unwrap();
+    c.set_sampling_rate(256.0);
+    c.set_text("device_name", "DockDev").unwrap();
+    let out = p.write_configuration(c.bytes(), now);
+    events.extend(run(&mut p, &mut dev, out, &mut now));
+    // A byte the firmware corrects is counted as stored otherwise.
+    dev.corrects.push((3, 0x5A));
+    let mut corrected = p.model().config.clone();
+    corrected[3] ^= 0x01;
+    let out = p.write_configuration(&corrected, now);
+    events.extend(run(&mut p, &mut dev, out, &mut now));
+    assert_eq!(outcomes(&events), vec![DockOutcome::Complete; 5]);
+    assert!(results(&events)[4].2.ends_with("other than written"));
+    p.identity(now);
+}
+
+#[test]
+fn a_configuration_chunk_refused_is_traced() {
+    let mut dev = Device::shimmer3r();
+    let (mut p, mut now) = traced("dock_configuration_chunk_refused", &mut dev);
+    let pattern: Vec<u8> = (0..384).map(|i| ((i * 3) & 0xFF) as u8).collect();
+    dev.errors
+        .push((unhex("24 01 85 01 06 80 80 00"), BAD_ARG_RESPONSE));
+    let out = p.write_configuration(&pattern, now);
+    let events = run(&mut p, &mut dev, out, &mut now);
+    assert_eq!(outcomes(&events), vec![DockOutcome::BadArgument]);
+}
+
+#[test]
+fn expansion_board_memory_read_and_written_is_traced() {
+    let mut dev = Device::shimmer3r();
+    let (mut p, mut now) = traced("dock_expansion_board_memory", &mut dev);
+    let mut events = Vec::new();
+    let out = p.read_expansion_board_memory(0, 300, now);
+    events.extend(run(&mut p, &mut dev, out, &mut now));
+    let data: Vec<u8> = (0..200).map(|i| 255 - i as u8).collect();
+    let out = p.write_expansion_board_memory(1800, &data, now);
+    events.extend(run(&mut p, &mut dev, out, &mut now));
+    let out = p.read_expansion_board_memory(2031, 1, now);
+    events.extend(run(&mut p, &mut dev, out, &mut now));
+    assert_eq!(outcomes(&events), vec![DockOutcome::Complete; 3]);
+}
+
+#[test]
+fn the_bluetooth_module_version_read_is_traced() {
+    // The IF820's line, then none: a module the firmware has not asked since it started.
+    let mut dev = Device::shimmer3r();
+    let (mut p, mut now) = traced("dock_bt_version_read", &mut dev);
+    let out = p.read_bluetooth_module_version(now);
+    let mut events = run(&mut p, &mut dev, out, &mut now);
+    dev.bt_version = Vec::new();
+    let out = p.read_bluetooth_module_version(now);
+    events.extend(run(&mut p, &mut dev, out, &mut now));
+    let texts: Vec<String> = results(&events).into_iter().map(|r| r.2).collect();
+    assert!(texts[0].starts_with("CYW20820") && texts[1].is_empty());
+}
+
+#[test]
+fn each_error_reply_is_traced() {
+    // BAD_CMD to a battery read, BAD_ARG to a clock set, BAD_CRC to a version read; the link kept.
+    let mut dev = Device::shimmer3r();
+    let (mut p, mut now) = traced("dock_refused", &mut dev);
+    dev.errors.push((unhex("24 03 02 02 02"), BAD_CMD_RESPONSE));
+    dev.errors.push((unhex("24 01 0A 01 04"), BAD_ARG_RESPONSE));
+    dev.errors.push((unhex("24 03 02 0A 03"), BAD_CRC_RESPONSE));
+    let mut events = Vec::new();
+    for call in 0..3 {
+        let out = match call {
+            0 => p.read_battery(now),
+            1 => p.set_real_time_clock(now),
+            _ => p.read_bluetooth_module_version(now),
+        };
+        events.extend(run(&mut p, &mut dev, out, &mut now));
+    }
+    dev.errors.clear();
+    let out = p.read_battery(now);
+    events.extend(run(&mut p, &mut dev, out, &mut now));
+    assert_eq!(
+        outcomes(&events),
+        vec![
+            DockOutcome::BadCommand,
+            DockOutcome::BadArgument,
+            DockOutcome::BadCrc,
+            DockOutcome::Complete
+        ]
+    );
+}
+
+#[test]
+fn a_request_unanswered_is_traced() {
+    // The battery read times out at 500 ms, the clock read queued behind it goes, and the battery's
+    // late reply is dropped.
+    let mut dev = Device::shimmer3r();
+    let (mut p, now) = traced("dock_unanswered", &mut dev);
+    let battery = request_frame(READ, COMPONENT_BAT, PROPERTY_BAT_VALUE, &[]);
+    dev.silent.push(battery);
+    let _ = p.read_battery(now);
+    let _ = p.read_real_time_clock(now);
+    let t = now + REPLY_TIMEOUT_MS;
+    let out = p.tick(t);
+    let mut events = out.events.clone();
+    let late = data_response(COMPONENT_BAT, PROPERTY_BAT_VALUE, &dev.battery.clone());
+    events.extend(p.receive(&late, t + 5).events);
+    let mut t = t + 5;
+    let rest = DockOutput {
+        writes: out.writes,
+        ..Default::default()
+    };
+    events.extend(run(&mut p, &mut dev, rest, &mut t));
+    assert_eq!(
+        outcomes(&events),
+        vec![DockOutcome::Unanswered, DockOutcome::Complete]
+    );
+}
+
+#[test]
+fn a_damaged_reply_is_traced() {
+    // A reply whose CRC fails ends the read at once; a damaged frame before the reply in the same
+    // bytes is dropped, and the reply taken.
+    let mut dev = Device::shimmer3r();
+    let (mut p, mut now) = traced("dock_reply_damaged", &mut dev);
+    dev.damaged.push(unhex("24 03 02 02 02"));
+    let out = p.read_battery(now);
+    let mut events = run(&mut p, &mut dev, out, &mut now);
+    dev.damaged.clear();
+    let out = p.read_battery(now);
+    let mut bytes = short_reply(ACK_RESPONSE);
+    bytes[3] ^= 0xFF;
+    bytes.extend(dev.answer(&out.writes[0]));
+    events.extend(p.receive(&bytes, now + 3).events);
+    assert_eq!(
+        outcomes(&events),
+        vec![DockOutcome::DamagedReply, DockOutcome::Complete]
+    );
+}
+
+#[test]
+fn a_malformed_reply_is_traced() {
+    // A battery of two bytes, and memory of another length than asked.
+    let mut dev = Device::shimmer3r();
+    let (mut p, mut now) = traced("dock_reply_malformed", &mut dev);
+    dev.battery = unhex("00 0A");
+    let out = p.read_battery(now);
+    let mut events = run(&mut p, &mut dev, out, &mut now);
+    let _ = p.read_expansion_board_memory(10, 4, now);
+    let short = data_response(COMPONENT_DAUGHTER_CARD, PROPERTY_CARD_MEM, &[1, 2]);
+    events.extend(p.receive(&short, now + 3).events);
+    assert_eq!(
+        outcomes(&events),
+        vec![DockOutcome::MalformedReply, DockOutcome::MalformedReply]
+    );
+}
+
+#[test]
+fn a_lost_link_is_traced() {
+    // Two reads waiting and a factory test behind them end with the link; after it, nothing.
+    let mut dev = Device::shimmer3r();
+    let (mut p, now) = traced("dock_link_lost", &mut dev);
+    let _ = p.read_battery(now);
+    let _ = p.read_real_time_clock(now);
+    let _ = p.start_factory_test(1, now);
+    let out = p.link_lost("the port closed", now + 10);
+    assert_eq!(
+        outcomes(&out.events),
+        vec![DockOutcome::Unfinished, DockOutcome::Unfinished]
+    );
+    assert!(p.read_battery(now + 20).is_empty());
+    assert!(p.receive(&short_reply(ACK_RESPONSE), now + 20).is_empty());
+    assert!(p.tick(now + 5000).is_empty());
+    assert_eq!(p.connect(now + 30).events.len(), 1);
+}
+
+#[test]
+fn the_factory_test_report_is_traced() {
+    // A docked Shimmer3's chips suite, with a battery read made while it runs, sent at its end.
+    let report = docked_report();
+    let (head, tail) = report.split_at(report.find("I2C").unwrap());
+    let mut dev = Device::shimmer3();
+    let (mut p, now) = traced("dock_factory_test", &mut dev);
+    let _ = p.start_factory_test(2, now);
+    let mut first = short_reply(ACK_RESPONSE);
+    first.extend_from_slice(head.as_bytes());
+    let _ = p.receive(&first, now + 5);
+    assert!(p.read_battery(now + 6).is_empty());
+    let done = p.receive(tail.as_bytes(), now + 3000);
+    assert_eq!(
+        factory_results(&done.events)[0].verdict,
+        FactoryTestVerdict::Pass
+    );
+    let mut t = now + 3000;
+    let events = run(&mut p, &mut dev, done, &mut t);
+    assert_eq!(outcomes(&events), vec![DockOutcome::Complete]);
+}
+
+#[test]
+fn a_factory_test_refused_or_unanswered_is_traced() {
+    let mut dev = Device::shimmer3r();
+    let (mut p, mut now) = traced("dock_factory_test_refused_and_unanswered", &mut dev);
+    dev.errors.push((unhex("24 01 02 0B"), BAD_CMD_RESPONSE));
+    let out = p.start_factory_test(1, now);
+    let mut events = run(&mut p, &mut dev, out, &mut now);
+    dev.errors.clear();
+    dev.silent.push(unhex("24 01 02 0B"));
+    let out = p.start_factory_test(2, now);
+    events.extend(run(&mut p, &mut dev, out, &mut now));
+    let reports = factory_results(&events);
+    assert_eq!(
+        reports.iter().map(|r| r.outcome).collect::<Vec<_>>(),
+        vec![FactoryTestOutcome::Refused, FactoryTestOutcome::Unanswered]
+    );
+}
+
+#[test]
+fn replies_cut_anywhere_are_traced() {
+    // Every reply a byte at a time: the connection, the battery, the module's version and the name
+    // record; then the factory test's ACK and report in 7-byte reads.
+    let mut dev = Device::shimmer3r();
+    dev.cut = 1;
+    dev.report = shimmer3r_chips_report().into_bytes();
+    let mut p = TracedDock::new("dock_replies_cut");
+    let mut now = START_MS;
+    let out = p.connect(now);
+    let mut events = run(&mut p, &mut dev, out, &mut now);
+    assert_eq!(p.state(), State::Ready);
+    for call in 0..3 {
+        let out = match call {
+            0 => p.read_battery(now),
+            1 => p.read_bluetooth_module_version(now),
+            _ => p.read_expansion_board_memory(1936, 80, now),
+        };
+        events.extend(run(&mut p, &mut dev, out, &mut now));
+    }
+    dev.cut = 7;
+    let out = p.start_factory_test(2, now);
+    events.extend(run(&mut p, &mut dev, out, &mut now));
+    assert_eq!(outcomes(&events), vec![DockOutcome::Complete; 3]);
+    assert!(factory_results(&events)[0].complete());
+}
+
+#[test]
+fn a_call_before_the_device_is_identified_is_traced() {
+    let mut p = TracedDock::new("dock_call_before_ready");
+    let out = p.read_battery(START_MS);
+    assert_eq!(p.state(), State::Failed);
+    assert!(out.writes.is_empty());
+}
+
+#[test]
+fn memory_outside_the_eeprom_is_traced() {
+    let mut dev = Device::shimmer3r();
+    let (mut p, now) = traced("dock_memory_out_of_range", &mut dev);
+    let out = p.read_expansion_board_memory(2000, 64, now);
+    assert!(out.writes.is_empty());
+    assert_eq!(p.state(), State::Failed);
+}
+
+#[test]
+fn a_suite_the_firmware_does_not_run_is_traced() {
+    let mut dev = Device::shimmer3r();
+    let (mut p, now) = traced("dock_suite_not_run", &mut dev);
+    let out = p.start_factory_test(4, now);
+    assert!(out.writes.is_empty());
+    assert_eq!(p.state(), State::Failed);
+}
+
+#[test]
+fn a_configuration_of_another_length_is_traced() {
+    let mut dev = Device::shimmer3r();
+    let (mut p, now) = traced("dock_configuration_wrong_length", &mut dev);
+    let out = p.write_configuration(&[0; 100], now);
+    assert!(out.writes.is_empty());
+    assert_eq!(p.state(), State::Failed);
+}
+
+#[test]
+fn the_names_over_the_dock_are_traced() {
+    // The record read from the expansion board's memory, each name checked as typed, a record
+    // built and written there, and read back; a name the device would not take builds none; a
+    // blank record is not valid.
+    let mut dev = Device::shimmer3r();
+    let stock = names::stock_names(SHIMMER_3R);
+    dev.eeprom[1936..2016].copy_from_slice(&name_record(&stock, SHIMMER_3R));
+    let (mut p, mut now) = traced("dock_names", &mut dev);
+    assert_eq!(p.names_unsupported(now), None);
+    let read = |p: &mut TracedDock, dev: &mut Device, now: &mut u64| {
+        let out = p.read_expansion_board_memory(1936, 80, *now);
+        let events = run(p, dev, out, now);
+        match &events[0] {
+            DockEvent::ExpansionBoardMemory { bytes, .. } => bytes.clone(),
+            other => panic!("{:?}", other),
+        }
+    };
+    let record = read(&mut p, &mut dev, &mut now);
+    assert!(p.read_names(&record, now).valid);
+    let typed = acme();
+    for field in NameField::ALL {
+        p.name_check(field, typed.get(field), now);
+    }
+    p.name_check(NameField::BtClassic, "A,B", now);
+    let built = p.build_names(&typed, now).expect("a record");
+    let out = p.write_expansion_board_memory(1936, &built, now);
+    let events = run(&mut p, &mut dev, out, &mut now);
+    assert_eq!(outcomes(&events), vec![DockOutcome::Complete]);
+    let back = read(&mut p, &mut dev, &mut now);
+    assert_eq!(back, built);
+    assert_eq!(p.read_names(&back, now).names, typed);
+    let mut refused = acme();
+    refused.ble = "AcmeBLEtoolong".into();
+    assert_eq!(p.build_names(&refused, now), None);
+    assert!(!p.read_names(&[0xFF; 80], now).valid);
+}
+
+#[test]
+fn what_each_capture_app_does_over_usb_is_traced() {
+    // The recorded sensor's USB connection answers from this trace (bindings/CAPTURE.md), in the
+    // order every app's check drives it: connect; the battery; the clock read, set and read back;
+    // the Bluetooth module; a configuration edited (pressure on, the gyro's range) and written;
+    // the names read, the Acme names written and read back, the stock names restored and read
+    // back; the chips suite; and the port closed.
+    let mut dev = Device::shimmer3r();
+    let stock = names::stock_names(SHIMMER_3R);
+    dev.eeprom[1936..2016].copy_from_slice(&name_record(&stock, SHIMMER_3R));
+    dev.report = shimmer3r_chips_report().into_bytes();
+    let (mut p, mut now) = traced("dock_capture_view", &mut dev);
+    let mut events = Vec::new();
+    let mut step = |p: &mut TracedDock, dev: &mut Device, out: DockOutput, now: &mut u64| {
+        events.extend(run(p, dev, out, now));
+        *now += 100;
+    };
+    let out = p.read_battery(now);
+    step(&mut p, &mut dev, out, &mut now);
+    let out = p.read_real_time_clock(now);
+    step(&mut p, &mut dev, out, &mut now);
+    let out = p.set_real_time_clock(now);
+    step(&mut p, &mut dev, out, &mut now);
+    let out = p.read_real_time_clock(now);
+    step(&mut p, &mut dev, out, &mut now);
+    let out = p.read_bluetooth_module_version(now);
+    step(&mut p, &mut dev, out, &mut now);
+    let mut c = Configuration::of(p.model()).unwrap();
+    c.set_sensor_enabled("pressure", true).unwrap();
+    c.set("gyro_range", 2).unwrap();
+    let out = p.write_configuration(c.bytes(), now);
+    step(&mut p, &mut dev, out, &mut now);
+    for names in [Some(acme()), Some(stock), None] {
+        let out = p.read_expansion_board_memory(1936, 80, now);
+        step(&mut p, &mut dev, out, &mut now);
+        if let Some(names) = names {
+            let record = name_record(&names, SHIMMER_3R);
+            let out = p.write_expansion_board_memory(1936, &record, now);
+            step(&mut p, &mut dev, out, &mut now);
+        }
+    }
+    let out = p.start_factory_test(2, now);
+    step(&mut p, &mut dev, out, &mut now);
+    let out = p.link_lost("the port was closed", now);
+    step(&mut p, &mut dev, out, &mut now);
+    assert_eq!(outcomes(&events), vec![DockOutcome::Complete; 11]);
+    assert!(factory_results(&events)[0].complete());
 }

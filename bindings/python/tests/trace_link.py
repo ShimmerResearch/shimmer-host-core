@@ -8,6 +8,10 @@ sent. A write made more than once is answered as it was answered each time, in t
 answer again after that. A write with the time in it (SET_RWC) never matches a trace exactly: then
 its opcode does. A write it has no record of goes unanswered, as a real device would leave a
 command it did not understand.
+
+Given dock traces, it is a sensor on a USB port answering the dock protocol the same way: a frame it
+has no exact record of (a clock set, a configuration chunk the host edited) is answered as the first
+recorded frame of the same command, length, component and property.
 """
 
 from __future__ import annotations
@@ -25,6 +29,13 @@ DATA_PACKET = 0x00
 # ACK, then the low byte of its CRC-16: the Shimmer3R's reply to a STOP under a 1-byte link CRC.
 STOP_REPLY = bytes.fromhex("fff4")
 MIN_REPLY_MS = 2
+DOCK_FRAME = 0x24  # a dock frame's '$'
+
+
+def kind_of(data: bytes):
+    """What a write is answered by when no recording holds it exactly: its opcode, or for a dock
+    frame its first five bytes."""
+    return f"dock {data[:5].hex()}" if data[0] == DOCK_FRAME and len(data) >= 5 else data[0]
 
 
 def exchanges_of(trace: str) -> list:
@@ -93,7 +104,7 @@ class TraceLink:
             by_opcode: dict = {}
             for write, replies in exchanges_of((TRACES / f"{name}.trace").read_text(encoding="utf-8")):
                 by_write.setdefault(write, []).append(replies)
-                by_opcode.setdefault(int(write[:2], 16), []).append(replies)
+                by_opcode.setdefault(kind_of(bytes.fromhex(write)), []).append(replies)
             for key, answers in by_write.items():
                 self._by_write.setdefault(key, answers)
             for key, answers in by_opcode.items():
@@ -136,11 +147,11 @@ class TraceLink:
             self._send(reply, after_ms + (1 if tail else 0), stream, i)
 
     def _answer(self, data: bytes) -> Optional[list]:
-        """This write's next recorded answer: by the write itself, else by its opcode."""
+        """This write's next recorded answer: by the write itself, else by its kind."""
         key = data.hex()
         answers = self._by_write.get(key)
         if answers is None:
-            key = data[0]
+            key = kind_of(data)
             answers = self._by_opcode.get(key)
         if answers is None:
             return None

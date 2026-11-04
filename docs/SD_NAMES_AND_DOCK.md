@@ -131,8 +131,22 @@ the calls before them.
 
 ## Phase 8: the dock protocol, over USB-C
 
-Phase 8 lands as two pull requests: 8a the library (`src/dock.rs`, done), 8b the C ABI, the
-bindings and the apps.
+**Done** (C ABI 17): the library (`src/dock.rs`, 8a), then its C ABI, every binding and the USB
+connection in the TypeScript and Python apps (8b; `bindings/CAPTURE.md`). Checked against a device
+scripted after the firmware's dock handlers, every frame held to the Java driver's; 24 dock traces
+carry it to every binding. Not yet run on a device. The Swift app's USB connection (macOS) and the
+Android app's (it needs a USB serial driver) are still to come.
+
+- **Through the C ABI:** a dock handle (`shimmer_logandstream_dock_*`), fed and drained as a
+  protocol is. Its events are the protocol's kinds where they are the same thing, and two of its
+  own: the expansion board memory a read gave, and each request's DOCK_RESULT, by the request's and
+  the outcome's fixed codes. The configuration it read is edited with the configuration handle
+  (`config_new_from_dock`).
+- **The names over the dock:** the record is read and written through the expansion board memory
+  calls, and the library reads and builds it (`dock_read_names`, `dock_build_names`), with each
+  name's limit, problem, preview and stock name as over Bluetooth.
+- **The USB link** (`bindings/HOST.md`): 115200 baud, 8N1, no flow control, RTS asserted, and DTR
+  asserted for a Shimmer3R's USB-C port, as Consensys opens a dock's port.
 
 **The protocol** (`log-and-stream-common/docs/SHIMMER3_DOCK_PROTOCOL.md`, every request checked on
 the bench; the Java driver's `com.shimmerresearch.comms.wiredProtocol`, which Consensys uses;

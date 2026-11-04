@@ -6,17 +6,21 @@
  * The library does the protocol: the handshake, the stream, the decoding and calibration, the
  * configuration write, the data-rate test, the factory self-test, the battery and the status, the
  * device's clock, the red LED, the Bluetooth module's version, logging to the SD card, the card's
- * files over Bluetooth, the device's names, and the configuration, edited as the Java driver edits it. This file does
- * the page: it
+ * files over Bluetooth, the device's names, and the configuration, edited as the Java driver edits it. Over USB (a
+ * Shimmer3R's USB-C port, or a dock's, through Web Serial) it speaks the dock protocol instead, through
+ * `DockSession`: the battery, the clock, the configuration, the names, the factory test and the
+ * Bluetooth module's version, with the rest greyed out, saying why. This file does the page: it
  * picks a link, hands it to a session to open, and shows what the session reports. The plot, the log,
  * the theme and the tabs are the shared modules in common/.
  *
  * `?mock=1` adds a recorded sensor, `TraceSensor`, which answers from this repository's
  * conformance traces (served at traces/): a real Shimmer3R's side of a session, for trying the
- * page with no hardware.
+ * page with no hardware; and the same sensor on USB, answering the dock protocol from the dock
+ * traces.
  */
 
 import {
+  DockSession,
   EventType,
   FactoryTestOutcome,
   FactoryTestVerdict,
@@ -32,9 +36,11 @@ import { loadWasm } from "./vendor/logandstream/wasm.js";
 import {
   BleLink,
   SerialLink,
+  UsbSerialLink,
   allowedSerialPorts,
   requestSerialPort,
   requestShimmer,
+  requestUsbSerialPort,
 } from "./vendor/logandstream/web.js";
 import { createStreamPlot } from "./common/plot.js";
 import { initThemeToggle } from "./common/theme.js";
@@ -77,6 +83,33 @@ const MOCK_TRACES = [
   "factory_test_chips_pass",
   "factory_test_everything_fail",
 ];
+/** The recorded sensor on USB: what each app does over the dock protocol (bindings/CAPTURE.md). */
+const MOCK_USB_TRACES = ["dock_capture_view"];
+
+/** What the dock protocol cannot do, and why, for the controls greyed out over USB. */
+const NOT_OVER_USB = {
+  btnStatus: "not over USB: the dock protocol has no status read",
+  btnStreamStart: "not over USB: the dock protocol cannot stream; connect over BLE or Bluetooth Classic",
+  btnStreamStop: "not over USB: the dock protocol cannot stream",
+  btnRecStart: "not over USB: the dock protocol cannot stream",
+  btnRecStop: "not over USB: the dock protocol cannot stream",
+  btnRate: "over USB, set the sampling rate in Configure",
+  btnRateTest: "not over USB: the data-rate test measures a Bluetooth link",
+  btnSdLogStart: "not over USB: the sensor does not log while docked or on USB",
+  btnSdLogStop: "not over USB: the sensor does not log while docked or on USB",
+  btnSdConfig: "not over USB: the dock protocol has no command for the SD card's configuration file",
+  btnCalWrite: "not over USB: the dock protocol reaches no calibration dump",
+  btnCalDefaults: "not over USB: the dock protocol reaches no calibration dump",
+  btnCalRevert: "not over USB: the dock protocol reaches no calibration dump",
+  btnSdOpen: "not over USB: the SD card is read over Bluetooth; on USB it is the computer's drive",
+  btnSdDownload: "not over USB: the SD card is read over Bluetooth",
+  btnLed: "not over USB: the dock protocol has no LED command",
+  btnNamesReboot: "not over USB: the reboot on disconnect is a Bluetooth command; the sensor takes new names at its next Bluetooth start",
+  btnModuleUpdate: "only over BLE",
+  moduleImage: "only over BLE",
+};
+const overUsb = (s) => s instanceof DockSession;
+
 /** The factory test's suites, as the firmware numbers them. */
 const FACTORY_SUITES = ["everything", "the LEDs", "the chips", "the LED operating states"];
 /** The data-rate test's steady rate starts this far in, past the link's first second. */
@@ -213,6 +246,8 @@ function render() {
   $("btnClassicAgain").title =
     allowedPorts.length > 1 ? `${allowedPorts.length} ports are allowed: pick one with Connect Bluetooth Classic` : "";
   $("btnMock").disabled = lib === null || s !== null || busy;
+  $("btnUsb").disabled = lib === null || s !== null || busy || !globalThis.navigator?.serial;
+  $("btnMockUsb").disabled = lib === null || s !== null || busy;
   $("btnDisconnect").disabled = s === null;
   if (edit && changedBytes() === 0) $("btnCfgWrite").disabled = true;
   if (!sdCard?.selected.size) $("btnSdDownload").disabled = true;
@@ -224,6 +259,14 @@ function render() {
   const resumable = sdRun !== null && sdRun.done.size < sdRun.files.length && sdRun.mac === (s?.macAddress ?? null);
   if (!resumable || sdCard === null) $("btnSdResume").disabled = true;
   if (!sdRun?.verified.size || sdCard === null) $("btnSdDelete").disabled = true;
+  // Over USB: what the dock protocol cannot do, greyed out, saying why.
+  for (const [id, why] of Object.entries(NOT_OVER_USB)) {
+    const control = $(id);
+    if (overUsb(s)) {
+      control.disabled = true;
+      control.title = why;
+    } else if (control.title === why) control.title = "";
+  }
   const pill = $("statePill");
   pill.textContent = s ? nameOf(State, state).toLowerCase() : "disconnected";
   pill.className = "pill" + (state === State.STREAMING ? " on" : state === State.FAILED ? " err" : "");
@@ -381,7 +424,7 @@ async function step(what, run) {
   }
 }
 
-async function connect(open, how) {
+async function connect(open, how, usb = false) {
   if (session || busy || !lib) return;
   busy = true;
   render();
@@ -400,8 +443,8 @@ async function connect(open, how) {
     }
     return;
   }
-  log.log(`${how}: ${link.name}; opening the link, then the handshake`);
-  const s = new ShimmerSession(lib, link, { onEvent, onSample, onEnded });
+  log.log(`${how}: ${link.name}; opening the link, then ${usb ? "identifying the sensor" : "the handshake"}`);
+  const s = usb ? new DockSession(lib, link, { onEvent, onEnded }) : new ShimmerSession(lib, link, { onEvent, onSample, onEnded });
   session = s;
   showSensor();
   render();
@@ -455,6 +498,25 @@ function openClassic() {
     log.log("the serial port chosen; the computer makes the Bluetooth connection as it opens");
     return new SerialLink(port, { name: "Bluetooth Classic serial port" });
   });
+}
+
+/** USB, through the port Web Serial gives: a Shimmer3R's USB-C port, or a dock's. */
+function openUsb() {
+  return requestUsbSerialPort().then((port) => {
+    log.log("the USB serial port chosen; it speaks the dock protocol");
+    return new UsbSerialLink(port, { name: "USB serial port" });
+  });
+}
+
+async function openRecordedUsb() {
+  const traces = await Promise.all(
+    MOCK_USB_TRACES.map(async (name) => {
+      const res = await fetch(`./traces/${name}.trace`);
+      if (!res.ok) throw new Error(`traces/${name}.trace: HTTP ${res.status}`);
+      return res.text();
+    }),
+  );
+  return new TraceSensor(traces, { name: "Shimmer3R (recorded, USB)" });
 }
 
 async function openRecorded() {
@@ -696,6 +758,8 @@ $("btnClassicAgain").addEventListener("click", () => connect(openAllowedClassic,
 globalThis.navigator?.serial?.addEventListener?.("connect", refreshAllowedPorts);
 globalThis.navigator?.serial?.addEventListener?.("disconnect", refreshAllowedPorts);
 $("btnMock").addEventListener("click", () => connect(openRecorded, "recorded sensor"));
+$("btnUsb").addEventListener("click", () => connect(openUsb, "USB", true));
+$("btnMockUsb").addEventListener("click", () => connect(openRecordedUsb, "recorded sensor on USB", true));
 $("btnDisconnect").addEventListener("click", () => disconnect());
 
 $("btnStreamStart").addEventListener("click", () =>
@@ -950,7 +1014,7 @@ $("btnBtVersion").addEventListener("click", () =>
 function moduleBlocked() {
   const s = session;
   if (!s) return "not connected";
-  if (!s.link.moduleUpdate) return "only over BLE";
+  if (overUsb(s) || !s.link.moduleUpdate) return "only over BLE";
   const why = s.identity ? s.protocol.if820Unsupported() : "not connected";
   if (why !== null) return why;
   return moduleImage ? null : "pick the module's image first";
@@ -1642,8 +1706,9 @@ $("btnCfgWrite").addEventListener("click", () =>
     const bytes = edit.bytes;
     $("cfgResult").textContent = "writing…";
     $("cfgResult").className = "pill";
-    // The ExG chips take their registers from their own command, before the configuration.
-    if (bytes.subarray(10, 30).some((b, i) => b !== before[10 + i])) {
+    // The ExG chips take their registers from their own command, before the configuration; the
+    // dock protocol has none, and writes them as configuration bytes.
+    if (!overUsb(s) && bytes.subarray(10, 30).some((b, i) => b !== before[10 + i])) {
       const r = await s.writeExgRegisters(bytes.slice(10, 30));
       log.log(r.message);
       if (!r.complete) throw new Error(r.message);
@@ -1693,7 +1758,7 @@ function chosenCalibration() {
 
 /** Reads the calibrations afresh and shows them, keeping the choice where it can. */
 function takeCalibrations() {
-  calibrations = session?.identity ? session.calibrations : [];
+  calibrations = session?.identity && !overUsb(session) ? session.calibrations : [];
   const sensors = $("selCalSensor");
   const before = sensors.value;
   sensors.replaceChildren();
@@ -1888,7 +1953,7 @@ globalThis.capture = {
 // Start
 // ---------------------------------------------------------------------------
 
-if (params.get("mock") === "1") $("btnMock").hidden = false;
+if (params.get("mock") === "1") $("btnMock").hidden = $("btnMockUsb").hidden = false;
 await refreshAllowedPorts();
 if (!globalThis.navigator?.bluetooth && !globalThis.navigator?.serial) {
   $("banner").className = "banner warn";

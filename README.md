@@ -38,7 +38,7 @@ is the reference: the core's tests require its results to the last bit (DEV-1134
 |---|---|
 | `src/protocol.rs` | The state machine: handshake, commands, timeouts, a device left streaming, link loss, the data-rate test, the factory test |
 | `src/factory_test.rs` | The firmware's factory self-test: its suites, its report cut from the link, and the report's verdict and failure mask |
-| `src/dock.rs` | The dock protocol, a second protocol object beside the Bluetooth one: a Shimmer3R over its USB-C port, or a Shimmer3 in its dock; identity, configuration, battery, clock, expansion board memory, the Bluetooth module's version and the factory test (not yet in the C ABI) |
+| `src/dock.rs` | The dock protocol, a second protocol object beside the Bluetooth one: a Shimmer3R over its USB-C port, or a Shimmer3 in its dock; identity, configuration, battery, clock, expansion board memory, the Bluetooth module's version and the factory test (C ABI 17) |
 | `src/model.rs`, `src/calibration.rs`, `src/sensors.rs` | The device: identity and firmware rules, configuration, packet layout, calibration, decoding |
 | `src/sd_data_file.rs` | The files the firmware logs to its SD card, read as Consensys imports them |
 | `src/framing.rs`, `src/crc.rs` | The streams: data packets and the data-rate test's packets, checksums, resynchronising after corruption |
@@ -50,7 +50,9 @@ is the reference: the core's tests require its results to the last bit (DEV-1134
 | `bindings/python/` | The Python binding (ctypes), Python 3.9 on, a wheel per platform; a BLE link over bleak (`BleLink`) and a synchronous host (`Session`); a bleak example, and LogAndStream Capture (BLE and Bluetooth Classic) |
 | `bindings/typescript/` | The TypeScript binding, over the core built as WebAssembly, for browsers and Node; a host over Web Bluetooth (`ShimmerSession`), and Shimmer Capture on it alone (`examples/capture/`); on React Native, over the core as a native module (`react-native/`) |
 | `bindings/android/` | The Java binding as an Android library (AAR), Android 7.0 on, with the library for each ABI; LogAndStream Capture, an example app (`capture/`) |
+| `bindings/csharp/` | The C# binding (P/Invoke), .NET Standard 2.0 and .NET 8: the protocol, the dock protocol, configuration editing, SD data files and the Bluetooth module's update; a host with async/await (`ShimmerSession`) over a link (`SerialLink` for Bluetooth Classic, `RecordedSensor`); a BLE link on Windows (`ShimmerResearch.LogAndStream.Ble`, over WinRT); Shimmer Capture on Avalonia (`examples/Capture`); no Verisense classes yet |
 | `bindings/swift/` | The Swift binding, a Swift package over the core built as an XCFramework (`build-xcframework.sh`: iOS, the iOS Simulator, macOS), iOS 13 and macOS 11 on; a BLE link over CoreBluetooth (`ShimmerLogAndStreamBLE`); Shimmer Capture for macOS and iOS (`examples/Capture`) |
+| `bindings/dart/` | The Dart binding, for Dart and Flutter, over the core through `dart:ffi`; a build hook builds the core with cargo for each app's platform. The link and session (`ShimmerSession`, `TraceSensor`); a BLE link for Flutter (`ble/`, over universal_ble); Shimmer Capture in Flutter (`capture/`) |
 | `bindings/CAPTURE.md` | Shimmer Capture, the app every binding ships: what it does, the figures it shows and the files it writes, the same in each |
 | `bindings/HOST.md` | The link and the session every binding offers: the contract a transport and a host meet in each, and where each binding stands against it |
 | `tools/ble-device-test/` | The core over BLE on Windows, with the Java driver's transport (development tool) |
@@ -243,7 +245,7 @@ one session), and holds the codec to shimmer-web-sdk's fixtures (the firmware's 
 read command, a listing, its dates, the layout); 24 traces carry it to every binding.
 Not yet run on a device.
 
-**The dock protocol** (DEV-1134, `src/dock.rs`; not yet in the C ABI): what a Shimmer3R speaks over
+**The dock protocol** (DEV-1134, `src/dock.rs`; C ABI 17): what a Shimmer3R speaks over
 its USB-C port and a docked Shimmer3 over its dock's UART, a different protocol from the Bluetooth
 one, as log-and-stream-common's `docs/SHIMMER3_DOCK_PROTOCOL.md` specifies it and the Java driver's
 `com.shimmerresearch.comms.wiredProtocol`, which Consensys uses, speaks it: frames of `$`, a
@@ -264,10 +266,19 @@ driver writes and every reply to how it reads it, against a device scripted afte
 handlers (`Comms/shimmer_dock_usart.c`) with the recorded units' identity and configuration. Where
 they differ, the library follows the firmware: an empty Bluetooth module version is an empty text
 (the driver throws), a memory reply of another length than asked is refused (the driver takes it),
-and each factory test suite has its own time (the driver gives every suite 60 s). Not yet: the C ABI
-and the bindings, the names over the dock, reading when the clock was last set, writing the
-expansion board's identity, and entering the bootloader; multi-slot docks (Base6, Base15) are out of
-scope. Not yet run on a device.
+and each factory test suite has its own time (the driver gives every suite 60 s). Through the C ABI
+(17) it is a handle of its own (`shimmer_logandstream_dock_*`), fed and drained as a protocol is:
+its events are the protocol's kinds where they are the same thing (the battery, the clock, the
+factory test's result), and two of its own, the expansion board memory a read gave and each
+request's DOCK_RESULT, by `DockRequest`'s and `DockOutcome`'s fixed codes. The configuration it read
+is edited with the configuration handle (`config_new_from_dock`), and the names are read and written
+through the memory calls and the library's name record (`dock_read_names`, `dock_build_names`). Every
+binding wraps it as `DockProtocol`, beside its `LogAndStreamProtocol`; 24 dock traces carry it to
+every binding. `bindings/HOST.md` gives the USB link it runs over (115200 8N1, no flow control, as
+Consensys opens a dock's port), and the TypeScript and Python Capture apps connect over USB, greying
+out what the dock cannot do. Not yet: reading when the clock was last set, writing the expansion
+board's identity, and entering the bootloader; multi-slot docks (Base6, Base15) are out of scope.
+Not yet run on a device.
 
 **The Bluetooth module's update** (DEV-1134, C ABI 16; `src/if820_update.rs`): a Shimmer3R's IF820
 updated over BLE through Infineon's OTA firmware upgrade service, which the Java driver does not
@@ -374,7 +385,8 @@ streaming, the framer knows a status frame's length too, so one pushed, or a lat
 framed between packets rather than dropped byte by byte, where a Shimmer3R's second status byte,
 usually 0x00, could pass for a packet's header.
 
-Bindings, each replaying all 122 traces identically (109 of the protocol, 13 of SD data files), and
+Bindings, each replaying all 207 traces identically (153 of the protocol, 13 of SD data files, 17 of
+the Bluetooth module's update and 24 of the dock), and
 the six Verisense vector files (below):
 
 | Binding | Where it runs in CI |
@@ -386,6 +398,8 @@ the six Verisense vector files (below):
 | TypeScript, over the WebAssembly, in Node (`bindings/typescript`) | Linux |
 | Android: the Java binding in the AAR, on an emulator (`bindings/android`) | Linux (Android 14, x86_64) |
 | Swift, over the XCFramework (`bindings/swift`) | macOS |
+| C# (P/Invoke), on .NET 8 (`bindings/csharp`): the traces, not yet the Verisense vectors | Windows, macOS, Linux |
+| Dart, over the shared library its build hook builds (`bindings/dart`) | Windows, macOS, Linux |
 
 The Swift binding is also compiled for iOS, and its tests for the iOS Simulator, linked against the
 core's static libraries; they have not yet run on a Simulator or a device. Locally, the AAR's protocol traces (the 28 there were before the
@@ -625,10 +639,10 @@ such block. Without a blob, decoding is as before, so the vectors are unchanged.
 the doc's layout, its seed (each value, and the whole by its CRC), its math, and decoding with the
 seed against the defaults.
 
-Not yet: the session (connecting, which reply answers which request, streaming, transferring logged
-data, the factory test report taken from the link), the algorithm hub's blocks, the MAX86150,
-payload designs before v8, a file's header configuration as settings, and a logged file decoded with
-the calibration its payloads' tag names.
+Not yet: through the session, the other reads (status, time, pending events), the calibration blob
+read and written over the link, and the factory test report taken from it; the algorithm hub's
+blocks, the MAX86150, payload designs before v8, a file's header configuration as settings, and a
+logged file decoded with the calibration its payloads' tag names.
 
 ## Build and test
 
@@ -659,15 +673,17 @@ When the core's behaviour changes on purpose, regenerate the traces with
 
 ## Next
 
-1. The dock protocol through the C ABI and every binding, with a USB connection in the apps beside
-   BLE and Classic, and the device's names over the dock (`docs/SD_NAMES_AND_DOCK.md`, phase 8b).
+1. The USB connection in the Swift app (serial ports on macOS) and the Android app (a USB serial
+   driver), as the TypeScript and Python apps have it (`bindings/CAPTURE.md`).
 2. Android over a real device: the AAR behind ShimmerAndroidAPI's Bluetooth transport, beside its
    ShimmerBluetooth driver, as the desktop capture example does.
 3. More bindings on the same ABI: React Native, through the TypeScript binding, whose native core
-   is in (`bindings/typescript/react-native`), its link to come (`bindings/typescript/REACT_NATIVE.md`);
-   C# (P/Invoke); for Swift, the traces on an iOS Simulator
+   and BLE link are in (`bindings/typescript/react-native`), S2 on a phone and Capture to come
+   (`bindings/typescript/REACT_NATIVE.md`);
+   for C# (`bindings/csharp`), the BLE link on a real unit on Windows, and the Verisense classes and vectors; for Swift, the traces on an iOS Simulator
    and the BLE link on an iPhone; every binding's link and session to `bindings/HOST.md`; and
-   publishing the packages (the jar, the wheels, the AAR, the npm package, the XCFramework).
+   publishing the packages (the jar, the wheels, the AAR, the npm package, the XCFramework, the NuGet
+   package).
 4. Verisense (DEV-1381): the session through the C ABI and every binding, feeding the stream and
    files handles; then a BLE link for a Verisense in each binding, as `bindings/HOST.md` has one for
    LogAndStream.

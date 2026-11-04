@@ -1,0 +1,227 @@
+/**
+ * A Shimmer3 or Shimmer3R over react-native-ble-plx: its serial service as a `Link`, and its
+ * Bluetooth module's update channel, as bindings/HOST.md defines them. The rules are the TypeScript
+ * binding's shared link (src/gatt.ts), which the web's BleLink runs too; this is ble-plx's
+ * `GattDevice` under it.
+ *
+ *     const manager = new BleManager();
+ *     const stop = scanForShimmers(manager, (device) => found.push(device));
+ *     const session = new ShimmerSession(loadNative(), new BlePlxLink(device));
+ *
+ * As REACT_NATIVE.md has it: MTU 517 asked for when it connects (Android; iOS settles the MTU
+ * itself), writes without response cut to the MTU's payload, notifications on the data
+ * characteristic, and the IF820's RX flow subscribed to as well, best effort. ble-plx gives each
+ * notification as base64, decoded once here.
+ */
+
+import { GattLink, whenGattIdle, type GattCharacteristic, type GattDevice, type GattService, type OpenOptions } from '@shimmerresearch/logandstream';
+
+import { fromBase64, toBase64 } from './base64.ts';
+
+/* The part of react-native-ble-plx used here, as structural types: its Device and BleManager fit
+   them, and so does a test double. The package then does not import ble-plx itself. */
+interface PlxSubscription {
+  remove(): void;
+}
+/** A device, as ble-plx's scan or BleManager gives it. */
+export interface BlePlxDevice {
+  readonly id: string;
+  readonly name: string | null;
+  readonly localName?: string | null;
+  /** On the device a connect resolves with. */
+  readonly mtu: number;
+  connect(options?: { requestMTU?: number; timeout?: number }): Promise<BlePlxDevice>;
+  isConnected(): Promise<boolean>;
+  cancelConnection(): Promise<unknown>;
+  /** Resolves with the device as it now is, its MTU among it. */
+  discoverAllServicesAndCharacteristics(): Promise<BlePlxDevice>;
+  services(): Promise<readonly { readonly uuid: string }[]>;
+  characteristicsForService(serviceUUID: string): Promise<readonly { readonly uuid: string }[]>;
+  onDisconnected(listener: (error: unknown, device: unknown) => void): PlxSubscription;
+  monitorCharacteristicForService(
+    serviceUUID: string,
+    characteristicUUID: string,
+    listener: (error: unknown, characteristic: { readonly value: string | null } | null) => void,
+  ): PlxSubscription;
+  writeCharacteristicWithResponseForService(serviceUUID: string, characteristicUUID: string, valueBase64: string): Promise<unknown>;
+  writeCharacteristicWithoutResponseForService(serviceUUID: string, characteristicUUID: string, valueBase64: string): Promise<unknown>;
+}
+/** ble-plx's BleManager, for a scan. */
+export interface BlePlxManager {
+  startDeviceScan(
+    uuids: string[] | null,
+    options: object | null,
+    listener: (error: { readonly message: string } | null, device: BlePlxDevice | null) => void,
+  ): unknown;
+  stopDeviceScan(): unknown;
+}
+
+export interface BlePlxLinkOptions extends OpenOptions {
+  /** The MTU asked for on connecting (Android only: iOS settles it). 517 if not given. */
+  requestMtu?: number;
+  /** How long a connect may take, in ms. 15 s if not given. */
+  connectTimeoutMs?: number;
+}
+
+/** One lease object per device: one update at a time per device, however many links wrap it. */
+const leaseObjects = new Map<string, object>();
+function leaseFor(id: string): object {
+  let lease = leaseObjects.get(id);
+  if (!lease) leaseObjects.set(id, (lease = { id }));
+  return lease;
+}
+
+const same = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
+
+function characteristic(device: BlePlxDevice, serviceUuid: string, uuid: string): GattCharacteristic {
+  const listeners = new Set<(bytes: Uint8Array) => void>();
+  let monitor: PlxSubscription | null = null;
+  return {
+    // ble-plx turns notifications on as it starts monitoring, and says when that fails only to the
+    // monitor's listener: a failure here shows as values that never come.
+    async startNotifications() {
+      if (monitor) return;
+      monitor = device.monitorCharacteristicForService(serviceUuid, uuid, (error, c) => {
+        // An error ends the monitor (a disconnect, a cancel): the disconnect is reported apart.
+        if (error || !c?.value) return;
+        const bytes = fromBase64(c.value);
+        for (const l of [...listeners]) l(listeners.size === 1 ? bytes : bytes.slice());
+      });
+    },
+    async stopNotifications() {
+      monitor?.remove();
+      monitor = null;
+    },
+    onValue(listener) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    async writeWithoutResponse(bytes) {
+      await device.writeCharacteristicWithoutResponseForService(serviceUuid, uuid, toBase64(bytes));
+    },
+    async writeWithResponse(bytes) {
+      await device.writeCharacteristicWithResponseForService(serviceUuid, uuid, toBase64(bytes));
+    },
+  };
+}
+
+function service(device: BlePlxDevice, serviceUuid: string): GattService {
+  // One object per characteristic, so that the Shimmer3R's, which carries both directions, is one.
+  const made = new Map<string, GattCharacteristic>();
+  return {
+    async characteristic(uuid) {
+      const key = uuid.toLowerCase();
+      const known = made.get(key);
+      if (known) return known;
+      const offered = await device.characteristicsForService(serviceUuid);
+      if (!offered.some((c) => same(c.uuid, uuid))) throw new Error(`the service ${serviceUuid} has no characteristic ${uuid}`);
+      const c = characteristic(device, serviceUuid, uuid);
+      made.set(key, c);
+      return c;
+    },
+  };
+}
+
+/** `device` as the shared link reaches it. */
+export function blePlxGatt(device: BlePlxDevice, options: BlePlxLinkOptions = {}): GattDevice {
+  const name = device.name || device.localName || device.id;
+  let connected = false;
+  let mtu: number | null = null;
+  const listeners = new Set<() => void>();
+  let watching: PlxSubscription | null = null;
+  // One ble-plx subscription to the device's disconnects, which ble-plx also gives for one asked for.
+  const watch = (): void => {
+    watching ??= device.onDisconnected(() => {
+      connected = false;
+      mtu = null;
+      for (const l of [...listeners]) l();
+    });
+  };
+  return {
+    name,
+    unavailable: null,
+    lease: leaseFor(device.id),
+    get connected() {
+      return connected;
+    },
+    async connect() {
+      watch();
+      if (connected) return;
+      try {
+        // Already connected (another link on the device, the update channel on the serial link's
+        // connection): taken as it is, as ble-plx refuses a second connect.
+        if (!(await device.isConnected())) {
+          await device.connect({ requestMTU: options.requestMtu ?? 517, timeout: options.connectTimeoutMs ?? 15000 });
+        }
+        mtu = (await device.discoverAllServicesAndCharacteristics()).mtu;
+      } catch (e) {
+        // Connected but not discovered: undone, so that the next attempt connects afresh.
+        void device.cancelConnection().catch(() => {});
+        throw e;
+      }
+      connected = true;
+    },
+    disconnect() {
+      connected = false;
+      void device.cancelConnection().catch(() => {});
+    },
+    onDisconnected(listener) {
+      watch();
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    async service(uuid) {
+      const offered = await device.services();
+      return offered.some((s) => same(s.uuid, uuid)) ? service(device, uuid) : null;
+    },
+    // The ATT payload of the MTU: what one write without response carries.
+    get maxWriteWithoutResponse() {
+      return mtu === null ? null : Math.max(20, mtu - 3);
+    },
+    get description() {
+      return mtu === null ? 'BLE' : `BLE, MTU ${mtu}`;
+    },
+  };
+}
+
+/**
+ * `device`'s serial service, as a `Link`, and its Bluetooth module's update channel
+ * (`moduleUpdate()`): the shared link over react-native-ble-plx.
+ */
+export class BlePlxLink extends GattLink {
+  constructor(device: BlePlxDevice, options: BlePlxLinkOptions = {}) {
+    super(blePlxGatt(device, options), { rxFlow: true, ...options });
+  }
+}
+
+/** Resolves once no update holds the device with this id: none is running, and none has link work
+ * still settling. */
+export function whenModuleUpdateIdle(device: { readonly id: string }): Promise<void> {
+  return whenGattIdle(leaseFor(device.id));
+}
+
+/**
+ * Scans for Shimmers, by the names they advertise ("Shimmer3-XXXX", "Shimmer3R-XXXX-BLE"): each
+ * device once, to `onFound`. Returns what stops the scan. Bluetooth must be on, and the app granted
+ * it (Android's BLUETOOTH_SCAN and BLUETOOTH_CONNECT; iOS's Bluetooth usage description).
+ */
+export function scanForShimmers(
+  manager: BlePlxManager,
+  onFound: (device: BlePlxDevice) => void,
+  onError?: (error: { readonly message: string }) => void,
+  namePrefix = 'Shimmer3',
+): () => void {
+  const seen = new Set<string>();
+  void manager.startDeviceScan(null, null, (error, device) => {
+    if (error) {
+      onError?.(error);
+      return;
+    }
+    const name = device?.name ?? device?.localName ?? '';
+    if (device && name.startsWith(namePrefix) && !seen.has(device.id)) {
+      seen.add(device.id);
+      onFound(device);
+    }
+  });
+  return () => void manager.stopDeviceScan();
+}

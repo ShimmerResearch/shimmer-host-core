@@ -1,0 +1,712 @@
+// One device in Shimmer Capture: its session (the binding's ShimmerSession over a link), and the
+// latest of everything it reported, for the device table, the plot and the files.
+//
+// The session is the binding's host: this adds only what the app shows and writes. Its events arrive
+// on the link's thread; the device keeps what they say behind its own lock, and never calls the
+// session while holding it.
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using ShimmerResearch.LogAndStream;
+using ShimmerResearch.LogAndStream.Ble;
+
+namespace ShimmerCapture
+{
+    public enum Transport { Ble, Classic, Recorded }
+
+    /// <summary>A device to connect: its name, and where to find it.</summary>
+    /// <param name="Address">BLE: the device's address; Classic: the serial port; recorded: empty.</param>
+    public sealed record Target(string Name, Transport Transport, string Address)
+    {
+        public string Id => $"{Transport} {Address}";
+
+        public static readonly Target Recorded = new Target("Shimmer3R (recorded)", Transport.Recorded, "");
+
+        /// <summary>The platform's BLE central, where the app has one (Windows); null where it has none.</summary>
+        public static IBleCentral? Ble { get; set; }
+
+        /// <summary>Where the recorded sensor's traces are: beside the app.</summary>
+        public static string TracesDirectory { get; set; } = Path.Combine(AppContext.BaseDirectory, "Traces");
+
+        public ILink CreateLink() => Transport switch
+        {
+            Transport.Recorded => RecordedSensor.ForCapture(TracesDirectory, Name),
+            Transport.Classic => new SerialLink(Address, Name),
+            _ => Ble == null
+                ? throw new NotSupportedException("BLE is in the C# binding on Windows only: use Bluetooth Classic, or the recorded sensor")
+                : new BleLink(Ble, Address, Name),
+        };
+    }
+
+    public sealed class Device
+    {
+        /// <summary>The app's clock, in seconds: arrival times and the figures' windows.</summary>
+        public static double Now() => Library.MonotonicMs() / 1000.0;
+
+        private static double WallMs() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+        private readonly object _gate = new object();
+        private readonly DeviceFigures _f = new DeviceFigures();
+        private ShimmerSession? _session;
+        private ReceptionStats _stats = new ReceptionStats();
+        private IReadOnlyList<Channel> _channels = Array.Empty<Channel>();
+        private (int? Timestamp, int? Arrival, int? Prr, int? Battery) _index;
+        private SampleRing _ring = new SampleRing(1);
+        private Recording? _recording;
+        private (long Bytes, long ElapsedMs)? _steadyFrom;
+        private Timer? _driftTimer;
+        private CancellationTokenSource? _moduleCancel;
+        private int _busy;
+        private int _clockBusy;
+        private bool _disconnecting;
+
+        public Device(Target target)
+        {
+            Target = target;
+            _f.Name = target.Name;
+            _f.Link = target.Transport.ToString();
+        }
+
+        public Target Target { get; }
+
+        /// <summary>Unique to this device's row: a reconnection makes a new device.</summary>
+        public Guid Id { get; } = Guid.NewGuid();
+
+        /// <summary>What the device logs, from any thread.</summary>
+        public event Action<LogEntry>? Log;
+
+        /// <summary>The binding's session; null before Connect.</summary>
+        public ShimmerSession? Session { get { lock (_gate) return _session; } }
+
+        // --- Connecting --------------------------------------------------------------------------
+
+        /// <summary>Opens the link and runs the handshake; throws if either fails, the link closed again.</summary>
+        public async Task ConnectAsync(ILink? link = null)
+        {
+            link ??= Target.CreateLink();
+            var session = new ShimmerSession(link);
+            session.EventReceived += Apply;
+            session.Ended += OnEnded;
+            lock (_gate)
+            {
+                _session = session;
+                _f.Connecting = true;
+                _f.Ended = false;
+                _f.LastError = null;
+                _f.Link = link.Description;
+                _disconnecting = false;
+            }
+            Say(LogLevel.Info, $"connecting over {link.Description}");
+            try
+            {
+                await session.OpenAsync().ConfigureAwait(false);
+            }
+            catch (Exception e)
+            {
+                lock (_gate)
+                {
+                    _f.Connecting = false;
+                    _f.Ended = true;
+                    _f.LastError = e.Message;
+                }
+                Say(LogLevel.Error, $"did not connect: {e.Message}");
+                await session.CloseAsync().ConfigureAwait(false);
+                throw;
+            }
+            lock (_gate) _f.Connecting = false;
+        }
+
+        /// <summary>Stops a stream, then closes the session and its link. A module update under way is cancelled first.</summary>
+        public async Task DisconnectAsync()
+        {
+            ShimmerSession? session;
+            lock (_gate)
+            {
+                _disconnecting = true;
+                session = _session;
+            }
+            _moduleCancel?.Cancel();
+            if (session != null) await session.CloseAsync().ConfigureAwait(false);
+            lock (_gate)
+            {
+                CloseRecording("disconnected");
+                EndDrift("disconnected");
+                _f.Ended = true;
+                _f.Connecting = false;
+                _f.State = State.Disconnected;
+            }
+            Say(LogLevel.Info, "disconnected");
+        }
+
+        // --- Commands ------------------------------------------------------------------------------
+        // Each completes when the device has answered. One that cannot finish is logged as an error and
+        // counted; the session says why.
+
+        public Task<bool> ReadBatteryAsync() => Run("read battery", s => s.ReadBatteryAsync());
+
+        public Task<bool> ReadStatusAsync() => Run("read status", s => s.ReadStatusAsync());
+
+        public Task<bool> StartStreamingAsync()
+        {
+            lock (_gate)
+            {
+                _stats = new ReceptionStats(_f.RateHz, Now());
+                _ring.Clear();
+            }
+            return Run("start", s => s.StartStreamingAsync());
+        }
+
+        public Task<bool> StopStreamingAsync() => Run("stop", s => s.StopStreamingAsync());
+
+        public Task<bool> SetSamplingRateAsync(double hz)
+        {
+            lock (_gate) _f.ConfigurationResult = $"writing {hz} Hz";
+            return Run("write the sampling rate", s => s.SetSamplingRateAsync(hz));
+        }
+
+        /// <summary>The device's configuration to edit, from what the handshake read; null before. Nothing reaches the device until <see cref="WriteConfigurationAsync"/>.</summary>
+        public Configuration? EditConfiguration() => Ready ? Session?.EditConfiguration() : null;
+
+        /// <summary>The device's calibrations, each sensor and range, as the library last read them.</summary>
+        public IReadOnlyList<Calibration> Calibrations() => Session?.Calibrations ?? Array.Empty<Calibration>();
+
+        /// <summary>The configuration the device holds.</summary>
+        public byte[] DeviceConfiguration() => Session?.ConfigurationBytes ?? Array.Empty<byte>();
+
+        /// <summary>Writes configuration bytes (an edit's): the ExG registers first if they changed, which the chips take from their own command, then the configuration, read back.</summary>
+        public Task<bool> WriteConfigurationAsync(byte[] bytes)
+        {
+            lock (_gate) _f.ConfigurationResult = "writing the configuration";
+            return Run("write the configuration", async s =>
+            {
+                var held = s.ConfigurationBytes;
+                if (bytes.Length >= 30 && held.Length >= 30 && !bytes.Skip(10).Take(20).SequenceEqual(held.Skip(10).Take(20)))
+                {
+                    var exg = await s.WriteExgRegistersAsync(bytes.Skip(10).Take(20).ToArray()).ConfigureAwait(false);
+                    if (!exg.Complete) return exg;
+                }
+                return await s.WriteConfigurationAsync(bytes).ConfigureAwait(false);
+            });
+        }
+
+        /// <summary>Writes one sensor's calibration at one range, as the Java driver writes one; read back.</summary>
+        public Task<bool> WriteCalibrationAsync(Calibration c, CalibrationValues values)
+        {
+            lock (_gate) _f.ConfigurationResult = "writing the calibration";
+            return Run("write the calibration",
+                s => s.WriteCalibrationAsync((uint)c.SensorId, (uint)c.Range, values.Offset, values.Sensitivity, values.Alignment));
+        }
+
+        public Task<bool> DataRateTestAsync(int seconds)
+        {
+            lock (_gate)
+            {
+                _f.DataRate = "starting";
+                _f.DataRateMessage = null;
+                _f.DataRateSteadyKiBs = null;
+                _steadyFrom = null;
+            }
+            return Run("data-rate test", s => s.DataRateTestAsync((uint)(seconds * 1000)));
+        }
+
+        /// <summary>The firmware's factory self-test with one of its suites. The device answers nothing else until its report ends.</summary>
+        public Task<bool> FactoryTestAsync(int suite)
+        {
+            Say(LogLevel.Info, $"factory test: {Text.FactoryTestSuites[suite]}; the device answers nothing else until it ends");
+            return Run("factory test", s => s.FactoryTestAsync((uint)suite));
+        }
+
+        /// <summary>Saves the last factory test's report as a text file in <paramref name="folder"/>; its path.</summary>
+        public string SaveFactoryReport(string folder)
+        {
+            FactoryTestResult? r;
+            DateTimeOffset? at;
+            lock (_gate) { r = _f.FactoryTest; at = _f.FactoryTestAt; }
+            if (r == null || at == null) throw new InvalidOperationException("no factory test has run");
+            Directory.CreateDirectory(folder);
+            var path = Path.Combine(folder, Files.DeviceFileName("shimmer-factory-test", Target.Name, at.Value, "txt"));
+            File.WriteAllText(path, r.Report);
+            Say(LogLevel.Info, $"saved the factory test's report to {Path.GetFileName(path)}");
+            return path;
+        }
+
+        /// <summary>Tells the device to log to its SD card (its clock set first, unless it logs already), then reads the status, which alone says whether it logs.</summary>
+        public async Task<bool> StartLoggingAsync() =>
+            await Run("start logging", s => s.StartLoggingAsync()).ConfigureAwait(false) && await ReadStatusAsync().ConfigureAwait(false);
+
+        /// <summary>Tells the device to stop logging to its SD card, then reads the status.</summary>
+        public async Task<bool> StopLoggingAsync() =>
+            await Run("stop logging", s => s.StopLoggingAsync()).ConfigureAwait(false) && await ReadStatusAsync().ConfigureAwait(false);
+
+        /// <summary>Has the device rewrite its SD card's configuration file, if its configuration changed since.</summary>
+        public Task<bool> UpdateSdLogConfigAsync() => Run("update the SD configuration file", s => s.UpdateSdLogConfigAsync());
+
+        /// <summary>Reads the device's clock (in the figures), with this host's at the middle of the round trip.</summary>
+        public Task<bool> ReadClockAsync() => ReadClock(false);
+
+        /// <summary>Sets the device's clock from this host's, then reads it back.</summary>
+        public async Task<bool> SetClockAsync()
+        {
+            if (!await Run("set the clock", s => s.SetRealTimeClockAsync()).ConfigureAwait(false)) return false;
+            Say(LogLevel.Info, "the clock set from this computer's");
+            return await ReadClock(false).ConfigureAwait(false);
+        }
+
+        /// <summary>Flips the firmware's red-LED override, then reads the status, which says whether it is on.</summary>
+        public async Task<bool> ToggleLedAsync() =>
+            await Run("toggle the red LED", s => s.ToggleLedAsync()).ConfigureAwait(false) && await ReadStatusAsync().ConfigureAwait(false);
+
+        /// <summary>Reads the Bluetooth module's own version text (in the figures).</summary>
+        public Task<bool> ReadBluetoothModuleAsync() => Run("read the Bluetooth module", s => s.ReadBluetoothModuleVersionAsync());
+
+        /// <summary>Reads the device's clock every <paramref name="seconds"/> while it is READY and nothing else runs, and fits its drift; a new measurement each time.</summary>
+        public void StartDrift(double seconds)
+        {
+            lock (_gate)
+            {
+                _driftTimer?.Dispose();
+                _f.Drift = new ClockDrift();
+                _f.MeasuringDrift = true;
+                _driftTimer = new Timer(_ =>
+                {
+                    bool due;
+                    lock (_gate) due = _f.MeasuringDrift && _f.Ready && _busy == 0 && _clockBusy == 0;
+                    if (due) _ = ReadClock(true);
+                }, null, 0, (int)(seconds * 1000));
+            }
+            Say(LogLevel.Info, $"clock drift: measuring every {seconds} s");
+        }
+
+        public void StopDrift()
+        {
+            lock (_gate) EndDrift("stopped");
+        }
+
+        /// <summary>Saves the clock drift's samples as CSV in <paramref name="folder"/>; its path.</summary>
+        public string SaveDrift(string folder)
+        {
+            ClockDrift? drift;
+            lock (_gate) drift = _f.Drift?.Copy();
+            if (drift == null || drift.Samples.Count == 0) throw new InvalidOperationException("no clock drift measured");
+            Directory.CreateDirectory(folder);
+            var path = Path.Combine(folder, Files.DeviceFileName("shimmer-clock-drift", Target.Name, drift.StartedAt, "csv"));
+            File.WriteAllText(path, drift.Csv());
+            Say(LogLevel.Info, $"saved {drift.Samples.Count} clock-drift samples to {Path.GetFileName(path)}");
+            return path;
+        }
+
+        /// <summary>Records the stream to a new CSV file in <paramref name="folder"/>, until it is stopped or the stream ends.</summary>
+        public void StartRecording(string folder)
+        {
+            string name;
+            lock (_gate)
+            {
+                if (!_f.Streaming || _channels.Count == 0) throw new InvalidOperationException("not streaming");
+                _recording?.Dispose();
+                var platform = (_f.Hardware ?? "").StartsWith("Shimmer3R", StringComparison.Ordinal) ? "Shimmer3R" : "Shimmer3";
+                _recording = new Recording(folder, platform, _f.MacAddress, _channels);
+                _f.Recording = _recording.Path;
+                _f.RecordedRows = 0;
+                name = Path.GetFileName(_recording.Path);
+            }
+            Say(LogLevel.Info, $"recording to {name}");
+        }
+
+        public void StopRecording()
+        {
+            lock (_gate) CloseRecording("stopped");
+        }
+
+        // --- The Bluetooth module's update (bindings/CAPTURE.md, bindings/HOST.md) ---------------------
+
+        /// <summary>Why this device's module cannot be updated now; null if it can.</summary>
+        public string? ModuleUpdateBlocked()
+        {
+            var s = Session;
+            lock (_gate)
+            {
+                if (s == null || !_f.Ready) return "not connected";
+                if (_f.UpdatingModule) return "the Bluetooth module's update is running";
+            }
+            if (s.Link.ModuleUpdate() == null) return "only over BLE";
+            return s.If820Unsupported;
+        }
+
+        /// <summary>
+        /// Updates the Bluetooth module with <paramref name="image"/> over the link's update channel; the
+        /// result, complete or not. Throws if refused before anything is sent. Once the update has dropped
+        /// the link, or the module has taken the image (it restarts), the session has ended: connect again.
+        /// </summary>
+        public async Task<ModuleUpdateResult> UpdateModuleAsync(byte[] image)
+        {
+            var s = Session ?? throw new InvalidOperationException("not connected");
+            var cancel = new CancellationTokenSource();
+            lock (_gate)
+            {
+                _moduleCancel = cancel;
+                _f.UpdatingModule = true;
+                _f.ModuleSent = 0;
+                _f.ModuleTotal = image.Length;
+                _f.ModuleStatus = null;
+            }
+            Say(LogLevel.Info, $"updating the Bluetooth module with {image.Length} bytes");
+            try
+            {
+                var r = await s.UpdateModuleAsync(image, new ModuleUpdateOptions
+                {
+                    OnProgress = (sent, total) => { lock (_gate) { _f.ModuleSent = sent; _f.ModuleTotal = total; } },
+                    OnStatus = text => { lock (_gate) _f.ModuleStatus = text; Say(LogLevel.Info, text); },
+                }, cancel.Token).ConfigureAwait(false);
+                lock (_gate)
+                {
+                    _f.ModuleResult = r;
+                    _f.ModuleStatus = r.Message;
+                }
+                Say(r.Complete ? LogLevel.Info : LogLevel.Warning, $"the module's update: {r.Message}");
+                return r;
+            }
+            finally
+            {
+                lock (_gate)
+                {
+                    _f.UpdatingModule = false;
+                    _moduleCancel = null;
+                }
+            }
+        }
+
+        /// <summary>Cancels the module's update: before VERIFY the module keeps its firmware; after, it runs on.</summary>
+        public void CancelModuleUpdate() => _moduleCancel?.Cancel();
+
+        // --- What the window reads -----------------------------------------------------------------
+
+        public bool Ready { get { lock (_gate) return _f.Ready; } }
+
+        public DeviceFigures Figures()
+        {
+            lock (_gate)
+            {
+                var o = _f.Copy();
+                o.Samples = _stats.Samples;
+                o.Missing = _stats.Missing;
+                o.Reception = _stats.Reception;
+                o.DelayMs = _stats.DelayMs;
+                o.WorstDelayMs = _stats.WorstDelayMs;
+                o.SinceLastMs = _stats.LastReceived == null ? (double?)null : (Now() - _stats.LastReceived.Value) * 1000;
+                o.Stalled = _f.Streaming && (o.SinceLastMs ?? 0) > 1000;
+                o.RecordedRows = _recording?.Rows ?? _f.RecordedRows;
+                o.RecordingNow = _recording != null;
+                o.Drift = _f.Drift?.Copy();
+                o.Busy = _busy > 0;
+                return o;
+            }
+        }
+
+        /// <summary>Ends the reception window, a point a second for the Reception chart; also sets Rx /s.</summary>
+        public ReceptionPoint EndWindow(double at)
+        {
+            lock (_gate)
+            {
+                var point = _stats.EndWindow(Now(), at);
+                _f.RxPerSecond = point.Rate;
+                return point;
+            }
+        }
+
+        /// <summary>The plot's panels over the last <paramref name="seconds"/>, calibrated or raw values.</summary>
+        public IReadOnlyList<PanelData> PlotData(double seconds, bool raw, int pointsPerLine = 1500)
+        {
+            lock (_gate)
+            {
+                var samples = _ring.Recent(seconds, pointsPerLine);
+                if (samples.Count == 0) return Array.Empty<PanelData>();
+                var t0 = samples[0].Time;
+                var panels = new Dictionary<PlotPanel, List<PlotLine>>();
+                for (var i = 0; i < _channels.Count; i++)
+                {
+                    var c = _channels[i];
+                    if ((c.Format == Format.Raw) != raw) continue;
+                    var panel = Plot.PanelFor(c.Name);
+                    if (panel == null) continue;
+                    if (!panels.TryGetValue(panel.Value, out var lines)) panels[panel.Value] = lines = new List<PlotLine>();
+                    var index = i;
+                    lines.Add(new PlotLine(c.Name, c.Units, samples.Select(s => (s.Time - t0, s.Values[index])).ToList()));
+                }
+                return panels.OrderBy(kv => kv.Key).Select(kv => new PanelData(kv.Key, kv.Value)).ToList();
+            }
+        }
+
+        public void ClearPlot()
+        {
+            lock (_gate) _ring.Clear();
+        }
+
+        /// <summary>Logs a line as this device's: for what the window does with it (the SD card's files, the names).</summary>
+        public void Note(LogLevel level, string text) => Say(level, text);
+
+        /// <summary>Waits until <paramref name="condition"/> holds of the figures, or <paramref name="seconds"/> pass; whether it held.</summary>
+        public async Task<bool> WaitAsync(double seconds, Func<DeviceFigures, bool> condition)
+        {
+            var end = Now() + seconds;
+            while (Now() < end)
+            {
+                if (condition(Figures())) return true;
+                await Task.Delay(20).ConfigureAwait(false);
+            }
+            return condition(Figures());
+        }
+
+        // --- Internals -----------------------------------------------------------------------------
+
+        /// <summary>A command on the session: false, logged and counted, if it could not finish.</summary>
+        private async Task<bool> Run<T>(string what, Func<ShimmerSession, Task<T>> body)
+        {
+            var s = Session;
+            if (s == null)
+            {
+                Say(LogLevel.Warning, $"{what}: not connected");
+                return false;
+            }
+            Interlocked.Increment(ref _busy);
+            try
+            {
+                await body(s).ConfigureAwait(false);
+                return true;
+            }
+            catch (Exception e) when (e is ShimmerSessionException || e is ShimmerLibraryException || e is ArgumentException)
+            {
+                lock (_gate)
+                {
+                    _f.Errors++;
+                    _f.LastError = e.Message;
+                }
+                Say(LogLevel.Error, $"{what}: {e.Message}");
+                return false;
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _busy);
+            }
+        }
+
+        private Task<bool> Run(string what, Func<ShimmerSession, Task> body) =>
+            Run(what, async s => { await body(s).ConfigureAwait(false); return true; });
+
+        private async Task<bool> ReadClock(bool forDrift)
+        {
+            if (Interlocked.Exchange(ref _clockBusy, 1) == 1) return false;
+            try
+            {
+                var s = Session;
+                if (s == null) return false;
+                var sent = WallMs();
+                long deviceMs;
+                try
+                {
+                    deviceMs = await s.ReadRealTimeClockAsync().ConfigureAwait(false);
+                }
+                catch (ShimmerSessionException e)
+                {
+                    lock (_gate) { _f.Errors++; _f.LastError = e.Message; }
+                    Say(LogLevel.Error, $"read the clock: {e.Message}");
+                    return false;
+                }
+                var back = WallMs();
+                var reading = new ClockReading(deviceMs, sent, back);
+                string? said = null;
+                lock (_gate)
+                {
+                    _f.Clock = reading;
+                    if (forDrift && _f.MeasuringDrift && _f.Drift != null)
+                    {
+                        var step = _f.Drift.Add(reading, back - Library.MonotonicMs());
+                        if (step != null) said = $"this computer's clock stepped by {ClockDrift.Difference(step.Value)}: the drift's fit starts again";
+                    }
+                }
+                if (said != null) Say(LogLevel.Warning, said);
+                if (!forDrift)
+                    Say(LogLevel.Info, $"the clock: {ClockDrift.Difference(reading.OffsetMs)} from this computer's (round trip {Text.Number(reading.RoundTripMs, 0)} ms)");
+                return true;
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _clockBusy, 0);
+            }
+        }
+
+        private void OnEnded(string why)
+        {
+            lock (_gate)
+            {
+                if (_disconnecting) return;
+                _f.Ended = true;
+                CloseRecording("the link was lost");
+                EndDrift("the session ended");
+            }
+            Say(LogLevel.Warning, $"the session ended: {why}");
+        }
+
+        /// <summary>Every event the session reports, on the link's thread, the session's lock held.</summary>
+        private void Apply(Event e)
+        {
+            var logs = new List<(LogLevel, string)>();
+            lock (_gate)
+            {
+                var s = _session;
+                switch (e.Type)
+                {
+                    case EventType.StateChanged:
+                        var was = _f.State;
+                        _f.State = e.State;
+                        if (was == State.Streaming && e.State != State.Streaming) CloseRecording("the stream stopped");
+                        break;
+                    case EventType.Initialised:
+                        if (s == null) break;
+                        _f.Hardware = e.Message;
+                        _f.RateHz = s.SamplingRate;
+                        _channels = s.Channels;
+                        int? Calibrated(string name) { try { return s.ChannelIndex(name); } catch (KeyNotFoundException) { return null; } }
+                        _index = (Calibrated("Timestamp"), Calibrated("System_Timestamp"), Calibrated("Packet_Reception_Rate_Trial"), Calibrated("Batt_Percentage"));
+                        _ring = new SampleRing((int)Math.Min(65536, (double.IsNaN(_f.RateHz) ? 128 : _f.RateHz) * 31));
+                        _f.MacAddress = s.MacAddress;
+                        logs.Add((LogLevel.Info, e.Message ?? ""));
+                        break;
+                    case EventType.Sample:
+                    {
+                        var v = e.Values!;
+                        double Value(int? i) => i == null ? double.NaN : v[i.Value];
+                        _stats.Sample(Value(_index.Timestamp), Value(_index.Arrival), Now());
+                        if (_index.Prr != null) _f.Prr = v[_index.Prr.Value];
+                        if (_index.Battery != null) _f.Battery = v[_index.Battery.Value];
+                        _recording?.Append(v, WallMs());
+                        // Plotted on the device's own clock, which is monotonic; arrival times step back
+                        // within a chunk of the link.
+                        var deviceMs = Value(_index.Timestamp);
+                        _ring.Append(double.IsNaN(deviceMs) ? Now() : deviceMs / 1000, v);
+                        break;
+                    }
+                    case EventType.Error:
+                        _f.Errors++;
+                        _f.LastError = e.Message;
+                        logs.Add((LogLevel.Error, e.Message ?? ""));
+                        break;
+                    case EventType.Discarded:
+                        logs.Add((LogLevel.Warning, e.Message ?? ""));
+                        break;
+                    case EventType.LinkLost:
+                        if (!_disconnecting) _f.LinkLost++;
+                        logs.Add((LogLevel.Warning, $"the link was lost: {e.Message}"));
+                        break;
+                    case EventType.DataRateProgress:
+                    case EventType.DataRateResult:
+                    {
+                        var r = e.DataRate!;
+                        if (_steadyFrom == null && r.ElapsedMs >= 1000) _steadyFrom = (r.Bytes, r.ElapsedMs);
+                        var figures = Text.Number(r.KibPerS, 2) + " KiB/s";
+                        if (r.MissingPackets > 0 || r.DroppedBytes > 0) figures += $", {r.MissingPackets} missing, {r.DroppedBytes} B dropped";
+                        if (e.Type == EventType.DataRateResult)
+                        {
+                            _f.DataRate = figures;
+                            _f.DataRateMessage = e.Message;
+                            if (_steadyFrom is { } from && r.ElapsedMs > from.ElapsedMs)
+                                _f.DataRateSteadyKiBs = (double)(r.Bytes - from.Bytes) / (r.ElapsedMs - from.ElapsedMs) * 1000 / 1024;
+                            logs.Add((r.Complete && r.MissingPackets == 0 && r.DroppedBytes == 0 ? LogLevel.Info : LogLevel.Warning,
+                                $"data-rate test: {e.Message ?? figures}"));
+                        }
+                        else
+                        {
+                            _f.DataRate = figures + " ...";
+                        }
+                        break;
+                    }
+                    case EventType.ConfigurationResult:
+                    {
+                        var complete = e.Values![0] == 1;
+                        _f.ConfigurationResult = e.Message;
+                        _f.ConfigurationComplete = complete;
+                        if (s != null) _f.RateHz = s.SamplingRate;
+                        _f.ConfigurationWrites++;
+                        logs.Add((complete ? LogLevel.Info : LogLevel.Warning, e.Message ?? "a configuration write ended"));
+                        break;
+                    }
+                    case EventType.Battery:
+                        _f.BatteryDetail = e.Battery;
+                        if (double.IsNaN(_f.Battery) || _index.Battery == null) _f.Battery = e.Battery!.Percent;
+                        logs.Add((LogLevel.Info, $"battery: {e.Message}"));
+                        break;
+                    case EventType.Status:
+                        _f.Status = e.Status;
+                        _f.StatusText = e.Message;
+                        logs.Add((LogLevel.Info, $"status: {e.Message}"));
+                        break;
+                    case EventType.FactoryTestResult:
+                    {
+                        var r = e.FactoryTest!;
+                        _f.FactoryTest = r;
+                        _f.FactoryTestAt = DateTimeOffset.Now;
+                        var passed = r.Outcome == FactoryTestOutcome.Complete && r.Verdict != FactoryTestVerdict.Fail;
+                        logs.Add((passed ? LogLevel.Info : r.Outcome == FactoryTestOutcome.Refused ? LogLevel.Warning : LogLevel.Error,
+                            $"factory test, {Text.FactoryTestSummary(r)}"));
+                        break;
+                    }
+                    case EventType.CommandResult:
+                    {
+                        var complete = e.Values![0] == 1;
+                        var level = complete ? LogLevel.Info : LogLevel.Warning;
+                        switch ((int)e.Values[1])
+                        {
+                            case 0xA1:
+                                if (complete) _f.BluetoothModule = (e.Message ?? "").Trim();
+                                logs.Add((level, "Bluetooth module: " + (_f.BluetoothModule is { } m ? (m.Length == 0 ? "not reported" : m) : e.Message)));
+                                break;
+                            default:
+                                logs.Add((level, e.Message ?? "a command ended"));
+                                break;
+                        }
+                        break;
+                    }
+                    case EventType.LoggingResult:
+                        logs.Add((e.Values![0] == 1 ? LogLevel.Info : LogLevel.Warning, e.Message ?? "SD logging"));
+                        break;
+                    case EventType.SdResult:
+                    {
+                        var r = e.Sd!;
+                        // A listing says itself in the view; each other result is logged.
+                        if (r.Command != (int)SdCommand.ListDirectory || !r.Complete) logs.Add((r.Complete ? LogLevel.Info : LogLevel.Warning, r.Message));
+                        break;
+                    }
+                    case EventType.NamesResult:
+                        logs.Add((e.Names!.Complete ? LogLevel.Info : LogLevel.Warning, e.Message ?? "names"));
+                        break;
+                }
+            }
+            foreach (var (level, text) in logs) Say(level, text);
+        }
+
+        private void EndDrift(string why)
+        {
+            if (!_f.MeasuringDrift) return;
+            _driftTimer?.Dispose();
+            _driftTimer = null;
+            _f.MeasuringDrift = false;
+            var n = _f.Drift?.Samples.Count ?? 0;
+            Task.Run(() => Say(LogLevel.Info, $"clock drift: {why} after {n} samples"));
+        }
+
+        private void CloseRecording(string why)
+        {
+            var r = _recording;
+            if (r == null) return;
+            r.Dispose();
+            _f.RecordedRows = r.Rows;
+            _recording = null;
+            Task.Run(() => Say(LogLevel.Info, $"saved {r.Rows} samples to {Path.GetFileName(r.Path)} ({why})"));
+        }
+
+        private void Say(LogLevel level, string text) => Log?.Invoke(new LogEntry(DateTimeOffset.Now, Target.Name, level, text));
+    }
+}

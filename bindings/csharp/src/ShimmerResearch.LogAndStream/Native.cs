@@ -1,0 +1,424 @@
+// The C ABI (include/shimmer_logandstream.h), declared for P/Invoke with its exact signatures.
+//
+// Every declaration here is blittable: handles are SafeHandles (or IntPtr for a Verisense block,
+// which its stream or files own), lengths, counts and indices uint, inputs byte arrays (pinned for
+// the call), strings in UTF-8, NUL-terminated byte arrays (Utf8.Z), and strings out IntPtr (read
+// with Utf8.Read before the next call that replaces them).
+
+using System;
+using System.Runtime.InteropServices;
+
+namespace ShimmerResearch.LogAndStream.Interop
+{
+    /// <summary>The C ABI's constants, as the header defines them.</summary>
+    public static class Abi
+    {
+        /// <summary>The ABI version this binding declares (SHIMMER_LOGANDSTREAM_ABI_VERSION).</summary>
+        public const uint Version = 17;
+
+        public const int Ok = 0;
+        public const int ErrorArgument = -1;
+        public const int ErrorInternal = -2;
+        public const int ErrorRefused = -3;
+
+        public const int EventNone = 0;
+        public const int EventStateChanged = 1;
+        public const int EventInitialised = 2;
+        public const int EventSample = 3;
+        public const int EventError = 4;
+        public const int EventDiscarded = 5;
+        public const int EventLinkLost = 6;
+        public const int EventDataRateProgress = 7;
+        public const int EventDataRateResult = 8;
+        public const int EventConfigurationResult = 9;
+        public const int EventBattery = 10;
+        public const int EventStatus = 11;
+        public const int EventRealTimeClock = 12;
+        public const int EventLoggingResult = 13;
+        public const int EventFactoryTestResult = 14;
+        public const int EventCommandResult = 15;
+        public const int EventSdResult = 16;
+        public const int EventSdData = 17;
+        public const int EventNamesResult = 18;
+        public const int EventExpansionBoardMemory = 19;
+        public const int EventDockResult = 20;
+
+        public const int DeviceHardwareVersion = 1;
+
+        public const int DockRequestReadBattery = 0;
+        public const int DockRequestReadRealTimeClock = 1;
+        public const int DockRequestSetRealTimeClock = 2;
+        public const int DockRequestReadConfiguration = 3;
+        public const int DockRequestWriteConfiguration = 4;
+        public const int DockRequestReadExpansionBoardMemory = 5;
+        public const int DockRequestWriteExpansionBoardMemory = 6;
+        public const int DockRequestReadBluetoothModuleVersion = 7;
+
+        public const int DockComplete = 0;
+        public const int DockBadCommand = 1;
+        public const int DockBadArgument = 2;
+        public const int DockBadCrc = 3;
+        public const int DockUnanswered = 4;
+        public const int DockDamagedReply = 5;
+        public const int DockMalformedReply = 6;
+        public const int DockUnfinished = 7;
+
+        public const int DockExpansionBoardMemorySize = 2032;
+        public const int NameRecordOffset = 1936;
+        public const int NameRecordSize = 80;
+
+        public const int If820StepNone = 0;
+        public const int If820StepOpen = 1;
+        public const int If820StepReconnect = 2;
+        public const int If820StepDrop = 3;
+        public const int If820StepWrite = 4;
+        public const int If820StepProgress = 5;
+        public const int If820StepStatus = 6;
+        public const int If820StepFinished = 7;
+
+        public const int VerisenseReceivedNone = 0;
+        public const int VerisenseReceivedMessage = 1;
+        public const int VerisenseReceivedDropped = 2;
+    }
+
+    /// <summary>A protocol (ShimmerLogAndStream *), freed with shimmer_logandstream_free.</summary>
+    public sealed class ProtocolHandle : SafeHandle
+    {
+        public ProtocolHandle() : base(IntPtr.Zero, true) { }
+        public override bool IsInvalid => handle == IntPtr.Zero;
+        protected override bool ReleaseHandle() { Native.shimmer_logandstream_free(handle); return true; }
+    }
+
+    /// <summary>An SD data file's reader (ShimmerSdDataFile *).</summary>
+    public sealed class SdDataFileHandle : SafeHandle
+    {
+        public SdDataFileHandle() : base(IntPtr.Zero, true) { }
+        public override bool IsInvalid => handle == IntPtr.Zero;
+        protected override bool ReleaseHandle() { Native.shimmer_logandstream_sd_data_file_free(handle); return true; }
+    }
+
+    /// <summary>A configuration under edit (ShimmerConfiguration *).</summary>
+    public sealed class ConfigurationHandle : SafeHandle
+    {
+        public ConfigurationHandle() : base(IntPtr.Zero, true) { }
+        public override bool IsInvalid => handle == IntPtr.Zero;
+        protected override bool ReleaseHandle() { Native.shimmer_logandstream_config_free(handle); return true; }
+    }
+
+    /// <summary>A Bluetooth module update (ShimmerIf820Update *).</summary>
+    public sealed class If820UpdateHandle : SafeHandle
+    {
+        public If820UpdateHandle() : base(IntPtr.Zero, true) { }
+        public override bool IsInvalid => handle == IntPtr.Zero;
+        protected override bool ReleaseHandle() { Native.shimmer_logandstream_if820_update_free(handle); return true; }
+    }
+
+    /// <summary>A dock protocol (ShimmerDock *).</summary>
+    public sealed class DockHandle : SafeHandle
+    {
+        public DockHandle() : base(IntPtr.Zero, true) { }
+        public override bool IsInvalid => handle == IntPtr.Zero;
+        protected override bool ReleaseHandle() { Native.shimmer_logandstream_dock_free(handle); return true; }
+    }
+
+    /// <summary>A Verisense's messages (ShimmerVerisenseMessages *).</summary>
+    public sealed class VerisenseMessagesHandle : SafeHandle
+    {
+        public VerisenseMessagesHandle() : base(IntPtr.Zero, true) { }
+        public override bool IsInvalid => handle == IntPtr.Zero;
+        protected override bool ReleaseHandle() { Native.shimmer_logandstream_verisense_free(handle); return true; }
+    }
+
+    /// <summary>A Verisense's operational configuration under edit (ShimmerVerisenseConfig *).</summary>
+    public sealed class VerisenseConfigHandle : SafeHandle
+    {
+        public VerisenseConfigHandle() : base(IntPtr.Zero, true) { }
+        public override bool IsInvalid => handle == IntPtr.Zero;
+        protected override bool ReleaseHandle() { Native.shimmer_logandstream_verisense_config_free(handle); return true; }
+    }
+
+    /// <summary>A Verisense's stream of data payloads (ShimmerVerisenseStream *).</summary>
+    public sealed class VerisenseStreamHandle : SafeHandle
+    {
+        public VerisenseStreamHandle() : base(IntPtr.Zero, true) { }
+        public override bool IsInvalid => handle == IntPtr.Zero;
+        protected override bool ReleaseHandle() { Native.shimmer_logandstream_verisense_stream_free(handle); return true; }
+    }
+
+    /// <summary>The files a Verisense logs, read (ShimmerVerisenseFiles *).</summary>
+    public sealed class VerisenseFilesHandle : SafeHandle
+    {
+        public VerisenseFilesHandle() : base(IntPtr.Zero, true) { }
+        public override bool IsInvalid => handle == IntPtr.Zero;
+        protected override bool ReleaseHandle() { Native.shimmer_logandstream_verisense_files_free(handle); return true; }
+    }
+
+    /// <summary>
+    /// The C ABI's functions. The library is <c>shimmer_logandstream</c>: shimmer_logandstream.dll,
+    /// libshimmer_logandstream.dylib or libshimmer_logandstream.so, found as <see cref="Library"/> says.
+    /// </summary>
+    public static unsafe class Native
+    {
+        public const string Lib = "shimmer_logandstream";
+
+        // The library
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_abi_version();
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_version();
+
+        // A protocol's life
+        [DllImport(Lib)] public static extern ProtocolHandle shimmer_logandstream_new();
+        [DllImport(Lib)] public static extern void shimmer_logandstream_free(IntPtr protocol);
+
+        // Input
+        [DllImport(Lib)] public static extern int shimmer_logandstream_connect(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_receive(ProtocolHandle p, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_tick(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_start_streaming(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_stop_streaming(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_start_data_rate_test(ProtocolHandle p, uint durationMs, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_set_sampling_rate(ProtocolHandle p, double rateHz, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_read_battery(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_read_status(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_write_configuration(ProtocolHandle p, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_write_exg_registers(ProtocolHandle p, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_write_calibration(ProtocolHandle p, uint sensorId, uint range, double[] offset, double[] sensitivity, double[] alignment, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_read_real_time_clock(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_set_real_time_clock(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_start_logging(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_stop_logging(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_start_factory_test(ProtocolHandle p, uint suite, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_read_bluetooth_module_version(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_toggle_led(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_update_sd_log_config(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_sd_free_space(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_sd_list_directory(ProtocolHandle p, byte[] path, uint start, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_sd_file_info(ProtocolHandle p, byte[] path, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_sd_delete(ProtocolHandle p, byte[] path, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_sd_download(ProtocolHandle p, byte[] path, ulong offset, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_sd_abort(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_read_names(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_write_names(ProtocolHandle p, byte[] btClassic, byte[] ble, byte[] usbProduct, byte[] usbManufacturer, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_restore_stock_names(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_set_reboot_on_disconnect(ProtocolHandle p, uint arm, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_link_lost(ProtocolHandle p, byte[]? reason, ulong monotonicMs, ulong wallMs);
+
+        // Queries
+        [DllImport(Lib)] public static extern int shimmer_logandstream_state(ProtocolHandle p);
+        [DllImport(Lib)] public static extern long shimmer_logandstream_next_deadline(ProtocolHandle p);
+        [DllImport(Lib)] public static extern double shimmer_logandstream_sampling_rate(ProtocolHandle p);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_channel_count(ProtocolHandle p);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_channel_name(ProtocolHandle p, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_channel_units(ProtocolHandle p, uint i);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_channel_format(ProtocolHandle p, uint i);
+        [DllImport(Lib)] public static extern byte* shimmer_logandstream_configuration(ProtocolHandle p, out uint len);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_device(ProtocolHandle p, int item);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_mac_address(ProtocolHandle p);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_calibration_count(ProtocolHandle p);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_calibration_sensor_id(ProtocolHandle p, uint i);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_calibration_range(ProtocolHandle p, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_calibration_sensor_key(ProtocolHandle p, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_calibration_range_label(ProtocolHandle p, uint i);
+        [DllImport(Lib)] public static extern double* shimmer_logandstream_calibration_values(ProtocolHandle p, uint i, out uint count);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_sd_entry_count(ProtocolHandle p);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_sd_entry_name(ProtocolHandle p, uint i);
+        [DllImport(Lib)] public static extern double* shimmer_logandstream_sd_entry_values(ProtocolHandle p, uint i, out uint count);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_sd_backup_path(ProtocolHandle p, byte[] cardPath, byte[] importStamp);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_names(ProtocolHandle p, uint field);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_names_valid(ProtocolHandle p);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_name_limit(ProtocolHandle p, uint field);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_name_problem(ProtocolHandle p, uint field, byte[] text);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_name_preview(ProtocolHandle p, uint field, byte[] text);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_stock_name(ProtocolHandle p, uint field);
+
+        // Output
+        [DllImport(Lib)] public static extern byte* shimmer_logandstream_next_write(ProtocolHandle p, out uint len);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_next_event(ProtocolHandle p);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_event_state(ProtocolHandle p);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_event_text(ProtocolHandle p);
+        [DllImport(Lib)] public static extern double* shimmer_logandstream_event_values(ProtocolHandle p, out uint count);
+        [DllImport(Lib)] public static extern byte* shimmer_logandstream_event_packet(ProtocolHandle p, out uint len);
+
+        // Editing a configuration (ABI 7)
+        [DllImport(Lib)] public static extern ConfigurationHandle shimmer_logandstream_config_new_from_device(ProtocolHandle p);
+        [DllImport(Lib)] public static extern ConfigurationHandle shimmer_logandstream_config_new(uint hardware, uint firmwareMajor, uint firmwareMinor, uint firmwareInternal, uint boardId, uint boardRevision, uint boardSpecial, byte[] data, uint len);
+        [DllImport(Lib)] public static extern void shimmer_logandstream_config_free(IntPtr config);
+        [DllImport(Lib)] public static extern byte* shimmer_logandstream_config_bytes(ConfigurationHandle c, out uint len);
+        [DllImport(Lib)] public static extern double shimmer_logandstream_config_sampling_rate(ConfigurationHandle c);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_config_set_sampling_rate(ConfigurationHandle c, double rateHz);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_config_setting_count(ConfigurationHandle c);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_config_setting_key(ConfigurationHandle c, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_config_setting_label(ConfigurationHandle c, uint i);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_config_setting_is_text(ConfigurationHandle c, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_config_setting_read_only(ConfigurationHandle c, uint i);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_config_setting_option_count(ConfigurationHandle c, uint i);
+        [DllImport(Lib)] public static extern long shimmer_logandstream_config_setting_option_value(ConfigurationHandle c, uint i, uint j);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_config_setting_option_label(ConfigurationHandle c, uint i, uint j);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_config_get(ConfigurationHandle c, byte[] key, out long value);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_config_set(ConfigurationHandle c, byte[] key, long value);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_config_get_text(ConfigurationHandle c, byte[] key);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_config_set_text(ConfigurationHandle c, byte[] key, byte[] text);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_config_sensor_count(ConfigurationHandle c);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_config_sensor_key(ConfigurationHandle c, uint i);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_config_sensor_enabled(ConfigurationHandle c, byte[] key);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_config_set_sensor_enabled(ConfigurationHandle c, byte[] key, int on);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_config_note_count(ConfigurationHandle c);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_config_note(ConfigurationHandle c, uint i);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_config_problem_count(ConfigurationHandle c);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_config_problem(ConfigurationHandle c, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_config_message(ConfigurationHandle c);
+
+        // SD data files (ABI 3)
+        [DllImport(Lib)] public static extern SdDataFileHandle shimmer_logandstream_sd_data_file_new();
+        [DllImport(Lib)] public static extern void shimmer_logandstream_sd_data_file_free(IntPtr file);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_sd_data_file_receive(SdDataFileHandle f, byte[] data, uint len);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_sd_data_file_finish(SdDataFileHandle f);
+        [DllImport(Lib)] public static extern double shimmer_logandstream_sd_data_file_sampling_rate(SdDataFileHandle f);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_sd_data_file_records(SdDataFileHandle f);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_sd_data_file_dropped_records(SdDataFileHandle f);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_sd_data_file_channel_count(SdDataFileHandle f);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_sd_data_file_channel_name(SdDataFileHandle f, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_sd_data_file_channel_units(SdDataFileHandle f, uint i);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_sd_data_file_channel_format(SdDataFileHandle f, uint i);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_sd_data_file_next_event(SdDataFileHandle f);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_sd_data_file_event_text(SdDataFileHandle f);
+        [DllImport(Lib)] public static extern double* shimmer_logandstream_sd_data_file_event_values(SdDataFileHandle f, out uint count);
+        [DllImport(Lib)] public static extern byte* shimmer_logandstream_sd_data_file_event_packet(SdDataFileHandle f, out uint len);
+
+        // A Verisense's messages (ABI 11)
+        [DllImport(Lib)] public static extern VerisenseMessagesHandle shimmer_logandstream_verisense_new();
+        [DllImport(Lib)] public static extern void shimmer_logandstream_verisense_free(IntPtr messages);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_request(VerisenseMessagesHandle m, int request, long timeMs, byte[]? data, uint len);
+        [DllImport(Lib)] public static extern byte* shimmer_logandstream_verisense_request_bytes(VerisenseMessagesHandle m, out uint len);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_receive(VerisenseMessagesHandle m, byte[] data, uint len);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_reset(VerisenseMessagesHandle m);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_next_received(VerisenseMessagesHandle m);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_received_header(VerisenseMessagesHandle m);
+        [DllImport(Lib)] public static extern byte* shimmer_logandstream_verisense_received_payload(VerisenseMessagesHandle m, out uint len);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_verisense_received_dropped(VerisenseMessagesHandle m);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_parse_payload(VerisenseMessagesHandle m, int kind, byte[] data, uint len);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_verisense_payload_record_count(VerisenseMessagesHandle m);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_verisense_payload_field_count(VerisenseMessagesHandle m, uint record);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_payload_field_key(VerisenseMessagesHandle m, uint record, uint i);
+        [DllImport(Lib)] public static extern double shimmer_logandstream_verisense_payload_field_number(VerisenseMessagesHandle m, uint record, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_payload_field_text(VerisenseMessagesHandle m, uint record, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_refusal(VerisenseMessagesHandle m);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_crc_check(byte[] data, uint len);
+
+        // A Verisense's operational configuration (ABI 11)
+        [DllImport(Lib)] public static extern VerisenseConfigHandle shimmer_logandstream_verisense_config_new(uint hardwareMajor, uint hardwareMinor, uint firmwareMajor, uint firmwareMinor, uint firmwareInternal, byte[] data, uint len);
+        [DllImport(Lib)] public static extern void shimmer_logandstream_verisense_config_free(IntPtr config);
+        [DllImport(Lib)] public static extern byte* shimmer_logandstream_verisense_config_bytes(VerisenseConfigHandle c, out uint len);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_verisense_config_setting_count(VerisenseConfigHandle c);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_config_setting_key(VerisenseConfigHandle c, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_config_setting_label(VerisenseConfigHandle c, uint i);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_verisense_config_setting_option_count(VerisenseConfigHandle c, uint i);
+        [DllImport(Lib)] public static extern long shimmer_logandstream_verisense_config_setting_option_value(VerisenseConfigHandle c, uint i, uint j);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_config_setting_option_label(VerisenseConfigHandle c, uint i, uint j);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_config_get(VerisenseConfigHandle c, byte[] key, out long value);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_config_set(VerisenseConfigHandle c, byte[] key, long value);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_verisense_config_sensor_count(VerisenseConfigHandle c);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_config_sensor_key(VerisenseConfigHandle c, uint i);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_config_sensor_enabled(VerisenseConfigHandle c, byte[] key);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_config_set_sensor_enabled(VerisenseConfigHandle c, byte[] key, int on);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_verisense_config_note_count(VerisenseConfigHandle c);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_config_note(VerisenseConfigHandle c, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_config_refusal(VerisenseConfigHandle c);
+
+        // A Verisense's streamed data (ABI 12)
+        [DllImport(Lib)] public static extern VerisenseStreamHandle shimmer_logandstream_verisense_stream_new(VerisenseConfigHandle config);
+        [DllImport(Lib)] public static extern void shimmer_logandstream_verisense_stream_free(IntPtr stream);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_stream_decode(VerisenseStreamHandle s, byte[] data, uint len);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_stream_block(VerisenseStreamHandle s);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_stream_refusal(VerisenseStreamHandle s);
+
+        // The files a Verisense logs (ABI 12)
+        [DllImport(Lib)] public static extern VerisenseFilesHandle shimmer_logandstream_verisense_files_new();
+        [DllImport(Lib)] public static extern void shimmer_logandstream_verisense_files_free(IntPtr files);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_files_read(VerisenseFilesHandle f, byte[] data, uint len);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_files_recover_rtc(VerisenseFilesHandle f);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_verisense_files_count(VerisenseFilesHandle f);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_verisense_files_payload_count(VerisenseFilesHandle f, uint file);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_verisense_files_payload_field_count(VerisenseFilesHandle f, uint file, uint payload);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_files_payload_field_key(VerisenseFilesHandle f, uint file, uint payload, uint i);
+        [DllImport(Lib)] public static extern double shimmer_logandstream_verisense_files_payload_field_number(VerisenseFilesHandle f, uint file, uint payload, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_files_payload_field_text(VerisenseFilesHandle f, uint file, uint payload, uint i);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_verisense_files_block_count(VerisenseFilesHandle f, uint file, uint payload);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_files_block(VerisenseFilesHandle f, uint file, uint payload, uint block);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_verisense_files_problem_count(VerisenseFilesHandle f, uint file);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_verisense_files_problem_field_count(VerisenseFilesHandle f, uint file, uint problem);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_files_problem_field_key(VerisenseFilesHandle f, uint file, uint problem, uint i);
+        [DllImport(Lib)] public static extern double shimmer_logandstream_verisense_files_problem_field_number(VerisenseFilesHandle f, uint file, uint problem, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_files_problem_field_text(VerisenseFilesHandle f, uint file, uint problem, uint i);
+
+        // A Verisense's data block (ABI 12), owned by its stream or files
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_verisense_block_field_count(IntPtr block);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_block_field_key(IntPtr block, uint i);
+        [DllImport(Lib)] public static extern double shimmer_logandstream_verisense_block_field_number(IntPtr block, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_block_field_text(IntPtr block, uint i);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_verisense_block_channel_count(IntPtr block);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_block_channel_name(IntPtr block, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_block_channel_units(IntPtr block, uint i);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_block_channel_has_raw(IntPtr block, uint i);
+        [DllImport(Lib)] public static extern double* shimmer_logandstream_verisense_block_times(IntPtr block, out uint count);
+        [DllImport(Lib)] public static extern double* shimmer_logandstream_verisense_block_calibrated(IntPtr block, out uint count);
+        [DllImport(Lib)] public static extern double* shimmer_logandstream_verisense_block_raw(IntPtr block, out uint count);
+
+        // The Bluetooth module's update (ABI 16)
+        [DllImport(Lib)] public static extern If820UpdateHandle shimmer_logandstream_if820_update_new(byte[] image, uint len, uint firstChunk);
+        [DllImport(Lib)] public static extern void shimmer_logandstream_if820_update_free(IntPtr update);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_if820_update_start(If820UpdateHandle u, ulong monotonicMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_if820_update_opened(If820UpdateHandle u, uint attempt, uint secure, ulong monotonicMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_if820_update_open_failed(If820UpdateHandle u, uint attempt, byte[] why, uint transient, ulong monotonicMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_if820_update_written(If820UpdateHandle u, uint id, uint ok, ulong monotonicMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_if820_update_status(If820UpdateHandle u, uint status, ulong monotonicMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_if820_update_link_lost(If820UpdateHandle u, ulong monotonicMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_if820_update_cancel(If820UpdateHandle u, ulong monotonicMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_if820_update_tick(If820UpdateHandle u, ulong monotonicMs);
+        [DllImport(Lib)] public static extern long shimmer_logandstream_if820_update_next_deadline(If820UpdateHandle u);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_if820_update_next_step(If820UpdateHandle u);
+        [DllImport(Lib)] public static extern double* shimmer_logandstream_if820_update_step_values(If820UpdateHandle u, out uint count);
+        [DllImport(Lib)] public static extern byte* shimmer_logandstream_if820_update_step_bytes(If820UpdateHandle u, out uint len);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_if820_update_step_text(If820UpdateHandle u);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_if820_unsupported(ProtocolHandle p);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_if820_module_version(ProtocolHandle p, byte[] banner);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_if820_update_available(byte[] banner, byte[] latest);
+
+        // The dock protocol (ABI 17)
+        [DllImport(Lib)] public static extern DockHandle shimmer_logandstream_dock_new();
+        [DllImport(Lib)] public static extern void shimmer_logandstream_dock_free(IntPtr dock);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_dock_connect(DockHandle d, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_dock_receive(DockHandle d, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_dock_tick(DockHandle d, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_dock_link_lost(DockHandle d, byte[]? reason, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_dock_read_battery(DockHandle d, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_dock_read_real_time_clock(DockHandle d, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_dock_set_real_time_clock(DockHandle d, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_dock_read_configuration(DockHandle d, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_dock_write_configuration(DockHandle d, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_dock_read_expansion_board_memory(DockHandle d, uint offset, uint length, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_dock_write_expansion_board_memory(DockHandle d, uint offset, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_dock_read_bluetooth_module_version(DockHandle d, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_dock_start_factory_test(DockHandle d, uint suite, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_dock_state(DockHandle d);
+        [DllImport(Lib)] public static extern long shimmer_logandstream_dock_next_deadline(DockHandle d);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_dock_mac_address(DockHandle d);
+        [DllImport(Lib)] public static extern byte* shimmer_logandstream_dock_configuration(DockHandle d, out uint len);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_dock_device(DockHandle d, int item);
+        [DllImport(Lib)] public static extern ConfigurationHandle shimmer_logandstream_config_new_from_dock(DockHandle d);
+        [DllImport(Lib)] public static extern byte* shimmer_logandstream_dock_next_write(DockHandle d, out uint len);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_dock_next_event(DockHandle d);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_dock_event_state(DockHandle d);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_dock_event_text(DockHandle d);
+        [DllImport(Lib)] public static extern double* shimmer_logandstream_dock_event_values(DockHandle d, out uint count);
+        [DllImport(Lib)] public static extern byte* shimmer_logandstream_dock_event_bytes(DockHandle d, out uint len);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_dock_names_unsupported(DockHandle d);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_dock_read_names(DockHandle d, byte[] data, uint len);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_dock_names(DockHandle d, uint field);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_dock_names_problem(DockHandle d);
+        [DllImport(Lib)] public static extern byte* shimmer_logandstream_dock_build_names(DockHandle d, byte[] btClassic, byte[] ble, byte[] usbProduct, byte[] usbManufacturer, out uint len);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_dock_name_limit(DockHandle d, uint field);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_dock_name_problem(DockHandle d, uint field, byte[] text);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_dock_name_preview(DockHandle d, uint field, byte[] text);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_dock_stock_name(DockHandle d, uint field);
+    }
+}

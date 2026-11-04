@@ -1,0 +1,71 @@
+# Shimmer Capture (C#)
+
+Shimmer Capture on the C# binding, on Avalonia: what `bindings/CAPTURE.md` says every binding's
+Capture app does, for Windows, macOS and Linux. It connects Shimmer3 and Shimmer3R units over BLE on
+Windows (Windows' own Bluetooth stack: Scan BLE), and over Bluetooth Classic (the serial port the
+operating system makes for a paired device), several at once, or the recorded sensor with no hardware. It shows each device's figures, streams and plots, records
+to CSV, starts and stops logging to the SD card, reads the battery and the status, writes the sampling
+rate, edits and writes the whole configuration (Configure...), shows and writes each sensor's
+calibration (Calibration...), reads and sets the device's clock, toggles the red LED, reads the
+Bluetooth module's version, reads and writes the device's names (Names...) and arms its reboot on
+disconnect, browses a Shimmer3R's SD card and downloads its files (SD card...: verified, in the layout
+Consensys imports, then deleted from the card if asked), runs the data-rate test, the factory
+self-test (whose report it shows, copies and saves) and a clock-drift measurement, and updates the
+Bluetooth module (Module...). The protocol, the decoding and the calibration are the library's; the
+host is the binding's `ShimmerSession`.
+
+## Running it
+
+Build the core first, at the repository's root (`cargo build --release`); the app finds it there. On
+Windows the app is built with Windows' Bluetooth stack, for BLE; elsewhere without it.
+
+```bash
+dotnet run --project bindings/csharp/examples/Capture/ShimmerCapture
+```
+
+Recordings, reports and downloads go to `Shimmer Capture` in Documents (Change... picks another
+folder). The recorded sensor is always in the list: a real Shimmer3R's side of a session, answered from
+the conformance traces, which the build copies beside the app from `conformance/traces`, answering as
+LogAndStream v1.01.022. Double-click a device to connect it.
+
+## The check
+
+The check `bindings/CAPTURE.md` asks for drives every command and fails on any error. Against the
+recorded sensor:
+
+```bash
+cd bindings/csharp && dotnet test examples/Capture/ShimmerCapture.Tests
+```
+
+The app runs it too, without a window, on the recorded sensor or on real units over Bluetooth Classic,
+where it leaves out what changes the unit (the sampling-rate write, the configuration's and
+calibration's writes, SD logging, the names past their read, the SD card past its free space and root,
+the factory test, setting the clock and the red LED). A device is `recorded`, a serial port, or on
+Windows a BLE address. Its files go to `Shimmer Capture/check`:
+
+```bash
+dotnet run --project bindings/csharp/examples/Capture/ShimmerCapture -- --check recorded /dev/cu.Shimmer3R-2F31-BT
+```
+
+`ShimmerCapture.UiTests` renders the window headless (Avalonia.Headless, drawn with Skia), drives it
+against the recorded sensor, and saves each view as a picture in its output's `Views/`.
+
+## What is where
+
+| Path | What it is |
+|---|---|
+| `ShimmerCapture.Core` | The devices, figures, files and the check, with no UI: `CaptureModel`, `Device` (over the binding's `ShimmerSession`), `Figures.cs`, `Files.cs` (the CSV, the file names, the configuration's words), `PlotAndClock.cs`, `Cards.cs` (the SD card, the names), `CaptureCheck` |
+| `ShimmerCapture` | The Avalonia app, its windows built in code: `MainWindow` (the devices, the table, the chosen device's commands, the plot, the Reception chart, the log), `Dialogs.cs`, `Charts.cs`; and `--check` |
+| `ShimmerCapture.Tests` | The check against the recorded sensor; the figures, files and panels as the spec defines them |
+| `ShimmerCapture.UiTests` | The window, headless, against the recorded sensor |
+
+## Not here yet
+
+- BLE on macOS and Linux: the binding's BLE link has a Windows stack only. On a Mac use the Swift
+  Capture app for BLE; Bluetooth Classic to Shimmers on macOS has not been reliable.
+- Run on a real unit over BLE: the Windows build compiles, and its link is tested against a stand-in
+  for a Shimmer's GATT server, but has not yet met a unit.
+- Link options: the connection interval is asked short on Windows 11 and shown; there is no choice of
+  it in the window.
+- What shimmer-capture-web does that no Capture app does yet: see "Toward retiring
+  shimmer-capture-web" in the spec.

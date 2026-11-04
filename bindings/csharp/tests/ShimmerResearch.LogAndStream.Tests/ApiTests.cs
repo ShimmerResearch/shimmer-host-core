@@ -1,0 +1,281 @@
+// The C# binding as a host uses it, beyond what the traces replay: its lifecycle, its exceptions,
+// the configuration editor on the configuration the config_bytes_unchanged trace's handshake leaves
+// (a Shimmer3R GSR+, LogAndStream v1.01.016, at 51.2 Hz with GSR off), a whole SD recording, and a
+// docked device's configuration as the dock_connect_shimmer3r trace's dock reads it.
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using ShimmerResearch.LogAndStream;
+using ShimmerResearch.LogAndStream.Interop;
+using Xunit;
+
+namespace ShimmerResearch.LogAndStream.Tests
+{
+    public class ApiTests
+    {
+        private static string Trace(string name) => Path.Combine(TraceReplayTests.Root, "conformance", "traces", name + ".trace");
+
+        private static string Sd(string name) => Path.Combine(TraceReplayTests.Root, "tests", "data", "sd", name);
+
+        /// <summary>Replays the trace's handshake into <paramref name="p"/>; the configuration it then writes back unchanged.</summary>
+        private static byte[] Handshake(LogAndStreamProtocol p)
+        {
+            foreach (var line in File.ReadLines(Trace("config_bytes_unchanged")))
+            {
+                var call = line.Split('\t');
+                if (call[0] != "call") continue;
+                long m = long.Parse(call[2]), w = long.Parse(call[3]);
+                switch (call[1])
+                {
+                    case "writeconfig": return TraceReplayTests.FromHex(call[4]);
+                    case "connect": p.Connect(m, w); break;
+                    case "receive": p.Receive(TraceReplayTests.FromHex(call[4]), m, w); break;
+                    case "tick": p.Tick(m, w); break;
+                }
+            }
+            throw new InvalidOperationException("the trace writes no configuration");
+        }
+
+        [Fact]
+        public void TheLibraryIsTheVersionThisBindingWasBuiltFor()
+        {
+            Library.EnsureLoaded();
+            Assert.Equal(Abi.Version, Library.AbiVersion);
+            Assert.Matches(@"^\d+\.\d+\.\d+", Library.Version);
+        }
+
+        [Fact]
+        public void ANewProtocolIsDisconnectedWithNothingPending()
+        {
+            using var p = new LogAndStreamProtocol();
+            Assert.Equal(State.Disconnected, p.State);
+            Assert.Null(p.NextDeadline);
+            Assert.True(double.IsNaN(p.SamplingRate));
+            Assert.Empty(p.Channels);
+            Assert.Empty(p.ConfigurationBytes);
+            Assert.Null(p.MacAddress);
+            Assert.Null(p.DeviceIdentity);
+            Assert.Null(p.NameRecord);
+            Assert.Empty(p.Calibrations);
+            Assert.Null(p.EditConfiguration());
+        }
+
+        [Fact]
+        public void TheClocksDefaultToNow()
+        {
+            using var p = new LogAndStreamProtocol();
+            var before = Library.MonotonicMs();
+            var output = p.Connect();
+            Assert.Contains(output.Events, e => e.Type == EventType.StateChanged && e.State == State.Connecting);
+            Assert.InRange(p.NextDeadline!.Value, before, Library.MonotonicMs() + 60_000);
+        }
+
+        [Fact]
+        public void ADisposedObjectRefusesCalls()
+        {
+            var p = new LogAndStreamProtocol();
+            p.Dispose();
+            p.Dispose(); // a second dispose does nothing
+            Assert.Throws<ObjectDisposedException>(() => p.State);
+            Assert.Throws<ObjectDisposedException>(() => p.Connect(1000, 0));
+            var u = new If820Update(new byte[] { 1, 2, 3 });
+            u.Dispose();
+            Assert.Throws<ObjectDisposedException>(() => u.Start(1000));
+            var f = new SdDataFile();
+            f.Dispose();
+            Assert.Throws<ObjectDisposedException>(() => f.Finish());
+        }
+
+        [Fact]
+        public void ALinkLostReasonComesBackAsGiven()
+        {
+            using var p = new LogAndStreamProtocol();
+            p.Connect(1000, 1_700_000_000_000);
+            var output = p.LinkLost("the radio went off", 1100, 1_700_000_000_100);
+            var lost = Assert.Single(output.Events, e => e.Type == EventType.LinkLost);
+            Assert.Equal("the radio went off", lost.Message);
+            Assert.Equal(State.Disconnected, p.State);
+        }
+
+        [Fact]
+        public void ACalibrationOfTheWrongShapeIsRefusedBeforeTheCore()
+        {
+            using var p = new LogAndStreamProtocol();
+            var e = Assert.Throws<ArgumentException>(() => p.WriteCalibration(30, 0, new double[3], new double[2], new double[9], 1000, 0));
+            Assert.Contains("sensitivity is 3 values, not 2", e.Message);
+        }
+
+        [Fact]
+        public void AHostReadsTheConfigurationAndTheDeviceItCameFrom()
+        {
+            using var p = new LogAndStreamProtocol();
+            var written = Handshake(p);
+            Assert.Equal(State.Ready, p.State);
+            Assert.Equal(384, p.ConfigurationBytes.Length);
+            Assert.Equal(written, p.ConfigurationBytes);
+            Assert.Equal("hardware 10, firmware 3 v1.01.016, expansion board SR48-8-1", p.DeviceIdentity!.ToString());
+            Assert.Equal(51.2, p.SamplingRate);
+            Assert.NotEmpty(p.Channels);
+            Assert.Equal(0, p.ChannelIndex(p.Channels[0].Name, p.Channels[0].Format));
+            Assert.Throws<KeyNotFoundException>(() => p.ChannelIndex("No such channel"));
+        }
+
+        [Fact]
+        public void ARangeSetReadsBack()
+        {
+            using var p = new LogAndStreamProtocol();
+            Handshake(p);
+            using var c = p.EditConfiguration()!;
+            var gsrRange = c.Settings.Single(s => s.Key == "gsr_range");
+            Assert.Equal(("GSR Range", false, (string?)null), (gsrRange.Label, gsrRange.IsText, gsrRange.ReadOnly));
+            // The Java driver's labels, with the ohm sign (U+2126): UTF-8 across the ABI.
+            Assert.Equal(
+                new[] { (0L, "8kΩ to 63kΩ"), (1L, "63kΩ to 220kΩ"), (2L, "220kΩ to 680kΩ"), (3L, "680kΩ to 4.7MΩ"), (4L, "Auto Range") },
+                gsrRange.Options.Select(o => (o.Value, o.Label)));
+            Assert.Equal(4, c.Get("gsr_range"));
+            var before = c.Bytes;
+            c.Set("gsr_range", 1);
+            Assert.Equal(1, c.Get("gsr_range"));
+            Assert.NotEqual(before, c.Bytes);
+            Assert.Equal(384, c.Bytes.Length);
+            Assert.Empty(c.Problems);
+        }
+
+        [Fact]
+        public void ASensorTurnedOnSaysWhatElseItChanged()
+        {
+            using var p = new LogAndStreamProtocol();
+            Handshake(p);
+            using var c = p.EditConfiguration()!;
+            Assert.Contains("gsr", c.Sensors);
+            Assert.False(c.SensorEnabled("gsr"));
+            Assert.Equal(new[] { "internal_exp_power turned on: gsr needs it" }, c.SetSensorEnabled("gsr", true));
+            Assert.True(c.SensorEnabled("gsr"));
+            Assert.Equal(1, c.Get("internal_exp_power"));
+            Assert.Empty(c.SetSensorEnabled("gsr", true));
+        }
+
+        [Fact]
+        public void ARefusedChangeThrowsWhyAndChangesNothing()
+        {
+            using var p = new LogAndStreamProtocol();
+            Handshake(p);
+            using var c = p.EditConfiguration()!;
+            var before = c.Bytes;
+            Assert.Equal("gyro_range does not take 9", Assert.Throws<ShimmerRefusedException>(() => c.Set("gyro_range", 9)).Message);
+            Assert.Equal("mag_range cannot be set: the part has one range", Assert.Throws<ShimmerRefusedException>(() => c.Set("mag_range", 0)).Message);
+            Assert.Equal("device_name is text; set it with set_text", Assert.Throws<ShimmerRefusedException>(() => c.Set("device_name", 1)).Message);
+            Assert.Equal("no number setting no_such_setting", Assert.Throws<ShimmerRefusedException>(() => c.Get("no_such_setting")).Message);
+            Assert.Equal("this device has no sensor ecg", Assert.Throws<ShimmerRefusedException>(() => c.SetSensorEnabled("ecg", true)).Message);
+            Assert.Equal("this device has no sensor ecg", Assert.Throws<ShimmerRefusedException>(() => c.SensorEnabled("ecg")).Message);
+            Assert.Equal(before, c.Bytes);
+        }
+
+        [Fact]
+        public void BytesReadSomeOtherWayAreEditedTheSame()
+        {
+            byte[] held;
+            DeviceIdentity device;
+            using (var p = new LogAndStreamProtocol()) { held = Handshake(p); device = p.DeviceIdentity!; }
+            using (var c = new Configuration(held, device))
+            {
+                Assert.Equal("Shimmer_2F31", c.GetText("device_name"));
+                c.SetText("device_name", "Bench_2F31");
+                Assert.Equal("Bench_2F31", c.GetText("device_name"));
+                Assert.Equal("no text setting gyro_range", Assert.Throws<ShimmerRefusedException>(() => c.GetText("gyro_range")).Message);
+                c.SetSamplingRate(102.4);
+                Assert.Equal(102.4, c.SamplingRate);
+            }
+            Assert.Contains("does not support", Assert.Throws<ArgumentException>(() => new Configuration(held, 2, 1, 1, 16, 48, 8, 1)).Message);
+        }
+
+        [Fact]
+        public void AWholeRecordingIsReadInChunks()
+        {
+            using var reader = new SdDataFile();
+            using var file = File.OpenRead(Sd("shimmer3_imu_gsr_bmp280_15min.bin"));
+            long samples = 0;
+            double? first = null;
+            var ticks = -1;
+            foreach (var e in reader.ReadAll(file))
+            {
+                if (e.Type == EventType.Initialised)
+                {
+                    Assert.StartsWith("Shimmer3 GSR+ (SR48-4-2), LogAndStream v1.01.005, 102.4 Hz", e.Message);
+                    ticks = reader.ChannelIndex("Timestamp", Format.Raw);
+                }
+                else if (e.Type == EventType.Sample)
+                {
+                    first ??= e.Values![ticks];
+                    samples++;
+                }
+            }
+            Assert.Equal((93994L, 93994L, 0L), (samples, reader.Records, reader.DroppedRecords));
+            Assert.Equal(102.4, reader.SamplingRate);
+            Assert.Throws<KeyNotFoundException>(() => reader.ChannelIndex("RealTime"));
+            // The first record on its own counter time (DEV-1095): 1814 ticks before the header's.
+            Assert.Equal(1422600 - 1814, first);
+        }
+
+        [Fact]
+        public void AFileLoggedWithSdSyncThrowsAndPointsToConsensys()
+        {
+            var data = File.ReadAllBytes(Sd("shimmer3_gsr_ppg.bin"));
+            data[16] |= 0x04; // SDH_TIME_SYNC
+            using var reader = new SdDataFile();
+            var e = Assert.Throws<SdDataFileException>(() => reader.Receive(data));
+            Assert.Contains("SD sync", e.Message);
+            Assert.Contains("import it with Consensys", e.Message);
+            Assert.Empty(e.EventsBefore);
+            Assert.Empty(reader.Receive(data));
+            Assert.Empty(reader.Channels);
+        }
+
+        [Fact]
+        public void ADockedDevicesConfigurationIsEditedAsAConnectedDevicesIs()
+        {
+            using var d = new DockProtocol();
+            Assert.Equal(State.Disconnected, d.State);
+            Assert.Null(d.EditConfiguration());
+            Assert.Null(d.DeviceIdentity);
+            Assert.Null(d.NameRecord);
+            foreach (var line in File.ReadLines(Trace("dock_connect_shimmer3r")))
+            {
+                var call = line.Split('\t');
+                if (call[0] != "call") continue;
+                long m = long.Parse(call[2]), w = long.Parse(call[3]);
+                if (call[1] == "connect") d.Connect(m, w);
+                else if (call[1] == "receive") d.Receive(TraceReplayTests.FromHex(call[4]), m, w);
+            }
+            Assert.Equal(State.Ready, d.State);
+            using var c = d.EditConfiguration()!;
+            Assert.Equal(d.ConfigurationBytes, c.Bytes);
+            c.Set("gyro_range", 2);
+            Assert.Equal(2, c.Get("gyro_range"));
+            Assert.NotEqual(d.ConfigurationBytes, c.Bytes);
+        }
+
+        [Fact]
+        public void ADockRefusesWhatItsFramesCannotCarry()
+        {
+            using var d = new DockProtocol();
+            Assert.Throws<ShimmerLibraryException>(() => d.ReadExpansionBoardMemory(65536, 1, 1000, 0));
+            Assert.Throws<ShimmerLibraryException>(() => d.WriteExpansionBoardMemory(65536, new byte[] { 1 }, 1000, 0));
+            Assert.Throws<ShimmerLibraryException>(() => d.StartFactoryTest(256, 1000, 0));
+            d.Dispose();
+            d.Dispose(); // a second dispose does nothing
+            Assert.Throws<ObjectDisposedException>(() => d.State);
+            Assert.Throws<ObjectDisposedException>(() => d.Connect(1000, 0));
+        }
+
+        [Fact]
+        public void AnUpdateIsOfferedOnlyForAnOlderIf820()
+        {
+            Assert.False(If820Update.UpdateAvailable("RN4678 V1.23.5 8/24/2021", "1.4.18.18"));
+            using var p = new LogAndStreamProtocol();
+            Assert.Null(p.If820ModuleVersion("RN4678 V1.23.5 8/24/2021"));
+        }
+    }
+}

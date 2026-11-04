@@ -21,6 +21,10 @@
  * connected device's from `LogAndStreamProtocol.editConfiguration()`, then written with
  * `writeConfiguration`.
  *
+ * A Shimmer3R's USB-C port, and a Shimmer3 in its dock, speak the dock protocol: `DockProtocol`
+ * (`LogAndStream.dock()`), which `DockSession` drives over a serial port's link (`UsbSerialLink`,
+ * from the package's `/web`, in a browser).
+ *
  * A Verisense speaks its own protocol over BLE: `VerisenseMessages` builds its requests, joins the
  * messages it sends from its notifications, and reads their payloads as named fields;
  * `VerisenseOperationalConfig` edits its operational configuration. Its data is decoded into
@@ -32,6 +36,8 @@ export { ABI_VERSION, type Core, type Handle } from "./core.ts";
 export { LogAndStream } from "./library.ts";
 export { Configuration } from "./configuration.ts";
 export { LogAndStreamProtocol } from "./protocol.ts";
+export { DockProtocol, EXPANSION_BOARD_MEMORY_SIZE, NAME_RECORD_OFFSET, NAME_RECORD_SIZE } from "./dock.ts";
+export { DockSession, type DockSessionHandlers } from "./dockSession.ts";
 export { SdDataFile, SdDataFileError } from "./sdDataFile.ts";
 export { If820Update, type ModuleUpdateResult, type UpdateService, type UpdateStep } from "./if820Update.ts";
 export {
@@ -43,6 +49,14 @@ export {
   type Link,
   type UpdateChannel,
 } from "./link.ts";
+export {
+  GattLink,
+  whenGattIdle,
+  type GattCharacteristic,
+  type GattDevice,
+  type GattService,
+  type OpenOptions,
+} from "./gatt.ts";
 export {
   ShimmerSession,
   type CommandResult,
@@ -70,6 +84,8 @@ export {
 } from "./verisense.ts";
 export {
   CalibrationSource,
+  DockOutcome,
+  DockRequest,
   EventType,
   FactoryTestOutcome,
   FactoryTestVerdict,
@@ -87,6 +103,7 @@ export {
   type DataRate,
   type DeviceIdentity,
   type DeviceStatus,
+  type DockResult,
   type Event,
   type FactoryTestResult,
   type NameRecord,

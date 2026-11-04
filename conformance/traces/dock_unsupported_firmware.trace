@@ -1,0 +1,12 @@
+shimmer-logandstream-dock-trace	1
+call	connect	1000	1790960000000
+write	2403020102fbef
+event	state	CONNECTING
+deadline	1500
+call	receive	1000	1790960000000	2402080102e747aa7d2f3186f9
+write	2403020103cadc
+deadline	1500
+call	receive	1000	1790960000000	24020901030303000000100bf65d
+event	error	Shimmer3 firmware LogAndStream v0.16.011 is older than LogAndStream v1.01.003; update the firmware
+event	state	FAILED
+deadline	none

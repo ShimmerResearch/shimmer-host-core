@@ -84,6 +84,12 @@ with the New Architecture and an Expo config plugin:
 - Bluetooth Classic is not in the first version: iOS has none, and Android's needs a native module of
   its own (RFCOMM). An open question below.
 
+As built (`react-native/README.md`): the link's rules are moved out of the web's `BleLink` into a
+shared link (`src/gatt.ts`, in what every platform shares) over a small GATT interface, and the web's
+link and `BlePlxLink` are each that interface over their platform's API, so the rules are written
+once. ble-plx is taken by structural types, an optional peer dependency. The Expo config plugin is
+ble-plx's own.
+
 ## Decision 3: the packages
 
 | Package | What is in it |
@@ -132,7 +138,9 @@ the same TypeScript API, in a design of its own.
    Shimmer3 over Web Bluetooth).
 4. The React Native package: the entry points first (Decision 3), done (2026-11-04); the native
    module, done on Android (2026-11-04): every trace, Verisense vector file and shared test identical
-   on an emulator; then the link; the test mode on the emulator in CI.
+   on an emulator; the link, done (2026-11-04): held to `HOST.md`'s rules in Node, against a
+   stand-in for a ble-plx device, and ble-plx linked into the example and answering on an emulator;
+   the test mode on the emulator in CI.
 5. **S2** on an Android phone: BLE and throughput.
 6. Shimmer Capture on React Native, to `CAPTURE.md`.
 7. iOS: the Simulator, then an iPhone. The module and its pod are written, but not yet built: Xcode

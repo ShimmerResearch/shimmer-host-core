@@ -1,6 +1,7 @@
 // Replays every conformance trace through the core built as WebAssembly, calling its C ABI as a
 // browser or Node host would (see README.md): the protocol's through a protocol, the SD data
-// files' through a reader, and the Bluetooth module's updates through an update; then every Verisense vector, through a Verisense's messages, its
+// files' through a reader, the Bluetooth module's updates through an update, and the dock's
+// through a dock; then every Verisense vector, through a Verisense's messages, its
 // operational configuration, a stream of its data and the files it logs. Build first:
 //
 //   cargo build --release --target wasm32-unknown-unknown
@@ -21,6 +22,7 @@ const x = instance.exports;
 const HEADER = "shimmer-logandstream-trace\t1";
 const SD_HEADER = "shimmer-logandstream-sd-trace\t1";
 const IF820_HEADER = "shimmer-logandstream-if820-trace\t1";
+const DOCK_HEADER = "shimmer-logandstream-dock-trace\t1";
 const VERISENSE_HEADER = "shimmer-logandstream-verisense-vectors\t1";
 const STATES = ["DISCONNECTED", "CONNECTING", "READY", "STARTING", "STREAMING", "STOPPING", "FAILED", "TESTING", "CONFIGURING", "FACTORY_TESTING", "TRANSFERRING"];
 const KINDS = { 4: "error", 5: "discarded", 6: "linklost" };
@@ -454,6 +456,152 @@ function if820Replay(name, trace) {
   }
 }
 
+// --- The dock protocol ----------------------------------------------------------------------------
+
+const EXPANSION_BOARD_MEMORY = 19;
+const DOCK_RESULT = 20;
+
+/** Everything one dock call produced, in the trace's form: writes, events, the next deadline. */
+function dockDrain(d) {
+  const lines = [];
+  for (let w = x.shimmer_logandstream_dock_next_write(d, scratch); w; w = x.shimmer_logandstream_dock_next_write(d, scratch)) {
+    lines.push(`write\t${hex(memory().slice(w, w + lengthOut()))}`);
+  }
+  const eventText = () => text(x.shimmer_logandstream_dock_event_text(d));
+  const bits = () => valueBits(d, x.shimmer_logandstream_dock_event_values);
+  for (let kind = x.shimmer_logandstream_dock_next_event(d); kind !== 0; kind = x.shimmer_logandstream_dock_next_event(d)) {
+    if (kind === 1) lines.push(`event\tstate\t${STATES[x.shimmer_logandstream_dock_event_state(d)]}`);
+    else if (kind === 2) lines.push(`event\tinitialised\t${eventText()}`);
+    else if (kind === 10) lines.push(`event\tbattery\t${bits()}\t${eventText()}`);
+    else if (kind === REAL_TIME_CLOCK) lines.push(`event\tclock\t${bits()}`);
+    else if (kind === EXPANSION_BOARD_MEMORY) {
+      const offset = bits();
+      const ptr = x.shimmer_logandstream_dock_event_bytes(d, scratch);
+      lines.push(`event\tmemory\t${offset}\t${hex(memory().slice(ptr, ptr + lengthOut()))}`);
+    } else if (kind === DOCK_RESULT) lines.push(`event\tdockresult\t${bits()}\t${eventText()}`);
+    else if (kind === FACTORY_TEST_RESULT) {
+      lines.push(`event\tfactorytest\t${bits()}\t${hex(encoder.encode(eventText()))}`);
+    } else if (KINDS[kind]) lines.push(`event\t${KINDS[kind]}\t${eventText()}`);
+    else throw new Error(`a dock has no event kind ${kind}`);
+  }
+  const deadline = x.shimmer_logandstream_dock_next_deadline(d);
+  lines.push(deadline === -1n ? "deadline\tnone" : `deadline\t${deadline}`);
+  return lines;
+}
+
+/** A query's answer, the trace's lines before the deadline. */
+function dockAnswer(d, op, args) {
+  const maybe = (ptr) => text(ptr) ?? "none";
+  if (op === "identity") {
+    const device = [1, 2, 3, 4, 5, 6, 7, 8].map((item) => x.shimmer_logandstream_dock_device(d, item));
+    const config = x.shimmer_logandstream_dock_configuration(d, scratch);
+    return [
+      `identity\t${maybe(x.shimmer_logandstream_dock_mac_address(d))}\t${device[0] === -1 ? "none" : device.join("\t")}`,
+      `configuration\t${config ? hex(memory().slice(config, config + lengthOut())) : "none"}`,
+    ];
+  }
+  if (op === "namesunsupported") return [`namesunsupported\t${maybe(x.shimmer_logandstream_dock_names_unsupported(d))}`];
+  if (op === "readnames") {
+    const valid = withBytes(unhex(args[0]), (ptr, len) => x.shimmer_logandstream_dock_read_names(d, ptr, len));
+    const names = [0, 1, 2, 3].map((f) => text(x.shimmer_logandstream_dock_names(d, f)));
+    return [`names\t${valid}\t${names.join("\t")}\t${maybe(x.shimmer_logandstream_dock_names_problem(d))}`];
+  }
+  if (op === "buildnames") {
+    const [c, b, u, m] = args;
+    const record = withText(c, (cp) =>
+      withText(b, (bp) =>
+        withText(u, (up) =>
+          withText(m, (mp) => {
+            const ptr = x.shimmer_logandstream_dock_build_names(d, cp, bp, up, mp, scratch);
+            return ptr ? hex(memory().slice(ptr, ptr + lengthOut())) : "none";
+          }),
+        ),
+      ),
+    );
+    return [`record\t${record}`];
+  }
+  if (op === "namecheck") {
+    const field = Number(args[0]);
+    const limit = x.shimmer_logandstream_dock_name_limit(d, field);
+    const problem = withText(args[1], (t) => maybe(x.shimmer_logandstream_dock_name_problem(d, field, t)));
+    const preview = withText(args[1], (t) => text(x.shimmer_logandstream_dock_name_preview(d, field, t)));
+    const stock = text(x.shimmer_logandstream_dock_stock_name(d, field));
+    return [`namecheck\t${limit}\t${problem}\t${preview}\t${stock}`];
+  }
+  return [];
+}
+
+/** Makes one dock trace call through the module; a query makes none. */
+function dockCall(d, op, mono, wall, args) {
+  switch (op) {
+    case "connect":
+      return x.shimmer_logandstream_dock_connect(d, mono, wall);
+    case "receive":
+      return withBytes(unhex(args[0]), (ptr, len) => x.shimmer_logandstream_dock_receive(d, ptr, len, mono, wall));
+    case "tick":
+      return x.shimmer_logandstream_dock_tick(d, mono, wall);
+    case "linklost":
+      return withText(args[0] ?? "", (reason) => x.shimmer_logandstream_dock_link_lost(d, reason, mono, wall));
+    case "readbattery":
+      return x.shimmer_logandstream_dock_read_battery(d, mono, wall);
+    case "readclock":
+      return x.shimmer_logandstream_dock_read_real_time_clock(d, mono, wall);
+    case "setclock":
+      return x.shimmer_logandstream_dock_set_real_time_clock(d, mono, wall);
+    case "readconfig":
+      return x.shimmer_logandstream_dock_read_configuration(d, mono, wall);
+    case "writeconfig":
+      return withBytes(unhex(args[0]), (ptr, len) => x.shimmer_logandstream_dock_write_configuration(d, ptr, len, mono, wall));
+    case "readmemory":
+      return x.shimmer_logandstream_dock_read_expansion_board_memory(d, Number(args[0]), Number(args[1]), mono, wall);
+    case "writememory":
+      return withBytes(unhex(args[1]), (ptr, len) =>
+        x.shimmer_logandstream_dock_write_expansion_board_memory(d, Number(args[0]), ptr, len, mono, wall),
+      );
+    case "readbtversion":
+      return x.shimmer_logandstream_dock_read_bluetooth_module_version(d, mono, wall);
+    case "factorytest":
+      return x.shimmer_logandstream_dock_start_factory_test(d, Number(args[0]), mono, wall);
+    case "identity":
+    case "namesunsupported":
+    case "readnames":
+    case "buildnames":
+    case "namecheck":
+      return 0;
+    default:
+      throw new Error(`unknown dock call ${op}`);
+  }
+}
+
+function dockReplay(name, trace) {
+  const lines = trace.split("\n").filter((l, i, all) => l !== "" || i < all.length - 1);
+  if (lines[0] !== DOCK_HEADER) throw new Error(`${name}: not a version 1 dock trace`);
+  const d = x.shimmer_logandstream_dock_new();
+  try {
+    for (let i = 1; i < lines.length; ) {
+      const [kind, op, mono, wall, ...args] = lines[i].split("\t");
+      if (kind !== "call") throw new Error(`${name} line ${i + 1}: expected a call`);
+      const rc = dockCall(d, op, BigInt(mono), BigInt(wall), args);
+      if (rc !== 0) throw new Error(`${name} line ${i + 1}: ${op} returned ${rc}`);
+      let end = i + 1;
+      while (end < lines.length && !lines[end].startsWith("call\t")) end++;
+      const got = [...dockAnswer(d, op, args), ...dockDrain(d)];
+      const expected = lines.slice(i + 1, end);
+      for (let j = 0; j < Math.max(got.length, expected.length); j++) {
+        if (got[j] !== expected[j]) {
+          throw new Error(
+            `${name}: the output of the call on line ${i + 1} differs at line ${i + 2 + j}:\n` +
+              `  expected ${JSON.stringify(expected[j])}\n  got      ${JSON.stringify(got[j])}`,
+          );
+        }
+      }
+      i = end;
+    }
+  } finally {
+    x.shimmer_logandstream_dock_free(d);
+  }
+}
+
 // --- The Verisense vectors ----------------------------------------------------------------------
 
 /** The requests as the vectors name them, in the order of their SHIMMER_VERISENSE_REQUEST_ codes. */
@@ -773,7 +921,14 @@ let failed = 0;
 for (const name of names) {
   try {
     const trace = await readFile(new URL(name, dir), "utf8");
-    (trace.startsWith(SD_HEADER) ? sdReplay : trace.startsWith(IF820_HEADER) ? if820Replay : replay)(name, trace);
+    const replayer = trace.startsWith(SD_HEADER)
+      ? sdReplay
+      : trace.startsWith(IF820_HEADER)
+        ? if820Replay
+        : trace.startsWith(DOCK_HEADER)
+          ? dockReplay
+          : replay;
+    replayer(name, trace);
   } catch (e) {
     failed++;
     console.error(`FAIL ${e.message}`);
