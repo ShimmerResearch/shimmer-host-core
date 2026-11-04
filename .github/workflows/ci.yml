@@ -47,9 +47,11 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
-      - name: C# - replay the traces, and test the API
+      - name: C# - replay the traces, test the API and the session, and Shimmer Capture's check against the recorded sensor
         working-directory: bindings/csharp
-        run: dotnet test --configuration Release
+        run: |
+          dotnet test tests/ShimmerResearch.LogAndStream.Tests --configuration Release
+          dotnet test examples/Capture/ShimmerCapture.Tests --configuration Release
 
       - uses: actions/setup-python@v7
         with:
