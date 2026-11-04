@@ -42,7 +42,7 @@ is the reference: the core's tests require its results to the last bit (DEV-1134
 | `src/model.rs`, `src/calibration.rs`, `src/sensors.rs` | The device: identity and firmware rules, configuration, packet layout, calibration, decoding |
 | `src/sd_data_file.rs` | The files the firmware logs to its SD card, read as Consensys imports them |
 | `src/framing.rs`, `src/crc.rs` | The streams: data packets and the data-rate test's packets, checksums, resynchronising after corruption |
-| `src/verisense/` | Verisense: its BLE messages and their checksum, the payloads a host reads (status, production configuration, time, pending events, the debug reads) and each as named fields, the operational configuration as named settings, the sensors' data blocks decoded into samples, and the binary files it logs read into them |
+| `src/verisense/` | Verisense: its BLE messages and their checksum, the payloads a host reads (status, production configuration, time, pending events, the debug reads) and each as named fields, the operational configuration as named settings, the sensors' data blocks decoded into samples, the binary files it logs read into them, and its firmware update, application-only packages only (not yet in the C ABI) |
 | `src/ffi.rs`, `include/shimmer_logandstream.h` | The C ABI |
 | `tests/` | Against the Java driver's output (`tests/data/`), and writing the traces |
 | `conformance/` | The traces and the Verisense vectors, their format, and the WebAssembly interpreter |
@@ -505,6 +505,29 @@ Each binding wraps them in its own idiom: `VerisenseDataStream`, `VerisenseDataB
 language's own array. Two more vector files hold every binding to the core's decoding
 (`data_blocks`, `data_files`): each sensor, front end and board, each refusal, a stream's state
 carried across its payloads, each restart, run start, split and problem, and RTC recovery.
+
+**The firmware update** (`verisense::dfu`, in Rust only so far): Nordic's Secure DFU as the
+Verisense bootloader answers it, over USB (bootloader v3) and over BLE (v2 and v3). The library
+sends application-only packages and nothing else. An init packet whose type is not APPLICATION, or
+that carries a SoftDevice or a bootloader, is refused before anything is sent: fielded units pin
+their bootloader at 0xF8000, and one linked for the other track's address is copied there all the
+same, bricking the unit (verisense-firmware, `docs/VERISENSE_DFU_AND_PROGRAMMING.md`). The combined
+package, for migrating units still on S140 6.0.0, stays with the tools made for it. Each attempt asks
+the bootloader what it holds first:
+- the init packet is sent only if the bootloader does not hold it already;
+- the image resumes at the object the bootloader had reached;
+- each object's CRC is checked before the object is executed, and the object is sent again if it
+  fails.
+
+A lost link, a stall or a write that fails twice ends the attempt, worth another; the bootloader's
+refusal ends it, named. Also there:
+- `message::write_dfu_mode()`, and what its NACK over USB means;
+- the buttonless entry into the bootloader over BLE;
+- the bootloaders' names and USB port;
+- the attempts a host makes.
+
+The tests run every transfer against a bootloader played in Rust (`tests/verisense_dfu.rs`).
+Not yet through the C ABI, or in any binding.
 
 Not yet: the session (connecting, which reply answers which request, streaming, transferring logged
 data), its calibration blob, the algorithm hub's blocks, the MAX86150, payload designs before v8,

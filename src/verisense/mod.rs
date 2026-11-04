@@ -16,10 +16,11 @@
 //! `operational_config` is the operational configuration as named settings; `data_block` decodes
 //! the sensors' data blocks into samples; `data_file` reads the binary files a Verisense logs,
 //! whose blocks, payloads and problems `fields` gives as named fields too, and a block's samples as
-//! columns.
+//! columns. `dfu` updates its firmware, with application-only packages and nothing else.
 
 pub mod data_block;
 pub mod data_file;
+pub mod dfu;
 pub mod fields;
 pub mod message;
 pub mod operational_config;
