@@ -1,0 +1,82 @@
+{
+  "name": "@shimmerresearch/logandstream-react-native",
+  "version": "0.1.0",
+  "description": "The Shimmer LogAndStream library on React Native: the core as a native module, under the TypeScript binding's classes",
+  "private": true,
+  "main": "./lib/module/index.js",
+  "types": "./lib/typescript/src/index.d.ts",
+  "exports": {
+    ".": {
+      "shimmerresearch-logandstream-react-native-source": "./src/index.ts",
+      "types": "./lib/typescript/src/index.d.ts",
+      "default": "./lib/module/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "src",
+    "lib",
+    "cpp",
+    "ios",
+    "android",
+    "core",
+    "*.podspec",
+    "react-native.config.js",
+    "!android/build",
+    "!ios/build"
+  ],
+  "scripts": {
+    "build:core": "sh scripts/build-core.sh",
+    "generate": "node scripts/generate-core.mjs",
+    "test": "node --test test/*.test.ts",
+    "typecheck": "npm --prefix example run typecheck"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ShimmerResearch/shimmer-host-core.git"
+  },
+  "dependencies": {
+    "@shimmerresearch/logandstream": "file:.."
+  },
+  "devDependencies": {
+    "@react-native/babel-preset": "0.88.1",
+    "@types/react": "^19.2.0",
+    "react": "19.3.0",
+    "react-native": "0.88.1",
+    "react-native-builder-bob": "^0.44.1",
+    "typescript": "~5.9.3"
+  },
+  "peerDependencies": {
+    "react": "*",
+    "react-native": ">=0.82"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "react-native-builder-bob": {
+    "source": "src",
+    "output": "lib",
+    "targets": [
+      [
+        "module",
+        {
+          "esm": true
+        }
+      ],
+      [
+        "typescript",
+        {
+          "project": "tsconfig.build.json"
+        }
+      ]
+    ]
+  },
+  "codegenConfig": {
+    "name": "ShimmerLogAndStreamSpec",
+    "type": "modules",
+    "jsSrcsDir": "src",
+    "android": {
+      "javaPackageName": "com.shimmerresearch.logandstream.reactnative"
+    }
+  }
+}

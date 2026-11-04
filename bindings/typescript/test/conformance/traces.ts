@@ -1,0 +1,397 @@
+/**
+ * Every conformance trace (conformance/traces; see conformance/README.md) replayed through the
+ * TypeScript binding, on whatever engine `lib` has: each call made through LogAndStreamProtocol, or
+ * for an SD trace through SdDataFile, for a module update's through If820Update, or for a dock's
+ * through DockProtocol, and what it produced written back in the trace's form, must be the trace's
+ * lines exactly. Values are compared
+ * as their IEEE bits. The Node tests (test/traces.test.ts) run it on the WebAssembly core, and the
+ * React Native example app on the native one.
+ */
+
+import {
+  EventType,
+  Format,
+  SdDataFile,
+  SdDataFileError,
+  State,
+  nameOf,
+  type Channel,
+  type DockProtocol,
+  type Event,
+  type LogAndStream,
+  type LogAndStreamProtocol,
+  type NameField,
+  type Output,
+  type UpdateStep,
+} from "../../src/index.ts";
+import { bits, expectedAfter, fileLines, hex, unhex, type Equal } from "./common.ts";
+
+const HEADER = "shimmer-logandstream-trace\t1";
+const SD_HEADER = "shimmer-logandstream-sd-trace\t1";
+const IF820_HEADER = "shimmer-logandstream-if820-trace\t1";
+const DOCK_HEADER = "shimmer-logandstream-dock-trace\t1";
+
+function unknownCall(i: number, op: string | undefined): never {
+  throw new Error(`line ${i + 1}: unknown call ${op}`);
+}
+
+const allBits = (values: Float64Array): string => Array.from(values, bits).join(" ");
+
+/** Events in the trace's form; INITIALISED is followed by the channel list. */
+function eventLines(events: readonly Event[], channels: readonly Channel[]): string[] {
+  const lines: string[] = [];
+  for (const e of events) {
+    switch (e.type) {
+      case EventType.STATE_CHANGED:
+        lines.push(`event\tstate\t${nameOf(State, e.state)}`);
+        break;
+      case EventType.INITIALISED:
+        lines.push(`event\tinitialised\t${e.message}`);
+        for (const c of channels) {
+          lines.push(`channel\t${c.format === Format.CALIBRATED ? "CAL" : "UNCAL"}\t${c.units}\t${c.name}`);
+        }
+        break;
+      case EventType.SAMPLE:
+        lines.push(`event\tsample\t${hex(e.packet)}\t${allBits(e.values)}`);
+        break;
+      case EventType.DATA_RATE_PROGRESS:
+        lines.push(`event\trateprogress\t${allBits(e.values)}`);
+        break;
+      case EventType.DATA_RATE_RESULT:
+        lines.push(`event\trateresult\t${allBits(e.values)}\t${e.message}`);
+        break;
+      case EventType.CONFIGURATION_RESULT:
+        lines.push(`event\tconfigresult\t${allBits(e.values)}\t${e.message}`);
+        break;
+      case EventType.BATTERY:
+        lines.push(`event\tbattery\t${allBits(e.values)}\t${e.message}`);
+        break;
+      case EventType.STATUS:
+        lines.push(`event\tstatus\t${allBits(e.values)}\t${e.message}`);
+        break;
+      case EventType.REAL_TIME_CLOCK:
+        lines.push(`event\tclock\t${allBits(e.values)}`);
+        break;
+      case EventType.LOGGING_RESULT:
+        lines.push(`event\tloggingresult\t${allBits(e.values)}\t${e.message}`);
+        break;
+      case EventType.FACTORY_TEST_RESULT:
+        lines.push(`event\tfactorytest\t${allBits(e.values)}\t${hex(new TextEncoder().encode(e.message))}`);
+        break;
+      case EventType.COMMAND_RESULT:
+        lines.push(`event\tcommandresult\t${allBits(e.values)}\t${e.message}`);
+        break;
+      case EventType.SD_RESULT: {
+        // From the typed result, so that its reading of the values is checked too.
+        const r = e.sd;
+        const values = [r.complete ? 1 : 0, r.command, r.status ?? -1, ...r.figures];
+        lines.push(`event\tsdresult\t${values.map(bits).join(" ")}\t${r.message}`);
+        for (const entry of r.entries) {
+          const v = [entry.directory ? 1 : 0, entry.nameTruncated ? 1 : 0, entry.size, entry.modifiedMs];
+          lines.push(`sdentry\t${v.map(bits).join(" ")}\t${entry.name}`);
+        }
+        break;
+      }
+      case EventType.NAMES_RESULT: {
+        const n = e.names;
+        const values = [n.complete ? 1 : 0, n.command, n.valid === null ? -1 : n.valid ? 1 : 0];
+        lines.push(`event\tnamesresult\t${values.map(bits).join(" ")}\t${n.message}`);
+        break;
+      }
+      case EventType.SD_DATA:
+        lines.push(`event\tsddata\t${bits(e.offset)}\t${hex(e.bytes)}`);
+        break;
+      case EventType.EXPANSION_BOARD_MEMORY:
+        lines.push(`event\tmemory\t${bits(e.offset)}\t${hex(e.bytes)}`);
+        break;
+      case EventType.DOCK_RESULT:
+        // From the typed result, so that its reading of the codes is checked too.
+        lines.push(`event\tdockresult\t${bits(e.dock.request)} ${bits(e.dock.outcome)}\t${e.dock.message}`);
+        break;
+      case EventType.ERROR:
+        lines.push(`event\terror\t${e.message}`);
+        break;
+      case EventType.DISCARDED:
+        lines.push(`event\tdiscarded\t${e.message}`);
+        break;
+      case EventType.LINK_LOST:
+        lines.push(`event\tlinklost\t${e.message}`);
+        break;
+    }
+  }
+  return lines;
+}
+
+/** A call's output in the trace's form: writes, events, the next deadline. */
+function traceLines(out: Output, p: LogAndStreamProtocol): string[] {
+  const lines = out.writes.map((w) => `write\t${hex(w)}`);
+  lines.push(...eventLines(out.events, p.channels));
+  const deadline = p.nextDeadline;
+  lines.push(deadline === null ? "deadline\tnone" : `deadline\t${deadline}`);
+  return lines;
+}
+
+type Call = (p: LogAndStreamProtocol, mono: number, wall: number, arg: string, ...more: string[]) => Output;
+
+/** A double from the 16 hex digits of its IEEE bits, as the trace writes it. */
+const fromBits = (hexBits: string): number => new DataView(unhex(hexBits).buffer).getFloat64(0);
+
+const CALLS: Record<string, Call> = {
+  connect: (p, m, w) => p.connect(m, w),
+  receive: (p, m, w, arg) => p.receive(unhex(arg), m, w),
+  tick: (p, m, w) => p.tick(m, w),
+  start: (p, m, w) => p.startStreaming(m, w),
+  stop: (p, m, w) => p.stopStreaming(m, w),
+  ratetest: (p, m, w, arg) => p.startDataRateTest(Number(arg), m, w),
+  // The rate travels as its IEEE bits, big-endian.
+  samplingrate: (p, m, w, arg) => p.setSamplingRate(fromBits(arg), m, w),
+  writeconfig: (p, m, w, arg) => p.writeConfiguration(unhex(arg), m, w),
+  writeexg: (p, m, w, arg) => p.writeExgRegisters(unhex(arg), m, w),
+  // The sensor ID, the range, then 15 values as their IEEE bits: offset, sensitivity, alignment.
+  writecalibration: (p, m, w, sensorId, range = "", values = "") => {
+    const v = values.split(" ").map(fromBits);
+    return p.writeCalibration(Number(sensorId), Number(range), v.slice(0, 3), v.slice(3, 6), v.slice(6, 15), m, w);
+  },
+  readclock: (p, m, w) => p.readRealTimeClock(m, w),
+  setclock: (p, m, w) => p.setRealTimeClock(m, w),
+  startlogging: (p, m, w) => p.startLogging(m, w),
+  stoplogging: (p, m, w) => p.stopLogging(m, w),
+  factorytest: (p, m, w, arg) => p.startFactoryTest(Number(arg), m, w),
+  readbtversion: (p, m, w) => p.readBluetoothModuleVersion(m, w),
+  toggleled: (p, m, w) => p.toggleLed(m, w),
+  updatesdlogconfig: (p, m, w) => p.updateSdLogConfig(m, w),
+  sdfreespace: (p, m, w) => p.sdFreeSpace(m, w),
+  sdlist: (p, m, w, start, path = "") => p.sdListDirectory(path, Number(start), m, w),
+  sdinfo: (p, m, w, path) => p.sdFileInfo(path, m, w),
+  sddelete: (p, m, w, path) => p.sdDelete(path, m, w),
+  sddownload: (p, m, w, offset, path = "") => p.sdDownload(path, Number(offset), m, w),
+  sdabort: (p, m, w) => p.sdAbort(m, w),
+  readnames: (p, m, w) => p.readNames(m, w),
+  writenames: (p, m, w, btClassic, ble = "", usbProduct = "", usbManufacturer = "") =>
+    p.writeNames({ btClassic, ble, usbProduct, usbManufacturer }, m, w),
+  restorestocknames: (p, m, w) => p.restoreStockNames(m, w),
+  rebootondisconnect: (p, m, w, arm) => p.setRebootOnDisconnect(arm === "1", m, w),
+  // A query: its answer comes first, then the deadline.
+  macaddress: () => ({ writes: [], events: [] }),
+  calibrations: () => ({ writes: [], events: [] }),
+  sdbackuppath: () => ({ writes: [], events: [] }),
+  names: () => ({ writes: [], events: [] }),
+  namecheck: () => ({ writes: [], events: [] }),
+  if820unsupported: () => ({ writes: [], events: [] }),
+  readbattery: (p, m, w) => p.readBattery(m, w),
+  readstatus: (p, m, w) => p.readStatus(m, w),
+  linklost: (p, m, w, arg) => p.linkLost(arg, m, w),
+};
+
+function replay(p: LogAndStreamProtocol, lines: string[], equal: Equal): void {
+  equal([lines[0]!], [HEADER], "the header");
+  for (let i = 1; i < lines.length; ) {
+    const [kind, op, mono, wall, arg = "", ...more] = lines[i]!.split("\t");
+    equal([kind!], ["call"], `line ${i + 1}`);
+    const call = CALLS[op!];
+    if (!call) throw new Error(`line ${i + 1}: unknown call ${op}`);
+    // Times fit a double exactly: they are milliseconds.
+    const out = call(p, Number(mono), Number(wall), arg, ...more);
+    const [expected, end] = expectedAfter(lines, i);
+    const got = op === "macaddress" ? [`macaddress\t${p.macAddress ?? "none"}`] : [];
+    if (op === "sdbackuppath") got.push(`sdbackuppath\t${p.sdBackupPath(more[0] ?? "", arg)}`);
+    if (op === "if820unsupported") got.push(`if820unsupported\t${p.if820Unsupported() ?? "none"}`);
+    if (op === "names") {
+      const r = p.names;
+      got.push(r === null ? "names\tnone" : ["names", r.valid ? 1 : 0, r.btClassic, r.ble, r.usbProduct, r.usbManufacturer].join("\t"));
+    }
+    if (op === "namecheck") {
+      const field = Number(arg) as NameField;
+      const text = more[0] ?? "";
+      got.push(["namecheck", p.nameLimit(field), p.nameProblem(field, text) ?? "none", p.namePreview(field, text), p.stockName(field)].join("\t"));
+    }
+    if (op === "calibrations") {
+      for (const c of p.calibrations) {
+        const values = [
+          ...c.inForce.offset,
+          ...c.inForce.sensitivity,
+          ...c.inForce.alignment,
+          ...c.defaults.offset,
+          ...c.defaults.sensitivity,
+          ...c.defaults.alignment,
+          c.own ? 1 : 0,
+          c.source,
+          c.calibratedAtMs,
+        ];
+        got.push(["calibration", c.sensorId, c.range, c.sensor, c.rangeLabel, values.map(bits).join(" ")].join("\t"));
+      }
+    }
+    got.push(...traceLines(out, p));
+    equal(got, expected, `the output of the call on line ${i + 1}`);
+    i = end;
+  }
+}
+
+/** An SD trace through SdDataFile. An ERROR is thrown as SdDataFileError, and written back as the
+ * trace's error line. */
+function replaySdDataFile(f: SdDataFile, lines: string[], equal: Equal): void {
+  for (let i = 1; i < lines.length; ) {
+    const [kind, op, arg = ""] = lines[i]!.split("\t");
+    equal([kind!], ["call"], `line ${i + 1}`);
+    let events: Event[];
+    let error: string | null = null;
+    try {
+      events = op === "receive" ? f.receive(unhex(arg)) : f.finish();
+    } catch (e) {
+      if (!(e instanceof SdDataFileError)) throw e;
+      events = e.eventsBefore;
+      error = e.message;
+    }
+    const got = eventLines(events, f.channels);
+    if (error !== null) got.push(`event\terror\t${error}`);
+    got.push(`records\t${f.records}\t${f.droppedRecords}`);
+    const [expected, end] = expectedAfter(lines, i);
+    equal(got, expected, `the output of the call on line ${i + 1}`);
+    i = end;
+  }
+}
+
+/** An update's steps, as trace lines. */
+function stepLines(steps: readonly UpdateStep[]): string[] {
+  return steps.map((s) => {
+    switch (s.kind) {
+      case "open":
+      case "reconnect":
+        return `step\t${s.kind}\t${s.attempt}`;
+      case "drop":
+        return "step\tdrop";
+      case "write":
+        return `step\twrite\t${s.id}\t${s.toData ? 1 : 0}\t${hex(s.bytes)}`;
+      case "progress":
+        return `step\tprogress\t${s.sent}\t${s.total}`;
+      case "status":
+        return `step\tstatus\t${s.text}`;
+      case "finished": {
+        const r = s.result;
+        const service = r.service === null ? -1 : r.service === "secure" ? 1 : 0;
+        const values = [+r.complete, +r.cancelled, +r.transient, r.status ?? -1, r.bytes, r.crc32, r.chunk, service, r.durationMs];
+        return `step\tfinished\t${values.join("\t")}\t${r.message}`;
+      }
+    }
+  });
+}
+
+/** A module update's trace through If820Update. */
+function replayIf820Update(lib: LogAndStream, lines: string[], equal: Equal): void {
+  const [, image = "", chunk = "0"] = lines[1]!.split("\t");
+  const u = lib.if820Update(unhex(image), Number(chunk));
+  try {
+    for (let i = 2; i < lines.length; ) {
+      const [kind, op, ...a] = lines[i]!.split("\t");
+      equal([kind!], ["call"], `line ${i + 1}`);
+      const n = (k: number): number => Number(a[k]);
+      const steps =
+        op === "start" ? u.start(n(0))
+        : op === "opened" ? u.opened(n(0), n(1) === 1 ? "secure" : "plain", n(2))
+        : op === "openfailed" ? u.openFailed(n(0), a[3] ?? "", n(1) === 1, n(2))
+        : op === "written" ? u.written(n(0), n(1) === 1, n(2))
+        : op === "status" ? u.status(n(0), n(1))
+        : op === "linklost" ? u.linkLost(n(0))
+        : op === "cancel" ? u.cancel(n(0))
+        : op === "tick" ? u.tick(n(0))
+        : unknownCall(i, op);
+      const got = stepLines(steps);
+      got.push(`deadline\t${u.nextDeadline ?? "none"}`);
+      const [expected, end] = expectedAfter(lines, i);
+      equal(got, expected, `the output of the call on line ${i + 1}`);
+      i = end;
+    }
+  } finally {
+    u.close();
+  }
+}
+
+/** A dock's call, from its trace line's fields after the times. */
+type DockCall = (d: DockProtocol, mono: number, wall: number, args: string[]) => Output;
+
+const DOCK_CALLS: Record<string, DockCall> = {
+  connect: (d, m, w) => d.connect(m, w),
+  receive: (d, m, w, a) => d.receive(unhex(a[0]!), m, w),
+  tick: (d, m, w) => d.tick(m, w),
+  linklost: (d, m, w, a) => d.linkLost(a[0] ?? "", m, w),
+  readbattery: (d, m, w) => d.readBattery(m, w),
+  readclock: (d, m, w) => d.readRealTimeClock(m, w),
+  setclock: (d, m, w) => d.setRealTimeClock(m, w),
+  readconfig: (d, m, w) => d.readConfiguration(m, w),
+  writeconfig: (d, m, w, a) => d.writeConfiguration(unhex(a[0]!), m, w),
+  readmemory: (d, m, w, a) => d.readExpansionBoardMemory(Number(a[0]), Number(a[1]), m, w),
+  writememory: (d, m, w, a) => d.writeExpansionBoardMemory(Number(a[0]), unhex(a[1]!), m, w),
+  readbtversion: (d, m, w) => d.readBluetoothModuleVersion(m, w),
+  factorytest: (d, m, w, a) => d.startFactoryTest(Number(a[0]), m, w),
+};
+
+/** A dock query's answer, the trace's lines before the deadline. */
+function dockAnswer(d: DockProtocol, op: string, args: string[]): string[] {
+  switch (op) {
+    case "identity": {
+      const i = d.deviceIdentity;
+      const device = i === null ? "none" : Object.values(i).join("\t");
+      const config = d.configuration;
+      return [`identity\t${d.macAddress ?? "none"}\t${device}`, `configuration\t${config.length ? hex(config) : "none"}`];
+    }
+    case "namesunsupported":
+      return [`namesunsupported\t${d.namesUnsupported() ?? "none"}`];
+    case "readnames": {
+      const valid = d.readNames(unhex(args[0]!));
+      const n = d.names!;
+      return [["names", valid ? 1 : 0, n.btClassic, n.ble, n.usbProduct, n.usbManufacturer, d.namesProblem ?? "none"].join("\t")];
+    }
+    case "buildnames": {
+      const [btClassic = "", ble = "", usbProduct = "", usbManufacturer = ""] = args;
+      const record = d.buildNames({ btClassic, ble, usbProduct, usbManufacturer });
+      return [`record\t${record ? hex(record) : "none"}`];
+    }
+    case "namecheck": {
+      const field = Number(args[0]) as NameField;
+      const text = args[1] ?? "";
+      return [["namecheck", d.nameLimit(field), d.nameProblem(field, text) ?? "none", d.namePreview(field, text), d.stockName(field)].join("\t")];
+    }
+    default:
+      return [];
+  }
+}
+
+/** A dock trace through one DockProtocol. Its state at the end is the last the trace reported. */
+function replayDock(lib: LogAndStream, lines: string[], equal: Equal): void {
+  const d = lib.dock();
+  let last = "DISCONNECTED";
+  try {
+    for (let i = 1; i < lines.length; ) {
+      const [kind, op = "", mono = "", wall = "", ...args] = lines[i]!.split("\t");
+      equal([kind!], ["call"], `line ${i + 1}`);
+      const got = dockAnswer(d, op, args);
+      const call = DOCK_CALLS[op];
+      const out = call ? call(d, Number(mono), Number(wall), args) : { writes: [], events: [] };
+      got.push(...out.writes.map((w) => `write\t${hex(w)}`), ...eventLines(out.events, []));
+      const deadline = d.nextDeadline;
+      got.push(deadline === null ? "deadline\tnone" : `deadline\t${deadline}`);
+      const [expected, end] = expectedAfter(lines, i);
+      equal(got, expected, `the output of the call on line ${i + 1}`);
+      for (const line of expected) if (line.startsWith("event\tstate\t")) last = line.slice("event\tstate\t".length);
+      i = end;
+    }
+    equal([nameOf(State, d.state)], [last], "the state at the end");
+  } finally {
+    d.close();
+  }
+}
+
+/** Replays one trace's text; `equal` compares each call's output with the trace's. */
+export function replayTrace(lib: LogAndStream, text: string, equal: Equal): void {
+  const lines = fileLines(text);
+  if (lines[0] === IF820_HEADER) return replayIf820Update(lib, lines, equal);
+  if (lines[0] === DOCK_HEADER) return replayDock(lib, lines, equal);
+  // One protocol serves the whole trace; for an SD trace, one reader.
+  const handle = lines[0] === SD_HEADER ? lib.sdDataFile() : lib.protocol();
+  try {
+    if (handle instanceof SdDataFile) replaySdDataFile(handle, lines, equal);
+    else replay(handle, lines, equal);
+  } finally {
+    handle.close();
+  }
+}
