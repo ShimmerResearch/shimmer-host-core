@@ -37,9 +37,9 @@ use crate::factory_test::{Due, FactoryTest, FactoryTestOutcome, FactoryTestRepor
 use crate::model::{BatteryStatus, DeviceModel, SHIMMER_3};
 use crate::protocol::{java_utf8, rtc_bytes, State, Time};
 
-/// The dock takes a Shimmer3 from LogAndStream v1.01.003, which the Bluetooth protocol once
-/// started from too: earlier releases' dock handlers are not ported (only the Bluetooth protocol
-/// and SD data files take them). Why a Shimmer3 is older, or None.
+/// The dock takes a Shimmer3 from LogAndStream v1.01.003: earlier releases' dock handlers are not
+/// ported, though the Bluetooth protocol and SD data files take those releases. Why a Shimmer3 is
+/// older, or None.
 fn older_than_the_dock_floor(m: &DeviceModel) -> Option<String> {
     (m.hardware_version == SHIMMER_3 && m.firmware_version < (1, 1, 3)).then(|| {
         format!(

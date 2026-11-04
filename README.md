@@ -1,8 +1,8 @@
 # shimmer-logandstream
 
 One implementation of the Shimmer LogAndStream protocol and the device model behind it, for every
-platform and language, instead of a hand port per API. It covers Shimmer3 (LogAndStream v1.01.003
-onwards) and Shimmer3R, and is starting on Verisense, whose BLE protocol is its own (`src/verisense/`,
+platform and language, instead of a hand port per API. It covers every LogAndStream release on
+Shimmer3 (from v0.1.0) and Shimmer3R, and is starting on Verisense, whose BLE protocol is its own (`src/verisense/`,
 DEV-1381). The core has no I/O, no threads, no clock and no dependencies, so the same
 code builds for Windows, macOS, Linux, Android, iOS and WebAssembly. Each platform supplies only its
 transport (its BLE or serial stack) and its clocks; each language binds one C interface.
@@ -288,6 +288,22 @@ Swift (CoreBluetooth) and Python (bleak) reach the service, and their sessions r
 (`bindings/HOST.md`); the TypeScript and Swift Capture apps have an update view. Not yet run on a
 device.
 
+**Older Shimmer3 releases**: every LogAndStream release on a Shimmer3 is taken, not only v1.01.003
+and later. One ladder in the model (`model::Feature`) holds the Java driver's version codes and each
+feature with the release it came with, from the driver's gates (ShimmerVerObject, ShimmerBluetooth,
+ConfigByteLayoutShimmer3) and, where it is silent, the firmware's tags. A release is asked only for
+what it answers, in the driver's order: no expansion board before v0.3.0 (version code 5, the earlier
+IMU then); before v0.5.4 (code 6) no configuration memory, so the calibration, the BMP180's (or
+BMP280's) coefficients and both ExG chips' registers are read by their own commands, and the packet
+timestamp is 2 bytes, unwrapped on a 2^16 modulo; the configuration at 0x1800 before v0.5.16; three
+derived-sensor bytes before v0.7.1; the status from v0.5.2, the battery from v0.5.9, the calibration
+dump from v0.6.7, checksums and the module's version from v0.13.7 (code 8), the pressure command
+from v0.16.6 (code 9), the data-rate test from v0.16.4 and the factory test from v1.00.003. What a
+release lacks is refused unsent, its result saying why, and the configuration offers only the
+settings it has. Checked against a device scripted after the firmware (`tests/older_firmware_*.rs`);
+not yet run on such a device. BtStream and SDLog, separate firmwares, are refused, and are to come;
+the dock keeps v1.01.003 as its floor.
+
 **SD data files** (`SdDataFile`): the files the firmware logs to its SD card, read as Consensys
 imports them (the Java `ShimmerSDLog`), from the same firmware: the header configures the device,
 then each record decodes to the same channels as a streamed packet, with the SD clocks (real time
@@ -297,6 +313,10 @@ calibration runs as it does when streaming. Each file starts at its first record
 synchronised while logging) is refused: SD sync is not supported, and Consensys imports those files.
 Through the C ABI (version 3) and in every binding: `SdDataFile` in Java and Python, where a file it
 does not read is thrown as `SdDataFileException` (Java) or raised as `SdDataFileError` (Python).
+Files from every Shimmer3 LogAndStream release are read: before v0.5.4 with 2-byte timestamps, whose
+first record keeps the header's time, and before v0.6.13 with no board in the header. The 30 GSR
+sessions the Java Advance API logged on LogAndStream v0.11.0 read as Consensys exported them, every
+record to the last bit.
 
 Checked against the Java driver, every value to the last bit:
 
@@ -371,7 +391,7 @@ streaming, the framer knows a status frame's length too, so one pushed, or a lat
 framed between packets rather than dropped byte by byte, where a Shimmer3R's second status byte,
 usually 0x00, could pass for a packet's header.
 
-Bindings, each replaying all 207 traces identically (153 of the protocol, 13 of SD data files, 17 of
+Bindings, each replaying all 213 traces identically (158 of the protocol, 14 of SD data files, 17 of
 the Bluetooth module's update and 24 of the dock), and
 the six Verisense vector files (below):
 

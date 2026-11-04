@@ -3,8 +3,8 @@
 //! derived sensors, the ExG registers, the TCXO and the four calibration blocks), on configuration
 //! bytes built here byte by byte. The reference is the Java driver's
 //! ShimmerObject.configBytesParse and the sensor classes' configBytesParse, over the layout
-//! ConfigByteLayoutShimmer3 gives every firmware this library supports (Shimmer3 from LogAndStream
-//! v1.01.003, and Shimmer3R): flat addresses from 0, the derived sensors at 31-33 then 118-122,
+//! ConfigByteLayoutShimmer3 gives the firmware here (Shimmer3 from LogAndStream v1.01.003, and
+//! Shimmer3R): flat addresses from 0, the derived sensors at 31-33 then 118-122,
 //! and the calibration blocks at 34, 55, 76 and 97.
 //!
 //! One case holds the Java driver's behaviour where the library differs, and is ignored until the
@@ -15,8 +15,9 @@
 //! (SD sync is not supported). The high-g accel's and alternative mag's calibration blocks (133,
 //! 154), and the pressure resolution a BMP180 uses, are in tests/java_driver_sensor_decode.rs.
 //! Editing fields other than the sampling rate is the host's (tests/configuration_sampling_rate.rs
-//! and tests/config_write.rs for the sampling rate). Older layouts, of SDLog, BtStream or
-//! LogAndStream before v1.01.003, belong to firmware the library refuses.
+//! and tests/config_write.rs for the sampling rate). Older layouts, of SDLog and BtStream,
+//! belong to firmware the library refuses; LogAndStream's earlier ones (at 0x1800, three
+//! derived-sensor bytes) are in tests/older_firmware_ladder.rs and tests/older_firmware_handshake.rs.
 
 mod common;
 

@@ -1,0 +1,99 @@
+shimmer-logandstream-sd-trace	1
+call	receive	80020004000000
+records	0	0
+call	receive	00000000000000
+records	0	0
+call	receive	00000000000000
+records	0	0
+call	receive	00000000000000
+records	0	0
+call	receive	00000003000000
+records	0	0
+call	receive	03000005030000
+records	0	0
+call	receive	00000000000000
+records	0	0
+call	receive	00000000000000
+records	0	0
+call	receive	00000000000000
+records	0	0
+call	receive	00000000000000
+records	0	0
+call	receive	000000000000ff
+records	0	0
+call	receive	ffffffffffffff
+records	0	0
+call	receive	ffffffffffffff
+records	0	0
+call	receive	ffffffffffffff
+records	0	0
+call	receive	ffffffffffffff
+records	0	0
+call	receive	ffffffffffffff
+records	0	0
+call	receive	ffffffffffffff
+records	0	0
+call	receive	ffffffffffffff
+records	0	0
+call	receive	ffffffffffffff
+records	0	0
+call	receive	ffffffffffffff
+records	0	0
+call	receive	ffffffffffffff
+records	0	0
+call	receive	ffffffffffffff
+records	0	0
+call	receive	ffffffffffffff
+records	0	0
+call	receive	ffffffffffffff
+records	0	0
+call	receive	ffffffffffffff
+records	0	0
+call	receive	ffffffffffffff
+records	0	0
+call	receive	00000000000000
+records	0	0
+call	receive	00000000000000
+records	0	0
+call	receive	00000000000000
+records	0	0
+call	receive	00000000000000
+records	0	0
+call	receive	00000000300300
+records	0	0
+call	receive	0000000000ffff
+records	0	0
+call	receive	ff000000000000
+records	0	0
+call	receive	00000000000000
+records	0	0
+call	receive	00000000000000
+records	0	0
+call	receive	00000000000000
+records	0	0
+call	receive	0000000000fad0
+event	initialised	Shimmer3, LogAndStream v0.05.003, 51.2 Hz, SD data file, records of 4 bytes
+channel	CAL	Ticks	Clock 3_LSB
+channel	UNCAL	Ticks	Clock 3_LSB
+channel	CAL	ms	Timestamp
+channel	UNCAL	Ticks	Timestamp
+channel	CAL	no_units	GSR_Range
+channel	UNCAL	no_units	GSR_Range
+channel	CAL	kOhms	GSR_Skin_Resistance
+channel	UNCAL	no_units	GSR_Skin_Resistance
+channel	CAL	uS	GSR_Skin_Conductance
+channel	UNCAL	uS	GSR_Skin_Conductance
+records	0	0
+call	receive	0780fcd00700ff
+event	sample	00fad007	40ef400000000000 40ef400000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000 4034d31d7004a9d4 409f400000000000 4048028e7cf71809 409f400000000000
+event	sample	80fcd007	40ef900000000000 40ef900000000000 4033880000000000 4084000000000000 0000000000000000 0000000000000000 4034d31d7004a9d4 409f400000000000 4048028e7cf71809 409f400000000000
+records	2	0
+call	receive	d0078001d00700
+event	sample	00ffd007	40efe00000000000 40efe00000000000 4043880000000000 4094000000000000 0000000000000000 0000000000000000 4034d31d7004a9d4 409f400000000000 4048028e7cf71809 409f400000000000
+event	sample	8001d007	4078000000000000 4078000000000000 404d4c0000000000 409e000000000000 0000000000000000 0000000000000000 4034d31d7004a9d4 409f400000000000 4048028e7cf71809 409f400000000000
+records	4	0
+call	receive	04d007
+event	sample	0004d007	4090000000000000 4090000000000000 4053880000000000 40a4000000000000 0000000000000000 0000000000000000 4034d31d7004a9d4 409f400000000000 4048028e7cf71809 409f400000000000
+records	5	0
+call	finish
+records	5	0

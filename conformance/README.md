@@ -19,7 +19,8 @@ The traces in `traces/` are written by the core's Rust tests (`tests/protocol.rs
 `tests/config_write.rs`, `tests/config_write_exg.rs`, `tests/session_calibration_writes.rs`,
 `tests/sd_logging.rs`, `tests/factory_test.rs`, `tests/command_results.rs`, `tests/mac_address.rs`,
 `tests/calibration_read.rs`, `tests/if820_update.rs`, `tests/dock.rs`,
-`tests/sd_data_file.rs`), which also check the core
+`tests/sd_data_file.rs`, `tests/older_firmware_handshake.rs`, `tests/older_firmware_timestamps.rs`),
+which also check the core
 against the Java driver's own output (see `tests/data/README.md`). They are regenerated, when the core's behaviour changes on purpose, with
 `SHIMMER_UPDATE_TRACES=1 cargo test`; otherwise those tests fail if a trace differs.
 
@@ -46,6 +47,7 @@ against the Java driver's own output (see `tests/data/README.md`). They are rege
 | `dock_*` | The dock protocol (`tests/dock.rs`), as dock traces (below), against a device scripted after the firmware's dock handlers with the recorded units' identity and configuration: each unit identified (the MAC, the versions, the board, the configuration) and the name record its firmware has; the MAC asked again after a timeout, and unanswered twice; a firmware the library does not support; the battery and the clock read, set (stamped when sent, behind a read) and read again; the configuration read, written by its changed chunk only, unchanged, edited by name, and corrected by the device; a chunk refused (BAD_ARG) and the configuration read back; the expansion board memory read and written in chunks of 128; the Bluetooth module's version, and none; BAD_CMD, BAD_ARG and BAD_CRC; a request unanswered for 500 ms, with a late reply dropped; a damaged reply; malformed replies; a lost link ending every call waiting; a docked Shimmer3's factory test report, a call waiting for its end; a test refused and one unanswered; every reply cut a byte at a time and the report in 7-byte reads; a call before the device is identified, memory outside the EEPROM, a suite the firmware does not run and a configuration of another length, each failing the protocol; the names read, checked, built, written and read back. And `dock_capture_view`, what each Capture app does over USB, which the recorded sensor answers on USB (`bindings/CAPTURE.md`) |
 | `sd_shimmer3r_imu_gsr_bmp390`, `sd_shimmer3_imu_gsr_bmp280`, `sd_shimmer3r_exg_24bit` | SD data files: the header and first 200 records of three recordings, 4 KiB at a time; every sample's values (up to 42) |
 | `sd_a_record_never_stamped_and_bytes_left_over` | A record dropped, and bytes at the end that are not a record |
+| `older_shimmer3_*`, `sd_shimmer3_v0_5_3_2_byte_timestamps` | A Shimmer3 on older LogAndStream releases (`tests/older_firmware_handshake.rs`), against a device scripted after the firmware: v0.5.3's handshake (the calibration, the BMP180's coefficients and both ExG chips' registers by their own commands; the calibrations at their ranges in use) and a stream whose 2-byte timestamp wraps; v0.2.0's, without the board; v0.5.15's configuration read and written at 0x1800; what v0.5.3 lacks, each refused unsent saying why; and v0.16.3's data-rate test refused and factory test failing the protocol. And an SD data file from v0.5.3 whose 2-byte timestamp wraps (`tests/older_firmware_timestamps.rs`) |
 | `sd_a_file_logged_with_sd_sync_is_refused`, `sd_shimmer3_firmware_older_than_v0_1_0_is_refused`, `sd_a_file_cut_inside_its_header` | Files the library does not read: one ERROR, then nothing |
 
 ## Replaying

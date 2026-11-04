@@ -16,8 +16,8 @@
 //! status read (the handshake reads both once per link, and a new link is a new protocol);
 //! two-byte checksums (the library turns one-byte checksums on, always); a READY device whose
 //! versions could not be read (the handshake fails instead); firmware gates on the status and
-//! battery reads (a Shimmer3 older than LogAndStream v1.01.003 is refused by the handshake,
-//! tests/protocol.rs, and every release it accepts answers both); sensor setters, and so their
+//! battery reads (a Shimmer3 before LogAndStream v0.5.2 and v0.5.9 is not asked for them,
+//! tests/older_firmware_handshake.rs); sensor setters, and so their
 //! NACKs (the commands the library expects refused are covered in tests/data_rate.rs and
 //! tests/config_write.rs); and the transport, such as a reply that lands before its write has
 //! finished, or a write that fails (the library does no I/O: a failed write is the host's

@@ -671,9 +671,9 @@ impl BatteryStatus {
 }
 
 /// The status bytes of `[ACK][0x8A][0x71][status]`, as the Java driver's
-/// ShimmerBluetooth.parseStatusByte reads them. Every supported firmware (Shimmer3 from
-/// LogAndStream v1.01.003, and Shimmer3R) sends all of the first byte's bits; only a Shimmer3R from
-/// v1.00.024 sends the second byte, with USB.
+/// ShimmerBluetooth.parseStatusByte reads them. Every release that answers GET_STATUS sends all of
+/// the first byte's bits (a Shimmer3's from LogAndStream v0.5.2; v0.8.0, its first tagged release,
+/// already sends them all); only a Shimmer3R from v1.00.024 sends the second byte, with USB.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DeviceStatus {
     pub docked: bool,

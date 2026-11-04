@@ -1,5 +1,6 @@
-//! The LogAndStream firmware's Bluetooth protocol as an I/O-free state machine, for Shimmer3
-//! (LogAndStream v1.01.003 onwards) and Shimmer3R. Ported from the Java state machine written for
+//! The LogAndStream firmware's Bluetooth protocol as an I/O-free state machine, for every
+//! LogAndStream release on a Shimmer3 (from v0.1.0) or a Shimmer3R; what an older Shimmer3 release
+//! does not have is not asked of it (`model::Feature`). Ported from the Java state machine written for
 //! DEV-1134 (since removed), and checked against the Java driver's own decoder (tests/data).
 //!
 //! The host owns the transport and the clock. It calls `connect`, passes every received chunk to
@@ -806,7 +807,8 @@ impl LogAndStreamProtocol {
             State::Ready | State::Streaming if self.status_requested && link_free => {
                 Some(self.last_traffic_at)
             }
-            State::Ready if self.in_flight.is_none() => {
+            // The keep-alive read, on firmware that answers GET_STATUS.
+            State::Ready if self.in_flight.is_none() && self.model.has(Feature::StatusRead) => {
                 Some(self.last_traffic_at + STATUS_READ_PERIOD_MS)
             }
             _ => None,
@@ -1383,7 +1385,8 @@ impl LogAndStreamProtocol {
     /// Reads the Bluetooth module's version, from READY, as the Java driver's readBtFwVersion:
     /// GET_BT_VERSION_STR, answered `[0xA2][length][text]` with the banner the firmware read from
     /// its module at start-up, an RN4678's or RN42's on a Shimmer3 and the IF820's on a Shimmer3R
-    /// (shimmer_bt_uart.c, ShimBt_sendRsp), which every supported firmware answers. It ends with a
+    /// (shimmer_bt_uart.c, ShimBt_sendRsp), which every release answers from version code 8
+    /// (a Shimmer3 from LogAndStream v0.13.7; refused unsent before it). It ends with a
     /// `CommandResult` whose text is the module's, as the driver keeps it
     /// (BluetoothModuleVersionDetails.parseBtModuleVerBytes): whole, line breaks and all, and
     /// empty if the firmware has none. The firmware answers it while streaming too, but outside an
@@ -3387,7 +3390,7 @@ impl LogAndStreamProtocol {
         cmd
     }
 
-    /// GET_VBATT, which every supported firmware answers (Shimmer3 from LogAndStream v0.5.9). If
+    /// GET_VBATT, which a Shimmer3 answers from LogAndStream v0.5.9, and a Shimmer3R always. If
     /// an answer does not come, carry on: the battery is only reported.
     fn battery_read() -> Command {
         let mut cmd = Command::reply(
