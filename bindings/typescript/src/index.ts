@@ -1,22 +1,25 @@
 /**
  * The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) and the
- * device model behind it, from the shimmer-logandstream library built as WebAssembly: the one
- * implementation every platform uses, for browsers and Node.
+ * device model behind it, from the shimmer-logandstream library: the one implementation every
+ * platform uses. This is what every platform shares; the engine and the links are the platform's.
  *
- *     const lib = await LogAndStream.load(fetch("shimmer_logandstream.wasm"));
+ *     import { loadWasm } from "@shimmerresearch/logandstream/wasm";   // or new LogAndStream(core)
+ *     const lib = await loadWasm(fetch("shimmer_logandstream.wasm"));
  *     const p = lib.protocol();
  *     let out = p.connect();                 // once the link is open
  *     out = p.receive(notification);         // every chunk of bytes from the device
  *     out = p.tick();                        // when p.nextDeadline is due
  *     // out.writes: send each to the device, in order; out.events: states, samples, errors
  *
- * The transport is the host's. `BleLink` (Web Bluetooth) and `SerialLink` (Web Serial, for Bluetooth
- * Classic) give `ShimmerSession` a link to drive the protocol over, as bindings/HOST.md defines a
- * link. The engine is a `Core`: here `WasmCore`, the core built as WebAssembly. The files the same
- * firmware logs to its SD card are read by `SdDataFile`, as Consensys imports them; a file it does
- * not read (one logged with SD sync, for one) throws `SdDataFileError`. A device's configuration is
- * edited with `Configuration`, as the Java driver changes it: a connected device's from
- * `LogAndStreamProtocol.editConfiguration()`, then written with `writeConfiguration`.
+ * The engine is a `Core`: in a browser or Node, `WasmCore`, the core built as WebAssembly, from the
+ * package's `/wasm`. The transport is the host's. `ShimmerSession` drives the protocol over a `Link`,
+ * as bindings/HOST.md defines a link: the web's are `BleLink` (Web Bluetooth) and `SerialLink` (Web
+ * Serial, for Bluetooth Classic), from the package's `/web`; `TraceSensor` answers from a recorded
+ * session. The files the same firmware logs to its SD card are read by `SdDataFile`, as Consensys
+ * imports them; a file it does not read (one logged with SD sync, for one) throws `SdDataFileError`.
+ * A device's configuration is edited with `Configuration`, as the Java driver changes it: a
+ * connected device's from `LogAndStreamProtocol.editConfiguration()`, then written with
+ * `writeConfiguration`.
  *
  * A Verisense speaks its own protocol over BLE: `VerisenseMessages` builds its requests, joins the
  * messages it sends from its notifications, and reads their payloads as named fields;
@@ -27,7 +30,6 @@
 
 export { ABI_VERSION, type Core, type Handle } from "./core.ts";
 export { LogAndStream } from "./library.ts";
-export { WasmCore, type WasmSource } from "./wasm.ts";
 export { Configuration } from "./configuration.ts";
 export { LogAndStreamProtocol } from "./protocol.ts";
 export { SdDataFile, SdDataFileError } from "./sdDataFile.ts";
@@ -36,33 +38,20 @@ export {
   IF820_UPDATE_GATT,
   SHIMMER3R_GATT,
   SHIMMER3_GATT,
-  SHIMMER_REQUEST_OPTIONS,
-  BleLink,
-  ShimmerSession,
   UpdateChannelError,
-  requestShimmer,
-  whenModuleUpdateIdle,
-  type BleDevice,
+  type GattProfile,
+  type Link,
+  type UpdateChannel,
+} from "./link.ts";
+export {
+  ShimmerSession,
   type CommandResult,
   type ConfigurationResult,
   type DataRateResult,
-  type GattProfile,
   type LoggingResult,
-  type Link,
   type ModuleUpdateOptions,
-  type OpenOptions,
   type SessionHandlers,
-  type UpdateChannel,
-} from "./ble.ts";
-export {
-  SERIAL_PORT_PROFILE,
-  SHIMMER_SERIAL_REQUEST_OPTIONS,
-  SerialLink,
-  allowedSerialPorts,
-  requestSerialPort,
-  type SerialOpenOptions,
-  type SerialPortLike,
-} from "./serial.ts";
+} from "./session.ts";
 export { TraceSensor, type TraceSensorOptions } from "./traceSensor.ts";
 export {
   VerisenseDataStream,

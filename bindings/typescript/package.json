@@ -1,13 +1,21 @@
 {
   "name": "@shimmerresearch/logandstream",
   "version": "0.1.0",
-  "description": "The Shimmer LogAndStream protocol and device model, from the shimmer-logandstream library built as WebAssembly: for browsers and Node",
+  "description": "The Shimmer LogAndStream protocol and device model, from the shimmer-logandstream library: what every platform shares, the core built as WebAssembly (/wasm) for browsers and Node, and the browser's links (/web)",
   "private": true,
   "type": "module",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./wasm": {
+      "types": "./dist/wasm.d.ts",
+      "default": "./dist/wasm.js"
+    },
+    "./web": {
+      "types": "./dist/web.d.ts",
+      "default": "./dist/web.js"
     }
   },
   "files": [

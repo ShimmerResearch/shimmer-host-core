@@ -10,7 +10,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { test } from "node:test";
 
 import {
-  LogAndStream,
+  type LogAndStream,
   VerisensePayloadKind,
   VerisenseRequest,
   type VerisenseDataBlock,
@@ -20,6 +20,7 @@ import {
   type VerisenseMessages,
   type VerisenseOperationalConfig,
 } from "../src/index.ts";
+import { loadWasm } from "../src/wasm.ts";
 
 const root = new URL("../../../", import.meta.url);
 const wasm =
@@ -241,7 +242,7 @@ class Replay {
   }
 }
 
-const lib = await LogAndStream.load(await readFile(wasm));
+const lib = await loadWasm(await readFile(wasm));
 const names = (await readdir(VECTORS)).filter((n) => n.endsWith(".vectors")).sort();
 
 test("there are Verisense vectors", () => {

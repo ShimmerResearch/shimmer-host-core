@@ -10,24 +10,23 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
 import {
-  BleLink,
   EventType,
   FactoryTestOutcome,
   FactoryTestVerdict,
-  LogAndStream,
   SdCommand,
   ShimmerSession,
   State,
   TraceSensor,
-  type BleDevice,
   type Link,
 } from "../src/index.ts";
+import { loadWasm } from "../src/wasm.ts";
+import { BleLink, type BleDevice } from "../src/web.ts";
 
 const root = new URL("../../../", import.meta.url);
 const wasm =
   process.env.SHIMMER_LOGANDSTREAM_WASM ??
   new URL("target/wasm32-unknown-unknown/release/shimmer_logandstream.wasm", root);
-const lib = await LogAndStream.load(await readFile(wasm));
+const lib = await loadWasm(await readFile(wasm));
 const trace = (name: string) => readFile(new URL(`conformance/traces/${name}.trace`, root), "utf8");
 const sensor = async () =>
   new TraceSensor([await trace("shimmer3r_session"), await trace("status_read_on_demand_while_ready")]);

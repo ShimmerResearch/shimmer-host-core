@@ -23,16 +23,19 @@ import {
   Format,
   LogAndStream,
   NameField,
-  BleLink,
-  SerialLink,
   ShimmerSession,
   State,
   TraceSensor,
-  allowedSerialPorts,
   nameOf,
+} from "./vendor/logandstream/index.js";
+import { loadWasm } from "./vendor/logandstream/wasm.js";
+import {
+  BleLink,
+  SerialLink,
+  allowedSerialPorts,
   requestSerialPort,
   requestShimmer,
-} from "./vendor/logandstream/index.js";
+} from "./vendor/logandstream/web.js";
 import { createStreamPlot } from "./common/plot.js";
 import { initThemeToggle } from "./common/theme.js";
 import {
@@ -1895,7 +1898,7 @@ if (!globalThis.navigator?.bluetooth && !globalThis.navigator?.serial) {
 }
 render();
 try {
-  lib = await LogAndStream.load(fetch(WASM_URL));
+  lib = await loadWasm(fetch(WASM_URL));
   $("libPill").textContent = `shimmer-logandstream ${lib.version}`;
   $("libPill").className = "pill on";
   log.log(`library loaded: shimmer-logandstream ${lib.version}, C ABI ${lib.abiVersion}`);

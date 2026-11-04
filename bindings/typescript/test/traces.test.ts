@@ -16,7 +16,7 @@ import {
   EventType,
   Format,
   If820Update,
-  LogAndStream,
+  type LogAndStream,
   SdDataFile,
   SdDataFileError,
   State,
@@ -28,6 +28,7 @@ import {
   type Output,
   type UpdateStep,
 } from "../src/index.ts";
+import { loadWasm } from "../src/wasm.ts";
 
 const root = new URL("../../../", import.meta.url);
 const TRACES = new URL("conformance/traces/", root);
@@ -39,7 +40,7 @@ export async function loadLibrary(): Promise<LogAndStream> {
   const path =
     process.env.SHIMMER_LOGANDSTREAM_WASM ??
     new URL("target/wasm32-unknown-unknown/release/shimmer_logandstream.wasm", root);
-  return LogAndStream.load(await readFile(path));
+  return loadWasm(await readFile(path));
 }
 
 const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString("hex");

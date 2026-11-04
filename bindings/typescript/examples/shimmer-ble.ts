@@ -1,18 +1,17 @@
 /**
  * A Shimmer3 or Shimmer3R over Web Bluetooth, through shimmer-logandstream: one session from
- * connect to disconnect, on the binding's own host (`BleLink` and `ShimmerSession`, in
- * src/ble.ts). browser/ is the page around it.
+ * connect to disconnect, on the binding's own host (`ShimmerSession`, in src/session.ts, and
+ * `BleLink`, in src/ble.ts). browser/ is the page around it.
  */
 
 import {
-  BleLink,
   Format,
   ShimmerSession,
-  type BleDevice,
   type DataRate,
   type LogAndStream,
   type LogAndStreamProtocol,
 } from "../src/index.ts";
+import { BleLink, type BleDevice } from "../src/web.ts";
 
 export interface SessionOptions {
   /** How long to stream, or to run the data-rate test for. */

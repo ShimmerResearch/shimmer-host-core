@@ -8,23 +8,21 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
+import { ShimmerSession, State, TraceSensor } from "../src/index.ts";
+import { loadWasm } from "../src/wasm.ts";
 import {
-  LogAndStream,
   SHIMMER_SERIAL_REQUEST_OPTIONS,
   SerialLink,
-  ShimmerSession,
-  State,
-  TraceSensor,
   allowedSerialPorts,
   requestSerialPort,
   type SerialPortLike,
-} from "../src/index.ts";
+} from "../src/web.ts";
 
 const root = new URL("../../../", import.meta.url);
 const wasm =
   process.env.SHIMMER_LOGANDSTREAM_WASM ??
   new URL("target/wasm32-unknown-unknown/release/shimmer_logandstream.wasm", root);
-const lib = await LogAndStream.load(await readFile(wasm));
+const lib = await loadWasm(await readFile(wasm));
 const trace = (name: string) => readFile(new URL(`conformance/traces/${name}.trace`, root), "utf8");
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 

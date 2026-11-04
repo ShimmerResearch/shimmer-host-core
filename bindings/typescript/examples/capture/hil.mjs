@@ -591,11 +591,11 @@ if (pageErrors.length) record("web.page_errors", "fail", pageErrors.slice(0, 3).
 // ---------------------------------------------------------------------------
 
 async function library() {
-  const { LogAndStream } = await import(new URL("bindings/typescript/dist/index.js", ROOT).href);
+  const { loadWasm } = await import(new URL("bindings/typescript/dist/wasm.js", ROOT).href);
   const wasm =
     process.env.SHIMMER_LOGANDSTREAM_WASM ??
     fileURLToPath(new URL("target/wasm32-unknown-unknown/release/shimmer_logandstream.wasm", ROOT));
-  const lib = await LogAndStream.load(await readFile(wasm));
+  const lib = await loadWasm(await readFile(wasm));
   return { version: lib.version, abi: lib.abiVersion, path: wasm };
 }
 async function commit() {

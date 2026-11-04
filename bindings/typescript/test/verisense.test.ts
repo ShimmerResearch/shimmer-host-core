@@ -7,13 +7,14 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
-import { LogAndStream, VerisensePayloadKind, VerisenseRequest } from "../src/index.ts";
+import { VerisensePayloadKind, VerisenseRequest } from "../src/index.ts";
+import { loadWasm } from "../src/wasm.ts";
 
 const root = new URL("../../../", import.meta.url);
 const wasm =
   process.env.SHIMMER_LOGANDSTREAM_WASM ??
   new URL("target/wasm32-unknown-unknown/release/shimmer_logandstream.wasm", root);
-const lib = await LogAndStream.load(await readFile(wasm));
+const lib = await loadWasm(await readFile(wasm));
 const unhex = (h: string) => Uint8Array.from(h.match(/../g) ?? [], (b) => parseInt(b, 16));
 
 /** The Java driver's default operational configuration, with Bluetooth, USB, the device and

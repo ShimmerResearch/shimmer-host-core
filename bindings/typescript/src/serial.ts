@@ -12,7 +12,7 @@
  * BLE; only the bytes' path differs, and the library frames whatever chunks arrive.
  */
 
-import type { Link } from "./ble.ts";
+import type { Link } from "./link.ts";
 
 /** Bluetooth Classic's serial port profile (SPP), the service both devices offer. */
 export const SERIAL_PORT_PROFILE = "00001101-0000-1000-8000-00805f9b34fb";

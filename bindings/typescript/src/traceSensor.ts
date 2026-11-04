@@ -20,7 +20,7 @@
  * stream is sent cut to whole packets, so that a STOP after all of it is acknowledged too.
  */
 
-import type { Link, UpdateChannel } from "./ble.ts";
+import type { Link, UpdateChannel } from "./link.ts";
 import type { UpdateService } from "./if820Update.ts";
 
 interface Reply {
