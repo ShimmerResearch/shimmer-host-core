@@ -621,10 +621,10 @@ such block. Without a blob, decoding is as before, so the vectors are unchanged.
 the doc's layout, its seed (each value, and the whole by its CRC), its math, and decoding with the
 seed against the defaults.
 
-Not yet: the session (connecting, which reply answers which request, streaming, transferring logged
-data, the factory test report taken from the link), the algorithm hub's blocks, the MAX86150,
-payload designs before v8, a file's header configuration as settings, and a logged file decoded with
-the calibration its payloads' tag names.
+Not yet: through the session, the other reads (status, time, pending events), the calibration blob
+read and written over the link, and the factory test report taken from it; the algorithm hub's
+blocks, the MAX86150, payload designs before v8, a file's header configuration as settings, and a
+logged file decoded with the calibration its payloads' tag names.
 
 ## Build and test
 
