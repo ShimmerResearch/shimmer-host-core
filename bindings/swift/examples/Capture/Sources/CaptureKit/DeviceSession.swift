@@ -7,6 +7,7 @@
 
 import Foundation
 import ShimmerLogAndStream
+import ShimmerLogAndStreamBLE
 
 public final class DeviceSession: Identifiable, @unchecked Sendable {
     public let id = UUID()
@@ -27,6 +28,12 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
     private var recording: Recording?
     private var steadyFrom: (bytes: Int, elapsedMs: Int)?
     private var disconnecting = false
+    /// The module's update under way: the library's update, the channel, and who waits for its end.
+    private var moduleUpdate: (If820Update, ModuleUpdateChannel, CheckedContinuation<ModuleUpdateResult, Never>)?
+    /// Bumped at each of the update's steps: a tick scheduled before it is passed over.
+    private var moduleTick = 0
+    /// The session's end, held while the update runs.
+    private var endDuringUpdate: String?
     /// The configuration to write once the ExG registers before it are written.
     private var configurationAfterExg: Data?
     /// A clock read under way: when it was sent (this host's wall clock), and whether for the drift.
@@ -323,8 +330,10 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
         queue.async { self.closeRecording("stopped") }
     }
 
-    /// Stops a stream, then tells the library the link is lost and closes it.
+    /// Stops a stream, then tells the library the link is lost and closes it. A module update under way
+    /// is cancelled first.
     public func disconnect() async {
+        cancelModuleUpdate()
         let streaming = queue.sync { () -> Bool in
             disconnecting = true
             return f.streaming
@@ -334,7 +343,7 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
             _ = await wait(seconds: 5) { $0.state != .streaming && $0.state != .stopping }
         }
         let link = queue.sync { () -> Link? in
-            call { try $0.linkLost(reason: "disconnected") }
+            call(own: true) { try $0.linkLost(reason: "disconnected") }
             closeRecording("disconnected")
             endDrift("disconnected")
             endSd("disconnected")
@@ -347,6 +356,151 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
         }
         await link?.close()
         say(.info, "disconnected")
+    }
+
+    // MARK: The Bluetooth module's update (bindings/CAPTURE.md, bindings/HOST.md)
+
+    /// Why this device's module cannot be updated now; nil if it can.
+    public func moduleUpdateBlocked() -> String? {
+        queue.sync { () -> String? in
+            guard let p, let link, f.state == .ready, !f.ended else { return "not connected" }
+            if moduleUpdate != nil { return "the Bluetooth module's update is running" }
+            if link.moduleUpdate() == nil { return "only over BLE" }
+            return p.if820Unsupported
+        }
+    }
+
+    /// Updates the Bluetooth module of a Shimmer3R on LogAndStream v1.01.022 or later with `image`,
+    /// over the link's update channel: the library's update, each of its steps to the channel and
+    /// each answer back. Throws if refused before anything is sent; otherwise returns the result,
+    /// complete or not. Once the update has dropped the link, or the module has taken the image (it
+    /// restarts, dropping the link), the session has ended: connect again.
+    public func updateModule(image: Data) async throws -> ModuleUpdateResult {
+        let refused: String? = queue.sync { () -> String? in
+            guard let p, let link, f.state == .ready, !f.ended, eventWaiter == nil, sdWaiter == nil else {
+                return "the update needs the device READY with nothing under way"
+            }
+            if moduleUpdate != nil { return "the Bluetooth module's update is running" }
+            if let why = p.if820Unsupported { return why }
+            guard link.moduleUpdate() != nil else { return "this link has no Bluetooth module update channel" }
+            return nil
+        }
+        if let refused { throw LinkError(refused) }
+        say(.info, "updating the Bluetooth module with \(image.count) bytes")
+        return await withCheckedContinuation { (c: CheckedContinuation<ModuleUpdateResult, Never>) in
+            queue.async {
+                guard let channel = self.link?.moduleUpdate() else {
+                    c.resume(returning: self.moduleRefusal("the link went"))
+                    return
+                }
+                self.moduleUpdate = (If820Update(image: image), channel, c)
+                self.f.updatingModule = true
+                self.f.moduleSent = 0
+                self.f.moduleTotal = image.count
+                self.f.moduleStatus = nil
+                self.feedModule { try $0.start(monotonicMs()) }
+            }
+        }
+    }
+
+    /// Cancels the module's update: before VERIFY the module keeps its firmware; after, it runs on.
+    public func cancelModuleUpdate() {
+        queue.async { self.feedModule { try $0.cancel(monotonicMs()) } }
+    }
+
+    /// A result for an update that never began.
+    private func moduleRefusal(_ why: String) -> ModuleUpdateResult {
+        ModuleUpdateResult(
+            complete: false, cancelled: false, transient: true, status: nil, message: why, bytes: 0, crc32: 0,
+            chunk: 0, service: nil, durationMs: 0)
+    }
+
+    /// The update's next steps, done in order; nothing once it has ended (a channel's late news). On
+    /// `queue`.
+    private func feedModule(_ next: (If820Update) throws -> [If820Update.Step]) {
+        guard let update = moduleUpdate else { return }
+        let (u, channel, _) = update
+        let steps: [If820Update.Step]
+        do {
+            steps = try next(u)
+        } catch {
+            endModuleUpdate(moduleRefusal("the library failed: \(error)"))
+            return
+        }
+        for step in steps {
+            switch step {
+            case .open(let attempt), .reconnect(let attempt):
+                let reconnecting = step != .open(attempt: attempt)
+                Task {
+                    do {
+                        let service =
+                            reconnecting
+                            ? try await channel.reconnect()
+                            : try await channel.open(
+                                onStatus: { [weak self] b in self?.queue.async { self?.feedModule { try $0.status(b, monotonicMs()) } } },
+                                onLost: { [weak self] in self?.queue.async { self?.feedModule { try $0.linkLost(monotonicMs()) } } })
+                        self.queue.async {
+                            self.feedModule { try $0.opened(attempt: attempt, service: service == .secure ? .secure : .plain, monotonicMs()) }
+                        }
+                    } catch {
+                        let transient = (error as? UpdateChannelError)?.transient ?? true
+                        self.queue.async {
+                            self.feedModule { try $0.openFailed(attempt: attempt, why: "\(error)", transient: transient, monotonicMs()) }
+                        }
+                    }
+                }
+            case .drop:
+                channel.drop()
+            case .write(let id, let toData, let bytes):
+                Task {
+                    let ok: Bool
+                    do {
+                        try await channel.write(toData: toData, bytes)
+                        ok = true
+                    } catch {
+                        ok = false
+                    }
+                    self.queue.async { self.feedModule { try $0.written(id: id, ok: ok, monotonicMs()) } }
+                }
+            case .progress(let sent, let total):
+                f.moduleSent = sent
+                f.moduleTotal = total
+            case .status(let text):
+                f.moduleStatus = text
+                say(.info, text)
+            case .finished(let result):
+                endModuleUpdate(result)
+                return
+            }
+        }
+        moduleTick += 1
+        if let deadline = u.nextDeadline {
+            let tick = moduleTick
+            let wait = Double(deadline > monotonicMs() ? deadline - monotonicMs() : 0) / 1000
+            queue.asyncAfter(deadline: .now() + wait) {
+                guard self.moduleTick == tick else { return }
+                self.feedModule { try $0.tick(monotonicMs()) }
+            }
+        }
+    }
+
+    /// The update is over: its channel closed, the protocol going on, or the session's end, held
+    /// while it ran, taken now. On `queue`.
+    private func endModuleUpdate(_ result: ModuleUpdateResult) {
+        guard let update = moduleUpdate else { return }
+        let (_, channel, done) = update
+        moduleUpdate = nil
+        moduleTick += 1
+        f.updatingModule = false
+        f.moduleResult = result
+        f.moduleStatus = result.message
+        say(result.complete ? .info : .warning, "the module's update: \(result.message)")
+        Task { await channel.close() }
+        done.resume(returning: result)
+        if let why = endDuringUpdate {
+            endDuringUpdate = nil
+            lost(why)
+        }
     }
 
     // MARK: What the window reads
@@ -410,22 +564,31 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now(), repeating: .milliseconds(20))
         timer.setEventHandler { [weak self] in
-            guard let self, let p = self.p, let deadline = p.nextDeadline, monotonicMs() >= deadline else { return }
-            self.call { try $0.tick() }
+            // The protocol rests while the module's update runs: nothing of its own goes out beside it.
+            guard let self, self.moduleUpdate == nil, let p = self.p, let deadline = p.nextDeadline,
+                monotonicMs() >= deadline
+            else { return }
+            self.call(own: true) { try $0.tick() }
         }
         timer.resume()
         self.timer = timer
     }
 
     private func received(_ data: Data) {
-        call { try $0.receive(data) }
+        call(own: true) { try $0.receive(data) }
     }
 
     private func lost(_ why: String) {
         guard !disconnecting else { return }
+        // The module's update drops the link itself when it stalls, and reconnects: the end waits.
+        if moduleUpdate != nil {
+            endDuringUpdate = why
+            say(.info, "the link ended (\(why)); the module's update goes on")
+            return
+        }
         f.linkLost += 1
         say(.warning, why)
-        call { try $0.linkLost(reason: why) }
+        call(own: true) { try $0.linkLost(reason: why) }
         closeRecording("the link was lost")
         endDrift("the link was lost")
         endSd("the link was lost")
@@ -436,9 +599,15 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
         link = nil
     }
 
-    /// Makes a call into the protocol and handles what it produced.
-    private func call(_ body: (LogAndStreamProtocol) throws -> Output) {
+    /// Makes a call into the protocol and handles what it produced. While the module's update runs
+    /// every command is refused; `own` is the session's own call: the bytes received, a tick, a
+    /// lost link.
+    private func call(own: Bool = false, _ body: (LogAndStreamProtocol) throws -> Output) {
         guard let p else { return }
+        guard own || moduleUpdate == nil else {
+            say(.warning, "the Bluetooth module's update is running")
+            return
+        }
         do {
             let out = try body(p)
             for write in out.writes { link?.write(write) }

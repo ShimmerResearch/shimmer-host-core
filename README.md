@@ -255,9 +255,9 @@ and the bindings, the names over the dock, reading when the clock was last set, 
 expansion board's identity, and entering the bootloader; multi-slot docks (Base6, Base15) are out of
 scope. Not yet run on a device.
 
-**The Bluetooth module's update** (DEV-1134; `src/if820_update.rs`, the library only, not yet in the
-C ABI): a Shimmer3R's IF820 updated over BLE through Infineon's OTA firmware upgrade service, which
-the Java driver does not have. `If820Update` runs it with no I/O, as `SdDownload` runs a download:
+**The Bluetooth module's update** (DEV-1134, C ABI 16; `src/if820_update.rs`): a Shimmer3R's IF820
+updated over BLE through Infineon's OTA firmware upgrade service, which the Java driver does not
+have. `If820Update` runs it with no I/O, as `SdDownload` runs a download:
 - PREPARE_DOWNLOAD, DOWNLOAD with the size, the image in chunks (each written with response), then
   VERIFY with its CRC-32.
 - A first write refused is tried smaller on the same link. One unanswered for 4 s is a stalled link:
@@ -269,8 +269,13 @@ the Java driver does not have. `If820Update` runs it with no I/O, as `SdDownload
 
 `unsupported` allows a Shimmer3R on LogAndStream v1.01.022 or later. `module_version` and
 `update_available` read the IF820's banner and offer an image only to an older one.
-`tests/if820_update.rs` drives it against a module scripted after the service. The link it needs in
-every binding comes with its C ABI (`docs/SD_NAMES_AND_DOCK.md`, Phase 9). Not yet run on a device.
+`tests/if820_update.rs` drives it against a module scripted after the service; 17 traces carry it to
+every binding. Through the C ABI it is a handle of its own (`shimmer_logandstream_if820_update_*`),
+fed what a link's update channel reports and drained of its steps, with `if820_unsupported`,
+`if820_module_version` and `if820_update_available`. The BLE links of TypeScript (Web Bluetooth),
+Swift (CoreBluetooth) and Python (bleak) reach the service, and their sessions run the update
+(`bindings/HOST.md`); the TypeScript and Swift Capture apps have an update view. Not yet run on a
+device.
 
 **SD data files** (`SdDataFile`): the files the firmware logs to its SD card, read as Consensys
 imports them (the Java `ShimmerSDLog`), from the same firmware: the header configures the device,

@@ -383,6 +383,23 @@ const checks = [
     },
   ],
   [
+    "updates the Bluetooth module with an image; the module restarts, which ends the session; connects again",
+    async () => {
+      check((await evaluate(`document.getElementById("btnModuleUpdate").title`)) === "pick the module's image first", "Update held before an image is picked");
+      await evaluate(`capture.chooseModuleImage(Array.from({ length: 1300 }, (_, i) => (i * 7 + 3) & 255))`);
+      await evaluate(`globalThis.confirm = () => true`);
+      await click("btnModuleUpdate");
+      await waitFor(`capture.module.result !== null && !capture.busy`, 20000, "the update's result");
+      const m = await evaluate(`capture.module`);
+      check(m.result.complete && m.result.chunk === 512 && m.result.bytes === 1300, `the result: ${JSON.stringify(m.result)}`);
+      check(m.pill === "taken: the module restarts", `the pill: ${m.pill}`);
+      check((await evaluate(`document.getElementById("moduleProgress").value`)) === 1300, "the progress at the end");
+      await waitFor(`capture.state === "DISCONNECTED" && !document.getElementById("btnMock").disabled`, 10000, "the session ended");
+      await click("btnMock");
+      await waitFor(idle("READY"), 30000, "READY again");
+    },
+  ],
+  [
     "disconnects, and connects again",
     async () => {
       await click("btnDisconnect");

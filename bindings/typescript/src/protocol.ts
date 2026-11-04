@@ -298,6 +298,18 @@ export class LogAndStreamProtocol {
     return { btClassic: field(0), ble: field(1), usbProduct: field(2), usbManufacturer: field(3), valid: valid === 1 };
   }
 
+  /** Why this device's Bluetooth module may not be updated; null if it may (a Shimmer3R on
+   * LogAndStream v1.01.022 or later). Not known before the handshake. */
+  if820Unsupported(): string | null {
+    return this.core.if820Unsupported(this.handle());
+  }
+
+  /** An IF820's version from its banner (`readBluetoothModuleVersion`'s text), e.g. "1.4.18.18";
+   * null for another module. */
+  if820ModuleVersion(banner: string): string | null {
+    return this.core.if820ModuleVersion(this.handle(), banner);
+  }
+
   /** The most characters of `field` this device carries (8 for a Shimmer3's BLE prefix). */
   nameLimit(field: NameField): number {
     return this.core.nameLimit(this.handle(), field);

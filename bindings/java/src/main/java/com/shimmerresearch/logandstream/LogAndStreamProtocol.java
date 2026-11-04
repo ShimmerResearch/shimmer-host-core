@@ -372,6 +372,19 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 		return valid < 0 ? null : Boolean.valueOf(valid == 1);
 	}
 
+	/**
+	 * Why this device's Bluetooth module may not be updated; null if it may (a Shimmer3R on LogAndStream
+	 * v1.01.022 or later). Not known before the handshake.
+	 */
+	public String getIf820Unsupported() {
+		return text(mLib.shimmer_logandstream_if820_unsupported(protocol()));
+	}
+
+	/** An IF820's version from its banner ({@code readBluetoothModuleVersion}'s text), e.g. "1.4.18.18"; null for another module. */
+	public String if820ModuleVersion(String banner) {
+		return text(mLib.shimmer_logandstream_if820_module_version(protocol(), banner));
+	}
+
 	/** The most characters of a name ({@link Names#BT_CLASSIC} and the others) this device carries. */
 	public int nameLimit(int field) {
 		return mLib.shimmer_logandstream_name_limit(protocol(), field);

@@ -189,6 +189,7 @@ struct DeviceControls: View {
     @SwiftUI.State private var showingCalibration = false
     @SwiftUI.State private var showingSdCard = false
     @SwiftUI.State private var showingNames = false
+    @SwiftUI.State private var showingModule = false
     @SwiftUI.State private var driftSaved: String?
 
     enum Part: String, CaseIterable, Identifiable {
@@ -230,6 +231,7 @@ struct DeviceControls: View {
                 Button("Calibration...") { showingCalibration = true }.disabled(!(ready || streaming))
                 Button("SD card...") { showingSdCard = true }.disabled(!ready)
                 Button("Names...") { showingNames = true }.disabled(!ready)
+                Button("Module...") { showingModule = true }.disabled(!ready)
                 Spacer()
                 Picker("Commands", selection: $part) {
                     ForEach(Part.allCases) { Text($0.rawValue).tag($0) }
@@ -272,6 +274,11 @@ struct DeviceControls: View {
         .sheet(isPresented: $showingNames) {
             if let session {
                 NamesView(card: model.namesCard(for: session))
+            }
+        }
+        .sheet(isPresented: $showingModule) {
+            if let session {
+                ModuleUpdateView(session: session)
             }
         }
     }
@@ -936,5 +943,105 @@ struct NamesView: View {
     private func act(_ body: @escaping () async -> String?) {
         problem = nil
         Task { problem = await body() }
+    }
+}
+
+/// The Bluetooth module: its version, and its update with an image picked (nothing is bundled), over
+/// BLE (bindings/CAPTURE.md).
+struct ModuleUpdateView: View {
+    let session: DeviceSession
+    @Environment(\.dismiss) private var dismiss
+    @SwiftUI.State private var f: DeviceFigures
+    @SwiftUI.State private var image: (name: String, bytes: Data)?
+    @SwiftUI.State private var picking = false
+    @SwiftUI.State private var confirming = false
+    @SwiftUI.State private var problem: String?
+
+    init(session: DeviceSession) {
+        self.session = session
+        _f = SwiftUI.State(initialValue: session.figures())
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Bluetooth module of \(session.target.name)").font(.headline)
+                Spacer()
+                if f.updatingModule { ProgressView().controlSize(.small) }
+            }
+            HStack {
+                Text("Version: \(f.bluetoothModule ?? "not read")").font(.body.monospaced()).lineLimit(2)
+                Spacer()
+                Button("Read version") { session.readBluetoothModule() }.disabled(!f.ready || f.updatingModule)
+            }
+            HStack {
+                Button("Choose the image...") { picking = true }.disabled(f.updatingModule)
+                Text(image.map { "\($0.name), \(byteCount(UInt64($0.bytes.count)))" } ?? "no image chosen")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if f.updatingModule || f.moduleResult != nil {
+                ProgressView(value: Double(f.moduleSent), total: Double(max(1, f.moduleTotal)))
+                Text(f.moduleStatus ?? "").font(.caption).foregroundStyle(
+                    f.moduleResult.map { $0.complete || $0.cancelled ? Color.secondary : Color.red } ?? Color.secondary
+                ).lineLimit(3)
+            }
+            if let problem { Text(problem).font(.caption).foregroundStyle(.red) }
+            HStack {
+                Spacer()
+                Button("Close") { dismiss() }.keyboardShortcut(.cancelAction).disabled(f.updatingModule)
+                if f.updatingModule {
+                    Button("Cancel the update") { session.cancelModuleUpdate() }
+                } else {
+                    Button("Update") { confirming = true }
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(image == nil || session.moduleUpdateBlocked() != nil)
+                        .help(session.moduleUpdateBlocked() ?? "")
+                }
+            }
+            Text("What the radio module says about itself, which is not the sensor's firmware. Update writes the "
+                + "image you choose to a Shimmer3R's IF820 over BLE, through the module's own update service "
+                + "(LogAndStream v1.01.022 or later). Cancel stops it before the image is verified, and the module "
+                + "keeps its firmware; after that it runs to its end. Once the module takes the image it restarts, "
+                + "which ends the session: connect again to read its new version.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(16)
+        .frame(minWidth: 520, minHeight: 300)
+        .fileImporter(isPresented: $picking, allowedContentTypes: [.data]) { result in
+            switch result {
+            case .success(let url):
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                do {
+                    image = (url.lastPathComponent, try Data(contentsOf: url))
+                    problem = nil
+                } catch {
+                    problem = "the image could not be read: \(error.localizedDescription)"
+                }
+            case .failure(let error):
+                problem = error.localizedDescription
+            }
+        }
+        .alert("Update the Bluetooth module?", isPresented: $confirming) {
+            Button("Update", role: .destructive) {
+                guard let image else { return }
+                Task {
+                    do {
+                        _ = try await session.updateModule(image: image.bytes)
+                    } catch {
+                        problem = "\(error)"
+                    }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("\(session.target.name) takes \(image?.name ?? "the image") into its IF820.")
+        }
+        .task {
+            while !Task.isCancelled {
+                f = session.figures()
+                try? await Task.sleep(nanoseconds: 200_000_000)
+            }
+        }
     }
 }

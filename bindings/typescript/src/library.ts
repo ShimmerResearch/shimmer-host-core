@@ -4,6 +4,7 @@
 import { Configuration } from "./configuration.ts";
 import { ABI_VERSION, type Core } from "./core.ts";
 import { LogAndStreamProtocol } from "./protocol.ts";
+import { If820Update } from "./if820Update.ts";
 import { SdDataFile } from "./sdDataFile.ts";
 import type { DeviceIdentity } from "./types.ts";
 import {
@@ -61,6 +62,18 @@ export class LogAndStream {
   }
 
   /** A reader for one SD data file. Close it when done. */
+  /** A Shimmer3R's Bluetooth module update with `image`, starting at `firstChunk` bytes a write
+   * (512 if 0; 20 at the least). `ShimmerSession.updateModule()` runs one over a link. */
+  if820Update(image: Uint8Array, firstChunk = 0): If820Update {
+    return new If820Update(this.core, image, firstChunk);
+  }
+
+  /** Whether an image of version `latest` is an update for the module whose banner this is
+   * (`ShimmerSession.readBluetoothModuleVersion()`): only for an IF820 on an older version. */
+  if820UpdateAvailable(banner: string, latest: string): boolean {
+    return this.core.if820UpdateAvailable(banner, latest) === 1;
+  }
+
   sdDataFile(): SdDataFile {
     return new SdDataFile(this.core);
   }

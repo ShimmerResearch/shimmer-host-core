@@ -65,6 +65,7 @@ from .protocol import (
     monotonic_ms,
     wall_ms,
 )
+from .if820_update import If820Update, ModuleUpdateResult, UpdateStep, update_available
 from .sd_data_file import SdDataFile, SdDataFileError
 from .session import (
     CommandResult,
@@ -111,8 +112,10 @@ __all__ = [
     "FactoryTestVerdict",
     "Format",
     "GattProfile",
+    "If820Update",
     "LogAndStreamProtocol",
     "LoggingResult",
+    "ModuleUpdateResult",
     "NameField",
     "NameRecord",
     "Names",
@@ -128,6 +131,7 @@ __all__ = [
     "Setting",
     "SettingOption",
     "State",
+    "UpdateStep",
     "VerisenseDataBlock",
     "VerisenseDataChannel",
     "VerisenseDataFile",
@@ -142,5 +146,6 @@ __all__ = [
     "library_version",
     "monotonic_ms",
     "wall_ms",
+    "update_available",
 ]
 __version__ = "0.1.0"

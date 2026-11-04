@@ -412,7 +412,46 @@ interface NativeLibrary extends Library {
 
 	Pointer shimmer_logandstream_sd_data_file_event_packet(Pointer file, IntByReference len);
 
-	int ABI_VERSION = 15;
+	// The Bluetooth module's update (ABI 16)
+
+	Pointer shimmer_logandstream_if820_update_new(byte[] image, int len, int firstChunk);
+
+	void shimmer_logandstream_if820_update_free(Pointer update);
+
+	int shimmer_logandstream_if820_update_start(Pointer update, long monotonicMs);
+
+	int shimmer_logandstream_if820_update_opened(Pointer update, int attempt, int secure, long monotonicMs);
+
+	int shimmer_logandstream_if820_update_open_failed(Pointer update, int attempt, String why, int transient_,
+			long monotonicMs);
+
+	int shimmer_logandstream_if820_update_written(Pointer update, int id, int ok, long monotonicMs);
+
+	int shimmer_logandstream_if820_update_status(Pointer update, int status, long monotonicMs);
+
+	int shimmer_logandstream_if820_update_link_lost(Pointer update, long monotonicMs);
+
+	int shimmer_logandstream_if820_update_cancel(Pointer update, long monotonicMs);
+
+	int shimmer_logandstream_if820_update_tick(Pointer update, long monotonicMs);
+
+	long shimmer_logandstream_if820_update_next_deadline(Pointer update);
+
+	int shimmer_logandstream_if820_update_next_step(Pointer update);
+
+	Pointer shimmer_logandstream_if820_update_step_values(Pointer update, IntByReference count);
+
+	Pointer shimmer_logandstream_if820_update_step_bytes(Pointer update, IntByReference len);
+
+	Pointer shimmer_logandstream_if820_update_step_text(Pointer update);
+
+	Pointer shimmer_logandstream_if820_unsupported(Pointer protocol);
+
+	Pointer shimmer_logandstream_if820_module_version(Pointer protocol, String banner);
+
+	int shimmer_logandstream_if820_update_available(String banner, String latest);
+
+	int ABI_VERSION = 16;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;

@@ -56,6 +56,35 @@ The serial services, the same in every binding:
 
 Over Classic, both are the standard serial port profile (SPP).
 
+### The Bluetooth module's update channel (Shimmer3R, BLE)
+
+A Shimmer3R's IF820 takes a new image through Infineon's OTA firmware upgrade service, on the same
+BLE connection as the serial service (`docs/SD_NAMES_AND_DOCK.md`, Phase 9). A BLE link offers its
+**update channel** (`moduleUpdate()`); a Classic link has none. The library decides what is written
+when (`shimmer_logandstream_if820_update_*`); the channel only reaches the service.
+
+| Service | UUID | Control point (commands in; status out, notify) | Data (write with response) |
+|---|---|---|---|
+| OTA firmware upgrade | `ae5d1e47-5c13-43a0-8635-82ad38a1381f` | `a3dd50bf-f7a7-4e99-838e-570a086c661b` | `a2e86c7a-d961-4091-b74f-2409e72efe26` |
+| The same, for signed images | `c7261110-f425-447a-a1bd-9d7246768bd8` | the same | the same |
+
+Neither is advertised, so Web Bluetooth must name both in `optionalServices` when the device is
+chosen, or the page cannot reach them.
+
+| Operation | What it does |
+|---|---|
+| `open(onStatus)` | Finds either service on the link's connection, its control point and data characteristic, and subscribes to the control point. Completes with which service it found, or fails saying why, and whether it was the link's trouble (worth another try) or a device with no such service (not) |
+| `write(toData, bytes)` | Writes with response to the data characteristic, or else the control point, and completes once the module has taken it, or fails |
+| `drop()` | Disconnects the device, the serial service with it: the link is lost at the update's asking |
+| `reconnect()` | Connects to the same device again and opens the channel as `open` does. Only the channel: the serial service is not reopened |
+| `close()` | Unsubscribes, and leaves the connection as it is |
+
+1. **Statuses in order,** one byte each, from `open` until `close` or `drop`. None from a connection
+   that was dropped reaches a later one.
+2. **Writes one at a time,** each ending once, taken or failed.
+3. **One update at a time per device,** in the process. A second channel on the same device fails
+   to open until the first has ended, including any reconnect still settling that it gave up on.
+
 ## The session
 
 One device on one link. It drives the protocol as every host does: each chunk from the link to
@@ -85,6 +114,7 @@ READY within 30 s.
 | The SD card: abort the download | At once | Nothing: the download completes, not complete |
 | The names: read, write (read back), restore the stock names | Its result | The names result: complete, the command, whether the record is valid, the message; the record is the protocol's |
 | The reboot on disconnect: arm or disarm | The device's answer | Complete and the message |
+| The Bluetooth module's update, with an image | Its result | Complete, cancelled, transient, the module's status, the message, the bytes, the CRC-32, the chunk size, the service, the time taken; progress and what it is doing, as it goes |
 | Close | The link closed | Stops a stream first, then tells the protocol the link is lost and closes it |
 
 A command completes within 10 s, or fails. The writes take longer: each completes within 20 s, being
@@ -94,6 +124,24 @@ within 30 s. A download has no time limit of the session's own: the protocol end
 stalled window asked for again, three times in a row at most). An SD result that is not complete is
 a result, not a failure: its message says why. Commands
 go one at a time, but for battery and status reads, which may be asked while streaming.
+
+**The Bluetooth module's update** runs the library's update over the link's update channel.
+- **Before it starts.** It is refused before anything is sent, unless:
+  - the session is READY with nothing under way;
+  - the device is a Shimmer3R on LogAndStream v1.01.022 or later (`shimmer_logandstream_if820_unsupported` says why not);
+  - the link has an update channel.
+- **While it runs:**
+  - every other command fails, saying the update is running, a stream's start among them;
+  - each of the library's steps goes to the channel, and each write's end, each status and the
+    channel's loss go back to the library;
+  - the library is ticked at its deadlines;
+  - a cancel reaches the library, which ABORTs before VERIFY and runs to the end after it.
+- **Its result is a result,** complete or not, as an SD result is. It has no time limit of the
+  session's own, since the library bounds every step.
+- **The session ends after it** once the update has dropped the link (a link that stalled on large
+  writes), or once the module has taken the image (it restarts, which drops the link). The session's
+  end says why. A new session sees the new module: on v1.01.022 the MCU reboots and reads the module's
+  version again.
 
 **It fails one way.** A command that cannot finish fails with the binding's session error, saying
 why: the link was lost, the protocol failed, or it took too long. Once the link is lost or the
@@ -112,11 +160,11 @@ configuration to edit (`Configuration`).
 
 | Binding | Link | Session |
 |---|---|---|
-| TypeScript | `Link` meets it: `BleLink` (Web Bluetooth), `SerialLink` (Web Serial), `TraceSensor` | `ShimmerSession` meets it (opening is `start()`) |
-| Python | `BleLink` meets it, as an informal shape: to be a named `typing.Protocol`. The Classic link and the trace link are in the capture example and the tests: to move into the package | `Session` meets it, as blocking calls |
-| Java | `LogAndStreamSession.Transport` only writes: the application opens the link, passes bytes in (`onBytes`) and reports a loss (`onLinkLost`). To become a link with `open` and `close` | Commands return nothing; results come only as events. To return futures with their results |
+| TypeScript | `Link` meets it: `BleLink` (Web Bluetooth, with the update channel), `SerialLink` (Web Serial), `TraceSensor` (with a recorded update channel) | `ShimmerSession` meets it (opening is `start()`) |
+| Python | `BleLink` meets it (with the update channel), as an informal shape: to be a named `typing.Protocol`. The Classic link and the trace link are in the capture example and the tests: to move into the package | `Session` meets it, as blocking calls |
+| Java | The update's handle (`If820Update`), but no link to run it over. `LogAndStreamSession.Transport` only writes: the application opens the link, passes bytes in (`onBytes`) and reports a loss (`onLinkLost`). To become a link with `open` and `close` | Commands return nothing; results come only as events. To return futures with their results |
 | Android | `GattLink` is in the example app, not the AAR: to move into the AAR as its BLE link | Java's |
-| Swift | `BleLink` meets it, but the `Link` protocol is in the Capture example (`CaptureKit`): to move into the package, with the Classic link (macOS) and the recorded sensor | None in the package; Capture's `DeviceSession` and the HIL's `Host` are two hosts. To be one `Session`, with async/await |
+| Swift | `BleLink` meets it (with the update channel), but the `Link` protocol is in the Capture example (`CaptureKit`): to move into the package, with the Classic link (macOS) and the recorded sensor | None in the package; Capture's `DeviceSession` and the HIL's `Host` are two hosts. To be one `Session`, with async/await |
 | React Native | New: a `react-native-ble-plx` link, and the TypeScript session (`typescript/REACT_NATIVE.md`) | TypeScript's |
 
 Bringing a binding to this contract is its own change, with its own tests: a link against the rules

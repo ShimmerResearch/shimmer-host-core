@@ -14,6 +14,7 @@ let repository = URL(fileURLWithPath: #filePath)
 let traces = repository.appendingPathComponent("conformance/traces")
 let header = "shimmer-logandstream-trace\t1"
 let sdHeader = "shimmer-logandstream-sd-trace\t1"
+let if820Header = "shimmer-logandstream-if820-trace\t1"
 
 func traceNames() -> [String] {
     let names = (try? FileManager.default.contentsOfDirectory(atPath: traces.path)) ?? []
@@ -33,6 +34,10 @@ func replaysIdentically(_ trace: String) throws {
         try replaySdDataFile(lines)
         return
     }
+    if lines[0] == if820Header {
+        try replayIf820Update(lines)
+        return
+    }
     try #require(lines[0] == header)
     let p = LogAndStreamProtocol()
     var i = 1
@@ -45,6 +50,11 @@ func replaysIdentically(_ trace: String) throws {
             // A query: its answer comes first, then the deadline.
             got = [
                 "macaddress\t\(p.macAddress ?? "none")",
+                p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone",
+            ]
+        } else if fields[1] == "if820unsupported" {
+            got = [
+                "if820unsupported\t\(p.if820Unsupported ?? "none")",
                 p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone",
             ]
         } else if fields[1] == "sdbackuppath" {
@@ -136,6 +146,55 @@ enum TraceError: Error {
 
 /// An SD trace through SdDataFile. An ERROR is thrown as SdDataFileError, and written back as the
 /// trace's error line.
+/// An update's steps, as trace lines.
+func stepLines(_ steps: [If820Update.Step]) -> [String] {
+    steps.map { step in
+        switch step {
+        case .open(let attempt): return "step\topen\t\(attempt)"
+        case .reconnect(let attempt): return "step\treconnect\t\(attempt)"
+        case .drop: return "step\tdrop"
+        case .write(let id, let toData, let bytes): return "step\twrite\t\(id)\t\(toData ? 1 : 0)\t\(hex(bytes))"
+        case .progress(let sent, let total): return "step\tprogress\t\(sent)\t\(total)"
+        case .status(let text): return "step\tstatus\t\(text)"
+        case .finished(let r):
+            let service = r.service.map { $0 == .secure ? 1 : 0 } ?? -1
+            let values = [
+                r.complete ? 1 : 0, r.cancelled ? 1 : 0, r.transient ? 1 : 0, r.status.map(Int.init) ?? -1, r.bytes,
+                Int(r.crc32), r.chunk, service, Int(r.durationMs),
+            ]
+            return "step\tfinished\t\(values.map(String.init).joined(separator: "\t"))\t\(r.message)"
+        }
+    }
+}
+
+/// A module update's trace through If820Update.
+func replayIf820Update(_ lines: [String]) throws {
+    let new = lines[1].split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+    let u = If820Update(image: bytes(hex: new[1]), firstChunk: UInt32(new[2])!)
+    var i = 2
+    while i < lines.count {
+        let f = lines[i].split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+        try #require(f[0] == "call", "line \(i + 1)")
+        let n = { (k: Int) -> UInt64 in UInt64(f[k + 2])! }
+        let steps: [If820Update.Step]
+        switch f[1] {
+        case "start": steps = try u.start(n(0))
+        case "opened": steps = try u.opened(attempt: UInt32(n(0)), service: n(1) == 1 ? .secure : .plain, n(2))
+        case "openfailed": steps = try u.openFailed(attempt: UInt32(n(0)), why: f[5], transient: n(1) == 1, n(2))
+        case "written": steps = try u.written(id: UInt32(n(0)), ok: n(1) == 1, n(2))
+        case "status": steps = try u.status(UInt8(n(0)), n(1))
+        case "linklost": steps = try u.linkLost(n(0))
+        case "cancel": steps = try u.cancel(n(0))
+        case "tick": steps = try u.tick(n(0))
+        default: throw LogAndStreamError.refusedCall(-1)
+        }
+        let got = stepLines(steps) + [u.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone"]
+        let end = nextCall(lines, after: i)
+        try #require(got == Array(lines[i + 1..<end]), "the output of the call on line \(i + 1)")
+        i = end
+    }
+}
+
 func replaySdDataFile(_ lines: [String]) throws {
     let f = SdDataFile()
     var i = 1

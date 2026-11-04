@@ -35,7 +35,8 @@ Open http://localhost:8129/ in Chrome or Edge, and connect a sensor:
   connection as the port opens, which can take some seconds.
 
 `?mock=1` adds **Connect (recorded)**, a sensor that answers from the conformance traces
-(`TraceSensor`): a real Shimmer3R's side of a session (GSR+, LogAndStream v1.01.016, 51.2 Hz),
+(`TraceSensor`): a real Shimmer3R's side of a session (GSR+, recorded on LogAndStream v1.01.016 and
+answering as v1.01.022, on which the Bluetooth module's update is offered; 51.2 Hz),
 for trying the page with no hardware. It answers what was recorded, nothing more. A
 sampling-rate write therefore completes but reads back the recording's 51.2 Hz, and a stream
 runs for the 12 s or so that were recorded.

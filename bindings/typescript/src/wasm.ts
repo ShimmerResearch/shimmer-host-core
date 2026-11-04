@@ -225,6 +225,25 @@ export interface Exports {
   shimmer_logandstream_sd_data_file_event_text(f: Handle): Ptr;
   shimmer_logandstream_sd_data_file_event_values(f: Handle, count: Ptr): Ptr;
   shimmer_logandstream_sd_data_file_event_packet(f: Handle, len: Ptr): Ptr;
+
+  shimmer_logandstream_if820_update_new(image: Ptr, len: number, firstChunk: number): Handle;
+  shimmer_logandstream_if820_update_free(u: Handle): void;
+  shimmer_logandstream_if820_update_start(u: Handle, mono: Time): number;
+  shimmer_logandstream_if820_update_opened(u: Handle, attempt: number, secure: number, mono: Time): number;
+  shimmer_logandstream_if820_update_open_failed(u: Handle, attempt: number, why: Ptr, transient: number, mono: Time): number;
+  shimmer_logandstream_if820_update_written(u: Handle, id: number, ok: number, mono: Time): number;
+  shimmer_logandstream_if820_update_status(u: Handle, status: number, mono: Time): number;
+  shimmer_logandstream_if820_update_link_lost(u: Handle, mono: Time): number;
+  shimmer_logandstream_if820_update_cancel(u: Handle, mono: Time): number;
+  shimmer_logandstream_if820_update_tick(u: Handle, mono: Time): number;
+  shimmer_logandstream_if820_update_next_deadline(u: Handle): bigint;
+  shimmer_logandstream_if820_update_next_step(u: Handle): number;
+  shimmer_logandstream_if820_update_step_values(u: Handle, count: Ptr): Ptr;
+  shimmer_logandstream_if820_update_step_bytes(u: Handle, len: Ptr): Ptr;
+  shimmer_logandstream_if820_update_step_text(u: Handle): Ptr;
+  shimmer_logandstream_if820_unsupported(p: Handle): Ptr;
+  shimmer_logandstream_if820_module_version(p: Handle, banner: Ptr): Ptr;
+  shimmer_logandstream_if820_update_available(banner: Ptr, latest: Ptr): number;
 }
 
 /** Where the module comes from: its bytes, a compiled module, or a fetch of the .wasm file. */
@@ -1102,6 +1121,83 @@ export class WasmCore implements Core {
 
   sdDataFileEventPacket(f: Handle): Uint8Array<ArrayBuffer> | null {
     return this.bytesOut(this.x.shimmer_logandstream_sd_data_file_event_packet(f, this.scratch));
+  }
+
+  if820UpdateNew(image: Uint8Array, firstChunk: number): Handle {
+    return this.withBytes(image, (ptr, len) => this.x.shimmer_logandstream_if820_update_new(ptr, len, firstChunk));
+  }
+
+  if820UpdateFree(u: Handle): void {
+    this.x.shimmer_logandstream_if820_update_free(u);
+  }
+
+  if820UpdateStart(u: Handle, monotonicMs: number): number {
+    return this.x.shimmer_logandstream_if820_update_start(u, BigInt(monotonicMs));
+  }
+
+  if820UpdateOpened(u: Handle, attempt: number, secure: number, monotonicMs: number): number {
+    return this.x.shimmer_logandstream_if820_update_opened(u, attempt, secure, BigInt(monotonicMs));
+  }
+
+  if820UpdateOpenFailed(u: Handle, attempt: number, why: string, transient: number, monotonicMs: number): number {
+    return this.withText(why, (w) =>
+      this.x.shimmer_logandstream_if820_update_open_failed(u, attempt, w, transient, BigInt(monotonicMs)),
+    );
+  }
+
+  if820UpdateWritten(u: Handle, id: number, ok: number, monotonicMs: number): number {
+    return this.x.shimmer_logandstream_if820_update_written(u, id, ok, BigInt(monotonicMs));
+  }
+
+  if820UpdateStatus(u: Handle, status: number, monotonicMs: number): number {
+    return this.x.shimmer_logandstream_if820_update_status(u, status, BigInt(monotonicMs));
+  }
+
+  if820UpdateLinkLost(u: Handle, monotonicMs: number): number {
+    return this.x.shimmer_logandstream_if820_update_link_lost(u, BigInt(monotonicMs));
+  }
+
+  if820UpdateCancel(u: Handle, monotonicMs: number): number {
+    return this.x.shimmer_logandstream_if820_update_cancel(u, BigInt(monotonicMs));
+  }
+
+  if820UpdateTick(u: Handle, monotonicMs: number): number {
+    return this.x.shimmer_logandstream_if820_update_tick(u, BigInt(monotonicMs));
+  }
+
+  if820UpdateNextDeadline(u: Handle): number {
+    return Number(this.x.shimmer_logandstream_if820_update_next_deadline(u));
+  }
+
+  if820UpdateNextStep(u: Handle): number {
+    return this.x.shimmer_logandstream_if820_update_next_step(u);
+  }
+
+  if820UpdateStepValues(u: Handle): Float64Array {
+    const ptr = this.x.shimmer_logandstream_if820_update_step_values(u, this.scratch);
+    return ptr ? this.doublesOut(ptr) : new Float64Array(0);
+  }
+
+  if820UpdateStepBytes(u: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_logandstream_if820_update_step_bytes(u, this.scratch));
+  }
+
+  if820UpdateStepText(u: Handle): string | null {
+    return this.text(this.x.shimmer_logandstream_if820_update_step_text(u));
+  }
+
+  if820Unsupported(p: Handle): string | null {
+    return this.text(this.x.shimmer_logandstream_if820_unsupported(p));
+  }
+
+  if820ModuleVersion(p: Handle, banner: string): string | null {
+    return this.withText(banner, (b) => this.text(this.x.shimmer_logandstream_if820_module_version(p, b)));
+  }
+
+  if820UpdateAvailable(banner: string, latest: string): number {
+    return this.withText(banner, (b) =>
+      this.withText(latest, (l) => this.x.shimmer_logandstream_if820_update_available(b, l)),
+    );
   }
 
   // --- Memory. Views are made afresh each time: the memory can grow during a call. ------------

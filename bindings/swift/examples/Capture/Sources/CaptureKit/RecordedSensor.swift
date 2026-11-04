@@ -10,6 +10,7 @@
 // is sent cut to whole packets, so that a STOP after all of it is acknowledged too.
 
 import Foundation
+import ShimmerLogAndStreamBLE
 
 private struct Reply {
     var bytes: Data
@@ -101,8 +102,10 @@ private func wholePackets(_ replies: [Reply], lead: Int, packetBytes: Int?) -> [
 public final class RecordedSensor: Link, @unchecked Sendable {
     /// The traces the spec names, in order, the first that recorded a write answering it. The factory
     /// test's are one suite each; the LED operating states are answered by the first, the LEDs'.
+    /// First, the recorded Shimmer3R's handshake with its firmware version set to v1.01.022, the first
+    /// the module's update is offered on; then the unit as it was recorded.
     public static let traces = [
-        "shimmer3r_session", "status_read_on_demand_while_ready", "config_sampling_rate_written", "data_rate_test",
+        "if820_shimmer3r_v1_01_022", "shimmer3r_session", "status_read_on_demand_while_ready", "config_sampling_rate_written", "data_rate_test",
         "factory_test_leds", "factory_test_chips_pass", "factory_test_everything_fail", "clock_read_and_set",
         "bt_version_read", "red_led_toggled", "logging_started", "logging_stopped", "sd_log_config_updated",
         "calibration_written", "sd_card_browsed", "names_view",
@@ -233,6 +236,13 @@ public final class RecordedSensor: Link, @unchecked Sendable {
         }
     }
 
+    /// A Bluetooth module update channel answering as a healthy IF820 would (bindings/CAPTURE.md):
+    /// any image taken, checked against VERIFY's CRC-32, and after a good VERIFY the module
+    /// restarts, which drops the link.
+    public func moduleUpdate() -> ModuleUpdateChannel? {
+        RecordedUpdateChannel(sensor: self)
+    }
+
     /// The link drops, as a device going out of range would.
     public func drop(_ reason: String = "the link dropped") {
         queue.async {
@@ -241,5 +251,88 @@ public final class RecordedSensor: Link, @unchecked Sendable {
             self.generation += 1
             self.onLost?(reason)
         }
+    }
+}
+
+/// CRC-32/IEEE, which VERIFY carries.
+private func crc32(_ bytes: Data) -> UInt32 {
+    var crc: UInt32 = 0xFFFF_FFFF
+    for b in bytes {
+        crc ^= UInt32(b)
+        for _ in 0..<8 { crc = crc & 1 != 0 ? (crc >> 1) ^ 0xEDB8_8320 : crc >> 1 }
+    }
+    return ~crc
+}
+
+/// The recorded sensor's update channel: a healthy module, answering after a few milliseconds.
+private final class RecordedUpdateChannel: ModuleUpdateChannel, @unchecked Sendable {
+    private let sensor: RecordedSensor
+    private let queue = DispatchQueue(label: "com.shimmerresearch.capture.recorded.update")
+    // On `queue`.
+    private var onStatus: (@Sendable (UInt8) -> Void)?
+    private var received = Data()
+    private var size = 0
+    private var closed = false
+
+    init(sensor: RecordedSensor) {
+        self.sensor = sensor
+    }
+
+    private func after(_ ms: Int) async {
+        try? await Task.sleep(nanoseconds: UInt64(ms) * 1_000_000)
+    }
+
+    func open(onStatus: @escaping @Sendable (UInt8) -> Void, onLost: @escaping @Sendable () -> Void) async throws
+        -> UpdateService
+    {
+        queue.sync { self.onStatus = onStatus }
+        await after(30)
+        return .plain
+    }
+
+    func reconnect() async throws -> UpdateService {
+        await after(30)
+        return .plain
+    }
+
+    func write(toData: Bool, _ bytes: Data) async throws {
+        await after(5)
+        queue.sync {
+            if toData {
+                received.append(bytes)
+                return
+            }
+            let command = bytes.first ?? 0
+            let parameter = bytes.count >= 5 ? bytes.subdata(in: bytes.startIndex + 1..<bytes.startIndex + 5) : Data()
+            let value = parameter.enumerated().reduce(UInt32(0)) { $0 | UInt32($1.element) << (8 * UInt32($1.offset)) }
+            var status: UInt8? = 0
+            if command == 2 {
+                size = Int(value)
+                received = Data()
+            } else if command == 3 {
+                status = received.count == size && crc32(received) == value ? 0 : 3
+            } else if command == 7 {
+                status = nil
+            }
+            guard let status else { return }
+            queue.asyncAfter(deadline: .now() + 0.01) {
+                guard !self.closed || command == 3 else { return }
+                self.onStatus?(status)
+                // The module restarts on its new image, dropping the link.
+                if command == 3 && status == 0 {
+                    self.queue.asyncAfter(deadline: .now() + 0.05) {
+                        self.sensor.drop("the Bluetooth module restarted on its new firmware")
+                    }
+                }
+            }
+        }
+    }
+
+    func drop() {
+        sensor.drop("the link was dropped for the Bluetooth module's update")
+    }
+
+    func close() async {
+        queue.sync { closed = true }
     }
 }
