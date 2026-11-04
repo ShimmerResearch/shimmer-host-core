@@ -15,6 +15,7 @@
 pub mod calibration;
 pub mod configure;
 pub mod crc;
+pub mod dock;
 pub mod exg;
 pub mod factory_test;
 pub mod ffi;

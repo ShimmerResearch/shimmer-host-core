@@ -38,6 +38,7 @@ is the reference: the core's tests require its results to the last bit (DEV-1134
 |---|---|
 | `src/protocol.rs` | The state machine: handshake, commands, timeouts, a device left streaming, link loss, the data-rate test, the factory test |
 | `src/factory_test.rs` | The firmware's factory self-test: its suites, its report cut from the link, and the report's verdict and failure mask |
+| `src/dock.rs` | The dock protocol, a second protocol object beside the Bluetooth one: a Shimmer3R over its USB-C port, or a Shimmer3 in its dock; identity, configuration, battery, clock, expansion board memory, the Bluetooth module's version and the factory test (not yet in the C ABI) |
 | `src/model.rs`, `src/calibration.rs`, `src/sensors.rs` | The device: identity and firmware rules, configuration, packet layout, calibration, decoding |
 | `src/sd_data_file.rs` | The files the firmware logs to its SD card, read as Consensys imports them |
 | `src/framing.rs`, `src/crc.rs` | The streams: data packets and the data-rate test's packets, checksums, resynchronising after corruption |
@@ -161,8 +162,8 @@ mask that line prints, raw, and the report. Only that envelope is read; the test
 left as printed. A suite the firmware would acknowledge and then print nothing for (above 3, and
 the LED states on a Shimmer3R before LogAndStream v1.00.031) fails the protocol. Checked with
 reports built from what the firmware prints, after both recorded units' handshakes; not yet run on
-a device. Reading the report line by line into results, and starting a test through a dock, are
-left out.
+a device. Reading the report line by line into results is left out. The dock runs the same test
+(below).
 
 **The Bluetooth module, the red LED, the SD configuration file and the MAC** (DEV-1397, C ABI 10):
 three commands that each end with one COMMAND_RESULT (complete, and the command's opcode; and a
@@ -227,6 +228,32 @@ drives it against a card scripted after the firmware's builders (`000`/`001` rea
 one session), and holds the codec to shimmer-web-sdk's fixtures (the firmware's CRC vectors, the
 read command, a listing, its dates, the layout); 24 traces carry it to every binding.
 Not yet run on a device.
+
+**The dock protocol** (DEV-1134, `src/dock.rs`; not yet in the C ABI): what a Shimmer3R speaks over
+its USB-C port and a docked Shimmer3 over its dock's UART, a different protocol from the Bluetooth
+one, as log-and-stream-common's `docs/SHIMMER3_DOCK_PROTOCOL.md` specifies it and the Java driver's
+`com.shimmerresearch.comms.wiredProtocol`, which Consensys uses, speaks it: frames of `$`, a
+command, a length, a component and a property, a payload and a CRC-16; one request at a time,
+answered with a reply or an ACK, or refused with BAD_CMD, BAD_ARG or BAD_CRC. `DockProtocol` is a
+second protocol object beside `LogAndStreamProtocol`, built the same way (`connect`, `receive`,
+`tick`, a `Time`; writes and events out). `connect` identifies the device as the Java dock does (the
+MAC, sent twice if need be, the versions, the expansion board, then the configuration bytes) into
+the same device model, so `Configuration::of` edits the configuration as it edits a Bluetooth
+device's. Then each of these ends with one result (complete; refused, with the device's error;
+unanswered after 500 ms; its reply damaged or malformed; or unfinished): `read_battery`,
+`read_real_time_clock`, `set_real_time_clock`, `read_configuration`, `write_configuration` (the
+changed chunks, then read back), `read_expansion_board_memory` and `write_expansion_board_memory`
+(in chunks of 128; the name record is there), and `read_bluetooth_module_version`; and
+`start_factory_test`, whose report is read as over Bluetooth. Calls wait their turn, and a factory
+test holds them until its report ends. `tests/dock.rs` holds every frame to the bytes the Java
+driver writes and every reply to how it reads it, against a device scripted after the firmware's
+handlers (`Comms/shimmer_dock_usart.c`) with the recorded units' identity and configuration. Where
+they differ, the library follows the firmware: an empty Bluetooth module version is an empty text
+(the driver throws), a memory reply of another length than asked is refused (the driver takes it),
+and each factory test suite has its own time (the driver gives every suite 60 s). Not yet: the C ABI
+and the bindings, the names over the dock, reading when the clock was last set, writing the
+expansion board's identity, and entering the bootloader; multi-slot docks (Base6, Base15) are out of
+scope. Not yet run on a device.
 
 **The Bluetooth module's update** (DEV-1134, C ABI 16; `src/if820_update.rs`): a Shimmer3R's IF820
 updated over BLE through Infineon's OTA firmware upgrade service, which the Java driver does not
@@ -533,13 +560,15 @@ When the core's behaviour changes on purpose, regenerate the traces with
 
 ## Next
 
-1. Android over a real device: the AAR behind ShimmerAndroidAPI's Bluetooth transport, beside its
+1. The dock protocol through the C ABI and every binding, with a USB connection in the apps beside
+   BLE and Classic, and the device's names over the dock (`docs/SD_NAMES_AND_DOCK.md`, phase 8b).
+2. Android over a real device: the AAR behind ShimmerAndroidAPI's Bluetooth transport, beside its
    ShimmerBluetooth driver, as the desktop capture example does.
-2. More bindings on the same ABI: React Native, through the TypeScript binding
+3. More bindings on the same ABI: React Native, through the TypeScript binding
    (`bindings/typescript/REACT_NATIVE.md`); C# (P/Invoke); for Swift, the traces on an iOS Simulator
    and the BLE link on an iPhone; every binding's link and session to `bindings/HOST.md`; and
    publishing the packages (the jar, the wheels, the AAR, the npm package, the XCFramework).
-3. Verisense (DEV-1381): the session, which streams and transfers the logged files into the stream
+4. Verisense (DEV-1381): the session, which streams and transfers the logged files into the stream
    and files handles; then a BLE link for a Verisense in each binding, as `bindings/HOST.md` has one
    for LogAndStream.
-4. SD data files: a session's several files (`000`, `001`, ...), read as one.
+5. SD data files: a session's several files (`000`, `001`, ...), read as one.

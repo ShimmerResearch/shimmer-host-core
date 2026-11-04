@@ -131,6 +131,9 @@ the calls before them.
 
 ## Phase 8: the dock protocol, over USB-C
 
+Phase 8 lands as two pull requests: 8a the library (`src/dock.rs`, done), 8b the C ABI, the
+bindings and the apps.
+
 **The protocol** (`log-and-stream-common/docs/SHIMMER3_DOCK_PROTOCOL.md`, every request checked on
 the bench; the Java driver's `com.shimmerresearch.comms.wiredProtocol`, which Consensys uses;
 shimmer-web-sdk `src/devices/dock/`): a different protocol from the Bluetooth one, its own framing
