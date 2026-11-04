@@ -142,7 +142,9 @@ const problems = f.problems.map((p) => p["kind"]);  // CUT_SHORT, CRC, ...
 The package carries a host too, so that a page handles samples and states rather than bytes and
 timers: a link and a session, as `bindings/HOST.md` defines them in every binding. `BleLink` is a
 Shimmer3R's or a Shimmer3's serial service, found by its UUID rather than its name. Opening it
-tries again when an attempt fails, as one does while the previous link is still closing.
+tries again when an attempt fails, as one does while the previous link is still closing. Its rules
+are the shared link's (`src/gatt.ts`, `GattLink` over a `GattDevice`), which React Native's
+`BlePlxLink` runs too (`react-native/`): `BleLink` is that link over Web Bluetooth.
 `ShimmerSession` opens the link and drives the protocol over it, each step a promise:
 
 ```ts

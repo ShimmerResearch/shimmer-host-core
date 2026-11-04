@@ -1,10 +1,12 @@
 /**
  * The native core's own rules, which no replay reaches because the binding's classes never break
  * them: what a handle is (a stale one, one of another kind, one from another core, a lent block once
- * its lender has moved on), and what it does with an argument that is not what C takes.
+ * its lender has moved on), and what it does with an argument that is not what C takes. And that
+ * react-native-ble-plx, which the BLE link runs over, is linked into the app and answers.
  */
 
 import type { Core, Handle } from '@shimmerresearch/logandstream';
+import { BleManager } from 'react-native-ble-plx';
 import { nativeCore } from '@shimmerresearch/logandstream-react-native';
 
 import conformance from './conformance.generated.json';
@@ -58,7 +60,7 @@ function twoDecodablePayloads(): { board: number[]; config: Uint8Array; payloads
   throw new Error('no stream in the Verisense vectors decodes two payloads');
 }
 
-const CHECKS: [string, (core: Core) => void][] = [
+const CHECKS: [string, (core: Core) => void | Promise<void>][] = [
   [
     'a freed handle throws, and freeing it again does too',
     (core) => {
@@ -166,14 +168,31 @@ const CHECKS: [string, (core: Core) => void][] = [
   ],
 ];
 
-export function runChecks(): Check[] {
-  const core = nativeCore();
-  return CHECKS.map(([name, check]) => {
+const BLE_STATES = ['Unknown', 'Resetting', 'Unsupported', 'Unauthorized', 'PoweredOff', 'PoweredOn'];
+
+CHECKS.push([
+  "react-native-ble-plx is linked: its BleManager starts, and says the radio's state",
+  async () => {
+    const manager = new BleManager();
     try {
-      check(core);
-      return { name, error: null };
-    } catch (e) {
-      return { name, error: e instanceof Error ? e.message : String(e) };
+      const state = await manager.state();
+      if (!BLE_STATES.includes(state)) throw new Error(`the radio's state is ${String(state)}`);
+    } finally {
+      await manager.destroy();
     }
-  });
+  },
+]);
+
+export async function runChecks(): Promise<Check[]> {
+  const core = nativeCore();
+  const results: Check[] = [];
+  for (const [name, check] of CHECKS) {
+    try {
+      await check(core);
+      results.push({ name, error: null });
+    } catch (e) {
+      results.push({ name, error: e instanceof Error ? e.message : String(e) });
+    }
+  }
+  return results;
 }

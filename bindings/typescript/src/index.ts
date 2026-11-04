@@ -50,6 +50,14 @@ export {
   type UpdateChannel,
 } from "./link.ts";
 export {
+  GattLink,
+  whenGattIdle,
+  type GattCharacteristic,
+  type GattDevice,
+  type GattService,
+  type OpenOptions,
+} from "./gatt.ts";
+export {
   ShimmerSession,
   type CommandResult,
   type ConfigurationResult,
