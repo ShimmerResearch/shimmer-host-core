@@ -24,13 +24,17 @@ Shimmer3R's Bluetooth module update, from the shimmer-logandstream core through 
 | `ShimmerSession` | The host (`bindings/HOST.md`'s session): one device on one link, every command a task that completes with its result |
 | `ILink`, `IUpdateChannel` | The link a session runs over, and the Bluetooth module's update channel beside it (`bindings/HOST.md`) |
 | `SerialLink` | Bluetooth Classic: the serial port the OS makes for a paired device (`System.IO.Ports`), or any byte stream |
+| `BleLink`, `BleUpdateChannel` (`ShimmerResearch.LogAndStream.Ble`) | BLE: the device's serial service found among those it offers (the Shimmer3R's CYSPP, the Shimmer3's RN4678 UART), writes cut to the MTU, and the Shimmer3R's module update channel; over any GATT (`IBleCentral`) |
+| `WinRtBle` (the same package, built for `net8.0-windows10.0.22621.0`) | Windows' own Bluetooth stack (Windows 10 2004 on): a scan for the Shimmers advertising, and connections, asking Windows 11 for a short connection interval |
 | `RecordedSensor` | The recorded sensor: answers from the conformance traces, with a healthy IF820's update channel; `ForCapture` gives Shimmer Capture's (`bindings/CAPTURE.md`) |
 | `Interop.Native` | Every function of ABI 17 declared, Verisense's included, for anything the classes do not cover yet |
 
 Shimmer Capture, the app every binding ships (`bindings/CAPTURE.md`), is in `examples/Capture`, on
 Avalonia: see its README.
 
-Not yet: a BLE link (to come for Windows, over WinRT), and the Verisense classes
+BLE is on Windows only: macOS and Linux would each need their own `IBleCentral` (CoreBluetooth, BlueZ). On a Mac, the Swift binding is the one for BLE; Bluetooth Classic to Shimmers there has not been reliable.
+
+Not yet: the Verisense classes
 (messages, operational configuration, stream and files; the functions are declared in `Native`) and
 their vectors.
 
