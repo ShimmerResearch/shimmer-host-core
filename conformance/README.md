@@ -57,6 +57,7 @@ against the Java driver's own output (see `tests/data/README.md`). They are rege
 | TypeScript (over the WebAssembly, in Node) | `bindings/typescript/test/traces.test.ts` | `bindings/typescript/test/verisenseVectors.test.ts` |
 | Android (the Java binding, on an emulator or device) | `bindings/android/src/androidTest/java/com/shimmerresearch/logandstream/AndroidTraceReplayTest.java`, through the Java's replay | `AndroidVerisenseVectorsTest.java`, beside it, through the Java's replay |
 | Swift (over the XCFramework) | `bindings/swift/Tests/ShimmerLogAndStreamTests/TraceReplayTests.swift` | `VerisenseVectorTests.swift`, beside it |
+| C# (P/Invoke) | `bindings/csharp/tests/ShimmerResearch.LogAndStream.Tests/TraceReplayTests.cs` | Not yet: the binding has no Verisense classes |
 
 For each `call` line: make that call, then collect what it produced in the trace's form, and
 compare it with the lines up to the next `call` line. One protocol object serves the whole trace;

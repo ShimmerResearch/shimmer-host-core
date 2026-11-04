@@ -1,0 +1,377 @@
+// Every conformance trace (conformance/traces; see conformance/README.md) replayed through the C#
+// binding: each call made through LogAndStreamProtocol, or for an SD trace through SdDataFile, or
+// for a module update trace through If820Update, and what it produced written back in the trace's
+// form, must be the trace's lines exactly. Values are compared as their IEEE bits.
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using ShimmerResearch.LogAndStream;
+using Xunit;
+
+namespace ShimmerResearch.LogAndStream.Tests
+{
+    public class TraceReplayTests
+    {
+        private const string Header = "shimmer-logandstream-trace\t1";
+        private const string SdHeader = "shimmer-logandstream-sd-trace\t1";
+        private const string If820Header = "shimmer-logandstream-if820-trace\t1";
+
+        internal static readonly string Root = FindRoot();
+
+        private static string Traces => Path.Combine(Root, "conformance", "traces");
+
+        private static string FindRoot()
+        {
+            var dir = AppContext.BaseDirectory;
+            while (dir != null && !File.Exists(Path.Combine(dir, "Cargo.toml"))) dir = Path.GetDirectoryName(dir);
+            return dir ?? throw new DirectoryNotFoundException("the repository's root (Cargo.toml) above " + AppContext.BaseDirectory);
+        }
+
+        public static IEnumerable<object[]> AllTraces() =>
+            Directory.GetFiles(Traces, "*.trace").OrderBy(p => p, StringComparer.Ordinal)
+                .Select(p => new object[] { Path.GetFileNameWithoutExtension(p) });
+
+        [Fact]
+        public void ThereAreTraces()
+        {
+            var names = AllTraces().Select(a => (string)a[0]).ToList();
+            Assert.True(names.Count >= 20);
+            Assert.True(names.Count(n => n.StartsWith("sd_", StringComparison.Ordinal)) >= 7);
+            Assert.True(names.Count(n => n.StartsWith("if820_", StringComparison.Ordinal)) >= 10);
+        }
+
+        [Theory]
+        [MemberData(nameof(AllTraces))]
+        public void ReplaysIdentically(string trace)
+        {
+            var text = File.ReadAllText(Path.Combine(Traces, trace + ".trace"), Encoding.UTF8);
+            var lines = text.Split('\n');
+            if (lines.Length > 0 && lines[lines.Length - 1].Length == 0) lines = lines.Take(lines.Length - 1).ToArray();
+            switch (lines[0])
+            {
+                case SdHeader: ReplaySdDataFile(lines); return;
+                case If820Header: ReplayIf820Update(lines); return;
+                default: Assert.Equal(Header, lines[0]); ReplayProtocol(lines); return;
+            }
+        }
+
+        // --- The trace's forms -----------------------------------------------------------------
+
+        internal static string Bits(double v) => ((ulong)BitConverter.DoubleToInt64Bits(v)).ToString("x16");
+
+        internal static string Bits(IEnumerable<double> values) => string.Join(" ", values.Select(Bits));
+
+        internal static double FromBits(string hex) => BitConverter.Int64BitsToDouble((long)Convert.ToUInt64(hex, 16));
+
+        internal static string Hex(byte[] bytes) => Convert.ToHexString(bytes).ToLowerInvariant();
+
+        internal static byte[] FromHex(string hex) => Convert.FromHexString(hex);
+
+        /// <summary>The lines from <paramref name="i"/> + 1 to the next call line.</summary>
+        private static List<string> Expected(string[] lines, int i, out int end)
+        {
+            end = i + 1;
+            while (end < lines.Length && !lines[end].StartsWith("call\t", StringComparison.Ordinal)) end++;
+            return lines.Skip(i + 1).Take(end - i - 1).ToList();
+        }
+
+        private static List<string> EventLines(IEnumerable<Event> events, IReadOnlyList<Channel> channels)
+        {
+            var lines = new List<string>();
+            foreach (var e in events)
+            {
+                switch (e.Type)
+                {
+                    case EventType.StateChanged:
+                        lines.Add($"event\tstate\t{StateName(e.State!.Value)}");
+                        break;
+                    case EventType.Initialised:
+                        lines.Add($"event\tinitialised\t{e.Message}");
+                        foreach (var c in channels)
+                            lines.Add($"channel\t{(c.Format == Format.Calibrated ? "CAL" : "UNCAL")}\t{c.Units}\t{c.Name}");
+                        break;
+                    case EventType.Sample:
+                        lines.Add($"event\tsample\t{Hex(e.Packet!)}\t{Bits(e.Values!)}");
+                        break;
+                    case EventType.DataRateProgress:
+                        lines.Add($"event\trateprogress\t{Bits(e.Values!)}");
+                        break;
+                    case EventType.DataRateResult:
+                        lines.Add($"event\trateresult\t{Bits(e.Values!)}\t{e.Message}");
+                        break;
+                    case EventType.ConfigurationResult:
+                        lines.Add($"event\tconfigresult\t{Bits(e.Values!)}\t{e.Message}");
+                        break;
+                    case EventType.Battery:
+                        lines.Add($"event\tbattery\t{Bits(e.Values!)}\t{e.Message}");
+                        break;
+                    case EventType.Status:
+                        lines.Add($"event\tstatus\t{Bits(e.Values!)}\t{e.Message}");
+                        break;
+                    case EventType.RealTimeClock:
+                        lines.Add($"event\tclock\t{Bits(e.Values!)}");
+                        break;
+                    case EventType.LoggingResult:
+                        lines.Add($"event\tloggingresult\t{Bits(e.Values!)}\t{e.Message}");
+                        break;
+                    case EventType.FactoryTestResult:
+                        lines.Add($"event\tfactorytest\t{Bits(e.Values!)}\t{Hex(Encoding.UTF8.GetBytes(e.FactoryTest!.Report))}");
+                        break;
+                    case EventType.CommandResult:
+                        lines.Add($"event\tcommandresult\t{Bits(e.Values!)}\t{e.Message}");
+                        break;
+                    case EventType.SdResult:
+                        // From the typed result, so that its reading of the values is checked too.
+                        lines.Add($"event\tsdresult\t{Bits(e.Sd!.Values)}\t{e.Sd.Message}");
+                        foreach (var entry in e.Sd.Entries) lines.Add($"sdentry\t{Bits(entry.Values)}\t{entry.Name}");
+                        break;
+                    case EventType.NamesResult:
+                    {
+                        var n = e.Names!;
+                        var values = new[] { n.Complete ? 1.0 : 0.0, n.Command, n.Valid == null ? -1.0 : n.Valid.Value ? 1.0 : 0.0 };
+                        lines.Add($"event\tnamesresult\t{Bits(values)}\t{n.Message}");
+                        break;
+                    }
+                    case EventType.SdData:
+                        lines.Add($"event\tsddata\t{Bits((double)e.SdOffset!.Value)}\t{Hex(e.Packet!)}");
+                        break;
+                    case EventType.Error:
+                        lines.Add($"event\terror\t{e.Message}");
+                        break;
+                    case EventType.Discarded:
+                        lines.Add($"event\tdiscarded\t{e.Message}");
+                        break;
+                    case EventType.LinkLost:
+                        lines.Add($"event\tlinklost\t{e.Message}");
+                        break;
+                    default:
+                        throw new InvalidOperationException($"no trace form for {e.Type}");
+                }
+            }
+            return lines;
+        }
+
+        private static string StateName(State s) => s switch
+        {
+            State.FactoryTesting => "FACTORY_TESTING",
+            _ => s.ToString().ToUpperInvariant(),
+        };
+
+        // --- Protocol traces ---------------------------------------------------------------------
+
+        private static Output Call(LogAndStreamProtocol p, string op, long m, long w, string[] a)
+        {
+            string Arg(int i) => i < a.Length ? a[i] : "";
+            switch (op)
+            {
+                case "connect": return p.Connect(m, w);
+                case "receive": return p.Receive(FromHex(Arg(0)), m, w);
+                case "tick": return p.Tick(m, w);
+                case "start": return p.StartStreaming(m, w);
+                case "stop": return p.StopStreaming(m, w);
+                case "ratetest": return p.StartDataRateTest(uint.Parse(Arg(0)), m, w);
+                case "samplingrate": return p.SetSamplingRate(FromBits(Arg(0)), m, w);
+                case "writeconfig": return p.WriteConfiguration(FromHex(Arg(0)), m, w);
+                case "writeexg": return p.WriteExgRegisters(FromHex(Arg(0)), m, w);
+                case "writecalibration":
+                {
+                    var v = Arg(2).Split(' ').Select(FromBits).ToArray();
+                    return p.WriteCalibration(uint.Parse(Arg(0)), uint.Parse(Arg(1)), v.Take(3).ToArray(), v.Skip(3).Take(3).ToArray(), v.Skip(6).Take(9).ToArray(), m, w);
+                }
+                case "readclock": return p.ReadRealTimeClock(m, w);
+                case "setclock": return p.SetRealTimeClock(m, w);
+                case "readbattery": return p.ReadBattery(m, w);
+                case "readstatus": return p.ReadStatus(m, w);
+                case "startlogging": return p.StartLogging(m, w);
+                case "stoplogging": return p.StopLogging(m, w);
+                case "factorytest": return p.StartFactoryTest(uint.Parse(Arg(0)), m, w);
+                case "readbtversion": return p.ReadBluetoothModuleVersion(m, w);
+                case "toggleled": return p.ToggleLed(m, w);
+                case "updatesdlogconfig": return p.UpdateSdLogConfig(m, w);
+                case "sdfreespace": return p.SdFreeSpace(m, w);
+                case "sdlist": return p.SdListDirectory(Arg(1), uint.Parse(Arg(0)), m, w);
+                case "sdinfo": return p.SdFileInfo(Arg(0), m, w);
+                case "sddelete": return p.SdDelete(Arg(0), m, w);
+                case "sddownload": return p.SdDownload(Arg(1), ulong.Parse(Arg(0)), m, w);
+                case "sdabort": return p.SdAbort(m, w);
+                case "readnames": return p.ReadNames(m, w);
+                case "writenames": return p.WriteNames(new Names(Arg(0), Arg(1), Arg(2), Arg(3)), m, w);
+                case "restorestocknames": return p.RestoreStockNames(m, w);
+                case "rebootondisconnect": return p.SetRebootOnDisconnect(Arg(0) == "1", m, w);
+                case "linklost": return p.LinkLost(Arg(0), m, w);
+                // Queries: their answers are written before the deadline, below.
+                case "macaddress":
+                case "calibrations":
+                case "sdbackuppath":
+                case "names":
+                case "namecheck":
+                case "if820unsupported":
+                    return null!;
+                default: throw new InvalidOperationException($"unknown call {op}");
+            }
+        }
+
+        private static List<string> QueryLines(LogAndStreamProtocol p, string op, string[] a)
+        {
+            var got = new List<string>();
+            switch (op)
+            {
+                case "macaddress":
+                    got.Add($"macaddress\t{p.MacAddress ?? "none"}");
+                    break;
+                case "names":
+                {
+                    var r = p.NameRecord;
+                    got.Add(r == null
+                        ? "names\tnone"
+                        : $"names\t{(r.Valid ? "1" : "0")}\t{r.Names.BtClassic}\t{r.Names.Ble}\t{r.Names.UsbProduct}\t{r.Names.UsbManufacturer}");
+                    break;
+                }
+                case "namecheck":
+                {
+                    var field = (NameField)int.Parse(a[0]);
+                    var text = a.Length > 1 ? a[1] : "";
+                    got.Add($"namecheck\t{p.NameLimit(field)}\t{p.NameProblem(field, text) ?? "none"}\t{p.NamePreview(field, text)}\t{p.StockName(field)}");
+                    break;
+                }
+                case "if820unsupported":
+                    got.Add($"if820unsupported\t{p.If820Unsupported ?? "none"}");
+                    break;
+                case "sdbackuppath":
+                    got.Add($"sdbackuppath\t{p.SdBackupPath(a.Length > 1 ? a[1] : "", a[0])}");
+                    break;
+                case "calibrations":
+                    foreach (var c in p.Calibrations)
+                        got.Add($"calibration\t{c.SensorId}\t{c.Range}\t{c.Sensor}\t{c.RangeLabel}\t{Bits(c.Values)}");
+                    break;
+            }
+            return got;
+        }
+
+        private static void ReplayProtocol(string[] lines)
+        {
+            using var p = new LogAndStreamProtocol();
+            var i = 1;
+            while (i < lines.Length)
+            {
+                var f = lines[i].Split('\t');
+                Assert.True(f[0] == "call", $"line {i + 1}: {lines[i]}");
+                var args = f.Skip(4).ToArray();
+                var output = Call(p, f[1], long.Parse(f[2]), long.Parse(f[3]), args);
+                var got = QueryLines(p, f[1], args);
+                if (output != null)
+                {
+                    got.AddRange(output.Writes.Select(w => $"write\t{Hex(w)}"));
+                    got.AddRange(EventLines(output.Events, p.Channels));
+                }
+                var deadline = p.NextDeadline;
+                got.Add(deadline == null ? "deadline\tnone" : $"deadline\t{deadline}");
+                var expected = Expected(lines, i, out var end);
+                Assert.True(expected.SequenceEqual(got), Difference($"the output of the call on line {i + 1}", expected, got));
+                i = end;
+            }
+        }
+
+        // --- SD traces -----------------------------------------------------------------------------
+
+        private static void ReplaySdDataFile(string[] lines)
+        {
+            using var reader = new SdDataFile();
+            var i = 1;
+            while (i < lines.Length)
+            {
+                var f = lines[i].Split('\t');
+                Assert.True(f[0] == "call", $"line {i + 1}: {lines[i]}");
+                IReadOnlyList<Event> events;
+                string? error = null;
+                try
+                {
+                    events = f[1] == "receive" ? reader.Receive(FromHex(f[2])) : reader.Finish();
+                }
+                catch (SdDataFileException e)
+                {
+                    events = e.EventsBefore;
+                    error = e.Message;
+                }
+                var got = EventLines(events, reader.Channels);
+                if (error != null) got.Add($"event\terror\t{error}");
+                got.Add($"records\t{reader.Records}\t{reader.DroppedRecords}");
+                var expected = Expected(lines, i, out var end);
+                Assert.True(expected.SequenceEqual(got), Difference($"the output of the call on line {i + 1}", expected, got));
+                i = end;
+            }
+        }
+
+        // --- Module update traces ----------------------------------------------------------------
+
+        private static List<string> StepLines(IEnumerable<UpdateStep> steps)
+        {
+            var lines = new List<string>();
+            foreach (var s in steps)
+            {
+                switch (s.Kind)
+                {
+                    case UpdateStepKind.Open: lines.Add($"step\topen\t{s.Attempt}"); break;
+                    case UpdateStepKind.Reconnect: lines.Add($"step\treconnect\t{s.Attempt}"); break;
+                    case UpdateStepKind.Drop: lines.Add("step\tdrop"); break;
+                    case UpdateStepKind.Write: lines.Add($"step\twrite\t{s.Id}\t{(s.ToData ? 1 : 0)}\t{Hex(s.Data)}"); break;
+                    case UpdateStepKind.Progress: lines.Add($"step\tprogress\t{s.Sent}\t{s.Total}"); break;
+                    case UpdateStepKind.Status: lines.Add($"step\tstatus\t{s.Text}"); break;
+                    case UpdateStepKind.Finished:
+                    {
+                        var r = s.Result!;
+                        var service = r.Service == null ? -1 : (int)r.Service.Value;
+                        var values = new long[] { r.Complete ? 1 : 0, r.Cancelled ? 1 : 0, r.Transient ? 1 : 0, r.Status ?? -1, r.Bytes, r.Crc32, r.Chunk, service, r.DurationMs };
+                        lines.Add("step\tfinished\t" + string.Join("\t", values) + "\t" + r.Message);
+                        break;
+                    }
+                }
+            }
+            return lines;
+        }
+
+        private static void ReplayIf820Update(string[] lines)
+        {
+            var header = lines[1].Split('\t');
+            Assert.Equal("new", header[0]);
+            using var u = new If820Update(FromHex(header[1]), int.Parse(header[2]));
+            var i = 2;
+            while (i < lines.Length)
+            {
+                var f = lines[i].Split('\t');
+                Assert.True(f[0] == "call", $"line {i + 1}: {lines[i]}");
+                long N(int k) => long.Parse(f[k]);
+                var steps = f[1] switch
+                {
+                    "start" => u.Start(N(2)),
+                    "opened" => u.Opened((int)N(2), N(3) == 1 ? If820Service.Secure : If820Service.Plain, N(4)),
+                    "openfailed" => u.OpenFailed((int)N(2), f.Length > 5 ? f[5] : "", N(3) == 1, N(4)),
+                    "written" => u.Written((int)N(2), N(3) == 1, N(4)),
+                    "status" => u.Status((int)N(2), N(3)),
+                    "linklost" => u.LinkLost(N(2)),
+                    "cancel" => u.Cancel(N(2)),
+                    "tick" => u.Tick(N(2)),
+                    _ => throw new InvalidOperationException($"line {i + 1}: unknown call {f[1]}"),
+                };
+                var got = StepLines(steps);
+                var deadline = u.NextDeadline;
+                got.Add(deadline == null ? "deadline\tnone" : $"deadline\t{deadline}");
+                var expected = Expected(lines, i, out var end);
+                Assert.True(expected.SequenceEqual(got), Difference($"the output of the call on line {i + 1}", expected, got));
+                i = end;
+            }
+        }
+
+        /// <summary>Where two runs of lines first differ, for a failure's message.</summary>
+        internal static string Difference(string what, IReadOnlyList<string> expected, IReadOnlyList<string> got)
+        {
+            var k = 0;
+            while (k < expected.Count && k < got.Count && expected[k] == got[k]) k++;
+            string At(IReadOnlyList<string> l) => k < l.Count ? (l[k].Length > 300 ? l[k].Substring(0, 300) + "..." : l[k]) : "(nothing)";
+            return $"{what}: line {k + 1} of {expected.Count} expected\n  {At(expected)}\nbut was\n  {At(got)}";
+        }
+    }
+}
