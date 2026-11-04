@@ -218,6 +218,11 @@ public final class DockProtocol implements AutoCloseable {
 		return new Names(n[0], n[1], n[2], n[3]);
 	}
 
+	/** Whether the record {@link #readNames} last read is one the firmware takes; null before one is read. */
+	public Boolean getNamesValid() {
+		return getNames() == null ? null : Boolean.valueOf(getNamesProblem() == null);
+	}
+
 	/** Why the record {@link #readNames} last read is not valid; null if it is, or before one is read. */
 	public String getNamesProblem() {
 		return text(mLib.shimmer_logandstream_dock_names_problem(dock()));

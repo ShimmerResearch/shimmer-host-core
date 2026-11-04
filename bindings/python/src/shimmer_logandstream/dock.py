@@ -16,6 +16,7 @@ from .protocol import (
     EventType,
     FactoryTestResult,
     NameField,
+    NameRecord,
     Names,
     Output,
     State,
@@ -229,12 +230,14 @@ class DockProtocol:
         return valid == 1
 
     @property
-    def names(self) -> Optional[Names]:
-        """The names of the record ``read_names`` last read, as far as they could be read; None
-        before."""
+    def names(self) -> Optional[NameRecord]:
+        """The record ``read_names`` last read: its names, as far as they could be read, and whether
+        the firmware takes it; None before."""
         d = self._dock()
         fields = [_text(self._lib.shimmer_logandstream_dock_names(d, f)) for f in NameField]
-        return None if None in fields else Names(*fields)
+        if None in fields:
+            return None
+        return NameRecord(Names(*fields), self._lib.shimmer_logandstream_dock_names_problem(d) is None)
 
     @property
     def names_problem(self) -> Optional[str]:

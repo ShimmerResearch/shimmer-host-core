@@ -318,8 +318,9 @@ def dock_answer(d: DockProtocol, op: str, args: list) -> list:
         return [f"namesunsupported\t{d.names_unsupported or 'none'}"]
     if op == "readnames":
         valid = d.read_names(bytes.fromhex(args[0]))
-        n = d.names
-        return ["\t".join(["names", "1" if valid else "0", *(n[f] for f in NameField), d.names_problem or "none"])]
+        r = d.names
+        assert r.valid == valid
+        return ["\t".join(["names", "1" if valid else "0", *(r.names[f] for f in NameField), d.names_problem or "none"])]
     if op == "buildnames":
         record = d.build_names(Names(*args[:4]))
         return [f"record\t{'none' if record is None else record.hex()}"]
