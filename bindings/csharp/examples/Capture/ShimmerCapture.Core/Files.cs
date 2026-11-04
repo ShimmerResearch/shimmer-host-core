@@ -1,0 +1,196 @@
+// A recording, as shimmer-capture-web writes it (bindings/CAPTURE.md), the same in every app: a CSV
+// file per device and recording, named for the platform, the MAC and the local time; a row of names
+// (HostTime_ms, TIMESTAMP, then every channel the library decodes, each _CAL or _RAW, in its order),
+// a row of units, then a row per sample; RFC 4180 cells, CRLF. And the app's other files' names.
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
+using ShimmerResearch.LogAndStream;
+
+namespace ShimmerCapture
+{
+    public static class Files
+    {
+        /// <summary>
+        /// A value as the CSV writes it, as JavaScript writes a number: the shortest digits that read back
+        /// to the same double, plainly from 1e-7 up to 1e21 and with an exponent outside (<c>1e-7</c>,
+        /// <c>1.5e+21</c>), a whole number with no decimal point; NaN as <c>NaN</c>, infinities as
+        /// <c>Infinity</c> and <c>-Infinity</c>.
+        /// </summary>
+        public static string CsvNumber(double value)
+        {
+            if (double.IsNaN(value)) return "NaN";
+            if (double.IsInfinity(value)) return value < 0 ? "-Infinity" : "Infinity";
+            if (value == Math.Round(value) && Math.Abs(value) < 1e15) return ((long)value).ToString(CultureInfo.InvariantCulture);
+            // .NET's "R" has the same shortest digits; only where the point goes and when an exponent is
+            // written differ ("1.5E-07"). n: where the point goes, counted from the first digit.
+            var text = Math.Abs(value).ToString("R", CultureInfo.InvariantCulture);
+            var parts = text.Split('E');
+            var mantissa = parts[0].Split('.');
+            var whole = mantissa[0];
+            var all = whole + (mantissa.Length > 1 ? mantissa[1] : "");
+            var digits = all.TrimStart('0');
+            var n = whole.Length + (parts.Length > 1 ? int.Parse(parts[1], CultureInfo.InvariantCulture) : 0) - (all.Length - digits.Length);
+            digits = digits.TrimEnd('0');
+            var k = digits.Length;
+            var sign = value < 0 ? "-" : "";
+            if (k <= n && n <= 21) return sign + digits + new string('0', n - k);
+            if (0 < n && n <= 21) return sign + digits.Substring(0, n) + "." + digits.Substring(n);
+            if (-6 < n && n <= 0) return sign + "0." + new string('0', -n) + digits;
+            var point = k > 1 ? "." + digits.Substring(1) : "";
+            var exponent = (n > 0 ? "e+" : "e-") + Math.Abs(n - 1).ToString(CultureInfo.InvariantCulture);
+            return sign + digits.Substring(0, 1) + point + exponent;
+        }
+
+        /// <summary>A cell as RFC 4180 has it: runs of white space made one space, then quoted, its quotes doubled, if it holds a comma or a quote.</summary>
+        public static string CsvCell(string text)
+        {
+            var one = string.Join(" ", text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+            return one.Contains(',') || one.Contains('"') ? "\"" + one.Replace("\"", "\"\"") + "\"" : one;
+        }
+
+        /// <summary>
+        /// <c>Shimmer3R_2F31_20261103_142501.csv</c>: the platform, the MAC's last four hex digits in upper
+        /// case (<c>0000</c> for none), and when the recording started, in local time.
+        /// </summary>
+        public static string RecordingFileName(string platform, string? macAddress, DateTimeOffset started, TimeZoneInfo? timeZone = null)
+        {
+            var hex = new string((macAddress ?? "").Where(Uri.IsHexDigit).ToArray()).ToUpperInvariant();
+            var local = TimeZoneInfo.ConvertTime(started, timeZone ?? TimeZoneInfo.Local);
+            return $"{platform}_{(hex.Length == 0 ? "0000" : hex.Substring(Math.Max(0, hex.Length - 4)))}_{local.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture)}.csv";
+        }
+
+        /// <summary>
+        /// <c>&lt;prefix&gt;-&lt;device&gt;-&lt;yyyy-mm-ddThh-mm-ss&gt;.&lt;extension&gt;</c>, for a factory test's report or a
+        /// clock drift: anything in the name but letters, digits, <c>-</c> and <c>_</c> made <c>_</c>; in UTC.
+        /// </summary>
+        public static string DeviceFileName(string prefix, string device, DateTimeOffset started, string extension)
+        {
+            var safe = new string(device.Select(c => c < 128 && (char.IsLetterOrDigit(c) || c == '-' || c == '_') ? c : '_').ToArray());
+            return $"{prefix}-{safe}-{started.UtcDateTime.ToString("yyyy-MM-dd'T'HH-mm-ss", CultureInfo.InvariantCulture)}.{extension}";
+        }
+
+        /// <summary>The columns: the raw device timestamp leads as TIMESTAMP, then every other channel once per format.</summary>
+        public static (int? Ticks, List<(int Index, string Header, string Units)> Columns) RecordingColumns(IReadOnlyList<Channel> channels)
+        {
+            int? ticks = null;
+            for (var i = 0; i < channels.Count; i++)
+                if (channels[i].Name == "Timestamp" && channels[i].Format == Format.Raw) { ticks = i; break; }
+            var seen = new HashSet<string>();
+            var columns = new List<(int, string, string)>();
+            for (var i = 0; i < channels.Count; i++)
+            {
+                if (i == ticks) continue;
+                var c = channels[i];
+                var header = c.Name + (c.Format == Format.Calibrated ? "_CAL" : "_RAW");
+                if (seen.Add(header)) columns.Add((i, header, c.Units));
+            }
+            return (ticks, columns);
+        }
+
+        /// <summary>shimmer-capture-web's file: names led by HostTime_ms and TIMESTAMP, units led by ms and ticks, then <paramref name="rows"/> rows of as many values; CRLF.</summary>
+        public static bool CsvIsWhole(string path, int rows)
+        {
+            string text;
+            try { text = File.ReadAllText(path, Encoding.UTF8); } catch { return false; }
+            if (!text.EndsWith("\r\n", StringComparison.Ordinal)) return false;
+            var lines = text.Split(new[] { "\r\n" }, StringSplitOptions.None);
+            if (lines.Length != 2 + rows + 1 || rows <= 0) return false;
+            var names = lines[0].Split(',');
+            var units = lines[1].Split(',');
+            return names.Take(2).SequenceEqual(new[] { "HostTime_ms", "TIMESTAMP" }) && units.Take(2).SequenceEqual(new[] { "ms", "ticks" })
+                && units.Length == names.Length && names.Skip(2).All(n => n.EndsWith("_CAL", StringComparison.Ordinal) || n.EndsWith("_RAW", StringComparison.Ordinal))
+                && lines.Skip(2).Take(rows).All(l => l.Split(',').Length == names.Length);
+        }
+    }
+
+    /// <summary>One recording of one device's stream, written as it records.</summary>
+    public sealed class Recording : IDisposable
+    {
+        private readonly StreamWriter _writer;
+        private readonly int? _ticks;
+        private readonly int[] _columns;
+
+        public Recording(string folder, string platform, string? macAddress, IReadOnlyList<Channel> channels, DateTimeOffset? started = null)
+        {
+            Directory.CreateDirectory(folder);
+            Path = System.IO.Path.Combine(folder, Files.RecordingFileName(platform, macAddress, started ?? DateTimeOffset.Now));
+            _writer = new StreamWriter(Path, false, new UTF8Encoding(false), 64 * 1024) { NewLine = "\r\n" };
+            var (ticks, columns) = Files.RecordingColumns(channels);
+            _ticks = ticks;
+            _columns = columns.Select(c => c.Index).ToArray();
+            _writer.WriteLine(string.Join(",", new[] { "HostTime_ms", "TIMESTAMP" }.Concat(columns.Select(c => c.Header)).Select(Files.CsvCell)));
+            _writer.WriteLine(string.Join(",", new[] { "ms", "ticks" }.Concat(columns.Select(c => c.Units)).Select(Files.CsvCell)));
+        }
+
+        public string Path { get; }
+        public int Rows { get; private set; }
+
+        /// <summary>One sample: when this host received it (ms since the Unix epoch, written whole), the device's ticks, the values.</summary>
+        public void Append(IReadOnlyList<double> values, double hostMs)
+        {
+            _writer.Write(Files.CsvNumber(Math.Round(hostMs)));
+            _writer.Write(',');
+            if (_ticks != null) _writer.Write(Files.CsvNumber(values[_ticks.Value]));
+            foreach (var i in _columns)
+            {
+                _writer.Write(',');
+                _writer.Write(Files.CsvNumber(values[i]));
+            }
+            _writer.WriteLine();
+            Rows++;
+        }
+
+        public void Dispose() => _writer.Dispose();
+    }
+
+    /// <summary>The configuration editor's words beside the library's own settings, the same in every app.</summary>
+    public static class Configure
+    {
+        /// <summary>The sensors' names, as bindings/CAPTURE.md gives them.</summary>
+        public static readonly IReadOnlyDictionary<string, string> SensorNames = new Dictionary<string, string>
+        {
+            ["accel_ln"] = "Low-noise accelerometer", ["gyro"] = "Gyroscope", ["mag"] = "Magnetometer",
+            ["accel_wr"] = "Wide-range accelerometer", ["alt_accel"] = "High-g accelerometer", ["alt_mag"] = "Second magnetometer",
+            ["pressure"] = "Pressure and temperature", ["battery"] = "Battery voltage",
+            ["ext_exp_adc_a7"] = "External ADC A7", ["ext_exp_adc_a6"] = "External ADC A6", ["ext_exp_adc_a15"] = "External ADC A15",
+            ["int_exp_adc_a1"] = "Internal ADC A1", ["int_exp_adc_a12"] = "Internal ADC A12", ["int_exp_adc_a13"] = "Internal ADC A13",
+            ["int_exp_adc_a14"] = "Internal ADC A14", ["gsr"] = "GSR", ["ppg"] = "PPG", ["ecg"] = "ECG", ["emg"] = "EMG",
+            ["exg_test"] = "ExG test signal", ["exg_respiration"] = "Respiration", ["exg_three_unipolar"] = "ExG three unipolar inputs",
+            ["exg_custom"] = "ExG custom", ["bridge_amp"] = "Bridge amplifier", ["resistance_amp"] = "Resistance amplifier",
+            ["skin_temperature_probe"] = "Skin temperature probe",
+        };
+
+        /// <summary>A sensor's name; its key where the spec gives none.</summary>
+        public static string SensorName(string key) => SensorNames.TryGetValue(key, out var name) ? name : key;
+
+        /// <summary>A label of the Java driver's, some of which are HTML ("&lt;html&gt;SD Log Recording&lt;br&gt;Only&lt;/html&gt;").</summary>
+        public static string PlainLabel(string label) =>
+            Regex.Replace(Regex.Replace(label, @"<br\s*/?>", " ", RegexOptions.IgnoreCase), "<[^>]+>", "").Trim();
+
+        /// <summary>The configuration's range setting for each calibrated sensor, to mark the range in use.</summary>
+        public static readonly IReadOnlyDictionary<string, string> RangeSettings = new Dictionary<string, string>
+        {
+            ["accel_ln"] = "accel_ln_range", ["gyro"] = "gyro_range", ["accel_wr"] = "wr_accel_range", ["mag"] = "mag_range",
+            ["alt_accel"] = "alt_accel_range", ["alt_mag"] = "alt_mag_range",
+        };
+
+        /// <summary>Where a calibration was read, in words.</summary>
+        public static string CalibrationSourceText(CalibrationSource source) => source switch
+        {
+            CalibrationSource.SdHeader => "an SD file's header",
+            CalibrationSource.Configuration => "the configuration",
+            CalibrationSource.Dump => "the calibration dump",
+            _ => "nowhere",
+        };
+
+        /// <summary>How many bytes <paramref name="edited"/> changes of <paramref name="device"/>'s.</summary>
+        public static int ChangedBytes(byte[] edited, byte[] device) =>
+            edited.Zip(device, (a, b) => a != b).Count(d => d) + Math.Abs(edited.Length - device.Length);
+    }
+}

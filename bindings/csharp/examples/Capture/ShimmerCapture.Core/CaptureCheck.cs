@@ -1,0 +1,290 @@
+// The check bindings/CAPTURE.md asks of every Capture app: every command driven on one device, failing
+// on any error. The tests run it against the recorded sensor; the app runs it on a real unit with
+// --check, leaving out what changes the unit.
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using ShimmerResearch.LogAndStream;
+
+namespace ShimmerCapture
+{
+    public static class CaptureCheck
+    {
+        /// <summary>
+        /// Connect and handshake, read the battery and the status, start, record and check the CSV, stop,
+        /// write the sampling rate, edit the configuration (a sensor turned on, the gyro's range changed)
+        /// and write it, read the calibrations and write one, start and stop logging and update the SD
+        /// configuration file, read the names, write, preview and restore them and arm the reboot on
+        /// disconnect, read the SD card, go down to a session, download its files and delete them, run the
+        /// data-rate test, run the factory test's chips suite and save its report, read the Bluetooth
+        /// module's version, the MAC and the clock, set the clock, toggle the red LED twice, measure the
+        /// clock drift and save it, update the Bluetooth module (the recorded sensor only), disconnect,
+        /// connect again.
+        /// </summary>
+        /// <param name="changes">Without it, what changes a unit is left out: the sampling rate, the
+        /// configuration's write (it is only listed), the calibration's write (they are only read), SD
+        /// logging, the names past their read, the SD card past its free space and root, the factory test,
+        /// the clock's setting and the LED.</param>
+        /// <returns>What failed, in words; empty if nothing did.</returns>
+        public static async Task<List<string>> RunAsync(Target target, string folder, double streamSeconds = 3, bool changes = true,
+            Action<string>? say = null)
+        {
+            say ??= _ => { };
+            var problems = new List<string>();
+            var device = new Device(target);
+            device.Log += e => say("  " + e.Line);
+            void Step(string what, bool ok)
+            {
+                say((ok ? "ok   " : "FAIL ") + what);
+                if (!ok) problems.Add(what);
+            }
+
+            try
+            {
+                await device.ConnectAsync().ConfigureAwait(false);
+            }
+            catch (Exception e)
+            {
+                Step($"connect and handshake: {e.Message}", false);
+                return problems;
+            }
+            var f = device.Figures();
+            Step($"connect and handshake: {f.Hardware ?? "-"}", f.Ready);
+
+            Step("read battery", await device.ReadBatteryAsync().ConfigureAwait(false) && device.Figures().BatteryDetail != null);
+            Step("read status", await device.ReadStatusAsync().ConfigureAwait(false) && device.Figures().Status != null);
+
+            Step("start", await device.StartStreamingAsync().ConfigureAwait(false));
+            try
+            {
+                device.StartRecording(folder);
+            }
+            catch (Exception e)
+            {
+                Step($"record: {e.Message}", false);
+            }
+            await Task.Delay(TimeSpan.FromSeconds(streamSeconds)).ConfigureAwait(false);
+            f = device.Figures();
+            var file = f.Recording;
+            device.StopRecording();
+            var rows = device.Figures().RecordedRows;
+            Step($"stream {streamSeconds} s: {f.Samples} samples, {f.Missing} missing, reception {Text.Number(f.Reception, 2)} %", f.Samples > 0 && f.Missing == 0);
+            Step($"record: {rows} rows in {(file == null ? "no file" : Path.GetFileName(file))}", file != null && Files.CsvIsWhole(file, rows));
+            Step("stop", await device.StopStreamingAsync().ConfigureAwait(false));
+
+            if (changes)
+            {
+                var rate = device.Figures().RateHz;
+                var written = await device.SetSamplingRateAsync(rate == 256 ? 51.2 : 256).ConfigureAwait(false);
+                Step($"write the sampling rate: {device.Figures().ConfigurationResult ?? "no result"}", written);
+            }
+
+            using (var c = device.EditConfiguration())
+            {
+                if (c == null)
+                {
+                    Step("the configuration: none to edit", false);
+                }
+                else
+                {
+                    var settings = c.Settings;
+                    var sensors = c.Sensors;
+                    Step($"the configuration: {settings.Count} settings, {sensors.Count} sensors, problems [{string.Join("; ", c.Problems)}]",
+                        settings.Count > 0 && sensors.Count > 0);
+                    if (changes)
+                    {
+                        var off = sensors.FirstOrDefault(k => !c.SensorEnabled(k));
+                        var noted = off == null ? (IReadOnlyList<string>)Array.Empty<string>() : c.SetSensorEnabled(off, true);
+                        var range = settings.FirstOrDefault(s => s.Key == "gyro_range" && s.ReadOnly == null);
+                        if (range != null)
+                        {
+                            var now = c.Get(range.Key);
+                            var other = range.Options.FirstOrDefault(o => o.Value != now);
+                            if (other != null) c.Set(range.Key, other.Value);
+                        }
+                        var changed = Configure.ChangedBytes(c.Bytes, device.DeviceConfiguration());
+                        var written = await device.WriteConfigurationAsync(c.Bytes).ConfigureAwait(false);
+                        f = device.Figures();
+                        Step($"write the configuration ({(off == null ? "no sensor" : Configure.SensorName(off))} on" +
+                            (noted.Count == 0 ? "" : $", {string.Join("; ", noted)}") + $", the gyro's range; {changed} bytes): {f.ConfigurationResult ?? "no result"}",
+                            written && changed > 0 && f.ConfigurationComplete == true);
+                    }
+                }
+            }
+
+            var calibrations = device.Calibrations();
+            Step($"the calibrations: {calibrations.Count}, {calibrations.Count(c => c.Own)} the device's own", calibrations.Count > 0);
+            var gyro = calibrations.FirstOrDefault(c => c.Sensor == "gyro") ?? calibrations.FirstOrDefault();
+            if (changes && gyro != null)
+            {
+                var offset = gyro.InForce.Offset.ToArray();
+                offset[0] += 1;
+                var written = await device.WriteCalibrationAsync(gyro, gyro.InForce with { Offset = offset }).ConfigureAwait(false);
+                f = device.Figures();
+                Step($"write the calibration ({Configure.SensorName(gyro.Sensor)}, {gyro.RangeLabel}): {f.ConfigurationResult ?? "no result"}",
+                    written && f.ConfigurationComplete == true);
+            }
+
+            if (changes)
+            {
+                Step("start logging", await device.StartLoggingAsync().ConfigureAwait(false));
+                Step("stop logging", await device.StopLoggingAsync().ConfigureAwait(false));
+                Step("update the SD card's configuration file", await device.UpdateSdLogConfigAsync().ConfigureAwait(false));
+            }
+
+            // The names: read; with changes, the Acme names written and read back, the reboot armed, the
+            // stock names restored. On a unit without the record, the library's refusal.
+            var names = new NamesCard(device);
+            var readProblem = await names.ReadAsync().ConfigureAwait(false);
+            var record = names.Record;
+            Step("names: " + (readProblem ?? (record == null ? "-" :
+                    $"{record.Names.BtClassic}, {record.Names.Ble}, {record.Names.UsbProduct}, {record.Names.UsbManufacturer}" + (record.Valid ? "" : " (not valid)"))),
+                readProblem == null || (!changes && readProblem.Contains("not sent")));
+            if (changes && readProblem == null)
+            {
+                names.Typed = new Names("Acme", "AcmeBLE", "Acme", "Acme Health Ltd.");
+                var previews = NamesCard.Fields.Select(fd => names.Check(fd).Preview).ToList();
+                Step($"names: previewed as [{string.Join(", ", previews)}]",
+                    previews.SequenceEqual(new[] { "Acme-2F31-BT", "AcmeBLE-2F31-BLE", "Acme 2F31", "Acme Health Ltd." }));
+                var written = await names.WriteAsync().ConfigureAwait(false);
+                Step("names: written and read back" + (written == null ? "" : $": {written}"), written == null && names.Record?.Names.BtClassic == "Acme");
+                var armed = await names.ArmRebootAsync().ConfigureAwait(false);
+                Step("names: the reboot on disconnect armed" + (armed == null ? "" : $": {armed}"), armed == null);
+                var restored = await names.RestoreStockAsync().ConfigureAwait(false);
+                Step("names: the stock names restored" + (restored == null ? "" : $": {restored}"), restored == null && names.Stock);
+            }
+
+            // The SD card over Bluetooth: down to a session, its files downloaded and verified, then
+            // deleted with the folders they leave; on a unit, its free space and root only, or the
+            // library's refusal where the unit has no SD transfer.
+            var card = new SdCard(device);
+            var opened = await card.OpenAsync().ConfigureAwait(false);
+            Step("SD card: " + (opened ?? (card.Free == null ? "-" : $"{Text.Bytes((long)card.Free[0] * 1024)} free, {card.Entries.Count} entries at its root")),
+                opened == null || (!changes && opened.Contains("not sent")));
+            if (changes && opened == null)
+            {
+                const string trial = "data/DefaultTrial_1790927000";
+                const string session = trial + "/Shimmer_2F31-000";
+                string? problem = null;
+                foreach (var path in new[] { "data", trial, session })
+                    if (problem == null) problem = await card.OpenFolderAsync(path).ConfigureAwait(false);
+                var entries = card.Entries.Select(e => e.Name).ToList();
+                Step($"SD card: down to the session{(problem == null ? "" : $": {problem}")}, [{string.Join(", ", entries)}]",
+                    problem == null && entries.SequenceEqual(new[] { "000", "001" }));
+                foreach (var name in entries) card.Selected.Add(SdCard.Child(session, name));
+                var into = Path.Combine(folder, "sd");
+                var downloaded = await card.DownloadAsync(into).ConfigureAwait(false);
+                var run = card.Run;
+                var stamp = run?.Stamp ?? "-";
+                var sizes = entries.Select(n =>
+                {
+                    var p = Path.Combine(into, stamp, "e747aa7d2f31", session.Replace('/', Path.DirectorySeparatorChar), n);
+                    return File.Exists(p) ? new FileInfo(p).Length : 0;
+                }).ToList();
+                Step($"SD card: downloaded under <stamp>/<MAC>/, {run?.Verified.Count ?? 0} verified" + (downloaded == null ? "" : $": {downloaded}"),
+                    downloaded == null && run?.Verified.Count == 2 && sizes.SequenceEqual(new long[] { 3000, 2500 }));
+                var deleted = await card.DeleteVerifiedAsync().ConfigureAwait(false);
+                var left = card.Entries.Select(e => e.Name).ToList();
+                Step("SD card: the verified deleted, and their folders" + (deleted == null ? "" : $": {deleted}"),
+                    deleted == null && card.At == "data" && left.Count == 18 && !left.Contains("DefaultTrial_1790927000"));
+            }
+
+            var tested = await device.DataRateTestAsync(5).ConfigureAwait(false);
+            f = device.Figures();
+            Step($"data-rate test, 5 s: {f.DataRateMessage ?? f.LastError ?? "no result"}", tested && f.DataRateMessage != null);
+
+            if (changes)
+            {
+                await device.FactoryTestAsync(2).ConfigureAwait(false);
+                f = device.Figures();
+                Step($"factory test: {(f.FactoryTest == null ? f.LastError ?? "no result" : Text.FactoryTestSummary(f.FactoryTest))}",
+                    f.FactoryTest?.Outcome == FactoryTestOutcome.Complete);
+                try
+                {
+                    var saved = device.SaveFactoryReport(folder);
+                    Step($"save the report: {Path.GetFileName(saved)}", File.ReadAllText(saved).Contains("TEST END"));
+                }
+                catch (Exception e)
+                {
+                    Step($"save the report: {e.Message}", false);
+                }
+            }
+
+            var read = await device.ReadBluetoothModuleAsync().ConfigureAwait(false);
+            Step($"Bluetooth module: {device.Figures().BluetoothModule ?? "no answer"}", read && device.Figures().BluetoothModule != null);
+            Step($"MAC address: {device.Figures().MacAddress ?? "none"}", device.Figures().MacAddress != null);
+
+            var clocked = await device.ReadClockAsync().ConfigureAwait(false);
+            var clock = device.Figures().Clock;
+            Step($"read the clock: {(clock == null ? "no answer" : ClockDrift.Difference(clock.OffsetMs))}", clocked && clock != null);
+            if (changes)
+            {
+                var set = await device.SetClockAsync().ConfigureAwait(false);
+                var after = device.Figures().Clock;
+                Step($"set the clock: {(after == null ? "no answer" : ClockDrift.Difference(after.OffsetMs))}", set && after != null && !ReferenceEquals(after, clock));
+                // Twice, to leave it as it was.
+                var toggled = await device.ToggleLedAsync().ConfigureAwait(false) && await device.ToggleLedAsync().ConfigureAwait(false);
+                Step("toggle the red LED twice", toggled);
+            }
+
+            device.StartDrift(0.5);
+            var measured = await device.WaitAsync(10, x => (x.Drift?.Samples.Count ?? 0) >= 3).ConfigureAwait(false);
+            device.StopDrift();
+            await device.WaitAsync(5, x => !x.MeasuringDrift && !x.Busy).ConfigureAwait(false);
+            f = device.Figures();
+            Step($"clock drift: {f.Drift?.Samples.Count ?? 0} samples, slope {(f.Drift == null ? "-" : f.Drift.Slope.ToString(System.Globalization.CultureInfo.InvariantCulture))}",
+                measured && f.Drift != null && !double.IsNaN(f.Drift.Slope));
+            try
+            {
+                var saved = device.SaveDrift(folder);
+                var lines = File.ReadAllText(saved).Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                Step($"save the clock drift: {Path.GetFileName(saved)}", lines.Length == 1 + (f.Drift?.Samples.Count ?? -1));
+            }
+            catch (Exception e)
+            {
+                Step($"save the clock drift: {e.Message}", false);
+            }
+
+            f = device.Figures();
+            Step("no errors" + (f.Errors > 0 ? $": {f.Errors}, the last {f.LastError}" : ""), f.Errors == 0);
+
+            // The Bluetooth module's update: an image taken and verified; the module restarts, which ends
+            // the session. Never on a real unit from here.
+            if (changes && target.Transport == Transport.Recorded)
+            {
+                var image = Enumerable.Range(0, 1300).Select(i => (byte)((i * 7 + 3) & 0xFF)).ToArray();
+                try
+                {
+                    var r = await device.UpdateModuleAsync(image).ConfigureAwait(false);
+                    var ended = await device.WaitAsync(5, x => x.Ended).ConfigureAwait(false);
+                    Step($"update the Bluetooth module: {r.Message}, {r.Chunk}-byte writes; the session ended",
+                        r.Complete && r.Chunk == 512 && device.Figures().ModuleSent == 1300 && ended);
+                }
+                catch (Exception e)
+                {
+                    Step($"update the Bluetooth module: {e.Message}", false);
+                }
+            }
+            await device.DisconnectAsync().ConfigureAwait(false);
+            Step("disconnect", device.Figures().Ended);
+
+            if (target.Transport != Transport.Recorded) await Task.Delay(8000).ConfigureAwait(false); // the unit's rest
+            var again = new Device(target);
+            again.Log += e => say("  " + e.Line);
+            try
+            {
+                await again.ConnectAsync().ConfigureAwait(false);
+                Step("connect again", again.Figures().Ready);
+            }
+            catch (Exception e)
+            {
+                Step($"connect again: {e.Message}", false);
+            }
+            await again.DisconnectAsync().ConfigureAwait(false);
+            return problems;
+        }
+    }
+}
