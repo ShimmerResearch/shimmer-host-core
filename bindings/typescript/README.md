@@ -8,7 +8,8 @@ spelling: `LogAndStreamProtocol`, `SdDataFile`, the same events and the same val
 The classes reach the core through `Core` (`src/core.ts`): the C ABI one to one, with values where
 it has pointers. `WasmCore` (`src/wasm.ts`) is the WebAssembly one, and holds all the work with
 the module's memory; `loadWasm` loads the library on it. Another engine is `new LogAndStream(core)`:
-React Native's, which has no WebAssembly, is to be a native module (`REACT_NATIVE.md`).
+React Native's, which has no WebAssembly, is a native module: the package in `react-native/`
+(`REACT_NATIVE.md`).
 
 The package has three entry points, so that an app carries only what its platform runs:
 - `@shimmerresearch/logandstream`: what every platform shares. The protocol, the session
@@ -196,7 +197,9 @@ npm run build     # dist/: the package, JavaScript with its type declarations
 The tests run the TypeScript directly (Node 22.18 or later), against
 `target/wasm32-unknown-unknown/release/shimmer_logandstream.wasm`, or the file
 `SHIMMER_LOGANDSTREAM_WASM` names. Each replays every trace in `conformance/traces` and must
-reproduce it exactly, as every binding does.
+reproduce it exactly, as every binding does. The replays and the tests that do not load the module themselves are in
+`test/conformance`, written for any engine and with no Node in them: the React Native example app
+runs the same ones on the native core.
 
 ## The example: streaming over Web Bluetooth
 

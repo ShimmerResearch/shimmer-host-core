@@ -48,7 +48,7 @@ is the reference: the core's tests require its results to the last bit (DEV-1134
 | `conformance/` | The traces and the Verisense vectors, their format, and the WebAssembly interpreter |
 | `bindings/java/` | The Java binding (JNA), Java 8 bytecode, with the native libraries in its jar |
 | `bindings/python/` | The Python binding (ctypes), Python 3.9 on, a wheel per platform; a BLE link over bleak (`BleLink`) and a synchronous host (`Session`); a bleak example, and LogAndStream Capture (BLE and Bluetooth Classic) |
-| `bindings/typescript/` | The TypeScript binding, over the core built as WebAssembly, for browsers and Node; a host over Web Bluetooth (`ShimmerSession`), and Shimmer Capture on it alone (`examples/capture/`) |
+| `bindings/typescript/` | The TypeScript binding, over the core built as WebAssembly, for browsers and Node; a host over Web Bluetooth (`ShimmerSession`), and Shimmer Capture on it alone (`examples/capture/`); on React Native, over the core as a native module (`react-native/`) |
 | `bindings/android/` | The Java binding as an Android library (AAR), Android 7.0 on, with the library for each ABI; LogAndStream Capture, an example app (`capture/`) |
 | `bindings/swift/` | The Swift binding, a Swift package over the core built as an XCFramework (`build-xcframework.sh`: iOS, the iOS Simulator, macOS), iOS 13 and macOS 11 on; a BLE link over CoreBluetooth (`ShimmerLogAndStreamBLE`); Shimmer Capture for macOS and iOS (`examples/Capture`) |
 | `bindings/CAPTURE.md` | Shimmer Capture, the app every binding ships: what it does, the figures it shows and the files it writes, the same in each |
@@ -376,7 +376,9 @@ the six Verisense vector files (below):
 The Swift binding is also compiled for iOS, and its tests for the iOS Simulator, linked against the
 core's static libraries; they have not yet run on a Simulator or a device. Locally, the AAR's protocol traces (the 28 there were before the
 battery reads) also replay identically on an Android 16 (x86_64) emulator on Windows; the SD traces
-have run there only in CI.
+have run there only in CI. The React Native package's native core replays every trace and Verisense
+vector file identically on an Android 16 (arm64) emulator on macOS, locally, and is not in CI yet
+(`bindings/typescript/react-native/README.md`).
 
 Live on Windows, streaming 10 s at 51.2 Hz with none missing by device timestamp, both devices,
 through the Rust host (`tools/ble-device-test`, over the Java driver's `shimmerble` transport) and the Python
@@ -629,6 +631,7 @@ rustup target add wasm32-unknown-unknown
 cargo build --release --target wasm32-unknown-unknown
 node conformance/run_traces.mjs
 cd bindings/typescript && npm ci && npm test   # the TypeScript binding, against that module
+cd bindings/typescript/react-native && npm run build:core android && npm test   # see its README
 
 cd bindings/android && ./gradlew assembleRelease   # the AAR; see bindings/android/README.md
 ./gradlew connectedDebugAndroidTest                 # the traces, on an emulator or device
@@ -646,8 +649,9 @@ When the core's behaviour changes on purpose, regenerate the traces with
    BLE and Classic, and the device's names over the dock (`docs/SD_NAMES_AND_DOCK.md`, phase 8b).
 2. Android over a real device: the AAR behind ShimmerAndroidAPI's Bluetooth transport, beside its
    ShimmerBluetooth driver, as the desktop capture example does.
-3. More bindings on the same ABI: React Native, through the TypeScript binding
-   (`bindings/typescript/REACT_NATIVE.md`); C# (P/Invoke); for Swift, the traces on an iOS Simulator
+3. More bindings on the same ABI: React Native, through the TypeScript binding, whose native core
+   is in (`bindings/typescript/react-native`), its link to come (`bindings/typescript/REACT_NATIVE.md`);
+   C# (P/Invoke); for Swift, the traces on an iOS Simulator
    and the BLE link on an iPhone; every binding's link and session to `bindings/HOST.md`; and
    publishing the packages (the jar, the wheels, the AAR, the npm package, the XCFramework).
 4. Verisense (DEV-1381): the session through the C ABI and every binding, feeding the stream and

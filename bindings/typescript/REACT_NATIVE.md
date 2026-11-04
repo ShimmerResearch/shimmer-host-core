@@ -1,6 +1,7 @@
 # The TypeScript binding on React Native: the design
 
-**Status:** proposed, for review. Spike S1 has settled the engine (Decision 1): a native module.
+**Status:** in progress. The engine is in: a native module (Decision 1), on Android; the link, S2
+and Capture are to come (the plan, below).
 
 Customers building iOS and Android apps in React Native, with Expo or without, use the same library
 as every other binding, through the same TypeScript API as the web: `ShimmerSession`,
@@ -12,7 +13,7 @@ What is new on React Native is only what has to be: how the core is loaded, and 
 1. **The engine.** The binding ran the core only as WebAssembly, and its classes (`protocol.ts`,
    `configuration.ts`, `sdDataFile.ts`) called the module's exports with pointers into its memory.
    Hermes, React Native's engine, does not run WebAssembly (spike S1, below). The classes now call a
-   `Core` (step 3 of the plan); the native one is still to come.
+   `Core` (step 3 of the plan), and the native one is `react-native/` (step 4).
 2. **The transport.** The links are Web Bluetooth and Web Serial, which a phone's app does not have.
 3. **The package.** One npm package, for browsers and Node. Its entry points now keep the
    WebAssembly engine and the web links apart from what every platform shares (Decision 3); the
@@ -56,9 +57,17 @@ memory; `new LogAndStream(core)` takes either.
 The native module is a C++ Turbo Module (JSI), one source for iOS and Android, from
 `create-react-native-library`'s template, so it works in Expo development builds and in apps
 without Expo alike (not in Expo Go, which no app with native code runs in; a BLE app needs a
-development build anyway). It links the core as the XCFramework on iOS
-(`bindings/swift/build-xcframework.sh`) and as a shared library per ABI on Android (cargo-ndk, as
-the AAR is built).
+development build anyway). It links the core statically: the XCFramework on iOS
+(`bindings/swift/build-xcframework.sh`), and on Android the static library for each ABI, built with
+cargo-ndk as the AAR's shared libraries are. The design had a shared library on Android; a static
+one leaves nothing for the app's CMake build to package or name, which React Native's build of a C++
+module does not do for a prebuilt one.
+
+As built (`react-native/README.md`): codegen cannot type a `Uint8Array`, so the module's one method,
+`createCore()`, makes the `Core` as a plain object of JSI functions, one per C function, generated
+from the header. Handles are numbers from a table of the core's own, not pointers: an Android arm64
+heap pointer carries a tag in its top byte, past what a JavaScript number holds exactly, and a stale
+handle or one of another kind throws rather than reaching the core.
 
 ## Decision 2: the transport, `react-native-ble-plx`
 
@@ -87,8 +96,9 @@ The entry points are in. `.` is `src/index.ts`; `/wasm` is `src/wasm.ts`, `WasmC
 browser's choosers. `ShimmerSession` is in `src/session.ts` and `HOST.md`'s link in `src/link.ts`,
 apart from the Web Bluetooth link, and nothing `.` imports reaches WebAssembly or a browser API.
 
-An example app, `examples/react-native`, is Shimmer Capture as `bindings/CAPTURE.md` defines it, in
-React Native components.
+An example app is Shimmer Capture as `bindings/CAPTURE.md` defines it, in React Native components. It
+is the package's own, `react-native/example`, where the template puts it and links it to the package's
+source; for now it holds the test mode (below).
 
 ## Decision 4: where the host runs
 
@@ -104,9 +114,13 @@ the same TypeScript API, in a design of its own.
 
 - The shared code, in Node, as now: every trace through the WebAssembly engine (`npm test`), the
   capture page (`verify.mjs`), and the web HIL.
-- The native engine: the example app, in a test mode, replays every trace through the native
-  module and runs `CAPTURE.md`'s check against the recorded sensor; CI runs it on the Android
-  emulator, as the AAR's traces are run now. The iOS Simulator follows.
+- The native engine: the example app, in a test mode, runs on the native core what the Node tests
+  run on the WebAssembly one, from the same source (`test/conformance`): every trace and Verisense
+  vector file, replayed identically, and the shared tests of the API and the configuration editor.
+  Then the native module's own rules (its handles, its arguments), and which of the core's functions
+  nothing called. On an Android 16 emulator (arm64), locally: `react-native/README.md`. CI is to run
+  it on the Android emulator, as the AAR's traces are run, and the iOS Simulator after.
+  `CAPTURE.md`'s check against the recorded sensor comes with Capture (step 6).
 - Over BLE: the same check on a phone against real units, by hand at first.
 
 ## The plan
@@ -116,11 +130,13 @@ the same TypeScript API, in a design of its own.
 3. The binding to `HOST.md`'s link (`open` on the link), and the `Core` seam: done (2026-11-02).
    No change in behaviour, shown by `npm test`, `verify.mjs` and the web HIL (a Shimmer3R and a
    Shimmer3 over Web Bluetooth).
-4. The React Native package: the entry points first (Decision 3), done (2026-11-04); then the
-   native module and the link; the traces on the emulator in CI.
+4. The React Native package: the entry points first (Decision 3), done (2026-11-04); the native
+   module, done on Android (2026-11-04): every trace, Verisense vector file and shared test identical
+   on an emulator; then the link; the test mode on the emulator in CI.
 5. **S2** on an Android phone: BLE and throughput.
 6. Shimmer Capture on React Native, to `CAPTURE.md`.
-7. iOS: the Simulator, then an iPhone.
+7. iOS: the Simulator, then an iPhone. The module and its pod are written, but not yet built: Xcode
+   needs an iOS platform installed even to build for the Simulator.
 8. Publishing.
 
 ## Open questions
