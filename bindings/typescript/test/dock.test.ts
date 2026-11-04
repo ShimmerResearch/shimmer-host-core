@@ -1,0 +1,123 @@
+/**
+ * The USB link (UsbSerialLink, over a stand-in for a Web Serial port) and DockSession, against the
+ * recorded sensor answering from dock_capture_view (bindings/CAPTURE.md): the port opened as
+ * bindings/HOST.md says, each command a Capture app makes over USB, and the port's loss.
+ */
+
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { test } from "node:test";
+
+import { DockOutcome, DockSession, FactoryTestVerdict, NameField, State, TraceSensor } from "../src/index.ts";
+import { loadWasm } from "../src/wasm.ts";
+import { DOCK_SERIAL_OPTIONS, UsbSerialLink, type SerialOpenSettings, type SerialPortLike } from "../src/web.ts";
+
+const root = new URL("../../../", import.meta.url);
+const wasm =
+  process.env.SHIMMER_LOGANDSTREAM_WASM ??
+  new URL("target/wasm32-unknown-unknown/release/shimmer_logandstream.wasm", root);
+const lib = await loadWasm(await readFile(wasm));
+const trace = (name: string) => readFile(new URL(`conformance/traces/${name}.trace`, root), "utf8");
+
+/** A serial port in front of `device`, keeping how it was opened and its control lines. */
+function fakePort(device: TraceSensor) {
+  let push!: ReadableStreamDefaultController<Uint8Array>;
+  const readable = new ReadableStream<Uint8Array>({ start: (c) => void (push = c) });
+  const writable = new WritableStream<Uint8Array>({ write: (chunk) => device.write(chunk.slice()) });
+  let open = false;
+  const seen: { options?: SerialOpenSettings; signals?: object } = {};
+  const port: SerialPortLike = {
+    get readable() {
+      return open ? readable : null;
+    },
+    get writable() {
+      return open ? writable : null;
+    },
+    async open(options) {
+      seen.options = options;
+      open = true;
+    },
+    async close() {
+      open = false;
+    },
+    async setSignals(signals) {
+      seen.signals = signals;
+    },
+  };
+  void device.open((bytes) => push.enqueue(bytes), () => {});
+  return { port, seen, end: () => push.close() };
+}
+
+async function recordedUsb() {
+  return new TraceSensor([await trace("dock_capture_view")], { name: "Shimmer3R (recorded, USB)" });
+}
+
+test("the USB link opens the port at 115200 8N1 with no flow control, DTR and RTS asserted", async () => {
+  const fake = fakePort(await recordedUsb());
+  const s = new DockSession(lib, new UsbSerialLink(fake.port));
+  try {
+    await s.start();
+    assert.deepEqual(fake.seen.options, DOCK_SERIAL_OPTIONS);
+    assert.deepEqual(fake.seen.signals, { dataTerminalReady: true, requestToSend: true });
+    assert.equal(s.link.description, "USB");
+  } finally {
+    await s.close();
+  }
+  // As Consensys opens a Shimmer3's dock: DTR left deasserted.
+  const dock = fakePort(await recordedUsb());
+  const link = new UsbSerialLink(dock.port, { dataTerminalReady: false });
+  await link.open(() => {}, () => {});
+  assert.deepEqual(dock.seen.signals, { dataTerminalReady: false, requestToSend: true });
+  await link.close();
+});
+
+test("every command a Capture app makes over USB, against the recorded sensor", async () => {
+  const fake = fakePort(await recordedUsb());
+  const s = new DockSession(lib, new UsbSerialLink(fake.port));
+  try {
+    await s.start();
+    assert.equal(s.state, State.READY);
+    assert.match(s.identity ?? "", /^Shimmer3R GSR\+ \(SR48-8-1\), LogAndStream v1\.01\.016, MAC E747AA7D2F31$/);
+    assert.equal(s.macAddress, "E747AA7D2F31");
+    assert.equal(s.samplingRate, 51.2);
+    assert.match((await s.readBattery()).volts.toFixed(2), /^3\.73$/);
+    assert.equal(await s.readRealTimeClock(), 1790960000000);
+    await s.setRealTimeClock();
+    assert.equal(await s.readRealTimeClock(), 1790960000000);
+    assert.match(await s.readBluetoothModuleVersion(), /^CYW20820 /);
+    const edit = s.editConfiguration()!;
+    edit.setSensorEnabled("pressure", true);
+    edit.set("gyro_range", 2);
+    const written = await s.writeConfiguration(edit.bytes);
+    edit.close();
+    assert.ok(written.complete, written.message);
+    const read = await s.readNames();
+    assert.ok(read.complete && read.valid, read.message);
+    assert.equal(s.protocol.names?.btClassic, "Shimmer3R");
+    const acme = { btClassic: "Acme", ble: "AcmeBLE", usbProduct: "Acme", usbManufacturer: "Acme Health Ltd." };
+    assert.equal(s.protocol.namePreview(NameField.BT_CLASSIC, "Acme"), "Acme-2F31-BT");
+    const w = await s.writeNames(acme);
+    assert.ok(w.complete, w.message);
+    assert.equal(s.protocol.names?.btClassic, "Acme");
+    const stock = await s.restoreStockNames();
+    assert.ok(stock.complete, stock.message);
+    assert.equal(s.protocol.names?.btClassic, "Shimmer3R");
+    const r = await s.factoryTest(2);
+    assert.ok(r.complete && r.verdict === FactoryTestVerdict.PASS, r.report);
+    assert.equal(s.state, State.READY);
+  } finally {
+    await s.close();
+  }
+});
+
+test("a port that goes ends the session, and a request then fails", async () => {
+  const fake = fakePort(await recordedUsb());
+  let ended = "";
+  const s = new DockSession(lib, new UsbSerialLink(fake.port), { onEnded: (why) => (ended = why) });
+  await s.start();
+  fake.end();
+  await new Promise((r) => setTimeout(r, 50));
+  assert.match(ended, /the serial port closed/);
+  await assert.rejects(() => s.readBattery(), /the serial port closed/);
+  assert.equal(DockOutcome.UNFINISHED, 7);
+});

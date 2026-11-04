@@ -1,6 +1,7 @@
 /**
  * A Shimmer3 or Shimmer3R over Bluetooth Classic, through Web Serial: a `Link` for
- * `ShimmerSession`, as `BleLink` is for BLE.
+ * `ShimmerSession`, as `BleLink` is for BLE. And a port that speaks the dock protocol, a Shimmer3R's
+ * USB-C port or a dock's (`UsbSerialLink`, at the end).
  *
  *     const link = new SerialLink(await requestSerialPort());   // the browser's port chooser
  *     const [port] = await allowedSerialPorts();                // or one allowed before
@@ -35,10 +36,23 @@ interface SerialWriter {
   releaseLock(): void;
 }
 /** A serial port, as Web Serial's `requestPort` gives it. */
+/** How a port is opened, as Web Serial's `open` takes it. */
+export interface SerialOpenSettings {
+  readonly baudRate: number;
+  readonly dataBits?: number;
+  readonly stopBits?: number;
+  readonly parity?: "none" | "even" | "odd";
+  readonly flowControl?: "none" | "hardware";
+}
+/** The control lines, as Web Serial's `setSignals` takes them. */
+export interface SerialSignals {
+  readonly dataTerminalReady: boolean;
+  readonly requestToSend: boolean;
+}
 export interface SerialPortLike {
   readonly readable: { getReader(): SerialReader } | null;
   readonly writable: { getWriter(): SerialWriter } | null;
-  open(options: { baudRate: number }): Promise<void>;
+  open(options: SerialOpenSettings): Promise<void>;
   close(): Promise<void>;
   setSignals?(signals: { dataTerminalReady?: boolean; requestToSend?: boolean }): Promise<void>;
   /** The port's Bluetooth service, for a Bluetooth port: a UUID, or its 16-bit short form. */
@@ -93,7 +107,7 @@ const BAUD_RATE = 115200;
  */
 export class SerialLink implements Link {
   readonly name: string;
-  readonly description = "Classic";
+  readonly description: string = "Classic";
 
   private readonly port: SerialPortLike;
   private readonly timeoutMs: number;
@@ -115,7 +129,7 @@ export class SerialLink implements Link {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       await Promise.race([
-        port.open({ baudRate: BAUD_RATE }),
+        port.open(this.openOptions()),
         new Promise<never>((_, reject) => {
           timer = setTimeout(
             () => reject(new Error(`the serial port did not open within ${this.timeoutMs / 1000} s`)),
@@ -129,9 +143,8 @@ export class SerialLink implements Link {
     } finally {
       clearTimeout(timer);
     }
-    // DTR and RTS asserted, as the Python host's serial port has them. Some serial stacks cannot set
-    // them, and a Bluetooth link does not need them.
-    await port.setSignals?.({ dataTerminalReady: true, requestToSend: true }).catch(() => {});
+    // Some serial stacks cannot set the control lines, and a Bluetooth link does not need them.
+    await port.setSignals?.(this.signals()).catch(() => {});
     if (!port.readable || !port.writable) {
       await port.close().catch(() => {});
       throw new Error("the serial port opened without its streams");
@@ -168,6 +181,17 @@ export class SerialLink implements Link {
     })();
   }
 
+  /** How the port is opened: Bluetooth Classic ignores the rate. */
+  protected openOptions(): SerialOpenSettings {
+    return { baudRate: BAUD_RATE };
+  }
+
+  /** The control lines once it is open: DTR and RTS asserted, as the Python host's serial port has
+   * them. */
+  protected signals(): SerialSignals {
+    return { dataTerminalReady: true, requestToSend: true };
+  }
+
   write(bytes: Uint8Array<ArrayBuffer>): Promise<void> {
     if (this.closed) return Promise.reject(new Error("the link is closed"));
     if (!this.writer) return Promise.reject(new Error("the link is not open"));
@@ -182,5 +206,72 @@ export class SerialLink implements Link {
     await this.reader.cancel().catch(() => {});
     this.writer.releaseLock();
     await this.port.close().catch(() => {});
+  }
+}
+
+
+/**
+ * How a port that speaks the dock protocol is opened (bindings/HOST.md, the USB link): 115200 baud,
+ * 8 data bits, no parity, 1 stop bit, no flow control, as Consensys opens a dock's port
+ * (BasicDock.initialiseDock, SHIMMER_UART_BAUD_RATES.SHIMMER3_DOCKED, through SerialPortCommJssc)
+ * and both firmwares run their dock UART. A Shimmer3R's USB-C port is a CDC-ACM port, which ignores
+ * the rate.
+ */
+export const DOCK_SERIAL_OPTIONS = {
+  baudRate: 115200,
+  dataBits: 8,
+  stopBits: 1,
+  parity: "none",
+  flowControl: "none",
+} as const;
+
+export interface UsbSerialOpenOptions extends SerialOpenOptions {
+  /** DTR asserted once the port is open: yes for a Shimmer3R's USB-C port, as Consensys opens it;
+   * Consensys leaves it deasserted for a Shimmer3's dock. RTS is asserted either way. */
+  dataTerminalReady?: boolean;
+}
+
+/**
+ * The ports this page is already allowed to open that are not a Bluetooth device's: a Shimmer3R's
+ * USB-C port, or a dock's.
+ */
+export async function allowedUsbSerialPorts(
+  serial: SerialLike | undefined = (globalThis.navigator as { serial?: SerialLike } | undefined)?.serial,
+): Promise<SerialPortLike[]> {
+  if (!serial?.getPorts) return [];
+  return (await serial.getPorts()).filter((p) => p.getInfo?.().bluetoothServiceClassId === undefined);
+}
+
+/**
+ * Opens the browser's chooser for a USB serial port: a Shimmer3R's USB-C port, or a dock's. Call it
+ * from a click.
+ */
+export function requestUsbSerialPort(
+  serial: SerialLike | undefined = (globalThis.navigator as { serial?: SerialLike } | undefined)?.serial,
+): Promise<SerialPortLike> {
+  if (!serial) return Promise.reject(new Error("this browser has no Web Serial: use Chrome or Edge"));
+  return serial.requestPort();
+}
+
+/**
+ * A port that speaks the dock protocol, as a `Link` (bindings/HOST.md, the USB link): a Shimmer3R's
+ * USB-C port, or a Shimmer3 in its dock. It moves bytes as `SerialLink` does; the dock protocol is
+ * `DockProtocol`'s. A USB port opens at once or fails at once.
+ */
+export class UsbSerialLink extends SerialLink {
+  override readonly description: string = "USB";
+  private readonly dataTerminalReady: boolean;
+
+  constructor(port: SerialPortLike, options: UsbSerialOpenOptions = {}) {
+    super(port, { name: options.name ?? "USB", timeoutMs: options.timeoutMs ?? 5000 });
+    this.dataTerminalReady = options.dataTerminalReady ?? true;
+  }
+
+  protected override openOptions(): SerialOpenSettings {
+    return DOCK_SERIAL_OPTIONS;
+  }
+
+  protected override signals(): SerialSignals {
+    return { dataTerminalReady: this.dataTerminalReady, requestToSend: true };
   }
 }

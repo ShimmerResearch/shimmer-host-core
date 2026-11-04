@@ -168,7 +168,9 @@
             <button id="btnClassicAgain" type="button" hidden disabled>
               Reconnect Bluetooth Classic
             </button>
+            <button id="btnUsb" type="button" disabled>Connect USB</button>
             <button id="btnMock" type="button" hidden disabled>Connect (recorded)</button>
+            <button id="btnMockUsb" type="button" hidden disabled>Connect (recorded, USB)</button>
             <button id="btnDisconnect" class="secondary" type="button" disabled>Disconnect</button>
             <span class="pill" id="statePill">disconnected</span>
           </div>
@@ -178,6 +180,8 @@
             Bluetooth Classic: pair the Shimmer with this computer first; the chooser
             then lists its serial port. Chrome remembers a port picked once, so
             Reconnect opens it again with no chooser.
+            USB: a Shimmer3R's USB-C port, or a Shimmer3 in its dock; it speaks the
+            dock protocol, which has no streaming, so what it cannot do is greyed out.
           </div>
         </div>
 

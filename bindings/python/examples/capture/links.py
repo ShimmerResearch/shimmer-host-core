@@ -1,6 +1,7 @@
 """How bytes reach a Shimmer: BLE through bleak (the package's BleLink), or Bluetooth Classic through
 the serial port the operating system gives a paired device. Both carry the same LogAndStream bytes,
-so the protocol never knows which it is on.
+so the protocol never knows which it is on. And USB: a Shimmer3R's USB-C port, or a Shimmer3's dock,
+a serial port that speaks the dock protocol (bindings/HOST.md, the USB link).
 
 Everything here runs on the app's I/O event loop, except a serial port's reader thread.
 """
@@ -20,6 +21,7 @@ from shimmer_logandstream import ble as shimmer_ble
 
 BLE = "BLE"
 CLASSIC = "Classic"
+USB = "USB"
 
 
 @dataclass(frozen=True)
@@ -35,8 +37,13 @@ class Target:
     def key(self) -> str:
         return f"{self.transport}:{self.address}"
 
+    @property
+    def over_usb(self) -> bool:
+        """It speaks the dock protocol: a USB port, or the recorded sensor on one."""
+        return self.transport in (USB, RECORDED_USB)
+
     def __str__(self) -> str:
-        where = self.address if self.transport == CLASSIC else self.detail
+        where = self.address if self.transport in (CLASSIC, USB) else self.detail
         return f"{self.name}   {self.transport}" + (f", {where}" if where else "")
 
 
@@ -135,6 +142,16 @@ def list_classic_ports() -> list[Target]:
     return sorted(targets, key=lambda t: t.name)
 
 
+def list_usb_ports() -> list[Target]:
+    """The USB serial ports: a Shimmer3R's USB-C port, or a dock's. pyserial gives each its USB
+    vendor; a port without one (Bluetooth, a built-in UART) is left out."""
+    from serial.tools import list_ports
+
+    targets = [Target(port.description or port.device, USB, port.device, "USB serial")
+               for port in list_ports.comports() if port.vid is not None]
+    return sorted(targets, key=lambda t: t.name)
+
+
 def _windows_paired_name(mac: str) -> str:
     """The name Windows last read from a paired device."""
     try:
@@ -170,13 +187,16 @@ class SerialLink:
 
         loop = asyncio.get_running_loop()
         try:
-            self._port = await loop.run_in_executor(
-                self._writer, lambda: serial.Serial(self._target.address, 115200, timeout=0.05, write_timeout=2)
-            )
+            self._port = await loop.run_in_executor(self._writer, self._open)
         except serial.SerialException as e:
             raise ConnectionError(f"cannot open {self._target.address}: {e}") from None
         threading.Thread(target=self._read, args=(loop, on_bytes, on_lost), daemon=True,
                          name=f"read-{self._target.address}").start()
+
+    def _open(self):
+        import serial
+
+        return serial.Serial(self._target.address, 115200, timeout=0.05, write_timeout=2)
 
     def _read(self, loop: asyncio.AbstractEventLoop, on_bytes, on_lost) -> None:
         while not self._closing:
@@ -199,6 +219,29 @@ class SerialLink:
         self._writer.shutdown(wait=False)
 
 
+class UsbSerialLink(SerialLink):
+    """A USB serial port that speaks the dock protocol, opened as bindings/HOST.md's USB link says:
+    115200 baud, 8 data bits, no parity, 1 stop bit, no flow control, as Consensys opens a dock's port
+    (BasicDock.initialiseDock, through SerialPortCommJssc); RTS and DTR asserted, as Consensys opens a
+    Shimmer3R's USB-C port. A USB port opens at once or fails at once."""
+
+    transport = USB
+
+    @property
+    def description(self) -> str:
+        return f"USB, {self._target.address}"
+
+    def _open(self):
+        import serial
+
+        port = serial.Serial(self._target.address, 115200, bytesize=serial.EIGHTBITS, parity=serial.PARITY_NONE,
+                             stopbits=serial.STOPBITS_ONE, timeout=0.05, write_timeout=2, xonxoff=False,
+                             rtscts=False, dsrdtr=False)
+        port.rts = True
+        port.dtr = True
+        return port
+
+
 # --- The recorded sensor -----------------------------------------------------------------------
 
 RECORDED = "Recorded"
@@ -210,6 +253,10 @@ RECORDED_TRACES = ("shimmer3r_session", "status_read_on_demand_while_ready", "co
                    "clock_read_and_set", "bt_version_read", "red_led_toggled", "logging_started", "logging_stopped",
                    "sd_log_config_updated", "calibration_written", "sd_card_browsed")
 RECORDED_TARGET = Target("Shimmer3R (recorded)", RECORDED, "conformance traces", "no hardware")
+RECORDED_USB = "Recorded USB"
+# The recorded sensor on USB (bindings/CAPTURE.md): what every app does over the dock protocol.
+RECORDED_USB_TRACES = ("dock_capture_view",)
+RECORDED_USB_TARGET = Target("Shimmer3R (recorded, USB)", RECORDED_USB, "conformance traces", "no hardware")
 
 
 def recorded_link_class():
@@ -234,13 +281,17 @@ def recorded_link_class():
         description = RECORDED
 
         def __init__(self, target: Target, log: Callable[[str], None]):
-            super().__init__(*RECORDED_TRACES)
+            usb = target.transport == RECORDED_USB
+            super().__init__(*(RECORDED_USB_TRACES if usb else RECORDED_TRACES))
+            self.transport = self.description = target.transport
 
     return RecordedLink
 
 
 def make_link(target: Target, log: Callable[[str], None]):
     """The link for a target, not yet open."""
-    if target.transport == RECORDED:
+    if target.transport in (RECORDED, RECORDED_USB):
         return recorded_link_class()(target, log)
+    if target.transport == USB:
+        return UsbSerialLink(target, log)
     return BleLink(target, log) if target.transport == BLE else SerialLink(target, log)

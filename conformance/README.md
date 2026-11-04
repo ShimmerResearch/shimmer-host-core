@@ -6,7 +6,8 @@ A trace records a run of the protocol: every call made into it, with the time on
 everything that call produced (the writes, the events with every sample value to the last bit, the
 next deadline). An SD trace records the same of an SD data file's reader: every chunk of the file
 passed in, and the events each produced; a module update trace, of a Shimmer3R's Bluetooth module
-update: every call into it, the steps each produced, and its next deadline. The Verisense vectors (`verisense/`, below) do the same for
+update: every call into it, the steps each produced, and its next deadline; a dock trace, of the
+dock protocol over a USB port: every call and query, and everything each produced. The Verisense vectors (`verisense/`, below) do the same for
 a Verisense's own protocol: each request built, notifications joined, each payload read, each
 operational configuration edited, each streamed data payload decoded and each logged file read, with
 what each gave. A binding passes when replaying each trace
@@ -17,7 +18,7 @@ The traces in `traces/` are written by the core's Rust tests (`tests/protocol.rs
 `tests/replay.rs`, `tests/data_rate.rs`, `tests/battery.rs`, `tests/status.rs`,
 `tests/config_write.rs`, `tests/config_write_exg.rs`, `tests/session_calibration_writes.rs`,
 `tests/sd_logging.rs`, `tests/factory_test.rs`, `tests/command_results.rs`, `tests/mac_address.rs`,
-`tests/calibration_read.rs`, `tests/if820_update.rs`,
+`tests/calibration_read.rs`, `tests/if820_update.rs`, `tests/dock.rs`,
 `tests/sd_data_file.rs`), which also check the core
 against the Java driver's own output (see `tests/data/README.md`). They are regenerated, when the core's behaviour changes on purpose, with
 `SHIMMER_UPDATE_TRACES=1 cargo test`; otherwise those tests fail if a trace differs.
@@ -42,6 +43,7 @@ against the Java driver's own output (see `tests/data/README.md`). They are rege
 | `status_pushed_ahead_of_the_hardware_version`, `replies_and_pushes_in_one_read`, `status_answer_short_of_a_byte`, `shimmer3_status_read_while_streaming`, `reads_asked_while_stopping`, `stop_unacknowledged`, `inquiry_reply_cut_short`, `packets_before_the_start_ack`, `checksums_kept_across_a_stop`, `checksums_off_unanswered`, `status_push_on_v1_00_049`, `data_rate_test_status_lookalike_after_the_stop`; `sd_tcxo_real_time`, `sd_a_record_reordered_after_a_wrap`, `sd_shimmer3r_high_g_accel` | The firmware's edge cases in framing, sequencing, status and the data-rate test (`tests/framing.rs`, `tests/sequencing.rs`, `tests/status_battery.rs`, `tests/data_rate_links.rs`), and in SD data files (`tests/sd_data_file_cases.rs`): status pushes and replies in one read, a status answer a byte short, a Shimmer3's status read while streaming, reads asked while stopping, a stop never ACKed, an inquiry reply cut short, packets before the start ACK, checksums kept across a stop, an unanswered SET_CRC off, a status push on v1.00.049, test bytes after a data-rate stop that look like a status push; SD: a TCXO's real time, a record reordered after a wrap, a Shimmer3R's high-g accel at its default calibration |
 | the others | One each per protocol test: settling, a device left streaming, timeouts, the first command sent again, with a late reply to it or a late ACK before it, unsupported hardware and firmware, the BMP581 rule, a lost link, misuse |
 | `if820_*` | The Bluetooth module's update (`tests/if820_update.rs`), against a module scripted after Infineon's OTA firmware upgrade service, as module update traces (below): an image sent whole and verified; the secure service; a device without the service; a first write refused and tried at 63 on the same link; a stalled link dropped, reconnected and finished at 63; one that will not come back; a reconnect given up on, answering late; PREPARE_DOWNLOAD refused; DOWNLOAD unanswered; CONTINUE mid-transfer; ABORT not taken; cancels before VERIFY, after it, and during a stalled write. And three protocol traces, `if820_shimmer3r_v1_01_022` (the recorded Shimmer3R's handshake, its firmware version set to v1.01.022, on which the update is offered; the recorded sensor's first trace), `if820_refused_before_v1_01_022` and `if820_refused_on_shimmer3`, each asked `if820unsupported` |
+| `dock_*` | The dock protocol (`tests/dock.rs`), as dock traces (below), against a device scripted after the firmware's dock handlers with the recorded units' identity and configuration: each unit identified (the MAC, the versions, the board, the configuration) and the name record its firmware has; the MAC asked again after a timeout, and unanswered twice; a firmware the library does not support; the battery and the clock read, set (stamped when sent, behind a read) and read again; the configuration read, written by its changed chunk only, unchanged, edited by name, and corrected by the device; a chunk refused (BAD_ARG) and the configuration read back; the expansion board memory read and written in chunks of 128; the Bluetooth module's version, and none; BAD_CMD, BAD_ARG and BAD_CRC; a request unanswered for 500 ms, with a late reply dropped; a damaged reply; malformed replies; a lost link ending every call waiting; a docked Shimmer3's factory test report, a call waiting for its end; a test refused and one unanswered; every reply cut a byte at a time and the report in 7-byte reads; a call before the device is identified, memory outside the EEPROM, a suite the firmware does not run and a configuration of another length, each failing the protocol; the names read, checked, built, written and read back. And `dock_capture_view`, what each Capture app does over USB, which the recorded sensor answers on USB (`bindings/CAPTURE.md`) |
 | `sd_shimmer3r_imu_gsr_bmp390`, `sd_shimmer3_imu_gsr_bmp280`, `sd_shimmer3r_exg_24bit` | SD data files: the header and first 200 records of three recordings, 4 KiB at a time; every sample's values (up to 42) |
 | `sd_a_record_never_stamped_and_bytes_left_over` | A record dropped, and bytes at the end that are not a record |
 | `sd_a_file_logged_with_sd_sync_is_refused`, `sd_shimmer3_firmware_older_than_v1_01_003_is_refused`, `sd_a_file_cut_inside_its_header` | Files the library does not read: one ERROR, then nothing |
@@ -58,11 +60,12 @@ against the Java driver's own output (see `tests/data/README.md`). They are rege
 | Android (the Java binding, on an emulator or device) | `bindings/android/src/androidTest/java/com/shimmerresearch/logandstream/AndroidTraceReplayTest.java`, through the Java's replay | `AndroidVerisenseVectorsTest.java`, beside it, through the Java's replay |
 | Swift (over the XCFramework) | `bindings/swift/Tests/ShimmerLogAndStreamTests/TraceReplayTests.swift` | `VerisenseVectorTests.swift`, beside it |
 | C# (P/Invoke) | `bindings/csharp/tests/ShimmerResearch.LogAndStream.Tests/TraceReplayTests.cs` | Not yet: the binding has no Verisense classes |
+| Dart (`dart:ffi`, for Dart and Flutter) | `bindings/dart/test/traces_test.dart` | `verisense_vectors_test.dart`, beside it |
 
 For each `call` line: make that call, then collect what it produced in the trace's form, and
 compare it with the lines up to the next `call` line. One protocol object serves the whole trace;
 for an SD trace (its first line says so, below), one SD data file reader; for a module update
-trace, one update.
+trace, one update; for a dock trace, one dock.
 
 ## Format, version 1
 
@@ -199,6 +202,43 @@ failed>  <t>`, `call  status  <byte>  <t>`, `call  linklost  <t>`, `call  cancel
 `step  status  <text>`, and `step  finished  <complete>  <cancelled>  <transient>  <status or -1>
 <bytes>  <crc32>  <chunk>  <service: -1, 0 plain, 1 secure>  <duration ms>  <message>`, the numbers
 decimal; then `deadline  <ms>` or `deadline  none` (`if820_update_next_deadline`).
+
+## Dock traces, version 1
+
+The same, for the dock protocol (ABI 17): a Shimmer3R over its USB-C port, or a Shimmer3 in its
+dock. The first line is `shimmer-logandstream-dock-trace<TAB>1`, and the file name starts with
+`dock_`. One dock handle (`shimmer_logandstream_dock_new`) serves the whole trace. They are written
+by `tests/dock.rs`, against a device scripted after the firmware's dock handlers.
+
+**Calls,** `call  <op>  <monotonic_ms>  <wall_ms>  [argument]`, as a protocol trace's:
+
+| op | The call | argument |
+|---|---|---|
+| `connect`, `receive`, `tick`, `linklost` | `shimmer_logandstream_dock_connect`, `_receive`, `_tick`, `_link_lost` | as a protocol trace's |
+| `readbattery`, `readclock`, `setclock`, `readconfig` | `dock_read_battery`, `dock_read_real_time_clock`, `dock_set_real_time_clock`, `dock_read_configuration` | |
+| `writeconfig` | `dock_write_configuration` | the configuration bytes, hex |
+| `readmemory` | `dock_read_expansion_board_memory` | two fields: the host offset and the length, decimal |
+| `writememory` | `dock_write_expansion_board_memory` | two fields: the host offset, decimal, then the bytes, hex |
+| `readbtversion` | `dock_read_bluetooth_module_version` | |
+| `factorytest` | `dock_start_factory_test` | the suite, decimal |
+| `identity` | a query: `dock_mac_address`, each `dock_device` item and `dock_configuration` | |
+| `namesunsupported` | a query: `dock_names_unsupported` | |
+| `readnames` | a query: `dock_read_names` of these bytes, then each `dock_names` and `dock_names_problem` | the record, hex |
+| `buildnames` | a query: `dock_build_names` | four fields: the Bluetooth Classic, BLE, USB product and USB manufacturer names |
+| `namecheck` | a query: `dock_name_limit`, `_name_problem`, `_name_preview` and `_stock_name` of one name | two fields: the name (`SHIMMER_NAME_*`), then the text |
+
+**What a call produced:** a query's answer first:
+`identity  <MAC, or none>  <the eight SHIMMER_DEVICE_ items, or none>` and
+`configuration  <bytes, or none>`; `namesunsupported  <why, or none>`;
+`names  <1 or 0>  <the four names>  <why it is not valid, or none>`; `record  <bytes, or none>`;
+`namecheck  <limit>  <problem, or none>  <preview>  <stock name>`. Then each write
+(`write  <bytes>`), each event, and `deadline  <ms>` or `deadline  none`. The events are a
+protocol trace's where they are the same kind (`state`, `initialised` with no channel lines,
+`error`, `discarded`, `linklost`, `battery`, `clock`, `factorytest`), and two of the dock's own:
+`event  memory  <offset>  <bytes>` (EXPANSION_BOARD_MEMORY: the offset as a sample's values are
+written, then the bytes, hex) and `event  dockresult  <values>  <text>` (DOCK_RESULT: the request
+and the outcome, `SHIMMER_DOCK_REQUEST_*` and `SHIMMER_DOCK_*`, as a sample's values are written,
+then the text).
 
 ## Verisense vectors, version 1
 

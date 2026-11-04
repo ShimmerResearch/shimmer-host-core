@@ -138,7 +138,9 @@ const problems = f.problems.map((p) => p["kind"]);  // CUT_SHORT, CRC, ...
 The package carries a host too, so that a page handles samples and states rather than bytes and
 timers: a link and a session, as `bindings/HOST.md` defines them in every binding. `BleLink` is a
 Shimmer3R's or a Shimmer3's serial service, found by its UUID rather than its name. Opening it
-tries again when an attempt fails, as one does while the previous link is still closing.
+tries again when an attempt fails, as one does while the previous link is still closing. Its rules
+are the shared link's (`src/gatt.ts`, `GattLink` over a `GattDevice`), which React Native's
+`BlePlxLink` runs too (`react-native/`): `BleLink` is that link over Web Bluetooth.
 `ShimmerSession` opens the link and drives the protocol over it, each step a promise:
 
 ```ts
@@ -179,6 +181,16 @@ services are not advertised: `requestShimmer()` asks for them (`SHIMMER_REQUEST_
 that calls `requestDevice` itself must list `IF820_UPDATE_GATT`'s. One update runs per device
 (`whenModuleUpdateIdle(device)`). `TraceSensor`'s channel answers as a healthy module
 (`test/moduleUpdate.test.ts` holds the Web Bluetooth one to its rules). Not run on a device yet.
+
+**The dock protocol** (C ABI 17): `lib.dock()` is a `DockProtocol`, what a Shimmer3R speaks over its
+USB-C port and a docked Shimmer3 over its dock's UART, driven as `LogAndStreamProtocol` is. Each
+request ends with a DOCK_RESULT event (`dock`: a `DockRequest` and a `DockOutcome`), the battery, the
+clock and the factory test's result being the protocol's own events; `editConfiguration()` edits what
+it read, and `readNames(record)` and `buildNames(names)` read and build the name record in the
+expansion board's memory. `DockSession` runs one over a `Link`, each command resolving with its
+result, and `UsbSerialLink` (`/web`) is the USB link over Web Serial (`bindings/HOST.md`: 115200 8N1,
+no flow control, RTS and DTR asserted). `TraceSensor` given the dock traces answers as a sensor on
+USB (`test/dock.test.ts`).
 
 ## Build and test
 

@@ -93,7 +93,7 @@ export async function replayAll(onProgress: (done: number, total: number) => voi
     onProgress(outcomes.length, files.length);
     await new Promise<void>((resolve) => setTimeout(() => resolve(), 0));
   }
-  for (const check of runChecks()) outcomes.push({ file: `check: ${check.name}`, error: check.error });
+  for (const check of await runChecks()) outcomes.push({ file: `check: ${check.name}`, error: check.error });
   const notCalled = [...calls].filter(([, n]) => n === 0).map(([name]) => name);
   return { outcomes, functions: calls.size, notCalled, ms: Date.now() - started };
 }

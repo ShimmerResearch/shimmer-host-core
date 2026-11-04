@@ -1,0 +1,302 @@
+/** The dock protocol (C ABI 17), from the shimmer-logandstream library through its C ABI. */
+
+import { Configuration } from "./configuration.ts";
+import { DEVICE_ITEMS, check, type Core, type Handle } from "./core.ts";
+import {
+  EventType,
+  batteryFrom,
+  dockResultFrom,
+  factoryTestFrom,
+  monotonicMs,
+  wallMs,
+  type DeviceIdentity,
+  type Event,
+  type NameField,
+  type NameRecord,
+  type Names,
+  type Output,
+  type State,
+} from "./types.ts";
+
+type Times = [monotonicMs?: number, wallMs?: number];
+
+/** The expansion board memory the dock reaches: host offsets 0 to 2031. */
+export const EXPANSION_BOARD_MEMORY_SIZE = 2032;
+/** Where the name record is in that memory, and its size. */
+export const NAME_RECORD_OFFSET = 1936;
+export const NAME_RECORD_SIZE = 80;
+
+/**
+ * The dock protocol: what a Shimmer3R speaks over its USB-C port, and a docked Shimmer3 over its
+ * dock's UART, as the Java driver's CommsProtocolWiredShimmerViaDock speaks it. A different protocol
+ * from the Bluetooth one, with no streaming: the device's identity, its configuration, battery and
+ * clock, its expansion board's memory (where its names are), the Bluetooth module's version and the
+ * factory self-test. Made by `LogAndStream.dock()`.
+ *
+ * Driven as `LogAndStreamProtocol` is: the host opens the serial port (bindings/HOST.md), calls
+ * `connect()`, passes every chunk it reads to `receive()`, calls `tick()` when `nextDeadline` is due,
+ * writes each of `Output.writes` as one write, and calls `linkLost()` when the port goes. Every
+ * request ends with one DOCK_RESULT (`dock`), in the order made; calls made while one is under way
+ * wait their turn. Both clocks default to now.
+ *
+ * One object serves one port; close it when done (or `using` it).
+ */
+export class DockProtocol {
+  private readonly core: Core;
+  private d: Handle;
+
+  /** @internal Use `LogAndStream.dock()`. */
+  constructor(core: Core) {
+    this.core = core;
+    this.d = core.dockNew();
+  }
+
+  // --- Calls from the host -------------------------------------------------------------------
+
+  /** Call once the port is open: identifies the device (its MAC, asked twice if need be, its
+   * versions and expansion board) and reads its configuration; INITIALISED and READY, or an ERROR
+   * and FAILED. */
+  connect(...t: Times): Output {
+    return this.call((d, m, w) => this.core.dockConnect(d, m, w), t);
+  }
+
+  /** Bytes read from the port, in the order they arrived. */
+  receive(data: Uint8Array, ...t: Times): Output {
+    return this.call((d, m, w) => this.core.dockReceive(d, data, m, w), t);
+  }
+
+  /** Call when `nextDeadline` is due: a reply not come in 500 ms ends its request. */
+  tick(...t: Times): Output {
+    return this.call((d, m, w) => this.core.dockTick(d, m, w), t);
+  }
+
+  /** The port went: every request not yet ended ends unfinished; DISCONNECTED for good. */
+  linkLost(reason: string, ...t: Times): Output {
+    return this.call((d, m, w) => this.core.dockLinkLost(d, reason, m, w), t);
+  }
+
+  /** READ BAT VALUE, as the Java driver's readBattStatus: a BATTERY, then its result. */
+  readBattery(...t: Times): Output {
+    return this.call((d, m, w) => this.core.dockReadBattery(d, m, w), t);
+  }
+
+  /** READ CURR_LOCAL_TIME, as the Java driver's readCurrentTime: a REAL_TIME_CLOCK, then its result. */
+  readRealTimeClock(...t: Times): Output {
+    return this.call((d, m, w) => this.core.dockReadRealTimeClock(d, m, w), t);
+  }
+
+  /** Sets the device's clock to `wallMs` when the frame is sent (WRITE RTC_CFG_TIME). */
+  setRealTimeClock(...t: Times): Output {
+    return this.call((d, m, w) => this.core.dockSetRealTimeClock(d, m, w), t);
+  }
+
+  /** Reads the configuration again, as `connect()` reads it, into `configuration`. */
+  readConfiguration(...t: Times): Output {
+    return this.call((d, m, w) => this.core.dockReadConfiguration(d, m, w), t);
+  }
+
+  /** Writes the device's whole configuration as the host built it (`editConfiguration()`): the
+   * 128-byte chunks that differ from what it holds, then read back. Its result counts the chunks
+   * written and the bytes the device stored otherwise. Bytes of another length fail the protocol. */
+  writeConfiguration(bytes: Uint8Array, ...t: Times): Output {
+    return this.call((d, m, w) => this.core.dockWriteConfiguration(d, bytes, m, w), t);
+  }
+
+  /** Reads `length` bytes of the expansion board's memory from host `offset` (0 to 2031), in chunks
+   * of 128: an EXPANSION_BOARD_MEMORY, then its result. A range outside the memory fails the
+   * protocol. */
+  readExpansionBoardMemory(offset: number, length: number, ...t: Times): Output {
+    return this.call((d, m, w) => this.core.dockReadExpansionBoardMemory(d, offset, length, m, w), t);
+  }
+
+  /** Writes bytes to the expansion board's memory at host `offset`, in chunks of 128. */
+  writeExpansionBoardMemory(offset: number, bytes: Uint8Array, ...t: Times): Output {
+    return this.call((d, m, w) => this.core.dockWriteExpansionBoardMemory(d, offset, bytes, m, w), t);
+  }
+
+  /** READ RADIO_BLUETOOTH BT_FW_VER, as the Java driver's readBtFwVersion: complete, the result's
+   * message is the module's own text (empty if the firmware has none). */
+  readBluetoothModuleVersion(...t: Times): Output {
+    return this.call((d, m, w) => this.core.dockReadBluetoothModuleVersion(d, m, w), t);
+  }
+
+  /** Runs the factory self-test's suite (0 everything, 1 the LEDs, 2 the chips, 3 the LED states),
+   * as over Bluetooth: FACTORY_TESTING, then one FACTORY_TEST_RESULT with the report, then READY.
+   * Calls made meanwhile wait. */
+  startFactoryTest(suite: number, ...t: Times): Output {
+    return this.call((d, m, w) => this.core.dockStartFactoryTest(d, suite, m, w), t);
+  }
+
+  // --- Queries -------------------------------------------------------------------------------
+
+  /** DISCONNECTED, CONNECTING, READY, FAILED or FACTORY_TESTING. */
+  get state(): State {
+    const code = this.core.dockState(this.handle());
+    check(code, "dock");
+    return code as State;
+  }
+
+  /** When to call `tick()` next, on the monotonic clock; null if nothing is pending. */
+  get nextDeadline(): number | null {
+    const deadline = this.core.dockNextDeadline(this.handle());
+    return deadline < 0 ? null : deadline;
+  }
+
+  /** The MAC the device answered READ MAC with, 12 upper-case hex digits; null before. */
+  get macAddress(): string | null {
+    return this.core.dockMacAddress(this.handle());
+  }
+
+  /** The configuration bytes the device holds, as last read; empty before. */
+  get configuration(): Uint8Array<ArrayBuffer> {
+    return this.core.dockConfiguration(this.handle()) ?? new Uint8Array(0);
+  }
+
+  /** The device's hardware, firmware and expansion board; null before the configuration is read. */
+  get deviceIdentity(): DeviceIdentity | null {
+    const d = this.handle();
+    const items: number[] = [];
+    for (let item = 1; item <= DEVICE_ITEMS; item++) items.push(this.core.dockDevice(d, item));
+    if (items.some((v) => v < 0)) return null;
+    const [hardwareVersion, firmwareIdentifier, firmwareMajor, firmwareMinor, firmwareInternal, ...board] = items;
+    return {
+      hardwareVersion: hardwareVersion!,
+      firmwareIdentifier: firmwareIdentifier!,
+      firmwareMajor: firmwareMajor!,
+      firmwareMinor: firmwareMinor!,
+      firmwareInternal: firmwareInternal!,
+      expansionBoardId: board[0]!,
+      expansionBoardRevision: board[1]!,
+      expansionBoardSpecial: board[2]!,
+    };
+  }
+
+  /** The configuration the device holds, to edit as `LogAndStreamProtocol.editConfiguration()`
+   * gives a Bluetooth device's; null before it is read. Write its bytes with `writeConfiguration`,
+   * and close it when done. */
+  editConfiguration(): Configuration | null {
+    const c = this.core.configNewFromDock(this.handle());
+    return c ? new Configuration(this.core, c) : null;
+  }
+
+  // --- The names, in the expansion board's memory ----------------------------------------------
+
+  /** Why this device's firmware has no name record; null if it has one (and before connect). */
+  namesUnsupported(): string | null {
+    return this.core.dockNamesUnsupported(this.handle());
+  }
+
+  /** Reads a name record, the bytes an EXPANSION_BOARD_MEMORY at `NAME_RECORD_OFFSET` gave: true if
+   * the firmware takes it (it uses its stock names otherwise). Its names are then `names`, and why
+   * it is not valid `namesProblem`. */
+  readNames(record: Uint8Array): boolean {
+    const valid = this.core.dockReadNames(this.handle(), record);
+    check(valid, "dock");
+    return valid === 1;
+  }
+
+  /** The record `readNames` last read: its names, as far as they could be read, and whether the
+   * firmware takes it; null before. */
+  get names(): NameRecord | null {
+    const d = this.handle();
+    const [btClassic, ble, usbProduct, usbManufacturer] = [0, 1, 2, 3].map((f) => this.core.dockNames(d, f));
+    if (btClassic == null || ble == null || usbProduct == null || usbManufacturer == null) return null;
+    return { btClassic, ble, usbProduct, usbManufacturer, valid: this.core.dockNamesProblem(d) === null };
+  }
+
+  /** Why the record `readNames` last read is not valid; null if it is, or before one is read. */
+  get namesProblem(): string | null {
+    return this.core.dockNamesProblem(this.handle());
+  }
+
+  /** The 80-byte record of these names for this device, to write at `NAME_RECORD_OFFSET` with
+   * `writeExpansionBoardMemory`; null before the device is identified, or for a name it would not
+   * take (`nameProblem` says why). */
+  buildNames(names: Names): Uint8Array<ArrayBuffer> | null {
+    return this.core.dockBuildNames(this.handle(), names.btClassic, names.ble, names.usbProduct, names.usbManufacturer);
+  }
+
+  /** As `LogAndStreamProtocol.nameLimit`, for the docked device. */
+  nameLimit(field: NameField): number {
+    return this.core.dockNameLimit(this.handle(), field);
+  }
+
+  /** As `LogAndStreamProtocol.nameProblem`, for the docked device. */
+  nameProblem(field: NameField, text: string): string | null {
+    return this.core.dockNameProblem(this.handle(), field, text);
+  }
+
+  /** As `LogAndStreamProtocol.namePreview`, with the MAC the device answered READ MAC with. */
+  namePreview(field: NameField, text: string): string {
+    return this.core.dockNamePreview(this.handle(), field, text) ?? "";
+  }
+
+  /** As `LogAndStreamProtocol.stockName`, for the docked device. */
+  stockName(field: NameField): string {
+    return this.core.dockStockName(this.handle(), field) ?? "";
+  }
+
+  /** Frees the core's dock. Further calls throw; closing again does nothing. */
+  close(): void {
+    if (this.d) {
+      this.core.dockFree(this.d);
+      this.d = 0;
+    }
+  }
+
+  [Symbol.dispose](): void {
+    this.close();
+  }
+
+  // --- Internals -----------------------------------------------------------------------------
+
+  private handle(): Handle {
+    if (!this.d) throw new Error("this DockProtocol is closed");
+    return this.d;
+  }
+
+  private call(f: (d: Handle, mono: number, wall: number) => number, [mono, wall]: Times): Output {
+    const d = this.handle();
+    const m = Math.floor(mono ?? monotonicMs());
+    const w = Math.floor(wall ?? wallMs());
+    check(f(d, m, w), "dock");
+    return this.drain(d);
+  }
+
+  /** Everything the last call produced: every write, then every event. */
+  private drain(d: Handle): Output {
+    const writes: Uint8Array<ArrayBuffer>[] = [];
+    for (let w = this.core.dockNextWrite(d); w; w = this.core.dockNextWrite(d)) writes.push(w);
+    const events: Event[] = [];
+    for (let kind = this.core.dockNextEvent(d); kind !== 0; kind = this.core.dockNextEvent(d)) {
+      events.push(this.event(d, kind));
+    }
+    return { writes, events };
+  }
+
+  private event(d: Handle, kind: number): Event {
+    const message = this.core.dockEventText(d) ?? "";
+    const values = this.core.dockEventValues(d);
+    switch (kind) {
+      case EventType.STATE_CHANGED:
+        return { type: kind, state: this.core.dockEventState(d) as State };
+      case EventType.BATTERY:
+        return { type: kind, values, battery: batteryFrom(values), message };
+      case EventType.REAL_TIME_CLOCK:
+        return { type: kind, values, realTimeClockMs: values[0]! };
+      case EventType.FACTORY_TEST_RESULT:
+        return { type: kind, values, factoryTest: factoryTestFrom(values, message), message };
+      case EventType.EXPANSION_BOARD_MEMORY:
+        return { type: kind, values, offset: values[0]!, bytes: this.core.dockEventBytes(d) ?? new Uint8Array(0) };
+      case EventType.DOCK_RESULT:
+        return { type: kind, values, dock: dockResultFrom(values, message), message };
+      case EventType.INITIALISED:
+      case EventType.ERROR:
+      case EventType.DISCARDED:
+      case EventType.LINK_LOST:
+        return { type: kind, message };
+      default:
+        throw new Error(`unknown dock event kind ${kind} from the shimmer-logandstream library`);
+    }
+  }
+}

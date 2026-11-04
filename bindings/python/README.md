@@ -162,6 +162,16 @@ image (it restarts), the session has ended: open a new one. `update_available(ba
 whether an image is an update for the module `read_bluetooth_module_version` reported. Not run on a
 device yet.
 
+**The dock protocol** (C ABI 17): `DockProtocol` is what a Shimmer3R speaks over its USB-C port,
+and a docked Shimmer3 over its dock's UART, driven as `LogAndStreamProtocol` is over a serial port the
+host opens (`bindings/HOST.md`, the USB link: 115200 8N1, no flow control). Each request ends with a
+DOCK_RESULT event (`Event.dock`, a `DockResult` of a `DockRequest` and a `DockOutcome`); the battery,
+the clock and the factory test's result are the protocol's own events. `edit_configuration()` edits
+what it read, and `read_names(record)` and `build_names(names)` read and build the name record in
+the expansion board's memory. LogAndStream Capture connects over USB (`DockDeviceSession` in
+`examples/capture/device.py`, `UsbSerialLink` in `links.py`), and greys out what the dock cannot do.
+The capture example has no names view yet, over Bluetooth or USB.
+
 `examples/stream_ble.py` is a whole host by hand, over `BleLink`:
 
 ```

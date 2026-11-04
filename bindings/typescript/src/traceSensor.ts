@@ -18,6 +18,11 @@
  * v1.01.016, 51.2 Hz). Pass more traces for more answers. A STOP it has no record of is answered
  * with the ACK a Shimmer3R sends under the 1-byte link CRC the recorded handshake asks for. A
  * stream is sent cut to whole packets, so that a STOP after all of it is acknowledged too.
+ *
+ * Given dock traces (`dock_capture_view`), it is a sensor on a USB port that answers the dock
+ * protocol (bindings/HOST.md, the USB link) the same way: a frame it has no exact record of (a clock
+ * set, a configuration chunk the host edited) is answered as the first recorded frame of the same
+ * command, length, component and property.
  */
 
 import type { Link, UpdateChannel } from "./link.ts";
@@ -47,6 +52,15 @@ const ACK = 0xff;
 const DATA_PACKET = 0x00;
 /** ACK, then the low byte of its CRC-16: the Shimmer3R's reply to a STOP under a 1-byte link CRC. */
 const STOP_REPLY = "fff4";
+const STOP = STOP_STREAMING.toString(16);
+/** A dock frame starts with `$`; its command, length, component and property follow. */
+const DOCK_FRAME = "24";
+
+/** What a write is answered by when no recording holds it exactly: its opcode, or for a dock frame
+ * its first five bytes. */
+function kindOf(write: string): string {
+  return write.startsWith(DOCK_FRAME) && write.length >= 10 ? write.slice(0, 10) : write.slice(0, 2);
+}
 
 /** Every write in a trace, with what the device sent after it until the next write. */
 function exchangesOf(trace: string): Exchange[] {
@@ -135,9 +149,9 @@ export class TraceSensor implements Link {
   private onBytes: ((bytes: Uint8Array) => void) | null = null;
   private onLost: ((reason: string) => void) | null = null;
   private readonly byWrite = new Map<string, Exchange[]>();
-  private readonly byOpcode = new Map<number, Exchange[]>();
-  /** How many times each write (by its hex, or by its opcode) has been answered. */
-  private readonly answered = new Map<string | number, number>();
+  private readonly byKind = new Map<string, Exchange[]>();
+  /** How many times each write (by its hex, or by its kind) has been answered. */
+  private readonly answered = new Map<string, number>();
   private readonly minReplyMs: number;
   private timers = new Set<ReturnType<typeof setTimeout>>();
   private stream: Stream | null = null;
@@ -149,18 +163,18 @@ export class TraceSensor implements Link {
     this.minReplyMs = options.minReplyMs ?? 2;
     for (const trace of traces) {
       const own = new Map<string, Exchange[]>();
-      const ownByOpcode = new Map<number, Exchange[]>();
+      const ownByKind = new Map<string, Exchange[]>();
       for (const e of exchangesOf(trace)) {
         own.set(e.write, [...(own.get(e.write) ?? []), e]);
-        const opcode = parseInt(e.write.slice(0, 2), 16);
-        ownByOpcode.set(opcode, [...(ownByOpcode.get(opcode) ?? []), e]);
+        const kind = kindOf(e.write);
+        ownByKind.set(kind, [...(ownByKind.get(kind) ?? []), e]);
       }
       for (const [write, answers] of own) if (!this.byWrite.has(write)) this.byWrite.set(write, answers);
-      for (const [opcode, answers] of ownByOpcode) if (!this.byOpcode.has(opcode)) this.byOpcode.set(opcode, answers);
+      for (const [kind, answers] of ownByKind) if (!this.byKind.has(kind)) this.byKind.set(kind, answers);
     }
-    if (!this.byOpcode.has(STOP_STREAMING)) {
-      const stop = { write: STOP_STREAMING.toString(16), replies: [{ bytes: unhex(STOP_REPLY), afterMs: 10 }] };
-      this.byOpcode.set(STOP_STREAMING, [stop]);
+    if (!this.byKind.has(kindOf(STOP))) {
+      const stop = { write: STOP, replies: [{ bytes: unhex(STOP_REPLY), afterMs: 10 }] };
+      this.byKind.set(kindOf(STOP), [stop]);
     }
   }
 
@@ -174,8 +188,10 @@ export class TraceSensor implements Link {
   async write(bytes: Uint8Array<ArrayBuffer>): Promise<void> {
     if (this.closed) throw new Error("the link is closed");
     this.writes.push(bytes.slice());
-    // A write with the time in it (SET_RWC) never matches a recording exactly: then its opcode does.
-    const exchange = this.next(this.byWrite.get(hex(bytes)), hex(bytes)) ?? this.next(this.byOpcode.get(bytes[0]!), bytes[0]!);
+    // A write with the time in it (SET_RWC, a dock's RTC_CFG_TIME) never matches a recording
+    // exactly: then its kind does.
+    const written = hex(bytes);
+    const exchange = this.next(this.byWrite.get(written), written) ?? this.next(this.byKind.get(kindOf(written)), `kind ${kindOf(written)}`);
     // A STOP ends the stream being sent, after the packet in flight, as the firmware does: a
     // packet cut short would swallow the STOP's ACK.
     const tail = bytes[0] === STOP_STREAMING ? this.endStream() : null;
@@ -201,7 +217,7 @@ export class TraceSensor implements Link {
   }
 
   /** The next of a write's recorded answers, in turn, the last again after that. */
-  private next(answers: Exchange[] | undefined, key: string | number): Exchange | undefined {
+  private next(answers: Exchange[] | undefined, key: string): Exchange | undefined {
     if (!answers?.length) return undefined;
     const n = this.answered.get(key) ?? 0;
     this.answered.set(key, n + 1);

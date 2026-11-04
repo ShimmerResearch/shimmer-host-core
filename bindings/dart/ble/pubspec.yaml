@@ -1,0 +1,21 @@
+name: shimmer_logandstream_ble
+description: >-
+  A BLE link for the shimmer-logandstream Dart binding, over universal_ble: a Shimmer3 or
+  Shimmer3R found by name, its serial service, and on a Shimmer3R its Bluetooth module's update
+  service (bindings/HOST.md).
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.10.0
+  flutter: ">=3.38.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  shimmer_logandstream:
+    path: ..
+  universal_ble: ^3.2.0
+
+dev_dependencies:
+  flutter_lints: ^6.0.0

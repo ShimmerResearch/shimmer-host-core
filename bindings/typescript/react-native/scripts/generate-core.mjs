@@ -24,6 +24,7 @@ export const KINDS = {
   ShimmerVerisenseFiles: "VerisenseFiles",
   ShimmerVerisenseBlock: "VerisenseBlock",
   ShimmerIf820Update: "If820Update",
+  ShimmerDock: "Dock",
 };
 /** Handles another lends rather than the app owning: a stream's one block (a new one ends the last),
  * and the files' blocks. */

@@ -1,0 +1,395 @@
+/**
+ * A Shimmer's BLE link and its Bluetooth module's update channel, as bindings/HOST.md defines them,
+ * over any platform's Bluetooth API. The rules are here once: the serial service found by its UUID,
+ * an attempt to open that fails undone and tried again, `onLost` once and never after `close()`, a
+ * write cut to what the radio carries and the pieces of two writes never interleaved, the update's
+ * statuses in order with none from a dropped connection reaching a later one, and one update at a
+ * time per device, including any reconnect still settling that it gave up on.
+ *
+ * Each platform gives a `GattDevice`: Web Bluetooth's is `BleLink`'s (the package's /web), React
+ * Native's is react-native-ble-plx's (@shimmerresearch/logandstream-react-native).
+ */
+
+import type { UpdateService } from "./if820Update.ts";
+import {
+  IF820_UPDATE_GATT,
+  SHIMMER3R_GATT,
+  SHIMMER3_GATT,
+  UpdateChannelError,
+  type GattProfile,
+  type Link,
+  type UpdateChannel,
+} from "./link.ts";
+
+/** A characteristic, as a platform reaches it. */
+export interface GattCharacteristic {
+  startNotifications(): Promise<unknown>;
+  /** Best effort. */
+  stopNotifications(): Promise<unknown>;
+  /** Each value notified, as its own copy; returns the listener's removal. */
+  onValue(listener: (bytes: Uint8Array) => void): () => void;
+  writeWithoutResponse(bytes: Uint8Array<ArrayBuffer>): Promise<void>;
+  writeWithResponse(bytes: Uint8Array<ArrayBuffer>): Promise<void>;
+}
+
+/** A service, as a platform reaches it. */
+export interface GattService {
+  /** Rejects if the service has no such characteristic. */
+  characteristic(uuid: string): Promise<GattCharacteristic>;
+}
+
+/** One BLE device, as a platform's Bluetooth API reaches it: all `GattLink` needs. */
+export interface GattDevice {
+  /** Its name, for showing; its id if it gave none. */
+  readonly name: string;
+  /** Why the device cannot be reached at all, or null. */
+  readonly unavailable: string | null;
+  /** What one update at a time is held by: the same object for every `GattDevice` of one device. */
+  readonly lease: object;
+  readonly connected: boolean;
+  connect(): Promise<void>;
+  disconnect(): void;
+  /** Calls `listener` each time the device disconnects, as asked or not; returns its removal. */
+  onDisconnected(listener: () => void): () => void;
+  /** The service, or null if the device does not offer it. Rejects with an `UpdateChannelError` if
+   * the app may not reach it, and with anything else for the link's trouble. */
+  service(uuid: string): Promise<GattService | null>;
+  /** The most bytes one write without response carries, where the platform says; else null. */
+  readonly maxWriteWithoutResponse: number | null;
+  /** What the Link figure shows (bindings/CAPTURE.md): "BLE", or "BLE, MTU 247". */
+  readonly description: string;
+}
+
+export interface OpenOptions {
+  /** Attempts to open the link before giving up. */
+  attempts?: number;
+  /** Between attempts. */
+  retryMs?: number;
+  /** Each failed attempt, for a log. */
+  onRetry?: (error: unknown, attempt: number) => void;
+  /** Subscribes to the Shimmer3R's RX flow characteristic as well, best effort (bindings/HOST.md). */
+  rxFlow?: boolean;
+}
+
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+/**
+ * The device's serial service, as a `Link`: whichever of the Shimmer3R's and the Shimmer3's it
+ * offers, found by the service rather than the name, which a host is not always given.
+ *
+ * An attempt to open it that fails is closed and tried again. A link reopened soon after the
+ * previous one closed can fail its service discovery ("GATT Server is disconnected"): Web
+ * Bluetooth's disconnect returns before the link is down, and on Windows a Shimmer3R took about
+ * 7 s after a disconnect to take the next link.
+ */
+export class GattLink implements Link {
+  readonly name: string;
+
+  private readonly gatt: GattDevice;
+  private readonly options: OpenOptions;
+  private writeChar: GattCharacteristic | null = null;
+  /** The writes, one after another: the pieces of two never interleave. */
+  private writing: Promise<unknown> = Promise.resolve();
+  /** Undoes an attempt to open: the listeners removed, the link disconnected. */
+  private teardown: (() => void) | null = null;
+  private opened = false;
+  private isOpen = false;
+  private closed = false;
+
+  constructor(gatt: GattDevice, options: OpenOptions = {}) {
+    this.gatt = gatt;
+    this.options = options;
+    this.name = gatt.name;
+  }
+
+  get description(): string {
+    return this.gatt.description;
+  }
+
+  async open(onBytes: (bytes: Uint8Array) => void, onLost: (reason: string) => void): Promise<void> {
+    if (this.opened) throw new Error("a link is opened once");
+    this.opened = true;
+    const attempts = this.options.attempts ?? 3;
+    const retryMs = this.options.retryMs ?? 3000;
+    for (let attempt = 1; ; attempt++) {
+      if (this.closed) throw new Error("the link was closed while it opened");
+      try {
+        await this.openOnce(onBytes, onLost);
+      } catch (e) {
+        this.teardown?.();
+        this.teardown = null;
+        if (this.gatt.connected) this.gatt.disconnect();
+        if (attempt >= attempts || this.closed) throw e;
+        this.options.onRetry?.(e, attempt);
+        await sleep(retryMs);
+        continue;
+      }
+      if (this.closed) {
+        this.teardown?.();
+        throw new Error("the link was closed while it opened");
+      }
+      this.isOpen = true;
+      return;
+    }
+  }
+
+  write(bytes: Uint8Array<ArrayBuffer>): Promise<void> {
+    if (this.closed) return Promise.reject(new Error("the link is closed"));
+    const c = this.writeChar;
+    if (!c) return Promise.reject(new Error("the link is not open"));
+    const max = this.gatt.maxWriteWithoutResponse;
+    const send = async (): Promise<void> => {
+      if (max === null || bytes.length <= max) return c.writeWithoutResponse(bytes);
+      for (let at = 0; at < bytes.length; at += max) await c.writeWithoutResponse(bytes.slice(at, at + max));
+    };
+    const done = this.writing.then(send, send);
+    this.writing = done.catch(() => {});
+    return done;
+  }
+
+  async close(): Promise<void> {
+    if (this.closed) return;
+    this.closed = true;
+    // Still opening: the attempt sees `closed` and undoes itself.
+    if (this.isOpen) this.teardown?.();
+  }
+
+  /** The Bluetooth module's update channel on this device. */
+  moduleUpdate(): UpdateChannel {
+    return new GattUpdateChannel(this.gatt);
+  }
+
+  private async openOnce(onBytes: (bytes: Uint8Array) => void, onLost: (reason: string) => void): Promise<void> {
+    const gatt = this.gatt;
+    if (gatt.unavailable) throw new Error(gatt.unavailable);
+    await gatt.connect();
+    let profile: GattProfile | null = null;
+    let service: GattService | null = null;
+    // Not this device's service: try the other. Anything else (a link still settling) is the
+    // attempt's failure, and open() retries it.
+    for (const p of [SHIMMER3R_GATT, SHIMMER3_GATT]) {
+      service = await gatt.service(p.service);
+      if (service) {
+        profile = p;
+        break;
+      }
+    }
+    if (!profile || !service) {
+      throw new Error(`${this.name} offers neither the Shimmer3R's nor the Shimmer3's serial service`);
+    }
+    const writeChar = await service.characteristic(profile.write);
+    const notifyChar = profile.notify === profile.write ? writeChar : await service.characteristic(profile.notify);
+
+    let removeDisconnected = (): void => {};
+    const removeValue = notifyChar.onValue((bytes) => {
+      if (!this.closed) onBytes(bytes);
+    });
+    const detach = (): void => {
+      removeValue();
+      removeDisconnected();
+    };
+    // Lost only once open: a disconnect while opening fails the attempt instead.
+    removeDisconnected = gatt.onDisconnected(() => {
+      if (this.closed || !this.isOpen) return;
+      this.closed = true;
+      detach();
+      onLost("the device disconnected");
+    });
+    this.teardown = () => {
+      detach();
+      if (gatt.connected) gatt.disconnect();
+    };
+    await notifyChar.startNotifications();
+    if (this.options.rxFlow && profile.rxFlow) {
+      try {
+        await (await service.characteristic(profile.rxFlow)).startNotifications();
+      } catch {
+        // Best effort: a module that does not offer it carries bytes without it.
+      }
+    }
+    this.writeChar = writeChar;
+  }
+}
+
+/** One device's update, and the link work it has given up on but which has not yet settled. */
+interface Lease {
+  readonly pending: Set<Promise<unknown>>;
+  ended: boolean;
+  readonly idle: Promise<void>;
+  release(): void;
+}
+
+/** The leases, by the device's lease object: one update at a time per device, however many objects
+ * wrap it. */
+const leases = new WeakMap<object, Lease>();
+
+/** Resolves once no update holds the device with this lease object: none is running, and none has
+ * link work still settling. */
+export function whenGattIdle(lease: object): Promise<void> {
+  return leases.get(lease)?.idle ?? Promise.resolve();
+}
+
+/**
+ * The update channel. Each open or reconnect is numbered: one that finishes after a later one
+ * began, or after the channel was dropped or closed, leaves nothing behind (no listener, no
+ * subscription), so no status from it reaches the update.
+ */
+class GattUpdateChannel implements UpdateChannel {
+  private readonly gatt: GattDevice;
+  private readonly name: string;
+  private lease: Lease | null = null;
+  private generation = 0;
+  private control: GattCharacteristic | null = null;
+  private data: GattCharacteristic | null = null;
+  private detach: (() => void) | null = null;
+  private onStatus: ((status: number) => void) | null = null;
+  private onLost: (() => void) | null = null;
+  private closed = false;
+
+  constructor(gatt: GattDevice) {
+    this.gatt = gatt;
+    this.name = gatt.name;
+  }
+
+  open(onStatus: (status: number) => void, onLost: () => void): Promise<UpdateService> {
+    if (this.closed) return Promise.reject(new UpdateChannelError("the update channel is closed", false));
+    if (this.gatt.unavailable) return Promise.reject(new UpdateChannelError(this.gatt.unavailable, false));
+    if (!this.lease) {
+      if (leases.has(this.gatt.lease)) {
+        const why = "another update of this device's Bluetooth module is running, or still settling";
+        return Promise.reject(new UpdateChannelError(why, false));
+      }
+      let release = (): void => {};
+      const idle = new Promise<void>((r) => (release = r));
+      this.lease = { pending: new Set(), ended: false, idle, release };
+      leases.set(this.gatt.lease, this.lease);
+    }
+    this.onStatus = onStatus;
+    this.onLost = onLost;
+    return this.track(this.attach(++this.generation, false));
+  }
+
+  reconnect(): Promise<UpdateService> {
+    if (this.closed || this.gatt.unavailable) {
+      return Promise.reject(new UpdateChannelError("the update channel is closed", false));
+    }
+    return this.track(this.attach(++this.generation, true));
+  }
+
+  write(toData: boolean, bytes: Uint8Array<ArrayBuffer>): Promise<void> {
+    const c = toData ? this.data : this.control;
+    if (this.closed || !c) return Promise.reject(new Error("the update channel is not open"));
+    return this.track(c.writeWithResponse(bytes));
+  }
+
+  drop(): void {
+    this.generation++;
+    this.detach?.();
+    this.detach = null;
+    this.control = this.data = null;
+    if (this.gatt.connected) this.gatt.disconnect();
+  }
+
+  async close(): Promise<void> {
+    if (this.closed) return;
+    this.closed = true;
+    this.generation++;
+    this.detach?.();
+    this.detach = null;
+    const control = this.control;
+    this.control = this.data = null;
+    if (control && this.gatt.connected) await control.stopNotifications().catch(() => {});
+    if (this.lease) {
+      this.lease.ended = true;
+      this.settle();
+    }
+  }
+
+  /** Keeps the lease until `work` settles, even once the update has given up on it. */
+  private track<T>(work: Promise<T>): Promise<T> {
+    const lease = this.lease;
+    if (lease) {
+      lease.pending.add(work);
+      const done = (): void => {
+        lease.pending.delete(work);
+        this.settle();
+      };
+      work.then(done, done);
+    }
+    return work;
+  }
+
+  private settle(): void {
+    const lease = this.lease;
+    if (!lease || !lease.ended || lease.pending.size > 0) return;
+    if (leases.get(this.gatt.lease) === lease) leases.delete(this.gatt.lease);
+    lease.release();
+  }
+
+  private async attach(generation: number, reconnect: boolean): Promise<UpdateService> {
+    const gatt = this.gatt;
+    const current = (): boolean => generation === this.generation && !this.closed;
+    const stale = (): UpdateChannelError => new UpdateChannelError("given up: a later attempt, or the update ended", true);
+    try {
+      if (reconnect || !gatt.connected) await gatt.connect();
+    } catch (e) {
+      throw new UpdateChannelError(`connecting: ${message(e)}`, true);
+    }
+    if (!current()) throw stale();
+    let found: { service: GattService; kind: UpdateService } | null = null;
+    for (const [uuid, kind] of [
+      [IF820_UPDATE_GATT.service, "plain"],
+      [IF820_UPDATE_GATT.secureService, "secure"],
+    ] as const) {
+      let service: GattService | null;
+      try {
+        service = await gatt.service(uuid);
+      } catch (e) {
+        if (e instanceof UpdateChannelError) throw e;
+        throw new UpdateChannelError(`finding the update service: ${message(e)}`, true);
+      }
+      if (service) {
+        found = { service, kind };
+        break;
+      }
+    }
+    if (!found) throw new UpdateChannelError(`${this.name} has no Bluetooth module update service`, false);
+    let control: GattCharacteristic;
+    let data: GattCharacteristic;
+    try {
+      control = await found.service.characteristic(IF820_UPDATE_GATT.controlPoint);
+      data = await found.service.characteristic(IF820_UPDATE_GATT.data);
+      if (!current()) throw stale();
+      await control.startNotifications();
+    } catch (e) {
+      if (e instanceof UpdateChannelError) throw e;
+      throw new UpdateChannelError(`opening the update characteristics: ${message(e)}`, true);
+    }
+    if (!current()) {
+      // Subscribed for an attempt given up on: undone, and nothing listens.
+      if (gatt.connected) void control.stopNotifications().catch(() => {});
+      throw stale();
+    }
+    // The listener goes on only now, for the current attempt; nothing comes before a command.
+    this.detach?.();
+    const removeValue = control.onValue((bytes) => {
+      if (bytes.length > 0 && current()) this.onStatus?.(bytes[0]!);
+    });
+    const removeDisconnected = gatt.onDisconnected(() => {
+      if (current()) {
+        this.detach?.();
+        this.detach = null;
+        this.onLost?.();
+      }
+    });
+    this.detach = () => {
+      removeValue();
+      removeDisconnected();
+    };
+    this.control = control;
+    this.data = data;
+    return found.kind;
+  }
+}

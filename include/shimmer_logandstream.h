@@ -1,6 +1,6 @@
 /*
  * shimmer_logandstream.h: the C interface to shimmer-logandstream, the Shimmer LogAndStream library
- * (ABI version 16).
+ * (ABI version 17).
  *
  * The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) as an
  * I/O-free state machine, with the device model behind it: configuration, calibration and
@@ -305,6 +305,64 @@
  * the read_bluetooth_module_version text, and if820_update_available says whether an image of a
  * version is an update for that module (only for an older IF820).
  *
+ * The dock protocol (ABI 17). A Shimmer3R's USB-C port, and a Shimmer3's dock through its UART,
+ * speak a different protocol from the Bluetooth one, as log-and-stream-common's
+ * docs/SHIMMER3_DOCK_PROTOCOL.md specifies and the Java driver's CommsProtocolWiredShimmerViaDock
+ * speaks it: frames of '$', a command, a length, a component and a property, a payload and a
+ * CRC-16; one request at a time, answered with a reply or an ACK, or refused. It has no streaming,
+ * no calibration dump and no LED. A ShimmerDock (dock_new) is one serial port's, fed and drained as
+ * a protocol is: dock_connect once the port is open, dock_receive with every chunk it reads,
+ * dock_tick at dock_next_deadline, dock_link_lost when the port goes; after each, every write
+ * (dock_next_write, each one write to the port) and every event (dock_next_event and the
+ * dock_event_ accessors). Its events are a protocol's kinds where they are the same thing, with the
+ * same values and text: STATE_CHANGED (DISCONNECTED, CONNECTING, READY, FAILED, FACTORY_TESTING),
+ * INITIALISED (no channels follow), ERROR, DISCARDED, LINK_LOST, BATTERY, REAL_TIME_CLOCK and
+ * FACTORY_TEST_RESULT; and two of its own, EXPANSION_BOARD_MEMORY and DOCK_RESULT.
+ *   dock_connect identifies the device as the Java dock does: READ MAC (sent once more if it
+ *     fails), READ VER (a Shimmer3 from LogAndStream v1.01.003, or a Shimmer3R), the expansion
+ *     board's identity, then the configuration in three chunks of 128. Then INITIALISED, its text
+ *     naming the device and its MAC, and READY; if any fails, an ERROR and FAILED. dock_mac_address,
+ *     dock_device, dock_configuration and config_new_from_dock then give what it read.
+ *   Each of these, from READY, ends with exactly one DOCK_RESULT, in the order they were made: its
+ *     event_values are two doubles, the request (SHIMMER_DOCK_REQUEST_*) and the outcome
+ *     (SHIMMER_DOCK_*: complete; refused by the device with BAD_CMD, BAD_ARG or BAD_CRC; no reply
+ *     within 500 ms; its reply's CRC failed; its reply does not hold what the property holds; or
+ *     unfinished, the link lost or the protocol failed first), and its event_text says what was
+ *     done, or why not. Calls made while one is under way wait their turn.
+ *       dock_read_battery: READ BAT VALUE; a BATTERY first, as over Bluetooth.
+ *       dock_read_real_time_clock: READ CURR_LOCAL_TIME; a REAL_TIME_CLOCK first.
+ *       dock_set_real_time_clock: WRITE RTC_CFG_TIME, the wall clock when it is sent.
+ *       dock_read_configuration: the configuration again, as dock_connect reads it.
+ *       dock_write_configuration: the device's whole configuration, as write_configuration takes
+ *         it (bytes of another length fail the protocol): the 128-byte chunks that differ from what
+ *         the device holds, each acknowledged before the next, then read back. Its text counts the
+ *         chunks written and the bytes the device stored otherwise; a chunk refused ends the
+ *         writes, and what the device holds is still read back.
+ *       dock_read_expansion_board_memory / dock_write_expansion_board_memory: the expansion board's
+ *         EEPROM past its identity page, host offsets 0 to 2031, in chunks of 128; a read gives an
+ *         EXPANSION_BOARD_MEMORY first (event_values its offset, dock_event_bytes the bytes). A
+ *         range outside it, or of no bytes, fails the protocol.
+ *       dock_read_bluetooth_module_version: READ RADIO_BLUETOOTH BT_FW_VER; complete, event_text is
+ *         the module's own text, as read_bluetooth_module_version gives it (empty if the firmware
+ *         has none).
+ *   dock_start_factory_test, from READY, runs the factory self-test's suite, as start_factory_test
+ *     does over Bluetooth, with the same report and the same times: FACTORY_TESTING, then exactly
+ *     one FACTORY_TEST_RESULT (refused for an error reply, unanswered without an ACK within
+ *     500 ms), then READY; calls made meanwhile wait for its end. A docked Shimmer3 does not test
+ *     its ExG chips, and says so with a FAIL line.
+ *   A call before READY, or with an argument it does not take (a suite the firmware does not run,
+ *   configuration bytes of another length, memory outside the EEPROM), fails the protocol, and
+ *   nothing is sent; a suite that is not a byte, or an offset that is not 16 bits, is
+ *   SHIMMER_ERROR_ARGUMENT. After dock_link_lost the handle is DISCONNECTED for good.
+ *   The names over the dock. The name record (see "The device's names") is 80 bytes of that
+ *   memory at host offset 1936. dock_names_unsupported says why this firmware has none; the host
+ *   reads the record with dock_read_expansion_board_memory and gives its bytes to dock_read_names
+ *   (1 if the firmware takes it, then dock_names and dock_names_problem); dock_build_names builds
+ *   the record of four names, stamped with this device's platform, which the host writes there.
+ *   dock_name_limit, dock_name_problem, dock_name_preview and dock_stock_name are name_limit,
+ *   name_problem, name_preview and stock_name for this device. The device takes new names at its
+ *   next Bluetooth start.
+ *
  * SD data files. A ShimmerSdDataFile reads one file a LogAndStream device logged to its SD card
  * (000, 001, ... in a session's folder), as Consensys imports it: the header configures the
  * device, then every record decodes to the same channels as a streamed packet, with the SD
@@ -428,7 +486,8 @@
  * received, the next verisense_parse_payload for a payload's fields, and either for the refusal; for
  * an operational configuration, the next change for its bytes, notes and refusal; for a stream, the
  * next verisense_stream_decode for its block and refusal; for files, the next verisense_files_read
- * or verisense_files_recover_rtc for all they hold, their blocks among it) or until the handle is
+ * or verisense_files_recover_rtc for all they hold, their blocks among it; for a dock, as for a
+ * protocol, with its own queries and name calls as each says) or until the handle is
  * freed; a configuration handle's setting and sensor names, labels and option labels last
  * as long as the handle. Copy what you keep.
  *
@@ -453,7 +512,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_LOGANDSTREAM_ABI_VERSION 16
+#define SHIMMER_LOGANDSTREAM_ABI_VERSION 17
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -1063,6 +1122,118 @@ const double *shimmer_logandstream_verisense_block_calibrated(ShimmerVerisenseBl
                                                               uint32_t *count);
 /* As calibrated; NaN too for a channel without raw values */
 const double *shimmer_logandstream_verisense_block_raw(ShimmerVerisenseBlock *block, uint32_t *count);
+
+/* The dock protocol (ABI 17, above) */
+typedef struct ShimmerDock ShimmerDock;
+
+#define SHIMMER_EVENT_EXPANSION_BOARD_MEMORY 19 /* event_values [offset], dock_event_bytes */
+#define SHIMMER_EVENT_DOCK_RESULT 20 /* event_values [request, outcome], event_text */
+
+/* A DOCK_RESULT's request, its first value */
+#define SHIMMER_DOCK_REQUEST_READ_BATTERY 0
+#define SHIMMER_DOCK_REQUEST_READ_REAL_TIME_CLOCK 1
+#define SHIMMER_DOCK_REQUEST_SET_REAL_TIME_CLOCK 2
+#define SHIMMER_DOCK_REQUEST_READ_CONFIGURATION 3
+#define SHIMMER_DOCK_REQUEST_WRITE_CONFIGURATION 4
+#define SHIMMER_DOCK_REQUEST_READ_EXPANSION_BOARD_MEMORY 5
+#define SHIMMER_DOCK_REQUEST_WRITE_EXPANSION_BOARD_MEMORY 6
+#define SHIMMER_DOCK_REQUEST_READ_BLUETOOTH_MODULE_VERSION 7
+/* Its outcome, the second */
+#define SHIMMER_DOCK_COMPLETE 0
+#define SHIMMER_DOCK_BAD_COMMAND 1   /* BAD_CMD: the device does not take that component and property */
+#define SHIMMER_DOCK_BAD_ARGUMENT 2  /* BAD_ARG: it takes that property with another length or argument */
+#define SHIMMER_DOCK_BAD_CRC 3       /* BAD_CRC: it received the request damaged; asking again may work */
+#define SHIMMER_DOCK_UNANSWERED 4    /* no reply within 500 ms */
+#define SHIMMER_DOCK_DAMAGED_REPLY 5 /* the reply's own CRC failed */
+#define SHIMMER_DOCK_MALFORMED_REPLY 6 /* the reply does not hold what its property holds */
+#define SHIMMER_DOCK_UNFINISHED 7    /* the link was lost, or the protocol failed, first */
+
+/* The expansion board memory the dock reaches, and the name record in it */
+#define SHIMMER_DOCK_EXPANSION_BOARD_MEMORY_SIZE 2032
+#define SHIMMER_NAME_RECORD_OFFSET 1936
+#define SHIMMER_NAME_RECORD_SIZE 80
+
+ShimmerDock *shimmer_logandstream_dock_new(void);
+void shimmer_logandstream_dock_free(ShimmerDock *dock); /* NULL is ignored */
+/* Input */
+int32_t shimmer_logandstream_dock_connect(ShimmerDock *dock, uint64_t monotonic_ms, uint64_t wall_ms);
+int32_t shimmer_logandstream_dock_receive(ShimmerDock *dock, const uint8_t *data, uint32_t len,
+                                          uint64_t monotonic_ms, uint64_t wall_ms);
+int32_t shimmer_logandstream_dock_tick(ShimmerDock *dock, uint64_t monotonic_ms, uint64_t wall_ms);
+/* reason: UTF-8, NUL-terminated, or NULL */
+int32_t shimmer_logandstream_dock_link_lost(ShimmerDock *dock, const char *reason,
+                                            uint64_t monotonic_ms, uint64_t wall_ms);
+int32_t shimmer_logandstream_dock_read_battery(ShimmerDock *dock, uint64_t monotonic_ms,
+                                               uint64_t wall_ms);
+int32_t shimmer_logandstream_dock_read_real_time_clock(ShimmerDock *dock, uint64_t monotonic_ms,
+                                                       uint64_t wall_ms);
+int32_t shimmer_logandstream_dock_set_real_time_clock(ShimmerDock *dock, uint64_t monotonic_ms,
+                                                      uint64_t wall_ms);
+int32_t shimmer_logandstream_dock_read_configuration(ShimmerDock *dock, uint64_t monotonic_ms,
+                                                     uint64_t wall_ms);
+/* The device's whole configuration, len bytes (see dock_configuration) */
+int32_t shimmer_logandstream_dock_write_configuration(ShimmerDock *dock, const uint8_t *data,
+                                                      uint32_t len, uint64_t monotonic_ms,
+                                                      uint64_t wall_ms);
+/* offset: 0 to 2031, host offsets (SHIMMER_ERROR_ARGUMENT past 65535) */
+int32_t shimmer_logandstream_dock_read_expansion_board_memory(ShimmerDock *dock, uint32_t offset,
+                                                              uint32_t length, uint64_t monotonic_ms,
+                                                              uint64_t wall_ms);
+int32_t shimmer_logandstream_dock_write_expansion_board_memory(ShimmerDock *dock, uint32_t offset,
+                                                               const uint8_t *data, uint32_t len,
+                                                               uint64_t monotonic_ms,
+                                                               uint64_t wall_ms);
+int32_t shimmer_logandstream_dock_read_bluetooth_module_version(ShimmerDock *dock,
+                                                                uint64_t monotonic_ms,
+                                                                uint64_t wall_ms);
+/* suite 0 to 3 */
+int32_t shimmer_logandstream_dock_start_factory_test(ShimmerDock *dock, uint32_t suite,
+                                                     uint64_t monotonic_ms, uint64_t wall_ms);
+/* Queries */
+int32_t shimmer_logandstream_dock_state(ShimmerDock *dock);
+/* Monotonic ms, or -1: none */
+int64_t shimmer_logandstream_dock_next_deadline(ShimmerDock *dock);
+/* The MAC READ MAC gave, 12 hex digits; NULL before. Valid until the next call to this function */
+const char *shimmer_logandstream_dock_mac_address(ShimmerDock *dock);
+/* The configuration bytes as last read; NULL with *len 0 before. Valid until the next call */
+const uint8_t *shimmer_logandstream_dock_configuration(ShimmerDock *dock, uint32_t *len);
+/* A SHIMMER_DEVICE_ item; -1 before the configuration is read, or for an unknown item */
+int32_t shimmer_logandstream_dock_device(ShimmerDock *dock, int32_t item);
+/* The configuration as last read, to edit (ABI 7's handle); NULL before */
+ShimmerConfiguration *shimmer_logandstream_config_new_from_dock(ShimmerDock *dock);
+/* Output: writes first, then events */
+const uint8_t *shimmer_logandstream_dock_next_write(ShimmerDock *dock, uint32_t *len);
+int32_t shimmer_logandstream_dock_next_event(ShimmerDock *dock);
+/* -1: not STATE_CHANGED */
+int32_t shimmer_logandstream_dock_event_state(ShimmerDock *dock);
+/* NULL: no text */
+const char *shimmer_logandstream_dock_event_text(ShimmerDock *dock);
+/* NULL: no values */
+const double *shimmer_logandstream_dock_event_values(ShimmerDock *dock, uint32_t *count);
+/* NULL: not EXPANSION_BOARD_MEMORY */
+const uint8_t *shimmer_logandstream_dock_event_bytes(ShimmerDock *dock, uint32_t *len);
+/* The names over the dock. NULL if this firmware has a name record (and before dock_connect has
+   read the versions) */
+const char *shimmer_logandstream_dock_names_unsupported(ShimmerDock *dock);
+/* A record's bytes, as EXPANSION_BOARD_MEMORY gave them: 1 valid, 0 not */
+int32_t shimmer_logandstream_dock_read_names(ShimmerDock *dock, const uint8_t *data, uint32_t len);
+/* A name (SHIMMER_NAME_*) of the record last read; NULL before one is read, or for another field */
+const char *shimmer_logandstream_dock_names(ShimmerDock *dock, uint32_t field);
+/* Why the record last read is not valid; NULL if it is, or before one is read */
+const char *shimmer_logandstream_dock_names_problem(ShimmerDock *dock);
+/* The 80-byte record of these names for this device, to write at SHIMMER_NAME_RECORD_OFFSET; NULL
+   before the device is identified, or for a name it would not take. Valid until the next call */
+const uint8_t *shimmer_logandstream_dock_build_names(ShimmerDock *dock, const char *bt_classic,
+                                                     const char *ble, const char *usb_product,
+                                                     const char *usb_manufacturer, uint32_t *len);
+/* As name_limit, name_problem, name_preview and stock_name, for the docked device; the text calls'
+   strings are valid until the next of these four calls */
+int32_t shimmer_logandstream_dock_name_limit(ShimmerDock *dock, uint32_t field);
+const char *shimmer_logandstream_dock_name_problem(ShimmerDock *dock, uint32_t field,
+                                                   const char *text);
+const char *shimmer_logandstream_dock_name_preview(ShimmerDock *dock, uint32_t field,
+                                                   const char *text);
+const char *shimmer_logandstream_dock_stock_name(ShimmerDock *dock, uint32_t field);
 
 #ifdef __cplusplus
 }

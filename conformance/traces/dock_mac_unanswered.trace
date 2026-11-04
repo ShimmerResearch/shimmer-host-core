@@ -1,0 +1,17 @@
+shimmer-logandstream-dock-trace	1
+call	connect	1000	1790960000000
+write	2403020102fbef
+event	state	CONNECTING
+deadline	1500
+call	tick	1500	1790960000500
+write	2403020102fbef
+event	discarded	no reply to READ MAIN_PROCESSOR MAC within 500 ms; asking again
+deadline	2000
+call	tick	2000	1790960001000
+event	error	connect: no reply to READ MAIN_PROCESSOR MAC within 500 ms
+event	state	FAILED
+deadline	none
+call	identity	2000	1790960001000
+identity	none	none
+configuration	none
+deadline	none

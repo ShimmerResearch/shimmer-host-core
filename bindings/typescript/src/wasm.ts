@@ -257,6 +257,50 @@ export interface Exports {
   shimmer_logandstream_if820_unsupported(p: Handle): Ptr;
   shimmer_logandstream_if820_module_version(p: Handle, banner: Ptr): Ptr;
   shimmer_logandstream_if820_update_available(banner: Ptr, latest: Ptr): number;
+
+  shimmer_logandstream_dock_new(): Handle;
+  shimmer_logandstream_dock_free(d: Handle): void;
+  shimmer_logandstream_dock_connect(d: Handle, mono: Time, wall: Time): number;
+  shimmer_logandstream_dock_receive(d: Handle, data: Ptr, len: number, mono: Time, wall: Time): number;
+  shimmer_logandstream_dock_tick(d: Handle, mono: Time, wall: Time): number;
+  shimmer_logandstream_dock_link_lost(d: Handle, reason: Ptr, mono: Time, wall: Time): number;
+  shimmer_logandstream_dock_read_battery(d: Handle, mono: Time, wall: Time): number;
+  shimmer_logandstream_dock_read_real_time_clock(d: Handle, mono: Time, wall: Time): number;
+  shimmer_logandstream_dock_set_real_time_clock(d: Handle, mono: Time, wall: Time): number;
+  shimmer_logandstream_dock_read_configuration(d: Handle, mono: Time, wall: Time): number;
+  shimmer_logandstream_dock_write_configuration(d: Handle, data: Ptr, len: number, mono: Time, wall: Time): number;
+  shimmer_logandstream_dock_read_expansion_board_memory(d: Handle, offset: number, length: number, mono: Time, wall: Time): number;
+  shimmer_logandstream_dock_write_expansion_board_memory(
+    d: Handle,
+    offset: number,
+    data: Ptr,
+    len: number,
+    mono: Time,
+    wall: Time,
+  ): number;
+  shimmer_logandstream_dock_read_bluetooth_module_version(d: Handle, mono: Time, wall: Time): number;
+  shimmer_logandstream_dock_start_factory_test(d: Handle, suite: number, mono: Time, wall: Time): number;
+  shimmer_logandstream_dock_state(d: Handle): number;
+  shimmer_logandstream_dock_next_deadline(d: Handle): bigint;
+  shimmer_logandstream_dock_mac_address(d: Handle): Ptr;
+  shimmer_logandstream_dock_configuration(d: Handle, len: Ptr): Ptr;
+  shimmer_logandstream_dock_device(d: Handle, item: number): number;
+  shimmer_logandstream_config_new_from_dock(d: Handle): Handle;
+  shimmer_logandstream_dock_next_write(d: Handle, len: Ptr): Ptr;
+  shimmer_logandstream_dock_next_event(d: Handle): number;
+  shimmer_logandstream_dock_event_state(d: Handle): number;
+  shimmer_logandstream_dock_event_text(d: Handle): Ptr;
+  shimmer_logandstream_dock_event_values(d: Handle, count: Ptr): Ptr;
+  shimmer_logandstream_dock_event_bytes(d: Handle, len: Ptr): Ptr;
+  shimmer_logandstream_dock_names_unsupported(d: Handle): Ptr;
+  shimmer_logandstream_dock_read_names(d: Handle, data: Ptr, len: number): number;
+  shimmer_logandstream_dock_names(d: Handle, field: number): Ptr;
+  shimmer_logandstream_dock_names_problem(d: Handle): Ptr;
+  shimmer_logandstream_dock_build_names(d: Handle, btClassic: Ptr, ble: Ptr, usbProduct: Ptr, usbManufacturer: Ptr, len: Ptr): Ptr;
+  shimmer_logandstream_dock_name_limit(d: Handle, field: number): number;
+  shimmer_logandstream_dock_name_problem(d: Handle, field: number, text: Ptr): Ptr;
+  shimmer_logandstream_dock_name_preview(d: Handle, field: number, text: Ptr): Ptr;
+  shimmer_logandstream_dock_stock_name(d: Handle, field: number): Ptr;
 }
 
 /** Where the module comes from: its bytes, a compiled module, or a fetch of the .wasm file. */
@@ -1211,6 +1255,181 @@ export class WasmCore implements Core {
     return this.withText(banner, (b) =>
       this.withText(latest, (l) => this.x.shimmer_logandstream_if820_update_available(b, l)),
     );
+  }
+
+  // --- The dock protocol -----------------------------------------------------------------------
+
+  dockNew(): Handle {
+    return this.x.shimmer_logandstream_dock_new();
+  }
+
+  dockFree(d: Handle): void {
+    this.x.shimmer_logandstream_dock_free(d);
+  }
+
+  dockConnect(d: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_logandstream_dock_connect(d, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  dockReceive(d: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number {
+    return this.withBytes(data, (ptr, len) =>
+      this.x.shimmer_logandstream_dock_receive(d, ptr, len, BigInt(monotonicMs), BigInt(wallMs)),
+    );
+  }
+
+  dockTick(d: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_logandstream_dock_tick(d, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  dockLinkLost(d: Handle, reason: string, monotonicMs: number, wallMs: number): number {
+    return this.withText(reason, (r) =>
+      this.x.shimmer_logandstream_dock_link_lost(d, r, BigInt(monotonicMs), BigInt(wallMs)),
+    );
+  }
+
+  dockReadBattery(d: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_logandstream_dock_read_battery(d, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  dockReadRealTimeClock(d: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_logandstream_dock_read_real_time_clock(d, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  dockSetRealTimeClock(d: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_logandstream_dock_set_real_time_clock(d, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  dockReadConfiguration(d: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_logandstream_dock_read_configuration(d, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  dockWriteConfiguration(d: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number {
+    return this.withBytes(data, (ptr, len) =>
+      this.x.shimmer_logandstream_dock_write_configuration(d, ptr, len, BigInt(monotonicMs), BigInt(wallMs)),
+    );
+  }
+
+  dockReadExpansionBoardMemory(d: Handle, offset: number, length: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_logandstream_dock_read_expansion_board_memory(
+      d,
+      offset,
+      length,
+      BigInt(monotonicMs),
+      BigInt(wallMs),
+    );
+  }
+
+  dockWriteExpansionBoardMemory(d: Handle, offset: number, data: Uint8Array, monotonicMs: number, wallMs: number): number {
+    return this.withBytes(data, (ptr, len) =>
+      this.x.shimmer_logandstream_dock_write_expansion_board_memory(d, offset, ptr, len, BigInt(monotonicMs), BigInt(wallMs)),
+    );
+  }
+
+  dockReadBluetoothModuleVersion(d: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_logandstream_dock_read_bluetooth_module_version(d, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  dockStartFactoryTest(d: Handle, suite: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_logandstream_dock_start_factory_test(d, suite, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  dockState(d: Handle): number {
+    return this.x.shimmer_logandstream_dock_state(d);
+  }
+
+  dockNextDeadline(d: Handle): number {
+    return Number(this.x.shimmer_logandstream_dock_next_deadline(d));
+  }
+
+  dockMacAddress(d: Handle): string | null {
+    return this.text(this.x.shimmer_logandstream_dock_mac_address(d));
+  }
+
+  dockConfiguration(d: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_logandstream_dock_configuration(d, this.scratch));
+  }
+
+  dockDevice(d: Handle, item: number): number {
+    return this.x.shimmer_logandstream_dock_device(d, item);
+  }
+
+  configNewFromDock(d: Handle): Handle {
+    return this.x.shimmer_logandstream_config_new_from_dock(d);
+  }
+
+  dockNextWrite(d: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_logandstream_dock_next_write(d, this.scratch));
+  }
+
+  dockNextEvent(d: Handle): number {
+    return this.x.shimmer_logandstream_dock_next_event(d);
+  }
+
+  dockEventState(d: Handle): number {
+    return this.x.shimmer_logandstream_dock_event_state(d);
+  }
+
+  dockEventText(d: Handle): string | null {
+    return this.text(this.x.shimmer_logandstream_dock_event_text(d));
+  }
+
+  dockEventValues(d: Handle): Float64Array {
+    const ptr = this.x.shimmer_logandstream_dock_event_values(d, this.scratch);
+    return ptr ? this.doublesOut(ptr) : new Float64Array(0);
+  }
+
+  dockEventBytes(d: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_logandstream_dock_event_bytes(d, this.scratch));
+  }
+
+  dockNamesUnsupported(d: Handle): string | null {
+    return this.text(this.x.shimmer_logandstream_dock_names_unsupported(d));
+  }
+
+  dockReadNames(d: Handle, record: Uint8Array): number {
+    return this.withBytes(record, (ptr, len) => this.x.shimmer_logandstream_dock_read_names(d, ptr, len));
+  }
+
+  dockNames(d: Handle, field: number): string | null {
+    return this.text(this.x.shimmer_logandstream_dock_names(d, field));
+  }
+
+  dockNamesProblem(d: Handle): string | null {
+    return this.text(this.x.shimmer_logandstream_dock_names_problem(d));
+  }
+
+  dockBuildNames(
+    d: Handle,
+    btClassic: string,
+    ble: string,
+    usbProduct: string,
+    usbManufacturer: string,
+  ): Uint8Array<ArrayBuffer> | null {
+    return this.withText(btClassic, (c) =>
+      this.withText(ble, (b) =>
+        this.withText(usbProduct, (u) =>
+          this.withText(usbManufacturer, (m) =>
+            this.bytesOut(this.x.shimmer_logandstream_dock_build_names(d, c, b, u, m, this.scratch)),
+          ),
+        ),
+      ),
+    );
+  }
+
+  dockNameLimit(d: Handle, field: number): number {
+    return this.x.shimmer_logandstream_dock_name_limit(d, field);
+  }
+
+  dockNameProblem(d: Handle, field: number, text: string): string | null {
+    return this.withText(text, (t) => this.text(this.x.shimmer_logandstream_dock_name_problem(d, field, t)));
+  }
+
+  dockNamePreview(d: Handle, field: number, text: string): string | null {
+    return this.withText(text, (t) => this.text(this.x.shimmer_logandstream_dock_name_preview(d, field, t)));
+  }
+
+  dockStockName(d: Handle, field: number): string | null {
+    return this.text(this.x.shimmer_logandstream_dock_stock_name(d, field));
   }
 
   // --- Memory. Views are made afresh each time: the memory can grow during a call. ------------
