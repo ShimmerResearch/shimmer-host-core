@@ -19,23 +19,25 @@
 //!   A Verisense report is known by its own numbers, for `verisense::factory_test_report`.
 //! - A test is known by its words, tried in `Test`'s order, the first a line carries naming it; a
 //!   Shimmer3R line without words of its own (the microphone's ` - S3R_TEST_0026 - PASS`) is known
-//!   by its number. The GSR's words come before the model's, so a GSR+ board's model line
-//!   (` - S3R_TEST_0003 - PASS: Shimmer3 GSR+ (SR48-8-1)`) is read as its GSR signal test.
+//!   by its number. The model's are tried first: its line names the board, and a board's name can
+//!   carry another test's words (` - S3R_TEST_0003 - PASS: Shimmer3 GSR+ (SR48-8-1)`).
 //! - The lines of one test are one result, its verdict the worst of theirs: an ExG chip a line,
 //!   the LED walk's steps, a Shimmer3's two SD card lines.
 //! - A line with no number is a test where its words name one or it starts with its verdict,
 //!   unless it is indented by two or more; a line indented under a test is the test's text.
 //! - The Overall Result line is read as `factory_test::overall_result` reads it, as the firmware
-//!   prints it. The mask is read through the numbers the report printed; where it printed none, by
-//!   the order the tests were printed in; and a number it did not print, by the Shimmer3R's
-//!   numbering.
+//!   prints it. The mask is kept as printed, and read for what the firmware meant: a Shimmer3R
+//!   whose SD card fails its read and write adds 0x40 to the mask before it sets the SD test's bit
+//!   (`sd_card_test`, from LogAndStream v1.00.019), so a bit no test failed is set and the bits
+//!   from 0x40 up carry (`failure_mask_meant`). The meant mask's bits are named through the numbers
+//!   the report printed; where it printed none, by the order the tests were printed in; and a
+//!   number it did not print, by the Shimmer3R's numbering.
 //! - A line that ran into the one before it, the firmware's write having lost its CRLF, is split
 //!   wherever another line's start appears in it, and kept whole in `split`.
 //! - The degree sign is read however the host decoded it (`°`, `Â°` or U+FFFD), and `degC`.
 //! - Nothing is refused: a line no rule reads is kept in `unread` as it came, and a test the
 //!   reader does not know is kept with its number, verdict and text, and the `name = number` pairs
-//!   it prints. Among the lines no rule reads: a Shimmer3R's Bluetooth module version (a
-//!   CYW20820's), an RN41's or RN42's, and a Shimmer3's stack high-water line.
+//!   it prints.
 
 use crate::factory_test::{overall_result, FactoryTestVerdict};
 use crate::verisense::fields::{Record, Value};
@@ -73,6 +75,9 @@ pub fn board(text: &str) -> Option<Board> {
 /// numbers, as `hal_FactoryTest.h` gives them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Test {
+    /// The Shimmer model: the daughter card's ID is set. Its line is the board's name, which can
+    /// carry another test's words (`Shimmer3 GSR+`), so its words are tried first.
+    Model,
     /// The 32.768 kHz LSE crystal's frequency error, against the 16 MHz HSE.
     LseCrystal,
     /// The MCU's reference voltage.
@@ -110,8 +115,6 @@ pub enum Test {
     I2c4,
     GsrSignal,
     Microphone,
-    /// The Shimmer model: the daughter card's ID is set.
-    Model,
     /// The LED walk, for the operator to judge: S3R_TEST_0027 in its heading, and no bit in the
     /// mask.
     Led,
@@ -121,6 +124,7 @@ pub enum Test {
 
 impl Test {
     pub const ALL: [Test; 27] = [
+        Test::Model,
         Test::LseCrystal,
         Test::Vref,
         Test::Vcore,
@@ -145,7 +149,6 @@ impl Test {
         Test::I2c4,
         Test::GsrSignal,
         Test::Microphone,
-        Test::Model,
         Test::Led,
         Test::LedStates,
     ];
@@ -257,6 +260,11 @@ pub struct Mcu {
     pub last_reset_reason: Option<String>,
     /// A Shimmer3R's: the LSE drive level its boot settled on (`MEDIUMLOW`), or `NONE`.
     pub lse_drive: Option<String>,
+    /// A Shimmer3's, from LogAndStream v1.01.007: the deepest its stack has gone since boot, and
+    /// its size, in bytes (`Stack high-water = 312 of 1024 bytes`, ` (FULL)` after it where the
+    /// one reached the other).
+    pub stack_high_water: Option<u32>,
+    pub stack_size: Option<u32>,
     pub io: Io,
 }
 
@@ -298,10 +306,11 @@ pub struct FactoryTestReport {
     /// None until a Shimmer model test is printed.
     pub model: Option<Model>,
     /// What the lines under a section give outside its tests: the charging status the firmware
-    /// determined (`charging_status`), the SD card's manufacturer and date (`sd_manufacturer`,
-    /// `sd_manufacture_date`; the size the firmware prints straight after the manufacturer is read
-    /// as part of it), an RN module's version (`bt_module_version`) and a Shimmer3's Bluetooth
-    /// fault counts (`bt_data_rate_test_blockages`, `bt_disconnects_while_streaming`,
+    /// determined (`charging_status`), the SD card's manufacturer, size in GB and date
+    /// (`sd_manufacturer`, `sd_size_gb`, `sd_manufacture_date`; no manufacturer where the firmware
+    /// does not know the card's), the Bluetooth module's version as the module gave it
+    /// (`bt_module_version`: a CYW20820's on a Shimmer3R; an RN4678's, RN42's or RN41's on a
+    /// Shimmer3, an RN41's or RN42's two lines joined) and a Shimmer3's Bluetooth fault counts (`bt_data_rate_test_blockages`, `bt_disconnects_while_streaming`,
     /// `bt_rts_lockups`, `bt_unsolicited_reboots`). All but the charging status are given to the
     /// test they are printed under too, where one is open.
     pub values: Record,
@@ -311,7 +320,17 @@ pub struct FactoryTestReport {
     /// them: None and 0 without the line, as the LED suites and a report cut short have none.
     pub verdict: FactoryTestVerdict,
     pub failure_mask: u32,
-    /// The mask's bits, each as its number (bit n - 1 is n) and the test it names: the test the
+    /// The mask the firmware meant, a bit for each test that failed: `failure_mask` with what a
+    /// Shimmer3R's SD card test adds to it taken out. Where its read and write failed, the firmware
+    /// adds 0x40 to the mask (`testResult += ShimSd_test1() << 6`, ShimSd_test1 giving its 1-bit
+    /// sdBadFile), which sets S3R_TEST_0007's bit where it was clear, or carries through the set
+    /// bits from 0x40 up (tests 7 to 12) into the first clear one; then it sets S3R_TEST_0013's.
+    /// Taken out where the report printed that failure and the mask less 0x40 agrees with the
+    /// verdicts it printed for tests 7 to 12, and the report says its firmware adds it: a firmware
+    /// version line (from v1.01.006), or verdicts the mask as printed disagrees with (firmware
+    /// before v1.00.019 added nothing). Otherwise `failure_mask`.
+    pub failure_mask_meant: u32,
+    /// The meant mask's bits, each as its number (bit n - 1 is n) and the test it names: the test the
     /// report printed with that number; where the report printed no numbers at all, the nth test
     /// printed; otherwise, on a Shimmer3R, the test it numbers n. None where none is named. A bit
     /// the firmware's own sum sets for another test's failure (`factory_test::FactoryTestReport`'s
@@ -346,6 +365,7 @@ impl FactoryTestReport {
                 tests: Vec::new(),
                 verdict: FactoryTestVerdict::None,
                 failure_mask: 0,
+                failure_mask_meant: 0,
                 failed: Vec::new(),
                 failed_by_print_order: false,
                 unread: Vec::new(),
@@ -354,6 +374,7 @@ impl FactoryTestReport {
             open: None,
             numbers: Vec::new(),
             unnumbered: Vec::new(),
+            after_version: false,
         };
         for line in text.split(['\r', '\n']) {
             reader.physical_line(line);
@@ -451,6 +472,8 @@ struct Reader {
     numbers: Vec<(u16, usize)>,
     /// The tests printed without a number, in print order.
     unnumbered: Vec<usize>,
+    /// The line before was an RN41's or RN42's version, whose second line may follow.
+    after_version: bool,
 }
 
 impl Reader {
@@ -485,6 +508,10 @@ impl Reader {
 
     fn line(&mut self, line: &str) {
         let t = line.trim();
+        if std::mem::take(&mut self.after_version) && t.starts_with("(c)") {
+            self.version_continues(t);
+            return;
+        }
         let read = self.envelope_line(t)
             || self.heading(t)
             || self.header_line(t)
@@ -556,6 +583,9 @@ impl Reader {
             mcu.last_reset_reason = Some(v.to_string());
         } else if let Some(v) = field(t, "LSE drive applied at boot", ':', true).and_then(token) {
             mcu.lse_drive = Some(v);
+        } else if let Some((high_water, size)) = stack_high_water(t) {
+            mcu.stack_high_water = Some(high_water);
+            mcu.stack_size = Some(size);
         } else if let Some(v) =
             field(t, "Determined charging status", '=', true).filter(|v| !v.is_empty())
         {
@@ -631,25 +661,39 @@ impl Reader {
             }
         }
         if let Some((manufacturer, date)) = sd_card(u) {
-            self.put("sd_manufacturer", Value::Text(manufacturer.into()));
+            let (maker, size) = card_maker_and_size(manufacturer);
+            if let Some(maker) = maker {
+                self.put("sd_manufacturer", Value::Text(maker.into()));
+            }
+            if let Some(size) = size {
+                self.put("sd_size_gb", Value::Number(size));
+            }
             self.put("sd_manufacture_date", Value::Text(date.into()));
             self.add_detail(t);
             return true;
         }
-        // ` - RN4678 V1.23.0 5/28/2019 (c) Microchip Technology Inc`: the module's version, as it
-        // answered.
-        let version = t.strip_prefix('-').map(ws).filter(|v| {
-            strip_prefix_ci(v, "RN").is_some_and(|d| {
-                let digits = d.bytes().take_while(u8::is_ascii_digit).count();
-                (2..=4).contains(&digits) && word_ends(&d[digits..])
-            })
-        });
+        // The module's version as it answered: ` - CYW20820 app=v01.04.18.18, stack=...` on a
+        // Shimmer3R (BT_generateCyw20820FirmwareVersionStr), ` - RN4678 V1.23 06/30/2021
+        // (c)Microchip Technology Inc` or ` - Ver 6.15 04/26/2013` on a Shimmer3 (RN4X.h), an RN41's
+        // or RN42's `(c) Roving Networks` on the line after.
+        let version = t.strip_prefix('-').map(ws).filter(|v| module_version(v));
         if let Some(version) = version {
+            self.after_version = strip_prefix_ci(version, "Ver ").is_some();
             self.put("bt_module_version", Value::Text(version.into()));
             self.add_detail(t);
             return true;
         }
         false
+    }
+
+    /// An RN41's or RN42's `(c) Roving Networks`, the second line of its version.
+    fn version_continues(&mut self, t: &str) {
+        let version = match self.report.value("bt_module_version") {
+            Some(Value::Text(v)) => format!("{} {}", v, t),
+            _ => t.to_string(),
+        };
+        self.put("bt_module_version", Value::Text(version));
+        self.add_detail(t);
     }
 
     /// An LED walk's step, ` - Lower Red LED on`, under the test open.
@@ -827,9 +871,10 @@ impl Reader {
                 sr_revision: text("sr_revision"),
             }
         });
+        report.failure_mask_meant = meant_mask(report);
         let by_print_order = self.numbers.is_empty() && !self.unnumbered.is_empty();
         let mut failed = Vec::new();
-        for bit in (0..32u16).filter(|bit| report.failure_mask & (1u32 << bit) != 0) {
+        for bit in (0..32u16).filter(|bit| report.failure_mask_meant & (1u32 << bit) != 0) {
             let n = bit + 1;
             let printed = self.numbers.iter().find(|(id, _)| *id == n).map(|e| e.1);
             let nth = self.unnumbered.get(usize::from(bit)).copied();
@@ -841,7 +886,7 @@ impl Reader {
             failed.push((n, test));
         }
         report.failed = failed;
-        report.failed_by_print_order = by_print_order && report.failure_mask != 0;
+        report.failed_by_print_order = by_print_order && report.failure_mask_meant != 0;
         self.report
     }
 }
@@ -849,7 +894,9 @@ impl Reader {
 /// The test a line names, by the words the firmware prints for it.
 fn test_of(body: &str) -> Option<Test> {
     let has = |words: &[&str]| words.iter().any(|w| contains_ci(body, w));
-    let test = if positions_ci(body, "LSE").any(|i| {
+    let test = if sr_revision(body).is_some() || not_set(body) {
+        Test::Model
+    } else if positions_ci(body, "LSE").any(|i| {
         let before = body[..i].bytes().next_back();
         !before.is_some_and(is_word_byte) && word_ends(&body[i + 3..])
     }) {
@@ -905,8 +952,6 @@ fn test_of(body: &str) -> Option<Test> {
         Test::GsrSignal
     } else if has(&["Microphone"]) {
         Test::Microphone
-    } else if sr_revision(body).is_some() || not_set(body) {
-        Test::Model
     } else if has(&["LED test"]) || names_leds(body) {
         Test::Led
     } else {
@@ -1061,6 +1106,95 @@ fn chip_failure(body: &str) -> Option<&str> {
             .find(|f| strip_prefix_ci(r, f).is_some())
             .map(|f| &r[..f.len()])
     })
+}
+
+/// The mask the firmware meant (`FactoryTestReport::failure_mask_meant`).
+fn meant_mask(report: &FactoryTestReport) -> u32 {
+    const ADDED: u32 = 0x40;
+    const SD_CARD: u32 = 1 << 12;
+    let printed = report.failure_mask;
+    let sd = report
+        .tests
+        .iter()
+        .find(|t| t.test == Some(Test::SdCard) && t.id == Some(13));
+    let read_write_failed = sd.is_some_and(|t| {
+        t.verdict == Verdict::Fail && t.detail.iter().any(|d| contains_ci(d, "read/write test"))
+    });
+    if report.board != Some(Board::Shimmer3R) || !read_write_failed || printed & SD_CARD == 0 {
+        return printed;
+    }
+    // The sum less the SD test's own bit: tests 7 to 12 and what was added, carried. Where it
+    // carried through all six, into the SD test's bit, nothing is left from 0x40 to 0x800.
+    let sum = printed & !SD_CARD;
+    let before = if sum & 0xFC0 == 0 {
+        sum | 0xFC0
+    } else {
+        sum - ADDED
+    };
+    let meant = before | SD_CARD;
+    // Tests 7 to 12 each failed where the report printed them failed.
+    let agrees = |mask: u32| {
+        report.tests.iter().all(|t| match t.id {
+            Some(id @ 7..=12) if matches!(t.verdict, Verdict::Pass | Verdict::Fail) => {
+                (mask & (1 << (id - 1)) != 0) == (t.verdict == Verdict::Fail)
+            }
+            _ => true,
+        })
+    };
+    if agrees(meant) && (report.firmware.is_some() || !agrees(printed)) {
+        meant
+    } else {
+        printed
+    }
+}
+
+/// What the firmware prints between `Manufacturer:` and the date: the maker's name (none where it
+/// does not know the card's), then the card's size, `%.2lfGB`, straight after it (from LogAndStream
+/// v1.00.049) or after `, Size=` (before).
+fn card_maker_and_size(s: &str) -> (Option<&str>, Option<f64>) {
+    let (maker, size) = match s.rsplit_once(", Size=") {
+        Some((maker, size)) => (maker, Some(size.trim())),
+        None => {
+            let digits = s.strip_suffix("GB").map(|n| {
+                n.len()
+                    - n.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.')
+                        .len()
+            });
+            match digits {
+                Some(d) if d > 0 => (
+                    &s[..s.len() - 2 - d],
+                    Some(&s[s.len() - 2 - d..s.len() - 2]),
+                ),
+                _ => (s, None),
+            }
+        }
+    };
+    let size = size
+        .and_then(|z| z.strip_suffix("GB").or(Some(z)))
+        .and_then(|z| z.parse().ok());
+    (Some(maker.trim()).filter(|m| !m.is_empty()), size)
+}
+
+/// A Bluetooth module's version as the firmware prints it: a CYW20820's, an RN module's (`RN4678
+/// V1.23 ...`) or an RN41's or RN42's (`Ver 6.15 ...`).
+fn module_version(v: &str) -> bool {
+    let rn = strip_prefix_ci(v, "RN").is_some_and(|d| {
+        let digits = d.bytes().take_while(u8::is_ascii_digit).count();
+        (2..=4).contains(&digits) && word_ends(&d[digits..])
+    });
+    let ver = v
+        .strip_prefix("Ver ")
+        .is_some_and(|d| d.starts_with(|c: char| c.is_ascii_digit()));
+    rn || ver || v.starts_with("CYW20820 ")
+}
+
+/// ` - Stack high-water = 312 of 1024 bytes`: the high-water and the stack's size.
+fn stack_high_water(t: &str) -> Option<(u32, u32)> {
+    let r = field(t, "Stack high-water", '=', true)?;
+    let (high_water, r) = number(r, "", false)?;
+    let (size, r) = number(ws(strip_prefix_ci(ws(r), "of")?), "", false)?;
+    strip_prefix_ci(ws(r), "bytes")?;
+    Some((high_water as u32, size as u32))
 }
 
 /// The board's name the model test passes with, up to its SR number in brackets.

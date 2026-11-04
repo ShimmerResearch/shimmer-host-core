@@ -171,14 +171,16 @@ its number), its verdict (pass, fail, warning, not applicable, a line that repor
 or none where the report was cut mid-line; a test printed over several lines, as the ExG chips and
 the LED walk are, is one result with the worst of their verdicts), its values (each rail's reading
 and limits, the temperatures, the LSE crystal's error, limit and caps, the charger's status, a
-chip's failure, the model's name and SR revision) and its text; the MCU's lines, the I/O status, the
-SD card's and the Bluetooth module's lines and a Shimmer3's Bluetooth fault counts; and each bit of
-the mask named, through the numbers the report printed, or by print order where it printed none.
-Lines the firmware ran together are split, the degree sign is read however the host decoded it, and
-nothing is refused: a line no rule reads is kept as it came. Where the firmware prints otherwise than
-these rules read, they are kept all the same: a GSR+ board's model line reads as its GSR signal
-test, the SD card's size as part of its manufacturer, and a Shimmer3R's Bluetooth module version and
-a Shimmer3's stack high-water line are left unread. Checked with reports built from the firmware's
+chip's failure, the model's name and SR revision, a GSR+ board's included) and its text; the MCU's
+lines (a Shimmer3's stack high-water among them), the I/O status, the SD card's maker, size and date,
+the Bluetooth module's version as each module answers (a Shimmer3R's CYW20820, a Shimmer3's RN4678,
+RN42 or RN41) and a Shimmer3's Bluetooth fault counts; and the mask, as printed and as the firmware
+meant it, each bit of the latter named through the numbers the report printed, or by print order
+where it printed none. A Shimmer3R whose SD card fails its read and write adds 0x40 to the mask
+before setting the SD test's bit (from LogAndStream v1.00.019), which sets a bit no test failed or
+carries through the bits above it; the meant mask takes it out. Lines the firmware ran together are
+split, the degree sign is read however the host decoded it, and nothing is refused: a line no rule
+reads is kept as it came. Checked with reports built from the firmware's
 source, and malformed ones. The dock runs the same test (below).
 
 **The Bluetooth module, the red LED, the SD configuration file and the MAC** (DEV-1397, C ABI 10):
