@@ -320,6 +320,18 @@ public final class LogAndStreamProtocol {
         Int(shimmer_logandstream_name_limit(p, field.rawValue))
     }
 
+    /// Why this device's Bluetooth module may not be updated; nil if it may (a Shimmer3R on
+    /// LogAndStream v1.01.022 or later). Not known before the handshake.
+    public var if820Unsupported: String? {
+        string(shimmer_logandstream_if820_unsupported(p))
+    }
+
+    /// An IF820's version from its banner (`readBluetoothModuleVersion`'s text), e.g. "1.4.18.18";
+    /// nil for another module.
+    public func if820ModuleVersion(_ banner: String) -> String? {
+        banner.withCString { string(shimmer_logandstream_if820_module_version(p, $0)) }
+    }
+
     /// Why `text` cannot be `field` on this device: empty, too long, not printable ASCII, a comma;
     /// nil if it can.
     public func nameProblem(_ field: NameField, _ text: String) -> String? {

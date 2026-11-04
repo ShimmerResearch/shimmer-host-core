@@ -28,6 +28,7 @@ public class TraceReplayTest {
 
 	static final String HEADER = "shimmer-logandstream-trace\t1";
 	static final String SD_HEADER = "shimmer-logandstream-sd-trace\t1";
+	static final String IF820_HEADER = "shimmer-logandstream-if820-trace\t1";
 
 	@Parameters(name = "{0}")
 	public static Collection<Object[]> traces() {
@@ -63,6 +64,10 @@ public class TraceReplayTest {
 	static void replay(String name, List<String> lines) {
 		if (lines.get(0).equals(SD_HEADER)) {
 			replaySdDataFile(name, lines);
+			return;
+		}
+		if (lines.get(0).equals(IF820_HEADER)) {
+			replayIf820Update(name, lines);
 			return;
 		}
 		assertEquals(name, HEADER, lines.get(0));
@@ -173,6 +178,7 @@ public class TraceReplayTest {
 				case "sdbackuppath":
 				case "names":
 				case "namecheck":
+				case "if820unsupported":
 					// A query: its answer comes first, then the deadline.
 					out = new Output(new ArrayList<byte[]>(), new ArrayList<Event>());
 					break;
@@ -209,6 +215,10 @@ public class TraceReplayTest {
 					got.add("namecheck\t" + p.nameLimit(field) + "\t" + (problem == null ? "none" : problem) + "\t"
 							+ p.namePreview(field, call[5]) + "\t" + p.stockName(field));
 				}
+				if (call[1].equals("if820unsupported")) {
+					String why = p.getIf820Unsupported();
+					got.add("if820unsupported\t" + (why == null ? "none" : why));
+				}
 				if (call[1].equals("sdbackuppath")) {
 					got.add("sdbackuppath\t" + p.sdBackupPath(call[5], call[4]));
 				}
@@ -235,6 +245,92 @@ public class TraceReplayTest {
 	 * Replays an SD trace through {@link SdDataFile}. An ERROR is thrown as
 	 * {@link SdDataFileException}, and written back as the trace's error line.
 	 */
+	/** An update's steps, as trace lines. */
+	static List<String> stepLines(List<If820Update.Step> steps) {
+		List<String> out = new ArrayList<String>();
+		for (If820Update.Step s : steps) {
+			switch (s.kind) {
+			case OPEN:
+				out.add("step\topen\t" + s.attempt);
+				break;
+			case RECONNECT:
+				out.add("step\treconnect\t" + s.attempt);
+				break;
+			case DROP:
+				out.add("step\tdrop");
+				break;
+			case WRITE:
+				out.add("step\twrite\t" + s.id + "\t" + (s.toData ? 1 : 0) + "\t" + hex(s.bytes));
+				break;
+			case PROGRESS:
+				out.add("step\tprogress\t" + s.sent + "\t" + s.total);
+				break;
+			case STATUS:
+				out.add("step\tstatus\t" + s.text);
+				break;
+			case FINISHED: {
+				If820Update.Result r = s.result;
+				int service = r.service == null ? -1 : r.service.equals("secure") ? 1 : 0;
+				out.add("step\tfinished\t" + (r.complete ? 1 : 0) + "\t" + (r.cancelled ? 1 : 0) + "\t" + (r.transient_ ? 1 : 0)
+						+ "\t" + r.status + "\t" + r.bytes + "\t" + r.crc32 + "\t" + r.chunk + "\t" + service + "\t" + r.durationMs
+						+ "\t" + r.message);
+				break;
+			}
+			}
+		}
+		return out;
+	}
+
+	/** Replays a module update's trace through {@link If820Update}. */
+	static void replayIf820Update(String name, List<String> lines) {
+		String[] create = lines.get(1).split("\t", -1);
+		try (If820Update u = new If820Update(unhex(create[1]), Integer.parseInt(create[2]))) {
+			int i = 2;
+			while (i < lines.size()) {
+				String[] c = lines.get(i).split("\t", -1);
+				assertEquals(name + " line " + (i + 1), "call", c[0]);
+				List<If820Update.Step> steps;
+				switch (c[1]) {
+				case "start":
+					steps = u.start(Long.parseLong(c[2]));
+					break;
+				case "opened":
+					steps = u.opened(Integer.parseInt(c[2]), c[3].equals("1"), Long.parseLong(c[4]));
+					break;
+				case "openfailed":
+					steps = u.openFailed(Integer.parseInt(c[2]), c[5], c[3].equals("1"), Long.parseLong(c[4]));
+					break;
+				case "written":
+					steps = u.written(Integer.parseInt(c[2]), c[3].equals("1"), Long.parseLong(c[4]));
+					break;
+				case "status":
+					steps = u.status(Integer.parseInt(c[2]), Long.parseLong(c[3]));
+					break;
+				case "linklost":
+					steps = u.linkLost(Long.parseLong(c[2]));
+					break;
+				case "cancel":
+					steps = u.cancel(Long.parseLong(c[2]));
+					break;
+				case "tick":
+					steps = u.tick(Long.parseLong(c[2]));
+					break;
+				default:
+					throw new AssertionError(name + " line " + (i + 1) + ": unknown call " + c[1]);
+				}
+				List<String> got = stepLines(steps);
+				long deadline = u.getNextDeadline();
+				got.add("deadline\t" + (deadline < 0 ? "none" : Long.toString(deadline)));
+				int end = i + 1;
+				while (end < lines.size() && !lines.get(end).startsWith("call\t")) {
+					end++;
+				}
+				assertEquals(name + ": the output of the call on line " + (i + 1), lines.subList(i + 1, end), got);
+				i = end;
+			}
+		}
+	}
+
 	static void replaySdDataFile(String name, List<String> lines) {
 		try (SdDataFile f = new SdDataFile()) {
 			int i = 1;

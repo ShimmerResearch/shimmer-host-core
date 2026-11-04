@@ -1,0 +1,19 @@
+shimmer-logandstream-if820-trace	1
+new	030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8	0
+call	start	1000
+step	status	opening the Bluetooth module's update service
+step	open	0
+deadline	11000
+call	opened	0	0	1030
+step	status	preparing the Bluetooth module for the update
+step	write	1	0	01
+deadline	11030
+call	written	1	1	1040
+deadline	11040
+call	status	2	1050
+step	write	2	0	07
+deadline	1550
+call	tick	1550
+step	drop
+step	finished	0	0	0	2	100	2855365385	512	0	50	the module refused PREPARE_DOWNLOAD: illegal state
+deadline	none

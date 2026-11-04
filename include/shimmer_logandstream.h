@@ -1,6 +1,6 @@
 /*
  * shimmer_logandstream.h: the C interface to shimmer-logandstream, the Shimmer LogAndStream library
- * (ABI version 15).
+ * (ABI version 16).
  *
  * The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) as an
  * I/O-free state machine, with the device model behind it: configuration, calibration and
@@ -277,6 +277,34 @@
  * <BLE>-ABCD-BLE, a Shimmer3's <Classic>-ABCD and <BLE, 8 at most>-ABCD, <product> ABCD; XXXX before
  * the MAC is known); and stock_name this hardware's stock names.
  *
+ * The Bluetooth module's update (ABI 16). A Shimmer3R's IF820 takes a new image over BLE through
+ * Infineon's OTA firmware upgrade service, beside the serial service on the same connection: a
+ * control point (commands in, one status byte a notification out) and a data characteristic
+ * (bindings/HOST.md names them). A ShimmerIf820Update runs one update with no I/O: the host feeds
+ * it what its BLE link's update channel reports, and after each call drains its steps
+ * (if820_update_next_step and the step_ accessors), doing each in order:
+ *   OPEN [attempt]: find the service (plain or secure), its two characteristics, and subscribe to
+ *     the control point; then if820_update_opened, or if820_update_open_failed saying why.
+ *   RECONNECT [attempt]: connect to the same device again, then as OPEN. A reconnect the update has
+ *     given up on may yet finish: its attempt is not current, and its opened is not taken.
+ *   DROP: drop the link (it stalled, or a late answer on it must not reach a later update).
+ *   WRITE [id, 1 data or 0 control point] and its bytes: write with response; then
+ *     if820_update_written with the id, ok 1 if taken.
+ *   PROGRESS [sent, total]; STATUS and its text: for showing.
+ *   FINISHED [complete, cancelled, transient, status or -1, bytes, crc32, chunk, service -1/0/1,
+ *     duration ms] and its message: the end.
+ * if820_update_status passes each status byte the control point notifies, if820_update_link_lost a
+ * loss the update did not ask for, if820_update_cancel a cancel (ABORT before VERIFY; after it the
+ * update runs to its end), and if820_update_tick the time at if820_update_next_deadline. The
+ * update: PREPARE_DOWNLOAD, DOWNLOAD with the size, the image in chunks of 512 bytes (first_chunk
+ * 0), VERIFY with its CRC-32; a first write refused is tried at 63 on the same link, one unanswered
+ * for 4 s drops the link and reconnects (five tries) to go on at the next size (63, then 20); each
+ * answer is bounded (10 s, VERIFY 30 s). An empty image makes an update whose start finishes it.
+ * Apart from it: if820_unsupported says why this device's module may not be updated (it may on a
+ * Shimmer3R on LogAndStream v1.01.022 or later), if820_module_version reads an IF820's version from
+ * the read_bluetooth_module_version text, and if820_update_available says whether an image of a
+ * version is an update for that module (only for an older IF820).
+ *
  * SD data files. A ShimmerSdDataFile reads one file a LogAndStream device logged to its SD card
  * (000, 001, ... in a session's folder), as Consensys imports it: the header configures the
  * device, then every record decodes to the same channels as a streamed packet, with the SD
@@ -425,7 +453,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_LOGANDSTREAM_ABI_VERSION 13
+#define SHIMMER_LOGANDSTREAM_ABI_VERSION 16
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -964,6 +992,57 @@ double shimmer_logandstream_verisense_files_problem_field_number(ShimmerVerisens
 const char *shimmer_logandstream_verisense_files_problem_field_text(ShimmerVerisenseFiles *files,
                                                                     uint32_t file, uint32_t problem,
                                                                     uint32_t i);
+
+/* The Bluetooth module's update (ABI 16, above) */
+typedef struct ShimmerIf820Update ShimmerIf820Update;
+
+#define SHIMMER_IF820_STEP_NONE 0
+#define SHIMMER_IF820_STEP_OPEN 1      /* [attempt] */
+#define SHIMMER_IF820_STEP_RECONNECT 2 /* [attempt] */
+#define SHIMMER_IF820_STEP_DROP 3
+#define SHIMMER_IF820_STEP_WRITE 4     /* [id, 1 data or 0 control point]; step_bytes */
+#define SHIMMER_IF820_STEP_PROGRESS 5  /* [sent, total] */
+#define SHIMMER_IF820_STEP_STATUS 6    /* step_text */
+#define SHIMMER_IF820_STEP_FINISHED 7  /* [complete, cancelled, transient, status or -1, bytes,
+                                          crc32, chunk, service -1/0/1, duration ms]; step_text */
+
+/* NULL for a NULL image with a length; first_chunk 0 for 512 */
+ShimmerIf820Update *shimmer_logandstream_if820_update_new(const uint8_t *image, uint32_t len,
+                                                          uint32_t first_chunk);
+void shimmer_logandstream_if820_update_free(ShimmerIf820Update *update);
+int32_t shimmer_logandstream_if820_update_start(ShimmerIf820Update *update, uint64_t monotonic_ms);
+/* secure: 1 for the secure service */
+int32_t shimmer_logandstream_if820_update_opened(ShimmerIf820Update *update, uint32_t attempt,
+                                                 uint32_t secure, uint64_t monotonic_ms);
+/* transient: 1 for the link's or the stack's trouble, 0 for a device without the service */
+int32_t shimmer_logandstream_if820_update_open_failed(ShimmerIf820Update *update, uint32_t attempt,
+                                                      const char *why, uint32_t transient,
+                                                      uint64_t monotonic_ms);
+/* ok: 1 if the write was taken */
+int32_t shimmer_logandstream_if820_update_written(ShimmerIf820Update *update, uint32_t id,
+                                                  uint32_t ok, uint64_t monotonic_ms);
+int32_t shimmer_logandstream_if820_update_status(ShimmerIf820Update *update, uint32_t status,
+                                                 uint64_t monotonic_ms);
+int32_t shimmer_logandstream_if820_update_link_lost(ShimmerIf820Update *update,
+                                                    uint64_t monotonic_ms);
+int32_t shimmer_logandstream_if820_update_cancel(ShimmerIf820Update *update, uint64_t monotonic_ms);
+int32_t shimmer_logandstream_if820_update_tick(ShimmerIf820Update *update, uint64_t monotonic_ms);
+/* -1 for none */
+int64_t shimmer_logandstream_if820_update_next_deadline(ShimmerIf820Update *update);
+/* SHIMMER_IF820_STEP_* */
+int32_t shimmer_logandstream_if820_update_next_step(ShimmerIf820Update *update);
+const double *shimmer_logandstream_if820_update_step_values(ShimmerIf820Update *update,
+                                                            uint32_t *count);
+const uint8_t *shimmer_logandstream_if820_update_step_bytes(ShimmerIf820Update *update,
+                                                            uint32_t *len);
+const char *shimmer_logandstream_if820_update_step_text(ShimmerIf820Update *update);
+/* NULL if this device's module may be updated */
+const char *shimmer_logandstream_if820_unsupported(ShimmerLogAndStream *protocol);
+/* NULL for another module */
+const char *shimmer_logandstream_if820_module_version(ShimmerLogAndStream *protocol,
+                                                      const char *banner);
+/* 1 or 0 */
+int32_t shimmer_logandstream_if820_update_available(const char *banner, const char *latest);
 
 /* A Verisense's data block (ABI 12), a stream's or files'. 0, NULL, NaN or -1 out of range */
 uint32_t shimmer_logandstream_verisense_block_field_count(ShimmerVerisenseBlock *block);

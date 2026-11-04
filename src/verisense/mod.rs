@@ -16,15 +16,20 @@
 //! `operational_config` is the operational configuration as named settings; `data_block` decodes
 //! the sensors' data blocks into samples; `data_file` reads the binary files a Verisense logs,
 //! whose blocks, payloads and problems `fields` gives as named fields too, and a block's samples as
-//! columns.
+//! columns. `session` is a Verisense on one link: its bootstrap, streaming, the operational
+//! configuration's write and the logged data's transfer. `dfu` updates its firmware, with
+//! application-only packages and nothing else.
 
 pub mod calibration;
 pub mod data_block;
 pub mod data_file;
+pub mod dfu;
+pub mod factory_test_report;
 pub mod fields;
 pub mod message;
 pub mod operational_config;
 pub mod payloads;
+pub mod session;
 
 /// `ShimmerVerDetails.HW_ID`: the Verisense boards' SR numbers.
 pub const VERISENSE_IMU: u8 = 61;

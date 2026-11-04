@@ -42,7 +42,7 @@ is the reference: the core's tests require its results to the last bit (DEV-1134
 | `src/model.rs`, `src/calibration.rs`, `src/sensors.rs` | The device: identity and firmware rules, configuration, packet layout, calibration, decoding |
 | `src/sd_data_file.rs` | The files the firmware logs to its SD card, read as Consensys imports them |
 | `src/framing.rs`, `src/crc.rs` | The streams: data packets and the data-rate test's packets, checksums, resynchronising after corruption |
-| `src/verisense/` | Verisense: its BLE messages and their checksum, the payloads a host reads (status, production configuration, time, pending events, the debug reads) and each as named fields, the operational configuration as named settings, the sensors' data blocks decoded into samples, and the binary files it logs read into them |
+| `src/verisense/` | Verisense: its BLE messages and their checksum, the payloads a host reads (status, production configuration, time, pending events, the debug reads) and each as named fields, the operational configuration as named settings, the sensors' data blocks decoded into samples, the binary files it logs read into them, its factory test report read line by line, and its firmware update, application-only packages only (not yet in the C ABI) |
 | `src/ffi.rs`, `include/shimmer_logandstream.h` | The C ABI |
 | `tests/` | Against the Java driver's output (`tests/data/`), and writing the traces |
 | `conformance/` | The traces and the Verisense vectors, their format, and the WebAssembly interpreter |
@@ -254,6 +254,28 @@ and each factory test suite has its own time (the driver gives every suite 60 s)
 and the bindings, the names over the dock, reading when the clock was last set, writing the
 expansion board's identity, and entering the bootloader; multi-slot docks (Base6, Base15) are out of
 scope. Not yet run on a device.
+
+**The Bluetooth module's update** (DEV-1134, C ABI 16; `src/if820_update.rs`): a Shimmer3R's IF820
+updated over BLE through Infineon's OTA firmware upgrade service, which the Java driver does not
+have. `If820Update` runs it with no I/O, as `SdDownload` runs a download:
+- PREPARE_DOWNLOAD, DOWNLOAD with the size, the image in chunks (each written with response), then
+  VERIFY with its CRC-32.
+- A first write refused is tried smaller on the same link. One unanswered for 4 s is a stalled link:
+  it is dropped and reconnected (five tries) to go on at the next size (512, 63, 20).
+- Each answer is bounded (10 s, VERIFY 30 s). A refusal ends the update with the module's status,
+  and a timeout drops the link.
+- A cancel before VERIFY sends ABORT and the module keeps its firmware. After VERIFY the update runs
+  to its end.
+
+`unsupported` allows a Shimmer3R on LogAndStream v1.01.022 or later. `module_version` and
+`update_available` read the IF820's banner and offer an image only to an older one.
+`tests/if820_update.rs` drives it against a module scripted after the service; 17 traces carry it to
+every binding. Through the C ABI it is a handle of its own (`shimmer_logandstream_if820_update_*`),
+fed what a link's update channel reports and drained of its steps, with `if820_unsupported`,
+`if820_module_version` and `if820_update_available`. The BLE links of TypeScript (Web Bluetooth),
+Swift (CoreBluetooth) and Python (bleak) reach the service, and their sessions run the update
+(`bindings/HOST.md`); the TypeScript and Swift Capture apps have an update view. Not yet run on a
+device.
 
 **SD data files** (`SdDataFile`): the files the firmware logs to its SD card, read as Consensys
 imports them (the Java `ShimmerSDLog`), from the same firmware: the header configures the device,
@@ -506,6 +528,71 @@ language's own array. Two more vector files hold every binding to the core's dec
 (`data_blocks`, `data_files`): each sensor, front end and board, each refusal, a stream's state
 carried across its payloads, each restart, run start, split and problem, and RTC recovery.
 
+**The factory test report** (`verisense::factory_test_report`; not yet in the C ABI): the text a
+Verisense prints for its hardware test report (test mode 0xFE) read line by line, the firmware the
+reference (`Test/hal_factoryTest.c` and `.h`, `Test/shimmer_test.c`, and
+docs/VERISENSE_FACTORY_TEST_REPORT.md). Each test gives its number, which of the firmware's 22
+tests it is, its verdict (pass, fail, warning, not applicable, a line that reports without judging,
+or none where the report was cut mid-line), its values (each reading and its limits, the LF
+crystal's error and drift, the light sensor's lux, colour temperature and flicker, a chip's failure
+reason and temperature, the flash's geometry and the NAND health test's counters, the bootloader)
+and its text; an LED test is one result, its walk then its verdict. Beside them: the MCU's IDs, last
+reset and boot count; the production configuration the Shimmer model test prints, never its
+passkey; and the Overall Result line's verdict and `testResult` mask (read as the Shimmer's report
+reads it), each failed bit named. A test is known by its words, so that reports from firmware
+before v2.00.012, which numbered the tests from the USB test on one lower, read the same; the mask
+is read through the numbers the report printed. Lines the firmware's 128-byte line buffer ran
+together are split, the degree sign is read however the host decoded it, and nothing is refused:
+a line the reader does not know is kept as it came. `max86xxx_present` gives, from the board,
+whether a NACK to the MAX86xxx LED test is the PPG's fault or a board without one, as the firmware
+decides it. Checked against reports the firmware printed (the docs' SR68-9-0 and SR61-5-0 reports
+and a capture), reports built from its source, and malformed ones.
+
+**The session** (DEV-1381; `verisense::session`, the library only, not yet in the C ABI): a Verisense
+on one link, as `LogAndStreamProtocol` is a Shimmer3: calls in with the time, writes and events out.
+- **The bootstrap:** the production configuration read, then the operational one. An operational
+  configuration that is not valid is taken for an erased one only when the production configuration
+  is erased too (a unit never provisioned). `ConnectRetry` retries a connection after a timeout, a
+  lost link or an unexpected reply, twice, and never once the host has disconnected mid-attempt.
+- **Streaming:** the start waits for its ACK. The stop is written with response and is READY at
+  once, its ACK not waited for, since at a high rate it is lost or buried in the stream's tail.
+- **The operational configuration's write:** the firmware's comms interlock and the Bluetooth-off
+  guard (DEV-1096) applied to the bytes written, with the version the device reported. The version
+  is read first when none is known and the write would turn Bluetooth off, and kept on if it cannot
+  be read. `operational_config` has the interlock and the guard as functions of the bytes too.
+- **The logged data's transfer** (`sync`):
+  - each data response's CRC checked, and the response handed over whole and acknowledged, or
+    refused;
+  - a repeat after a lost ACK acknowledged but not handed over twice;
+  - nothing for 5 s asks again;
+  - five refusals in a row end it.
+
+`tests/verisense_session.rs` drives it against a Verisense scripted after the firmware's handlers.
+Not yet run on a device.
+
+**The firmware update** (`verisense::dfu`, in Rust only so far): Nordic's Secure DFU as the
+Verisense bootloader answers it, over USB (bootloader v3) and over BLE (v2 and v3). The library
+sends application-only packages and nothing else. An init packet whose type is not APPLICATION, or
+that carries a SoftDevice or a bootloader, is refused before anything is sent: fielded units pin
+their bootloader at 0xF8000, and one linked for the other track's address is copied there all the
+same, bricking the unit (verisense-firmware, `docs/VERISENSE_DFU_AND_PROGRAMMING.md`). The combined
+package, for migrating units still on S140 6.0.0, stays with the tools made for it. Each attempt asks
+the bootloader what it holds first:
+- the init packet is sent only if the bootloader does not hold it already;
+- the image resumes at the object the bootloader had reached;
+- each object's CRC is checked before the object is executed, and the object is sent again if it
+  fails.
+
+A lost link, a stall or a write that fails twice ends the attempt, worth another; the bootloader's
+refusal ends it, named. Also there:
+- `message::write_dfu_mode()`, and what its NACK over USB means;
+- the buttonless entry into the bootloader over BLE;
+- the bootloaders' names and USB port;
+- the attempts a host makes.
+
+The tests run every transfer against a bootloader played in Rust (`tests/verisense_dfu.rs`).
+Not yet through the C ABI, or in any binding.
+
 **The calibration blob** (`verisense::calibration`; not yet in the C ABI): the per-device
 calibration a Verisense holds from firmware v2.00.004 and gives a host over CMD_AR_CFG_CALIB, read
 and written byte for byte, the firmware the reference (docs/VERISENSE_CALIBRATION.md,
@@ -523,8 +610,9 @@ the doc's layout, its seed (each value, and the whole by its CRC), its math, and
 seed against the defaults.
 
 Not yet: the session (connecting, which reply answers which request, streaming, transferring logged
-data), the algorithm hub's blocks, the MAX86150, payload designs before v8, a file's header
-configuration as settings, and a logged file decoded with the calibration its payloads' tag names.
+data, the factory test report taken from the link), the algorithm hub's blocks, the MAX86150,
+payload designs before v8, a file's header configuration as settings, and a logged file decoded with
+the calibration its payloads' tag names.
 
 ## Build and test
 
@@ -562,7 +650,7 @@ When the core's behaviour changes on purpose, regenerate the traces with
    (`bindings/typescript/REACT_NATIVE.md`); C# (P/Invoke); for Swift, the traces on an iOS Simulator
    and the BLE link on an iPhone; every binding's link and session to `bindings/HOST.md`; and
    publishing the packages (the jar, the wheels, the AAR, the npm package, the XCFramework).
-4. Verisense (DEV-1381): the session, which streams and transfers the logged files into the stream
-   and files handles; then a BLE link for a Verisense in each binding, as `bindings/HOST.md` has one
-   for LogAndStream.
+4. Verisense (DEV-1381): the session through the C ABI and every binding, feeding the stream and
+   files handles; then a BLE link for a Verisense in each binding, as `bindings/HOST.md` has one for
+   LogAndStream.
 5. SD data files: a session's several files (`000`, `001`, ...), read as one.

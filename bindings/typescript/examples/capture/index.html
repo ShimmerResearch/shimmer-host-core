@@ -336,10 +336,23 @@
           <div class="row">
             <button id="btnBtVersion" type="button" data-requires="idle">Read version</button>
           </div>
+          <div class="row" style="margin-top: 8px">
+            <input id="moduleImage" type="file" accept=".bin,application/octet-stream" data-requires="idle" />
+            <button id="btnModuleUpdate" class="primary" type="button" data-requires="idle">Update the module</button>
+            <button id="btnModuleCancel" type="button" disabled>Cancel</button>
+            <span class="pill" id="modulePill">not updated</span>
+          </div>
+          <progress id="moduleProgress" max="1" value="0" style="width: 100%; margin-top: 8px"></progress>
+          <div class="muted" id="moduleStatus"></div>
           <div class="field-hint">
             What the radio module says about itself, which is not the sensor's
             firmware: a Shimmer3's RN4678 banner, or the CYW20820 in a Shimmer3R's
-            IF820 module. It shows on the Sensor card.
+            IF820 module. It shows on the Sensor card. Update the module writes the
+            image you pick (nothing is bundled) to a Shimmer3R's IF820 over BLE, through
+            the module's own update service: LogAndStream v1.01.022 or later. Cancel stops
+            it before the image is verified, and the module keeps its firmware; after
+            that it runs to its end. Once the module takes the image it restarts, which
+            ends the session: connect again to read its new version.
           </div>
         </div>
 

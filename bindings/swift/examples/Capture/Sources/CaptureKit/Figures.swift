@@ -125,6 +125,12 @@ public struct DeviceFigures: Sendable {
     public var recordedRows = 0
     public var connecting = false
     public var ended = false
+    /// The Bluetooth module's update: whether it runs, its progress, what it says, and its last result.
+    public var updatingModule = false
+    public var moduleSent = 0
+    public var moduleTotal = 0
+    public var moduleStatus: String?
+    public var moduleResult: ModuleUpdateResult?
 
     public var connected: Bool { state != nil && state != .disconnected && state != .failed && !ended }
     public var streaming: Bool { state == .streaming }

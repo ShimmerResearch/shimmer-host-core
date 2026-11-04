@@ -49,7 +49,9 @@ data-rate test. The library runs the protocol; the app's `GattLink` only moves b
 `BluetoothGatt` and `LogAndStreamSession`. Not here yet, of what `bindings/CAPTURE.md` asks: several
 devices at once, recording to CSV, the battery and status reads, the sampling-rate write, the
 configuration editor, calibration, SD logging, the recorded sensor, the factory self-test, the
-device's clock and its drift, the red LED, the Bluetooth module's version and the MAC address.
+device's clock and its drift, the red LED, the Bluetooth module's version and the MAC address, and
+the Bluetooth module's update: the Java binding has the update's handle (`If820Update`), but no BLE
+link in the AAR to run it over yet (`GattLink` is the app's).
 
 ```
 ./gradlew :capture:assembleDebug

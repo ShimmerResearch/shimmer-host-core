@@ -119,6 +119,18 @@ pub fn handshake(p: &mut Traced, session: &str, start_ms: u64) -> u64 {
     handshake_with(p, load_session(session), start_ms)
 }
 
+/// A recorded session's handshake, its firmware version replaced.
+pub fn session_on(session: &str, version: (u8, u8, u8)) -> Vec<Entry> {
+    let mut entries = load_session(session);
+    let reply = entries
+        .iter_mut()
+        .find(|e| !e.tx && e.data.starts_with(&[0xFF, 0x2F]))
+        .expect("the FW_VERSION reply");
+    let (major, minor, internal) = version;
+    reply.data = vec![0xFF, 0x2F, 0x03, 0x00, major, 0x00, minor, internal];
+    entries
+}
+
 /// `handshake`, against a recorded session's entries as a test changed them.
 pub fn handshake_with(p: &mut Traced, entries: Vec<Entry>, start_ms: u64) -> u64 {
     let mut responder = SessionResponder::new(entries);

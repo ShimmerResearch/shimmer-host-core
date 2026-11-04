@@ -5,7 +5,8 @@ How every binding shows it drives the core exactly as the core itself does, on e
 A trace records a run of the protocol: every call made into it, with the time on both clocks, and
 everything that call produced (the writes, the events with every sample value to the last bit, the
 next deadline). An SD trace records the same of an SD data file's reader: every chunk of the file
-passed in, and the events each produced. The Verisense vectors (`verisense/`, below) do the same for
+passed in, and the events each produced; a module update trace, of a Shimmer3R's Bluetooth module
+update: every call into it, the steps each produced, and its next deadline. The Verisense vectors (`verisense/`, below) do the same for
 a Verisense's own protocol: each request built, notifications joined, each payload read, each
 operational configuration edited, each streamed data payload decoded and each logged file read, with
 what each gave. A binding passes when replaying each trace
@@ -16,7 +17,7 @@ The traces in `traces/` are written by the core's Rust tests (`tests/protocol.rs
 `tests/replay.rs`, `tests/data_rate.rs`, `tests/battery.rs`, `tests/status.rs`,
 `tests/config_write.rs`, `tests/config_write_exg.rs`, `tests/session_calibration_writes.rs`,
 `tests/sd_logging.rs`, `tests/factory_test.rs`, `tests/command_results.rs`, `tests/mac_address.rs`,
-`tests/calibration_read.rs`,
+`tests/calibration_read.rs`, `tests/if820_update.rs`,
 `tests/sd_data_file.rs`), which also check the core
 against the Java driver's own output (see `tests/data/README.md`). They are regenerated, when the core's behaviour changes on purpose, with
 `SHIMMER_UPDATE_TRACES=1 cargo test`; otherwise those tests fail if a trace differs.
@@ -40,6 +41,7 @@ against the Java driver's own output (see `tests/data/README.md`). They are rege
 | `names_*`, `reboot_on_disconnect_armed` | The device's names (`tests/names.rs`), after the recorded handshakes against an EEPROM scripted after the firmware: the stock record read, a blank one and a corrupted one read (not valid, and why), a read unanswered, one whose reply comes in 42-byte BLE notifications, one whose reply stops after the first; a write read back (on a Shimmer3 too), the stock names restored, a write refused while logging (NACK, no read-back), one not read back, one cut short by the link; names refused unsent (empty, too long, not printable ASCII, a comma, a Shimmer3's BLE prefix over 8); a Shimmer3R before v1.01.009 and a Shimmer3 on v1.01.003 refused; each name's limit, problem, preview and stock name on both platforms; the reboot on disconnect armed, disarmed and refused |
 | `status_pushed_ahead_of_the_hardware_version`, `replies_and_pushes_in_one_read`, `status_answer_short_of_a_byte`, `shimmer3_status_read_while_streaming`, `reads_asked_while_stopping`, `stop_unacknowledged`, `inquiry_reply_cut_short`, `packets_before_the_start_ack`, `checksums_kept_across_a_stop`, `checksums_off_unanswered`, `status_push_on_v1_00_049`, `data_rate_test_status_lookalike_after_the_stop`; `sd_tcxo_real_time`, `sd_a_record_reordered_after_a_wrap`, `sd_shimmer3r_high_g_accel` | The firmware's edge cases in framing, sequencing, status and the data-rate test (`tests/framing.rs`, `tests/sequencing.rs`, `tests/status_battery.rs`, `tests/data_rate_links.rs`), and in SD data files (`tests/sd_data_file_cases.rs`): status pushes and replies in one read, a status answer a byte short, a Shimmer3's status read while streaming, reads asked while stopping, a stop never ACKed, an inquiry reply cut short, packets before the start ACK, checksums kept across a stop, an unanswered SET_CRC off, a status push on v1.00.049, test bytes after a data-rate stop that look like a status push; SD: a TCXO's real time, a record reordered after a wrap, a Shimmer3R's high-g accel at its default calibration |
 | the others | One each per protocol test: settling, a device left streaming, timeouts, the first command sent again, with a late reply to it or a late ACK before it, unsupported hardware and firmware, the BMP581 rule, a lost link, misuse |
+| `if820_*` | The Bluetooth module's update (`tests/if820_update.rs`), against a module scripted after Infineon's OTA firmware upgrade service, as module update traces (below): an image sent whole and verified; the secure service; a device without the service; a first write refused and tried at 63 on the same link; a stalled link dropped, reconnected and finished at 63; one that will not come back; a reconnect given up on, answering late; PREPARE_DOWNLOAD refused; DOWNLOAD unanswered; CONTINUE mid-transfer; ABORT not taken; cancels before VERIFY, after it, and during a stalled write. And three protocol traces, `if820_shimmer3r_v1_01_022` (the recorded Shimmer3R's handshake, its firmware version set to v1.01.022, on which the update is offered; the recorded sensor's first trace), `if820_refused_before_v1_01_022` and `if820_refused_on_shimmer3`, each asked `if820unsupported` |
 | `sd_shimmer3r_imu_gsr_bmp390`, `sd_shimmer3_imu_gsr_bmp280`, `sd_shimmer3r_exg_24bit` | SD data files: the header and first 200 records of three recordings, 4 KiB at a time; every sample's values (up to 42) |
 | `sd_a_record_never_stamped_and_bytes_left_over` | A record dropped, and bytes at the end that are not a record |
 | `sd_a_file_logged_with_sd_sync_is_refused`, `sd_shimmer3_firmware_older_than_v1_01_003_is_refused`, `sd_a_file_cut_inside_its_header` | Files the library does not read: one ERROR, then nothing |
@@ -58,7 +60,8 @@ against the Java driver's own output (see `tests/data/README.md`). They are rege
 
 For each `call` line: make that call, then collect what it produced in the trace's form, and
 compare it with the lines up to the next `call` line. One protocol object serves the whole trace;
-for an SD trace (its first line says so, below), one SD data file reader.
+for an SD trace (its first line says so, below), one SD data file reader; for a module update
+trace, one update.
 
 ## Format, version 1
 
@@ -105,6 +108,7 @@ digits each, no separators. Times are decimal milliseconds.
 | `sdbackuppath` | `shimmer_logandstream_sd_backup_path`: a query, like `macaddress` | two fields: the import stamp, then the card's path, text |
 | `names` | `shimmer_logandstream_names_valid`, then each of the four `shimmer_logandstream_names`: a query | |
 | `namecheck` | `shimmer_logandstream_name_limit`, `_name_problem`, `_name_preview` and `_stock_name` of one name: a query | two fields: the name (`SHIMMER_NAME_*`, decimal), then the text |
+| `if820unsupported` | `shimmer_logandstream_if820_unsupported`, a query: `if820unsupported  <why, or none>` | |
 | `linklost` | `shimmer_logandstream_link_lost` | the reason, text (possibly empty) |
 
 The two clocks have different origins (monotonic time starts at 1000), so a binding that swapped
@@ -173,6 +177,27 @@ has none.
 `sample` with the record and its values, `error`, `discarded`); then the records read so far and
 those dropped, `records  <records>  <dropped>` (`sd_data_file_records`,
 `sd_data_file_dropped_records`).
+
+## Module update traces, version 1
+
+The same, for a Shimmer3R's Bluetooth module update (ABI 16). The first line is
+`shimmer-logandstream-if820-trace<TAB>1`, and the file name starts with `if820_`. The second is
+`new  <image>  <first chunk>`: the image, hex, and the first write's size (0 for 512), for
+`shimmer_logandstream_if820_update_new`.
+
+**Calls,** each with its monotonic time last but for `openfailed`'s reason: `call  start  <t>`,
+`call  opened  <attempt>  <1 secure, 0 plain>  <t>`,
+`call  openfailed  <attempt>  <1 transient, 0 not>  <t>  <why>`, `call  written  <id>  <1 taken, 0
+failed>  <t>`, `call  status  <byte>  <t>`, `call  linklost  <t>`, `call  cancel  <t>` and
+`call  tick  <t>`: `shimmer_logandstream_if820_update_start`, `_opened`, `_open_failed`, `_written`,
+`_status`, `_link_lost`, `_cancel` and `_tick`.
+
+**What a call produced:** each step, in order (`shimmer_logandstream_if820_update_next_step`):
+`step  open  <attempt>`, `step  reconnect  <attempt>`, `step  drop`,
+`step  write  <id>  <1 data, 0 control point>  <bytes, hex>`, `step  progress  <sent>  <total>`,
+`step  status  <text>`, and `step  finished  <complete>  <cancelled>  <transient>  <status or -1>
+<bytes>  <crc32>  <chunk>  <service: -1, 0 plain, 1 secure>  <duration ms>  <message>`, the numbers
+decimal; then `deadline  <ms>` or `deadline  none` (`if820_update_next_deadline`).
 
 ## Verisense vectors, version 1
 

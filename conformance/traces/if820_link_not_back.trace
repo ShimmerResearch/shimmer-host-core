@@ -1,0 +1,59 @@
+shimmer-logandstream-if820-trace	1
+new	030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930	0
+call	start	1000
+step	status	opening the Bluetooth module's update service
+step	open	0
+deadline	11000
+call	opened	0	0	1030
+step	status	preparing the Bluetooth module for the update
+step	write	1	0	01
+deadline	11030
+call	written	1	1	1040
+deadline	11040
+call	status	0	1050
+step	write	2	0	022c010000
+deadline	11050
+call	written	2	1	1060
+deadline	11060
+call	status	0	1070
+step	status	sending the firmware to the Bluetooth module
+step	progress	0	300
+step	write	3	1	030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930
+deadline	5070
+call	tick	5070
+step	status	the link stalled on 512-byte writes; reconnecting to go on at 63
+step	drop
+deadline	7070
+call	linklost	5075
+deadline	7070
+call	tick	7070
+step	status	reconnecting to the Bluetooth module (attempt 1 of 5)
+step	reconnect	1
+deadline	17070
+call	openfailed	1	1	7270	the device is unreachable
+deadline	9270
+call	tick	9270
+step	status	reconnecting to the Bluetooth module (attempt 2 of 5)
+step	reconnect	2
+deadline	19270
+call	openfailed	2	1	9470	the device is unreachable
+deadline	11470
+call	tick	11470
+step	status	reconnecting to the Bluetooth module (attempt 3 of 5)
+step	reconnect	3
+deadline	21470
+call	openfailed	3	1	11670	the device is unreachable
+deadline	13670
+call	tick	13670
+step	status	reconnecting to the Bluetooth module (attempt 4 of 5)
+step	reconnect	4
+deadline	23670
+call	openfailed	4	1	13870	the device is unreachable
+deadline	15870
+call	tick	15870
+step	status	reconnecting to the Bluetooth module (attempt 5 of 5)
+step	reconnect	5
+deadline	25870
+call	openfailed	5	1	16070	the device is unreachable
+step	finished	0	0	1	-1	300	3725481934	63	0	15070	the module could not be reconnected to go on with the update: the device is unreachable
+deadline	none

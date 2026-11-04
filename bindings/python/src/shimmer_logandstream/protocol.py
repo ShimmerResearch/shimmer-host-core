@@ -845,6 +845,19 @@ class LogAndStreamProtocol:
         """The most characters of ``field`` this device carries (8 for a Shimmer3's BLE prefix)."""
         return self._lib.shimmer_logandstream_name_limit(self._protocol(), int(field))
 
+    @property
+    def if820_unsupported(self) -> Optional[str]:
+        """Why this device's Bluetooth module may not be updated; None if it may (a Shimmer3R on
+        LogAndStream v1.01.022 or later). Not known before the handshake."""
+        why = self._lib.shimmer_logandstream_if820_unsupported(self._protocol())
+        return None if why is None else why.decode("utf-8")
+
+    def if820_module_version(self, banner: str) -> Optional[str]:
+        """An IF820's version from its banner (``read_bluetooth_module_version``'s text), e.g.
+        "1.4.18.18"; None for another module."""
+        v = self._lib.shimmer_logandstream_if820_module_version(self._protocol(), banner.encode("utf-8"))
+        return None if v is None else v.decode("utf-8")
+
     def name_problem(self, field: NameField, text: str) -> Optional[str]:
         """Why ``text`` cannot be ``field`` on this device: empty, too long, not printable ASCII, a
         comma; None if it can."""

@@ -152,11 +152,75 @@ Shimmer3R's USB-C port speaks it; so does a docked Shimmer3, through a dock's UA
 
 ## Phase 9: the Bluetooth module's update
 
-The Shimmer3R's IF820 module is updated over BLE through Infineon's own update service (shimmer-web-sdk
-`src/devices/shimmer3r/if820Ota.ts`): two GATT characteristics, not the Shimmer byte stream. The
-library can own the update's state machine and the image's checks, with no I/O as ever; but each
-binding's BLE link must reach that service, which changes the link `bindings/HOST.md` defines. Last:
-no module image is bundled anywhere yet.
+The Shimmer3R's IF820 (Infineon CYW20820, running EZ-Serial) is updated over BLE through Infineon's
+OTA firmware upgrade service (`wiced_bt_ota_firmware_upgrade`): two GATT characteristics beside the
+Shimmer byte stream, a control point (commands in, one status byte a notification out) and a data
+characteristic. The Shimmer3R's MCU cannot reflash the module, since it reaches only the module's
+PUART, so the host does it, on the BLE link it is already connected on. The Java driver has none of
+it.
+
+**The library** (done; `src/if820_update.rs`; C ABI 16, `shimmer_logandstream_if820_update_*`). `If820Update` runs one update with no
+I/O, as `SdDownload` runs a download: calls in (`opened`, `open_failed`, `written`, `status`,
+`link_lost`, `cancel`, `due`), steps out (`Open`, `Reconnect`, `Drop`, `Write` to a characteristic,
+`Progress`, `Status`, `Finished`).
+
+- **The sequence.** PREPARE_DOWNLOAD, then DOWNLOAD with the image's size (u32 LE); the image to the
+  data characteristic in chunks, each written with response; then VERIFY with its CRC-32/IEEE. Each
+  command waits for one status, and any status but OK ends the update. CONTINUE and MORE_DATA are
+  flow-control hints, taken mid-transfer and never as a command's answer.
+- **The chunk sizes.** How large a write the module takes depends on the radio packet the link
+  agreed, which no host API reports: 512 bytes after a power-on, 63 after a soft reset. A write too
+  large is not refused but never answered, and the link stalls.
+  - The update starts at 512.
+  - A first write refused, on a link still up, is ABORTed and the update starts again at 63 on the
+    same link.
+  - A first write unanswered for 4 s, or lost with the link, is a stalled link. The link is dropped
+    and reconnected (five tries, 2 s before each, each bounded at 10 s), and the update goes on at
+    the next size.
+  - 20, which the default MTU takes, is the last size.
+  - A reconnect given up on that ends late is not taken: each attempt is numbered.
+- **The bounds.** Opening the service, each write and each answer get 10 s, and VERIFY's answer 30 s.
+  - A write unanswered drops the link.
+  - An answer unanswered drops the link too, after ABORT, so that no late answer reaches a later
+    update.
+  - A refusal is a whole answer: the link is kept.
+- **Before VERIFY.** A failure or a cancel sends ABORT on a link that is up, and the module keeps its
+  firmware. ABORT not taken within 500 ms means the link has stalled, and it is dropped. A cancel
+  with a write under way waits up to 500 ms for the write to settle, then sends ABORT, or drops the
+  link if the write does not settle.
+- **After VERIFY.** The module may already be switching images, which ABORT cannot undo. So a cancel
+  has no effect and the update runs to its end. A failure without a status says the module may have
+  taken the image, to be read back.
+- **Who may be updated.**
+  - `unsupported`: a Shimmer3R on LogAndStream v1.01.022 or later. That is the first release that
+    recovers by itself once the module restarts on a new image, and the first to repair the SPP MTU
+    that an update to v1.4.18.x leaves broken. A sensor whose versions are not known is refused.
+  - `module_version`: reads the IF820's banner (`CYW20820 app=v01.04.18.18, …`, which
+    GET_BT_VERSION_STR returns).
+  - `update_available`: offers an image only to an older IF820, never to another module.
+
+**The link** (done in TypeScript, Swift and Python; Java and Android have the update's handle but
+no BLE link in the binding yet). `bindings/HOST.md`'s BLE link gains the update's channel. Classic
+links do not have it. The channel does the following:
+- finds the service, plain (`ae5d1e47-…`) or secure (`c7261110-…`), neither of them advertised (Web
+  Bluetooth must list both in `optionalServices`);
+- opens its control point and data characteristic, and subscribes to the control point;
+- writes with response to either, reporting each write's end by its id;
+- passes the control point's notifications in;
+- drops the link and reconnects to the same device when told, rebuilding its own transport (the
+  Shimmer byte stream on the same link) as well as the update's;
+- keeps one update at a time per device, a reconnect given up on included.
+
+The session refuses to start streaming while an update runs, and the update while a stream start
+awaits its ACK. After a good VERIFY the module resets, which drops the link. On v1.01.022 the MCU
+reboots and reads the module's new version.
+
+**The apps** (done in TypeScript and Swift; `bindings/CAPTURE.md`): the image picked, the update
+run, progress and Cancel, and the result. The recorded sensor's channel answers as a healthy module.
+
+**Later.** No module image is bundled anywhere yet: the apps take one from a file the user picks.
+The image itself is not checked beyond its size, because the module checks it at VERIFY. Signed
+images (the secure service) are sent the same way. Nothing is known yet of the checks they carry.
 
 ## Order
 
