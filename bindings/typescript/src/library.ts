@@ -3,6 +3,7 @@
 
 import { Configuration } from "./configuration.ts";
 import { ABI_VERSION, type Core } from "./core.ts";
+import { DockProtocol } from "./dock.ts";
 import { LogAndStreamProtocol } from "./protocol.ts";
 import { If820Update } from "./if820Update.ts";
 import { SdDataFile } from "./sdDataFile.ts";
@@ -54,6 +55,12 @@ export class LogAndStream {
   /** A protocol for one link. Close it when done. */
   protocol(): LogAndStreamProtocol {
     return new LogAndStreamProtocol(this.core);
+  }
+
+  /** The dock protocol for one serial port: a Shimmer3R's USB-C port, or a Shimmer3's dock. Close
+   * it when done. */
+  dock(): DockProtocol {
+    return new DockProtocol(this.core);
   }
 
   /** A reader for one SD data file. Close it when done. */
