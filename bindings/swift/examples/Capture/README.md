@@ -36,7 +36,9 @@ Bluetooth Classic. Recordings go to the app's Documents folder, which the Files 
 
 Recordings go to `Shimmer Capture` in Documents. A **recorded sensor** is always in the list: a real
 Shimmer3R's side of a session, answered from the conformance traces (`Sources/CaptureKit/Traces`,
-copies a test keeps equal to `conformance/traces`).
+copies a test keeps equal to `conformance/traces`), answering as LogAndStream v1.01.022. **Module...**
+updates a Shimmer3R's Bluetooth module with an image you choose (over BLE, on v1.01.022 or later);
+the recorded sensor takes any image as a healthy module would, and restarts after it.
 
 ## The check
 

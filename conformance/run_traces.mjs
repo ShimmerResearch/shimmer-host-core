@@ -1,6 +1,6 @@
 // Replays every conformance trace through the core built as WebAssembly, calling its C ABI as a
-// browser or Node host would (see README.md): the protocol's through a protocol, and the SD data
-// files' through a reader; then every Verisense vector, through a Verisense's messages, its
+// browser or Node host would (see README.md): the protocol's through a protocol, the SD data
+// files' through a reader, and the Bluetooth module's updates through an update; then every Verisense vector, through a Verisense's messages, its
 // operational configuration, a stream of its data and the files it logs. Build first:
 //
 //   cargo build --release --target wasm32-unknown-unknown
@@ -20,6 +20,7 @@ const x = instance.exports;
 
 const HEADER = "shimmer-logandstream-trace\t1";
 const SD_HEADER = "shimmer-logandstream-sd-trace\t1";
+const IF820_HEADER = "shimmer-logandstream-if820-trace\t1";
 const VERISENSE_HEADER = "shimmer-logandstream-verisense-vectors\t1";
 const STATES = ["DISCONNECTED", "CONNECTING", "READY", "STARTING", "STREAMING", "STOPPING", "FAILED", "TESTING", "CONFIGURING", "FACTORY_TESTING", "TRANSFERRING"];
 const KINDS = { 4: "error", 5: "discarded", 6: "linklost" };
@@ -160,6 +161,7 @@ function call(p, op, mono, wall, arg, more) {
     case "sdbackuppath":
     case "names":
     case "namecheck":
+    case "if820unsupported":
       return 0; // a query: its answer is the lines replay reads first
     case "linklost":
       return withBytes(encoder.encode(arg + "\0"), (ptr) => x.shimmer_logandstream_link_lost(p, ptr, mono, wall));
@@ -257,6 +259,10 @@ function replay(name, trace) {
       if (op === "macaddress") {
         const mac = x.shimmer_logandstream_mac_address(p);
         got.push(`macaddress\t${mac ? text(mac) : "none"}`);
+      }
+      if (op === "if820unsupported") {
+        const why = x.shimmer_logandstream_if820_unsupported(p);
+        got.push(`if820unsupported\t${why ? text(why) : "none"}`);
       }
       if (op === "names") {
         const valid = x.shimmer_logandstream_names_valid(p);
@@ -373,6 +379,78 @@ function sdReplay(name, trace) {
     }
   } finally {
     x.shimmer_logandstream_sd_data_file_free(f);
+  }
+}
+
+// --- The Bluetooth module's update -------------------------------------------------------------
+
+const STEP = { NONE: 0, OPEN: 1, RECONNECT: 2, DROP: 3, WRITE: 4, PROGRESS: 5, STATUS: 6, FINISHED: 7 };
+
+/** The update's steps as trace lines, then its deadline. */
+function if820Drain(u) {
+  const lines = [];
+  for (;;) {
+    const kind = x.shimmer_logandstream_if820_update_next_step(u);
+    if (kind === STEP.NONE) break;
+    const at = x.shimmer_logandstream_if820_update_step_values(u, scratch);
+    const values = Array.from({ length: lengthOut() }, (_, i) => view().getFloat64(at + 8 * i, true));
+    const stepText = () => text(x.shimmer_logandstream_if820_update_step_text(u));
+    if (kind === STEP.OPEN) lines.push(`step\topen\t${values[0]}`);
+    else if (kind === STEP.RECONNECT) lines.push(`step\treconnect\t${values[0]}`);
+    else if (kind === STEP.DROP) lines.push("step\tdrop");
+    else if (kind === STEP.WRITE) {
+      const ptr = x.shimmer_logandstream_if820_update_step_bytes(u, scratch);
+      const bytes = memory().slice(ptr, ptr + lengthOut());
+      lines.push(`step\twrite\t${values[0]}\t${values[1]}\t${hex(bytes)}`);
+    } else if (kind === STEP.PROGRESS) lines.push(`step\tprogress\t${values[0]}\t${values[1]}`);
+    else if (kind === STEP.STATUS) lines.push(`step\tstatus\t${stepText()}`);
+    else if (kind === STEP.FINISHED) lines.push(`step\tfinished\t${values.join("\t")}\t${stepText()}`);
+    else throw new Error(`unknown step ${kind}`);
+  }
+  const deadline = x.shimmer_logandstream_if820_update_next_deadline(u);
+  lines.push(`deadline\t${deadline < 0n ? "none" : deadline}`);
+  return lines;
+}
+
+function if820Replay(name, trace) {
+  const lines = trace.split("\n").filter((l, i, all) => l !== "" || i < all.length - 1);
+  if (lines[0] !== IF820_HEADER) throw new Error(`${name}: not a version 1 module update trace`);
+  const [, image, chunk] = lines[1].split("\t");
+  const u = withBytes(unhex(image), (ptr, len) => x.shimmer_logandstream_if820_update_new(ptr, len, Number(chunk)));
+  try {
+    for (let i = 2; i < lines.length; ) {
+      const [kind, op, ...args] = lines[i].split("\t");
+      if (kind !== "call") throw new Error(`${name} line ${i + 1}: expected a call`);
+      const n = (k) => Number(args[k]);
+      const t = (k) => BigInt(args[k]);
+      let rc;
+      if (op === "start") rc = x.shimmer_logandstream_if820_update_start(u, t(0));
+      else if (op === "opened") rc = x.shimmer_logandstream_if820_update_opened(u, n(0), n(1), t(2));
+      else if (op === "openfailed") {
+        rc = withText(args[3], (why) => x.shimmer_logandstream_if820_update_open_failed(u, n(0), why, n(1), t(2)));
+      } else if (op === "written") rc = x.shimmer_logandstream_if820_update_written(u, n(0), n(1), t(2));
+      else if (op === "status") rc = x.shimmer_logandstream_if820_update_status(u, n(0), t(1));
+      else if (op === "linklost") rc = x.shimmer_logandstream_if820_update_link_lost(u, t(0));
+      else if (op === "cancel") rc = x.shimmer_logandstream_if820_update_cancel(u, t(0));
+      else if (op === "tick") rc = x.shimmer_logandstream_if820_update_tick(u, t(0));
+      else throw new Error(`${name} line ${i + 1}: unknown call ${op}`);
+      if (rc !== 0) throw new Error(`${name} line ${i + 1}: ${op} returned ${rc}`);
+      let end = i + 1;
+      while (end < lines.length && !lines[end].startsWith("call\t")) end++;
+      const got = if820Drain(u);
+      const expected = lines.slice(i + 1, end);
+      for (let j = 0; j < Math.max(got.length, expected.length); j++) {
+        if (got[j] !== expected[j]) {
+          throw new Error(
+            `${name}: the output of the call on line ${i + 1} differs at line ${i + 2 + j}:\n` +
+              `  expected ${JSON.stringify(expected[j])}\n  got      ${JSON.stringify(got[j])}`,
+          );
+        }
+      }
+      i = end;
+    }
+  } finally {
+    x.shimmer_logandstream_if820_update_free(u);
   }
 }
 
@@ -695,7 +773,7 @@ let failed = 0;
 for (const name of names) {
   try {
     const trace = await readFile(new URL(name, dir), "utf8");
-    (trace.startsWith(SD_HEADER) ? sdReplay : replay)(name, trace);
+    (trace.startsWith(SD_HEADER) ? sdReplay : trace.startsWith(IF820_HEADER) ? if820Replay : replay)(name, trace);
   } catch (e) {
     failed++;
     console.error(`FAIL ${e.message}`);

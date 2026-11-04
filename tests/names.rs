@@ -263,18 +263,6 @@ fn command_result(events: &[Event]) -> (u8, bool, String) {
     results[0].clone()
 }
 
-/// A recorded session's handshake, its firmware version replaced.
-fn session_on(session: &str, version: (u8, u8, u8)) -> Vec<Entry> {
-    let mut entries = load_session(session);
-    let reply = entries
-        .iter_mut()
-        .find(|e| !e.tx && e.data.starts_with(&[0xFF, 0x2F]))
-        .expect("the FW_VERSION reply");
-    let (major, minor, internal) = version;
-    reply.data = vec![0xFF, 0x2F, 0x03, 0x00, major, 0x00, minor, internal];
-    entries
-}
-
 /// The recorded unit, READY: the protocol (traced as `name`, or not if empty), the time and the
 /// device.
 fn ready(name: &str, session: &str, version: Option<(u8, u8, u8)>) -> (Traced, u64, Device) {

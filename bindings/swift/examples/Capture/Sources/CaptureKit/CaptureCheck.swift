@@ -14,7 +14,8 @@ public enum CaptureCheck {
     /// arm the reboot on disconnect, read the SD card and go down to a session, download its files
     /// and delete them, run the data-rate test, run the factory test's chips suite and save its
     /// report, read the Bluetooth module's version and the clock, set the clock,
-    /// toggle the red LED twice, measure the clock drift and save it, disconnect, connect again.
+    /// toggle the red LED twice, measure the clock drift and save it, update the Bluetooth module
+    /// (the recorded sensor only), disconnect, connect again.
     /// Without `changes`, what changes a unit is left out: the sampling rate, the configuration's
     /// write (it is only listed), the calibration's write (they are only read), SD logging, the
     /// names past their read, the SD card past its free space and root, the factory test, the clock's setting and the LED. What failed, in words; empty if nothing did.
@@ -256,6 +257,20 @@ public enum CaptureCheck {
 
         f = session.figures()
         step("no errors\(f.errors > 0 ? ": \(f.errors), the last \(f.lastError ?? "")" : "")", f.errors == 0)
+
+        // The Bluetooth module's update: an image taken and verified; the module restarts, which ends
+        // the session. Never on a real unit from here.
+        if changes && target.transport == .recorded {
+            let image = Data((0..<1300).map { UInt8(($0 * 7 + 3) & 0xFF) })
+            do {
+                let r = try await session.updateModule(image: image)
+                let ended = await session.wait(seconds: 5) { $0.ended }
+                step("update the Bluetooth module: \(r.message), \(r.chunk)-byte writes; the session ended",
+                     r.complete && r.chunk == 512 && session.figures().moduleSent == 1300 && ended)
+            } catch {
+                step("update the Bluetooth module: \(error)", false)
+            }
+        }
         await session.disconnect()
         step("disconnect", session.figures().ended)
 

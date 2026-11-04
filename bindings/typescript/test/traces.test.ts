@@ -15,6 +15,7 @@ import { test } from "node:test";
 import {
   EventType,
   Format,
+  If820Update,
   LogAndStream,
   SdDataFile,
   SdDataFileError,
@@ -25,12 +26,14 @@ import {
   type LogAndStreamProtocol,
   type NameField,
   type Output,
+  type UpdateStep,
 } from "../src/index.ts";
 
 const root = new URL("../../../", import.meta.url);
 const TRACES = new URL("conformance/traces/", root);
 const HEADER = "shimmer-logandstream-trace\t1";
 const SD_HEADER = "shimmer-logandstream-sd-trace\t1";
+const IF820_HEADER = "shimmer-logandstream-if820-trace\t1";
 
 export async function loadLibrary(): Promise<LogAndStream> {
   const path =
@@ -183,6 +186,7 @@ const CALLS: Record<string, Call> = {
   sdbackuppath: () => ({ writes: [], events: [] }),
   names: () => ({ writes: [], events: [] }),
   namecheck: () => ({ writes: [], events: [] }),
+  if820unsupported: () => ({ writes: [], events: [] }),
   readbattery: (p, m, w) => p.readBattery(m, w),
   readstatus: (p, m, w) => p.readStatus(m, w),
   linklost: (p, m, w, arg) => p.linkLost(arg, m, w),
@@ -207,6 +211,7 @@ function replay(p: LogAndStreamProtocol, lines: string[]): void {
     const [expected, end] = expectedAfter(lines, i);
     const got = op === "macaddress" ? [`macaddress\t${p.macAddress ?? "none"}`] : [];
     if (op === "sdbackuppath") got.push(`sdbackuppath\t${p.sdBackupPath(more[0] ?? "", arg)}`);
+    if (op === "if820unsupported") got.push(`if820unsupported\t${p.if820Unsupported() ?? "none"}`);
     if (op === "names") {
       const r = p.names;
       got.push(r === null ? "names\tnone" : ["names", r.valid ? 1 : 0, r.btClassic, r.ble, r.usbProduct, r.usbManufacturer].join("\t"));
@@ -262,12 +267,75 @@ function replaySdDataFile(f: SdDataFile, lines: string[]): void {
   }
 }
 
+/** An update's steps, as trace lines. */
+function stepLines(steps: readonly UpdateStep[]): string[] {
+  return steps.map((s) => {
+    switch (s.kind) {
+      case "open":
+      case "reconnect":
+        return `step\t${s.kind}\t${s.attempt}`;
+      case "drop":
+        return "step\tdrop";
+      case "write":
+        return `step\twrite\t${s.id}\t${s.toData ? 1 : 0}\t${hex(s.bytes)}`;
+      case "progress":
+        return `step\tprogress\t${s.sent}\t${s.total}`;
+      case "status":
+        return `step\tstatus\t${s.text}`;
+      case "finished": {
+        const r = s.result;
+        const service = r.service === null ? -1 : r.service === "secure" ? 1 : 0;
+        const values = [+r.complete, +r.cancelled, +r.transient, r.status ?? -1, r.bytes, r.crc32, r.chunk, service, r.durationMs];
+        return `step\tfinished\t${values.join("\t")}\t${r.message}`;
+      }
+    }
+  });
+}
+
+/** A module update's trace through If820Update. */
+function replayIf820Update(lines: string[]): void {
+  const [, image = "", chunk = "0"] = lines[1]!.split("\t");
+  const u = lib.if820Update(unhex(image), Number(chunk));
+  try {
+    for (let i = 2; i < lines.length; ) {
+      const [kind, op, ...a] = lines[i]!.split("\t");
+      assert.equal(kind, "call", `line ${i + 1}`);
+      const n = (k: number): number => Number(a[k]);
+      const steps =
+        op === "start" ? u.start(n(0))
+        : op === "opened" ? u.opened(n(0), n(1) === 1 ? "secure" : "plain", n(2))
+        : op === "openfailed" ? u.openFailed(n(0), a[3] ?? "", n(1) === 1, n(2))
+        : op === "written" ? u.written(n(0), n(1) === 1, n(2))
+        : op === "status" ? u.status(n(0), n(1))
+        : op === "linklost" ? u.linkLost(n(0))
+        : op === "cancel" ? u.cancel(n(0))
+        : op === "tick" ? u.tick(n(0))
+        : assert.fail(`line ${i + 1}: unknown call ${op}`);
+      const got = stepLines(steps);
+      got.push(`deadline\t${u.nextDeadline ?? "none"}`);
+      const [expected, end] = expectedAfter(lines, i);
+      assert.deepEqual(got, expected, `the output of the call on line ${i + 1}`);
+      i = end;
+    }
+  } finally {
+    u.close();
+  }
+}
+
 const lib = await loadLibrary();
 const names = (await readdir(TRACES)).filter((n) => n.endsWith(".trace")).sort();
 
 test("there are traces", () => {
   assert.ok(names.length >= 20);
   assert.ok(names.filter((n) => n.startsWith("sd_")).length >= 7);
+  assert.ok(names.filter((n) => n.startsWith("if820_")).length >= 10);
+});
+
+test("a chunk size that is not a whole positive number is refused before anything", () => {
+  for (const bad of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+    assert.throws(() => lib.if820Update(new Uint8Array(4), bad), RangeError);
+  }
+  assert.ok(lib.if820Update(new Uint8Array(4), 0) instanceof If820Update);
 });
 
 for (const name of names) {
@@ -275,6 +343,7 @@ for (const name of names) {
     const text = await readFile(new URL(name, TRACES), "utf8");
     const lines = text.split("\n");
     if (lines.at(-1) === "") lines.pop();
+    if (lines[0] === IF820_HEADER) return replayIf820Update(lines);
     // One protocol serves the whole trace; for an SD trace, one reader.
     const handle = lines[0] === SD_HEADER ? lib.sdDataFile() : lib.protocol();
     try {

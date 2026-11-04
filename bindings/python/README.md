@@ -153,6 +153,15 @@ write without response carries (the ATT payload of the link's MTU). While Window
 for a process that ended, it withholds the service; `open` tries again for up to 45 s. On Windows 11
 it asks for a short connection interval, as LogAndStream Capture does (below).
 
+**The Bluetooth module's update** (a Shimmer3R's IF820, on LogAndStream v1.01.022 or later):
+`Session.update_module(image)` runs the library's update (`If820Update`) over `BleLink`'s update
+channel (`module_update()`, Infineon's OTA service beside the serial one, `bindings/HOST.md`), and
+returns its `ModuleUpdateResult`, complete or not; `cancel_module_update()` stops it before VERIFY.
+While it runs every other call raises. Once it has dropped the link, or the module has taken the
+image (it restarts), the session has ended: open a new one. `update_available(banner, latest)` says
+whether an image is an update for the module `read_bluetooth_module_version` reported. Not run on a
+device yet.
+
 `examples/stream_ble.py` is a whole host by hand, over `BleLink`:
 
 ```
@@ -166,7 +175,8 @@ binding ships and that does what `bindings/CAPTURE.md` says: several Shimmer3 an
 at once, each over BLE (bleak) or Bluetooth Classic (the serial port the operating system makes for a
 paired device: a COM port on Windows, `/dev/cu.<name>` on macOS, `/dev/rfcomm<n>` on Linux once
 bound), and a recorded sensor that answers from the conformance traces, for trying it with no
-hardware. The protocol is the same on all of them; only the transport differs.
+hardware. The protocol is the same on all of them; only the transport differs. Not here yet, of what
+`bindings/CAPTURE.md` asks: the Bluetooth module's update, which the binding's `Session` runs.
 
 ```
 pip install -e .[capture]

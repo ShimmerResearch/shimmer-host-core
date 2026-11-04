@@ -6,7 +6,7 @@
  */
 
 /** The ABI version this binding is written for: SHIMMER_LOGANDSTREAM_ABI_VERSION. */
-export const ABI_VERSION = 15;
+export const ABI_VERSION = 16;
 
 /** What `device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL,
  * 1 to 8 in this order. */
@@ -33,7 +33,7 @@ export type Handle = number;
  * The C ABI's functions, named without their `shimmer_logandstream_` prefix (a protocol's
  * `shimmer_logandstream_new` is `protocolNew`, a configuration's `config_*` are `config*`, an SD
  * data file reader's `sd_data_file_*` are `sdDataFile*`, a Verisense's `verisense_*` are
- * `verisense*`), and returning what the C function does:
+ * `verisense*`, the Bluetooth module's update's `if820_update_*` are `if820Update*`), and returning what the C function does:
  * a return code, a handle or a number. Where C fills a buffer or an out-parameter, this returns the
  * value: bytes and doubles as copies, strings decoded, and null for C's NULL.
  *
@@ -279,6 +279,28 @@ export interface Core {
   sdDataFileEventText(f: Handle): string | null;
   sdDataFileEventValues(f: Handle): Float64Array;
   sdDataFileEventPacket(f: Handle): Uint8Array<ArrayBuffer> | null;
+
+  /** The Bluetooth module's update (ABI 16): 0 for a null image, which a Uint8Array never is. */
+  if820UpdateNew(image: Uint8Array, firstChunk: number): Handle;
+  if820UpdateFree(u: Handle): void;
+  if820UpdateStart(u: Handle, monotonicMs: number): number;
+  if820UpdateOpened(u: Handle, attempt: number, secure: number, monotonicMs: number): number;
+  if820UpdateOpenFailed(u: Handle, attempt: number, why: string, transient: number, monotonicMs: number): number;
+  if820UpdateWritten(u: Handle, id: number, ok: number, monotonicMs: number): number;
+  if820UpdateStatus(u: Handle, status: number, monotonicMs: number): number;
+  if820UpdateLinkLost(u: Handle, monotonicMs: number): number;
+  if820UpdateCancel(u: Handle, monotonicMs: number): number;
+  if820UpdateTick(u: Handle, monotonicMs: number): number;
+  /** -1 for none. */
+  if820UpdateNextDeadline(u: Handle): number;
+  if820UpdateNextStep(u: Handle): number;
+  if820UpdateStepValues(u: Handle): Float64Array;
+  if820UpdateStepBytes(u: Handle): Uint8Array<ArrayBuffer> | null;
+  if820UpdateStepText(u: Handle): string | null;
+  if820Unsupported(p: Handle): string | null;
+  if820ModuleVersion(p: Handle, banner: string): string | null;
+  /** 1 or 0. */
+  if820UpdateAvailable(banner: string, latest: string): number;
 }
 
 /** Throws for a negative return code. */

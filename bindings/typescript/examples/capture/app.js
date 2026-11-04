@@ -51,6 +51,9 @@ import {
 const WASM_URL = "./vendor/logandstream/shimmer_logandstream.wasm";
 /** The recorded sensor's answers: the first trace that records a write answers it. */
 const MOCK_TRACES = [
+  // The recorded Shimmer3R's handshake with its firmware version set to v1.01.022, the first the
+  // module's update is offered on; then the unit as it was recorded.
+  "if820_shimmer3r_v1_01_022",
   "shimmer3r_session",
   "status_read_on_demand_while_ready",
   "config_sampling_rate_written",
@@ -102,6 +105,12 @@ let lib = null;
 /** @type {ShimmerSession | null} */
 let session = null;
 /** A step is in flight: the controls that start another wait. */
+/** The module's update: the image picked ({ name, bytes }); the update under way, to cancel; its
+ * last result; and the session's end, held while the update runs. */
+let moduleImage = null;
+let moduleUpdate = null;
+let moduleResult = null;
+let endDuringUpdate = null;
 let busy = false;
 /** The stream being shown: the frame the plot takes, and the counters. */
 let stream = null;
@@ -204,6 +213,9 @@ function render() {
   $("btnDisconnect").disabled = s === null;
   if (edit && changedBytes() === 0) $("btnCfgWrite").disabled = true;
   if (!sdCard?.selected.size) $("btnSdDownload").disabled = true;
+  const moduleWhy = moduleBlocked();
+  if (moduleWhy !== null) $("btnModuleUpdate").disabled = true;
+  $("btnModuleUpdate").title = moduleWhy ?? "";
   // Write once the record has been read, every name as typed one the sensor takes.
   if (!session?.protocol.names || nameProblems().some((p) => p !== null)) $("btnNamesWrite").disabled = true;
   const resumable = sdRun !== null && sdRun.done.size < sdRun.files.length && sdRun.mac === (s?.macAddress ?? null);
@@ -333,6 +345,12 @@ function onSample(values, s) {
 
 function onEnded(reason, s) {
   if (s !== session) return;
+  // The module's update drops the link itself when it stalls, and reconnects: the end waits.
+  if (moduleUpdate !== null) {
+    endDuringUpdate = reason;
+    log.log(`the link ended (${reason}); the module's update goes on`);
+    return;
+  }
   log.error(`the session ended: ${reason}`);
   showToast(`The sensor disconnected: ${reason}`, "err");
   void finish();
@@ -920,6 +938,83 @@ $("btnBtVersion").addEventListener("click", () =>
     log.log(`Bluetooth module: ${btVersion}`);
   }),
 );
+
+// ---------------------------------------------------------------------------
+// The Bluetooth module's update (bindings/CAPTURE.md)
+// ---------------------------------------------------------------------------
+
+/** Why the module cannot be updated now; null if it can. */
+function moduleBlocked() {
+  const s = session;
+  if (!s) return "not connected";
+  if (!s.link.moduleUpdate) return "only over BLE";
+  const why = s.identity ? s.protocol.if820Unsupported() : "not connected";
+  if (why !== null) return why;
+  return moduleImage ? null : "pick the module's image first";
+}
+
+function showModuleResult(r) {
+  moduleResult = r;
+  $("modulePill").textContent = r.complete ? "taken: the module restarts" : r.cancelled ? "cancelled" : "not updated";
+  $("modulePill").className = "pill" + (r.complete ? " on" : r.cancelled ? "" : " err");
+  $("moduleStatus").textContent = r.message;
+  const how = `${fmtBytes(r.bytes)}, CRC-32 ${r.crc32.toString(16).padStart(8, "0")}, ${r.chunk}-byte writes, ${(r.durationMs / 1000).toFixed(1)} s`;
+  if (r.complete) log.log(`the module's update: ${r.message} (${how})`);
+  else log.warn(`the module's update: ${r.message} (${how})`);
+}
+
+async function takeModuleImage(name, bytes) {
+  moduleImage = { name, bytes };
+  $("modulePill").textContent = `${name}, ${fmtBytes(bytes.length)}`;
+  $("modulePill").className = "pill";
+  render();
+}
+
+$("moduleImage").addEventListener("change", async () => {
+  const file = $("moduleImage").files?.[0];
+  if (file) await takeModuleImage(file.name, new Uint8Array(await file.arrayBuffer()));
+});
+$("btnModuleUpdate").addEventListener("click", async () => {
+  const image = moduleImage;
+  const s = session;
+  if (!image || !s) return;
+  const ask = `Update the Bluetooth module of ${s.link.name} with ${image.name} (${fmtBytes(image.bytes.length)})?`;
+  if (!globalThis.confirm(ask)) return;
+  await step("updating the Bluetooth module", async (s) => {
+    const abort = new AbortController();
+    moduleUpdate = abort;
+    $("btnModuleCancel").disabled = false;
+    $("modulePill").textContent = "updating";
+    $("modulePill").className = "pill";
+    try {
+      showModuleResult(
+        await s.updateModule(image.bytes, {
+          signal: abort.signal,
+          onProgress: (sent, total) => {
+            $("moduleProgress").max = total;
+            $("moduleProgress").value = sent;
+          },
+          onStatus: (text) => {
+            $("moduleStatus").textContent = text;
+            log.log(text);
+          },
+        }),
+      );
+    } finally {
+      moduleUpdate = null;
+      $("btnModuleCancel").disabled = true;
+    }
+  });
+  if (endDuringUpdate !== null) {
+    const why = endDuringUpdate;
+    endDuringUpdate = null;
+    onEnded(why, session);
+  }
+});
+$("btnModuleCancel").addEventListener("click", () => {
+  log.log("cancelling the module's update");
+  moduleUpdate?.abort();
+});
 
 // ---------------------------------------------------------------------------
 // The SD card over Bluetooth (bindings/CAPTURE.md)
@@ -1749,6 +1844,14 @@ globalThis.capture = {
   },
   /** The names: the record read (null before), the fields as typed, each one's preview and problem,
    * and the last result. */
+  /** The module's update: the image picked, the result, what it says. */
+  get module() {
+    return { image: moduleImage?.name ?? null, result: moduleResult, status: $("moduleStatus").textContent, pill: $("modulePill").textContent };
+  },
+  /** An image to update the module with, as if picked: no file dialog can be answered here. */
+  chooseModuleImage(bytes, name = "if820.bin") {
+    return takeModuleImage(name, Uint8Array.from(bytes));
+  },
   get names() {
     return {
       record: session?.protocol.names ?? null,

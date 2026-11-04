@@ -10,6 +10,9 @@
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
+mod common;
+
+use common::{handshake, handshake_with, session_on, Traced, TracedIf820Update, SHIMMER3R_SESSION, SHIMMER3_SESSION};
 use shimmer_logandstream::if820_update::*;
 use shimmer_logandstream::model::{LOGANDSTREAM, SHIMMER_3, SHIMMER_3R};
 
@@ -259,7 +262,7 @@ fn image(n: usize) -> Vec<u8> {
 
 /// Runs the update against the module from its start until it finishes, each step answered on a
 /// clock, each deadline ticked, and `extra` inputs given at their times.
-fn run(update: &mut If820Update, module: &mut Module, extra: &[(u64, Input)]) -> Run {
+fn run(update: &mut TracedIf820Update, module: &mut Module, extra: &[(u64, Input)]) -> Run {
     let mut pending: Vec<(u64, u64, Input)> = Vec::new();
     let mut order = 0;
     let mut all = Vec::new();
@@ -313,8 +316,13 @@ fn run(update: &mut If820Update, module: &mut Module, extra: &[(u64, Input)]) ->
     }
 }
 
-fn update(n: usize) -> If820Update {
-    If820Update::new(&image(n), None).unwrap()
+/// An update of an image of `n` bytes, traced as `name` (or not, if empty).
+fn traced(name: &str, n: usize) -> TracedIf820Update {
+    TracedIf820Update::new(name, &image(n), None)
+}
+
+fn update(n: usize) -> TracedIf820Update {
+    traced("", n)
 }
 
 // --- The update ----------------------------------------------------------------------------------
@@ -324,7 +332,7 @@ fn update(n: usize) -> If820Update {
 #[test]
 fn an_image_is_prepared_sent_in_chunks_and_verified_with_its_crc() {
     let bytes = image(1300);
-    let mut u = If820Update::new(&bytes, None).unwrap();
+    let mut u = traced("if820_update_whole", 1300);
     let mut m = Module::new();
     let r = run(&mut u, &mut m, &[]);
     let controls = r.writes(Characteristic::ControlPoint);
@@ -378,7 +386,7 @@ fn an_empty_image_and_a_chunk_of_nothing_are_refused() {
 fn the_service_the_link_found_is_reported() {
     let mut m = Module::new();
     m.service = Some(Service::Secure);
-    let r = run(&mut update(100), &mut m, &[]);
+    let r = run(&mut traced("if820_secure_service", 100), &mut m, &[]);
     assert!(r.result.complete);
     assert_eq!(r.result.service, Some(Service::Secure));
     assert_eq!(Service::Secure.uuid(), SECURE_SERVICE_UUID);
@@ -389,7 +397,7 @@ fn the_service_the_link_found_is_reported() {
 fn a_module_without_the_update_service_ends_it() {
     let mut m = Module::new();
     m.service = None;
-    let r = run(&mut update(100), &mut m, &[]);
+    let r = run(&mut traced("if820_no_service", 100), &mut m, &[]);
     assert!(!r.result.complete && !r.result.transient);
     assert_eq!(
         r.result.message,
@@ -406,7 +414,7 @@ fn a_module_without_the_update_service_ends_it() {
 fn a_refused_first_write_is_tried_again_at_63_on_the_same_link() {
     let mut m = Module::new();
     m.refuses_over = Some(63);
-    let r = run(&mut update(200), &mut m, &[]);
+    let r = run(&mut traced("if820_refused_first_write_tried_at_63", 200), &mut m, &[]);
     assert!(r.result.complete);
     assert_eq!(r.result.chunk, 63);
     assert_eq!(r.data_sizes(), [200, 63, 63, 63, 11]);
@@ -446,7 +454,7 @@ fn a_first_write_refused_at_20_ends_it() {
 fn a_stalled_link_is_dropped_and_reconnected_and_the_update_finishes_at_63() {
     let mut m = Module::new();
     m.stalls_over = Some(63);
-    let r = run(&mut update(300), &mut m, &[]);
+    let r = run(&mut traced("if820_stalled_link_reconnected", 300), &mut m, &[]);
     assert!(r.result.complete);
     assert_eq!(r.result.chunk, 63);
     assert_eq!(r.drops(), 1);
@@ -480,7 +488,7 @@ fn a_link_that_will_not_come_back_ends_the_update_transient() {
     let mut m = Module::new();
     m.stalls_over = Some(63);
     m.reconnects_fail = 5;
-    let r = run(&mut update(300), &mut m, &[]);
+    let r = run(&mut traced("if820_link_not_back", 300), &mut m, &[]);
     assert!(!r.result.complete && r.result.transient);
     assert_eq!(
         r.result.message,
@@ -496,7 +504,7 @@ fn a_reconnect_that_never_ends_is_given_up_and_a_late_one_not_taken() {
     let mut m = Module::new();
     m.stalls_over = Some(63);
     m.reconnects_hang = 1;
-    let mut u = update(300);
+    let mut u = traced("if820_late_reconnect_not_taken", 300);
     // Attempt 1 answers late, after attempt 2 has begun: it must not open the service.
     let late = START + 2000 + 4000 + RESPONSE_TIMEOUT_MS + 2000 + 100;
     let stale = Input::Opened { attempt: 1, service: Service::Secure };
@@ -513,7 +521,7 @@ fn a_reconnect_that_never_ends_is_given_up_and_a_late_one_not_taken() {
 fn a_refused_prepare_ends_it_with_the_status() {
     let mut m = Module::new();
     m.answers.insert(PREPARE_DOWNLOAD, STATUS_ILLEGAL);
-    let r = run(&mut update(100), &mut m, &[]);
+    let r = run(&mut traced("if820_prepare_refused", 100), &mut m, &[]);
     assert!(!r.result.complete && !r.result.transient);
     assert_eq!(r.result.status, Some(STATUS_ILLEGAL));
     assert_eq!(r.result.message, "the module refused PREPARE_DOWNLOAD: illegal state");
@@ -538,7 +546,7 @@ fn an_image_the_module_rejects_at_verify_ends_it() {
 fn a_refusal_mid_transfer_stops_it_but_continue_does_not() {
     let mut m = Module::new();
     m.pushes_at = Some((512, STATUS_CONTINUE));
-    let r = run(&mut update(1500), &mut m, &[]);
+    let r = run(&mut traced("if820_continue_mid_transfer", 1500), &mut m, &[]);
     assert!(r.result.complete);
 
     let mut m = Module::new();
@@ -566,7 +574,7 @@ fn a_late_continue_is_not_verify_s_answer() {
 fn an_unanswered_command_times_out_and_the_link_is_dropped() {
     let mut m = Module::new();
     m.unanswered.push(DOWNLOAD);
-    let r = run(&mut update(100), &mut m, &[]);
+    let r = run(&mut traced("if820_download_unanswered", 100), &mut m, &[]);
     assert!(!r.result.complete && r.result.transient);
     assert_eq!(r.result.message, "no answer to DOWNLOAD within 10000 ms");
     assert_eq!(r.controls(), [PREPARE_DOWNLOAD, DOWNLOAD, ABORT]);
@@ -656,8 +664,8 @@ fn opening_the_service_is_bounded() {
 
 // --- A cancel ------------------------------------------------------------------------------------
 
-fn cancel_at(module: &mut Module, ms: u64, n: usize) -> Run {
-    run(&mut update(n), module, &[(ms, Input::Cancel)])
+fn cancel_at(name: &str, module: &mut Module, ms: u64, n: usize) -> Run {
+    run(&mut traced(name, n), module, &[(ms, Input::Cancel)])
 }
 
 /// A cancel while a command is awaited: ABORT, cancelled, the module keeps its firmware.
@@ -665,7 +673,7 @@ fn cancel_at(module: &mut Module, ms: u64, n: usize) -> Run {
 fn a_cancel_sends_abort() {
     let mut m = Module::new();
     m.unanswered.push(DOWNLOAD);
-    let r = cancel_at(&mut m, 200, 100);
+    let r = cancel_at("if820_cancelled", &mut m, 200, 100);
     assert!(r.result.cancelled && !r.result.complete && !r.result.transient);
     assert_eq!(r.result.message, "cancelled before VERIFY; the module keeps its firmware");
     assert_eq!(r.controls(), [PREPARE_DOWNLOAD, DOWNLOAD, ABORT]);
@@ -689,7 +697,7 @@ fn a_cancel_during_a_command_write_is_a_cancel() {
 fn a_cancel_during_a_stalled_write_drops_the_link() {
     let mut m = Module::new();
     m.stalls_over = Some(63);
-    let r = cancel_at(&mut m, 1000, 300);
+    let r = cancel_at("if820_cancel_during_stalled_write", &mut m, 1000, 300);
     assert!(r.result.cancelled);
     assert_eq!(r.drops(), 1);
     assert_eq!(r.end, START + 1000 + ABORT_GRACE_MS);
@@ -697,7 +705,7 @@ fn a_cancel_during_a_stalled_write_drops_the_link() {
 
     let mut m = Module::new();
     m.stalls_at = Some(512);
-    let r = cancel_at(&mut m, 500, 1500);
+    let r = cancel_at("", &mut m, 500, 1500);
     assert!(r.result.cancelled);
     assert_eq!(r.drops(), 1);
 }
@@ -709,7 +717,7 @@ fn a_cancel_while_reconnecting_ends_it_at_once() {
         let mut m = Module::new();
         m.stalls_over = Some(63);
         m.reconnects_hang = hang;
-        let r = cancel_at(&mut m, at, 300);
+        let r = cancel_at("", &mut m, at, 300);
         assert!(r.result.cancelled, "{:?}", r.result);
         assert_eq!(r.end, START + at);
         assert!(!r.controls().contains(&ABORT));
@@ -722,7 +730,7 @@ fn a_cancel_before_verify_is_written_stops_it() {
     let mut m = Module::new();
     // Opened at 30 ms; PREPARE_DOWNLOAD answered at 50, DOWNLOAD at 70; the one data write, sent
     // at 70, is taken at 80, when VERIFY would be written. Cancelled while it is under way.
-    let r = cancel_at(&mut m, 75, 100);
+    let r = cancel_at("", &mut m, 75, 100);
     assert!(r.result.cancelled);
     assert!(!r.controls().contains(&VERIFY));
 }
@@ -732,7 +740,7 @@ fn a_cancel_before_verify_is_written_stops_it() {
 fn a_cancel_after_verify_has_no_effect() {
     let mut m = Module::new();
     // VERIFY written at 80 ms, answered at 100.
-    let r = cancel_at(&mut m, 85, 100);
+    let r = cancel_at("if820_cancel_after_verify", &mut m, 85, 100);
     assert!(r.result.complete && !r.result.cancelled);
     let too_late = "VERIFY is written, so the update runs to its end";
     assert!(r.statuses().iter().any(|s| s.starts_with(too_late)));
@@ -744,7 +752,7 @@ fn an_abort_not_taken_drops_the_link() {
     let mut m = Module::new();
     m.answers.insert(PREPARE_DOWNLOAD, STATUS_ILLEGAL);
     m.abort_hangs = true;
-    let r = run(&mut update(100), &mut m, &[]);
+    let r = run(&mut traced("if820_abort_not_taken", 100), &mut m, &[]);
     assert_eq!(r.result.status, Some(STATUS_ILLEGAL));
     assert_eq!(r.drops(), 1);
 }
@@ -811,4 +819,33 @@ fn other_sensors_and_older_firmware_are_refused() {
     let unknown = Some("the sensor's hardware and firmware versions are not known");
     assert_eq!(unsupported(Some(SHIMMER_3R), Some(LOGANDSTREAM), None).as_deref(), unknown);
     assert_eq!(unsupported(None, None, None).as_deref(), unknown);
+}
+
+/// Through the protocol, after the handshake: a Shimmer3R on LogAndStream v1.01.022 (the recorded
+/// unit, its firmware version set so) may be updated; the recorded unit as it is (v1.01.016), and
+/// the recorded Shimmer3, may not.
+#[test]
+fn the_protocol_says_which_sensor_may_be_updated() {
+    const WALL: u64 = 1790960000000;
+    let mut p = Traced::new("if820_shimmer3r_v1_01_022");
+    let t = handshake_with(&mut p, session_on(SHIMMER3R_SESSION, (1, 1, 22)), WALL);
+    assert_eq!(p.if820_unsupported(t + 5), None);
+
+    let mut p = Traced::new("if820_refused_before_v1_01_022");
+    let t = handshake(&mut p, SHIMMER3R_SESSION, WALL);
+    assert_eq!(
+        p.if820_unsupported(t + 5).as_deref(),
+        Some("the module update needs LogAndStream v1.01.022 or later on the sensor")
+    );
+
+    let mut p = Traced::new("if820_refused_on_shimmer3");
+    let t = handshake(&mut p, SHIMMER3_SESSION, WALL);
+    assert_eq!(p.if820_unsupported(t + 5).as_deref(), Some("the module update is for a Shimmer3R only"));
+
+    let mut p = Traced::untraced();
+    assert_eq!(
+        p.if820_unsupported(WALL).as_deref(),
+        Some("the sensor's hardware and firmware versions are not known"),
+        "before the handshake"
+    );
 }

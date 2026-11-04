@@ -156,6 +156,17 @@ or a protocol that fails, ends the session: whatever was awaited rejects, and `o
 answers from conformance traces, a real device's side of a recorded session, for a page or a
 test with no hardware (`test/session.test.ts`).
 
+**The Bluetooth module's update** (a Shimmer3R's IF820, on LogAndStream v1.01.022 or later):
+`session.updateModule(image, { onProgress, onStatus, signal })` runs the library's update
+(`If820Update`) over the link's update channel (`BleLink.moduleUpdate()`, Infineon's OTA service
+beside the serial one: `bindings/HOST.md`), and resolves with its result, complete or not; an
+`AbortSignal` cancels it before VERIFY. While it runs every other step rejects. Once it has dropped
+the link, or the module has taken the image (it restarts), the session has ended. The update's two
+services are not advertised: `requestShimmer()` asks for them (`SHIMMER_REQUEST_OPTIONS`), and a page
+that calls `requestDevice` itself must list `IF820_UPDATE_GATT`'s. One update runs per device
+(`whenModuleUpdateIdle(device)`). `TraceSensor`'s channel answers as a healthy module
+(`test/moduleUpdate.test.ts` holds the Web Bluetooth one to its rules). Not run on a device yet.
+
 ## Build and test
 
 From the repository's root, the module; then here:

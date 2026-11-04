@@ -31,13 +31,17 @@ export { WasmCore, type WasmSource } from "./wasm.ts";
 export { Configuration } from "./configuration.ts";
 export { LogAndStreamProtocol } from "./protocol.ts";
 export { SdDataFile, SdDataFileError } from "./sdDataFile.ts";
+export { If820Update, type ModuleUpdateResult, type UpdateService, type UpdateStep } from "./if820Update.ts";
 export {
+  IF820_UPDATE_GATT,
   SHIMMER3R_GATT,
   SHIMMER3_GATT,
   SHIMMER_REQUEST_OPTIONS,
   BleLink,
   ShimmerSession,
+  UpdateChannelError,
   requestShimmer,
+  whenModuleUpdateIdle,
   type BleDevice,
   type CommandResult,
   type ConfigurationResult,
@@ -45,8 +49,10 @@ export {
   type GattProfile,
   type LoggingResult,
   type Link,
+  type ModuleUpdateOptions,
   type OpenOptions,
   type SessionHandlers,
+  type UpdateChannel,
 } from "./ble.ts";
 export {
   SERIAL_PORT_PROFILE,
