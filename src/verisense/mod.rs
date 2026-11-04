@@ -20,6 +20,7 @@
 //! configuration's write and the logged data's transfer. `dfu` updates its firmware, with
 //! application-only packages and nothing else.
 
+pub mod calibration;
 pub mod data_block;
 pub mod data_file;
 pub mod dfu;
