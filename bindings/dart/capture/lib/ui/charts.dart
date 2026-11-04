@@ -137,6 +137,7 @@ class _Panel extends StatelessWidget {
                 xRange: xRange,
                 grid: theme.colorScheme.outlineVariant,
                 text: theme.colorScheme.onSurfaceVariant,
+                font: theme.typography.black.bodySmall?.fontFamily,
               ),
             ),
           ),
@@ -155,6 +156,7 @@ class LinePainter extends CustomPainter {
     required this.xRange,
     required this.grid,
     required this.text,
+    this.font,
     this.yRange,
   });
   final List<List<Offset>> series;
@@ -163,6 +165,9 @@ class LinePainter extends CustomPainter {
   final (double, double)? yRange;
   final Color grid;
   final Color text;
+
+  /// The theme's font, for the axis labels.
+  final String? font;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -204,7 +209,7 @@ class LinePainter extends CustomPainter {
       final tp = TextPainter(
         text: TextSpan(
           text: s,
-          style: TextStyle(color: text, fontSize: 10),
+          style: TextStyle(color: text, fontSize: 10, fontFamily: font),
         ),
         textDirection: TextDirection.ltr,
       )..layout(maxWidth: left - 4);
@@ -282,6 +287,7 @@ class ReceptionView extends StatelessWidget {
                 yRange: yRange,
                 grid: theme.colorScheme.outlineVariant,
                 text: theme.colorScheme.onSurfaceVariant,
+                font: theme.typography.black.bodySmall?.fontFamily,
               ),
             ),
           ),
