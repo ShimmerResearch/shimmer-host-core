@@ -112,7 +112,12 @@ fn every_2_byte_vector_unwraps_as_specified_when_streamed() {
             .map(|&t| streamed(&mut m, t, 0).round() as i64)
             .collect();
         assert_eq!(got, v.unwrapped, "{}", v.id);
-        assert_eq!(got.last().unwrap().div_euclid(TICKS_16), v.final_cycle, "{}", v.id);
+        assert_eq!(
+            got.last().unwrap().div_euclid(TICKS_16),
+            v.final_cycle,
+            "{}",
+            v.id
+        );
     }
 }
 
@@ -139,7 +144,11 @@ fn a_long_gap_forward_is_forward_and_a_few_periods_back_a_reorder_on_the_2_byte_
     let mut m = streaming((5, 3), 640);
     assert_eq!(streamed(&mut m, 1000, 0), 1000.0);
     assert_eq!(streamed(&mut m, 50000, 0), 50000.0, "49000 ticks on, 1.5 s");
-    assert_eq!(streamed(&mut m, 50000 - 3 * 640, 0), 48080.0, "3 periods back");
+    assert_eq!(
+        streamed(&mut m, 50000 - 3 * 640, 0),
+        48080.0,
+        "3 periods back"
+    );
 }
 
 /// The host's clock says nothing of wraps: a packet 100 ms later by the PC, 3277 ticks later by
@@ -220,7 +229,12 @@ fn an_sd_record_has_a_2_byte_timestamp_before_v0_5_4_and_3_from_it() {
 #[test]
 fn a_2_byte_counter_keeps_the_first_record_at_the_header_time() {
     // The header 100 ticks before the first record.
-    let (_, two) = read(&sd_file((5, 3), 640, 1_000_000, &[(1_000_100 % 65536) as u32]));
+    let (_, two) = read(&sd_file(
+        (5, 3),
+        640,
+        1_000_000,
+        &[(1_000_100 % 65536) as u32],
+    ));
     assert_eq!(two, [1_000_000.0]);
     let (_, three) = read(&sd_file((5, 4), 640, 1_000_000, &[1_000_100]));
     assert_eq!(three, [1_000_100.0]);

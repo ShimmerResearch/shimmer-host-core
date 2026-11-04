@@ -11,12 +11,12 @@ mod common;
 
 use common::older_shimmer3::*;
 use common::*;
-use shimmer_logandstream::calibration::LEGACY_BT_COMMAND;
+use shimmer_logandstream::calibration::INFOMEM;
+use shimmer_logandstream::model::Sample;
 use shimmer_logandstream::model::{
     Feature, Format, Imu, SENSOR_ANALOG_ACCEL, SENSOR_LSM303_ACCEL, SENSOR_LSM303_MAG,
     SENSOR_MPU9X50_GYRO,
 };
-use shimmer_logandstream::model::Sample;
 use shimmer_logandstream::protocol::{Event, Output, State, BATTERY_READ_PERIOD_MS};
 
 const START_MS: u64 = 1790960000000;
@@ -200,14 +200,26 @@ fn below_version_code_5_the_board_is_not_read_and_the_imu_is_the_earlier_one() {
         dev.board = [31, 6, 0]; // the newer IMU, if it were read
         let mut p = Traced::untraced();
         handshake_older(&mut p, &mut dev, START_MS);
-        assert_eq!(dev.requests.iter().any(|w| w[0] == 0x66), asked, "{:?}", release);
-        let imu = if asked { Imu::Shimmer3NewImu } else { Imu::Shimmer3 };
+        assert_eq!(
+            dev.requests.iter().any(|w| w[0] == 0x66),
+            asked,
+            "{:?}",
+            release
+        );
+        let imu = if asked {
+            Imu::Shimmer3NewImu
+        } else {
+            Imu::Shimmer3
+        };
         assert_eq!(p.model().imu, imu, "{:?}", release);
         let (samples, _) = stream(
             &mut p,
             &mut dev,
             START_MS + 5000,
-            &[vec![0, 0, 1, 2, 3, 4, 5, 6], vec![0x80, 2, 1, 2, 3, 4, 5, 6]],
+            &[
+                vec![0, 0, 1, 2, 3, 4, 5, 6],
+                vec![0x80, 2, 1, 2, 3, 4, 5, 6],
+            ],
         );
         let mag_x = samples[0].values[p.model().channel_index("Mag_X", Format::Raw).unwrap()];
         // Bytes 01 02: big-endian on the earlier IMU's LSM303DLHC, little on the LSM303AHTR.
@@ -248,11 +260,15 @@ fn a_release_before_v0_5_4_streams_with_2_byte_timestamps() {
             .find(|v| v.sensor_id == sensor && v.range == range)
             .map(|v| v.source)
     };
-    assert_eq!(source(SENSOR_ANALOG_ACCEL, 0), Some(LEGACY_BT_COMMAND));
-    assert_eq!(source(SENSOR_MPU9X50_GYRO, 2), Some(LEGACY_BT_COMMAND));
-    assert_eq!(source(SENSOR_MPU9X50_GYRO, 1), Some(0), "not the range in use");
-    assert_eq!(source(SENSOR_LSM303_MAG, 1), Some(LEGACY_BT_COMMAND));
-    assert_eq!(source(SENSOR_LSM303_ACCEL, 0), Some(LEGACY_BT_COMMAND));
+    assert_eq!(source(SENSOR_ANALOG_ACCEL, 0), Some(INFOMEM));
+    assert_eq!(source(SENSOR_MPU9X50_GYRO, 2), Some(INFOMEM));
+    assert_eq!(
+        source(SENSOR_MPU9X50_GYRO, 1),
+        Some(0),
+        "not the range in use"
+    );
+    assert_eq!(source(SENSOR_LSM303_MAG, 1), Some(INFOMEM));
+    assert_eq!(source(SENSOR_LSM303_ACCEL, 0), Some(INFOMEM));
 
     let ticks: [u16; 6] = [64000, 64640, 65280, 384, 1024, 1664];
     let packets: Vec<Vec<u8>> = ticks
@@ -260,7 +276,10 @@ fn a_release_before_v0_5_4_streams_with_2_byte_timestamps() {
         .map(|t| [&t.to_le_bytes()[..], &[1, 0, 2, 0, 3, 0, 0xD0, 0x07]].concat())
         .collect();
     let (samples, t) = stream(&mut p, &mut dev, now + 10, &packets);
-    let ms = p.model().channel_index("Timestamp", Format::Calibrated).unwrap();
+    let ms = p
+        .model()
+        .channel_index("Timestamp", Format::Calibrated)
+        .unwrap();
     let unwrapped: Vec<f64> = samples
         .iter()
         .map(|s| s.values[ms] * 32768.0 / 1000.0)
@@ -371,7 +390,8 @@ fn what_a_release_does_not_have_is_refused_unsent() {
         messages.push(message);
         assert_eq!(p.state(), State::Ready);
     }
-    let memory = "LogAndStream v0.05.003 has no configuration memory (GET_INFOMEM, SET_INFOMEM); it \
+    let memory =
+        "LogAndStream v0.05.003 has no configuration memory (GET_INFOMEM, SET_INFOMEM); it \
                   came with v0.05.004";
     let dump = "LogAndStream v0.05.003 has no calibration dump; it came with v0.06.007";
     let logging = "LogAndStream v0.05.003 has no SD logging commands; it came with v0.05.004";
@@ -496,7 +516,12 @@ fn the_battery_and_the_status_are_read_only_on_releases_that_answer_them() {
 /// SET_CRC goes in the handshake, and every reply after it carries one.
 #[test]
 fn a_shimmer3_on_v1_00_008_runs_with_its_checksum() {
-    for (release, crc) in [((0, 13, 6), false), ((0, 13, 7), true), ((1, 0, 8), true), ((1, 0, 10), true)] {
+    for (release, crc) in [
+        ((0, 13, 6), false),
+        ((0, 13, 7), true),
+        ((1, 0, 8), true),
+        ((1, 0, 10), true),
+    ] {
         let mut dev = OlderShimmer3::new(release);
         let mut p = Traced::untraced();
         handshake_older(&mut p, &mut dev, START_MS);

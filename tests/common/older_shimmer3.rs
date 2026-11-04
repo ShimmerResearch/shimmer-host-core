@@ -80,10 +80,26 @@ impl OlderShimmer3 {
         config[3] = 0x84; // the low-noise accel and GSR
         config[224..230].copy_from_slice(&[0x00, 0x06, 0x66, 0x01, 0x3E, 0x36]);
         let mut all_calibration = Vec::new();
-        all_calibration.extend(calibration_record(2040, 82, [0, -100, 0, -100, 0, 0, 0, 0, -100]));
-        all_calibration.extend(calibration_record(10, 6550, [0, -100, 0, -100, 0, 0, 0, 0, -100]));
-        all_calibration.extend(calibration_record(5, 1090, [-100, 0, 0, 0, 100, 0, 0, 0, -100]));
-        all_calibration.extend(calibration_record(3, 1620, [-100, 0, 0, 0, 100, 0, 0, 0, -100]));
+        all_calibration.extend(calibration_record(
+            2040,
+            82,
+            [0, -100, 0, -100, 0, 0, 0, 0, -100],
+        ));
+        all_calibration.extend(calibration_record(
+            10,
+            6550,
+            [0, -100, 0, -100, 0, 0, 0, 0, -100],
+        ));
+        all_calibration.extend(calibration_record(
+            5,
+            1090,
+            [-100, 0, 0, 0, 100, 0, 0, 0, -100],
+        ));
+        all_calibration.extend(calibration_record(
+            3,
+            1620,
+            [-100, 0, 0, 0, 100, 0, 0, 0, -100],
+        ));
         let mut exg = [[0u8; 10]; 2];
         exg[0] = [0x02, 0xA0, 0x10, 0x40, 0x40, 0x2D, 0x00, 0x00, 0x02, 0x03];
         exg[1] = [0x02, 0xA0, 0x10, 0x40, 0x47, 0x00, 0x00, 0x00, 0x02, 0x01];

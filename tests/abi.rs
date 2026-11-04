@@ -1048,7 +1048,7 @@ fn a_host_edits_a_configuration_as_the_core_does() {
         let shimmer2 = shimmer_logandstream_config_new(2, 1, 1, 16, 48, 8, 1, held.as_ptr(), len);
         assert!(shimmer2.is_null());
         let old = shimmer_logandstream_config_new(3, 0, 5, 3, 48, 4, 2, held.as_ptr(), len);
-        assert!(old.is_null(), "LogAndStream before v0.5.4: no configuration memory");
+        assert!(old.is_null(), "v0.5.3 has no configuration memory");
         let board = shimmer_logandstream_config_new(10, 1, 1, 16, 48, 8, 256, held.as_ptr(), len);
         assert!(board.is_null());
         assert_eq!(

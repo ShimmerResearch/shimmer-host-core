@@ -58,9 +58,10 @@ fn every_gsr_session_logged_on_v0_11_0_reads_as_consensys_exported_it() {
             .collect();
         assert_eq!(got.len(), rows, "session {}", session);
         assert_eq!(got[..first.len()], first[..], "session {}", session);
-        let h = got.iter().flatten().fold(0xcbf29ce484222325, |h, v| {
-            fnv(h, &v.to_le_bytes())
-        });
+        let h = got
+            .iter()
+            .flatten()
+            .fold(0xcbf29ce484222325, |h, v| fnv(h, &v.to_le_bytes()));
         assert_eq!(h, hash, "session {}", session);
         sessions += 1;
     }

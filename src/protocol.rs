@@ -1405,8 +1405,11 @@ impl LogAndStreamProtocol {
             return self.failed(out, why);
         }
         let mut out = out;
-        if self.command_refused(GET_BT_VERSION_STR_COMMAND, Feature::BluetoothModuleVersion, &mut out)
-        {
+        if self.command_refused(
+            GET_BT_VERSION_STR_COMMAND,
+            Feature::BluetoothModuleVersion,
+            &mut out,
+        ) {
             return out;
         }
         self.queue.push_back(Command::reply(
@@ -2086,10 +2089,8 @@ impl LogAndStreamProtocol {
         let Some(why) = self.model.lacks(feature) else {
             return false;
         };
-        out.events.push(Event::Discarded(format!(
-            "{}() not sent; {}",
-            call, why
-        )));
+        out.events
+            .push(Event::Discarded(format!("{}() not sent; {}", call, why)));
         true
     }
 
@@ -3283,9 +3284,9 @@ impl LogAndStreamProtocol {
                         .apply_legacy_pressure_coefficients(response, payload);
                 }
             }
-            Reply::ExgRegisters(chip) => self
-                .model
-                .apply_exg_registers(chip as usize, &payload[1..]),
+            Reply::ExgRegisters(chip) => {
+                self.model.apply_exg_registers(chip as usize, &payload[1..])
+            }
         }
     }
 
@@ -3333,7 +3334,8 @@ impl LogAndStreamProtocol {
                 PRESSURE_CALIBRATION_COEFFICIENTS_RESPONSE,
                 Reply::PressureCoefficients,
             ));
-        } else if let Some((command, response, _)) = self.model.legacy_pressure_coefficients_command()
+        } else if let Some((command, response, _)) =
+            self.model.legacy_pressure_coefficients_command()
         {
             let name = if response == 0x9F {
                 "GET_BMP280_CALIBRATION_COEFFICIENTS"

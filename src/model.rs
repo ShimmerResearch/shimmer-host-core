@@ -21,9 +21,7 @@
 //! (`apply_sd_header`, `decode_sd_record`), as the Java ShimmerSDLog does with buildMsg's SD path:
 //! the same channels, with the SD file's clocks in place of the Bluetooth-only ones.
 
-use crate::calibration::{
-    GyroOnTheFly, KinematicCalibration, INFOMEM, LEGACY_BT_COMMAND, RADIO_DUMP, SD_HEADER,
-};
+use crate::calibration::{GyroOnTheFly, KinematicCalibration, INFOMEM, RADIO_DUMP, SD_HEADER};
 use crate::sensors::{
     adc_millivolts, bmp581, bridge_amp_millivolts, exg_millivolts_per_count, exg_mode, gsr,
     math_pow, skin_temperature, Bmp180, Bmp280, Bmp390, ExgChip, ExgMode,
@@ -1214,7 +1212,8 @@ impl DeviceModel {
             ));
         }
         if self.hardware_version == SHIMMER_3 && self.firmware_version_code < 0 {
-            let (major, minor, internal) = SHIMMER3_VERSION_CODES[SHIMMER3_VERSION_CODES.len() - 1].0;
+            let (major, minor, internal) =
+                SHIMMER3_VERSION_CODES[SHIMMER3_VERSION_CODES.len() - 1].0;
             return Some(format!(
                 "Shimmer3 firmware {} is older than LogAndStream v{}.{:02}.{:03}, the first \
                  release; update the firmware",
@@ -1672,7 +1671,9 @@ impl DeviceModel {
     /// the mag's and the wide-range accel's, as the configuration's calibration blocks hold them
     /// (ShimmerBluetooth.processAccelCalReadBytes and the three after it). The Java driver reads
     /// the ranges first, so each lands at its sensor's range in use: here the inquiry gives the
-    /// ranges, and the records are applied with it.
+    /// ranges, and the records are applied with it. They are the same records the configuration's
+    /// calibration blocks hold on later firmware, and are given that source (`INFOMEM`): the Java
+    /// driver's own, LEGACY_BT_COMMAND, has no value in the C ABI's SHIMMER_CALIBRATION_FROM_*.
     pub fn apply_all_calibration(&mut self, records: &[u8]) {
         self.legacy_calibration = records.to_vec();
     }
@@ -1686,7 +1687,7 @@ impl DeviceModel {
             let (sensor_id, range) = self.inertial_calibration(group);
             let record = self.legacy_calibration[21 * k..21 * (k + 1)].to_vec();
             if let Some(c) = self.calibration_mut(sensor_id, range) {
-                c.parse(&record, LEGACY_BT_COMMAND);
+                c.parse(&record, INFOMEM);
             }
         }
     }
@@ -1725,7 +1726,9 @@ impl DeviceModel {
         } else {
             PRESSURE_SENSOR_BMP180
         };
-        let payload: Vec<u8> = std::iter::once(sensor).chain(coefficients.iter().copied()).collect();
+        let payload: Vec<u8> = std::iter::once(sensor)
+            .chain(coefficients.iter().copied())
+            .collect();
         let _ = self.apply_pressure_coefficients(&payload);
     }
 
@@ -2453,8 +2456,14 @@ impl DeviceModel {
         let modulo = self.timestamp_modulo();
         let window = reorder_window_ticks(self.sampling_rate, modulo);
         let s = &mut self.stream;
-        let (unwrapped, cycle, rejected) =
-            unwrap(ticks, s.last_unwrapped, s.cycle, modulo, window, s.has_previous);
+        let (unwrapped, cycle, rejected) = unwrap(
+            ticks,
+            s.last_unwrapped,
+            s.cycle,
+            modulo,
+            window,
+            s.has_previous,
+        );
         s.last_unwrapped = unwrapped;
         s.cycle = cycle;
         s.rejected = rejected;

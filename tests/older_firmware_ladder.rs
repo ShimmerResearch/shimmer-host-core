@@ -92,7 +92,12 @@ const FEATURES: [(Feature, (u16, u8, u8)); 17] = [
 fn each_feature_comes_with_its_release_and_a_release_without_it_says_so() {
     for (feature, first) in FEATURES {
         let without = shimmer3(before(first));
-        assert!(!without.has(feature), "{:?} on {:?}", feature, before(first));
+        assert!(
+            !without.has(feature),
+            "{:?} on {:?}",
+            feature,
+            before(first)
+        );
         let why = without.lacks(feature).unwrap();
         assert!(
             why.starts_with(&format!("{} has no ", without.firmware_version_text())),
@@ -195,13 +200,22 @@ fn the_pressure_coefficients_are_asked_for_by_the_command_the_version_code_has()
     // Version code 9 has GET_PRESSURE_CALIBRATION_COEFFICIENTS; before it, the BMP180's command,
     // or the BMP280's for a board of the newer IMU (isSupportedBmp280).
     assert!(shimmer3((0, 16, 6)).reads_pressure_coefficients());
-    assert_eq!(shimmer3((0, 16, 6)).legacy_pressure_coefficients_command(), None);
+    assert_eq!(
+        shimmer3((0, 16, 6)).legacy_pressure_coefficients_command(),
+        None
+    );
     let older = shimmer3((0, 16, 5));
     assert!(!older.reads_pressure_coefficients());
-    assert_eq!(older.legacy_pressure_coefficients_command(), Some((0x59, 0x58, 22)));
+    assert_eq!(
+        older.legacy_pressure_coefficients_command(),
+        Some((0x59, 0x58, 22))
+    );
     let mut newer_imu = shimmer3((0, 16, 5));
     newer_imu.apply_expansion_board(&[31, 6, 0]);
-    assert_eq!(newer_imu.legacy_pressure_coefficients_command(), Some((0xA0, 0x9F, 24)));
+    assert_eq!(
+        newer_imu.legacy_pressure_coefficients_command(),
+        Some((0xA0, 0x9F, 24))
+    );
 }
 
 fn setting_keys(version: (u16, u8, u8)) -> Vec<&'static str> {
@@ -219,8 +233,17 @@ fn the_configuration_offers_only_the_settings_a_release_has() {
         ("sd_error_leds", (0, 7, 12)),
         ("low_power_autostop", (0, 9, 6)),
     ] {
-        assert!(!setting_keys(before(first)).contains(&key), "{} before", key);
-        assert!(setting_keys(first).contains(&key), "{} from {:?}", key, first);
+        assert!(
+            !setting_keys(before(first)).contains(&key),
+            "{} before",
+            key
+        );
+        assert!(
+            setting_keys(first).contains(&key),
+            "{} from {:?}",
+            key,
+            first
+        );
     }
     let mut config =
         Configuration::for_device(SHIMMER_3, (0, 5, 11), [48, 3, 0], &[0u8; 384]).unwrap();
