@@ -21,7 +21,9 @@
 //! (`apply_sd_header`, `decode_sd_record`), as the Java ShimmerSDLog does with buildMsg's SD path:
 //! the same channels, with the SD file's clocks in place of the Bluetooth-only ones.
 
-use crate::calibration::{GyroOnTheFly, KinematicCalibration, INFOMEM, RADIO_DUMP, SD_HEADER};
+use crate::calibration::{
+    GyroOnTheFly, KinematicCalibration, INFOMEM, LEGACY_BT_COMMAND, RADIO_DUMP, SD_HEADER,
+};
 use crate::sensors::{
     adc_millivolts, bmp581, bridge_amp_millivolts, exg_millivolts_per_count, exg_mode, gsr,
     math_pow, skin_temperature, Bmp180, Bmp280, Bmp390, ExgChip, ExgMode,
@@ -30,6 +32,131 @@ use crate::sensors::{
 pub const SHIMMER_3: u8 = 3; // ShimmerVerDetails.HW_ID
 pub const SHIMMER_3R: u8 = 10;
 pub const LOGANDSTREAM: u16 = 3; // ShimmerVerDetails.FW_ID
+
+// --- Shimmer3 firmware releases ------------------------------------------------------------------
+//
+// The one ladder of LogAndStream releases on a Shimmer3: the version codes the Java driver gates
+// on, and each feature with the release it came with. A Shimmer3R has every feature on every
+// release; its own rules (checksums dropped at a stop before v1.00.011, the LED states suite before
+// v1.00.031, the BMP581 rule) stay where they are.
+
+/// ShimmerVerObject's version codes for LogAndStream on a Shimmer3, each with the first release
+/// that has it, highest first. Below v0.1.0 a release has none (-1).
+const SHIMMER3_VERSION_CODES: [((u16, u8, u8), i32); 7] = [
+    ((0, 16, 6), 9),
+    ((0, 13, 7), 8),
+    ((0, 6, 5), 7),
+    ((0, 5, 4), 6),
+    ((0, 3, 0), 5),
+    ((0, 2, 0), 4),
+    ((0, 1, 0), 3),
+];
+
+/// What a Shimmer3's LogAndStream release may not have yet, each with the release it came with
+/// (`Feature::first_release`), from the Java driver's gates and, where it is silent, the
+/// firmware's release tags.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Feature {
+    /// GET_DAUGHTER_CARD_ID: version code 5 (ShimmerBluetooth.readExpansionBoardID). Before it,
+    /// the board is not asked for, and the sensors are the earlier IMU's.
+    ExpansionBoardRead,
+    /// GET_STATUS (ShimmerVerObject.isSupportedBtStatusRequest).
+    StatusRead,
+    /// The configuration memory, GET_INFOMEM and SET_INFOMEM: version code 6
+    /// (ShimmerBluetooth.readConfigBytes). Before it, the handshake reads the calibration, the
+    /// pressure sensor's coefficients and the ExG registers by their own commands, as the Java
+    /// driver does (initializeShimmer3or3R), and nothing is written.
+    ConfigurationMemory,
+    /// A 3-byte timestamp in each data packet and SD record: version code 6
+    /// (ShimmerObject.updateTimestampByteLength); a 2-byte one before.
+    ThreeByteTimestamp,
+    /// START_LOGGING_ONLY, STOP_LOGGING_ONLY and UPD_SDLOG_CFG: version code 6
+    /// (ShimmerBluetooth.startSDLogging, stopSDLogging).
+    SdLoggingCommands,
+    /// GET_VBATT (ShimmerVerObject.isSupportedBtBatteryRequest).
+    BatteryRead,
+    /// The configuration memory at flat addresses 0-383; before, at the MSP430's information
+    /// memory pages from 0x1800 (ConfigByteLayoutShimmer3, MSP430_5XX_INFOMEM_D_ADDRESS).
+    FlatConfigurationAddresses,
+    /// The RTC error LEDs' setting (ConfigByteLayoutShimmer3.maskShowErrorLedsRwc).
+    RtcErrorLeds,
+    /// The calibration dump, GET_CALIB_DUMP and SET_CALIB_DUMP
+    /// (ShimmerVerObject.isSupportedCalibDump).
+    CalibrationDump,
+    /// The SD header's expansion board, bytes 214-216
+    /// (ShimmerVerObject.isSupportedExpansionBrdIdInSdHeader).
+    ExpansionBoardInSdHeader,
+    /// Derived-sensor bytes 3-7, configuration bytes 118-122
+    /// (ShimmerVerObject.isSupportedEightByteDerivedSensors); three bytes, 31-33, before.
+    EightByteDerivedSensors,
+    /// The SD error LEDs' setting (ConfigByteLayoutShimmer3.maskShowErrorLedsSd).
+    SdErrorLeds,
+    /// The low-power autostop setting (Configuration.Shimmer3.configOptionLowPowerAutoStop).
+    LowPowerAutostop,
+    /// GET_BT_VERSION_STR: version code 8 (ShimmerVerObject.isSupportedBtFwVerRequest).
+    BluetoothModuleVersion,
+    /// The data-rate test, SET_DATA_RATE_TEST: the Java driver does not gate it. The firmware's
+    /// tags first have it on LogAndStream_Shimmer3_BLE_v0.16.002, but v0.16.003 does not, so it
+    /// counts from v0.16.004, which has it, as every release since does.
+    DataRateTest,
+    /// The factory self-test, SET_FACTORY_TEST, as `factory_test` reads its report: from
+    /// log-and-stream-common's first Shimmer3 release.
+    FactoryTest,
+    /// The factory test's LED states suite (3), log-and-stream-common's `Test/shimmer_test.c`.
+    FactoryTestLedStates,
+}
+
+impl Feature {
+    /// The first Shimmer3 LogAndStream release with it.
+    pub const fn first_release(self) -> (u16, u8, u8) {
+        match self {
+            Feature::ExpansionBoardRead => (0, 3, 0),
+            Feature::StatusRead => (0, 5, 2),
+            Feature::ConfigurationMemory
+            | Feature::ThreeByteTimestamp
+            | Feature::SdLoggingCommands => (0, 5, 4),
+            Feature::BatteryRead => (0, 5, 9),
+            Feature::RtcErrorLeds => (0, 5, 12),
+            Feature::FlatConfigurationAddresses => (0, 5, 16),
+            Feature::CalibrationDump => (0, 6, 7),
+            Feature::ExpansionBoardInSdHeader => (0, 6, 13),
+            Feature::EightByteDerivedSensors => (0, 7, 1),
+            Feature::SdErrorLeds => (0, 7, 12),
+            Feature::LowPowerAutostop => (0, 9, 6),
+            Feature::BluetoothModuleVersion => (0, 13, 7),
+            Feature::DataRateTest => (0, 16, 4),
+            Feature::FactoryTest => (1, 0, 3),
+            Feature::FactoryTestLedStates => (1, 0, 5),
+        }
+    }
+
+    /// What it is, for a refusal's reason.
+    pub const fn what(self) -> &'static str {
+        match self {
+            Feature::ExpansionBoardRead => "expansion board read",
+            Feature::StatusRead => "status read",
+            Feature::ConfigurationMemory => "configuration memory (GET_INFOMEM, SET_INFOMEM)",
+            Feature::ThreeByteTimestamp => "3-byte timestamp",
+            Feature::SdLoggingCommands => "SD logging commands",
+            Feature::BatteryRead => "battery read",
+            Feature::FlatConfigurationAddresses => "flat configuration addresses",
+            Feature::RtcErrorLeds => "RTC error LEDs setting",
+            Feature::CalibrationDump => "calibration dump",
+            Feature::ExpansionBoardInSdHeader => "expansion board in its SD header",
+            Feature::EightByteDerivedSensors => "eight derived-sensor bytes",
+            Feature::SdErrorLeds => "SD error LEDs setting",
+            Feature::LowPowerAutostop => "low-power autostop setting",
+            Feature::BluetoothModuleVersion => "Bluetooth module version read",
+            Feature::DataRateTest => "data-rate test",
+            Feature::FactoryTest => "factory test",
+            Feature::FactoryTestLedStates => "factory test LED states suite",
+        }
+    }
+}
+
+/// Where the configuration memory starts on firmware without flat addresses: the MSP430's
+/// information memory, page D (ConfigByteLayout.MSP430_5XX_INFOMEM_D_ADDRESS).
+const LEGACY_CONFIG_BYTE_START_ADDRESS: usize = 0x1800;
 
 const RTC_HZ: f64 = 32768.0; // the packet timestamp's clock
 const CLOCK_HZ: f64 = 32768.0; // the sampling clock, unless the TCXO is in use
@@ -663,10 +790,12 @@ pub const SD_SYNC_NOT_SUPPORTED: &str = "this SD data file was logged with SD sy
 /// record's time, so the first record's full counter value is rebuilt from the header's high bits
 /// and the record's 24-bit timestamp: the header value moved by the signed, wrap-corrected distance
 /// between their low bits. A zero initial timestamp, or a distance over 10 s, keeps the earlier
-/// rule, which pins the first record to the header time.
-fn sd_file_anchor(initial_ticks: u64, first_raw_ticks: f64) -> f64 {
+/// rule, which pins the first record to the header time, as does a 2-byte timestamp (`modulo`
+/// 2^16), whose firmware predates the header's initial timestamp and whose 2 s period leaves no
+/// margin to rebuild it from.
+fn sd_file_anchor(initial_ticks: u64, first_raw_ticks: f64, modulo: f64) -> f64 {
     const MAX_LEAD_TICKS: i64 = 10 * 32768;
-    if initial_ticks == 0 {
+    if modulo != TICKS_MAX_3_BYTE || initial_ticks == 0 {
         return first_raw_ticks;
     }
     let max = TICKS_MAX_3_BYTE as i64;
@@ -851,6 +980,9 @@ pub struct DeviceModel {
     pub derived_sensors: u64,
     /// The ADS1292R ExG chips' registers.
     pub exg_chips: [ExgChip; 2],
+    /// ALL_CALIBRATION_RESPONSE's records, on firmware without the configuration memory, applied
+    /// with each inquiry (`apply_all_calibration`).
+    legacy_calibration: Vec<u8>,
     pub(crate) calibrations: Vec<((u16, u8), KinematicCalibration)>,
     /// A Shimmer3R's high-g accel and second mag where its board does not carry them, at their
     /// defaults. The Java decodes their channels anyway, with the sensor classes ShimmerObject
@@ -871,7 +1003,7 @@ pub struct DeviceModel {
     pressure_sensor_in_band: Option<u8>,
     /// SDH_PRESSURE_SENSOR_ID, from firmware that records it.
     pressure_sensor_sd_header: Option<u8>,
-    /// (channel ID, type, offset) of each channel after the 3-byte timestamp.
+    /// (channel ID, type, offset) of each channel after the timestamp.
     layout: Vec<(u8, Kind, usize)>,
     channels: Vec<Channel>,
     /// What each packet decodes to; fixed with `channels`.
@@ -911,7 +1043,9 @@ impl DeviceModel {
         self.firmware_version_code = self.version_code();
     }
 
-    /// ShimmerVerObject's version-code table, for LogAndStream on Shimmer3 and Shimmer3R.
+    /// ShimmerVerObject's version-code table, for LogAndStream on Shimmer3 and Shimmer3R: a
+    /// Shimmer3R's every release is code 8, a Shimmer3's the rung of `SHIMMER3_VERSION_CODES` it
+    /// has reached, and -1 below the first.
     fn version_code(&self) -> i32 {
         if self.firmware_identifier != LOGANDSTREAM {
             return -1;
@@ -919,15 +1053,56 @@ impl DeviceModel {
         let v = self.firmware_version;
         match self.hardware_version {
             SHIMMER_3R if v >= (0, 0, 1) => 8,
-            SHIMMER_3 if v >= (0, 16, 6) => 9,
-            SHIMMER_3 if v >= (0, 13, 7) => 8,
-            SHIMMER_3 if v >= (0, 6, 5) => 7,
+            SHIMMER_3 => SHIMMER3_VERSION_CODES
+                .iter()
+                .find(|(first, _)| v >= *first)
+                .map_or(-1, |&(_, code)| code),
             _ => -1,
         }
     }
 
     fn firmware_at_least(&self, version: (u16, u8, u8)) -> bool {
         self.firmware_identifier == LOGANDSTREAM && self.firmware_version >= version
+    }
+
+    /// Whether the firmware has a feature that came with a Shimmer3 LogAndStream release
+    /// (`Feature`). Every Shimmer3R release has them all, as does any device before its firmware
+    /// is known.
+    pub fn has(&self, feature: Feature) -> bool {
+        self.hardware_version != SHIMMER_3 || self.firmware_at_least(feature.first_release())
+    }
+
+    /// Why the firmware cannot do what a feature is needed for, or None if it can: e.g.
+    /// "LogAndStream v0.5.3 has no battery read; it came with v0.5.9".
+    pub fn lacks(&self, feature: Feature) -> Option<String> {
+        if self.has(feature) {
+            return None;
+        }
+        let (major, minor, internal) = feature.first_release();
+        Some(format!(
+            "{} has no {}; it came with v{}.{:02}.{:03}",
+            self.firmware_version_text(),
+            feature.what(),
+            major,
+            minor,
+            internal
+        ))
+    }
+
+    /// How many bytes a data packet's or an SD record's timestamp takes
+    /// (ShimmerObject.updateTimestampByteLength): 2 on a Shimmer3 before LogAndStream v0.5.4
+    /// (version code 6), 3 on every later release and every Shimmer3R.
+    pub fn timestamp_bytes(&self) -> usize {
+        if self.has(Feature::ThreeByteTimestamp) {
+            3
+        } else {
+            2
+        }
+    }
+
+    /// The timestamp counter's modulo: 2^24, or 2^16 for a 2-byte timestamp.
+    fn timestamp_modulo(&self) -> f64 {
+        (1u32 << (8 * self.timestamp_bytes())) as f64
     }
 
     pub fn is_supported_hardware(&self) -> bool {
@@ -1028,8 +1203,9 @@ impl DeviceModel {
         Some(mac.iter().map(|b| format!("{:02X}", b)).collect())
     }
 
-    /// None if supported, otherwise why not. Shimmer3 needs LogAndStream v1.01.003 or later; every
-    /// Shimmer3R LogAndStream release is supported.
+    /// None if supported, otherwise why not. Every LogAndStream release is supported: on a
+    /// Shimmer3 those with a version code (from v0.1.0), what each has decided by `Feature`; on a
+    /// Shimmer3R all of them. BtStream and SDLog, separate firmwares, are not.
     pub fn unsupported_firmware(&self) -> Option<String> {
         if self.firmware_identifier != LOGANDSTREAM {
             return Some(format!(
@@ -1037,10 +1213,15 @@ impl DeviceModel {
                 self.firmware_version_text()
             ));
         }
-        if self.hardware_version == SHIMMER_3 && !self.firmware_at_least((1, 1, 3)) {
+        if self.hardware_version == SHIMMER_3 && self.firmware_version_code < 0 {
+            let (major, minor, internal) = SHIMMER3_VERSION_CODES[SHIMMER3_VERSION_CODES.len() - 1].0;
             return Some(format!(
-                "Shimmer3 firmware {} is older than LogAndStream v1.01.003; update the firmware",
-                self.firmware_version_text()
+                "Shimmer3 firmware {} is older than LogAndStream v{}.{:02}.{:03}, the first \
+                 release; update the firmware",
+                self.firmware_version_text(),
+                major,
+                minor,
+                internal
             ));
         }
         None
@@ -1058,14 +1239,17 @@ impl DeviceModel {
 
     /// Whether the firmware runs this factory test suite (SET_FACTORY_TEST): it acknowledges any
     /// suite, and runs, and prints a report for, only those below its FACTORY_TEST_COUNT
-    /// (`Comms/shimmer_bt_uart.c`, ShimBt_processCmd). Every supported release runs suites 0 to 2
-    /// (Shimmer3R from LogAndStream v0.00.002, Shimmer3 from v1.00.003). The LED states (3) came
-    /// with log-and-stream-common's `Test/shimmer_test.c`: Shimmer3R LogAndStream v1.00.031 and
-    /// Shimmer3 v1.00.005.
+    /// (`Comms/shimmer_bt_uart.c`, ShimBt_processCmd). Suites 0 to 2 run on every Shimmer3R
+    /// release (from LogAndStream v0.00.002) and on a Shimmer3 from v1.00.003
+    /// (`Feature::FactoryTest`). The LED states (3) came with log-and-stream-common's
+    /// `Test/shimmer_test.c`: Shimmer3R LogAndStream v1.00.031 and Shimmer3 v1.00.005.
     pub fn runs_factory_test_suite(&self, suite: u8) -> bool {
         match suite {
-            0..=2 => true,
-            3 => self.hardware_version != SHIMMER_3R || self.firmware_at_least((1, 0, 31)),
+            0..=2 => self.has(Feature::FactoryTest),
+            3 => {
+                self.has(Feature::FactoryTestLedStates)
+                    && (self.hardware_version != SHIMMER_3R || self.firmware_at_least((1, 0, 31)))
+            }
             _ => false,
         }
     }
@@ -1127,8 +1311,14 @@ impl DeviceModel {
         CONFIG_BYTE_LENGTH
     }
 
+    /// Where GET_INFOMEM and SET_INFOMEM address the configuration's first byte: 0, or 0x1800 on
+    /// a Shimmer3 before LogAndStream v0.5.16 (`Feature::FlatConfigurationAddresses`).
     pub fn config_byte_start_address(&self) -> usize {
-        CONFIG_BYTE_START_ADDRESS
+        if self.has(Feature::FlatConfigurationAddresses) {
+            CONFIG_BYTE_START_ADDRESS
+        } else {
+            LEGACY_CONFIG_BYTE_START_ADDRESS
+        }
     }
 
     /// INQUIRY_RESPONSE: the settings bytes before the channel list.
@@ -1213,9 +1403,9 @@ impl DeviceModel {
             return; // the Java falls back to its default configuration
         }
         // Config setup bytes 0 and 3, the ExG chips' registers, and the derived sensors, which
-        // count only if their first two bytes are not 0xFF: eight bytes, 31-33 then 118-122, on
-        // every firmware the library supports (ShimmerObject.parseEnabledDerivedSensorsForMaps,
-        // isSupportedEightByteDerivedSensors).
+        // count only if their first two bytes are not 0xFF: eight bytes, 31-33 then 118-122, or
+        // the first three on a Shimmer3 before LogAndStream v0.7.1
+        // (ShimmerObject.parseEnabledDerivedSensorsForMaps, isSupportedEightByteDerivedSensors).
         self.wr_accel_range = (config[6] >> 2) & 0x03;
         self.gsr_range = (config[9] >> 1) & 0x07;
         self.pressure_resolution = (config[9] >> 4) & 0x03;
@@ -1223,8 +1413,9 @@ impl DeviceModel {
             self.set_alt_mag_range((config[8] >> 5) & 0x07);
         }
         self.exg_chips = [exg_chip(&config[10..20]), exg_chip(&config[20..30])];
+        let derived_bytes = self.derived_sensor_bytes();
         self.derived_sensors = if config[31] != 0xFF && config[32] != 0xFF {
-            [31, 32, 33, 118, 119, 120, 121, 122]
+            derived_bytes
                 .iter()
                 .enumerate()
                 .fold(0, |d, (i, &at)| d | (config[at] as u64) << (8 * i))
@@ -1430,6 +1621,18 @@ impl DeviceModel {
         })
     }
 
+    /// Where the configuration holds the derived-sensor bytes, lowest first: 31-33 then 118-122,
+    /// or only 31-33 on a Shimmer3 before LogAndStream v0.7.1
+    /// (`Feature::EightByteDerivedSensors`).
+    pub(crate) fn derived_sensor_bytes(&self) -> &'static [usize] {
+        const EIGHT: [usize; 8] = [31, 32, 33, 118, 119, 120, 121, 122];
+        if self.has(Feature::EightByteDerivedSensors) {
+            &EIGHT
+        } else {
+            &EIGHT[..3]
+        }
+    }
+
     /// ShimmerDevice.isSupportedDerivedSensors, for the firmware this core reads.
     fn supports_derived_sensors(&self) -> bool {
         self.hardware_version == SHIMMER_3R || self.firmware_at_least((0, 3, 17))
@@ -1462,6 +1665,70 @@ impl DeviceModel {
         }
     }
 
+    // --- Firmware without the configuration memory ------------------------------------------
+
+    /// ALL_CALIBRATION_RESPONSE, read where the firmware has no configuration memory
+    /// (`Feature::ConfigurationMemory`): four 21-byte records, the low-noise accel's, the gyro's,
+    /// the mag's and the wide-range accel's, as the configuration's calibration blocks hold them
+    /// (ShimmerBluetooth.processAccelCalReadBytes and the three after it). The Java driver reads
+    /// the ranges first, so each lands at its sensor's range in use: here the inquiry gives the
+    /// ranges, and the records are applied with it.
+    pub fn apply_all_calibration(&mut self, records: &[u8]) {
+        self.legacy_calibration = records.to_vec();
+    }
+
+    /// The records ALL_CALIBRATION_RESPONSE gave, each at its sensor's range in use.
+    fn apply_legacy_calibration(&mut self) {
+        if self.legacy_calibration.len() < 4 * 21 {
+            return;
+        }
+        for (k, group) in [ACCEL_LN, GYRO, MAG, ACCEL_WR].into_iter().enumerate() {
+            let (sensor_id, range) = self.inertial_calibration(group);
+            let record = self.legacy_calibration[21 * k..21 * (k + 1)].to_vec();
+            if let Some(c) = self.calibration_mut(sensor_id, range) {
+                c.parse(&record, LEGACY_BT_COMMAND);
+            }
+        }
+    }
+
+    /// EXG_REGS_RESPONSE, read where the firmware has no configuration memory: one chip's ten
+    /// ADS1292R registers, chip 0 or 1 (ShimmerBluetooth.setEXG1RegisterArray,
+    /// setEXG2RegisterArray).
+    pub fn apply_exg_registers(&mut self, chip: usize, registers: &[u8]) {
+        if chip < 2 && registers.len() >= 10 {
+            self.exg_chips[chip] = exg_chip(registers);
+        }
+    }
+
+    /// The pressure sensor's coefficients command on a Shimmer3 before version code 9, which has
+    /// no GET_PRESSURE_CALIBRATION_COEFFICIENTS (ShimmerBluetooth.readPressureCalibrationCoefficients):
+    /// the BMP280's for a board that carries one (isSupportedBmp280), the BMP180's otherwise. The
+    /// command, its response and the response's length; None where the firmware has the newer
+    /// command, or is not a Shimmer3's.
+    pub fn legacy_pressure_coefficients_command(&self) -> Option<(u8, u8, usize)> {
+        if self.hardware_version != SHIMMER_3 || self.firmware_version_code >= 9 {
+            return None;
+        }
+        Some(if self.pressure_sensor() == Some(PRESSURE_SENSOR_BMP280) {
+            (0xA0, 0x9F, 24)
+        } else {
+            (0x59, 0x58, 22)
+        })
+    }
+
+    /// BMP180_CALIBRATION_COEFFICIENTS_RESPONSE or BMP280_CALIBRATION_COEFFICIENTS_RESPONSE: the
+    /// coefficients alone, for the sensor `legacy_pressure_coefficients_command` asked, applied as
+    /// a PRESSURE_CALIBRATION_COEFFICIENTS_RESPONSE naming it would be.
+    pub fn apply_legacy_pressure_coefficients(&mut self, response: u8, coefficients: &[u8]) {
+        let sensor = if response == 0x9F {
+            PRESSURE_SENSOR_BMP280
+        } else {
+            PRESSURE_SENSOR_BMP180
+        };
+        let payload: Vec<u8> = std::iter::once(sensor).chain(coefficients.iter().copied()).collect();
+        let _ = self.apply_pressure_coefficients(&payload);
+    }
+
     /// INQUIRY_RESPONSE payload: the sampling rate and ranges, then the channel list, which sets
     /// the packet layout (ShimmerObject.interpretInqResponse and interpretDataPacketFormat).
     pub fn apply_inquiry(&mut self, inquiry: &[u8]) {
@@ -1490,6 +1757,7 @@ impl DeviceModel {
         self.wr_accel_range = ((settings >> 2) & 0x03) as u8;
         self.gsr_range = ((settings >> 25) & 0x07) as u8;
         self.pressure_resolution = ((settings >> 28) & 0x03) as u8;
+        self.apply_legacy_calibration();
         let count = inquiry[self.inquiry_channel_count_index()] as usize;
         let start = self.inquiry_settings_length();
         self.apply_channel_ids(&inquiry[start..start + count]);
@@ -1506,10 +1774,10 @@ impl DeviceModel {
         self.set_layout(layout);
     }
 
-    /// Each channel's offset, after the 3-byte timestamp, and the packet size.
+    /// Each channel's offset, after the timestamp (`timestamp_bytes`), and the packet size.
     fn set_layout(&mut self, channels: Vec<(u8, Kind)>) {
         self.layout.clear();
-        let mut offset = 3;
+        let mut offset = self.timestamp_bytes();
         for (id, kind) in channels {
             self.layout.push((id, kind, offset));
             offset += kind.size();
@@ -1554,7 +1822,13 @@ impl DeviceModel {
         if (h[16] >> 2) & 0x01 != 0 {
             return Err(SD_SYNC_NOT_SUPPORTED.to_string());
         }
-        self.apply_expansion_board(&h[214..217]);
+        // The board from LogAndStream v0.6.13; before it, none is recorded, and the Java's
+        // stand-in (HW_ID_SR_CODES.LOG_FILE) names no board, so the sensors are the earlier IMU's.
+        if self.has(Feature::ExpansionBoardInSdHeader) {
+            self.apply_expansion_board(&h[214..217]);
+        } else {
+            self.apply_expansion_board(&[0; 3]);
+        }
         self.source = Source::SdDataFile;
         self.stream = StreamState {
             start_ms: -1.0,
@@ -1588,7 +1862,7 @@ impl DeviceModel {
         self.pressure_resolution = (h[11] >> 4) & 0x03;
         // Derived bytes 3-7 from LogAndStream v0.7.1 on (isSupportedEightByteDerivedSensors).
         self.derived_sensors = h[40] as u64 | (h[41] as u64) << 8 | (h[42] as u64) << 16;
-        if self.firmware_at_least((0, 7, 1)) {
+        if self.firmware_at_least(Feature::EightByteDerivedSensors.first_release()) {
             for (i, &b) in h[217..222].iter().enumerate() {
                 self.derived_sensors |= (b as u64) << (24 + 8 * i);
             }
@@ -1867,7 +2141,7 @@ impl DeviceModel {
 
     /// ShimmerObject.buildMsg (Bluetooth), then SystemTimestampPlot: one value per channel.
     pub fn decode(&mut self, packet: &[u8], pc_time_ms: u64) -> Sample {
-        let timestamp_ticks = packet[0] as u32 | (packet[1] as u32) << 8 | (packet[2] as u32) << 16;
+        let timestamp_ticks = self.timestamp_ticks(packet);
         let mut v = Vec::with_capacity(self.channels.len());
 
         let ticks = timestamp_ticks as f64;
@@ -1907,16 +2181,16 @@ impl DeviceModel {
     /// record's channels, in the record's layout. None for a record the firmware never stamped,
     /// which the Java drops (ShimmerSDLog.readPacketMsg).
     pub fn decode_sd_record(&mut self, record: &[u8]) -> Option<Sample> {
-        let timestamp_ticks = record[0] as u32 | (record[1] as u32) << 8 | (record[2] as u32) << 16;
+        let timestamp_ticks = self.timestamp_ticks(record);
         let ticks = timestamp_ticks as f64;
         let mut v = Vec::with_capacity(self.channels.len());
         v.extend([ticks, ticks]); // Clock 3_LSB
 
-        let initial = self.sd.initial_ticks;
+        let (initial, modulo) = (self.sd.initial_ticks, self.timestamp_modulo());
         let first = *self
             .sd
             .first_ticks
-            .get_or_insert_with(|| sd_file_anchor(initial, ticks));
+            .get_or_insert_with(|| sd_file_anchor(initial, ticks, modulo));
         let unwrapped = self.unwrap(ticks);
         if self.stream.rejected {
             return None;
@@ -2167,17 +2441,20 @@ impl DeviceModel {
         }
     }
 
+    /// A packet's or record's timestamp, little-endian: 3 bytes, or 2 (`timestamp_bytes`).
+    fn timestamp_ticks(&self, packet: &[u8]) -> u32 {
+        packet[..self.timestamp_bytes()]
+            .iter()
+            .rev()
+            .fold(0, |t, &b| t << 8 | b as u32)
+    }
+
     fn unwrap(&mut self, ticks: f64) -> f64 {
-        let window = reorder_window_ticks(self.sampling_rate, TICKS_MAX_3_BYTE);
+        let modulo = self.timestamp_modulo();
+        let window = reorder_window_ticks(self.sampling_rate, modulo);
         let s = &mut self.stream;
-        let (unwrapped, cycle, rejected) = unwrap(
-            ticks,
-            s.last_unwrapped,
-            s.cycle,
-            TICKS_MAX_3_BYTE,
-            window,
-            s.has_previous,
-        );
+        let (unwrapped, cycle, rejected) =
+            unwrap(ticks, s.last_unwrapped, s.cycle, modulo, window, s.has_previous);
         s.last_unwrapped = unwrapped;
         s.cycle = cycle;
         s.rejected = rejected;

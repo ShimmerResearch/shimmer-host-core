@@ -394,15 +394,18 @@ fn a_file_cut_inside_its_header_is_an_error() {
     assert!(matches!(&events[..], [Event::Error(m)] if m.contains("inside its header")));
 }
 
+/// Every LogAndStream release from v0.1.0, the first with a version code, is read; a file from one
+/// before it is refused.
 #[test]
-fn shimmer3_firmware_older_than_v1_01_003_is_refused() {
+fn shimmer3_firmware_older_than_v0_1_0_is_refused() {
     let mut bytes = file("shimmer3_gsr_ppg");
-    bytes[38] = 1; // v1.01.002
-    bytes[39] = 2;
+    bytes[37] = 0; // v0.00.009
+    bytes[38] = 0;
+    bytes[39] = 9;
     let (_, events, samples) = read(&bytes, 1 << 16);
     assert!(samples.is_empty());
     assert!(
-        matches!(&events[..], [Event::Error(m)] if m.contains("older than LogAndStream v1.01.003"))
+        matches!(&events[..], [Event::Error(m)] if m.contains("older than LogAndStream v0.01.000"))
     );
 }
 
@@ -667,13 +670,14 @@ fn traces_of_files_this_library_does_not_read() {
     let mut sync = head("shimmer3_gsr_ppg", 10);
     sync[16] |= 0x04; // SDH_TIME_SYNC
     let mut old_firmware = head("shimmer3_gsr_ppg", 10);
-    old_firmware[38] = 1; // v1.01.002
-    old_firmware[39] = 2;
+    old_firmware[37] = 0; // v0.00.009
+    old_firmware[38] = 0;
+    old_firmware[39] = 9;
     let cut = file("shimmer3r_exg_24bit")[..300].to_vec();
     for (trace_name, bytes) in [
         ("sd_a_file_logged_with_sd_sync_is_refused", sync),
         (
-            "sd_shimmer3_firmware_older_than_v1_01_003_is_refused",
+            "sd_shimmer3_firmware_older_than_v0_1_0_is_refused",
             old_firmware,
         ),
         ("sd_a_file_cut_inside_its_header", cut),

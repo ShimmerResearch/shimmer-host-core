@@ -31,7 +31,7 @@ import {
 type Times = [monotonicMs?: number, wallMs?: number];
 
 /**
- * The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) and the
+ * The Shimmer LogAndStream protocol (every LogAndStream release on a Shimmer3 or Shimmer3R) and the
  * device model behind it. Made by `LogAndStream.protocol()`.
  *
  * The host owns the transport and the clocks. It calls `connect()` once the link is open, passes

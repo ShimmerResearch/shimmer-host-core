@@ -131,6 +131,8 @@ pub fn rtc_ms_from_ticks(ticks: [u8; 8]) -> i64 {
 /// Calibration read sources, lowest priority first (CalibDetails.CALIB_READ_SOURCE).
 pub const UNKNOWN: u8 = 0;
 pub const SD_HEADER: u8 = 1;
+/// A Shimmer3's calibration command, ALL_CALIBRATION, on firmware without the configuration memory.
+pub const LEGACY_BT_COMMAND: u8 = 2;
 pub const INFOMEM: u8 = 3;
 pub const RADIO_DUMP: u8 = 4;
 
@@ -351,7 +353,8 @@ pub struct CalibrationView {
     /// Whether the device's own calibration is in force: all three of its parts read from the
     /// device. Each part falls back to its default on its own, as in the Java.
     pub own: bool,
-    /// Where it was read from (`SD_HEADER`, `INFOMEM`, `RADIO_DUMP`; `UNKNOWN` for none).
+    /// Where it was read from (`SD_HEADER`, `LEGACY_BT_COMMAND`, `INFOMEM`, `RADIO_DUMP`; `UNKNOWN`
+    /// for none).
     pub source: u8,
     /// When it was calibrated, in milliseconds since the epoch, as a calibration dump dates it; 0
     /// if undated.
