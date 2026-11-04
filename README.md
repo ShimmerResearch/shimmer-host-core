@@ -595,9 +595,26 @@ refusal ends it, named. Also there:
 The tests run every transfer against a bootloader played in Rust (`tests/verisense_dfu.rs`).
 Not yet through the C ABI, or in any binding.
 
+**The calibration blob** (`verisense::calibration`; not yet in the C ABI): the per-device
+calibration a Verisense holds from firmware v2.00.004 and gives a host over CMD_AR_CFG_CALIB, read
+and written byte for byte, the firmware the reference (docs/VERISENSE_CALIBRATION.md,
+`asm_calibration.c` and `.h`); the Java driver has no such blob. Its header gives the format's
+version, the board and the firmware; each block is a calibration sensor at one range (the LSM6DSV's
+accel and gyro, the LIS2DW12, the LSM6DS3's accel and gyro, the LIS2MDL), with its quality, when it
+was calibrated (0 for a seeded default) and, for an inertial sensor, its bias, sensitivity and
+alignment in float32. Beside it: its CRC-16/CCITT, which each payload the device logs carries as its
+calibration's version; the blob the firmware seeds for each generation, byte for byte; which
+calibration sensors a board has; and whether a firmware has the blob. `DataState::set_calibration`
+has the data blocks decoded with a device's blob: each inertial sensor's samples with its block for
+the range it is at, as `alignment · K⁻¹ · (raw − bias)`, and with its default where the blob has no
+such block. Without a blob, decoding is as before, so the vectors are unchanged. Checked against
+the doc's layout, its seed (each value, and the whole by its CRC), its math, and decoding with the
+seed against the defaults.
+
 Not yet: the session (connecting, which reply answers which request, streaming, transferring logged
-data, the factory test report taken from the link), its calibration blob, the algorithm hub's
-blocks, the MAX86150, payload designs before v8, and a file's header configuration as settings.
+data, the factory test report taken from the link), the algorithm hub's blocks, the MAX86150,
+payload designs before v8, a file's header configuration as settings, and a logged file decoded with
+the calibration its payloads' tag names.
 
 ## Build and test
 
