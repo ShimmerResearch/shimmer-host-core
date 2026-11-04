@@ -27,7 +27,10 @@ Shimmer3R's Bluetooth module update, from the shimmer-logandstream core through 
 | `RecordedSensor` | The recorded sensor: answers from the conformance traces, with a healthy IF820's update channel; `ForCapture` gives Shimmer Capture's (`bindings/CAPTURE.md`) |
 | `Interop.Native` | Every function of ABI 17 declared, Verisense's included, for anything the classes do not cover yet |
 
-Not yet: a BLE link (to come for Windows, over WinRT), Shimmer Capture, and the Verisense classes
+Shimmer Capture, the app every binding ships (`bindings/CAPTURE.md`), is in `examples/Capture`, on
+Avalonia: see its README.
+
+Not yet: a BLE link (to come for Windows, over WinRT), and the Verisense classes
 (messages, operational configuration, stream and files; the functions are declared in `Native`) and
 their vectors.
 

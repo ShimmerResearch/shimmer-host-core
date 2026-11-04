@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Shimmer Capture's devices, figures, files and check, with no UI (bindings/CAPTURE.md). -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <RootNamespace>ShimmerCapture</RootNamespace>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../../src/ShimmerResearch.LogAndStream/ShimmerResearch.LogAndStream.csproj" />
+  </ItemGroup>
+
+  <!-- The recorded sensor's traces, from conformance/traces, beside the app: nothing is copied into
+       the repository. -->
+  <ItemGroup>
+    <None Include="../../../../../conformance/traces/if820_shimmer3r_v1_01_022.trace;../../../../../conformance/traces/shimmer3r_session.trace;../../../../../conformance/traces/status_read_on_demand_while_ready.trace;../../../../../conformance/traces/config_sampling_rate_written.trace;../../../../../conformance/traces/data_rate_test.trace;../../../../../conformance/traces/factory_test_leds.trace;../../../../../conformance/traces/factory_test_chips_pass.trace;../../../../../conformance/traces/factory_test_everything_fail.trace;../../../../../conformance/traces/clock_read_and_set.trace;../../../../../conformance/traces/bt_version_read.trace;../../../../../conformance/traces/red_led_toggled.trace;../../../../../conformance/traces/logging_started.trace;../../../../../conformance/traces/logging_stopped.trace;../../../../../conformance/traces/sd_log_config_updated.trace;../../../../../conformance/traces/calibration_written.trace;../../../../../conformance/traces/sd_card_browsed.trace;../../../../../conformance/traces/names_view.trace"
+          Link="Traces/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

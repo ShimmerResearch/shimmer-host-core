@@ -1,0 +1,30 @@
+// The traces' and vectors' forms: lines up to the next call, bytes as hex, doubles as their bits.
+
+import 'dart:typed_data';
+
+/// Where the next call's line is: the end of what the call on line [i] produced.
+int nextCall(List<String> lines, int i) {
+  var end = i + 1;
+  while (end < lines.length && !lines[end].startsWith('call\t')) {
+    end++;
+  }
+  return end;
+}
+
+String hex(Uint8List data) => data.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+
+Uint8List bytes(String hex) =>
+    Uint8List.fromList([for (var i = 0; i < hex.length; i += 2) int.parse(hex.substring(i, i + 2), radix: 16)]);
+
+String bits(double value) {
+  // In two halves: a Dart int is signed, so the top bit cannot pass through one.
+  final b = ByteData(8)..setFloat64(0, value);
+  return b.getUint32(0).toRadixString(16).padLeft(8, '0') + b.getUint32(4).toRadixString(16).padLeft(8, '0');
+}
+
+double double_(String bits) {
+  final b = ByteData(8)
+    ..setUint32(0, int.parse(bits.substring(0, 8), radix: 16))
+    ..setUint32(4, int.parse(bits.substring(8), radix: 16));
+  return b.getFloat64(0);
+}

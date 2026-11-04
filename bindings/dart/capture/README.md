@@ -1,0 +1,75 @@
+# Shimmer Capture (Flutter)
+
+Shimmer Capture on the Dart binding: what `bindings/CAPTURE.md` says every binding's Capture app
+does, in Flutter, for macOS, Windows, Linux, iOS and Android. It connects Shimmer3 and Shimmer3R
+units over BLE (`../ble`, over universal_ble), several at once, or a recorded sensor with no
+hardware. The protocol, the decoding and the calibration are the library's, through
+`ShimmerSession`.
+
+It shows each device's figures and the chosen device's battery, status, MAC, Bluetooth module,
+clock, factory test and clock drift. It also does the following:
+
+- streams, plots and records to CSV;
+- reads the battery and the status;
+- writes the sampling rate;
+- edits and writes the whole configuration (Configure...);
+- shows and writes each sensor's calibration (Calibration...);
+- reads and writes the device's names (Names...) and arms its reboot on disconnect;
+- browses a Shimmer3R's SD card over Bluetooth and downloads its files (SD card...), verified and in
+  the layout Consensys imports, then deletes them from the card if asked;
+- starts and stops SD logging, and updates the SD configuration file;
+- reads and sets the clock, and toggles the red LED;
+- runs the data-rate test, the factory self-test and a clock-drift measurement;
+- updates a Shimmer3R's Bluetooth module with an image you choose (Bluetooth module update...).
+
+## Running it
+
+Flutter 3.38 or later, and rustup (the build hook compiles the core with cargo; see
+`bindings/dart/README.md`, which also lists the Rust targets for iOS and Android):
+
+```
+cd bindings/dart/capture
+flutter run -d macos          # or windows, linux, an iPhone, an Android phone
+flutter build macos           # build/macos/Build/Products/Release/Shimmer Capture.app
+```
+
+macOS asks once whether Shimmer Capture may use Bluetooth. The macOS app is not sandboxed, so that
+recordings go to `Shimmer Capture` in your Documents folder, as the Swift app's do. On iOS they go
+to the app's Documents folder, which the Files app shows.
+
+A **recorded sensor** is always in the list. It is a real Shimmer3R's side of a session, answered
+from the conformance traces CAPTURE.md names, and answers as LogAndStream v1.01.022. Its traces are
+copies in `assets/traces`, which a test keeps equal to `conformance/traces`.
+
+## The check
+
+The check CAPTURE.md asks for drives every command against the recorded sensor and fails on any
+error. CI runs it:
+
+```
+cd bindings/dart/capture && flutter test
+```
+
+`test/check_test.dart` is the check (`lib/kit/check.dart`). `test/ui_test.dart` drives the window
+itself: it connects, streams, records, and opens each view, failing on any layout error. Set
+`SHIMMER_CAPTURE_SHOTS` to a folder to save a screenshot of each step there.
+
+## What is where
+
+| Path | What it is |
+|---|---|
+| `lib/kit` | The devices, figures, files and the check, with no UI: `CaptureModel`, `Device` (one device over a `ShimmerSession`), `SdCard`, `NamesCard`, `figures.dart`, `recording.dart`, `plot.dart`, `clock.dart`, `check.dart` |
+| `lib/ui` | The window: the devices, the device table, the chosen device and its commands, the plot, the Reception chart and the log (`home.dart`, `device_panel.dart`, `charts.dart`, `log_view.dart`), and the views (`views/`) |
+| `assets/traces` | The recorded sensor's traces |
+| `test` | The check, the traces' copies, and the window |
+
+## Not here yet
+
+- **Run on a real unit.** Every command has run against the recorded sensor, but none has yet run
+  against a real Shimmer over BLE. The app has no `--check` for a unit yet, as the Swift app has.
+- **Bluetooth Classic.** CAPTURE.md asks for the serial port of a paired device where the platform
+  has one (Windows, macOS, Linux, Android). This app connects over BLE only for now.
+- **Link options.** The Link figure shows the transport and the MTU, but not the connection
+  interval or the PHY.
+- **Checked by hand on macOS only.** The app has been run by hand only as a macOS app. It builds
+  for the other platforms Flutter targets, but none of them has been checked.
