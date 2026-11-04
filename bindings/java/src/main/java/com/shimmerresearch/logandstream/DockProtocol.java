@@ -1,0 +1,337 @@
+package com.shimmerresearch.logandstream;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import com.sun.jna.Pointer;
+import com.sun.jna.ptr.IntByReference;
+
+/**
+ * The dock protocol (C ABI 17): what a Shimmer3R speaks over its USB-C port, and a docked Shimmer3
+ * over its dock's UART, as the Java driver's CommsProtocolWiredShimmerViaDock speaks it. A
+ * different protocol from the Bluetooth one, with no streaming: the device's identity, its
+ * configuration, battery and clock, its expansion board's memory (where its names are), the
+ * Bluetooth module's version and the factory self-test.
+ * <p>
+ * Driven as {@link LogAndStreamProtocol} is: the host opens the serial port (bindings/HOST.md),
+ * calls {@link #connect}, passes every chunk it reads to {@link #receive}, calls {@link #tick} at
+ * {@link #nextDeadline()}, writes each of {@link Output#getWrites()} as one write, and calls
+ * {@link #linkLost} when the port goes. Every request ends with one {@link Event.Type#DOCK_RESULT}
+ * ({@link Event#dock}), in the order made; calls made while one is under way wait their turn.
+ * <p>
+ * Not thread-safe: one thread at a time. One object serves one port; {@link #close()} it when done.
+ */
+public final class DockProtocol implements AutoCloseable {
+
+	/** The expansion board memory the dock reaches: host offsets 0 to 2031. */
+	public static final int EXPANSION_BOARD_MEMORY_SIZE = 2032;
+	/** Where the name record is in that memory, and its size. */
+	public static final int NAME_RECORD_OFFSET = 1936;
+	public static final int NAME_RECORD_SIZE = 80;
+
+	private static final LogAndStreamProtocol.State[] STATES = LogAndStreamProtocol.State.values();
+
+	private final NativeLibrary mLib = NativeLibrary.Holder.LIB;
+	private Pointer mDock;
+
+	public DockProtocol() {
+		mDock = mLib.shimmer_logandstream_dock_new();
+	}
+
+	// --- Calls from the host ---------------------------------------------------------------------
+
+	/**
+	 * Call once the port is open: identifies the device (its MAC, asked twice if need be, its
+	 * versions and expansion board) and reads its configuration; INITIALISED and READY, or an ERROR
+	 * and FAILED.
+	 */
+	public Output connect(long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_dock_connect(dock(), monotonicMs, wallMs));
+		return drain();
+	}
+
+	/** Bytes read from the port, in the order they arrived. */
+	public Output receive(byte[] bytes, long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_dock_receive(dock(), bytes, bytes.length, monotonicMs, wallMs));
+		return drain();
+	}
+
+	/** Call when {@link #nextDeadline()} is due: a reply not come in 500 ms ends its request. */
+	public Output tick(long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_dock_tick(dock(), monotonicMs, wallMs));
+		return drain();
+	}
+
+	/** The port went: every request not yet ended ends unfinished; DISCONNECTED for good. */
+	public Output linkLost(String reason, long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_dock_link_lost(dock(), reason, monotonicMs, wallMs));
+		return drain();
+	}
+
+	/** READ BAT VALUE, as the Java driver's readBattStatus: a BATTERY, then its result. */
+	public Output readBattery(long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_dock_read_battery(dock(), monotonicMs, wallMs));
+		return drain();
+	}
+
+	/** READ CURR_LOCAL_TIME, as the Java driver's readCurrentTime: a REAL_TIME_CLOCK, then its result. */
+	public Output readRealTimeClock(long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_dock_read_real_time_clock(dock(), monotonicMs, wallMs));
+		return drain();
+	}
+
+	/** Sets the device's clock to {@code wallMs} when the frame is sent (WRITE RTC_CFG_TIME). */
+	public Output setRealTimeClock(long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_dock_set_real_time_clock(dock(), monotonicMs, wallMs));
+		return drain();
+	}
+
+	/** Reads the configuration again, as {@link #connect} reads it, into {@link #getConfiguration()}. */
+	public Output readConfiguration(long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_dock_read_configuration(dock(), monotonicMs, wallMs));
+		return drain();
+	}
+
+	/**
+	 * Writes the device's whole configuration as the host built it ({@link #editConfiguration()}):
+	 * the 128-byte chunks that differ from what it holds, then read back. Its result counts the
+	 * chunks written and the bytes the device stored otherwise. Bytes of another length fail the
+	 * protocol.
+	 */
+	public Output writeConfiguration(byte[] bytes, long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_dock_write_configuration(dock(), bytes, bytes.length, monotonicMs, wallMs));
+		return drain();
+	}
+
+	/**
+	 * Reads {@code length} bytes of the expansion board's memory from host {@code offset} (0 to 2031),
+	 * in chunks of 128: an EXPANSION_BOARD_MEMORY, then its result. A range outside the memory fails
+	 * the protocol.
+	 */
+	public Output readExpansionBoardMemory(int offset, int length, long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_dock_read_expansion_board_memory(dock(), offset, length, monotonicMs, wallMs));
+		return drain();
+	}
+
+	/** Writes bytes to the expansion board's memory at host {@code offset}, in chunks of 128. */
+	public Output writeExpansionBoardMemory(int offset, byte[] bytes, long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_dock_write_expansion_board_memory(dock(), offset, bytes, bytes.length,
+				monotonicMs, wallMs));
+		return drain();
+	}
+
+	/**
+	 * READ RADIO_BLUETOOTH BT_FW_VER, as the Java driver's readBtFwVersion: complete, the result's
+	 * message is the module's own text (empty if the firmware has none).
+	 */
+	public Output readBluetoothModuleVersion(long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_dock_read_bluetooth_module_version(dock(), monotonicMs, wallMs));
+		return drain();
+	}
+
+	/**
+	 * Runs the factory self-test's suite (0 everything, 1 the LEDs, 2 the chips, 3 the LED states),
+	 * as {@link LogAndStreamProtocol#startFactoryTest} does over Bluetooth: FACTORY_TESTING, then one
+	 * {@link Event.Type#FACTORY_TEST_RESULT} with the report, then READY. Calls made meanwhile wait.
+	 */
+	public Output startFactoryTest(int suite, long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_dock_start_factory_test(dock(), suite, monotonicMs, wallMs));
+		return drain();
+	}
+
+	// --- Queries -----------------------------------------------------------------------------------
+
+	/** DISCONNECTED, CONNECTING, READY, FAILED or FACTORY_TESTING. */
+	public LogAndStreamProtocol.State getState() {
+		int state = mLib.shimmer_logandstream_dock_state(dock());
+		check(state);
+		return STATES[state];
+	}
+
+	/** When to call {@link #tick} next, on the monotonic clock, or Long.MAX_VALUE if nothing is pending. */
+	public long nextDeadline() {
+		long deadline = mLib.shimmer_logandstream_dock_next_deadline(dock());
+		return deadline < 0 ? Long.MAX_VALUE : deadline;
+	}
+
+	/** The MAC the device answered READ MAC with, 12 upper-case hex digits; null before. */
+	public String getMacAddress() {
+		return text(mLib.shimmer_logandstream_dock_mac_address(dock()));
+	}
+
+	/** The configuration bytes the device holds, as last read; empty before. */
+	public byte[] getConfiguration() {
+		IntByReference len = new IntByReference();
+		Pointer bytes = mLib.shimmer_logandstream_dock_configuration(dock(), len);
+		return bytes == null ? new byte[0] : bytes.getByteArray(0, len.getValue());
+	}
+
+	/** The device's hardware, firmware and expansion board; null before the configuration is read. */
+	public DeviceIdentity getDeviceIdentity() {
+		int[] items = new int[8];
+		for (int i = 0; i < items.length; i++) {
+			items[i] = mLib.shimmer_logandstream_dock_device(dock(), NativeLibrary.DEVICE_HARDWARE_VERSION + i);
+			if (items[i] < 0) {
+				return null;
+			}
+		}
+		return new DeviceIdentity(items);
+	}
+
+	/**
+	 * The configuration the device holds, to edit as {@link LogAndStreamProtocol#editConfiguration()}
+	 * gives a Bluetooth device's; null before it is read. Write its bytes with
+	 * {@link #writeConfiguration}, and close it when done.
+	 */
+	public Configuration editConfiguration() {
+		Pointer config = mLib.shimmer_logandstream_config_new_from_dock(dock());
+		return config == null ? null : new Configuration(config);
+	}
+
+	// --- The names, in the expansion board's memory --------------------------------------------------
+
+	/** Why this device's firmware has no name record; null if it has one (and before connect). */
+	public String getNamesUnsupported() {
+		return text(mLib.shimmer_logandstream_dock_names_unsupported(dock()));
+	}
+
+	/**
+	 * Reads a name record, the bytes an EXPANSION_BOARD_MEMORY at {@link #NAME_RECORD_OFFSET} gave:
+	 * true if the firmware takes it (it uses its stock names otherwise). Its names are then
+	 * {@link #getNames()}, and why it is not valid {@link #getNamesProblem()}.
+	 */
+	public boolean readNames(byte[] record) {
+		int valid = mLib.shimmer_logandstream_dock_read_names(dock(), record, record.length);
+		check(valid);
+		return valid == 1;
+	}
+
+	/** The names of the record {@link #readNames} last read, as far as they could be read; null before. */
+	public Names getNames() {
+		String[] n = new String[4];
+		for (int f = 0; f < 4; f++) {
+			n[f] = text(mLib.shimmer_logandstream_dock_names(dock(), f));
+			if (n[f] == null) {
+				return null;
+			}
+		}
+		return new Names(n[0], n[1], n[2], n[3]);
+	}
+
+	/** Why the record {@link #readNames} last read is not valid; null if it is, or before one is read. */
+	public String getNamesProblem() {
+		return text(mLib.shimmer_logandstream_dock_names_problem(dock()));
+	}
+
+	/**
+	 * The 80-byte record of these names for this device, to write at {@link #NAME_RECORD_OFFSET} with
+	 * {@link #writeExpansionBoardMemory}; null before the device is identified, or for a name it would
+	 * not take ({@link #nameProblem} says why).
+	 */
+	public byte[] buildNames(Names names) {
+		IntByReference len = new IntByReference();
+		Pointer record = mLib.shimmer_logandstream_dock_build_names(dock(), names.btClassic, names.ble,
+				names.usbProduct, names.usbManufacturer, len);
+		return record == null ? null : record.getByteArray(0, len.getValue());
+	}
+
+	/** As {@link LogAndStreamProtocol#nameLimit}, for the docked device. */
+	public int nameLimit(int field) {
+		return mLib.shimmer_logandstream_dock_name_limit(dock(), field);
+	}
+
+	/** As {@link LogAndStreamProtocol#nameProblem}, for the docked device. */
+	public String nameProblem(int field, String text) {
+		return text(mLib.shimmer_logandstream_dock_name_problem(dock(), field, text));
+	}
+
+	/** As {@link LogAndStreamProtocol#namePreview}, with the MAC the device answered READ MAC with. */
+	public String namePreview(int field, String text) {
+		String name = text(mLib.shimmer_logandstream_dock_name_preview(dock(), field, text));
+		return name == null ? "" : name;
+	}
+
+	/** As {@link LogAndStreamProtocol#stockName}, for the docked device. */
+	public String stockName(int field) {
+		String name = text(mLib.shimmer_logandstream_dock_stock_name(dock(), field));
+		return name == null ? "" : name;
+	}
+
+	/** Frees the core's dock. Further calls throw IllegalStateException; closing again does nothing. */
+	@Override
+	public void close() {
+		if (mDock != null) {
+			mLib.shimmer_logandstream_dock_free(mDock);
+			mDock = null;
+		}
+	}
+
+	// --- Internals ---------------------------------------------------------------------------------
+
+	private Pointer dock() {
+		if (mDock == null) {
+			throw new IllegalStateException("this DockProtocol is closed");
+		}
+		return mDock;
+	}
+
+	private static void check(int code) {
+		if (code == NativeLibrary.ERROR_INTERNAL) {
+			throw new IllegalStateException("the shimmer-logandstream library failed internally; this dock can no longer be used");
+		}
+		if (code < 0) {
+			throw new IllegalArgumentException("the shimmer-logandstream library refused the call (" + code + ")");
+		}
+	}
+
+	/** Everything the last call produced: every write, then every event. */
+	private Output drain() {
+		Pointer d = dock();
+		IntByReference len = new IntByReference();
+		List<byte[]> writes = new ArrayList<byte[]>();
+		for (Pointer w = mLib.shimmer_logandstream_dock_next_write(d, len); w != null; w = mLib.shimmer_logandstream_dock_next_write(d, len)) {
+			writes.add(w.getByteArray(0, len.getValue()));
+		}
+		List<Event> events = new ArrayList<Event>();
+		for (int kind = mLib.shimmer_logandstream_dock_next_event(d); kind != NativeLibrary.EVENT_NONE; kind = mLib.shimmer_logandstream_dock_next_event(d)) {
+			events.add(event(d, kind, len));
+		}
+		return new Output(writes, events);
+	}
+
+	private Event event(Pointer d, int kind, IntByReference len) {
+		String message = text(mLib.shimmer_logandstream_dock_event_text(d));
+		Pointer values = mLib.shimmer_logandstream_dock_event_values(d, len);
+		double[] v = values == null ? null : values.getDoubleArray(0, len.getValue());
+		switch (kind) {
+		case NativeLibrary.EVENT_STATE_CHANGED:
+			return new Event(Event.Type.STATE_CHANGED, STATES[mLib.shimmer_logandstream_dock_event_state(d)], null, null, null);
+		case NativeLibrary.EVENT_INITIALISED:
+			return new Event(Event.Type.INITIALISED, null, message, null, null);
+		case NativeLibrary.EVENT_ERROR:
+			return new Event(Event.Type.ERROR, null, message, null, null);
+		case NativeLibrary.EVENT_DISCARDED:
+			return new Event(Event.Type.DISCARDED, null, message, null, null);
+		case NativeLibrary.EVENT_LINK_LOST:
+			return new Event(Event.Type.LINK_LOST, null, message, null, null);
+		case NativeLibrary.EVENT_BATTERY:
+			return new Event(Event.Type.BATTERY, null, message, v, null);
+		case NativeLibrary.EVENT_REAL_TIME_CLOCK:
+			return new Event(Event.Type.REAL_TIME_CLOCK, null, null, v, null);
+		case NativeLibrary.EVENT_FACTORY_TEST_RESULT:
+			return new Event(Event.Type.FACTORY_TEST_RESULT, null, message, v, null);
+		case NativeLibrary.EVENT_EXPANSION_BOARD_MEMORY: {
+			Pointer bytes = mLib.shimmer_logandstream_dock_event_bytes(d, len);
+			return new Event(Event.Type.EXPANSION_BOARD_MEMORY, null, null, v, bytes.getByteArray(0, len.getValue()));
+		}
+		case NativeLibrary.EVENT_DOCK_RESULT:
+			return new Event(Event.Type.DOCK_RESULT, null, message, v, null);
+		default:
+			throw new IllegalStateException("unknown dock event kind " + kind + " from the shimmer-logandstream library");
+		}
+	}
+
+	private static String text(Pointer p) {
+		return p == null ? null : p.getString(0, "UTF-8");
+	}
+}

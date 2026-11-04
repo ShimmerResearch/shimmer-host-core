@@ -1,0 +1,359 @@
+"""The dock protocol (C ABI 17): what a Shimmer3R speaks over its USB-C port, and a docked Shimmer3
+over its dock's UART, as the Java driver's CommsProtocolWiredShimmerViaDock speaks it."""
+
+from __future__ import annotations
+
+import ctypes
+from typing import Optional
+
+from . import _native
+from .configuration import Configuration
+from .protocol import (
+    Battery,
+    DeviceIdentity,
+    DockResult,
+    Event,
+    EventType,
+    FactoryTestResult,
+    NameField,
+    Names,
+    Output,
+    State,
+    monotonic_ms,
+    wall_ms,
+)
+
+EXPANSION_BOARD_MEMORY_SIZE = 2032
+"""The expansion board memory the dock reaches: host offsets 0 to 2031."""
+NAME_RECORD_OFFSET = 1936
+"""Where the name record is in that memory."""
+NAME_RECORD_SIZE = 80
+
+
+def _text(b: Optional[bytes]) -> Optional[str]:
+    return None if b is None else b.decode("utf-8")
+
+
+class DockProtocol:
+    """The dock protocol: a different protocol from the Bluetooth one, with no streaming. The
+    device's identity, its configuration, battery and clock, its expansion board's memory (where
+    its names are), the Bluetooth module's version and the factory self-test.
+
+    Driven as ``LogAndStreamProtocol`` is: the host opens the serial port (bindings/HOST.md), calls
+    ``connect()``, passes every chunk it reads to ``receive()``, calls ``tick()`` when
+    ``next_deadline`` is due, writes each of ``Output.writes`` as one write, and calls
+    ``link_lost()`` when the port goes. Every request ends with one DOCK_RESULT event (``Event.dock``),
+    in the order made; calls made while one is under way wait their turn. Both clocks default to now.
+
+    Not thread-safe: one thread at a time. One object serves one port; close it when done (or use
+    it as a context manager)."""
+
+    def __init__(self) -> None:
+        self._lib = _native.lib()
+        self._d = self._lib.shimmer_logandstream_dock_new()
+        self._len = ctypes.c_uint32()
+
+    # --- Calls from the host ---------------------------------------------------------------
+
+    def connect(self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None) -> Output:
+        """Call once the port is open: identifies the device (its MAC, asked twice if need be, its
+        versions and expansion board) and reads its configuration; INITIALISED and READY, or an
+        ERROR and FAILED."""
+        return self._call(self._lib.shimmer_logandstream_dock_connect, monotonic_ms, wall_ms)
+
+    def receive(
+        self, data: bytes, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Bytes read from the port, in the order they arrived."""
+        data = bytes(data)
+        return self._call(
+            lambda d, m, w: self._lib.shimmer_logandstream_dock_receive(d, data, len(data), m, w),
+            monotonic_ms,
+            wall_ms,
+        )
+
+    def tick(self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None) -> Output:
+        """Call when ``next_deadline`` is due: a reply not come in 500 ms ends its request."""
+        return self._call(self._lib.shimmer_logandstream_dock_tick, monotonic_ms, wall_ms)
+
+    def link_lost(
+        self, reason: str, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """The port went: every request not yet ended ends unfinished; DISCONNECTED for good."""
+        encoded = reason.encode("utf-8")
+        return self._call(
+            lambda d, m, w: self._lib.shimmer_logandstream_dock_link_lost(d, encoded, m, w),
+            monotonic_ms,
+            wall_ms,
+        )
+
+    def read_battery(self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None) -> Output:
+        """READ BAT VALUE, as the Java driver's readBattStatus: a BATTERY, then its result."""
+        return self._call(self._lib.shimmer_logandstream_dock_read_battery, monotonic_ms, wall_ms)
+
+    def read_real_time_clock(
+        self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """READ CURR_LOCAL_TIME, as the Java driver's readCurrentTime: a REAL_TIME_CLOCK, then its
+        result."""
+        return self._call(self._lib.shimmer_logandstream_dock_read_real_time_clock, monotonic_ms, wall_ms)
+
+    def set_real_time_clock(
+        self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Sets the device's clock to ``wall_ms`` when the frame is sent (WRITE RTC_CFG_TIME)."""
+        return self._call(self._lib.shimmer_logandstream_dock_set_real_time_clock, monotonic_ms, wall_ms)
+
+    def read_configuration(
+        self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Reads the configuration again, as ``connect()`` reads it, into ``configuration``."""
+        return self._call(self._lib.shimmer_logandstream_dock_read_configuration, monotonic_ms, wall_ms)
+
+    def write_configuration(
+        self, data: bytes, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Writes the device's whole configuration as the host built it (``edit_configuration()``):
+        the 128-byte chunks that differ from what it holds, then read back. Its result counts the
+        chunks written and the bytes the device stored otherwise. Bytes of another length fail the
+        protocol."""
+        data = bytes(data)
+        return self._call(
+            lambda d, m, w: self._lib.shimmer_logandstream_dock_write_configuration(d, data, len(data), m, w),
+            monotonic_ms,
+            wall_ms,
+        )
+
+    def read_expansion_board_memory(
+        self, offset: int, length: int, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Reads ``length`` bytes of the expansion board's memory from host ``offset`` (0 to 2031),
+        in chunks of 128: an EXPANSION_BOARD_MEMORY, then its result. A range outside the memory
+        fails the protocol."""
+        return self._call(
+            lambda d, m, w: self._lib.shimmer_logandstream_dock_read_expansion_board_memory(d, offset, length, m, w),
+            monotonic_ms,
+            wall_ms,
+        )
+
+    def write_expansion_board_memory(
+        self, offset: int, data: bytes, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Writes bytes to the expansion board's memory at host ``offset``, in chunks of 128."""
+        data = bytes(data)
+        return self._call(
+            lambda d, m, w: self._lib.shimmer_logandstream_dock_write_expansion_board_memory(
+                d, offset, data, len(data), m, w
+            ),
+            monotonic_ms,
+            wall_ms,
+        )
+
+    def read_bluetooth_module_version(
+        self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """READ RADIO_BLUETOOTH BT_FW_VER, as the Java driver's readBtFwVersion: complete, the
+        result's message is the module's own text (empty if the firmware has none)."""
+        return self._call(
+            self._lib.shimmer_logandstream_dock_read_bluetooth_module_version, monotonic_ms, wall_ms
+        )
+
+    def start_factory_test(
+        self, suite: int, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Runs the factory self-test's suite (0 everything, 1 the LEDs, 2 the chips, 3 the LED
+        states), as over Bluetooth: FACTORY_TESTING, then one FACTORY_TEST_RESULT with the report,
+        then READY. Calls made meanwhile wait."""
+        return self._call(
+            lambda d, m, w: self._lib.shimmer_logandstream_dock_start_factory_test(d, suite, m, w),
+            monotonic_ms,
+            wall_ms,
+        )
+
+    # --- Queries ---------------------------------------------------------------------------
+
+    @property
+    def state(self) -> State:
+        """DISCONNECTED, CONNECTING, READY, FAILED or FACTORY_TESTING."""
+        code = self._lib.shimmer_logandstream_dock_state(self._dock())
+        self._check(code)
+        return State(code)
+
+    @property
+    def next_deadline(self) -> Optional[int]:
+        """When to call ``tick()`` next, on the monotonic clock; None if nothing is pending."""
+        deadline = self._lib.shimmer_logandstream_dock_next_deadline(self._dock())
+        return None if deadline < 0 else deadline
+
+    @property
+    def mac_address(self) -> Optional[str]:
+        """The MAC the device answered READ MAC with, 12 upper-case hex digits; None before."""
+        return _text(self._lib.shimmer_logandstream_dock_mac_address(self._dock()))
+
+    @property
+    def configuration(self) -> bytes:
+        """The configuration bytes the device holds, as last read; empty before."""
+        n = ctypes.c_uint32()
+        ptr = self._lib.shimmer_logandstream_dock_configuration(self._dock(), ctypes.byref(n))
+        return ctypes.string_at(ptr, n.value) if ptr else b""
+
+    @property
+    def device_identity(self) -> Optional[DeviceIdentity]:
+        """The device's hardware, firmware and expansion board; None before the configuration is
+        read."""
+        d = self._dock()
+        items = [self._lib.shimmer_logandstream_dock_device(d, _native.DEVICE_HARDWARE_VERSION + i) for i in range(8)]
+        return None if min(items) < 0 else DeviceIdentity(*items)
+
+    def edit_configuration(self) -> Optional[Configuration]:
+        """The configuration the device holds, to edit as ``LogAndStreamProtocol.edit_configuration``
+        gives a Bluetooth device's; None before it is read. Write its bytes with
+        ``write_configuration``, and close it when done."""
+        handle = self._lib.shimmer_logandstream_config_new_from_dock(self._dock())
+        return Configuration._of(handle) if handle else None
+
+    # --- The names, in the expansion board's memory ------------------------------------------
+
+    @property
+    def names_unsupported(self) -> Optional[str]:
+        """Why this device's firmware has no name record; None if it has one (and before connect)."""
+        return _text(self._lib.shimmer_logandstream_dock_names_unsupported(self._dock()))
+
+    def read_names(self, record: bytes) -> bool:
+        """Reads a name record, the bytes an EXPANSION_BOARD_MEMORY at ``NAME_RECORD_OFFSET`` gave:
+        True if the firmware takes it (it uses its stock names otherwise). Its names are then
+        ``names``, and why it is not valid ``names_problem``."""
+        record = bytes(record)
+        valid = self._lib.shimmer_logandstream_dock_read_names(self._dock(), record, len(record))
+        self._check(valid)
+        return valid == 1
+
+    @property
+    def names(self) -> Optional[Names]:
+        """The names of the record ``read_names`` last read, as far as they could be read; None
+        before."""
+        d = self._dock()
+        fields = [_text(self._lib.shimmer_logandstream_dock_names(d, f)) for f in NameField]
+        return None if None in fields else Names(*fields)
+
+    @property
+    def names_problem(self) -> Optional[str]:
+        """Why the record ``read_names`` last read is not valid; None if it is, or before one is
+        read."""
+        return _text(self._lib.shimmer_logandstream_dock_names_problem(self._dock()))
+
+    def build_names(self, names: Names) -> Optional[bytes]:
+        """The 80-byte record of these names for this device, to write at ``NAME_RECORD_OFFSET``
+        with ``write_expansion_board_memory``; None before the device is identified, or for a name
+        it would not take (``name_problem`` says why)."""
+        n = ctypes.c_uint32()
+        ptr = self._lib.shimmer_logandstream_dock_build_names(
+            self._dock(),
+            names.bt_classic.encode("utf-8"),
+            names.ble.encode("utf-8"),
+            names.usb_product.encode("utf-8"),
+            names.usb_manufacturer.encode("utf-8"),
+            ctypes.byref(n),
+        )
+        return ctypes.string_at(ptr, n.value) if ptr else None
+
+    def name_limit(self, field: NameField) -> int:
+        """As ``LogAndStreamProtocol.name_limit``, for the docked device."""
+        return self._lib.shimmer_logandstream_dock_name_limit(self._dock(), int(field))
+
+    def name_problem(self, field: NameField, text: str) -> Optional[str]:
+        """As ``LogAndStreamProtocol.name_problem``, for the docked device."""
+        return _text(self._lib.shimmer_logandstream_dock_name_problem(self._dock(), int(field), text.encode("utf-8")))
+
+    def name_preview(self, field: NameField, text: str) -> str:
+        """As ``LogAndStreamProtocol.name_preview``, with the MAC the device answered READ MAC with."""
+        name = self._lib.shimmer_logandstream_dock_name_preview(self._dock(), int(field), text.encode("utf-8"))
+        return _text(name) or ""
+
+    def stock_name(self, field: NameField) -> str:
+        """As ``LogAndStreamProtocol.stock_name``, for the docked device."""
+        return _text(self._lib.shimmer_logandstream_dock_stock_name(self._dock(), int(field))) or ""
+
+    def close(self) -> None:
+        """Frees the core's dock. Further calls raise; closing again does nothing."""
+        if self._d:
+            self._lib.shimmer_logandstream_dock_free(self._d)
+            self._d = None
+
+    def __enter__(self) -> "DockProtocol":
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()
+
+    def __del__(self) -> None:
+        if getattr(self, "_d", None):
+            self.close()
+
+    # --- Internals -------------------------------------------------------------------------
+
+    def _dock(self) -> int:
+        if not self._d:
+            raise ValueError("this DockProtocol is closed")
+        return self._d
+
+    @staticmethod
+    def _check(code: int) -> None:
+        if code == _native.ERROR_INTERNAL:
+            raise RuntimeError("the shimmer-logandstream library failed internally; this dock can no longer be used")
+        if code < 0:
+            raise ValueError(f"the shimmer-logandstream library refused the call ({code})")
+
+    def _call(self, f, monotonic: Optional[int], wall: Optional[int]) -> Output:
+        d = self._dock()
+        self._check(f(d, monotonic_ms() if monotonic is None else monotonic, wall_ms() if wall is None else wall))
+        return self._drain(d)
+
+    def _drain(self, d: int) -> Output:
+        """Everything the last call produced: every write, then every event."""
+        lib, n = self._lib, self._len
+        writes = []
+        while True:
+            w = lib.shimmer_logandstream_dock_next_write(d, ctypes.byref(n))
+            if not w:
+                break
+            writes.append(ctypes.string_at(w, n.value))
+        events = []
+        while True:
+            kind = lib.shimmer_logandstream_dock_next_event(d)
+            if kind == _native.EVENT_NONE:
+                break
+            events.append(self._event(d, kind))
+        return Output(writes, events)
+
+    def _event(self, d: int, kind: int) -> Event:
+        lib, n = self._lib, self._len
+        message = _text(lib.shimmer_logandstream_dock_event_text(d))
+        ptr = lib.shimmer_logandstream_dock_event_values(d, ctypes.byref(n))
+        values = tuple(ptr[: n.value]) if ptr else None
+        if kind == _native.EVENT_STATE_CHANGED:
+            return Event(EventType.STATE_CHANGED, state=State(lib.shimmer_logandstream_dock_event_state(d)))
+        if kind == _native.EVENT_BATTERY:
+            return Event(EventType.BATTERY, message=message, values=values, battery=Battery.from_values(values))
+        if kind == _native.EVENT_REAL_TIME_CLOCK:
+            return Event(EventType.REAL_TIME_CLOCK, values=values, real_time_clock_ms=int(values[0]))
+        if kind == _native.EVENT_FACTORY_TEST_RESULT:
+            return Event(
+                EventType.FACTORY_TEST_RESULT,
+                message=message,
+                values=values,
+                factory_test=FactoryTestResult.from_values(values, message),
+            )
+        if kind == _native.EVENT_EXPANSION_BOARD_MEMORY:
+            data = lib.shimmer_logandstream_dock_event_bytes(d, ctypes.byref(n))
+            return Event(
+                EventType.EXPANSION_BOARD_MEMORY,
+                values=values,
+                packet=ctypes.string_at(data, n.value),
+                memory_offset=int(values[0]),
+            )
+        if kind == _native.EVENT_DOCK_RESULT:
+            return Event(EventType.DOCK_RESULT, message=message, values=values, dock=DockResult.from_values(values, message))
+        if kind in (_native.EVENT_INITIALISED, _native.EVENT_ERROR, _native.EVENT_DISCARDED, _native.EVENT_LINK_LOST):
+            return Event(EventType(kind), message=message)
+        raise RuntimeError(f"unknown dock event kind {kind} from the shimmer-logandstream library")

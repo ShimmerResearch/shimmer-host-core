@@ -20,7 +20,8 @@ import org.junit.runners.Parameterized.Parameters;
 /**
  * Every conformance trace (conformance/traces, see conformance/README.md) replayed through the Java
  * binding: each call made through {@link LogAndStreamProtocol}, or for an SD trace through
- * {@link SdDataFile}, and what it produced written back in the trace's form, must be the trace's
+ * {@link SdDataFile}, a module update's through {@link If820Update} and a dock's through
+ * {@link DockProtocol}, and what it produced written back in the trace's form, must be the trace's
  * lines exactly. Values are compared as their IEEE bits.
  */
 @RunWith(Parameterized.class)
@@ -29,6 +30,7 @@ public class TraceReplayTest {
 	static final String HEADER = "shimmer-logandstream-trace\t1";
 	static final String SD_HEADER = "shimmer-logandstream-sd-trace\t1";
 	static final String IF820_HEADER = "shimmer-logandstream-if820-trace\t1";
+	static final String DOCK_HEADER = "shimmer-logandstream-dock-trace\t1";
 
 	@Parameters(name = "{0}")
 	public static Collection<Object[]> traces() {
@@ -68,6 +70,10 @@ public class TraceReplayTest {
 		}
 		if (lines.get(0).equals(IF820_HEADER)) {
 			replayIf820Update(name, lines);
+			return;
+		}
+		if (lines.get(0).equals(DOCK_HEADER)) {
+			replayDock(name, lines);
 			return;
 		}
 		assertEquals(name, HEADER, lines.get(0));
@@ -331,6 +337,113 @@ public class TraceReplayTest {
 		}
 	}
 
+	/** Replays a dock trace through {@link DockProtocol}. */
+	static void replayDock(String name, List<String> lines) {
+		try (DockProtocol d = new DockProtocol()) {
+			int i = 1;
+			while (i < lines.size()) {
+				String[] call = lines.get(i).split("\t", -1);
+				assertEquals(name + " line " + (i + 1), "call", call[0]);
+				long mono = Long.parseLong(call[2]);
+				long wall = Long.parseLong(call[3]);
+				List<String> got = new ArrayList<String>();
+				Output out = new Output(new ArrayList<byte[]>(), new ArrayList<Event>());
+				switch (call[1]) {
+				case "connect":
+					out = d.connect(mono, wall);
+					break;
+				case "receive":
+					out = d.receive(unhex(call[4]), mono, wall);
+					break;
+				case "tick":
+					out = d.tick(mono, wall);
+					break;
+				case "linklost":
+					out = d.linkLost(call[4], mono, wall);
+					break;
+				case "readbattery":
+					out = d.readBattery(mono, wall);
+					break;
+				case "readclock":
+					out = d.readRealTimeClock(mono, wall);
+					break;
+				case "setclock":
+					out = d.setRealTimeClock(mono, wall);
+					break;
+				case "readconfig":
+					out = d.readConfiguration(mono, wall);
+					break;
+				case "writeconfig":
+					out = d.writeConfiguration(unhex(call[4]), mono, wall);
+					break;
+				case "readmemory":
+					out = d.readExpansionBoardMemory(Integer.parseInt(call[4]), Integer.parseInt(call[5]), mono, wall);
+					break;
+				case "writememory":
+					out = d.writeExpansionBoardMemory(Integer.parseInt(call[4]), unhex(call[5]), mono, wall);
+					break;
+				case "readbtversion":
+					out = d.readBluetoothModuleVersion(mono, wall);
+					break;
+				case "factorytest":
+					out = d.startFactoryTest(Integer.parseInt(call[4]), mono, wall);
+					break;
+				case "identity": {
+					DeviceIdentity id = d.getDeviceIdentity();
+					String mac = d.getMacAddress();
+					String device = id == null ? "none"
+							: id.hardwareVersion + "\t" + id.firmwareIdentifier + "\t" + id.firmwareMajor + "\t"
+									+ id.firmwareMinor + "\t" + id.firmwareInternal + "\t" + id.expansionBoardId + "\t"
+									+ id.expansionBoardRevision + "\t" + id.expansionBoardSpecial;
+					byte[] config = d.getConfiguration();
+					got.add("identity\t" + (mac == null ? "none" : mac) + "\t" + device);
+					got.add("configuration\t" + (config.length == 0 ? "none" : hex(config)));
+					break;
+				}
+				case "namesunsupported": {
+					String why = d.getNamesUnsupported();
+					got.add("namesunsupported\t" + (why == null ? "none" : why));
+					break;
+				}
+				case "readnames": {
+					boolean valid = d.readNames(unhex(call[4]));
+					Names n = d.getNames();
+					String problem = d.getNamesProblem();
+					got.add("names\t" + (valid ? 1 : 0) + "\t" + n.btClassic + "\t" + n.ble + "\t" + n.usbProduct + "\t"
+							+ n.usbManufacturer + "\t" + (problem == null ? "none" : problem));
+					break;
+				}
+				case "buildnames": {
+					byte[] record = d.buildNames(new Names(call[4], call[5], call[6], call[7]));
+					got.add("record\t" + (record == null ? "none" : hex(record)));
+					break;
+				}
+				case "namecheck": {
+					int field = Integer.parseInt(call[4]);
+					String problem = d.nameProblem(field, call[5]);
+					got.add("namecheck\t" + d.nameLimit(field) + "\t" + (problem == null ? "none" : problem) + "\t"
+							+ d.namePreview(field, call[5]) + "\t" + d.stockName(field));
+					break;
+				}
+				default:
+					throw new AssertionError(name + " line " + (i + 1) + ": unknown call " + call[1]);
+				}
+				for (byte[] w : out.getWrites()) {
+					got.add("write\t" + hex(w));
+				}
+				eventLines(out.getEvents(), new ArrayList<Channel>(), got);
+				long deadline = d.nextDeadline();
+				got.add("deadline\t" + (deadline == Long.MAX_VALUE ? "none" : Long.toString(deadline)));
+				int end = i + 1;
+				while (end < lines.size() && !lines.get(end).startsWith("call\t")) {
+					end++;
+				}
+				assertEquals(name + ": the output of the call on line " + (i + 1), lines.subList(i + 1, end), got);
+				i = end;
+			}
+		}
+	}
+
 	static void replaySdDataFile(String name, List<String> lines) {
 		try (SdDataFile f = new SdDataFile()) {
 			int i = 1;
@@ -438,6 +551,13 @@ public class TraceReplayTest {
 				break;
 			case SD_DATA:
 				lines.add("event\tsddata\t" + bits(new double[] { e.sdOffset }) + "\t" + hex(e.packet));
+				break;
+			case EXPANSION_BOARD_MEMORY:
+				lines.add("event\tmemory\t" + bits(new double[] { e.memoryOffset }) + "\t" + hex(e.packet));
+				break;
+			case DOCK_RESULT:
+				// From the typed result, so that its reading of the codes is checked too.
+				lines.add("event\tdockresult\t" + bits(e.dock.values()) + "\t" + e.dock.message);
 				break;
 			case ERROR:
 				lines.add("event\terror\t" + e.message);
