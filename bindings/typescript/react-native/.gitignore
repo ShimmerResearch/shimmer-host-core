@@ -1,0 +1,7 @@
+# What scripts/build-core.sh builds, bob's output, and the native builds
+core/
+lib/
+android/build/
+android/.cxx/
+ios/build/
+node_modules/

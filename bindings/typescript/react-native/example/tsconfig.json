@@ -1,0 +1,32 @@
+{
+  "extends": "@react-native/typescript-config",
+  "compilerOptions": {
+    "allowImportingTsExtensions": true,
+    "customConditions": [
+      "shimmerresearch-logandstream-react-native-source",
+      "react-native-strict-api"
+    ],
+    "noEmit": true,
+    "paths": {
+      "@shimmerresearch/logandstream": [
+        "../../src/index.ts"
+      ],
+      "@shimmerresearch/logandstream-react-native": [
+        "../src/index.ts"
+      ],
+      "react-native": [
+        "./node_modules/react-native/types_generated/index.d.ts"
+      ]
+    },
+    "resolveJsonModule": true,
+    "types": [],
+    "lib": [
+      "ESNext",
+      "ESNext.Disposable"
+    ]
+  },
+  "include": [
+    "src",
+    "../src"
+  ]
+}

@@ -1,0 +1,87 @@
+# The TypeScript binding on React Native
+
+`@shimmerresearch/logandstream-react-native`: the core as a native module, under the TypeScript
+binding's classes. React Native's engine, Hermes, runs no WebAssembly (`../REACT_NATIVE.md`, spike
+S1), so an app there gives `LogAndStream` this `Core` instead of `WasmCore`, and the rest of the
+binding (`ShimmerSession`, `Configuration`, `SdDataFile`, the Verisense classes, `TraceSensor`, the
+types) is the same code as on the web, from `@shimmerresearch/logandstream`.
+
+```ts
+import { ShimmerSession } from '@shimmerresearch/logandstream';
+import { loadNative } from '@shimmerresearch/logandstream-react-native';
+
+const lib = loadNative();          // new LogAndStream(nativeCore())
+const p = lib.protocol();
+```
+
+The BLE link (`react-native-ble-plx`) is not here yet: this is the engine alone, plan step 4's first
+half.
+
+## The native core
+
+A C++ Turbo Module (JSI), one source for iOS and Android, from `create-react-native-library`'s
+template. React Native's codegen cannot type a `Uint8Array`, so the module has one method,
+`createCore()`, which makes the `Core` as a plain object of JSI functions, one for each function of
+the C ABI. Each takes and returns what `WasmCore` does, so the classes see the same values:
+
+- **Generated from the header.** `scripts/generate-core.mjs` writes `cpp/NativeCoreFunctions.cpp`
+  from `include/shimmer_logandstream.h`: each C function's name as `Core` has it, and its arguments
+  and result converted by their C types (`cpp/NativeCoreSupport.h`). Run `npm run generate` when the
+  header changes; `npm test` fails until it is.
+- **Handles are numbers from a table, never pointers.** On Android arm64 a heap pointer carries a tag
+  in its top byte, past what a JavaScript number holds exactly. A handle that is freed, of another
+  kind, or from another core throws a `JSError` instead of reaching the core. A Verisense stream's or
+  files' data block is lent, not owned: its handle ends when its lender decodes or reads again, or
+  is freed. Whatever is still open when the runtime lets go of the core is freed then.
+- **Arguments are checked.** A call with the wrong number of arguments, or one that is not what C
+  takes (a `Uint8Array`, a string, a whole number for a 64-bit argument, `writeCalibration`'s 3, 3
+  and 9 numbers), throws naming the function and the argument.
+- **The core is linked statically,** on both platforms: on iOS the XCFramework
+  (`bindings/swift/build-xcframework.sh`), on Android the static library for each ABI, built with
+  cargo-ndk with the NDK React Native builds the app with. `scripts/build-core.sh` builds both, with
+  the header, into `core/`, which is not committed: a published package would carry it.
+
+| Path | What it is |
+|---|---|
+| `src/` | The JavaScript side: the codegen spec, `nativeCore()` and `loadNative()` |
+| `cpp/` | The native module: the Turbo Module, the support layer, and the generated functions |
+| `android/CMakeLists.txt`, `react-native.config.js` | Android: the app's CMake build takes the module |
+| `ios/OnLoad.mm`, `ShimmerLogAndStreamReactNative.podspec` | iOS: the module's registration, and its pod |
+| `scripts/` | The generator, and the core's build |
+| `test/core.test.ts` | The generated functions held to the header and to `Core` |
+| `example/` | The example app: for now, its test mode (below); Shimmer Capture is to come here |
+
+## How it is checked
+
+- **In Node** (`npm test`): the generated file is what the header makes, with one function for each of
+  `Core`'s methods, by the same name, taking as many arguments.
+- **On a device** (`example/`, `npm run replay:android`): the example app, built for release (its
+  JavaScript compiled to Hermes bytecode, as an app ships), runs at start what the Node tests run on
+  the WebAssembly core, from the same source (`bindings/typescript/test/conformance`): every
+  conformance trace and Verisense vector file, which must replay identically, line for line; and the
+  shared tests of the API and the configuration editor. Then the native core's own rules: a freed
+  handle, one of another kind or from another core, a lent block after its lender moved on, a call
+  with the wrong arguments. It counts the calls each of the core's functions gets, and says which
+  none called.
+
+On an Android 16 emulator (arm64) every file replays identically, every shared test and check holds,
+and every one of the 196 functions is called. It has not run on iOS yet: the Mac it was written on
+has no iOS platform installed, which Xcode needs even to build for the Simulator
+(`npm run replay:ios` is ready for when one is). Nor in CI, which is off for now.
+
+## Building and running the example
+
+```
+cd bindings/typescript/react-native
+npm run build:core            # the core into core/: android, ios, or all
+npm test                      # the generated functions against the header and Core
+cd example
+npm ci
+npm run typecheck             # the example, the package and the shared source, as React Native types them
+npm run replay:android        # build for release, install on the one device adb has, replay
+cd ios && pod install && cd .. && npm run replay:ios   # the same on the booted Simulator
+```
+
+Android needs JDK 17, the Android SDK, the NDK React Native builds with (27.1.12297006), and
+cargo-ndk with the Android Rust targets (`bindings/android/README.md`). iOS needs Xcode with an iOS
+platform, and CocoaPods.
