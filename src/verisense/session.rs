@@ -1,0 +1,688 @@
+//! A Verisense over one link, from its bootstrap to its end: which request goes out when, what
+//! answers it, how long to wait, and what the host is told. No I/O and no clock, as
+//! `LogAndStreamProtocol`: each call takes the monotonic time and returns the writes to make, in
+//! order, and the events; the host calls `tick` at `next_deadline`.
+//!
+//! The Java driver (`VerisenseProtocolByteCommunication`) is the reference for the logged data's
+//! transfer; where it leaves the host the choice (how long to wait, what a lost ACK does, when to
+//! retry a connection), each item's doc gives the choice made. The behaviour:
+//!
+//! - **The bootstrap** (`connect`): the production configuration read, then the operational one.
+//!   An operational configuration that is not valid is taken for an erased one when the production
+//!   configuration is erased too, as it is on a unit never provisioned; otherwise the bootstrap
+//!   fails. Each read waits `REQUEST_TIMEOUT_MS`; a reply of another property fails it too.
+//!   `ConnectRetry` says whether the host tries again.
+//! - **Streaming**: the start waits for its ACK. The stop does not: at a high rate its ACK can be
+//!   lost, or buried in the stream's tail, so the stop is written with response (reliable at the
+//!   ATT layer) and the session is READY again at once. Stream payloads after it are discarded.
+//! - **The operational configuration's write**: the firmware's comms interlock, and Bluetooth kept
+//!   on for firmware that cannot be reached over USB with it off (DEV-1096), applied to the bytes
+//!   written, with the version the device reported; a write that would turn Bluetooth off when
+//!   none is known reads the production configuration first. A write that keeps Bluetooth on reads
+//!   nothing.
+//! - **The logged data's transfer** (`sync`): each data response's CRC checked; one that passes
+//!   handed over (its whole payload, as the Java writes it to its file) and acknowledged, one that
+//!   fails refused; a repeat of the last index taken (its ACK lost) acknowledged again but not
+//!   handed over twice. The device's ACK of DATA ends it. Nothing for `DATA_TIMEOUT_MS` asks again:
+//!   the read, before any reply, else a refusal. Five refusals in a row end it, not complete.
+
+
+use super::message::{self, Command, Message, MessageAssembler, Property, Received};
+use super::operational_config::{bluetooth_enabled, enforce_bluetooth_off_guard, enforce_comms_interlock};
+use super::payloads::{ProductionConfig, VALID_CONFIG_BYTE};
+use super::FirmwareVersion;
+
+/// How long a request waits for its reply.
+pub const REQUEST_TIMEOUT_MS: u64 = 3000;
+/// How long the logged data's transfer waits for the next data response before asking again.
+pub const DATA_TIMEOUT_MS: u64 = 5000;
+/// Refusals in a row that end the transfer.
+pub const NACKS_IN_A_ROW: u32 = 5;
+/// The retries `ConnectRetry` makes by default.
+pub const CONNECT_RETRIES: u32 = 2;
+
+/// A write to make: with response (acknowledged at the ATT layer) for the stop of a stream, else
+/// without.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Write {
+    pub bytes: Vec<u8>,
+    pub with_response: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum State {
+    Disconnected,
+    Bootstrapping,
+    Ready,
+    Streaming,
+    Syncing,
+    Failed,
+}
+
+/// What a request was, for its result.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Request {
+    StartStreaming,
+    StopStreaming,
+    WriteOperationalConfig,
+}
+
+/// Why the session failed, for `ConnectRetry`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cause {
+    /// A reply did not come in its time.
+    Timeout,
+    /// The link went.
+    LinkLost,
+    /// A reply of another property than the request's.
+    UnexpectedReply,
+    /// The device's answer was not one the session can go on from.
+    Refused,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Event {
+    State(State),
+    /// The bootstrap's end: the device's production configuration (None if erased) and its
+    /// operational configuration (None if erased).
+    Ready {
+        production: Option<ProductionConfig>,
+        operational: Option<Vec<u8>>,
+    },
+    /// A request's end.
+    Result {
+        request: Request,
+        complete: bool,
+        message: String,
+    },
+    /// A stream payload, as the device sent it.
+    StreamPayload(Vec<u8>),
+    /// A data response taken in the transfer: its index, and its whole payload.
+    SyncPayload { index: u16, payload: Vec<u8> },
+    /// The transfer's end.
+    SyncResult {
+        complete: bool,
+        payloads: u32,
+        message: String,
+    },
+    Discarded(String),
+    /// The session cannot go on.
+    Error { cause: Cause, message: String },
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Output {
+    pub writes: Vec<Write>,
+    pub events: Vec<Event>,
+}
+
+/// What a reply is awaited for.
+#[derive(Debug, Clone, PartialEq)]
+enum Awaiting {
+    Production,
+    Operational,
+    StreamStart,
+    /// The production configuration, read for a write that would turn Bluetooth off.
+    VersionFor(Vec<u8>, Vec<String>),
+    ConfigWrite(Vec<u8>, Vec<String>),
+}
+
+#[derive(Debug, Clone)]
+struct Transfer {
+    /// The last index taken, whose repeat is acknowledged again but not handed over.
+    last_index: Option<u16>,
+    payloads: u32,
+    nacks: u32,
+    /// Any reply yet: before one, a timeout asks for the data again.
+    replied: bool,
+}
+
+/// One Verisense on one link.
+pub struct VerisenseSession {
+    state: State,
+    assembler: MessageAssembler,
+    production: Option<ProductionConfig>,
+    production_erased: bool,
+    operational: Option<Vec<u8>>,
+    awaiting: Option<Awaiting>,
+    transfer: Option<Transfer>,
+    deadline: Option<u64>,
+}
+
+impl Default for VerisenseSession {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+const fn header(command: Command, property: Property) -> u8 {
+    command.mask() | property.mask()
+}
+
+const PRODUCTION: u8 = header(Command::Response, Property::ConfigProd);
+const OPERATIONAL: u8 = header(Command::Response, Property::ConfigOper);
+const OPERATIONAL_ACK: u8 = header(Command::Ack, Property::ConfigOper);
+const STREAM: u8 = header(Command::Response, Property::Streaming);
+const STREAM_ACK: u8 = header(Command::Ack, Property::Streaming);
+
+impl VerisenseSession {
+    pub fn new() -> Self {
+        VerisenseSession {
+            state: State::Disconnected,
+            assembler: MessageAssembler::new(),
+            production: None,
+            production_erased: false,
+            operational: None,
+            awaiting: None,
+            transfer: None,
+            deadline: None,
+        }
+    }
+
+    pub fn state(&self) -> State {
+        self.state
+    }
+
+    /// The production configuration the device reported; None before, or if erased.
+    pub fn production(&self) -> Option<&ProductionConfig> {
+        self.production.as_ref()
+    }
+
+    /// The operational configuration as last read or written; None before, or if erased.
+    pub fn operational(&self) -> Option<&[u8]> {
+        self.operational.as_deref()
+    }
+
+    /// The firmware the device reported, if a production configuration was read and not erased.
+    pub fn firmware(&self) -> Option<FirmwareVersion> {
+        self.production.as_ref().map(|p| p.firmware)
+    }
+
+    pub fn next_deadline(&self) -> Option<u64> {
+        self.deadline
+    }
+
+    /// The link is open: the bootstrap.
+    pub fn connect(&mut self, now: u64) -> Output {
+        let mut out = Output::default();
+        if self.state != State::Disconnected {
+            return self.misuse("connect", out);
+        }
+        self.set_state(State::Bootstrapping, &mut out);
+        self.ask(message::read_production_config(), Awaiting::Production, now, &mut out);
+        out
+    }
+
+    /// Bytes from the link, in order, in chunks of any size.
+    pub fn receive(&mut self, bytes: &[u8], now: u64) -> Output {
+        let mut out = Output::default();
+        if matches!(self.state, State::Disconnected | State::Failed) {
+            return out;
+        }
+        for received in self.assembler.push(bytes) {
+            match received {
+                Received::Message(m) => self.on_message(m, now, &mut out),
+                Received::Dropped(n) => discard(&mut out, format!("{} bytes no message starts with", n)),
+            }
+            if self.state == State::Failed {
+                break;
+            }
+        }
+        out
+    }
+
+    /// The deadline has come.
+    pub fn tick(&mut self, now: u64) -> Output {
+        let mut out = Output::default();
+        if self.deadline.is_none_or(|d| now < d) {
+            return out;
+        }
+        self.deadline = None;
+        if let Some(t) = self.transfer.as_mut() {
+            if t.replied {
+                self.refuse("nothing came for 5000 ms", now, &mut out);
+            } else {
+                // The read never answered: asked again.
+                out.writes.push(plain(message::read_logged_data()));
+                self.deadline = Some(now + DATA_TIMEOUT_MS);
+            }
+            return out;
+        }
+        match self.awaiting.take() {
+            None => {}
+            Some(Awaiting::StreamStart) => {
+                let why = "no ACK to the stream's start within 3000 ms";
+                self.result(Request::StartStreaming, false, why, &mut out);
+            }
+            Some(Awaiting::VersionFor(bytes, notes)) => {
+                // The version could not be read: Bluetooth kept on, as for a version not known.
+                self.write_config(bytes, notes, None, true, now, &mut out);
+            }
+            Some(Awaiting::ConfigWrite(..)) => {
+                let why = "no ACK to the operational configuration's write within 3000 ms";
+                self.result(Request::WriteOperationalConfig, false, why, &mut out);
+            }
+            Some(Awaiting::Production) | Some(Awaiting::Operational) => {
+                let what = if self.production.is_none() && !self.production_erased {
+                    "the production configuration"
+                } else {
+                    "the operational configuration"
+                };
+                let why = format!(
+                    "request timeout: no reply to the read of {} within {} ms",
+                    what, REQUEST_TIMEOUT_MS
+                );
+                self.fail(Cause::Timeout, why, &mut out);
+            }
+        }
+        out
+    }
+
+    /// The link went, not at the session's asking.
+    pub fn link_lost(&mut self, now: u64) -> Output {
+        let _ = now;
+        let mut out = Output::default();
+        if matches!(self.state, State::Disconnected | State::Failed) {
+            return out;
+        }
+        let bootstrapping = self.state == State::Bootstrapping;
+        self.end_pending("the link was lost", &mut out);
+        if bootstrapping {
+            self.fail(Cause::LinkLost, "the link was lost during the bootstrap".into(), &mut out);
+            return out;
+        }
+        self.deadline = None;
+        self.set_state(State::Disconnected, &mut out);
+        out
+    }
+
+    /// Starts the stream, from READY: its ACK makes it STREAMING.
+    pub fn start_streaming(&mut self, now: u64) -> Output {
+        let mut out = Output::default();
+        if self.state != State::Ready || self.awaiting.is_some() {
+            return self.misuse("start_streaming", out);
+        }
+        self.ask(message::start_streaming(), Awaiting::StreamStart, now, &mut out);
+        out
+    }
+
+    /// Stops the stream: written with response, and READY at once, its ACK not waited for.
+    pub fn stop_streaming(&mut self, now: u64) -> Output {
+        let _ = now;
+        let mut out = Output::default();
+        if self.state != State::Streaming {
+            return self.misuse("stop_streaming", out);
+        }
+        out.writes.push(Write {
+            bytes: message::stop_streaming(),
+            with_response: true,
+        });
+        self.set_state(State::Ready, &mut out);
+        let done = "the stream stopped; its ACK is not waited for";
+        self.result(Request::StopStreaming, true, done, &mut out);
+        out
+    }
+
+    /// Writes an operational configuration, from READY: the comms interlock and the Bluetooth-off
+    /// guard applied to its bytes first, the device's version read first if it would turn
+    /// Bluetooth off and none is known.
+    pub fn write_operational_config(&mut self, config: &[u8], now: u64) -> Output {
+        let mut out = Output::default();
+        if self.state != State::Ready || self.awaiting.is_some() {
+            return self.misuse("write_operational_config", out);
+        }
+        let mut bytes = config.to_vec();
+        let notes: Vec<String> = enforce_comms_interlock(&mut bytes).into_iter().collect();
+        if !bluetooth_enabled(&bytes) && self.production.is_none() && !self.production_erased {
+            let then = Awaiting::VersionFor(bytes, notes);
+            self.ask(message::read_production_config(), then, now, &mut out);
+            return out;
+        }
+        let firmware = self.firmware();
+        self.write_config(bytes, notes, firmware, false, now, &mut out);
+        out
+    }
+
+    /// Transfers the logged data, from READY: each data response handed over as it passes its CRC.
+    pub fn sync(&mut self, now: u64) -> Output {
+        let mut out = Output::default();
+        if self.state != State::Ready || self.awaiting.is_some() {
+            return self.misuse("sync", out);
+        }
+        self.transfer = Some(Transfer {
+            last_index: None,
+            payloads: 0,
+            nacks: 0,
+            replied: false,
+        });
+        self.set_state(State::Syncing, &mut out);
+        out.writes.push(plain(message::read_logged_data()));
+        self.deadline = Some(now + DATA_TIMEOUT_MS);
+        out
+    }
+
+    // --- Internals ---------------------------------------------------------------------------
+
+    fn ask(&mut self, request: Vec<u8>, awaiting: Awaiting, now: u64, out: &mut Output) {
+        out.writes.push(plain(request));
+        self.awaiting = Some(awaiting);
+        self.deadline = Some(now + REQUEST_TIMEOUT_MS);
+    }
+
+    fn on_message(&mut self, m: Message, now: u64, out: &mut Output) {
+        if self.transfer.is_some() && m.property() == Some(Property::Data) {
+            self.on_data(m, now, out);
+            return;
+        }
+        if m.header == STREAM {
+            if self.state == State::Streaming {
+                out.events.push(Event::StreamPayload(m.payload));
+            } else {
+                discard(out, "a stream payload while not streaming".into());
+            }
+            return;
+        }
+        let Some(awaiting) = self.awaiting.take() else {
+            discard(out, format!("a message not asked for (header 0x{:02X})", m.header));
+            return;
+        };
+        let nack = matches!(
+            m.command(),
+            Some(Command::NackGeneric | Command::NackBadHeaderCommand | Command::NackBadHeaderProperty)
+        );
+        match awaiting {
+            Awaiting::Production | Awaiting::VersionFor(..) if m.header == PRODUCTION => {
+                self.deadline = None;
+                // Erased: its first byte 0xFF, as a unit never provisioned. Not read (too short, or
+                // not valid): no version known, to be read again before a write that needs one.
+                self.production_erased = m.payload.first().is_none_or(|&b| b == 0xFF);
+                match ProductionConfig::parse(&m.payload) {
+                    Ok(p) => self.production = Some(p),
+                    Err(why) => {
+                        self.production = None;
+                        if !self.production_erased {
+                            let what = format!("the production configuration could not be read: {}", why);
+                            discard(out, what);
+                        }
+                    }
+                }
+                match awaiting {
+                    Awaiting::VersionFor(bytes, notes) => {
+                        let firmware = self.firmware();
+                        self.write_config(bytes, notes, firmware, false, now, out);
+                    }
+                    _ => self.ask(message::read_operational_config(), Awaiting::Operational, now, out),
+                }
+            }
+            Awaiting::Operational if m.header == OPERATIONAL => {
+                self.deadline = None;
+                if m.payload.first() == Some(&VALID_CONFIG_BYTE) {
+                    self.operational = Some(m.payload);
+                } else if self.production_erased {
+                    // A unit never provisioned: its operational configuration is erased too.
+                    self.operational = None;
+                } else {
+                    let why = "the device's operational configuration is not valid".to_string();
+                    self.fail(Cause::Refused, why, out);
+                    return;
+                }
+                self.set_state(State::Ready, out);
+                out.events.push(Event::Ready {
+                    production: self.production.clone(),
+                    operational: self.operational.clone(),
+                });
+            }
+            Awaiting::StreamStart if m.header == STREAM_ACK => {
+                self.deadline = None;
+                self.set_state(State::Streaming, out);
+                self.result(Request::StartStreaming, true, "streaming", out);
+            }
+            Awaiting::StreamStart if nack && m.property() == Some(Property::Streaming) => {
+                self.deadline = None;
+                let why = "the device refused the stream's start";
+                self.result(Request::StartStreaming, false, why, out);
+            }
+            Awaiting::ConfigWrite(bytes, notes) if m.header == OPERATIONAL_ACK => {
+                self.deadline = None;
+                self.operational = Some(bytes);
+                let mut message = "the operational configuration written".to_string();
+                for n in notes {
+                    message.push_str("; ");
+                    message.push_str(&n);
+                }
+                self.result(Request::WriteOperationalConfig, true, &message, out);
+            }
+            Awaiting::ConfigWrite(..) if nack && m.property() == Some(Property::ConfigOper) => {
+                self.deadline = None;
+                let why = "the device refused the operational configuration";
+                self.result(Request::WriteOperationalConfig, false, why, out);
+            }
+            other => {
+                if self.state == State::Bootstrapping {
+                    let why = format!(
+                        "unexpected response property: header 0x{:02X} during the bootstrap",
+                        m.header
+                    );
+                    self.fail(Cause::UnexpectedReply, why, out);
+                } else {
+                    self.awaiting = Some(other);
+                    discard(out, format!("a message not asked for (header 0x{:02X})", m.header));
+                }
+            }
+        }
+    }
+
+    /// The guard applied, then the write. `unread`: the version could not be read.
+    fn write_config(
+        &mut self,
+        mut bytes: Vec<u8>,
+        mut notes: Vec<String>,
+        firmware: Option<FirmwareVersion>,
+        unread: bool,
+        now: u64,
+        out: &mut Output,
+    ) {
+        if let Some(note) = enforce_bluetooth_off_guard(&mut bytes, firmware) {
+            let version = match firmware {
+                Some(f) => format!("the device reports v{}.{:02}.{:03}", f.major, f.minor, f.internal),
+                None if unread => "the device's version could not be read".to_string(),
+                None => "the device reports no version".to_string(),
+            };
+            notes.push(format!("{} ({})", note, version));
+        }
+        match message::write_operational_config(&bytes) {
+            Ok(w) => {
+                out.writes.push(plain(w));
+                self.awaiting = Some(Awaiting::ConfigWrite(bytes, notes));
+                self.deadline = Some(now + REQUEST_TIMEOUT_MS);
+            }
+            Err(why) => {
+                self.deadline = None;
+                self.result(Request::WriteOperationalConfig, false, &format!("not sent: {}", why), out);
+            }
+        }
+    }
+
+    fn on_data(&mut self, m: Message, now: u64, out: &mut Output) {
+        let Some(t) = self.transfer.as_mut() else { return };
+        t.replied = true;
+        if m.header == header(Command::Ack, Property::Data) {
+            let payloads = t.payloads;
+            self.end_transfer(true, format!("the logged data transferred: {} payloads", payloads), out);
+            return;
+        }
+        if m.header != header(Command::Response, Property::Data) {
+            discard(out, format!("a data message not asked for (header 0x{:02X})", m.header));
+            return;
+        }
+        if !message::crc_check(&m.payload) {
+            self.refuse("a data response failed its CRC", now, out);
+            return;
+        }
+        let index = m.payload_index().unwrap_or(0);
+        t.nacks = 0;
+        if t.last_index != Some(index) {
+            t.last_index = Some(index);
+            t.payloads += 1;
+            out.events.push(Event::SyncPayload { index, payload: m.payload });
+        }
+        out.writes.push(plain(message::write_logged_data_ack()));
+        self.deadline = Some(now + DATA_TIMEOUT_MS);
+    }
+
+    /// A data response refused: NACK, or the transfer's end after five in a row.
+    fn refuse(&mut self, why: &str, now: u64, out: &mut Output) {
+        let Some(t) = self.transfer.as_mut() else { return };
+        if t.nacks >= NACKS_IN_A_ROW {
+            let message = format!("not finished: {} refusals in a row; the last, {}", t.nacks, why);
+            self.end_transfer(false, message, out);
+            return;
+        }
+        t.nacks += 1;
+        discard(out, format!("{}: refused ({} of {})", why, t.nacks, NACKS_IN_A_ROW));
+        out.writes.push(plain(message::write_logged_data_nack()));
+        self.deadline = Some(now + DATA_TIMEOUT_MS);
+    }
+
+    fn end_transfer(&mut self, complete: bool, message: String, out: &mut Output) {
+        let Some(t) = self.transfer.take() else { return };
+        self.deadline = None;
+        out.events.push(Event::SyncResult {
+            complete,
+            payloads: t.payloads,
+            message,
+        });
+        self.set_state(State::Ready, out);
+    }
+
+    /// A request under way ends, not complete, saying why.
+    fn end_pending(&mut self, why: &str, out: &mut Output) {
+        if let Some(t) = self.transfer.take() {
+            out.events.push(Event::SyncResult {
+                complete: false,
+                payloads: t.payloads,
+                message: format!("not finished: {}", why),
+            });
+        }
+        match self.awaiting.take() {
+            Some(Awaiting::StreamStart) => self.result(Request::StartStreaming, false, why, out),
+            Some(Awaiting::VersionFor(..)) | Some(Awaiting::ConfigWrite(..)) => {
+                self.result(Request::WriteOperationalConfig, false, why, out)
+            }
+            _ => {}
+        }
+    }
+
+    fn result(&mut self, request: Request, complete: bool, message: &str, out: &mut Output) {
+        out.events.push(Event::Result {
+            request,
+            complete,
+            message: message.to_string(),
+        });
+    }
+
+    fn fail(&mut self, cause: Cause, message: String, out: &mut Output) {
+        self.deadline = None;
+        self.awaiting = None;
+        out.events.push(Event::Error { cause, message });
+        self.set_state(State::Failed, out);
+    }
+
+    fn misuse(&mut self, call: &str, mut out: Output) -> Output {
+        let why = format!("{}() called in state {:?}", call, self.state);
+        self.fail(Cause::Refused, why, &mut out);
+        out
+    }
+
+    fn set_state(&mut self, state: State, out: &mut Output) {
+        if self.state != state {
+            self.state = state;
+            out.events.push(Event::State(state));
+        }
+    }
+}
+
+fn plain(bytes: Vec<u8>) -> Write {
+    Write {
+        bytes,
+        with_response: false,
+    }
+}
+
+/// Why a connect attempt ended, as `ConnectRetry` weighs it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AttemptEnd {
+    /// The session failed for this cause.
+    Failed(Cause),
+    /// Anything else (the link did not open, Bluetooth is off): not retried.
+    Other,
+}
+
+/// What to do after a connect attempt that failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Retry {
+    /// Try again: the attempt about to be made (from 1), of how many retries, and why.
+    Again { retry: u32, of: u32, reason: &'static str },
+    /// The host's own disconnect came while the attempt ran: no more.
+    Cancelled,
+    /// Not worth another, or none left.
+    GiveUp,
+}
+
+/// Whether a host tries a Verisense connection again: after a timeout, a link lost or an
+/// unexpected reply during the bootstrap, `CONNECT_RETRIES` times; never once the host itself has
+/// disconnected while an attempt ran. A disconnect from before the attempts began (a previous
+/// session's) cancels nothing: `begin` starts afresh.
+#[derive(Debug, Clone)]
+pub struct ConnectRetry {
+    retries: u32,
+    retried: u32,
+    cancelled: bool,
+}
+
+impl ConnectRetry {
+    pub fn new(retries: u32) -> Self {
+        ConnectRetry {
+            retries,
+            retried: 0,
+            cancelled: false,
+        }
+    }
+
+    /// A fresh round of attempts: what came before is forgotten.
+    pub fn begin(&mut self) {
+        self.retried = 0;
+        self.cancelled = false;
+    }
+
+    /// The host disconnected: the attempt under way is the last.
+    pub fn cancel(&mut self) {
+        self.cancelled = true;
+    }
+
+    /// The attempt failed: what to do.
+    pub fn failed(&mut self, end: AttemptEnd) -> Retry {
+        if self.cancelled {
+            return Retry::Cancelled;
+        }
+        let reason = match end {
+            AttemptEnd::Failed(Cause::Timeout) => "request-timeout",
+            AttemptEnd::Failed(Cause::LinkLost) => "gatt-disconnected",
+            AttemptEnd::Failed(Cause::UnexpectedReply) => "unexpected-response-property",
+            AttemptEnd::Failed(Cause::Refused) | AttemptEnd::Other => return Retry::GiveUp,
+        };
+        if self.retried >= self.retries {
+            return Retry::GiveUp;
+        }
+        self.retried += 1;
+        Retry::Again {
+            retry: self.retried,
+            of: self.retries,
+            reason,
+        }
+    }
+}
+
+fn discard(out: &mut Output, what: String) {
+    out.events.push(Event::Discarded(what));
+}

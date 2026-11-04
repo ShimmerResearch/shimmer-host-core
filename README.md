@@ -548,6 +548,28 @@ whether a NACK to the MAX86xxx LED test is the PPG's fault or a board without on
 decides it. Checked against reports the firmware printed (the docs' SR68-9-0 and SR61-5-0 reports
 and a capture), reports built from its source, and malformed ones.
 
+**The session** (DEV-1381; `verisense::session`, the library only, not yet in the C ABI): a Verisense
+on one link, as `LogAndStreamProtocol` is a Shimmer3: calls in with the time, writes and events out.
+- **The bootstrap:** the production configuration read, then the operational one. An operational
+  configuration that is not valid is taken for an erased one only when the production configuration
+  is erased too (a unit never provisioned). `ConnectRetry` retries a connection after a timeout, a
+  lost link or an unexpected reply, twice, and never once the host has disconnected mid-attempt.
+- **Streaming:** the start waits for its ACK. The stop is written with response and is READY at
+  once, its ACK not waited for, since at a high rate it is lost or buried in the stream's tail.
+- **The operational configuration's write:** the firmware's comms interlock and the Bluetooth-off
+  guard (DEV-1096) applied to the bytes written, with the version the device reported. The version
+  is read first when none is known and the write would turn Bluetooth off, and kept on if it cannot
+  be read. `operational_config` has the interlock and the guard as functions of the bytes too.
+- **The logged data's transfer** (`sync`):
+  - each data response's CRC checked, and the response handed over whole and acknowledged, or
+    refused;
+  - a repeat after a lost ACK acknowledged but not handed over twice;
+  - nothing for 5 s asks again;
+  - five refusals in a row end it.
+
+`tests/verisense_session.rs` drives it against a Verisense scripted after the firmware's handlers.
+Not yet run on a device.
+
 Not yet: the session (connecting, which reply answers which request, streaming, transferring logged
 data, the factory test report taken from the link), its calibration blob, the algorithm hub's
 blocks, the MAX86150, payload designs before v8, and a file's header configuration as settings.
@@ -588,7 +610,7 @@ When the core's behaviour changes on purpose, regenerate the traces with
    (`bindings/typescript/REACT_NATIVE.md`); C# (P/Invoke); for Swift, the traces on an iOS Simulator
    and the BLE link on an iPhone; every binding's link and session to `bindings/HOST.md`; and
    publishing the packages (the jar, the wheels, the AAR, the npm package, the XCFramework).
-4. Verisense (DEV-1381): the session, which streams and transfers the logged files into the stream
-   and files handles; then a BLE link for a Verisense in each binding, as `bindings/HOST.md` has one
-   for LogAndStream.
+4. Verisense (DEV-1381): the session through the C ABI and every binding, feeding the stream and
+   files handles; then a BLE link for a Verisense in each binding, as `bindings/HOST.md` has one for
+   LogAndStream.
 5. SD data files: a session's several files (`000`, `001`, ...), read as one.
