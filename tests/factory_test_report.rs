@@ -1475,6 +1475,22 @@ fn a_report_cut_off_mid_line_keeps_what_it_printed() {
 }
 
 #[test]
+fn a_reading_without_its_unit_is_not_read() {
+    // A rail's reading cut before its mV, the LSE's error before its ppm, a chip's temperature
+    // with neither its degree sign nor `deg`.
+    for line in [
+        " - S3R_TEST_0007 - PASS: VRef = 2497",
+        " - S3R_TEST_0028 - PASS: 32k LSE vs 16M HSE error = +14.2",
+        " - S3R_TEST_0016 - PASS: LSM6DSV (25 C)",
+    ] {
+        let report = FactoryTestReport::parse(&framed(&[line]));
+        assert_eq!(report.tests.len(), 1, "{}", line);
+        assert_eq!(report.tests[0].verdict, Verdict::Pass, "{}", line);
+        assert_eq!(report.tests[0].values, vec![], "{}", line);
+    }
+}
+
+#[test]
 fn a_line_no_rule_reads_is_kept_as_it_came() {
     let report = FactoryTestReport::parse(&framed(&[
         "SPI1:",
