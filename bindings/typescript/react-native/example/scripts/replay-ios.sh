@@ -16,6 +16,7 @@ bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist
 xcrun simctl install "$device" "$app"
 xcrun simctl terminate "$device" "$bundle" 2>/dev/null || true
 started=$(date '+%Y-%m-%d %H:%M:%S')
+# iOS asks once whether to open the link in the app: answer Open on the Simulator the first time.
 xcrun simctl openurl "$device" "logandstream://test"
 
 # The replay ends with a PASS or a FAILED line; it is given 10 minutes. React Native writes the
@@ -24,7 +25,7 @@ out=""
 i=0
 while [ "$i" -lt 600 ]; do
     out=$(xcrun simctl spawn "$device" log show --info --style compact --start "$started" \
-        --predicate 'eventMessage CONTAINS "SHIMMER-REPLAY"' 2>/dev/null | grep 'SHIMMER-REPLAY' || true)
+        --predicate 'eventMessage CONTAINS "SHIMMER-REPLAY" AND process != "log"' 2>/dev/null | grep 'SHIMMER-REPLAY' || true)
     case "$out" in *"SHIMMER-REPLAY PASS"* | *"SHIMMER-REPLAY FAILED"*) break ;; esac
     sleep 2
     i=$((i + 2))
