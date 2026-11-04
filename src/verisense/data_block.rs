@@ -18,12 +18,17 @@
 //! header.
 //!
 //! Each sample holds the channels the driver gives it, by the driver's names and units, each raw
-//! (the driver's UNCAL) and calibrated (CAL) with the sensor's default calibration; a channel the
-//! driver computes has no raw value. A block's samples are timed back from its end time at the
-//! sensor's rate, the last at the end, as the driver times them (`calculateStartTimeMs`, then the
-//! period added sample by sample), on the clock the end time is on: the microcontroller's while
-//! streaming, the real-world clock's in a file.
+//! (the driver's UNCAL) and calibrated (CAL) with the sensor's default calibration, or an inertial
+//! sensor's with the device's own where the state holds it (`DataState::set_calibration`); a
+//! channel the driver computes has no raw value. A block's samples are timed back from its end
+//! time at the sensor's rate, the last at the end, as the driver times them
+//! (`calculateStartTimeMs`, then the period added sample by sample), on the clock the end time is
+//! on: the microcontroller's while streaming, the real-world clock's in a file.
 
+use super::calibration::{
+    CalibrationBlob, ImuCalibration, LIS2DW12_ACCEL, LIS2MDL_MAG, LSM6DS3_ACCEL, LSM6DS3_GYRO,
+    LSM6DSV_ACCEL, LSM6DSV_GYRO,
+};
 use super::operational_config::OperationalConfig;
 use super::payloads::rtc_ms;
 use super::{FirmwareVersion, HardwareVersion, VERISENSE_GSR_PLUS};
@@ -471,13 +476,15 @@ pub struct DataBlock {
 }
 
 /// What decoding carries from one block to the next: the minutes the streamed ticks have wrapped,
-/// the battery's charge as the driver last estimated it, and each sensor's last block's end time.
+/// the battery's charge as the driver last estimated it, each sensor's last block's end time, and
+/// the device's calibration where a host has given it.
 #[derive(Debug, Clone)]
 pub struct DataState {
     minutes: i64,
     last_ticks: Option<u32>,
     battery_percentage: f64,
     last_end_ms: [Option<f64>; 11],
+    calibration: Option<CalibrationBlob>,
 }
 
 impl Default for DataState {
@@ -487,6 +494,7 @@ impl Default for DataState {
             last_ticks: None,
             battery_percentage: -1.0,
             last_end_ms: [None; 11],
+            calibration: None,
         }
     }
 }
@@ -494,6 +502,16 @@ impl Default for DataState {
 impl DataState {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Calibrates the inertial sensors' samples from the next block on with the device's
+    /// calibration blob, as read from it: each sensor with the blob's block for the range it is
+    /// at, and with its default calibration where the blob has no such block, as a parser falls
+    /// back (verisense-firmware: docs/VERISENSE_CALIBRATION.md, §2.2 and §8). The LSM6DS3's accel
+    /// takes the block for its full scale, which the seed's sensitivities order ±2 g to ±16 g, not
+    /// the register's code. None goes back to the defaults for every sensor.
+    pub fn set_calibration(&mut self, calibration: Option<CalibrationBlob>) {
+        self.calibration = calibration;
     }
 
     /// Forgets each sensor's last block, so that the next of each follows on from none: the file
@@ -631,23 +649,29 @@ fn decode(
         )
     };
     let rate = config.sampling_rate(sensor_id);
+    let device = state.calibration.as_ref();
     let samples = match sensor_id {
         ACCEL_1 => {
             let a = config.accel1.ok_or_else(|| off("LIS2DW12"))?;
-            let calibration = accel_calibration(a.range, LIS2DW12_ALIGNMENT);
+            let default = accel_calibration(a.range, LIS2DW12_ALIGNMENT);
+            let calibration = InertialCalibration::of(device, LIS2DW12_ACCEL, a.range & 3, default);
             timed(data, 6, rate, at, |s| {
                 xyz(ACCEL1, ACCELERATION, &calibration, s)
             })?
         }
         GYRO_ACCEL2 => {
             let g = config.gyro_accel2.ok_or_else(|| off("LSM6DS3"))?;
-            let gyro = g
-                .gyro_range
-                .map(|r| calibration(LSM6DS3_GYRO_SENSITIVITY[r as usize & 3], LSM6DS3_ALIGNMENT));
+            let gyro = g.gyro_range.map(|r| {
+                let default =
+                    calibration(LSM6DS3_GYRO_SENSITIVITY[r as usize & 3], LSM6DS3_ALIGNMENT);
+                InertialCalibration::of(device, LSM6DS3_GYRO, r & 3, default)
+            });
             // The accel's range codes are the register's: 0 ±2 g, 1 ±16 g, 2 ±4 g, 3 ±8 g.
-            let accel = g
-                .accel_range
-                .map(|r| accel_calibration([0, 3, 1, 2][r as usize & 3], LSM6DS3_ALIGNMENT));
+            let accel = g.accel_range.map(|r| {
+                let full_scale = [0, 3, 1, 2][r as usize & 3];
+                let default = accel_calibration(full_scale, LSM6DS3_ALIGNMENT);
+                InertialCalibration::of(device, LSM6DS3_ACCEL, full_scale, default)
+            });
             let size = 6 * (gyro.is_some() as usize + accel.is_some() as usize);
             // The gyro first, then the accel (the doc, §4.2).
             timed(data, size, rate, at, |s| {
@@ -665,7 +689,7 @@ fn decode(
         }
         LSM6DSV => {
             let d = config.lsm6dsv.ok_or_else(|| off("LSM6DSV"))?;
-            lsm6dsv(&d, data, at)?
+            lsm6dsv(&d, data, at, device)?
         }
         PPG => {
             let p = config.ppg.as_ref().ok_or_else(|| off("PPG"))?;
@@ -837,6 +861,35 @@ fn accel_calibration(range: u8, alignment: [[i8; 3]; 3]) -> KinematicCalibration
     calibration(ACCEL_SENSITIVITY[range as usize & 3], alignment)
 }
 
+/// The calibration an inertial sensor's samples are given: the device's at the sensor's range,
+/// where the state holds the device's blob and the blob has that block, or the sensor's default.
+struct InertialCalibration {
+    default: KinematicCalibration,
+    device: Option<ImuCalibration>,
+}
+
+impl InertialCalibration {
+    /// A calibration sensor's at a range (`calibration::CalibrationBlob::imu`), else `default`.
+    fn of(
+        device: Option<&CalibrationBlob>,
+        sensor_id: u16,
+        range: u8,
+        default: KinematicCalibration,
+    ) -> InertialCalibration {
+        InertialCalibration {
+            default,
+            device: device.and_then(|blob| blob.imu(sensor_id, range)),
+        }
+    }
+
+    fn apply(&self, raw: [f64; 3]) -> [f64; 3] {
+        match &self.device {
+            Some(device) => device.apply(raw),
+            None => self.default.apply(raw),
+        }
+    }
+}
+
 fn i16_le(b: &[u8], at: usize) -> f64 {
     i16::from_le_bytes([b[at], b[at + 1]]) as f64
 }
@@ -845,7 +898,7 @@ fn i16_le(b: &[u8], at: usize) -> f64 {
 fn xyz(
     names: [&'static str; 3],
     units: &'static str,
-    calibration: &KinematicCalibration,
+    calibration: &InertialCalibration,
     bytes: &[u8],
 ) -> Vec<Value> {
     let raw = [i16_le(bytes, 0), i16_le(bytes, 2), i16_le(bytes, 4)];
@@ -873,8 +926,14 @@ const TAG_MAG: u8 = 0x0E;
 /// other stream spread evenly over the time the reference covers (its samples over its rate), its
 /// last at the end too. The driver pairs the gyro's samples with the accel's one for one, which
 /// holds only where they run at one rate, and spreads the mag's from the block's start, its last a
-/// period short of the end. With no reference samples, a stream is timed at its own rate.
-fn lsm6dsv(d: &Lsm6dsv, data: &[u8], at: BlockTime) -> Result<Vec<Sample>, String> {
+/// period short of the end. With no reference samples, a stream is timed at its own rate. Each
+/// stream is calibrated with `device`'s block for it where it has one.
+fn lsm6dsv(
+    d: &Lsm6dsv,
+    data: &[u8],
+    at: BlockTime,
+    device: Option<&CalibrationBlob>,
+) -> Result<Vec<Sample>, String> {
     if data.len() < 2 {
         return Err(format!(
             "an LSM6DSV block starts with its entry count; this one holds {} bytes",
@@ -920,7 +979,7 @@ fn lsm6dsv(d: &Lsm6dsv, data: &[u8], at: BlockTime) -> Result<Vec<Sample>, Strin
                       own_hz: f64,
                       names: [&'static str; 3],
                       units: &'static str,
-                      calibration: &KinematicCalibration| {
+                      calibration: &InertialCalibration| {
         for (e, time_ms) in entries.iter().zip(stream_times(entries.len(), own_hz)) {
             samples.push(Sample {
                 time_ms,
@@ -929,16 +988,20 @@ fn lsm6dsv(d: &Lsm6dsv, data: &[u8], at: BlockTime) -> Result<Vec<Sample>, Strin
         }
     };
     if let Some((range, hz)) = d.accel {
-        let c = accel_calibration(range, LSM6DSV_ALIGNMENT);
+        let default = accel_calibration(range, LSM6DSV_ALIGNMENT);
+        let c = InertialCalibration::of(device, LSM6DSV_ACCEL, range & 3, default);
         stream(&accel, hz, ACCEL2, ACCELERATION, &c);
     }
     if let Some((range, hz)) = d.gyro {
-        let sensitivity = LSM6DSV_GYRO_SENSITIVITY[(range as usize).min(4)];
-        let c = calibration(sensitivity, LSM6DSV_ALIGNMENT);
+        let range = range.min(4);
+        let sensitivity = LSM6DSV_GYRO_SENSITIVITY[range as usize];
+        let default = calibration(sensitivity, LSM6DSV_ALIGNMENT);
+        let c = InertialCalibration::of(device, LSM6DSV_GYRO, range, default);
         stream(&gyro, hz, GYRO, ANGULAR_RATE, &c);
     }
     if let Some(hz) = d.mag_rate_hz {
-        let c = calibration(MAG_SENSITIVITY, LIS2MDL_ALIGNMENT);
+        let default = calibration(MAG_SENSITIVITY, LIS2MDL_ALIGNMENT);
+        let c = InertialCalibration::of(device, LIS2MDL_MAG, 0, default);
         stream(&mag, hz, MAG, MAGNETIC_FLUX, &c);
     }
     Ok(samples)

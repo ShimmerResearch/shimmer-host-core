@@ -18,6 +18,7 @@
 //! whose blocks, payloads and problems `fields` gives as named fields too, and a block's samples as
 //! columns.
 
+pub mod calibration;
 pub mod data_block;
 pub mod data_file;
 pub mod fields;
