@@ -16,6 +16,10 @@ The package has three entry points, so that an app carries only what its platfor
   (`ShimmerSession`, `src/session.ts`) and `HOST.md`'s link (`src/link.ts`), the configuration, the
   SD data file reader, the Verisense classes, `TraceSensor`, the types and `Core`.
 - `@shimmerresearch/logandstream/wasm`: the WebAssembly engine, `WasmCore` and `loadWasm`.
+- `@shimmerresearch/logandstream/capture`: what Shimmer Capture computes and writes, apart from how
+  it shows it (`src/capture.ts`): a stream's figures, the recording's name, columns and rows, the
+  data-rate test's steady rate, the factory test's verdict, the clock-drift fit, the SD download's
+  check. The web's Capture page uses it, and React Native's is to.
 - `@shimmerresearch/logandstream/web`: the browser's links, `BleLink` with `requestShimmer` (Web
   Bluetooth) and `SerialLink` with `requestSerialPort` (Web Serial).
 
