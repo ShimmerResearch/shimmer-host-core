@@ -61,14 +61,17 @@ from device import (
     RESULT_LOGGING_START,
     RESULT_LOGGING_STOP,
     RESULT_SD_CONFIG,
+    NOT_OVER_USB,
     DeviceSession,
     Snapshot,
     clock_difference,
     csv_number,
     factory_test_summary,
+    make_session,
 )
 import links
-from links import CLASSIC, RECORDED, RECORDED_TARGET, Target, list_classic_ports, scan_ble
+from links import (CLASSIC, RECORDED, RECORDED_TARGET, RECORDED_USB, RECORDED_USB_TARGET, USB, Target,
+                   list_classic_ports, list_usb_ports, scan_ble)
 from panels import PANELS, plot_panel
 from sdcard import SD_FOLDER, SdCard, byte_count, child, last_written
 
@@ -182,6 +185,7 @@ class CaptureWindow(QMainWindow):
         self._sd_shown: Optional[tuple] = None
         self._sd_ticked: set[str] = set()
         self._sd_ticked_in: Optional[tuple] = None  # the card and folder they were ticked in
+        self._tips: dict = {}  # each button's own tooltip, by id, for when no USB device is chosen
         self._build()
         self._wire()
         self._timers()
@@ -196,7 +200,7 @@ class CaptureWindow(QMainWindow):
         self.found.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.found.setMinimumHeight(140)
         self.btn_scan = QPushButton("Scan BLE")
-        self.btn_ports = QPushButton("List Classic ports")
+        self.btn_ports = QPushButton("List serial ports")
         self.btn_connect = QPushButton("Connect")
         self.chk_short_interval = QCheckBox("Short BLE interval")
         self.chk_short_interval.setChecked(links.short_ble_interval)
@@ -611,29 +615,33 @@ class CaptureWindow(QMainWindow):
             self.lbl_found.setText(f"BLE scan failed: {e}")
             self._update_buttons()
             return
-        self._show_found(targets, keep=CLASSIC)
+        self._show_found(targets, keep=(CLASSIC, USB))
         self.lbl_found.setText(f"BLE: {len(targets)} Shimmer(s) found.")
 
     def _list_classic(self) -> None:
         try:
-            targets = list_classic_ports()
+            classic, usb = list_classic_ports(), list_usb_ports()
         except Exception as e:
             self.lbl_found.setText(f"Cannot list serial ports: {e}")
             return
-        self._show_found(targets, keep="BLE")
-        self.lbl_found.setText(f"Classic: {len(targets)} paired port(s). Pair a device in the operating "
-                               "system's Bluetooth settings to add it.")
+        self._show_found(classic + usb, keep=("BLE",))
+        self.lbl_found.setText(f"Classic: {len(classic)} paired port(s); USB: {len(usb)} port(s). Pair a device in "
+                               "the operating system's Bluetooth settings to add it; plug a Shimmer3R in, or dock "
+                               "a Shimmer3, for USB.")
 
-    def _show_found(self, targets: list[Target], keep: str) -> None:
-        """Replaces one transport's entries in the list, keeping the other's, the recorded sensor
-        (always there, for trying the app with no hardware) and the selection."""
+    def _show_found(self, targets: list[Target], keep: tuple) -> None:
+        """Replaces some transports' entries in the list, keeping the others', the recorded sensor
+        and the recorded sensor on USB (always there, for trying the app with no hardware) and the
+        selection."""
         selected = {i.data(Qt.ItemDataRole.UserRole).key for i in self.found.selectedItems()}
+        recorded = (RECORDED, RECORDED_USB)
         kept = [self.found.item(i).data(Qt.ItemDataRole.UserRole) for i in range(self.found.count())
-                if self.found.item(i).data(Qt.ItemDataRole.UserRole).transport in (keep, RECORDED)]
-        if RECORDED_TARGET not in kept:
-            kept.append(RECORDED_TARGET)
+                if self.found.item(i).data(Qt.ItemDataRole.UserRole).transport in keep + recorded]
+        for target in (RECORDED_TARGET, RECORDED_USB_TARGET):
+            if target not in kept:
+                kept.append(target)
         self.found.clear()
-        for target in sorted(kept + targets, key=lambda t: (t.transport == RECORDED, t.name, t.transport)):
+        for target in sorted(kept + targets, key=lambda t: (t.transport in recorded, t.name, t.transport)):
             item = QListWidgetItem(str(target))
             item.setData(Qt.ItemDataRole.UserRole, target)
             self.found.addItem(item)
@@ -649,7 +657,7 @@ class CaptureWindow(QMainWindow):
                 continue
             if existing is not None:
                 self._remove(existing)
-            session = DeviceSession(target, self.log)
+            session = make_session(target, self.log)
             self.sessions.append(session)
             self.io.submit(self._connect_in_turn(session))
         self._refresh_table()
@@ -1345,7 +1353,30 @@ class CaptureWindow(QMainWindow):
         self.sd_table.setEnabled(sd_idle)
         for button in self.sd_crumbs:
             button.setEnabled(sd_idle)
-        self.btn_start_all.setEnabled(any(s.idle for s in everyone))
+        # Over USB: what the dock protocol cannot do, greyed out, saying why (bindings/CAPTURE.md).
+        bluetooth = [s for s in sel if not s.over_usb]
+        usb = c is not None and c.over_usb
+        for button, command, enabled in (
+            (self.btn_start, "start_streaming", any(s.idle for s in bluetooth)),
+            (self.btn_stop, "stop_streaming", any(s.streaming for s in bluetooth)),
+            (self.btn_status, "read_status", any(s.idle or s.streaming for s in bluetooth)),
+            (self.btn_record, "start_streaming", any(s.streaming and not s.is_recording for s in bluetooth)),
+            (self.btn_write_rate, "set_sampling_rate", any(s.idle for s in bluetooth)),
+            (self.btn_rate, "start_data_rate_test", any(s.idle for s in bluetooth)),
+            (self.btn_log_start, "start_logging", ready and not usb),
+            (self.btn_log_stop, "stop_logging", ready and not usb),
+            (self.btn_sd_config, "update_sd_log_config", ready and not usb),
+            (self.btn_led, "toggle_led", c is not None and (c.idle or c.streaming) and not usb),
+            (self.btn_cal_write, "write_calibration", self.btn_cal_write.isEnabled() and not usb),
+            (self.btn_sd_read, "sd_card", self.btn_sd_read.isEnabled() and not usb),
+        ):
+            button.setEnabled(enabled)
+            only_usb = (bool(sel) and not bluetooth) if button in (self.btn_start, self.btn_stop, self.btn_status,
+                                                                  self.btn_record, self.btn_write_rate,
+                                                                  self.btn_rate) else usb
+            tip = self._tips.setdefault(id(button), button.toolTip())  # its own, from before any USB device
+            button.setToolTip(NOT_OVER_USB[command] if only_usb else tip)
+        self.btn_start_all.setEnabled(any(s.idle and not s.over_usb for s in everyone))
         self.btn_stop_all.setEnabled(any(s.streaming for s in everyone))
         self.btn_disconnect_all.setEnabled(any(s.active for s in everyone))
         self.btn_remove.setEnabled(any(not s.active for s in everyone))

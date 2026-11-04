@@ -16,8 +16,9 @@ CAPTURE = Path(__file__).resolve().parents[1] / "examples" / "capture"
 sys.path.insert(0, str(CAPTURE))
 
 import check  # noqa: E402
-from device import DeviceSession, csv_cell, csv_number, recording_name  # noqa: E402
-from links import RECORDED, RECORDED_TARGET, RECORDED_TRACES  # noqa: E402
+from device import (NOT_OVER_USB, DeviceSession, DockDeviceSession, csv_cell, csv_number,  # noqa: E402
+                    make_session, recording_name)
+from links import RECORDED, RECORDED_TARGET, RECORDED_TRACES, RECORDED_USB_TARGET  # noqa: E402
 from panels import plot_panel  # noqa: E402
 from sdcard import SdCard, child, resume_offset  # noqa: E402
 
@@ -40,6 +41,24 @@ def test_every_command_works_against_the_recorded_sensor(tmp_path: Path) -> None
     # The SD card's files, in the app's folder under Consensys' backup layout: <stamp>/<MAC>/<card path>.
     downloaded = sorted(tmp_path.glob("SD card/*/e747aa7d2f31/data/DefaultTrial_1790927000/Shimmer_2F31-000/*"))
     assert [(f.name, f.stat().st_size) for f in downloaded] == [("000", 3000), ("001", 2500)]
+
+
+def test_every_usb_command_works_against_the_recorded_sensor_on_usb(tmp_path: Path) -> None:
+    # The dock protocol: what a docked device does (bindings/CAPTURE.md), against dock_capture_view.
+    lines: list[str] = []
+    problems = asyncio.run(check.run_usb(RECORDED_USB_TARGET, tmp_path, say=lines.append))
+    assert not problems, "\n".join(lines)
+    assert len(list(tmp_path.glob("shimmer-factory-test-Shimmer3R__recorded__USB_-*.txt"))) == 1
+
+
+def test_what_the_dock_cannot_do_is_refused_saying_why() -> None:
+    logged: list[str] = []
+    s = make_session(RECORDED_USB_TARGET, lambda _session, message: logged.append(message))
+    assert s.over_usb and isinstance(s, DockDeviceSession)
+    for command in ("start_streaming", "read_status", "start_logging", "toggle_led"):
+        getattr(s, command)()
+    assert logged == [f"WARN {NOT_OVER_USB[c]}" for c in ("start_streaming", "read_status", "start_logging", "toggle_led")]
+    assert all(why.startswith(("not over USB", "over USB")) for why in NOT_OVER_USB.values())
 
 
 def session_on(*traces: str) -> DeviceSession:
