@@ -54,6 +54,7 @@ class Unit:
     data_rate_kib_s: dict = field(default_factory=dict)
     accel_tolerance_ms2: float = 1.0
     known_issues: dict = field(default_factory=dict)
+    ble_address: str = ""
 
     def classic_port(self) -> str | None:
         """The serial port Windows made for this unit's Bluetooth Classic side, found by its MAC
@@ -82,7 +83,7 @@ def load_rig(path: Path) -> tuple[str, list[Unit], float]:
                 raise pytest.UsageError(f"{path}: unit {u['name']}: transport {t!r} is not ble or classic")
         units.append(Unit(u["name"], u["platform"], mac, u.get("radio", ""), transports,
                           dict(u.get("data_rate_kib_s", {})), float(u.get("accel_tolerance_ms2", 1.0)),
-                          dict(u.get("known_issues", {}))))
+                          dict(u.get("known_issues", {})), str(u.get("ble_address", ""))))
     return rig.get("bench", "unnamed"), units, float(rig.get("settle_seconds", SETTLE_S))
 
 

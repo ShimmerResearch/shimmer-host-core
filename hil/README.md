@@ -75,7 +75,10 @@ cycle:
 3. Copy `rig.example.toml` to `rig.toml` (git-ignored), or keep it anywhere and set `HIL_RIG`.
    It is the firmware HIL's format (log-and-stream-common `Test/hil`): units named by their MAC,
    never by COM number. This suite's own keys are `transports`, `data_rate_kib_s`,
-   `accel_tolerance_ms2` and `known_issues`.
+   `accel_tolerance_ms2`, `known_issues` and `ble_address`. On macOS, scan with Bleak and set
+   `ble_address` to the CoreBluetooth UUID for each unit; the Bluetooth MAC is still used for
+   the unit's identity and report. A `known_issues` entry skips that combination, so leave it
+   out when intentionally reproducing the issue.
 4. For Classic, pair each unit in Windows (no PIN on current firmware); the suite finds its port by
    the MAC in the port's hardware ID. BLE needs no pairing.
 5. Units lying still for `stream.rest`, and connected to nothing else: a Shimmer holds one link at
