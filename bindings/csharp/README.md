@@ -2,7 +2,7 @@
 
 The Shimmer LogAndStream protocol and device model, the dock protocol, SD data files and the
 Shimmer3R's Bluetooth module update, from the shimmer-logandstream core through its C ABI
-(`include/shimmer_logandstream.h`, ABI 17), by P/Invoke. It is the way for .NET hosts, such as Consensys's C# tooling,
+(`include/shimmer_logandstream.h`, ABI 18), by P/Invoke. It is the way for .NET hosts, such as Consensys's C# tooling,
 `Shimmer-C-API`'s users, and the LabVIEW wrapper that is moving onto the C# API, to move off
 `Shimmer-C-API`'s own parser and onto the one core every binding shares.
 
@@ -28,7 +28,7 @@ Shimmer3R's Bluetooth module update, from the shimmer-logandstream core through 
 | `BleLink`, `BleUpdateChannel` (`ShimmerResearch.LogAndStream.Ble`) | BLE: the device's serial service found among those it offers (the Shimmer3R's CYSPP, the Shimmer3's RN4678 UART), writes cut to the MTU, and the Shimmer3R's module update channel; over any GATT (`IBleCentral`) |
 | `WinRtBle` (the same package, built for `net8.0-windows10.0.22621.0`) | Windows' own Bluetooth stack (Windows 10 2004 on): a scan for the Shimmers advertising, and connections, asking Windows 11 for a short connection interval |
 | `RecordedSensor` | The recorded sensor: answers from the conformance traces, with a healthy IF820's update channel; `ForCapture` gives Shimmer Capture's (`bindings/CAPTURE.md`) |
-| `Interop.Native` | Every function of ABI 17 declared, Verisense's included, for anything the classes do not cover yet |
+| `Interop.Native` | Every function of ABI 18 declared, Verisense's included, for anything the classes do not cover yet |
 
 Shimmer Capture, the app every binding ships (`bindings/CAPTURE.md`), is in `examples/Capture`, on
 Avalonia: see its README.
@@ -111,7 +111,7 @@ with `cargo build --release` at the repository's root. The binding looks for it:
    is how the tests find it.
 
 The first and third need .NET (Core) 3.0 or later; on .NET Framework, put the library beside the
-application. On first use it checks that the library has ABI version 17.
+application. On first use it checks that the library has ABI version 18.
 
 ## Build and test
 
