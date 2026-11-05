@@ -277,5 +277,85 @@ namespace ShimmerResearch.LogAndStream.Tests
             using var p = new LogAndStreamProtocol();
             Assert.Null(p.If820ModuleVersion("RN4678 V1.23.5 8/24/2021"));
         }
+            // --- ABI 18 ------------------------------------------------------------------------------
+
+        [Fact]
+        public void AnSdSessionsFilesAreChosenByNumberAndAListThatIsNotOneIsRefused()
+        {
+            Assert.Equal(new[] { "999", "1000" }, SdSession.ChooseFiles(new[] { "1000", "Calib.ini", "999" }));
+            var e = Assert.Throws<ArgumentException>(() => SdSession.ChooseFiles(new[] { "000", "0" }));
+            Assert.Equal("file 0 is given twice, as \"0\" and \"000\"", e.Message);
+            Assert.Throws<ArgumentException>(() => SdSession.ChooseFiles(Array.Empty<string>()));
+            Assert.Throws<ArgumentException>(() => SdSession.ChooseFiles(new[] { "notes" }));
+        }
+
+        [Fact]
+        public void AnSdSessionReadsItsFilesAsOneRecordingAndARefusedFileIsAnEventNotAnException()
+        {
+            using var session = new SdSession();
+            Assert.True(double.IsNaN(session.SamplingRate));
+            Assert.Empty(session.Receive(new byte[] { 1 }));
+            var events = new List<Event>();
+            foreach (var line in File.ReadLines(Trace("sd_session_a_file_refused")).Where(l => l.StartsWith("call\t", StringComparison.Ordinal)))
+            {
+                var f = line.Split('\t');
+                events.AddRange(f[1] switch
+                {
+                    "startfile" => session.StartFile(f[2]),
+                    "receive" => session.Receive(Convert.FromHexString(f[2])),
+                    "finishfile" => session.FinishFile(),
+                    _ => session.Finish(),
+                });
+            }
+            Assert.Single(events, x => x.Type == EventType.Initialised);
+            Assert.Contains(events, x => x.Type == EventType.Error && x.Message == "file 001 refused: its trial ID (2) is not the first file's (1)");
+            Assert.Equal(4, events.Count(x => x.Type == EventType.Sample));
+            Assert.Equal(51.2, session.SamplingRate);
+            Assert.NotEmpty(session.Channels);
+            session.Dispose();
+            Assert.Throws<ObjectDisposedException>(() => session.Finish());
+        }
+
+        [Fact]
+        public void TheFactoryTestResultsReportIsReadTestByTest()
+        {
+            var report = File.ReadLines(Trace("factory_test_everything_fail"))
+                .Where(l => l.StartsWith("event\tfactorytest\t", StringComparison.Ordinal))
+                .Select(l => System.Text.Encoding.UTF8.GetString(Convert.FromHexString(l.Split('\t')[3])))
+                .Single();
+            var r = FactoryTestReport.Parse(report);
+            Assert.Equal("FAIL", r.Verdict);
+            Assert.Equal("SHIMMER3R", r.Fields.Text("board"));
+            Assert.Equal(1.0, r.Fields.Number("complete"));
+            Assert.Equal(0x0080_1040, r.Fields.Number("failure_mask"));
+            Assert.Equal(0x0080_1000, r.Fields.Number("failure_mask_meant"));
+            Assert.Equal(new[] { new FactoryTestReport.FailedTest(13, "SD_CARD"), new FactoryTestReport.FailedTest(24, "I2C4") }, r.Failed);
+            var sd = r.Tests.Single(t => t.Test == "SD_CARD");
+            Assert.Equal(13, sd.Number);
+            Assert.Equal("FAIL", sd.Verdict);
+            var vref = r.Tests.Single(t => t.Test == "VREF");
+            Assert.Equal(3002, vref.Fields.Number("vref_mv"));
+            Assert.Equal("PASS", vref.Verdict);
+            Assert.NotEmpty(vref.Detail);
+
+            var none = FactoryTestReport.Parse("hello");
+            Assert.Empty(none.Tests);
+            Assert.Null(none.Verdict);
+            Assert.Equal(0.0, none.Fields.Number("started"));
+            Assert.Throws<KeyNotFoundException>(() => none.Fields.Text("board"));
+        }
+
+        [Fact]
+        public void StreamingAndLoggingTogetherFailTheProtocolOutOfPlace()
+        {
+            using var p = new LogAndStreamProtocol();
+            p.Connect(1000, 2000);
+            var output = p.StartStreamingAndLogging(1010, 2010);
+            Assert.Contains(output.Events, e => e.Type == EventType.Error && e.Message == "start_streaming_and_logging() called in state Connecting");
+            using var q = new LogAndStreamProtocol();
+            q.Connect(1000, 2000);
+            output = q.StopStreamingAndLogging(1010, 2010);
+            Assert.Contains(output.Events, e => e.Type == EventType.Error && e.Message == "stop_streaming_and_logging() called in state Connecting");
+        }
     }
 }

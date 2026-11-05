@@ -1,7 +1,8 @@
 // Every conformance trace (conformance/traces; see conformance/README.md) replayed through the C#
 // binding: each call made through LogAndStreamProtocol, or for an SD trace through SdDataFile, for
-// a module update trace through If820Update, or for a dock trace through DockProtocol, and what it
-// produced written back in the trace's form, must be the trace's lines exactly. Values are compared
+// a module update trace through If820Update, for a dock trace through DockProtocol, for an SD
+// session trace through SdSession, or for a factory report trace through FactoryTestReport, and what
+// it produced written back in the trace's form, must be the trace's lines exactly. Values are compared
 // as their IEEE bits.
 
 using System;
@@ -20,6 +21,8 @@ namespace ShimmerResearch.LogAndStream.Tests
         private const string SdHeader = "shimmer-logandstream-sd-trace\t1";
         private const string If820Header = "shimmer-logandstream-if820-trace\t1";
         private const string DockHeader = "shimmer-logandstream-dock-trace\t1";
+        private const string SdSessionHeader = "shimmer-logandstream-sd-session-trace\t1";
+        private const string FactoryReportHeader = "shimmer-logandstream-factory-report-trace\t1";
 
         internal static readonly string Root = FindRoot();
 
@@ -44,6 +47,8 @@ namespace ShimmerResearch.LogAndStream.Tests
             Assert.True(names.Count(n => n.StartsWith("sd_", StringComparison.Ordinal)) >= 7);
             Assert.True(names.Count(n => n.StartsWith("if820_", StringComparison.Ordinal)) >= 10);
             Assert.True(names.Count(n => n.StartsWith("dock_", StringComparison.Ordinal)) >= 20);
+            Assert.True(names.Count(n => n.StartsWith("sd_session_", StringComparison.Ordinal)) >= 3);
+            Assert.True(names.Count(n => n.StartsWith("factory_report_", StringComparison.Ordinal)) >= 7);
         }
 
         [Theory]
@@ -58,6 +63,8 @@ namespace ShimmerResearch.LogAndStream.Tests
                 case SdHeader: ReplaySdDataFile(lines); return;
                 case If820Header: ReplayIf820Update(lines); return;
                 case DockHeader: ReplayDock(lines); return;
+                case SdSessionHeader: ReplaySdSession(lines); return;
+                case FactoryReportHeader: ReplayFactoryReport(lines); return;
                 default: Assert.Equal(Header, lines[0]); ReplayProtocol(lines); return;
             }
         }
@@ -191,6 +198,8 @@ namespace ShimmerResearch.LogAndStream.Tests
                 case "readstatus": return p.ReadStatus(m, w);
                 case "startlogging": return p.StartLogging(m, w);
                 case "stoplogging": return p.StopLogging(m, w);
+                case "startstreamingandlogging": return p.StartStreamingAndLogging(m, w);
+                case "stopstreamingandlogging": return p.StopStreamingAndLogging(m, w);
                 case "factorytest": return p.StartFactoryTest(uint.Parse(Arg(0)), m, w);
                 case "readbtversion": return p.ReadBluetoothModuleVersion(m, w);
                 case "toggleled": return p.ToggleLed(m, w);
@@ -303,6 +312,74 @@ namespace ShimmerResearch.LogAndStream.Tests
                 var got = EventLines(events, reader.Channels);
                 if (error != null) got.Add($"event\terror\t{error}");
                 got.Add($"records\t{reader.Records}\t{reader.DroppedRecords}");
+                var expected = Expected(lines, i, out var end);
+                Assert.True(expected.SequenceEqual(got), Difference($"the output of the call on line {i + 1}", expected, got));
+                i = end;
+            }
+        }
+
+        // --- SD session traces --------------------------------------------------------------------
+
+        private static void ReplaySdSession(string[] lines)
+        {
+            using var session = new SdSession();
+            var i = 1;
+            while (i < lines.Length)
+            {
+                var f = lines[i].Split('\t');
+                Assert.True(f[0] == "call", $"line {i + 1}: {lines[i]}");
+                var got = new List<string>();
+                if (f[1] == "choosefiles")
+                {
+                    try
+                    {
+                        got.Add(string.Join("\t", new[] { "files" }.Concat(SdSession.ChooseFiles(f.Skip(2)))));
+                    }
+                    catch (ArgumentException e)
+                    {
+                        got.Add($"refused\t{e.Message}");
+                    }
+                }
+                else
+                {
+                    var events = f[1] switch
+                    {
+                        "startfile" => session.StartFile(f[2]),
+                        "receive" => session.Receive(FromHex(f[2])),
+                        "finishfile" => session.FinishFile(),
+                        "finish" => session.Finish(),
+                        _ => throw new InvalidOperationException($"unknown call {f[1]}"),
+                    };
+                    got.AddRange(EventLines(events, session.Channels));
+                    got.Add($"records\t{session.Records}\t{session.DroppedRecords}");
+                }
+                var expected = Expected(lines, i, out var end);
+                Assert.True(expected.SequenceEqual(got), Difference($"the output of the call on line {i + 1}", expected, got));
+                i = end;
+            }
+        }
+
+        // --- Factory report traces -----------------------------------------------------------------
+
+        private static void ReplayFactoryReport(string[] lines)
+        {
+            var i = 1;
+            while (i < lines.Length)
+            {
+                var f = lines[i].Split('\t');
+                Assert.True(f[0] == "call" && f[1] == "parse", $"line {i + 1}: {lines[i]}");
+                var report = FactoryTestReport.Parse(Encoding.UTF8.GetString(FromHex(f[2])));
+                var got = new List<string>();
+                var records = new[] { report.Fields }.Concat(report.Tests.Select(t => t.Fields)).ToList();
+                for (var r = 0; r < records.Count; r++)
+                {
+                    got.Add($"record\t{r}");
+                    foreach (var field in records[r])
+                        got.Add(field.Value is string text
+                            ? $"text\t{field.Key}\t{Hex(Encoding.UTF8.GetBytes(text))}"
+                            : $"number\t{field.Key}\t{Bits((double)field.Value)}");
+                }
+                foreach (var failed in report.Failed) got.Add($"failed\t{failed.Number}\t{failed.Test ?? "none"}");
                 var expected = Expected(lines, i, out var end);
                 Assert.True(expected.SequenceEqual(got), Difference($"the output of the call on line {i + 1}", expected, got));
                 i = end;
