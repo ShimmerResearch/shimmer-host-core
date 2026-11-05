@@ -1,0 +1,12 @@
+shimmer-logandstream-smart-dock-trace	1
+call	connect	1000	1790960000000
+write	53445624
+event	state	CONNECTING
+deadline	2000
+call	receive	1000	1790960000000	562c39392c332c302c352c300d0a
+event	error	the base reports hardware version 99, not a Base15 (1) or a Base6 (2)
+event	state	FAILED
+deadline	none
+call	base	1000	1790960000000
+base	99	3	0	5	0	0
+deadline	none

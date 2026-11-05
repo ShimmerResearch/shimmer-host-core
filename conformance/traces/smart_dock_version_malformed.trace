@@ -1,0 +1,12 @@
+shimmer-logandstream-smart-dock-trace	1
+call	connect	1000	1790960000000
+write	53445624
+event	state	CONNECTING
+deadline	2000
+call	receive	1000	1790960000000	562c312c332c302c350d0a
+event	error	connect: the answer to SDV$: "V,1,3,0,5" is not V and five numbers
+event	state	FAILED
+deadline	none
+call	base	1000	1790960000000
+base	none	0
+deadline	none

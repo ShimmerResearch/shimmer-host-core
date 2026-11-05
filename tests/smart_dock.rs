@@ -1332,3 +1332,410 @@ fn a_slot_s_clock_and_configuration_are_written_over_the_shimmer_s_uart() {
     assert!(bench.shimmers[&5].requests.is_empty());
     assert!(!bench.shimmers[&5].clock_set);
 }
+
+// --- Conformance traces ----------------------------------------------------------------------
+//
+// The cases above, through a traced base (conformance/README.md, "Smart dock traces"), for every
+// binding to replay; and one trace of both ports, a slot selected then its Shimmer connected.
+
+/// `run`, through a traced base.
+fn run_traced(
+    p: &mut TracedSmartDock,
+    base: &mut Base,
+    out: SmartDockOutput,
+    now: &mut u64,
+) -> Vec<SmartDockEvent> {
+    let mut events = out.events;
+    let mut writes = out.writes;
+    loop {
+        if !writes.is_empty() {
+            let reply = base.answer(&writes.remove(0), *now);
+            let size = if base.cut == 0 {
+                reply.len().max(1)
+            } else {
+                base.cut
+            };
+            for piece in reply.chunks(size) {
+                let out = p.receive(piece, *now);
+                events.extend(out.events);
+                writes.extend(out.writes);
+            }
+            continue;
+        }
+        let Some(deadline) = p.next_deadline() else {
+            return events;
+        };
+        *now = (*now).max(deadline + WALL_MINUS_MONOTONIC);
+        let out = p.tick(*now);
+        events.extend(out.events);
+        writes.extend(out.writes);
+    }
+}
+
+/// `run_dock`, on the traced base's Shimmer's UART.
+fn run_uart_traced(
+    p: &mut TracedSmartDock,
+    bench: &mut Bench,
+    out: DockOutput,
+    now: &mut u64,
+) -> Vec<DockEvent> {
+    let mut events = out.events;
+    let mut writes = out.writes;
+    loop {
+        if !writes.is_empty() {
+            let request = writes.remove(0);
+            let reply = bench
+                .routed(*now)
+                .map(|s| s.answer(&request))
+                .unwrap_or_default();
+            if !reply.is_empty() {
+                let out = p.uart_receive(&reply, *now);
+                events.extend(out.events);
+                writes.extend(out.writes);
+            }
+            continue;
+        }
+        let Some(deadline) = p.uart().and_then(|u| u.next_deadline()) else {
+            return events;
+        };
+        *now = (*now).max(deadline + WALL_MINUS_MONOTONIC);
+        let out = p.uart_tick(*now);
+        events.extend(out.events);
+        writes.extend(out.writes);
+    }
+}
+
+/// A traced base connected, READY.
+fn traced_connected(name: &str, base: &mut Base) -> (TracedSmartDock, u64) {
+    let mut p = TracedSmartDock::new(name);
+    let mut now = START_MS;
+    let out = p.connect(now);
+    let events = run_traced(&mut p, base, out, &mut now);
+    assert_eq!(p.state(), State::Ready, "{:?}", events);
+    (p, now)
+}
+
+/// A call made and run to its result; the result.
+fn traced_call(
+    p: &mut TracedSmartDock,
+    base: &mut Base,
+    now: &mut u64,
+    call: impl FnOnce(&mut TracedSmartDock, u64) -> SmartDockOutput,
+) -> (BaseRequest, BaseOutcome, String) {
+    let out = call(p, *now);
+    let events = run_traced(p, base, out, now);
+    one_result(&events)
+}
+
+#[test]
+fn trace_each_base_connected() {
+    for (mut base, name, count) in [
+        (Base::base6(), "smart_dock_connect_base6", 6),
+        (Base::base15(), "smart_dock_connect_base15", 15),
+    ] {
+        let mut p = TracedSmartDock::new(name);
+        p.base(START_MS);
+        let mut now = START_MS;
+        let out = p.connect(now);
+        run_traced(&mut p, &mut base, out, &mut now);
+        p.base(now);
+        assert_eq!(p.slot_count(), count);
+    }
+}
+
+#[test]
+fn trace_each_call_and_the_settle_times() {
+    let mut base = Base::base15();
+    let (mut p, mut now) = traced_connected("smart_dock_each_call", &mut base);
+    let complete = |r: (BaseRequest, BaseOutcome, String)| assert_eq!(r.1, BaseOutcome::Complete);
+    complete(traced_call(&mut p, &mut base, &mut now, |p, t| {
+        p.read_occupancy(t)
+    }));
+    complete(traced_call(&mut p, &mut base, &mut now, |p, t| {
+        p.read_active_slot(t)
+    }));
+    for access in [SlotAccess::WithoutSdCard, SlotAccess::WithSdCard] {
+        let from = now;
+        complete(traced_call(&mut p, &mut base, &mut now, |p, t| {
+            p.select_slot(4, access, t)
+        }));
+        assert_eq!(now - from, access.settle_ms());
+        complete(traced_call(&mut p, &mut base, &mut now, |p, t| {
+            p.read_active_slot(t)
+        }));
+        assert_eq!(p.active_slot(), slot(4, access));
+    }
+    complete(traced_call(&mut p, &mut base, &mut now, |p, t| {
+        p.disconnect_all_slots(t)
+    }));
+    complete(traced_call(&mut p, &mut base, &mut now, |p, t| {
+        p.read_active_slot(t)
+    }));
+    assert_eq!(p.active_slot(), None);
+}
+
+#[test]
+fn trace_a_refusal() {
+    let mut base = Base::base6();
+    let (mut p, mut now) = traced_connected("smart_dock_refused", &mut base);
+    base.answers.push((b"SDQ$".to_vec(), "E\r\n".into()));
+    base.answers.push((b"SDP,".to_vec(), "E\r\n".into()));
+    let read = traced_call(&mut p, &mut base, &mut now, |p, t| p.read_occupancy(t));
+    let select = traced_call(&mut p, &mut base, &mut now, |p, t| {
+        p.select_slot(2, SlotAccess::WithoutSdCard, t)
+    });
+    assert_eq!(
+        (read.1, select.1),
+        (BaseOutcome::Refused, BaseOutcome::Refused)
+    );
+    base.answers.clear();
+    let read = traced_call(&mut p, &mut base, &mut now, |p, t| p.read_occupancy(t));
+    assert_eq!(read.1, BaseOutcome::Complete);
+}
+
+#[test]
+fn trace_a_timeout() {
+    let mut base = Base::base6();
+    let (mut p, mut now) = traced_connected("smart_dock_unanswered", &mut base);
+    base.answers.push((b"SDQ$".to_vec(), String::new()));
+    base.answers.push((b"SDC,".to_vec(), String::new()));
+    let read = traced_call(&mut p, &mut base, &mut now, |p, t| p.read_occupancy(t));
+    assert_eq!(read.1, BaseOutcome::Unanswered);
+    // The late answer is not the next command's.
+    let out = p.read_active_slot(now);
+    p.receive(b"Q,110100\r\n", now + 5);
+    now += 5;
+    let events = run_traced(&mut p, &mut base, out, &mut now);
+    assert_eq!(one_result(&events).1, BaseOutcome::Complete);
+    let from = now;
+    let select = traced_call(&mut p, &mut base, &mut now, |p, t| {
+        p.select_slot(2, SlotAccess::WithSdCard, t)
+    });
+    assert_eq!(select.1, BaseOutcome::Unanswered);
+    assert_eq!(now - from, SLOT_CHANGE_TIMEOUT_MS);
+    base.answers.clear();
+    let read = traced_call(&mut p, &mut base, &mut now, |p, t| p.read_occupancy(t));
+    assert_eq!(read.1, BaseOutcome::Complete);
+}
+
+#[test]
+fn trace_a_connection_that_fails() {
+    // Unanswered, refused, malformed and of unknown hardware: an ERROR and FAILED each.
+    for (name, version) in [
+        ("smart_dock_connect_unanswered", None),
+        ("smart_dock_connect_refused", Some("E")),
+        ("smart_dock_version_malformed", Some("V,1,3,0,5")),
+        ("smart_dock_unknown_hardware", Some("V,99,3,0,5,0")),
+    ] {
+        let mut base = Base::base6();
+        match version {
+            None => base.answers.push((b"SDV$".to_vec(), String::new())),
+            Some("E") => base.answers.push((b"SDV$".to_vec(), "E\r\n".into())),
+            Some(line) => base.version = line.into(),
+        }
+        let mut p = TracedSmartDock::new(name);
+        let mut now = START_MS;
+        let out = p.connect(now);
+        let events = run_traced(&mut p, &mut base, out, &mut now);
+        assert_eq!(p.state(), State::Failed, "{}", name);
+        assert_eq!(errors(&events).len(), 1, "{}", name);
+        p.base(now);
+    }
+}
+
+#[test]
+fn trace_malformed_replies() {
+    let mut base = Base::base6();
+    let (mut p, mut now) = traced_connected("smart_dock_reply_malformed", &mut base);
+    base.slots = "1001".into();
+    let read = traced_call(&mut p, &mut base, &mut now, |p, t| p.read_occupancy(t));
+    base.answers.push((b"SDP$".to_vec(), "P,07\r\n".into()));
+    let active = traced_call(&mut p, &mut base, &mut now, |p, t| p.read_active_slot(t));
+    assert_eq!(
+        (read.1, active.1),
+        (BaseOutcome::MalformedReply, BaseOutcome::MalformedReply)
+    );
+    base.slots = "000001".into();
+    let read = traced_call(&mut p, &mut base, &mut now, |p, t| p.read_occupancy(t));
+    assert_eq!(read.1, BaseOutcome::Complete);
+}
+
+#[test]
+fn trace_another_slot_routed() {
+    let mut base = Base::base15();
+    let (mut p, mut now) = traced_connected("smart_dock_other_slot", &mut base);
+    for answer in ["P,09\r\n", "D\r\n"] {
+        base.answers = vec![(b"SDP,".to_vec(), answer.into())];
+        let select = traced_call(&mut p, &mut base, &mut now, |p, t| {
+            p.select_slot(4, SlotAccess::WithoutSdCard, t)
+        });
+        assert_eq!(select.1, BaseOutcome::OtherSlot);
+    }
+    base.answers = vec![(b"SDD$".to_vec(), "P,03\r\n".into())];
+    let disconnect = traced_call(&mut p, &mut base, &mut now, |p, t| {
+        p.disconnect_all_slots(t)
+    });
+    assert_eq!(disconnect.1, BaseOutcome::OtherSlot);
+}
+
+#[test]
+fn trace_the_prototype_base15() {
+    let mut base = Base::base15();
+    base.version = "V,1,1,0,0,5".into();
+    base.slots = "100000000000001".into();
+    let (mut p, mut now) = traced_connected("smart_dock_prototype_base15", &mut base);
+    p.base(now);
+    assert_eq!(held(p.occupancy()), vec![3, 13]);
+    for asked in [1, 13, 15, 7] {
+        let select = traced_call(&mut p, &mut base, &mut now, |p, t| {
+            p.select_slot(asked, SlotAccess::WithoutSdCard, t)
+        });
+        assert_eq!(select.1, BaseOutcome::Complete);
+    }
+    let active = traced_call(&mut p, &mut base, &mut now, |p, t| p.read_active_slot(t));
+    assert_eq!(active.1, BaseOutcome::Complete);
+    assert_eq!(p.active_slot(), slot(7, SlotAccess::WithoutSdCard));
+    assert_eq!(
+        text(&base.requests[2..6]),
+        vec!["SDP,12$", "SDP,00$", "SDP,02$", "SDP,06$"]
+    );
+}
+
+#[test]
+fn trace_lines_the_base_sends_unasked() {
+    let mut base = Base::base6();
+    let (mut p, mut now) = traced_connected("smart_dock_unasked_lines", &mut base);
+    p.receive(b"S,000001\r\n", now + 100);
+    p.receive(b"S,0001\r\n", now + 101);
+    p.receive(b"zz\r\nP,03\r\nE\r\n", now + 102);
+    now += 102;
+    let select = traced_call(&mut p, &mut base, &mut now, |p, t| {
+        p.select_slot(2, SlotAccess::WithoutSdCard, t)
+    });
+    assert_eq!(select.1, BaseOutcome::Complete);
+    let out = p.receive(b"Shimmer SmartDock Initialised\r\n", now + 10);
+    assert_eq!(out.events, vec![SmartDockEvent::Restarted]);
+    assert_eq!(p.active_slot(), None);
+}
+
+#[test]
+fn trace_calls_out_of_turn() {
+    // Before the base is identified, a call fails the protocol and sends nothing.
+    let mut p = TracedSmartDock::new("smart_dock_call_before_ready");
+    p.read_occupancy(START_MS);
+    p.select_slot(1, SlotAccess::WithoutSdCard, START_MS + 1);
+    assert_eq!(p.state(), State::Failed);
+    // While connecting, then a second connect.
+    let mut p = TracedSmartDock::new("smart_dock_call_while_connecting");
+    p.connect(START_MS);
+    p.disconnect_all_slots(START_MS + 1);
+    p.connect(START_MS + 2);
+    assert_eq!(p.state(), State::Failed);
+    // A slot the base does not have.
+    let mut base = Base::base6();
+    let (mut p, now) = traced_connected("smart_dock_slot_not_on_the_base", &mut base);
+    let out = p.select_slot(7, SlotAccess::WithoutSdCard, now);
+    assert!(out.writes.is_empty());
+    assert_eq!(p.state(), State::Failed);
+}
+
+#[test]
+fn trace_a_lost_link() {
+    let mut base = Base::base6();
+    let (mut p, now) = traced_connected("smart_dock_link_lost", &mut base);
+    p.select_slot(1, SlotAccess::WithoutSdCard, now);
+    p.receive(b"P,01\r\n", now);
+    p.read_occupancy(now);
+    p.link_lost("unplugged", now + 10);
+    p.read_occupancy(now + 11);
+    p.receive(b"Q,000000\r\n", now + 11);
+    p.tick(now + 20_000);
+    p.connect(now + 20_001);
+    assert_eq!(p.state(), State::Disconnected);
+}
+
+#[test]
+fn trace_lines_cut_anywhere() {
+    let mut base = Base::base6();
+    base.cut = 1;
+    let (mut p, mut now) = traced_connected("smart_dock_lines_cut", &mut base);
+    base.cut = 3;
+    let select = traced_call(&mut p, &mut base, &mut now, |p, t| {
+        p.select_slot(4, SlotAccess::WithSdCard, t)
+    });
+    assert_eq!(select.1, BaseOutcome::Complete);
+    base.cut = 0;
+    p.receive(b"\r\n\r\n", now);
+    p.receive(&[b'x'; 65], now + 1);
+    let read = traced_call(&mut p, &mut base, &mut now, |p, t| p.read_occupancy(t));
+    assert_eq!(read.1, BaseOutcome::Complete);
+}
+
+#[test]
+fn trace_calls_waiting_their_turn() {
+    let mut base = Base::base6();
+    let (mut p, mut now) = traced_connected("smart_dock_calls_queued", &mut base);
+    let first = p.select_slot(1, SlotAccess::WithoutSdCard, now);
+    p.read_occupancy(now);
+    p.select_slot(4, SlotAccess::WithoutSdCard, now);
+    let events = run_traced(&mut p, &mut base, first, &mut now);
+    let order: Vec<BaseRequest> = results(&events).iter().map(|r| r.0).collect();
+    assert_eq!(
+        order,
+        vec![
+            BaseRequest::SelectSlot,
+            BaseRequest::ReadOccupancy,
+            BaseRequest::SelectSlot
+        ]
+    );
+}
+
+#[test]
+fn trace_a_slot_handed_over_to_the_shimmer_s_uart() {
+    // Both ports in one trace: slot 1 selected and settled, its Shimmer connected over the dock
+    // protocol and its link ended before slot 4 is selected, then slot 4's Shimmer.
+    let mut bench = Bench::with(&[1, 4]);
+    let (mut p, mut now) = traced_connected("smart_dock_slot_handed_over", &mut bench.base);
+    for slot in [1, 4] {
+        let select = traced_call(&mut p, &mut bench.base, &mut now, |p, t| {
+            p.select_slot(slot, SlotAccess::WithoutSdCard, t)
+        });
+        assert_eq!(select.1, BaseOutcome::Complete);
+        let out = p.uart_connect(now);
+        run_uart_traced(&mut p, &mut bench, out, &mut now);
+        let uart = p.uart().unwrap();
+        assert_eq!(uart.state(), State::Ready);
+        assert_eq!(
+            uart.mac_address(),
+            Some(format!("00066666800{}", slot).as_str())
+        );
+        p.uart_link_lost("the base routes another slot", now);
+    }
+}
+
+#[test]
+fn trace_what_the_capture_apps_do_with_a_base() {
+    // A Base6 with Shimmers in slots 1, 2 and 4, each selected without its SD card and with it,
+    // as the Capture apps' base view does (bindings/CAPTURE.md); the recorded sensor answers the
+    // base's command port from this trace.
+    let mut bench = Bench::with(&[1, 2, 4]);
+    let base = &mut bench.base;
+    let (mut p, mut now) = traced_connected("smart_dock_capture_view", base);
+    for slot in [1, 2, 4] {
+        for access in [SlotAccess::WithoutSdCard, SlotAccess::WithSdCard] {
+            let select = traced_call(&mut p, base, &mut now, |p, t| {
+                p.select_slot(slot, access, t)
+            });
+            assert_eq!(select.1, BaseOutcome::Complete);
+            now += 100;
+        }
+    }
+    for read in 0..3 {
+        let result = traced_call(&mut p, base, &mut now, |p, t| match read {
+            0 => p.read_active_slot(t),
+            1 => p.disconnect_all_slots(t),
+            _ => p.read_occupancy(t),
+        });
+        assert_eq!(result.1, BaseOutcome::Complete);
+    }
+}

@@ -1,0 +1,12 @@
+shimmer-logandstream-smart-dock-trace	1
+call	connect	1000	1790960000000
+write	53445624
+event	state	CONNECTING
+deadline	2000
+call	tick	2000	1790960001000
+event	error	connect: no answer to SDV$ within 1000 ms
+event	state	FAILED
+deadline	none
+call	base	2000	1790960001000
+base	none	0
+deadline	none
