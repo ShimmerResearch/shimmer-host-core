@@ -14,7 +14,7 @@ namespace ShimmerResearch.LogAndStream.Interop
     public static class Abi
     {
         /// <summary>The ABI version this binding declares (SHIMMER_LOGANDSTREAM_ABI_VERSION).</summary>
-        public const uint Version = 18;
+        public const uint Version = 19;
 
         public const int Ok = 0;
         public const int ErrorArgument = -1;
@@ -76,6 +76,59 @@ namespace ShimmerResearch.LogAndStream.Interop
         public const int If820StepStatus = 6;
         public const int If820StepFinished = 7;
 
+        public const int EventVerisenseReady = 21;
+        public const int EventVerisenseResult = 22;
+        public const int EventVerisenseStream = 23;
+        public const int EventVerisenseSyncData = 24;
+        public const int EventVerisenseSyncResult = 25;
+
+        public const int VerisenseRequestWriteDfuMode = 26;
+
+        public const int VerisenseSessionStartStreaming = 0;
+        public const int VerisenseSessionStopStreaming = 1;
+        public const int VerisenseSessionWriteOperationalConfig = 2;
+
+        public const int VerisenseCauseTimeout = 0;
+        public const int VerisenseCauseLinkLost = 1;
+        public const int VerisenseCauseUnexpectedReply = 2;
+        public const int VerisenseCauseRefused = 3;
+
+        public const int VerisenseRetryGiveUp = 0;
+        public const int VerisenseRetryAgain = 1;
+        public const int VerisenseRetryCancelled = 2;
+        public const int VerisenseConnectRetries = 2;
+
+        public const int VerisenseDfuStepNone = 0;
+        public const int VerisenseDfuStepWrite = 1;
+        public const int VerisenseDfuStepProgress = 2;
+        public const int VerisenseDfuStepStatus = 3;
+        public const int VerisenseDfuStepLog = 4;
+        public const int VerisenseDfuStepFinished = 5;
+
+        public const int VerisenseDfuChannelSerial = 0;
+        public const int VerisenseDfuChannelControlPoint = 1;
+        public const int VerisenseDfuChannelPacket = 2;
+        public const int VerisenseDfuChannelButtonless = 3;
+
+        public const int VerisenseDfuObjectInit = 0;
+        public const int VerisenseDfuObjectFirmware = 1;
+
+        public const int VerisenseDfuSerial = 0;
+        public const int VerisenseDfuBle = 1;
+        public const int VerisenseDfuBlePacketGapMs = 10;
+
+        public const int VerisenseDfuStageEnterDfuMode = 0;
+        public const int VerisenseDfuStageTransfer = 1;
+        public const int VerisenseDfuAttempts = 3;
+        public const int VerisenseDfuRetryDelayMs = 2000;
+
+        public const int VerisenseCalibrationLsm6dsvAccel = 37;
+        public const int VerisenseCalibrationLsm6dsvGyro = 38;
+        public const int VerisenseCalibrationLis2dw12Accel = 39;
+        public const int VerisenseCalibrationLsm6ds3Accel = 40;
+        public const int VerisenseCalibrationLsm6ds3Gyro = 41;
+        public const int VerisenseCalibrationLis2mdlMag = 42;
+
         public const int VerisenseReceivedNone = 0;
         public const int VerisenseReceivedMessage = 1;
         public const int VerisenseReceivedDropped = 2;
@@ -111,6 +164,46 @@ namespace ShimmerResearch.LogAndStream.Interop
         public FactoryTestReportHandle() : base(IntPtr.Zero, true) { }
         public override bool IsInvalid => handle == IntPtr.Zero;
         protected override bool ReleaseHandle() { Native.shimmer_logandstream_factory_test_report_free(handle); return true; }
+    }
+
+    /// <summary>A Verisense on one link (ShimmerVerisenseSession *).</summary>
+    public sealed class VerisenseSessionHandle : SafeHandle
+    {
+        public VerisenseSessionHandle() : base(IntPtr.Zero, true) { }
+        public override bool IsInvalid => handle == IntPtr.Zero;
+        protected override bool ReleaseHandle() { Native.shimmer_logandstream_verisense_session_free(handle); return true; }
+    }
+
+    /// <summary>A Verisense connection's retries (ShimmerVerisenseConnectRetry *).</summary>
+    public sealed class VerisenseConnectRetryHandle : SafeHandle
+    {
+        public VerisenseConnectRetryHandle() : base(IntPtr.Zero, true) { }
+        public override bool IsInvalid => handle == IntPtr.Zero;
+        protected override bool ReleaseHandle() { Native.shimmer_logandstream_verisense_connect_retry_free(handle); return true; }
+    }
+
+    /// <summary>A Verisense's firmware update attempt, or buttonless entry (ShimmerVerisenseDfu *).</summary>
+    public sealed class VerisenseDfuHandle : SafeHandle
+    {
+        public VerisenseDfuHandle() : base(IntPtr.Zero, true) { }
+        public override bool IsInvalid => handle == IntPtr.Zero;
+        protected override bool ReleaseHandle() { Native.shimmer_logandstream_verisense_dfu_free(handle); return true; }
+    }
+
+    /// <summary>A run of Verisense firmware update attempts (ShimmerVerisenseDfuAttempts *).</summary>
+    public sealed class VerisenseDfuAttemptsHandle : SafeHandle
+    {
+        public VerisenseDfuAttemptsHandle() : base(IntPtr.Zero, true) { }
+        public override bool IsInvalid => handle == IntPtr.Zero;
+        protected override bool ReleaseHandle() { Native.shimmer_logandstream_verisense_dfu_attempts_free(handle); return true; }
+    }
+
+    /// <summary>A Verisense's calibration blob (ShimmerVerisenseCalibration *).</summary>
+    public sealed class VerisenseCalibrationHandle : SafeHandle
+    {
+        public VerisenseCalibrationHandle() : base(IntPtr.Zero, true) { }
+        public override bool IsInvalid => handle == IntPtr.Zero;
+        protected override bool ReleaseHandle() { Native.shimmer_logandstream_verisense_calibration_free(handle); return true; }
     }
 
     /// <summary>A configuration under edit (ShimmerConfiguration *).</summary>
@@ -414,6 +507,85 @@ namespace ShimmerResearch.LogAndStream.Interop
         [DllImport(Lib)] public static extern double* shimmer_logandstream_verisense_block_times(IntPtr block, out uint count);
         [DllImport(Lib)] public static extern double* shimmer_logandstream_verisense_block_calibrated(IntPtr block, out uint count);
         [DllImport(Lib)] public static extern double* shimmer_logandstream_verisense_block_raw(IntPtr block, out uint count);
+
+        // A Verisense on one link (ABI 19)
+        [DllImport(Lib)] public static extern VerisenseSessionHandle shimmer_logandstream_verisense_session_new();
+        [DllImport(Lib)] public static extern void shimmer_logandstream_verisense_session_free(IntPtr session);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_session_connect(VerisenseSessionHandle s, ulong monotonicMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_session_receive(VerisenseSessionHandle s, byte[] data, uint len, ulong monotonicMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_session_tick(VerisenseSessionHandle s, ulong monotonicMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_session_link_lost(VerisenseSessionHandle s, ulong monotonicMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_session_start_streaming(VerisenseSessionHandle s, ulong monotonicMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_session_stop_streaming(VerisenseSessionHandle s, ulong monotonicMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_session_write_operational_config(VerisenseSessionHandle s, byte[] data, uint len, ulong monotonicMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_session_sync(VerisenseSessionHandle s, ulong monotonicMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_session_state(VerisenseSessionHandle s);
+        [DllImport(Lib)] public static extern long shimmer_logandstream_verisense_session_next_deadline(VerisenseSessionHandle s);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_verisense_session_production_field_count(VerisenseSessionHandle s);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_session_production_field_key(VerisenseSessionHandle s, uint i);
+        [DllImport(Lib)] public static extern double shimmer_logandstream_verisense_session_production_field_number(VerisenseSessionHandle s, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_session_production_field_text(VerisenseSessionHandle s, uint i);
+        [DllImport(Lib)] public static extern byte* shimmer_logandstream_verisense_session_operational(VerisenseSessionHandle s, out uint len);
+        [DllImport(Lib)] public static extern byte* shimmer_logandstream_verisense_session_next_write(VerisenseSessionHandle s, out uint len);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_session_write_with_response(VerisenseSessionHandle s);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_session_next_event(VerisenseSessionHandle s);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_session_event_state(VerisenseSessionHandle s);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_session_event_text(VerisenseSessionHandle s);
+        [DllImport(Lib)] public static extern double* shimmer_logandstream_verisense_session_event_values(VerisenseSessionHandle s, out uint count);
+        [DllImport(Lib)] public static extern byte* shimmer_logandstream_verisense_session_event_bytes(VerisenseSessionHandle s, out uint len);
+        [DllImport(Lib)] public static extern VerisenseConnectRetryHandle shimmer_logandstream_verisense_connect_retry_new(uint retries);
+        [DllImport(Lib)] public static extern void shimmer_logandstream_verisense_connect_retry_free(IntPtr retry);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_connect_retry_begin(VerisenseConnectRetryHandle r);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_connect_retry_cancel(VerisenseConnectRetryHandle r);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_connect_retry_failed(VerisenseConnectRetryHandle r, int cause);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_verisense_connect_retry_again(VerisenseConnectRetryHandle r);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_connect_retry_reason(VerisenseConnectRetryHandle r);
+
+        // A Verisense's firmware update (ABI 19)
+        [DllImport(Lib)] public static extern VerisenseDfuHandle shimmer_logandstream_verisense_dfu_new(int transport, uint writeSize, uint packetGapMs, byte[] init, uint initLen, byte[] image, uint imageLen, uint pingId, uint objectAttempts, uint requestTimeoutMs);
+        [DllImport(Lib)] public static extern VerisenseDfuHandle shimmer_logandstream_verisense_dfu_new_buttonless();
+        [DllImport(Lib)] public static extern void shimmer_logandstream_verisense_dfu_free(IntPtr dfu);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_dfu_start(VerisenseDfuHandle d, ulong monotonicMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_dfu_received(VerisenseDfuHandle d, byte[] data, uint len, ulong monotonicMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_dfu_written(VerisenseDfuHandle d, uint id, uint ok, ulong monotonicMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_dfu_link_lost(VerisenseDfuHandle d, ulong monotonicMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_dfu_cancel(VerisenseDfuHandle d, ulong monotonicMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_dfu_tick(VerisenseDfuHandle d, ulong monotonicMs);
+        [DllImport(Lib)] public static extern long shimmer_logandstream_verisense_dfu_next_deadline(VerisenseDfuHandle d);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_verisense_dfu_write_size(VerisenseDfuHandle d);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_dfu_next_step(VerisenseDfuHandle d);
+        [DllImport(Lib)] public static extern double* shimmer_logandstream_verisense_dfu_step_values(VerisenseDfuHandle d, out uint count);
+        [DllImport(Lib)] public static extern byte* shimmer_logandstream_verisense_dfu_step_bytes(VerisenseDfuHandle d, out uint len);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_dfu_step_text(VerisenseDfuHandle d);
+        [DllImport(Lib)] public static extern VerisenseDfuAttemptsHandle shimmer_logandstream_verisense_dfu_attempts_new(int stage, uint total);
+        [DllImport(Lib)] public static extern void shimmer_logandstream_verisense_dfu_attempts_free(IntPtr attempts);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_verisense_dfu_attempts_total(VerisenseDfuAttemptsHandle a);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_verisense_dfu_attempts_attempt(VerisenseDfuAttemptsHandle a);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_verisense_dfu_attempts_failed(VerisenseDfuAttemptsHandle a, uint complete, uint cancelled, uint transient);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_dfu_attempts_status(VerisenseDfuAttemptsHandle a);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_usb_dfu_refused(int header);
+
+        // A Verisense's calibration blob (ABI 19)
+        [DllImport(Lib)] public static extern VerisenseCalibrationHandle shimmer_logandstream_verisense_calibration_new();
+        [DllImport(Lib)] public static extern void shimmer_logandstream_verisense_calibration_free(IntPtr calibration);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_calibration_parse(VerisenseCalibrationHandle c, byte[] data, uint len);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_calibration_seed(VerisenseCalibrationHandle c, uint hardwareMajor, uint hardwareMinor, uint firmwareMajor, uint firmwareMinor, uint firmwareInternal);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_calibration_refusal(VerisenseCalibrationHandle c);
+        [DllImport(Lib)] public static extern byte* shimmer_logandstream_verisense_calibration_bytes(VerisenseCalibrationHandle c, out uint len);
+        [DllImport(Lib)] public static extern double* shimmer_logandstream_verisense_calibration_values(VerisenseCalibrationHandle c, out uint count);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_verisense_calibration_block_count(VerisenseCalibrationHandle c);
+        [DllImport(Lib)] public static extern double* shimmer_logandstream_verisense_calibration_block_values(VerisenseCalibrationHandle c, uint i, out uint count);
+        [DllImport(Lib)] public static extern byte* shimmer_logandstream_verisense_calibration_block_data(VerisenseCalibrationHandle c, uint i, out uint len);
+        [DllImport(Lib)] public static extern double* shimmer_logandstream_verisense_calibration_imu(VerisenseCalibrationHandle c, uint sensorId, uint range, out uint count);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_calibration_crc(byte[] data, uint len);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_verisense_calibration_sensor_count(uint hardwareMajor, uint hardwareMinor);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_calibration_sensor(uint hardwareMajor, uint hardwareMinor, uint i);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_calibration_firmware_has_blob(uint firmwareMajor, uint firmwareMinor, uint firmwareInternal);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_stream_set_calibration(VerisenseStreamHandle s, IntPtr calibration);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_files_set_calibration(VerisenseFilesHandle f, IntPtr calibration);
+
+        // The Verisense factory test report (ABI 19), read with the factory_test_report_ calls
+        [DllImport(Lib)] public static extern FactoryTestReportHandle shimmer_logandstream_verisense_factory_test_report_parse(byte[] text);
 
         // The Bluetooth module's update (ABI 16)
         [DllImport(Lib)] public static extern If820UpdateHandle shimmer_logandstream_if820_update_new(byte[] image, uint len, uint firstChunk);

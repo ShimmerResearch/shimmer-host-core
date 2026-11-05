@@ -90,12 +90,31 @@ namespace ShimmerResearch.LogAndStream
         /// <summary>The Overall Result line's verdict, "PASS" or "FAIL"; null where the report printed none.</summary>
         public string? Verdict => Fields.TryGetValue("verdict", out var v) ? (string)v : null;
 
-        /// <summary>Reads a report from its text.</summary>
+        /// <summary>Reads a Shimmer3's or Shimmer3R's report from its text.</summary>
         public static FactoryTestReport Parse(string text)
         {
             if (text == null) throw new ArgumentNullException(nameof(text));
             Library.EnsureLoaded();
-            using var r = Native.shimmer_logandstream_factory_test_report_parse(Utf8.Z(text));
+            return Read(Native.shimmer_logandstream_factory_test_report_parse(Utf8.Z(text)));
+        }
+
+        /// <summary>
+        /// Reads a Verisense's report from its text, into the same shape: its <see cref="Fields"/> are
+        /// started and complete, board (VERISENSE), the firmware's numbers and numbering (CURRENT or
+        /// LEGACY), the temperature range, the MCU's lines, the model's, the Overall Result's verdict,
+        /// failure_mask, and the lines no rule read (unread) or the firmware ran together (split);
+        /// each test's number is its WS_TEST_00nn, and <see cref="Failed"/> the mask's bits.
+        /// </summary>
+        public static FactoryTestReport ParseVerisense(string text)
+        {
+            if (text == null) throw new ArgumentNullException(nameof(text));
+            Library.EnsureLoaded();
+            return Read(Native.shimmer_logandstream_verisense_factory_test_report_parse(Utf8.Z(text)));
+        }
+
+        private static FactoryTestReport Read(FactoryTestReportHandle handle)
+        {
+            using var r = handle;
             if (r.IsInvalid) throw new ArgumentException("the shimmer-logandstream library read no report from this text");
             var count = Native.shimmer_logandstream_factory_test_report_record_count(r);
             var fields = Record(r, 0);

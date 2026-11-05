@@ -346,6 +346,117 @@ namespace ShimmerResearch.LogAndStream.Tests
         }
 
         [Fact]
+        public void AVerisenseSessionFailsOnACallOutOfPlaceAndGivesNothingBeforeItsBootstrap()
+        {
+            using var s = new VerisenseSession();
+            Assert.Equal(State.Disconnected, s.State);
+            Assert.Null(s.Production);
+            Assert.Null(s.Operational);
+            Assert.Null(s.NextDeadline);
+            var output = s.StartStreaming(1000);
+            Assert.Empty(output.Writes);
+            Assert.Equal(VerisenseEventKind.Error, output.Events[0].Kind);
+            Assert.Equal(VerisenseCause.Refused, output.Events[0].Cause);
+            Assert.Equal("start_streaming() called in state Disconnected", output.Events[0].Text);
+            Assert.Equal(State.Failed, s.State);
+            s.Dispose();
+            Assert.Throws<ObjectDisposedException>(() => s.Connect(0));
+
+            using var retry = new VerisenseConnectRetry();
+            Assert.Equal(new VerisenseRetry(true, false, 1, "request-timeout"), retry.Failed(VerisenseCause.Timeout));
+            Assert.Equal(new VerisenseRetry(false, false, 0, null), retry.Failed(null));
+            retry.Begin();
+            retry.Cancel();
+            Assert.Equal(new VerisenseRetry(false, true, 0, null), retry.Failed(VerisenseCause.LinkLost));
+            Assert.Throws<ShimmerLibraryException>(() => retry.Failed((VerisenseCause)7));
+        }
+
+        [Fact]
+        public void AVerisenseDfuRefusesWhatItCannotTakeAndAPackageWithABootloaderFinishesAtItsStart()
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(() => VerisenseDfu.Serial(new byte[1], new byte[1], 256));
+            using var d = VerisenseDfu.Ble(new byte[] { 1, 2, 3 }, new byte[] { 4 }, 244);
+            var steps = d.Start(0);
+            var finished = Assert.Single(steps);
+            Assert.Equal(VerisenseDfuStepKind.Finished, finished.Kind);
+            Assert.False(finished.Result!.Complete);
+            Assert.False(finished.Result.Transient);
+            Assert.Null(d.NextDeadline);
+
+            using var entry = VerisenseDfu.Buttonless();
+            Assert.Equal(0, entry.WriteSize);
+            var write = Assert.Single(entry.Start(0));
+            Assert.Equal(VerisenseDfuChannel.Buttonless, write.Channel);
+            Assert.Equal(new byte[] { 0x01 }, write.Data);
+            Assert.Empty(entry.Cancel(1));
+            Assert.True(Assert.Single(entry.LinkLost(2)).Result!.Complete, "the unit rebooting");
+
+            Assert.Equal(26, VerisenseDfu.WriteDfuModeRequest);
+            Assert.True(VerisenseDfu.UsbDfuRefused(0x76));
+            Assert.False(VerisenseDfu.UsbDfuRefused(0x46));
+            Assert.Throws<ShimmerLibraryException>(() => VerisenseDfu.UsbDfuRefused(256));
+
+            using var attempts = new VerisenseDfuAttempts(VerisenseDfuStage.Transfer);
+            Assert.Equal((1, 3), (attempts.Attempt, attempts.Total));
+            var transient = new VerisenseDfuResult(false, false, true, null, null, 0, "");
+            Assert.Equal(new VerisenseDfuRetry(2, 3, 2000, "Reconnecting to bootloader (attempt 2 of 3)..."), attempts.Failed(transient));
+            Assert.Null(attempts.Failed(transient with { Transient = false }));
+            Assert.Throws<ShimmerLibraryException>(() => new VerisenseDfuAttempts((VerisenseDfuStage)2));
+        }
+
+        [Fact]
+        public void AVerisenseCalibrationBlobIsReadBackAsItWasSeededAndAMalformedOneIsRefused()
+        {
+            using var seed = VerisenseCalibration.Seed(68, 9, 2, 0, 4);
+            Assert.Equal(2, seed.FormatVersion);
+            Assert.Equal((68, 9), seed.Hardware);
+            Assert.Equal((2, 0, 4), seed.Firmware);
+            Assert.Equal(14, seed.Blocks.Count);
+            Assert.Equal(1020, seed.Bytes.Length);
+            Assert.Equal(VerisenseCalibration.Lsm6dsvAccel, seed.Blocks[0].SensorId);
+            var imu = seed.Imu(VerisenseCalibration.Lsm6dsvAccel, 0)!;
+            Assert.Equal(new double[] { 0, 0, 0 }, imu.Bias);
+            Assert.Equal((float)1671.665922915, imu.Sensitivity[0]);
+            Assert.Null(seed.Imu(VerisenseCalibration.Lis2dw12Accel, 9));
+
+            using var read = VerisenseCalibration.Parse(seed.Bytes);
+            Assert.Equal(seed.Bytes, read.Bytes);
+            Assert.Equal(VerisenseCalibration.Crc(seed.Bytes), VerisenseCalibration.Crc(read.Bytes));
+            Assert.Equal(0x29B1, VerisenseCalibration.Crc(System.Text.Encoding.ASCII.GetBytes("123456789")));
+            var refused = Assert.Throws<ShimmerRefusedException>(() => VerisenseCalibration.Parse(new byte[4]));
+            Assert.Equal("a calibration blob is at least 12 bytes; this is 4", refused.Message);
+            Assert.Throws<ShimmerLibraryException>(() => VerisenseCalibration.Seed(256, 0, 2, 0, 4));
+
+            Assert.Equal(new[] { 37, 38, 39, 42 }, VerisenseCalibration.CalibrationSensors(68, 9));
+            Assert.Equal(new[] { 39, 40, 41 }, VerisenseCalibration.CalibrationSensors(61, 4));
+            Assert.False(VerisenseCalibration.FirmwareHasBlob(2, 0, 3));
+            Assert.True(VerisenseCalibration.FirmwareHasBlob(2, 0, 4));
+        }
+
+        [Fact]
+        public void AVerisenseFactoryTestReportIsReadIntoTheShimmerReportsShape()
+        {
+            var report = string.Join("\r\n", new[]
+            {
+                "//*** TEST START ***//",
+                "Firmware version: v2.00.009",
+                "Battery:",
+                " - WS_TEST_0006 - FAIL: VBatt = 483mV (3700-4400mV)",
+                "Overall Result = FAIL (0x00000020)",
+                "//*** TEST END ***//",
+            }) + "\r\n";
+            var r = FactoryTestReport.ParseVerisense(report);
+            Assert.Equal("VERISENSE", r.Fields.Text("board"));
+            Assert.Equal("LEGACY", r.Fields.Text("numbering"));
+            Assert.Equal("FAIL", r.Verdict);
+            var battery = Assert.Single(r.Tests);
+            Assert.Equal(6, battery.Number);
+            Assert.Equal("BATTERY_VOLTAGE", battery.Test);
+            Assert.Equal(new[] { new FactoryTestReport.FailedTest(6, "BATTERY_VOLTAGE") }, r.Failed);
+            Assert.Throws<ArgumentNullException>(() => FactoryTestReport.ParseVerisense(null!));
+        }
+
+        [Fact]
         public void StreamingAndLoggingTogetherFailTheProtocolOutOfPlace()
         {
             using var p = new LogAndStreamProtocol();
