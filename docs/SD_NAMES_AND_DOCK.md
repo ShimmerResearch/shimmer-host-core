@@ -13,8 +13,8 @@ so that one implementation serves every language and platform.
    shimmer-web-sdk's port and its byte fixtures, and recordings of the bench's units.
 2. **The recording** becomes shimmer-capture-web's format (below), in every Capture app, in place
    of the format `bindings/CAPTURE.md` gives today.
-3. **Multi-slot docks** (Base6, Base15: the smart dock's slot state machine) are out of scope.
-   shimmer-capture-web does not drive them either.
+3. **Multi-slot docks** (Base6, Base15: the smart dock's slot state machine): reopened
+   2026-11-05: multi-slot docks are in scope, the library first (below).
 
 ## How each is built
 
@@ -163,6 +163,40 @@ Shimmer3R's USB-C port speaks it; so does a docked Shimmer3, through a dock's UA
 - **Held to** the Java driver's wired protocol, for each request, reply and error.
 - **In the apps:** a USB connection beside BLE and Classic (Web Serial; a serial port on macOS;
   none on iOS), with what the dock can do; the rest greyed out, saying why.
+
+## Multi-slot docks: the Base6 and the Base15
+
+**The library** (done; `src/smart_dock.rs`; not yet in the C ABI or any binding). Held to
+Consensys' `com.shimmerresearch.managers.dockManager` (`SmartDockUart`, `SmartDockUartListener`,
+`SmartDock`, `AbstractDock`); no firmware source for the bases is known.
+
+- **Two ports, two protocols.** A base is an FTDI FT4232 with four serial ports: the base's
+  bootloader, the base's command port, a Shimmer's bootloader and the Shimmer's UART, which the
+  Java `SmartDock` opens separately. `SmartDockProtocol` drives the command port; the Shimmer in the
+  selected slot is on the Shimmer's UART, spoken to by a `DockProtocol` (phase 8) as a single dock's
+  Shimmer is. The two never share a port, so neither object drives the other, and `dock.rs` is
+  unchanged.
+- **The base's commands** are ASCII ending `$`, each answered by one line ending CR LF, or `E` if
+  refused: the version (`SDV$`, `V,<hardware>,<identifier>,<major>,<minor>,<internal>`; hardware 1
+  a Base15, 2 a Base6), the slots that hold a Shimmer (`SDQ$`, `Q,` and a `0` or `1` per slot), the
+  slot routed (`SDP$`: `P,NN` without its SD card, `C,NN` with it, `C` for none), a slot routed
+  without or with its SD card (`SDP,NN$`, `SDC,NN$`) and none routed (`SDD$`, `D`). `connect`
+  reads the version and the slots; then one command at a time, each ending with one result. A
+  refused or unanswered command keeps the link; a call out of turn, or a slot the base does not
+  have, fails the protocol. Commands wait 1 s for their answer, a slot change 10 s, and each is
+  sent once, as Consensys sends it. A prototype Base15 (firmware identifier 1, v0.0.0 to v0.0.5)
+  numbers its slots otherwise on the wire, and the library maps them as the Java code does.
+- **The hand-over.** A slot select ends once the base has confirmed the slot and it has settled,
+  1.5 s without its SD card and 6 s with it (the Java dock's 5 s on Windows, 6 s elsewhere; the
+  library takes the longer). From then until the next slot change is sent, the Shimmer's UART is
+  that slot's: the host connects a new `DockProtocol` on it, and ends it (`link_lost`) before it
+  sends the next slot change. Keeping a slot's dock requests between its select and the next is
+  the host's, since neither object sees the other's port.
+- **Later.** The C ABI and the bindings (`bindings/CAPTURE.md` and `bindings/HOST.md` still say
+  the bases are out of scope); a retry of an unanswered command, which the Java code means but
+  never does; the base's notifications switched on (`SDN`; the slots it then sends unasked are
+  already reported); its LEDs, bootloader masks, the Shimmers' reset and GPIO lines, its soft reset,
+  and its firmware update; a settling time the host chooses.
 
 ## Phase 9: the Bluetooth module's update
 
