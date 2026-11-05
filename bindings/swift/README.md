@@ -1,6 +1,6 @@
 # shimmer-logandstream for Swift
 
-The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) and the device
+The Shimmer LogAndStream protocol (every LogAndStream release on a Shimmer3 or Shimmer3R) and the device
 model behind it, from the shimmer-logandstream library: the same implementation as every other
 language, linked as a static library through its C ABI (`include/shimmer_logandstream.h`). A Swift
 package for iOS 13 and macOS 11 on, with no dependencies.

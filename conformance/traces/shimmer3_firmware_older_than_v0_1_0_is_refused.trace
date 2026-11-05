@@ -8,7 +8,7 @@ deadline	3300
 call	receive	1310	1790960000310	ff2503
 write	2e
 deadline	3310
-call	receive	1320	1790960000320	ff2f030001000102
-event	error	Shimmer3 firmware LogAndStream v1.01.002 is older than LogAndStream v1.01.003; update the firmware
+call	receive	1320	1790960000320	ff2f030000000009
+event	error	Shimmer3 firmware LogAndStream v0.00.009 is older than LogAndStream v0.01.000, the first release; update the firmware
 event	state	FAILED
 deadline	none

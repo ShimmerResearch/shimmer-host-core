@@ -21,7 +21,7 @@
 //! (log-and-stream-common docs/SHIMMER3_CONFIGURATION_INFOMEM.md §10.6).
 
 use crate::calibration::KinematicCalibration;
-use crate::model::{DeviceModel, Imu, LOGANDSTREAM};
+use crate::model::{DeviceModel, Feature, Imu, LOGANDSTREAM};
 
 /// The sampling clock: the rate is 32768 Hz over the stored divider.
 const SAMPLING_CLOCK_HZ: f64 = 32768.0;
@@ -144,7 +144,10 @@ impl Configuration {
         bytes: &[u8],
     ) -> Option<Self> {
         let device = device(hardware, LOGANDSTREAM, firmware, board);
-        if device.unsupported_firmware().is_some() || bytes.len() < device.config_byte_length() {
+        if device.unsupported_firmware().is_some()
+            || !device.has(Feature::ConfigurationMemory)
+            || bytes.len() < device.config_byte_length()
+        {
             return None;
         }
         let mut read = self::device(hardware, LOGANDSTREAM, firmware, board);

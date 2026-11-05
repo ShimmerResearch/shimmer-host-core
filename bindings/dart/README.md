@@ -1,6 +1,6 @@
 # shimmer-logandstream for Dart and Flutter
 
-The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R), the device
+The Shimmer LogAndStream protocol (every LogAndStream release on a Shimmer3 or Shimmer3R), the device
 model behind it, and a Verisense's messages, configuration and data, from the shimmer-logandstream
 library. It is the same implementation every other language uses, called through its C ABI
 (`include/shimmer_logandstream.h`) with `dart:ffi`. It is a plain Dart package, so a Flutter app

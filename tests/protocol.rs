@@ -210,15 +210,17 @@ fn a_shimmer3_is_accepted() {
     assert_eq!(out.writes, vec![GET_FW_VERSION.to_vec()]);
 }
 
+/// Every LogAndStream release from v0.1.0, the first with a version code, is taken; one before
+/// it is refused.
 #[test]
-fn shimmer3_firmware_older_than_v1_1_3_is_refused() {
-    let mut p = Traced::new("shimmer3_firmware_older_than_v1_1_3_is_refused");
+fn shimmer3_firmware_older_than_v0_1_0_is_refused() {
+    let mut p = Traced::new("shimmer3_firmware_older_than_v0_1_0_is_refused");
     connect(&mut p);
     p.receive(&[0xFF, 0x25, 0x03], T1 + 10);
 
-    let out = p.receive(&version_reply(1, 1, 2), T1 + 20);
+    let out = p.receive(&version_reply(0, 0, 9), T1 + 20);
 
-    assert!(errors(&out)[0].contains("older than LogAndStream v1.01.003"));
+    assert!(errors(&out)[0].contains("older than LogAndStream v0.01.000, the first release"));
     assert_eq!(p.state(), State::Failed);
 }
 

@@ -467,8 +467,8 @@ fn the_shimmer3r_low_noise_accel_range_comes_from_config_setup_byte_3() {
 type RefusedFile<'a> = (&'a str, u8, u8, (u16, u8, u8), &'a str);
 
 /// Files this library does not read, one ERROR each and no records: SDLog firmware (whatever its
-/// version, old or new), LogAndStream before v1.01.003 on a Shimmer3, and other hardware or
-/// firmware.
+/// version, old or new), LogAndStream before v0.1.0, its first release, on a Shimmer3, and other
+/// hardware or firmware.
 #[test]
 fn files_from_other_firmware_or_hardware_are_refused() {
     let not_logandstream = "is not LogAndStream";
@@ -477,11 +477,11 @@ fn files_from_other_firmware_or_hardware_are_refused() {
         ("SDLog v0.8.68", SHIMMER_3, 2, (0, 8, 68), not_logandstream),
         ("SDLog v0.11.5", SHIMMER_3, 2, (0, 11, 5), not_logandstream),
         (
-            "LogAndStream v0.4.9",
+            "LogAndStream v0.0.9",
             SHIMMER_3,
             3,
-            (0, 4, 9),
-            "older than LogAndStream v1.01.003",
+            (0, 0, 9),
+            "older than LogAndStream v0.01.000",
         ),
         ("SR30", 4, 3, (1, 1, 5), "not a Shimmer3 or Shimmer3R"),
         ("Shimmer2R", 2, 3, (1, 1, 5), "not a Shimmer3 or Shimmer3R"),

@@ -1,5 +1,6 @@
-//! The LogAndStream firmware's Bluetooth protocol as an I/O-free state machine, for Shimmer3
-//! (LogAndStream v1.01.003 onwards) and Shimmer3R. Ported from the Java state machine written for
+//! The LogAndStream firmware's Bluetooth protocol as an I/O-free state machine, for every
+//! LogAndStream release on a Shimmer3 (from v0.1.0) or a Shimmer3R; what an older Shimmer3 release
+//! does not have is not asked of it (`model::Feature`). Ported from the Java state machine written for
 //! DEV-1134 (since removed), and checked against the Java driver's own decoder (tests/data).
 //!
 //! The host owns the transport and the clock. It calls `connect`, passes every received chunk to
@@ -42,7 +43,7 @@ use crate::model::SHIMMER_3R;
 use crate::names::{self, NameField, NameRecord, Names};
 use crate::sd_transfer::{self, SdDownload, SdResult, Step};
 use crate::framing::{DataPacketFramer, DataRateFramer, Frame};
-use crate::model::{BatteryStatus, Channel, DeviceModel, DeviceStatus, Sample};
+use crate::model::{BatteryStatus, Channel, DeviceModel, DeviceStatus, Feature, Sample};
 
 pub const ACK: u8 = 0xFF;
 /// The firmware's refusal, sent in place of the ACK: for instance to a command blocked while the
@@ -60,6 +61,14 @@ pub const GET_FW_VERSION_COMMAND: u8 = 0x2E;
 pub const FW_VERSION_RESPONSE: u8 = 0x2F;
 pub const GET_SHIMMER_VERSION_COMMAND_NEW: u8 = 0x3F;
 pub const DAUGHTER_CARD_ID_RESPONSE: u8 = 0x65;
+/// `[0x2C]`, answered `[0x2D][84 bytes]`: the low-noise accel's, gyro's, mag's and wide-range
+/// accel's calibrations, which firmware without the configuration memory is read for.
+pub const GET_ALL_CALIBRATION_COMMAND: u8 = 0x2C;
+pub const ALL_CALIBRATION_RESPONSE: u8 = 0x2D;
+/// `[0x63][chip][first register][count]`, answered `[0x62][count][registers]`: an ExG chip's
+/// registers, which firmware without the configuration memory is read for.
+pub const GET_EXG_REGS_COMMAND: u8 = 0x63;
+pub const EXG_REGS_RESPONSE: u8 = 0x62;
 pub const GET_DAUGHTER_CARD_ID_COMMAND: u8 = 0x66;
 /// `[0x61][chip][first register][count][registers]`: an ExG chip's ADS1292R registers, chip 0 or 1,
 /// which the firmware stores in the configuration (bytes 10-19 and 20-29).
@@ -334,6 +343,14 @@ enum Reply {
     Sd,
     /// GET_DAUGHTER_CARD_MEM's: `[0x68][length][bytes]`.
     CardMemory,
+    /// GET_ALL_CALIBRATION's, on firmware without the configuration memory: `[0x2D][84 bytes]`.
+    AllCalibration,
+    /// GET_BMP180_CALIBRATION_COEFFICIENTS's or GET_BMP280_CALIBRATION_COEFFICIENTS's, on a
+    /// Shimmer3 before version code 9: `[0x58][22 bytes]` or `[0x9F][24 bytes]`.
+    LegacyPressureCoefficients,
+    /// GET_EXG_REGS's for a chip, 0 or 1, on firmware without the configuration memory:
+    /// `[0x62][length][registers]`.
+    ExgRegisters(u8),
 }
 
 #[derive(Debug, Clone)]
@@ -790,7 +807,8 @@ impl LogAndStreamProtocol {
             State::Ready | State::Streaming if self.status_requested && link_free => {
                 Some(self.last_traffic_at)
             }
-            State::Ready if self.in_flight.is_none() => {
+            // The keep-alive read, on firmware that answers GET_STATUS.
+            State::Ready if self.in_flight.is_none() && self.model.has(Feature::StatusRead) => {
                 Some(self.last_traffic_at + STATUS_READ_PERIOD_MS)
             }
             _ => None,
@@ -918,6 +936,14 @@ impl LogAndStreamProtocol {
             return self.failed(out, why);
         }
         let mut out = out;
+        if let Some(why) = self.model.lacks(Feature::DataRateTest) {
+            out.events.push(Event::DataRateResult {
+                rate: DataRate::default(),
+                complete: false,
+                message: format!("data-rate test: not sent; {}", why),
+            });
+            return out;
+        }
         self.test = Some(DataRateTest::new(duration_ms, self.crc_bytes));
         self.set_state(State::Testing, &mut out);
         self.queue.push_back(Command::ack(
@@ -949,6 +975,10 @@ impl LogAndStreamProtocol {
             "sampling rate {} Hz",
             crate::configure::corrected_sampling_rate(rate_hz)
         );
+        let mut out = out;
+        if self.configuration_refused(&what, Feature::ConfigurationMemory, &mut out) {
+            return out;
+        }
         match self.model.config_with_sampling_rate(rate_hz) {
             Some(bytes) => self.write_config(bytes, what, now, out),
             None => self.failed(out, "no configuration to change".into()),
@@ -969,6 +999,10 @@ impl LogAndStreamProtocol {
         if self.state != State::Ready {
             let why = format!("write_configuration() called in state {:?}", self.state);
             return self.failed(out, why);
+        }
+        let mut out = out;
+        if self.configuration_refused("configuration", Feature::ConfigurationMemory, &mut out) {
+            return out;
         }
         let held = self.model.config.len();
         if bytes.len() != held {
@@ -1000,6 +1034,9 @@ impl LogAndStreamProtocol {
         if self.state != State::Ready {
             let why = format!("write_calibration_dump() called in state {:?}", self.state);
             return self.failed(out, why);
+        }
+        if self.configuration_refused("calibration dump", Feature::CalibrationDump, &mut out) {
+            return out;
         }
         if bytes.len() > MAX_CALIB_DUMP_WRITE {
             let why = format!(
@@ -1078,6 +1115,9 @@ impl LogAndStreamProtocol {
             let why = format!("write_calibration() called in state {:?}", self.state);
             return self.failed(out, why);
         }
+        if self.configuration_refused("calibration", Feature::CalibrationDump, &mut out) {
+            return out;
+        }
         let mut dump = CalibrationDump::of(&self.model);
         if let Err(why) = dump.set(sensor_id, range, offset, sensitivity, alignment) {
             out.events.push(Event::ConfigurationResult {
@@ -1110,6 +1150,10 @@ impl LogAndStreamProtocol {
             let why = format!("write_exg_registers() called in state {:?}", self.state);
             return self.failed(out, why);
         }
+        let mut out = out;
+        if self.configuration_refused("ExG registers", Feature::ConfigurationMemory, &mut out) {
+            return out;
+        }
         if registers.len() != 2 * EXG_REGISTERS {
             let why = format!(
                 "write_exg_registers() given {} bytes; two chips' registers are {}",
@@ -1118,7 +1162,6 @@ impl LogAndStreamProtocol {
             );
             return self.failed(out, why);
         }
-        let mut out = out;
         let mut bytes = self.model.config.clone();
         let mut written = Vec::new();
         for (chip, new) in registers.chunks(EXG_REGISTERS).enumerate() {
@@ -1240,6 +1283,10 @@ impl LogAndStreamProtocol {
             return self.failed(out, why);
         }
         let mut out = out;
+        if let Some(why) = self.model.lacks(Feature::SdLoggingCommands) {
+            Self::logging_result(start, false, &format!("not sent; {}", why), &mut out);
+            return out;
+        }
         let command = if start {
             if !self.sd_logging {
                 self.queue
@@ -1338,7 +1385,8 @@ impl LogAndStreamProtocol {
     /// Reads the Bluetooth module's version, from READY, as the Java driver's readBtFwVersion:
     /// GET_BT_VERSION_STR, answered `[0xA2][length][text]` with the banner the firmware read from
     /// its module at start-up, an RN4678's or RN42's on a Shimmer3 and the IF820's on a Shimmer3R
-    /// (shimmer_bt_uart.c, ShimBt_sendRsp), which every supported firmware answers. It ends with a
+    /// (shimmer_bt_uart.c, ShimBt_sendRsp), which every release answers from version code 8
+    /// (a Shimmer3 from LogAndStream v0.13.7; refused unsent before it). It ends with a
     /// `CommandResult` whose text is the module's, as the driver keeps it
     /// (BluetoothModuleVersionDetails.parseBtModuleVerBytes): whole, line breaks and all, and
     /// empty if the firmware has none. The firmware answers it while streaming too, but outside an
@@ -1357,6 +1405,13 @@ impl LogAndStreamProtocol {
             return self.failed(out, why);
         }
         let mut out = out;
+        if self.command_refused(
+            GET_BT_VERSION_STR_COMMAND,
+            Feature::BluetoothModuleVersion,
+            &mut out,
+        ) {
+            return out;
+        }
         self.queue.push_back(Command::reply(
             "GET_BT_VERSION_STR",
             vec![GET_BT_VERSION_STR_COMMAND],
@@ -1422,6 +1477,9 @@ impl LogAndStreamProtocol {
             return self.failed(out, why);
         }
         let mut out = out;
+        if self.command_refused(UPD_SDLOG_CFG_COMMAND, Feature::SdLoggingCommands, &mut out) {
+            return out;
+        }
         self.queue
             .push_back(Command::ack("UPD_SDLOG_CFG", vec![UPD_SDLOG_CFG_COMMAND]));
         self.send_next(now, &mut out);
@@ -1931,6 +1989,31 @@ impl LogAndStreamProtocol {
         });
     }
 
+    /// A command the firmware does not have (`DeviceModel::lacks`): its `CommandResult` says why,
+    /// at once, and nothing is sent. True if it was refused.
+    fn command_refused(&self, command: u8, feature: Feature, out: &mut Output) -> bool {
+        let Some(why) = self.model.lacks(feature) else {
+            return false;
+        };
+        Self::command_result(command, false, &format!("not sent; {}", why), out);
+        true
+    }
+
+    /// A configuration or calibration write the firmware has no command for
+    /// (`DeviceModel::lacks`): its `ConfigurationResult` says why, at once, and nothing is sent.
+    /// True if it was refused.
+    fn configuration_refused(&self, what: &str, feature: Feature, out: &mut Output) -> bool {
+        let Some(why) = self.model.lacks(feature) else {
+            return false;
+        };
+        out.events.push(Event::ConfigurationResult {
+            complete: false,
+            sampling_rate: self.model.sampling_rate,
+            message: format!("{}: not sent; {}", what, why),
+        });
+        true
+    }
+
     /// Commands with a `CommandResult` that cannot finish (the link lost, the protocol failed),
     /// toggles sent while streaming first: their results, in the order they were asked for.
     fn end_commands_unfinished(&mut self, why: &str, out: &mut Output) {
@@ -1957,7 +2040,10 @@ impl LogAndStreamProtocol {
     /// again (the handshake reads it anyway). A read already on its way is not asked for twice.
     pub fn read_battery(&mut self, now: Time) -> Output {
         let mut out = Output::default();
-        if self.link_lost || self.ignored("read_battery", &mut out) {
+        if self.link_lost
+            || self.ignored("read_battery", &mut out)
+            || self.read_refused("read_battery", Feature::BatteryRead, &mut out)
+        {
             return out;
         }
         let awaited = self.battery_asked_at.is_some() || self.command_awaits(Reply::Battery);
@@ -1974,7 +2060,10 @@ impl LogAndStreamProtocol {
     /// READY or streaming again. A read already on its way is not asked for twice.
     pub fn read_status(&mut self, now: Time) -> Output {
         let mut out = Output::default();
-        if self.link_lost || self.ignored("read_status", &mut out) {
+        if self.link_lost
+            || self.ignored("read_status", &mut out)
+            || self.read_refused("read_status", Feature::StatusRead, &mut out)
+        {
             return out;
         }
         self.status_requested = true;
@@ -1992,6 +2081,17 @@ impl LogAndStreamProtocol {
             )));
         }
         ignored
+    }
+
+    /// A read the firmware does not answer (`DeviceModel::lacks`): said, and not sent. Before the
+    /// firmware is known nothing is refused.
+    fn read_refused(&self, call: &str, feature: Feature, out: &mut Output) -> bool {
+        let Some(why) = self.model.lacks(feature) else {
+            return false;
+        };
+        out.events
+            .push(Event::Discarded(format!("{}() not sent; {}", call, why)));
+        true
     }
 
     /// Whether a command in flight or queued reads this.
@@ -2314,7 +2414,11 @@ impl LogAndStreamProtocol {
     fn on_queue_empty(&mut self, now: Time, out: &mut Output) {
         match self.state {
             State::Connecting => {
-                self.next_battery_read_at = Some(now.monotonic_ms + BATTERY_READ_PERIOD_MS);
+                // The battery is read on its timer only where the firmware answers it.
+                self.next_battery_read_at = self
+                    .model
+                    .has(Feature::BatteryRead)
+                    .then_some(now.monotonic_ms + BATTERY_READ_PERIOD_MS);
                 self.set_state(State::Ready, out);
                 out.events.push(self.initialised());
             }
@@ -2417,7 +2521,9 @@ impl LogAndStreamProtocol {
         }
         self.calib_dump.clear();
         self.calib_dump_length = None;
-        self.queue.push_back(Self::calib_dump_read(0, MEM_CHUNK));
+        if self.model.has(Feature::CalibrationDump) {
+            self.queue.push_back(Self::calib_dump_read(0, MEM_CHUNK));
+        }
         self.queue.push_back(Command::reply(
             "INQUIRY",
             vec![INQUIRY_COMMAND],
@@ -2552,7 +2658,14 @@ impl LogAndStreamProtocol {
             Reply::Battery => Some(4),
             Reply::Status => Some(1 + self.model.status_byte_count()),
             Reply::RealTimeClock => Some(8),
-            Reply::BluetoothModuleVersion | Reply::CardMemory => length_prefixed(1),
+            Reply::BluetoothModuleVersion | Reply::CardMemory | Reply::ExgRegisters(_) => {
+                length_prefixed(1)
+            }
+            Reply::AllCalibration => Some(4 * 21),
+            Reply::LegacyPressureCoefficients => self
+                .model
+                .legacy_pressure_coefficients_command()
+                .map(|(_, _, length)| length),
             Reply::Sd => sd_transfer::reply_length(self.rx[start - 1], &self.rx[start..]),
             Reply::Inquiry => {
                 let settings = self.model.inquiry_settings_length();
@@ -3103,12 +3216,18 @@ impl LogAndStreamProtocol {
                     self.fail_in_place(out, why);
                     return;
                 }
-                self.queue.push_back(Command::reply(
-                    "GET_DAUGHTER_CARD_ID",
-                    vec![GET_DAUGHTER_CARD_ID_COMMAND, 0x03, 0x00],
-                    DAUGHTER_CARD_ID_RESPONSE,
-                    Reply::ExpansionBoard,
-                ));
+                // Firmware before version code 5 is not asked for its board, as the Java driver
+                // does not ask it (readExpansionBoardID): its sensors are the earlier IMU's.
+                if self.model.has(Feature::ExpansionBoardRead) {
+                    self.queue.push_back(Command::reply(
+                        "GET_DAUGHTER_CARD_ID",
+                        vec![GET_DAUGHTER_CARD_ID_COMMAND, 0x03, 0x00],
+                        DAUGHTER_CARD_ID_RESPONSE,
+                        Reply::ExpansionBoard,
+                    ));
+                } else {
+                    self.queue_rest_of_handshake();
+                }
             }
             Reply::ExpansionBoard => {
                 // [length, id, revision, special revision]
@@ -3158,11 +3277,25 @@ impl LogAndStreamProtocol {
                 complete: true,
                 text: java_utf8(&payload[1..]),
             }),
+            Reply::AllCalibration => self.model.apply_all_calibration(payload),
+            Reply::LegacyPressureCoefficients => {
+                if let Some((_, response, _)) = self.model.legacy_pressure_coefficients_command() {
+                    self.model
+                        .apply_legacy_pressure_coefficients(response, payload);
+                }
+            }
+            Reply::ExgRegisters(chip) => {
+                self.model.apply_exg_registers(chip as usize, &payload[1..])
+            }
         }
     }
 
     /// The rest of the handshake depends on the firmware and, for the pressure sensor, on the
-    /// expansion board, so it is queued only once both are known.
+    /// expansion board, so it is queued only once both are known. As the Java driver's
+    /// initializeShimmer3or3R reads them: checksums on; the configuration (GET_INFOMEM), or, on
+    /// firmware without it, the calibration and both ExG chips' registers by their own commands;
+    /// the pressure sensor's coefficients; the calibration dump; the status and the battery; and
+    /// the channels (INQUIRY). Each is read only where the firmware has it (`Feature`).
     fn queue_rest_of_handshake(&mut self) {
         if self.model.is_bt_crc_mode_supported() {
             self.queue
@@ -3170,19 +3303,29 @@ impl LogAndStreamProtocol {
         }
         self.config_length = self.model.config_byte_length();
         self.config.clear();
-        let start = self.model.config_byte_start_address();
-        let mut offset = 0;
-        while offset < self.config_length {
-            let size = MEM_CHUNK.min(self.config_length - offset);
-            self.queue.push_back(Command::mem_read(
-                "GET_INFOMEM",
-                GET_INFOMEM_COMMAND,
-                start + offset,
-                size,
-                INFOMEM_RESPONSE,
-                Reply::ConfigBytes,
+        let configuration_memory = self.model.has(Feature::ConfigurationMemory);
+        if configuration_memory {
+            let start = self.model.config_byte_start_address();
+            let mut offset = 0;
+            while offset < self.config_length {
+                let size = MEM_CHUNK.min(self.config_length - offset);
+                self.queue.push_back(Command::mem_read(
+                    "GET_INFOMEM",
+                    GET_INFOMEM_COMMAND,
+                    start + offset,
+                    size,
+                    INFOMEM_RESPONSE,
+                    Reply::ConfigBytes,
+                ));
+                offset += MEM_CHUNK;
+            }
+        } else {
+            self.queue.push_back(Command::reply(
+                "GET_ALL_CALIBRATION",
+                vec![GET_ALL_CALIBRATION_COMMAND],
+                ALL_CALIBRATION_RESPONSE,
+                Reply::AllCalibration,
             ));
-            offset += MEM_CHUNK;
         }
         if self.model.reads_pressure_coefficients() {
             self.queue.push_back(Command::reply(
@@ -3191,12 +3334,42 @@ impl LogAndStreamProtocol {
                 PRESSURE_CALIBRATION_COEFFICIENTS_RESPONSE,
                 Reply::PressureCoefficients,
             ));
+        } else if let Some((command, response, _)) =
+            self.model.legacy_pressure_coefficients_command()
+        {
+            let name = if response == 0x9F {
+                "GET_BMP280_CALIBRATION_COEFFICIENTS"
+            } else {
+                "GET_BMP180_CALIBRATION_COEFFICIENTS"
+            };
+            self.queue.push_back(Command::reply(
+                name,
+                vec![command],
+                response,
+                Reply::LegacyPressureCoefficients,
+            ));
+        }
+        if !configuration_memory {
+            for chip in 0..2u8 {
+                self.queue.push_back(Command::reply(
+                    &format!("GET_EXG_REGS@{}", chip),
+                    vec![GET_EXG_REGS_COMMAND, chip, 0, EXG_REGISTERS as u8],
+                    EXG_REGS_RESPONSE,
+                    Reply::ExgRegisters(chip),
+                ));
+            }
         }
         self.calib_dump.clear();
         self.calib_dump_length = None;
-        self.queue.push_back(Self::calib_dump_read(0, MEM_CHUNK));
-        self.queue.push_back(Self::status_read());
-        self.queue.push_back(Self::battery_read());
+        if self.model.has(Feature::CalibrationDump) {
+            self.queue.push_back(Self::calib_dump_read(0, MEM_CHUNK));
+        }
+        if self.model.has(Feature::StatusRead) {
+            self.queue.push_back(Self::status_read());
+        }
+        if self.model.has(Feature::BatteryRead) {
+            self.queue.push_back(Self::battery_read());
+        }
         self.queue.push_back(Command::reply(
             "INQUIRY",
             vec![INQUIRY_COMMAND],
@@ -3219,7 +3392,7 @@ impl LogAndStreamProtocol {
         cmd
     }
 
-    /// GET_VBATT, which every supported firmware answers (Shimmer3 from LogAndStream v0.5.9). If
+    /// GET_VBATT, which a Shimmer3 answers from LogAndStream v0.5.9, and a Shimmer3R always. If
     /// an answer does not come, carry on: the battery is only reported.
     fn battery_read() -> Command {
         let mut cmd = Command::reply(
@@ -3320,7 +3493,8 @@ impl LogAndStreamProtocol {
             self.in_flight.is_none() && self.queue.is_empty() && self.held_until.is_none();
         match self.state {
             State::Ready if link_free => {
-                let idle = now.monotonic_ms >= self.last_traffic_at + STATUS_READ_PERIOD_MS;
+                let idle = now.monotonic_ms >= self.last_traffic_at + STATUS_READ_PERIOD_MS
+                    && self.model.has(Feature::StatusRead);
                 if self.status_requested || idle {
                     self.status_requested = false;
                     self.queue.push_back(Self::status_read());
