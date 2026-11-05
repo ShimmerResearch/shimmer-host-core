@@ -16,6 +16,8 @@ dotnet run --project hil/csharp-usb/CSharpUsbHil.csproj -- /dev/cu.usbmodem1  # 
 dotnet run --project hil/csharp-usb/CSharpUsbHil.csproj -- /dev/cu.usbmodem1 --write  # C# write/restore
 swift run --package-path hil/swift-usb SwiftUsbHIL /dev/cu.usbmodem1  # Swift USB reads
 swift run --package-path hil/swift-usb SwiftUsbHIL /dev/cu.usbmodem1 --write  # Swift write/restore
+cd bindings/java && ./gradlew hilUsb -PhilArgs="/dev/cu.usbmodem1"  # Java USB reads
+cd bindings/java && ./gradlew hilUsb -PhilArgs="/dev/cu.usbmodem1 --write"  # Java write/restore
 ```
 
 Each run prints PASS, FAIL or NOT_COVERED per item and writes `hil/out/<time>/report.json`, with
@@ -103,6 +105,11 @@ binding, not that app's UI.
 `swift-usb` exercises the Swift binding's `DockProtocol` through a macOS serial port. Its default
 run checks the same reads; `--write` opts in to the RTC error LED toggle and restore. Swift
 Capture does not yet have a USB link, so this also tests the binding rather than its app UI.
+
+The Java binding's `hilUsb` Gradle task does the same through `DockProtocol`; by default it checks
+identity, battery, clock, Bluetooth module and configuration reads. `-PhilArgs="<port> --write"`
+opts in to the reversible RTC error LED write, read-back and restore. Java currently has no BLE
+transport in this binding, so its physical HIL uses USB.
 
 ## Known issues on the bench
 
