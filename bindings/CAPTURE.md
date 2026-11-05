@@ -435,8 +435,7 @@ is to come, and whether the library does it yet:
 
 Decided 2026-11-03 (`docs/SD_NAMES_AND_DOCK.md`, the design of what is left): the recording is
 shimmer-capture-web's (its file name, its columns and their units, CRLF), in every app; where the
-Java driver has no such feature, the firmware's specification and shimmer-web-sdk's port are the
-reference; multi-slot docks (Base6, Base15) are out of scope. One more difference to settle: its
+Java driver has no such feature, the firmware's specification is the reference; multi-slot docks (Base6, Base15) are out of scope. One more difference to settle: its
 event log can show the raw bytes each way.
 
 What the library does that no app does yet, besides: importing the SD card's files as recordings
