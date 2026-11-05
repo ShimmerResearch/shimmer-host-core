@@ -7,7 +7,6 @@
 - **Units:**
   - Two Shimmer3Rs, `Shimmer3R-2F31` and `Shimmer3R-9A3F`. Their firmware versions were not written down.
   - The recorded sensor, on Bluetooth and on USB.
-- **Who:** JongChern at the Mac, with a Claude Code session
 
 ## The test mode, on the iOS Simulator
 

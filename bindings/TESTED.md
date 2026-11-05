@@ -23,6 +23,10 @@ part: update its cells in the same change as the run.
 - **Failures stay.** A run that failed is kept as it was. A fix gets a run of its own.
 - **Units by name and firmware.** "Shimmer3R-2F31, LogAndStream v1.01.022". A run that did not note
   the firmware says so.
+- **Nothing personal or private: this repository is public.** A machine is its model and OS ("a Mac
+  mini (Apple M4), macOS 26.6.2"), never its name, its user's, or a path in a home folder. No
+  person's name or email, no customer, no signing team or certificate, no serial number beyond the
+  unit's advertised name, and no link to an internal system.
 
 ## The matrix
 
@@ -77,7 +81,6 @@ These are in READMEs, PRs or Jira, from before this file. They are worth a run t
 - **Where:** <machine>, <OS and version>
 - **Toolchains:** <the versions that matter>
 - **Units:** <name, firmware>; or none
-- **Who:** <a person, or a session at whose request>
 
 | What | Result |
 |---|---|
