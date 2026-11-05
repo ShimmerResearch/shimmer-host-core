@@ -1,0 +1,710 @@
+/**
+ * One device in Shimmer Capture (bindings/CAPTURE.md): its link, a session over it (ShimmerSession
+ * over Bluetooth, DockSession over USB), and the latest of everything it reported, for the device
+ * table, the plot and the files. The session does the protocol; this counts, records and logs. The
+ * screen and the check drive the same commands.
+ */
+
+import {
+  DockSession,
+  EventType,
+  ShimmerSession,
+  State,
+  nameOf,
+  type Calibration,
+  type CalibrationValues,
+  type Channel,
+  type Configuration,
+  type DataRate,
+  type Event,
+  type LogAndStream,
+  type Link,
+  type ModuleUpdateResult,
+} from '@shimmerresearch/logandstream';
+import { factoryVerdict, FACTORY_SUITES } from '@shimmerresearch/logandstream/capture';
+
+import { ClockDrift, clockDifference, clockReading } from './clock';
+import { deviceFileName, join, writeText } from './files';
+import { newFigures, ReceptionStats, type DeviceFigures, type ReceptionPoint } from './figures';
+import { LogLevel, type LogEntry } from './log';
+import { SampleRing } from './plot';
+import { Recording } from './recording';
+
+/** How a device is reached. */
+export type Transport = 'BLE' | 'Recorded' | 'USB';
+
+/** A device to connect: found by a scan, or the recorded sensor (on Bluetooth or on USB). */
+export interface Target {
+  /** Unique among the devices listed: the platform's BLE id, or `recorded`, `recorded-usb`. */
+  readonly id: string;
+  readonly name: string;
+  readonly transport: Transport;
+  /** A new link to it, which the session opens. */
+  readonly makeLink: () => Link;
+}
+
+/** What the dock protocol cannot do, and why: each control greyed out over USB says so. */
+export const NOT_OVER_USB = {
+  status: 'not over USB: the dock protocol has no status read',
+  stream: 'not over USB: the dock protocol cannot stream; connect over BLE',
+  samplingRate: 'over USB, set the sampling rate in Configure',
+  dataRate: 'not over USB: the data-rate test measures a Bluetooth link',
+  logging: 'not over USB: the sensor does not log while docked or on USB',
+  sdConfig: "not over USB: the dock protocol has no command for the SD card's configuration file",
+  calibration: 'not over USB: the dock protocol reaches no calibration dump',
+  sdCard: "not over USB: the SD card is read over Bluetooth; on USB it is the computer's drive",
+  led: 'not over USB: the dock protocol has no LED command',
+  reboot:
+    'not over USB: the reboot on disconnect is a Bluetooth command; the sensor takes new names at its next Bluetooth start',
+  module: 'only over BLE',
+} as const;
+export type BluetoothOnly = keyof typeof NOT_OVER_USB;
+
+export type Session = ShimmerSession | DockSession;
+
+/** The app's clock, in seconds. */
+export const appSeconds = (): number => performance.now() / 1000;
+
+/** The plot's ring holds this many seconds at the device's rate. */
+const RING_SECONDS = 32;
+
+export class Device {
+  readonly target: Target;
+  readonly f: DeviceFigures;
+  session: Session | null = null;
+  ring = new SampleRing(1);
+  private readonly lib: LogAndStream;
+  private readonly onChange: () => void;
+  private readonly onLog: (entry: LogEntry) => void;
+  private readonly folder: () => string;
+  private stats = new ReceptionStats();
+  private lastWindow: ReceptionPoint | null = null;
+  private recording: Recording | null = null;
+  private driftTimer: ReturnType<typeof setInterval> | null = null;
+  private clockBusy = false;
+  private steadyFrom: DataRate | null = null;
+  private index = { timestamp: -1, arrival: -1, prr: -1, battery: -1 };
+  private cancelUpdate: AbortController | null = null;
+  /** The session ended while the module's update ran: said once it has ended. */
+  private endDuringUpdate: string | null = null;
+
+  constructor(
+    lib: LogAndStream,
+    target: Target,
+    options: { onChange: () => void; onLog: (entry: LogEntry) => void; folder: () => string },
+  ) {
+    this.lib = lib;
+    this.target = target;
+    this.onChange = options.onChange;
+    this.onLog = options.onLog;
+    this.folder = options.folder;
+    this.f = newFigures(target.name, target.transport);
+  }
+
+  get overUsb(): boolean {
+    return this.target.transport === 'USB';
+  }
+
+  get channels(): readonly Channel[] {
+    const s = this.session;
+    return s instanceof ShimmerSession && this.f.hardware ? s.channels : [];
+  }
+
+  /** Why a Bluetooth-only command cannot run on this device; null if it can. */
+  usbBlocks(what: BluetoothOnly): string | null {
+    return this.overUsb ? NOT_OVER_USB[what] : null;
+  }
+
+  say(level: LogLevel, text: string): void {
+    this.onLog({ time: Date.now(), device: this.target.name, level, text });
+  }
+
+  // --- Connecting ----------------------------------------------------------------------------------
+
+  /** Opens the link and runs the handshake (over USB, identifies the device); throws if either fails. */
+  async connect(): Promise<void> {
+    Object.assign(this.f, { connecting: true, ended: false, lastError: null, state: 'CONNECTING' });
+    this.onChange();
+    this.say(LogLevel.INFO, `connecting over ${this.target.transport}`);
+    const link = this.target.makeLink();
+    const s: Session = this.overUsb
+      ? new DockSession(this.lib, link, { onEvent: (e) => this.onEvent(e), onEnded: (why) => this.onEnded(why) })
+      : new ShimmerSession(this.lib, link, {
+          onEvent: (e) => this.onEvent(e),
+          onSample: (v) => this.onSample(v),
+          onEnded: (why) => this.onEnded(why),
+        });
+    this.session = s;
+    try {
+      await s.start();
+      this.f.link = link.description;
+      this.f.macAddress = s.macAddress;
+      this.f.rateHz = s.samplingRate;
+      this.f.hardware = s.identity;
+      if (s instanceof ShimmerSession) this.f.batteryDetail = s.battery;
+      this.say(LogLevel.INFO, `ready: ${s.identity ?? 'identified'}`);
+    } catch (e) {
+      this.f.ended = true;
+      this.f.lastError = errorText(e);
+      this.say(LogLevel.ERROR, `did not connect: ${this.f.lastError}`);
+      await s.close().catch(() => {});
+      throw e;
+    } finally {
+      this.f.connecting = false;
+      this.syncState();
+      this.onChange();
+    }
+  }
+
+  /** Stops a stream, then closes the session and its link. A module update under way is cancelled. */
+  async disconnect(): Promise<void> {
+    const s = this.session;
+    if (!s || this.f.ended) return;
+    this.cancelUpdate?.abort();
+    if (s instanceof ShimmerSession && s.state === State.STREAMING) await s.stopStreaming().catch(() => {});
+    await this.closeRecording('disconnected');
+    this.endDrift('disconnected');
+    await s.close().catch(() => {});
+    this.f.ended = true;
+    this.f.state = 'DISCONNECTED';
+    this.say(LogLevel.INFO, 'disconnected');
+    this.onChange();
+  }
+
+  // --- The session's reports -------------------------------------------------------------------------
+
+  private onEvent(e: Event): void {
+    const s = this.session;
+    // Every sample comes here before onSample, and every SD chunk before its download's onData:
+    // neither changes what the screen shows by itself, which the model's tick redraws.
+    if (!s || e.type === EventType.SAMPLE || e.type === EventType.SD_DATA) return;
+    switch (e.type) {
+      case EventType.STATE_CHANGED:
+        this.f.state = nameOf(State, e.state) ?? String(e.state);
+        if (e.state === State.STREAMING) {
+          this.stats = new ReceptionStats(s.samplingRate, appSeconds());
+          this.lastWindow = null;
+          this.ring = new SampleRing((Number.isFinite(s.samplingRate) ? s.samplingRate : 51.2) * RING_SECONDS);
+        }
+        if (e.state === State.READY && this.recording) void this.closeRecording('the stream stopped');
+        break;
+      case EventType.INITIALISED:
+        Object.assign(this.f, { hardware: e.message, rateHz: s.samplingRate, macAddress: s.macAddress });
+        if (s instanceof ShimmerSession) {
+          const at = (name: string): number => s.protocol.channelIndex(name);
+          this.index = { timestamp: at('Timestamp'), arrival: at('System_Timestamp'), prr: at('Packet_Reception_Rate_Trial'), battery: at('Batt_Percentage') };
+        }
+        break;
+      case EventType.BATTERY:
+        this.f.batteryDetail = e.battery;
+        this.f.battery = e.battery.percent;
+        this.say(LogLevel.INFO, `battery: ${e.message}`);
+        break;
+      case EventType.STATUS:
+        this.f.status = e.status;
+        this.say(LogLevel.INFO, `status: ${e.message}`);
+        break;
+      case EventType.ERROR:
+        this.f.errors++;
+        this.f.lastError = e.message;
+        this.say(LogLevel.ERROR, e.message);
+        break;
+      case EventType.DISCARDED:
+        this.say(LogLevel.WARNING, `discarded: ${e.message}`);
+        break;
+      case EventType.LINK_LOST:
+        this.f.linkLost++;
+        this.say(LogLevel.WARNING, `link lost: ${e.message}`);
+        break;
+      case EventType.DATA_RATE_PROGRESS:
+        this.dataRate(e.dataRate);
+        break;
+      case EventType.DATA_RATE_RESULT:
+        this.dataRate(e.dataRate);
+        this.f.dataRateMessage = e.message;
+        this.say(LogLevel.INFO, `data rate: ${e.message}`);
+        break;
+      case EventType.CONFIGURATION_RESULT: {
+        const complete = e.values[0] !== 0;
+        Object.assign(this.f, {
+          configurationResult: e.message,
+          configurationComplete: complete,
+          configurationWrites: this.f.configurationWrites + 1,
+          rateHz: s.samplingRate,
+        });
+        this.say(complete ? LogLevel.INFO : LogLevel.WARNING, `configuration: ${e.message}`);
+        break;
+      }
+      case EventType.LOGGING_RESULT:
+      case EventType.COMMAND_RESULT:
+        this.say(e.values[0] !== 0 ? LogLevel.INFO : LogLevel.WARNING, e.message);
+        break;
+      case EventType.SD_RESULT:
+        if (e.sd.status === null && !e.sd.complete) this.say(LogLevel.WARNING, `SD card: ${e.message}`);
+        break;
+      case EventType.NAMES_RESULT:
+        this.say(e.names.complete ? LogLevel.INFO : LogLevel.WARNING, `names: ${e.message}`);
+        break;
+      case EventType.DOCK_RESULT:
+        if (!e.dock.complete) this.say(LogLevel.WARNING, `dock: ${e.message}`);
+        break;
+      default:
+        break;
+    }
+    this.onChange();
+  }
+
+  private dataRate(r: DataRate): void {
+    this.f.dataRate = `${r.kibPerS.toFixed(1)} KiB/s, ${r.packets} packets, ${r.missingPackets} missing, ${r.droppedBytes} bytes dropped`;
+    const from = this.steadyFrom;
+    if (!from && r.elapsedMs >= 1000) this.steadyFrom = r;
+    else if (from && r.elapsedMs > from.elapsedMs)
+      this.f.dataRateSteadyKiBs = (r.bytes - from.bytes) / 1024 / ((r.elapsedMs - from.elapsedMs) / 1000);
+  }
+
+  private onSample(values: Float64Array): void {
+    const now = appSeconds();
+    const at = (i: number): number => (i >= 0 ? values[i]! : NaN);
+    this.stats.sample(at(this.index.timestamp), at(this.index.arrival), now);
+    const prr = at(this.index.prr);
+    if (!Number.isNaN(prr)) this.f.prr = prr;
+    const battery = at(this.index.battery);
+    if (!Number.isNaN(battery)) this.f.battery = battery;
+    this.ring.append(now, values);
+    const r = this.recording;
+    if (r) {
+      r.append(values, Date.now());
+      this.f.recordedRows = r.rows;
+    }
+  }
+
+  private onEnded(why: string): void {
+    // The module's update drops the link itself when it stalls, and reconnects: the end waits.
+    if (this.f.updatingModule) {
+      this.endDuringUpdate = why;
+      this.say(LogLevel.INFO, `the link ended (${why}); the module's update goes on`);
+      return;
+    }
+    this.ended(why);
+  }
+
+  private ended(why: string): void {
+    this.f.ended = true;
+    this.f.lastError = why;
+    this.f.state = 'DISCONNECTED';
+    void this.closeRecording('the session ended');
+    this.endDrift('the session ended');
+    this.say(LogLevel.WARNING, `ended: ${why}`);
+    this.onChange();
+  }
+
+  private syncState(): void {
+    const s = this.session;
+    if (s && !this.f.ended) this.f.state = nameOf(State, s.state) ?? String(s.state);
+  }
+
+  // --- Figures ---------------------------------------------------------------------------------------
+
+  /** The figures now, with the reception counted to this moment. */
+  figures(): DeviceFigures {
+    this.syncState();
+    const f = this.f;
+    const st = this.stats;
+    Object.assign(f, {
+      samples: st.samples,
+      missing: st.missing,
+      reception: st.reception,
+      delayMs: st.delayMs,
+      worstDelayMs: st.worstDelayMs,
+      rxPerSecond: this.lastWindow ? (this.lastWindow.seconds > 0 ? this.lastWindow.samples / this.lastWindow.seconds : 0) : 0,
+    });
+    const last = st.lastReceived;
+    f.sinceLastMs = last === null ? null : (appSeconds() - last) * 1000;
+    f.stalled = this.streaming && last !== null && appSeconds() - last > 1;
+    return f;
+  }
+
+  /** Ends the Reception chart's window: its point. */
+  endWindow(): ReceptionPoint {
+    return (this.lastWindow = this.stats.endWindow(appSeconds()));
+  }
+
+  get connected(): boolean {
+    return this.session !== null && !this.f.ended && !this.f.connecting;
+  }
+
+  get ready(): boolean {
+    return this.connected && this.session!.state === State.READY;
+  }
+
+  get streaming(): boolean {
+    return this.connected && this.session!.state === State.STREAMING;
+  }
+
+  // --- Commands --------------------------------------------------------------------------------------
+
+  /** Runs a command on the session, one at a time; logs what goes wrong and returns null for it. */
+  private async run<T>(what: string, body: (s: Session) => Promise<T>, hold = true): Promise<T | null> {
+    const s = this.session;
+    if (!s || this.f.ended) {
+      this.say(LogLevel.WARNING, `${what}: not connected`);
+      return null;
+    }
+    if (hold && this.f.busy) {
+      this.say(LogLevel.WARNING, `${what}: ${this.f.busy} is under way`);
+      return null;
+    }
+    if (hold) this.f.busy = what;
+    this.onChange();
+    try {
+      return await body(s);
+    } catch (e) {
+      this.say(LogLevel.ERROR, `${what}: ${errorText(e)}`);
+      return null;
+    } finally {
+      if (hold) this.f.busy = null;
+      this.syncState();
+      this.onChange();
+    }
+  }
+
+  /** A Bluetooth session's command; over USB, refused saying why. */
+  private bt<T>(what: string, only: BluetoothOnly, body: (s: ShimmerSession) => Promise<T>, hold = true): Promise<T | null> {
+    return this.run(
+      what,
+      async (s) => {
+        if (!(s instanceof ShimmerSession)) throw new Error(NOT_OVER_USB[only]);
+        return body(s);
+      },
+      hold,
+    );
+  }
+
+  readBattery(): Promise<unknown> {
+    return this.run('read battery', async (s) => {
+      const b = await s.readBattery();
+      // The dock reports none as an event: shown from the result.
+      if (s instanceof DockSession) {
+        this.f.batteryDetail = b;
+        this.f.battery = b.percent;
+        this.say(LogLevel.INFO, `battery: ${b.volts.toFixed(2)} V, ${b.percent < 0 ? 'not a battery' : `${b.percent.toFixed(0)} %`}`);
+      }
+      return b;
+    });
+  }
+
+  readStatus(): Promise<unknown> {
+    return this.bt('read status', 'status', (s) => s.readStatus());
+  }
+
+  startStreaming(): Promise<unknown> {
+    return this.bt('start', 'stream', (s) => s.startStreaming());
+  }
+
+  stopStreaming(): Promise<unknown> {
+    return this.bt('stop', 'stream', (s) => s.stopStreaming());
+  }
+
+  setSamplingRate(hz: number): Promise<unknown> {
+    return this.bt(`sampling rate ${hz} Hz`, 'samplingRate', (s) => {
+      this.f.configurationResult = `writing ${hz} Hz`;
+      return s.setSamplingRate(hz);
+    });
+  }
+
+  /** The configuration the device holds, to edit; null before the handshake. */
+  editConfiguration(): Configuration | null {
+    return this.f.ended ? null : (this.session?.editConfiguration() ?? null);
+  }
+
+  /** The configuration bytes the device holds. */
+  get deviceConfiguration(): Uint8Array {
+    return this.session?.configuration ?? new Uint8Array(0);
+  }
+
+  /** The device's calibrations, each sensor and range, as the library last read them; none over USB. */
+  get calibrations(): Calibration[] {
+    const s = this.session;
+    return !this.f.ended && s instanceof ShimmerSession && this.f.hardware ? s.calibrations : [];
+  }
+
+  /** Writes configuration bytes (an edit's): over Bluetooth the ExG registers first if they changed,
+   * which the chips take from their own command, then the configuration, read back. Over USB the
+   * registers go as configuration bytes, the changed 128-byte chunks written and read back. */
+  writeConfiguration(bytes: Uint8Array): Promise<unknown> {
+    return this.run('configuration', async (s) => {
+      this.f.configurationResult = 'writing the configuration';
+      if (s instanceof ShimmerSession) {
+        const held = s.configuration;
+        if (bytes.length >= 30 && held.length >= 30 && bytes.subarray(10, 30).some((b, i) => b !== held[10 + i])) {
+          const r = await s.writeExgRegisters(bytes.slice(10, 30));
+          if (!r.complete) throw new Error(r.message);
+        }
+      }
+      const r = await s.writeConfiguration(bytes);
+      if (s instanceof DockSession) {
+        // Over USB the result is the call's: counted here as the event counts it over Bluetooth.
+        Object.assign(this.f, {
+          configurationResult: r.message,
+          configurationComplete: r.complete,
+          configurationWrites: this.f.configurationWrites + 1,
+          rateHz: s.samplingRate,
+        });
+        this.say(r.complete ? LogLevel.INFO : LogLevel.WARNING, `configuration: ${r.message}`);
+      }
+      return r;
+    });
+  }
+
+  /** Writes one sensor's calibration at one range, as the Java driver writes one; read back. */
+  writeCalibration(sensorId: number, range: number, values: CalibrationValues): Promise<unknown> {
+    return this.bt('calibration', 'calibration', (s) => {
+      this.f.configurationResult = 'writing the calibration';
+      return s.writeCalibration(sensorId, range, values.offset, values.sensitivity, values.alignment);
+    });
+  }
+
+  dataRateTest(seconds: number): Promise<unknown> {
+    return this.bt('data-rate test', 'dataRate', (s) => {
+      Object.assign(this.f, { dataRate: 'starting', dataRateMessage: null, dataRateSteadyKiBs: null });
+      this.steadyFrom = null;
+      return s.dataRateTest(seconds * 1000);
+    });
+  }
+
+  /** Runs the firmware's factory self-test with one of its suites: the device answers nothing else
+   * until its report ends, and it cannot be stopped. */
+  factoryTest(suite: number): Promise<unknown> {
+    const name = FACTORY_SUITES[suite] ?? `suite ${suite}`;
+    return this.run(`the factory test (${name})`, async (s) => {
+      this.say(LogLevel.INFO, `factory test: ${name}; the device answers nothing else until it ends`);
+      const r = await s.factoryTest(suite);
+      this.f.factoryTest = r;
+      this.f.factoryTestAt = Date.now();
+      const v = factoryVerdict(r);
+      this.say(v.tone === 'err' ? LogLevel.ERROR : v.tone === 'warn' ? LogLevel.WARNING : LogLevel.INFO, `factory test: ${v.text}`);
+      return r;
+    });
+  }
+
+  /** Saves the last factory test's report as text in the app's folder; its path. */
+  async saveFactoryReport(): Promise<string> {
+    const r = this.f.factoryTest;
+    const at = this.f.factoryTestAt;
+    if (!r || at === null) throw new Error('no factory test has run');
+    const path = join(this.folder(), deviceFileName('shimmer-factory-test', this.target.name, at, 'txt'));
+    await writeText(path, r.report);
+    this.say(LogLevel.INFO, `saved the factory test's report to ${path.slice(path.lastIndexOf('/') + 1)}`);
+    return path;
+  }
+
+  /** Tells the device to log to its SD card (its clock set from this host's first, unless it logs
+   * already), then reads the status, which alone says whether it logs: it does only if it can. */
+  startLogging(): Promise<unknown> {
+    return this.bt('start logging', 'logging', async (s) => {
+      await s.startLogging();
+      const status = await s.readStatus();
+      this.say(LogLevel.INFO, status.sdLogging ? 'the sensor is logging to its SD card' : 'the sensor is not logging to its SD card');
+    });
+  }
+
+  stopLogging(): Promise<unknown> {
+    return this.bt('stop logging', 'logging', async (s) => {
+      await s.stopLogging();
+      const status = await s.readStatus();
+      this.say(LogLevel.INFO, status.sdLogging ? 'the sensor is logging to its SD card' : 'the sensor is not logging to its SD card');
+    });
+  }
+
+  updateSdLogConfig(): Promise<unknown> {
+    return this.bt("the SD card's configuration file", 'sdConfig', (s) => s.updateSdLogConfig());
+  }
+
+  readClock(): Promise<unknown> {
+    return this.run('read clock', (s) => this.readClockOf(s, false));
+  }
+
+  private async readClockOf(s: Session, forDrift: boolean): Promise<void> {
+    this.clockBusy = true;
+    try {
+      const base = Date.now() - performance.now();
+      const sent = Date.now();
+      const device = await s.readRealTimeClock();
+      const reading = clockReading(device, sent, Date.now());
+      this.f.clock = reading;
+      if (forDrift) {
+        const step = this.f.drift?.add(reading, base) ?? null;
+        if (step !== null) this.say(LogLevel.WARNING, `clock drift: this host's clock stepped ${clockDifference(step)}; a new fit`);
+      } else {
+        this.say(LogLevel.INFO, `clock: ${clockDifference(reading.offsetMs)} from this host's (round trip ${reading.roundTripMs} ms)`);
+      }
+    } finally {
+      this.clockBusy = false;
+    }
+  }
+
+  /** Sets the device's clock from this host's (the device keeps UTC), then reads it back. */
+  setClock(): Promise<unknown> {
+    return this.run('set clock', async (s) => {
+      await s.setRealTimeClock();
+      this.say(LogLevel.INFO, "the clock set from this host's");
+      await this.readClockOf(s, false);
+    });
+  }
+
+  /** Flips the firmware's red-LED override, then reads the status, which says whether it is on. */
+  toggleLed(): Promise<unknown> {
+    return this.bt('toggle the red LED', 'led', async (s) => {
+      await s.toggleLed();
+      const status = await s.readStatus();
+      this.say(LogLevel.INFO, `the red LED is ${status.redLedOn ? 'on' : 'off'}`);
+    });
+  }
+
+  readBluetoothModule(): Promise<unknown> {
+    return this.run('read the Bluetooth module', async (s) => {
+      this.f.bluetoothModule = (await s.readBluetoothModuleVersion()).trim() || 'not reported';
+      this.say(LogLevel.INFO, `Bluetooth module: ${this.f.bluetoothModule}`);
+    });
+  }
+
+  /** Reads the device's clock every `seconds` while it is READY (a read is skipped while it is not,
+   * or while another command runs), and fits its drift: a new measurement each time. */
+  startDrift(seconds: number): void {
+    this.endDrift('started again');
+    this.f.drift = new ClockDrift();
+    this.f.measuringDrift = true;
+    this.say(LogLevel.INFO, `clock drift: measuring every ${seconds} s`);
+    const read = (): void => {
+      const s = this.session;
+      if (!s || this.f.ended || s.state !== State.READY || this.clockBusy || this.f.busy) return;
+      void this.readClockOf(s, true)
+        .catch((e: unknown) => this.say(LogLevel.WARNING, `clock drift: ${errorText(e)}`))
+        .finally(() => this.onChange());
+    };
+    this.driftTimer = setInterval(read, seconds * 1000);
+    read();
+    this.onChange();
+  }
+
+  stopDrift(): void {
+    this.endDrift('stopped');
+  }
+
+  private endDrift(why: string): void {
+    if (!this.driftTimer) return;
+    clearInterval(this.driftTimer);
+    this.driftTimer = null;
+    this.f.measuringDrift = false;
+    this.say(LogLevel.INFO, `clock drift ${why}: ${this.f.drift?.samples.length ?? 0} samples`);
+    this.onChange();
+  }
+
+  /** Saves the clock drift's samples as CSV in the app's folder; its path. */
+  async saveDrift(): Promise<string> {
+    const d = this.f.drift;
+    if (!d || d.samples.length === 0) throw new Error('no clock drift measured');
+    const path = join(this.folder(), deviceFileName('shimmer-clock-drift', this.target.name, d.startedAt, 'csv'));
+    await writeText(path, d.csv());
+    this.say(LogLevel.INFO, `saved ${d.samples.length} clock-drift samples to ${path.slice(path.lastIndexOf('/') + 1)}`);
+    return path;
+  }
+
+  // --- The recording ---------------------------------------------------------------------------------
+
+  /** Records the stream to a new CSV file in the app's folder, written as it records, until it is
+   * stopped or the stream ends. */
+  startRecording(): void {
+    const s = this.session;
+    if (!(s instanceof ShimmerSession) || !this.streaming) throw new Error(this.overUsb ? NOT_OVER_USB.stream : 'not streaming');
+    if (this.recording) return;
+    const r = new Recording(this.folder(), s.identity, s.macAddress, s.channels);
+    this.recording = r;
+    this.f.recording = r.name;
+    this.f.recordedRows = 0;
+    this.say(LogLevel.INFO, `recording to ${r.name}: ${r.width} columns, written as it records`);
+    this.onChange();
+  }
+
+  stopRecording(): Promise<string | null> {
+    return this.closeRecording('stopped');
+  }
+
+  /** The recording's path, once closed; null if none was under way. */
+  private async closeRecording(why: string): Promise<string | null> {
+    const r = this.recording;
+    if (!r) return null;
+    this.recording = null;
+    this.f.recording = null;
+    const failed = await r.close();
+    this.f.recordedRows = r.rows;
+    if (failed) this.say(LogLevel.ERROR, `${r.name} is incomplete: a write failed (${failed})`);
+    else this.say(LogLevel.INFO, `recording ${why}: ${r.rows} rows in ${r.name}`);
+    this.lastRecording = r.path;
+    this.onChange();
+    return r.path;
+  }
+
+  /** The last recording closed, to share. */
+  lastRecording: string | null = null;
+
+  // --- The Bluetooth module's update -----------------------------------------------------------------
+
+  /** Why this device's module cannot be updated now; null if it can. */
+  get moduleUpdateBlocked(): string | null {
+    const s = this.session;
+    if (this.overUsb) return NOT_OVER_USB.module;
+    if (!(s instanceof ShimmerSession) || this.f.ended || !this.f.hardware) return 'not connected';
+    if (this.f.updatingModule) return "the Bluetooth module's update is running";
+    if (!s.link.moduleUpdate) return 'only over BLE';
+    if (s.state !== State.READY) return 'the device is not READY';
+    return s.protocol.if820Unsupported();
+  }
+
+  /** Updates the Bluetooth module with `image`; the result, or null if refused before anything was
+   * sent. Once the module has taken the image it restarts, which ends the session. */
+  updateModule(image: Uint8Array): Promise<ModuleUpdateResult | null> {
+    return this.bt("the Bluetooth module's update", 'module', async (s) => {
+      this.say(LogLevel.INFO, `updating the Bluetooth module with ${image.length} bytes`);
+      this.cancelUpdate = new AbortController();
+      Object.assign(this.f, { updatingModule: true, moduleSent: 0, moduleTotal: image.length, moduleStatus: null, moduleResult: null });
+      this.onChange();
+      try {
+        const r = await s.updateModule(image, {
+          signal: this.cancelUpdate.signal,
+          onProgress: (sent, total) => {
+            this.f.moduleSent = sent;
+            this.f.moduleTotal = total;
+            this.onChange();
+          },
+          onStatus: (text) => {
+            this.f.moduleStatus = text;
+            this.say(LogLevel.INFO, text);
+          },
+        });
+        this.f.moduleResult = r;
+        const how = `${r.bytes} bytes, CRC-32 ${r.crc32.toString(16).padStart(8, '0')}, ${r.chunk}-byte writes, ${(r.durationMs / 1000).toFixed(1)} s`;
+        this.say(r.complete ? LogLevel.INFO : LogLevel.WARNING, `the module's update: ${r.message} (${how})`);
+        return r;
+      } finally {
+        this.f.updatingModule = false;
+        this.cancelUpdate = null;
+        const why = this.endDuringUpdate;
+        this.endDuringUpdate = null;
+        if (why !== null) this.ended(why);
+      }
+    });
+  }
+
+  cancelModuleUpdate(): void {
+    this.say(LogLevel.INFO, "cancelling the module's update");
+    this.cancelUpdate?.abort();
+  }
+
+  /** Runs `body` as one of this device's commands (the SD card's and the names' views use it). */
+  command<T>(what: string, body: (s: Session) => Promise<T>): Promise<T | null> {
+    return this.run(what, body);
+  }
+}
+
+export const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
