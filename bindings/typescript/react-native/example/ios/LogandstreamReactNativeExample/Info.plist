@@ -49,6 +49,10 @@
 	</array>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>LogAndStream connects to Shimmer sensors over Bluetooth.</string>
+	<key>UIFileSharingEnabled</key>
+	<true/>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

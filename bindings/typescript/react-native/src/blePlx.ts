@@ -54,6 +54,8 @@ export interface BlePlxManager {
     listener: (error: { readonly message: string } | null, device: BlePlxDevice | null) => void,
   ): unknown;
   stopDeviceScan(): unknown;
+  /** The adapter's state as it changes, the current one first. A stand-in may leave it out. */
+  onStateChange?(listener: (state: string) => void, emitCurrentState: boolean): PlxSubscription;
 }
 
 export interface BlePlxLinkOptions extends OpenOptions {
@@ -202,8 +204,13 @@ export function whenModuleUpdateIdle(device: { readonly id: string }): Promise<v
 
 /**
  * Scans for Shimmers, by the names they advertise ("Shimmer3-XXXX", "Shimmer3R-XXXX-BLE"): each
- * device once, to `onFound`. Returns what stops the scan. Bluetooth must be on, and the app granted
- * it (Android's BLUETOOTH_SCAN and BLUETOOTH_CONNECT; iOS's Bluetooth usage description).
+ * device once, to `onFound`. Returns what stops the scan. The app must be granted Bluetooth
+ * (Android's BLUETOOTH_SCAN and BLUETOOTH_CONNECT; iOS's Bluetooth usage description).
+ *
+ * The scan starts once the adapter is PoweredOn. A manager is Unknown when it is new, on iOS and
+ * macOS until CoreBluetooth answers, and ble-plx refuses a scan then; so the scan waits through
+ * Unknown and Resetting, and PoweredOff, Unauthorized or Unsupported is given to `onError` and
+ * ends it.
  */
 export function scanForShimmers(
   manager: BlePlxManager,
@@ -212,16 +219,47 @@ export function scanForShimmers(
   namePrefix = 'Shimmer3',
 ): () => void {
   const seen = new Set<string>();
-  void manager.startDeviceScan(null, null, (error, device) => {
-    if (error) {
-      onError?.(error);
-      return;
+  let scanning = false;
+  let stopped = false;
+  const start = () => {
+    scanning = true;
+    void manager.startDeviceScan(null, null, (error, device) => {
+      if (error) {
+        onError?.(error);
+        return;
+      }
+      const name = device?.name ?? device?.localName ?? '';
+      if (device && name.startsWith(namePrefix) && !seen.has(device.id)) {
+        seen.add(device.id);
+        onFound(device);
+      }
+    });
+  };
+  if (!manager.onStateChange) {
+    start();
+    return () => void manager.stopDeviceScan();
+  }
+  let subscription: PlxSubscription | null = null;
+  let done = false; // settled before onStateChange returned its subscription
+  const settle = () => {
+    done = true;
+    subscription?.remove();
+  };
+  subscription = manager.onStateChange((state) => {
+    if (done || stopped) return;
+    if (state === 'PoweredOn') {
+      settle();
+      start();
+    } else if (state === 'PoweredOff' || state === 'Unauthorized' || state === 'Unsupported') {
+      settle();
+      const why = { PoweredOff: 'Bluetooth is off', Unauthorized: 'the app is not allowed Bluetooth', Unsupported: 'this device has no Bluetooth LE' }[state];
+      onError?.({ message: why });
     }
-    const name = device?.name ?? device?.localName ?? '';
-    if (device && name.startsWith(namePrefix) && !seen.has(device.id)) {
-      seen.add(device.id);
-      onFound(device);
-    }
-  });
-  return () => void manager.stopDeviceScan();
+  }, true);
+  if (done) subscription.remove();
+  return () => {
+    stopped = true;
+    subscription?.remove();
+    if (scanning) void manager.stopDeviceScan();
+  };
 }

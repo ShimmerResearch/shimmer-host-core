@@ -97,9 +97,9 @@ On an Android 16 emulator (arm64), at C ABI 16, every file replays identically, 
 check holds, and every one of the 196 functions is called. C ABI 17 adds the dock (`dock_*`, a
 handle of its own, Kind::Dock), so 232 functions; the shared replays and tests call all of them on
 the WebAssembly core, with the dock traces among the files, but they have not yet run on a device.
-It has not run on iOS yet: the Mac it was written on
-has no iOS platform installed, which Xcode needs even to build for the Simulator
-(`npm run replay:ios` is ready for when one is). Nor in CI, which is off for now.
+On the iOS 26.5 Simulator (arm64), at C ABI 17, every file replays identically, every shared test,
+check and Capture step holds, and every one of the 232 functions is called (`npm run replay:ios`,
+2026-11-05). It does not run in CI, which is off for now.
 
 ## Building and running the example
 

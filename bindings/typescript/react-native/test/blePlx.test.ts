@@ -357,6 +357,47 @@ test("the scan finds each Shimmer once, by its advertised name, and stops", () =
   assert.equal(stopped, true);
 });
 
+test("the scan waits for the adapter to be PoweredOn, and ends on a state it cannot scan in", () => {
+  const states: Array<(state: string) => void> = [];
+  let scans = 0;
+  let stops = 0;
+  let removed = 0;
+  const manager: BlePlxManager = {
+    startDeviceScan: () => void scans++,
+    stopDeviceScan: () => void stops++,
+    onStateChange: (l, emitCurrent) => {
+      states.push(l);
+      if (emitCurrent) l("Unknown");
+      return { remove: () => void removed++ };
+    },
+  };
+  const errors: string[] = [];
+  // Unknown, then Resetting: no scan yet, which ble-plx would refuse. Then PoweredOn: the scan.
+  const stop = scanForShimmers(manager, () => {}, (e) => errors.push(e.message));
+  assert.equal(scans, 0);
+  states[0]!("Resetting");
+  assert.equal(scans, 0);
+  states[0]!("PoweredOn");
+  assert.equal(scans, 1);
+  assert.equal(removed, 1);
+  states[0]!("PoweredOn");
+  assert.equal(scans, 1);
+  stop();
+  assert.equal(stops, 1);
+  assert.deepEqual(errors, []);
+
+  // Off: an error, and no scan. Stopped while Unknown: no scan after, and none to stop.
+  const stopOff = scanForShimmers(manager, () => {}, (e) => errors.push(e.message));
+  states[1]!("PoweredOff");
+  stopOff();
+  assert.deepEqual(errors, ["Bluetooth is off"]);
+  const stopEarly = scanForShimmers(manager, () => {}, (e) => errors.push(e.message));
+  stopEarly();
+  states[2]!("PoweredOn");
+  assert.equal(scans, 1);
+  assert.equal(stops, 1);
+});
+
 // --- The update channel -----------------------------------------------------------------------------
 
 /** The recorded Shimmer3R on v1.01.022 for the handshake, its update channel over the stand-in; the

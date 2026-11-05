@@ -1,7 +1,7 @@
 # The TypeScript binding on React Native: the design
 
-**Status:** in progress. The engine is in: a native module (Decision 1), on Android; the link, S2
-and Capture are to come (the plan, below).
+**Status:** in progress. The engine is in: a native module (Decision 1), on Android and iOS; the
+link and Shimmer Capture are in; S2 on a phone and publishing are to come (the plan, below).
 
 Customers building iOS and Android apps in React Native, with Expo or without, use the same library
 as every other binding, through the same TypeScript API as the web: `ShimmerSession`,
@@ -142,9 +142,12 @@ the same TypeScript API, in a design of its own.
    stand-in for a ble-plx device, and ble-plx linked into the example and answering on an emulator;
    the test mode on the emulator in CI.
 5. **S2** on an Android phone: BLE and throughput.
-6. Shimmer Capture on React Native, to `CAPTURE.md`.
-7. iOS: the Simulator, then an iPhone. The module and its pod are written, but not yet built: Xcode
-   needs an iOS platform installed even to build for the Simulator.
+6. Shimmer Capture on React Native, to `CAPTURE.md`: done (2026-11-05), but for Bluetooth Classic
+   and USB to a real device (`react-native/example/README.md`). Its check, against the recorded
+   sensor over Bluetooth and over USB, passes on the iOS Simulator.
+7. iOS: the Simulator, done (2026-11-05): every trace, Verisense vector file, shared test and
+   Capture step on the native core, `npm run replay:ios`. Then an iPhone, and a Mac with Apple
+   silicon running the iOS app as "Designed for iPad" (which has the Mac's Bluetooth).
 8. Publishing.
 
 ## Open questions

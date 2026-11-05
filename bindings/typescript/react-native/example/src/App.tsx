@@ -8,7 +8,7 @@ import { Linking } from 'react-native';
 
 import { loadNative } from '@shimmerresearch/logandstream-react-native';
 
-import CaptureScreen from './capture/CaptureScreen';
+import CaptureScreen from './capture/ui/Capture';
 import TestMode from './TestMode';
 
 export default function App() {
