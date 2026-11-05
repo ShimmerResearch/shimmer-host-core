@@ -558,6 +558,8 @@ fn shimmer3r_mcu(lse_drive: &str, io: Io) -> Mcu {
         unique_id: some("0x0033002A3438510C34333630"),
         last_reset_reason: None,
         lse_drive: some(lse_drive),
+        stack_high_water: None,
+        stack_size: None,
         io,
     }
 }
@@ -729,6 +731,7 @@ fn the_shimmer3r_main_report_is_read_whole_test_by_test() {
         tests,
         verdict: FactoryTestVerdict::Fail,
         failure_mask: 0x0011_2000,
+        failure_mask_meant: 0x0011_2000,
         failed: vec![
             (14, Some(Test::Bluetooth)),
             (17, Some(Test::Bmp390)),
@@ -994,6 +997,7 @@ fn the_shimmer3r_faults_report_is_read_whole_test_by_test() {
         tests,
         verdict: FactoryTestVerdict::Fail,
         failure_mask: 0x0200_2004,
+        failure_mask_meant: 0x0200_2004,
         failed: vec![
             (3, Some(Test::Model)),
             (14, Some(Test::Bluetooth)),
@@ -1251,6 +1255,7 @@ fn the_shimmer3_main_report_is_read_whole_test_by_test() {
         ],
         verdict: FactoryTestVerdict::Pass,
         failure_mask: 0,
+        failure_mask_meant: 0,
         failed: vec![],
         failed_by_print_order: false,
         unread: vec![],
@@ -1532,13 +1537,14 @@ fn the_shimmer3rs_numbering_names_only_tests_the_reader_knows() {
     }
 }
 
-// Where the firmware prints otherwise than these rules read: each as the rules read it.
+// Lines whose words another rule could take, read as the firmware means them. Each report is built
+// from what the firmware prints at a release (shimmer3r-firmware LogAndStream_Shimmer3R_v1.01.025
+// and earlier, shimmer3-firmware LogAndStream_Shimmer3_v1.01.009 and earlier).
 
 #[test]
-fn a_gsr_plus_boards_model_line_is_read_as_its_gsr_signal_test() {
-    // ShimBrd_parseDaughterCardId names a GSR+ board `Shimmer3 GSR+`, and the GSR's words come
-    // before the model's: the model line is the GSR signal test, numbered 3, and the GSR signal
-    // test's own line is merged into it.
+fn a_gsr_plus_boards_model_line_is_its_model_test_and_its_gsr_test_is_its_own() {
+    // ShimBrd_parseDaughterCardId names a GSR+ board `Shimmer3 GSR+`, and print_shimmer_model
+    // prints it (v1.01.025, hal_FactoryTest.c:414-419); I2C_test prints the GSR rig's tests.
     let report = FactoryTestReport::parse(&framed(&[
         "Shimmer model:",
         " - S3R_TEST_0003 - PASS: Shimmer3 GSR+ (SR48-8-1)",
@@ -1551,66 +1557,259 @@ fn a_gsr_plus_boards_model_line_is_read_as_its_gsr_signal_test() {
         [
             numbered(
                 3,
+                Test::Model,
+                Verdict::Pass,
+                vec![s("name", "Shimmer3 GSR+"), s("sr_revision", "SR48-8-1")],
+                &["PASS: Shimmer3 GSR+ (SR48-8-1)"]
+            ),
+            numbered(24, Test::I2c4, Verdict::Pass, vec![], &["PASS: I2C4"]),
+            numbered(
+                25,
                 Test::GsrSignal,
                 Verdict::Pass,
                 vec![],
-                &["PASS: Shimmer3 GSR+ (SR48-8-1)", "PASS: GSR signal test"]
+                &["PASS: GSR signal test"]
             ),
-            numbered(24, Test::I2c4, Verdict::Pass, vec![], &["PASS: I2C4"]),
         ]
     );
-    assert_eq!(report.model, None);
+    let model = Some(Model {
+        name: some("Shimmer3 GSR+"),
+        sr_revision: some("SR48-8-1"),
+    });
+    assert_eq!(report.model, model);
+    // A Shimmer3's (v1.01.009, 5xx_HAL/hal_FactoryTest.c:70-75), which numbers none.
+    let report = FactoryTestReport::parse(&framed(&[
+        "Shimmer model:",
+        " - PASS: Shimmer3 GSR+ (SR48-4-2)",
+    ]));
+    assert_eq!(tested(&report, Test::Model).verdict, Verdict::Pass);
+    assert_eq!(report.test(Test::GsrSignal), None);
+    assert_eq!(report.model.and_then(|m| m.sr_revision), some("SR48-4-2"));
 }
 
 #[test]
-fn a_shimmer3rs_bluetooth_module_version_and_a_shimmer3s_stack_high_water_are_kept_unread() {
-    let cyw20820 = " - CYW20820 app=v01.04.18.18, stack=0x00000233, protocol=0x0104, hardware=0x50";
-    let report = FactoryTestReport::parse(&framed(&[
-        "BT Module:",
-        " - MAC ID: E747AA7D2F31",
-        cyw20820,
-        " - S3R_TEST_0014 - PASS: Correct BT firmware version",
-    ]));
-    assert_eq!(report.unread, [cyw20820]);
-    assert_eq!(report.value("bt_module_version"), None);
-    let stack = " - Stack high-water = 312 of 1024 bytes";
-    let report = FactoryTestReport::parse(&framed(&[
-        "MCU:",
-        " - Last reset reason = Brownout (BOR) (highest priority)",
-        stack,
-    ]));
-    assert_eq!(report.unread, [stack]);
-}
-
-#[test]
-fn the_sd_cards_size_is_read_as_part_of_its_manufacturer() {
-    // printSdCardInfo prints the card's size straight after its manufacturer.
-    let report = FactoryTestReport::parse(&framed(&[
-        "SD Card:",
-        " - Manufacturer: SanDisk29.72GB, Manufacture Date=2023-04",
-    ]));
+fn each_bluetooth_modules_version_is_read_as_it_answered() {
+    let version = |lines: &[&str]| {
+        let report = FactoryTestReport::parse(&framed(lines));
+        assert_eq!(report.unread, Vec::<String>::new(), "{:?}", lines);
+        report.value("bt_module_version").cloned()
+    };
+    let text = |t: &str| Some(Value::Text(t.to_string()));
+    // A Shimmer3R's CYW20820 (v1.01.025, BT_generateCyw20820FirmwareVersionStr, printed by
+    // bt_module_test, hal_FactoryTest.c:851).
+    let cyw20820 = "CYW20820 app=v01.04.18.18, stack=0x00000233, protocol=0x0104, hardware=0x50";
+    let line = format!(" - {}", cyw20820);
     assert_eq!(
-        report.value("sd_manufacturer"),
-        Some(&Value::Text("SanDisk29.72GB".into()))
+        version(&[
+            "BT Module:",
+            " - MAC ID: E747AA7D2F31",
+            &line,
+            " - S3R_TEST_0014 - PASS: Correct BT firmware version",
+        ]),
+        text(cyw20820)
+    );
+    // A Shimmer3's (v1.01.009, hal_FactoryTest.c:288) prints the module's answer as it came,
+    // CRLF and all (RN4X.h): an RN42's and an RN41's over two lines.
+    let rn = |answer: &str| {
+        let line = format!(" - {}", answer);
+        let mut lines = vec!["BT Module:", " - MAC ID: E8EB1B713E36"];
+        lines.extend(line.split("\r\n"));
+        lines.push(" - PASS");
+        version(&lines)
+    };
+    assert_eq!(
+        rn("Ver 6.15 04/26/2013\r\n(c) Roving Networks"),
+        text("Ver 6.15 04/26/2013 (c) Roving Networks")
     );
     assert_eq!(
-        report.value("sd_manufacture_date"),
-        Some(&Value::Text("2023-04".into()))
+        rn("Ver 4.77 05/12/09 \r\n(c) Roving Networks"),
+        text("Ver 4.77 05/12/09 (c) Roving Networks")
+    );
+    assert_eq!(
+        rn("RN4678 V1.23 06/30/2021 (c)Microchip Technology Inc"),
+        text("RN4678 V1.23 06/30/2021 (c)Microchip Technology Inc")
     );
 }
 
 #[test]
-fn an_sd_cards_failure_sets_the_reference_voltages_bit_which_is_read_as_its_test() {
-    // The firmware adds the SD test's result shifted by 6 to the mask (sd_card_test), S3R_TEST_0007's
-    // bit, beside S3R_TEST_0013's.
-    let report = FactoryTestReport::parse(&framed(&[
-        " - S3R_TEST_0007 - PASS: VRef = 3002mV (2920-3080mV)",
-        " - S3R_TEST_0013 - FAIL: MCU read/write test",
-        "Overall Result = FAIL (0x00001040)",
-    ]));
+fn a_shimmer3s_stack_high_water_is_read() {
+    // print_mcu_details, from v1.01.007 (hal_FactoryTest.c:106-108).
+    for (line, high_water) in [
+        (" - Stack high-water = 312 of 1024 bytes", 312),
+        (" - Stack high-water = 1024 of 1024 bytes (FULL)", 1024),
+    ] {
+        let report = FactoryTestReport::parse(&framed(&[
+            "MCU:",
+            " - Last reset reason = Brownout (BOR) (highest priority)",
+            line,
+        ]));
+        assert_eq!(report.mcu.stack_high_water, Some(high_water), "{}", line);
+        assert_eq!(report.mcu.stack_size, Some(1024), "{}", line);
+        assert_eq!(report.unread, Vec::<String>::new(), "{}", line);
+    }
+}
+
+#[test]
+fn the_sd_cards_maker_and_size_are_read_apart() {
+    // printSdCardInfo (Core/Src/sdmmc.c): the size straight after the maker from v1.00.049
+    // (printSdCardSize), after `, Size=` before; no maker for a card it does not know.
+    for (line, maker, size) in [
+        (
+            " - Manufacturer: SanDisk29.72GB, Manufacture Date=2023-04",
+            Some("SanDisk"),
+            29.72,
+        ),
+        (
+            " - Manufacturer: Silicon Power7.45GB, Manufacture Date=2023-04",
+            Some("Silicon Power"),
+            7.45,
+        ),
+        (
+            " - Manufacturer: SanDisk, Size=29.72GB, Manufacture Date=2023-04",
+            Some("SanDisk"),
+            29.72,
+        ),
+        (
+            " - Manufacturer: 29.72GB, Manufacture Date=2023-04",
+            None,
+            29.72,
+        ),
+    ] {
+        let report = FactoryTestReport::parse(&framed(&["SD Card:", line]));
+        let mut values = vec![];
+        if let Some(maker) = maker {
+            values.push(s("sd_manufacturer", maker));
+        }
+        values.extend([n("sd_size_gb", size), s("sd_manufacture_date", "2023-04")]);
+        assert_eq!(report.values, values, "{}", line);
+    }
+}
+
+/// A Shimmer3R's MCU, battery and SD card tests as v1.01.025 prints them, tests 7 to 12 each with
+/// its verdict, its SD card's line `sd`, then its Overall Result line; and its firmware version
+/// line where `firmware`.
+fn sd_card_report(firmware: bool, verdicts: [&str; 6], sd: &str, mask: &str) -> String {
+    let [vref, vcore, vbatt_pin, temperature, vbatt, charger] = verdicts;
+    let lines = [
+        format!(" - S3R_TEST_0007 - {}: VRef = 3002mV (2920-3080mV)", vref),
+        format!(" - S3R_TEST_0008 - {}: VCore = 1213mV (900-1800mV)", vcore),
+        format!(
+            " - S3R_TEST_0009 - {}: VBatt pin = 1987mV (1710-2200mV)",
+            vbatt_pin
+        ),
+        format!(" - S3R_TEST_0010 - {}: Temperature = 27 degC", temperature),
+        format!(" - S3R_TEST_0011 - {}: VBatt = 4012mV (2980-4750mV)", vbatt),
+        format!(
+            " - S3R_TEST_0012 - {}: Charger chip status = Unknown",
+            charger
+        ),
+        "SD Card:".to_string(),
+        " - Manufacturer: SanDisk29.72GB, Manufacture Date=2023-04".to_string(),
+        sd.to_string(),
+        format!("Overall Result = FAIL ({})", mask),
+    ];
+    let mut all: Vec<&str> = Vec::new();
+    if firmware {
+        all.push("Firmware version: v1.01.025");
+    }
+    all.push("MCU:");
+    all.extend(lines.iter().map(String::as_str));
+    framed(&all)
+}
+
+const SD_READ_WRITE_FAILED: &str = " - S3R_TEST_0013 - FAIL: MCU read/write test";
+
+#[test]
+fn an_sd_cards_failure_added_to_the_mask_is_read_as_the_tests_the_firmware_meant() {
+    // sd_card_test adds the SD test's 1-bit sdBadFile shifted by 6 to the mask
+    // (`testResult += ShimSd_test1() << 6`, hal_FactoryTest.c:822 from v1.00.019), then sets
+    // S3R_TEST_0013's bit: 0x40 sets S3R_TEST_0007's bit where it is clear, and otherwise carries
+    // through the set bits from it into the first clear one.
+    let pass = "PASS";
+    let fail = "FAIL";
+    let cases = [
+        // Nothing else failed: S3R_TEST_0007's bit, though VRef passed.
+        (
+            [pass; 6],
+            "0x00001040",
+            0x0000_1000,
+            vec![(13, Some(Test::SdCard))],
+        ),
+        // VRef failed: 0x40 + 0x40 carries into VCore's bit, though VCore passed.
+        (
+            [fail, pass, pass, pass, pass, pass],
+            "0x00001080",
+            0x0000_1040,
+            vec![(7, Some(Test::Vref)), (13, Some(Test::SdCard))],
+        ),
+        // VRef and VCore failed: the carry runs on into the VBatt pin's bit.
+        (
+            [fail, fail, pass, pass, pass, pass],
+            "0x00001100",
+            0x0000_10C0,
+            vec![
+                (7, Some(Test::Vref)),
+                (8, Some(Test::Vcore)),
+                (13, Some(Test::SdCard)),
+            ],
+        ),
+        // All six failed: the carry ends in the SD test's own bit, and none of theirs is left.
+        (
+            [fail; 6],
+            "0x00001000",
+            0x0000_1FC0,
+            vec![
+                (7, Some(Test::Vref)),
+                (8, Some(Test::Vcore)),
+                (9, Some(Test::VbattPin)),
+                (10, Some(Test::McuTemperature)),
+                (11, Some(Test::BatteryVoltage)),
+                (12, Some(Test::Charger)),
+                (13, Some(Test::SdCard)),
+            ],
+        ),
+    ];
+    for (verdicts, printed, meant, failed) in cases {
+        let text = sd_card_report(true, verdicts, SD_READ_WRITE_FAILED, printed);
+        let report = FactoryTestReport::parse(&text);
+        let printed = u32::from_str_radix(&printed[2..], 16).unwrap();
+        assert_eq!(report.failure_mask, printed);
+        assert_eq!(report.failure_mask_meant, meant, "{:#010x}", printed);
+        assert_eq!(report.failed, failed, "{:#010x}", printed);
+    }
+}
+
+#[test]
+fn a_mask_nothing_was_added_to_stands_as_printed() {
+    // Firmware before v1.00.019 sets only S3R_TEST_0013's bit (v1.00.017, hal_FactoryTest.c:411),
+    // and prints no firmware version line: the verdicts printed agree with the mask as printed.
+    let report = FactoryTestReport::parse(&sd_card_report(
+        false,
+        ["PASS"; 6],
+        SD_READ_WRITE_FAILED,
+        "0x00001000",
+    ));
+    assert_eq!(report.failure_mask_meant, 0x0000_1000);
+    assert_eq!(report.failed, [(13, Some(Test::SdCard))]);
+    // From v1.00.019 to v1.01.005, which add it and print no firmware version line, the verdicts
+    // say which.
+    let report = FactoryTestReport::parse(&sd_card_report(
+        false,
+        ["PASS"; 6],
+        SD_READ_WRITE_FAILED,
+        "0x00001040",
+    ));
+    assert_eq!(report.failure_mask_meant, 0x0000_1000);
+    // A card not detected adds nothing (hal_FactoryTest.c:807-808).
+    let report = FactoryTestReport::parse(&sd_card_report(
+        true,
+        ["FAIL", "PASS", "PASS", "PASS", "PASS", "PASS"],
+        " - S3R_TEST_0013 - FAIL: not detected",
+        "0x00001040",
+    ));
+    assert_eq!(report.failure_mask_meant, 0x0000_1040);
     assert_eq!(
         report.failed,
         [(7, Some(Test::Vref)), (13, Some(Test::SdCard))]
     );
-    assert_eq!(tested(&report, Test::Vref).verdict, Verdict::Pass);
 }
