@@ -1,0 +1,42 @@
+shimmer-logandstream-smart-dock-trace	1
+call	connect	1000	1790960000000
+write	53445624
+event	state	CONNECTING
+deadline	2000
+call	receive	1000	1790960000000	562c322c332c302c352c300d0a
+write	53445124
+deadline	2000
+call	receive	1000	1790960000000	512c3131303130300d0a
+event	occupancy	3ff0000000000000 3ff0000000000000 0000000000000000 3ff0000000000000 0000000000000000 0000000000000000
+event	state	READY
+event	initialised	Base6, firmware 0.5.0 (identifier 3), 6 slots
+deadline	none
+call	readoccupancy	1000	1790960000000
+write	53445124
+deadline	2000
+call	tick	2000	1790960001000
+event	baseresult	0000000000000000 4000000000000000	occupancy read: no answer to SDQ$ within 1000 ms
+deadline	none
+call	readactiveslot	2000	1790960001000
+write	53445024
+deadline	3000
+call	receive	2005	1790960001005	512c3131303130300d0a
+event	discarded	"Q,110100" dropped
+deadline	3000
+call	receive	2005	1790960001005	430d0a
+event	activeslot	0000000000000000 bff0000000000000
+event	baseresult	3ff0000000000000 0000000000000000	no slot routed
+deadline	none
+call	selectslot	2005	1790960001005	2	1
+write	5344432c303224
+deadline	12005
+call	tick	12005	1790960011005
+event	baseresult	4000000000000000 4000000000000000	slot select: no answer to SDC,02$ within 10000 ms
+deadline	none
+call	readoccupancy	12005	1790960011005
+write	53445124
+deadline	13005
+call	receive	12005	1790960011005	512c3131303130300d0a
+event	occupancy	3ff0000000000000 3ff0000000000000 0000000000000000 3ff0000000000000 0000000000000000 0000000000000000
+event	baseresult	0000000000000000 0000000000000000	slot(s) 1, 2, 4 hold a Shimmer
+deadline	none

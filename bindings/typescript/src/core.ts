@@ -6,7 +6,7 @@
  */
 
 /** The ABI version this binding is written for: SHIMMER_LOGANDSTREAM_ABI_VERSION. */
-export const ABI_VERSION = 18;
+export const ABI_VERSION = 19;
 
 /** What `device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL,
  * 1 to 8 in this order. */
@@ -26,8 +26,8 @@ export const VERISENSE_RECEIVED_MESSAGE = 1;
 export const VERISENSE_RECEIVED_DROPPED = 2;
 
 /** A protocol, a configuration, an SD data file reader, a Verisense's messages, its operational
- * configuration, its data stream, its files, a data block of either, a module update, a dock, an SD
- * session's reader or a factory test report in the core; 0 is none. */
+ * configuration, its data stream, its files, a data block of either, a module update, a dock, a base,
+ * an SD session's reader or a factory test report in the core; 0 is none. */
 export type Handle = number;
 
 /**
@@ -35,8 +35,9 @@ export type Handle = number;
  * `shimmer_logandstream_new` is `protocolNew`, a configuration's `config_*` are `config*`, an SD
  * data file reader's `sd_data_file_*` are `sdDataFile*`, a Verisense's `verisense_*` are
  * `verisense*`, the Bluetooth module's update's `if820_update_*` are `if820Update*`, a dock's
- * `dock_*` are `dock*`, an SD session's `sd_session_*` are `sdSession*`, a factory test report's
- * `factory_test_report_*` are `factoryTestReport*`), and returning what the C function does:
+ * `dock_*` are `dock*`, a base's `smart_dock_*` are `smartDock*`, an SD session's `sd_session_*`
+ * are `sdSession*`, a factory test report's `factory_test_report_*` are `factoryTestReport*`), and
+ * returning what the C function does:
  * a return code, a handle or a number. Where C fills a buffer or an out-parameter, this returns the
  * value: bytes and doubles as copies, strings decoded, and null for C's NULL.
  *
@@ -77,7 +78,7 @@ export interface Core {
   setRealTimeClock(p: Handle, monotonicMs: number, wallMs: number): number;
   startLogging(p: Handle, monotonicMs: number, wallMs: number): number;
   stopLogging(p: Handle, monotonicMs: number, wallMs: number): number;
-  /** ABI 18. */
+  /** ABI 19. */
   startStreamingAndLogging(p: Handle, monotonicMs: number, wallMs: number): number;
   stopStreamingAndLogging(p: Handle, monotonicMs: number, wallMs: number): number;
   startFactoryTest(p: Handle, suite: number, monotonicMs: number, wallMs: number): number;
@@ -357,7 +358,31 @@ export interface Core {
   dockNamePreview(d: Handle, field: number, text: string): string | null;
   dockStockName(d: Handle, field: number): string | null;
 
-  /** An SD session's reader (ABI 18): fed and drained as an SD data file's reader is. */
+  /** A multi-slot dock's own protocol (ABI 18): a handle per base's command port, fed and drained
+   * as a dock is. */
+  smartDockNew(): Handle;
+  smartDockFree(b: Handle): void;
+  smartDockConnect(b: Handle, monotonicMs: number, wallMs: number): number;
+  smartDockReceive(b: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number;
+  smartDockTick(b: Handle, monotonicMs: number, wallMs: number): number;
+  smartDockLinkLost(b: Handle, reason: string, monotonicMs: number, wallMs: number): number;
+  smartDockReadOccupancy(b: Handle, monotonicMs: number, wallMs: number): number;
+  smartDockReadActiveSlot(b: Handle, monotonicMs: number, wallMs: number): number;
+  smartDockSelectSlot(b: Handle, slot: number, access: number, monotonicMs: number, wallMs: number): number;
+  smartDockDisconnectAllSlots(b: Handle, monotonicMs: number, wallMs: number): number;
+  smartDockState(b: Handle): number;
+  /** On the monotonic clock; negative if nothing is pending. */
+  smartDockNextDeadline(b: Handle): number;
+  /** A SHIMMER_DEVICE_ item of the base's version, 1 to 5; -1 before SDV$ is answered. */
+  smartDockBase(b: Handle, item: number): number;
+  smartDockSlotCount(b: Handle): number;
+  smartDockNextWrite(b: Handle): Uint8Array<ArrayBuffer> | null;
+  smartDockNextEvent(b: Handle): number;
+  smartDockEventState(b: Handle): number;
+  smartDockEventText(b: Handle): string | null;
+  /** Empty for an event without values. */
+  smartDockEventValues(b: Handle): Float64Array;
+  /** An SD session's reader (ABI 19): fed and drained as an SD data file's reader is. */
   sdSessionNew(): Handle;
   sdSessionFree(s: Handle): void;
   /** The names one per line: how many files chosen, or ERROR_REFUSED (`sdSessionRefusal`). */
@@ -380,7 +405,7 @@ export interface Core {
   sdSessionEventValues(s: Handle): Float64Array;
   sdSessionEventPacket(s: Handle): Uint8Array<ArrayBuffer> | null;
 
-  /** A factory test report (ABI 18), read from its text; 0 for none. Its records' fields are read
+  /** A factory test report (ABI 19), read from its text; 0 for none. Its records' fields are read
    * as a Verisense payload's are: record 0 the report, then a record per test. */
   factoryTestReportParse(text: string): Handle;
   factoryTestReportFree(r: Handle): void;

@@ -40,7 +40,7 @@ void main() {
     test('the library is the version this binding was built for', () {
       expect(libraryVersion(), '0.1.0');
       // The ABI this binding covers: a new one needs the binding brought up to it.
-      expect(libraryAbiVersion(), 18);
+      expect(libraryAbiVersion(), 19);
     });
 
     test('a new protocol is disconnected with nothing pending', () {
@@ -99,7 +99,7 @@ void main() {
       // The chips suite after the recorded handshake: the result, its outcome and the report.
       final p = LogAndStreamProtocol();
       handshake(p, 'factory_test_chips_pass.trace', 'factorytest');
-      // The device's status is read first (C ABI 18); an idle device is then sent the test.
+      // The device's status is read first (C ABI 19); an idle device is then sent the test.
       expect(p.startFactoryTest(2, monotonicMs: 4000, wallMs: 1790960003000).writes, [
         [0x72],
       ]);

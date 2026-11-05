@@ -37,7 +37,8 @@ ble-plx's own:
 - **ble-plx is not imported:** its `Device` and `BleManager` are taken as structural types, so the
   package does not depend on it at run time (an optional peer dependency) and a test double stands in.
 
-`scanForShimmers(manager, onFound)` reports each Shimmer once, by its advertised name. The app asks
+`scanForShimmers(manager, onFound)` reports each Shimmer once, by `bindings/HOST.md`'s rule
+(`isShimmer`: either name starting `Shimmer` or `S3BLE`, or the Shimmer3R's advertised service). The app asks
 for Bluetooth: Android's `BLUETOOTH_SCAN` and `BLUETOOTH_CONNECT` (location before Android 12), and
 iOS's usage description, as `example/` has them. It has not yet run against a unit: that is spike
 S2, on a phone (`../REACT_NATIVE.md`).
@@ -97,12 +98,14 @@ On an Android 16 emulator (arm64), at C ABI 16, every file replays identically, 
 check holds, and every one of the 196 functions is called. C ABI 17 adds the dock (`dock_*`, a
 handle of its own, Kind::Dock), so 232 functions; the shared replays and tests call all of them on
 the WebAssembly core, with the dock traces among the files, but they have not yet run on a device.
-C ABI 18 adds an SD session's reader and the factory test report (`sd_session_*`,
+C ABI 18 adds a multi-slot dock (`smart_dock_*`, Kind::SmartDock), the smart dock traces among the
+files; C ABI 19 an SD session's reader and the factory test report (`sd_session_*`,
 `factory_test_report_*`, Kind::SdSession and Kind::FactoryTestReport) and streaming and logging
-together, so 264 functions; likewise called on the WebAssembly core only.
+together: 283 functions, likewise called on the WebAssembly core only, not yet on a
+device.
 On the iOS 26.5 Simulator (arm64), at C ABI 17, every file replays identically, every shared test,
 check and Capture step holds, and every one of the 232 functions is called (`npm run replay:ios`,
-2026-11-05); ABI 18's functions have not run there yet. It does not run in CI, which is off for now.
+2026-11-05); ABI 18's and 19's functions have not run there yet. It does not run in CI, which is off for now.
 
 ## Building and running the example
 

@@ -13,7 +13,7 @@ import sys
 from ctypes import POINTER, c_char_p, c_double, c_int32, c_int64, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 
-ABI_VERSION = 18
+ABI_VERSION = 19
 
 OK = 0
 ERROR_ARGUMENT = -1
@@ -41,6 +41,10 @@ EVENT_SD_DATA = 17
 EVENT_NAMES_RESULT = 18
 EVENT_EXPANSION_BOARD_MEMORY = 19  # a dock's (ABI 17)
 EVENT_DOCK_RESULT = 20
+EVENT_OCCUPANCY = 21  # a base's (ABI 18)
+EVENT_ACTIVE_SLOT = 22
+EVENT_BASE_RESTARTED = 23
+EVENT_BASE_RESULT = 24
 
 # What shimmer_logandstream_device returns (ABI 6).
 DEVICE_HARDWARE_VERSION = 1
@@ -74,6 +78,7 @@ _VERISENSE_FILES = c_void_p  # the files a Verisense logs, read
 _VERISENSE_BLOCK = c_void_p  # a data block of either
 _UPDATE = c_void_p  # a Shimmer3R's Bluetooth module update
 _DOCK = c_void_p  # a serial port's dock protocol
+_SMART_DOCK = c_void_p  # a multi-slot dock's command port
 _SESSION = c_void_p  # an SD session's reader
 _REPORT = c_void_p  # a factory test report, read
 _TIME = [c_uint64, c_uint64]  # monotonic_ms, wall_ms
@@ -122,7 +127,7 @@ _SIGNATURES = {
     # SD logging (ABI 8)
     "shimmer_logandstream_start_logging": (c_int32, [_PROTOCOL, *_TIME]),
     "shimmer_logandstream_stop_logging": (c_int32, [_PROTOCOL, *_TIME]),
-    # Streaming and logging together (ABI 18)
+    # Streaming and logging together (ABI 19)
     "shimmer_logandstream_start_streaming_and_logging": (c_int32, [_PROTOCOL, *_TIME]),
     "shimmer_logandstream_stop_streaming_and_logging": (c_int32, [_PROTOCOL, *_TIME]),
     # The factory test (ABI 9)
@@ -280,7 +285,7 @@ _SIGNATURES = {
     "shimmer_logandstream_sd_data_file_event_text": (c_char_p, [_FILE]),
     "shimmer_logandstream_sd_data_file_event_values": (POINTER(c_double), [_FILE, POINTER(c_uint32)]),
     "shimmer_logandstream_sd_data_file_event_packet": (c_void_p, [_FILE, POINTER(c_uint32)]),
-    # SD sessions (ABI 18)
+    # SD sessions (ABI 19)
     "shimmer_logandstream_sd_session_new": (_SESSION, []),
     "shimmer_logandstream_sd_session_free": (None, [_SESSION]),
     "shimmer_logandstream_sd_session_choose_files": (c_int32, [_SESSION, c_char_p]),
@@ -301,7 +306,7 @@ _SIGNATURES = {
     "shimmer_logandstream_sd_session_event_text": (c_char_p, [_SESSION]),
     "shimmer_logandstream_sd_session_event_values": (POINTER(c_double), [_SESSION, POINTER(c_uint32)]),
     "shimmer_logandstream_sd_session_event_packet": (c_void_p, [_SESSION, POINTER(c_uint32)]),
-    # The factory test report (ABI 18)
+    # The factory test report (ABI 19)
     "shimmer_logandstream_factory_test_report_parse": (_REPORT, [c_char_p]),
     "shimmer_logandstream_factory_test_report_free": (None, [_REPORT]),
     "shimmer_logandstream_factory_test_report_record_count": (c_uint32, [_REPORT]),
@@ -373,6 +378,26 @@ _SIGNATURES = {
     "shimmer_logandstream_dock_name_problem": (c_char_p, [_DOCK, c_uint32, c_char_p]),
     "shimmer_logandstream_dock_name_preview": (c_char_p, [_DOCK, c_uint32, c_char_p]),
     "shimmer_logandstream_dock_stock_name": (c_char_p, [_DOCK, c_uint32]),
+    # A multi-slot dock's own protocol (ABI 18)
+    "shimmer_logandstream_smart_dock_new": (_SMART_DOCK, []),
+    "shimmer_logandstream_smart_dock_free": (None, [_SMART_DOCK]),
+    "shimmer_logandstream_smart_dock_connect": (c_int32, [_SMART_DOCK, *_TIME]),
+    "shimmer_logandstream_smart_dock_receive": (c_int32, [_SMART_DOCK, c_char_p, c_uint32, *_TIME]),
+    "shimmer_logandstream_smart_dock_tick": (c_int32, [_SMART_DOCK, *_TIME]),
+    "shimmer_logandstream_smart_dock_link_lost": (c_int32, [_SMART_DOCK, c_char_p, *_TIME]),
+    "shimmer_logandstream_smart_dock_read_occupancy": (c_int32, [_SMART_DOCK, *_TIME]),
+    "shimmer_logandstream_smart_dock_read_active_slot": (c_int32, [_SMART_DOCK, *_TIME]),
+    "shimmer_logandstream_smart_dock_select_slot": (c_int32, [_SMART_DOCK, c_uint32, c_int32, *_TIME]),
+    "shimmer_logandstream_smart_dock_disconnect_all_slots": (c_int32, [_SMART_DOCK, *_TIME]),
+    "shimmer_logandstream_smart_dock_state": (c_int32, [_SMART_DOCK]),
+    "shimmer_logandstream_smart_dock_next_deadline": (c_int64, [_SMART_DOCK]),
+    "shimmer_logandstream_smart_dock_base": (c_int32, [_SMART_DOCK, c_int32]),
+    "shimmer_logandstream_smart_dock_slot_count": (c_int32, [_SMART_DOCK]),
+    "shimmer_logandstream_smart_dock_next_write": (c_void_p, [_SMART_DOCK, POINTER(c_uint32)]),
+    "shimmer_logandstream_smart_dock_next_event": (c_int32, [_SMART_DOCK]),
+    "shimmer_logandstream_smart_dock_event_state": (c_int32, [_SMART_DOCK]),
+    "shimmer_logandstream_smart_dock_event_text": (c_char_p, [_SMART_DOCK]),
+    "shimmer_logandstream_smart_dock_event_values": (POINTER(c_double), [_SMART_DOCK, POINTER(c_uint32)]),
 }
 
 

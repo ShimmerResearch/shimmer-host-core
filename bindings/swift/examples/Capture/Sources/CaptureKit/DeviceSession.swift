@@ -772,8 +772,8 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
             if let offset = e.sdOffset, let bytes = e.packet { sdOnData?(offset, bytes) }
         case .namesResult:
             say(e.names?.complete == true ? .info : .warning, e.message ?? "names")
-        case .expansionBoardMemory, .dockResult:
-            // A dock's own (DockSession's); a Bluetooth protocol makes neither.
+        case .expansionBoardMemory, .dockResult, .occupancy, .activeSlot, .baseRestarted, .baseResult:
+            // A dock's own (DockSession's) and a base's; a Bluetooth protocol makes none of them.
             break
         }
     }

@@ -82,9 +82,23 @@ need. Each binding has its own toolchain: a JDK and Gradle, Node, the Android SD
 cargo-ndk, Xcode, .NET, or Dart and Flutter. The README's "Build and test" section has their
 commands.
 
-CI (`.github/workflows/ci.yml`) runs every binding on every PR. Swift and the iOS builds run only
-on macOS, and Android only on an emulator, so most changes to them are checked only there. Say
-which of the bindings you ran locally.
+CI (`.github/workflows/ci.yml`) runs every binding on every PR when it is on. Swift and the iOS
+builds run only on macOS, and Android only on an emulator, so most changes to them are checked only
+there. **It has been off since 2026-11-03** (disabled by hand), so a PR now gets no CI: run the jobs
+its change touches locally, and say which you ran.
+
+## Recording what was tested
+
+`bindings/TESTED.md` is the record, across sessions and machines, of what has run where: a matrix of
+each binding and app by platform and link, and a file per run in `bindings/test-runs/`. When you run
+a binding's tests, an app, or anything against units, add a run file (when, the commit, the machine
+and OS, the toolchains, the units and their firmware, the commands, the results with counts, and
+what was not run and why), and update the matrix's cells in the same change. Record only what ran,
+and keep failures as they were.
+
+The repository is public, so a run names the machine by its model and OS, never by its name or a
+home-folder path, and holds no person's name or email, no customer, and no signing team or
+certificate.
 
 ## Hardware (HIL)
 

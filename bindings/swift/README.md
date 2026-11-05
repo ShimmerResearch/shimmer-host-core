@@ -62,7 +62,7 @@ if let c = p.editConfiguration() {          // once READY; or Configuration(byte
 SD data files are read with `SdDataFile`, in chunks of any size; a file this library does not read
 throws `SdDataFileError`.
 
-A logging session's files (`000`, `001`, ...) are read as one recording with `SdSession` (C ABI 18):
+A logging session's files (`000`, `001`, ...) are read as one recording with `SdSession` (C ABI 19):
 `SdSession.chooseFiles(_:)` puts the names in the session's folder in the order to read them, then
 each file is started (`startFile(_:)`), fed (`receive(_:)`) and finished (`finishFile()`), and the
 session ended (`finish()`). A file whose header is not the first's is refused with an ERROR event
@@ -105,7 +105,9 @@ ships (`bindings/CAPTURE.md`), in SwiftUI. See its README.
 ## BLE
 
 The `ShimmerLogAndStreamBLE` product is a link over CoreBluetooth, as the Python binding's
-`BleLink` is over bleak: it finds a unit by the start of its advertised name, finds its serial
+`BleLink` is over bleak: it finds a unit by the start of its advertised name or its device name
+(`ShimmerNames`, `bindings/HOST.md`: a Shimmer3 advertises `S3BLE-XXXX` while its device name is
+`Shimmer3-XXXX`), finds its serial
 service among those it offers (the Shimmer3R's IF820 CYSPP, or the Shimmer3's RN4678 transparent
 UART), subscribes to it, and writes each protocol write in pieces the link carries.
 
@@ -135,6 +137,16 @@ opens (`bindings/HOST.md`, the USB link). Each request ends with a `.dockResult`
 a `DockRequest` and a `DockOutcome`); `editConfiguration()` edits what it read, and
 `readNames(_:)` and `buildNames(_:)` read and build the name record in the expansion board's memory.
 The binding has no USB link yet, and Shimmer Capture no USB connection (`examples/Capture/README.md`).
+
+`SmartDockProtocol` is a multi-slot dock's own protocol (C ABI 18): a Base6's or a Base15's command
+port, driven as `DockProtocol` is. `connect()` identifies the base (`baseVersion`, `slotCount`);
+`readOccupancy()`, `readActiveSlot()`, `selectSlot(_:access:)` (`.withoutSdCard` or `.withSdCard`)
+and `disconnectAllSlots()` each end with a `.baseResult` event (`Event.base`, a `BaseRequest` and a
+`BaseOutcome`), with `.occupancy` (`Event.occupancy`), `.activeSlot` (`Event.activeSlot`) and
+`.baseRestarted` its own. Once a select ends complete, after the slot has settled, the Shimmer's
+UART, the base's other port, is that slot's: connect a new `DockProtocol` on it, and end it with
+`linkLost(reason:)` before the next slot change (`bindings/HOST.md`). Shimmer Capture has no base
+view yet.
 
 ## Tests
 

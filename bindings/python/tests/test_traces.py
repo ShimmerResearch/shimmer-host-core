@@ -1,7 +1,8 @@
 """Every conformance trace (conformance/traces; see conformance/README.md) replayed through the
 Python binding: each call made through LogAndStreamProtocol, or for an SD trace through SdDataFile,
-a module update's through If820Update, a dock's through DockProtocol, an SD session's through
-SdSession and a factory report's through FactoryTestReport, and what it produced
+a module update's through If820Update, a dock's through DockProtocol, a base's through
+SmartDockProtocol (and a DockProtocol on its Shimmer's UART), an SD session's through SdSession and
+a factory report's through FactoryTestReport, and what it produced
 written back in the trace's form, must be the trace's lines exactly. Values
 are compared as their IEEE bits."""
 
@@ -25,6 +26,8 @@ from shimmer_logandstream import (
     Output,
     SdDataFile,
     SdDataFileError,
+    SlotAccess,
+    SmartDockProtocol,
     SdSession,
 )
 
@@ -33,6 +36,7 @@ HEADER = "shimmer-logandstream-trace\t1"
 SD_HEADER = "shimmer-logandstream-sd-trace\t1"
 IF820_HEADER = "shimmer-logandstream-if820-trace\t1"
 DOCK_HEADER = "shimmer-logandstream-dock-trace\t1"
+SMART_DOCK_HEADER = "shimmer-logandstream-smart-dock-trace\t1"
 SD_SESSION_HEADER = "shimmer-logandstream-sd-session-trace\t1"
 FACTORY_REPORT_HEADER = "shimmer-logandstream-factory-report-trace\t1"
 
@@ -164,6 +168,9 @@ def test_replays_identically(trace: Path) -> None:
         return
     if lines[0] == DOCK_HEADER:
         replay_dock(lines)
+        return
+    if lines[0] == SMART_DOCK_HEADER:
+        replay_smart_dock(lines)
         return
     if lines[0] == SD_SESSION_HEADER:
         replay_sd_session(lines)
@@ -362,6 +369,7 @@ def test_there_are_traces() -> None:
     assert len([t for t in traces if t.name.startswith("sd_")]) >= 7
     assert len([t for t in traces if t.name.startswith("if820_")]) >= 10
     assert len([t for t in traces if t.name.startswith("dock_")]) >= 20
+    assert len([t for t in traces if t.name.startswith("smart_dock_")]) >= 20
     assert len([t for t in traces if t.name.startswith("sd_session_")]) >= 3
     assert len([t for t in traces if t.name.startswith("factory_report_")]) >= 7
 
@@ -440,3 +448,73 @@ def replay_dock(lines: list) -> None:
             assert got == lines[i + 1 : end], f"the output of the call on line {i + 1}"
             i = end
 
+
+SMART_DOCK_CALLS = {
+    "connect": lambda b, m, w, args: b.connect(m, w),
+    "receive": lambda b, m, w, args: b.receive(bytes.fromhex(args[0]), m, w),
+    "tick": lambda b, m, w, args: b.tick(m, w),
+    "linklost": lambda b, m, w, args: b.link_lost(args[0], m, w),
+    "readoccupancy": lambda b, m, w, args: b.read_occupancy(m, w),
+    "readactiveslot": lambda b, m, w, args: b.read_active_slot(m, w),
+    "selectslot": lambda b, m, w, args: b.select_slot(int(args[0]), SlotAccess(int(args[1])), m, w),
+    "disconnectall": lambda b, m, w, args: b.disconnect_all_slots(m, w),
+}
+
+
+def smart_dock_event_lines(events) -> list:
+    """A base's events in the trace's form: the protocol's, and its own four from their typed
+    fields."""
+    lines = []
+    for e in events:
+        if e.type is EventType.OCCUPANCY:
+            lines.append(f"event\toccupancy\t{' '.join(bits(1.0 if held else 0.0) for held in e.occupancy)}")
+        elif e.type is EventType.ACTIVE_SLOT:
+            a = e.active_slot
+            values = (0.0, -1.0) if a is None else (float(a.slot), float(a.access))
+            lines.append(f"event\tactiveslot\t{' '.join(bits(v) for v in values)}")
+        elif e.type is EventType.BASE_RESTARTED:
+            lines.append("event\trestarted")
+        elif e.type is EventType.BASE_RESULT:
+            lines.append(f"event\tbaseresult\t{' '.join(bits(v) for v in e.base.values)}\t{e.base.message}")
+        else:
+            lines += event_lines([e], ())
+    return lines
+
+
+def replay_smart_dock(lines: list) -> None:
+    """A smart dock trace through SmartDockProtocol, and a DockProtocol for its Shimmer's UART: a
+    new one at each ``uartconnect``."""
+    uart = None
+    with SmartDockProtocol() as b:
+        i = 1
+        while i < len(lines):
+            fields = lines[i].split("\t")
+            assert fields[0] == "call", f"line {i + 1}"
+            op, m, w, args = fields[1], int(fields[2]), int(fields[3]), fields[4:]
+            if op.startswith("uart"):
+                dock_op = op[len("uart") :]
+                if dock_op == "connect":
+                    if uart is not None:
+                        uart.close()
+                    uart = DockProtocol()
+                out = DOCK_CALLS[dock_op](uart, m, w, args)
+                got = [f"write\t{x.hex()}" for x in out.writes] + dock_event_lines(out.events)
+                deadline = uart.next_deadline
+            else:
+                got = []
+                if op == "base":
+                    v = b.base_version
+                    version = "none" if v is None else "\t".join(str(x) for x in astuple(v))
+                    got.append(f"base\t{version}\t{b.slot_count}")
+                out = SMART_DOCK_CALLS[op](b, m, w, args) if op in SMART_DOCK_CALLS else Output([], [])
+                got += [f"write\t{x.hex()}" for x in out.writes]
+                got += smart_dock_event_lines(out.events)
+                deadline = b.next_deadline
+            got.append("deadline\tnone" if deadline is None else f"deadline\t{deadline}")
+            end = i + 1
+            while end < len(lines) and not lines[end].startswith("call\t"):
+                end += 1
+            assert got == lines[i + 1 : end], f"the output of the call on line {i + 1}"
+            i = end
+    if uart is not None:
+        uart.close()

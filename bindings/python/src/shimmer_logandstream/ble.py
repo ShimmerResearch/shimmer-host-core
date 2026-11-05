@@ -69,6 +69,37 @@ one."""
 
 PROFILES = (SHIMMER3R_GATT, SHIMMER3_GATT)
 
+# --- Finding a Shimmer over BLE (bindings/HOST.md) ------------------------------------------------
+#
+# A device has two names: the local name in its advertisement, and its device name, which a platform
+# reads and caches. A Shimmer3 advertises its stock BLE name, S3BLE-XXXX, while its device name is its
+# Classic one, Shimmer3-XXXX. bleak gives the first as ``AdvertisementData.local_name`` and the second
+# as ``BLEDevice.name`` (where the platform has one).
+
+SHIMMER_NAME_PREFIXES = ("Shimmer", "S3BLE")
+"""The prefixes a Shimmer's names start with: Shimmer3-XXXX, Shimmer3R-XXXX-BLE, and a Shimmer3's
+stock BLE name, S3BLE-XXXX."""
+
+
+def is_shimmer(advertised: Optional[str], device: Optional[str], services: Any = ()) -> bool:
+    """Whether a device is a Shimmer: either of its names starts with one of
+    ``SHIMMER_NAME_PREFIXES``, or it advertises the Shimmer3R's serial service (which a renamed
+    Shimmer3R still does)."""
+    if any(str(u).lower() == SHIMMER3R_GATT.service for u in services or ()):
+        return True
+    return any(n and n.startswith(SHIMMER_NAME_PREFIXES) for n in (advertised, device))
+
+
+def matches_name(name: str, advertised: Optional[str], device: Optional[str]) -> bool:
+    """Whether a device answers to ``name``: its advertised name or its device name starts with it."""
+    return any(n and n.startswith(name) for n in (advertised, device))
+
+
+def shown_name(advertised: Optional[str], device: Optional[str]) -> Optional[str]:
+    """The name a scan lists a device under: its device name where the platform reports one, else
+    its advertised name."""
+    return device or advertised or None
+
 IF820_UPDATE_SERVICE = "ae5d1e47-5c13-43a0-8635-82ad38a1381f"
 """A Shimmer3R's Bluetooth module update service (Infineon's OTA firmware upgrade); not advertised."""
 IF820_UPDATE_SECURE_SERVICE = "c7261110-f425-447a-a1bd-9d7246768bd8"

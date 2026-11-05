@@ -70,6 +70,14 @@ namespace ShimmerResearch.LogAndStream
         ExpansionBoardMemory = Abi.EventExpansionBoardMemory,
         /// <summary>How a dock's request ended; see <see cref="Event.Dock"/>.</summary>
         DockResult = Abi.EventDockResult,
+        /// <summary>A base's: which slots hold a Shimmer; see <see cref="Event.Occupancy"/>.</summary>
+        Occupancy = Abi.EventOccupancy,
+        /// <summary>A base's: the slot routed to the Shimmer's UART, or none; see <see cref="Event.ActiveSlot"/>.</summary>
+        ActiveSlot = Abi.EventActiveSlot,
+        /// <summary>A base's: it restarted, and routes no slot.</summary>
+        BaseRestarted = Abi.EventBaseRestarted,
+        /// <summary>How a base's request ended; see <see cref="Event.Base"/>.</summary>
+        BaseResult = Abi.EventBaseResult,
     }
 
     /// <summary>A channel's format.</summary>
@@ -291,7 +299,7 @@ namespace ShimmerResearch.LogAndStream
 
         /// <summary>
         /// The text of Initialised, Error, Discarded, LinkLost, DataRateResult, ConfigurationResult,
-        /// LoggingResult, CommandResult, SdResult, NamesResult and DockResult; Battery's and Status's
+        /// LoggingResult, CommandResult, SdResult, NamesResult, DockResult and BaseResult; Battery's and Status's
         /// summary; FactoryTestResult's report.
         /// </summary>
         public string? Message { get; internal set; }
@@ -324,6 +332,14 @@ namespace ShimmerResearch.LogAndStream
         public long? MemoryOffset { get; internal set; }
 
         public DockResult? Dock { get; internal set; }
+
+        /// <summary>Occupancy's: whether each slot holds a Shimmer, slot 1 first.</summary>
+        public bool[]? Occupancy { get; internal set; }
+
+        /// <summary>ActiveSlot's: the slot routed; null for none (and for other events).</summary>
+        public ActiveSlot? ActiveSlot { get; internal set; }
+
+        public BaseResult? Base { get; internal set; }
 
         public override string ToString() => Message == null ? Type.ToString() : $"{Type}: {Message}";
     }

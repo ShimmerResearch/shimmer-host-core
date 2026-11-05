@@ -94,6 +94,38 @@ export const SHIMMER3_GATT: GattProfile = {
   notify: "49535343-1e4d-4bd9-ba61-23c647249616",
 };
 
+// --- Finding a Shimmer over BLE (bindings/HOST.md) ----------------------------------------------
+//
+// A device has two names: the local name in its advertisement, and its device name, which a
+// platform reads and caches. A Shimmer3 advertises its stock BLE name, S3BLE-XXXX, while its device
+// name is its Classic one, Shimmer3-XXXX.
+
+/** The prefixes a Shimmer's names start with: Shimmer3-XXXX, Shimmer3R-XXXX-BLE, and a Shimmer3's
+ * stock BLE name, S3BLE-XXXX. */
+export const SHIMMER_NAME_PREFIXES: readonly string[] = ["Shimmer", "S3BLE"];
+
+/** Whether a device is a Shimmer: either of its names starts with one of `SHIMMER_NAME_PREFIXES`, or
+ * it advertises the Shimmer3R's serial service (which a renamed Shimmer3R still does). */
+export function isShimmer(
+  advertised: string | null | undefined,
+  device: string | null | undefined,
+  services: readonly string[] | null | undefined = [],
+): boolean {
+  if ((services ?? []).some((u) => u.toLowerCase() === SHIMMER3R_GATT.service)) return true;
+  return [advertised, device].some((n) => !!n && SHIMMER_NAME_PREFIXES.some((p) => n.startsWith(p)));
+}
+
+/** Whether a device answers to `name`: its advertised name or its device name starts with it. */
+export function matchesShimmerName(name: string, advertised: string | null | undefined, device: string | null | undefined): boolean {
+  return [advertised, device].some((n) => !!n && n.startsWith(name));
+}
+
+/** The name a scan lists a device under: its device name where the platform reports one, else its
+ * advertised name; null for neither. */
+export function shownShimmerName(advertised: string | null | undefined, device: string | null | undefined): string | null {
+  return device || advertised || null;
+}
+
 /** A Shimmer3R's Bluetooth module update service (Infineon's OTA firmware upgrade), and the same
  * for signed images, with their control point and data characteristic. Neither is advertised. */
 export const IF820_UPDATE_GATT = {

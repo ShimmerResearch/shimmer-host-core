@@ -11,7 +11,7 @@ use std::fs;
 
 use common::{
     bits, hex, DOCK_TRACE_HEADER, FACTORY_REPORT_TRACE_HEADER, IF820_TRACE_HEADER,
-    SD_SESSION_TRACE_HEADER, SD_TRACE_HEADER, TRACE_HEADER,
+    SD_SESSION_TRACE_HEADER, SD_TRACE_HEADER, SMART_DOCK_TRACE_HEADER, TRACE_HEADER,
 };
 use shimmer_logandstream::configure::Configuration;
 use shimmer_logandstream::ffi::*;
@@ -632,7 +632,7 @@ fn the_update_is_offered_through_the_c_abi_only_to_an_older_if820() {
 #[test]
 fn every_trace_replays_identically_through_the_c_abi() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("conformance/traces");
-    let (mut protocol, mut sd, mut if820, mut docks) = (0, 0, 0, 0);
+    let (mut protocol, mut sd, mut if820, mut docks, mut bases) = (0, 0, 0, 0, 0);
     let (mut sessions, mut reports) = (0, 0);
     for entry in fs::read_dir(&dir).unwrap() {
         let path = entry.unwrap().path();
@@ -648,6 +648,9 @@ fn every_trace_replays_identically_through_the_c_abi() {
             } else if trace.starts_with(DOCK_TRACE_HEADER) {
                 dock_replay(name, &trace);
                 docks += 1;
+            } else if trace.starts_with(SMART_DOCK_TRACE_HEADER) {
+                smart_dock_replay(name, &trace);
+                bases += 1;
             } else if trace.starts_with(SD_SESSION_TRACE_HEADER) {
                 sd_session_replay(name, &trace);
                 sessions += 1;
@@ -664,13 +667,14 @@ fn every_trace_replays_identically_through_the_c_abi() {
     assert!(sd >= 7, "only {} SD data file traces", sd);
     assert!(if820 >= 10, "only {} module update traces", if820);
     assert!(docks >= 20, "only {} dock traces", docks);
+    assert!(bases >= 20, "only {} smart dock traces", bases);
     assert!(sessions >= 3, "only {} SD session traces", sessions);
     assert!(reports >= 7, "only {} factory report traces", reports);
 }
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_logandstream_abi_version(), 18);
+    assert_eq!(shimmer_logandstream_abi_version(), 19);
     assert_eq!(
         text(shimmer_logandstream_version()),
         env!("CARGO_PKG_VERSION")
@@ -3342,7 +3346,256 @@ fn a_host_edits_the_docked_device_s_configuration() {
     }
 }
 
-// --- SD sessions (ABI 18) ------------------------------------------------------------------------
+// --- A multi-slot dock's own protocol (ABI 18) -------------------------------------------------
+
+unsafe fn smart_dock_values(b: *mut ShimmerSmartDock) -> Vec<f64> {
+    let mut count = 0;
+    let values = shimmer_logandstream_smart_dock_event_values(b, &mut count);
+    if values.is_null() {
+        return Vec::new();
+    }
+    std::slice::from_raw_parts(values, count as usize).to_vec()
+}
+
+/// Everything one base call produced, in the trace's form: writes, events, the next deadline.
+fn smart_dock_drain(b: *mut ShimmerSmartDock) -> Vec<String> {
+    let mut lines = Vec::new();
+    unsafe {
+        loop {
+            let mut len = 0;
+            let w = shimmer_logandstream_smart_dock_next_write(b, &mut len);
+            if w.is_null() {
+                break;
+            }
+            let bytes = std::slice::from_raw_parts(w, len as usize);
+            lines.push(format!("write\t{}", hex(bytes)));
+        }
+        loop {
+            let kind = shimmer_logandstream_smart_dock_next_event(b);
+            let event_text = || text(shimmer_logandstream_smart_dock_event_text(b));
+            lines.push(match kind {
+                SHIMMER_EVENT_NONE => break,
+                SHIMMER_EVENT_STATE_CHANGED => {
+                    let state = shimmer_logandstream_smart_dock_event_state(b);
+                    format!("event\tstate\t{}", STATES[state as usize])
+                }
+                SHIMMER_EVENT_INITIALISED => format!("event\tinitialised\t{}", event_text()),
+                SHIMMER_EVENT_ERROR => format!("event\terror\t{}", event_text()),
+                SHIMMER_EVENT_DISCARDED => format!("event\tdiscarded\t{}", event_text()),
+                SHIMMER_EVENT_LINK_LOST => format!("event\tlinklost\t{}", event_text()),
+                SHIMMER_EVENT_OCCUPANCY => {
+                    format!("event\toccupancy\t{}", bits(&smart_dock_values(b)))
+                }
+                SHIMMER_EVENT_ACTIVE_SLOT => {
+                    format!("event\tactiveslot\t{}", bits(&smart_dock_values(b)))
+                }
+                SHIMMER_EVENT_BASE_RESTARTED => "event\trestarted".to_string(),
+                SHIMMER_EVENT_BASE_RESULT => format!(
+                    "event\tbaseresult\t{}\t{}",
+                    bits(&smart_dock_values(b)),
+                    event_text()
+                ),
+                other => panic!("a base has no event kind {}", other),
+            });
+        }
+        lines.push(match shimmer_logandstream_smart_dock_next_deadline(b) {
+            -1 => "deadline\tnone".to_string(),
+            t => format!("deadline\t{}", t),
+        });
+    }
+    lines
+}
+
+/// Makes one base call through the ABI; a query makes none.
+unsafe fn smart_dock_call(b: *mut ShimmerSmartDock, call: &[&str]) -> i32 {
+    let (mono, wall): (u64, u64) = (call[2].parse().unwrap(), call[3].parse().unwrap());
+    match call[1] {
+        "connect" => shimmer_logandstream_smart_dock_connect(b, mono, wall),
+        "receive" => {
+            let data = unhex(call[4]);
+            shimmer_logandstream_smart_dock_receive(b, data.as_ptr(), data.len() as u32, mono, wall)
+        }
+        "tick" => shimmer_logandstream_smart_dock_tick(b, mono, wall),
+        "linklost" => {
+            let reason = CString::new(call[4]).unwrap();
+            shimmer_logandstream_smart_dock_link_lost(b, reason.as_ptr(), mono, wall)
+        }
+        "readoccupancy" => shimmer_logandstream_smart_dock_read_occupancy(b, mono, wall),
+        "readactiveslot" => shimmer_logandstream_smart_dock_read_active_slot(b, mono, wall),
+        "selectslot" => {
+            let (slot, access) = (call[4].parse().unwrap(), call[5].parse().unwrap());
+            shimmer_logandstream_smart_dock_select_slot(b, slot, access, mono, wall)
+        }
+        "disconnectall" => shimmer_logandstream_smart_dock_disconnect_all_slots(b, mono, wall),
+        "base" => SHIMMER_OK,
+        other => panic!("unknown base call {}", other),
+    }
+}
+
+/// Replays one smart dock trace through a base handle, and a dock handle for its Shimmer's UART:
+/// a new one at each `uartconnect`, as a host makes one per slot.
+fn smart_dock_replay(name: &str, trace: &str) {
+    let lines: Vec<&str> = trace.lines().collect();
+    assert_eq!(lines[0], SMART_DOCK_TRACE_HEADER, "{}", name);
+    let b = shimmer_logandstream_smart_dock_new();
+    let mut uart: *mut ShimmerDock = std::ptr::null_mut();
+    let mut i = 1;
+    while i < lines.len() {
+        let call: Vec<&str> = lines[i].split('\t').collect();
+        assert_eq!(call[0], "call", "{} line {}", name, i + 1);
+        let end = (i + 1..lines.len())
+            .find(|&j| lines[j].starts_with("call\t"))
+            .unwrap_or(lines.len());
+        let got = unsafe {
+            if let Some(op) = call[1].strip_prefix("uart") {
+                if op == "connect" {
+                    shimmer_logandstream_dock_free(uart);
+                    uart = shimmer_logandstream_dock_new();
+                }
+                let mut dock_call_fields = call.clone();
+                dock_call_fields[1] = op;
+                let rc = dock_call(uart, &dock_call_fields);
+                assert_eq!(rc, SHIMMER_OK, "{} line {}", name, i + 1);
+                dock_drain(uart)
+            } else {
+                let rc = smart_dock_call(b, &call);
+                assert_eq!(rc, SHIMMER_OK, "{} line {}", name, i + 1);
+                let mut got = Vec::new();
+                if call[1] == "base" {
+                    let version: Vec<String> = (1..=5)
+                        .map(|item| shimmer_logandstream_smart_dock_base(b, item).to_string())
+                        .collect();
+                    let version = if version[0] == "-1" {
+                        "none".to_string()
+                    } else {
+                        version.join("\t")
+                    };
+                    let slots = shimmer_logandstream_smart_dock_slot_count(b);
+                    got.push(format!("base\t{}\t{}", version, slots));
+                }
+                got.extend(smart_dock_drain(b));
+                got
+            }
+        };
+        let expected: Vec<String> = lines[i + 1..end].iter().map(|l| l.to_string()).collect();
+        assert_eq!(
+            got,
+            expected,
+            "{}: the output of the call on line {}",
+            name,
+            i + 1
+        );
+        i = end;
+    }
+    unsafe {
+        shimmer_logandstream_dock_free(uart);
+        shimmer_logandstream_smart_dock_free(b);
+    }
+}
+
+/// The codes a binding takes from the header are the library's: each `#define` of the base's
+/// events, requests, outcomes and slot access.
+#[test]
+fn the_header_gives_the_base_codes_the_library_uses() {
+    let header = fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("include/shimmer_logandstream.h"),
+    )
+    .unwrap();
+    let defined = |name: &str| -> i32 {
+        let line = header
+            .lines()
+            .find(|l| l.split_whitespace().nth(1) == Some(name) && l.starts_with("#define"))
+            .unwrap_or_else(|| panic!("the header does not define {}", name));
+        line.split_whitespace().nth(2).unwrap().parse().unwrap()
+    };
+    let codes = [
+        ("SHIMMER_EVENT_OCCUPANCY", SHIMMER_EVENT_OCCUPANCY),
+        ("SHIMMER_EVENT_ACTIVE_SLOT", SHIMMER_EVENT_ACTIVE_SLOT),
+        ("SHIMMER_EVENT_BASE_RESTARTED", SHIMMER_EVENT_BASE_RESTARTED),
+        ("SHIMMER_EVENT_BASE_RESULT", SHIMMER_EVENT_BASE_RESULT),
+        (
+            "SHIMMER_BASE_REQUEST_READ_OCCUPANCY",
+            SHIMMER_BASE_REQUEST_READ_OCCUPANCY,
+        ),
+        (
+            "SHIMMER_BASE_REQUEST_READ_ACTIVE_SLOT",
+            SHIMMER_BASE_REQUEST_READ_ACTIVE_SLOT,
+        ),
+        (
+            "SHIMMER_BASE_REQUEST_SELECT_SLOT",
+            SHIMMER_BASE_REQUEST_SELECT_SLOT,
+        ),
+        (
+            "SHIMMER_BASE_REQUEST_DISCONNECT_ALL_SLOTS",
+            SHIMMER_BASE_REQUEST_DISCONNECT_ALL_SLOTS,
+        ),
+        ("SHIMMER_BASE_COMPLETE", SHIMMER_BASE_COMPLETE),
+        ("SHIMMER_BASE_REFUSED", SHIMMER_BASE_REFUSED),
+        ("SHIMMER_BASE_UNANSWERED", SHIMMER_BASE_UNANSWERED),
+        ("SHIMMER_BASE_MALFORMED_REPLY", SHIMMER_BASE_MALFORMED_REPLY),
+        ("SHIMMER_BASE_OTHER_SLOT", SHIMMER_BASE_OTHER_SLOT),
+        ("SHIMMER_BASE_UNFINISHED", SHIMMER_BASE_UNFINISHED),
+        ("SHIMMER_SLOT_WITHOUT_SD_CARD", SHIMMER_SLOT_WITHOUT_SD_CARD),
+        ("SHIMMER_SLOT_WITH_SD_CARD", SHIMMER_SLOT_WITH_SD_CARD),
+    ];
+    for (name, code) in codes {
+        assert_eq!(defined(name), code, "{}", name);
+    }
+}
+
+/// What a base takes that is not a byte or an access is an argument error, and nothing happens;
+/// null handles and pointers are refused.
+#[test]
+fn a_base_refuses_arguments_it_cannot_take() {
+    let b = shimmer_logandstream_smart_dock_new();
+    unsafe {
+        assert_eq!(shimmer_logandstream_smart_dock_slot_count(b), 0);
+        assert_eq!(
+            shimmer_logandstream_smart_dock_base(b, SHIMMER_DEVICE_HARDWARE_VERSION),
+            -1
+        );
+        assert_eq!(
+            shimmer_logandstream_smart_dock_connect(b, 1000, 2000),
+            SHIMMER_OK
+        );
+        smart_dock_drain(b);
+        for (slot, access) in [(256, SHIMMER_SLOT_WITHOUT_SD_CARD), (1, 2), (1, -1)] {
+            assert_eq!(
+                shimmer_logandstream_smart_dock_select_slot(b, slot, access, 1010, 2010),
+                SHIMMER_ERROR_ARGUMENT
+            );
+        }
+        assert_eq!(smart_dock_drain(b), ["deadline\t2000"]);
+        assert_eq!(
+            shimmer_logandstream_smart_dock_state(b),
+            1,
+            "still CONNECTING"
+        );
+        let null = std::ptr::null_mut();
+        assert_eq!(
+            shimmer_logandstream_smart_dock_connect(null, 1, 1),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_logandstream_smart_dock_state(null),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_logandstream_smart_dock_slot_count(null),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_logandstream_smart_dock_receive(b, std::ptr::null(), 3, 1, 1),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert!(shimmer_logandstream_smart_dock_next_write(b, std::ptr::null_mut()).is_null());
+        assert!(shimmer_logandstream_smart_dock_event_values(b, std::ptr::null_mut()).is_null());
+        shimmer_logandstream_smart_dock_free(b);
+        shimmer_logandstream_smart_dock_free(null);
+    }
+}
+
+// --- SD sessions (ABI 19) ------------------------------------------------------------------------
 
 /// What one call into an SD session's reader produced, in the trace's form: its events, then the
 /// records read so far.
@@ -3561,7 +3814,7 @@ fn an_sd_session_refuses_arguments_it_cannot_take() {
     }
 }
 
-// --- The factory test report (ABI 18) -------------------------------------------------------------
+// --- The factory test report (ABI 19) -------------------------------------------------------------
 
 /// A report read through the C ABI, in the trace's form: each record's fields, then each failed
 /// bit.
@@ -3723,7 +3976,7 @@ fn a_host_reads_the_factory_test_result_s_report_test_by_test() {
     }
 }
 
-// --- Streaming and logging together, and the factory test's status read (ABI 18) ----------------
+// --- Streaming and logging together, and the factory test's status read (ABI 19) ----------------
 
 /// Both new protocol calls take a null handle as an argument error, and from a state they cannot
 /// go in fail the protocol, as every call does.

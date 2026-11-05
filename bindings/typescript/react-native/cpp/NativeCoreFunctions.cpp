@@ -1981,6 +1981,146 @@ jsi::Value dockStockName(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size
   return text(rt, shimmer_logandstream_dock_stock_name(dock_, args.u32(1)));
 }
 
+// ShimmerSmartDock *shimmer_logandstream_smart_dock_new(void)
+jsi::Value smartDockNew(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "smartDockNew", a, n, 0);
+  return h.own(Kind::SmartDock, shimmer_logandstream_smart_dock_new());
+}
+
+// void shimmer_logandstream_smart_dock_free(ShimmerSmartDock *base)
+jsi::Value smartDockFree(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "smartDockFree", a, n, 1);
+  auto* base_ = static_cast<ShimmerSmartDock*>(h.get(args, 0, Kind::SmartDock));
+  shimmer_logandstream_smart_dock_free(base_);
+  h.remove(args.handle(0));
+  return jsi::Value::undefined();
+}
+
+// int32_t shimmer_logandstream_smart_dock_connect(ShimmerSmartDock *base, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value smartDockConnect(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "smartDockConnect", a, n, 3);
+  auto* base_ = static_cast<ShimmerSmartDock*>(h.get(args, 0, Kind::SmartDock));
+  return number(shimmer_logandstream_smart_dock_connect(base_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_logandstream_smart_dock_receive(ShimmerSmartDock *base, const uint8_t *data, uint32_t len, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value smartDockReceive(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "smartDockReceive", a, n, 4);
+  auto* base_ = static_cast<ShimmerSmartDock*>(h.get(args, 0, Kind::SmartDock));
+  Bytes data_(args, 1);
+  return number(shimmer_logandstream_smart_dock_receive(base_, data_.data(), data_.size(), args.u64(2), args.u64(3)));
+}
+
+// int32_t shimmer_logandstream_smart_dock_tick(ShimmerSmartDock *base, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value smartDockTick(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "smartDockTick", a, n, 3);
+  auto* base_ = static_cast<ShimmerSmartDock*>(h.get(args, 0, Kind::SmartDock));
+  return number(shimmer_logandstream_smart_dock_tick(base_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_logandstream_smart_dock_link_lost(ShimmerSmartDock *base, const char *reason, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value smartDockLinkLost(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "smartDockLinkLost", a, n, 4);
+  auto* base_ = static_cast<ShimmerSmartDock*>(h.get(args, 0, Kind::SmartDock));
+  std::string reason_ = args.text(1);
+  return number(shimmer_logandstream_smart_dock_link_lost(base_, reason_.c_str(), args.u64(2), args.u64(3)));
+}
+
+// int32_t shimmer_logandstream_smart_dock_read_occupancy(ShimmerSmartDock *base, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value smartDockReadOccupancy(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "smartDockReadOccupancy", a, n, 3);
+  auto* base_ = static_cast<ShimmerSmartDock*>(h.get(args, 0, Kind::SmartDock));
+  return number(shimmer_logandstream_smart_dock_read_occupancy(base_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_logandstream_smart_dock_read_active_slot(ShimmerSmartDock *base, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value smartDockReadActiveSlot(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "smartDockReadActiveSlot", a, n, 3);
+  auto* base_ = static_cast<ShimmerSmartDock*>(h.get(args, 0, Kind::SmartDock));
+  return number(shimmer_logandstream_smart_dock_read_active_slot(base_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_logandstream_smart_dock_select_slot(ShimmerSmartDock *base, uint32_t slot, int32_t access, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value smartDockSelectSlot(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "smartDockSelectSlot", a, n, 5);
+  auto* base_ = static_cast<ShimmerSmartDock*>(h.get(args, 0, Kind::SmartDock));
+  return number(shimmer_logandstream_smart_dock_select_slot(base_, args.u32(1), args.i32(2), args.u64(3), args.u64(4)));
+}
+
+// int32_t shimmer_logandstream_smart_dock_disconnect_all_slots(ShimmerSmartDock *base, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value smartDockDisconnectAllSlots(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "smartDockDisconnectAllSlots", a, n, 3);
+  auto* base_ = static_cast<ShimmerSmartDock*>(h.get(args, 0, Kind::SmartDock));
+  return number(shimmer_logandstream_smart_dock_disconnect_all_slots(base_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_logandstream_smart_dock_state(ShimmerSmartDock *base)
+jsi::Value smartDockState(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "smartDockState", a, n, 1);
+  auto* base_ = static_cast<ShimmerSmartDock*>(h.get(args, 0, Kind::SmartDock));
+  return number(shimmer_logandstream_smart_dock_state(base_));
+}
+
+// int64_t shimmer_logandstream_smart_dock_next_deadline(ShimmerSmartDock *base)
+jsi::Value smartDockNextDeadline(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "smartDockNextDeadline", a, n, 1);
+  auto* base_ = static_cast<ShimmerSmartDock*>(h.get(args, 0, Kind::SmartDock));
+  return number(shimmer_logandstream_smart_dock_next_deadline(base_));
+}
+
+// int32_t shimmer_logandstream_smart_dock_base(ShimmerSmartDock *base, int32_t item)
+jsi::Value smartDockBase(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "smartDockBase", a, n, 2);
+  auto* base_ = static_cast<ShimmerSmartDock*>(h.get(args, 0, Kind::SmartDock));
+  return number(shimmer_logandstream_smart_dock_base(base_, args.i32(1)));
+}
+
+// int32_t shimmer_logandstream_smart_dock_slot_count(ShimmerSmartDock *base)
+jsi::Value smartDockSlotCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "smartDockSlotCount", a, n, 1);
+  auto* base_ = static_cast<ShimmerSmartDock*>(h.get(args, 0, Kind::SmartDock));
+  return number(shimmer_logandstream_smart_dock_slot_count(base_));
+}
+
+// const uint8_t *shimmer_logandstream_smart_dock_next_write(ShimmerSmartDock *base, uint32_t *len)
+jsi::Value smartDockNextWrite(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "smartDockNextWrite", a, n, 1);
+  auto* base_ = static_cast<ShimmerSmartDock*>(h.get(args, 0, Kind::SmartDock));
+  uint32_t outLen = 0;
+  const uint8_t* out = shimmer_logandstream_smart_dock_next_write(base_, &outLen);
+  return bytes(rt, out, outLen);
+}
+
+// int32_t shimmer_logandstream_smart_dock_next_event(ShimmerSmartDock *base)
+jsi::Value smartDockNextEvent(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "smartDockNextEvent", a, n, 1);
+  auto* base_ = static_cast<ShimmerSmartDock*>(h.get(args, 0, Kind::SmartDock));
+  return number(shimmer_logandstream_smart_dock_next_event(base_));
+}
+
+// int32_t shimmer_logandstream_smart_dock_event_state(ShimmerSmartDock *base)
+jsi::Value smartDockEventState(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "smartDockEventState", a, n, 1);
+  auto* base_ = static_cast<ShimmerSmartDock*>(h.get(args, 0, Kind::SmartDock));
+  return number(shimmer_logandstream_smart_dock_event_state(base_));
+}
+
+// const char *shimmer_logandstream_smart_dock_event_text(ShimmerSmartDock *base)
+jsi::Value smartDockEventText(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "smartDockEventText", a, n, 1);
+  auto* base_ = static_cast<ShimmerSmartDock*>(h.get(args, 0, Kind::SmartDock));
+  return text(rt, shimmer_logandstream_smart_dock_event_text(base_));
+}
+
+// const double *shimmer_logandstream_smart_dock_event_values(ShimmerSmartDock *base, uint32_t *count)
+jsi::Value smartDockEventValues(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "smartDockEventValues", a, n, 1);
+  auto* base_ = static_cast<ShimmerSmartDock*>(h.get(args, 0, Kind::SmartDock));
+  uint32_t outLen = 0;
+  const double* out = shimmer_logandstream_smart_dock_event_values(base_, &outLen);
+  return doubles(rt, out, outLen);
+}
+
 }  // namespace
 
 const CoreFunction kCoreFunctions[] = {
@@ -2248,9 +2388,28 @@ const CoreFunction kCoreFunctions[] = {
     {"dockNameProblem", 3, dockNameProblem},
     {"dockNamePreview", 3, dockNamePreview},
     {"dockStockName", 2, dockStockName},
+    {"smartDockNew", 0, smartDockNew},
+    {"smartDockFree", 1, smartDockFree},
+    {"smartDockConnect", 3, smartDockConnect},
+    {"smartDockReceive", 4, smartDockReceive},
+    {"smartDockTick", 3, smartDockTick},
+    {"smartDockLinkLost", 4, smartDockLinkLost},
+    {"smartDockReadOccupancy", 3, smartDockReadOccupancy},
+    {"smartDockReadActiveSlot", 3, smartDockReadActiveSlot},
+    {"smartDockSelectSlot", 5, smartDockSelectSlot},
+    {"smartDockDisconnectAllSlots", 3, smartDockDisconnectAllSlots},
+    {"smartDockState", 1, smartDockState},
+    {"smartDockNextDeadline", 1, smartDockNextDeadline},
+    {"smartDockBase", 2, smartDockBase},
+    {"smartDockSlotCount", 1, smartDockSlotCount},
+    {"smartDockNextWrite", 1, smartDockNextWrite},
+    {"smartDockNextEvent", 1, smartDockNextEvent},
+    {"smartDockEventState", 1, smartDockEventState},
+    {"smartDockEventText", 1, smartDockEventText},
+    {"smartDockEventValues", 1, smartDockEventValues},
 };
 
-const size_t kCoreFunctionCount = 264;
+const size_t kCoreFunctionCount = 283;
 
 void freeOwned(Kind kind, void* ptr) {
   switch (kind) {
@@ -2282,6 +2441,9 @@ void freeOwned(Kind kind, void* ptr) {
       return;
     case Kind::Dock:
       shimmer_logandstream_dock_free(static_cast<ShimmerDock*>(ptr));
+      return;
+    case Kind::SmartDock:
+      shimmer_logandstream_smart_dock_free(static_cast<ShimmerSmartDock*>(ptr));
       return;
     case Kind::SdSession:
       shimmer_logandstream_sd_session_free(static_cast<ShimmerSdSession*>(ptr));

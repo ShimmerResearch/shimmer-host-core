@@ -31,6 +31,7 @@ enum class Kind : uint8_t {
   VerisenseBlock,
   If820Update,
   Dock,
+  SmartDock,
   SdSession,
   FactoryTestReport,
 };

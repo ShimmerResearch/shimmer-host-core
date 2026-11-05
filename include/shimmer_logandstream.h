@@ -1,6 +1,6 @@
 /*
  * shimmer_logandstream.h: the C interface to shimmer-logandstream, the Shimmer LogAndStream library
- * (ABI version 18).
+ * (ABI version 19).
  *
  * The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) as an
  * I/O-free state machine, with the device model behind it: configuration, calibration and
@@ -147,7 +147,7 @@
  * the device logs it refuses configuration, ExG and calibration writes and the data-rate test (a
  * CONFIGURATION_RESULT or DATA_RATE_RESULT that is not complete, whose text says so).
  *
- * Streaming and logging together (ABI 18). start_streaming_and_logging, from READY, starts both
+ * Streaming and logging together (ABI 19). start_streaming_and_logging, from READY, starts both
  * (START_SDBT, 0x70), as the Java driver's startDataLogAndStreaming: it goes as start_streaming
  * goes (STARTING, its ACK, then STREAMING; unanswered, the protocol fails), and its ACK is taken
  * for logging too. The firmware starts each of the two it can (logging only with an SD card in and
@@ -174,7 +174,7 @@
  * firmware's own, passed on raw: its SD test can set a bit no test failed. Its event_text is the
  * report as far as it came (TAB, CR, LF and printable ASCII; other bytes dropped), possibly empty.
  * The device refuses the test (a NACK) while it is sensing: streaming, or logging to its SD card.
- * So the device's status is read first (GET_STATUS, ABI 18), and a device whose status says it is
+ * So the device's status is read first (GET_STATUS, ABI 19), and a device whose status says it is
  * sensing is not sent the test: a DISCARDED event says why, and the test ends refused. A status
  * read unanswered within 2 s does not stop the test, whose command is then sent all the same.
  * Without an ACK within 2 s the test ends unanswered. A report not finished within its suite's time
@@ -378,6 +378,49 @@
  *   name_problem, name_preview and stock_name for this device. The device takes new names at its
  *   next Bluetooth start.
  *
+ * A multi-slot dock's own protocol (ABI 18). A Base6 or a Base15 holds six or fifteen Shimmer3s.
+ * It is an FTDI FT4232 with four serial ports, two of which a host opens: the base's command port,
+ * and the Shimmer's UART, which the base routes to the slot it selects and which speaks the dock
+ * protocol above. A ShimmerSmartDock (smart_dock_new) is the command port's, fed and drained as a
+ * protocol is: smart_dock_connect once the port is open, smart_dock_receive with every chunk it
+ * reads, smart_dock_tick at smart_dock_next_deadline, smart_dock_link_lost when the port goes;
+ * after each, every write (smart_dock_next_write) and every event (smart_dock_next_event and the
+ * smart_dock_event_ accessors). The commands are ASCII, each ending '$', and the base answers each
+ * with one line ending CR LF, or E for one it refuses, as Consensys's SmartDockUart and
+ * SmartDockUartListener speak them. Its events are a protocol's kinds where they are the same
+ * thing, with the same text: STATE_CHANGED (DISCONNECTED, CONNECTING, READY, FAILED), INITIALISED
+ * (no channels follow), ERROR, DISCARDED and LINK_LOST; and four of its own: OCCUPANCY
+ * (event_values one per slot, slot 1 first, each 1 if it holds a Shimmer), ACTIVE_SLOT
+ * (event_values the slot, from 1, and SHIMMER_SLOT_WITHOUT_SD_CARD or _WITH_SD_CARD; 0 and -1 for
+ * none), BASE_RESTARTED (it printed its start-up line, and routes no slot) and BASE_RESULT.
+ *   smart_dock_connect sends SDV$, the base's version (a hardware of 1 is a Base15, 2 a Base6;
+ *     another fails the connection), then SDQ$: an OCCUPANCY, READY, and INITIALISED, its text
+ *     naming the base. If either fails, an ERROR and FAILED. smart_dock_base gives the version's
+ *     items (SHIMMER_DEVICE_HARDWARE_VERSION to _FIRMWARE_INTERNAL) and smart_dock_slot_count the
+ *     slots.
+ *   Each of these, from READY, ends with exactly one BASE_RESULT, in the order they were made:
+ *     its event_values are two doubles, the request (SHIMMER_BASE_REQUEST_*) and the outcome
+ *     (SHIMMER_BASE_*: complete; refused, E; no answer within 1000 ms, or 10000 ms for a slot
+ *     change; a reply of the command's kind that does not hold what it holds; a slot change the
+ *     base answered with another slot, or none; or unfinished, the link lost or the protocol
+ *     failed first), and its event_text says what was done, or why not. One command is in flight
+ *     at a time; calls made meanwhile wait their turn. Each command is sent once.
+ *       smart_dock_read_occupancy: SDQ$; an OCCUPANCY first.
+ *       smart_dock_read_active_slot: SDP$; an ACTIVE_SLOT first.
+ *       smart_dock_select_slot: SDP,NN$ without the slot's SD card, SDC,NN$ with it. Once the base
+ *         confirms the slot, it is left to settle (1500 ms without the SD card, 6000 ms with it,
+ *         as the Java dock waits); then an ACTIVE_SLOT and the result. From a complete result
+ *         until the next slot change, the Shimmer's UART is that slot's Shimmer's: the host
+ *         connects a new ShimmerDock on it, and ends that dock with dock_link_lost before it makes
+ *         the next slot change. A prototype Base15 (firmware identifier 1, v0.0.0 to v0.0.5)
+ *         numbers its slots otherwise on the wire; the library maps them, and the host always
+ *         names slots from 1 as the base's labels do.
+ *       smart_dock_disconnect_all_slots: SDD$; an ACTIVE_SLOT of none first.
+ *   A slot line the base sends unasked (S,) is an OCCUPANCY; its start-up line is a
+ *   BASE_RESTARTED. A call before READY, or a slot the base does not have, fails the protocol, and
+ *   nothing is sent; a slot that is not a byte, or another access, is SHIMMER_ERROR_ARGUMENT.
+ *   After smart_dock_link_lost the handle is DISCONNECTED for good.
+ *
  * SD data files. A ShimmerSdDataFile reads one file a LogAndStream device logged to its SD card
  * (000, 001, ... in a session's folder), as Consensys imports it: the header configures the
  * device, then every record decodes to the same channels as a streamed packet, with the SD
@@ -392,7 +435,7 @@
  * A SAMPLE's event_packet is the record as the file holds it. One reader per file: each file of
  * a session carries its own header and clocks.
  *
- * SD sessions (ABI 18). A ShimmerSdSession reads the files of one logging session (000, 001, ...:
+ * SD sessions (ABI 19). A ShimmerSdSession reads the files of one logging session (000, 001, ...:
  * the firmware opens a new one every hour of sampling) one after another as one recording, as
  * Consensys imports a session. sd_session_choose_files chooses the files from the names in the
  * session's folder, one per line (an LF between each two), in the order of their numbers (999
@@ -410,7 +453,7 @@
  * file held a sample. Each file keeps its own clocks; the records counted and dropped are the
  * session's. Which folder to read, and what to do about a file refused, are the host's.
  *
- * The factory test report (ABI 18). factory_test_report_parse reads the report a Shimmer3 or
+ * The factory test report (ABI 19). factory_test_report_parse reads the report a Shimmer3 or
  * Shimmer3R printed for its factory test (a FACTORY_TEST_RESULT's event_text, whole or cut short;
  * NULL for a NULL string or one that is not UTF-8) into a ShimmerFactoryTestReport: nothing is
  * refused, and text that is no report reads as a report not started. Its results are records of
@@ -548,9 +591,10 @@
  * an operational configuration, the next change for its bytes, notes and refusal; for a stream, the
  * next verisense_stream_decode for its block and refusal; for files, the next verisense_files_read
  * or verisense_files_recover_rtc for all they hold, their blocks among it; for a dock, as for a
- * protocol, with its own queries and name calls as each says; for an SD session, as for an SD data
- * file, and the next sd_session_choose_files for its files and refusal; for a factory test report,
- * everything it holds, which never changes) or until the handle is freed; a configuration handle's setting and sensor names, labels and option labels last
+ * protocol, with its own queries and name calls as each says; for a base, as for a protocol; for an
+ * SD session, as for an SD data file, and the next sd_session_choose_files for its files and
+ * refusal; for a factory test report, everything it holds, which never changes) or until the
+ * handle is freed; a configuration handle's setting and sensor names, labels and option labels last
  * as long as the handle. Copy what you keep.
  *
  * Lengths, counts and indices are uint32_t, the same width on every platform.
@@ -574,7 +618,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_LOGANDSTREAM_ABI_VERSION 18
+#define SHIMMER_LOGANDSTREAM_ABI_VERSION 19
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -716,8 +760,8 @@ typedef struct ShimmerVerisenseConfig ShimmerVerisenseConfig;     /* ABI 11 */
 typedef struct ShimmerVerisenseStream ShimmerVerisenseStream;     /* ABI 12 */
 typedef struct ShimmerVerisenseFiles ShimmerVerisenseFiles;       /* ABI 12 */
 typedef struct ShimmerVerisenseBlock ShimmerVerisenseBlock;       /* ABI 12: a stream's or files' */
-typedef struct ShimmerSdSession ShimmerSdSession;                 /* ABI 18 */
-typedef struct ShimmerFactoryTestReport ShimmerFactoryTestReport; /* ABI 18 */
+typedef struct ShimmerSdSession ShimmerSdSession;                 /* ABI 19 */
+typedef struct ShimmerFactoryTestReport ShimmerFactoryTestReport; /* ABI 19 */
 
 /* The library */
 /* SHIMMER_LOGANDSTREAM_ABI_VERSION of the library loaded */
@@ -777,12 +821,12 @@ int32_t shimmer_logandstream_start_logging(ShimmerLogAndStream *protocol, uint64
                                            uint64_t wall_ms);
 int32_t shimmer_logandstream_stop_logging(ShimmerLogAndStream *protocol, uint64_t monotonic_ms,
                                           uint64_t wall_ms);
-/* ABI 18: START_SDBT from READY, STOP_SDBT while streaming or from READY */
+/* ABI 19: START_SDBT from READY, STOP_SDBT while streaming or from READY */
 int32_t shimmer_logandstream_start_streaming_and_logging(ShimmerLogAndStream *protocol,
                                                          uint64_t monotonic_ms, uint64_t wall_ms);
 int32_t shimmer_logandstream_stop_streaming_and_logging(ShimmerLogAndStream *protocol,
                                                         uint64_t monotonic_ms, uint64_t wall_ms);
-/* ABI 9: suite 0 to 3; from ABI 18, the device's status read first */
+/* ABI 9: suite 0 to 3; from ABI 19, the device's status read first */
 int32_t shimmer_logandstream_start_factory_test(ShimmerLogAndStream *protocol, uint32_t suite,
                                                 uint64_t monotonic_ms, uint64_t wall_ms);
 /* ABI 10 */
@@ -976,7 +1020,7 @@ const double *shimmer_logandstream_sd_data_file_event_values(ShimmerSdDataFile *
 const uint8_t *shimmer_logandstream_sd_data_file_event_packet(ShimmerSdDataFile *file,
                                                               uint32_t *len);
 
-/* SD sessions (ABI 18) */
+/* SD sessions (ABI 19) */
 ShimmerSdSession *shimmer_logandstream_sd_session_new(void);
 void shimmer_logandstream_sd_session_free(ShimmerSdSession *session); /* NULL is ignored */
 /* The names in the session's folder, one per line: how many files chosen, in the order to read
@@ -1012,7 +1056,7 @@ const double *shimmer_logandstream_sd_session_event_values(ShimmerSdSession *ses
 const uint8_t *shimmer_logandstream_sd_session_event_packet(ShimmerSdSession *session,
                                                             uint32_t *len);
 
-/* The factory test report (ABI 18) */
+/* The factory test report (ABI 19) */
 /* The report's text; NULL for NULL or text that is not UTF-8 */
 ShimmerFactoryTestReport *shimmer_logandstream_factory_test_report_parse(const char *text);
 void shimmer_logandstream_factory_test_report_free(ShimmerFactoryTestReport *report); /* NULL is ignored */
@@ -1362,6 +1406,76 @@ const char *shimmer_logandstream_dock_name_problem(ShimmerDock *dock, uint32_t f
 const char *shimmer_logandstream_dock_name_preview(ShimmerDock *dock, uint32_t field,
                                                    const char *text);
 const char *shimmer_logandstream_dock_stock_name(ShimmerDock *dock, uint32_t field);
+
+/* A multi-slot dock's own protocol (ABI 18, above) */
+typedef struct ShimmerSmartDock ShimmerSmartDock;
+
+#define SHIMMER_EVENT_OCCUPANCY 21      /* event_values one per slot, 1 or 0 */
+#define SHIMMER_EVENT_ACTIVE_SLOT 22    /* event_values [slot, access]; [0, -1] for none */
+#define SHIMMER_EVENT_BASE_RESTARTED 23 /* no values */
+#define SHIMMER_EVENT_BASE_RESULT 24    /* event_values [request, outcome], event_text */
+
+/* A BASE_RESULT's request, its first value */
+#define SHIMMER_BASE_REQUEST_READ_OCCUPANCY 0
+#define SHIMMER_BASE_REQUEST_READ_ACTIVE_SLOT 1
+#define SHIMMER_BASE_REQUEST_SELECT_SLOT 2
+#define SHIMMER_BASE_REQUEST_DISCONNECT_ALL_SLOTS 3
+/* Its outcome, the second */
+#define SHIMMER_BASE_COMPLETE 0
+#define SHIMMER_BASE_REFUSED 1         /* the base answered E */
+#define SHIMMER_BASE_UNANSWERED 2      /* no answer within 1000 ms, 10000 ms for a slot change */
+#define SHIMMER_BASE_MALFORMED_REPLY 3 /* the answer does not hold what it holds */
+#define SHIMMER_BASE_OTHER_SLOT 4      /* a slot change answered with another slot, or none */
+#define SHIMMER_BASE_UNFINISHED 5      /* the link was lost, or the protocol failed, first */
+
+/* How a slot is routed: smart_dock_select_slot's access, and ACTIVE_SLOT's second value */
+#define SHIMMER_SLOT_WITHOUT_SD_CARD 0
+#define SHIMMER_SLOT_WITH_SD_CARD 1
+
+ShimmerSmartDock *shimmer_logandstream_smart_dock_new(void);
+void shimmer_logandstream_smart_dock_free(ShimmerSmartDock *base); /* NULL is ignored */
+/* Input */
+int32_t shimmer_logandstream_smart_dock_connect(ShimmerSmartDock *base, uint64_t monotonic_ms,
+                                                uint64_t wall_ms);
+int32_t shimmer_logandstream_smart_dock_receive(ShimmerSmartDock *base, const uint8_t *data,
+                                                uint32_t len, uint64_t monotonic_ms,
+                                                uint64_t wall_ms);
+int32_t shimmer_logandstream_smart_dock_tick(ShimmerSmartDock *base, uint64_t monotonic_ms,
+                                             uint64_t wall_ms);
+/* reason: UTF-8, NUL-terminated, or NULL */
+int32_t shimmer_logandstream_smart_dock_link_lost(ShimmerSmartDock *base, const char *reason,
+                                                  uint64_t monotonic_ms, uint64_t wall_ms);
+int32_t shimmer_logandstream_smart_dock_read_occupancy(ShimmerSmartDock *base,
+                                                       uint64_t monotonic_ms, uint64_t wall_ms);
+int32_t shimmer_logandstream_smart_dock_read_active_slot(ShimmerSmartDock *base,
+                                                         uint64_t monotonic_ms, uint64_t wall_ms);
+/* slot from 1 (SHIMMER_ERROR_ARGUMENT past 255); access SHIMMER_SLOT_WITHOUT_SD_CARD or
+   SHIMMER_SLOT_WITH_SD_CARD (SHIMMER_ERROR_ARGUMENT for another) */
+int32_t shimmer_logandstream_smart_dock_select_slot(ShimmerSmartDock *base, uint32_t slot,
+                                                    int32_t access, uint64_t monotonic_ms,
+                                                    uint64_t wall_ms);
+int32_t shimmer_logandstream_smart_dock_disconnect_all_slots(ShimmerSmartDock *base,
+                                                             uint64_t monotonic_ms,
+                                                             uint64_t wall_ms);
+/* Queries */
+int32_t shimmer_logandstream_smart_dock_state(ShimmerSmartDock *base);
+/* Monotonic ms, or -1: none */
+int64_t shimmer_logandstream_smart_dock_next_deadline(ShimmerSmartDock *base);
+/* A SHIMMER_DEVICE_ item of the base's version, HARDWARE_VERSION to FIRMWARE_INTERNAL; -1 before
+   SDV$ is answered, or for another item */
+int32_t shimmer_logandstream_smart_dock_base(ShimmerSmartDock *base, int32_t item);
+/* 15 or 6 once identified, else 0 */
+int32_t shimmer_logandstream_smart_dock_slot_count(ShimmerSmartDock *base);
+/* Output: writes first, then events */
+const uint8_t *shimmer_logandstream_smart_dock_next_write(ShimmerSmartDock *base, uint32_t *len);
+int32_t shimmer_logandstream_smart_dock_next_event(ShimmerSmartDock *base);
+/* -1: not STATE_CHANGED */
+int32_t shimmer_logandstream_smart_dock_event_state(ShimmerSmartDock *base);
+/* NULL: no text */
+const char *shimmer_logandstream_smart_dock_event_text(ShimmerSmartDock *base);
+/* NULL: no values */
+const double *shimmer_logandstream_smart_dock_event_values(ShimmerSmartDock *base,
+                                                           uint32_t *count);
 
 #ifdef __cplusplus
 }

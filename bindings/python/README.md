@@ -79,7 +79,7 @@ with SdDataFile() as f, open("000", "rb") as file:
 A file it does not read raises `SdDataFileError`: unsupported hardware or firmware, a header cut
 short, or a file logged with SD sync, which is not supported (Consensys imports those).
 
-**SD sessions, the factory test report, and streaming and logging together** (C ABI 18). `SdSession`
+**SD sessions, the factory test report, and streaming and logging together** (C ABI 19). `SdSession`
 reads a logging session's files (`000`, `001`, ...: a new one every hour of sampling) one after
 another as one recording: `SdSession.choose_files(os.listdir(folder))` puts the names in the order to
 read them, or raises ValueError saying why; then `start_file(name)`, `receive(...)` and `finish()`
@@ -186,6 +186,16 @@ what it read, and `read_names(record)` and `build_names(names)` read and build t
 the expansion board's memory. LogAndStream Capture connects over USB (`DockDeviceSession` in
 `examples/capture/device.py`, `UsbSerialLink` in `links.py`), and greys out what the dock cannot do.
 The capture example has no names view yet, over Bluetooth or USB.
+
+**A multi-slot dock** (C ABI 18): `SmartDockProtocol` drives a Base6's or a Base15's command port,
+as `DockProtocol` drives a Shimmer's: `connect()` (its `base_version` and `slot_count`),
+`read_occupancy()`, `read_active_slot()`, `select_slot(slot, SlotAccess.WITHOUT_SD_CARD or
+WITH_SD_CARD)` and `disconnect_all_slots()`. Each request ends with a BASE_RESULT event (`Event.base`,
+a `BaseResult` of a `BaseRequest` and a `BaseOutcome`); OCCUPANCY (`Event.occupancy`), ACTIVE_SLOT
+(`Event.active_slot`) and BASE_RESTARTED are its own. Once a select ends complete, after the slot has
+settled, the Shimmer's UART, the base's other port, is that slot's: connect a new `DockProtocol` on
+it, and end it with `link_lost` before the next slot change (`bindings/HOST.md`). LogAndStream
+Capture has no base view yet: it is to come.
 
 `examples/stream_ble.py` is a whole host by hand, over `BleLink`:
 
@@ -311,7 +321,8 @@ write (it only lists the configuration), the calibration's write (it only reads 
 and the configuration file, the SD card past its free space and root (on a device without SD
 transfer, the library's refusal passes), the factory test (which writes a file to its SD card),
 setting the clock, and the red LED. It exits 1 if anything failed. A BLE device is named by the
-start of its advertised name.
+start of either of its names, its advertised one or its device name (`bindings/HOST.md`; a
+Shimmer3 advertises `S3BLE-XXXX`, its device name `Shimmer3-XXXX`).
 
 The recorded sensor answers all of it from the traces `bindings/CAPTURE.md` lists, read from
 `conformance/traces`. It answers what was recorded and nothing more:

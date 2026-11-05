@@ -54,7 +54,7 @@ f.close();
 ```
 
 A logging session's files (`000`, `001`, ...) read as one recording, chosen from the names in its
-folder (C ABI 18). A file whose header is not the first's is refused with an ERROR event naming it,
+folder (C ABI 19). A file whose header is not the first's is refused with an ERROR event naming it,
 returned rather than thrown, since the session goes on with the next file:
 
 ```ts
@@ -200,7 +200,7 @@ that calls `requestDevice` itself must list `IF820_UPDATE_GATT`'s. One update ru
 (`whenModuleUpdateIdle(device)`). `TraceSensor`'s channel answers as a healthy module
 (`test/moduleUpdate.test.ts` holds the Web Bluetooth one to its rules). Not run on a device yet.
 
-**C ABI 18.** `p.startStreamingAndLogging()` and `p.stopStreamingAndLogging()` start and stop
+**C ABI 19.** `p.startStreamingAndLogging()` and `p.stopStreamingAndLogging()` start and stop
 streaming and SD logging together, as the Java driver's ShimmerBluetooth.startDataLogAndStreaming and
 stopStreamingAndLogging do. `p.startFactoryTest(suite)` reads the device's status first, and does not
 send the test to a device that is sensing, which would refuse it. `lib.parseFactoryTestReport(text)`
@@ -217,6 +217,19 @@ expansion board's memory. `DockSession` runs one over a `Link`, each command res
 result, and `UsbSerialLink` (`/web`) is the USB link over Web Serial (`bindings/HOST.md`: 115200 8N1,
 no flow control, RTS and DTR asserted). `TraceSensor` given the dock traces answers as a sensor on
 USB (`test/dock.test.ts`).
+
+**A multi-slot dock** (C ABI 18): `lib.smartDock()` is a `SmartDockProtocol`, a Base6's or a
+Base15's command port, driven as `DockProtocol` is. `connect()` reads the base's version
+(`baseVersion`, `slotCount`) and its slots; `readOccupancy()`, `readActiveSlot()`,
+`selectSlot(slot, SlotAccess.WITHOUT_SD_CARD or WITH_SD_CARD)` and `disconnectAllSlots()` each end
+with a BASE_RESULT event (`base`: a `BaseRequest` and a `BaseOutcome`), after an OCCUPANCY
+(`occupancy`) or an ACTIVE_SLOT (`activeSlot`); BASE_RESTARTED says the base restarted. A slot
+select resolves once the slot has settled (`SETTLE_WITHOUT_SD_CARD_MS`, `SETTLE_WITH_SD_CARD_MS`):
+from then the base's other port, the Shimmer's UART, is that slot's Shimmer's, for a `DockSession`,
+which ends before the next slot change. `SmartDockSession` runs a base over a `Link`, and
+`requestBasePort()` (`/web`) asks for one of its ports by the FT4232H's USB ids
+(`bindings/HOST.md`, the base's link). `TraceSensor` given the smart dock traces answers as a base
+(`test/smartDock.test.ts`).
 
 ## Build and test
 

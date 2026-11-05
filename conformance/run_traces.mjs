@@ -1,7 +1,9 @@
 // Replays every conformance trace through the core built as WebAssembly, calling its C ABI as a
 // browser or Node host would (see README.md): the protocol's through a protocol, the SD data
 // files' and sessions' through a reader, the Bluetooth module's updates through an update, the
-// dock's through a dock, and the factory test reports' through a report; then every Verisense vector, through a Verisense's messages, its
+// dock's through a dock, a multi-slot dock's through a base (and a dock on its Shimmer's UART), and
+// the factory test reports' through a report; then every Verisense vector, through a Verisense's
+// messages, its
 // operational configuration, a stream of its data and the files it logs. Build first:
 //
 //   cargo build --release --target wasm32-unknown-unknown
@@ -23,6 +25,7 @@ const HEADER = "shimmer-logandstream-trace\t1";
 const SD_HEADER = "shimmer-logandstream-sd-trace\t1";
 const IF820_HEADER = "shimmer-logandstream-if820-trace\t1";
 const DOCK_HEADER = "shimmer-logandstream-dock-trace\t1";
+const SMART_DOCK_HEADER = "shimmer-logandstream-smart-dock-trace\t1";
 const SD_SESSION_HEADER = "shimmer-logandstream-sd-session-trace\t1";
 const FACTORY_REPORT_HEADER = "shimmer-logandstream-factory-report-trace\t1";
 const VERISENSE_HEADER = "shimmer-logandstream-verisense-vectors\t1";
@@ -747,6 +750,114 @@ function dockReplay(name, trace) {
   }
 }
 
+// --- A multi-slot dock's own protocol ------------------------------------------------------------
+
+const OCCUPANCY = 21;
+const ACTIVE_SLOT = 22;
+const BASE_RESTARTED = 23;
+const BASE_RESULT = 24;
+
+/** Everything one base call produced, in the trace's form: writes, events, the next deadline. */
+function smartDockDrain(b) {
+  const lines = [];
+  for (let w = x.shimmer_logandstream_smart_dock_next_write(b, scratch); w; w = x.shimmer_logandstream_smart_dock_next_write(b, scratch)) {
+    lines.push(`write\t${hex(memory().slice(w, w + lengthOut()))}`);
+  }
+  const eventText = () => text(x.shimmer_logandstream_smart_dock_event_text(b));
+  const bits = () => valueBits(b, x.shimmer_logandstream_smart_dock_event_values);
+  for (let kind = x.shimmer_logandstream_smart_dock_next_event(b); kind !== 0; kind = x.shimmer_logandstream_smart_dock_next_event(b)) {
+    if (kind === 1) lines.push(`event\tstate\t${STATES[x.shimmer_logandstream_smart_dock_event_state(b)]}`);
+    else if (kind === 2) lines.push(`event\tinitialised\t${eventText()}`);
+    else if (kind === OCCUPANCY) lines.push(`event\toccupancy\t${bits()}`);
+    else if (kind === ACTIVE_SLOT) lines.push(`event\tactiveslot\t${bits()}`);
+    else if (kind === BASE_RESTARTED) lines.push("event\trestarted");
+    else if (kind === BASE_RESULT) lines.push(`event\tbaseresult\t${bits()}\t${eventText()}`);
+    else if (KINDS[kind]) lines.push(`event\t${KINDS[kind]}\t${eventText()}`);
+    else throw new Error(`a base has no event kind ${kind}`);
+  }
+  const deadline = x.shimmer_logandstream_smart_dock_next_deadline(b);
+  lines.push(deadline === -1n ? "deadline\tnone" : `deadline\t${deadline}`);
+  return lines;
+}
+
+/** Makes one base call through the module; a query makes none. */
+function smartDockCall(b, op, mono, wall, args) {
+  switch (op) {
+    case "connect":
+      return x.shimmer_logandstream_smart_dock_connect(b, mono, wall);
+    case "receive":
+      return withBytes(unhex(args[0]), (ptr, len) => x.shimmer_logandstream_smart_dock_receive(b, ptr, len, mono, wall));
+    case "tick":
+      return x.shimmer_logandstream_smart_dock_tick(b, mono, wall);
+    case "linklost":
+      return withText(args[0] ?? "", (reason) => x.shimmer_logandstream_smart_dock_link_lost(b, reason, mono, wall));
+    case "readoccupancy":
+      return x.shimmer_logandstream_smart_dock_read_occupancy(b, mono, wall);
+    case "readactiveslot":
+      return x.shimmer_logandstream_smart_dock_read_active_slot(b, mono, wall);
+    case "selectslot":
+      return x.shimmer_logandstream_smart_dock_select_slot(b, Number(args[0]), Number(args[1]), mono, wall);
+    case "disconnectall":
+      return x.shimmer_logandstream_smart_dock_disconnect_all_slots(b, mono, wall);
+    case "base":
+      return 0;
+    default:
+      throw new Error(`unknown base call ${op}`);
+  }
+}
+
+/** A query's answer, the trace's lines before the deadline. */
+function smartDockAnswer(b, op) {
+  if (op !== "base") return [];
+  const version = [1, 2, 3, 4, 5].map((item) => x.shimmer_logandstream_smart_dock_base(b, item));
+  const slots = x.shimmer_logandstream_smart_dock_slot_count(b);
+  return [`base\t${version[0] === -1 ? "none" : version.join("\t")}\t${slots}`];
+}
+
+/** A base's trace, and a dock for its Shimmer's UART: a new one at each `uartconnect`. */
+function smartDockReplay(name, trace) {
+  const lines = trace.split("\n").filter((l, i, all) => l !== "" || i < all.length - 1);
+  if (lines[0] !== SMART_DOCK_HEADER) throw new Error(`${name}: not a version 1 smart dock trace`);
+  const b = x.shimmer_logandstream_smart_dock_new();
+  let uart = 0;
+  try {
+    for (let i = 1; i < lines.length; ) {
+      const [kind, op, mono, wall, ...args] = lines[i].split("\t");
+      if (kind !== "call") throw new Error(`${name} line ${i + 1}: expected a call`);
+      let got;
+      if (op.startsWith("uart")) {
+        const dockOp = op.slice("uart".length);
+        if (dockOp === "connect") {
+          if (uart) x.shimmer_logandstream_dock_free(uart);
+          uart = x.shimmer_logandstream_dock_new();
+        }
+        const rc = dockCall(uart, dockOp, BigInt(mono), BigInt(wall), args);
+        if (rc !== 0) throw new Error(`${name} line ${i + 1}: ${op} returned ${rc}`);
+        got = dockDrain(uart);
+      } else {
+        const rc = smartDockCall(b, op, BigInt(mono), BigInt(wall), args);
+        if (rc !== 0) throw new Error(`${name} line ${i + 1}: ${op} returned ${rc}`);
+        got = [...smartDockAnswer(b, op), ...smartDockDrain(b)];
+      }
+      let end = i + 1;
+      while (end < lines.length && !lines[end].startsWith("call\t")) end++;
+      const expected = lines.slice(i + 1, end);
+      for (let j = 0; j < Math.max(got.length, expected.length); j++) {
+        if (got[j] !== expected[j]) {
+          throw new Error(
+            `${name}: the output of the call on line ${i + 1} differs at line ${i + 2 + j}:\n` +
+              `  expected ${JSON.stringify(expected[j])}\n  got      ${JSON.stringify(got[j])}`,
+          );
+        }
+      }
+      i = end;
+    }
+  } finally {
+    if (uart) x.shimmer_logandstream_dock_free(uart);
+    x.shimmer_logandstream_smart_dock_free(b);
+  }
+}
+
 // --- The Verisense vectors ----------------------------------------------------------------------
 
 /** The requests as the vectors name them, in the order of their SHIMMER_VERISENSE_REQUEST_ codes. */
@@ -1072,11 +1183,13 @@ for (const name of names) {
         ? if820Replay
         : trace.startsWith(DOCK_HEADER)
           ? dockReplay
-          : trace.startsWith(SD_SESSION_HEADER)
-            ? sdSessionReplay
-            : trace.startsWith(FACTORY_REPORT_HEADER)
-              ? factoryReportReplay
-              : replay;
+          : trace.startsWith(SMART_DOCK_HEADER)
+            ? smartDockReplay
+            : trace.startsWith(SD_SESSION_HEADER)
+              ? sdSessionReplay
+              : trace.startsWith(FACTORY_REPORT_HEADER)
+                ? factoryReportReplay
+                : replay;
     replayer(name, trace);
   } catch (e) {
     failed++;
