@@ -39,6 +39,7 @@ is the reference: the core's tests require its results to the last bit (DEV-1134
 | `src/protocol.rs` | The state machine: handshake, commands, timeouts, a device left streaming, link loss, the data-rate test, the factory test |
 | `src/factory_test.rs` | The firmware's factory self-test: its suites, its report cut from the link, and the report's verdict and failure mask |
 | `src/dock.rs` | The dock protocol, a second protocol object beside the Bluetooth one: a Shimmer3R over its USB-C port, or a Shimmer3 in its dock; identity, configuration, battery, clock, expansion board memory, the Bluetooth module's version and the factory test (C ABI 17) |
+| `src/smart_dock.rs` | A multi-slot dock's own protocol (Base6, Base15), a third protocol object, on the base's command port: its version and slots, and a slot routed to the Shimmer's UART with or without its SD card, for a `DockProtocol` there (library only) |
 | `src/model.rs`, `src/calibration.rs`, `src/sensors.rs` | The device: identity and firmware rules, configuration, packet layout, calibration, decoding |
 | `src/sd_data_file.rs` | The files the firmware logs to its SD card, read as Consensys imports them |
 | `src/framing.rs`, `src/crc.rs` | The streams: data packets and the data-rate test's packets, checksums, resynchronising after corruption |
@@ -279,8 +280,21 @@ binding wraps it as `DockProtocol`, beside its `LogAndStreamProtocol`; 24 dock t
 every binding. `bindings/HOST.md` gives the USB link it runs over (115200 8N1, no flow control, as
 Consensys opens a dock's port), and the TypeScript and Python Capture apps connect over USB, greying
 out what the dock cannot do. Not yet: reading when the clock was last set, writing the expansion
-board's identity, and entering the bootloader; multi-slot docks (Base6, Base15) are out of scope.
+board's identity, and entering the bootloader.
 Not yet run on a device.
+
+**Multi-slot docks** (DEV-1134, `src/smart_dock.rs`; library only, not yet in the C ABI): the
+Base6 and the Base15, as Consensys drives them (`SmartDockUart`, `SmartDockUartListener`,
+`SmartDock`). `SmartDockProtocol` is a third protocol object, built as the dock's is, on the base's
+own command port: ASCII commands ending `$` (`SDV$`, `SDQ$`, `SDP$`, `SDP,NN$`, `SDC,NN$`, `SDD$`),
+each answered by one line, or `E`. It reads the base's version and which slots hold a Shimmer, and
+routes one slot to the Shimmer's UART, with or without its SD card; a select ends once the slot has
+settled (1.5 s, or 6 s with the SD card). The Shimmer's UART is a port of its own, so the Shimmer in
+the slot is spoken to by a new `DockProtocol` there, and `dock.rs` is unchanged
+(`docs/SD_NAMES_AND_DOCK.md`, "Multi-slot docks"). `tests/smart_dock.rs` holds every command to the
+Java code's bytes and reads every answer as its listener does, and runs a scripted Base6 with
+Shimmers in its slots, each slot's Shimmer read and written over its UART once routed. Not yet
+run on a base.
 
 **The Bluetooth module's update** (DEV-1134, C ABI 16; `src/if820_update.rs`): a Shimmer3R's IF820
 updated over BLE through Infineon's OTA firmware upgrade service, which the Java driver does not
