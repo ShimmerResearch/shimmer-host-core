@@ -308,7 +308,11 @@ pub struct FactoryTestReport {
     /// What the lines under a section give outside its tests: the charging status the firmware
     /// determined (`charging_status`), the SD card's manufacturer, size in GB and date
     /// (`sd_manufacturer`, `sd_size_gb`, `sd_manufacture_date`; no manufacturer where the firmware
-    /// does not know the card's), the Bluetooth module's version as the module gave it
+    /// does not know the card's), the card model the firmware's table matched its CID to
+    /// (`sd_model_recognised`, 1 or 0 for `not recognised`, and `sd_model`), its CID
+    /// (`sd_cid_available`, 0 where it printed `unavailable`; `sd_mid` and `sd_psn` as numbers,
+    /// `sd_oid`, `sd_pnm` and `sd_prv` as printed, and `sd_size_gb`), the Bluetooth module's
+    /// version as the module gave it
     /// (`bt_module_version`: a CYW20820's on a Shimmer3R; an RN4678's, RN42's or RN41's on a
     /// Shimmer3, an RN41's or RN42's two lines joined) and a Shimmer3's Bluetooth fault counts (`bt_data_rate_test_blockages`, `bt_disconnects_while_streaming`,
     /// `bt_rts_lockups`, `bt_unsolicited_reboots`). All but the charging status are given to the
@@ -628,7 +632,8 @@ impl Reader {
     }
 
     /// A line under a section's heading that is no test: the I/O status, a Shimmer3's Bluetooth
-    /// fault counts, the SD card's manufacturer and date, an RN module's version.
+    /// fault counts, the SD card's manufacturer and date, its model and CID, an RN module's
+    /// version.
     fn line_under_section(&mut self, t: &str) -> bool {
         let u = undashed(t);
         let io = &mut self.report.mcu.io;
@@ -669,6 +674,27 @@ impl Reader {
                 self.put("sd_size_gb", Value::Number(size));
             }
             self.put("sd_manufacture_date", Value::Text(date.into()));
+            self.add_detail(t);
+            return true;
+        }
+        if let Some(model) = sd_model(u) {
+            self.put("sd_model_recognised", flag(model.is_some()));
+            if let Some(model) = model {
+                self.put("sd_model", Value::Text(model.into()));
+            }
+            self.add_detail(t);
+            return true;
+        }
+        if let Some(cid) = sd_cid(u) {
+            self.put("sd_cid_available", flag(cid.is_some()));
+            if let Some(cid) = cid {
+                self.put("sd_mid", Value::Number(cid.mid.into()));
+                self.put("sd_oid", Value::Text(cid.oid.into()));
+                self.put("sd_pnm", Value::Text(cid.pnm.into()));
+                self.put("sd_prv", Value::Text(cid.prv.into()));
+                self.put("sd_psn", Value::Number(cid.psn.into()));
+                self.put("sd_size_gb", Value::Number(cid.size_gb));
+            }
             self.add_detail(t);
             return true;
         }
@@ -1255,6 +1281,105 @@ fn sd_card(u: &str) -> Option<(&str, &str)> {
         let one_word = !date.is_empty() && !date.contains(char::is_whitespace);
         (i > 0 && one_word).then(|| (r[..i].trim(), date))
     })
+}
+
+/// `Model: matches Integral UltimaPro 16GB INMSDH16G10-90U1`: the card model the firmware's table
+/// matched the CID to, or none for `Model: not recognised` (log-and-stream-common
+/// `SDCard/shimmer_sd_card_id.c`, ShimSdCardId_reportLine, from DEV-1398 on a Shimmer3R and
+/// DEV-1405 on a Shimmer3). "matches" is all it claims: several brands sell other makers' cards, so
+/// a generic CID can fit more than one part.
+fn sd_model(u: &str) -> Option<Option<&str>> {
+    let r = ws(ws(strip_prefix_ci(u, "Model")?).strip_prefix(':')?).trim_end();
+    if r.eq_ignore_ascii_case("not recognised") {
+        return Some(None);
+    }
+    let rest = strip_prefix_ci(r, "matches")?;
+    let model = ws(rest);
+    (model.len() < rest.len() && !model.is_empty()).then_some(Some(model))
+}
+
+/// The SD card's CID register as the firmware prints it, from the line after the model's.
+struct Cid<'a> {
+    mid: u8,
+    /// As printed: 2 characters, or `0x` and its 2 bytes in hex where one is not printable.
+    oid: &'a str,
+    /// As printed: 5 characters, or `0x` and its 5 bytes in hex.
+    pnm: &'a str,
+    /// As printed: `1.0`.
+    prv: &'a str,
+    psn: u32,
+    size_gb: f64,
+}
+
+/// `CID: MID=0x6F, OID=0x0303, PNM=SDABC, PRV=1.0, PSN=0xAA001102, Size=14.56GB`
+/// (ShimSdCardId_reportLine), or none for `CID: unavailable (card not initialised)` and a docked
+/// Shimmer3's `CID: unavailable (not read since boot, undock to read it)`
+/// (ShimSdCardId_unavailableLine). OID and PNM are read by their width, since a PNM can hold a
+/// space or a comma (`SPCC `).
+fn sd_cid(u: &str) -> Option<Option<Cid<'_>>> {
+    let r = ws(ws(strip_prefix_ci(u, "CID")?).strip_prefix(':')?);
+    if strip_prefix_ci(r, "unavailable").is_some_and(word_ends) {
+        return Some(None);
+    }
+    let (mid, r) = cid_hex(r, "MID=0x", 2, 2)?;
+    let (oid, r) = cid_text(r, "OID=", 2)?;
+    let (pnm, r) = cid_text(r, "PNM=", 5)?;
+    let (prv, r) = strip_prefix_ci(ws(r), "PRV=")?.split_once(',')?;
+    let digits = |d: &str| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit());
+    prv.split_once('.')
+        .filter(|(a, b)| digits(a) && digits(b))?;
+    let (psn, r) = cid_hex(r, "PSN=0x", 1, 8)?;
+    let size = strip_prefix_ci(ws(r), "Size=")?.trim_end();
+    let n = size.len().checked_sub(2)?;
+    if !size.get(n..).is_some_and(|u| u.eq_ignore_ascii_case("GB")) {
+        return None;
+    }
+    let size = &size[..n];
+    if size.is_empty() || !size.bytes().all(|b| b.is_ascii_digit() || b == b'.') {
+        return None;
+    }
+    Some(Some(Cid {
+        mid: u8::try_from(mid).ok()?,
+        oid,
+        pnm,
+        prv,
+        psn,
+        size_gb: size.parse().ok()?,
+    }))
+}
+
+/// `name`, then `least` to `most` hex digits and a comma: their value, and what follows the comma.
+fn cid_hex<'a>(s: &'a str, name: &str, least: usize, most: usize) -> Option<(u32, &'a str)> {
+    let r = strip_prefix_ci(ws(s), name)?;
+    let n = r.bytes().take_while(u8::is_ascii_hexdigit).count();
+    if !(least..=most).contains(&n) {
+        return None;
+    }
+    Some((
+        u32::from_str_radix(&r[..n], 16).ok()?,
+        r[n..].strip_prefix(',')?,
+    ))
+}
+
+/// `name`, then `width` characters, or `0x` and `width` bytes in hex, and a comma: the field as
+/// printed, and what follows the comma.
+fn cid_text<'a>(s: &'a str, name: &str, width: usize) -> Option<(&'a str, &'a str)> {
+    let r = strip_prefix_ci(ws(s), name)?;
+    let hex = 2 + 2 * width;
+    let as_hex = r.get(..hex).is_some_and(|h| {
+        strip_prefix_ci(h, "0x").is_some_and(|d| d.bytes().all(|b| b.is_ascii_hexdigit()))
+    }) && r[hex..].starts_with(',');
+    let end = if as_hex {
+        hex
+    } else {
+        r.char_indices().nth(width).map(|(i, _)| i)?
+    };
+    Some((&r[..end], r[end..].strip_prefix(',')?))
+}
+
+/// A yes or no as the values carry it: 1 or 0.
+fn flag(yes: bool) -> Value {
+    Value::Number(f64::from(u8::from(yes)))
 }
 
 /// The `name = number` pairs a line prints: each name a letter then up to 40 letters, digits,

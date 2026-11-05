@@ -1685,6 +1685,164 @@ fn the_sd_cards_maker_and_size_are_read_apart() {
     }
 }
 
+/// The SD card's identity as a Shimmer3R prints it from DEV-1398 (log-and-stream-common
+/// `SDCard/shimmer_sd_card_id.c`, ShimSdCardId_reportLine), captured from a Shimmer3R with an
+/// Integral 16 GB card on 2 Nov 2026: a brand the maker code does not name, and an OID in hex.
+const SD_IDENTITY: [&str; 3] = [
+    " - Manufacturer: Integral, Manufacture Date=2025-09",
+    " - Model: matches Integral UltimaPro 16GB INMSDH16G10-90U1",
+    " - CID: MID=0x6F, OID=0x0303, PNM=SDABC, PRV=1.0, PSN=0xAA001102, Size=14.56GB",
+];
+
+/// A Shimmer3R's SD card section: the identity lines `sd`, then its read/write test.
+fn sd_identity(sd: &[&str]) -> FactoryTestReport {
+    let mut lines = vec!["SD Card:"];
+    lines.extend(sd);
+    lines.push(" - S3R_TEST_0013 - PASS: MCU read/write test");
+    FactoryTestReport::parse(&framed(&lines))
+}
+
+#[test]
+fn the_sd_cards_model_and_cid_are_read() {
+    let report = sd_identity(&SD_IDENTITY);
+    assert_eq!(
+        report.values,
+        vec![
+            s("sd_manufacturer", "Integral"),
+            s("sd_manufacture_date", "2025-09"),
+            n("sd_model_recognised", 1.0),
+            s("sd_model", "Integral UltimaPro 16GB INMSDH16G10-90U1"),
+            n("sd_cid_available", 1.0),
+            n("sd_mid", f64::from(0x6F_u8)),
+            s("sd_oid", "0x0303"),
+            s("sd_pnm", "SDABC"),
+            s("sd_prv", "1.0"),
+            n("sd_psn", f64::from(0xAA00_1102_u32)),
+            n("sd_size_gb", 14.56),
+        ]
+    );
+    assert_eq!(report.unread, Vec::<String>::new());
+    let sd = report.test(Test::SdCard).unwrap();
+    assert_eq!((sd.id, sd.verdict), (Some(13), Verdict::Pass));
+}
+
+#[test]
+fn the_cids_oid_and_pnm_are_kept_as_printed() {
+    // Hex where a byte is not printable: a Verbatim 47041's PNM is "SD" and three zero bytes.
+    let hex = sd_identity(&[
+        " - Manufacturer: Verbatim, Manufacture Date=2026-07",
+        " - Model: matches Verbatim 32GB industrial 47041",
+        " - CID: MID=0x9F, OID=0x0303, PNM=0x5344000000, PRV=2.0, PSN=0x00004953, Size=29.12GB",
+    ]);
+    assert_eq!(
+        hex.value("sd_mid"),
+        Some(&Value::Number(f64::from(0x9F_u8)))
+    );
+    assert_eq!(hex.value("sd_oid"), Some(&Value::Text("0x0303".into())));
+    assert_eq!(
+        hex.value("sd_pnm"),
+        Some(&Value::Text("0x5344000000".into()))
+    );
+    assert_eq!(
+        hex.value("sd_psn"),
+        Some(&Value::Number(f64::from(0x4953_u32)))
+    );
+    assert_eq!(hex.unread, Vec::<String>::new());
+
+    // A Silicon Power card's PNM ends in a space, which the width keeps.
+    let space = sd_identity(&[
+        " - Manufacturer: Silicon Power, Manufacture Date=2026-06",
+        " - Model: matches Silicon Power 16GB SP016GBSTHBU1V10SP",
+        " - CID: MID=0x9F, OID=TI, PNM=SPCC , PRV=2.0, PSN=0x27780191, Size=14.48GB",
+    ]);
+    assert_eq!(space.value("sd_pnm"), Some(&Value::Text("SPCC ".into())));
+    assert_eq!(space.value("sd_size_gb"), Some(&Value::Number(14.48)));
+}
+
+#[test]
+fn a_card_the_firmware_does_not_recognise_has_no_model() {
+    let report = sd_identity(&[
+        " - Manufacturer: Unknown (0x6F), Manufacture Date=2025-09",
+        " - Model: not recognised",
+        " - CID: MID=0x6F, OID=0x0303, PNM=SDABC, PRV=1.0, PSN=0xAA001102, Size=14.56GB",
+    ]);
+    assert_eq!(
+        report.value("sd_manufacturer"),
+        Some(&Value::Text("Unknown (0x6F)".into()))
+    );
+    assert_eq!(
+        report.value("sd_model_recognised"),
+        Some(&Value::Number(0.0))
+    );
+    assert_eq!(report.value("sd_model"), None);
+    assert_eq!(
+        report.value("sd_mid"),
+        Some(&Value::Number(f64::from(0x6F_u8)))
+    );
+}
+
+#[test]
+fn a_card_that_failed_to_initialise_has_no_cid() {
+    let report = sd_identity(&[" - CID: unavailable (card not initialised)"]);
+    assert_eq!(report.values, vec![n("sd_cid_available", 0.0)]);
+    assert_eq!(report.unread, Vec::<String>::new());
+}
+
+#[test]
+fn a_shimmer3_gives_its_sd_cards_identity_to_its_sd_test() {
+    // shimmer3-firmware from DEV-1405 (hal_FactoryTest.c, sd_card_test): undocked, the lines come
+    // after the read/write test has initialised the card; docked, it cannot reach the card, so
+    // they are the copy from its last undock, or `unavailable` before the docked FAIL.
+    let undocked = FactoryTestReport::parse(&framed(&[
+        "SD Card:",
+        " - PASS: SD card detected",
+        " - Manufacturer: SanDisk, Manufacture Date=2020-06",
+        " - Model: matches SanDisk 8GB SDSDQAB-008G",
+        " - CID: MID=0x03, OID=SD, PNM=SS08G, PRV=8.0, PSN=0x1C2EADFE, Size=7.40GB",
+        " - PASS: SD card read/write test",
+    ]));
+    let sd = undocked.test(Test::SdCard).unwrap();
+    assert_eq!(sd.verdict, Verdict::Pass);
+    assert_eq!(
+        sd.value("sd_model"),
+        Some(&Value::Text("SanDisk 8GB SDSDQAB-008G".into()))
+    );
+    assert_eq!(
+        sd.value("sd_psn"),
+        Some(&Value::Number(f64::from(0x1C2E_ADFE_u32)))
+    );
+    assert_eq!(undocked.value("sd_size_gb"), Some(&Value::Number(7.40)));
+    assert_eq!(undocked.unread, Vec::<String>::new());
+
+    let docked = FactoryTestReport::parse(&framed(&[
+        "SD Card:",
+        " - PASS: SD card detected",
+        " - CID: unavailable (not read since boot, undock to read it)",
+        " - FAIL: Shimmer is docked so SD card test can not be performed",
+    ]));
+    let sd = docked.test(Test::SdCard).unwrap();
+    assert_eq!(sd.verdict, Verdict::Fail);
+    assert_eq!(sd.value("sd_cid_available"), Some(&Value::Number(0.0)));
+    assert_eq!(docked.unread, Vec::<String>::new());
+}
+
+#[test]
+fn lines_that_only_look_like_the_sd_cards_identity_are_not_read_as_it() {
+    // A model that is neither form, and CIDs a field short, a field too wide or out of order.
+    for line in [
+        " - Model: SDSDQAB-008G",
+        " - Model: matches",
+        " - CID: MID=0x6F, OID=0x0303, PNM=SDABC, PRV=1.0, PSN=0xAA001102",
+        " - CID: MID=0x6F, OID=0x0303, PNM=SDABCD, PRV=1.0, PSN=0xAA001102, Size=14.56GB",
+        " - CID: OID=0x0303, MID=0x6F, PNM=SDABC, PRV=1.0, PSN=0xAA001102, Size=14.56GB",
+        " - CID: MID=0x6F, OID=0x0303, PNM=SDABC, PRV=1, PSN=0xAA001102, Size=14.56GB",
+    ] {
+        let report = FactoryTestReport::parse(&framed(&["SD Card:", line]));
+        assert_eq!(report.values, Vec::new(), "{}", line);
+        assert_eq!(report.unread, vec![line.to_string()], "{}", line);
+    }
+}
+
 /// A Shimmer3R's MCU, battery and SD card tests as v1.01.025 prints them, tests 7 to 12 each with
 /// its verdict, its SD card's line `sd`, then its Overall Result line; and its firmware version
 /// line where `firmware`.

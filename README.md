@@ -188,7 +188,8 @@ or none where the report was cut mid-line; a test printed over several lines, as
 the LED walk are, is one result with the worst of their verdicts), its values (each rail's reading
 and limits, the temperatures, the LSE crystal's error, limit and caps, the charger's status, a
 chip's failure, the model's name and SR revision, a GSR+ board's included) and its text; the MCU's
-lines (a Shimmer3's stack high-water among them), the I/O status, the SD card's maker, size and date,
+lines (a Shimmer3's stack high-water among them), the I/O status, the SD card's maker, size and date
+(and, from firmware that prints them, the card model its table matched and every field of the CID),
 the Bluetooth module's version as each module answers (a Shimmer3R's CYW20820, a Shimmer3's RN4678,
 RN42 or RN41) and a Shimmer3's Bluetooth fault counts; and the mask, as printed and as the firmware
 meant it, each bit of the latter named through the numbers the report printed, or by print order
