@@ -14,6 +14,8 @@ python -m pytest hil -m soak --sessions 20 --unit s3r-86f8 --transport ble   # t
 HIL_USB_PORT=/dev/cu.usbmodem1 python -m pytest hil/test_usb_config.py  # physical USB write/restore
 dotnet run --project hil/csharp-usb/CSharpUsbHil.csproj -- /dev/cu.usbmodem1  # C# USB reads
 dotnet run --project hil/csharp-usb/CSharpUsbHil.csproj -- /dev/cu.usbmodem1 --write  # C# write/restore
+swift run --package-path hil/swift-usb SwiftUsbHIL /dev/cu.usbmodem1  # Swift USB reads
+swift run --package-path hil/swift-usb SwiftUsbHIL /dev/cu.usbmodem1 --write  # Swift write/restore
 ```
 
 Each run prints PASS, FAIL or NOT_COVERED per item and writes `hil/out/<time>/report.json`, with
@@ -94,6 +96,10 @@ Its default run checks connect, battery, clock, module and configuration reads. 
 to the same reversible RTC error LED setting change, read-back and restore, with a final
 configuration read. The C# Capture app currently has no USB device option, so this tests the
 binding, not that app's UI.
+
+`swift-usb` exercises the Swift binding's `DockProtocol` through a macOS serial port. Its default
+run checks the same reads; `--write` opts in to the RTC error LED toggle and restore. Swift
+Capture does not yet have a USB link, so this also tests the binding rather than its app UI.
 
 ## Known issues on the bench
 
