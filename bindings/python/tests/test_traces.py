@@ -1,7 +1,9 @@
 """Every conformance trace (conformance/traces; see conformance/README.md) replayed through the
 Python binding: each call made through LogAndStreamProtocol, or for an SD trace through SdDataFile,
 a module update's through If820Update, a dock's through DockProtocol, an SD session's through
-SdSession and a factory report's through FactoryTestReport, and what it produced
+SdSession, a factory report's through FactoryTestReport, a Verisense session's through
+VerisenseSession and VerisenseConnectRetry, and a Verisense DFU's through VerisenseDfu and
+VerisenseDfuAttempts, and what it produced
 written back in the trace's form, must be the trace's lines exactly. Values
 are compared as their IEEE bits."""
 
@@ -26,6 +28,13 @@ from shimmer_logandstream import (
     SdDataFile,
     SdDataFileError,
     SdSession,
+    VerisenseCause,
+    VerisenseConnectRetry,
+    VerisenseDfu,
+    VerisenseDfuAttempts,
+    VerisenseDfuOutcome,
+    VerisenseEventType,
+    VerisenseSession,
 )
 
 TRACES = Path(__file__).resolve().parents[3] / "conformance" / "traces"
@@ -35,6 +44,8 @@ IF820_HEADER = "shimmer-logandstream-if820-trace\t1"
 DOCK_HEADER = "shimmer-logandstream-dock-trace\t1"
 SD_SESSION_HEADER = "shimmer-logandstream-sd-session-trace\t1"
 FACTORY_REPORT_HEADER = "shimmer-logandstream-factory-report-trace\t1"
+VERISENSE_SESSION_HEADER = "shimmer-logandstream-verisense-session-trace\t1"
+VERISENSE_DFU_HEADER = "shimmer-logandstream-verisense-dfu-trace\t1"
 
 
 def bits(value: float) -> str:
@@ -170,6 +181,12 @@ def test_replays_identically(trace: Path) -> None:
         return
     if lines[0] == FACTORY_REPORT_HEADER:
         replay_factory_report(lines)
+        return
+    if lines[0] == VERISENSE_SESSION_HEADER:
+        replay_verisense_session(lines)
+        return
+    if lines[0] == VERISENSE_DFU_HEADER:
+        replay_verisense_dfu(lines)
         return
     assert lines[0] == HEADER
     with LogAndStreamProtocol() as p:
@@ -343,8 +360,9 @@ def replay_factory_report(lines: list[str]) -> None:
     i = 1
     while i < len(lines):
         fields = lines[i].split("\t")
-        assert fields[:2] == ["call", "parse"], f"line {i + 1}"
-        r = FactoryTestReport.parse(bytes.fromhex(fields[2]).decode("utf-8"))
+        assert fields[0] == "call" and fields[1] in ("parse", "verisenseparse"), f"line {i + 1}"
+        parse = FactoryTestReport.parse if fields[1] == "parse" else FactoryTestReport.parse_verisense
+        r = parse(bytes.fromhex(fields[2]).decode("utf-8"))
         got = ["record\t0", *record_lines(r.fields)]
         for n, t in enumerate(r.tests, 1):
             got += [f"record\t{n}", *record_lines(t.fields)]
@@ -356,6 +374,170 @@ def replay_factory_report(lines: list[str]) -> None:
         i = end
 
 
+CAUSES = {"timeout": VerisenseCause.TIMEOUT, "linklost": VerisenseCause.LINK_LOST,
+          "unexpectedreply": VerisenseCause.UNEXPECTED_REPLY, "refused": VerisenseCause.REFUSED}
+CAUSE_NAMES = {v: k for k, v in CAUSES.items()}
+
+
+def verisense_lines(out, s: VerisenseSession) -> list[str]:
+    """A Verisense session call's output in the trace's form: writes, events, the next deadline."""
+    lines = [f"write\t{int(w.with_response)}\t{w.data.hex()}" for w in out.writes]
+    for e in out.events:
+        t = e.type
+        if t is VerisenseEventType.STATE_CHANGED:
+            lines.append(f"event\tstate\t{e.state.name}")
+        elif t is VerisenseEventType.READY:
+            fields = e.production or {}
+            lines += ["event\tready", f"production\t{len(fields)}"]
+            lines += [
+                f"text\t{k}\t{v}" if isinstance(v, str) else f"number\t{k}\t{bits(v)}" for k, v in fields.items()
+            ]
+            lines.append("operational\tnone" if e.operational is None else f"operational\t{e.operational.hex()}")
+        elif t is VerisenseEventType.RESULT:
+            lines.append(f"event\tresult\t{e.request.name.lower()}\t{int(e.complete)}\t{e.message}")
+        elif t is VerisenseEventType.STREAM:
+            lines.append(f"event\tstream\t{e.payload.hex()}")
+        elif t is VerisenseEventType.SYNC_DATA:
+            lines.append(f"event\tsyncdata\t{e.index}\t{e.payload.hex()}")
+        elif t is VerisenseEventType.SYNC_RESULT:
+            lines.append(f"event\tsyncresult\t{int(e.complete)}\t{e.payloads}\t{e.message}")
+        elif t is VerisenseEventType.DISCARDED:
+            lines.append(f"event\tdiscarded\t{e.message}")
+        else:
+            lines.append(f"event\terror\t{CAUSE_NAMES[e.cause]}\t{e.message}")
+    deadline = s.next_deadline
+    lines.append("deadline\tnone" if deadline is None else f"deadline\t{deadline}")
+    return lines
+
+
+def replay_verisense_session(lines: list[str]) -> None:
+    """A Verisense session trace through VerisenseSession (made afresh at each new) and
+    VerisenseConnectRetry."""
+    s = VerisenseSession()
+    r = None
+    try:
+        i = 1
+        while i < len(lines):
+            fields = lines[i].split("\t")
+            assert fields[0] == "call", f"line {i + 1}"
+            op, args = fields[1], fields[2:]
+            got: list[str] = []
+            if op == "new":
+                s.close()
+                s = VerisenseSession()
+            elif op == "retry":
+                r = VerisenseConnectRetry(int(args[0]))
+            elif op == "retrybegin":
+                r.begin()
+            elif op == "retrycancel":
+                r.cancel()
+            elif op == "retryfailed":
+                retry = r.failed(CAUSES.get(args[0]))
+                got = [f"again\t{retry.retry}\t{retry.reason}" if retry.action == "again" else retry.action.replace("_", "")]
+            else:
+                t = int(args[0])
+                calls = {
+                    "connect": lambda: s.connect(t),
+                    "receive": lambda: s.receive(bytes.fromhex(args[1]), t),
+                    "tick": lambda: s.tick(t),
+                    "linklost": lambda: s.link_lost(t),
+                    "start": lambda: s.start_streaming(t),
+                    "stop": lambda: s.stop_streaming(t),
+                    "writeconfig": lambda: s.write_operational_config(bytes.fromhex(args[1]), t),
+                    "sync": lambda: s.sync(t),
+                }
+                got = verisense_lines(calls[op](), s)
+            end = i + 1
+            while end < len(lines) and not lines[end].startswith("call\t"):
+                end += 1
+            assert got == lines[i + 1 : end], f"the output of the call on line {i + 1}"
+            i = end
+    finally:
+        s.close()
+        if r is not None:
+            r.close()
+
+
+def dfu_lines(steps, d: VerisenseDfu) -> list[str]:
+    """A DFU call's steps in the trace's form, then the next deadline."""
+    lines = []
+    for st in steps:
+        if st.kind == "write":
+            lines.append(f"step\twrite\t{st.id}\t{st.channel.replace('_', '')}\t{st.data.hex()}")
+        elif st.kind == "progress":
+            lines.append(f"step\tprogress\t{st.object}\t{st.sent}\t{st.total}")
+        elif st.kind in ("status", "log"):
+            lines.append(f"step\t{st.kind}\t{st.text}")
+        else:
+            o = st.outcome
+            result = -1 if o.result is None else o.result
+            extended = -1 if o.extended_error is None else o.extended_error
+            lines.append(
+                f"step\tfinished\t{int(o.complete)}\t{int(o.cancelled)}\t{int(o.transient)}\t{result}\t{extended}"
+                f"\t{o.firmware_bytes}\t{o.message}"
+            )
+    deadline = d.next_deadline
+    lines.append("deadline\tnone" if deadline is None else f"deadline\t{deadline}")
+    return lines
+
+
+def replay_verisense_dfu(lines: list[str]) -> None:
+    """A Verisense DFU trace through VerisenseDfu (made afresh at each secure or buttonless call) and
+    VerisenseDfuAttempts."""
+    d = None
+    a = None
+    try:
+        i = 1
+        while i < len(lines):
+            fields = lines[i].split("\t")
+            assert fields[0] == "call", f"line {i + 1}"
+            op, args = fields[1], fields[2:]
+            got: list[str] = []
+            if op == "secure":
+                if d is not None:
+                    d.close()
+                n = [int(x) for x in args[1:6]]
+                d = VerisenseDfu.secure(
+                    bytes.fromhex(args[6]), bytes.fromhex(args[7]), transport=args[0], write_size=n[0],
+                    packet_gap_ms=n[1], ping_id=n[2], object_attempts=n[3], request_timeout_ms=n[4],
+                )
+            elif op == "buttonless":
+                if d is not None:
+                    d.close()
+                d = VerisenseDfu.buttonless()
+            elif op == "writesize":
+                got = [f"writesize\t{d.write_size}"]
+            elif op == "attempts":
+                a = VerisenseDfuAttempts("enter_dfu_mode" if args[0] == "enterdfumode" else "transfer", int(args[1]))
+                got = [f"attempt\t{a.attempt}\t{a.total}"]
+            elif op == "attemptfailed":
+                flags = [x == "1" for x in args[:3]]
+                retry = a.failed(VerisenseDfuOutcome(flags[0], flags[1], flags[2], None, None, 0, ""))
+                got = [
+                    "retry\tnone" if retry is None else f"retry\t{retry.attempt}\t{retry.delay_ms}\t{retry.status}",
+                    f"attempt\t{a.attempt}\t{a.total}",
+                ]
+            else:
+                if op == "received":
+                    steps = d.received(bytes.fromhex(args[1]), int(args[0]))
+                elif op == "written":
+                    steps = d.written(int(args[0]), args[1] == "1", int(args[2]))
+                else:
+                    t = int(args[0])
+                    steps = {"start": d.start, "linklost": d.link_lost, "cancel": d.cancel, "tick": d.tick}[op](t)
+                got = dfu_lines(steps, d)
+            end = i + 1
+            while end < len(lines) and not lines[end].startswith("call\t"):
+                end += 1
+            assert got == lines[i + 1 : end], f"the output of the call on line {i + 1}"
+            i = end
+    finally:
+        if d is not None:
+            d.close()
+        if a is not None:
+            a.close()
+
+
 def test_there_are_traces() -> None:
     traces = list(TRACES.glob("*.trace"))
     assert len(traces) >= 20
@@ -363,7 +545,9 @@ def test_there_are_traces() -> None:
     assert len([t for t in traces if t.name.startswith("if820_")]) >= 10
     assert len([t for t in traces if t.name.startswith("dock_")]) >= 20
     assert len([t for t in traces if t.name.startswith("sd_session_")]) >= 3
-    assert len([t for t in traces if t.name.startswith("factory_report_")]) >= 7
+    assert len([t for t in traces if t.name.startswith("factory_report_")]) >= 11
+    assert len([t for t in traces if t.name.startswith("verisense_session_")]) >= 8
+    assert len([t for t in traces if t.name.startswith("verisense_dfu_")]) >= 6
 
 DOCK_CALLS = {
     "connect": lambda d, m, w, args: d.connect(m, w),

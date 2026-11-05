@@ -137,6 +137,25 @@ f = VerisenseDataFile.read(Path("data.bin").read_bytes())
 problems = [p["kind"] for p in f.problems]         # CUT_SHORT, CRC, ...
 ```
 
+**A Verisense's session, firmware update, calibration and factory test report** (C ABI 19).
+`VerisenseSession` drives a Verisense on one link as `DockProtocol` drives a port: `connect()`, every
+notification to `receive()`, `tick()` at `next_deadline`, each `VerisenseWrite` made (with response
+where `with_response` says so). Its bootstrap reads both configurations (a READY event, with the
+production configuration's fields and the operational bytes, None where erased); from READY it starts
+and stops the stream (STREAM events), writes an operational configuration (the comms interlock and
+the Bluetooth-off guard applied, a RESULT saying what they changed) and transfers the logged data
+(`sync`: a SYNC_DATA per data response that passes its CRC, then a SYNC_RESULT).
+`VerisenseConnectRetry` says whether to try a connection again. `VerisenseDfu.secure(init, image,
+transport="serial" or "ble")` sends an application-only package to the bootloader, and
+`VerisenseDfu.buttonless()` asks the application to reboot into it, each returning
+`VerisenseDfuStep`s as `If820Update` does; `VerisenseDfuAttempts` says whether to make another
+attempt. `VerisenseRequest.WRITE_DFU_MODE` is the way in, and `VerisenseMessages.usb_dfu_refused`
+reads its NACK over USB (bootloader v2: update over BLE). `VerisenseCalibration.parse(blob)` (or
+`seed`) reads the device's calibration blob, which `VerisenseDataStream.set_calibration` and
+`VerisenseDataFile.read(data, calibration)` then calibrate the inertial sensors' samples with.
+`FactoryTestReport.parse_verisense(text)` reads a Verisense's factory test report into the same shape
+as a Shimmer's.
+
 The transport is the host's. Over BLE, the package has one: `BleLink`, through bleak (`pip install
 shimmer-logandstream[ble]`; Windows, macOS, Linux). And `Session` runs the whole host on a link, for
 code that is not asyncio, such as a test station's script:

@@ -13,7 +13,7 @@ import sys
 from ctypes import POINTER, c_char_p, c_double, c_int32, c_int64, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 
-ABI_VERSION = 18
+ABI_VERSION = 19
 
 OK = 0
 ERROR_ARGUMENT = -1
@@ -41,6 +41,11 @@ EVENT_SD_DATA = 17
 EVENT_NAMES_RESULT = 18
 EVENT_EXPANSION_BOARD_MEMORY = 19  # a dock's (ABI 17)
 EVENT_DOCK_RESULT = 20
+EVENT_VERISENSE_READY = 21  # a Verisense session's (ABI 19)
+EVENT_VERISENSE_RESULT = 22
+EVENT_VERISENSE_STREAM = 23
+EVENT_VERISENSE_SYNC_DATA = 24
+EVENT_VERISENSE_SYNC_RESULT = 25
 
 # What shimmer_logandstream_device returns (ABI 6).
 DEVICE_HARDWARE_VERSION = 1
@@ -56,6 +61,34 @@ DEVICE_EXPANSION_BOARD_SPECIAL = 8
 VERISENSE_RECEIVED_NONE = 0
 VERISENSE_RECEIVED_MESSAGE = 1
 VERISENSE_RECEIVED_DROPPED = 2
+
+# A Verisense session (ABI 19): a VERISENSE_RESULT's request, an ERROR's cause, a retry's answer.
+VERISENSE_SESSION_START_STREAMING = 0
+VERISENSE_SESSION_STOP_STREAMING = 1
+VERISENSE_SESSION_WRITE_OPERATIONAL_CONFIG = 2
+VERISENSE_CAUSE_TIMEOUT = 0
+VERISENSE_CAUSE_LINK_LOST = 1
+VERISENSE_CAUSE_UNEXPECTED_REPLY = 2
+VERISENSE_CAUSE_REFUSED = 3
+VERISENSE_RETRY_GIVE_UP = 0
+VERISENSE_RETRY_AGAIN = 1
+VERISENSE_RETRY_CANCELLED = 2
+VERISENSE_CONNECT_RETRIES = 2
+
+# A Verisense's firmware update (ABI 19).
+VERISENSE_DFU_STEP_NONE = 0
+VERISENSE_DFU_STEP_WRITE = 1
+VERISENSE_DFU_STEP_PROGRESS = 2
+VERISENSE_DFU_STEP_STATUS = 3
+VERISENSE_DFU_STEP_LOG = 4
+VERISENSE_DFU_STEP_FINISHED = 5
+VERISENSE_DFU_SERIAL = 0
+VERISENSE_DFU_BLE = 1
+VERISENSE_DFU_BLE_PACKET_GAP_MS = 10
+VERISENSE_DFU_STAGE_ENTER_DFU_MODE = 0
+VERISENSE_DFU_STAGE_TRANSFER = 1
+VERISENSE_DFU_ATTEMPTS = 3
+VERISENSE_DFU_RETRY_DELAY_MS = 2000
 
 if sys.platform == "win32":
     LIBRARY = "shimmer_logandstream.dll"
@@ -76,6 +109,11 @@ _UPDATE = c_void_p  # a Shimmer3R's Bluetooth module update
 _DOCK = c_void_p  # a serial port's dock protocol
 _SESSION = c_void_p  # an SD session's reader
 _REPORT = c_void_p  # a factory test report, read
+_VSESSION = c_void_p  # a Verisense on one link
+_VRETRY = c_void_p  # a Verisense connection's retries
+_DFU = c_void_p  # a Verisense's firmware update, or its buttonless entry
+_ATTEMPTS = c_void_p  # the attempts at a Verisense's firmware update
+_CALIBRATION = c_void_p  # a Verisense's calibration blob
 _TIME = [c_uint64, c_uint64]  # monotonic_ms, wall_ms
 
 # name: (restype, argtypes)
@@ -312,6 +350,93 @@ _SIGNATURES = {
     "shimmer_logandstream_factory_test_report_failed_count": (c_uint32, [_REPORT]),
     "shimmer_logandstream_factory_test_report_failed_number": (c_int32, [_REPORT, c_uint32]),
     "shimmer_logandstream_factory_test_report_failed_test": (c_char_p, [_REPORT, c_uint32]),
+    # A Verisense on one link (ABI 19)
+    "shimmer_logandstream_verisense_session_new": (_VSESSION, []),
+    "shimmer_logandstream_verisense_session_free": (None, [_VSESSION]),
+    "shimmer_logandstream_verisense_session_connect": (c_int32, [_VSESSION, c_uint64]),
+    "shimmer_logandstream_verisense_session_receive": (c_int32, [_VSESSION, c_char_p, c_uint32, c_uint64]),
+    "shimmer_logandstream_verisense_session_tick": (c_int32, [_VSESSION, c_uint64]),
+    "shimmer_logandstream_verisense_session_link_lost": (c_int32, [_VSESSION, c_uint64]),
+    "shimmer_logandstream_verisense_session_start_streaming": (c_int32, [_VSESSION, c_uint64]),
+    "shimmer_logandstream_verisense_session_stop_streaming": (c_int32, [_VSESSION, c_uint64]),
+    "shimmer_logandstream_verisense_session_write_operational_config": (
+        c_int32,
+        [_VSESSION, c_char_p, c_uint32, c_uint64],
+    ),
+    "shimmer_logandstream_verisense_session_sync": (c_int32, [_VSESSION, c_uint64]),
+    "shimmer_logandstream_verisense_session_state": (c_int32, [_VSESSION]),
+    "shimmer_logandstream_verisense_session_next_deadline": (c_int64, [_VSESSION]),
+    "shimmer_logandstream_verisense_session_production_field_count": (c_uint32, [_VSESSION]),
+    "shimmer_logandstream_verisense_session_production_field_key": (c_char_p, [_VSESSION, c_uint32]),
+    "shimmer_logandstream_verisense_session_production_field_number": (c_double, [_VSESSION, c_uint32]),
+    "shimmer_logandstream_verisense_session_production_field_text": (c_char_p, [_VSESSION, c_uint32]),
+    "shimmer_logandstream_verisense_session_operational": (c_void_p, [_VSESSION, POINTER(c_uint32)]),
+    "shimmer_logandstream_verisense_session_next_write": (c_void_p, [_VSESSION, POINTER(c_uint32)]),
+    "shimmer_logandstream_verisense_session_write_with_response": (c_int32, [_VSESSION]),
+    "shimmer_logandstream_verisense_session_next_event": (c_int32, [_VSESSION]),
+    "shimmer_logandstream_verisense_session_event_state": (c_int32, [_VSESSION]),
+    "shimmer_logandstream_verisense_session_event_text": (c_char_p, [_VSESSION]),
+    "shimmer_logandstream_verisense_session_event_values": (POINTER(c_double), [_VSESSION, POINTER(c_uint32)]),
+    "shimmer_logandstream_verisense_session_event_bytes": (c_void_p, [_VSESSION, POINTER(c_uint32)]),
+    "shimmer_logandstream_verisense_connect_retry_new": (_VRETRY, [c_uint32]),
+    "shimmer_logandstream_verisense_connect_retry_free": (None, [_VRETRY]),
+    "shimmer_logandstream_verisense_connect_retry_begin": (c_int32, [_VRETRY]),
+    "shimmer_logandstream_verisense_connect_retry_cancel": (c_int32, [_VRETRY]),
+    "shimmer_logandstream_verisense_connect_retry_failed": (c_int32, [_VRETRY, c_int32]),
+    "shimmer_logandstream_verisense_connect_retry_again": (c_uint32, [_VRETRY]),
+    "shimmer_logandstream_verisense_connect_retry_reason": (c_char_p, [_VRETRY]),
+    # A Verisense's firmware update (ABI 19)
+    "shimmer_logandstream_verisense_dfu_new": (
+        _DFU,
+        [c_int32, c_uint32, c_uint32, c_char_p, c_uint32, c_char_p, c_uint32, c_uint32, c_uint32, c_uint32],
+    ),
+    "shimmer_logandstream_verisense_dfu_new_buttonless": (_DFU, []),
+    "shimmer_logandstream_verisense_dfu_free": (None, [_DFU]),
+    "shimmer_logandstream_verisense_dfu_start": (c_int32, [_DFU, c_uint64]),
+    "shimmer_logandstream_verisense_dfu_received": (c_int32, [_DFU, c_char_p, c_uint32, c_uint64]),
+    "shimmer_logandstream_verisense_dfu_written": (c_int32, [_DFU, c_uint32, c_uint32, c_uint64]),
+    "shimmer_logandstream_verisense_dfu_link_lost": (c_int32, [_DFU, c_uint64]),
+    "shimmer_logandstream_verisense_dfu_cancel": (c_int32, [_DFU, c_uint64]),
+    "shimmer_logandstream_verisense_dfu_tick": (c_int32, [_DFU, c_uint64]),
+    "shimmer_logandstream_verisense_dfu_next_deadline": (c_int64, [_DFU]),
+    "shimmer_logandstream_verisense_dfu_write_size": (c_uint32, [_DFU]),
+    "shimmer_logandstream_verisense_dfu_next_step": (c_int32, [_DFU]),
+    "shimmer_logandstream_verisense_dfu_step_values": (POINTER(c_double), [_DFU, POINTER(c_uint32)]),
+    "shimmer_logandstream_verisense_dfu_step_bytes": (c_void_p, [_DFU, POINTER(c_uint32)]),
+    "shimmer_logandstream_verisense_dfu_step_text": (c_char_p, [_DFU]),
+    "shimmer_logandstream_verisense_dfu_attempts_new": (_ATTEMPTS, [c_int32, c_uint32]),
+    "shimmer_logandstream_verisense_dfu_attempts_free": (None, [_ATTEMPTS]),
+    "shimmer_logandstream_verisense_dfu_attempts_total": (c_uint32, [_ATTEMPTS]),
+    "shimmer_logandstream_verisense_dfu_attempts_attempt": (c_uint32, [_ATTEMPTS]),
+    "shimmer_logandstream_verisense_dfu_attempts_failed": (c_uint32, [_ATTEMPTS, c_uint32, c_uint32, c_uint32]),
+    "shimmer_logandstream_verisense_dfu_attempts_status": (c_char_p, [_ATTEMPTS]),
+    "shimmer_logandstream_verisense_usb_dfu_refused": (c_int32, [c_int32]),
+    # A Verisense's calibration blob (ABI 19)
+    "shimmer_logandstream_verisense_calibration_new": (_CALIBRATION, []),
+    "shimmer_logandstream_verisense_calibration_free": (None, [_CALIBRATION]),
+    "shimmer_logandstream_verisense_calibration_parse": (c_int32, [_CALIBRATION, c_char_p, c_uint32]),
+    "shimmer_logandstream_verisense_calibration_seed": (c_int32, [_CALIBRATION, *[c_uint32] * 5]),
+    "shimmer_logandstream_verisense_calibration_refusal": (c_char_p, [_CALIBRATION]),
+    "shimmer_logandstream_verisense_calibration_bytes": (c_void_p, [_CALIBRATION, POINTER(c_uint32)]),
+    "shimmer_logandstream_verisense_calibration_values": (POINTER(c_double), [_CALIBRATION, POINTER(c_uint32)]),
+    "shimmer_logandstream_verisense_calibration_block_count": (c_uint32, [_CALIBRATION]),
+    "shimmer_logandstream_verisense_calibration_block_values": (
+        POINTER(c_double),
+        [_CALIBRATION, c_uint32, POINTER(c_uint32)],
+    ),
+    "shimmer_logandstream_verisense_calibration_block_data": (c_void_p, [_CALIBRATION, c_uint32, POINTER(c_uint32)]),
+    "shimmer_logandstream_verisense_calibration_imu": (
+        POINTER(c_double),
+        [_CALIBRATION, c_uint32, c_uint32, POINTER(c_uint32)],
+    ),
+    "shimmer_logandstream_verisense_calibration_crc": (c_int32, [c_char_p, c_uint32]),
+    "shimmer_logandstream_verisense_calibration_sensor_count": (c_uint32, [c_uint32, c_uint32]),
+    "shimmer_logandstream_verisense_calibration_sensor": (c_int32, [c_uint32, c_uint32, c_uint32]),
+    "shimmer_logandstream_verisense_calibration_firmware_has_blob": (c_int32, [c_uint32, c_uint32, c_uint32]),
+    "shimmer_logandstream_verisense_stream_set_calibration": (c_int32, [_VERISENSE_STREAM, _CALIBRATION]),
+    "shimmer_logandstream_verisense_files_set_calibration": (c_int32, [_VERISENSE_FILES, _CALIBRATION]),
+    # The Verisense factory test report (ABI 19), read with the factory_test_report_ calls
+    "shimmer_logandstream_verisense_factory_test_report_parse": (_REPORT, [c_char_p]),
     "shimmer_logandstream_if820_update_new": (_UPDATE, [c_char_p, c_uint32, c_uint32]),
     "shimmer_logandstream_if820_update_free": (None, [_UPDATE]),
     "shimmer_logandstream_if820_update_start": (c_int32, [_UPDATE, c_uint64]),

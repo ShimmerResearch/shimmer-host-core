@@ -26,7 +26,13 @@ them; a file it does not read (one logged with SD sync, for one) raises ``SdData
 recording.
 
 The report a factory test printed (``FactoryTestResult.report``) is read test by test by
-``FactoryTestReport.parse``.
+``FactoryTestReport.parse``, and a Verisense's by ``FactoryTestReport.parse_verisense``.
+
+A Verisense on one link is driven by ``VerisenseSession`` (its bootstrap, streaming, the operational
+configuration's write and the logged data's transfer), its connection retried by
+``VerisenseConnectRetry``; its firmware updated by ``VerisenseDfu`` (and its bootloader entered by
+``VerisenseDfu.buttonless``), the attempts weighed by ``VerisenseDfuAttempts``; and its calibration
+blob read by ``VerisenseCalibration``, which a stream and a file's reader then calibrate with.
 
 A device's configuration is edited with ``Configuration``, as the Java driver changes it: a
 connected device's from ``LogAndStreamProtocol.edit_configuration()``, then written with
@@ -90,6 +96,9 @@ from .session import (
     SessionError,
 )
 from .verisense import (
+    VerisenseCalibration,
+    VerisenseCalibrationBlock,
+    VerisenseImuCalibration,
     VerisenseDataBlock,
     VerisenseDataChannel,
     VerisenseDataFile,
@@ -101,6 +110,24 @@ from .verisense import (
     VerisensePayloadKind,
     VerisenseReceived,
     VerisenseRequest,
+)
+from .verisense_dfu import (
+    VerisenseDfu,
+    VerisenseDfuAttempts,
+    VerisenseDfuOutcome,
+    VerisenseDfuRetry,
+    VerisenseDfuStep,
+)
+from .verisense_session import (
+    VerisenseCause,
+    VerisenseConnectRetry,
+    VerisenseEventType,
+    VerisenseRetry,
+    VerisenseSession,
+    VerisenseSessionEvent,
+    VerisenseSessionOutput,
+    VerisenseSessionRequest,
+    VerisenseWrite,
 )
 
 __all__ = [
@@ -154,10 +181,21 @@ __all__ = [
     "State",
     "TestResult",
     "UpdateStep",
+    "VerisenseCalibration",
+    "VerisenseCalibrationBlock",
+    "VerisenseCause",
+    "VerisenseConnectRetry",
+    "VerisenseImuCalibration",
     "VerisenseDataBlock",
     "VerisenseDataChannel",
     "VerisenseDataFile",
     "VerisenseDataStream",
+    "VerisenseDfu",
+    "VerisenseDfuAttempts",
+    "VerisenseDfuOutcome",
+    "VerisenseDfuRetry",
+    "VerisenseDfuStep",
+    "VerisenseEventType",
     "VerisenseFilePayload",
     "VerisenseMessages",
     "VerisenseOperationalConfig",
@@ -165,6 +203,12 @@ __all__ = [
     "VerisensePayloadKind",
     "VerisenseReceived",
     "VerisenseRequest",
+    "VerisenseRetry",
+    "VerisenseSession",
+    "VerisenseSessionEvent",
+    "VerisenseSessionOutput",
+    "VerisenseSessionRequest",
+    "VerisenseWrite",
     "library_version",
     "monotonic_ms",
     "wall_ms",
