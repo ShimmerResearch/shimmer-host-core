@@ -366,8 +366,6 @@ const ALGORITHMS: [(u64, &[u16], &str); 5] = [
 const ALGORITHM_BITS: u64 = 0x20FF_0000;
 /// The derived channels' bits.
 const CHANNEL_BITS: u64 = 0x1F;
-/// The derived-sensor bytes, in order (31-33 then 118-122).
-const DERIVED: [usize; 8] = [31, 32, 33, 118, 119, 120, 121, 122];
 
 fn index(id: u16) -> usize {
     SENSORS.iter().position(|s| s.id == id).unwrap()
@@ -397,7 +395,7 @@ impl Rules {
     fn read(config: &Configuration) -> Rules {
         let b = &config.bytes;
         let bits = b[3] as u32 | (b[4] as u32) << 8 | (b[5] as u32) << 16;
-        let derived = derived_sensors(b);
+        let derived = derived_sensors(config);
         let exg = EXG_BITS.map(|bit| bits & bit != 0);
         let chip = |at: usize| {
             let mut registers = [0u8; 10];
@@ -615,16 +613,17 @@ impl Rules {
             }
         }
         let power = self.expansion_power(config, config.bits(SETUP_3, 0, 0x01));
+        let held = derived_sensors(config);
+        let derived_bytes = config.device.derived_sensor_bytes();
         let b = &mut config.bytes;
         b[3..6].copy_from_slice(&bits.to_le_bytes()[..3]);
-        let held = derived_sensors(b);
         let owned = if b[31] == 0xFF && b[32] == 0xFF {
             u64::MAX // the driver read them as unset, and writes all eight
         } else {
             CHANNEL_BITS | ALGORITHM_BITS
         };
         let derived = (held & !owned) | (derived & owned);
-        for (k, &at) in DERIVED.iter().enumerate() {
+        for (k, &at) in derived_bytes.iter().enumerate() {
             b[at] = (derived >> (8 * k)) as u8;
         }
         config.set_field(SETUP_3, 0, 0x01, power);
@@ -632,12 +631,16 @@ impl Rules {
 }
 
 /// The derived-sensor bits, as ShimmerObject.parseEnabledDerivedSensorsForMaps reads them: none
-/// unless bytes 31 and 32 are both set (not 0xFF).
-fn derived_sensors(b: &[u8]) -> u64 {
+/// unless bytes 31 and 32 are both set (not 0xFF); from bytes 31-33 then 118-122, or 31-33 alone
+/// on firmware with three (`DeviceModel::derived_sensor_bytes`).
+fn derived_sensors(config: &Configuration) -> u64 {
+    let b = &config.bytes;
     if b[31] == 0xFF && b[32] == 0xFF {
         return 0;
     }
-    DERIVED
+    config
+        .device
+        .derived_sensor_bytes()
         .iter()
         .enumerate()
         .fold(0, |d, (k, &at)| d | (b[at] as u64) << (8 * k))

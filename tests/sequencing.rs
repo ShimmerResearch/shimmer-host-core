@@ -722,19 +722,22 @@ fn the_version_replies_and_the_firmware_gates_read_as_the_java_driver_reads_them
     assert!(model(10, logandstream(1, 1, 3)).is_supported_hardware());
     assert!(!model(2, logandstream(1, 1, 3)).is_supported_hardware());
 
-    // A Shimmer3 from LogAndStream v1.01.003, compared major first; a Shimmer3R on every release.
-    // The Java driver gates a Shimmer3's status and battery reads at LogAndStream v0.5.2 and
-    // v0.5.9 (ShimmerVerObject.isSupportedBtStatusRequest and isSupportedBtBatteryRequest); every
-    // firmware let through here is past both, and runs checksums (version code 8 or more), except
-    // a Shimmer3R before v1.00.011, which turns them off whenever streaming stops
-    // (tests/framing.rs): there neither the library nor the Java driver
-    // (isBtCrcClearedWhenSensingStops) asks for them.
+    // A Shimmer3 on every LogAndStream release from v0.1.0, compared major first; a Shimmer3R on
+    // every release. Checksums run from version code 8 (LogAndStream v0.13.7 on a Shimmer3,
+    // ShimmerBluetooth.isBtCrcModeSupported), except on a Shimmer3R before v1.00.011, which turns
+    // them off whenever streaming stops (tests/framing.rs): there neither the library nor the
+    // Java driver (isBtCrcClearedWhenSensingStops) asks for them. What else each Shimmer3 release
+    // has is in tests/older_firmware_ladder.rs.
     for (hardware, (major, minor, internal), accepted, checksums) in [
         (3, (1, 1, 3), true, true),
         (3, (1, 1, 5), true, true),
         (3, (2, 0, 0), true, true),
-        (3, (1, 0, 99), false, false),
-        (3, (0, 16, 0), false, false),
+        (3, (1, 0, 99), true, true),
+        (3, (0, 16, 0), true, true),
+        (3, (0, 13, 7), true, true),
+        (3, (0, 13, 6), true, false),
+        (3, (0, 1, 0), true, false),
+        (3, (0, 0, 9), false, false),
         (10, (0, 0, 1), true, false),
         (10, (1, 0, 10), true, false),
         (10, (1, 0, 11), true, true),

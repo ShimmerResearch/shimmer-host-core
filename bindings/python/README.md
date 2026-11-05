@@ -1,6 +1,6 @@
 # shimmer-logandstream for Python
 
-The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) and the device
+The Shimmer LogAndStream protocol (every LogAndStream release on a Shimmer3 or Shimmer3R) and the device
 model behind it, from the shimmer-logandstream library: the same implementation as every other language, loaded
 with `ctypes` through its C ABI (`include/shimmer_logandstream.h`). No dependencies; Python 3.9 on.
 

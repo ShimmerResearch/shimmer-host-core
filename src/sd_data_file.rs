@@ -11,7 +11,9 @@
 //!
 //! The header is 256 bytes from a Shimmer3 and 384 from a Shimmer3R; its hardware version, in the
 //! first 256, says which. A record is a Bluetooth data packet without its header byte and
-//! checksum.
+//! checksum. Files from every LogAndStream release are read: on a Shimmer3 before v0.5.4 a record's
+//! timestamp is 2 bytes, and before v0.6.13 the header records no expansion board
+//! (`model::Feature`).
 //!
 //! A file logged with SD sync (several nodes synchronised while logging, which interleaves an
 //! offset with the records) is refused with an ERROR: this library does not support SD sync, and

@@ -11,7 +11,8 @@
 use crate::configure::{self, corrected_sampling_rate, set_bits, Configuration, Setting};
 use crate::exg;
 use crate::model::{
-    Imu, PRESSURE_SENSOR_BMP180, PRESSURE_SENSOR_BMP280, PRESSURE_SENSOR_BMP581, SHIMMER_3R,
+    Feature, Imu, PRESSURE_SENSOR_BMP180, PRESSURE_SENSOR_BMP280, PRESSURE_SENSOR_BMP581,
+    SHIMMER_3R,
 };
 
 // Configuration bytes (ConfigByteLayoutShimmer3).
@@ -500,9 +501,18 @@ impl Configuration {
             &BUTTON_START,
             &SINGLE_TOUCH,
             &TCXO,
-            &RTC_ERROR_LEDS,
-            &SD_ERROR_LEDS,
-            &LOW_POWER_AUTOSTOP,
+        ]);
+        // Each from the Shimmer3 release whose configuration first has it.
+        for (setting, feature) in [
+            (&RTC_ERROR_LEDS, Feature::RtcErrorLeds),
+            (&SD_ERROR_LEDS, Feature::SdErrorLeds),
+            (&LOW_POWER_AUTOSTOP, Feature::LowPowerAutostop),
+        ] {
+            if self.device.has(feature) {
+                settings.push(setting);
+            }
+        }
+        settings.extend([
             &ESTIMATED_EXPERIMENT_LENGTH,
             &MAXIMUM_EXPERIMENT_LENGTH,
             &TRIAL_ID_SETTING,

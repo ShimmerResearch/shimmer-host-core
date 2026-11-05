@@ -1,7 +1,7 @@
 import CShimmerLogAndStream
 import Foundation
 
-/// The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) and the
+/// The Shimmer LogAndStream protocol (every LogAndStream release on a Shimmer3 or Shimmer3R) and the
 /// device model behind it: the shimmer-logandstream library every platform uses, here through its
 /// C ABI.
 ///
