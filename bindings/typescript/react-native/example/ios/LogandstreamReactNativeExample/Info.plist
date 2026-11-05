@@ -38,6 +38,15 @@
 	<string></string>
 	<key>RCTNewArchEnabled</key>
 	<true/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>logandstream</string>
+			</array>
+		</dict>
+	</array>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>LogAndStream connects to Shimmer sensors over Bluetooth.</string>
 	<key>UIApplicationSceneManifest</key>
