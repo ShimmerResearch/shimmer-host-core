@@ -4,7 +4,8 @@ Every binding ships an app on its own library, Shimmer Capture, and every one of
 things, shows the same figures under the same names and writes the same files. Then a result from
 one compares with a result from another: a stream that loses samples in one app and not in another
 is the link or the platform, not the app. This is what they all do. Where an app does not do
-something yet, its README says so.
+something yet, its README says so. Which has run where, on which units and at which commit, is in
+`TESTED.md`.
 
 | Binding | The app | Where it runs |
 |---|---|---|
