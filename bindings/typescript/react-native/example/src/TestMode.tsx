@@ -23,6 +23,8 @@ export default function TestMode() {
     replayAll((done, total) => setProgress(`${done} of ${total}`))
       .then((r) => {
         const failed = r.outcomes.filter((o) => o.error !== null);
+        // Capture's check a line a step, passed or not, so that what it covered is in the log.
+        for (const o of r.outcomes) if (o.file.startsWith('capture: ') && o.error === null) log(`ok   ${o.file}`);
         for (const o of failed) log(`FAIL ${o.file}: ${o.error!.replace(/\n/g, ' | ')}`);
         log(`called ${r.functions - r.notCalled.length} of ${r.functions} core functions; not called: ${r.notCalled.join(' ') || 'none'}`);
         log(`${failed.length === 0 ? 'PASS' : 'FAILED'} ${r.outcomes.length - failed.length} of ${r.outcomes.length} files replayed identically in ${r.ms} ms`);

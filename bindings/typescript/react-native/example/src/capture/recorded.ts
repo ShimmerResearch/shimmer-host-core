@@ -1,7 +1,8 @@
 /**
  * The recorded sensor (bindings/CAPTURE.md): a device that answers from the conformance traces, for
  * trying the app with nothing on the desk. The traces the web's Capture page answers from, in its
- * order: the first that recorded a write answers it.
+ * order: the first that recorded a write answers it. And the same sensor on USB, answering the dock
+ * protocol from what each app does over USB.
  */
 
 import { TraceSensor } from '@shimmerresearch/logandstream';
@@ -26,13 +27,22 @@ export const RECORDED_TRACES = [
   'factory_test_everything_fail',
 ];
 
+export const RECORDED_USB_TRACES = ['dock_capture_view'];
+
+function traced(traces: Readonly<Record<string, string>>, names: readonly string[]): string[] {
+  return names.map((name) => {
+    const text = traces[`${name}.trace`];
+    if (text === undefined) throw new Error(`the trace ${name} is not bundled`);
+    return text;
+  });
+}
+
 /** A new recorded sensor, from the traces bundled by name. */
 export function recordedSensor(traces: Readonly<Record<string, string>>): TraceSensor {
-  return new TraceSensor(
-    RECORDED_TRACES.map((name) => {
-      const text = traces[`${name}.trace`];
-      if (text === undefined) throw new Error(`the trace ${name} is not bundled`);
-      return text;
-    }),
-  );
+  return new TraceSensor(traced(traces, RECORDED_TRACES), { name: 'Shimmer3R (recorded)' });
+}
+
+/** The recorded sensor on USB: the dock protocol, answered from `dock_capture_view`. */
+export function recordedUsbSensor(traces: Readonly<Record<string, string>>): TraceSensor {
+  return new TraceSensor(traced(traces, RECORDED_USB_TRACES), { name: 'Shimmer3R (recorded, USB)' });
 }
