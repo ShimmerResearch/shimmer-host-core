@@ -125,6 +125,16 @@ a `DockRequest` and a `DockOutcome`); `editConfiguration()` edits what it read, 
 `readNames(_:)` and `buildNames(_:)` read and build the name record in the expansion board's memory.
 The binding has no USB link yet, and Shimmer Capture no USB connection (`examples/Capture/README.md`).
 
+`SmartDockProtocol` is a multi-slot dock's own protocol (C ABI 18): a Base6's or a Base15's command
+port, driven as `DockProtocol` is. `connect()` identifies the base (`baseVersion`, `slotCount`);
+`readOccupancy()`, `readActiveSlot()`, `selectSlot(_:access:)` (`.withoutSdCard` or `.withSdCard`)
+and `disconnectAllSlots()` each end with a `.baseResult` event (`Event.base`, a `BaseRequest` and a
+`BaseOutcome`), with `.occupancy` (`Event.occupancy`), `.activeSlot` (`Event.activeSlot`) and
+`.baseRestarted` its own. Once a select ends complete, after the slot has settled, the Shimmer's
+UART, the base's other port, is that slot's: connect a new `DockProtocol` on it, and end it with
+`linkLost(reason:)` before the next slot change (`bindings/HOST.md`). Shimmer Capture has no base
+view yet.
+
 ## Tests
 
 `Tests/ShimmerLogAndStreamTests/TraceReplayTests.swift` replays every conformance trace

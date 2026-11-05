@@ -1,7 +1,7 @@
 // Every conformance trace (conformance/traces; see conformance/README.md) replayed through the
 // Swift binding: each call made through LogAndStreamProtocol, or for an SD trace through
-// SdDataFile, a module update's through If820Update and a dock's through DockProtocol, and what it
-// produced written back in the trace's form, must be the trace's lines exactly. Values are compared as their IEEE bits.
+// SdDataFile, a module update's through If820Update, a dock's through DockProtocol and a base's
+// through SmartDockProtocol (and a DockProtocol on its Shimmer's UART), and what it produced written back in the trace's form, must be the trace's lines exactly. Values are compared as their IEEE bits.
 
 import Foundation
 import ShimmerLogAndStream
@@ -16,6 +16,7 @@ let header = "shimmer-logandstream-trace\t1"
 let sdHeader = "shimmer-logandstream-sd-trace\t1"
 let if820Header = "shimmer-logandstream-if820-trace\t1"
 let dockHeader = "shimmer-logandstream-dock-trace\t1"
+let smartDockHeader = "shimmer-logandstream-smart-dock-trace\t1"
 
 func traceNames() -> [String] {
     let names = (try? FileManager.default.contentsOfDirectory(atPath: traces.path)) ?? []
@@ -41,6 +42,10 @@ func replaysIdentically(_ trace: String) throws {
     }
     if lines[0] == dockHeader {
         try replayDock(lines)
+        return
+    }
+    if lines[0] == smartDockHeader {
+        try replaySmartDock(lines)
         return
     }
     try #require(lines[0] == header)
@@ -98,6 +103,7 @@ func replaysIdentically(_ trace: String) throws {
     let names = traceNames()
     #expect(names.count >= 20)
     #expect(names.filter { $0.hasPrefix("sd_") }.count >= 7)
+    #expect(names.filter { $0.hasPrefix("smart_dock_") }.count >= 20)
 }
 
 func call(_ p: LogAndStreamProtocol, _ op: String, _ m: UInt64, _ w: UInt64, _ args: [String]) throws -> Output {
@@ -299,6 +305,62 @@ func replayDock(_ lines: [String]) throws {
     }
 }
 
+func smartDockCall(_ b: SmartDockProtocol, _ op: String, _ m: UInt64, _ w: UInt64, _ args: [String]) throws
+    -> Output?
+{
+    switch op {
+    case "connect": return try b.connect(monotonicMs: m, wallMs: w)
+    case "receive": return try b.receive(bytes(hex: args[0]), monotonicMs: m, wallMs: w)
+    case "tick": return try b.tick(monotonicMs: m, wallMs: w)
+    case "linklost": return try b.linkLost(reason: args.first ?? "", monotonicMs: m, wallMs: w)
+    case "readoccupancy": return try b.readOccupancy(monotonicMs: m, wallMs: w)
+    case "readactiveslot": return try b.readActiveSlot(monotonicMs: m, wallMs: w)
+    case "selectslot":
+        return try b.selectSlot(
+            UInt32(args[0])!, access: SlotAccess(rawValue: Int32(args[1])!)!, monotonicMs: m, wallMs: w)
+    case "disconnectall": return try b.disconnectAllSlots(monotonicMs: m, wallMs: w)
+    default: return nil
+    }
+}
+
+/// A smart dock trace through one SmartDockProtocol, and a DockProtocol for its Shimmer's UART: a
+/// new one at each `uartconnect`.
+func replaySmartDock(_ lines: [String]) throws {
+    let b = SmartDockProtocol()
+    var uart: DockProtocol?
+    var i = 1
+    while i < lines.count {
+        let fields = lines[i].split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+        try #require(fields[0] == "call", "line \(i + 1)")
+        let args = Array(fields.dropFirst(4))
+        let (m, w) = (UInt64(fields[2])!, UInt64(fields[3])!)
+        var got: [String] = []
+        if fields[1].hasPrefix("uart") {
+            let op = String(fields[1].dropFirst("uart".count))
+            if op == "connect" { uart = DockProtocol() }
+            let d = try #require(uart, "line \(i + 1): the Shimmer's UART before uartconnect")
+            let out = try dockCall(d, op, m, w, args)
+            got += (out?.writes ?? []).map { "write\t\(hex($0))" }
+            got += eventLines(out?.events ?? [], [])
+            got.append(d.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone")
+        } else {
+            if fields[1] == "base" {
+                let version = b.baseVersion.map {
+                    "\($0.hardware)\t\($0.firmwareIdentifier)\t\($0.major)\t\($0.minor)\t\($0.internalVersion)"
+                }
+                got.append("base\t\(version ?? "none")\t\(b.slotCount)")
+            }
+            let out = try smartDockCall(b, fields[1], m, w, args)
+            got += (out?.writes ?? []).map { "write\t\(hex($0))" }
+            got += eventLines(out?.events ?? [], [])
+            got.append(b.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone")
+        }
+        let end = nextCall(lines, after: i)
+        try #require(got == Array(lines[i + 1..<end]), "the output of the call on line \(i + 1)")
+        i = end
+    }
+}
+
 /// A call's output in the trace's form: writes, events, the next deadline.
 func traceLines(_ out: Output, _ p: LogAndStreamProtocol) -> [String] {
     var lines = out.writes.map { "write\t\(hex($0))" }
@@ -349,6 +411,16 @@ func eventLines(_ events: [Event], _ channels: [Channel]) -> [String] {
             // From the typed result, so that its reading of the codes is checked too.
             let r = e.dock!
             lines.append("event\tdockresult\t\(r.values.map(bits).joined(separator: " "))\t\(r.message)")
+        case .occupancy:
+            // From the typed fields, so that their reading of the values is checked too.
+            lines.append("event\toccupancy\t\(e.occupancy!.map { bits($0 ? 1 : 0) }.joined(separator: " "))")
+        case .activeSlot:
+            let values = e.activeSlot.map { [Double($0.slot), Double($0.access.rawValue)] } ?? [0, -1]
+            lines.append("event\tactiveslot\t\(values.map(bits).joined(separator: " "))")
+        case .baseRestarted: lines.append("event\trestarted")
+        case .baseResult:
+            let r = e.base!
+            lines.append("event\tbaseresult\t\(r.values.map(bits).joined(separator: " "))\t\(r.message)")
         case .error: lines.append("event\terror\t\(message)")
         case .discarded: lines.append("event\tdiscarded\t\(message)")
         case .linkLost: lines.append("event\tlinklost\t\(message)")

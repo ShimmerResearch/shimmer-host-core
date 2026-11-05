@@ -81,6 +81,15 @@ public enum EventType: Int32, Sendable {
     case expansionBoardMemory = 19
     /// How a `DockProtocol` request ended; see `Event.dock`.
     case dockResult = 20
+    /// Which of a base's slots hold a Shimmer, from `SmartDockProtocol.connect` and
+    /// `readOccupancy`, and when the base sends them unasked; see `Event.occupancy`.
+    case occupancy = 21
+    /// The slot a base routes to the Shimmer's UART, or none; see `Event.activeSlot`.
+    case activeSlot = 22
+    /// The base restarted, and routes no slot.
+    case baseRestarted = 23
+    /// How a `SmartDockProtocol` request ended; see `Event.base`.
+    case baseResult = 24
 }
 
 /// How a factory test ended: FACTORY_TEST_RESULT's second value.
@@ -313,6 +322,24 @@ public struct Event: Equatable, Sendable {
     /// DOCK_RESULT's.
     public var dock: DockResult? {
         type == .dockResult ? DockResult(values: values, message: message ?? "") : nil
+    }
+
+    /// OCCUPANCY's: whether each slot holds a Shimmer, slot 1 first.
+    public var occupancy: [Bool]? {
+        type == .occupancy ? values.map { $0 != 0 } : nil
+    }
+
+    /// ACTIVE_SLOT's: the slot routed, or nil for none (and for other events).
+    public var activeSlot: ActiveSlot? {
+        guard type == .activeSlot, values.count >= 2, values[0] >= 1,
+            let access = SlotAccess(rawValue: Int32(values[1]))
+        else { return nil }
+        return ActiveSlot(slot: Int(values[0]), access: access)
+    }
+
+    /// BASE_RESULT's.
+    public var base: BaseResult? {
+        type == .baseResult ? BaseResult(values: values, message: message ?? "") : nil
     }
 
     /// SD_DATA's: where its bytes go in the file.

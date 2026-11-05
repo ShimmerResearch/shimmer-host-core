@@ -172,6 +172,16 @@ the expansion board's memory. LogAndStream Capture connects over USB (`DockDevic
 `examples/capture/device.py`, `UsbSerialLink` in `links.py`), and greys out what the dock cannot do.
 The capture example has no names view yet, over Bluetooth or USB.
 
+**A multi-slot dock** (C ABI 18): `SmartDockProtocol` drives a Base6's or a Base15's command port,
+as `DockProtocol` drives a Shimmer's: `connect()` (its `base_version` and `slot_count`),
+`read_occupancy()`, `read_active_slot()`, `select_slot(slot, SlotAccess.WITHOUT_SD_CARD or
+WITH_SD_CARD)` and `disconnect_all_slots()`. Each request ends with a BASE_RESULT event (`Event.base`,
+a `BaseResult` of a `BaseRequest` and a `BaseOutcome`); OCCUPANCY (`Event.occupancy`), ACTIVE_SLOT
+(`Event.active_slot`) and BASE_RESTARTED are its own. Once a select ends complete, after the slot has
+settled, the Shimmer's UART, the base's other port, is that slot's: connect a new `DockProtocol` on
+it, and end it with `link_lost` before the next slot change (`bindings/HOST.md`). LogAndStream
+Capture has no base view yet: it is to come.
+
 `examples/stream_ble.py` is a whole host by hand, over `BleLink`:
 
 ```

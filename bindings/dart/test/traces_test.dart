@@ -18,12 +18,12 @@ const sdHeader = 'shimmer-logandstream-sd-trace\t1';
 const if820Header = 'shimmer-logandstream-if820-trace\t1';
 
 void main() {
-  // The dock's traces (dock_*, C ABI 17) wait for the dock in this binding, and for lib/src/native.dart
-  // regenerated from the header by tool/ffigen.dart.
+  // The dock's traces (dock_*, C ABI 17) and the bases' (smart_dock_*, C ABI 18) wait for the dock in
+  // this binding, and for lib/src/native.dart regenerated from the header by tool/ffigen.dart.
   final names = traces
       .listSync()
       .map((f) => f.uri.pathSegments.last)
-      .where((n) => n.endsWith('.trace') && !n.startsWith('dock_'))
+      .where((n) => n.endsWith('.trace') && !n.startsWith('dock_') && !n.startsWith('smart_dock_'))
       .toList()
     ..sort();
 
