@@ -1,6 +1,7 @@
 //! The C ABI (include/shimmer_logandstream.h), called as a C host would: every conformance trace is
 //! replayed through it and must come out the same, line for line, the protocol's through a
-//! protocol and the SD data files' through a reader. This is the reference trace interpreter that
+//! protocol, the SD data files' and sessions' through a reader, and the factory test reports'
+//! through a report. This is the reference trace interpreter that
 //! each language's binding mirrors (see conformance/README.md).
 
 mod common;
@@ -8,7 +9,10 @@ mod common;
 use std::ffi::{CStr, CString};
 use std::fs;
 
-use common::{bits, hex, DOCK_TRACE_HEADER, IF820_TRACE_HEADER, SD_TRACE_HEADER, TRACE_HEADER};
+use common::{
+    bits, hex, DOCK_TRACE_HEADER, FACTORY_REPORT_TRACE_HEADER, IF820_TRACE_HEADER,
+    SD_SESSION_TRACE_HEADER, SD_TRACE_HEADER, TRACE_HEADER,
+};
 use shimmer_logandstream::configure::Configuration;
 use shimmer_logandstream::ffi::*;
 use shimmer_logandstream::verisense::data_block::{decode_stream_payload, DataBlock, DataState};
@@ -268,6 +272,12 @@ fn make_call(p: *mut ShimmerLogAndStream, call: &[&str]) -> i32 {
             "setclock" => shimmer_logandstream_set_real_time_clock(p, mono, wall),
             "startlogging" => shimmer_logandstream_start_logging(p, mono, wall),
             "stoplogging" => shimmer_logandstream_stop_logging(p, mono, wall),
+            "startstreamingandlogging" => {
+                shimmer_logandstream_start_streaming_and_logging(p, mono, wall)
+            }
+            "stopstreamingandlogging" => {
+                shimmer_logandstream_stop_streaming_and_logging(p, mono, wall)
+            }
             "factorytest" => {
                 shimmer_logandstream_start_factory_test(p, call[4].parse().unwrap(), mono, wall)
             }
@@ -623,6 +633,7 @@ fn the_update_is_offered_through_the_c_abi_only_to_an_older_if820() {
 fn every_trace_replays_identically_through_the_c_abi() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("conformance/traces");
     let (mut protocol, mut sd, mut if820, mut docks) = (0, 0, 0, 0);
+    let (mut sessions, mut reports) = (0, 0);
     for entry in fs::read_dir(&dir).unwrap() {
         let path = entry.unwrap().path();
         if path.extension().is_some_and(|e| e == "trace") {
@@ -637,6 +648,12 @@ fn every_trace_replays_identically_through_the_c_abi() {
             } else if trace.starts_with(DOCK_TRACE_HEADER) {
                 dock_replay(name, &trace);
                 docks += 1;
+            } else if trace.starts_with(SD_SESSION_TRACE_HEADER) {
+                sd_session_replay(name, &trace);
+                sessions += 1;
+            } else if trace.starts_with(FACTORY_REPORT_TRACE_HEADER) {
+                factory_report_replay(name, &trace);
+                reports += 1;
             } else {
                 replay(name, &trace);
                 protocol += 1;
@@ -647,11 +664,13 @@ fn every_trace_replays_identically_through_the_c_abi() {
     assert!(sd >= 7, "only {} SD data file traces", sd);
     assert!(if820 >= 10, "only {} module update traces", if820);
     assert!(docks >= 20, "only {} dock traces", docks);
+    assert!(sessions >= 3, "only {} SD session traces", sessions);
+    assert!(reports >= 7, "only {} factory report traces", reports);
 }
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_logandstream_abi_version(), 17);
+    assert_eq!(shimmer_logandstream_abi_version(), 18);
     assert_eq!(
         text(shimmer_logandstream_version()),
         env!("CARGO_PKG_VERSION")
@@ -3321,4 +3340,419 @@ fn a_host_edits_the_docked_device_s_configuration() {
         shimmer_logandstream_config_free(c);
         shimmer_logandstream_dock_free(d);
     }
+}
+
+// --- SD sessions (ABI 18) ------------------------------------------------------------------------
+
+/// What one call into an SD session's reader produced, in the trace's form: its events, then the
+/// records read so far.
+fn sd_session_drain(s: *mut ShimmerSdSession) -> Vec<String> {
+    let mut lines = Vec::new();
+    unsafe {
+        loop {
+            match shimmer_logandstream_sd_session_next_event(s) {
+                SHIMMER_EVENT_NONE => break,
+                SHIMMER_EVENT_INITIALISED => {
+                    lines.push(format!(
+                        "event\tinitialised\t{}",
+                        text(shimmer_logandstream_sd_session_event_text(s))
+                    ));
+                    for i in 0..shimmer_logandstream_sd_session_channel_count(s) {
+                        let format = ["CAL", "UNCAL"]
+                            [shimmer_logandstream_sd_session_channel_format(s, i) as usize];
+                        let units = text(shimmer_logandstream_sd_session_channel_units(s, i));
+                        let name = text(shimmer_logandstream_sd_session_channel_name(s, i));
+                        lines.push(format!("channel\t{}\t{}\t{}", format, units, name));
+                    }
+                }
+                SHIMMER_EVENT_SAMPLE => {
+                    let (mut count, mut len) = (0, 0);
+                    let values = shimmer_logandstream_sd_session_event_values(s, &mut count);
+                    let values = std::slice::from_raw_parts(values, count as usize);
+                    let packet = shimmer_logandstream_sd_session_event_packet(s, &mut len);
+                    let packet = std::slice::from_raw_parts(packet, len as usize);
+                    lines.push(format!("event\tsample\t{}\t{}", hex(packet), bits(values)));
+                }
+                kind => {
+                    let name = match kind {
+                        SHIMMER_EVENT_ERROR => "error",
+                        SHIMMER_EVENT_DISCARDED => "discarded",
+                        _ => panic!("an SD session has no event kind {}", kind),
+                    };
+                    lines.push(format!(
+                        "event\t{}\t{}",
+                        name,
+                        text(shimmer_logandstream_sd_session_event_text(s))
+                    ));
+                }
+            }
+        }
+        lines.push(format!(
+            "records\t{}\t{}",
+            shimmer_logandstream_sd_session_records(s),
+            shimmer_logandstream_sd_session_dropped_records(s)
+        ));
+    }
+    lines
+}
+
+/// `sd_session_choose_files` of names, as a trace's `choosefiles` line holds them: its answer line.
+unsafe fn sd_session_choose(s: *mut ShimmerSdSession, names: &[&str]) -> String {
+    let joined = CString::new(names.join("\n")).unwrap();
+    let rc = shimmer_logandstream_sd_session_choose_files(s, joined.as_ptr());
+    if rc == SHIMMER_ERROR_REFUSED {
+        return format!(
+            "refused\t{}",
+            text(shimmer_logandstream_sd_session_refusal(s))
+        );
+    }
+    assert!(rc >= 0, "choose_files returned {}", rc);
+    assert_eq!(text(shimmer_logandstream_sd_session_refusal(s)), "");
+    let files: Vec<String> = (0..rc as u32)
+        .map(|i| text(shimmer_logandstream_sd_session_file_name(s, i)))
+        .collect();
+    assert!(shimmer_logandstream_sd_session_file_name(s, rc as u32).is_null());
+    ["files".to_string(), files.join("\t")].join("\t")
+}
+
+/// Replays one SD session's trace through a session's reader.
+fn sd_session_replay(name: &str, trace: &str) {
+    let lines: Vec<&str> = trace.lines().collect();
+    assert_eq!(lines[0], SD_SESSION_TRACE_HEADER, "{}", name);
+    let s = shimmer_logandstream_sd_session_new();
+    let mut i = 1;
+    while i < lines.len() {
+        let call: Vec<&str> = lines[i].split('\t').collect();
+        assert_eq!(call[0], "call", "{} line {}", name, i + 1);
+        let got = unsafe {
+            if call[1] == "choosefiles" {
+                vec![sd_session_choose(s, &call[2..])]
+            } else {
+                let rc = match call[1] {
+                    "startfile" => {
+                        let file = CString::new(call[2]).unwrap();
+                        shimmer_logandstream_sd_session_start_file(s, file.as_ptr())
+                    }
+                    "receive" => {
+                        let data = unhex(call[2]);
+                        shimmer_logandstream_sd_session_receive(s, data.as_ptr(), data.len() as u32)
+                    }
+                    "finishfile" => shimmer_logandstream_sd_session_finish_file(s),
+                    "finish" => shimmer_logandstream_sd_session_finish(s),
+                    other => panic!("{} line {}: unknown call {}", name, i + 1, other),
+                };
+                assert_eq!(rc, SHIMMER_OK, "{} line {}", name, i + 1);
+                sd_session_drain(s)
+            }
+        };
+        let end = (i + 1..lines.len())
+            .find(|&j| lines[j].starts_with("call\t"))
+            .unwrap_or(lines.len());
+        let expected: Vec<String> = lines[i + 1..end].iter().map(|l| l.to_string()).collect();
+        assert_eq!(
+            got,
+            expected,
+            "{}: the output of the call on line {}",
+            name,
+            i + 1
+        );
+        i = end;
+    }
+    unsafe { shimmer_logandstream_sd_session_free(s) };
+}
+
+/// The session's calls refuse what they cannot take, and a session read through the C ABI gives
+/// its rate and channels.
+#[test]
+fn an_sd_session_refuses_arguments_it_cannot_take() {
+    let s = shimmer_logandstream_sd_session_new();
+    let null = std::ptr::null_mut();
+    unsafe {
+        assert_eq!(
+            shimmer_logandstream_sd_session_choose_files(s, std::ptr::null()),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        let names = CString::new("000").unwrap();
+        assert_eq!(
+            shimmer_logandstream_sd_session_choose_files(null, names.as_ptr()),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_logandstream_sd_session_start_file(s, std::ptr::null()),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_logandstream_sd_session_start_file(null, names.as_ptr()),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_logandstream_sd_session_receive(s, std::ptr::null(), 3),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_logandstream_sd_session_finish(null),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_logandstream_sd_session_finish_file(null),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        // Bytes before a file is started are ignored.
+        assert_eq!(
+            shimmer_logandstream_sd_session_receive(s, [1u8].as_ptr(), 1),
+            SHIMMER_OK
+        );
+        assert_eq!(sd_session_drain(s), ["records\t0\t0"]);
+        assert!(shimmer_logandstream_sd_session_sampling_rate(s).is_nan());
+        assert_eq!(shimmer_logandstream_sd_session_channel_count(s), 0);
+        assert_eq!(shimmer_logandstream_sd_session_channel_format(s, 0), -1);
+        assert!(shimmer_logandstream_sd_session_channel_name(s, 0).is_null());
+        assert!(shimmer_logandstream_sd_session_event_text(s).is_null());
+        assert!(shimmer_logandstream_sd_session_event_values(s, std::ptr::null_mut()).is_null());
+        assert!(shimmer_logandstream_sd_session_event_packet(s, std::ptr::null_mut()).is_null());
+        // The choice: refused, then chosen, then refused again, which forgets the files.
+        let empty = CString::new("").unwrap();
+        assert_eq!(
+            shimmer_logandstream_sd_session_choose_files(s, empty.as_ptr()),
+            SHIMMER_ERROR_REFUSED
+        );
+        assert_eq!(
+            text(shimmer_logandstream_sd_session_refusal(s)),
+            "no data file: a session's files are named by their numbers, 000, 001, ..."
+        );
+        assert_eq!(
+            sd_session_choose(s, &["1000", "999", "x.txt"]),
+            "files\t999\t1000"
+        );
+        assert_eq!(
+            sd_session_choose(s, &["000", "0"]),
+            "refused\tfile 0 is given twice, as \"0\" and \"000\""
+        );
+        assert!(shimmer_logandstream_sd_session_file_name(s, 0).is_null());
+        assert!(shimmer_logandstream_sd_session_file_name(null, 0).is_null());
+        assert!(shimmer_logandstream_sd_session_refusal(null).is_null());
+        assert_eq!(
+            shimmer_logandstream_sd_session_next_event(null),
+            SHIMMER_EVENT_NONE
+        );
+
+        // The good trace's session, read again: its rate once INITIALISED.
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("conformance/traces");
+        let trace = fs::read_to_string(dir.join("sd_session_read_in_order.trace")).unwrap();
+        for line in trace
+            .lines()
+            .filter(|l| l.starts_with("call\tstartfile") || l.starts_with("call\treceive"))
+        {
+            let call: Vec<&str> = line.split('\t').collect();
+            let rc = if call[1] == "startfile" {
+                let file = CString::new(call[2]).unwrap();
+                shimmer_logandstream_sd_session_start_file(s, file.as_ptr())
+            } else {
+                let data = unhex(call[2]);
+                shimmer_logandstream_sd_session_receive(s, data.as_ptr(), data.len() as u32)
+            };
+            assert_eq!(rc, SHIMMER_OK);
+        }
+        assert_eq!(shimmer_logandstream_sd_session_sampling_rate(s), 51.2);
+        assert_eq!(shimmer_logandstream_sd_session_records(s), 9);
+        assert_eq!(shimmer_logandstream_sd_session_dropped_records(s), 0);
+        shimmer_logandstream_sd_session_free(s);
+        shimmer_logandstream_sd_session_free(null);
+    }
+}
+
+// --- The factory test report (ABI 18) -------------------------------------------------------------
+
+/// A report read through the C ABI, in the trace's form: each record's fields, then each failed
+/// bit.
+unsafe fn report_lines(r: *mut ShimmerFactoryTestReport) -> Vec<String> {
+    let mut lines = Vec::new();
+    for record in 0..shimmer_logandstream_factory_test_report_record_count(r) {
+        lines.push(format!("record\t{}", record));
+        for i in 0..shimmer_logandstream_factory_test_report_field_count(r, record) {
+            let key = text(shimmer_logandstream_factory_test_report_field_key(
+                r, record, i,
+            ));
+            let t = shimmer_logandstream_factory_test_report_field_text(r, record, i);
+            let number = shimmer_logandstream_factory_test_report_field_number(r, record, i);
+            lines.push(if t.is_null() {
+                format!("number\t{}\t{}", key, bits(&[number]))
+            } else {
+                assert!(number.is_nan(), "{}: text and a number", key);
+                format!("text\t{}\t{}", key, hex(CStr::from_ptr(t).to_bytes()))
+            });
+        }
+    }
+    for i in 0..shimmer_logandstream_factory_test_report_failed_count(r) {
+        let test = shimmer_logandstream_factory_test_report_failed_test(r, i);
+        lines.push(format!(
+            "failed\t{}\t{}",
+            shimmer_logandstream_factory_test_report_failed_number(r, i),
+            if test.is_null() {
+                "none".to_string()
+            } else {
+                text(test)
+            }
+        ));
+    }
+    lines
+}
+
+/// Replays one factory report trace: each text read through a report of its own.
+fn factory_report_replay(name: &str, trace: &str) {
+    let lines: Vec<&str> = trace.lines().collect();
+    assert_eq!(lines[0], FACTORY_REPORT_TRACE_HEADER, "{}", name);
+    let mut i = 1;
+    while i < lines.len() {
+        let call: Vec<&str> = lines[i].split('\t').collect();
+        assert_eq!(call[..2], ["call", "parse"], "{} line {}", name, i + 1);
+        let text = CString::new(unhex(call[2])).unwrap();
+        let got = unsafe {
+            let r = shimmer_logandstream_factory_test_report_parse(text.as_ptr());
+            assert!(!r.is_null(), "{} line {}", name, i + 1);
+            let got = report_lines(r);
+            shimmer_logandstream_factory_test_report_free(r);
+            got
+        };
+        let end = (i + 1..lines.len())
+            .find(|&j| lines[j].starts_with("call\t"))
+            .unwrap_or(lines.len());
+        let expected: Vec<String> = lines[i + 1..end].iter().map(|l| l.to_string()).collect();
+        assert_eq!(
+            got,
+            expected,
+            "{}: the output of the call on line {}",
+            name,
+            i + 1
+        );
+        i = end;
+    }
+}
+
+/// What is out of range is null, NaN, -1 or 0; a null string or one that is not UTF-8 reads no
+/// report; and text that is no report reads as one not started.
+#[test]
+fn a_factory_test_report_refuses_what_it_cannot_read() {
+    unsafe {
+        assert!(shimmer_logandstream_factory_test_report_parse(std::ptr::null()).is_null());
+        let bad = CString::new(vec![b'T', 0xFF, b'E']).unwrap();
+        assert!(shimmer_logandstream_factory_test_report_parse(bad.as_ptr()).is_null());
+        let hello = CString::new("hello").unwrap();
+        let r = shimmer_logandstream_factory_test_report_parse(hello.as_ptr());
+        assert_eq!(
+            shimmer_logandstream_factory_test_report_record_count(r),
+            1,
+            "no tests"
+        );
+        assert_eq!(
+            report_lines(r)[..3],
+            [
+                "record\t0".to_string(),
+                format!("number\tstarted\t{}", bits(&[0.0])),
+                format!("number\tcomplete\t{}", bits(&[0.0])),
+            ]
+        );
+        assert_eq!(
+            shimmer_logandstream_factory_test_report_field_count(r, 1),
+            0
+        );
+        assert!(shimmer_logandstream_factory_test_report_field_key(r, 0, 999).is_null());
+        assert!(shimmer_logandstream_factory_test_report_field_key(r, 1, 0).is_null());
+        assert!(shimmer_logandstream_factory_test_report_field_number(r, 1, 0).is_nan());
+        assert!(
+            shimmer_logandstream_factory_test_report_field_text(r, 0, 0).is_null(),
+            "a number"
+        );
+        assert_eq!(shimmer_logandstream_factory_test_report_failed_count(r), 0);
+        assert_eq!(
+            shimmer_logandstream_factory_test_report_failed_number(r, 0),
+            -1
+        );
+        assert!(shimmer_logandstream_factory_test_report_failed_test(r, 0).is_null());
+        shimmer_logandstream_factory_test_report_free(r);
+        let null = std::ptr::null_mut();
+        assert_eq!(
+            shimmer_logandstream_factory_test_report_record_count(null),
+            0
+        );
+        assert_eq!(
+            shimmer_logandstream_factory_test_report_failed_number(null, 0),
+            -1
+        );
+        assert!(shimmer_logandstream_factory_test_report_field_key(null, 0, 0).is_null());
+        shimmer_logandstream_factory_test_report_free(null);
+    }
+}
+
+/// The report the FACTORY_TEST_RESULT event carries is read as the core reads it: the traces'
+/// Shimmer3R report, failing, its tests in order and its failed bits named.
+#[test]
+fn a_host_reads_the_factory_test_result_s_report_test_by_test() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("conformance/traces");
+    let trace = fs::read_to_string(dir.join("factory_test_everything_fail.trace")).unwrap();
+    let report = trace
+        .lines()
+        .find_map(|l| l.strip_prefix("event\tfactorytest\t"))
+        .and_then(|l| l.split('\t').nth(1))
+        .map(unhex)
+        .unwrap();
+    let report = String::from_utf8(report).unwrap();
+    let core = shimmer_logandstream::factory_test_report::FactoryTestReport::parse(&report);
+    let text = CString::new(report).unwrap();
+    unsafe {
+        let r = shimmer_logandstream_factory_test_report_parse(text.as_ptr());
+        assert_eq!(
+            shimmer_logandstream_factory_test_report_record_count(r) as usize,
+            1 + core.tests.len()
+        );
+        let lines = report_lines(r);
+        assert!(lines.contains(&format!("text\tverdict\t{}", hex(b"FAIL"))));
+        assert!(lines.contains(&format!("number\tfailure_mask\t{}", bits(&[8_392_768.0]))));
+        assert!(lines.contains(&format!(
+            "number\tfailure_mask_meant\t{}",
+            bits(&[8_392_704.0])
+        )));
+        assert_eq!(
+            lines
+                .iter()
+                .filter(|l| l.starts_with("failed\t"))
+                .collect::<Vec<_>>(),
+            ["failed\t13\tSD_CARD", "failed\t24\tI2C4"]
+        );
+        shimmer_logandstream_factory_test_report_free(r);
+    }
+}
+
+// --- Streaming and logging together, and the factory test's status read (ABI 18) ----------------
+
+/// Both new protocol calls take a null handle as an argument error, and from a state they cannot
+/// go in fail the protocol, as every call does.
+#[test]
+fn streaming_and_logging_together_refuse_a_null_handle_and_fail_out_of_place() {
+    let null = std::ptr::null_mut();
+    assert_eq!(
+        shimmer_logandstream_start_streaming_and_logging(null, 0, 0),
+        SHIMMER_ERROR_ARGUMENT
+    );
+    assert_eq!(
+        shimmer_logandstream_stop_streaming_and_logging(null, 0, 0),
+        SHIMMER_ERROR_ARGUMENT
+    );
+    let p = shimmer_logandstream_new();
+    assert_eq!(shimmer_logandstream_connect(p, 1000, 2000), SHIMMER_OK);
+    drain(p);
+    assert_eq!(
+        shimmer_logandstream_start_streaming_and_logging(p, 1010, 2010),
+        SHIMMER_OK
+    );
+    let lines = drain(p);
+    assert!(
+        lines.contains(
+            &"event\terror\tstart_streaming_and_logging() called in state Connecting".to_string()
+        ),
+        "{:?}",
+        lines
+    );
+    assert_eq!(shimmer_logandstream_state(p), 6, "FAILED");
+    unsafe { shimmer_logandstream_free(p) };
 }

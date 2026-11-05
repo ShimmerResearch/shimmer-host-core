@@ -7,7 +7,10 @@ everything that call produced (the writes, the events with every sample value to
 next deadline). An SD trace records the same of an SD data file's reader: every chunk of the file
 passed in, and the events each produced; a module update trace, of a Shimmer3R's Bluetooth module
 update: every call into it, the steps each produced, and its next deadline; a dock trace, of the
-dock protocol over a USB port: every call and query, and everything each produced. The Verisense vectors (`verisense/`, below) do the same for
+dock protocol over a USB port: every call and query, and everything each produced; an SD session
+trace, of an SD session's reader: the files chosen, each file started and its bytes passed in, and
+the events each produced; a factory report trace, of the factory test report reader: each report's
+text, and every record and failed test read from it. The Verisense vectors (`verisense/`, below) do the same for
 a Verisense's own protocol: each request built, notifications joined, each payload read, each
 operational configuration edited, each streamed data payload decoded and each logged file read, with
 what each gave. A binding passes when replaying each trace
@@ -19,7 +22,9 @@ The traces in `traces/` are written by the core's Rust tests (`tests/protocol.rs
 `tests/config_write.rs`, `tests/config_write_exg.rs`, `tests/session_calibration_writes.rs`,
 `tests/sd_logging.rs`, `tests/factory_test.rs`, `tests/command_results.rs`, `tests/mac_address.rs`,
 `tests/calibration_read.rs`, `tests/if820_update.rs`, `tests/dock.rs`,
-`tests/sd_data_file.rs`, `tests/older_firmware_handshake.rs`, `tests/older_firmware_timestamps.rs`),
+`tests/sd_data_file.rs`, `tests/older_firmware_handshake.rs`, `tests/older_firmware_timestamps.rs`,
+`tests/factory_test_after_status_read.rs`, `tests/streaming_and_logging.rs`, `tests/sd_session.rs`,
+`tests/factory_test_report.rs`),
 which also check the core
 against the Java driver's own output (see `tests/data/README.md`). They are regenerated, when the core's behaviour changes on purpose, with
 `SHIMMER_UPDATE_TRACES=1 cargo test`; otherwise those tests fail if a trace differs.
@@ -36,7 +41,8 @@ against the Java driver's own output (see `tests/data/README.md`). They are rege
 | `exg_registers_written` | Both ExG chips' registers written (SET_EXG_REGS) and the configuration read back (`tests/config_write_exg.rs`) |
 | `calibration_written`, `calibration_not_a_number`, `clock_read_and_set` | One sensor's calibration written as the device's whole calibration dump with it set, and one refused at once as not a number; the device's clock read (a REAL_TIME_CLOCK event) and set (`tests/session_calibration_writes.rs`) |
 | `logging_started`, `logging_stopped`, `logging_start_unanswered`, `config_refused_while_logging`, `connected_while_logging`, `connected_status_unanswered` | SD logging (`tests/sd_logging.rs`): started (the clock set, then the start, a LOGGING_RESULT, and the status read showing it), stopped on a device its status shows logging, a start left unanswered (the result not complete, the link kept READY), a configuration write the logging device refuses, then takes once logging stops; and the handshake with a device already logging (its clock not set) and with its status read unanswered (the clock left, the handshake carried on) |
-| `factory_test_*` | The firmware's factory self-test (`tests/factory_test.rs`), after the recorded handshakes: each suite's command, refused (NACK) by a device logging to its SD card; a Shimmer3R's chips suite passed, delivered a write at a time with the ACK and its checksum in the first read; everything failed, with the firmware's mask; the LEDs suite, with no verdict; a Shimmer3's chips suite; a report cut into 20-byte reads with a status pushed after its TEST END line in the same read; no ACK; a report past its suite's time, then swallowed to its end; one that goes quiet; a lost link; a suite the firmware does not run; and the LED states refused on a Shimmer3R before v1.00.031 |
+| `factory_test_*` | The firmware's factory self-test (`tests/factory_test.rs`, `tests/factory_test_after_status_read.rs`), after the recorded handshakes, the device's status read first and answered at once, idle, unless said otherwise: each suite refused on the status of a device logging to its SD card, the command not sent; a device logging unknown to the host refused on its status; a test run after a status read unanswered; a Shimmer3R's chips suite passed, delivered a write at a time with the ACK and its checksum in the first read; everything failed, with the firmware's mask; the LEDs suite, with no verdict; a Shimmer3's chips suite; a report cut into 20-byte reads with a status pushed after its TEST END line in the same read; no ACK; a report past its suite's time, then swallowed to its end; one that goes quiet; a lost link; a suite the firmware does not run; and the LED states refused on a Shimmer3R before v1.00.031 |
+| `streaming_and_logging_*` | Streaming and logging together (`tests/streaming_and_logging.rs`), after the recorded Shimmer3R handshake: the combined start, its ACK with the first packets, and the combined stop and its ACK; and the combined stop from READY on a device logging alone, which ends with a LOGGING_RESULT |
 | `calibrations_read` | The device's calibrations (`tests/calibration_read.rs`): none before the recorded Shimmer3R's handshake, then every one it has, by sensor ID then range, each named and with the calibration in force and the defaults |
 | `bt_version_read*`, `red_led_*`, `sd_log_config_*`, `mac_address_*` | The commands with a COMMAND_RESULT and the MAC address (`tests/command_results.rs`, `tests/mac_address.rs`): the Bluetooth module's version as the recorded Shimmer3R sent it, in two notifications, and cut into pieces, and unanswered; the red LED toggled between two status reads, while streaming (its ACK among the packets), then a stop (the two ACKs in turn), unanswered from READY and while streaming; the SD configuration file update acknowledged, refused while logging, and unanswered; the MAC before and after the recorded handshake, and of a unit not provisioned |
 | `sd_free_space*`, `sd_list_directory_paged`, `sd_file_info`, `sd_delete`, `sd_download_*`, `sd_refused_*`, `sd_paths_refused`, `sd_backup_path`, `sd_card_browsed` | The SD card over Bluetooth (`tests/sd_transfer.rs`), after the recorded Shimmer3R handshake against a card scripted after the firmware: the free space, and unanswered; a directory listed 16 entries at a time with a name cut at 64 characters, the card's root, and a path not there; a file's details, a directory's, and a file not there; a delete inside `data/`, and one outside refused; a file downloaded in two windows, resumed from an offset, a block that fails its CRC and one missing (each asked for again), a stalled window superseded, the last download's late frame passed over, three re-reads in a row and a fourth failure, not found, docked mid-window, aborted (answered, and after the wait), waiting for a status read in flight and aborted before it was sent, unacknowledged, and the link lost; a busy device's refusals; a Shimmer3, v1.01.010 and bad paths refused unsent; where a downloaded file goes for Consensys; and what the Capture apps do in their SD card view (`bindings/CAPTURE.md`), which their recorded sensor answers |
@@ -48,6 +54,8 @@ against the Java driver's own output (see `tests/data/README.md`). They are rege
 | `sd_shimmer3r_imu_gsr_bmp390`, `sd_shimmer3_imu_gsr_bmp280`, `sd_shimmer3r_exg_24bit` | SD data files: the header and first 200 records of three recordings, 4 KiB at a time; every sample's values (up to 42) |
 | `sd_a_record_never_stamped_and_bytes_left_over` | A record dropped, and bytes at the end that are not a record |
 | `older_shimmer3_*`, `sd_shimmer3_v0_5_3_2_byte_timestamps` | A Shimmer3 on older LogAndStream releases (`tests/older_firmware_handshake.rs`), against a device scripted after the firmware: v0.5.3's handshake (the calibration, the BMP180's coefficients and both ExG chips' registers by their own commands; the calibrations at their ranges in use) and a stream whose 2-byte timestamp wraps; v0.2.0's, without the board; v0.5.15's configuration read and written at 0x1800; what v0.5.3 lacks, each refused unsent saying why; and v0.16.3's data-rate test refused and factory test failing the protocol. And an SD data file from v0.5.3 whose 2-byte timestamp wraps (`tests/older_firmware_timestamps.rs`) |
+| `sd_session_*` | SD sessions, as SD session traces (below; `tests/sd_session.rs`), on Shimmer3 GSR+ files built after the firmware's header: three files listed out of order beside a name with a dot, chosen and read 100 bytes at a time, and the lists refused (a name that is not a number, a number given twice, none); a file whose trial ID is not the first's, refused, and the session going on; every file holding only its header, the last nothing, and no data |
+| `factory_report_*` | Factory test reports read, as factory report traces (below; `tests/factory_test_report.rs`): a Shimmer3R's, everything with three tests failing and with its faults; a Shimmer3's, passing and with its faults; and the cases the firmware's words mislead: a GSR+ board's model line, each Bluetooth module's version (a CYW20820's, an RN4678's, an RN42's and an RN41's over two lines), the SD card's maker and size, a Shimmer3's stack high-water, and a Shimmer3R's SD card failure added to the mask, read as the tests the firmware meant |
 | `sd_a_file_logged_with_sd_sync_is_refused`, `sd_shimmer3_firmware_older_than_v0_1_0_is_refused`, `sd_a_file_cut_inside_its_header` | Files the library does not read: one ERROR, then nothing |
 
 ## Replaying
@@ -62,12 +70,13 @@ against the Java driver's own output (see `tests/data/README.md`). They are rege
 | Android (the Java binding, on an emulator or device) | `bindings/android/src/androidTest/java/com/shimmerresearch/logandstream/AndroidTraceReplayTest.java`, through the Java's replay | `AndroidVerisenseVectorsTest.java`, beside it, through the Java's replay |
 | Swift (over the XCFramework) | `bindings/swift/Tests/ShimmerLogAndStreamTests/TraceReplayTests.swift` | `VerisenseVectorTests.swift`, beside it |
 | C# (P/Invoke) | `bindings/csharp/tests/ShimmerResearch.LogAndStream.Tests/TraceReplayTests.cs` | Not yet: the binding has no Verisense classes |
-| Dart (`dart:ffi`, for Dart and Flutter) | `bindings/dart/test/traces_test.dart` | `verisense_vectors_test.dart`, beside it |
+| Dart (`dart:ffi`, for Dart and Flutter) | `bindings/dart/test/traces_test.dart`, but for the dock's, the SD sessions', the factory reports' and `streaming_and_logging_*`, to come | `verisense_vectors_test.dart`, beside it |
 
 For each `call` line: make that call, then collect what it produced in the trace's form, and
 compare it with the lines up to the next `call` line. One protocol object serves the whole trace;
 for an SD trace (its first line says so, below), one SD data file reader; for a module update
-trace, one update; for a dock trace, one dock.
+trace, one update; for a dock trace, one dock; for an SD session trace, one session's reader; for a
+factory report trace, a report for each call.
 
 ## Format, version 1
 
@@ -95,6 +104,8 @@ digits each, no separators. Times are decimal milliseconds.
 | `readstatus` | `shimmer_logandstream_read_status` | |
 | `startlogging` | `shimmer_logandstream_start_logging` | |
 | `stoplogging` | `shimmer_logandstream_stop_logging` | |
+| `startstreamingandlogging` | `shimmer_logandstream_start_streaming_and_logging` (ABI 18) | |
+| `stopstreamingandlogging` | `shimmer_logandstream_stop_streaming_and_logging` (ABI 18) | |
 | `factorytest` | `shimmer_logandstream_start_factory_test` | the suite, decimal |
 | `readbtversion` | `shimmer_logandstream_read_bluetooth_module_version` | |
 | `toggleled` | `shimmer_logandstream_toggle_led` | |
@@ -241,6 +252,39 @@ protocol trace's where they are the same kind (`state`, `initialised` with no ch
 written, then the bytes, hex) and `event  dockresult  <values>  <text>` (DOCK_RESULT: the request
 and the outcome, `SHIMMER_DOCK_REQUEST_*` and `SHIMMER_DOCK_*`, as a sample's values are written,
 then the text).
+
+## SD session traces, version 1
+
+The same, for an SD session's reader (ABI 18): a logging session's files read as one recording. The
+first line is `shimmer-logandstream-sd-session-trace<TAB>1`, and the file name starts with
+`sd_session_`. One session handle (`shimmer_logandstream_sd_session_new`) serves the whole trace.
+
+**Calls:**
+
+| Call | The call | What it produced |
+|---|---|---|
+| `call  choosefiles  [name  ...]` | `sd_session_choose_files` with the names, an LF between each two (none: an empty string) | `files  [name  ...]`, each `sd_session_file_name` in order; or `refused  <why>`, `sd_session_refusal` |
+| `call  startfile  <name>` | `sd_session_start_file` | Its events, then `records  <records>  <dropped>` |
+| `call  receive  <bytes>` | `sd_session_receive`, the open file's next chunk, hex | As `startfile` |
+| `call  finishfile` | `sd_session_finish_file` | As `startfile` |
+| `call  finish` | `sd_session_finish` | As `startfile` |
+
+The events are an SD trace's (`initialised` with its channel list, `sample`, `error`, `discarded`),
+and the records the session's so far (`sd_session_records`, `sd_session_dropped_records`).
+
+## Factory report traces, version 1
+
+The factory test report reader (ABI 18). The first line is
+`shimmer-logandstream-factory-report-trace<TAB>1`, and the file name starts with `factory_report_`.
+
+**Calls.** `call  parse  <text>`: `shimmer_logandstream_factory_test_report_parse` of the report's
+text, given as the hex of its UTF-8, into a report of its own, freed after.
+
+**What it produced:** each record in order, `record  <i>` from 0 (the report, then each test), then
+each of its fields in order: `number  <key>  <bits>` (`factory_test_report_field_number`, as a
+sample's values are written) or `text  <key>  <text>` (`factory_test_report_field_text`, as the hex
+of its UTF-8, since a test's `detail` holds line feeds); then each failed test,
+`failed  <number>  <test, or none>` (`factory_test_report_failed_number` and `_failed_test`).
 
 ## Verisense vectors, version 1
 

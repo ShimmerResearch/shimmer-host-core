@@ -14,7 +14,9 @@
 //! The reports are what the firmware prints, a write at a time: a Shimmer3R's (LogAndStream
 //! v1.01.016, which the recorded unit runs, on its SR48-8-1 board) and a Shimmer3's (v1.01.003, on
 //! SR48-4-2), with values such a unit prints. The device is the recorded unit after its handshake,
-//! which leaves checksums on (one byte): its ACK is `FF F4`.
+//! which leaves checksums on (one byte): its ACK is `FF F4`. `start_factory_test` reads the
+//! device's status first; here the device answers at once that it is idle (`start`), unless a test
+//! says otherwise, and `factory_test_after_status_read.rs` covers the read itself.
 
 mod common;
 
@@ -25,8 +27,10 @@ use shimmer_logandstream::factory_test::{
     FACTORY_TEST_LEDS, FACTORY_TEST_LED_STATES, FACTORY_TEST_LIMIT_MS, FACTORY_TEST_MAIN,
     FACTORY_TEST_QUIET_MS,
 };
+use shimmer_logandstream::model::SHIMMER_3R;
 use shimmer_logandstream::protocol::{
-    Event, State, DEFAULT_TIMEOUT_MS, GET_STATUS_COMMAND, GET_VBATT_COMMAND, SET_FACTORY_TEST,
+    Event, Output, State, DEFAULT_TIMEOUT_MS, GET_STATUS_COMMAND, GET_VBATT_COMMAND,
+    SET_FACTORY_TEST,
 };
 
 const START_MS: u64 = 1790960000000;
@@ -47,6 +51,24 @@ fn ack() -> Vec<u8> {
 /// `[ACK][0x8A][0x71][status]`, with the Shimmer3R's second status byte.
 fn status(first: u8) -> Vec<u8> {
     framed(vec![0xFF, 0x8A, 0x71, first, 0x00])
+}
+
+/// An idle device's status, as `p`'s hardware sends it: a Shimmer3's one byte, a Shimmer3R's two.
+fn idle_status(p: &Traced) -> Vec<u8> {
+    if p.model().hardware_version == SHIMMER_3R {
+        status(IDLE)
+    } else {
+        framed(vec![0xFF, 0x8A, 0x71, IDLE])
+    }
+}
+
+/// Starts the factory test at `at`: `start_factory_test` reads the device's status first, and an
+/// idle device answers at once. What the answer produced, which sends SET_FACTORY_TEST.
+fn start(p: &mut Traced, suite: u8, at: u64) -> Output {
+    let out = p.start_factory_test(suite, at);
+    assert_eq!(out.writes, [vec![GET_STATUS_COMMAND]]);
+    assert_eq!(out.events, [Event::StateChanged(State::FactoryTesting)]);
+    p.receive(&idle_status(p), at)
 }
 
 /// The banners, `//`, the stars, the word, the stars, `//` (ShimFactoryTest_run).
@@ -362,10 +384,12 @@ fn the_suites_are_the_firmware_s_and_each_has_time_past_its_length() {
     assert_eq!(FACTORY_TEST_QUIET_MS, 10_000);
 }
 
-/// Each suite goes as `[0xA8][suite]`, and a device logging to its SD card refuses each (NACK,
-/// ShimBt_isCmdBlockedWhileSensing): the result says so, with no report, and the link is READY.
+/// Each suite is refused on the status of a device logging to its SD card, which would refuse it
+/// (NACK, ShimBt_isCmdBlockedWhileSensing): `start_factory_test` reads the status first and does
+/// not send the command, saying why. The result says it was refused, with no report, and the link
+/// is READY.
 #[test]
-fn each_suite_is_sent_with_its_number_and_a_device_logging_refuses_it() {
+fn each_suite_is_refused_on_the_status_of_a_device_logging() {
     let (mut p, t) = ready("factory_test_each_suite_refused_while_logging");
     let out = p.read_status(t + 10);
     assert_eq!(out.writes, [vec![GET_STATUS_COMMAND]]);
@@ -375,12 +399,17 @@ fn each_suite_is_sent_with_its_number_and_a_device_logging_refuses_it() {
     let mut at = t + 40;
     for suite in 0..=3 {
         let out = p.start_factory_test(suite, at);
-        assert_eq!(out.writes, [vec![SET_FACTORY_TEST, suite]]);
+        assert_eq!(out.writes, [vec![GET_STATUS_COMMAND]]);
         assert_eq!(out.events, [Event::StateChanged(State::FactoryTesting)]);
         assert_eq!(p.state(), State::FactoryTesting);
-        let out = p.receive(&framed(vec![0xFE]), at + 20);
+        let out = p.receive(&status(LOGGING), at + 20);
+        assert!(out.writes.is_empty(), "{:?}", out.writes);
+        assert!(matches!(out.events[0], Event::Status(s) if s.sensing));
+        assert!(
+            matches!(&out.events[1], Event::Discarded(m) if m.contains("SET_FACTORY_TEST not sent"))
+        );
         assert_eq!(
-            out.events,
+            out.events[2..],
             [
                 Event::FactoryTestResult(report(
                     suite,
@@ -395,6 +424,7 @@ fn each_suite_is_sent_with_its_number_and_a_device_logging_refuses_it() {
         assert!(!result(&out.events).complete());
         at += 40;
     }
+    assert!(!p.writes().iter().any(|w| w[0] == SET_FACTORY_TEST));
 }
 
 // --- Complete reports -----------------------------------------------------------------------
@@ -405,7 +435,7 @@ fn each_suite_is_sent_with_its_number_and_a_device_logging_refuses_it() {
 #[test]
 fn a_chips_suite_that_passes_is_reported_whole_and_complete() {
     let (mut p, t) = ready("factory_test_chips_pass");
-    let out = p.start_factory_test(FACTORY_TEST_ICS, t + 10);
+    let out = start(&mut p, FACTORY_TEST_ICS, t + 10);
     assert_eq!(out.writes, [vec![SET_FACTORY_TEST, 2]]);
     assert_eq!(
         p.next_deadline(),
@@ -449,7 +479,7 @@ fn a_chips_suite_that_passes_is_reported_whole_and_complete() {
 #[test]
 fn a_report_that_fails_carries_the_firmware_s_mask_as_printed() {
     let (mut p, t) = ready("factory_test_everything_fail");
-    p.start_factory_test(FACTORY_TEST_MAIN, t + 10);
+    start(&mut p, FACTORY_TEST_MAIN, t + 10);
     let writes = shimmer3r_everything_fail();
     let reads: Vec<String> = writes.chunks(9).map(|c| c.concat()).collect();
     let (events, _) = deliver(&mut p, &ack(), &reads, t + 40, 300);
@@ -468,7 +498,7 @@ fn a_report_that_fails_carries_the_firmware_s_mask_as_printed() {
 #[test]
 fn the_leds_suite_prints_no_verdict() {
     let (mut p, t) = ready("factory_test_leds");
-    p.start_factory_test(FACTORY_TEST_LEDS, t + 10);
+    start(&mut p, FACTORY_TEST_LEDS, t + 10);
     let writes = shimmer3r_leds_report();
     // The firmware holds each LED for 2 s.
     let (events, _) = deliver(&mut p, &ack(), &writes, t + 40, 2000);
@@ -492,7 +522,7 @@ fn the_leds_suite_prints_no_verdict() {
 fn a_shimmer3_report_is_read_the_same_way() {
     let mut p = Traced::new("factory_test_shimmer3_chips");
     let t = handshake(&mut p, SHIMMER3_SESSION, START_MS);
-    p.start_factory_test(FACTORY_TEST_ICS, t + 10);
+    start(&mut p, FACTORY_TEST_ICS, t + 10);
     let writes = shimmer3_chips();
     let (events, _) = deliver(&mut p, &ack(), &writes, t + 40, 100);
 
@@ -510,7 +540,7 @@ fn a_shimmer3_report_is_read_the_same_way() {
 #[test]
 fn a_report_split_anywhere_with_a_status_after_it_in_the_same_read() {
     let (mut p, t) = ready("factory_test_split_with_a_status_after_it");
-    p.start_factory_test(FACTORY_TEST_ICS, t + 10);
+    start(&mut p, FACTORY_TEST_ICS, t + 10);
     let writes = shimmer3r_chips_pass();
     let text = joined(&writes);
     let bytes = [ack(), text.as_bytes().to_vec()].concat();
@@ -548,7 +578,7 @@ fn a_report_split_anywhere_with_a_status_after_it_in_the_same_read() {
 #[test]
 fn a_report_a_byte_a_read_is_the_same_as_whole() {
     let (mut p, t) = ready("");
-    p.start_factory_test(FACTORY_TEST_ICS, t + 10);
+    start(&mut p, FACTORY_TEST_ICS, t + 10);
     let text = joined(&shimmer3r_chips_pass());
     let bytes = [ack(), text.as_bytes().to_vec()].concat();
     let mut events = Vec::new();
@@ -565,7 +595,7 @@ fn a_report_a_byte_a_read_is_the_same_as_whole() {
 #[test]
 fn a_banner_cut_across_reads_is_seen() {
     let (mut p, t) = ready("");
-    p.start_factory_test(FACTORY_TEST_LEDS, t + 10);
+    start(&mut p, FACTORY_TEST_LEDS, t + 10);
     let start = test_start();
     let end = test_end();
     p.receive(&[ack(), start.as_bytes()[..35].to_vec()].concat(), t + 40);
@@ -589,7 +619,7 @@ fn a_banner_cut_across_reads_is_seen() {
 #[test]
 fn bytes_that_are_not_text_and_lines_before_test_start_are_dropped() {
     let (mut p, t) = ready("");
-    p.start_factory_test(FACTORY_TEST_LEDS, t + 10);
+    start(&mut p, FACTORY_TEST_LEDS, t + 10);
     let mut bytes = ack();
     bytes.extend_from_slice(b"\tA\x00\x01\x7f\x80B\r\n");
     bytes.extend_from_slice(test_start().as_bytes());
@@ -618,7 +648,7 @@ fn bytes_that_are_not_text_and_lines_before_test_start_are_dropped() {
 #[test]
 fn a_second_ack_is_not_taken_into_the_report() {
     let (mut p, t) = ready("");
-    p.start_factory_test(FACTORY_TEST_LEDS, t + 10);
+    start(&mut p, FACTORY_TEST_LEDS, t + 10);
     p.receive(&ack(), t + 30);
     let bytes = [ack(), test_start().into_bytes(), test_end().into_bytes()].concat();
     let out = p.receive(&bytes, t + 40);
@@ -631,7 +661,7 @@ fn a_second_ack_is_not_taken_into_the_report() {
 #[test]
 fn a_test_end_at_the_end_of_a_very_long_line_still_ends_the_report() {
     let (mut p, t) = ready("");
-    p.start_factory_test(FACTORY_TEST_LEDS, t + 10);
+    start(&mut p, FACTORY_TEST_LEDS, t + 10);
     p.receive(&[ack(), test_start().into_bytes()].concat(), t + 40);
     p.receive(&[b'y'; 5000], t + 50);
     let out = p.receive(test_end().as_bytes(), t + 60);
@@ -646,7 +676,7 @@ fn a_test_end_at_the_end_of_a_very_long_line_still_ends_the_report() {
 #[test]
 fn no_ack_within_2_s_ends_it_unanswered_and_hands_the_link_back() {
     let (mut p, t) = ready("factory_test_unanswered");
-    p.start_factory_test(FACTORY_TEST_ICS, t + 10);
+    start(&mut p, FACTORY_TEST_ICS, t + 10);
     let out = p.tick(t + 10 + DEFAULT_TIMEOUT_MS - 1);
     assert!(out.events.is_empty());
     let out = p.tick(t + 10 + DEFAULT_TIMEOUT_MS);
@@ -672,7 +702,7 @@ fn no_ack_within_2_s_ends_it_unanswered_and_hands_the_link_back() {
 #[test]
 fn a_report_past_its_suite_s_time_ends_incomplete_and_the_rest_is_swallowed() {
     let (mut p, t) = ready("factory_test_runs_out_of_time");
-    p.start_factory_test(FACTORY_TEST_LEDS, t + 10);
+    start(&mut p, FACTORY_TEST_LEDS, t + 10);
     let leds = shimmer3r_leds();
     let first = [test_start(), "Firmware version: v1.01.016\r\n".to_string()];
     let (events, _) = deliver(&mut p, &ack(), &first, t + 40, 0);
@@ -732,7 +762,7 @@ fn a_report_past_its_suite_s_time_ends_incomplete_and_the_rest_is_swallowed() {
 #[test]
 fn a_report_that_goes_quiet_ends_incomplete_and_hands_the_link_back() {
     let (mut p, t) = ready("factory_test_goes_quiet");
-    p.start_factory_test(FACTORY_TEST_ICS, t + 10);
+    start(&mut p, FACTORY_TEST_ICS, t + 10);
     let writes = shimmer3r_chips_pass();
     let (_, last) = deliver(&mut p, &ack(), &writes[..29], t + 40, 100);
     assert_eq!(p.next_deadline(), Some(last + FACTORY_TEST_QUIET_MS));
@@ -759,7 +789,7 @@ fn a_report_that_goes_quiet_ends_incomplete_and_hands_the_link_back() {
 #[test]
 fn quiet_before_test_start_does_not_end_the_report() {
     let (mut p, t) = ready("");
-    p.start_factory_test(FACTORY_TEST_ICS, t + 10);
+    start(&mut p, FACTORY_TEST_ICS, t + 10);
     p.receive(
         &[ack(), b"preamble with no banner\r\n".to_vec()].concat(),
         t + 40,
@@ -777,7 +807,7 @@ fn quiet_before_test_start_does_not_end_the_report() {
 #[test]
 fn every_read_starts_the_quiet_over() {
     let (mut p, t) = ready("");
-    p.start_factory_test(FACTORY_TEST_ICS, t + 10);
+    start(&mut p, FACTORY_TEST_ICS, t + 10);
     p.receive(&[ack(), test_start().into_bytes()].concat(), t + 40);
     let mut at = t + 40;
     for _ in 0..5 {
@@ -795,7 +825,7 @@ fn every_read_starts_the_quiet_over() {
 #[test]
 fn a_report_given_up_is_swallowed_until_the_link_is_quiet() {
     let (mut p, t) = ready("");
-    p.start_factory_test(FACTORY_TEST_ICS, t + 10);
+    start(&mut p, FACTORY_TEST_ICS, t + 10);
     p.receive(&ack(), t + 30);
     let limit = t + 10 + FACTORY_TEST_LIMIT_MS[2];
     let out = p.tick(limit);
@@ -834,7 +864,7 @@ fn a_report_given_up_is_swallowed_until_the_link_is_quiet() {
 #[test]
 fn a_report_given_up_that_never_goes_quiet_is_swallowed_for_its_suite_s_time() {
     let (mut p, t) = ready("");
-    p.start_factory_test(FACTORY_TEST_LEDS, t + 10);
+    start(&mut p, FACTORY_TEST_LEDS, t + 10);
     p.receive(&ack(), t + 30);
     let limit = t + 10 + FACTORY_TEST_LIMIT_MS[1];
     p.tick(limit);
@@ -857,7 +887,7 @@ fn a_report_given_up_that_never_goes_quiet_is_swallowed_for_its_suite_s_time() {
 #[test]
 fn a_link_lost_mid_report_ends_it_with_what_came() {
     let (mut p, t) = ready("factory_test_link_lost");
-    p.start_factory_test(FACTORY_TEST_MAIN, t + 10);
+    start(&mut p, FACTORY_TEST_MAIN, t + 10);
     let writes = shimmer3r_everything_fail();
     deliver(&mut p, &ack(), &writes[..12], t + 40, 100);
 
@@ -883,7 +913,7 @@ fn a_link_lost_mid_report_ends_it_with_what_came() {
 #[test]
 fn a_link_lost_while_a_report_is_swallowed_gives_no_second_result() {
     let (mut p, t) = ready("");
-    p.start_factory_test(FACTORY_TEST_ICS, t + 10);
+    start(&mut p, FACTORY_TEST_ICS, t + 10);
     p.receive(&ack(), t + 30);
     let limit = t + 10 + FACTORY_TEST_LIMIT_MS[2];
     p.tick(limit);
@@ -904,7 +934,7 @@ fn a_link_lost_while_a_report_is_swallowed_gives_no_second_result() {
 #[test]
 fn a_call_while_it_runs_fails_the_protocol_and_ends_the_test_first() {
     let (mut p, t) = ready("");
-    p.start_factory_test(FACTORY_TEST_ICS, t + 10);
+    start(&mut p, FACTORY_TEST_ICS, t + 10);
     p.receive(&[ack(), test_start().into_bytes()].concat(), t + 40);
     assert_eq!(p.state(), State::FactoryTesting);
 
@@ -924,7 +954,7 @@ fn a_call_while_it_runs_fails_the_protocol_and_ends_the_test_first() {
 #[test]
 fn a_second_factory_test_while_one_runs_fails_the_protocol() {
     let (mut p, t) = ready("");
-    p.start_factory_test(FACTORY_TEST_LEDS, t + 10);
+    start(&mut p, FACTORY_TEST_LEDS, t + 10);
     let out = p.start_factory_test(FACTORY_TEST_MAIN, t + 20);
     assert!(out.writes.is_empty());
     assert_eq!(
@@ -956,7 +986,7 @@ fn a_factory_test_while_streaming_fails_the_protocol_and_sends_nothing() {
 #[test]
 fn bytes_before_the_ack_are_dropped_and_the_ack_still_found() {
     let (mut p, t) = ready("");
-    p.start_factory_test(FACTORY_TEST_LEDS, t + 10);
+    start(&mut p, FACTORY_TEST_LEDS, t + 10);
     let bytes = [
         vec![0x00, 0x00],
         ack(),
@@ -979,7 +1009,7 @@ fn bytes_before_the_ack_are_dropped_and_the_ack_still_found() {
 #[test]
 fn a_nack_ends_it_refused_and_what_follows_is_taken_as_a_reply() {
     let (mut p, t) = ready("");
-    p.start_factory_test(FACTORY_TEST_MAIN, t + 10);
+    start(&mut p, FACTORY_TEST_MAIN, t + 10);
     let out = p.receive(&[framed(vec![0xFE]), status(LOGGING)].concat(), t + 30);
     match &out.events[..] {
         [Event::FactoryTestResult(r), Event::StateChanged(State::Ready), Event::Status(s)] => {
@@ -994,7 +1024,7 @@ fn a_nack_ends_it_refused_and_what_follows_is_taken_as_a_reply() {
 #[test]
 fn reads_asked_for_while_it_runs_go_once_it_ends() {
     let (mut p, t) = ready("");
-    p.start_factory_test(FACTORY_TEST_LEDS, t + 10);
+    start(&mut p, FACTORY_TEST_LEDS, t + 10);
     p.receive(&[ack(), test_start().into_bytes()].concat(), t + 40);
     let out = p.read_status(t + 50);
     assert!(out.writes.is_empty() && out.events.is_empty());
@@ -1026,14 +1056,17 @@ fn asked_for_while_a_reply_is_awaited_it_goes_once_the_link_is_free() {
     let out = p.start_factory_test(FACTORY_TEST_ICS, quiet + 10);
     assert!(out.writes.is_empty());
     assert_eq!(out.events, [Event::StateChanged(State::FactoryTesting)]);
+    // The keep-alive's answer frees the link for the test's own status read, then its command.
     let out = p.receive(&status(IDLE), quiet + 30);
+    assert_eq!(out.writes, [vec![GET_STATUS_COMMAND]]);
+    let out = p.receive(&status(IDLE), quiet + 50);
     assert_eq!(out.writes, [vec![SET_FACTORY_TEST, 2]]);
     assert!(
         matches!(&out.events[..], [Event::Status(_)]),
         "{:?}",
         out.events
     );
-    assert_eq!(p.next_deadline(), Some(quiet + 30 + DEFAULT_TIMEOUT_MS));
+    assert_eq!(p.next_deadline(), Some(quiet + 50 + DEFAULT_TIMEOUT_MS));
 }
 
 // --- Suites the firmware does not run -------------------------------------------------------
@@ -1070,7 +1103,7 @@ fn the_led_states_are_refused_on_a_shimmer3r_before_v1_00_031() {
 
     let mut p = Traced::untraced();
     let t = handshake_with(&mut p, shimmer3r_on((1, 0, 31)), START_MS);
-    let out = p.start_factory_test(FACTORY_TEST_LED_STATES, t + 10);
+    let out = start(&mut p, FACTORY_TEST_LED_STATES, t + 10);
     assert_eq!(out.writes, [vec![SET_FACTORY_TEST, 3]]);
 }
 
@@ -1080,12 +1113,12 @@ fn the_other_suites_run_on_every_supported_release() {
     for version in [(1, 0, 24), (1, 0, 30)] {
         let mut p = Traced::untraced();
         let t = handshake_with(&mut p, shimmer3r_on(version), START_MS);
-        let out = p.start_factory_test(FACTORY_TEST_ICS, t + 10);
+        let out = start(&mut p, FACTORY_TEST_ICS, t + 10);
         assert_eq!(out.writes, [vec![SET_FACTORY_TEST, 2]], "{:?}", version);
     }
     let mut p = Traced::untraced();
     let t = handshake(&mut p, SHIMMER3_SESSION, START_MS);
-    let out = p.start_factory_test(FACTORY_TEST_LED_STATES, t + 10);
+    let out = start(&mut p, FACTORY_TEST_LED_STATES, t + 10);
     assert_eq!(out.writes, [vec![SET_FACTORY_TEST, 3]]);
 }
 

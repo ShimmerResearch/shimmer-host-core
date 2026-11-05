@@ -30,9 +30,8 @@
 //! `stop_streaming_and_logging`).
 //!
 //! And it can run the firmware's factory self-test (`start_factory_test`), which prints its report
-//! on the link as plain text (`factory_test`), then hands the link back READY; or read the
-//! device's status first, and not run it while the device is sensing
-//! (`start_factory_test_after_status_read`).
+//! on the link as plain text (`factory_test`), then hands the link back READY. It reads the
+//! device's status first, and does not run the test while the device is sensing.
 //! The host can read the Bluetooth module's version, flip the red LED and have the device rewrite
 //! its SD configuration file (`read_bluetooth_module_version`, `toggle_led`,
 //! `update_sd_log_config`); each ends with one `Event::CommandResult`.
@@ -1391,47 +1390,34 @@ impl LogAndStreamProtocol {
     /// for (any above 3, and the LED states on a Shimmer3R before LogAndStream v1.00.031:
     /// `DeviceModel::runs_factory_test_suite`) fails the protocol, as an argument a call does not
     /// take does.
-    pub fn start_factory_test(&mut self, suite: u8, now: Time) -> Output {
-        self.factory_test_command(suite, false, now)
-    }
-
-    /// `start_factory_test`, with the device's status read first (GET_STATUS), so that a device
-    /// that is sensing (streaming, or logging to its SD card) is not sent a command it would refuse
+    ///
+    /// The device's status is read first (GET_STATUS), so that a device that is sensing
+    /// (streaming, or logging to its SD card) is not sent a command it would refuse
     /// (ShimBt_isCmdBlockedWhileSensing): if the status says it is sensing, SET_FACTORY_TEST is not
     /// sent, a `Discarded` event says why, and the test ends refused. A status read that goes
-    /// unanswered within `DEFAULT_TIMEOUT_MS` does not stop the test: it is run as
-    /// `start_factory_test` runs it, and a device that is sensing still refuses it with its NACK.
-    /// The state is FACTORY_TESTING from the call. The firmware leaves the host this choice; it is
-    /// not the Java driver's, which has no factory test over Bluetooth.
-    pub fn start_factory_test_after_status_read(&mut self, suite: u8, now: Time) -> Output {
-        self.factory_test_command(suite, true, now)
-    }
-
-    fn factory_test_command(&mut self, suite: u8, status_first: bool, now: Time) -> Output {
+    /// unanswered within `DEFAULT_TIMEOUT_MS` does not stop the test: SET_FACTORY_TEST is sent all
+    /// the same, and a device that is sensing still refuses it with its NACK. The state is
+    /// FACTORY_TESTING from the call. The firmware leaves the host this choice; it is not the Java
+    /// driver's, which has no factory test over Bluetooth.
+    pub fn start_factory_test(&mut self, suite: u8, now: Time) -> Output {
         let out = Output::default();
         if self.link_lost {
             return out;
         }
-        let call = if status_first {
-            "start_factory_test_after_status_read"
-        } else {
-            "start_factory_test"
-        };
         if self.state != State::Ready {
-            let why = format!("{}() called in state {:?}", call, self.state);
+            let why = format!("start_factory_test() called in state {:?}", self.state);
             return self.failed(out, why);
         }
         if !self.model.runs_factory_test_suite(suite) {
             let why = if suite > crate::factory_test::FACTORY_TEST_LED_STATES {
                 format!(
-                    "{}() given suite {}; the firmware runs suites 0 to 3, and prints nothing \
-                     for another",
-                    call, suite
+                    "start_factory_test() given suite {}; the firmware runs suites 0 to 3, and \
+                     prints nothing for another",
+                    suite
                 )
             } else {
                 format!(
-                    "{}() given suite {}, which {} does not run",
-                    call,
+                    "start_factory_test() given suite {}, which {} does not run",
                     suite,
                     self.model.firmware_version_text()
                 )
@@ -1441,10 +1427,8 @@ impl LogAndStreamProtocol {
         let mut out = out;
         self.factory_test = Some(FactoryTest::new(suite));
         self.set_state(State::FactoryTesting, &mut out);
-        if status_first {
-            // Optional: unanswered, the test is run all the same.
-            self.queue.push_back(Self::status_read());
-        }
+        // Optional: unanswered, the test is run all the same.
+        self.queue.push_back(Self::status_read());
         self.queue.push_back(Command::ack(
             "SET_FACTORY_TEST",
             vec![SET_FACTORY_TEST, suite],

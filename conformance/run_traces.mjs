@@ -1,7 +1,7 @@
 // Replays every conformance trace through the core built as WebAssembly, calling its C ABI as a
 // browser or Node host would (see README.md): the protocol's through a protocol, the SD data
-// files' through a reader, the Bluetooth module's updates through an update, and the dock's
-// through a dock; then every Verisense vector, through a Verisense's messages, its
+// files' and sessions' through a reader, the Bluetooth module's updates through an update, the
+// dock's through a dock, and the factory test reports' through a report; then every Verisense vector, through a Verisense's messages, its
 // operational configuration, a stream of its data and the files it logs. Build first:
 //
 //   cargo build --release --target wasm32-unknown-unknown
@@ -23,6 +23,8 @@ const HEADER = "shimmer-logandstream-trace\t1";
 const SD_HEADER = "shimmer-logandstream-sd-trace\t1";
 const IF820_HEADER = "shimmer-logandstream-if820-trace\t1";
 const DOCK_HEADER = "shimmer-logandstream-dock-trace\t1";
+const SD_SESSION_HEADER = "shimmer-logandstream-sd-session-trace\t1";
+const FACTORY_REPORT_HEADER = "shimmer-logandstream-factory-report-trace\t1";
 const VERISENSE_HEADER = "shimmer-logandstream-verisense-vectors\t1";
 const STATES = ["DISCONNECTED", "CONNECTING", "READY", "STARTING", "STREAMING", "STOPPING", "FAILED", "TESTING", "CONFIGURING", "FACTORY_TESTING", "TRANSFERRING"];
 const KINDS = { 4: "error", 5: "discarded", 6: "linklost" };
@@ -126,6 +128,10 @@ function call(p, op, mono, wall, arg, more) {
       return x.shimmer_logandstream_start_logging(p, mono, wall);
     case "stoplogging":
       return x.shimmer_logandstream_stop_logging(p, mono, wall);
+    case "startstreamingandlogging":
+      return x.shimmer_logandstream_start_streaming_and_logging(p, mono, wall);
+    case "stopstreamingandlogging":
+      return x.shimmer_logandstream_stop_streaming_and_logging(p, mono, wall);
     case "factorytest":
       return x.shimmer_logandstream_start_factory_test(p, Number(arg), mono, wall);
     case "readbtversion":
@@ -381,6 +387,145 @@ function sdReplay(name, trace) {
     }
   } finally {
     x.shimmer_logandstream_sd_data_file_free(f);
+  }
+}
+
+// --- SD sessions --------------------------------------------------------------------------------
+
+/** What one call into an SD session's reader produced: its events, then the records so far. */
+function sdSessionDrain(s) {
+  const lines = [];
+  for (let kind = x.shimmer_logandstream_sd_session_next_event(s); kind !== 0; kind = x.shimmer_logandstream_sd_session_next_event(s)) {
+    if (kind === 2) {
+      lines.push(`event\tinitialised\t${text(x.shimmer_logandstream_sd_session_event_text(s))}`);
+      const count = x.shimmer_logandstream_sd_session_channel_count(s);
+      for (let i = 0; i < count; i++) {
+        const format = x.shimmer_logandstream_sd_session_channel_format(s, i) === 0 ? "CAL" : "UNCAL";
+        const units = text(x.shimmer_logandstream_sd_session_channel_units(s, i));
+        lines.push(`channel\t${format}\t${units}\t${text(x.shimmer_logandstream_sd_session_channel_name(s, i))}`);
+      }
+    } else if (kind === 3) {
+      const bits = valueBits(s, x.shimmer_logandstream_sd_session_event_values);
+      const record = x.shimmer_logandstream_sd_session_event_packet(s, scratch);
+      lines.push(`event\tsample\t${hex(memory().slice(record, record + lengthOut()))}\t${bits}`);
+    } else if (kind === 4 || kind === 5) {
+      lines.push(`event\t${KINDS[kind]}\t${text(x.shimmer_logandstream_sd_session_event_text(s))}`);
+    } else {
+      throw new Error(`an SD session has no event kind ${kind}`);
+    }
+  }
+  const records = x.shimmer_logandstream_sd_session_records(s);
+  const dropped = x.shimmer_logandstream_sd_session_dropped_records(s);
+  lines.push(`records\t${records}\t${dropped}`);
+  return lines;
+}
+
+/** sd_session_choose_files of the names, one per line: its answer line. */
+function sdSessionChoose(s, names) {
+  const rc = withText(names.join("\n"), (ptr) => x.shimmer_logandstream_sd_session_choose_files(s, ptr));
+  if (rc === -3) return `refused\t${text(x.shimmer_logandstream_sd_session_refusal(s))}`;
+  if (rc < 0) throw new Error(`choose_files returned ${rc}`);
+  const files = Array.from({ length: rc }, (_, i) => text(x.shimmer_logandstream_sd_session_file_name(s, i)));
+  return ["files", files.join("\t")].join("\t");
+}
+
+function sdSessionReplay(name, trace) {
+  const lines = trace.split("\n").filter((l, i, all) => l !== "" || i < all.length - 1);
+  if (lines[0] !== SD_SESSION_HEADER) throw new Error(`${name}: not a version 1 SD session trace`);
+  const s = x.shimmer_logandstream_sd_session_new();
+  try {
+    for (let i = 1; i < lines.length; ) {
+      const [kind, op, ...args] = lines[i].split("\t");
+      if (kind !== "call") throw new Error(`${name} line ${i + 1}: expected a call`);
+      let got;
+      if (op === "choosefiles") {
+        got = [sdSessionChoose(s, args)];
+      } else {
+        let rc;
+        if (op === "startfile") {
+          rc = withText(args[0], (ptr) => x.shimmer_logandstream_sd_session_start_file(s, ptr));
+        } else if (op === "receive") {
+          rc = withBytes(unhex(args[0]), (ptr, len) => x.shimmer_logandstream_sd_session_receive(s, ptr, len));
+        } else if (op === "finishfile") {
+          rc = x.shimmer_logandstream_sd_session_finish_file(s);
+        } else if (op === "finish") {
+          rc = x.shimmer_logandstream_sd_session_finish(s);
+        } else {
+          throw new Error(`${name} line ${i + 1}: unknown call ${op}`);
+        }
+        if (rc !== 0) throw new Error(`${name} line ${i + 1}: ${op} returned ${rc}`);
+        got = sdSessionDrain(s);
+      }
+      let end = i + 1;
+      while (end < lines.length && !lines[end].startsWith("call\t")) end++;
+      compare(name, i, got, lines.slice(i + 1, end));
+      i = end;
+    }
+  } finally {
+    x.shimmer_logandstream_sd_session_free(s);
+  }
+}
+
+// --- The factory test report ---------------------------------------------------------------------
+
+/** A report's records and failed bits, as the trace writes them; text fields as hex. */
+function reportLines(r) {
+  const lines = [];
+  const records = x.shimmer_logandstream_factory_test_report_record_count(r);
+  for (let record = 0; record < records; record++) {
+    lines.push(`record\t${record}`);
+    const count = x.shimmer_logandstream_factory_test_report_field_count(r, record);
+    for (let i = 0; i < count; i++) {
+      const key = text(x.shimmer_logandstream_factory_test_report_field_key(r, record, i));
+      const t = x.shimmer_logandstream_factory_test_report_field_text(r, record, i);
+      if (t) {
+        lines.push(`text\t${key}\t${hex(encoder.encode(text(t)))}`);
+      } else {
+        const number = x.shimmer_logandstream_factory_test_report_field_number(r, record, i);
+        const bits = new DataView(new ArrayBuffer(8));
+        bits.setFloat64(0, number);
+        lines.push(`number\t${key}\t${bits.getBigUint64(0).toString(16).padStart(16, "0")}`);
+      }
+    }
+  }
+  const failed = x.shimmer_logandstream_factory_test_report_failed_count(r);
+  for (let i = 0; i < failed; i++) {
+    const test = x.shimmer_logandstream_factory_test_report_failed_test(r, i);
+    lines.push(`failed\t${x.shimmer_logandstream_factory_test_report_failed_number(r, i)}\t${test ? text(test) : "none"}`);
+  }
+  return lines;
+}
+
+function factoryReportReplay(name, trace) {
+  const lines = trace.split("\n").filter((l, i, all) => l !== "" || i < all.length - 1);
+  if (lines[0] !== FACTORY_REPORT_HEADER) throw new Error(`${name}: not a version 1 factory report trace`);
+  for (let i = 1; i < lines.length; ) {
+    const [kind, op, arg] = lines[i].split("\t");
+    if (kind !== "call" || op !== "parse") throw new Error(`${name} line ${i + 1}: expected a parse`);
+    const r = withText(decoder.decode(unhex(arg)), (ptr) => x.shimmer_logandstream_factory_test_report_parse(ptr));
+    if (!r) throw new Error(`${name} line ${i + 1}: no report`);
+    let got;
+    try {
+      got = reportLines(r);
+    } finally {
+      x.shimmer_logandstream_factory_test_report_free(r);
+    }
+    let end = i + 1;
+    while (end < lines.length && !lines[end].startsWith("call\t")) end++;
+    compare(name, i, got, lines.slice(i + 1, end));
+    i = end;
+  }
+}
+
+/** Throws at the first line the replay gave that differs from the trace's. */
+function compare(name, i, got, expected) {
+  for (let j = 0; j < Math.max(got.length, expected.length); j++) {
+    if (got[j] !== expected[j]) {
+      throw new Error(
+        `${name}: the output of the call on line ${i + 1} differs at line ${i + 2 + j}:\n` +
+          `  expected ${JSON.stringify(expected[j])}\n  got      ${JSON.stringify(got[j])}`,
+      );
+    }
   }
 }
 
@@ -927,7 +1072,11 @@ for (const name of names) {
         ? if820Replay
         : trace.startsWith(DOCK_HEADER)
           ? dockReplay
-          : replay;
+          : trace.startsWith(SD_SESSION_HEADER)
+            ? sdSessionReplay
+            : trace.startsWith(FACTORY_REPORT_HEADER)
+              ? factoryReportReplay
+              : replay;
     replayer(name, trace);
   } catch (e) {
     failed++;

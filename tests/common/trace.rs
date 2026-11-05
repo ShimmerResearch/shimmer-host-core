@@ -1,6 +1,6 @@
-//! Conformance traces (see conformance/README.md): every call into the protocol, or into an SD data
-//! file's reader, and everything it produced, recorded by the Rust tests and replayed by every
-//! binding.
+//! Conformance traces (see conformance/README.md): every call into the protocol, an SD data file's
+//! or an SD session's reader, a module update or the dock, and everything it produced, and the
+//! factory test reports read; recorded by the Rust tests and replayed by every binding.
 
 use std::fmt::Write as _;
 use std::fs;
@@ -9,16 +9,21 @@ use std::path::{Path, PathBuf};
 
 use shimmer_logandstream::calibration::{CalibrationView, Matrix};
 use shimmer_logandstream::dock::{DockEvent, DockOutput, DockProtocol};
+use shimmer_logandstream::factory_test_report::FactoryTestReport;
 use shimmer_logandstream::if820_update::{Characteristic, If820Update, Service, Step as UpdateStep};
 use shimmer_logandstream::model::{Channel, Format, SHIMMER_3, SHIMMER_3R};
 use shimmer_logandstream::names::{self, NameField, NameRecord, Names};
 use shimmer_logandstream::protocol::{Event, LogAndStreamProtocol, Output, State, Time};
 use shimmer_logandstream::sd_data_file::SdDataFile;
+use shimmer_logandstream::sd_session::{self, SdSession};
+use shimmer_logandstream::verisense::fields::Value;
 
 pub const TRACE_HEADER: &str = "shimmer-logandstream-trace\t1";
 pub const SD_TRACE_HEADER: &str = "shimmer-logandstream-sd-trace\t1";
 pub const IF820_TRACE_HEADER: &str = "shimmer-logandstream-if820-trace\t1";
 pub const DOCK_TRACE_HEADER: &str = "shimmer-logandstream-dock-trace\t1";
+pub const SD_SESSION_TRACE_HEADER: &str = "shimmer-logandstream-sd-session-trace\t1";
+pub const FACTORY_REPORT_TRACE_HEADER: &str = "shimmer-logandstream-factory-report-trace\t1";
 
 /// The tests keep one clock, the wall clock. The monotonic clock is derived from it with a
 /// different origin, so that a trace tells the two apart: a binding that swapped them would
@@ -439,35 +444,14 @@ impl Traced {
         self.record(call, out)
     }
 
-    /// The calls the C ABI does not have yet, which no binding could replay from a trace: on an
-    /// untraced protocol only. Recorded all the same, for `writes`.
-    fn untraced_only(&self, call: &str) {
-        assert!(
-            self.name.is_empty(),
-            "{}() is not in the C ABI, so no binding could replay trace {}",
-            call,
-            self.name
-        );
-    }
-
     pub fn start_streaming_and_logging(&mut self, t: u64) -> Output {
-        self.untraced_only("start_streaming_and_logging");
         let out = self.p.start_streaming_and_logging(time(t));
         self.record(Self::call_line("startstreamingandlogging", time(t)), out)
     }
 
     pub fn stop_streaming_and_logging(&mut self, t: u64) -> Output {
-        self.untraced_only("stop_streaming_and_logging");
         let out = self.p.stop_streaming_and_logging(time(t));
         self.record(Self::call_line("stopstreamingandlogging", time(t)), out)
-    }
-
-    pub fn start_factory_test_after_status_read(&mut self, suite: u8, t: u64) -> Output {
-        self.untraced_only("start_factory_test_after_status_read");
-        let out = self.p.start_factory_test_after_status_read(suite, time(t));
-        let op = "factorytestafterstatusread";
-        let call = format!("{}\t{}", Self::call_line(op, time(t)), suite);
-        self.record(call, out)
     }
 
     pub fn sd_free_space(&mut self, t: u64) -> Output {
@@ -740,6 +724,141 @@ impl Drop for TracedSdDataFile {
     fn drop(&mut self) {
         if !std::thread::panicking() {
             check_trace_with_header(SD_TRACE_HEADER, &self.name, &self.lines);
+        }
+    }
+}
+
+/// An SD session's reader, recording every call and what it produced; checks the trace when
+/// dropped (unless the test already failed).
+pub struct TracedSdSession {
+    session: SdSession,
+    name: String,
+    lines: Vec<String>,
+}
+
+impl TracedSdSession {
+    pub fn new(name: &str) -> Self {
+        TracedSdSession {
+            session: SdSession::new(),
+            name: name.to_string(),
+            lines: Vec::new(),
+        }
+    }
+
+    /// `session_files` of these names, as `sd_session_choose_files` takes them: what it chose, or
+    /// why not.
+    pub fn choose_files(&mut self, names: &[&str]) -> Result<Vec<String>, String> {
+        let chosen = sd_session::session_files(names)
+            .map(|files| files.iter().map(|f| f.to_string()).collect::<Vec<_>>());
+        let mut call = "call\tchoosefiles".to_string();
+        for n in names {
+            call.push('\t');
+            call.push_str(n);
+        }
+        self.lines.push(call);
+        self.lines.push(match &chosen {
+            Ok(files) => ["files".to_string(), files.join("\t")].join("\t"),
+            Err(why) => format!("refused\t{}", why),
+        });
+        chosen
+    }
+
+    fn record(&mut self, call: String, events: Vec<Event>) -> Vec<Event> {
+        self.lines.push(call);
+        let mut lines = Vec::new();
+        event_lines(&events, self.session.channels(), &mut lines);
+        lines.push(format!(
+            "records\t{}\t{}",
+            self.session.records(),
+            self.session.dropped_records()
+        ));
+        self.lines.extend(lines);
+        events
+    }
+
+    pub fn start_file(&mut self, name: &str) -> Vec<Event> {
+        let events = self.session.start_file(name);
+        self.record(format!("call\tstartfile\t{}", name), events)
+    }
+
+    pub fn receive(&mut self, data: &[u8]) -> Vec<Event> {
+        let events = self.session.receive(data);
+        self.record(format!("call\treceive\t{}", hex(data)), events)
+    }
+
+    pub fn finish_file(&mut self) -> Vec<Event> {
+        let events = self.session.finish_file();
+        self.record("call\tfinishfile".to_string(), events)
+    }
+
+    pub fn finish(&mut self) -> Vec<Event> {
+        let events = self.session.finish();
+        self.record("call\tfinish".to_string(), events)
+    }
+}
+
+impl Deref for TracedSdSession {
+    type Target = SdSession;
+    fn deref(&self) -> &SdSession {
+        &self.session
+    }
+}
+
+impl Drop for TracedSdSession {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            check_trace_with_header(SD_SESSION_TRACE_HEADER, &self.name, &self.lines);
+        }
+    }
+}
+
+/// Factory test reports read, recording each text and what it read; checks the trace when dropped
+/// (unless the test already failed).
+pub struct TracedFactoryReports {
+    name: String,
+    lines: Vec<String>,
+}
+
+impl TracedFactoryReports {
+    pub fn new(name: &str) -> Self {
+        TracedFactoryReports {
+            name: name.to_string(),
+            lines: Vec::new(),
+        }
+    }
+
+    /// `FactoryTestReport::parse`, recorded as `factory_test_report_parse` gives it: each record's
+    /// fields, then each failed bit.
+    pub fn parse(&mut self, text: &str) -> FactoryTestReport {
+        let report = FactoryTestReport::parse(text);
+        self.lines
+            .push(format!("call\tparse\t{}", hex(text.as_bytes())));
+        let records =
+            std::iter::once(report.fields()).chain(report.tests.iter().map(|t| t.fields()));
+        for (i, fields) in records.enumerate() {
+            self.lines.push(format!("record\t{}", i));
+            for (key, value) in fields {
+                self.lines.push(match value {
+                    Value::Number(n) => format!("number\t{}\t{}", key, bits(&[n])),
+                    Value::Text(t) => format!("text\t{}\t{}", key, hex(t.as_bytes())),
+                });
+            }
+        }
+        for (number, test) in &report.failed {
+            self.lines.push(format!(
+                "failed\t{}\t{}",
+                number,
+                test.map_or("none", |t| t.name())
+            ));
+        }
+        report
+    }
+}
+
+impl Drop for TracedFactoryReports {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            check_trace_with_header(FACTORY_REPORT_TRACE_HEADER, &self.name, &self.lines);
         }
     }
 }

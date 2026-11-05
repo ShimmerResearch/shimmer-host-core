@@ -21,6 +21,11 @@
 //! And one for the dock protocol (ABI 17), one per serial port that speaks it (a Shimmer3R's USB-C
 //! port, a Shimmer3's dock): fed and drained as a protocol is (`dock_*`).
 //!
+//! And two more (ABI 18): an SD session reader, which reads a logging session's files one after
+//! another as one recording, fed and drained as an SD data file reader is (`sd_session_*`); and a
+//! Shimmer3 or Shimmer3R factory test report, read once from its text, whose results are records
+//! of named fields as a Verisense payload's are (`factory_test_report_*`).
+//!
 //! Lengths, counts and indices are u32 (uint32_t), the same width on every platform.
 //!
 //! Pointers returned to the host stay valid until the next call that replaces them (the next
@@ -36,11 +41,13 @@ use std::ptr;
 use crate::calibration::CalibrationView;
 use crate::configure::Configuration;
 use crate::dock::{DockEvent, DockOutcome, DockOutput, DockProtocol, DockRequest};
+use crate::factory_test_report::FactoryTestReport;
 use crate::model::{Channel, Format};
 use crate::if820_update::{self, If820Update, Service, Step as UpdateStep, UpdateResult};
 use crate::names::{self, NameField, NameRecord, Names};
 use crate::protocol::{Event, LogAndStreamProtocol, Output, State, Time};
 use crate::sd_data_file::SdDataFile;
+use crate::sd_session::{self, SdSession};
 use crate::verisense::data_block::{decode_stream_payload, DataBlock, DataState};
 use crate::verisense::data_file::{read_data_file, recover_rtc, DataFile};
 use crate::verisense::fields::{self, Columns, PayloadKind, Record, Value};
@@ -67,7 +74,10 @@ use crate::verisense::{FirmwareVersion, HardwareVersion};
 /// TRANSFERRING, SD_RESULT, SD_DATA). 15: the device's names (read_names, write_names,
 /// NAMES_RESULT). 16: the Bluetooth module's update (if820_update_*). 17: the dock protocol, a
 /// handle of its own (dock_*, EXPANSION_BOARD_MEMORY, DOCK_RESULT), and the name record over it.
-pub const ABI_VERSION: u32 = 17;
+/// 18: SD sessions (sd_session_*), the factory test report read test by test
+/// (factory_test_report_*), streaming and logging together (start_streaming_and_logging,
+/// stop_streaming_and_logging), and the factory test reading the device's status first.
+pub const ABI_VERSION: u32 = 18;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null handle or pointer.
@@ -858,8 +868,38 @@ pub extern "C" fn shimmer_logandstream_stop_logging(
     input(p, |p| p.stop_logging(Time::new(monotonic_ms, wall_ms)))
 }
 
+/// Starts streaming and logging to the SD card together, from READY, as the Java driver's
+/// startDataLogAndStreaming (START_SDBT): it goes as start_streaming goes (STARTING, then
+/// STREAMING), and its ACK is taken for logging too. The device's status says whether it logs.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_start_streaming_and_logging(
+    p: *mut ShimmerLogAndStream,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    input(p, |p| {
+        p.start_streaming_and_logging(Time::new(monotonic_ms, wall_ms))
+    })
+}
+
+/// Stops streaming and logging together, as the Java driver's stopStreamingAndLogging (STOP_SDBT):
+/// while streaming it goes as stop_streaming goes; from READY it stops logging alone, ending with
+/// one LOGGING_RESULT as stop_logging does.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_stop_streaming_and_logging(
+    p: *mut ShimmerLogAndStream,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    input(p, |p| {
+        p.stop_streaming_and_logging(Time::new(monotonic_ms, wall_ms))
+    })
+}
+
 /// Runs the firmware's factory self-test, from READY: a FACTORY_TEST_RESULT, with the report the
-/// device printed, when it ends. A suite that is not a byte is SHIMMER_ERROR_ARGUMENT.
+/// device printed, when it ends. The device's status is read first (GET_STATUS): a device that is
+/// sensing is not sent the test, which ends refused, a DISCARDED event saying why; an unanswered
+/// read does not stop it. A suite that is not a byte is SHIMMER_ERROR_ARGUMENT.
 #[no_mangle]
 pub extern "C" fn shimmer_logandstream_start_factory_test(
     p: *mut ShimmerLogAndStream,
@@ -2199,6 +2239,269 @@ pub unsafe extern "C" fn shimmer_logandstream_sd_data_file_event_packet(
     };
     *len = 0;
     with(f, ptr::null(), |f| f.events.packet(len))
+}
+
+// --- SD sessions (ABI 18) ----------------------------------------------------------------------
+//
+// A logging session's files, `000`, `001`, ..., read one after another as one recording
+// (`sd_session`): the host chooses them from the names in the session's directory
+// (`sd_session_choose_files`), then passes each file's bytes in, in that order, after its
+// `sd_session_start_file`, and drains the events as from an SD data file's reader, INITIALISED once
+// for the session. Which directory to read, and what to do about a file refused, are the host's.
+
+/// One SD session's reader, the events it has produced but the host has not yet drained, the files
+/// last chosen, and why the last choice was refused.
+pub struct ShimmerSdSession {
+    session: SdSession,
+    events: Events,
+    files: Vec<CString>,
+    refusal: CString,
+    poisoned: bool,
+}
+
+impl Handle for ShimmerSdSession {
+    fn poisoned(&mut self) -> &mut bool {
+        &mut self.poisoned
+    }
+}
+
+/// For an SD session's input calls: queues the events, and reports what happened.
+fn session_input(p: *mut ShimmerSdSession, f: impl FnOnce(&mut SdSession) -> Vec<Event>) -> i32 {
+    if p.is_null() {
+        return SHIMMER_ERROR_ARGUMENT;
+    }
+    with(p, SHIMMER_ERROR_INTERNAL, |p| {
+        let events = f(&mut p.session);
+        p.events.extend(events, p.session.channels());
+        SHIMMER_OK
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_sd_session_new() -> *mut ShimmerSdSession {
+    Box::into_raw(Box::new(ShimmerSdSession {
+        session: SdSession::new(),
+        events: Events::default(),
+        files: Vec::new(),
+        refusal: CString::default(),
+        poisoned: false,
+    }))
+}
+
+/// # Safety
+/// `s` must come from `shimmer_logandstream_sd_session_new` and not be used afterwards. Null is
+/// ignored.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_sd_session_free(s: *mut ShimmerSdSession) {
+    if !s.is_null() {
+        drop(Box::from_raw(s));
+    }
+}
+
+/// Chooses the session's data files from the names in its directory, `names` one per line (an LF
+/// between each two; no file name holds one), in the order to read them, which is by number (`999`
+/// before `1000`). A name with a dot is not a data file and is left out; every other name must be
+/// a file's number, and no number may be given twice. How many were chosen, each then
+/// `sd_session_file_name`; or SHIMMER_ERROR_REFUSED, saying why in `sd_session_refusal`, for a
+/// name that is neither, a number given twice, or no data file at all (an empty `names` among
+/// them). SHIMMER_ERROR_ARGUMENT for a null string or one that is not UTF-8.
+///
+/// # Safety
+/// `names` must be null or a NUL-terminated string.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_sd_session_choose_files(
+    s: *mut ShimmerSdSession,
+    names: *const c_char,
+) -> i32 {
+    let Some(names) = host_str(names) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    if s.is_null() {
+        return SHIMMER_ERROR_ARGUMENT;
+    }
+    with(s, SHIMMER_ERROR_INTERNAL, |s| {
+        let listed: Vec<&str> = if names.is_empty() {
+            Vec::new()
+        } else {
+            names.split('\n').collect()
+        };
+        match sd_session::session_files(&listed) {
+            Ok(files) => {
+                s.files = files.iter().map(|f| c_string(f)).collect();
+                s.refusal = CString::default();
+                s.files.len() as i32
+            }
+            Err(why) => {
+                s.files.clear();
+                s.refusal = c_string(&why);
+                SHIMMER_ERROR_REFUSED
+            }
+        }
+    })
+}
+
+/// The `i`th file the last `sd_session_choose_files` chose; null if out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_sd_session_file_name(
+    s: *mut ShimmerSdSession,
+    i: u32,
+) -> *const c_char {
+    with(s, ptr::null(), |s| {
+        s.files.get(i as usize).map_or(ptr::null(), |f| f.as_ptr())
+    })
+}
+
+/// Why the last `sd_session_choose_files` was refused; empty after one that was not.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_sd_session_refusal(
+    s: *mut ShimmerSdSession,
+) -> *const c_char {
+    with(s, ptr::null(), |s| s.refusal.as_ptr())
+}
+
+/// Starts the session's next file, `name` the name it was chosen by, which what the events say
+/// about the file then names. A file still open is finished first, and its last events queued.
+/// SHIMMER_ERROR_ARGUMENT for a null string or one that is not UTF-8.
+///
+/// # Safety
+/// `name` must be null or a NUL-terminated string.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_sd_session_start_file(
+    s: *mut ShimmerSdSession,
+    name: *const c_char,
+) -> i32 {
+    let Some(name) = host_str(name) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    session_input(s, |s| s.start_file(name))
+}
+
+/// The open file's next bytes, in order, in chunks of any size; ignored before a file is started,
+/// and for a file refused.
+///
+/// # Safety
+/// `data` must point at `len` readable bytes (it may be null if `len` is 0).
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_sd_session_receive(
+    s: *mut ShimmerSdSession,
+    data: *const u8,
+    len: u32,
+) -> i32 {
+    let Some(bytes) = bytes(data, len) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    session_input(s, |s| s.receive(bytes))
+}
+
+/// The end of the open file: reports what was left over. A file holding only its header, or
+/// nothing, adds nothing.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_sd_session_finish_file(s: *mut ShimmerSdSession) -> i32 {
+    session_input(s, |s| s.finish_file())
+}
+
+/// The end of the session: finishes the open file, then an ERROR if no file held a sample.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_sd_session_finish(s: *mut ShimmerSdSession) -> i32 {
+    session_input(s, |s| s.finish())
+}
+
+/// The sampling rate in Hz, from the headers; NaN before.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_sd_session_sampling_rate(s: *mut ShimmerSdSession) -> f64 {
+    with(s, f64::NAN, |s| s.session.model().sampling_rate)
+}
+
+/// Records read in the session's files so far, including those dropped.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_sd_session_records(s: *mut ShimmerSdSession) -> u32 {
+    with(s, 0, |s| s.session.records() as u32)
+}
+
+/// Records dropped because the firmware never stamped them, in all the session's files.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_sd_session_dropped_records(s: *mut ShimmerSdSession) -> u32 {
+    with(s, 0, |s| s.session.dropped_records() as u32)
+}
+
+/// How many values each sample has, the same in every file; 0 until INITIALISED.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_sd_session_channel_count(s: *mut ShimmerSdSession) -> u32 {
+    with(s, 0, |s| s.session.channels().len() as u32)
+}
+
+/// Channel `i`'s name; null if out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_sd_session_channel_name(
+    s: *mut ShimmerSdSession,
+    i: u32,
+) -> *const c_char {
+    with(s, ptr::null(), |s| s.events.channel_name(i))
+}
+
+/// Channel `i`'s units; null if out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_sd_session_channel_units(
+    s: *mut ShimmerSdSession,
+    i: u32,
+) -> *const c_char {
+    with(s, ptr::null(), |s| s.events.channel_units(i))
+}
+
+/// Channel `i`'s format: 0 calibrated, 1 raw; -1 if out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_sd_session_channel_format(
+    s: *mut ShimmerSdSession,
+    i: u32,
+) -> i32 {
+    with(s, -1, |s| format_code(s.session.channels(), i))
+}
+
+/// Makes the next event current and returns its kind: INITIALISED, SAMPLE, ERROR or DISCARDED;
+/// `SHIMMER_EVENT_NONE` if there is none. An ERROR or DISCARDED about one file names it.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_sd_session_next_event(s: *mut ShimmerSdSession) -> i32 {
+    with(s, SHIMMER_EVENT_NONE, |s| s.events.next())
+}
+
+/// The current event's text, UTF-8: INITIALISED's summary, ERROR's and DISCARDED's message.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_sd_session_event_text(
+    s: *mut ShimmerSdSession,
+) -> *const c_char {
+    with(s, ptr::null(), |s| s.events.text())
+}
+
+/// The current SAMPLE event's values, one per channel, `count` of them; null for other events.
+///
+/// # Safety
+/// `count` must be a valid pointer.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_sd_session_event_values(
+    s: *mut ShimmerSdSession,
+    count: *mut u32,
+) -> *const f64 {
+    let Some(count) = count.as_mut() else {
+        return ptr::null();
+    };
+    *count = 0;
+    with(s, ptr::null(), |s| s.events.values(count))
+}
+
+/// The current SAMPLE event's record, as the file holds it, `len` bytes; null for other events.
+///
+/// # Safety
+/// `len` must be a valid pointer.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_sd_session_event_packet(
+    s: *mut ShimmerSdSession,
+    len: *mut u32,
+) -> *const u8 {
+    let Some(len) = len.as_mut() else {
+        return ptr::null();
+    };
+    *len = 0;
+    with(s, ptr::null(), |s| s.events.packet(len))
 }
 
 // --- Verisense (ABI 11) ------------------------------------------------------------------------
@@ -4759,5 +5062,170 @@ pub extern "C" fn shimmer_logandstream_dock_stock_name(
             d.current_name_text.as_ptr()
         }
         None => ptr::null(),
+    })
+}
+
+// --- The factory test report (ABI 18) ----------------------------------------------------------
+//
+// A Shimmer3's or Shimmer3R's factory test report, read once from the text the firmware printed
+// (`factory_test_report`): the FACTORY_TEST_RESULT event's text, whole or cut short. Its results
+// are records of named fields, as a Verisense payload's are: record 0 the report
+// (`FactoryTestReport::fields`), then one per test in the order printed (`TestResult::fields`).
+// The failed tests, as the meant mask's bits name them, have their own calls.
+
+/// One report, read: its records' fields (key, number, text) and its failed bits.
+pub struct ShimmerFactoryTestReport {
+    records: Vec<CRecord>,
+    failed: Vec<(u16, Option<CString>)>,
+    poisoned: bool,
+}
+
+impl Handle for ShimmerFactoryTestReport {
+    fn poisoned(&mut self) -> &mut bool {
+        &mut self.poisoned
+    }
+}
+
+/// Fields with owned keys, as the C ABI gives them.
+fn c_fields(fields: &[(String, Value)]) -> CRecord {
+    fields
+        .iter()
+        .map(|(key, value)| match value {
+            Value::Number(n) => (c_string(key), *n, None),
+            Value::Text(t) => (c_string(key), f64::NAN, Some(c_string(t))),
+        })
+        .collect()
+}
+
+/// Reads a report from `text`, the report as the device printed it (or as much of it as came);
+/// nothing is refused, and text that is no report reads as one not started. Null for a null string
+/// or one that is not UTF-8. Free it with `factory_test_report_free`.
+///
+/// # Safety
+/// `text` must be null or a NUL-terminated string.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_factory_test_report_parse(
+    text: *const c_char,
+) -> *mut ShimmerFactoryTestReport {
+    let Some(text) = host_str(text) else {
+        return ptr::null_mut();
+    };
+    catch_unwind(|| {
+        let r = FactoryTestReport::parse(text);
+        let mut records = vec![c_fields(&r.fields())];
+        records.extend(r.tests.iter().map(|t| c_fields(&t.fields())));
+        let failed = r
+            .failed
+            .iter()
+            .map(|(number, test)| (*number, test.map(|t| c_string(t.name()))))
+            .collect();
+        Box::into_raw(Box::new(ShimmerFactoryTestReport {
+            records,
+            failed,
+            poisoned: false,
+        }))
+    })
+    .unwrap_or(ptr::null_mut())
+}
+
+/// # Safety
+/// `r` must come from `shimmer_logandstream_factory_test_report_parse` and not be used afterwards.
+/// Null is ignored.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_factory_test_report_free(
+    r: *mut ShimmerFactoryTestReport,
+) {
+    if !r.is_null() {
+        drop(Box::from_raw(r));
+    }
+}
+
+/// How many records the report has: 1 and one for each test it printed.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_factory_test_report_record_count(
+    r: *mut ShimmerFactoryTestReport,
+) -> u32 {
+    with(r, 0, |r| r.records.len() as u32)
+}
+
+/// How many fields record `record` has; 0 if out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_factory_test_report_field_count(
+    r: *mut ShimmerFactoryTestReport,
+    record: u32,
+) -> u32 {
+    with(r, 0, |r| {
+        r.records.get(record as usize).map_or(0, |f| f.len() as u32)
+    })
+}
+
+/// Field `i` of record `record`: its name (e.g. "failure_mask_meant", "verdict"), the same in
+/// every release and binding; null if out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_factory_test_report_field_key(
+    r: *mut ShimmerFactoryTestReport,
+    record: u32,
+    i: u32,
+) -> *const c_char {
+    with(r, ptr::null(), |r| {
+        field_key(r.records.get(record as usize), i)
+    })
+}
+
+/// Field `i` of record `record`, a number: its value; NaN for a text field, or out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_factory_test_report_field_number(
+    r: *mut ShimmerFactoryTestReport,
+    record: u32,
+    i: u32,
+) -> f64 {
+    with(r, f64::NAN, |r| {
+        field_number(r.records.get(record as usize), i)
+    })
+}
+
+/// Field `i` of record `record`, text, UTF-8; null for a number field, or out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_factory_test_report_field_text(
+    r: *mut ShimmerFactoryTestReport,
+    record: u32,
+    i: u32,
+) -> *const c_char {
+    with(r, ptr::null(), |r| {
+        field_text(r.records.get(record as usize), i)
+    })
+}
+
+/// How many tests failed, as the mask the firmware meant names them (`failure_mask_meant`'s bits).
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_factory_test_report_failed_count(
+    r: *mut ShimmerFactoryTestReport,
+) -> u32 {
+    with(r, 0, |r| r.failed.len() as u32)
+}
+
+/// Failed bit `i`'s number: n for bit n - 1 (on a Shimmer3R, S3R_TEST_000n); -1 if out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_factory_test_report_failed_number(
+    r: *mut ShimmerFactoryTestReport,
+    i: u32,
+) -> i32 {
+    with(r, -1, |r| {
+        r.failed.get(i as usize).map_or(-1, |(n, _)| i32::from(*n))
+    })
+}
+
+/// The test failed bit `i` names, as a test record's `test` names it ("SD_CARD"); null where it
+/// names none, or out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_factory_test_report_failed_test(
+    r: *mut ShimmerFactoryTestReport,
+    i: u32,
+) -> *const c_char {
+    with(r, ptr::null(), |r| {
+        r.failed
+            .get(i as usize)
+            .and_then(|(_, t)| t.as_ref())
+            .map_or(ptr::null(), |t| t.as_ptr())
     })
 }

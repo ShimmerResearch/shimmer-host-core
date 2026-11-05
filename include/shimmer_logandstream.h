@@ -1,11 +1,12 @@
 /*
  * shimmer_logandstream.h: the C interface to shimmer-logandstream, the Shimmer LogAndStream library
- * (ABI version 17).
+ * (ABI version 18).
  *
  * The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) as an
  * I/O-free state machine, with the device model behind it: configuration, calibration and
- * decoding; and a reader for the files the same firmware logs to its SD card (see "SD data files"
- * below). And a Verisense's own BLE protocol: its messages and payloads, and its operational
+ * decoding; a reader for the files the same firmware logs to its SD card, one at a time or a
+ * session's together (see "SD data files" and "SD sessions" below); and a reader for the factory
+ * test's report (see "The factory test report" below). And a Verisense's own BLE protocol: its messages and payloads, and its operational
  * configuration (see "Verisense" below), and its sensors' data, streamed or in the files it logs
  * (see "A Verisense's data" below). Every language binds this one interface; the core itself is
  * Rust (src/ffi.rs).
@@ -22,6 +23,7 @@
  *   read_battery / read_status
  *   read_real_time_clock / set_real_time_clock
  *   start_logging / stop_logging
+ *   start_streaming_and_logging / stop_streaming_and_logging
  *   start_factory_test
  *   read_bluetooth_module_version / toggle_led / update_sd_log_config
  *   link_lost       if the link goes; the protocol then stays DISCONNECTED
@@ -145,6 +147,16 @@
  * the device logs it refuses configuration, ExG and calibration writes and the data-rate test (a
  * CONFIGURATION_RESULT or DATA_RATE_RESULT that is not complete, whose text says so).
  *
+ * Streaming and logging together (ABI 18). start_streaming_and_logging, from READY, starts both
+ * (START_SDBT, 0x70), as the Java driver's startDataLogAndStreaming: it goes as start_streaming
+ * goes (STARTING, its ACK, then STREAMING; unanswered, the protocol fails), and its ACK is taken
+ * for logging too. The firmware starts each of the two it can (logging only with an SD card in and
+ * usable, the device not docked) and says nothing more, so read_status says whether it logs.
+ * stop_streaming_and_logging stops whichever of the two runs (STOP_SDBT, 0x97), as the Java
+ * driver's stopStreamingAndLogging: while streaming it goes as stop_streaming goes (STOPPING, its
+ * ACK among the packets, then READY); from READY it stops logging alone, and ends as stop_logging
+ * ends, with exactly one LOGGING_RESULT. Either way its ACK is taken for logging stopped.
+ *
  * The factory test (ABI 9). start_factory_test, from READY, runs the firmware's factory self-test
  * (SET_FACTORY_TEST, 0xA8) with a suite: 0 everything, 1 the LEDs, 2 the chips, 3 the LEDs in the
  * device's operating states. The everything and chips suites test the SD card by creating,
@@ -162,6 +174,9 @@
  * firmware's own, passed on raw: its SD test can set a bit no test failed. Its event_text is the
  * report as far as it came (TAB, CR, LF and printable ASCII; other bytes dropped), possibly empty.
  * The device refuses the test (a NACK) while it is sensing: streaming, or logging to its SD card.
+ * So the device's status is read first (GET_STATUS, ABI 18), and a device whose status says it is
+ * sensing is not sent the test: a DISCARDED event says why, and the test ends refused. A status
+ * read unanswered within 2 s does not stop the test, whose command is then sent all the same.
  * Without an ACK within 2 s the test ends unanswered. A report not finished within its suite's time
  * (90, 45, 60 and 120 s from the command) ends incomplete, and what is left of it, which the device
  * still prints, is swallowed, still FACTORY_TESTING, until its TEST END line or until the link has
@@ -377,6 +392,52 @@
  * A SAMPLE's event_packet is the record as the file holds it. One reader per file: each file of
  * a session carries its own header and clocks.
  *
+ * SD sessions (ABI 18). A ShimmerSdSession reads the files of one logging session (000, 001, ...:
+ * the firmware opens a new one every hour of sampling) one after another as one recording, as
+ * Consensys imports a session. sd_session_choose_files chooses the files from the names in the
+ * session's folder, one per line (an LF between each two), in the order of their numbers (999
+ * before 1000): a name with a dot is left out, and every other name must be a number, given once;
+ * it returns how many it chose (each sd_session_file_name), or SHIMMER_ERROR_REFUSED with why in
+ * sd_session_refusal, for any other name, a number given twice, or no data file. The host then
+ * starts each file in turn (sd_session_start_file with its name, which what the events say about
+ * the file names), passes its bytes in order, in chunks of any size (sd_session_receive), ends it
+ * (sd_session_finish_file, or the next start), and ends the session (sd_session_finish); after
+ * each call it drains the events as from an SD data file's reader. INITIALISED comes once, for the
+ * first file; every later file's header must match it (the MAC address, the sampling rate, the
+ * enabled sensors, the trial ID, and so the channels), or the file is refused, an ERROR naming it
+ * and saying why, and the rest of it ignored; so is a file an SD data file's reader refuses. A
+ * file holding only its header, or nothing, adds nothing. sd_session_finish gives an ERROR if no
+ * file held a sample. Each file keeps its own clocks; the records counted and dropped are the
+ * session's. Which folder to read, and what to do about a file refused, are the host's.
+ *
+ * The factory test report (ABI 18). factory_test_report_parse reads the report a Shimmer3 or
+ * Shimmer3R printed for its factory test (a FACTORY_TEST_RESULT's event_text, whole or cut short;
+ * NULL for a NULL string or one that is not UTF-8) into a ShimmerFactoryTestReport: nothing is
+ * refused, and text that is no report reads as a report not started. Its results are records of
+ * named fields, read as a Verisense payload's are (factory_test_report_field_count, _key, _number,
+ * _text): an enum's value is text, its name in capitals, a flag is 1 or 0, and a value the report
+ * did not print is not there. Record 0 is the report: started and complete; board (SHIMMER3R,
+ * SHIMMER3 or VERISENSE, as what it printed shows); firmware, date, time_utc, temperature_low_c and
+ * temperature_high_c; the model, model_name and model_sr_revision; the MCU's lines, mac_id,
+ * device_id, revision_id, unique_id, last_reset_reason, lse_drive, stack_high_water and stack_size;
+ * its I/O status, docked, bt_connected, button_pressed and usb_connected; the Overall Result line's
+ * verdict (PASS or FAIL); then always failure_mask (as printed), failure_mask_meant (the mask the
+ * firmware meant: a Shimmer3R adds 0x40 to it where its SD card fails its read and write, which
+ * sets or carries into another test's bit, and that is taken out) and failed_by_print_order (1
+ * where the report printed no numbers, as a Shimmer3's, and its bits were read by the order of its
+ * tests); then the report's own values (charging_status, sd_manufacturer, sd_size_gb,
+ * sd_manufacture_date, bt_module_version, and a Shimmer3's Bluetooth fault counts). Each record
+ * after it is one test, in the order printed: number (S3R_TEST_00nn, where printed), test (MODEL,
+ * LSE_CRYSTAL, VREF, VCORE, VBATT_PIN, BATTERY_VOLTAGE, MCU_TEMPERATURE, CHARGER, SD_CARD,
+ * BLUETOOTH, ADS7028, LSM6DSV, BMP390, ADXL371, LIS3MDL, LIS2DW12, ADS1292R, LIS2MDL, LSM303,
+ * MPU9X50, BMPX80, EEPROM, I2C4, GSR_SIGNAL, MICROPHONE, LED or LED_STATES; not there for a test the
+ * reader does not know), verdict (PASS, FAIL, WARNING, NOT_APPLICABLE, INFO or MISSING), detail
+ * (its lines, an LF between each two), then the values its lines give (as vref_mv or
+ * temperature_c), and for a test the reader does not know each "name = number" it printed, as
+ * printed_<name>. The failed tests are the meant mask's bits (factory_test_report_failed_count):
+ * each its number, n for bit n - 1 (factory_test_report_failed_number), and the test it names, as a
+ * test record's test names it, or NULL for none (factory_test_report_failed_test).
+ *
  * Verisense (ABI 11). A Verisense speaks its own protocol over BLE, not LogAndStream: messages of a
  * header byte (the command in its high nibble, the property in its low), a payload length (two
  * bytes, LSB first) and the payload. Which reply answers which request, and when to give up
@@ -487,8 +548,9 @@
  * an operational configuration, the next change for its bytes, notes and refusal; for a stream, the
  * next verisense_stream_decode for its block and refusal; for files, the next verisense_files_read
  * or verisense_files_recover_rtc for all they hold, their blocks among it; for a dock, as for a
- * protocol, with its own queries and name calls as each says) or until the handle is
- * freed; a configuration handle's setting and sensor names, labels and option labels last
+ * protocol, with its own queries and name calls as each says; for an SD session, as for an SD data
+ * file, and the next sd_session_choose_files for its files and refusal; for a factory test report,
+ * everything it holds, which never changes) or until the handle is freed; a configuration handle's setting and sensor names, labels and option labels last
  * as long as the handle. Copy what you keep.
  *
  * Lengths, counts and indices are uint32_t, the same width on every platform.
@@ -512,7 +574,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_LOGANDSTREAM_ABI_VERSION 17
+#define SHIMMER_LOGANDSTREAM_ABI_VERSION 18
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -654,6 +716,8 @@ typedef struct ShimmerVerisenseConfig ShimmerVerisenseConfig;     /* ABI 11 */
 typedef struct ShimmerVerisenseStream ShimmerVerisenseStream;     /* ABI 12 */
 typedef struct ShimmerVerisenseFiles ShimmerVerisenseFiles;       /* ABI 12 */
 typedef struct ShimmerVerisenseBlock ShimmerVerisenseBlock;       /* ABI 12: a stream's or files' */
+typedef struct ShimmerSdSession ShimmerSdSession;                 /* ABI 18 */
+typedef struct ShimmerFactoryTestReport ShimmerFactoryTestReport; /* ABI 18 */
 
 /* The library */
 /* SHIMMER_LOGANDSTREAM_ABI_VERSION of the library loaded */
@@ -713,7 +777,12 @@ int32_t shimmer_logandstream_start_logging(ShimmerLogAndStream *protocol, uint64
                                            uint64_t wall_ms);
 int32_t shimmer_logandstream_stop_logging(ShimmerLogAndStream *protocol, uint64_t monotonic_ms,
                                           uint64_t wall_ms);
-/* ABI 9: suite 0 to 3 */
+/* ABI 18: START_SDBT from READY, STOP_SDBT while streaming or from READY */
+int32_t shimmer_logandstream_start_streaming_and_logging(ShimmerLogAndStream *protocol,
+                                                         uint64_t monotonic_ms, uint64_t wall_ms);
+int32_t shimmer_logandstream_stop_streaming_and_logging(ShimmerLogAndStream *protocol,
+                                                        uint64_t monotonic_ms, uint64_t wall_ms);
+/* ABI 9: suite 0 to 3; from ABI 18, the device's status read first */
 int32_t shimmer_logandstream_start_factory_test(ShimmerLogAndStream *protocol, uint32_t suite,
                                                 uint64_t monotonic_ms, uint64_t wall_ms);
 /* ABI 10 */
@@ -906,6 +975,65 @@ const double *shimmer_logandstream_sd_data_file_event_values(ShimmerSdDataFile *
                                                              uint32_t *count);
 const uint8_t *shimmer_logandstream_sd_data_file_event_packet(ShimmerSdDataFile *file,
                                                               uint32_t *len);
+
+/* SD sessions (ABI 18) */
+ShimmerSdSession *shimmer_logandstream_sd_session_new(void);
+void shimmer_logandstream_sd_session_free(ShimmerSdSession *session); /* NULL is ignored */
+/* The names in the session's folder, one per line: how many files chosen, in the order to read
+   them; SHIMMER_ERROR_REFUSED (sd_session_refusal); SHIMMER_ERROR_ARGUMENT for NULL or not UTF-8 */
+int32_t shimmer_logandstream_sd_session_choose_files(ShimmerSdSession *session, const char *names);
+/* File i of those chosen; NULL if out of range */
+const char *shimmer_logandstream_sd_session_file_name(ShimmerSdSession *session, uint32_t i);
+/* Why the last choice was refused; empty after one that was not */
+const char *shimmer_logandstream_sd_session_refusal(ShimmerSdSession *session);
+/* The next file, by the name it was chosen by; a file still open is finished first */
+int32_t shimmer_logandstream_sd_session_start_file(ShimmerSdSession *session, const char *name);
+/* The open file's next bytes, in order */
+int32_t shimmer_logandstream_sd_session_receive(ShimmerSdSession *session, const uint8_t *data,
+                                                uint32_t len);
+/* The end of the open file; the end of the session (ERROR if no file held a sample) */
+int32_t shimmer_logandstream_sd_session_finish_file(ShimmerSdSession *session);
+int32_t shimmer_logandstream_sd_session_finish(ShimmerSdSession *session);
+/* Hz; NaN before INITIALISED */
+double shimmer_logandstream_sd_session_sampling_rate(ShimmerSdSession *session);
+/* The session's records read so far, including those dropped; and those dropped */
+uint32_t shimmer_logandstream_sd_session_records(ShimmerSdSession *session);
+uint32_t shimmer_logandstream_sd_session_dropped_records(ShimmerSdSession *session);
+/* 0 before INITIALISED; as for a protocol's channels */
+uint32_t shimmer_logandstream_sd_session_channel_count(ShimmerSdSession *session);
+const char *shimmer_logandstream_sd_session_channel_name(ShimmerSdSession *session, uint32_t i);
+const char *shimmer_logandstream_sd_session_channel_units(ShimmerSdSession *session, uint32_t i);
+int32_t shimmer_logandstream_sd_session_channel_format(ShimmerSdSession *session, uint32_t i);
+/* As for an SD data file's events: INITIALISED, SAMPLE, ERROR, DISCARDED; NONE when drained */
+int32_t shimmer_logandstream_sd_session_next_event(ShimmerSdSession *session);
+const char *shimmer_logandstream_sd_session_event_text(ShimmerSdSession *session);
+const double *shimmer_logandstream_sd_session_event_values(ShimmerSdSession *session,
+                                                           uint32_t *count);
+const uint8_t *shimmer_logandstream_sd_session_event_packet(ShimmerSdSession *session,
+                                                            uint32_t *len);
+
+/* The factory test report (ABI 18) */
+/* The report's text; NULL for NULL or text that is not UTF-8 */
+ShimmerFactoryTestReport *shimmer_logandstream_factory_test_report_parse(const char *text);
+void shimmer_logandstream_factory_test_report_free(ShimmerFactoryTestReport *report); /* NULL is ignored */
+/* 1 (the report) and one per test, in the order printed */
+uint32_t shimmer_logandstream_factory_test_report_record_count(ShimmerFactoryTestReport *report);
+/* As a Verisense payload's: 0, NULL or NaN out of range; text NULL for a number, number NaN for text */
+uint32_t shimmer_logandstream_factory_test_report_field_count(ShimmerFactoryTestReport *report,
+                                                              uint32_t record);
+const char *shimmer_logandstream_factory_test_report_field_key(ShimmerFactoryTestReport *report,
+                                                               uint32_t record, uint32_t i);
+double shimmer_logandstream_factory_test_report_field_number(ShimmerFactoryTestReport *report,
+                                                             uint32_t record, uint32_t i);
+const char *shimmer_logandstream_factory_test_report_field_text(ShimmerFactoryTestReport *report,
+                                                                uint32_t record, uint32_t i);
+/* The failed tests, the meant mask's bits: each its number (n for bit n - 1; -1 out of range) and
+   the test it names (NULL for none, or out of range) */
+uint32_t shimmer_logandstream_factory_test_report_failed_count(ShimmerFactoryTestReport *report);
+int32_t shimmer_logandstream_factory_test_report_failed_number(ShimmerFactoryTestReport *report,
+                                                               uint32_t i);
+const char *shimmer_logandstream_factory_test_report_failed_test(ShimmerFactoryTestReport *report,
+                                                                 uint32_t i);
 
 /* A Verisense's messages (ABI 11) */
 ShimmerVerisenseMessages *shimmer_logandstream_verisense_new(void);
