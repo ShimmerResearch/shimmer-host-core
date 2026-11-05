@@ -100,6 +100,32 @@ const shimmer3Gatt = GattProfile(
   notify: '49535343-1e4d-4bd9-ba61-23c647249616',
 );
 
+// --- Finding a Shimmer over BLE (bindings/HOST.md) ---------------------------------------------
+//
+// A device has two names: the local name in its advertisement, and its device name, which a
+// platform reads and caches. A Shimmer3 advertises its stock BLE name, S3BLE-XXXX, while its device
+// name is its Classic one, Shimmer3-XXXX.
+
+/// The prefixes a Shimmer's names start with: Shimmer3-XXXX, Shimmer3R-XXXX-BLE, and a Shimmer3's
+/// stock BLE name, S3BLE-XXXX.
+const shimmerNamePrefixes = ['Shimmer', 'S3BLE'];
+
+/// Whether a device is a Shimmer: either of its names starts with one of [shimmerNamePrefixes], or
+/// it advertises the Shimmer3R's serial service (which a renamed Shimmer3R still does).
+bool isShimmer(String? advertised, String? device, [Iterable<String> services = const []]) {
+  if (services.any((s) => s.toLowerCase() == shimmer3rGatt.service)) return true;
+  return [advertised, device].any((n) => n != null && shimmerNamePrefixes.any(n.startsWith));
+}
+
+/// Whether a device answers to [name]: its advertised name or its device name starts with it.
+bool matchesShimmerName(String name, String? advertised, String? device) =>
+    [advertised, device].any((n) => n != null && n.startsWith(name));
+
+/// The name a scan lists a device under: its device name where the platform reports one, else its
+/// advertised name.
+String? shownShimmerName(String? advertised, String? device) =>
+    (device?.isNotEmpty ?? false) ? device : ((advertised?.isNotEmpty ?? false) ? advertised : null);
+
 /// A Shimmer3R's Bluetooth module update services (Infineon's OTA firmware upgrade, and the same
 /// for signed images), with their control point and data characteristic. Neither is advertised.
 abstract final class If820UpdateGatt {

@@ -22,11 +22,12 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from shimmer_logandstream import CalibrationValues, FactoryTestOutcome, Format
+from shimmer_logandstream import ble as shimmer_ble
 
 from configure import changed_bytes, sensor_name
 from device import (RESULT_LED, RESULT_LOGGING_START, RESULT_LOGGING_STOP, RESULT_SD_CONFIG, DeviceSession,
                     clock_difference, factory_test_summary, make_session)
-from links import BLE, CLASSIC, RECORDED, RECORDED_TARGET, RECORDED_USB, RECORDED_USB_TARGET, USB, Target, scan_ble
+from links import BLE, CLASSIC, RECORDED, RECORDED_TARGET, RECORDED_USB, RECORDED_USB_TARGET, USB, Target, scan_ble, scanned_names
 from sdcard import SD_FOLDER, SdCard, byte_count, child, unverified
 
 DRIFT_S = 1  # the clock drift's interval in the check: 3 samples take 2 s
@@ -427,10 +428,15 @@ def csv_problem(path: Path, rows: int, s: DeviceSession) -> Optional[str]:
 
 async def resolve(target: Target) -> Target:
     """A BLE device named, as a scan finds it: bleak connects by address, to a device it has seen
-    advertising. A name is matched by its start (`Shimmer3R-86F8` finds `Shimmer3R-86F8-BLE`)."""
+    advertising. A name is matched by its start (`Shimmer3R-86F8` finds `Shimmer3R-86F8-BLE`), on
+    either of a device's names (`Shimmer3-BE69` and `S3BLE-BE69` find the same Shimmer3)."""
     if target.transport != BLE or ":" in target.address or len(target.address) == 36:
         return target
-    found = [t for t in await scan_ble(8) if t.name.startswith(target.address)]
+    found = [
+        t
+        for t in await scan_ble(8)
+        if shimmer_ble.matches_name(target.address, *scanned_names.get(t.address, (t.name, None)))
+    ]
     if not found:
         raise ConnectionError(f"no BLE device named {target.address} in an 8 s scan")
     return found[0]

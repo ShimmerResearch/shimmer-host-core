@@ -47,7 +47,7 @@ everything those commits changed.
 | | Windows, Linux | – | – | – | – |
 | Python and LogAndStream Capture | macOS | passed, 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-macos-ci.md)) | – | – | – |
 | | Windows, Linux | CI 2026-11-03 ([run](test-runs/2026-11-03-github-ci-main.md)) | – | – | – |
-| Swift and Shimmer Capture (SwiftUI) | macOS | **failed**, 2026-11-05: the ABI test still asserts 16; passes once fixed ([run](test-runs/2026-11-05-macmini-m4-macos-ci.md)). Capture's check on the recorded sensor, 38 of 38, 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-swift-capture.md)) | Capture's check on Shimmer3R-2F31 (v1.01.025, 256 Hz), 20 of 20; **a Shimmer3 (BE69) not found:** it advertises `S3BLE-BE69`, which the scan does not take, though SwiftAPI streams it; 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-swift-capture.md), [why](test-runs/2026-11-05-macmini-m4-shimmer3-ble-name.md)) | – | – |
+| Swift and Shimmer Capture (SwiftUI) | macOS | **failed**, 2026-11-05: the ABI test still asserts 16; passes once fixed ([run](test-runs/2026-11-05-macmini-m4-macos-ci.md)). Capture's check on the recorded sensor, 38 of 38, 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-swift-capture.md)) | Capture's check on Shimmer3R-2F31 (v1.01.025, 256 Hz), 20 of 20, 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-swift-capture.md)). On Shimmer3-BE69 (v1.01.009), once it was found by its stock BLE name: 19 of 20, a reconnection's handshake failing, 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-ble-scan-s3ble.md)) | – | – |
 | | iOS | the binding's tests on the Simulator, passed, 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-macos-ci.md)) | – | n/a | n/a |
 | Dart | macOS | tests passed, 2026-11-05; the CI job **fails** (analyze, ffigen) ([run](test-runs/2026-11-05-macmini-m4-macos-ci.md)) | n/a | n/a | n/a |
 | Flutter: the BLE link and Shimmer Capture | macOS | passed, 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-macos-ci.md)) | – | n/a | n/a |
@@ -62,7 +62,8 @@ everything those commits changed.
 
 ### Known gaps found by a run
 
-- **A Shimmer3 advertising its stock BLE name, `S3BLE-XXXX`, is not found by host-core's scanners.** The same holds for a unit whose BLE name was changed through the names view. Every binding filters on a name starting with "Shimmer" or "Shimmer3", and most read the advertised name first. Seen in Swift; read in the others' code. [Run](test-runs/2026-11-05-macmini-m4-shimmer3-ble-name.md).
+- **Fixed:** a Shimmer3 advertising its stock BLE name, `S3BLE-XXXX`, was not found by any binding's scanner ([run](test-runs/2026-11-05-macmini-m4-shimmer3-ble-name.md)). Every binding now applies `HOST.md`'s rule. It was seen working in Swift on a unit; the other bindings' tests pass, but none of them has met a unit ([run](test-runs/2026-11-05-macmini-m4-ble-scan-s3ble.md)).
+- **A Shimmer3 (v1.01.009, RN4678) fails the handshake when reconnected straight after a session:** no ACK, or 0xFE for 0x25. Seen in Swift; the cause is open. [Run](test-runs/2026-11-05-macmini-m4-ble-scan-s3ble.md).
 - **The Dart CI job fails** at `dart analyze` (the nested Flutter packages) and at ffigen (the binding has no dock yet). [Run](test-runs/2026-11-05-macmini-m4-macos-ci.md).
 
 ### Claimed, with no run here yet
