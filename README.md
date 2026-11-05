@@ -143,8 +143,20 @@ the Java driver does (`processInstreamResponse`); if the status does not come, t
 it is. Checked against the Java driver on both recorded units: what each call sends, the logging
 state the driver takes after each ACK, after silence and after a status, and whether the
 handshake's status sets the clock (54 cases, `tests/data/java_sd_logging.txt`). Not yet run on a
-device. Starting streaming and logging together (START_SDBT) is left out, and so is the driver's
-setting of the clock when a later status says it is not set (a device that stopped logging, say).
+device. The driver's setting of the clock when a later status says it is not set (a device that
+stopped logging, say) is left out.
+
+Streaming and logging together (the library only, not yet in the C ABI):
+`start_streaming_and_logging`, from READY, sends START_SDBT, as the Java driver's
+`startDataLogAndStreaming` does, and goes as `start_streaming` goes (STARTING, its ACK, then
+STREAMING); its ACK is taken for logging too, as the driver takes it. The firmware starts each of
+the two it can, so the device's STATUS says whether it logs. `stop_streaming_and_logging` sends
+STOP_SDBT, as `stopStreamingAndLogging` does, which the firmware takes as "stop whichever runs":
+while streaming it goes as `stop_streaming` goes, whether the device logs or not; from READY it
+stops logging alone and ends with one LOGGING_RESULT, as `stop_logging` does. The firmware pushes
+no status after either. Every LogAndStream release has both, as the driver sends them on any.
+Checked against the recorded Shimmer3R's stream and a v0.1.0 Shimmer3 scripted after the firmware;
+not yet run on a device.
 
 **The factory test** (DEV-1396, C ABI 9): `start_factory_test(suite)`, from READY, runs the
 firmware's factory self-test (SET_FACTORY_TEST): 0 everything, 1 the LEDs, 2 the chips, 3 the LEDs
@@ -162,9 +174,12 @@ or the link is quiet, so that none of it is taken for replies); or the link lost
 suite, the verdict of the report's Overall Result line (the LED suites print none), the failure
 mask that line prints, raw, and the report. Only that envelope is read; the tests' own lines are
 left as printed. A suite the firmware would acknowledge and then print nothing for (above 3, and
-the LED states on a Shimmer3R before LogAndStream v1.00.031) fails the protocol. Checked with
-reports built from what the firmware prints, after both recorded units' handshakes; not yet run on
-a device. `factory_test_report` (the library only, not yet in the C ABI) reads the report line by
+the LED states on a Shimmer3R before LogAndStream v1.00.031) fails the protocol.
+`start_factory_test_after_status_read(suite)` (the library only, not yet in the C ABI) reads the
+device's status first (GET_STATUS): if it says the device is sensing, the command is not sent, a
+DISCARDED event says why and the test ends refused; if the read goes unanswered, the test is run
+all the same. Checked with reports built from what the firmware prints, after both recorded units'
+handshakes; not yet run on a device. `factory_test_report` (the library only, not yet in the C ABI) reads the report line by
 line: which board printed it (a Shimmer3R numbers its tests, S3R_TEST_00nn; a Shimmer3 numbers
 none); each test's number, which test it is (known by its words, a Shimmer3R line without words by
 its number), its verdict (pass, fail, warning, not applicable, a line that reports without judging,
