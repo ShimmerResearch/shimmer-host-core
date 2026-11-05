@@ -23,6 +23,10 @@ part: update its cells in the same change as the run.
 - **Failures stay.** A run that failed is kept as it was. A fix gets a run of its own.
 - **Units by name and firmware.** "Shimmer3R-2F31, LogAndStream v1.01.022". A run that did not note
   the firmware says so.
+- **Nothing personal or private: this repository is public.** A machine is its model and OS ("a Mac
+  mini (Apple M4), macOS 26.6.2"), never its name, its user's, or a path in a home folder. No
+  person's name or email, no customer, no signing team or certificate, no serial number beyond the
+  unit's advertised name, and no link to an internal system.
 
 ## The matrix
 
@@ -43,7 +47,7 @@ everything those commits changed.
 | | Windows, Linux | – | – | – | – |
 | Python and LogAndStream Capture | macOS | passed, 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-macos-ci.md)) | – | – | – |
 | | Windows, Linux | CI 2026-11-03 ([run](test-runs/2026-11-03-github-ci-main.md)) | – | – | – |
-| Swift and Shimmer Capture (SwiftUI) | macOS | **failed**, 2026-11-05: the ABI test still asserts 16; passes once fixed ([run](test-runs/2026-11-05-macmini-m4-macos-ci.md)) | – | – | – |
+| Swift and Shimmer Capture (SwiftUI) | macOS | **failed**, 2026-11-05: the ABI test still asserts 16; passes once fixed ([run](test-runs/2026-11-05-macmini-m4-macos-ci.md)). Capture's check on the recorded sensor, 38 of 38, 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-swift-capture.md)) | Capture's check on Shimmer3R-2F31 (v1.01.025, 256 Hz), 20 of 20; **a Shimmer3 (BE69) not found:** it advertises `S3BLE-BE69`, which the scan does not take, though SwiftAPI streams it; 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-swift-capture.md), [why](test-runs/2026-11-05-macmini-m4-shimmer3-ble-name.md)) | – | – |
 | | iOS | the binding's tests on the Simulator, passed, 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-macos-ci.md)) | – | n/a | n/a |
 | Dart | macOS | tests passed, 2026-11-05; the CI job **fails** (analyze, ffigen) ([run](test-runs/2026-11-05-macmini-m4-macos-ci.md)) | n/a | n/a | n/a |
 | Flutter: the BLE link and Shimmer Capture | macOS | passed, 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-macos-ci.md)) | – | n/a | n/a |
@@ -52,9 +56,14 @@ everything those commits changed.
 | Shimmer Capture (Rust), the web page | Linux (Chrome) | CI 2026-11-03 ([run](test-runs/2026-11-03-github-ci-main.md)) | – | – | – |
 | | macOS (Chrome) | – | – | – | – |
 | React Native and Shimmer Capture | iOS (Simulator) | passed, 305 of 305, 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-react-native.md)) | n/a: no Bluetooth there | n/a | n/a |
-| | macOS ("Designed for iPad") | – | two Shimmer3Rs: scan, connect, stream, the delay flat; 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-react-native.md)) | n/a | n/a |
+| | macOS ("Designed for iPad") | – | one unit, most likely Shimmer3R-2F31 (not written down): scan, connect, stream, the delay flat; 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-react-native.md)) | n/a | n/a |
 | | iOS (a device), Android | – | – | n/a | – |
 | Android (the AAR) and LogAndStream Capture | Android (emulator) | CI 2026-11-03 ([run](test-runs/2026-11-03-github-ci-main.md)) | – | – | – |
+
+### Known gaps found by a run
+
+- **A Shimmer3 advertising its stock BLE name, `S3BLE-XXXX`, is not found by host-core's scanners.** The same holds for a unit whose BLE name was changed through the names view. Every binding filters on a name starting with "Shimmer" or "Shimmer3", and most read the advertised name first. Seen in Swift; read in the others' code. [Run](test-runs/2026-11-05-macmini-m4-shimmer3-ble-name.md).
+- **The Dart CI job fails** at `dart analyze` (the nested Flutter packages) and at ffigen (the binding has no dock yet). [Run](test-runs/2026-11-05-macmini-m4-macos-ci.md).
 
 ### Claimed, with no run here yet
 
@@ -77,7 +86,6 @@ These are in READMEs, PRs or Jira, from before this file. They are worth a run t
 - **Where:** <machine>, <OS and version>
 - **Toolchains:** <the versions that matter>
 - **Units:** <name, firmware>; or none
-- **Who:** <a person, or a session at whose request>
 
 | What | Result |
 |---|---|

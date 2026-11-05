@@ -3,7 +3,6 @@
 - **When:** 2026-11-03, 08:02 UTC (the push of #53)
 - **Commit:** `d4974d8`
 - **Where:** GitHub Actions, `.github/workflows/ci.yml`
-- **Who:** CI
 
 Every job passed:
 

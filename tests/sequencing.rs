@@ -932,11 +932,10 @@ fn the_clock_is_set_last_in_the_handshake_with_the_time_it_is_sent() {
 
 // --- Not covered here ----------------------------------------------------------------------------
 //
-// Features the library does not have: starting and stopping streaming and logging together
-// (START_SDBT/STOP_SDBT); version reads outside the handshake, which reads both versions before
-// READY, so the status width is known after a stop too; on-demand pressure calibration reads; the
-// Bluetooth module's version string (GET_BT_VERSION_STR); the one-setting commands (a GSR range
-// command and the like), where the library writes the configuration instead
+// Features the library does not have: version reads outside the handshake, which reads both
+// versions before READY, so the status width is known after a stop too; on-demand pressure
+// calibration reads; the Bluetooth module's version string (GET_BT_VERSION_STR); the one-setting
+// commands (a GSR range command and the like), where the library writes the configuration instead
 // (tests/config_write.rs, tests/config_settings_cases.rs); separate calibration groups; SD
 // listing and file reads; and the factory test. The clock's read and set and the calibration
 // dump's write are in tests/session_calibration_writes.rs, the ExG registers' write in
@@ -952,10 +951,12 @@ fn the_clock_is_set_last_in_the_handshake_with_the_time_it_is_sent() {
 // Anything carried over to the next link, such as its state, its status pushes or its versions:
 // one protocol object serves one link, so nothing carries over.
 //
-// Covered elsewhere: a late ACK taken for the next command's (tests/protocol.rs); a sampling-rate
-// write lost with its link (tests/config_write.rs); an in-stream read lost with its link while
-// streaming, and a status push framed whole so that the ACK behind it survives, which is the push
-// during the handshake (tests/status_battery.rs); an unknown response opcode, the ACK and NACK
-// lengths, and the in-stream status and battery lengths (tests/protocol.rs, tests/status.rs,
-// tests/battery.rs, tests/data_rate.rs and tests/config_write.rs); and decoding, held to the Java
-// driver's output (tests/replay.rs and tests/calibration.rs).
+// Covered elsewhere: streaming and logging started and stopped together, with a read asked in the
+// same turn as the stop (tests/streaming_and_logging.rs); a late ACK taken for the next command's
+// (tests/protocol.rs); a sampling-rate write lost with its link (tests/config_write.rs); an
+// in-stream read lost with its link while streaming, and a status push framed whole so that the ACK
+// behind it survives, which is the push during the handshake (tests/status_battery.rs); an unknown
+// response opcode, the ACK and NACK lengths, and the in-stream status and battery lengths
+// (tests/protocol.rs, tests/status.rs, tests/battery.rs, tests/data_rate.rs and
+// tests/config_write.rs); and decoding, held to the Java driver's output (tests/replay.rs and
+// tests/calibration.rs).

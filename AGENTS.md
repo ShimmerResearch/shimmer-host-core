@@ -96,6 +96,10 @@ and OS, the toolchains, the units and their firmware, the commands, the results 
 what was not run and why), and update the matrix's cells in the same change. Record only what ran,
 and keep failures as they were.
 
+The repository is public, so a run names the machine by its model and OS, never by its name or a
+home-folder path, and holds no person's name or email, no customer, and no signing team or
+certificate.
+
 ## Hardware (HIL)
 
 `hil/` runs the Python binding against real Shimmer3 and Shimmer3R units.

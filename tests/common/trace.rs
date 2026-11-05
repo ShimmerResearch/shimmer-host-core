@@ -443,6 +443,37 @@ impl Traced {
         self.record(call, out)
     }
 
+    /// The calls the C ABI does not have yet, which no binding could replay from a trace: on an
+    /// untraced protocol only. Recorded all the same, for `writes`.
+    fn untraced_only(&self, call: &str) {
+        assert!(
+            self.name.is_empty(),
+            "{}() is not in the C ABI, so no binding could replay trace {}",
+            call,
+            self.name
+        );
+    }
+
+    pub fn start_streaming_and_logging(&mut self, t: u64) -> Output {
+        self.untraced_only("start_streaming_and_logging");
+        let out = self.p.start_streaming_and_logging(time(t));
+        self.record(Self::call_line("startstreamingandlogging", time(t)), out)
+    }
+
+    pub fn stop_streaming_and_logging(&mut self, t: u64) -> Output {
+        self.untraced_only("stop_streaming_and_logging");
+        let out = self.p.stop_streaming_and_logging(time(t));
+        self.record(Self::call_line("stopstreamingandlogging", time(t)), out)
+    }
+
+    pub fn start_factory_test_after_status_read(&mut self, suite: u8, t: u64) -> Output {
+        self.untraced_only("start_factory_test_after_status_read");
+        let out = self.p.start_factory_test_after_status_read(suite, time(t));
+        let op = "factorytestafterstatusread";
+        let call = format!("{}\t{}", Self::call_line(op, time(t)), suite);
+        self.record(call, out)
+    }
+
     pub fn sd_free_space(&mut self, t: u64) -> Output {
         let out = self.p.sd_free_space(time(t));
         self.record(Self::call_line("sdfreespace", time(t)), out)

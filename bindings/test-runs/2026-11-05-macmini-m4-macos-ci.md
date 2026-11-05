@@ -8,7 +8,6 @@
   - .NET 10.0.403. CI uses 8.0; the tests ran on 10 with `DOTNET_ROLL_FORWARD=Major`.
   - Python 3.13.14, in a uv venv
   - Dart 3.13.7, Flutter 3.47.9, Node 26.13.0
-- **Who:** a Claude Code session, at JongChern's request
 
 The commands are `ci.yml`'s macOS steps, as written, unless the table says otherwise.
 

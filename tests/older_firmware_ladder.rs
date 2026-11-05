@@ -68,7 +68,8 @@ fn every_release_from_v0_1_0_is_taken_and_one_before_it_refused() {
 }
 
 /// Each feature, with the first Shimmer3 release that has it.
-const FEATURES: [(Feature, (u16, u8, u8)); 17] = [
+const FEATURES: [(Feature, (u16, u8, u8)); 18] = [
+    (Feature::StreamingAndLoggingCommands, (0, 1, 0)),
     (Feature::ExpansionBoardRead, (0, 3, 0)),
     (Feature::StatusRead, (0, 5, 2)),
     (Feature::ConfigurationMemory, (0, 5, 4)),

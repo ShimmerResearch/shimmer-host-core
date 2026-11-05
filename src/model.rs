@@ -71,6 +71,10 @@ pub enum Feature {
     /// START_LOGGING_ONLY, STOP_LOGGING_ONLY and UPD_SDLOG_CFG: version code 6
     /// (ShimmerBluetooth.startSDLogging, stopSDLogging).
     SdLoggingCommands,
+    /// START_SDBT and STOP_SDBT, streaming and logging together: every LogAndStream release, as the
+    /// Java driver sends them on any (ShimmerBluetooth.startDataLogAndStreaming,
+    /// stopStreamingAndLogging); the firmware's first tag, LogAndStream_v0.8.0, has both.
+    StreamingAndLoggingCommands,
     /// GET_VBATT (ShimmerVerObject.isSupportedBtBatteryRequest).
     BatteryRead,
     /// The configuration memory at flat addresses 0-383; before, at the MSP430's information
@@ -108,6 +112,7 @@ impl Feature {
     /// The first Shimmer3 LogAndStream release with it.
     pub const fn first_release(self) -> (u16, u8, u8) {
         match self {
+            Feature::StreamingAndLoggingCommands => (0, 1, 0),
             Feature::ExpansionBoardRead => (0, 3, 0),
             Feature::StatusRead => (0, 5, 2),
             Feature::ConfigurationMemory
@@ -136,6 +141,7 @@ impl Feature {
             Feature::ConfigurationMemory => "configuration memory (GET_INFOMEM, SET_INFOMEM)",
             Feature::ThreeByteTimestamp => "3-byte timestamp",
             Feature::SdLoggingCommands => "SD logging commands",
+            Feature::StreamingAndLoggingCommands => "streaming and logging together commands",
             Feature::BatteryRead => "battery read",
             Feature::FlatConfigurationAddresses => "flat configuration addresses",
             Feature::RtcErrorLeds => "RTC error LEDs setting",
