@@ -31,6 +31,8 @@ enum class Kind : uint8_t {
   VerisenseBlock,
   If820Update,
   Dock,
+  SdSession,
+  FactoryTestReport,
 };
 
 const char* kindName(Kind kind);

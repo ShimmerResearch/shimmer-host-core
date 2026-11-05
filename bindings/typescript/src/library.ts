@@ -6,7 +6,9 @@ import { ABI_VERSION, type Core } from "./core.ts";
 import { DockProtocol } from "./dock.ts";
 import { LogAndStreamProtocol } from "./protocol.ts";
 import { If820Update } from "./if820Update.ts";
+import { parseFactoryTestReport, type FactoryTestReport } from "./factoryTestReport.ts";
 import { SdDataFile } from "./sdDataFile.ts";
+import { SdSession } from "./sdSession.ts";
 import type { DeviceIdentity } from "./types.ts";
 import {
   VerisenseDataStream,
@@ -78,6 +80,24 @@ export class LogAndStream {
 
   sdDataFile(): SdDataFile {
     return new SdDataFile(this.core);
+  }
+
+  /** A reader for one logging session's files, read as one recording. Close it when done. */
+  sdSession(): SdSession {
+    return new SdSession(this.core);
+  }
+
+  /** A session's data files among the names in its folder, in the order to read them, which is by
+   * number (`999` before `1000`): a name with a dot is left out. Throws, with why, for any other
+   * name that is not a number, a number given twice, or no data file. */
+  chooseSessionFiles(names: readonly string[]): string[] {
+    return SdSession.chooseFiles(this.core, names);
+  }
+
+  /** The report a Shimmer3 or Shimmer3R printed for its factory test (a FACTORY_TEST_RESULT's
+   * `report`), read test by test. */
+  parseFactoryTestReport(text: string): FactoryTestReport {
+    return parseFactoryTestReport(this.core, text);
   }
 
   /**

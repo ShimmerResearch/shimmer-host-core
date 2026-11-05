@@ -64,6 +64,10 @@ const char* kindName(Kind kind) {
       return "Bluetooth module update";
     case Kind::Dock:
       return "dock";
+    case Kind::SdSession:
+      return "SD session";
+    case Kind::FactoryTestReport:
+      return "factory test report";
   }
   return "handle";
 }

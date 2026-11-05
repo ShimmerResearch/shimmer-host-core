@@ -97,6 +97,9 @@ On an Android 16 emulator (arm64), at C ABI 16, every file replays identically, 
 check holds, and every one of the 196 functions is called. C ABI 17 adds the dock (`dock_*`, a
 handle of its own, Kind::Dock), so 232 functions; the shared replays and tests call all of them on
 the WebAssembly core, with the dock traces among the files, but they have not yet run on a device.
+C ABI 18 adds an SD session's reader and the factory test report (`sd_session_*`,
+`factory_test_report_*`, Kind::SdSession and Kind::FactoryTestReport) and streaming and logging
+together, so 264 functions; likewise called on the WebAssembly core only.
 It has not run on iOS yet: the Mac it was written on
 has no iOS platform installed, which Xcode needs even to build for the Simulator
 (`npm run replay:ios` is ready for when one is). Nor in CI, which is off for now.

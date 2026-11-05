@@ -17,6 +17,8 @@
  * Serial, for Bluetooth Classic), from the package's `/web`; `TraceSensor` answers from a recorded
  * session. The files the same firmware logs to its SD card are read by `SdDataFile`, as Consensys
  * imports them; a file it does not read (one logged with SD sync, for one) throws `SdDataFileError`.
+ * A logging session's files are read as one recording by `SdSession`. The factory test's report is
+ * read test by test by `LogAndStream.parseFactoryTestReport`.
  * A device's configuration is edited with `Configuration`, as the Java driver changes it: a
  * connected device's from `LogAndStreamProtocol.editConfiguration()`, then written with
  * `writeConfiguration`.
@@ -39,6 +41,12 @@ export { LogAndStreamProtocol } from "./protocol.ts";
 export { DockProtocol, EXPANSION_BOARD_MEMORY_SIZE, NAME_RECORD_OFFSET, NAME_RECORD_SIZE } from "./dock.ts";
 export { DockSession, type DockSessionHandlers } from "./dockSession.ts";
 export { SdDataFile, SdDataFileError } from "./sdDataFile.ts";
+export { SdSession } from "./sdSession.ts";
+export {
+  type FactoryTestReport,
+  type FactoryTestReportFailure,
+  type FactoryTestReportTest,
+} from "./factoryTestReport.ts";
 export { If820Update, type ModuleUpdateResult, type UpdateService, type UpdateStep } from "./if820Update.ts";
 export {
   IF820_UPDATE_GATT,
