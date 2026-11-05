@@ -725,6 +725,29 @@ class LogAndStreamProtocol:
         (STOP_LOGGING_ONLY); it ends as ``start_logging`` ends."""
         return self._call(self._lib.shimmer_logandstream_stop_logging, monotonic_ms, wall_ms)
 
+    def start_streaming_and_logging(
+        self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Starts streaming and logging to the device's SD card together, from READY, as the Java
+        driver's ShimmerBluetooth.startDataLogAndStreaming (START_SDBT): it goes as
+        ``start_streaming`` goes (STARTING, its ACK, then STREAMING), and its ACK is taken for
+        logging too. The firmware logs only if it can (an SD card in and usable, not docked), so read
+        its status (``read_status``) to know whether it does."""
+        return self._call(
+            self._lib.shimmer_logandstream_start_streaming_and_logging, monotonic_ms, wall_ms
+        )
+
+    def stop_streaming_and_logging(
+        self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Stops whichever of streaming and logging runs, as the Java driver's
+        ShimmerBluetooth.stopStreamingAndLogging (STOP_SDBT): while streaming it goes as
+        ``stop_streaming`` goes; from READY it stops logging alone, and ends as ``stop_logging``
+        ends, with one LOGGING_RESULT."""
+        return self._call(
+            self._lib.shimmer_logandstream_stop_streaming_and_logging, monotonic_ms, wall_ms
+        )
+
     def start_factory_test(
         self, suite: int, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
     ) -> Output:
@@ -733,9 +756,12 @@ class LogAndStreamProtocol:
         everything and chips suites test the SD card by creating, writing, reading and deleting a
         file on it. The device prints its report on the link as plain text, which the protocol
         collects; the state is FACTORY_TESTING meanwhile, and a call that needs READY fails the
-        protocol. It ends with one FACTORY_TEST_RESULT, then READY. A suite the firmware does not
-        run (above 3, or the LED states on a Shimmer3R before LogAndStream v1.00.031) fails the
-        protocol."""
+        protocol. It ends with one FACTORY_TEST_RESULT, then READY. The device's status is read
+        first (GET_STATUS): a device that is sensing (streaming, or logging to its SD card), which
+        would refuse the test, is not sent it, a DISCARDED event says why, and the test ends refused;
+        a status read that goes unanswered does not stop the test. A suite the firmware does not run
+        (above 3, or the LED states on a Shimmer3R before LogAndStream v1.00.031) fails the protocol.
+        ``FactoryTestReport.parse`` reads the result's report test by test."""
         return self._call(
             lambda p, m, w: self._lib.shimmer_logandstream_start_factory_test(p, suite, m, w),
             monotonic_ms,

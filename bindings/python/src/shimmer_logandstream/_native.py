@@ -13,7 +13,7 @@ import sys
 from ctypes import POINTER, c_char_p, c_double, c_int32, c_int64, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 
-ABI_VERSION = 17
+ABI_VERSION = 18
 
 OK = 0
 ERROR_ARGUMENT = -1
@@ -74,6 +74,8 @@ _VERISENSE_FILES = c_void_p  # the files a Verisense logs, read
 _VERISENSE_BLOCK = c_void_p  # a data block of either
 _UPDATE = c_void_p  # a Shimmer3R's Bluetooth module update
 _DOCK = c_void_p  # a serial port's dock protocol
+_SESSION = c_void_p  # an SD session's reader
+_REPORT = c_void_p  # a factory test report, read
 _TIME = [c_uint64, c_uint64]  # monotonic_ms, wall_ms
 
 # name: (restype, argtypes)
@@ -120,6 +122,9 @@ _SIGNATURES = {
     # SD logging (ABI 8)
     "shimmer_logandstream_start_logging": (c_int32, [_PROTOCOL, *_TIME]),
     "shimmer_logandstream_stop_logging": (c_int32, [_PROTOCOL, *_TIME]),
+    # Streaming and logging together (ABI 18)
+    "shimmer_logandstream_start_streaming_and_logging": (c_int32, [_PROTOCOL, *_TIME]),
+    "shimmer_logandstream_stop_streaming_and_logging": (c_int32, [_PROTOCOL, *_TIME]),
     # The factory test (ABI 9)
     "shimmer_logandstream_start_factory_test": (c_int32, [_PROTOCOL, c_uint32, *_TIME]),
     # The Bluetooth module's version, the red LED, the SD configuration file and the MAC (ABI 10)
@@ -275,6 +280,38 @@ _SIGNATURES = {
     "shimmer_logandstream_sd_data_file_event_text": (c_char_p, [_FILE]),
     "shimmer_logandstream_sd_data_file_event_values": (POINTER(c_double), [_FILE, POINTER(c_uint32)]),
     "shimmer_logandstream_sd_data_file_event_packet": (c_void_p, [_FILE, POINTER(c_uint32)]),
+    # SD sessions (ABI 18)
+    "shimmer_logandstream_sd_session_new": (_SESSION, []),
+    "shimmer_logandstream_sd_session_free": (None, [_SESSION]),
+    "shimmer_logandstream_sd_session_choose_files": (c_int32, [_SESSION, c_char_p]),
+    "shimmer_logandstream_sd_session_file_name": (c_char_p, [_SESSION, c_uint32]),
+    "shimmer_logandstream_sd_session_refusal": (c_char_p, [_SESSION]),
+    "shimmer_logandstream_sd_session_start_file": (c_int32, [_SESSION, c_char_p]),
+    "shimmer_logandstream_sd_session_receive": (c_int32, [_SESSION, c_char_p, c_uint32]),
+    "shimmer_logandstream_sd_session_finish_file": (c_int32, [_SESSION]),
+    "shimmer_logandstream_sd_session_finish": (c_int32, [_SESSION]),
+    "shimmer_logandstream_sd_session_sampling_rate": (c_double, [_SESSION]),
+    "shimmer_logandstream_sd_session_records": (c_uint32, [_SESSION]),
+    "shimmer_logandstream_sd_session_dropped_records": (c_uint32, [_SESSION]),
+    "shimmer_logandstream_sd_session_channel_count": (c_uint32, [_SESSION]),
+    "shimmer_logandstream_sd_session_channel_name": (c_char_p, [_SESSION, c_uint32]),
+    "shimmer_logandstream_sd_session_channel_units": (c_char_p, [_SESSION, c_uint32]),
+    "shimmer_logandstream_sd_session_channel_format": (c_int32, [_SESSION, c_uint32]),
+    "shimmer_logandstream_sd_session_next_event": (c_int32, [_SESSION]),
+    "shimmer_logandstream_sd_session_event_text": (c_char_p, [_SESSION]),
+    "shimmer_logandstream_sd_session_event_values": (POINTER(c_double), [_SESSION, POINTER(c_uint32)]),
+    "shimmer_logandstream_sd_session_event_packet": (c_void_p, [_SESSION, POINTER(c_uint32)]),
+    # The factory test report (ABI 18)
+    "shimmer_logandstream_factory_test_report_parse": (_REPORT, [c_char_p]),
+    "shimmer_logandstream_factory_test_report_free": (None, [_REPORT]),
+    "shimmer_logandstream_factory_test_report_record_count": (c_uint32, [_REPORT]),
+    "shimmer_logandstream_factory_test_report_field_count": (c_uint32, [_REPORT, c_uint32]),
+    "shimmer_logandstream_factory_test_report_field_key": (c_char_p, [_REPORT, c_uint32, c_uint32]),
+    "shimmer_logandstream_factory_test_report_field_number": (c_double, [_REPORT, c_uint32, c_uint32]),
+    "shimmer_logandstream_factory_test_report_field_text": (c_char_p, [_REPORT, c_uint32, c_uint32]),
+    "shimmer_logandstream_factory_test_report_failed_count": (c_uint32, [_REPORT]),
+    "shimmer_logandstream_factory_test_report_failed_number": (c_int32, [_REPORT, c_uint32]),
+    "shimmer_logandstream_factory_test_report_failed_test": (c_char_p, [_REPORT, c_uint32]),
     "shimmer_logandstream_if820_update_new": (_UPDATE, [c_char_p, c_uint32, c_uint32]),
     "shimmer_logandstream_if820_update_free": (None, [_UPDATE]),
     "shimmer_logandstream_if820_update_start": (c_int32, [_UPDATE, c_uint64]),

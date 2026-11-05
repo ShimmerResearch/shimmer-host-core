@@ -22,6 +22,11 @@ returns once done.
 
 The files the same firmware logs to its SD card are read by ``SdDataFile``, as Consensys imports
 them; a file it does not read (one logged with SD sync, for one) raises ``SdDataFileError``.
+``SdSession`` reads a logging session's files (``000``, ``001``, ...) one after another as one
+recording.
+
+The report a factory test printed (``FactoryTestResult.report``) is read test by test by
+``FactoryTestReport.parse``.
 
 A device's configuration is edited with ``Configuration``, as the Java driver changes it: a
 connected device's from ``LogAndStreamProtocol.edit_configuration()``, then written with
@@ -72,8 +77,10 @@ from .protocol import (
     wall_ms,
 )
 from .dock import DockProtocol
+from .factory_test_report import FactoryTestReport, FailedTest, TestResult
 from .if820_update import If820Update, ModuleUpdateResult, UpdateStep, update_available
 from .sd_data_file import SdDataFile, SdDataFileError
+from .sd_session import SdSession
 from .session import (
     CommandResult,
     ConfigurationResult,
@@ -116,11 +123,13 @@ __all__ = [
     "Event",
     "EventType",
     "FactoryTestOutcome",
+    "FactoryTestReport",
     "Calibration",
     "CalibrationSource",
     "CalibrationValues",
     "FactoryTestResult",
     "FactoryTestVerdict",
+    "FailedTest",
     "Format",
     "GattProfile",
     "If820Update",
@@ -137,11 +146,13 @@ __all__ = [
     "SdDataFileError",
     "SdEntry",
     "SdResult",
+    "SdSession",
     "Session",
     "SessionError",
     "Setting",
     "SettingOption",
     "State",
+    "TestResult",
     "UpdateStep",
     "VerisenseDataBlock",
     "VerisenseDataChannel",

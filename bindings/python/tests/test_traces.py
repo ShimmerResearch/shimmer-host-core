@@ -1,6 +1,7 @@
 """Every conformance trace (conformance/traces; see conformance/README.md) replayed through the
 Python binding: each call made through LogAndStreamProtocol, or for an SD trace through SdDataFile,
-a module update's through If820Update and a dock's through DockProtocol, and what it produced
+a module update's through If820Update, a dock's through DockProtocol, an SD session's through
+SdSession and a factory report's through FactoryTestReport, and what it produced
 written back in the trace's form, must be the trace's lines exactly. Values
 are compared as their IEEE bits."""
 
@@ -14,6 +15,7 @@ import pytest
 
 from shimmer_logandstream import (
     DockProtocol,
+    FactoryTestReport,
     If820Update,
     EventType,
     Format,
@@ -23,6 +25,7 @@ from shimmer_logandstream import (
     Output,
     SdDataFile,
     SdDataFileError,
+    SdSession,
 )
 
 TRACES = Path(__file__).resolve().parents[3] / "conformance" / "traces"
@@ -30,6 +33,8 @@ HEADER = "shimmer-logandstream-trace\t1"
 SD_HEADER = "shimmer-logandstream-sd-trace\t1"
 IF820_HEADER = "shimmer-logandstream-if820-trace\t1"
 DOCK_HEADER = "shimmer-logandstream-dock-trace\t1"
+SD_SESSION_HEADER = "shimmer-logandstream-sd-session-trace\t1"
+FACTORY_REPORT_HEADER = "shimmer-logandstream-factory-report-trace\t1"
 
 
 def bits(value: float) -> str:
@@ -140,6 +145,8 @@ CALLS = {
     "names": lambda p, m, w, arg: Output([], []),
     "namecheck": lambda p, m, w, field, text: Output([], []),
     "if820unsupported": lambda p, m, w, arg: Output([], []),
+    "startstreamingandlogging": lambda p, m, w, arg: p.start_streaming_and_logging(m, w),
+    "stopstreamingandlogging": lambda p, m, w, arg: p.stop_streaming_and_logging(m, w),
     "readbattery": lambda p, m, w, arg: p.read_battery(m, w),
     "readstatus": lambda p, m, w, arg: p.read_status(m, w),
     "linklost": lambda p, m, w, arg: p.link_lost(arg, m, w),
@@ -157,6 +164,12 @@ def test_replays_identically(trace: Path) -> None:
         return
     if lines[0] == DOCK_HEADER:
         replay_dock(lines)
+        return
+    if lines[0] == SD_SESSION_HEADER:
+        replay_sd_session(lines)
+        return
+    if lines[0] == FACTORY_REPORT_HEADER:
+        replay_factory_report(lines)
         return
     assert lines[0] == HEADER
     with LogAndStreamProtocol() as p:
@@ -283,12 +296,74 @@ def replay_sd_data_file(lines: list[str]) -> None:
             i = end
 
 
+def replay_sd_session(lines: list[str]) -> None:
+    """An SD session's trace through SdSession: the files chosen through ``choose_files`` (a refusal
+    written back as the trace's refused line), every other call through one session. An ERROR is an
+    event, as the trace writes it."""
+    with SdSession() as s:
+        i = 1
+        while i < len(lines):
+            fields = lines[i].split("\t")
+            assert fields[0] == "call", f"line {i + 1}"
+            op, args = fields[1], fields[2:]
+            if op == "choosefiles":
+                try:
+                    got = ["\t".join(["files", *SdSession.choose_files(args)])]
+                except ValueError as e:
+                    got = [f"refused\t{e}"]
+            else:
+                if op == "startfile":
+                    events = s.start_file(args[0])
+                elif op == "receive":
+                    events = s.receive(bytes.fromhex(args[0]))
+                elif op == "finishfile":
+                    events = s.finish_file()
+                elif op == "finish":
+                    events = s.finish()
+                else:
+                    raise AssertionError(f"line {i + 1}: unknown call {op}")
+                got = event_lines(events, s.channels) + [f"records\t{s.records}\t{s.dropped_records}"]
+            end = i + 1
+            while end < len(lines) and not lines[end].startswith("call\t"):
+                end += 1
+            assert got == lines[i + 1 : end], f"the output of the call on line {i + 1}"
+            i = end
+
+
+def record_lines(fields: dict) -> list[str]:
+    """A report's record in the trace's form: numbers as their IEEE bits, text as its UTF-8 in hex."""
+    return [
+        f"text\t{k}\t{v.encode('utf-8').hex()}" if isinstance(v, str) else f"number\t{k}\t{bits(v)}"
+        for k, v in fields.items()
+    ]
+
+
+def replay_factory_report(lines: list[str]) -> None:
+    """A factory report trace through FactoryTestReport.parse: each record, then each failed test."""
+    i = 1
+    while i < len(lines):
+        fields = lines[i].split("\t")
+        assert fields[:2] == ["call", "parse"], f"line {i + 1}"
+        r = FactoryTestReport.parse(bytes.fromhex(fields[2]).decode("utf-8"))
+        got = ["record\t0", *record_lines(r.fields)]
+        for n, t in enumerate(r.tests, 1):
+            got += [f"record\t{n}", *record_lines(t.fields)]
+        got += [f"failed\t{f.number}\t{f.test or 'none'}" for f in r.failed]
+        end = i + 1
+        while end < len(lines) and not lines[end].startswith("call\t"):
+            end += 1
+        assert got == lines[i + 1 : end], f"the output of the call on line {i + 1}"
+        i = end
+
+
 def test_there_are_traces() -> None:
     traces = list(TRACES.glob("*.trace"))
     assert len(traces) >= 20
     assert len([t for t in traces if t.name.startswith("sd_")]) >= 7
     assert len([t for t in traces if t.name.startswith("if820_")]) >= 10
     assert len([t for t in traces if t.name.startswith("dock_")]) >= 20
+    assert len([t for t in traces if t.name.startswith("sd_session_")]) >= 3
+    assert len([t for t in traces if t.name.startswith("factory_report_")]) >= 7
 
 DOCK_CALLS = {
     "connect": lambda d, m, w, args: d.connect(m, w),
