@@ -16,6 +16,9 @@
       ],
       "react-native": [
         "./node_modules/react-native/types_generated/index.d.ts"
+      ],
+      "@shimmerresearch/logandstream/capture": [
+        "../../src/capture.ts"
       ]
     },
     "resolveJsonModule": true,
