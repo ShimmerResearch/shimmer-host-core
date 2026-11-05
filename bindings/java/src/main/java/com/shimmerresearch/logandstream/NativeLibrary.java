@@ -16,7 +16,7 @@ import com.sun.jna.ptr.LongByReference;
  * The C ABI, as declared in include/shimmer_logandstream.h, mapped one to one. uint32_t is int,
  * uint64_t and int64_t are long; a protocol, an SD data file's reader, a configuration under edit, a
  * Verisense's messages, a Verisense's operational configuration, its data stream, its files, a
- * data block of either, a module update, a dock, an SD session's reader and a factory test report are each an opaque Pointer. Strings from the core are read as UTF-8 from
+ * data block of either, a module update, a dock, an SD session's reader, a factory test report, a Verisense session and its connection's retries, a Verisense firmware update and its attempts, and a Verisense calibration blob are each an opaque Pointer. Strings from the core are read as UTF-8 from
  * the returned pointers; the strings passed in (link_lost's reason, a configuration's keys and text, an SD path, an SD session's file names, a factory test report) are encoded as UTF-8 by JNA.
  */
 interface NativeLibrary extends Library {
@@ -599,7 +599,163 @@ interface NativeLibrary extends Library {
 
 	Pointer shimmer_logandstream_dock_stock_name(Pointer dock, int field);
 
-	int ABI_VERSION = 18;
+	// A Verisense on one link (ABI 19)
+
+	Pointer shimmer_logandstream_verisense_session_new();
+
+	void shimmer_logandstream_verisense_session_free(Pointer session);
+
+	int shimmer_logandstream_verisense_session_connect(Pointer session, long monotonicMs);
+
+	int shimmer_logandstream_verisense_session_receive(Pointer session, byte[] data, int len, long monotonicMs);
+
+	int shimmer_logandstream_verisense_session_tick(Pointer session, long monotonicMs);
+
+	int shimmer_logandstream_verisense_session_link_lost(Pointer session, long monotonicMs);
+
+	int shimmer_logandstream_verisense_session_start_streaming(Pointer session, long monotonicMs);
+
+	int shimmer_logandstream_verisense_session_stop_streaming(Pointer session, long monotonicMs);
+
+	int shimmer_logandstream_verisense_session_write_operational_config(Pointer session, byte[] data, int len,
+			long monotonicMs);
+
+	int shimmer_logandstream_verisense_session_sync(Pointer session, long monotonicMs);
+
+	int shimmer_logandstream_verisense_session_state(Pointer session);
+
+	long shimmer_logandstream_verisense_session_next_deadline(Pointer session);
+
+	int shimmer_logandstream_verisense_session_production_field_count(Pointer session);
+
+	Pointer shimmer_logandstream_verisense_session_production_field_key(Pointer session, int i);
+
+	double shimmer_logandstream_verisense_session_production_field_number(Pointer session, int i);
+
+	Pointer shimmer_logandstream_verisense_session_production_field_text(Pointer session, int i);
+
+	Pointer shimmer_logandstream_verisense_session_operational(Pointer session, IntByReference len);
+
+	Pointer shimmer_logandstream_verisense_session_next_write(Pointer session, IntByReference len);
+
+	int shimmer_logandstream_verisense_session_write_with_response(Pointer session);
+
+	int shimmer_logandstream_verisense_session_next_event(Pointer session);
+
+	int shimmer_logandstream_verisense_session_event_state(Pointer session);
+
+	Pointer shimmer_logandstream_verisense_session_event_text(Pointer session);
+
+	Pointer shimmer_logandstream_verisense_session_event_values(Pointer session, IntByReference count);
+
+	Pointer shimmer_logandstream_verisense_session_event_bytes(Pointer session, IntByReference len);
+
+	Pointer shimmer_logandstream_verisense_connect_retry_new(int retries);
+
+	void shimmer_logandstream_verisense_connect_retry_free(Pointer retry);
+
+	int shimmer_logandstream_verisense_connect_retry_begin(Pointer retry);
+
+	int shimmer_logandstream_verisense_connect_retry_cancel(Pointer retry);
+
+	int shimmer_logandstream_verisense_connect_retry_failed(Pointer retry, int cause);
+
+	int shimmer_logandstream_verisense_connect_retry_again(Pointer retry);
+
+	Pointer shimmer_logandstream_verisense_connect_retry_reason(Pointer retry);
+
+	// A Verisense's firmware update (ABI 19)
+
+	Pointer shimmer_logandstream_verisense_dfu_new(int transport, int writeSize, int packetGapMs, byte[] init,
+			int initLen, byte[] image, int imageLen, int pingId, int objectAttempts, int requestTimeoutMs);
+
+	Pointer shimmer_logandstream_verisense_dfu_new_buttonless();
+
+	void shimmer_logandstream_verisense_dfu_free(Pointer dfu);
+
+	int shimmer_logandstream_verisense_dfu_start(Pointer dfu, long monotonicMs);
+
+	int shimmer_logandstream_verisense_dfu_received(Pointer dfu, byte[] data, int len, long monotonicMs);
+
+	int shimmer_logandstream_verisense_dfu_written(Pointer dfu, int id, int ok, long monotonicMs);
+
+	int shimmer_logandstream_verisense_dfu_link_lost(Pointer dfu, long monotonicMs);
+
+	int shimmer_logandstream_verisense_dfu_cancel(Pointer dfu, long monotonicMs);
+
+	int shimmer_logandstream_verisense_dfu_tick(Pointer dfu, long monotonicMs);
+
+	long shimmer_logandstream_verisense_dfu_next_deadline(Pointer dfu);
+
+	int shimmer_logandstream_verisense_dfu_write_size(Pointer dfu);
+
+	int shimmer_logandstream_verisense_dfu_next_step(Pointer dfu);
+
+	Pointer shimmer_logandstream_verisense_dfu_step_values(Pointer dfu, IntByReference count);
+
+	Pointer shimmer_logandstream_verisense_dfu_step_bytes(Pointer dfu, IntByReference len);
+
+	Pointer shimmer_logandstream_verisense_dfu_step_text(Pointer dfu);
+
+	Pointer shimmer_logandstream_verisense_dfu_attempts_new(int stage, int total);
+
+	void shimmer_logandstream_verisense_dfu_attempts_free(Pointer attempts);
+
+	int shimmer_logandstream_verisense_dfu_attempts_total(Pointer attempts);
+
+	int shimmer_logandstream_verisense_dfu_attempts_attempt(Pointer attempts);
+
+	int shimmer_logandstream_verisense_dfu_attempts_failed(Pointer attempts, int complete, int cancelled,
+			int transient_);
+
+	Pointer shimmer_logandstream_verisense_dfu_attempts_status(Pointer attempts);
+
+	int shimmer_logandstream_verisense_usb_dfu_refused(int header);
+
+	// A Verisense's calibration blob (ABI 19)
+
+	Pointer shimmer_logandstream_verisense_calibration_new();
+
+	void shimmer_logandstream_verisense_calibration_free(Pointer calibration);
+
+	int shimmer_logandstream_verisense_calibration_parse(Pointer calibration, byte[] data, int len);
+
+	int shimmer_logandstream_verisense_calibration_seed(Pointer calibration, int hardwareMajor, int hardwareMinor,
+			int firmwareMajor, int firmwareMinor, int firmwareInternal);
+
+	Pointer shimmer_logandstream_verisense_calibration_refusal(Pointer calibration);
+
+	Pointer shimmer_logandstream_verisense_calibration_bytes(Pointer calibration, IntByReference len);
+
+	Pointer shimmer_logandstream_verisense_calibration_values(Pointer calibration, IntByReference count);
+
+	int shimmer_logandstream_verisense_calibration_block_count(Pointer calibration);
+
+	Pointer shimmer_logandstream_verisense_calibration_block_values(Pointer calibration, int i, IntByReference count);
+
+	Pointer shimmer_logandstream_verisense_calibration_block_data(Pointer calibration, int i, IntByReference len);
+
+	Pointer shimmer_logandstream_verisense_calibration_imu(Pointer calibration, int sensorId, int range,
+			IntByReference count);
+
+	int shimmer_logandstream_verisense_calibration_crc(byte[] data, int len);
+
+	int shimmer_logandstream_verisense_calibration_sensor_count(int hardwareMajor, int hardwareMinor);
+
+	int shimmer_logandstream_verisense_calibration_sensor(int hardwareMajor, int hardwareMinor, int i);
+
+	int shimmer_logandstream_verisense_calibration_firmware_has_blob(int firmwareMajor, int firmwareMinor,
+			int firmwareInternal);
+
+	int shimmer_logandstream_verisense_stream_set_calibration(Pointer stream, Pointer calibration);
+
+	int shimmer_logandstream_verisense_files_set_calibration(Pointer files, Pointer calibration);
+
+	// The Verisense factory test report (ABI 19), read with the factory_test_report_ calls
+
+	Pointer shimmer_logandstream_verisense_factory_test_report_parse(String text);
+
+	int ABI_VERSION = 19;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;
@@ -607,7 +763,8 @@ interface NativeLibrary extends Library {
 	/**
 	 * A configuration change refused; config_message says why. Also a Verisense request, payload or
 	 * operational configuration change; verisense_refusal or verisense_config_refusal says why. And a
-	 * Verisense's streamed data payload; verisense_stream_refusal says why.
+	 * Verisense's streamed data payload; verisense_stream_refusal says why. And a Verisense calibration
+	 * blob; verisense_calibration_refusal says why.
 	 */
 	int ERROR_REFUSED = -3;
 
@@ -632,6 +789,11 @@ interface NativeLibrary extends Library {
 	int EVENT_NAMES_RESULT = 18;
 	int EVENT_EXPANSION_BOARD_MEMORY = 19;
 	int EVENT_DOCK_RESULT = 20;
+	int EVENT_VERISENSE_READY = 21;
+	int EVENT_VERISENSE_RESULT = 22;
+	int EVENT_VERISENSE_STREAM = 23;
+	int EVENT_VERISENSE_SYNC_DATA = 24;
+	int EVENT_VERISENSE_SYNC_RESULT = 25;
 
 	int DEVICE_HARDWARE_VERSION = 1;
 	int DEVICE_FIRMWARE_IDENTIFIER = 2;

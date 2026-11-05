@@ -49,7 +49,17 @@ public final class VerisenseDataFile {
 
 	/** Reads one file, alone. */
 	public static VerisenseDataFile read(byte[] file) {
-		return readAll(Collections.singletonList(file), false).get(0);
+		return read(file, null);
+	}
+
+	/**
+	 * Reads one file, alone, its inertial sensors' samples calibrated with the device's blob: each with
+	 * the blob's block at the range it is at, and with its default where the blob has none (null: the
+	 * defaults). Which blob a file was recorded against (its payloads' calibration CRC) is the host's to
+	 * match.
+	 */
+	public static VerisenseDataFile read(byte[] file, VerisenseCalibration calibration) {
+		return readAll(Collections.singletonList(file), false, calibration).get(0);
 	}
 
 	/**
@@ -58,13 +68,21 @@ public final class VerisenseDataFile {
 	 * boot with it set, and those that cannot are each a CLOCK_NOT_RECOVERED problem.
 	 */
 	public static List<VerisenseDataFile> recoverRtc(List<byte[]> files) {
-		return readAll(files, true);
+		return recoverRtc(files, null);
 	}
 
-	private static List<VerisenseDataFile> readAll(List<byte[]> files, boolean recover) {
+	/** As {@link #recoverRtc(List)}, each file calibrated as {@link #read(byte[], VerisenseCalibration)} reads one. */
+	public static List<VerisenseDataFile> recoverRtc(List<byte[]> files, VerisenseCalibration calibration) {
+		return readAll(files, true, calibration);
+	}
+
+	private static List<VerisenseDataFile> readAll(List<byte[]> files, boolean recover, VerisenseCalibration calibration) {
 		NativeLibrary lib = NativeLibrary.Holder.LIB;
 		Pointer f = lib.shimmer_logandstream_verisense_files_new();
 		try {
+			if (calibration != null) {
+				check(lib.shimmer_logandstream_verisense_files_set_calibration(f, calibration.calibration()));
+			}
 			for (byte[] file : files) {
 				check(lib.shimmer_logandstream_verisense_files_read(f, file, file.length));
 			}

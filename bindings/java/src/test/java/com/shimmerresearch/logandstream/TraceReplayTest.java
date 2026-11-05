@@ -21,8 +21,9 @@ import org.junit.runners.Parameterized.Parameters;
  * Every conformance trace (conformance/traces, see conformance/README.md) replayed through the Java
  * binding: each call made through {@link LogAndStreamProtocol}, or for an SD trace through
  * {@link SdDataFile}, a module update's through {@link If820Update}, a dock's through
- * {@link DockProtocol}, an SD session's through {@link SdSession} and a factory report's through
- * {@link FactoryTestReport}, and what it produced written back in the trace's form, must be the trace's
+ * {@link DockProtocol}, an SD session's through {@link SdSession}, a factory report's through
+ * {@link FactoryTestReport}, a Verisense session's through {@link VerisenseSession} and a Verisense
+ * DFU's through {@link VerisenseDfu}, and what it produced written back in the trace's form, must be the trace's
  * lines exactly. Values are compared as their IEEE bits.
  */
 @RunWith(Parameterized.class)
@@ -34,6 +35,8 @@ public class TraceReplayTest {
 	static final String DOCK_HEADER = "shimmer-logandstream-dock-trace\t1";
 	static final String SD_SESSION_HEADER = "shimmer-logandstream-sd-session-trace\t1";
 	static final String FACTORY_REPORT_HEADER = "shimmer-logandstream-factory-report-trace\t1";
+	static final String VERISENSE_SESSION_HEADER = "shimmer-logandstream-verisense-session-trace\t1";
+	static final String VERISENSE_DFU_HEADER = "shimmer-logandstream-verisense-dfu-trace\t1";
 
 	@Parameters(name = "{0}")
 	public static Collection<Object[]> traces() {
@@ -85,6 +88,14 @@ public class TraceReplayTest {
 		}
 		if (lines.get(0).equals(FACTORY_REPORT_HEADER)) {
 			replayFactoryReports(name, lines);
+			return;
+		}
+		if (lines.get(0).equals(VERISENSE_SESSION_HEADER)) {
+			replayVerisenseSession(name, lines);
+			return;
+		}
+		if (lines.get(0).equals(VERISENSE_DFU_HEADER)) {
+			replayVerisenseDfu(name, lines);
 			return;
 		}
 		assertEquals(name, HEADER, lines.get(0));
@@ -554,8 +565,14 @@ public class TraceReplayTest {
 		int i = 1;
 		while (i < lines.size()) {
 			String[] call = lines.get(i).split("\t", -1);
-			assertEquals(name + " line " + (i + 1), "parse", call[1]);
-			FactoryTestReport report = FactoryTestReport.parse(new String(unhex(call[2]), StandardCharsets.UTF_8));
+			String text = new String(unhex(call[2]), StandardCharsets.UTF_8);
+			FactoryTestReport report;
+			if (call[1].equals("verisenseparse")) {
+				report = FactoryTestReport.parseVerisense(text);
+			} else {
+				assertEquals(name + " line " + (i + 1), "parse", call[1]);
+				report = FactoryTestReport.parse(text);
+			}
 			List<String> got = new ArrayList<String>();
 			recordLines(0, report.getFields(), got);
 			for (int t = 0; t < report.getTests().size(); t++) {
@@ -570,6 +587,268 @@ public class TraceReplayTest {
 			}
 			assertEquals(name + ": the output of the call on line " + (i + 1), lines.subList(i + 1, end), got);
 			i = end;
+		}
+	}
+
+	/**
+	 * Replays a Verisense session trace through {@link VerisenseSession}, made afresh at each new, and
+	 * {@link VerisenseConnectRetry}.
+	 */
+	static void replayVerisenseSession(String name, List<String> lines) {
+		VerisenseSession s = new VerisenseSession();
+		VerisenseConnectRetry r = null;
+		try {
+			int i = 1;
+			while (i < lines.size()) {
+				String[] c = lines.get(i).split("\t", -1);
+				assertEquals(name + " line " + (i + 1), "call", c[0]);
+				List<String> got = new ArrayList<String>();
+				VerisenseSession.Output out = null;
+				switch (c[1]) {
+				case "connect":
+					out = s.connect(Long.parseLong(c[2]));
+					break;
+				case "receive":
+					out = s.receive(unhex(c[3]), Long.parseLong(c[2]));
+					break;
+				case "tick":
+					out = s.tick(Long.parseLong(c[2]));
+					break;
+				case "linklost":
+					out = s.linkLost(Long.parseLong(c[2]));
+					break;
+				case "start":
+					out = s.startStreaming(Long.parseLong(c[2]));
+					break;
+				case "stop":
+					out = s.stopStreaming(Long.parseLong(c[2]));
+					break;
+				case "writeconfig":
+					out = s.writeOperationalConfig(unhex(c[3]), Long.parseLong(c[2]));
+					break;
+				case "sync":
+					out = s.sync(Long.parseLong(c[2]));
+					break;
+				case "new":
+					s.close();
+					s = new VerisenseSession();
+					break;
+				case "retry":
+					if (r != null) {
+						r.close();
+					}
+					r = new VerisenseConnectRetry(Integer.parseInt(c[2]));
+					break;
+				case "retrybegin":
+					r.begin();
+					break;
+				case "retrycancel":
+					r.cancel();
+					break;
+				case "retryfailed": {
+					VerisenseSession.Cause cause = c[2].equals("other") ? null : VERISENSE_CAUSES.get(c[2]);
+					VerisenseConnectRetry.Decision d = r.failed(cause);
+					got.add(d == VerisenseConnectRetry.Decision.AGAIN ? "again\t" + r.getRetry() + "\t" + r.getReason()
+							: d == VerisenseConnectRetry.Decision.CANCELLED ? "cancelled" : "giveup");
+					break;
+				}
+				default:
+					throw new AssertionError(name + " line " + (i + 1) + ": unknown call " + c[1]);
+				}
+				if (out != null) {
+					verisenseSessionLines(out, s, got);
+				}
+				int end = i + 1;
+				while (end < lines.size() && !lines.get(end).startsWith("call\t")) {
+					end++;
+				}
+				assertEquals(name + ": the output of the call on line " + (i + 1), lines.subList(i + 1, end), got);
+				i = end;
+			}
+		} finally {
+			s.close();
+			if (r != null) {
+				r.close();
+			}
+		}
+	}
+
+	private static final java.util.Map<String, VerisenseSession.Cause> VERISENSE_CAUSES = new java.util.HashMap<String, VerisenseSession.Cause>();
+	static {
+		VERISENSE_CAUSES.put("timeout", VerisenseSession.Cause.TIMEOUT);
+		VERISENSE_CAUSES.put("linklost", VerisenseSession.Cause.LINK_LOST);
+		VERISENSE_CAUSES.put("unexpectedreply", VerisenseSession.Cause.UNEXPECTED_REPLY);
+		VERISENSE_CAUSES.put("refused", VerisenseSession.Cause.REFUSED);
+	}
+
+	private static String causeName(VerisenseSession.Cause cause) {
+		for (java.util.Map.Entry<String, VerisenseSession.Cause> e : VERISENSE_CAUSES.entrySet()) {
+			if (e.getValue() == cause) {
+				return e.getKey();
+			}
+		}
+		throw new AssertionError(cause);
+	}
+
+	/** A Verisense session's output in the trace's form: writes, events, the next deadline. */
+	static void verisenseSessionLines(VerisenseSession.Output out, VerisenseSession s, List<String> lines) {
+		for (VerisenseSession.Write w : out.writes) {
+			lines.add("write\t" + (w.withResponse ? 1 : 0) + "\t" + hex(w.bytes));
+		}
+		for (VerisenseSession.Event e : out.events) {
+			switch (e.kind) {
+			case STATE_CHANGED:
+				lines.add("event\tstate\t" + e.state);
+				break;
+			case READY:
+				lines.add("event\tready");
+				VerisensePayload.Record p = e.production;
+				lines.add("production\t" + (p == null ? 0 : p.keys().size()));
+				if (p != null) {
+					for (String key : p.keys()) {
+						lines.add(p.isText(key) ? "text\t" + key + "\t" + p.text(key)
+								: "number\t" + key + "\t" + bits(new double[] { p.number(key) }));
+					}
+				}
+				lines.add("operational\t" + (e.operational == null ? "none" : hex(e.operational)));
+				break;
+			case RESULT:
+				lines.add("event\tresult\t" + e.request.name().toLowerCase(java.util.Locale.ROOT) + "\t" + (e.complete ? 1 : 0)
+						+ "\t" + e.message);
+				break;
+			case STREAM:
+				lines.add("event\tstream\t" + hex(e.bytes));
+				break;
+			case SYNC_DATA:
+				lines.add("event\tsyncdata\t" + e.index + "\t" + hex(e.bytes));
+				break;
+			case SYNC_RESULT:
+				lines.add("event\tsyncresult\t" + (e.complete ? 1 : 0) + "\t" + e.payloads + "\t" + e.message);
+				break;
+			case DISCARDED:
+				lines.add("event\tdiscarded\t" + e.message);
+				break;
+			case ERROR:
+				lines.add("event\terror\t" + causeName(e.cause) + "\t" + e.message);
+				break;
+			}
+		}
+		long deadline = s.getNextDeadline();
+		lines.add("deadline\t" + (deadline < 0 ? "none" : Long.toString(deadline)));
+	}
+
+	/**
+	 * Replays a Verisense DFU trace through {@link VerisenseDfu}, made afresh at each secure or buttonless
+	 * call, and {@link VerisenseDfuAttempts}.
+	 */
+	static void replayVerisenseDfu(String name, List<String> lines) {
+		VerisenseDfu d = null;
+		VerisenseDfuAttempts a = null;
+		try {
+			int i = 1;
+			while (i < lines.size()) {
+				String[] c = lines.get(i).split("\t", -1);
+				assertEquals(name + " line " + (i + 1), "call", c[0]);
+				List<String> got = new ArrayList<String>();
+				List<VerisenseDfu.Step> steps = null;
+				switch (c[1]) {
+				case "secure": {
+					if (d != null) {
+						d.close();
+					}
+					int ping = Integer.parseInt(c[5]);
+					int attempts = Integer.parseInt(c[6]);
+					int timeout = Integer.parseInt(c[7]);
+					d = c[2].equals("serial") ? VerisenseDfu.serial(unhex(c[8]), unhex(c[9]), ping, attempts, timeout)
+							: VerisenseDfu.ble(Integer.parseInt(c[3]), Integer.parseInt(c[4]), unhex(c[8]), unhex(c[9]), ping,
+									attempts, timeout);
+					break;
+				}
+				case "buttonless":
+					if (d != null) {
+						d.close();
+					}
+					d = VerisenseDfu.buttonless();
+					break;
+				case "start":
+					steps = d.start(Long.parseLong(c[2]));
+					break;
+				case "received":
+					steps = d.received(unhex(c[3]), Long.parseLong(c[2]));
+					break;
+				case "written":
+					steps = d.written(Integer.parseInt(c[2]), c[3].equals("1"), Long.parseLong(c[4]));
+					break;
+				case "linklost":
+					steps = d.linkLost(Long.parseLong(c[2]));
+					break;
+				case "cancel":
+					steps = d.cancel(Long.parseLong(c[2]));
+					break;
+				case "tick":
+					steps = d.tick(Long.parseLong(c[2]));
+					break;
+				case "writesize":
+					got.add("writesize\t" + d.getWriteSize());
+					break;
+				case "attempts":
+					if (a != null) {
+						a.close();
+					}
+					a = new VerisenseDfuAttempts(c[2].equals("enterdfumode") ? VerisenseDfuAttempts.Stage.ENTER_DFU_MODE
+							: VerisenseDfuAttempts.Stage.TRANSFER, Integer.parseInt(c[3]));
+					got.add("attempt\t" + a.getAttempt() + "\t" + a.getTotal());
+					break;
+				case "attemptfailed": {
+					int next = a.failed(c[2].equals("1"), c[3].equals("1"), c[4].equals("1"));
+					got.add(next == 0 ? "retry\tnone"
+							: "retry\t" + next + "\t" + VerisenseDfuAttempts.RETRY_DELAY_MS + "\t" + a.getStatus());
+					got.add("attempt\t" + a.getAttempt() + "\t" + a.getTotal());
+					break;
+				}
+				default:
+					throw new AssertionError(name + " line " + (i + 1) + ": unknown call " + c[1]);
+				}
+				if (steps != null) {
+					for (VerisenseDfu.Step step : steps) {
+						got.add(dfuStepLine(step));
+					}
+					long deadline = d.getNextDeadline();
+					got.add("deadline\t" + (deadline < 0 ? "none" : Long.toString(deadline)));
+				}
+				int end = i + 1;
+				while (end < lines.size() && !lines.get(end).startsWith("call\t")) {
+					end++;
+				}
+				assertEquals(name + ": the output of the call on line " + (i + 1), lines.subList(i + 1, end), got);
+				i = end;
+			}
+		} finally {
+			if (d != null) {
+				d.close();
+			}
+			if (a != null) {
+				a.close();
+			}
+		}
+	}
+
+	/** A DFU step in the trace's form; the channel by its name, so that the binding's codes are checked. */
+	static String dfuStepLine(VerisenseDfu.Step s) {
+		switch (s.kind) {
+		case WRITE:
+			String channel = s.channel.name().toLowerCase(java.util.Locale.ROOT).replace("_", "");
+			return "step\twrite\t" + s.id + "\t" + channel + "\t" + hex(s.bytes);
+		case PROGRESS:
+			return "step\tprogress\t" + s.object.name().toLowerCase(java.util.Locale.ROOT) + "\t" + s.sent + "\t" + s.total;
+		case STATUS:
+			return "step\tstatus\t" + s.text;
+		case LOG:
+			return "step\tlog\t" + s.text;
+		default:
+			VerisenseDfu.Outcome o = s.outcome;
+			return "step\tfinished\t" + (o.complete ? 1 : 0) + "\t" + (o.cancelled ? 1 : 0) + "\t" + (o.transient_ ? 1 : 0)
+					+ "\t" + o.result + "\t" + o.extendedError + "\t" + o.firmwareBytes + "\t" + o.message;
 		}
 	}
 
