@@ -39,6 +39,16 @@ with the library built for its ABI, through the same replays as the desktop's `T
 `VerisensePayload`, `VerisenseOperationalConfig`, and for its data `VerisenseDataStream`,
 `VerisenseDataFile` and `VerisenseDataBlock`) come with it, as every other class does.
 
+So do C ABI 18's: `SdSession`, which reads a logging session's files (`000`, `001`, ...) one after
+another as one recording, `SdSession.chooseFiles` choosing them from the folder's names, and returns
+a file refused as an ERROR event rather than throwing, since the session goes on;
+`FactoryTestReport.parse`, which reads a FACTORY_TEST_RESULT's report test by test (the report's
+fields, each test's number, test, verdict, detail and values, and the failed tests the mask the
+firmware meant names); and `LogAndStreamProtocol.startStreamingAndLogging` and
+`stopStreamingAndLogging`. `startFactoryTest` reads the device's status first, and does not send the
+test to a device that is sensing. The instrumented tests replay the SD session and factory report
+traces through the same `TraceReplayTest.replay`.
+
 ## LogAndStream Capture, the example app
 
 `capture/` is an app over this library: one Shimmer3 or Shimmer3R over Android's own Bluetooth. It
