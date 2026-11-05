@@ -11,6 +11,9 @@ python -m pytest hil                                      # this checkout's libr
 python -m pytest hil --checkout C:\wt\dev1256-logandstream   # another checkout's
 python -m pytest hil --unit s3r-86f8 --transport ble -k stream
 python -m pytest hil -m soak --sessions 20 --unit s3r-86f8 --transport ble   # the opt-in soak
+HIL_USB_PORT=/dev/cu.usbmodem1 python -m pytest hil/test_usb_config.py  # physical USB write/restore
+dotnet run --project hil/csharp-usb/CSharpUsbHil.csproj -- /dev/cu.usbmodem1  # C# USB reads
+dotnet run --project hil/csharp-usb/CSharpUsbHil.csproj -- /dev/cu.usbmodem1 --write  # C# write/restore
 ```
 
 Each run prints PASS, FAIL or NOT_COVERED per item and writes `hil/out/<time>/report.json`, with
@@ -78,6 +81,19 @@ cycle:
 
 Without a rig file, only the tests that need no hardware run (`test_checks.py`, `test_session.py`);
 CI runs those.
+
+`test_usb_config.py` is a separate opt-in physical check. Set `HIL_USB_PORT` to the Shimmer3R's
+USB-C serial port or a Shimmer3 dock port; no rig file or Bluetooth Classic link is needed. It
+toggles `rtc_error_leds`, reads the result back, restores the original configuration even if the
+first check fails, then reconnects and verifies the restore. Its byte comparison excludes byte
+230 bit 0, which the firmware owns as its configuration-file flag. Run it only with the intended
+unit connected and idle; the USB dock protocol does not stream.
+
+`csharp-usb` exercises the C# binding's `DockProtocol` over `SerialLink` on a physical USB port.
+Its default run checks connect, battery, clock, module and configuration reads. `--write` opts in
+to the same reversible RTC error LED setting change, read-back and restore, with a final
+configuration read. The C# Capture app currently has no USB device option, so this tests the
+binding, not that app's UI.
 
 ## Known issues on the bench
 

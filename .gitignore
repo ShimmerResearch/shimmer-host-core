@@ -7,6 +7,7 @@ build/
 .project
 .settings/
 bin/
+obj/
 
 # The Android SDK location, which Android builds write for this machine.
 local.properties
