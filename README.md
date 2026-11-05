@@ -38,9 +38,11 @@ is the reference: the core's tests require its results to the last bit (DEV-1134
 |---|---|
 | `src/protocol.rs` | The state machine: handshake, commands, timeouts, a device left streaming, link loss, the data-rate test, the factory test |
 | `src/factory_test.rs` | The firmware's factory self-test: its suites, its report cut from the link, and the report's verdict and failure mask |
+| `src/factory_test_report.rs` | The Shimmer3's and Shimmer3R's factory test report read test by test (C ABI 18) |
 | `src/dock.rs` | The dock protocol, a second protocol object beside the Bluetooth one: a Shimmer3R over its USB-C port, or a Shimmer3 in its dock; identity, configuration, battery, clock, expansion board memory, the Bluetooth module's version and the factory test (C ABI 17) |
 | `src/model.rs`, `src/calibration.rs`, `src/sensors.rs` | The device: identity and firmware rules, configuration, packet layout, calibration, decoding |
 | `src/sd_data_file.rs` | The files the firmware logs to its SD card, read as Consensys imports them |
+| `src/sd_session.rs` | A logging session's files, `000`, `001`, ..., read as one recording (C ABI 18) |
 | `src/framing.rs`, `src/crc.rs` | The streams: data packets and the data-rate test's packets, checksums, resynchronising after corruption |
 | `src/verisense/` | Verisense: its BLE messages and their checksum, the payloads a host reads (status, production configuration, time, pending events, the debug reads) and each as named fields, the operational configuration as named settings, the sensors' data blocks decoded into samples, the binary files it logs read into them, its factory test report read line by line, and its firmware update, application-only packages only (not yet in the C ABI) |
 | `src/ffi.rs`, `include/shimmer_logandstream.h` | The C ABI |
@@ -146,7 +148,7 @@ handshake's status sets the clock (54 cases, `tests/data/java_sd_logging.txt`). 
 device. The driver's setting of the clock when a later status says it is not set (a device that
 stopped logging, say) is left out.
 
-Streaming and logging together (the library only, not yet in the C ABI):
+Streaming and logging together (C ABI 18, and every binding but Dart):
 `start_streaming_and_logging`, from READY, sends START_SDBT, as the Java driver's
 `startDataLogAndStreaming` does, and goes as `start_streaming` goes (STARTING, its ACK, then
 STREAMING); its ACK is taken for logging too, as the driver takes it. The firmware starts each of
@@ -175,12 +177,13 @@ suite, the verdict of the report's Overall Result line (the LED suites print non
 mask that line prints, raw, and the report. Only that envelope is read; the tests' own lines are
 left as printed. A suite the firmware would acknowledge and then print nothing for (above 3, and
 the LED states on a Shimmer3R before LogAndStream v1.00.031) fails the protocol.
-`start_factory_test_after_status_read(suite)` (the library only, not yet in the C ABI) reads the
-device's status first (GET_STATUS): if it says the device is sensing, the command is not sent, a
-DISCARDED event says why and the test ends refused; if the read goes unanswered, the test is run
-all the same. Checked with reports built from what the firmware prints, after both recorded units'
-handshakes; not yet run on a device. `factory_test_report` (the library only, not yet in the C ABI) reads the report line by
-line: which board printed it (a Shimmer3R numbers its tests, S3R_TEST_00nn; a Shimmer3 numbers
+From C ABI 18, `start_factory_test` reads the device's status first (GET_STATUS): if it says the
+device is sensing, the command is not sent, a DISCARDED event says why and the test ends refused;
+if the read goes unanswered, the command is sent all the same, and a device that is sensing refuses
+it with its NACK. Checked with reports built from what the firmware prints, after both recorded
+units' handshakes; not yet run on a device. `factory_test_report` (C ABI 18, and every binding but
+Dart, as `FactoryTestReport`: the report's fields, then a record of fields per test, and the
+failed tests) reads the report line by line: which board printed it (a Shimmer3R numbers its tests, S3R_TEST_00nn; a Shimmer3 numbers
 none); each test's number, which test it is (known by its words, a Shimmer3R line without words by
 its number), its verdict (pass, fail, warning, not applicable, a line that reports without judging,
 or none where the report was cut mid-line; a test printed over several lines, as the ExG chips and
@@ -349,8 +352,9 @@ first record keeps the header's time, and before v0.6.13 with no board in the he
 sessions the Java Advance API logged on LogAndStream v0.11.0 read as Consensys exported them, every
 record to the last bit.
 
-A session's files (`000`, `001`, ...) are read as one recording by `SdSession` (`sd_session`; the
-library only, not yet in the C ABI), as Consensys imports a session (the Java `UtilDock` and
+A session's files (`000`, `001`, ...) are read as one recording by `SdSession` (`sd_session`; C ABI
+18, and every binding but Dart, an ERROR there an event rather than thrown, since the session goes
+on), as Consensys imports a session (the Java `UtilDock` and
 `ParserLoggedDataToDatabase`): `session_files` chooses them from the names in the session's
 directory, in the order of their numbers, leaving out a name with a dot and refusing any other name
 that is not a number, a number given twice, or no data file at all; each file is then read by an
@@ -737,4 +741,8 @@ When the core's behaviour changes on purpose, regenerate the traces with
 4. Verisense (DEV-1381): the session through the C ABI and every binding, feeding the stream and
    files handles; then a BLE link for a Verisense in each binding, as `bindings/HOST.md` has one for
    LogAndStream.
-5. SD data files: a session's several files (`000`, `001`, ...), read as one.
+5. Dart: the dock's calls (C ABI 17) and C ABI 18's (SD sessions, the factory test report,
+   streaming and logging together), with `lib/src/native.dart` regenerated by `tool/ffigen.dart`,
+   and the replay of their traces.
+6. The Capture apps: a session's files read as one, and the factory test's report shown test by
+   test, through `SdSession` and `FactoryTestReport`.

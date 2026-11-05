@@ -107,7 +107,7 @@ The chosen device also shows:
 | Record to CSV | Starts and stops a recording of the stream, as shimmer-capture-web records (below) | While streaming |
 | Sampling rate | `set_sampling_rate` with 51.2, 102.4, 128, 204.8, 256, 512 or 1024 Hz; the result's rate and message shown | READY |
 | Data-rate test (throughput) | `start_data_rate_test` for 5, 10 or 30 s: the link's throughput, shimmer-capture-web's Throughput; progress as it runs; the result's KiB/s, packets missing, bytes dropped and message, and the steady rate counted from 1 s in | READY |
-| Factory self-test | `start_factory_test` with one of its suites: everything, the LEDs only, the chips only, or the LED operating states. It holds the device until its report ends (about 35, 18, 15 and 75 s) and cannot be stopped, so every other command waits; it is said so while it runs. The result as the chosen device shows it, and the report with PASS, FAIL and WARNING picked out, to copy or save | READY |
+| Factory self-test | `start_factory_test` with one of its suites: everything, the LEDs only, the chips only, or the LED operating states; the device's status is read first, and a device that is sensing (logging, say) is not sent the test, which ends refused, saying why. It holds the device until its report ends (about 35, 18, 15 and 75 s) and cannot be stopped, so every other command waits; it is said so while it runs. The result as the chosen device shows it, and the report with PASS, FAIL and WARNING picked out, to copy or save | READY |
 | Read clock, Set clock | `read_real_time_clock`, shown as above. `set_real_time_clock` sets the device's clock from this host's (the device keeps UTC), then reads it back | READY |
 | Toggle red LED | `toggle_led`, then `read_status`, whose red LED flag says whether it is on: the firmware's override, which holds the lower LED red to tell one device from another, and stays on across a disconnect until toggled again or the device loses power | READY or STREAMING |
 | Read Bluetooth module | `read_bluetooth_module_version`: the module's own text (an RN4678's banner, the CYW20820's version), not the firmware's | READY |
@@ -440,4 +440,8 @@ reference; multi-slot docks (Base6, Base15) are out of scope. One more differenc
 event log can show the raw bytes each way.
 
 What the library does that no app does yet, besides: importing the SD card's files as recordings
-(`SdDataFile`, which the apps use only to verify a download).
+(`SdDataFile`, which the apps use only to verify a download; and `SdSession`, a session's files read
+as one, C ABI 18); showing the factory test's report test by test (`FactoryTestReport`, C ABI 18:
+each test's verdict, values and text, and the tests that failed), where the apps show the report as
+the device printed it; and streaming and logging together (`start_streaming_and_logging`,
+`stop_streaming_and_logging`, C ABI 18).
