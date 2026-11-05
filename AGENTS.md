@@ -1,0 +1,116 @@
+# shimmer-host-core
+
+The `shimmer-logandstream` library: one implementation of the Shimmer LogAndStream protocol and
+device model, written in Rust. It sits behind one C ABI and has a binding for each language. It is
+meant to replace the hand-written host APIs over time. Until an API has moved onto it, that API is
+still its own implementation.
+
+**Start with the README.** It has the design, the layout, the status of every protocol and binding,
+and the build commands for each. These files go deeper, and this one does not repeat them:
+
+- `conformance/README.md`: the trace format, and which test replays the traces in each binding.
+- `tests/data/README.md`: where every reference file came from, and the driver commit behind it.
+- `bindings/HOST.md` and `bindings/CAPTURE.md`, and each binding's own README.
+- `hil/README.md` and `docs/`.
+
+## The Java driver is the reference, to the last bit
+
+The core's tests require it to reproduce the Java driver's results
+([Shimmer-Java-Android-API](https://github.com/ShimmerResearch/Shimmer-Java-Android-API)) exactly.
+
+- **`tests/data/` is that reference.** Every file there was recorded from a real unit or produced
+  by the driver, and `tests/data/README.md` says which, against which driver commit.
+  - Never edit a `java_*` file by hand, and never change one so that a test passes.
+  - A failing comparison means the core is wrong, unless the driver itself has changed.
+- **A deliberate change in the Java driver makes the reference stale.** This covers decoding,
+  calibration, timestamps and configuration bytes, and the change has to be carried here:
+  - Rerun the matching exporter in `tools/java-reference/` against the new driver commit.
+    `tests/data/README.md` says how to build and run each one.
+  - Commit the new output, and update the commit recorded for that file in `tests/data/README.md`.
+  - Change the core to match.
+
+  Until then the library keeps the old rule, and nothing reports it.
+- **Where the driver has no such feature, or is wrong, the firmware is the reference.** For
+  Shimmer3 and Shimmer3R that is `log-and-stream-common`'s `docs/` and source; for Verisense it is
+  `verisense-firmware`. Say so in the doc comment, and keep the test asserting the departure next
+  to the Java value, as the Verisense tests do.
+- **State the rule itself, and cite the firmware or the Java driver where they agree.** Never cite
+  another host API's port as the reference: the library is meant to replace those ports.
+
+## Conformance traces: every binding replays them exactly
+
+The core's Rust tests write `conformance/traces/` and the Verisense vectors. Every binding replays
+them through its own API and must reproduce every line, on every OS.
+
+- **Regenerate traces only when the core's behaviour changes on purpose.** Run
+  `SHIMMER_UPDATE_TRACES=1 cargo test --release`, then read the diff line by line. Every changed
+  line is a change every host will see. Regenerating to make a failure go away hides the bug in
+  every language at once.
+- **A new call or protocol behaviour needs a trace,** and each binding's replay needs to know its
+  `op`. `conformance/README.md` lists the ops and the replay test in each binding.
+
+## The C ABI
+
+`include/shimmer_logandstream.h` is the interface every binding loads.
+
+- **The header carries the version.** `SHIMMER_LOGANDSTREAM_ABI_VERSION` is bumped by each phase,
+  which only adds calls.
+- **Each binding refuses a library with a version other than its own.** The check lives in Java's
+  `NativeLibrary.java`, Python's `_native.py`, TypeScript's `src/core.ts` and C#'s `Library.cs`.
+- **Dart's `lib/src/native.dart` is generated from the header** by `bindings/dart/tool/ffigen.dart`,
+  and CI fails if the two differ.
+
+So a header change touches every binding. Do them in the same PR, or say which are left. The
+README's Design section gives the ABI's rules: no callbacks, no shared structs, no panic across it,
+`uint32_t` lengths.
+
+## Toolchain and dependencies
+
+- **Rust is pinned in `rust-toolchain.toml`** to the same toolchain as the Java driver's BLE
+  library, `shimmerble`. rustup installs it on first use. Don't bump it on its own.
+- **The core has no dependencies, I/O, threads or clock.** That is what lets one source build for
+  WebAssembly, Android, iOS and the desktop. Keep it that way. The host supplies the transport and
+  both clocks, and writes the files.
+- **On Windows, `.cargo/config.toml` links the C runtime statically,** so the library needs no
+  Visual C++ redistributable. If linking fails with LNK1104, build from a Visual Studio developer
+  environment.
+
+## Build and test
+
+`cargo test --release` covers the core, the traces and the C ABI, and is the check most changes
+need. Each binding has its own toolchain: a JDK and Gradle, Node, the Android SDK with the NDK and
+cargo-ndk, Xcode, .NET, or Dart and Flutter. The README's "Build and test" section has their
+commands.
+
+CI (`.github/workflows/ci.yml`) runs every binding on every PR. Swift and the iOS builds run only
+on macOS, and Android only on an emulator, so most changes to them are checked only there. Say
+which of the bindings you ran locally.
+
+## Hardware (HIL)
+
+`hil/` runs the Python binding against real Shimmer3 and Shimmer3R units.
+
+- **Without a rig file it touches no hardware.** `python -m pytest hil` then runs only the checks
+  that need no unit, as CI does.
+- **With a rig file it drives the units.** The rig file is `hil/rig.toml` (git-ignored, copied from
+  `rig.example.toml`), or wherever `HIL_RIG` points. The suite connects to the units, changes
+  their configuration and streams. Don't run it against units unless asked.
+- **Run one suite per unit at a time.** Another host on the same unit, such as another HIL,
+  looks like a hung unit.
+- **The opt-in soak (`-m soak`) can leave a unit needing a power cycle.**
+
+`hil/README.md` covers the rest, including the browser and Swift runners.
+
+## Changes owed elsewhere
+
+The Java driver and the other Shimmer host APIs each implement the same wire format by hand, and
+are still in use. A protocol, parsing, calibration or timestamp fix made here usually
+applies to them too. Check them, and say in the PR which need it, "none" included.
+
+## Keep the docs in step
+
+The README's status tables, `conformance/README.md`, `tests/data/README.md` and the binding READMEs
+are believed over the code. Change behaviour, and update the doc that describes it in the same PR.
+
+Branches and PR titles start with the Jira key: `DEV-1134` is the umbrella ticket, and `DEV-1381`
+covers Verisense. PRs are squash-merged.
