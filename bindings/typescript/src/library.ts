@@ -4,6 +4,7 @@
 import { Configuration } from "./configuration.ts";
 import { ABI_VERSION, type Core } from "./core.ts";
 import { DockProtocol } from "./dock.ts";
+import { SmartDockProtocol } from "./smartDock.ts";
 import { LogAndStreamProtocol } from "./protocol.ts";
 import { If820Update } from "./if820Update.ts";
 import { SdDataFile } from "./sdDataFile.ts";
@@ -61,6 +62,12 @@ export class LogAndStream {
    * it when done. */
   dock(): DockProtocol {
     return new DockProtocol(this.core);
+  }
+
+  /** A multi-slot dock's own protocol, for a Base6's or a Base15's command port; the slot it
+   * selects is then a `dock()`'s, on the base's other port. Close it when done. */
+  smartDock(): SmartDockProtocol {
+    return new SmartDockProtocol(this.core);
   }
 
   /** A reader for one SD data file. Close it when done. */

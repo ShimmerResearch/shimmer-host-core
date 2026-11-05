@@ -1721,6 +1721,9 @@ fn trace_what_the_capture_apps_do_with_a_base() {
     let mut bench = Bench::with(&[1, 2, 4]);
     let base = &mut bench.base;
     let (mut p, mut now) = traced_connected("smart_dock_capture_view", base);
+    // What a base routes when the app connects to it: none.
+    let active = traced_call(&mut p, base, &mut now, |p, t| p.read_active_slot(t));
+    assert_eq!(active.1, BaseOutcome::Complete);
     for slot in [1, 2, 4] {
         for access in [SlotAccess::WithoutSdCard, SlotAccess::WithSdCard] {
             let select = traced_call(&mut p, base, &mut now, |p, t| {
@@ -1730,11 +1733,10 @@ fn trace_what_the_capture_apps_do_with_a_base() {
             now += 100;
         }
     }
-    for read in 0..3 {
-        let result = traced_call(&mut p, base, &mut now, |p, t| match read {
-            0 => p.read_active_slot(t),
-            1 => p.disconnect_all_slots(t),
-            _ => p.read_occupancy(t),
+    for release in [true, false] {
+        let result = traced_call(&mut p, base, &mut now, |p, t| match release {
+            true => p.disconnect_all_slots(t),
+            false => p.read_occupancy(t),
         });
         assert_eq!(result.1, BaseOutcome::Complete);
     }

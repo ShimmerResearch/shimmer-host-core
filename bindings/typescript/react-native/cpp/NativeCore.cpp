@@ -64,6 +64,8 @@ const char* kindName(Kind kind) {
       return "Bluetooth module update";
     case Kind::Dock:
       return "dock";
+    case Kind::SmartDock:
+      return "base";
   }
   return "handle";
 }

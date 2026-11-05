@@ -9,14 +9,18 @@
  * files over Bluetooth, the device's names, and the configuration, edited as the Java driver edits it. Over USB (a
  * Shimmer3R's USB-C port, or a dock's, through Web Serial) it speaks the dock protocol instead, through
  * `DockSession`: the battery, the clock, the configuration, the names, the factory test and the
- * Bluetooth module's version, with the rest greyed out, saying why. This file does the page: it
+ * Bluetooth module's version, with the rest greyed out, saying why. A multi-slot dock (a Base6 or a
+ * Base15) is two of those ports: its command port, through `SmartDockSession`, selects a slot, and
+ * that slot's Shimmer is then a docked device on the base's other port, the Shimmer's UART. This
+ * file does the page: it
  * picks a link, hands it to a session to open, and shows what the session reports. The plot, the log,
  * the theme and the tabs are the shared modules in common/.
  *
  * `?mock=1` adds a recorded sensor, `TraceSensor`, which answers from this repository's
  * conformance traces (served at traces/): a real Shimmer3R's side of a session, for trying the
  * page with no hardware; and the same sensor on USB, answering the dock protocol from the dock
- * traces.
+ * traces; and a recorded base, answering its command port from the smart dock traces, with that
+ * sensor in each slot.
  */
 
 import {
@@ -28,6 +32,8 @@ import {
   LogAndStream,
   NameField,
   ShimmerSession,
+  SlotAccess,
+  SmartDockSession,
   State,
   TraceSensor,
   nameOf,
@@ -38,6 +44,7 @@ import {
   SerialLink,
   UsbSerialLink,
   allowedSerialPorts,
+  requestBasePort,
   requestSerialPort,
   requestShimmer,
   requestUsbSerialPort,
@@ -103,6 +110,10 @@ const MOCK_TRACES = [
 /** The recorded sensor on USB: what each app does over the dock protocol (bindings/CAPTURE.md). */
 const MOCK_USB_TRACES = ["dock_capture_view"];
 
+/** The recorded base: its command port answers from these, and each slot's Shimmer from
+ * MOCK_USB_TRACES (bindings/CAPTURE.md). */
+const MOCK_BASE_TRACES = ["smart_dock_capture_view"];
+
 /** What the dock protocol cannot do, and why, for the controls greyed out over USB. */
 const NOT_OVER_USB = {
   btnStatus: "not over USB: the dock protocol has no status read",
@@ -153,6 +164,11 @@ initThemeToggle($("themeBtn"));
 
 /** @type {LogAndStream | null} */
 let lib = null;
+/** The base connected, if one: its session on the command port; how to open the Shimmer's UART
+ * (picked at the first slot select); the docked device it made, while it lasts; the slot changes'
+ * steps, in order, for the check. */
+let base = null;
+let baseBusy = false;
 /** @type {ShimmerSession | null} */
 let session = null;
 /** A step is in flight: the controls that start another wait. */
@@ -244,6 +260,7 @@ function render() {
   $("btnUsb").disabled = lib === null || s !== null || busy || !globalThis.navigator?.serial;
   $("btnMockUsb").disabled = lib === null || s !== null || busy;
   $("btnDisconnect").disabled = s === null;
+  renderBase();
   if (edit && changedBytes() === 0) $("btnCfgWrite").disabled = true;
   if (!sdCard?.selected.size) $("btnSdDownload").disabled = true;
   const moduleWhy = moduleBlocked();
@@ -517,6 +534,10 @@ async function openRecorded() {
 async function finish() {
   const s = session;
   session = null;
+  if (s !== null && s === base?.docked) {
+    base.docked = null;
+    base.steps.push("docked device ended");
+  }
   stopDrift("the session ended");
   btVersion = null;
   edit?.close();
@@ -1723,6 +1744,23 @@ $("btnClearPlots").addEventListener("click", () => plot.clear({ keepOrigin: true
 
 // For a test driving the page (a headless browser, the HIL): what the page shows, as values.
 globalThis.capture = {
+  /** The base: what it said of itself, its slots, the one routed, whether the page's sensor is the
+   * docked device it made, and the slot changes' steps in order; null with none. */
+  get base() {
+    const b = base;
+    return b
+      ? {
+          state: nameOf(State, b.session.state),
+          identity: b.session.identity,
+          slotCount: b.session.slotCount,
+          occupancy: b.session.occupancy,
+          active: b.session.activeSlot,
+          docked: session !== null && session === b.docked,
+          busy: baseBusy,
+          steps: [...b.steps],
+        }
+      : null;
+  },
   get state() {
     return session ? nameOf(State, session.state) : "DISCONNECTED";
   },
@@ -1821,10 +1859,232 @@ globalThis.capture = {
 };
 
 // ---------------------------------------------------------------------------
+// A multi-slot dock (Base6, Base15)
+// ---------------------------------------------------------------------------
+
+const accessText = (access) => (access === SlotAccess.WITH_SD_CARD ? "with its SD card" : "without its SD card");
+
+function renderBase() {
+  const b = base;
+  const ready = b !== null && b.session.state === State.READY;
+  // The docked device a slot select makes takes the page's one sensor session: none other may hold it.
+  const free = session === null || session === b?.docked;
+  $("btnBase").disabled = lib === null || b !== null || baseBusy || !globalThis.navigator?.serial;
+  $("btnMockBase").disabled = lib === null || b !== null || baseBusy;
+  $("btnBaseRelease").disabled = !ready || baseBusy || busy || !free;
+  $("btnBaseDisconnect").disabled = b === null || baseBusy;
+  $("basePill").textContent = b ? nameOf(State, b.session.state).toLowerCase() : "no base";
+  $("basePill").className = "pill" + (ready ? " on" : b?.session.state === State.FAILED ? " err" : "");
+  $("baseId").textContent = b?.session.identity ?? "–";
+  const active = b?.session.activeSlot ?? null;
+  $("baseActive").textContent = !b ? "–" : active ? `slot ${active.slot}, ${accessText(active.access)}` : "none";
+  const slots = $("baseSlots");
+  const occupancy = b?.session.occupancy ?? [];
+  if (slots.childElementCount !== occupancy.length) {
+    slots.replaceChildren(
+      ...occupancy.map((_, i) => {
+        const slot = i + 1;
+        const select = (access, label) => {
+          const button = el("button", { type: "button", dataset: { slot: String(slot), access: String(access) } }, label);
+          button.addEventListener("click", () => selectSlot(slot, Number(button.dataset.access)));
+          return button;
+        };
+        return el(
+          "div",
+          { className: "base-slot", dataset: { slot: String(slot) } },
+          el("b", {}, `Slot ${slot}`),
+          el("span", { className: "base-slot-state" }),
+          el("div", { className: "row" }, select(SlotAccess.WITHOUT_SD_CARD, "Select"), select(SlotAccess.WITH_SD_CARD, "With SD card")),
+        );
+      }),
+    );
+  }
+  occupancy.forEach((held, i) => {
+    const box = slots.children[i];
+    const isActive = active?.slot === i + 1;
+    box.classList.toggle("active", isActive);
+    box.classList.toggle("empty", !held);
+    box.querySelector(".base-slot-state").textContent =
+      (held ? "holds a Shimmer" : "empty") + (isActive ? `; routed, ${accessText(active.access)}` : "");
+    for (const button of box.querySelectorAll("button")) {
+      button.disabled = !ready || !held || baseBusy || busy || !free;
+      button.title = held ? "" : "no Shimmer in this slot";
+    }
+  });
+}
+
+function onBaseEvent(e, b) {
+  if (b !== base) return;
+  if (e.type === EventType.BASE_RESTARTED) log.warn("the base restarted: it routes no slot now");
+  else if (e.type === EventType.OCCUPANCY && !baseBusy) log.log(`the base's slots changed: ${slotsHeld(e.occupancy)}`);
+  render();
+}
+
+function onBaseEnded(reason, b) {
+  if (b !== base) return;
+  log.error(`the base's session ended: ${reason}`);
+  showToast(`The base disconnected: ${reason}`, "err");
+  void endBase();
+}
+
+const slotsHeld = (occupancy) => {
+  const held = occupancy.flatMap((h, i) => (h ? [i + 1] : []));
+  return held.length ? `slot(s) ${held.join(", ")} hold a Shimmer` : "no slot holds a Shimmer";
+};
+
+/** A base, through the ports Web Serial gives: here its command port; the Shimmer's UART at the
+ * first slot select, from that click. */
+async function openBase() {
+  const port = await requestBasePort();
+  log.log("the port chosen as the base's command port (channel B)");
+  return {
+    link: new UsbSerialLink(port, { name: "base command port", dataTerminalReady: false }),
+    pickUart: async () => {
+      const uart = await requestBasePort();
+      if (uart === port) throw new Error("that is the command port: pick the Shimmer's UART, the base's fourth port (channel D)");
+      log.log("the port chosen as the Shimmer's UART (channel D)");
+      return (slot) => new UsbSerialLink(uart, { name: `base slot ${slot}, the Shimmer's UART`, dataTerminalReady: false });
+    },
+  };
+}
+
+async function fetchTraces(names) {
+  return Promise.all(
+    names.map(async (name) => {
+      const res = await fetch(`./traces/${name}.trace`);
+      if (!res.ok) throw new Error(`traces/${name}.trace: HTTP ${res.status}`);
+      return res.text();
+    }),
+  );
+}
+
+/** The recorded base, and the recorded sensor in whichever slot is selected. */
+async function openRecordedBase() {
+  const [command, uart] = await Promise.all([fetchTraces(MOCK_BASE_TRACES), fetchTraces(MOCK_USB_TRACES)]);
+  return {
+    link: new TraceSensor(command, { name: "Base6 (recorded)" }),
+    pickUart: async () => (slot) => new TraceSensor(uart, { name: `base slot ${slot} (recorded)` }),
+  };
+}
+
+async function connectBase(open, how) {
+  if (base || baseBusy || !lib) return;
+  baseBusy = true;
+  render();
+  let ports;
+  try {
+    ports = await open();
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    if (/cancel/i.test(message)) log.log("the chooser was cancelled");
+    else showToast(`Could not open the base's port: ${message}`, "err");
+    baseBusy = false;
+    render();
+    return;
+  }
+  const b = { session: null, pickUart: ports.pickUart, uart: null, docked: null, steps: [] };
+  b.session = new SmartDockSession(lib, ports.link, { onEvent: onBaseEvent, onEnded: onBaseEnded });
+  base = b;
+  log.log(`${how}: ${ports.link.name}; identifying the base`);
+  try {
+    await b.session.start();
+    log.log(`base: ${b.session.identity}; ${slotsHeld(b.session.occupancy)}`);
+    const r = await b.session.readActiveSlot();
+    log.log(`base: ${r.message}`);
+  } catch (e) {
+    if (b === base) {
+      const message = e instanceof Error ? e.message : String(e);
+      log.error(`could not connect the base: ${message}`);
+      showToast(`Could not connect the base: ${message}. Is it the command port (channel B)?`, "err");
+      await endBase();
+    }
+  } finally {
+    baseBusy = false;
+    render();
+  }
+}
+
+/** Selects a slot: the docked device on the Shimmer's UART ends first, since its Shimmer leaves
+ * the port; once the slot has settled, its Shimmer is connected as a docked device. */
+async function selectSlot(slot, access) {
+  const b = base;
+  if (!b || baseBusy || busy) return;
+  baseBusy = true;
+  render();
+  try {
+    // Picked from this click, before anything is awaited that would end the click's grace.
+    b.uart ??= await b.pickUart();
+    if (session !== null && session === b.docked) await finish();
+    b.steps.push(`select ${slot} ${accessText(access)}`);
+    log.log(`base: selecting slot ${slot} ${accessText(access)}; it settles before its Shimmer is spoken to`);
+    const r = await b.session.selectSlot(slot, access);
+    if (!r.complete) {
+      log.error(`base: ${r.message}`);
+      showToast(`Slot ${slot} was not selected: ${r.message}`, "err");
+      return;
+    }
+    log.log(`base: ${r.message}`);
+    baseBusy = false;
+    await connect(() => Promise.resolve(b.uart(slot)), `base slot ${slot}`, true);
+    // Nothing else connects meanwhile (connect holds the page busy): a session now is the slot's.
+    if (b === base && session !== null) b.docked = session;
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    if (/cancel/i.test(message)) log.log("the chooser was cancelled");
+    else {
+      log.error(`selecting slot ${slot} failed: ${message}`);
+      showToast(`Selecting slot ${slot} failed: ${message}`, "err");
+    }
+  } finally {
+    baseBusy = false;
+    render();
+  }
+}
+
+/** Routes no slot: the docked device ends first. */
+async function releaseSlots() {
+  const b = base;
+  if (!b || baseBusy || busy) return;
+  baseBusy = true;
+  render();
+  try {
+    if (session !== null && session === b.docked) await finish();
+    b.steps.push("release all");
+    const r = await b.session.disconnectAllSlots();
+    if (r.complete) log.log(`base: ${r.message}`);
+    else showToast(`The slots were not released: ${r.message}`, "err");
+  } catch (e) {
+    log.error(`releasing the slots failed: ${e instanceof Error ? e.message : e}`);
+  } finally {
+    baseBusy = false;
+    render();
+  }
+}
+
+/** The base is done with: its docked device ends, then its command port. */
+async function endBase() {
+  const b = base;
+  if (!b) return;
+  base = null;
+  if (session !== null && session === b.docked) await finish();
+  render();
+  await b.session.close();
+  render();
+}
+
+$("btnBase").addEventListener("click", () => connectBase(openBase, "base"));
+$("btnMockBase").addEventListener("click", () => connectBase(openRecordedBase, "recorded base"));
+$("btnBaseRelease").addEventListener("click", () => releaseSlots());
+$("btnBaseDisconnect").addEventListener("click", async () => {
+  log.log("the base disconnected");
+  await endBase();
+});
+
+// ---------------------------------------------------------------------------
 // Start
 // ---------------------------------------------------------------------------
 
-if (params.get("mock") === "1") $("btnMock").hidden = $("btnMockUsb").hidden = false;
+if (params.get("mock") === "1") $("btnMock").hidden = $("btnMockUsb").hidden = $("btnMockBase").hidden = false;
 await refreshAllowedPorts();
 if (!globalThis.navigator?.bluetooth && !globalThis.navigator?.serial) {
   $("banner").className = "banner warn";

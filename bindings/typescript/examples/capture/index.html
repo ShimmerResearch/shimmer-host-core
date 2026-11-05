@@ -138,6 +138,26 @@
       #log {
         max-height: 320px;
       }
+      .base-slots {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
+        gap: 8px;
+        margin-top: 8px;
+      }
+      .base-slot {
+        border: 1px solid var(--line-strong);
+        border-radius: 6px;
+        padding: 6px 8px;
+        display: grid;
+        gap: 4px;
+      }
+      .base-slot.empty {
+        color: var(--faint);
+      }
+      .base-slot.active {
+        border-color: var(--accent);
+        box-shadow: inset 3px 0 0 var(--accent);
+      }
     </style>
   </head>
   <body>
@@ -210,6 +230,33 @@
             <button id="btnStatus" type="button" data-requires="connected">Read status</button>
           </div>
         </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Base (Base6, Base15)</div>
+        <div class="row">
+          <button id="btnBase" type="button" disabled>Connect base</button>
+          <button id="btnMockBase" type="button" hidden disabled>Connect base (recorded)</button>
+          <button id="btnBaseRelease" type="button" disabled>Release all slots</button>
+          <button id="btnBaseDisconnect" class="secondary" type="button" disabled>Disconnect base</button>
+          <span class="pill" id="basePill">no base</span>
+        </div>
+        <div class="field-hint">
+          A base is four serial ports on one USB cable (an FTDI FT4232H), one per channel, A to D.
+          Connect base asks for its command port: channel B, the second of the four. The first
+          slot you select asks for the Shimmer's UART: channel D, the fourth. On Windows they are
+          the second and fourth of the base's four COM ports, which are usually consecutive. If
+          the first is not the command port, the base does not answer and nothing connects.
+          A selected slot settles (1.5 s, or 6 s with its SD card) before its Shimmer appears
+          above as a docked device; changing slot ends that device first.
+        </div>
+        <div class="kv" style="margin-top: 8px">
+          <div class="muted">Base</div>
+          <div id="baseId">–</div>
+          <div class="muted">Routed</div>
+          <div id="baseActive">–</div>
+        </div>
+        <div id="baseSlots" class="base-slots"></div>
       </div>
 
       <nav class="tabs">

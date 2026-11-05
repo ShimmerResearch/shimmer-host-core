@@ -11,6 +11,13 @@ event	occupancy	3ff0000000000000 3ff0000000000000 0000000000000000 3ff0000000000
 event	state	READY
 event	initialised	Base6, firmware 0.5.0 (identifier 3), 6 slots
 deadline	none
+call	readactiveslot	1000	1790960000000
+write	53445024
+deadline	2000
+call	receive	1000	1790960000000	430d0a
+event	activeslot	0000000000000000 bff0000000000000
+event	baseresult	3ff0000000000000 0000000000000000	no slot routed
+deadline	none
 call	selectslot	1000	1790960000000	1	0
 write	5344502c303124
 deadline	11000
@@ -64,13 +71,6 @@ deadline	24000
 call	tick	24000	1790960023000
 event	activeslot	4010000000000000 3ff0000000000000
 event	baseresult	4000000000000000 0000000000000000	slot 4 with its SD card routed, settled 6000 ms; the Shimmer's UART is its Shimmer's
-deadline	none
-call	readactiveslot	24100	1790960023100
-write	53445024
-deadline	25100
-call	receive	24100	1790960023100	432c30340d0a
-event	activeslot	4010000000000000 3ff0000000000000
-event	baseresult	3ff0000000000000 0000000000000000	slot 4 with its SD card routed
 deadline	none
 call	disconnectall	24100	1790960023100
 write	53444424
