@@ -398,6 +398,35 @@ test("the scan waits for the adapter to be PoweredOn, and ends on a state it can
   assert.equal(stops, 1);
 });
 
+test("the scan finds a Shimmer3 by its stock BLE name, a renamed Shimmer3R by its service, and a name asked for by either name", () => {
+  let listener: Parameters<BlePlxManager["startDeviceScan"]>[2] | null = null;
+  const manager: BlePlxManager = {
+    startDeviceScan: (_uuids, _options, l) => void (listener = l),
+    stopDeviceScan: () => {},
+  };
+  const cyspp = "65333333-A115-11E2-9E9A-0800200CA100";
+  // As a Shimmer3 (RN4678) showed on macOS: advertised S3BLE-BE69, device name Shimmer3-BE69, no service.
+  const s3 = Object.assign(new FakePlxShimmer("3"), { id: "be69", name: "Shimmer3-BE69", localName: "S3BLE-BE69", serviceUUIDs: null });
+  const s3AdvertisedOnly = Object.assign(new FakePlxShimmer("3"), { id: "aa11", name: null, localName: "S3BLE-AA11" });
+  const renamed = Object.assign(new FakePlxShimmer("3r"), { id: "86f8", name: "AcmeBLE-86F8-BLE", localName: "AcmeBLE-86F8-BLE", serviceUUIDs: [cyspp] });
+  const other = Object.assign(new FakePlxShimmer("3"), { id: "polar", name: "Polar H10", localName: "Polar H10" });
+
+  const found: string[] = [];
+  const stop = scanForShimmers(manager, (d) => found.push(d.id));
+  for (const d of [s3, s3AdvertisedOnly, renamed, other, s3]) listener!(null, d);
+  stop();
+  assert.deepEqual(found, ["be69", "aa11", "86f8"]);
+
+  const asked: string[] = [];
+  scanForShimmers(manager, (d) => asked.push(d.id), undefined, "Shimmer3-BE69");
+  for (const d of [s3AdvertisedOnly, s3]) listener!(null, d);
+  assert.deepEqual(asked, ["be69"]);
+  const askedAdvertised: string[] = [];
+  scanForShimmers(manager, (d) => askedAdvertised.push(d.id), undefined, "S3BLE-BE69");
+  listener!(null, s3);
+  assert.deepEqual(askedAdvertised, ["be69"]);
+});
+
 // --- The update channel -----------------------------------------------------------------------------
 
 /** The recorded Shimmer3R on v1.01.022 for the handshake, its update channel over the stand-in; the

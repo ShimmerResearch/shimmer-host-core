@@ -37,7 +37,8 @@ ble-plx's own:
 - **ble-plx is not imported:** its `Device` and `BleManager` are taken as structural types, so the
   package does not depend on it at run time (an optional peer dependency) and a test double stands in.
 
-`scanForShimmers(manager, onFound)` reports each Shimmer once, by its advertised name. The app asks
+`scanForShimmers(manager, onFound)` reports each Shimmer once, by `bindings/HOST.md`'s rule
+(`isShimmer`: either name starting `Shimmer` or `S3BLE`, or the Shimmer3R's advertised service). The app asks
 for Bluetooth: Android's `BLUETOOTH_SCAN` and `BLUETOOTH_CONNECT` (location before Android 12), and
 iOS's usage description, as `example/` has them. It has not yet run against a unit: that is spike
 S2, on a phone (`../REACT_NATIVE.md`).

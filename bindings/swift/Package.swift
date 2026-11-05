@@ -17,5 +17,6 @@ let package = Package(
         .target(name: "ShimmerLogAndStream", dependencies: ["CShimmerLogAndStream"]),
         .target(name: "ShimmerLogAndStreamBLE"),
         .testTarget(name: "ShimmerLogAndStreamTests", dependencies: ["ShimmerLogAndStream"]),
+        .testTarget(name: "ShimmerLogAndStreamBLETests", dependencies: ["ShimmerLogAndStreamBLE"]),
     ]
 )

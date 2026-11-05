@@ -15,7 +15,7 @@ import sys
 import threading
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Optional
 
 from shimmer_logandstream import ble as shimmer_ble
 
@@ -59,15 +59,23 @@ _scanned = {}
 short_ble_interval = True
 
 
+scanned_names: dict[str, tuple[Optional[str], Optional[str]]] = {}
+"""Each device the last scans found, by address: its advertised name and its device name, for a
+name asked for to match either (bindings/HOST.md)."""
+
+
 async def scan_ble(seconds: float) -> list[Target]:
     from bleak import BleakScanner
 
     found = await BleakScanner.discover(timeout=seconds, return_adv=True)
     targets = []
     for device, adv in found.values():
-        name = adv.local_name or device.name or ""
-        if name.startswith("Shimmer3"):
+        # Either name (bindings/HOST.md): a Shimmer3 advertises S3BLE-XXXX, its device name is
+        # Shimmer3-XXXX; a renamed Shimmer3R still advertises its service.
+        if shimmer_ble.is_shimmer(adv.local_name, device.name, adv.service_uuids):
             _scanned[device.address] = device
+            scanned_names[device.address] = (adv.local_name, device.name)
+            name = shimmer_ble.shown_name(adv.local_name, device.name) or device.address
             targets.append(Target(name, BLE, device.address, f"{adv.rssi} dBm"))
     if sys.platform == "win32":
         seen = {t.address for t in targets}
@@ -87,7 +95,7 @@ async def _windows_held_devices() -> list[Target]:
     selector = BluetoothLEDevice.get_device_selector_from_connection_status(BluetoothConnectionStatus.CONNECTED)
     held = []
     for info in await DeviceInformation.find_all_async_aqs_filter(selector):
-        if not (info.name or "").startswith("Shimmer3"):
+        if not shimmer_ble.is_shimmer(None, info.name):
             continue
         try:
             device = await BluetoothLEDevice.from_id_async(info.id)

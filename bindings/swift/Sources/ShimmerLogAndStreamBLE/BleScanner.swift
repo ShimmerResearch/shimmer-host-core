@@ -1,12 +1,13 @@
-// The Shimmers in range over BLE, by their advertised names, for a host to offer before it connects
-// one with BleLink.
+// The Shimmers in range over BLE, for a host to offer before it connects one with BleLink: each by
+// its device name, else its advertised name (bindings/HOST.md, finding a Shimmer over BLE).
 
 import CoreBluetooth
 import Foundation
 
-/// Scans for BLE devices whose advertised names start with one of `prefixes` ("Shimmer" by
-/// default: `Shimmer3-XXXX`, `Shimmer3R-XXXX-BLE`), and lists those a link this machine already
-/// holds is open to as well, which do not advertise.
+/// Scans for Shimmers: devices either of whose names starts with one of `prefixes` (`ShimmerNames`'s
+/// by default: `Shimmer3-XXXX`, `Shimmer3R-XXXX-BLE`, a Shimmer3's `S3BLE-XXXX`), or that advertise
+/// the Shimmer3R's serial service; and lists those a link this machine already holds is open to as
+/// well, which do not advertise.
 ///
 ///     let names = try await BleScanner().scan(seconds: 8)
 public final class BleScanner: NSObject, @unchecked Sendable {
@@ -19,7 +20,7 @@ public final class BleScanner: NSObject, @unchecked Sendable {
 
     /// The names found in `seconds`, sorted. Throws `BleError.unavailable` if Bluetooth is off or
     /// this app may not use it.
-    public func scan(seconds: Double = 8, prefixes: [String] = ["Shimmer"]) async throws -> [String] {
+    public func scan(seconds: Double = 8, prefixes: [String] = ShimmerNames.prefixes) async throws -> [String] {
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
             queue.async {
                 self.prefixes = prefixes
@@ -35,7 +36,7 @@ public final class BleScanner: NSObject, @unchecked Sendable {
         queue.sync {
             let services = GattProfile.all.map { CBUUID(string: $0.service) }
             for held in central?.retrieveConnectedPeripherals(withServices: services) ?? [] {
-                note(held.name)
+                note(advertised: nil, device: held.name, services: [])
             }
             central?.scanForPeripherals(withServices: nil, options: nil)
         }
@@ -47,8 +48,10 @@ public final class BleScanner: NSObject, @unchecked Sendable {
         }
     }
 
-    private func note(_ name: String?) {
-        guard let name, prefixes.contains(where: name.hasPrefix), !found.contains(name) else { return }
+    private func note(advertised: String?, device: String?, services: [String]) {
+        guard ShimmerNames.isShimmer(advertised: advertised, device: device, services: services, prefixes: prefixes),
+            let name = ShimmerNames.shown(advertised: advertised, device: device), !found.contains(name)
+        else { return }
         found.append(name)
     }
 
@@ -74,6 +77,7 @@ extension BleScanner: CBCentralManagerDelegate {
         _ central: CBCentralManager, didDiscover peripheral: CBPeripheral,
         advertisementData: [String: Any], rssi RSSI: NSNumber
     ) {
-        note(advertisementData[CBAdvertisementDataLocalNameKey] as? String ?? peripheral.name)
+        let services = (advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID])?.map(\.uuidString) ?? []
+        note(advertised: advertisementData[CBAdvertisementDataLocalNameKey] as? String, device: peripheral.name, services: services)
     }
 }

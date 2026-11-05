@@ -39,7 +39,7 @@ is decoded into ``VerisenseDataBlock``s of samples: streamed, by ``VerisenseData
 the files ``VerisenseDataFile`` reads.
 """
 
-from .ble import SHIMMER3_GATT, SHIMMER3R_GATT, BleLink, GattProfile
+from .ble import SHIMMER3_GATT, SHIMMER3R_GATT, SHIMMER_NAME_PREFIXES, BleLink, GattProfile, is_shimmer, matches_name, shown_name
 from .configuration import Configuration, Setting, SettingOption
 from .protocol import (
     ActiveSlot,
@@ -113,6 +113,10 @@ __all__ = [
     "BaseVersion",
     "SHIMMER3R_GATT",
     "SHIMMER3_GATT",
+    "SHIMMER_NAME_PREFIXES",
+    "is_shimmer",
+    "matches_name",
+    "shown_name",
     "Battery",
     "BleLink",
     "Channel",
