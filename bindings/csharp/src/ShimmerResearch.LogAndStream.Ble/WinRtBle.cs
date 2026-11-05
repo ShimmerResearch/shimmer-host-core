@@ -31,7 +31,11 @@ namespace ShimmerResearch.LogAndStream.Ble
 
         public bool ShortInterval { get; }
 
-        /// <summary>The Shimmers advertising (Shimmer3-XXXX, Shimmer3R-XXXX-BLE), each once, strongest first.</summary>
+        /// <summary>
+        /// The Shimmers advertising, each once, strongest first: by <see cref="ShimmerNames"/>'s rule on
+        /// the advertised name (Shimmer3R-XXXX-BLE; a Shimmer3's S3BLE-XXXX) or the Shimmer3R's
+        /// service. The watcher gives no device name, so a Shimmer3 is listed as S3BLE-XXXX.
+        /// </summary>
         public async Task<IReadOnlyList<BleDevice>> ScanAsync(TimeSpan duration, CancellationToken cancellationToken = default)
         {
             var found = new ConcurrentDictionary<ulong, BleDevice>();
@@ -39,8 +43,10 @@ namespace ShimmerResearch.LogAndStream.Ble
             watcher.Received += (_, a) =>
             {
                 var name = a.Advertisement.LocalName;
-                if (string.IsNullOrEmpty(name) || !name.StartsWith("Shimmer", StringComparison.Ordinal)) return;
-                found[a.BluetoothAddress] = new BleDevice(name, Address(a.BluetoothAddress), a.RawSignalStrengthInDBm);
+                if (!ShimmerNames.IsShimmer(name, null, a.Advertisement.ServiceUuids)) return;
+                // An advertisement without its name (a scan response comes apart) keeps the name seen before.
+                var shown = ShimmerNames.Shown(name, null) ?? (found.TryGetValue(a.BluetoothAddress, out var seen) ? seen.Name : Address(a.BluetoothAddress));
+                found[a.BluetoothAddress] = new BleDevice(shown, Address(a.BluetoothAddress), a.RawSignalStrengthInDBm);
             };
             watcher.Start();
             try

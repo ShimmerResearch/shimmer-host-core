@@ -29,8 +29,10 @@ own.
   and logs that it is: a second link to it would put two protocols on one device, each taking the
   other's replies for its own (BLE stacks allow it). A device whose session ended is connected again
   in its row's place.
-- **BLE:** a scan lists the Shimmers in range by their advertised names (`Shimmer3-XXXX`,
-  `Shimmer3R-XXXX-BLE`). The link finds the device's serial service among those it offers, the
+- **BLE:** a scan lists the Shimmers in range by the rule every binding applies (`HOST.md`,
+  finding a Shimmer over BLE). A Shimmer3R is `Shimmer3R-XXXX-BLE`, or found by its serial service.
+  A Shimmer3 advertises its stock BLE name, `S3BLE-XXXX`, and is listed under its device name,
+  `Shimmer3-XXXX`, where the platform reports one. The link finds the device's serial service among those it offers, the
   Shimmer3R's IF820 CYSPP or the Shimmer3's RN4678 transparent UART, as every binding's BLE link
   does.
 - **Bluetooth Classic,** where the platform has it: the serial port the operating system makes for

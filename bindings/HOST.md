@@ -43,10 +43,41 @@ A link moves bytes. It does no protocol work: no framing, no ACKs, no retries of
 
 | Link | What it opens |
 |---|---|
-| BLE | A device found by its advertised name (or the platform's id for it), and its serial service, found among those the device offers rather than from its name (below) |
+| BLE | A device found by its name (below), or the platform's id for it, and its serial service, found among those the device offers rather than from its name (below) |
 | Classic | The serial port the operating system makes for a paired device, where the platform has one (not iOS, not a browser without Web Serial) |
 | USB | A serial port that speaks the dock protocol: a Shimmer3R's USB-C port, or a Shimmer3's dock (below). Not iOS, not Android yet (it needs a USB serial driver) |
 | Recorded | The recorded sensor: answers from the conformance traces `CAPTURE.md` names. A stream is cut to a whole number of packets, so that a STOP sent once the recording has run out is still acknowledged. On USB, it answers the dock protocol from the dock traces, a frame recorded with another clock or configuration answered as one of its command, length, component and property |
+
+**Finding a Shimmer over BLE.** A device has two names, and a platform may report either, or both.
+One is the local name in its advertisement. The other is its device name, which the platform reads
+from the device and caches (CoreBluetooth's `peripheral.name`, Android's `BluetoothDevice.getName`).
+They are not always the same:
+
+| Device | Advertised name | Device name |
+|---|---|---|
+| Shimmer3R (IF820) | `Shimmer3R-XXXX-BLE` | `Shimmer3R-XXXX-BLE` |
+| Shimmer3 (RN4678) | `S3BLE-XXXX`: its stock BLE name (`src/names.rs`, `stock_names`) | `Shimmer3-XXXX`: its Bluetooth Classic name |
+
+`XXXX` is the last four hex digits of the MAC. A unit whose names were written (the names view)
+advertises those names instead.
+
+Every binding's scan and BLE link apply the same rule:
+
+- **A device is a Shimmer** if either of its names starts with `Shimmer` or `S3BLE`, or if it
+  advertises the Shimmer3R's serial service, `65333333-A115-11E2-9E9A-0800200CA100`. A Shimmer3's
+  RN4678 advertises no service.
+- **A scan lists each Shimmer once,** under its device name where the platform reports one, else
+  under its advertised name.
+- **A link asked for a name** opens the first device whose advertised name or device name starts with
+  that name. So `Shimmer3-BE69` and `S3BLE-BE69` both open the same Shimmer3, where the platform
+  reports both names. Where it reports only the advertised name (WinRT's advertisement watcher), ask
+  for that one, as the scan lists it.
+
+A renamed unit is still found:
+- **A Shimmer3R** by its service, whatever its names.
+- **A Shimmer3** by a name that still starts with `Shimmer` or `S3BLE`, or by its exact name, asked
+  of a link. A scan does not list a Shimmer3 renamed to something else: nothing else about it says
+  it is a Shimmer.
 
 The serial services, the same in every binding:
 

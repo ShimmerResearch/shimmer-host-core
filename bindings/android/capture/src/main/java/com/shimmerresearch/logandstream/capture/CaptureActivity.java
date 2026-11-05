@@ -15,6 +15,7 @@ import com.shimmerresearch.logandstream.Channel;
 import com.shimmerresearch.logandstream.Event;
 import com.shimmerresearch.logandstream.LogAndStreamProtocol.State;
 import com.shimmerresearch.logandstream.LogAndStreamSession;
+import com.shimmerresearch.logandstream.ShimmerNames;
 
 import android.Manifest;
 import android.annotation.SuppressLint;
@@ -25,6 +26,7 @@ import android.bluetooth.BluetoothGatt;
 import android.bluetooth.BluetoothManager;
 import android.bluetooth.le.BluetoothLeScanner;
 import android.bluetooth.le.ScanCallback;
+import android.bluetooth.le.ScanRecord;
 import android.bluetooth.le.ScanResult;
 import android.bluetooth.le.ScanSettings;
 import android.content.pm.PackageManager;
@@ -32,6 +34,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.ParcelUuid;
 import android.os.SystemClock;
 import android.text.TextUtils;
 import android.util.Log;
@@ -238,12 +241,23 @@ public final class CaptureActivity extends Activity implements LogAndStreamSessi
 	private final ScanCallback mScanCallback = new ScanCallback() {
 		@Override
 		public void onScanResult(int callbackType, ScanResult result) {
-			String name = result.getScanRecord() != null ? result.getScanRecord().getDeviceName() : null;
-			if (name == null) {
-				name = result.getDevice().getName();
+			// Either name (bindings/HOST.md): a Shimmer3 advertises S3BLE-XXXX while its device name is
+			// Shimmer3-XXXX; a renamed Shimmer3R still advertises its service.
+			ScanRecord record = result.getScanRecord();
+			String advertised = record != null ? record.getDeviceName() : null;
+			String deviceName = result.getDevice().getName();
+			List<String> services = new ArrayList<>();
+			if (record != null && record.getServiceUuids() != null) {
+				for (ParcelUuid u : record.getServiceUuids()) {
+					services.add(u.toString());
+				}
 			}
-			if (name == null || !name.startsWith("Shimmer")) {
+			if (!ShimmerNames.isShimmer(advertised, deviceName, services)) {
 				return;
+			}
+			String name = ShimmerNames.shown(advertised, deviceName);
+			if (name == null) {
+				name = result.getDevice().getAddress();
 			}
 			BluetoothDevice device = result.getDevice();
 			TextView row = mFound.get(device.getAddress());

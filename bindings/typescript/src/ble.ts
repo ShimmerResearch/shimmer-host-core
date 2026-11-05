@@ -8,7 +8,7 @@
  */
 
 import { GattLink, whenGattIdle, type GattCharacteristic, type GattDevice, type GattService, type OpenOptions } from "./gatt.ts";
-import { IF820_UPDATE_GATT, SHIMMER3R_GATT, SHIMMER3_GATT, UpdateChannelError } from "./link.ts";
+import { IF820_UPDATE_GATT, SHIMMER3R_GATT, SHIMMER3_GATT, SHIMMER_NAME_PREFIXES, UpdateChannelError } from "./link.ts";
 
 export type { OpenOptions } from "./gatt.ts";
 
@@ -49,10 +49,12 @@ interface BluetoothLike {
   requestDevice(options: RequestOptions): Promise<BleDevice>;
 }
 
-/** Both devices advertise names starting "Shimmer3", and both serial services; and the module
- * update's two services, which Web Bluetooth must be told of when the device is chosen. */
+/** The chooser lists a device whose name starts with one of `SHIMMER_NAME_PREFIXES` (a Shimmer3
+ * advertises its stock BLE name, `S3BLE-XXXX`), or that advertises the Shimmer3R's serial service, as
+ * every binding's scan does (bindings/HOST.md); and both serial services and the module update's
+ * two are named, which Web Bluetooth must be told of when the device is chosen. */
 export const SHIMMER_REQUEST_OPTIONS: RequestOptions = {
-  filters: [{ namePrefix: "Shimmer3" }],
+  filters: [...SHIMMER_NAME_PREFIXES.map((namePrefix) => ({ namePrefix })), { services: [SHIMMER3R_GATT.service] }],
   optionalServices: [
     SHIMMER3R_GATT.service,
     SHIMMER3_GATT.service,

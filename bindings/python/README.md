@@ -296,7 +296,8 @@ write (it only lists the configuration), the calibration's write (it only reads 
 and the configuration file, the SD card past its free space and root (on a device without SD
 transfer, the library's refusal passes), the factory test (which writes a file to its SD card),
 setting the clock, and the red LED. It exits 1 if anything failed. A BLE device is named by the
-start of its advertised name.
+start of either of its names, its advertised one or its device name (`bindings/HOST.md`; a
+Shimmer3 advertises `S3BLE-XXXX`, its device name `Shimmer3-XXXX`).
 
 The recorded sensor answers all of it from the traces `bindings/CAPTURE.md` lists, read from
 `conformance/traces`. It answers what was recorded and nothing more:

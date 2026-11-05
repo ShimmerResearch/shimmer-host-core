@@ -5,8 +5,10 @@ A BLE link for the Dart binding (`bindings/dart`), over
 meets the link `bindings/HOST.md` defines in every binding, so `ShimmerSession` runs over it as over
 the recorded sensor.
 
-- `BleScanner` lists the Shimmers in range by their advertised names (`Shimmer3-XXXX`,
-  `Shimmer3R-XXXX-BLE`), after asking for the platform's Bluetooth permissions.
+- `BleScanner` lists the Shimmers in range by `bindings/HOST.md`'s rule (`isShimmer`: a name
+  starting `Shimmer` or `S3BLE`, a Shimmer3's stock BLE name, or the Shimmer3R's advertised service),
+  after asking for the platform's Bluetooth permissions. It sets no platform filter, which would hide
+  a Shimmer3.
 - `BleLink` connects to one and finds its serial service among those it offers: the Shimmer3R's
   IF820 CYSPP (and its RX flow characteristic, best effort) or the Shimmer3's RN4678 transparent
   UART. It asks for an MTU of 515 and cuts each write to the ATT payload of the MTU it gets, written

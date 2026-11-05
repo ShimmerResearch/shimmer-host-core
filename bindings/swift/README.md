@@ -94,7 +94,9 @@ ships (`bindings/CAPTURE.md`), in SwiftUI. See its README.
 ## BLE
 
 The `ShimmerLogAndStreamBLE` product is a link over CoreBluetooth, as the Python binding's
-`BleLink` is over bleak: it finds a unit by the start of its advertised name, finds its serial
+`BleLink` is over bleak: it finds a unit by the start of its advertised name or its device name
+(`ShimmerNames`, `bindings/HOST.md`: a Shimmer3 advertises `S3BLE-XXXX` while its device name is
+`Shimmer3-XXXX`), finds its serial
 service among those it offers (the Shimmer3R's IF820 CYSPP, or the Shimmer3's RN4678 transparent
 UART), subscribes to it, and writes each protocol write in pieces the link carries.
 
