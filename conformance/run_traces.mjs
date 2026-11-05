@@ -1,8 +1,10 @@
 // Replays every conformance trace through the core built as WebAssembly, calling its C ABI as a
 // browser or Node host would (see README.md): the protocol's through a protocol, the SD data
 // files' and sessions' through a reader, the Bluetooth module's updates through an update, the
-// dock's through a dock, and the factory test reports' through a report; then every Verisense vector, through a Verisense's messages, its
-// operational configuration, a stream of its data and the files it logs. Build first:
+// dock's through a dock, the factory test reports' through a report, and a Verisense's sessions and
+// firmware updates through theirs; then every Verisense vector, through a Verisense's messages, its
+// operational configuration, a stream of its data, the files it logs and its calibration blob.
+// Build first:
 //
 //   cargo build --release --target wasm32-unknown-unknown
 //   node conformance/run_traces.mjs [path/to/shimmer_logandstream.wasm]
@@ -501,8 +503,14 @@ function factoryReportReplay(name, trace) {
   if (lines[0] !== FACTORY_REPORT_HEADER) throw new Error(`${name}: not a version 1 factory report trace`);
   for (let i = 1; i < lines.length; ) {
     const [kind, op, arg] = lines[i].split("\t");
-    if (kind !== "call" || op !== "parse") throw new Error(`${name} line ${i + 1}: expected a parse`);
-    const r = withText(decoder.decode(unhex(arg)), (ptr) => x.shimmer_logandstream_factory_test_report_parse(ptr));
+    if (kind !== "call" || (op !== "parse" && op !== "verisenseparse")) {
+      throw new Error(`${name} line ${i + 1}: expected a parse`);
+    }
+    const parse =
+      op === "parse"
+        ? x.shimmer_logandstream_factory_test_report_parse
+        : x.shimmer_logandstream_verisense_factory_test_report_parse;
+    const r = withText(decoder.decode(unhex(arg)), (ptr) => parse(ptr));
     if (!r) throw new Error(`${name} line ${i + 1}: no report`);
     let got;
     try {
@@ -758,6 +766,7 @@ const VERISENSE_REQUESTS = [
   "read_flash_lookup_table", "read_sensor_event_log", "read_record_buffer_details",
   "read_ble_link_parameters", "write_ble_link_optimisation", "write_erase_production_configuration",
   "write_erase_operational_configuration", "write_clear_pending_events", "write_erase_logged_data",
+  "write_dfu_mode",
 ];
 /** The payloads as the vectors name them, in the order of their SHIMMER_VERISENSE_PAYLOAD_ codes. */
 const VERISENSE_PAYLOADS = [
@@ -1023,8 +1032,11 @@ function verisenseCall(m, state, call) {
       for (let i = 0, n = x.shimmer_logandstream_verisense_files_count(f); i < n; i++) lines.push(...fileLines(f, i));
       break;
     }
-    default:
-      throw new Error(`unknown call ${call[1]}`);
+    default: {
+      const abi19 = verisenseCallAbi19(state, call);
+      if (abi19 === null) throw new Error(`unknown call ${call[1]}`);
+      lines.push(...abi19);
+    }
   }
   return lines;
 }
@@ -1033,7 +1045,7 @@ function verisenseReplay(name, vectors) {
   const lines = vectors.split("\n").filter((l, i, all) => l !== "" || i < all.length - 1);
   if (lines[0] !== VERISENSE_HEADER) throw new Error(`${name}: not version 1 Verisense vectors`);
   const m = x.shimmer_logandstream_verisense_new();
-  const state = { config: 0, stream: 0, files: 0 };
+  const state = { config: 0, stream: 0, files: 0, calibration: 0 };
   try {
     for (let i = 1; i < lines.length; ) {
       const call = lines[i].split("\t");
@@ -1056,7 +1068,272 @@ function verisenseReplay(name, vectors) {
     x.shimmer_logandstream_verisense_config_free(state.config);
     x.shimmer_logandstream_verisense_stream_free(state.stream);
     x.shimmer_logandstream_verisense_files_free(state.files);
+    x.shimmer_logandstream_verisense_calibration_free(state.calibration);
     x.shimmer_logandstream_verisense_free(m);
+  }
+}
+
+// --- A Verisense on one link, and its firmware update (ABI 19) ------------------------------------
+
+const VERISENSE_SESSION_HEADER = "shimmer-logandstream-verisense-session-trace\t1";
+const VERISENSE_DFU_HEADER = "shimmer-logandstream-verisense-dfu-trace\t1";
+const VERISENSE_CAUSES = ["timeout", "linklost", "unexpectedreply", "refused"];
+const VERISENSE_SESSION_REQUESTS = ["start_streaming", "stop_streaming", "write_operational_config"];
+const VERISENSE_EVENT = { READY: 21, RESULT: 22, STREAM: 23, SYNC_DATA: 24, SYNC_RESULT: 25 };
+const RETRY = { GIVE_UP: 0, AGAIN: 1, CANCELLED: 2 };
+const DFU_STEP = { NONE: 0, WRITE: 1, PROGRESS: 2, STATUS: 3, LOG: 4, FINISHED: 5 };
+const DFU_CHANNELS = ["serial", "controlpoint", "packet", "buttonless"];
+const DFU_OBJECTS = ["init", "firmware"];
+const DFU_RETRY_DELAY_MS = 2000;
+
+/** The doubles a values call left at `at`, `lengthOut()` of them. */
+const doublesAt = (at) => Array.from({ length: lengthOut() }, (_, i) => view().getFloat64(at + 8 * i, true));
+/** The bytes a buffer call left at `ptr`, `lengthOut()` of them. */
+const bytesAt = (ptr) => (ptr ? memory().slice(ptr, ptr + lengthOut()) : new Uint8Array(0));
+
+/** A session's writes and events as trace lines, then its deadline. */
+function verisenseSessionDrain(s) {
+  const lines = [];
+  for (;;) {
+    const ptr = x.shimmer_logandstream_verisense_session_next_write(s, scratch);
+    if (!ptr) break;
+    const bytes = bytesAt(ptr);
+    lines.push(`write\t${x.shimmer_logandstream_verisense_session_write_with_response(s)}\t${hex(bytes)}`);
+  }
+  for (;;) {
+    const kind = x.shimmer_logandstream_verisense_session_next_event(s);
+    if (kind === 0) break;
+    const values = doublesAt(x.shimmer_logandstream_verisense_session_event_values(s, scratch));
+    const eventText = () => text(x.shimmer_logandstream_verisense_session_event_text(s));
+    const bytes = () => hex(bytesAt(x.shimmer_logandstream_verisense_session_event_bytes(s, scratch)));
+    if (kind === 1) lines.push(`event\tstate\t${STATES[x.shimmer_logandstream_verisense_session_event_state(s)]}`);
+    else if (kind === VERISENSE_EVENT.READY) {
+      lines.push("event\tready");
+      const n = x.shimmer_logandstream_verisense_session_production_field_count(s);
+      lines.push(`production\t${n}`);
+      lines.push(
+        ...fieldLines(
+          n,
+          (i) => x.shimmer_logandstream_verisense_session_production_field_key(s, i),
+          (i) => x.shimmer_logandstream_verisense_session_production_field_number(s, i),
+          (i) => x.shimmer_logandstream_verisense_session_production_field_text(s, i),
+        ),
+      );
+      const op = x.shimmer_logandstream_verisense_session_operational(s, scratch);
+      lines.push(op ? `operational\t${hex(bytesAt(op))}` : "operational\tnone");
+    } else if (kind === VERISENSE_EVENT.RESULT) {
+      lines.push(`event\tresult\t${VERISENSE_SESSION_REQUESTS[values[0]]}\t${values[1]}\t${eventText()}`);
+    } else if (kind === VERISENSE_EVENT.STREAM) lines.push(`event\tstream\t${bytes()}`);
+    else if (kind === VERISENSE_EVENT.SYNC_DATA) lines.push(`event\tsyncdata\t${values[0]}\t${bytes()}`);
+    else if (kind === VERISENSE_EVENT.SYNC_RESULT) {
+      lines.push(`event\tsyncresult\t${values[0]}\t${values[1]}\t${eventText()}`);
+    } else if (kind === 5) lines.push(`event\tdiscarded\t${eventText()}`);
+    else if (kind === 4) lines.push(`event\terror\t${VERISENSE_CAUSES[values[0]]}\t${eventText()}`);
+    else throw new Error(`unknown event ${kind}`);
+  }
+  const deadline = x.shimmer_logandstream_verisense_session_next_deadline(s);
+  lines.push(`deadline\t${deadline < 0n ? "none" : deadline}`);
+  return lines;
+}
+
+function verisenseSessionReplay(name, trace) {
+  const lines = trace.split("\n").filter((l, i, all) => l !== "" || i < all.length - 1);
+  if (lines[0] !== VERISENSE_SESSION_HEADER) throw new Error(`${name}: not a version 1 Verisense session trace`);
+  let s = x.shimmer_logandstream_verisense_session_new();
+  let r = 0;
+  try {
+    for (let i = 1; i < lines.length; ) {
+      const [kind, op, ...args] = lines[i].split("\t");
+      if (kind !== "call") throw new Error(`${name} line ${i + 1}: expected a call`);
+      const t = () => BigInt(args[0]);
+      const input = (rc) => {
+        if (rc !== 0) throw new Error(`${name} line ${i + 1}: ${op} returned ${rc}`);
+        return verisenseSessionDrain(s);
+      };
+      let got = [];
+      if (op === "connect") got = input(x.shimmer_logandstream_verisense_session_connect(s, t()));
+      else if (op === "receive") {
+        got = input(withBytes(unhex(args[1]), (p, n) => x.shimmer_logandstream_verisense_session_receive(s, p, n, t())));
+      } else if (op === "tick") got = input(x.shimmer_logandstream_verisense_session_tick(s, t()));
+      else if (op === "linklost") got = input(x.shimmer_logandstream_verisense_session_link_lost(s, t()));
+      else if (op === "start") got = input(x.shimmer_logandstream_verisense_session_start_streaming(s, t()));
+      else if (op === "stop") got = input(x.shimmer_logandstream_verisense_session_stop_streaming(s, t()));
+      else if (op === "writeconfig") {
+        got = input(
+          withBytes(unhex(args[1]), (p, n) => x.shimmer_logandstream_verisense_session_write_operational_config(s, p, n, t())),
+        );
+      } else if (op === "sync") got = input(x.shimmer_logandstream_verisense_session_sync(s, t()));
+      else if (op === "new") {
+        x.shimmer_logandstream_verisense_session_free(s);
+        s = x.shimmer_logandstream_verisense_session_new();
+      } else if (op === "retry") {
+        x.shimmer_logandstream_verisense_connect_retry_free(r);
+        r = x.shimmer_logandstream_verisense_connect_retry_new(Number(args[0]));
+      } else if (op === "retrybegin") x.shimmer_logandstream_verisense_connect_retry_begin(r);
+      else if (op === "retrycancel") x.shimmer_logandstream_verisense_connect_retry_cancel(r);
+      else if (op === "retryfailed") {
+        const cause = args[0] === "other" ? -1 : VERISENSE_CAUSES.indexOf(args[0]);
+        const retry = x.shimmer_logandstream_verisense_connect_retry_failed(r, cause);
+        if (retry === RETRY.AGAIN) {
+          const reason = text(x.shimmer_logandstream_verisense_connect_retry_reason(r));
+          got = [`again\t${x.shimmer_logandstream_verisense_connect_retry_again(r)}\t${reason}`];
+        } else if (retry === RETRY.CANCELLED) got = ["cancelled"];
+        else if (retry === RETRY.GIVE_UP) got = ["giveup"];
+        else throw new Error(`${name} line ${i + 1}: retryfailed returned ${retry}`);
+      } else throw new Error(`${name} line ${i + 1}: unknown call ${op}`);
+      let end = i + 1;
+      while (end < lines.length && !lines[end].startsWith("call\t")) end++;
+      compare(name, i, got, lines.slice(i + 1, end));
+      i = end;
+    }
+  } finally {
+    x.shimmer_logandstream_verisense_session_free(s);
+    x.shimmer_logandstream_verisense_connect_retry_free(r);
+  }
+}
+
+/** A DFU's steps as trace lines, then its deadline. */
+function verisenseDfuDrain(d) {
+  const lines = [];
+  for (;;) {
+    const kind = x.shimmer_logandstream_verisense_dfu_next_step(d);
+    if (kind === DFU_STEP.NONE) break;
+    const v = doublesAt(x.shimmer_logandstream_verisense_dfu_step_values(d, scratch));
+    const stepText = () => text(x.shimmer_logandstream_verisense_dfu_step_text(d));
+    if (kind === DFU_STEP.WRITE) {
+      const bytes = bytesAt(x.shimmer_logandstream_verisense_dfu_step_bytes(d, scratch));
+      lines.push(`step\twrite\t${v[0]}\t${DFU_CHANNELS[v[1]]}\t${hex(bytes)}`);
+    } else if (kind === DFU_STEP.PROGRESS) lines.push(`step\tprogress\t${DFU_OBJECTS[v[0]]}\t${v[1]}\t${v[2]}`);
+    else if (kind === DFU_STEP.STATUS) lines.push(`step\tstatus\t${stepText()}`);
+    else if (kind === DFU_STEP.LOG) lines.push(`step\tlog\t${stepText()}`);
+    else if (kind === DFU_STEP.FINISHED) lines.push(`step\tfinished\t${v.join("\t")}\t${stepText()}`);
+    else throw new Error(`unknown step ${kind}`);
+  }
+  const deadline = x.shimmer_logandstream_verisense_dfu_next_deadline(d);
+  lines.push(`deadline\t${deadline < 0n ? "none" : deadline}`);
+  return lines;
+}
+
+function verisenseDfuReplay(name, trace) {
+  const lines = trace.split("\n").filter((l, i, all) => l !== "" || i < all.length - 1);
+  if (lines[0] !== VERISENSE_DFU_HEADER) throw new Error(`${name}: not a version 1 Verisense DFU trace`);
+  let d = 0;
+  let a = 0;
+  const attempt = () =>
+    `attempt\t${x.shimmer_logandstream_verisense_dfu_attempts_attempt(a)}\t${x.shimmer_logandstream_verisense_dfu_attempts_total(a)}`;
+  try {
+    for (let i = 1; i < lines.length; ) {
+      const [kind, op, ...args] = lines[i].split("\t");
+      if (kind !== "call") throw new Error(`${name} line ${i + 1}: expected a call`);
+      const n = (k) => Number(args[k]);
+      const t = (k) => BigInt(args[k]);
+      const input = (rc) => {
+        if (rc !== 0) throw new Error(`${name} line ${i + 1}: ${op} returned ${rc}`);
+        return verisenseDfuDrain(d);
+      };
+      let got = [];
+      if (op === "secure") {
+        x.shimmer_logandstream_verisense_dfu_free(d);
+        const transport = args[0] === "serial" ? 0 : 1;
+        d = withBytes(unhex(args[6]), (ip, il) =>
+          withBytes(unhex(args[7]), (mp, ml) =>
+            x.shimmer_logandstream_verisense_dfu_new(transport, n(1), n(2), ip, il, mp, ml, n(3), n(4), n(5)),
+          ),
+        );
+        if (!d) throw new Error(`${name} line ${i + 1}: no DFU`);
+      } else if (op === "buttonless") {
+        x.shimmer_logandstream_verisense_dfu_free(d);
+        d = x.shimmer_logandstream_verisense_dfu_new_buttonless();
+      } else if (op === "start") got = input(x.shimmer_logandstream_verisense_dfu_start(d, t(0)));
+      else if (op === "received") {
+        got = input(withBytes(unhex(args[1]), (p, len) => x.shimmer_logandstream_verisense_dfu_received(d, p, len, t(0))));
+      } else if (op === "written") got = input(x.shimmer_logandstream_verisense_dfu_written(d, n(0), n(1), t(2)));
+      else if (op === "linklost") got = input(x.shimmer_logandstream_verisense_dfu_link_lost(d, t(0)));
+      else if (op === "cancel") got = input(x.shimmer_logandstream_verisense_dfu_cancel(d, t(0)));
+      else if (op === "tick") got = input(x.shimmer_logandstream_verisense_dfu_tick(d, t(0)));
+      else if (op === "writesize") got = [`writesize\t${x.shimmer_logandstream_verisense_dfu_write_size(d)}`];
+      else if (op === "attempts") {
+        x.shimmer_logandstream_verisense_dfu_attempts_free(a);
+        a = x.shimmer_logandstream_verisense_dfu_attempts_new(args[0] === "enterdfumode" ? 0 : 1, n(1));
+        got = [attempt()];
+      } else if (op === "attemptfailed") {
+        const next = x.shimmer_logandstream_verisense_dfu_attempts_failed(a, n(0), n(1), n(2));
+        const status = text(x.shimmer_logandstream_verisense_dfu_attempts_status(a));
+        got = [next === 0 ? "retry\tnone" : `retry\t${next}\t${DFU_RETRY_DELAY_MS}\t${status}`, attempt()];
+      } else throw new Error(`${name} line ${i + 1}: unknown call ${op}`);
+      let end = i + 1;
+      while (end < lines.length && !lines[end].startsWith("call\t")) end++;
+      compare(name, i, got, lines.slice(i + 1, end));
+      i = end;
+    }
+  } finally {
+    x.shimmer_logandstream_verisense_dfu_free(d);
+    x.shimmer_logandstream_verisense_dfu_attempts_free(a);
+  }
+}
+
+// --- A Verisense's calibration blob (ABI 19), in the vectors -----------------------------------
+
+/** The blob a calibration handle holds, as the vectors write it. */
+function calibrationLines(b) {
+  const bytes = bytesAt(x.shimmer_logandstream_verisense_calibration_bytes(b, scratch));
+  const bits = (at) => doublesAt(at).map(doubleBits).join(" ");
+  const lines = [`bytes\t${hex(bytes)}`, `header\t${bits(x.shimmer_logandstream_verisense_calibration_values(b, scratch))}`];
+  for (let i = 0, n = x.shimmer_logandstream_verisense_calibration_block_count(b); i < n; i++) {
+    const values = bits(x.shimmer_logandstream_verisense_calibration_block_values(b, i, scratch));
+    const data = bytesAt(x.shimmer_logandstream_verisense_calibration_block_data(b, i, scratch));
+    lines.push(`block\t${i}\t${values}\t${hex(data)}`);
+  }
+  return lines;
+}
+
+/** The ABI 19 vector calls: the DFU-mode request's NACK and the calibration blob; null for another. */
+function verisenseCallAbi19(state, call) {
+  const n = (k) => Number(call[k]);
+  switch (call[1]) {
+    case "usbdfurefused":
+      return [`usbdfurefused\t${x.shimmer_logandstream_verisense_usb_dfu_refused(parseInt(call[2], 16))}`];
+    case "calibration":
+      x.shimmer_logandstream_verisense_calibration_free(state.calibration);
+      state.calibration = x.shimmer_logandstream_verisense_calibration_new();
+      return [];
+    case "parsecalibration": {
+      const b = state.calibration;
+      const rc = withBytes(unhex(call[2]), (p, len) => x.shimmer_logandstream_verisense_calibration_parse(b, p, len));
+      if (rc === 0) return calibrationLines(b);
+      if (rc === REFUSED) return [`refused\t${text(x.shimmer_logandstream_verisense_calibration_refusal(b))}`];
+      throw new Error(`parsecalibration returned ${rc}`);
+    }
+    case "seed": {
+      const rc = x.shimmer_logandstream_verisense_calibration_seed(state.calibration, n(2), n(3), n(4), n(5), n(6));
+      if (rc !== 0) throw new Error(`seed returned ${rc}`);
+      return calibrationLines(state.calibration);
+    }
+    case "imu": {
+      const at = x.shimmer_logandstream_verisense_calibration_imu(state.calibration, n(2), n(3), scratch);
+      return [at ? `imu\t${doublesAt(at).map(doubleBits).join(" ")}` : "imu\tnone"];
+    }
+    case "calibrationcrc":
+      return [`crc\t${withBytes(unhex(call[2]), (p, len) => x.shimmer_logandstream_verisense_calibration_crc(p, len))}`];
+    case "calibrationsensors": {
+      const count = x.shimmer_logandstream_verisense_calibration_sensor_count(n(2), n(3));
+      const ids = Array.from({ length: count }, (_, i) => x.shimmer_logandstream_verisense_calibration_sensor(n(2), n(3), i));
+      return [["sensors", ids.join("\t")].join("\t")];
+    }
+    case "hasblob":
+      return [`hasblob\t${x.shimmer_logandstream_verisense_calibration_firmware_has_blob(n(2), n(3), n(4))}`];
+    case "streamcalibration":
+      if (x.shimmer_logandstream_verisense_stream_set_calibration(state.stream, n(2) === 1 ? state.calibration : 0) !== 0) {
+        throw new Error("streamcalibration failed");
+      }
+      return [];
+    case "filescalibration":
+      if (x.shimmer_logandstream_verisense_files_set_calibration(state.files, n(2) === 1 ? state.calibration : 0) !== 0) {
+        throw new Error("filescalibration failed");
+      }
+      return [];
+    default:
+      return null;
   }
 }
 
@@ -1076,7 +1353,11 @@ for (const name of names) {
             ? sdSessionReplay
             : trace.startsWith(FACTORY_REPORT_HEADER)
               ? factoryReportReplay
-              : replay;
+              : trace.startsWith(VERISENSE_SESSION_HEADER)
+                ? verisenseSessionReplay
+                : trace.startsWith(VERISENSE_DFU_HEADER)
+                  ? verisenseDfuReplay
+                  : replay;
     replayer(name, trace);
   } catch (e) {
     failed++;

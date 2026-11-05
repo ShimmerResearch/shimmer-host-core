@@ -13,7 +13,13 @@
 //! test and a line no firmware prints, the degree sign decoded three ways). Where a test builds a
 //! report from the firmware's source instead, its lines are those hal_factoryTest.c prints, with
 //! values such a unit prints. Each report's whole reading is asserted, field by field.
+//!
+//! The last test writes the factory report traces every binding replays (conformance/README.md):
+//! the doc's reports, the old numbering, a report cut short, read as the C ABI gives them.
 
+mod common;
+
+use common::trace::TracedFactoryReports;
 use shimmer_logandstream::factory_test::FactoryTestVerdict;
 use shimmer_logandstream::verisense::factory_test_report::*;
 use shimmer_logandstream::verisense::fields::{Record, Value};
@@ -1492,4 +1498,42 @@ fn an_erased_or_blank_production_configuration_leaves_it_unknown() {
     assert_eq!(max86xxx_present(hardware(0xFF, 0xFF), Some(0xFFFF)), None);
     assert_eq!(max86xxx_present(hardware(0xFF, 0xFF), None), None);
     assert_eq!(max86xxx_present(hardware(0, 0), Some(0)), None);
+}
+
+// --- The traces every binding replays ----------------------------------------------------------
+
+/// The doc's SR68-9-0 and SR61-5-0 reports, a report in the old numbering, and reports cut short
+/// (after the model test, and inside a test line before its words), read through the records the C
+/// ABI gives; and the WARNING that ran into the next line, read as the lines it holds.
+#[test]
+fn the_docs_reports_the_old_numbering_and_a_report_cut_short_are_traced() {
+    let mut t = TracedFactoryReports::new("factory_report_verisense_sr68_9_0");
+    let report = t.parse_verisense(&sr68_report());
+    assert_eq!(report.failure_mask, 0x0000_0840);
+    let mut t = TracedFactoryReports::new("factory_report_verisense_sr61_5_0");
+    let report = t.parse_verisense(&sr61_report());
+    assert_eq!(report.verdict, FactoryTestVerdict::Pass);
+    let report = t.parse_verisense(&crlf(&[
+        "//*** TEST START ***//",
+        GLUED_WARNING,
+        "//*** TEST END ***//",
+    ]));
+    assert_eq!(report.split.len(), 1);
+    let mut t = TracedFactoryReports::new("factory_report_verisense_old_numbering");
+    let report = t.parse_verisense(&legacy_numbering_report());
+    assert_eq!(report.numbering(), Some(Numbering::Legacy));
+    let mut t = TracedFactoryReports::new("factory_report_verisense_cut_short");
+    let report = t.parse_verisense(&crlf(&[
+        "//*** TEST START ***//",
+        "Firmware version: v2.00.024",
+        "Shimmer model:",
+        " - WS_TEST_0006 - FAIL: production config not set",
+    ]));
+    assert!(!report.complete);
+    let report = t.parse_verisense(
+        "//*** TEST START ***//\r\nFirmware version: v2.00.009\r\nMCU:\r\n - WS_TEST_0003 - ",
+    );
+    assert_eq!(report.tests[0].verdict, Verdict::Missing);
+    let report = t.parse_verisense("hello");
+    assert!(!report.started);
 }
