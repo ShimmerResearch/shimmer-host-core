@@ -249,8 +249,8 @@ binding. Not yet run on a device.
 
 **The SD card over Bluetooth** (DEV-1134, C ABI 14; `src/sd_transfer.rs`): a Shimmer3R's card
 listed, read and deleted without docking it, as log-and-stream-common's
-`docs/SHIMMER3R_SD_FILE_TRANSFER.md` specifies, cross-read against shimmer-web-sdk's port (the Java
-driver has none). From READY, each ending with one SD_RESULT: `sd_free_space`, `sd_list_directory`
+`docs/SHIMMER3R_SD_FILE_TRANSFER.md` specifies and the firmware implements (the Java driver has
+none). From READY, each ending with one SD_RESULT: `sd_free_space`, `sd_list_directory`
 (16 entries at a time, read with `sd_entry_*`), `sd_file_info`, `sd_delete` (inside `data/` only),
 and `sd_download` from an offset: TRANSFERRING, the file in windows of 128 KiB, each frame's own
 CRC-16 and sequence checked, each verified run of bytes an SD_DATA, a bad block, a gap or a window
@@ -259,10 +259,10 @@ of an earlier window passed over by their session; `sd_abort` stops it. The firs
 command in flight, as any command does. Only a Shimmer3R on LogAndStream v1.01.011 or later: the
 library refuses the calls unsent on v1.01.009 and v1.01.010, which corrupt every block, on earlier
 releases, and on a Shimmer3. `sd_backup_path` gives the Consensys backup layout,
-`<import stamp>/<MAC>/<the card's path>`, as shimmer-web-sdk lays it out. `tests/sd_transfer.rs`
+`<import stamp>/<MAC>/<the card's path>`. `tests/sd_transfer.rs`
 drives it against a card scripted after the firmware's builders (`000`/`001` real logged files in
-one session), and holds the codec to shimmer-web-sdk's fixtures (the firmware's CRC vectors, the
-read command, a listing, its dates, the layout); 24 traces carry it to every binding.
+one session), and holds the codec to known answers (the firmware's CRC vectors, the read command, a
+listing, its dates, the layout); 24 traces carry it to every binding.
 Not yet run on a device.
 
 **The dock protocol** (DEV-1134, `src/dock.rs`; C ABI 17): what a Shimmer3R speaks over
