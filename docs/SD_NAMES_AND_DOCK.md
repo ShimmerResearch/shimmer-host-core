@@ -9,8 +9,8 @@ so that one implementation serves every language and platform.
 
 1. **References.** Where the Java driver has a feature, the library is held to the Java driver's
    output, as it is today. Where it does not (the SD card over Bluetooth), the reference is the
-   firmware's own specification and source in log-and-stream-common, cross-read against
-   shimmer-web-sdk's port and its byte fixtures, and recordings of the bench's units.
+   firmware's own specification and source in log-and-stream-common, with its byte-level known
+   answers, and recordings of the bench's units.
 2. **The recording** becomes shimmer-capture-web's format (below), in every Capture app, in place
    of the format `bindings/CAPTURE.md` gives today.
 3. **Multi-slot docks** (Base6, Base15: the smart dock's slot state machine) are out of scope.
@@ -35,8 +35,7 @@ The same rules as the rest of the library:
 
 ## The recording, as shimmer-capture-web writes it
 
-From shimmer-web-sdk's `src/core/csv.ts` and `csvRecorder.ts`, and shimmer-capture-web's
-`recordFileName`:
+As shimmer-capture-web writes it, file name (`recordFileName`) included:
 
 - **Named** `<platform>_<MAC>_<yyyymmdd_hhmmss>.csv`: the platform as the device's identity names
   it (`Shimmer3R`, `Shimmer3`; shimmer-capture-web, which drives only a Shimmer3R, always writes
@@ -60,11 +59,11 @@ From shimmer-web-sdk's `src/core/csv.ts` and `csvRecorder.ts`, and shimmer-captu
 ## Phase 6: the SD card over Bluetooth
 
 **Done** (C ABI 14): the library's calls, every binding, and the SD card view in the TypeScript,
-Swift and Python apps (`bindings/CAPTURE.md`). Checked against a scripted card and shimmer-web-sdk's
-codec fixtures; transfers recorded from the bench's Shimmer3Rs are still to come.
+Swift and Python apps (`bindings/CAPTURE.md`). Checked against a scripted card and the codecs' known
+answers; transfers recorded from the bench's Shimmer3Rs are still to come.
 
 **The protocol** (`log-and-stream-common/docs/SHIMMER3R_SD_FILE_TRANSFER.md`; firmware
-`Comms/shimmer_sd_file_transfer.{c,h}`; shimmer-web-sdk `src/devices/shimmer3r/sdTransfer/`):
+`Comms/shimmer_sd_file_transfer.{c,h}`):
 list a directory (0xCC, 16 entries at a time), stat a file (0xC2), free space (0xC8), delete
 (0xCA), abort (0xC7), and read a file (0xC4) in windows, the device streaming data frames
 (`8A C5`: a session, a sequence number, a length, the bytes, a CRC) and a status frame (`8A C6`:
@@ -90,8 +89,8 @@ does it only while idle: not sensing, not docked, not on USB.
   way: `<import date and time>/<MAC, 12 lower-case hex digits>/data/<trial>/<session>/<file>`,
   the MAC never the name (names are editable and not unique).
 - **Checked:** synthetic traces of each command, the windows, a bad CRC re-asked, a superseded
-  window, an abort, an unanswered command, a refusal by firmware version; shimmer-web-sdk's codec
-  fixtures; and transfers recorded from the bench's Shimmer3Rs.
+  window, an abort, an unanswered command, a refusal by firmware version; the codecs' known
+  answers; and transfers recorded from the bench's Shimmer3Rs.
 - **In the apps:** an SD card view: the card's tree and free space, the download of sessions or
   files into a folder the user chooses, with progress, a rate and the time left, abort and resume,
   and delete once verified.
@@ -149,8 +148,7 @@ Android app's (it needs a USB serial driver) are still to come.
   asserted for a Shimmer3R's USB-C port, as Consensys opens a dock's port.
 
 **The protocol** (`log-and-stream-common/docs/SHIMMER3_DOCK_PROTOCOL.md`, every request checked on
-the bench; the Java driver's `com.shimmerresearch.comms.wiredProtocol`, which Consensys uses;
-shimmer-web-sdk `src/devices/dock/`): a different protocol from the Bluetooth one, its own framing
+the bench; the Java driver's `com.shimmerresearch.comms.wiredProtocol`, which Consensys uses): a different protocol from the Bluetooth one, its own framing
 (`$`, a command, a length, a component and property, the payload, a CRC), commands and errors. A
 Shimmer3R's USB-C port speaks it; so does a docked Shimmer3, through a dock's UART.
 
