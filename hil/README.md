@@ -10,6 +10,7 @@ proves the whole host on a real link, against real firmware.
 python -m pytest hil                                      # this checkout's library, every unit and transport
 python -m pytest hil --checkout C:\wt\dev1256-logandstream   # another checkout's
 python -m pytest hil --unit s3r-86f8 --transport ble -k stream
+python -m pytest hil/test_quick_ble.py --rig /path/to/ble-rig.toml --transport ble  # 10 s smoke + reconnect
 python -m pytest hil -m soak --sessions 20 --unit s3r-86f8 --transport ble   # the opt-in soak
 HIL_USB_PORT=/dev/cu.usbmodem1 python -m pytest hil/test_usb_config.py  # physical USB write/restore
 dotnet run --project hil/csharp-usb/CSharpUsbHil.csproj -- /dev/cu.usbmodem1  # C# USB reads
@@ -33,6 +34,7 @@ CoreBluetooth on macOS (`hil/swift-ble/run.sh`; see `hil/swift-ble/README.md`), 
 
 | Item | What it does | Fails when |
 |---|---|---|
+| `smoke.quick` | Connects, checks battery, streams 10 s, stops, rests, then reconnects | No battery reply or voltage outside 3.0-4.5 V; stream has over 20% missing samples or over 2 s silence; reconnect fails or identity changes |
 | `stream.rest` | Connects and streams 20 s at the unit's own configuration, the unit lying still | More than 1 % of samples missing, by gaps in the unit's own timestamps; a timestamp repeats; the rate those timestamps give is more than 1 % off the configured rate (on a Shimmer3R with an odd divider, the effective rate, DEV-1238); over 1 s of silence on the link; accel more than `accel_tolerance_ms2` from 9.81 m/s² |
 | `config.sampling_rate` | Sets 51.2, 256 and 512 Hz with `set_sampling_rate` (DEV-1256), streams 5 s at each, then sets the unit's own rate back | A write does not complete; the unit's rate is not the one asked for; a stream fails the loss, rate or silence checks; its own rate or channels do not come back |
 | `classic.idle_start` | Over Classic: 40 s connected and idle, then START_STREAMING | It takes over 500 ms. A Bluetooth Classic link left quiet answers its next command only after about 1.8 s (Windows), which the library's status poll prevents |

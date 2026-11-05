@@ -9,6 +9,7 @@ is that suite's format, in `hil/out/<time>-swift/report.json`.
 bindings/swift/build-xcframework.sh                       # once, and when the core changes
 hil/swift-ble/run.sh Shimmer3R-86F8 Shimmer3-3E36:2       # every item, on both units
 hil/swift-ble/run.sh --items stream.rest Shimmer3R-86F8
+hil/swift-ble/run.sh --items smoke.quick Shimmer3R-86F8 Shimmer3-3E36:2
 ```
 
 A unit is named as it advertises; after a colon, its `accel_tolerance_ms2` (the rig file's key),
@@ -16,6 +17,7 @@ for one holding only its default calibration. Units lying still, and connected t
 
 | Item | As in the Python suite |
 |---|---|
+| `smoke.quick` | Battery check, 10 s stream, stop, rest and reconnect; smoke tolerance is 20% sample loss / 2 s silence |
 | `stream.rest` | 20 s at the unit's own configuration: loss and rate by its timestamps, silence, accel at rest |
 | `link.start_on_connected` | Streaming started the moment the library says READY |
 | `stream.in_stream` | The battery and the status read halfway through a 10 s stream |

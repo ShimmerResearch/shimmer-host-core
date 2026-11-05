@@ -20,6 +20,40 @@ let volts = 3.0...4.5
 typealias Item = (id: String, run: (Unit, @escaping (String) -> Void) async throws -> [String])
 
 let items: [Item] = [
+    ("smoke.quick", { unit, say in
+        var identity: String?
+        var streamSummary = ""
+        var problems: [String] = []
+        _ = try await withHost(unit, say) { h in
+            identity = h.initialised
+            let before = h.events.count
+            try h.apply(h.p.readBattery())
+            guard try await h.run(seconds: 5, until: { h.events.dropFirst(before).contains { $0.type == .battery } }),
+                let battery = h.events.dropFirst(before).compactMap(\.battery).first
+            else {
+                problems.append("no battery reply")
+                return []
+            }
+            if !volts.contains(battery.volts) {
+                problems.append(String(format: "battery %.2f V outside 3.0-4.5 V", battery.volts))
+            }
+            let f = figures(try await h.streamFor(10), unit.platform)
+            streamSummary = f.summary
+            problems += failures(f, maxLossPercent: 20, maxSilenceS: 2, accelToleranceMs2: nil)
+            say("battery \(String(format: "%.2f", battery.volts)) V; 10 s stream: \(f.summary); stop returned READY")
+            return []
+        }
+        try await Task.sleep(nanoseconds: 3_000_000_000)
+        var reconnected: String?
+        _ = try await withHost(unit, say) { h in
+            reconnected = h.initialised
+            return []
+        }
+        say("reconnected READY: \(reconnected ?? "unknown")")
+        if reconnected != identity { problems.append("identity changed after reconnect") }
+        if identity == nil || streamSummary.isEmpty { problems.append("initial connection did not identify or stream") }
+        return problems
+    }),
     ("stream.rest", { unit, say in
         try await withHost(unit, say) { h in
             let f = figures(try await h.streamFor(20), unit.platform)
