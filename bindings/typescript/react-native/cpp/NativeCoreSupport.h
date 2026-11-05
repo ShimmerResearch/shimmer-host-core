@@ -33,6 +33,11 @@ enum class Kind : uint8_t {
   Dock,
   SdSession,
   FactoryTestReport,
+  VerisenseSession,
+  VerisenseConnectRetry,
+  VerisenseDfu,
+  VerisenseDfuAttempts,
+  VerisenseCalibration,
 };
 
 const char* kindName(Kind kind);

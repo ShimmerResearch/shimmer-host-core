@@ -2,9 +2,11 @@
  * Every conformance trace (conformance/traces; see conformance/README.md) replayed through the
  * TypeScript binding, on whatever engine `lib` has: each call made through LogAndStreamProtocol, or
  * for an SD trace through SdDataFile, for a module update's through If820Update, for a dock's
- * through DockProtocol, for an SD session's through SdSession, or for a factory report's through
- * `LogAndStream.parseFactoryTestReport`, and what it produced written back in the trace's form, must be the trace's
- * lines exactly. Values are compared
+ * through DockProtocol, for an SD session's through SdSession, for a factory report's through
+ * `LogAndStream.parseFactoryTestReport` (or `parseVerisenseFactoryTestReport`), for a Verisense
+ * session's through VerisenseSession and VerisenseConnectRetry, or for a Verisense DFU's through
+ * VerisenseDfu and VerisenseDfuAttempts, and what it produced written back in the trace's form, must
+ * be the trace's lines exactly. Values are compared
  * as their IEEE bits. The Node tests (test/traces.test.ts) run it on the WebAssembly core, and the
  * React Native example app on the native one.
  */
@@ -26,6 +28,12 @@ import {
   type NameField,
   type Output,
   type UpdateStep,
+  type VerisenseConnectRetry,
+  type VerisenseDfu,
+  type VerisenseDfuAttempts,
+  type VerisenseDfuStep,
+  type VerisenseSession,
+  type VerisenseSessionOutput,
 } from "../../src/index.ts";
 import { bits, expectedAfter, fileLines, hex, unhex, utf8, type Equal } from "./common.ts";
 
@@ -35,6 +43,8 @@ const IF820_HEADER = "shimmer-logandstream-if820-trace\t1";
 const DOCK_HEADER = "shimmer-logandstream-dock-trace\t1";
 const SD_SESSION_HEADER = "shimmer-logandstream-sd-session-trace\t1";
 const FACTORY_REPORT_HEADER = "shimmer-logandstream-factory-report-trace\t1";
+const VERISENSE_SESSION_HEADER = "shimmer-logandstream-verisense-session-trace\t1";
+const VERISENSE_DFU_HEADER = "shimmer-logandstream-verisense-dfu-trace\t1";
 
 function unknownCall(i: number, op: string | undefined): never {
   throw new Error(`line ${i + 1}: unknown call ${op}`);
@@ -441,8 +451,12 @@ function reportLines(r: FactoryTestReport): string[] {
 function replayFactoryReports(lib: LogAndStream, lines: string[], equal: Equal): void {
   for (let i = 1; i < lines.length; ) {
     const [kind, op, arg = ""] = lines[i]!.split("\t");
-    equal([`${kind}\t${op}`], ["call\tparse"], `line ${i + 1}`);
-    const r = lib.parseFactoryTestReport(utf8(unhex(arg)));
+    equal([kind!], ["call"], `line ${i + 1}`);
+    const text = utf8(unhex(arg));
+    const r =
+      op === "parse" ? lib.parseFactoryTestReport(text)
+      : op === "verisenseparse" ? lib.parseVerisenseFactoryTestReport(text)
+      : unknownCall(i, op);
     for (const t of r.tests) {
       equal(
         [String(t.number), String(t.test), t.verdict, t.detail.join("\n")],
@@ -456,6 +470,169 @@ function replayFactoryReports(lib: LogAndStream, lines: string[], equal: Equal):
   }
 }
 
+const CAUSES = ["timeout", "linklost", "unexpectedreply", "refused"];
+const SESSION_REQUESTS = ["start_streaming", "stop_streaming", "write_operational_config"];
+
+/** A Verisense session's output in the trace's form: writes, events, then the deadline. */
+function verisenseSessionLines(out: VerisenseSessionOutput, s: VerisenseSession): string[] {
+  const lines = out.writes.map((w) => `write\t${w.withResponse ? 1 : 0}\t${hex(w.bytes)}`);
+  for (const e of out.events) {
+    switch (e.type) {
+      case "state":
+        lines.push(`event\tstate\t${nameOf(State, e.state)}`);
+        break;
+      case "ready": {
+        const fields = Object.entries(e.production ?? {});
+        lines.push("event\tready", `production\t${fields.length}`);
+        for (const [key, value] of fields) {
+          lines.push(typeof value === "number" ? `number\t${key}\t${bits(value)}` : `text\t${key}\t${value}`);
+        }
+        lines.push(`operational\t${e.operational ? hex(e.operational) : "none"}`);
+        break;
+      }
+      case "result":
+        lines.push(`event\tresult\t${SESSION_REQUESTS[e.request]}\t${e.complete ? 1 : 0}\t${e.message}`);
+        break;
+      case "stream":
+        lines.push(`event\tstream\t${hex(e.payload)}`);
+        break;
+      case "syncData":
+        lines.push(`event\tsyncdata\t${e.index}\t${hex(e.payload)}`);
+        break;
+      case "syncResult":
+        lines.push(`event\tsyncresult\t${e.complete ? 1 : 0}\t${e.payloads}\t${e.message}`);
+        break;
+      case "discarded":
+        lines.push(`event\tdiscarded\t${e.message}`);
+        break;
+      case "error":
+        lines.push(`event\terror\t${CAUSES[e.cause]}\t${e.message}`);
+        break;
+    }
+  }
+  lines.push(`deadline\t${s.nextDeadline ?? "none"}`);
+  return lines;
+}
+
+/** A Verisense session trace: a session (made afresh at each `new`) and a connection's retries. */
+function replayVerisenseSession(lib: LogAndStream, lines: string[], equal: Equal): void {
+  let s: VerisenseSession = lib.verisenseSession();
+  let r: VerisenseConnectRetry | null = null;
+  try {
+    for (let i = 1; i < lines.length; ) {
+      const [kind, op, t = "", arg = ""] = lines[i]!.split("\t");
+      equal([kind!], ["call"], `line ${i + 1}`);
+      const ms = Number(t);
+      const output = (out: VerisenseSessionOutput): string[] => verisenseSessionLines(out, s);
+      let got: string[] = [];
+      if (op === "connect") got = output(s.connect(ms));
+      else if (op === "receive") got = output(s.receive(unhex(arg), ms));
+      else if (op === "tick") got = output(s.tick(ms));
+      else if (op === "linklost") got = output(s.linkLost(ms));
+      else if (op === "start") got = output(s.startStreaming(ms));
+      else if (op === "stop") got = output(s.stopStreaming(ms));
+      else if (op === "writeconfig") got = output(s.writeOperationalConfig(unhex(arg), ms));
+      else if (op === "sync") got = output(s.sync(ms));
+      else if (op === "new") {
+        s.close();
+        s = lib.verisenseSession();
+      } else if (op === "retry") {
+        r?.close();
+        r = lib.verisenseConnectRetry(Number(t));
+      } else if (op === "retrybegin") r!.begin();
+      else if (op === "retrycancel") r!.cancel();
+      else if (op === "retryfailed") {
+        const retry = r!.failed(t === "other" ? null : (CAUSES.indexOf(t) as 0 | 1 | 2 | 3));
+        got = [
+          retry.kind === "again" ? `again\t${retry.retry}\t${retry.reason}`
+          : retry.kind === "cancelled" ? "cancelled"
+          : "giveup",
+        ];
+      } else unknownCall(i, op);
+      const [expected, end] = expectedAfter(lines, i);
+      equal(got, expected, `the output of the call on line ${i + 1}`);
+      i = end;
+    }
+  } finally {
+    s.close();
+    r?.close();
+  }
+}
+
+/** A Verisense DFU's steps in the trace's form. */
+function verisenseDfuLines(steps: readonly VerisenseDfuStep[]): string[] {
+  return steps.map((s) => {
+    switch (s.kind) {
+      case "write":
+        return `step\twrite\t${s.id}\t${s.channel.toLowerCase()}\t${hex(s.bytes)}`;
+      case "progress":
+        return `step\tprogress\t${s.object}\t${s.sent}\t${s.total}`;
+      case "status":
+      case "log":
+        return `step\t${s.kind}\t${s.text}`;
+      case "finished": {
+        const o = s.outcome;
+        const values = [+o.complete, +o.cancelled, +o.transient, o.result ?? -1, o.extendedError ?? -1, o.firmwareBytes];
+        return `step\tfinished\t${values.join("\t")}\t${o.message}`;
+      }
+    }
+  });
+}
+
+/** A Verisense DFU trace: an attempt or buttonless entry (each made afresh at its call) and a run
+ * of attempts. */
+function replayVerisenseDfu(lib: LogAndStream, lines: string[], equal: Equal): void {
+  let d: VerisenseDfu | null = null;
+  let a: VerisenseDfuAttempts | null = null;
+  try {
+    for (let i = 1; i < lines.length; ) {
+      const [kind, op, ...args] = lines[i]!.split("\t");
+      equal([kind!], ["call"], `line ${i + 1}`);
+      const n = (k: number): number => Number(args[k]);
+      const steps = (s: VerisenseDfuStep[]): string[] => [
+        ...verisenseDfuLines(s),
+        `deadline\t${d!.nextDeadline ?? "none"}`,
+      ];
+      const attempt = (): string => `attempt\t${a!.attempt}\t${a!.total}`;
+      let got: string[] = [];
+      if (op === "secure") {
+        d?.close();
+        d = lib.verisenseDfu({
+          transport: args[0] === "serial" ? { kind: "serial" } : { kind: "ble", writeSize: n(1), packetGapMs: n(2) },
+          pingId: n(3),
+          objectAttempts: n(4),
+          requestTimeoutMs: n(5),
+          init: unhex(args[6] ?? ""),
+          image: unhex(args[7] ?? ""),
+        });
+      } else if (op === "buttonless") {
+        d?.close();
+        d = lib.verisenseButtonlessEntry();
+      } else if (op === "start") got = steps(d!.start(n(0)));
+      else if (op === "received") got = steps(d!.received(unhex(args[1] ?? ""), n(0)));
+      else if (op === "written") got = steps(d!.written(n(0), n(1) === 1, n(2)));
+      else if (op === "linklost") got = steps(d!.linkLost(n(0)));
+      else if (op === "cancel") got = steps(d!.cancel(n(0)));
+      else if (op === "tick") got = steps(d!.tick(n(0)));
+      else if (op === "writesize") got = [`writesize\t${d!.writeSize}`];
+      else if (op === "attempts") {
+        a?.close();
+        a = lib.verisenseDfuAttempts(args[0] === "enterdfumode" ? "enterDfuMode" : "transfer", n(1));
+        got = [attempt()];
+      } else if (op === "attemptfailed") {
+        const retry = a!.failed({ complete: n(0) === 1, cancelled: n(1) === 1, transient: n(2) === 1 });
+        got = [retry ? `retry\t${retry.attempt}\t${retry.delayMs}\t${retry.status}` : "retry\tnone", attempt()];
+      } else unknownCall(i, op);
+      const [expected, end] = expectedAfter(lines, i);
+      equal(got, expected, `the output of the call on line ${i + 1}`);
+      i = end;
+    }
+  } finally {
+    d?.close();
+    a?.close();
+  }
+}
+
 /** Replays one trace's text; `equal` compares each call's output with the trace's. */
 export function replayTrace(lib: LogAndStream, text: string, equal: Equal): void {
   const lines = fileLines(text);
@@ -463,6 +640,8 @@ export function replayTrace(lib: LogAndStream, text: string, equal: Equal): void
   if (lines[0] === DOCK_HEADER) return replayDock(lib, lines, equal);
   if (lines[0] === SD_SESSION_HEADER) return replaySdSession(lib, lines, equal);
   if (lines[0] === FACTORY_REPORT_HEADER) return replayFactoryReports(lib, lines, equal);
+  if (lines[0] === VERISENSE_SESSION_HEADER) return replayVerisenseSession(lib, lines, equal);
+  if (lines[0] === VERISENSE_DFU_HEADER) return replayVerisenseDfu(lib, lines, equal);
   // One protocol serves the whole trace; for an SD trace, one reader.
   const handle = lines[0] === SD_HEADER ? lib.sdDataFile() : lib.protocol();
   try {

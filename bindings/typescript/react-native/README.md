@@ -99,7 +99,10 @@ handle of its own, Kind::Dock), so 232 functions; the shared replays and tests c
 the WebAssembly core, with the dock traces among the files, but they have not yet run on a device.
 C ABI 18 adds an SD session's reader and the factory test report (`sd_session_*`,
 `factory_test_report_*`, Kind::SdSession and Kind::FactoryTestReport) and streaming and logging
-together, so 264 functions; likewise called on the WebAssembly core only.
+together, so 264 functions; likewise called on the WebAssembly core only. C ABI 19 adds a
+Verisense's session, firmware update and calibration blob (`verisense_session_*`,
+`verisense_connect_retry_*`, `verisense_dfu_*`, `verisense_calibration_*`, five more Kinds) and its
+factory test report, so 335 functions; likewise called on the WebAssembly core only.
 On the iOS 26.5 Simulator (arm64), at C ABI 17, every file replays identically, every shared test,
 check and Capture step holds, and every one of the 232 functions is called (`npm run replay:ios`,
 2026-11-05); ABI 18's functions have not run there yet. It does not run in CI, which is off for now.

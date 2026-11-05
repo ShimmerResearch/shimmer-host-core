@@ -68,6 +68,16 @@ const char* kindName(Kind kind) {
       return "SD session";
     case Kind::FactoryTestReport:
       return "factory test report";
+    case Kind::VerisenseSession:
+      return "Verisense session";
+    case Kind::VerisenseConnectRetry:
+      return "Verisense connection's retries";
+    case Kind::VerisenseDfu:
+      return "Verisense firmware update";
+    case Kind::VerisenseDfuAttempts:
+      return "Verisense firmware update's attempts";
+    case Kind::VerisenseCalibration:
+      return "Verisense calibration blob";
   }
   return "handle";
 }

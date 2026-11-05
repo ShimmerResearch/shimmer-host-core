@@ -1981,6 +1981,538 @@ jsi::Value dockStockName(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size
   return text(rt, shimmer_logandstream_dock_stock_name(dock_, args.u32(1)));
 }
 
+// ShimmerVerisenseSession *shimmer_logandstream_verisense_session_new(void)
+jsi::Value verisenseSessionNew(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseSessionNew", a, n, 0);
+  return h.own(Kind::VerisenseSession, shimmer_logandstream_verisense_session_new());
+}
+
+// void shimmer_logandstream_verisense_session_free(ShimmerVerisenseSession *session)
+jsi::Value verisenseSessionFree(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseSessionFree", a, n, 1);
+  auto* session_ = static_cast<ShimmerVerisenseSession*>(h.get(args, 0, Kind::VerisenseSession));
+  shimmer_logandstream_verisense_session_free(session_);
+  h.remove(args.handle(0));
+  return jsi::Value::undefined();
+}
+
+// int32_t shimmer_logandstream_verisense_session_connect(ShimmerVerisenseSession *session, uint64_t monotonic_ms)
+jsi::Value verisenseSessionConnect(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseSessionConnect", a, n, 2);
+  auto* session_ = static_cast<ShimmerVerisenseSession*>(h.get(args, 0, Kind::VerisenseSession));
+  return number(shimmer_logandstream_verisense_session_connect(session_, args.u64(1)));
+}
+
+// int32_t shimmer_logandstream_verisense_session_receive(ShimmerVerisenseSession *session, const uint8_t *data, uint32_t len, uint64_t monotonic_ms)
+jsi::Value verisenseSessionReceive(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseSessionReceive", a, n, 3);
+  auto* session_ = static_cast<ShimmerVerisenseSession*>(h.get(args, 0, Kind::VerisenseSession));
+  Bytes data_(args, 1);
+  return number(shimmer_logandstream_verisense_session_receive(session_, data_.data(), data_.size(), args.u64(2)));
+}
+
+// int32_t shimmer_logandstream_verisense_session_tick(ShimmerVerisenseSession *session, uint64_t monotonic_ms)
+jsi::Value verisenseSessionTick(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseSessionTick", a, n, 2);
+  auto* session_ = static_cast<ShimmerVerisenseSession*>(h.get(args, 0, Kind::VerisenseSession));
+  return number(shimmer_logandstream_verisense_session_tick(session_, args.u64(1)));
+}
+
+// int32_t shimmer_logandstream_verisense_session_link_lost(ShimmerVerisenseSession *session, uint64_t monotonic_ms)
+jsi::Value verisenseSessionLinkLost(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseSessionLinkLost", a, n, 2);
+  auto* session_ = static_cast<ShimmerVerisenseSession*>(h.get(args, 0, Kind::VerisenseSession));
+  return number(shimmer_logandstream_verisense_session_link_lost(session_, args.u64(1)));
+}
+
+// int32_t shimmer_logandstream_verisense_session_start_streaming(ShimmerVerisenseSession *session, uint64_t monotonic_ms)
+jsi::Value verisenseSessionStartStreaming(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseSessionStartStreaming", a, n, 2);
+  auto* session_ = static_cast<ShimmerVerisenseSession*>(h.get(args, 0, Kind::VerisenseSession));
+  return number(shimmer_logandstream_verisense_session_start_streaming(session_, args.u64(1)));
+}
+
+// int32_t shimmer_logandstream_verisense_session_stop_streaming(ShimmerVerisenseSession *session, uint64_t monotonic_ms)
+jsi::Value verisenseSessionStopStreaming(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseSessionStopStreaming", a, n, 2);
+  auto* session_ = static_cast<ShimmerVerisenseSession*>(h.get(args, 0, Kind::VerisenseSession));
+  return number(shimmer_logandstream_verisense_session_stop_streaming(session_, args.u64(1)));
+}
+
+// int32_t shimmer_logandstream_verisense_session_write_operational_config( ShimmerVerisenseSession *session, const uint8_t *data, uint32_t len, uint64_t monotonic_ms)
+jsi::Value verisenseSessionWriteOperationalConfig(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseSessionWriteOperationalConfig", a, n, 3);
+  auto* session_ = static_cast<ShimmerVerisenseSession*>(h.get(args, 0, Kind::VerisenseSession));
+  Bytes data_(args, 1);
+  return number(shimmer_logandstream_verisense_session_write_operational_config(session_, data_.data(), data_.size(), args.u64(2)));
+}
+
+// int32_t shimmer_logandstream_verisense_session_sync(ShimmerVerisenseSession *session, uint64_t monotonic_ms)
+jsi::Value verisenseSessionSync(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseSessionSync", a, n, 2);
+  auto* session_ = static_cast<ShimmerVerisenseSession*>(h.get(args, 0, Kind::VerisenseSession));
+  return number(shimmer_logandstream_verisense_session_sync(session_, args.u64(1)));
+}
+
+// int32_t shimmer_logandstream_verisense_session_state(ShimmerVerisenseSession *session)
+jsi::Value verisenseSessionState(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseSessionState", a, n, 1);
+  auto* session_ = static_cast<ShimmerVerisenseSession*>(h.get(args, 0, Kind::VerisenseSession));
+  return number(shimmer_logandstream_verisense_session_state(session_));
+}
+
+// int64_t shimmer_logandstream_verisense_session_next_deadline(ShimmerVerisenseSession *session)
+jsi::Value verisenseSessionNextDeadline(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseSessionNextDeadline", a, n, 1);
+  auto* session_ = static_cast<ShimmerVerisenseSession*>(h.get(args, 0, Kind::VerisenseSession));
+  return number(shimmer_logandstream_verisense_session_next_deadline(session_));
+}
+
+// uint32_t shimmer_logandstream_verisense_session_production_field_count(ShimmerVerisenseSession *session)
+jsi::Value verisenseSessionProductionFieldCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseSessionProductionFieldCount", a, n, 1);
+  auto* session_ = static_cast<ShimmerVerisenseSession*>(h.get(args, 0, Kind::VerisenseSession));
+  return number(shimmer_logandstream_verisense_session_production_field_count(session_));
+}
+
+// const char *shimmer_logandstream_verisense_session_production_field_key(ShimmerVerisenseSession *session, uint32_t i)
+jsi::Value verisenseSessionProductionFieldKey(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseSessionProductionFieldKey", a, n, 2);
+  auto* session_ = static_cast<ShimmerVerisenseSession*>(h.get(args, 0, Kind::VerisenseSession));
+  return text(rt, shimmer_logandstream_verisense_session_production_field_key(session_, args.u32(1)));
+}
+
+// double shimmer_logandstream_verisense_session_production_field_number(ShimmerVerisenseSession *session, uint32_t i)
+jsi::Value verisenseSessionProductionFieldNumber(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseSessionProductionFieldNumber", a, n, 2);
+  auto* session_ = static_cast<ShimmerVerisenseSession*>(h.get(args, 0, Kind::VerisenseSession));
+  return number(shimmer_logandstream_verisense_session_production_field_number(session_, args.u32(1)));
+}
+
+// const char *shimmer_logandstream_verisense_session_production_field_text(ShimmerVerisenseSession *session, uint32_t i)
+jsi::Value verisenseSessionProductionFieldText(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseSessionProductionFieldText", a, n, 2);
+  auto* session_ = static_cast<ShimmerVerisenseSession*>(h.get(args, 0, Kind::VerisenseSession));
+  return text(rt, shimmer_logandstream_verisense_session_production_field_text(session_, args.u32(1)));
+}
+
+// const uint8_t *shimmer_logandstream_verisense_session_operational(ShimmerVerisenseSession *session, uint32_t *len)
+jsi::Value verisenseSessionOperational(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseSessionOperational", a, n, 1);
+  auto* session_ = static_cast<ShimmerVerisenseSession*>(h.get(args, 0, Kind::VerisenseSession));
+  uint32_t outLen = 0;
+  const uint8_t* out = shimmer_logandstream_verisense_session_operational(session_, &outLen);
+  return bytes(rt, out, outLen);
+}
+
+// const uint8_t *shimmer_logandstream_verisense_session_next_write(ShimmerVerisenseSession *session, uint32_t *len)
+jsi::Value verisenseSessionNextWrite(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseSessionNextWrite", a, n, 1);
+  auto* session_ = static_cast<ShimmerVerisenseSession*>(h.get(args, 0, Kind::VerisenseSession));
+  uint32_t outLen = 0;
+  const uint8_t* out = shimmer_logandstream_verisense_session_next_write(session_, &outLen);
+  return bytes(rt, out, outLen);
+}
+
+// int32_t shimmer_logandstream_verisense_session_write_with_response(ShimmerVerisenseSession *session)
+jsi::Value verisenseSessionWriteWithResponse(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseSessionWriteWithResponse", a, n, 1);
+  auto* session_ = static_cast<ShimmerVerisenseSession*>(h.get(args, 0, Kind::VerisenseSession));
+  return number(shimmer_logandstream_verisense_session_write_with_response(session_));
+}
+
+// int32_t shimmer_logandstream_verisense_session_next_event(ShimmerVerisenseSession *session)
+jsi::Value verisenseSessionNextEvent(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseSessionNextEvent", a, n, 1);
+  auto* session_ = static_cast<ShimmerVerisenseSession*>(h.get(args, 0, Kind::VerisenseSession));
+  return number(shimmer_logandstream_verisense_session_next_event(session_));
+}
+
+// int32_t shimmer_logandstream_verisense_session_event_state(ShimmerVerisenseSession *session)
+jsi::Value verisenseSessionEventState(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseSessionEventState", a, n, 1);
+  auto* session_ = static_cast<ShimmerVerisenseSession*>(h.get(args, 0, Kind::VerisenseSession));
+  return number(shimmer_logandstream_verisense_session_event_state(session_));
+}
+
+// const char *shimmer_logandstream_verisense_session_event_text(ShimmerVerisenseSession *session)
+jsi::Value verisenseSessionEventText(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseSessionEventText", a, n, 1);
+  auto* session_ = static_cast<ShimmerVerisenseSession*>(h.get(args, 0, Kind::VerisenseSession));
+  return text(rt, shimmer_logandstream_verisense_session_event_text(session_));
+}
+
+// const double *shimmer_logandstream_verisense_session_event_values(ShimmerVerisenseSession *session, uint32_t *count)
+jsi::Value verisenseSessionEventValues(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseSessionEventValues", a, n, 1);
+  auto* session_ = static_cast<ShimmerVerisenseSession*>(h.get(args, 0, Kind::VerisenseSession));
+  uint32_t outLen = 0;
+  const double* out = shimmer_logandstream_verisense_session_event_values(session_, &outLen);
+  return doubles(rt, out, outLen);
+}
+
+// const uint8_t *shimmer_logandstream_verisense_session_event_bytes(ShimmerVerisenseSession *session, uint32_t *len)
+jsi::Value verisenseSessionEventBytes(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseSessionEventBytes", a, n, 1);
+  auto* session_ = static_cast<ShimmerVerisenseSession*>(h.get(args, 0, Kind::VerisenseSession));
+  uint32_t outLen = 0;
+  const uint8_t* out = shimmer_logandstream_verisense_session_event_bytes(session_, &outLen);
+  return bytes(rt, out, outLen);
+}
+
+// ShimmerVerisenseConnectRetry *shimmer_logandstream_verisense_connect_retry_new(uint32_t retries)
+jsi::Value verisenseConnectRetryNew(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseConnectRetryNew", a, n, 1);
+  return h.own(Kind::VerisenseConnectRetry, shimmer_logandstream_verisense_connect_retry_new(args.u32(0)));
+}
+
+// void shimmer_logandstream_verisense_connect_retry_free(ShimmerVerisenseConnectRetry *retry)
+jsi::Value verisenseConnectRetryFree(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseConnectRetryFree", a, n, 1);
+  auto* retry_ = static_cast<ShimmerVerisenseConnectRetry*>(h.get(args, 0, Kind::VerisenseConnectRetry));
+  shimmer_logandstream_verisense_connect_retry_free(retry_);
+  h.remove(args.handle(0));
+  return jsi::Value::undefined();
+}
+
+// int32_t shimmer_logandstream_verisense_connect_retry_begin(ShimmerVerisenseConnectRetry *retry)
+jsi::Value verisenseConnectRetryBegin(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseConnectRetryBegin", a, n, 1);
+  auto* retry_ = static_cast<ShimmerVerisenseConnectRetry*>(h.get(args, 0, Kind::VerisenseConnectRetry));
+  return number(shimmer_logandstream_verisense_connect_retry_begin(retry_));
+}
+
+// int32_t shimmer_logandstream_verisense_connect_retry_cancel(ShimmerVerisenseConnectRetry *retry)
+jsi::Value verisenseConnectRetryCancel(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseConnectRetryCancel", a, n, 1);
+  auto* retry_ = static_cast<ShimmerVerisenseConnectRetry*>(h.get(args, 0, Kind::VerisenseConnectRetry));
+  return number(shimmer_logandstream_verisense_connect_retry_cancel(retry_));
+}
+
+// int32_t shimmer_logandstream_verisense_connect_retry_failed(ShimmerVerisenseConnectRetry *retry, int32_t cause)
+jsi::Value verisenseConnectRetryFailed(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseConnectRetryFailed", a, n, 2);
+  auto* retry_ = static_cast<ShimmerVerisenseConnectRetry*>(h.get(args, 0, Kind::VerisenseConnectRetry));
+  return number(shimmer_logandstream_verisense_connect_retry_failed(retry_, args.i32(1)));
+}
+
+// uint32_t shimmer_logandstream_verisense_connect_retry_again(ShimmerVerisenseConnectRetry *retry)
+jsi::Value verisenseConnectRetryAgain(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseConnectRetryAgain", a, n, 1);
+  auto* retry_ = static_cast<ShimmerVerisenseConnectRetry*>(h.get(args, 0, Kind::VerisenseConnectRetry));
+  return number(shimmer_logandstream_verisense_connect_retry_again(retry_));
+}
+
+// const char *shimmer_logandstream_verisense_connect_retry_reason(ShimmerVerisenseConnectRetry *retry)
+jsi::Value verisenseConnectRetryReason(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseConnectRetryReason", a, n, 1);
+  auto* retry_ = static_cast<ShimmerVerisenseConnectRetry*>(h.get(args, 0, Kind::VerisenseConnectRetry));
+  return text(rt, shimmer_logandstream_verisense_connect_retry_reason(retry_));
+}
+
+// ShimmerVerisenseDfu *shimmer_logandstream_verisense_dfu_new(int32_t transport, uint32_t write_size, uint32_t packet_gap_ms, const uint8_t *init, uint32_t init_len, const uint8_t *image, uint32_t image_len, uint32_t ping_id, uint32_t object_attempts, uint32_t request_timeout_ms)
+jsi::Value verisenseDfuNew(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseDfuNew", a, n, 8);
+  Bytes init_(args, 3);
+  Bytes image_(args, 4);
+  return h.own(Kind::VerisenseDfu, shimmer_logandstream_verisense_dfu_new(args.i32(0), args.u32(1), args.u32(2), init_.data(), init_.size(), image_.data(), image_.size(), args.u32(5), args.u32(6), args.u32(7)));
+}
+
+// ShimmerVerisenseDfu *shimmer_logandstream_verisense_dfu_new_buttonless(void)
+jsi::Value verisenseDfuNewButtonless(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseDfuNewButtonless", a, n, 0);
+  return h.own(Kind::VerisenseDfu, shimmer_logandstream_verisense_dfu_new_buttonless());
+}
+
+// void shimmer_logandstream_verisense_dfu_free(ShimmerVerisenseDfu *dfu)
+jsi::Value verisenseDfuFree(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseDfuFree", a, n, 1);
+  auto* dfu_ = static_cast<ShimmerVerisenseDfu*>(h.get(args, 0, Kind::VerisenseDfu));
+  shimmer_logandstream_verisense_dfu_free(dfu_);
+  h.remove(args.handle(0));
+  return jsi::Value::undefined();
+}
+
+// int32_t shimmer_logandstream_verisense_dfu_start(ShimmerVerisenseDfu *dfu, uint64_t monotonic_ms)
+jsi::Value verisenseDfuStart(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseDfuStart", a, n, 2);
+  auto* dfu_ = static_cast<ShimmerVerisenseDfu*>(h.get(args, 0, Kind::VerisenseDfu));
+  return number(shimmer_logandstream_verisense_dfu_start(dfu_, args.u64(1)));
+}
+
+// int32_t shimmer_logandstream_verisense_dfu_received(ShimmerVerisenseDfu *dfu, const uint8_t *data, uint32_t len, uint64_t monotonic_ms)
+jsi::Value verisenseDfuReceived(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseDfuReceived", a, n, 3);
+  auto* dfu_ = static_cast<ShimmerVerisenseDfu*>(h.get(args, 0, Kind::VerisenseDfu));
+  Bytes data_(args, 1);
+  return number(shimmer_logandstream_verisense_dfu_received(dfu_, data_.data(), data_.size(), args.u64(2)));
+}
+
+// int32_t shimmer_logandstream_verisense_dfu_written(ShimmerVerisenseDfu *dfu, uint32_t id, uint32_t ok, uint64_t monotonic_ms)
+jsi::Value verisenseDfuWritten(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseDfuWritten", a, n, 4);
+  auto* dfu_ = static_cast<ShimmerVerisenseDfu*>(h.get(args, 0, Kind::VerisenseDfu));
+  return number(shimmer_logandstream_verisense_dfu_written(dfu_, args.u32(1), args.u32(2), args.u64(3)));
+}
+
+// int32_t shimmer_logandstream_verisense_dfu_link_lost(ShimmerVerisenseDfu *dfu, uint64_t monotonic_ms)
+jsi::Value verisenseDfuLinkLost(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseDfuLinkLost", a, n, 2);
+  auto* dfu_ = static_cast<ShimmerVerisenseDfu*>(h.get(args, 0, Kind::VerisenseDfu));
+  return number(shimmer_logandstream_verisense_dfu_link_lost(dfu_, args.u64(1)));
+}
+
+// int32_t shimmer_logandstream_verisense_dfu_cancel(ShimmerVerisenseDfu *dfu, uint64_t monotonic_ms)
+jsi::Value verisenseDfuCancel(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseDfuCancel", a, n, 2);
+  auto* dfu_ = static_cast<ShimmerVerisenseDfu*>(h.get(args, 0, Kind::VerisenseDfu));
+  return number(shimmer_logandstream_verisense_dfu_cancel(dfu_, args.u64(1)));
+}
+
+// int32_t shimmer_logandstream_verisense_dfu_tick(ShimmerVerisenseDfu *dfu, uint64_t monotonic_ms)
+jsi::Value verisenseDfuTick(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseDfuTick", a, n, 2);
+  auto* dfu_ = static_cast<ShimmerVerisenseDfu*>(h.get(args, 0, Kind::VerisenseDfu));
+  return number(shimmer_logandstream_verisense_dfu_tick(dfu_, args.u64(1)));
+}
+
+// int64_t shimmer_logandstream_verisense_dfu_next_deadline(ShimmerVerisenseDfu *dfu)
+jsi::Value verisenseDfuNextDeadline(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseDfuNextDeadline", a, n, 1);
+  auto* dfu_ = static_cast<ShimmerVerisenseDfu*>(h.get(args, 0, Kind::VerisenseDfu));
+  return number(shimmer_logandstream_verisense_dfu_next_deadline(dfu_));
+}
+
+// uint32_t shimmer_logandstream_verisense_dfu_write_size(ShimmerVerisenseDfu *dfu)
+jsi::Value verisenseDfuWriteSize(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseDfuWriteSize", a, n, 1);
+  auto* dfu_ = static_cast<ShimmerVerisenseDfu*>(h.get(args, 0, Kind::VerisenseDfu));
+  return number(shimmer_logandstream_verisense_dfu_write_size(dfu_));
+}
+
+// int32_t shimmer_logandstream_verisense_dfu_next_step(ShimmerVerisenseDfu *dfu)
+jsi::Value verisenseDfuNextStep(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseDfuNextStep", a, n, 1);
+  auto* dfu_ = static_cast<ShimmerVerisenseDfu*>(h.get(args, 0, Kind::VerisenseDfu));
+  return number(shimmer_logandstream_verisense_dfu_next_step(dfu_));
+}
+
+// const double *shimmer_logandstream_verisense_dfu_step_values(ShimmerVerisenseDfu *dfu, uint32_t *count)
+jsi::Value verisenseDfuStepValues(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseDfuStepValues", a, n, 1);
+  auto* dfu_ = static_cast<ShimmerVerisenseDfu*>(h.get(args, 0, Kind::VerisenseDfu));
+  uint32_t outLen = 0;
+  const double* out = shimmer_logandstream_verisense_dfu_step_values(dfu_, &outLen);
+  return doubles(rt, out, outLen);
+}
+
+// const uint8_t *shimmer_logandstream_verisense_dfu_step_bytes(ShimmerVerisenseDfu *dfu, uint32_t *len)
+jsi::Value verisenseDfuStepBytes(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseDfuStepBytes", a, n, 1);
+  auto* dfu_ = static_cast<ShimmerVerisenseDfu*>(h.get(args, 0, Kind::VerisenseDfu));
+  uint32_t outLen = 0;
+  const uint8_t* out = shimmer_logandstream_verisense_dfu_step_bytes(dfu_, &outLen);
+  return bytes(rt, out, outLen);
+}
+
+// const char *shimmer_logandstream_verisense_dfu_step_text(ShimmerVerisenseDfu *dfu)
+jsi::Value verisenseDfuStepText(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseDfuStepText", a, n, 1);
+  auto* dfu_ = static_cast<ShimmerVerisenseDfu*>(h.get(args, 0, Kind::VerisenseDfu));
+  return text(rt, shimmer_logandstream_verisense_dfu_step_text(dfu_));
+}
+
+// ShimmerVerisenseDfuAttempts *shimmer_logandstream_verisense_dfu_attempts_new(int32_t stage, uint32_t total)
+jsi::Value verisenseDfuAttemptsNew(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseDfuAttemptsNew", a, n, 2);
+  return h.own(Kind::VerisenseDfuAttempts, shimmer_logandstream_verisense_dfu_attempts_new(args.i32(0), args.u32(1)));
+}
+
+// void shimmer_logandstream_verisense_dfu_attempts_free(ShimmerVerisenseDfuAttempts *attempts)
+jsi::Value verisenseDfuAttemptsFree(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseDfuAttemptsFree", a, n, 1);
+  auto* attempts_ = static_cast<ShimmerVerisenseDfuAttempts*>(h.get(args, 0, Kind::VerisenseDfuAttempts));
+  shimmer_logandstream_verisense_dfu_attempts_free(attempts_);
+  h.remove(args.handle(0));
+  return jsi::Value::undefined();
+}
+
+// uint32_t shimmer_logandstream_verisense_dfu_attempts_total(ShimmerVerisenseDfuAttempts *attempts)
+jsi::Value verisenseDfuAttemptsTotal(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseDfuAttemptsTotal", a, n, 1);
+  auto* attempts_ = static_cast<ShimmerVerisenseDfuAttempts*>(h.get(args, 0, Kind::VerisenseDfuAttempts));
+  return number(shimmer_logandstream_verisense_dfu_attempts_total(attempts_));
+}
+
+// uint32_t shimmer_logandstream_verisense_dfu_attempts_attempt(ShimmerVerisenseDfuAttempts *attempts)
+jsi::Value verisenseDfuAttemptsAttempt(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseDfuAttemptsAttempt", a, n, 1);
+  auto* attempts_ = static_cast<ShimmerVerisenseDfuAttempts*>(h.get(args, 0, Kind::VerisenseDfuAttempts));
+  return number(shimmer_logandstream_verisense_dfu_attempts_attempt(attempts_));
+}
+
+// uint32_t shimmer_logandstream_verisense_dfu_attempts_failed(ShimmerVerisenseDfuAttempts *attempts, uint32_t complete, uint32_t cancelled, uint32_t transient)
+jsi::Value verisenseDfuAttemptsFailed(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseDfuAttemptsFailed", a, n, 4);
+  auto* attempts_ = static_cast<ShimmerVerisenseDfuAttempts*>(h.get(args, 0, Kind::VerisenseDfuAttempts));
+  return number(shimmer_logandstream_verisense_dfu_attempts_failed(attempts_, args.u32(1), args.u32(2), args.u32(3)));
+}
+
+// const char *shimmer_logandstream_verisense_dfu_attempts_status(ShimmerVerisenseDfuAttempts *attempts)
+jsi::Value verisenseDfuAttemptsStatus(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseDfuAttemptsStatus", a, n, 1);
+  auto* attempts_ = static_cast<ShimmerVerisenseDfuAttempts*>(h.get(args, 0, Kind::VerisenseDfuAttempts));
+  return text(rt, shimmer_logandstream_verisense_dfu_attempts_status(attempts_));
+}
+
+// int32_t shimmer_logandstream_verisense_usb_dfu_refused(int32_t header)
+jsi::Value verisenseUsbDfuRefused(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseUsbDfuRefused", a, n, 1);
+  (void)h;
+  return number(shimmer_logandstream_verisense_usb_dfu_refused(args.i32(0)));
+}
+
+// ShimmerVerisenseCalibration *shimmer_logandstream_verisense_calibration_new(void)
+jsi::Value verisenseCalibrationNew(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseCalibrationNew", a, n, 0);
+  return h.own(Kind::VerisenseCalibration, shimmer_logandstream_verisense_calibration_new());
+}
+
+// void shimmer_logandstream_verisense_calibration_free(ShimmerVerisenseCalibration *calibration)
+jsi::Value verisenseCalibrationFree(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseCalibrationFree", a, n, 1);
+  auto* calibration_ = static_cast<ShimmerVerisenseCalibration*>(h.get(args, 0, Kind::VerisenseCalibration));
+  shimmer_logandstream_verisense_calibration_free(calibration_);
+  h.remove(args.handle(0));
+  return jsi::Value::undefined();
+}
+
+// int32_t shimmer_logandstream_verisense_calibration_parse(ShimmerVerisenseCalibration *calibration, const uint8_t *data, uint32_t len)
+jsi::Value verisenseCalibrationParse(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseCalibrationParse", a, n, 2);
+  auto* calibration_ = static_cast<ShimmerVerisenseCalibration*>(h.get(args, 0, Kind::VerisenseCalibration));
+  Bytes data_(args, 1);
+  return number(shimmer_logandstream_verisense_calibration_parse(calibration_, data_.data(), data_.size()));
+}
+
+// int32_t shimmer_logandstream_verisense_calibration_seed(ShimmerVerisenseCalibration *calibration, uint32_t hardware_major, uint32_t hardware_minor, uint32_t firmware_major, uint32_t firmware_minor, uint32_t firmware_internal)
+jsi::Value verisenseCalibrationSeed(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseCalibrationSeed", a, n, 6);
+  auto* calibration_ = static_cast<ShimmerVerisenseCalibration*>(h.get(args, 0, Kind::VerisenseCalibration));
+  return number(shimmer_logandstream_verisense_calibration_seed(calibration_, args.u32(1), args.u32(2), args.u32(3), args.u32(4), args.u32(5)));
+}
+
+// const char *shimmer_logandstream_verisense_calibration_refusal(ShimmerVerisenseCalibration *calibration)
+jsi::Value verisenseCalibrationRefusal(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseCalibrationRefusal", a, n, 1);
+  auto* calibration_ = static_cast<ShimmerVerisenseCalibration*>(h.get(args, 0, Kind::VerisenseCalibration));
+  return text(rt, shimmer_logandstream_verisense_calibration_refusal(calibration_));
+}
+
+// const uint8_t *shimmer_logandstream_verisense_calibration_bytes(ShimmerVerisenseCalibration *calibration, uint32_t *len)
+jsi::Value verisenseCalibrationBytes(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseCalibrationBytes", a, n, 1);
+  auto* calibration_ = static_cast<ShimmerVerisenseCalibration*>(h.get(args, 0, Kind::VerisenseCalibration));
+  uint32_t outLen = 0;
+  const uint8_t* out = shimmer_logandstream_verisense_calibration_bytes(calibration_, &outLen);
+  return bytes(rt, out, outLen);
+}
+
+// const double *shimmer_logandstream_verisense_calibration_values(ShimmerVerisenseCalibration *calibration, uint32_t *count)
+jsi::Value verisenseCalibrationValues(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseCalibrationValues", a, n, 1);
+  auto* calibration_ = static_cast<ShimmerVerisenseCalibration*>(h.get(args, 0, Kind::VerisenseCalibration));
+  uint32_t outLen = 0;
+  const double* out = shimmer_logandstream_verisense_calibration_values(calibration_, &outLen);
+  return doubles(rt, out, outLen);
+}
+
+// uint32_t shimmer_logandstream_verisense_calibration_block_count(ShimmerVerisenseCalibration *calibration)
+jsi::Value verisenseCalibrationBlockCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseCalibrationBlockCount", a, n, 1);
+  auto* calibration_ = static_cast<ShimmerVerisenseCalibration*>(h.get(args, 0, Kind::VerisenseCalibration));
+  return number(shimmer_logandstream_verisense_calibration_block_count(calibration_));
+}
+
+// const double *shimmer_logandstream_verisense_calibration_block_values( ShimmerVerisenseCalibration *calibration, uint32_t i, uint32_t *count)
+jsi::Value verisenseCalibrationBlockValues(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseCalibrationBlockValues", a, n, 2);
+  auto* calibration_ = static_cast<ShimmerVerisenseCalibration*>(h.get(args, 0, Kind::VerisenseCalibration));
+  uint32_t outLen = 0;
+  const double* out = shimmer_logandstream_verisense_calibration_block_values(calibration_, args.u32(1), &outLen);
+  return doubles(rt, out, outLen);
+}
+
+// const uint8_t *shimmer_logandstream_verisense_calibration_block_data( ShimmerVerisenseCalibration *calibration, uint32_t i, uint32_t *len)
+jsi::Value verisenseCalibrationBlockData(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseCalibrationBlockData", a, n, 2);
+  auto* calibration_ = static_cast<ShimmerVerisenseCalibration*>(h.get(args, 0, Kind::VerisenseCalibration));
+  uint32_t outLen = 0;
+  const uint8_t* out = shimmer_logandstream_verisense_calibration_block_data(calibration_, args.u32(1), &outLen);
+  return bytes(rt, out, outLen);
+}
+
+// const double *shimmer_logandstream_verisense_calibration_imu(ShimmerVerisenseCalibration *calibration, uint32_t sensor_id, uint32_t range, uint32_t *count)
+jsi::Value verisenseCalibrationImu(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseCalibrationImu", a, n, 3);
+  auto* calibration_ = static_cast<ShimmerVerisenseCalibration*>(h.get(args, 0, Kind::VerisenseCalibration));
+  uint32_t outLen = 0;
+  const double* out = shimmer_logandstream_verisense_calibration_imu(calibration_, args.u32(1), args.u32(2), &outLen);
+  return doubles(rt, out, outLen);
+}
+
+// int32_t shimmer_logandstream_verisense_calibration_crc(const uint8_t *data, uint32_t len)
+jsi::Value verisenseCalibrationCrc(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseCalibrationCrc", a, n, 1);
+  Bytes data_(args, 0);
+  (void)h;
+  return number(shimmer_logandstream_verisense_calibration_crc(data_.data(), data_.size()));
+}
+
+// uint32_t shimmer_logandstream_verisense_calibration_sensor_count(uint32_t hardware_major, uint32_t hardware_minor)
+jsi::Value verisenseCalibrationSensorCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseCalibrationSensorCount", a, n, 2);
+  (void)h;
+  return number(shimmer_logandstream_verisense_calibration_sensor_count(args.u32(0), args.u32(1)));
+}
+
+// int32_t shimmer_logandstream_verisense_calibration_sensor(uint32_t hardware_major, uint32_t hardware_minor, uint32_t i)
+jsi::Value verisenseCalibrationSensor(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseCalibrationSensor", a, n, 3);
+  (void)h;
+  return number(shimmer_logandstream_verisense_calibration_sensor(args.u32(0), args.u32(1), args.u32(2)));
+}
+
+// int32_t shimmer_logandstream_verisense_calibration_firmware_has_blob(uint32_t firmware_major, uint32_t firmware_minor, uint32_t firmware_internal)
+jsi::Value verisenseCalibrationFirmwareHasBlob(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseCalibrationFirmwareHasBlob", a, n, 3);
+  (void)h;
+  return number(shimmer_logandstream_verisense_calibration_firmware_has_blob(args.u32(0), args.u32(1), args.u32(2)));
+}
+
+// int32_t shimmer_logandstream_verisense_stream_set_calibration(ShimmerVerisenseStream *stream, ShimmerVerisenseCalibration *calibration)
+jsi::Value verisenseStreamSetCalibration(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseStreamSetCalibration", a, n, 2);
+  auto* stream_ = static_cast<ShimmerVerisenseStream*>(h.get(args, 0, Kind::VerisenseStream));
+  auto* calibration_ = static_cast<ShimmerVerisenseCalibration*>(h.get(args, 1, Kind::VerisenseCalibration));
+  return number(shimmer_logandstream_verisense_stream_set_calibration(stream_, calibration_));
+}
+
+// int32_t shimmer_logandstream_verisense_files_set_calibration(ShimmerVerisenseFiles *files, ShimmerVerisenseCalibration *calibration)
+jsi::Value verisenseFilesSetCalibration(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseFilesSetCalibration", a, n, 2);
+  auto* files_ = static_cast<ShimmerVerisenseFiles*>(h.get(args, 0, Kind::VerisenseFiles));
+  auto* calibration_ = static_cast<ShimmerVerisenseCalibration*>(h.get(args, 1, Kind::VerisenseCalibration));
+  return number(shimmer_logandstream_verisense_files_set_calibration(files_, calibration_));
+}
+
+// ShimmerFactoryTestReport *shimmer_logandstream_verisense_factory_test_report_parse(const char *text)
+jsi::Value verisenseFactoryTestReportParse(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseFactoryTestReportParse", a, n, 1);
+  std::string text_ = args.text(0);
+  return h.own(Kind::FactoryTestReport, shimmer_logandstream_verisense_factory_test_report_parse(text_.c_str()));
+}
+
 }  // namespace
 
 const CoreFunction kCoreFunctions[] = {
@@ -2248,9 +2780,80 @@ const CoreFunction kCoreFunctions[] = {
     {"dockNameProblem", 3, dockNameProblem},
     {"dockNamePreview", 3, dockNamePreview},
     {"dockStockName", 2, dockStockName},
+    {"verisenseSessionNew", 0, verisenseSessionNew},
+    {"verisenseSessionFree", 1, verisenseSessionFree},
+    {"verisenseSessionConnect", 2, verisenseSessionConnect},
+    {"verisenseSessionReceive", 3, verisenseSessionReceive},
+    {"verisenseSessionTick", 2, verisenseSessionTick},
+    {"verisenseSessionLinkLost", 2, verisenseSessionLinkLost},
+    {"verisenseSessionStartStreaming", 2, verisenseSessionStartStreaming},
+    {"verisenseSessionStopStreaming", 2, verisenseSessionStopStreaming},
+    {"verisenseSessionWriteOperationalConfig", 3, verisenseSessionWriteOperationalConfig},
+    {"verisenseSessionSync", 2, verisenseSessionSync},
+    {"verisenseSessionState", 1, verisenseSessionState},
+    {"verisenseSessionNextDeadline", 1, verisenseSessionNextDeadline},
+    {"verisenseSessionProductionFieldCount", 1, verisenseSessionProductionFieldCount},
+    {"verisenseSessionProductionFieldKey", 2, verisenseSessionProductionFieldKey},
+    {"verisenseSessionProductionFieldNumber", 2, verisenseSessionProductionFieldNumber},
+    {"verisenseSessionProductionFieldText", 2, verisenseSessionProductionFieldText},
+    {"verisenseSessionOperational", 1, verisenseSessionOperational},
+    {"verisenseSessionNextWrite", 1, verisenseSessionNextWrite},
+    {"verisenseSessionWriteWithResponse", 1, verisenseSessionWriteWithResponse},
+    {"verisenseSessionNextEvent", 1, verisenseSessionNextEvent},
+    {"verisenseSessionEventState", 1, verisenseSessionEventState},
+    {"verisenseSessionEventText", 1, verisenseSessionEventText},
+    {"verisenseSessionEventValues", 1, verisenseSessionEventValues},
+    {"verisenseSessionEventBytes", 1, verisenseSessionEventBytes},
+    {"verisenseConnectRetryNew", 1, verisenseConnectRetryNew},
+    {"verisenseConnectRetryFree", 1, verisenseConnectRetryFree},
+    {"verisenseConnectRetryBegin", 1, verisenseConnectRetryBegin},
+    {"verisenseConnectRetryCancel", 1, verisenseConnectRetryCancel},
+    {"verisenseConnectRetryFailed", 2, verisenseConnectRetryFailed},
+    {"verisenseConnectRetryAgain", 1, verisenseConnectRetryAgain},
+    {"verisenseConnectRetryReason", 1, verisenseConnectRetryReason},
+    {"verisenseDfuNew", 8, verisenseDfuNew},
+    {"verisenseDfuNewButtonless", 0, verisenseDfuNewButtonless},
+    {"verisenseDfuFree", 1, verisenseDfuFree},
+    {"verisenseDfuStart", 2, verisenseDfuStart},
+    {"verisenseDfuReceived", 3, verisenseDfuReceived},
+    {"verisenseDfuWritten", 4, verisenseDfuWritten},
+    {"verisenseDfuLinkLost", 2, verisenseDfuLinkLost},
+    {"verisenseDfuCancel", 2, verisenseDfuCancel},
+    {"verisenseDfuTick", 2, verisenseDfuTick},
+    {"verisenseDfuNextDeadline", 1, verisenseDfuNextDeadline},
+    {"verisenseDfuWriteSize", 1, verisenseDfuWriteSize},
+    {"verisenseDfuNextStep", 1, verisenseDfuNextStep},
+    {"verisenseDfuStepValues", 1, verisenseDfuStepValues},
+    {"verisenseDfuStepBytes", 1, verisenseDfuStepBytes},
+    {"verisenseDfuStepText", 1, verisenseDfuStepText},
+    {"verisenseDfuAttemptsNew", 2, verisenseDfuAttemptsNew},
+    {"verisenseDfuAttemptsFree", 1, verisenseDfuAttemptsFree},
+    {"verisenseDfuAttemptsTotal", 1, verisenseDfuAttemptsTotal},
+    {"verisenseDfuAttemptsAttempt", 1, verisenseDfuAttemptsAttempt},
+    {"verisenseDfuAttemptsFailed", 4, verisenseDfuAttemptsFailed},
+    {"verisenseDfuAttemptsStatus", 1, verisenseDfuAttemptsStatus},
+    {"verisenseUsbDfuRefused", 1, verisenseUsbDfuRefused},
+    {"verisenseCalibrationNew", 0, verisenseCalibrationNew},
+    {"verisenseCalibrationFree", 1, verisenseCalibrationFree},
+    {"verisenseCalibrationParse", 2, verisenseCalibrationParse},
+    {"verisenseCalibrationSeed", 6, verisenseCalibrationSeed},
+    {"verisenseCalibrationRefusal", 1, verisenseCalibrationRefusal},
+    {"verisenseCalibrationBytes", 1, verisenseCalibrationBytes},
+    {"verisenseCalibrationValues", 1, verisenseCalibrationValues},
+    {"verisenseCalibrationBlockCount", 1, verisenseCalibrationBlockCount},
+    {"verisenseCalibrationBlockValues", 2, verisenseCalibrationBlockValues},
+    {"verisenseCalibrationBlockData", 2, verisenseCalibrationBlockData},
+    {"verisenseCalibrationImu", 3, verisenseCalibrationImu},
+    {"verisenseCalibrationCrc", 1, verisenseCalibrationCrc},
+    {"verisenseCalibrationSensorCount", 2, verisenseCalibrationSensorCount},
+    {"verisenseCalibrationSensor", 3, verisenseCalibrationSensor},
+    {"verisenseCalibrationFirmwareHasBlob", 3, verisenseCalibrationFirmwareHasBlob},
+    {"verisenseStreamSetCalibration", 2, verisenseStreamSetCalibration},
+    {"verisenseFilesSetCalibration", 2, verisenseFilesSetCalibration},
+    {"verisenseFactoryTestReportParse", 1, verisenseFactoryTestReportParse},
 };
 
-const size_t kCoreFunctionCount = 264;
+const size_t kCoreFunctionCount = 335;
 
 void freeOwned(Kind kind, void* ptr) {
   switch (kind) {
@@ -2288,6 +2891,21 @@ void freeOwned(Kind kind, void* ptr) {
       return;
     case Kind::FactoryTestReport:
       shimmer_logandstream_factory_test_report_free(static_cast<ShimmerFactoryTestReport*>(ptr));
+      return;
+    case Kind::VerisenseSession:
+      shimmer_logandstream_verisense_session_free(static_cast<ShimmerVerisenseSession*>(ptr));
+      return;
+    case Kind::VerisenseConnectRetry:
+      shimmer_logandstream_verisense_connect_retry_free(static_cast<ShimmerVerisenseConnectRetry*>(ptr));
+      return;
+    case Kind::VerisenseDfu:
+      shimmer_logandstream_verisense_dfu_free(static_cast<ShimmerVerisenseDfu*>(ptr));
+      return;
+    case Kind::VerisenseDfuAttempts:
+      shimmer_logandstream_verisense_dfu_attempts_free(static_cast<ShimmerVerisenseDfuAttempts*>(ptr));
+      return;
+    case Kind::VerisenseCalibration:
+      shimmer_logandstream_verisense_calibration_free(static_cast<ShimmerVerisenseCalibration*>(ptr));
       return;
   }
 }

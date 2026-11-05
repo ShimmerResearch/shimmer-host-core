@@ -91,6 +91,37 @@ export {
   type VerisenseReceived,
 } from "./verisense.ts";
 export {
+  VERISENSE_CONNECT_RETRIES,
+  VerisenseCause,
+  VerisenseConnectRetry,
+  VerisenseSession,
+  VerisenseSessionRequest,
+  type VerisenseRetry,
+  type VerisenseSessionEvent,
+  type VerisenseSessionOutput,
+  type VerisenseWrite,
+} from "./verisenseSession.ts";
+export {
+  VERISENSE_DFU_ATTEMPTS,
+  VERISENSE_DFU_BLE_PACKET_GAP_MS,
+  VERISENSE_DFU_RETRY_DELAY_MS,
+  VerisenseDfu,
+  VerisenseDfuAttempts,
+  type VerisenseDfuChannel,
+  type VerisenseDfuOptions,
+  type VerisenseDfuOutcome,
+  type VerisenseDfuRetry,
+  type VerisenseDfuStep,
+  type VerisenseDfuTransport,
+} from "./verisenseDfu.ts";
+export {
+  VerisenseCalibration,
+  VerisenseCalibrationSensor,
+  type VerisenseCalibrationBlock,
+  type VerisenseCalibrationHeader,
+  type VerisenseImuCalibration,
+} from "./verisenseCalibration.ts";
+export {
   CalibrationSource,
   DockOutcome,
   DockRequest,
