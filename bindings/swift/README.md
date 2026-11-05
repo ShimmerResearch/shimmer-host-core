@@ -62,6 +62,17 @@ if let c = p.editConfiguration() {          // once READY; or Configuration(byte
 SD data files are read with `SdDataFile`, in chunks of any size; a file this library does not read
 throws `SdDataFileError`.
 
+A logging session's files (`000`, `001`, ...) are read as one recording with `SdSession` (C ABI 18):
+`SdSession.chooseFiles(_:)` puts the names in the session's folder in the order to read them, then
+each file is started (`startFile(_:)`), fed (`receive(_:)`) and finished (`finishFile()`), and the
+session ended (`finish()`). A file whose header is not the first's is refused with an ERROR event
+naming it, and the session goes on. `FactoryTestReport.parse(_:)` reads the factory test's report
+(a FACTORY_TEST_RESULT's message) test by test: the report's `fields`, each test's `number`,
+`test`, `verdict`, `detail` and `fields`, and the tests that `failed`. `startFactoryTest(suite:)`
+reads the device's status first, and does not send the test to a device that is sensing. And
+`startStreamingAndLogging()` and `stopStreamingAndLogging()` start and stop streaming and SD
+logging together.
+
 A Verisense speaks its own protocol over BLE. `VerisenseMessages` builds each request it takes
 (`request(_:)`, and `writeTime(_:)`, `writeOperationalConfig(_:)` and the others that take
 something), joins the messages it sends from its notifications (`receive(_:)`, and `reset()` as each

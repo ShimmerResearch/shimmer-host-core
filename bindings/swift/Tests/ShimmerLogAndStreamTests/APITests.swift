@@ -31,7 +31,7 @@ func handshake(_ p: LogAndStreamProtocol, from trace: String, until stop: String
     @Test func theLibraryIsTheVersionThisBindingWasBuiltFor() {
         #expect(libraryVersion() == "0.1.0")
         // The ABI this binding covers: a new one needs the binding brought up to it.
-        #expect(libraryAbiVersion() == 16)
+        #expect(libraryAbiVersion() == 18)
     }
 
     @Test func aNewProtocolIsDisconnectedWithNothingPending() throws {
@@ -266,5 +266,65 @@ func handshake(_ p: LogAndStreamProtocol, from trace: String, until stop: String
         }
         #expect(try f.receive(data).isEmpty, "nothing more is read after the error")
         #expect(f.channels.isEmpty)
+    }
+}
+
+@Suite struct SdSessionTests {
+    @Test func theFilesAreChosenByNumberAndAnyOtherNameIsRefused() throws {
+        #expect(try SdSession.chooseFiles(["1000", "999", "Calib.ini"]) == ["999", "1000"])
+        #expect(throws: LogAndStreamError.refused("file 0 is given twice, as \"0\" and \"000\"")) {
+            try SdSession.chooseFiles(["000", "0"])
+        }
+        #expect(throws: LogAndStreamError.refused(
+            "no data file: a session's files are named by their numbers, 000, 001, ...")) {
+            try SdSession.chooseFiles([])
+        }
+        #expect(throws: LogAndStreamError.self) { try SdSession.chooseFiles(["00\n1"]) }
+    }
+
+    @Test func aRefusedFileIsAnErrorEventAndTheSessionGoesOn() throws {
+        let s = SdSession()
+        var events: [Event] = []
+        for line in try lines(of: "sd_session_a_file_refused.trace") {
+            let call = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+            guard call[0] == "call" else { continue }
+            switch call[1] {
+            case "startfile": events += try s.startFile(call[2])
+            case "receive": events += try s.receive(bytes(hex: call[2]))
+            case "finishfile": events += try s.finishFile()
+            case "finish": events += try s.finish()
+            default: Issue.record("unexpected call \(call[1])")
+            }
+        }
+        #expect(events.filter { $0.type == .error }.map(\.message)
+            == ["file 001 refused: its trial ID (2) is not the first file's (1)"])
+        #expect(events.filter { $0.type == .sample }.count == 4)
+        #expect(s.samplingRate == 51.2)
+        #expect(s.records == 4)
+    }
+}
+
+@Suite struct FactoryTestReportTests {
+    @Test func theFactoryTestResultsReportIsReadTestByTest() throws {
+        let line = try #require(try lines(of: "factory_test_everything_fail.trace")
+            .first { $0.hasPrefix("event\tfactorytest\t") })
+        let text = try #require(String(data: bytes(hex: String(line.split(separator: "\t")[3])), encoding: .utf8))
+        let report = FactoryTestReport.parse(text)
+        #expect(report.verdict == "FAIL")
+        #expect(report.fields.text("board") == "SHIMMER3R")
+        #expect(report.fields.number("failure_mask") == 0x0080_1040)
+        #expect(report.fields.number("failure_mask_meant") == 0x0080_1000)
+        #expect(report.failed == [
+            FactoryTestReport.FailedTest(number: 13, test: "SD_CARD"),
+            FactoryTestReport.FailedTest(number: 24, test: "I2C4"),
+        ])
+        let vref = try #require(report.tests.first { $0.test == "VREF" })
+        #expect(vref.number == 7 && vref.verdict == "PASS" && vref.fields.number("vref_mv") == 3002)
+    }
+
+    @Test func textThatIsNoReportReadsAsOneNotStarted() {
+        let report = FactoryTestReport.parse("hello")
+        #expect(report.fields.number("started") == 0)
+        #expect(report.tests.isEmpty && report.failed.isEmpty && report.verdict == nil)
     }
 }

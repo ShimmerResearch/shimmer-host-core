@@ -1,6 +1,7 @@
 // Every conformance trace (conformance/traces; see conformance/README.md) replayed through the
 // Swift binding: each call made through LogAndStreamProtocol, or for an SD trace through
-// SdDataFile, a module update's through If820Update and a dock's through DockProtocol, and what it
+// SdDataFile, a module update's through If820Update, a dock's through DockProtocol, an SD
+// session's through SdSession and a factory report's through FactoryTestReport, and what it
 // produced written back in the trace's form, must be the trace's lines exactly. Values are compared as their IEEE bits.
 
 import Foundation
@@ -16,6 +17,8 @@ let header = "shimmer-logandstream-trace\t1"
 let sdHeader = "shimmer-logandstream-sd-trace\t1"
 let if820Header = "shimmer-logandstream-if820-trace\t1"
 let dockHeader = "shimmer-logandstream-dock-trace\t1"
+let sdSessionHeader = "shimmer-logandstream-sd-session-trace\t1"
+let factoryReportHeader = "shimmer-logandstream-factory-report-trace\t1"
 
 func traceNames() -> [String] {
     let names = (try? FileManager.default.contentsOfDirectory(atPath: traces.path)) ?? []
@@ -41,6 +44,14 @@ func replaysIdentically(_ trace: String) throws {
     }
     if lines[0] == dockHeader {
         try replayDock(lines)
+        return
+    }
+    if lines[0] == sdSessionHeader {
+        try replaySdSession(lines)
+        return
+    }
+    if lines[0] == factoryReportHeader {
+        try replayFactoryReports(lines)
         return
     }
     try #require(lines[0] == header)
@@ -98,6 +109,8 @@ func replaysIdentically(_ trace: String) throws {
     let names = traceNames()
     #expect(names.count >= 20)
     #expect(names.filter { $0.hasPrefix("sd_") }.count >= 7)
+    #expect(names.filter { $0.hasPrefix("sd_session_") }.count >= 3)
+    #expect(names.filter { $0.hasPrefix("factory_report_") }.count >= 7)
 }
 
 func call(_ p: LogAndStreamProtocol, _ op: String, _ m: UInt64, _ w: UInt64, _ args: [String]) throws -> Output {
@@ -122,6 +135,8 @@ func call(_ p: LogAndStreamProtocol, _ op: String, _ m: UInt64, _ w: UInt64, _ a
     case "setclock": return try p.setRealTimeClock(monotonicMs: m, wallMs: w)
     case "startlogging": return try p.startLogging(monotonicMs: m, wallMs: w)
     case "stoplogging": return try p.stopLogging(monotonicMs: m, wallMs: w)
+    case "startstreamingandlogging": return try p.startStreamingAndLogging(monotonicMs: m, wallMs: w)
+    case "stopstreamingandlogging": return try p.stopStreamingAndLogging(monotonicMs: m, wallMs: w)
     case "factorytest": return try p.startFactoryTest(suite: UInt32(arg)!, monotonicMs: m, wallMs: w)
     case "readbtversion": return try p.readBluetoothModuleVersion(monotonicMs: m, wallMs: w)
     case "toggleled": return try p.toggleLed(monotonicMs: m, wallMs: w)
@@ -277,6 +292,69 @@ func dockCall(_ d: DockProtocol, _ op: String, _ m: UInt64, _ w: UInt64, _ args:
     case "readbtversion": return try d.readBluetoothModuleVersion(monotonicMs: m, wallMs: w)
     case "factorytest": return try d.startFactoryTest(suite: UInt32(args[0])!, monotonicMs: m, wallMs: w)
     default: return nil
+    }
+}
+
+/// An SD session's trace through one SdSession: its ERROR events are events, as the trace's.
+func replaySdSession(_ lines: [String]) throws {
+    let s = SdSession()
+    var i = 1
+    while i < lines.count {
+        let fields = lines[i].split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+        try #require(fields[0] == "call", "line \(i + 1)")
+        var got: [String]
+        switch fields[1] {
+        case "choosefiles":
+            do {
+                got = [(["files"] + (try SdSession.chooseFiles(Array(fields.dropFirst(2))))).joined(separator: "\t")]
+            } catch LogAndStreamError.refused(let why) {
+                got = ["refused\t\(why)"]
+            }
+        default:
+            let events: [Event]
+            switch fields[1] {
+            case "startfile": events = try s.startFile(fields[2])
+            case "receive": events = try s.receive(bytes(hex: fields[2]))
+            case "finishfile": events = try s.finishFile()
+            case "finish": events = try s.finish()
+            default: throw TraceError.unknownCall(fields[1])
+            }
+            got = eventLines(events, s.channels) + ["records\t\(s.records)\t\(s.droppedRecords)"]
+        }
+        let end = nextCall(lines, after: i)
+        try #require(got == Array(lines[i + 1..<end]), "the output of the call on line \(i + 1)")
+        i = end
+    }
+}
+
+/// A factory report trace: each text read through FactoryTestReport, its records written back,
+/// text as the hex of its UTF-8. Each test's own members must be its fields'.
+func replayFactoryReports(_ lines: [String]) throws {
+    var i = 1
+    while i < lines.count {
+        let fields = lines[i].split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+        try #require(fields[0] == "call" && fields[1] == "parse", "line \(i + 1)")
+        let text = try #require(String(data: bytes(hex: fields[2]), encoding: .utf8))
+        let report = FactoryTestReport.parse(text)
+        var got: [String] = []
+        for (n, record) in ([report.fields] + report.tests.map(\.fields)).enumerated() {
+            got.append("record\t\(n)")
+            for f in record.fields {
+                switch f.value {
+                case .number(let v): got.append("number\t\(f.key)\t\(bits(v))")
+                case .text(let t): got.append("text\t\(f.key)\t\(hex(Data(t.utf8)))")
+                }
+            }
+        }
+        for t in report.tests {
+            try #require(t.number.map(Double.init) == t.fields.number("number"))
+            try #require(t.test == t.fields.text("test") && t.verdict == t.fields.text("verdict"))
+            try #require(t.detail.joined(separator: "\n") == t.fields.text("detail"))
+        }
+        got += report.failed.map { "failed\t\($0.number)\t\($0.test ?? "none")" }
+        let end = nextCall(lines, after: i)
+        try #require(got == Array(lines[i + 1..<end]), "the output of the call on line \(i + 1)")
+        i = end
     }
 }
 
