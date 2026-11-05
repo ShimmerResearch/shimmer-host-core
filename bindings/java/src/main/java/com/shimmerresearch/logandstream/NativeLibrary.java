@@ -16,7 +16,7 @@ import com.sun.jna.ptr.LongByReference;
  * The C ABI, as declared in include/shimmer_logandstream.h, mapped one to one. uint32_t is int,
  * uint64_t and int64_t are long; a protocol, an SD data file's reader, a configuration under edit, a
  * Verisense's messages, a Verisense's operational configuration, its data stream, its files, a
- * data block of either, a module update and a dock are each an opaque Pointer. Strings from the core are read as UTF-8 from
+ * data block of either, a module update, a dock and a base are each an opaque Pointer. Strings from the core are read as UTF-8 from
  * the returned pointers; the strings passed in (link_lost's reason, a configuration's keys and text, an SD path) are encoded as UTF-8 by JNA.
  */
 interface NativeLibrary extends Library {
@@ -529,7 +529,48 @@ interface NativeLibrary extends Library {
 
 	Pointer shimmer_logandstream_dock_stock_name(Pointer dock, int field);
 
-	int ABI_VERSION = 17;
+	// A multi-slot dock's own protocol (ABI 18): a handle per base's command port.
+
+	Pointer shimmer_logandstream_smart_dock_new();
+
+	void shimmer_logandstream_smart_dock_free(Pointer base);
+
+	int shimmer_logandstream_smart_dock_connect(Pointer base, long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_smart_dock_receive(Pointer base, byte[] data, int len, long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_smart_dock_tick(Pointer base, long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_smart_dock_link_lost(Pointer base, String reason, long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_smart_dock_read_occupancy(Pointer base, long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_smart_dock_read_active_slot(Pointer base, long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_smart_dock_select_slot(Pointer base, int slot, int access, long monotonicMs,
+			long wallMs);
+
+	int shimmer_logandstream_smart_dock_disconnect_all_slots(Pointer base, long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_smart_dock_state(Pointer base);
+
+	long shimmer_logandstream_smart_dock_next_deadline(Pointer base);
+
+	int shimmer_logandstream_smart_dock_base(Pointer base, int item);
+
+	int shimmer_logandstream_smart_dock_slot_count(Pointer base);
+
+	Pointer shimmer_logandstream_smart_dock_next_write(Pointer base, IntByReference len);
+
+	int shimmer_logandstream_smart_dock_next_event(Pointer base);
+
+	int shimmer_logandstream_smart_dock_event_state(Pointer base);
+
+	Pointer shimmer_logandstream_smart_dock_event_text(Pointer base);
+
+	Pointer shimmer_logandstream_smart_dock_event_values(Pointer base, IntByReference count);
+
+	int ABI_VERSION = 18;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;
@@ -562,6 +603,10 @@ interface NativeLibrary extends Library {
 	int EVENT_NAMES_RESULT = 18;
 	int EVENT_EXPANSION_BOARD_MEMORY = 19;
 	int EVENT_DOCK_RESULT = 20;
+	int EVENT_OCCUPANCY = 21;
+	int EVENT_ACTIVE_SLOT = 22;
+	int EVENT_BASE_RESTARTED = 23;
+	int EVENT_BASE_RESULT = 24;
 
 	int DEVICE_HARDWARE_VERSION = 1;
 	int DEVICE_FIRMWARE_IDENTIFIER = 2;

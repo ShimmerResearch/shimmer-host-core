@@ -14,7 +14,7 @@ namespace ShimmerResearch.LogAndStream.Interop
     public static class Abi
     {
         /// <summary>The ABI version this binding declares (SHIMMER_LOGANDSTREAM_ABI_VERSION).</summary>
-        public const uint Version = 17;
+        public const uint Version = 18;
 
         public const int Ok = 0;
         public const int ErrorArgument = -1;
@@ -42,6 +42,10 @@ namespace ShimmerResearch.LogAndStream.Interop
         public const int EventNamesResult = 18;
         public const int EventExpansionBoardMemory = 19;
         public const int EventDockResult = 20;
+        public const int EventOccupancy = 21;
+        public const int EventActiveSlot = 22;
+        public const int EventBaseRestarted = 23;
+        public const int EventBaseResult = 24;
 
         public const int DeviceHardwareVersion = 1;
 
@@ -66,6 +70,21 @@ namespace ShimmerResearch.LogAndStream.Interop
         public const int DockExpansionBoardMemorySize = 2032;
         public const int NameRecordOffset = 1936;
         public const int NameRecordSize = 80;
+
+        public const int BaseRequestReadOccupancy = 0;
+        public const int BaseRequestReadActiveSlot = 1;
+        public const int BaseRequestSelectSlot = 2;
+        public const int BaseRequestDisconnectAllSlots = 3;
+
+        public const int BaseComplete = 0;
+        public const int BaseRefused = 1;
+        public const int BaseUnanswered = 2;
+        public const int BaseMalformedReply = 3;
+        public const int BaseOtherSlot = 4;
+        public const int BaseUnfinished = 5;
+
+        public const int SlotWithoutSdCard = 0;
+        public const int SlotWithSdCard = 1;
 
         public const int If820StepNone = 0;
         public const int If820StepOpen = 1;
@@ -119,6 +138,14 @@ namespace ShimmerResearch.LogAndStream.Interop
         public DockHandle() : base(IntPtr.Zero, true) { }
         public override bool IsInvalid => handle == IntPtr.Zero;
         protected override bool ReleaseHandle() { Native.shimmer_logandstream_dock_free(handle); return true; }
+    }
+
+    /// <summary>A base's command port (ShimmerSmartDock *).</summary>
+    public sealed class SmartDockHandle : SafeHandle
+    {
+        public SmartDockHandle() : base(IntPtr.Zero, true) { }
+        public override bool IsInvalid => handle == IntPtr.Zero;
+        protected override bool ReleaseHandle() { Native.shimmer_logandstream_smart_dock_free(handle); return true; }
     }
 
     /// <summary>A Verisense's messages (ShimmerVerisenseMessages *).</summary>
@@ -420,5 +447,26 @@ namespace ShimmerResearch.LogAndStream.Interop
         [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_dock_name_problem(DockHandle d, uint field, byte[] text);
         [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_dock_name_preview(DockHandle d, uint field, byte[] text);
         [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_dock_stock_name(DockHandle d, uint field);
+
+        // A multi-slot dock's own protocol (ABI 18)
+        [DllImport(Lib)] public static extern SmartDockHandle shimmer_logandstream_smart_dock_new();
+        [DllImport(Lib)] public static extern void shimmer_logandstream_smart_dock_free(IntPtr b);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_smart_dock_connect(SmartDockHandle b, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_smart_dock_receive(SmartDockHandle b, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_smart_dock_tick(SmartDockHandle b, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_smart_dock_link_lost(SmartDockHandle b, byte[]? reason, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_smart_dock_read_occupancy(SmartDockHandle b, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_smart_dock_read_active_slot(SmartDockHandle b, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_smart_dock_select_slot(SmartDockHandle b, uint slot, int access, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_smart_dock_disconnect_all_slots(SmartDockHandle b, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_smart_dock_state(SmartDockHandle b);
+        [DllImport(Lib)] public static extern long shimmer_logandstream_smart_dock_next_deadline(SmartDockHandle b);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_smart_dock_base(SmartDockHandle b, int item);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_smart_dock_slot_count(SmartDockHandle b);
+        [DllImport(Lib)] public static extern byte* shimmer_logandstream_smart_dock_next_write(SmartDockHandle b, out uint len);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_smart_dock_next_event(SmartDockHandle b);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_smart_dock_event_state(SmartDockHandle b);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_smart_dock_event_text(SmartDockHandle b);
+        [DllImport(Lib)] public static extern double* shimmer_logandstream_smart_dock_event_values(SmartDockHandle b, out uint count);
     }
 }

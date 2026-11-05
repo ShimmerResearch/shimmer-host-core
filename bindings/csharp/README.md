@@ -18,6 +18,7 @@ Shimmer3R's Bluetooth module update, from the shimmer-logandstream core through 
 |---|---|
 | `LogAndStreamProtocol` | The protocol: every input call, the queries (state, deadline, channels, configuration bytes, identity, MAC, calibrations, names, the module's update support), each call's writes and events as an `Output` |
 | `DockProtocol` | The dock protocol, over a Shimmer3R's USB-C port or a Shimmer3's dock: identity, configuration (to edit with `Configuration`), battery, clock, the expansion board's memory and the names in it, the Bluetooth module's version, the factory self-test; each request's `DockResult` as an event |
+| `SmartDockProtocol` | A multi-slot dock's own protocol, over a Base6's or a Base15's command port: the base's version and slots, which slots hold a Shimmer, the slot routed to the Shimmer's UART, a slot selected with or without its SD card, and every slot released; each request's `BaseResult` as an event |
 | `Configuration` | A configuration under edit: settings by name with their options, sensors with the driver's rules, problems; a refusal is a `ShimmerRefusedException` with the core's reason |
 | `SdDataFile` | A file logged to the SD card, read as Consensys imports it; a file it does not read is an `SdDataFileException` |
 | `If820Update` | A Shimmer3R's IF820 update over BLE, as steps for the link to take |
@@ -87,6 +88,12 @@ Send(protocol.Tick());
 A device over USB (a Shimmer3R's USB-C port, or a Shimmer3 in its dock) speaks the dock protocol
 instead: `DockProtocol` is driven the same way, over a serial port opened as `bindings/HOST.md`'s USB
 link says, and each request ends with one `DockResult` event.
+
+A multi-slot dock (a Base6 or a Base15) is two serial ports from one base: its command port, which
+`SmartDockProtocol` drives the same way (C ABI 18), and the Shimmer's UART, which speaks the dock
+protocol. Once `SelectSlot` has ended complete, its `BaseResult` complete, the Shimmer's UART is that
+slot's Shimmer's: connect a new `DockProtocol` on it, and end that one with its `LinkLost` before the
+next slot change. `bindings/HOST.md` says how to find which port is which.
 
 Every call takes the time on two clocks, monotonic and wall, in milliseconds; both default to now
 (`Library.MonotonicMs()`, `Library.WallMs()`). Nothing blocks, starts a thread or calls back. An
