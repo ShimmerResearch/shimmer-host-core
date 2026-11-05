@@ -69,6 +69,9 @@ itself: it connects, streams, records, and opens each view, failing on any layou
   against a real Shimmer over BLE. The app has no `--check` for a unit yet, as the Swift app has.
 - **Bluetooth Classic.** CAPTURE.md asks for the serial port of a paired device where the platform
   has one (Windows, macOS, Linux, Android). This app connects over BLE only for now.
+- **USB and the bases.** The USB connection (a Shimmer3R's USB-C port, or a dock's) and the base
+  view (a Base6's or a Base15's slots) are in the TypeScript app; they come here with the dock in
+  this binding.
 - **Link options.** The Link figure shows the transport and the MTU, but not the connection
   interval or the PHY.
 - **Checked by hand on macOS only.** The app has been run by hand only as a macOS app. It builds

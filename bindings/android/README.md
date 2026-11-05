@@ -53,7 +53,10 @@ device's clock and its drift, the red LED, the Bluetooth module's version and th
 the Bluetooth module's update: the Java binding has the update's handle (`If820Update`), but no BLE
 link in the AAR to run it over yet (`GattLink` is the app's). Nor the USB connection: the AAR has
 the dock protocol (`DockProtocol`, C ABI 17, its traces replayed by the instrumented tests), but
-reaching a Shimmer3R's USB-C port needs a USB serial driver, which the app does not have yet.
+reaching a Shimmer3R's USB-C port needs a USB serial driver, which the app does not have yet. The
+same holds for a multi-slot dock: the AAR has its own protocol (`SmartDockProtocol`, C ABI 18, its
+traces replayed by the instrumented tests through the Java's replay), and the app's base view is to
+come.
 
 ```
 ./gradlew :capture:assembleDebug

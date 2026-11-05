@@ -1,0 +1,32 @@
+shimmer-logandstream-smart-dock-trace	1
+call	connect	1000	1790960000000
+write	53445624
+event	state	CONNECTING
+deadline	2000
+call	receive	1000	1790960000000	562c322c332c302c352c300d0a
+write	53445124
+deadline	2000
+call	receive	1000	1790960000000	512c3131303130300d0a
+event	occupancy	3ff0000000000000 3ff0000000000000 0000000000000000 3ff0000000000000 0000000000000000 0000000000000000
+event	state	READY
+event	initialised	Base6, firmware 0.5.0 (identifier 3), 6 slots
+deadline	none
+call	readoccupancy	1000	1790960000000
+write	53445124
+deadline	2000
+call	receive	1000	1790960000000	450d0a
+event	baseresult	0000000000000000 3ff0000000000000	occupancy read: SDQ$: refused (E)
+deadline	none
+call	selectslot	1000	1790960000000	2	0
+write	5344502c303224
+deadline	11000
+call	receive	1000	1790960000000	450d0a
+event	baseresult	4000000000000000 3ff0000000000000	slot select: SDP,02$: refused (E)
+deadline	none
+call	readoccupancy	1000	1790960000000
+write	53445124
+deadline	2000
+call	receive	1000	1790960000000	512c3131303130300d0a
+event	occupancy	3ff0000000000000 3ff0000000000000 0000000000000000 3ff0000000000000 0000000000000000 0000000000000000
+event	baseresult	0000000000000000 0000000000000000	slot(s) 1, 2, 4 hold a Shimmer
+deadline	none

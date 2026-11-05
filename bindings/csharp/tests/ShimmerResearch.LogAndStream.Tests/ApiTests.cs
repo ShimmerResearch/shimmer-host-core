@@ -271,6 +271,54 @@ namespace ShimmerResearch.LogAndStream.Tests
         }
 
         [Fact]
+        public void ABaseRefusesWhatItsCommandsCannotCarry()
+        {
+            using var b = new SmartDockProtocol();
+            Assert.Null(b.BaseVersion);
+            Assert.Equal(0, b.SlotCount);
+            b.Connect(1000, 0);
+            Assert.Throws<ShimmerLibraryException>(() => b.SelectSlot(256, SlotAccess.WithoutSdCard, 1010, 0));
+            Assert.Throws<ShimmerLibraryException>(() => b.SelectSlot(1, (SlotAccess)2, 1010, 0));
+            Assert.Equal(State.Connecting, b.State);
+            b.Dispose();
+            b.Dispose(); // a second dispose does nothing
+            Assert.Throws<ObjectDisposedException>(() => b.State);
+        }
+
+        [Fact]
+        public void EachBaseCodeIsReadAsTheNameItStandsFor()
+        {
+            // The traces compare the codes as the binding writes them back; here each is read by name.
+            static byte[] Ascii(string text) => System.Text.Encoding.ASCII.GetBytes(text);
+            using var b = new SmartDockProtocol();
+            b.Connect(1000, 0);
+            b.Receive(Ascii("V,2,3,0,5,0\r\n"), 1000, 0);
+            var connected = b.Receive(Ascii("Q,110100\r\n"), 1000, 0);
+            Assert.Equal(new[] { true, true, false, true, false, false }, connected.Events.First(e => e.Type == EventType.Occupancy).Occupancy);
+            Assert.Equal(new BaseVersion(BaseVersion.Base6, 3, 0, 5, 0), b.BaseVersion);
+            Assert.Equal("SDC,04$", System.Text.Encoding.ASCII.GetString(b.SelectSlot(4, SlotAccess.WithSdCard, 1000, 0).Writes[0]));
+            b.Receive(Ascii("C,04\r\n"), 1000, 0);
+            var settled = b.Tick(7000, 0);
+            Assert.Equal(new ActiveSlot(4, SlotAccess.WithSdCard), settled.Events.First(e => e.Type == EventType.ActiveSlot).ActiveSlot);
+            Assert.Equal(new BaseResult(BaseRequest.SelectSlot, BaseOutcome.Complete, "slot 4 with its SD card routed, settled 6000 ms; the Shimmer's UART is its Shimmer's"),
+                settled.Events.First(e => e.Type == EventType.BaseResult).Base);
+            b.ReadOccupancy(7000, 0);
+            var refused = b.Receive(Ascii("E\r\n"), 7000, 0).Events.Single().Base!;
+            Assert.Equal((BaseRequest.ReadOccupancy, BaseOutcome.Refused), (refused.Request, refused.Outcome));
+            b.ReadActiveSlot(7000, 0);
+            var unanswered = b.Tick(8000, 0).Events.Single().Base!;
+            Assert.Equal((BaseRequest.ReadActiveSlot, BaseOutcome.Unanswered), (unanswered.Request, unanswered.Outcome));
+            b.DisconnectAllSlots(8000, 0);
+            var other = b.Receive(Ascii("P,05\r\n"), 8000, 0).Events;
+            Assert.Equal(new ActiveSlot(5, SlotAccess.WithoutSdCard), other.First(e => e.Type == EventType.ActiveSlot).ActiveSlot);
+            Assert.Equal((BaseRequest.DisconnectAllSlots, BaseOutcome.OtherSlot), (other.Last().Base!.Request, other.Last().Base!.Outcome));
+            b.ReadOccupancy(8000, 0);
+            Assert.Equal(BaseOutcome.MalformedReply, b.Receive(Ascii("Q,1101\r\n"), 8000, 0).Events.Single().Base!.Outcome);
+            b.ReadOccupancy(8000, 0);
+            Assert.Equal(BaseOutcome.Unfinished, b.LinkLost("unplugged", 8000, 0).Events.First().Base!.Outcome);
+        }
+
+        [Fact]
         public void AnUpdateIsOfferedOnlyForAnOlderIf820()
         {
             Assert.False(If820Update.UpdateAvailable("RN4678 V1.23.5 8/24/2021", "1.4.18.18"));

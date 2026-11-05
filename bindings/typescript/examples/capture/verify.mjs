@@ -69,7 +69,19 @@ async function waitFor(expression, ms, what) {
   }
 }
 
-const click = (id) => evaluate(`(() => { const b = document.getElementById(${JSON.stringify(id)}); if (b.disabled) throw new Error("${id} is disabled"); b.click(); })()`);
+/** A slot's button, by its slot and its label ("baseSlot2With" is slot 2's "With SD card"), as a
+ * person picks it: by what it says, not by what the page maps it to. */
+const SLOT_BUTTON = /^baseSlot(\d+)(With|Without)$/;
+function click(id) {
+  const slot = id.match(SLOT_BUTTON);
+  if (!slot) return clickById(id);
+  const label = slot[2] === "With" ? "With SD card" : "Select";
+  return evaluate(
+    `(() => { const b = [...document.querySelectorAll('#baseSlots [data-slot="${slot[1]}"] button')].find((b) => b.textContent === "${label}"); ` +
+      `if (b.disabled) throw new Error("${id} is disabled"); b.click(); })()`,
+  );
+}
+const clickById = (id) => evaluate(`(() => { const b = document.getElementById(${JSON.stringify(id)}); if (b.disabled) throw new Error("${id} is disabled"); b.click(); })()`);
 const text = (id) => evaluate(`document.getElementById(${JSON.stringify(id)}).textContent`);
 const idle = (state) => `capture.state === "${state}" && !capture.busy`;
 function check(ok, detail) {
@@ -480,6 +492,64 @@ const checks = [
       await waitFor(idle("READY"), 5000, "READY");
       await click("btnDisconnect");
       await waitFor(`capture.state === "DISCONNECTED" && !document.getElementById("btnMockUsb").disabled`, 10000, "DISCONNECTED");
+    },
+  ],
+  [
+    "connects to the recorded base: its version, its slots, none routed",
+    async () => {
+      await click("btnMockBase");
+      await waitFor(`capture.base?.state === "READY" && !capture.base.busy`, 15000, "the base READY");
+      const b = await evaluate("capture.base");
+      check(b.identity === "Base6, firmware 0.5.0 (identifier 3), 6 slots", `the base: ${b.identity}`);
+      check(JSON.stringify(b.occupancy) === "[true,true,false,true,false,false]", `the slots: ${JSON.stringify(b.occupancy)}`);
+      check(b.active === null && (await text("baseActive")) === "none", `routed: ${JSON.stringify(b.active)}`);
+      const boxes = await evaluate(`document.querySelectorAll("#baseSlots .base-slot").length`);
+      check(boxes === 6, `${boxes} slots shown`);
+      const empty = await evaluate(`[...document.querySelectorAll('#baseSlots [data-slot="3"] button')].every((b) => b.disabled)`);
+      check(empty, "an empty slot cannot be selected");
+    },
+  ],
+  [
+    "selects slot 1 without its SD card: once settled, its Shimmer is a docked device",
+    async () => {
+      await click("baseSlot1Without");
+      await waitFor(`capture.base.docked && capture.state === "READY" && !capture.busy && !capture.base.busy`, 15000, "slot 1's Shimmer READY");
+      const b = await evaluate("capture.base");
+      check(b.active?.slot === 1 && b.active.access === 0, `routed: ${JSON.stringify(b.active)}`);
+      check((await text("baseActive")) === "slot 1, without its SD card", `shown routed: ${await text("baseActive")}`);
+      check(/^base slot 1/.test(await text("idName")), `the sensor: ${await text("idName")}`);
+      check(/^Shimmer3R /.test(await text("idHw")), `its hardware: ${await text("idHw")}`);
+      const why = await evaluate(`document.getElementById("btnStreamStart").title`);
+      check(/not over USB/.test(why), `streaming over the base: ${why || "enabled"}`);
+      await click("btnBattery");
+      await waitFor(`/ V\\b/.test(document.getElementById("idBatt").textContent) && !capture.busy`, 5000, "its battery");
+    },
+  ],
+  [
+    "changing slot ends the docked device first, then selects slot 2 with its SD card",
+    async () => {
+      await click("baseSlot2With");
+      await waitFor(`capture.base.docked && capture.state === "READY" && !capture.busy && !capture.base.busy`, 20000, "slot 2's Shimmer READY");
+      const b = await evaluate("capture.base");
+      const steps = b.steps.join(" | ");
+      check(
+        steps === "select 1 without its SD card | docked device ended | select 2 with its SD card",
+        `the steps: ${steps}`,
+      );
+      check(b.active?.slot === 2 && b.active.access === 1, `routed: ${JSON.stringify(b.active)}`);
+      check(/^base slot 2/.test(await text("idName")), `the sensor: ${await text("idName")}`);
+    },
+  ],
+  [
+    "releases every slot: the docked device ends, none routed; then the base disconnects",
+    async () => {
+      await click("btnBaseRelease");
+      await waitFor(`capture.base.active === null && !capture.base.busy`, 15000, "no slot routed");
+      const b = await evaluate("capture.base");
+      check(!b.docked && (await evaluate("capture.state")) === "DISCONNECTED", `the docked device: ${b.docked}`);
+      check(b.steps.slice(-2).join(" | ") === "docked device ended | release all", `the steps: ${b.steps.join(" | ")}`);
+      await click("btnBaseDisconnect");
+      await waitFor(`capture.base === null && !document.getElementById("btnMockBase").disabled`, 5000, "the base disconnected");
     },
   ],
   [

@@ -13,7 +13,8 @@ downloads its files
 data-rate (throughput) test, the factory self-test and a clock-drift measurement. The protocol, the decoding and the calibration are the
 library's, built as WebAssembly, behind the TypeScript binding's host (`ShimmerSession` in
 `src/session.ts`, with `BleLink` in `src/ble.ts` and `SerialLink` in `src/serial.ts`; over USB,
-`DockSession` in `src/dockSession.ts` with `UsbSerialLink`). No other Shimmer code runs on the
+`DockSession` in `src/dockSession.ts` with `UsbSerialLink`; a base, `SmartDockSession` in
+`src/smartDockSession.ts`). No other Shimmer code runs on the
 page.
 
 Over USB the page does what the dock protocol does: the sensor's identity (the MAC, the firmware,
@@ -44,6 +45,13 @@ Open http://localhost:8129/ in Chrome or Edge, and connect a sensor:
   connection as the port opens, which can take some seconds.
 - **Connect USB:** plug the Shimmer3R in by its USB-C cable, or dock the Shimmer3, and pick its
   serial port in the chooser (bindings/HOST.md, the USB link).
+- **Connect base:** a Base6 or a Base15, in the Base card. The chooser lists the base's four
+  ports (an FTDI FT4232H); pick its command port, channel B, the second of them. The base's
+  version and slots show, each holding a Shimmer or empty, the routed one marked. **Select** or
+  **With SD card** on a slot asks, the first time, for the Shimmer's UART, channel D, the fourth
+  port; the slot is selected, left to settle (1.5 s, or 6 s with its SD card), and its Shimmer
+  then appears as a docked device, with everything Connect USB gives. Selecting another slot ends
+  that device first. **Release all slots** routes none (bindings/HOST.md, the base's link).
 
 `?mock=1` adds **Connect (recorded)**, a sensor that answers from the conformance traces
 (`TraceSensor`): a real Shimmer3R's side of a session (GSR+, recorded on LogAndStream v1.01.016 and
@@ -51,7 +59,9 @@ answering as v1.01.022, on which the Bluetooth module's update is offered; 51.2 
 for trying the page with no hardware. It answers what was recorded, nothing more. A
 sampling-rate write therefore completes but reads back the recording's 51.2 Hz, and a stream
 runs for the 12 s or so that were recorded. It also adds **Connect (recorded, USB)**, the same
-sensor on USB, answering the dock protocol from `dock_capture_view`.
+sensor on USB, answering the dock protocol from `dock_capture_view`; and **Connect base
+(recorded)**, a recorded Base6 answering its command port from `smart_dock_capture_view`, with that
+sensor on USB in whichever slot is selected.
 
 `serve.mjs` serves this folder as the site root, plus two paths that are not copies:
 - `vendor/logandstream/`: this checkout's own build, the binding's `dist/` and the core's `.wasm`;
@@ -90,7 +100,10 @@ driver's (`Accel_LN_X`), and the CSV keeps those names with their formats and un
   configuration file, read the names, write them (each previewed) and restore the stock ones, arm
   the reboot on disconnect, read the SD card down to a session, download its two files (verified, into the
   browser's own storage: `?sdFolder=private`) and delete them, read and set the clock, toggle the red LED, read the
-  Bluetooth module, measure and save the clock drift, then disconnect and connect again. It fails on any uncaught exception or console error. To run it here:
+  Bluetooth module, measure and save the clock drift, then disconnect and connect again. Over the
+  recorded base: its version and slots, slot 1 selected and its Shimmer docked (what the dock
+  protocol cannot do greyed out, its battery read), slot 2 selected with its SD card once slot 1's
+  device has ended, then every slot released and the base disconnected. It fails on any uncaught exception or console error. To run it here:
 
   ```
   node examples/capture/serve.mjs

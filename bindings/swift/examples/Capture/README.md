@@ -75,5 +75,8 @@ bindings/swift/examples/Capture/build-app.sh --check recorded Shimmer3R-86F8-BLE
 - USB: the spec's USB connection (a Shimmer3R's USB-C port, or a dock's, over the dock protocol) is
   in the TypeScript and Python apps, not yet here. The binding has `DockProtocol`; the serial ports
   on macOS, a dock session in CaptureKit and the recorded sensor on USB are to come. iOS has none.
+- A base: the spec's base view (a Base6's or a Base15's slots, each slot's Shimmer as a docked
+  device) is in the TypeScript app, not yet here; it comes with the USB connection. The binding has
+  `SmartDockProtocol`.
 - What shimmer-capture-web does that no Capture app does yet: see "Toward retiring
   shimmer-capture-web" in the spec.

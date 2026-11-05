@@ -7,9 +7,10 @@ library. It is the same implementation every other language uses, called through
 and a Dart command-line program use it the same way.
 
 Every call in C ABI 16 is here, and every conformance trace and Verisense vector file replays
-identically, but the dock's. C ABI 17 adds the dock protocol (`dock_*`); its calls, with
-`lib/src/native.dart` regenerated from the header by `tool/ffigen.dart`, and the replay of its
-traces (`dock_*.trace`) are to come in this binding. It also has the link and session `bindings/HOST.md` defines: `Link`, `TraceSensor`
+identically, but the dock's and the bases'. C ABI 17 adds the dock protocol (`dock_*`), and C ABI
+18 a multi-slot dock's own protocol (`smart_dock_*`, the Base6 and the Base15); their calls, with
+`lib/src/native.dart` regenerated from the header by `tool/ffigen.dart`, and the replay of their
+traces (`dock_*.trace`, `smart_dock_*.trace`) are to come in this binding, the bases with the dock. It also has the link and session `bindings/HOST.md` defines: `Link`, `TraceSensor`
 (the recorded sensor) and `ShimmerSession`, whose commands return futures. Beside it:
 
 | Path | What it is |

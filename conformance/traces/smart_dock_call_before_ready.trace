@@ -1,0 +1,8 @@
+shimmer-logandstream-smart-dock-trace	1
+call	readoccupancy	1000	1790960000000
+event	error	read_occupancy() called in state Disconnected
+event	state	FAILED
+deadline	none
+call	selectslot	1001	1790960000001	1	0
+event	error	select_slot() called in state Failed
+deadline	none

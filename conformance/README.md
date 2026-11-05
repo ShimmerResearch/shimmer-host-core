@@ -7,7 +7,9 @@ everything that call produced (the writes, the events with every sample value to
 next deadline). An SD trace records the same of an SD data file's reader: every chunk of the file
 passed in, and the events each produced; a module update trace, of a Shimmer3R's Bluetooth module
 update: every call into it, the steps each produced, and its next deadline; a dock trace, of the
-dock protocol over a USB port: every call and query, and everything each produced. The Verisense vectors (`verisense/`, below) do the same for
+dock protocol over a USB port: every call and query, and everything each produced; a smart dock
+trace, of a multi-slot dock's own protocol on its command port, and of the dock protocol on its
+Shimmer's UART: every call into either, and everything each produced. The Verisense vectors (`verisense/`, below) do the same for
 a Verisense's own protocol: each request built, notifications joined, each payload read, each
 operational configuration edited, each streamed data payload decoded and each logged file read, with
 what each gave. A binding passes when replaying each trace
@@ -18,7 +20,7 @@ The traces in `traces/` are written by the core's Rust tests (`tests/protocol.rs
 `tests/replay.rs`, `tests/data_rate.rs`, `tests/battery.rs`, `tests/status.rs`,
 `tests/config_write.rs`, `tests/config_write_exg.rs`, `tests/session_calibration_writes.rs`,
 `tests/sd_logging.rs`, `tests/factory_test.rs`, `tests/command_results.rs`, `tests/mac_address.rs`,
-`tests/calibration_read.rs`, `tests/if820_update.rs`, `tests/dock.rs`,
+`tests/calibration_read.rs`, `tests/if820_update.rs`, `tests/dock.rs`, `tests/smart_dock.rs`,
 `tests/sd_data_file.rs`, `tests/older_firmware_handshake.rs`, `tests/older_firmware_timestamps.rs`),
 which also check the core
 against the Java driver's own output (see `tests/data/README.md`). They are regenerated, when the core's behaviour changes on purpose, with
@@ -45,6 +47,7 @@ against the Java driver's own output (see `tests/data/README.md`). They are rege
 | the others | One each per protocol test: settling, a device left streaming, timeouts, the first command sent again, with a late reply to it or a late ACK before it, unsupported hardware and firmware, the BMP581 rule, a lost link, misuse |
 | `if820_*` | The Bluetooth module's update (`tests/if820_update.rs`), against a module scripted after Infineon's OTA firmware upgrade service, as module update traces (below): an image sent whole and verified; the secure service; a device without the service; a first write refused and tried at 63 on the same link; a stalled link dropped, reconnected and finished at 63; one that will not come back; a reconnect given up on, answering late; PREPARE_DOWNLOAD refused; DOWNLOAD unanswered; CONTINUE mid-transfer; ABORT not taken; cancels before VERIFY, after it, and during a stalled write. And three protocol traces, `if820_shimmer3r_v1_01_022` (the recorded Shimmer3R's handshake, its firmware version set to v1.01.022, on which the update is offered; the recorded sensor's first trace), `if820_refused_before_v1_01_022` and `if820_refused_on_shimmer3`, each asked `if820unsupported` |
 | `dock_*` | The dock protocol (`tests/dock.rs`), as dock traces (below), against a device scripted after the firmware's dock handlers with the recorded units' identity and configuration: each unit identified (the MAC, the versions, the board, the configuration) and the name record its firmware has; the MAC asked again after a timeout, and unanswered twice; a firmware the library does not support; the battery and the clock read, set (stamped when sent, behind a read) and read again; the configuration read, written by its changed chunk only, unchanged, edited by name, and corrected by the device; a chunk refused (BAD_ARG) and the configuration read back; the expansion board memory read and written in chunks of 128; the Bluetooth module's version, and none; BAD_CMD, BAD_ARG and BAD_CRC; a request unanswered for 500 ms, with a late reply dropped; a damaged reply; malformed replies; a lost link ending every call waiting; a docked Shimmer3's factory test report, a call waiting for its end; a test refused and one unanswered; every reply cut a byte at a time and the report in 7-byte reads; a call before the device is identified, memory outside the EEPROM, a suite the firmware does not run and a configuration of another length, each failing the protocol; the names read, checked, built, written and read back. And `dock_capture_view`, what each Capture app does over USB, which the recorded sensor answers on USB (`bindings/CAPTURE.md`) |
+| `smart_dock_*` | A multi-slot dock's own protocol (`tests/smart_dock.rs`), as smart dock traces (below), against a base scripted after the Java listener's comments (`SmartDockUartListener`): a Base6 and a Base15 identified, the version asked before and after; each call and its result, a slot selected without its SD card and with it, each left to settle (1500 and 6000 ms) before its result, then read back, and every slot released; `E` for a read and a slot change; a read unanswered for 1000 ms, its late answer dropped, and a slot change for 10000 ms; a connection unanswered, refused, of a malformed version and of unknown hardware, each failing; slots of another count and a slot the base does not have, malformed; a slot change answered with another slot or none, and a release with a slot; a prototype Base15's slots mapped both ways; slot lines the base sends unasked, a line it drops, a line and an `E` with nothing asked, and its restart; a call before the base is identified, while it is, a second connect and a slot it does not have, each failing the protocol; a lost link ending every call waiting; lines cut a byte and three bytes at a time, empty lines, and bytes with no line end; calls waiting for a slot to settle. `smart_dock_slot_handed_over` holds both ports: slot 1 selected and settled, its Shimmer connected on the Shimmer's UART with the dock protocol and its link ended, then slot 4 and its Shimmer. And `smart_dock_capture_view`, what each Capture app does with a base, which the recorded base answers (`bindings/CAPTURE.md`) |
 | `sd_shimmer3r_imu_gsr_bmp390`, `sd_shimmer3_imu_gsr_bmp280`, `sd_shimmer3r_exg_24bit` | SD data files: the header and first 200 records of three recordings, 4 KiB at a time; every sample's values (up to 42) |
 | `sd_a_record_never_stamped_and_bytes_left_over` | A record dropped, and bytes at the end that are not a record |
 | `older_shimmer3_*`, `sd_shimmer3_v0_5_3_2_byte_timestamps` | A Shimmer3 on older LogAndStream releases (`tests/older_firmware_handshake.rs`), against a device scripted after the firmware: v0.5.3's handshake (the calibration, the BMP180's coefficients and both ExG chips' registers by their own commands; the calibrations at their ranges in use) and a stream whose 2-byte timestamp wraps; v0.2.0's, without the board; v0.5.15's configuration read and written at 0x1800; what v0.5.3 lacks, each refused unsent saying why; and v0.16.3's data-rate test refused and factory test failing the protocol. And an SD data file from v0.5.3 whose 2-byte timestamp wraps (`tests/older_firmware_timestamps.rs`) |
@@ -62,12 +65,13 @@ against the Java driver's own output (see `tests/data/README.md`). They are rege
 | Android (the Java binding, on an emulator or device) | `bindings/android/src/androidTest/java/com/shimmerresearch/logandstream/AndroidTraceReplayTest.java`, through the Java's replay | `AndroidVerisenseVectorsTest.java`, beside it, through the Java's replay |
 | Swift (over the XCFramework) | `bindings/swift/Tests/ShimmerLogAndStreamTests/TraceReplayTests.swift` | `VerisenseVectorTests.swift`, beside it |
 | C# (P/Invoke) | `bindings/csharp/tests/ShimmerResearch.LogAndStream.Tests/TraceReplayTests.cs` | Not yet: the binding has no Verisense classes |
-| Dart (`dart:ffi`, for Dart and Flutter) | `bindings/dart/test/traces_test.dart` | `verisense_vectors_test.dart`, beside it |
+| Dart (`dart:ffi`, for Dart and Flutter) | `bindings/dart/test/traces_test.dart`, all but the dock and smart dock traces, which come with its dock | `verisense_vectors_test.dart`, beside it |
 
 For each `call` line: make that call, then collect what it produced in the trace's form, and
 compare it with the lines up to the next `call` line. One protocol object serves the whole trace;
 for an SD trace (its first line says so, below), one SD data file reader; for a module update
-trace, one update; for a dock trace, one dock.
+trace, one update; for a dock trace, one dock; for a smart dock trace, one base, and a dock for
+its Shimmer's UART at each `uartconnect`.
 
 ## Format, version 1
 
@@ -241,6 +245,36 @@ protocol trace's where they are the same kind (`state`, `initialised` with no ch
 written, then the bytes, hex) and `event  dockresult  <values>  <text>` (DOCK_RESULT: the request
 and the outcome, `SHIMMER_DOCK_REQUEST_*` and `SHIMMER_DOCK_*`, as a sample's values are written,
 then the text).
+
+## Smart dock traces, version 1
+
+The same, for a multi-slot dock's own protocol (ABI 18): a Base6's or a Base15's command port, and
+the dock protocol on the Shimmer's UART, its other port. The first line is
+`shimmer-logandstream-smart-dock-trace<TAB>1`, and the file name starts with `smart_dock_`. One
+base handle (`shimmer_logandstream_smart_dock_new`) serves the whole trace. They are written by
+`tests/smart_dock.rs`, against a base scripted after the Java listener's comments.
+
+**Calls,** `call  <op>  <monotonic_ms>  <wall_ms>  [argument]`, as a protocol trace's:
+
+| op | The call | argument |
+|---|---|---|
+| `connect`, `receive`, `tick`, `linklost` | `shimmer_logandstream_smart_dock_connect`, `_receive`, `_tick`, `_link_lost` | as a protocol trace's |
+| `readoccupancy`, `readactiveslot`, `disconnectall` | `smart_dock_read_occupancy`, `smart_dock_read_active_slot`, `smart_dock_disconnect_all_slots` | |
+| `selectslot` | `smart_dock_select_slot` | two fields: the slot and the access (`SHIMMER_SLOT_*`), decimal |
+| `base` | a query: each `smart_dock_base` item and `smart_dock_slot_count` | |
+| `uartconnect` | a new dock handle (`shimmer_logandstream_dock_new`) for the Shimmer's UART, freeing the one before, then `dock_connect` | |
+| `uartreceive`, `uarttick`, `uartlinklost` | `dock_receive`, `dock_tick` and `dock_link_lost` of that dock | as a dock trace's |
+
+**What a call produced.** A base call's: a query's answer first,
+`base  <the five SHIMMER_DEVICE_ items, HARDWARE_VERSION to FIRMWARE_INTERNAL, or none>  <slot
+count>`; then each write (`write  <bytes>`), each event, and `deadline  <ms>` or `deadline  none`
+(`smart_dock_next_deadline`). The events are a protocol trace's where they are the same kind
+(`state`, `initialised` with no channel lines, `error`, `discarded`, `linklost`), and four of the
+base's own, their values written as a sample's are: `event  occupancy  <values>` (OCCUPANCY: one
+per slot, 1 or 0), `event  activeslot  <values>` (ACTIVE_SLOT: the slot and the access, or 0 and
+-1), `event  restarted` (BASE_RESTARTED) and `event  baseresult  <values>  <text>` (BASE_RESULT:
+the request and the outcome, `SHIMMER_BASE_REQUEST_*` and `SHIMMER_BASE_*`, then the text). A
+`uart` call's is a dock trace's: that dock's writes, events and deadline.
 
 ## Verisense vectors, version 1
 

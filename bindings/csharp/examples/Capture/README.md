@@ -67,5 +67,7 @@ against the recorded sensor, and saves each view as a picture in its output's `V
   for a Shimmer's GATT server, but has not yet met a unit.
 - Link options: the connection interval is asked short on Windows 11 and shown; there is no choice of
   it in the window.
+- A multi-slot dock (a Base6 or a Base15): the binding has `SmartDockProtocol` (C ABI 18), but the app
+  has no base view yet.
 - What shimmer-capture-web does that no Capture app does yet: see "Toward retiring
   shimmer-capture-web" in the spec.

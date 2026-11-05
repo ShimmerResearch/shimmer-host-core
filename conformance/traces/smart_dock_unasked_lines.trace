@@ -1,0 +1,36 @@
+shimmer-logandstream-smart-dock-trace	1
+call	connect	1000	1790960000000
+write	53445624
+event	state	CONNECTING
+deadline	2000
+call	receive	1000	1790960000000	562c322c332c302c352c300d0a
+write	53445124
+deadline	2000
+call	receive	1000	1790960000000	512c3131303130300d0a
+event	occupancy	3ff0000000000000 3ff0000000000000 0000000000000000 3ff0000000000000 0000000000000000 0000000000000000
+event	state	READY
+event	initialised	Base6, firmware 0.5.0 (identifier 3), 6 slots
+deadline	none
+call	receive	1100	1790960000100	532c3030303030310d0a
+event	occupancy	0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3ff0000000000000
+deadline	none
+call	receive	1101	1790960000101	532c303030310d0a
+event	discarded	"S,0001" dropped
+deadline	none
+call	receive	1102	1790960000102	7a7a0d0a502c30330d0a450d0a
+event	discarded	"zz" dropped
+event	discarded	"P,03" dropped
+event	discarded	"E" dropped
+deadline	none
+call	selectslot	1102	1790960000102	2	0
+write	5344502c303224
+deadline	11102
+call	receive	1102	1790960000102	502c30320d0a
+deadline	2602
+call	tick	2602	1790960001602
+event	activeslot	4000000000000000 0000000000000000
+event	baseresult	4000000000000000 0000000000000000	slot 2 without its SD card routed, settled 1500 ms; the Shimmer's UART is its Shimmer's
+deadline	none
+call	receive	2612	1790960001612	5368696d6d657220536d617274446f636b20496e697469616c697365640d0a
+event	restarted
+deadline	none

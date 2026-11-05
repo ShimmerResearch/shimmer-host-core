@@ -29,6 +29,8 @@ connected device's from ``LogAndStreamProtocol.edit_configuration()``, then writ
 
 A Shimmer3R's USB-C port, and a Shimmer3 in its dock, speak the dock protocol: ``DockProtocol``
 drives it over a serial port the host opens, as ``LogAndStreamProtocol`` drives a Bluetooth link.
+A multi-slot dock (a Base6 or a Base15) is driven through its command port by
+``SmartDockProtocol``; the slot it selects is then a ``DockProtocol``'s, on the base's other port.
 
 A Verisense speaks its own protocol over BLE: ``VerisenseMessages`` builds its requests, joins the
 messages it sends from its notifications, and reads their payloads as named fields
@@ -40,6 +42,11 @@ the files ``VerisenseDataFile`` reads.
 from .ble import SHIMMER3_GATT, SHIMMER3R_GATT, SHIMMER_NAME_PREFIXES, BleLink, GattProfile, is_shimmer, matches_name, shown_name
 from .configuration import Configuration, Setting, SettingOption
 from .protocol import (
+    ActiveSlot,
+    BaseOutcome,
+    BaseRequest,
+    BaseResult,
+    BaseVersion,
     Battery,
     Channel,
     DataRate,
@@ -66,12 +73,14 @@ from .protocol import (
     SdCommand,
     SdEntry,
     SdResult,
+    SlotAccess,
     State,
     library_version,
     monotonic_ms,
     wall_ms,
 )
 from .dock import DockProtocol
+from .smart_dock import SmartDockProtocol
 from .if820_update import If820Update, ModuleUpdateResult, UpdateStep, update_available
 from .sd_data_file import SdDataFile, SdDataFileError
 from .session import (
@@ -97,6 +106,11 @@ from .verisense import (
 )
 
 __all__ = [
+    "ActiveSlot",
+    "BaseOutcome",
+    "BaseRequest",
+    "BaseResult",
+    "BaseVersion",
     "SHIMMER3R_GATT",
     "SHIMMER3_GATT",
     "SHIMMER_NAME_PREFIXES",
@@ -145,6 +159,8 @@ __all__ = [
     "SessionError",
     "Setting",
     "SettingOption",
+    "SlotAccess",
+    "SmartDockProtocol",
     "State",
     "UpdateStep",
     "VerisenseDataBlock",

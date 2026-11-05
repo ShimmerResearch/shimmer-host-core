@@ -196,6 +196,19 @@ result, and `UsbSerialLink` (`/web`) is the USB link over Web Serial (`bindings/
 no flow control, RTS and DTR asserted). `TraceSensor` given the dock traces answers as a sensor on
 USB (`test/dock.test.ts`).
 
+**A multi-slot dock** (C ABI 18): `lib.smartDock()` is a `SmartDockProtocol`, a Base6's or a
+Base15's command port, driven as `DockProtocol` is. `connect()` reads the base's version
+(`baseVersion`, `slotCount`) and its slots; `readOccupancy()`, `readActiveSlot()`,
+`selectSlot(slot, SlotAccess.WITHOUT_SD_CARD or WITH_SD_CARD)` and `disconnectAllSlots()` each end
+with a BASE_RESULT event (`base`: a `BaseRequest` and a `BaseOutcome`), after an OCCUPANCY
+(`occupancy`) or an ACTIVE_SLOT (`activeSlot`); BASE_RESTARTED says the base restarted. A slot
+select resolves once the slot has settled (`SETTLE_WITHOUT_SD_CARD_MS`, `SETTLE_WITH_SD_CARD_MS`):
+from then the base's other port, the Shimmer's UART, is that slot's Shimmer's, for a `DockSession`,
+which ends before the next slot change. `SmartDockSession` runs a base over a `Link`, and
+`requestBasePort()` (`/web`) asks for one of its ports by the FT4232H's USB ids
+(`bindings/HOST.md`, the base's link). `TraceSensor` given the smart dock traces answers as a base
+(`test/smartDock.test.ts`).
+
 ## Build and test
 
 From the repository's root, the module; then here:

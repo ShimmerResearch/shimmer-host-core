@@ -1,7 +1,8 @@
 /**
  * A Shimmer3 or Shimmer3R over Bluetooth Classic, through Web Serial: a `Link` for
  * `ShimmerSession`, as `BleLink` is for BLE. And a port that speaks the dock protocol, a Shimmer3R's
- * USB-C port or a dock's (`UsbSerialLink`, at the end).
+ * USB-C port or a dock's (`UsbSerialLink`, at the end), and a multi-slot dock's two ports
+ * (`requestBasePort`).
  *
  *     const link = new SerialLink(await requestSerialPort());   // the browser's port chooser
  *     const [port] = await allowedSerialPorts();                // or one allowed before
@@ -55,11 +56,17 @@ export interface SerialPortLike {
   open(options: SerialOpenSettings): Promise<void>;
   close(): Promise<void>;
   setSignals?(signals: { dataTerminalReady?: boolean; requestToSend?: boolean }): Promise<void>;
-  /** The port's Bluetooth service, for a Bluetooth port: a UUID, or its 16-bit short form. */
-  getInfo?(): { bluetoothServiceClassId?: string | number };
+  /** The port's Bluetooth service, for a Bluetooth port: a UUID, or its 16-bit short form; and its
+   * USB device's ids, for a USB port. */
+  getInfo?(): { bluetoothServiceClassId?: string | number; usbVendorId?: number; usbProductId?: number };
+}
+/** What `requestPort` takes, as Web Serial's `SerialPortRequestOptions`. */
+interface SerialRequestOptions {
+  readonly filters?: readonly { bluetoothServiceClassId?: string; usbVendorId?: number; usbProductId?: number }[];
+  readonly allowedBluetoothServiceClassIds?: readonly string[];
 }
 interface SerialLike {
-  requestPort(options?: typeof SHIMMER_SERIAL_REQUEST_OPTIONS): Promise<SerialPortLike>;
+  requestPort(options?: SerialRequestOptions): Promise<SerialPortLike>;
   getPorts?(): Promise<SerialPortLike[]>;
 }
 
@@ -274,4 +281,29 @@ export class UsbSerialLink extends SerialLink {
   protected override signals(): SerialSignals {
     return { dataTerminalReady: this.dataTerminalReady, requestToSend: true };
   }
+}
+
+/**
+ * For `requestPort`: a Base6's or a Base15's ports. A base is an FTDI FT4232H, USB 0403:6011, as
+ * Consensys finds one (HwDriverShimmerDeviceDetails.COMP_DEV_BASE), with four serial ports, one per
+ * channel: A the base's bootloader, B its command port, C the Shimmer's bootloader and D the
+ * Shimmer's UART (DeviceInfoWin.findMatchingCompositeSubDevices, by interface MI_00 to MI_03).
+ * Web Serial gives a port's USB ids but not its channel, so the chooser lists all four, and the
+ * person picks B, then D (bindings/HOST.md, the base's link).
+ */
+export const BASE_SERIAL_REQUEST_OPTIONS = {
+  filters: [{ usbVendorId: 0x0403, usbProductId: 0x6011 }],
+} as const;
+
+/**
+ * Opens the browser's chooser for one of a base's ports: its command port, or the Shimmer's UART.
+ * Open either as a `UsbSerialLink` with `dataTerminalReady: false`: Consensys opens both with DTR
+ * deasserted (SmartDockUart's setParams, and SerialPortCommJssc's default for the Shimmer's UART).
+ * Call it from a click.
+ */
+export function requestBasePort(
+  serial: SerialLike | undefined = (globalThis.navigator as { serial?: SerialLike } | undefined)?.serial,
+): Promise<SerialPortLike> {
+  if (!serial) return Promise.reject(new Error("this browser has no Web Serial: use Chrome or Edge"));
+  return serial.requestPort(BASE_SERIAL_REQUEST_OPTIONS);
 }

@@ -1,0 +1,12 @@
+shimmer-logandstream-smart-dock-trace	1
+call	connect	1000	1790960000000
+write	53445624
+event	state	CONNECTING
+deadline	2000
+call	disconnectall	1001	1790960000001
+event	error	disconnect_all_slots() called in state Connecting
+event	state	FAILED
+deadline	none
+call	connect	1002	1790960000002
+event	error	connect() called in state Failed
+deadline	none

@@ -14,7 +14,8 @@ so that one implementation serves every language and platform.
 2. **The recording** becomes shimmer-capture-web's format (below), in every Capture app, in place
    of the format `bindings/CAPTURE.md` gives today.
 3. **Multi-slot docks** (Base6, Base15: the smart dock's slot state machine): reopened
-   2026-11-05: multi-slot docks are in scope, the library first (below).
+   2026-11-05: multi-slot docks are in scope, the library first (below). Done through C ABI 18 and
+   every binding, with a base view in the TypeScript Capture app.
 
 ## How each is built
 
@@ -166,7 +167,8 @@ Shimmer3R's USB-C port speaks it; so does a docked Shimmer3, through a dock's UA
 
 ## Multi-slot docks: the Base6 and the Base15
 
-**The library** (done; `src/smart_dock.rs`; not yet in the C ABI or any binding). Held to
+**Done (C ABI 18).** The library (`src/smart_dock.rs`), the C ABI, every binding and the
+TypeScript Capture app's base view; the other apps' base views are to come. Held to
 Consensys' `com.shimmerresearch.managers.dockManager` (`SmartDockUart`, `SmartDockUartListener`,
 `SmartDock`, `AbstractDock`); no firmware source for the bases is known.
 
@@ -192,8 +194,16 @@ Consensys' `com.shimmerresearch.managers.dockManager` (`SmartDockUart`, `SmartDo
   that slot's: the host connects a new `DockProtocol` on it, and ends it (`link_lost`) before it
   sends the next slot change. Keeping a slot's dock requests between its select and the next is
   the host's, since neither object sees the other's port.
-- **Later.** The C ABI and the bindings (`bindings/CAPTURE.md` and `bindings/HOST.md` still say
-  the bases are out of scope); a retry of an unanswered command, which the Java code means but
+- **Through the C ABI (18) and every binding.** A `ShimmerSmartDock` handle
+  (`shimmer_logandstream_smart_dock_*`), fed and drained as the dock's is, with four events of its
+  own (OCCUPANCY, ACTIVE_SLOT, BASE_RESTARTED, BASE_RESULT); `SmartDockProtocol` in Java (and
+  Android), Python, TypeScript, Swift and C#, each replaying the 21 smart dock traces
+  (`conformance/README.md`, "Smart dock traces"), one of which holds both ports. Dart expects ABI 18
+  but leaves the dock and the bases to come. `bindings/HOST.md` gives the base's link: its two
+  ports, their settings as Consensys opens them, how a host tells them apart, and the hand-over.
+- **In the apps.** The TypeScript Capture app's base view (`bindings/CAPTURE.md`, "A multi-slot
+  base"), checked against a recorded Base6. The other apps' are to come.
+- **Later.** The other apps' base views; a retry of an unanswered command, which the Java code means but
   never does; the base's notifications switched on (`SDN`; the slots it then sends unasked are
   already reported); its LEDs, bootloader masks, the Shimmers' reset and GPIO lines, its soft reset,
   and its firmware update; a settling time the host chooses.
