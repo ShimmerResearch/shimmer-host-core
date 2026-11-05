@@ -31,7 +31,7 @@ func handshake(_ p: LogAndStreamProtocol, from trace: String, until stop: String
     @Test func theLibraryIsTheVersionThisBindingWasBuiltFor() {
         #expect(libraryVersion() == "0.1.0")
         // The ABI this binding covers: a new one needs the binding brought up to it.
-        #expect(libraryAbiVersion() == 18)
+        #expect(libraryAbiVersion() == 19)
     }
 
     @Test func aNewProtocolIsDisconnectedWithNothingPending() throws {
@@ -326,5 +326,120 @@ func handshake(_ p: LogAndStreamProtocol, from trace: String, until stop: String
         let report = FactoryTestReport.parse("hello")
         #expect(report.fields.number("started") == 0)
         #expect(report.tests.isEmpty && report.failed.isEmpty && report.verdict == nil)
+    }
+}
+
+@Suite struct VerisenseFactoryTestReportTests {
+    @Test func aVerisensesReportReadsIntoTheSameShape() throws {
+        let line = try #require(try lines(of: "factory_report_verisense_sr68_9_0.trace")
+            .first { $0.hasPrefix("call\tverisenseparse\t") })
+        let text = try #require(String(data: bytes(hex: String(line.split(separator: "\t")[2])), encoding: .utf8))
+        let report = FactoryTestReport.parseVerisense(text)
+        #expect(report.fields.text("board") == "VERISENSE")
+        #expect(report.fields.number("failure_mask") == 0x840)
+        #expect(report.failed == [
+            FactoryTestReport.FailedTest(number: 7, test: "BATTERY_VOLTAGE"),
+            FactoryTestReport.FailedTest(number: 12, test: "PULSE_OXIMETER"),
+        ])
+        #expect(FactoryTestReport.parseVerisense("hello").fields.text("unread") == "hello")
+    }
+}
+
+@Suite struct VerisenseSessionTests {
+    @Test func aCallOutOfPlaceFailsTheSession() throws {
+        let s = VerisenseSession()
+        #expect(try s.state == .disconnected)
+        #expect(s.production == nil && s.operational == nil && s.nextDeadline == nil)
+        let out = try s.startStreaming(monotonicMs: 1000)
+        #expect(out.writes.isEmpty)
+        let error = try #require(out.events.first { $0.type == .error })
+        #expect(error.verisenseCause == .refused)
+        #expect(error.message == "start_streaming() called in state Disconnected")
+        #expect(try s.state == .failed)
+    }
+
+    @Test func theBootstrapAsksForTheProductionConfigurationFirst() throws {
+        let s = VerisenseSession()
+        let out = try s.connect(monotonicMs: 1000)
+        #expect(out.writes == [VerisenseWrite(bytes: Data([0x13, 0, 0]), withResponse: false)])
+        #expect(out.events.map(\.state) == [.connecting])
+        #expect(s.nextDeadline == 4000)
+    }
+
+    @Test func aTimeoutIsRetriedAndARefusalIsNot() throws {
+        let r = VerisenseConnectRetry()
+        try r.begin()
+        #expect(try r.failed(.timeout) == .again(retry: 1, reason: "request-timeout"))
+        #expect(try r.failed(.refused) == .giveUp)
+        #expect(try r.failed(nil) == .giveUp)
+        try r.cancel()
+        #expect(try r.failed(.linkLost) == .cancelled)
+    }
+}
+
+@Suite struct VerisenseDfuTests {
+    @Test func theButtonlessEntryWritesOnceAndIsDoneOnSuccess() throws {
+        let d = VerisenseDfu.buttonless()
+        #expect(d.writeSize == 0)
+        let steps = try d.start(0)
+        #expect(steps == [.write(id: 1, channel: .buttonless, bytes: Data([0x01]))])
+        #expect(d.nextDeadline == 30_000)
+        #expect(try d.cancel(1).isEmpty, "a buttonless entry has no cancel")
+        let done = try d.received(Data([0x20, 0x01, 0x01]), 10)
+        #expect(done == [.finished(VerisenseDfuOutcome(
+            complete: true, cancelled: false, transient: false, message: "rebooting into its bootloader"))])
+    }
+
+    @Test func aPackageWithoutAnApplicationIsRefusedAtTheStart() throws {
+        let d = VerisenseDfu(transport: .ble(writeSize: 244), initPacket: Data([0x01]), image: Data([0x02]))
+        guard case .finished(let o) = try d.start(0).last else {
+            Issue.record("not finished")
+            return
+        }
+        #expect(!o.complete && !o.transient)
+    }
+
+    @Test func attemptsAreMadeOnlyAfterAFailureWorthOne() {
+        let a = VerisenseDfuAttempts(stage: .transfer)
+        #expect(a.total == 3 && a.attempt == 1)
+        let retry = a.failed(VerisenseDfuOutcome(complete: false, cancelled: false, transient: true))
+        #expect(retry?.attempt == 2 && retry?.delayMs == 2000)
+        #expect(retry?.status == "Reconnecting to bootloader (attempt 2 of 3)...")
+        #expect(a.failed(VerisenseDfuOutcome(complete: false, cancelled: false, transient: false)) == nil)
+    }
+
+    @Test func aNackOfDfuModeOverUsbSendsTheUpdateOverBle() throws {
+        #expect(VerisenseDfu.usbDfuRefused(header: 0x76))
+        #expect(!VerisenseDfu.usbDfuRefused(header: 0x46))
+        #expect(try VerisenseMessages().request(.writeDfuMode) == Data([0x26, 0, 0]))
+    }
+}
+
+@Suite struct VerisenseCalibrationTests {
+    let board = VerisenseBoard(hardwareMajor: 68, hardwareMinor: 9, firmwareMajor: 2, firmwareMinor: 0, firmwareInternal: 4)
+
+    @Test func aSeedReadsBackAsTheBytesItWrites() throws {
+        let seed = try VerisenseCalibration(seedFor: board)
+        #expect(seed.blocks.count == 14)
+        #expect(seed.bytes.count == 1020)
+        #expect(seed.header.board == board)
+        let again = try VerisenseCalibration(seed.bytes)
+        #expect(again.bytes == seed.bytes && again.blocks == seed.blocks)
+        #expect(seed.imu(sensorId: VerisenseCalibration.lsm6dsvAccel, range: 0)?.bias == [0, 0, 0])
+        #expect(seed.imu(sensorId: VerisenseCalibration.lis2mdlMag, range: 1) == nil)
+    }
+
+    @Test func aBlobWhoseLengthsDoNotAddUpIsRefused() {
+        #expect(throws: LogAndStreamError.refused("a calibration blob is at least 12 bytes; this is 4")) {
+            _ = try VerisenseCalibration(Data([0, 0, 0, 0]))
+        }
+    }
+
+    @Test func theBoardsSensorsAndTheFirmwareWithTheBlob() {
+        #expect(VerisenseCalibration.sensors(hardwareMajor: 68, hardwareMinor: 9) == [37, 38, 39, 42])
+        #expect(VerisenseCalibration.sensors(hardwareMajor: 61, hardwareMinor: 4) == [39, 40, 41])
+        #expect(VerisenseCalibration.firmwareHasBlob(major: 2, minor: 0, internal: 4))
+        #expect(!VerisenseCalibration.firmwareHasBlob(major: 2, minor: 0, internal: 3))
+        #expect(VerisenseCalibration.crc(Data("123456789".utf8)) == 0x29B1)
     }
 }

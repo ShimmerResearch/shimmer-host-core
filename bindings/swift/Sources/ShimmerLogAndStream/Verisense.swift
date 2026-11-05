@@ -35,6 +35,9 @@ public enum VerisenseRequest: Int32, CaseIterable, Sendable {
     case writeClearPendingEvents = 24
     /// Erases the logged data and the flash lookup table.
     case writeEraseLoggedData = 25
+    /// Turns the application's DFU service on over BLE, or over USB reboots a unit on bootloader v3
+    /// into it; a unit on bootloader v2 NACKs it over USB (`VerisenseDfu.usbDfuRefused(header:)`).
+    case writeDfuMode = 26
 
     /// Whether the request takes something, and is built by the method named for it.
     var takesSomething: Bool {
@@ -540,6 +543,13 @@ public final class VerisenseDataStream {
         try ShimmerLogAndStream.check(code)
         return verisenseBlock(shimmer_logandstream_verisense_stream_block(s))
     }
+
+    /// Calibrates the inertial sensors' samples from the next block on with the device's blob (a
+    /// copy): each sensor with the blob's block at the range it is at, and with its default where the
+    /// blob has none. nil goes back to the defaults.
+    public func setCalibration(_ calibration: VerisenseCalibration?) throws {
+        try ShimmerLogAndStream.check(shimmer_logandstream_verisense_stream_set_calibration(s, calibration?.c))
+    }
 }
 
 /// A binary file a Verisense logged and a host synced (a `.bin`, whole), read by the library as
@@ -564,25 +574,30 @@ public struct VerisenseDataFile: Equatable, Sendable {
     public var payloads: [Payload]
     public var problems: [VerisenseRecord]
 
-    /// Reads one file, alone.
-    public static func read(_ file: Data) -> VerisenseDataFile {
-        verisenseFiles([file], recover: false)[0]
+    /// Reads one file, alone; its inertial sensors' samples calibrated with the device's blob where
+    /// one is given (which blob the file was recorded against, its payloads' calibration CRC, is the
+    /// host's to match).
+    public static func read(_ file: Data, calibration: VerisenseCalibration? = nil) -> VerisenseDataFile {
+        verisenseFiles([file], recover: false, calibration: calibration)[0]
     }
 
     /// Reads one device's files together, in order, with ASM_PC's RTC recovery: the payloads a
     /// device stored before its clock was set take their real-world time from the next payload of
     /// the same boot with it set, and those that cannot are each a CLOCK_NOT_RECOVERED problem.
-    public static func recoverRtc(_ files: [Data]) -> [VerisenseDataFile] {
-        verisenseFiles(files, recover: true)
+    public static func recoverRtc(_ files: [Data], calibration: VerisenseCalibration? = nil) -> [VerisenseDataFile] {
+        verisenseFiles(files, recover: true, calibration: calibration)
     }
 }
 
 /// Files read through the core, alone or together with RTC recovery, copied out of it.
-func verisenseFiles(_ files: [Data], recover: Bool) -> [VerisenseDataFile] {
+func verisenseFiles(_ files: [Data], recover: Bool, calibration: VerisenseCalibration?) -> [VerisenseDataFile] {
     guard let f = shimmer_logandstream_verisense_files_new() else {
         preconditionFailure("the shimmer-logandstream library could not make a files handle")
     }
     defer { shimmer_logandstream_verisense_files_free(f) }
+    if let calibration {
+        _ = shimmer_logandstream_verisense_files_set_calibration(f, calibration.c)
+    }
     for file in files {
         _ = withBytes(file) { shimmer_logandstream_verisense_files_read(f, $0, $1) }
     }

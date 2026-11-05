@@ -93,6 +93,23 @@ into its `payloads` (each with its `fields` and `blocks`) and its `problems`, an
 `VerisenseDataFile.recoverRtc(_:)` reads one device's files together, giving the payloads stored
 before its clock was set their real-world time.
 
+The Verisense side's session, firmware update, calibration and factory test report (C ABI 19).
+`VerisenseSession` drives a Verisense on one link, fed and drained as `LogAndStreamProtocol` is:
+`connect`, `receive` and `tick` return the writes to make (`VerisenseWrite`, with response for a
+stream's stop) and the events, the protocol's where they are the same thing and five of its own:
+`.verisenseReady` (then `production`, the production configuration's fields, and `operational`, its
+bytes), `.verisenseResult` (`startStreaming`, `stopStreaming`, `writeOperationalConfig`, with the
+firmware's comms interlock and Bluetooth-off guard), `.verisenseStream`, and `sync()`'s
+`.verisenseSyncData` and `.verisenseSyncResult`; `VerisenseConnectRetry` says whether to try a
+connection again. `VerisenseDfu` updates its firmware with an application-only package, over the
+bootloader's USB port or its BLE service, or enters the bootloader over BLE (`buttonless()`), each
+returning the steps the link is to take; `VerisenseDfuAttempts` says whether to make another
+attempt, and `VerisenseDfu.usbDfuRefused(header:)` reads the answer to `.writeDfuMode` over USB.
+`VerisenseCalibration` reads the device's calibration blob (or the one its firmware seeds), and
+`VerisenseDataStream.setCalibration(_:)` and `VerisenseDataFile.read(_:calibration:)` calibrate the
+inertial sensors' samples with it. `FactoryTestReport.parseVerisense(_:)` reads a Verisense's factory
+test report into the same shape as a Shimmer's.
+
 Calls throw `LogAndStreamError`: a configuration change refused (with the core's reason), an
 argument it cannot pass on, or the core failing internally. A protocol failure (a timeout, an
 unsupported device) is not thrown: it is an ERROR event and the FAILED state, as in every binding.

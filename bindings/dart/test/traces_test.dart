@@ -18,11 +18,19 @@ const sdHeader = 'shimmer-logandstream-sd-trace\t1';
 const if820Header = 'shimmer-logandstream-if820-trace\t1';
 
 void main() {
-  // The dock's traces (dock_*, C ABI 17), and C ABI 18's (the SD sessions', sd_session_*; the factory
+  // The dock's traces (dock_*, C ABI 17), C ABI 18's (the SD sessions', sd_session_*; the factory
   // test reports', factory_report_*; and streaming and logging together, streaming_and_logging_*),
-  // wait for their calls in this binding, and for lib/src/native.dart regenerated from the header by
-  // tool/ffigen.dart.
-  const toCome = ['dock_', 'sd_session_', 'factory_report_', 'streaming_and_logging_'];
+  // and C ABI 19's (a Verisense's sessions', verisense_session_*, and firmware updates',
+  // verisense_dfu_*), wait for their calls in this binding, and for lib/src/native.dart regenerated
+  // from the header by tool/ffigen.dart.
+  const toCome = [
+    'dock_',
+    'sd_session_',
+    'factory_report_',
+    'streaming_and_logging_',
+    'verisense_session_',
+    'verisense_dfu_',
+  ];
   final names = traces
       .listSync()
       .map((f) => f.uri.pathSegments.last)

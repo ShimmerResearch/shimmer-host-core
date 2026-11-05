@@ -12,7 +12,13 @@ identically, but those of the calls to come. C ABI 17 adds the dock protocol (`d
 (`factory_test_report_*`) and streaming and logging together (`start_streaming_and_logging`,
 `stop_streaming_and_logging`): their calls, with `lib/src/native.dart` regenerated from the header
 by `tool/ffigen.dart`, and the replay of their traces (`dock_*`, `sd_session_*`, `factory_report_*`
-and `streaming_and_logging_*`) are to come in this binding. C ABI 18's other change is here
+and `streaming_and_logging_*`) are to come in this binding. So, with the dock, are C ABI 19's: a
+Verisense's session (`verisense_session_*`, `verisense_connect_retry_*`), its firmware update
+(`verisense_dfu_*`, the WRITE_DFU_MODE request and `verisense_usb_dfu_refused`), its calibration blob
+(`verisense_calibration_*`, `verisense_stream_set_calibration`, `verisense_files_set_calibration`)
+and its factory test report (`verisense_factory_test_report_parse`), with the replay of their
+traces (`verisense_session_*`, `verisense_dfu_*`) and Verisense vectors (`firmware_update`,
+`calibration`). C ABI 18's other change is here
 already, as it is the library's: `startFactoryTest` reads the device's status first, and does not
 send the test to a device that is sensing. It also has the link and session `bindings/HOST.md` defines: `Link`, `TraceSensor`
 (the recorded sensor) and `ShimmerSession`, whose commands return futures. Beside it:

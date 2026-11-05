@@ -775,6 +775,9 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
         case .expansionBoardMemory, .dockResult:
             // A dock's own (DockSession's); a Bluetooth protocol makes neither.
             break
+        case .verisenseReady, .verisenseResult, .verisenseStream, .verisenseSyncData, .verisenseSyncResult:
+            // A Verisense session's own; a Shimmer's protocol makes none.
+            break
         }
     }
 
