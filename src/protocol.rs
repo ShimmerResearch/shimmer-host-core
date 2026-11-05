@@ -25,10 +25,14 @@
 //! in-stream, `[ACK][0x8A][opcode][payload]`, so while streaming they come among the packets.
 //!
 //! A READY device can also be told to start or stop logging to its SD card (`start_logging`,
-//! `stop_logging`); it then logs on its own, and the link stays READY.
+//! `stop_logging`); it then logs on its own, and the link stays READY. Or to start streaming and
+//! logging together, and to stop both (`start_streaming_and_logging`,
+//! `stop_streaming_and_logging`).
 //!
 //! And it can run the firmware's factory self-test (`start_factory_test`), which prints its report
-//! on the link as plain text (`factory_test`), then hands the link back READY.
+//! on the link as plain text (`factory_test`), then hands the link back READY; or read the
+//! device's status first, and not run it while the device is sensing
+//! (`start_factory_test_after_status_read`).
 //! The host can read the Bluetooth module's version, flip the red LED and have the device rewrite
 //! its SD configuration file (`read_bluetooth_module_version`, `toggle_led`,
 //! `update_sd_log_config`); each ends with one `Event::CommandResult`.
@@ -56,6 +60,10 @@ pub const INQUIRY_RESPONSE: u8 = 0x02;
 pub const TOGGLE_LED_COMMAND: u8 = 0x06;
 pub const START_STREAMING_COMMAND: u8 = 0x07;
 pub const STOP_STREAMING_COMMAND: u8 = 0x20;
+/// Streaming and SD logging started together (START_SDBT), each of the two the device can start;
+/// and all sensing stopped (STOP_SDBT), whichever of the two is running: each answered by an ACK.
+pub const START_SDBT_COMMAND: u8 = 0x70;
+pub const STOP_SDBT_COMMAND: u8 = 0x97;
 pub const GET_SHIMMER_VERSION_RESPONSE: u8 = 0x25;
 pub const GET_FW_VERSION_COMMAND: u8 = 0x2E;
 pub const FW_VERSION_RESPONSE: u8 = 0x2F;
@@ -213,8 +221,9 @@ pub enum Event {
     /// The device's clock, from a reply to GET_RWC (`read_real_time_clock`): milliseconds since
     /// 1970 as the Java driver takes them (`real_time_clock`).
     RealTimeClock(i64),
-    /// How `start_logging` or `stop_logging` ended (`start` says which); each ends with exactly
-    /// one. `complete` if the device acknowledged the command. An acknowledged start does not say
+    /// How `start_logging` or `stop_logging` ended (`start` says which), or
+    /// `stop_streaming_and_logging` sent from READY, which stops logging alone; each ends with
+    /// exactly one. `complete` if the device acknowledged the command. An acknowledged start does not say
     /// the device is logging: the firmware starts only if it can (an SD card in and usable, not
     /// docked or on USB) and says nothing more, so its status says whether it did (`read_status`).
     /// The message says what happened, or why not.
@@ -561,15 +570,6 @@ pub fn rtc_bytes(wall_ms: u64) -> [u8; 8] {
     ((wall_ms as f64 * 32.768) as i64).to_le_bytes()
 }
 
-/// For a logging command's opcode, whether it starts logging (or stops it); None for another.
-fn logging_start(opcode: u8) -> Option<bool> {
-    match opcode {
-        START_LOGGING_ONLY_COMMAND => Some(true),
-        STOP_LOGGING_ONLY_COMMAND => Some(false),
-        _ => None,
-    }
-}
-
 /// For a command that ends with an `Event::CommandResult`, what its text calls it; None for another.
 fn command_result_name(opcode: u8) -> Option<&'static str> {
     match opcode {
@@ -885,23 +885,10 @@ impl LogAndStreamProtocol {
     }
 
     pub fn start_streaming(&mut self, now: Time) -> Output {
-        let out = Output::default();
-        if self.link_lost {
-            return out;
-        }
-        if self.state != State::Ready {
-            let why = format!("start_streaming() called in state {:?}", self.state);
-            return self.failed(out, why);
-        }
-        let mut out = out;
-        self.model.prepare_for_streaming();
-        self.set_state(State::Starting, &mut out);
-        self.queue.push_back(Command::ack(
-            "START_STREAMING",
-            vec![START_STREAMING_COMMAND],
-        ));
-        self.send_next(now, &mut out);
-        out
+        self.start(
+            Command::ack("START_STREAMING", vec![START_STREAMING_COMMAND]),
+            now,
+        )
     }
 
     pub fn stop_streaming(&mut self, now: Time) -> Output {
@@ -917,6 +904,92 @@ impl LogAndStreamProtocol {
         self.set_state(State::Stopping, &mut out);
         self.queue
             .push_back(Command::ack("STOP_STREAMING", vec![STOP_STREAMING_COMMAND]));
+        self.send_next(now, &mut out);
+        out
+    }
+
+    /// Starts streaming and logging to the SD card together, from READY, as the Java driver's
+    /// startDataLogAndStreaming: START_SDBT, which goes as `start_streaming`'s START_STREAMING
+    /// goes (STARTING, its ACK, then STREAMING), and whose ACK the core takes for logging too, as
+    /// the driver's processAckFromSetCommand does (`sd_logging`). The firmware starts each of the
+    /// two it can (ShimTask_setStartStreamingAndLoggingIfReady), logging only with an SD card in
+    /// and usable and the device not docked, and says nothing more, so the device's status says
+    /// whether it logs (`read_status`, answered while streaming too). It pushes no status after
+    /// the command, since the host caused the change. The device's clock is not set first: the
+    /// handshake set it, as it does for `start_streaming`. Unanswered, the protocol fails, as a
+    /// stream's start does.
+    pub fn start_streaming_and_logging(&mut self, now: Time) -> Output {
+        self.start(Command::ack("START_SDBT", vec![START_SDBT_COMMAND]), now)
+    }
+
+    /// Stops streaming and logging together, as the Java driver's stopStreamingAndLogging:
+    /// STOP_SDBT, which the firmware takes as "stop whichever of the two is running"
+    /// (ShimTask_setStopSensing). While streaming it goes as `stop_streaming`'s STOP_STREAMING goes
+    /// (STOPPING, its ACK among the packets, then READY), whether the device logs or not. From
+    /// READY it stops logging alone, and ends as `stop_logging` ends, with one `LoggingResult`.
+    /// Either way its ACK is taken for logging stopped (`sd_logging`), and the firmware pushes no
+    /// status after it.
+    pub fn stop_streaming_and_logging(&mut self, now: Time) -> Output {
+        let out = Output::default();
+        if self.link_lost {
+            return out;
+        }
+        if !matches!(self.state, State::Streaming | State::Ready) {
+            let why = format!(
+                "stop_streaming_and_logging() called in state {:?}",
+                self.state
+            );
+            return self.failed(out, why);
+        }
+        let mut out = out;
+        if let Some(why) = self.model.lacks(Feature::StreamingAndLoggingCommands) {
+            if self.state == State::Ready {
+                Self::logging_result(false, false, &format!("not sent; {}", why), &mut out);
+            } else {
+                out.events.push(Event::Discarded(format!(
+                    "stop_streaming_and_logging() not sent; {}",
+                    why
+                )));
+            }
+            return out;
+        }
+        if self.state == State::Streaming {
+            self.set_state(State::Stopping, &mut out);
+        }
+        self.queue
+            .push_back(Command::ack("STOP_SDBT", vec![STOP_SDBT_COMMAND]));
+        self.send_next(now, &mut out);
+        out
+    }
+
+    /// A stream's start from READY: START_STREAMING, or START_SDBT where the firmware has it.
+    fn start(&mut self, command: Command, now: Time) -> Output {
+        let out = Output::default();
+        if self.link_lost {
+            return out;
+        }
+        let combined = command.data[0] == START_SDBT_COMMAND;
+        let call = if combined {
+            "start_streaming_and_logging"
+        } else {
+            "start_streaming"
+        };
+        if self.state != State::Ready {
+            let why = format!("{}() called in state {:?}", call, self.state);
+            return self.failed(out, why);
+        }
+        let mut out = out;
+        if let Some(why) = combined
+            .then(|| self.model.lacks(Feature::StreamingAndLoggingCommands))
+            .flatten()
+        {
+            out.events
+                .push(Event::Discarded(format!("{}() not sent; {}", call, why)));
+            return out;
+        }
+        self.model.prepare_for_streaming();
+        self.set_state(State::Starting, &mut out);
+        self.queue.push_back(command);
         self.send_next(now, &mut out);
         out
     }
@@ -1319,24 +1392,46 @@ impl LogAndStreamProtocol {
     /// `DeviceModel::runs_factory_test_suite`) fails the protocol, as an argument a call does not
     /// take does.
     pub fn start_factory_test(&mut self, suite: u8, now: Time) -> Output {
+        self.factory_test_command(suite, false, now)
+    }
+
+    /// `start_factory_test`, with the device's status read first (GET_STATUS), so that a device
+    /// that is sensing (streaming, or logging to its SD card) is not sent a command it would refuse
+    /// (ShimBt_isCmdBlockedWhileSensing): if the status says it is sensing, SET_FACTORY_TEST is not
+    /// sent, a `Discarded` event says why, and the test ends refused. A status read that goes
+    /// unanswered within `DEFAULT_TIMEOUT_MS` does not stop the test: it is run as
+    /// `start_factory_test` runs it, and a device that is sensing still refuses it with its NACK.
+    /// The state is FACTORY_TESTING from the call. The firmware leaves the host this choice; it is
+    /// not the Java driver's, which has no factory test over Bluetooth.
+    pub fn start_factory_test_after_status_read(&mut self, suite: u8, now: Time) -> Output {
+        self.factory_test_command(suite, true, now)
+    }
+
+    fn factory_test_command(&mut self, suite: u8, status_first: bool, now: Time) -> Output {
         let out = Output::default();
         if self.link_lost {
             return out;
         }
+        let call = if status_first {
+            "start_factory_test_after_status_read"
+        } else {
+            "start_factory_test"
+        };
         if self.state != State::Ready {
-            let why = format!("start_factory_test() called in state {:?}", self.state);
+            let why = format!("{}() called in state {:?}", call, self.state);
             return self.failed(out, why);
         }
         if !self.model.runs_factory_test_suite(suite) {
             let why = if suite > crate::factory_test::FACTORY_TEST_LED_STATES {
                 format!(
-                    "start_factory_test() given suite {}; the firmware runs suites 0 to 3, and \
-                     prints nothing for another",
-                    suite
+                    "{}() given suite {}; the firmware runs suites 0 to 3, and prints nothing \
+                     for another",
+                    call, suite
                 )
             } else {
                 format!(
-                    "start_factory_test() given suite {}, which {} does not run",
+                    "{}() given suite {}, which {} does not run",
+                    call,
                     suite,
                     self.model.firmware_version_text()
                 )
@@ -1346,12 +1441,28 @@ impl LogAndStreamProtocol {
         let mut out = out;
         self.factory_test = Some(FactoryTest::new(suite));
         self.set_state(State::FactoryTesting, &mut out);
+        if status_first {
+            // Optional: unanswered, the test is run all the same.
+            self.queue.push_back(Self::status_read());
+        }
         self.queue.push_back(Command::ack(
             "SET_FACTORY_TEST",
             vec![SET_FACTORY_TEST, suite],
         ));
         self.send_next(now, &mut out);
         out
+    }
+
+    /// For a command that ends with a `LoggingResult`, whether it starts logging (or stops it);
+    /// None for another. STOP_SDBT ends with one only from READY, where it stops logging alone;
+    /// while streaming it is the stream's stop.
+    fn logging_start(&self, opcode: u8) -> Option<bool> {
+        match opcode {
+            START_LOGGING_ONLY_COMMAND => Some(true),
+            STOP_LOGGING_ONLY_COMMAND => Some(false),
+            STOP_SDBT_COMMAND if self.state == State::Ready => Some(false),
+            _ => None,
+        }
     }
 
     /// The result of a logging start (`start`) or stop: "SD logging start: <how>".
@@ -1375,7 +1486,7 @@ impl LogAndStreamProtocol {
             .in_flight
             .iter()
             .chain(&self.queue)
-            .filter_map(|c| logging_start(c.data[0]))
+            .filter_map(|c| self.logging_start(c.data[0]))
             .collect();
         for start in starts {
             Self::logging_result(start, false, &format!("not finished; {}", why), out);
@@ -2186,7 +2297,7 @@ impl LogAndStreamProtocol {
                 cmd.timeout_ms,
                 cmd.optional,
                 cmd.retries,
-                logging_start(cmd.data[0]),
+                self.logging_start(cmd.data[0]),
             )),
             _ => None,
         };
@@ -2317,7 +2428,7 @@ impl LogAndStreamProtocol {
             // The device answers SET_CRC already in the new mode.
             self.model.apply_crc_mode(data[1]);
             self.crc_bytes = data[1] as usize;
-        } else if data[0] == STOP_STREAMING_COMMAND {
+        } else if data[0] == STOP_STREAMING_COMMAND || data[0] == STOP_SDBT_COMMAND {
             if let Some(framer) = self.framer.as_mut() {
                 framer.expect_ack();
             }
@@ -2348,7 +2459,11 @@ impl LogAndStreamProtocol {
         let done = self.in_flight.take().expect("a command in flight");
         self.deadline = None;
         self.late_reply = done.sent_again.then(|| done.clone());
-        if done.data[0] == START_STREAMING_COMMAND {
+        if done.data[0] == START_STREAMING_COMMAND || done.data[0] == START_SDBT_COMMAND {
+            if done.data[0] == START_SDBT_COMMAND {
+                // As the Java driver's processAckFromSetCommand: the ACK taken for logging too.
+                self.sd_logging = true;
+            }
             self.model.streaming_started();
             self.framer = Some(
                 DataPacketFramer::new(self.model.packet_size, self.crc_bytes)
@@ -2362,7 +2477,12 @@ impl LogAndStreamProtocol {
                 test.started_at = now.monotonic_ms;
                 test.next_progress_at = now.monotonic_ms + DATA_RATE_PROGRESS_MS;
             }
-        } else if done.data[0] == STOP_STREAMING_COMMAND {
+        } else if done.data[0] == STOP_STREAMING_COMMAND
+            || (done.data[0] == STOP_SDBT_COMMAND && self.state == State::Stopping)
+        {
+            if done.data[0] == STOP_SDBT_COMMAND {
+                self.sd_logging = false;
+            }
             self.model.streaming_stopped();
             // What the framer had not framed is no longer stream: back to the reply buffer.
             if let Some(mut framer) = self.framer.take() {
@@ -2380,7 +2500,7 @@ impl LogAndStreamProtocol {
             if let Some(download) = self.sd_download.as_mut() {
                 out.writes.extend(download.acknowledged(now.monotonic_ms));
             }
-        } else if let Some(start) = logging_start(done.data[0]) {
+        } else if let Some(start) = self.logging_start(done.data[0]) {
             // As the Java driver's processAckFromSetCommand: the ACK taken for the change.
             self.sd_logging = start;
             let how = if start {
@@ -3134,6 +3254,18 @@ impl LogAndStreamProtocol {
         true
     }
 
+    /// The status read before a factory test says the device is sensing: the test's command is
+    /// not sent, and the test ends refused.
+    fn factory_test_refused_on_status(&mut self, out: &mut Output) {
+        self.queue.retain(|c| c.data[0] != SET_FACTORY_TEST);
+        out.events.push(Event::Discarded(
+            "SET_FACTORY_TEST not sent: the device's status says it is sensing (streaming or \
+             logging to its SD card), and the firmware refuses the test then"
+                .into(),
+        ));
+        self.finish_factory_test(FactoryTestOutcome::Refused, out);
+    }
+
     /// The test is over: its result, unless a report given up gave it already, and READY.
     fn finish_factory_test(&mut self, outcome: FactoryTestOutcome, out: &mut Output) {
         let Some(mut test) = self.factory_test.take() else {
@@ -3255,6 +3387,11 @@ impl LogAndStreamProtocol {
             Reply::Battery => self.in_stream_reply(payload[0], &payload[1..], out),
             Reply::Status => {
                 self.in_stream_reply(payload[0], &payload[1..], out);
+                if self.state == State::FactoryTesting
+                    && DeviceStatus::from_bytes(&payload[1..]).sensing
+                {
+                    self.factory_test_refused_on_status(out);
+                }
                 // The handshake's status sets the clock (SET_RWC, after the reads queued before
                 // it), unless the device is logging to its SD card: a log under way keeps its
                 // clock. As the Java driver's processInstreamResponse does on STATUS_RESPONSE

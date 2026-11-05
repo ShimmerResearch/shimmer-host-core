@@ -13,8 +13,7 @@
 //! core always asks for one byte, as the Java driver does, and never two), so neither host-driven
 //! width changes nor SET_INSTREAM_RESPONSE_ACK_PREFIX_STATE (0xA3), which a two-byte checksum
 //! needs on some releases; commands sent mid-stream to set the clock or the sampling rate, or to
-//! toggle the LED; SD file transfer, SD sync and the combined stream-and-log stop; framing by
-//! timestamps and the reported rate.
+//! toggle the LED; SD file transfer and SD sync; framing by timestamps and the reported rate.
 
 mod common;
 
@@ -26,8 +25,8 @@ use shimmer_logandstream::framing::{DataPacketFramer, Frame};
 use shimmer_logandstream::model::{BatteryStatus, DeviceStatus};
 use shimmer_logandstream::protocol::{
     Event, Output, State, GET_STATUS_COMMAND, GET_VBATT_COMMAND, INSTREAM_CMD_RESPONSE,
-    SET_CRC_COMMAND, START_STREAMING_COMMAND, STATUS_RESPONSE, STOP_STREAMING_COMMAND,
-    VBATT_RESPONSE,
+    SET_CRC_COMMAND, START_SDBT_COMMAND, START_STREAMING_COMMAND, STATUS_RESPONSE,
+    STOP_SDBT_COMMAND, STOP_STREAMING_COMMAND, VBATT_RESPONSE,
 };
 
 const START_MS: u64 = 1790960000000;
@@ -280,11 +279,11 @@ impl Firmware {
                 self.crc = w[1] as usize;
                 self.compose(&[ACK])
             }
-            START_STREAMING_COMMAND => {
+            START_STREAMING_COMMAND | START_SDBT_COMMAND => {
                 self.streaming = true;
                 self.compose(&[ACK])
             }
-            STOP_STREAMING_COMMAND => {
+            STOP_STREAMING_COMMAND | STOP_SDBT_COMMAND => {
                 let ack = self.compose(&[ACK]);
                 self.streaming = false;
                 if self.clears_crc_at_stop {
@@ -425,6 +424,24 @@ fn start_stream_stop(
     events.extend(receive(p, fw.stream(payloads), *t).events);
     *t += 20;
     let out = p.stop_streaming(*t);
+    events.extend(run(p, fw, out, t, ready));
+    events
+}
+
+/// `start_stream_stop`, with streaming and logging started and stopped together.
+fn start_stream_stop_together(
+    p: &mut Traced,
+    fw: &mut Firmware,
+    t: &mut u64,
+    payloads: &[Vec<u8>],
+) -> Vec<Event> {
+    let out = p.start_streaming_and_logging(*t);
+    let mut events = run(p, fw, out, t, |p| p.state() == State::Streaming);
+    assert_eq!(p.state(), State::Streaming, "{:?}", events);
+    *t += 20;
+    events.extend(receive(p, fw.stream(payloads), *t).events);
+    *t += 20;
+    let out = p.stop_streaming_and_logging(*t);
     events.extend(run(p, fw, out, t, ready));
     events
 }
@@ -1193,6 +1210,47 @@ fn checksums_on_firmware_that_drops_them_when_streaming_stops_do_not_lose_the_co
             let mut p = Traced::untraced();
             stop_and_carry_on(&mut p, &mut fw);
             assert!(!fw.written.iter().any(|w| w[0] == SET_CRC_COMMAND));
+        }
+    }
+}
+
+#[test]
+fn the_command_after_a_combined_stop_is_answered_on_firmware_that_drops_checksums() {
+    // The same releases, with streaming and logging stopped together (STOP_SDBT), over BLE and a
+    // byte stream (3-byte reads): no checksum is asked for, so the status read after the stop is
+    // answered, and a second stream comes through.
+    for version in [(0, 5), (0, 10)] {
+        for read in [0, 3] {
+            let mut fw = Firmware::shimmer3r(Some(version));
+            fw.read = read;
+            let what = format!("v1.00.{:03}, reads of {}", version.1, read);
+            let mut p = Traced::untraced();
+            let mut t = START_MS;
+            let mut events = connect(&mut p, &mut fw, &mut t);
+            assert!(
+                !fw.written.iter().any(|w| w[0] == SET_CRC_COMMAND),
+                "{}",
+                what
+            );
+            let size = p.model().packet_size;
+            let sent = payloads_of(size, 1000, 4, TICKS);
+            events.extend(start_stream_stop_together(&mut p, &mut fw, &mut t, &sent));
+            assert_eq!(samples(&events), sent, "{}: the first stream", what);
+            assert!(fw.written.contains(&vec![STOP_SDBT_COMMAND]), "{}", what);
+
+            t += 100;
+            let out = p.read_status(t);
+            let asked = run(&mut p, &mut fw, out, &mut t, ready);
+            assert_eq!(statuses(&asked).len(), 1, "{}: {:?}", what, asked);
+            events.extend(asked);
+
+            t += 100;
+            let again = payloads_of(size, 90_000, 4, TICKS);
+            let second = start_stream_stop_together(&mut p, &mut fw, &mut t, &again);
+            assert_eq!(samples(&second), again, "{}: the second stream", what);
+            events.extend(second);
+            assert!(errors(&events).is_empty(), "{}: {:?}", what, events);
+            assert!(discarded(&events).is_empty(), "{}: {:?}", what, events);
         }
     }
 }
