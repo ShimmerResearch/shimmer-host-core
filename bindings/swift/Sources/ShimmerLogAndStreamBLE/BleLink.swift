@@ -497,11 +497,12 @@ extension BleLink: CBCentralManagerDelegate {
         _ central: CBCentralManager, didDiscover peripheral: CBPeripheral,
         advertisementData: [String: Any], rssi RSSI: NSNumber
     ) {
-        let advertised = advertisementData[CBAdvertisementDataLocalNameKey] as? String ?? peripheral.name
-        guard self.peripheral == nil, let advertised, advertised.hasPrefix(name) else { return }
+        // Either name: a Shimmer3 advertises `S3BLE-XXXX` while its device name is `Shimmer3-XXXX`.
+        let advertised = advertisementData[CBAdvertisementDataLocalNameKey] as? String
+        guard self.peripheral == nil, ShimmerNames.matches(name, advertised: advertised, device: peripheral.name) else { return }
         central.stopScan()
         self.peripheral = peripheral
-        _advertisedName = advertised
+        _advertisedName = ShimmerNames.shown(advertised: advertised, device: peripheral.name)
         finish(.success(()))
     }
 

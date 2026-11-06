@@ -2,11 +2,11 @@
  * Every conformance trace (conformance/traces; see conformance/README.md) replayed through the
  * TypeScript binding, on whatever engine `lib` has: each call made through LogAndStreamProtocol, or
  * for an SD trace through SdDataFile, for a module update's through If820Update, for a dock's
- * through DockProtocol, for an SD session's through SdSession, for a factory report's through
- * `LogAndStream.parseFactoryTestReport` (or `parseVerisenseFactoryTestReport`), for a Verisense
- * session's through VerisenseSession and VerisenseConnectRetry, or for a Verisense DFU's through
- * VerisenseDfu and VerisenseDfuAttempts, and what it produced written back in the trace's form, must
- * be the trace's lines exactly. Values are compared
+ * through DockProtocol, for a base's through SmartDockProtocol (and a DockProtocol on its Shimmer's
+ * UART), for an SD session's through SdSession, for a factory report's through
+ * `LogAndStream.parseFactoryTestReport`, for a Verisense session's through VerisenseSession, or for a
+ * Verisense DFU's through VerisenseDfu, and what it produced written back in the trace's form, must be the trace's
+ * lines exactly. Values are compared
  * as their IEEE bits. The Node tests (test/traces.test.ts) run it on the WebAssembly core, and the
  * React Native example app on the native one.
  */
@@ -27,6 +27,7 @@ import {
   type LogAndStreamProtocol,
   type NameField,
   type Output,
+  type SmartDockProtocol,
   type UpdateStep,
   type VerisenseConnectRetry,
   type VerisenseDfu,
@@ -41,6 +42,7 @@ const HEADER = "shimmer-logandstream-trace\t1";
 const SD_HEADER = "shimmer-logandstream-sd-trace\t1";
 const IF820_HEADER = "shimmer-logandstream-if820-trace\t1";
 const DOCK_HEADER = "shimmer-logandstream-dock-trace\t1";
+const SMART_DOCK_HEADER = "shimmer-logandstream-smart-dock-trace\t1";
 const SD_SESSION_HEADER = "shimmer-logandstream-sd-session-trace\t1";
 const FACTORY_REPORT_HEADER = "shimmer-logandstream-factory-report-trace\t1";
 const VERISENSE_SESSION_HEADER = "shimmer-logandstream-verisense-session-trace\t1";
@@ -122,6 +124,21 @@ function eventLines(events: readonly Event[], channels: readonly Channel[]): str
       case EventType.DOCK_RESULT:
         // From the typed result, so that its reading of the codes is checked too.
         lines.push(`event\tdockresult\t${bits(e.dock.request)} ${bits(e.dock.outcome)}\t${e.dock.message}`);
+        break;
+      // A base's, from the typed fields too.
+      case EventType.OCCUPANCY:
+        lines.push(`event\toccupancy\t${e.occupancy.map((held) => bits(held ? 1 : 0)).join(" ")}`);
+        break;
+      case EventType.ACTIVE_SLOT: {
+        const a = e.activeSlot;
+        lines.push(`event\tactiveslot\t${a === null ? `${bits(0)} ${bits(-1)}` : `${bits(a.slot)} ${bits(a.access)}`}`);
+        break;
+      }
+      case EventType.BASE_RESTARTED:
+        lines.push("event\trestarted");
+        break;
+      case EventType.BASE_RESULT:
+        lines.push(`event\tbaseresult\t${bits(e.base.request)} ${bits(e.base.outcome)}\t${e.base.message}`);
         break;
       case EventType.ERROR:
         lines.push(`event\terror\t${e.message}`);
@@ -398,6 +415,68 @@ function replayDock(lib: LogAndStream, lines: string[], equal: Equal): void {
   }
 }
 
+/** A base's call, from its trace line's fields after the times. */
+type SmartDockCall = (b: SmartDockProtocol, mono: number, wall: number, args: string[]) => Output;
+
+const SMART_DOCK_CALLS: Record<string, SmartDockCall> = {
+  connect: (b, m, w) => b.connect(m, w),
+  receive: (b, m, w, a) => b.receive(unhex(a[0]!), m, w),
+  tick: (b, m, w) => b.tick(m, w),
+  linklost: (b, m, w, a) => b.linkLost(a[0] ?? "", m, w),
+  readoccupancy: (b, m, w) => b.readOccupancy(m, w),
+  readactiveslot: (b, m, w) => b.readActiveSlot(m, w),
+  selectslot: (b, m, w, a) => b.selectSlot(Number(a[0]), Number(a[1]) as 0 | 1, m, w),
+  disconnectall: (b, m, w) => b.disconnectAllSlots(m, w),
+};
+
+/** A base's query's answer, the trace's lines before the deadline. */
+function smartDockAnswer(b: SmartDockProtocol, op: string): string[] {
+  if (op !== "base") return [];
+  const v = b.baseVersion;
+  const version = v === null ? "none" : [v.hardware, v.firmwareIdentifier, v.major, v.minor, v.internal].join("\t");
+  return [`base\t${version}\t${b.slotCount}`];
+}
+
+/** A smart dock trace through one SmartDockProtocol, and a DockProtocol for its Shimmer's UART: a
+ * new one at each `uartconnect`, as a host makes one per slot. */
+function replaySmartDock(lib: LogAndStream, lines: string[], equal: Equal): void {
+  const b = lib.smartDock();
+  let uart: DockProtocol | null = null;
+  try {
+    for (let i = 1; i < lines.length; ) {
+      const [kind, op = "", mono = "", wall = "", ...args] = lines[i]!.split("\t");
+      equal([kind!], ["call"], `line ${i + 1}`);
+      const got: string[] = [];
+      let deadline: number | null;
+      if (op.startsWith("uart")) {
+        const dockOp = op.slice("uart".length);
+        if (dockOp === "connect") {
+          uart?.close();
+          uart = lib.dock();
+        }
+        const call = DOCK_CALLS[dockOp] ?? unknownCall(i, op);
+        const out = call(uart!, Number(mono), Number(wall), args);
+        got.push(...out.writes.map((w) => `write\t${hex(w)}`), ...eventLines(out.events, []));
+        deadline = uart!.nextDeadline;
+      } else {
+        got.push(...smartDockAnswer(b, op));
+        const call = SMART_DOCK_CALLS[op];
+        if (!call && op !== "base") unknownCall(i, op);
+        const out = call ? call(b, Number(mono), Number(wall), args) : { writes: [], events: [] };
+        got.push(...out.writes.map((w) => `write\t${hex(w)}`), ...eventLines(out.events, []));
+        deadline = b.nextDeadline;
+      }
+      got.push(deadline === null ? "deadline\tnone" : `deadline\t${deadline}`);
+      const [expected, end] = expectedAfter(lines, i);
+      equal(got, expected, `the output of the call on line ${i + 1}`);
+      i = end;
+    }
+  } finally {
+    uart?.close();
+    b.close();
+  }
+}
+
 /** An SD session's trace through one SdSession; the files chosen through the library. */
 function replaySdSession(lib: LogAndStream, lines: string[], equal: Equal): void {
   const s: SdSession = lib.sdSession();
@@ -638,6 +717,7 @@ export function replayTrace(lib: LogAndStream, text: string, equal: Equal): void
   const lines = fileLines(text);
   if (lines[0] === IF820_HEADER) return replayIf820Update(lib, lines, equal);
   if (lines[0] === DOCK_HEADER) return replayDock(lib, lines, equal);
+  if (lines[0] === SMART_DOCK_HEADER) return replaySmartDock(lib, lines, equal);
   if (lines[0] === SD_SESSION_HEADER) return replaySdSession(lib, lines, equal);
   if (lines[0] === FACTORY_REPORT_HEADER) return replayFactoryReports(lib, lines, equal);
   if (lines[0] === VERISENSE_SESSION_HEADER) return replayVerisenseSession(lib, lines, equal);

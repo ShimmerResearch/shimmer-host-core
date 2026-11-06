@@ -17,6 +17,9 @@ use shimmer_logandstream::names::{self, NameField, NameRecord, Names};
 use shimmer_logandstream::protocol::{Event, LogAndStreamProtocol, Output, State, Time};
 use shimmer_logandstream::sd_data_file::SdDataFile;
 use shimmer_logandstream::sd_session::{self, SdSession};
+use shimmer_logandstream::smart_dock::{
+    SlotAccess, SmartDockEvent, SmartDockOutput, SmartDockProtocol,
+};
 use shimmer_logandstream::verisense::dfu::{
     ButtonlessEntry, Channel as DfuChannel, DfuAttempts, Object as DfuObject, Outcome,
     Retry as DfuRetry, SecureDfu, Stage, Step as DfuStep, Transport,
@@ -36,6 +39,7 @@ pub const SD_SESSION_TRACE_HEADER: &str = "shimmer-logandstream-sd-session-trace
 pub const FACTORY_REPORT_TRACE_HEADER: &str = "shimmer-logandstream-factory-report-trace\t1";
 pub const VERISENSE_SESSION_TRACE_HEADER: &str = "shimmer-logandstream-verisense-session-trace\t1";
 pub const VERISENSE_DFU_TRACE_HEADER: &str = "shimmer-logandstream-verisense-dfu-trace\t1";
+pub const SMART_DOCK_TRACE_HEADER: &str = "shimmer-logandstream-smart-dock-trace\t1";
 
 /// The tests keep one clock, the wall clock. The monotonic clock is derived from it with a
 /// different origin, so that a trace tells the two apart: a binding that swapped them would
@@ -1344,7 +1348,213 @@ pub fn dock_output_lines(out: &DockOutput, p: &DockProtocol) -> Vec<String> {
     lines
 }
 
-// --- Verisense (ABI 19) ------------------------------------------------------------------------------
+/// A multi-slot dock's command port, and the dock protocol on its Shimmer's UART, recording every
+/// call into either and its output; checks the trace when dropped (unless the test already
+/// failed). Untraced if `name` is empty. Times are wall-clock milliseconds, as in the tests; see
+/// `time`. The `uart_` calls are the Shimmer's UART's: `uart_connect` hands it to a new dock
+/// protocol, as a host does once a slot select has ended complete.
+pub struct TracedSmartDock {
+    p: SmartDockProtocol,
+    uart: Option<DockProtocol>,
+    name: String,
+    lines: Vec<String>,
+}
+
+impl TracedSmartDock {
+    pub fn new(name: &str) -> Self {
+        TracedSmartDock {
+            p: SmartDockProtocol::new(),
+            uart: None,
+            name: name.to_string(),
+            lines: Vec::new(),
+        }
+    }
+
+    fn record(&mut self, call: String, out: SmartDockOutput) -> SmartDockOutput {
+        self.lines.push(call);
+        let lines = smart_dock_output_lines(&out, &self.p);
+        self.lines.extend(lines);
+        out
+    }
+
+    fn record_uart(&mut self, call: String, out: DockOutput) -> DockOutput {
+        self.lines.push(call);
+        let uart = self.uart.as_ref().expect("the Shimmer's UART connected");
+        let lines = dock_output_lines(&out, uart);
+        self.lines.extend(lines);
+        out
+    }
+
+    fn call_line(op: &str, t: u64) -> String {
+        let now = time(t);
+        format!("call\t{}\t{}\t{}", op, now.monotonic_ms, now.wall_ms)
+    }
+
+    pub fn connect(&mut self, t: u64) -> SmartDockOutput {
+        let out = self.p.connect(time(t));
+        self.record(Self::call_line("connect", t), out)
+    }
+
+    pub fn receive(&mut self, data: &[u8], t: u64) -> SmartDockOutput {
+        let out = self.p.receive(data, time(t));
+        let call = format!("{}\t{}", Self::call_line("receive", t), hex(data));
+        self.record(call, out)
+    }
+
+    pub fn tick(&mut self, t: u64) -> SmartDockOutput {
+        let out = self.p.tick(time(t));
+        self.record(Self::call_line("tick", t), out)
+    }
+
+    pub fn link_lost(&mut self, reason: &str, t: u64) -> SmartDockOutput {
+        let out = self.p.link_lost(reason, time(t));
+        let call = format!("{}\t{}", Self::call_line("linklost", t), reason);
+        self.record(call, out)
+    }
+
+    pub fn read_occupancy(&mut self, t: u64) -> SmartDockOutput {
+        let out = self.p.read_occupancy(time(t));
+        self.record(Self::call_line("readoccupancy", t), out)
+    }
+
+    pub fn read_active_slot(&mut self, t: u64) -> SmartDockOutput {
+        let out = self.p.read_active_slot(time(t));
+        self.record(Self::call_line("readactiveslot", t), out)
+    }
+
+    pub fn select_slot(&mut self, slot: u8, access: SlotAccess, t: u64) -> SmartDockOutput {
+        let out = self.p.select_slot(slot, access, time(t));
+        let call = format!(
+            "{}\t{}\t{}",
+            Self::call_line("selectslot", t),
+            slot,
+            access as i32
+        );
+        self.record(call, out)
+    }
+
+    pub fn disconnect_all_slots(&mut self, t: u64) -> SmartDockOutput {
+        let out = self.p.disconnect_all_slots(time(t));
+        self.record(Self::call_line("disconnectall", t), out)
+    }
+
+    /// What a host reads of the base, as the C ABI's smart_dock_base and smart_dock_slot_count
+    /// give it: `base  <the five SHIMMER_DEVICE_ items, or none>  <slot count>`.
+    pub fn base(&mut self, t: u64) {
+        let version = match self.p.version() {
+            Some(v) => [
+                v.hardware,
+                v.firmware_identifier,
+                v.major,
+                v.minor,
+                v.internal,
+            ]
+            .iter()
+            .map(u16::to_string)
+            .collect::<Vec<_>>()
+            .join("\t"),
+            None => "none".to_string(),
+        };
+        self.lines.push(Self::call_line("base", t));
+        self.lines
+            .push(format!("base\t{}\t{}", version, self.p.slot_count()));
+        let lines = smart_dock_output_lines(&SmartDockOutput::default(), &self.p);
+        self.lines.extend(lines);
+    }
+
+    /// The Shimmer's UART handed to a new dock protocol, and connected.
+    pub fn uart_connect(&mut self, t: u64) -> DockOutput {
+        let uart = self.uart.insert(DockProtocol::new());
+        let out = uart.connect(time(t));
+        self.record_uart(Self::call_line("uartconnect", t), out)
+    }
+
+    pub fn uart_receive(&mut self, data: &[u8], t: u64) -> DockOutput {
+        let out = self.uart_mut().receive(data, time(t));
+        let call = format!("{}\t{}", Self::call_line("uartreceive", t), hex(data));
+        self.record_uart(call, out)
+    }
+
+    pub fn uart_tick(&mut self, t: u64) -> DockOutput {
+        let out = self.uart_mut().tick(time(t));
+        self.record_uart(Self::call_line("uarttick", t), out)
+    }
+
+    pub fn uart_link_lost(&mut self, reason: &str, t: u64) -> DockOutput {
+        let out = self.uart_mut().link_lost(reason, time(t));
+        let call = format!("{}\t{}", Self::call_line("uartlinklost", t), reason);
+        self.record_uart(call, out)
+    }
+
+    fn uart_mut(&mut self) -> &mut DockProtocol {
+        self.uart.as_mut().expect("the Shimmer's UART connected")
+    }
+
+    /// The dock protocol on the Shimmer's UART, once `uart_connect` has made one.
+    pub fn uart(&self) -> Option<&DockProtocol> {
+        self.uart.as_ref()
+    }
+}
+
+impl Deref for TracedSmartDock {
+    type Target = SmartDockProtocol;
+    fn deref(&self) -> &SmartDockProtocol {
+        &self.p
+    }
+}
+
+impl Drop for TracedSmartDock {
+    fn drop(&mut self) {
+        if !self.name.is_empty() && !std::thread::panicking() {
+            check_trace_with_header(SMART_DOCK_TRACE_HEADER, &self.name, &self.lines);
+        }
+    }
+}
+
+/// The lines for one base call's output: writes, then events, then the next deadline.
+pub fn smart_dock_output_lines(out: &SmartDockOutput, p: &SmartDockProtocol) -> Vec<String> {
+    let mut lines = Vec::new();
+    for w in &out.writes {
+        lines.push(format!("write\t{}", hex(w)));
+    }
+    for e in &out.events {
+        lines.push(match e {
+            SmartDockEvent::StateChanged(s) => format!("event\tstate\t{}", state_name(*s)),
+            SmartDockEvent::Initialised(text) => format!("event\tinitialised\t{}", text),
+            SmartDockEvent::Error(text) => format!("event\terror\t{}", text),
+            SmartDockEvent::Discarded(text) => format!("event\tdiscarded\t{}", text),
+            SmartDockEvent::LinkLost(text) => format!("event\tlinklost\t{}", text),
+            SmartDockEvent::Occupancy(slots) => {
+                let values: Vec<f64> = slots.iter().map(|&h| f64::from(u8::from(h))).collect();
+                format!("event\toccupancy\t{}", bits(&values))
+            }
+            SmartDockEvent::ActiveSlot(active) => {
+                let values = match active {
+                    Some(a) => [f64::from(a.slot), f64::from(a.access as i32)],
+                    None => [0.0, -1.0],
+                };
+                format!("event\tactiveslot\t{}", bits(&values))
+            }
+            SmartDockEvent::Restarted => "event\trestarted".to_string(),
+            SmartDockEvent::RequestResult {
+                request,
+                outcome,
+                text,
+            } => format!(
+                "event\tbaseresult\t{}\t{}",
+                bits(&[*request as i32 as f64, *outcome as i32 as f64]),
+                text
+            ),
+        });
+    }
+    lines.push(match p.next_deadline() {
+        Some(d) => format!("deadline\t{}", d),
+        None => "deadline\tnone".to_string(),
+    });
+    lines
+}
+
+// --- Verisense (ABI 20) ------------------------------------------------------------------------------
 
 /// A Verisense session's state, as a trace names it: the protocol's states' names.
 pub fn verisense_state_name(state: VState) -> &'static str {

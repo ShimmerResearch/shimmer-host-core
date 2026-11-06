@@ -25,7 +25,9 @@
  *
  * A Shimmer3R's USB-C port, and a Shimmer3 in its dock, speak the dock protocol: `DockProtocol`
  * (`LogAndStream.dock()`), which `DockSession` drives over a serial port's link (`UsbSerialLink`,
- * from the package's `/web`, in a browser).
+ * from the package's `/web`, in a browser). A multi-slot dock, a Base6 or a Base15, has a command
+ * port of its own: `SmartDockProtocol` (`LogAndStream.smartDock()`, run by `SmartDockSession`)
+ * selects a slot, whose Shimmer is then a `DockSession`'s on the base's other port.
  *
  * A Verisense speaks its own protocol over BLE: `VerisenseMessages` builds its requests, joins the
  * messages it sends from its notifications, and reads their payloads as named fields;
@@ -40,6 +42,8 @@ export { Configuration } from "./configuration.ts";
 export { LogAndStreamProtocol } from "./protocol.ts";
 export { DockProtocol, EXPANSION_BOARD_MEMORY_SIZE, NAME_RECORD_OFFSET, NAME_RECORD_SIZE } from "./dock.ts";
 export { DockSession, type DockSessionHandlers } from "./dockSession.ts";
+export { SETTLE_WITHOUT_SD_CARD_MS, SETTLE_WITH_SD_CARD_MS, SmartDockProtocol } from "./smartDock.ts";
+export { SmartDockSession, type SmartDockSessionHandlers } from "./smartDockSession.ts";
 export { SdDataFile, SdDataFileError } from "./sdDataFile.ts";
 export { SdSession } from "./sdSession.ts";
 export {
@@ -52,7 +56,11 @@ export {
   IF820_UPDATE_GATT,
   SHIMMER3R_GATT,
   SHIMMER3_GATT,
+  SHIMMER_NAME_PREFIXES,
   UpdateChannelError,
+  isShimmer,
+  matchesShimmerName,
+  shownShimmerName,
   type GattProfile,
   type Link,
   type UpdateChannel,
@@ -122,6 +130,8 @@ export {
   type VerisenseImuCalibration,
 } from "./verisenseCalibration.ts";
 export {
+  BaseOutcome,
+  BaseRequest,
   CalibrationSource,
   DockOutcome,
   DockRequest,
@@ -131,10 +141,14 @@ export {
   Format,
   NameField,
   SdCommand,
+  SlotAccess,
   State,
   monotonicMs,
   nameOf,
   wallMs,
+  type ActiveSlot,
+  type BaseResult,
+  type BaseVersion,
   type Battery,
   type Calibration,
   type CalibrationValues,

@@ -23,6 +23,11 @@
  * protocol (bindings/HOST.md, the USB link) the same way: a frame it has no exact record of (a clock
  * set, a configuration chunk the host edited) is answered as the first recorded frame of the same
  * command, length, component and property.
+ *
+ * Given smart dock traces (`smart_dock_capture_view`), it is a base's command port, answering each
+ * ASCII command (SDV$, SDQ$, SDP,NN$, ...) as the recorded base answered it. A base's commands are
+ * recorded exactly, so one it has no record of (a slot not selected in the recording) goes
+ * unanswered.
  */
 
 import type { Link, UpdateChannel } from "./link.ts";

@@ -1,5 +1,5 @@
 """A Verisense on one link, and its connection's retries, run by the shimmer-logandstream library
-through its C ABI (C ABI 19): its bootstrap, streaming, the operational configuration's write and
+through its C ABI (C ABI 20): its bootstrap, streaming, the operational configuration's write and
 the logged data's transfer."""
 
 from __future__ import annotations

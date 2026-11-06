@@ -1,6 +1,6 @@
 /// A BLE link for the shimmer-logandstream Dart binding, over universal_ble: on macOS, iOS,
 /// Android, Windows and Linux, as bindings/HOST.md defines a link in every binding. It finds a
-/// Shimmer by its advertised name, finds its serial service among those it offers (the
+/// Shimmer by its name or its service (bindings/HOST.md, finding a Shimmer over BLE), finds its serial service among those it offers (the
 /// Shimmer3R's IF820 CYSPP, or the Shimmer3's RN4678 transparent UART), subscribes to it, and
 /// writes each protocol write in pieces the link carries. On a Shimmer3R it also reaches the
 /// Bluetooth module's update service (`moduleUpdate`).
@@ -19,12 +19,14 @@ final class FoundShimmer {
   /// The platform's id for it, which [BleLink] connects by.
   final String id;
 
-  /// Its advertised name, e.g. `Shimmer3R-2F31-BLE` or `Shimmer3-6A2B`.
+  /// Its name as the platform reports it, e.g. `Shimmer3R-2F31-BLE`, or a Shimmer3's `Shimmer3-6A2B`
+  /// or `S3BLE-6A2B`.
   final String name;
   final int? rssi;
 }
 
-/// Lists the Shimmers in range, by their advertised names.
+/// Lists the Shimmers in range, by the rule every binding applies (`isShimmer`). universal_ble
+/// reports one name for a device, so the rule takes it with the services advertised.
 final class BleScanner {
   StreamSubscription<ble.BleDevice>? _subscription;
 
@@ -40,14 +42,19 @@ final class BleScanner {
   }
 
   /// Scans for Shimmers, [onFound] getting each advertisement of one (the same device again as its
-  /// signal changes), until [stop].
-  Future<void> start(void Function(FoundShimmer shimmer) onFound, {String namePrefix = 'Shimmer'}) async {
+  /// signal changes), until [stop]. With [namePrefix], only those whose name starts with it.
+  ///
+  /// The scan has no platform filter: one on the name's prefix would hide a Shimmer3 advertising
+  /// `S3BLE-XXXX`, and one on the service would hide every Shimmer3, which advertises none.
+  Future<void> start(void Function(FoundShimmer shimmer) onFound, {String? namePrefix}) async {
     await stop();
     _subscription = ble.UniversalBle.scanStream.listen((d) {
-      final name = d.name ?? d.rawName ?? '';
-      if (name.startsWith(namePrefix)) onFound(FoundShimmer(d.deviceId, name, d.rssi));
+      final name = d.name ?? d.rawName;
+      if (!isShimmer(name, null, d.services)) return;
+      if (namePrefix != null && !matchesShimmerName(namePrefix, name, null)) return;
+      onFound(FoundShimmer(d.deviceId, shownShimmerName(name, null) ?? d.deviceId, d.rssi));
     });
-    await ble.UniversalBle.startScan(scanFilter: ble.ScanFilter(withNamePrefix: [namePrefix]));
+    await ble.UniversalBle.startScan();
   }
 
   Future<void> stop() async {

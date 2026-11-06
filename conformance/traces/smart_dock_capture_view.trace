@@ -1,0 +1,88 @@
+shimmer-logandstream-smart-dock-trace	1
+call	connect	1000	1790960000000
+write	53445624
+event	state	CONNECTING
+deadline	2000
+call	receive	1000	1790960000000	562c322c332c302c352c300d0a
+write	53445124
+deadline	2000
+call	receive	1000	1790960000000	512c3131303130300d0a
+event	occupancy	3ff0000000000000 3ff0000000000000 0000000000000000 3ff0000000000000 0000000000000000 0000000000000000
+event	state	READY
+event	initialised	Base6, firmware 0.5.0 (identifier 3), 6 slots
+deadline	none
+call	readactiveslot	1000	1790960000000
+write	53445024
+deadline	2000
+call	receive	1000	1790960000000	430d0a
+event	activeslot	0000000000000000 bff0000000000000
+event	baseresult	3ff0000000000000 0000000000000000	no slot routed
+deadline	none
+call	selectslot	1000	1790960000000	1	0
+write	5344502c303124
+deadline	11000
+call	receive	1000	1790960000000	502c30310d0a
+deadline	2500
+call	tick	2500	1790960001500
+event	activeslot	3ff0000000000000 0000000000000000
+event	baseresult	4000000000000000 0000000000000000	slot 1 without its SD card routed, settled 1500 ms; the Shimmer's UART is its Shimmer's
+deadline	none
+call	selectslot	2600	1790960001600	1	1
+write	5344432c303124
+deadline	12600
+call	receive	2600	1790960001600	432c30310d0a
+deadline	8600
+call	tick	8600	1790960007600
+event	activeslot	3ff0000000000000 3ff0000000000000
+event	baseresult	4000000000000000 0000000000000000	slot 1 with its SD card routed, settled 6000 ms; the Shimmer's UART is its Shimmer's
+deadline	none
+call	selectslot	8700	1790960007700	2	0
+write	5344502c303224
+deadline	18700
+call	receive	8700	1790960007700	502c30320d0a
+deadline	10200
+call	tick	10200	1790960009200
+event	activeslot	4000000000000000 0000000000000000
+event	baseresult	4000000000000000 0000000000000000	slot 2 without its SD card routed, settled 1500 ms; the Shimmer's UART is its Shimmer's
+deadline	none
+call	selectslot	10300	1790960009300	2	1
+write	5344432c303224
+deadline	20300
+call	receive	10300	1790960009300	432c30320d0a
+deadline	16300
+call	tick	16300	1790960015300
+event	activeslot	4000000000000000 3ff0000000000000
+event	baseresult	4000000000000000 0000000000000000	slot 2 with its SD card routed, settled 6000 ms; the Shimmer's UART is its Shimmer's
+deadline	none
+call	selectslot	16400	1790960015400	4	0
+write	5344502c303424
+deadline	26400
+call	receive	16400	1790960015400	502c30340d0a
+deadline	17900
+call	tick	17900	1790960016900
+event	activeslot	4010000000000000 0000000000000000
+event	baseresult	4000000000000000 0000000000000000	slot 4 without its SD card routed, settled 1500 ms; the Shimmer's UART is its Shimmer's
+deadline	none
+call	selectslot	18000	1790960017000	4	1
+write	5344432c303424
+deadline	28000
+call	receive	18000	1790960017000	432c30340d0a
+deadline	24000
+call	tick	24000	1790960023000
+event	activeslot	4010000000000000 3ff0000000000000
+event	baseresult	4000000000000000 0000000000000000	slot 4 with its SD card routed, settled 6000 ms; the Shimmer's UART is its Shimmer's
+deadline	none
+call	disconnectall	24100	1790960023100
+write	53444424
+deadline	34100
+call	receive	24100	1790960023100	440d0a
+event	activeslot	0000000000000000 bff0000000000000
+event	baseresult	4008000000000000 0000000000000000	no slot routed
+deadline	none
+call	readoccupancy	24100	1790960023100
+write	53445124
+deadline	25100
+call	receive	24100	1790960023100	512c3131303130300d0a
+event	occupancy	3ff0000000000000 3ff0000000000000 0000000000000000 3ff0000000000000 0000000000000000 0000000000000000
+event	baseresult	0000000000000000 0000000000000000	slot(s) 1, 2, 4 hold a Shimmer
+deadline	none

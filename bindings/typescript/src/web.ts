@@ -2,7 +2,7 @@
  * The links a browser has, as bindings/HOST.md defines a link: a Shimmer over Web Bluetooth
  * (`BleLink`, with its Bluetooth module's update channel) and over Web Serial, for Bluetooth Classic
  * (`SerialLink`) and for the dock protocol over USB (`UsbSerialLink`, a Shimmer3R's USB-C port or a
- * dock's). The package's `/web`, apart from what every platform shares.
+ * dock's, or a base's two ports, `requestBasePort`). The package's `/web`, apart from what every platform shares.
  *
  *     import { ShimmerSession } from "@shimmerresearch/logandstream";
  *     import { BleLink, requestShimmer } from "@shimmerresearch/logandstream/web";
@@ -18,6 +18,7 @@ export {
   type OpenOptions,
 } from "./ble.ts";
 export {
+  BASE_SERIAL_REQUEST_OPTIONS,
   DOCK_SERIAL_OPTIONS,
   SERIAL_PORT_PROFILE,
   SHIMMER_SERIAL_REQUEST_OPTIONS,
@@ -25,6 +26,7 @@ export {
   UsbSerialLink,
   allowedSerialPorts,
   allowedUsbSerialPorts,
+  requestBasePort,
   requestSerialPort,
   requestUsbSerialPort,
   type SerialOpenOptions,

@@ -1,4 +1,4 @@
-"""A Verisense's firmware update, run by the shimmer-logandstream library through its C ABI (C ABI 19):
+"""A Verisense's firmware update, run by the shimmer-logandstream library through its C ABI (C ABI 20):
 Nordic's Secure DFU as the Verisense bootloader answers it over USB and over BLE, the buttonless
 entry into the bootloader over BLE, and the attempts a host makes (bindings/HOST.md)."""
 

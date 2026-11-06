@@ -13,7 +13,7 @@ import sys
 from ctypes import POINTER, c_char_p, c_double, c_int32, c_int64, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 
-ABI_VERSION = 19
+ABI_VERSION = 20
 
 OK = 0
 ERROR_ARGUMENT = -1
@@ -41,11 +41,15 @@ EVENT_SD_DATA = 17
 EVENT_NAMES_RESULT = 18
 EVENT_EXPANSION_BOARD_MEMORY = 19  # a dock's (ABI 17)
 EVENT_DOCK_RESULT = 20
-EVENT_VERISENSE_READY = 21  # a Verisense session's (ABI 19)
-EVENT_VERISENSE_RESULT = 22
-EVENT_VERISENSE_STREAM = 23
-EVENT_VERISENSE_SYNC_DATA = 24
-EVENT_VERISENSE_SYNC_RESULT = 25
+EVENT_OCCUPANCY = 21  # a base's (ABI 18)
+EVENT_ACTIVE_SLOT = 22
+EVENT_BASE_RESTARTED = 23
+EVENT_BASE_RESULT = 24
+EVENT_VERISENSE_READY = 25  # a Verisense session's (ABI 20)
+EVENT_VERISENSE_RESULT = 26
+EVENT_VERISENSE_STREAM = 27
+EVENT_VERISENSE_SYNC_DATA = 28
+EVENT_VERISENSE_SYNC_RESULT = 29
 
 # What shimmer_logandstream_device returns (ABI 6).
 DEVICE_HARDWARE_VERSION = 1
@@ -62,7 +66,7 @@ VERISENSE_RECEIVED_NONE = 0
 VERISENSE_RECEIVED_MESSAGE = 1
 VERISENSE_RECEIVED_DROPPED = 2
 
-# A Verisense session (ABI 19): a VERISENSE_RESULT's request, an ERROR's cause, a retry's answer.
+# A Verisense session (ABI 20): a VERISENSE_RESULT's request, an ERROR's cause, a retry's answer.
 VERISENSE_SESSION_START_STREAMING = 0
 VERISENSE_SESSION_STOP_STREAMING = 1
 VERISENSE_SESSION_WRITE_OPERATIONAL_CONFIG = 2
@@ -75,7 +79,7 @@ VERISENSE_RETRY_AGAIN = 1
 VERISENSE_RETRY_CANCELLED = 2
 VERISENSE_CONNECT_RETRIES = 2
 
-# A Verisense's firmware update (ABI 19).
+# A Verisense's firmware update (ABI 20).
 VERISENSE_DFU_STEP_NONE = 0
 VERISENSE_DFU_STEP_WRITE = 1
 VERISENSE_DFU_STEP_PROGRESS = 2
@@ -107,6 +111,7 @@ _VERISENSE_FILES = c_void_p  # the files a Verisense logs, read
 _VERISENSE_BLOCK = c_void_p  # a data block of either
 _UPDATE = c_void_p  # a Shimmer3R's Bluetooth module update
 _DOCK = c_void_p  # a serial port's dock protocol
+_SMART_DOCK = c_void_p  # a multi-slot dock's command port
 _SESSION = c_void_p  # an SD session's reader
 _REPORT = c_void_p  # a factory test report, read
 _VSESSION = c_void_p  # a Verisense on one link
@@ -160,7 +165,7 @@ _SIGNATURES = {
     # SD logging (ABI 8)
     "shimmer_logandstream_start_logging": (c_int32, [_PROTOCOL, *_TIME]),
     "shimmer_logandstream_stop_logging": (c_int32, [_PROTOCOL, *_TIME]),
-    # Streaming and logging together (ABI 18)
+    # Streaming and logging together (ABI 19)
     "shimmer_logandstream_start_streaming_and_logging": (c_int32, [_PROTOCOL, *_TIME]),
     "shimmer_logandstream_stop_streaming_and_logging": (c_int32, [_PROTOCOL, *_TIME]),
     # The factory test (ABI 9)
@@ -318,7 +323,7 @@ _SIGNATURES = {
     "shimmer_logandstream_sd_data_file_event_text": (c_char_p, [_FILE]),
     "shimmer_logandstream_sd_data_file_event_values": (POINTER(c_double), [_FILE, POINTER(c_uint32)]),
     "shimmer_logandstream_sd_data_file_event_packet": (c_void_p, [_FILE, POINTER(c_uint32)]),
-    # SD sessions (ABI 18)
+    # SD sessions (ABI 19)
     "shimmer_logandstream_sd_session_new": (_SESSION, []),
     "shimmer_logandstream_sd_session_free": (None, [_SESSION]),
     "shimmer_logandstream_sd_session_choose_files": (c_int32, [_SESSION, c_char_p]),
@@ -339,7 +344,7 @@ _SIGNATURES = {
     "shimmer_logandstream_sd_session_event_text": (c_char_p, [_SESSION]),
     "shimmer_logandstream_sd_session_event_values": (POINTER(c_double), [_SESSION, POINTER(c_uint32)]),
     "shimmer_logandstream_sd_session_event_packet": (c_void_p, [_SESSION, POINTER(c_uint32)]),
-    # The factory test report (ABI 18)
+    # The factory test report (ABI 19)
     "shimmer_logandstream_factory_test_report_parse": (_REPORT, [c_char_p]),
     "shimmer_logandstream_factory_test_report_free": (None, [_REPORT]),
     "shimmer_logandstream_factory_test_report_record_count": (c_uint32, [_REPORT]),
@@ -350,7 +355,7 @@ _SIGNATURES = {
     "shimmer_logandstream_factory_test_report_failed_count": (c_uint32, [_REPORT]),
     "shimmer_logandstream_factory_test_report_failed_number": (c_int32, [_REPORT, c_uint32]),
     "shimmer_logandstream_factory_test_report_failed_test": (c_char_p, [_REPORT, c_uint32]),
-    # A Verisense on one link (ABI 19)
+    # A Verisense on one link (ABI 20)
     "shimmer_logandstream_verisense_session_new": (_VSESSION, []),
     "shimmer_logandstream_verisense_session_free": (None, [_VSESSION]),
     "shimmer_logandstream_verisense_session_connect": (c_int32, [_VSESSION, c_uint64]),
@@ -385,7 +390,7 @@ _SIGNATURES = {
     "shimmer_logandstream_verisense_connect_retry_failed": (c_int32, [_VRETRY, c_int32]),
     "shimmer_logandstream_verisense_connect_retry_again": (c_uint32, [_VRETRY]),
     "shimmer_logandstream_verisense_connect_retry_reason": (c_char_p, [_VRETRY]),
-    # A Verisense's firmware update (ABI 19)
+    # A Verisense's firmware update (ABI 20)
     "shimmer_logandstream_verisense_dfu_new": (
         _DFU,
         [c_int32, c_uint32, c_uint32, c_char_p, c_uint32, c_char_p, c_uint32, c_uint32, c_uint32, c_uint32],
@@ -411,7 +416,7 @@ _SIGNATURES = {
     "shimmer_logandstream_verisense_dfu_attempts_failed": (c_uint32, [_ATTEMPTS, c_uint32, c_uint32, c_uint32]),
     "shimmer_logandstream_verisense_dfu_attempts_status": (c_char_p, [_ATTEMPTS]),
     "shimmer_logandstream_verisense_usb_dfu_refused": (c_int32, [c_int32]),
-    # A Verisense's calibration blob (ABI 19)
+    # A Verisense's calibration blob (ABI 20)
     "shimmer_logandstream_verisense_calibration_new": (_CALIBRATION, []),
     "shimmer_logandstream_verisense_calibration_free": (None, [_CALIBRATION]),
     "shimmer_logandstream_verisense_calibration_parse": (c_int32, [_CALIBRATION, c_char_p, c_uint32]),
@@ -435,7 +440,7 @@ _SIGNATURES = {
     "shimmer_logandstream_verisense_calibration_firmware_has_blob": (c_int32, [c_uint32, c_uint32, c_uint32]),
     "shimmer_logandstream_verisense_stream_set_calibration": (c_int32, [_VERISENSE_STREAM, _CALIBRATION]),
     "shimmer_logandstream_verisense_files_set_calibration": (c_int32, [_VERISENSE_FILES, _CALIBRATION]),
-    # The Verisense factory test report (ABI 19), read with the factory_test_report_ calls
+    # The Verisense factory test report (ABI 20), read with the factory_test_report_ calls
     "shimmer_logandstream_verisense_factory_test_report_parse": (_REPORT, [c_char_p]),
     "shimmer_logandstream_if820_update_new": (_UPDATE, [c_char_p, c_uint32, c_uint32]),
     "shimmer_logandstream_if820_update_free": (None, [_UPDATE]),
@@ -498,6 +503,26 @@ _SIGNATURES = {
     "shimmer_logandstream_dock_name_problem": (c_char_p, [_DOCK, c_uint32, c_char_p]),
     "shimmer_logandstream_dock_name_preview": (c_char_p, [_DOCK, c_uint32, c_char_p]),
     "shimmer_logandstream_dock_stock_name": (c_char_p, [_DOCK, c_uint32]),
+    # A multi-slot dock's own protocol (ABI 18)
+    "shimmer_logandstream_smart_dock_new": (_SMART_DOCK, []),
+    "shimmer_logandstream_smart_dock_free": (None, [_SMART_DOCK]),
+    "shimmer_logandstream_smart_dock_connect": (c_int32, [_SMART_DOCK, *_TIME]),
+    "shimmer_logandstream_smart_dock_receive": (c_int32, [_SMART_DOCK, c_char_p, c_uint32, *_TIME]),
+    "shimmer_logandstream_smart_dock_tick": (c_int32, [_SMART_DOCK, *_TIME]),
+    "shimmer_logandstream_smart_dock_link_lost": (c_int32, [_SMART_DOCK, c_char_p, *_TIME]),
+    "shimmer_logandstream_smart_dock_read_occupancy": (c_int32, [_SMART_DOCK, *_TIME]),
+    "shimmer_logandstream_smart_dock_read_active_slot": (c_int32, [_SMART_DOCK, *_TIME]),
+    "shimmer_logandstream_smart_dock_select_slot": (c_int32, [_SMART_DOCK, c_uint32, c_int32, *_TIME]),
+    "shimmer_logandstream_smart_dock_disconnect_all_slots": (c_int32, [_SMART_DOCK, *_TIME]),
+    "shimmer_logandstream_smart_dock_state": (c_int32, [_SMART_DOCK]),
+    "shimmer_logandstream_smart_dock_next_deadline": (c_int64, [_SMART_DOCK]),
+    "shimmer_logandstream_smart_dock_base": (c_int32, [_SMART_DOCK, c_int32]),
+    "shimmer_logandstream_smart_dock_slot_count": (c_int32, [_SMART_DOCK]),
+    "shimmer_logandstream_smart_dock_next_write": (c_void_p, [_SMART_DOCK, POINTER(c_uint32)]),
+    "shimmer_logandstream_smart_dock_next_event": (c_int32, [_SMART_DOCK]),
+    "shimmer_logandstream_smart_dock_event_state": (c_int32, [_SMART_DOCK]),
+    "shimmer_logandstream_smart_dock_event_text": (c_char_p, [_SMART_DOCK]),
+    "shimmer_logandstream_smart_dock_event_values": (POINTER(c_double), [_SMART_DOCK, POINTER(c_uint32)]),
 }
 
 

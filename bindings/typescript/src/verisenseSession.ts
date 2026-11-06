@@ -74,11 +74,11 @@ export interface VerisenseSessionOutput {
 const EVENT_STATE_CHANGED = 1;
 const EVENT_ERROR = 4;
 const EVENT_DISCARDED = 5;
-const EVENT_READY = 21;
-const EVENT_RESULT = 22;
-const EVENT_STREAM = 23;
-const EVENT_SYNC_DATA = 24;
-const EVENT_SYNC_RESULT = 25;
+const EVENT_READY = 25;
+const EVENT_RESULT = 26;
+const EVENT_STREAM = 27;
+const EVENT_SYNC_DATA = 28;
+const EVENT_SYNC_RESULT = 29;
 
 /**
  * A Verisense on one BLE link (or a USB serial port), as the library runs it: its bootstrap (the

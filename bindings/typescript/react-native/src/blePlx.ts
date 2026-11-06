@@ -14,7 +14,16 @@
  * notification as base64, decoded once here.
  */
 
-import { GattLink, whenGattIdle, type GattCharacteristic, type GattDevice, type GattService, type OpenOptions } from '@shimmerresearch/logandstream';
+import {
+  GattLink,
+  isShimmer,
+  matchesShimmerName,
+  whenGattIdle,
+  type GattCharacteristic,
+  type GattDevice,
+  type GattService,
+  type OpenOptions,
+} from '@shimmerresearch/logandstream';
 
 import { fromBase64, toBase64 } from './base64.ts';
 
@@ -27,7 +36,10 @@ interface PlxSubscription {
 export interface BlePlxDevice {
   readonly id: string;
   readonly name: string | null;
+  /** The local name in its advertisement; `name` is the device name the platform reports. */
   readonly localName?: string | null;
+  /** The services it advertises, in a scan's result. */
+  readonly serviceUUIDs?: readonly string[] | null;
   /** On the device a connect resolves with. */
   readonly mtu: number;
   connect(options?: { requestMTU?: number; timeout?: number }): Promise<BlePlxDevice>;
@@ -203,8 +215,11 @@ export function whenModuleUpdateIdle(device: { readonly id: string }): Promise<v
 }
 
 /**
- * Scans for Shimmers, by the names they advertise ("Shimmer3-XXXX", "Shimmer3R-XXXX-BLE"): each
- * device once, to `onFound`. Returns what stops the scan. The app must be granted Bluetooth
+ * Scans for Shimmers, by the rule every binding applies (bindings/HOST.md, `isShimmer`): either of
+ * a device's names starts with "Shimmer" or "S3BLE" (a Shimmer3 advertises its stock BLE name,
+ * `S3BLE-XXXX`, while its device name is `Shimmer3-XXXX`), or it advertises the Shimmer3R's serial
+ * service. With `namePrefix`, only those either of whose names starts with it. Each device once, to
+ * `onFound`. Returns what stops the scan. The app must be granted Bluetooth
  * (Android's BLUETOOTH_SCAN and BLUETOOTH_CONNECT; iOS's Bluetooth usage description).
  *
  * The scan starts once the adapter is PoweredOn. A manager is Unknown when it is new, on iOS and
@@ -216,7 +231,7 @@ export function scanForShimmers(
   manager: BlePlxManager,
   onFound: (device: BlePlxDevice) => void,
   onError?: (error: { readonly message: string }) => void,
-  namePrefix = 'Shimmer3',
+  namePrefix?: string,
 ): () => void {
   const seen = new Set<string>();
   let scanning = false;
@@ -228,11 +243,10 @@ export function scanForShimmers(
         onError?.(error);
         return;
       }
-      const name = device?.name ?? device?.localName ?? '';
-      if (device && name.startsWith(namePrefix) && !seen.has(device.id)) {
-        seen.add(device.id);
-        onFound(device);
-      }
+      if (!device || seen.has(device.id) || !isShimmer(device.localName, device.name, device.serviceUUIDs)) return;
+      if (namePrefix !== undefined && !matchesShimmerName(namePrefix, device.localName, device.name)) return;
+      seen.add(device.id);
+      onFound(device);
     });
   };
   if (!manager.onStateChange) {

@@ -4,7 +4,8 @@ Every binding ships an app on its own library, Shimmer Capture, and every one of
 things, shows the same figures under the same names and writes the same files. Then a result from
 one compares with a result from another: a stream that loses samples in one app and not in another
 is the link or the platform, not the app. This is what they all do. Where an app does not do
-something yet, its README says so.
+something yet, its README says so. Which has run where, on which units and at which commit, is in
+`TESTED.md`.
 
 | Binding | The app | Where it runs |
 |---|---|---|
@@ -28,8 +29,10 @@ own.
   and logs that it is: a second link to it would put two protocols on one device, each taking the
   other's replies for its own (BLE stacks allow it). A device whose session ended is connected again
   in its row's place.
-- **BLE:** a scan lists the Shimmers in range by their advertised names (`Shimmer3-XXXX`,
-  `Shimmer3R-XXXX-BLE`). The link finds the device's serial service among those it offers, the
+- **BLE:** a scan lists the Shimmers in range by the rule every binding applies (`HOST.md`,
+  finding a Shimmer over BLE). A Shimmer3R is `Shimmer3R-XXXX-BLE`, or found by its serial service.
+  A Shimmer3 advertises its stock BLE name, `S3BLE-XXXX`, and is listed under its device name,
+  `Shimmer3-XXXX`, where the platform reports one. The link finds the device's serial service among those it offers, the
   Shimmer3R's IF820 CYSPP or the Shimmer3's RN4678 transparent UART, as every binding's BLE link
   does.
 - **Bluetooth Classic,** where the platform has it: the serial port the operating system makes for
@@ -39,6 +42,9 @@ own.
   that speaks the dock protocol (`HOST.md`, the USB link; a docked device, below): in Chrome a Web
   Serial port, in the Python app the operating system's USB serial ports. The Swift app's (serial
   ports on macOS; none on iOS) and the Android app's (it needs a USB serial driver) are to come.
+- **A multi-slot base,** a Base6 or a Base15 (`HOST.md`, the base's link; below): two of its USB
+  serial ports, its command port and the Shimmer's UART, whose selected slot is then a docked
+  device. In the TypeScript app; the other apps' are to come.
 - **The recorded sensor:** a device that answers from the conformance traces, for trying the app
   with nothing on the desk. Its answers are those of `if820_shimmer3r_v1_01_022` (the handshake of
   `shimmer3r_session` with the firmware version set to v1.01.022, the first the module's update is
@@ -323,6 +329,35 @@ a frame recorded with another clock or configuration is answered as the recorded
 command, length, component and property, so a configuration write completes and reads back the
 configuration recorded, and its clock reads the recorded time every time.
 
+## A multi-slot base
+
+A Base6 or a Base15 holds six or fifteen Shimmer3s. It is two of its four USB serial ports to the
+app (`HOST.md`, the base's link): its command port, which speaks the base's own protocol (the
+library's `SmartDockProtocol`, C ABI 18), and the Shimmer's UART, which the base routes to the slot
+it selects and which speaks the dock protocol. The app shows the base in a view of its own:
+
+- **Connect base:** the command port opened, the base identified (`Base6, firmware 0.5.0
+  (identifier 3), 6 slots`), its slots read, and the slot it routes read. The app says how to pick
+  each port: the command port is the base's channel B, the second of its four ports, and the
+  Shimmer's UART its channel D, the fourth; where the platform cannot tell them apart, the person
+  picks each, and a port that does not answer as the base does fails the connection, saying so.
+- **The slots:** each slot, holding a Shimmer or empty, the one routed marked, with or without its
+  SD card.
+- **Choosing a slot:** Select, or With SD card, on a slot that holds a Shimmer. The slot is
+  selected and left to settle (1.5 s, or 6 s with its SD card); then its Shimmer is connected on
+  the Shimmer's UART as a docked device (above), with everything a docked device does and the same
+  greying-out. The first select asks for the Shimmer's UART, where the app must ask.
+- **Changing slot** ends the docked device first (its Shimmer leaves the port), then selects the
+  new slot.
+- **Release all slots:** the docked device ends, then the base routes none.
+- **Disconnect base:** the docked device ends, then the command port.
+
+**The recorded base** answers the command port from `smart_dock_capture_view`, which holds what
+each app does with a base: connect a Base6 with Shimmers in slots 1, 2 and 4; read the slot routed
+(none); select slots 1, 2 and 4, each without and then with its SD card, each left to settle;
+release every slot; read the slots. Its Shimmer's UART is the recorded sensor on USB, whichever
+slot is selected. It answers each command as recorded, and a command not recorded goes unanswered.
+
 ## The plot
 
 The stream's channels, in panels by the start of their names (the library's names are the Java
@@ -405,7 +440,12 @@ firmware, the board), check that what the dock protocol cannot do is greyed out 
 battery, read the clock, set it, read the Bluetooth module's version, edit the configuration (a
 sensor turned on, the gyro's range) and write it, read the names, write the Acme names (each
 previewed) and restore the stock names (where the app has the names view), run the chips suite and
-save its report, measure the clock drift, disconnect. CI runs it. On
+save its report, measure the clock drift, disconnect. Then against the recorded base (where the
+app has the base view): connect it (its version, its slots, none routed, an empty slot not
+selectable), select slot 1 without its SD card and, once it has settled, read its Shimmer's
+battery as a docked device, with what the dock protocol cannot do greyed out; select slot 2 with
+its SD card, its docked device ending first; release every slot, the docked device ending; and
+disconnect the base. CI runs it. On
 a real unit the check leaves out what changes it: the sampling-rate write, the configuration's write
 (it only lists the configuration), the calibration's write (it only reads them), SD logging and the
 configuration file, the names past their read and the SD card past its free space and root (or the
@@ -435,14 +475,16 @@ is to come, and whether the library does it yet:
 
 Decided 2026-11-03 (`docs/SD_NAMES_AND_DOCK.md`, the design of what is left): the recording is
 shimmer-capture-web's (its file name, its columns and their units, CRLF), in every app; where the
-Java driver has no such feature, the firmware's specification is the reference; multi-slot docks (Base6, Base15) are out of scope. One more difference to settle: its
+Java driver has no such feature, the firmware's specification is the reference; multi-slot docks
+(Base6, Base15) were out of scope, and were brought back in on 2026-11-05 (`A multi-slot base`,
+above). One more difference to settle: its
 event log can show the raw bytes each way.
 
 What the library does that no app does yet, besides: importing the SD card's files as recordings
 (`SdDataFile`, which the apps use only to verify a download; and `SdSession`, a session's files read
-as one, C ABI 18); showing the factory test's report test by test (`FactoryTestReport`, C ABI 18:
+as one, C ABI 19); showing the factory test's report test by test (`FactoryTestReport`, C ABI 19:
 each test's verdict, values and text, and the tests that failed), where the apps show the report as
 the device printed it; streaming and logging together (`start_streaming_and_logging`,
-`stop_streaming_and_logging`, C ABI 18); and a Verisense, which no app connects to yet: its session,
+`stop_streaming_and_logging`, C ABI 19); and a Verisense, which no app connects to yet: its session,
 its firmware update, its calibration blob and its factory test report (`VerisenseSession`,
-`VerisenseDfu`, `VerisenseCalibration`, `FactoryTestReport`, C ABI 19).
+`VerisenseDfu`, `VerisenseCalibration`, `FactoryTestReport`, C ABI 20).

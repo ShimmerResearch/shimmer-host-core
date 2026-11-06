@@ -1,6 +1,9 @@
 package com.shimmerresearch.logandstream;
 
-/** Something the protocol, an SD data file's reader, or a {@link DockProtocol} reports. */
+/**
+ * Something the protocol, an SD data file's reader, a {@link DockProtocol} or a
+ * {@link SmartDockProtocol} reports.
+ */
 public final class Event {
 
 	public enum Type {
@@ -94,7 +97,22 @@ public final class Event {
 		 */
 		EXPANSION_BOARD_MEMORY,
 		/** How a {@link DockProtocol} request ended; see {@link #dock}. */
-		DOCK_RESULT
+		DOCK_RESULT,
+		/**
+		 * Which slots of a base hold a Shimmer, from {@link SmartDockProtocol#connect},
+		 * {@link SmartDockProtocol#readOccupancy} and the slot lines a base sends unasked; see
+		 * {@link #occupancy}.
+		 */
+		OCCUPANCY,
+		/**
+		 * The slot a base routes to the Shimmer's UART, or none, just before a slot change's or
+		 * {@link SmartDockProtocol#readActiveSlot}'s {@link #BASE_RESULT}; see {@link #activeSlot}.
+		 */
+		ACTIVE_SLOT,
+		/** The base restarted, and routes no slot. */
+		BASE_RESTARTED,
+		/** How a {@link SmartDockProtocol} request ended; see {@link #base}. */
+		BASE_RESULT
 	}
 
 	/** FACTORY_TEST_RESULT's outcomes, its second value: the TEST END line came. */
@@ -156,6 +174,12 @@ public final class Event {
 	public final Integer memoryOffset;
 	/** DOCK_RESULT's; null for others. */
 	public final DockResult dock;
+	/** OCCUPANCY's: whether each slot holds a Shimmer, slot 1 first; null for others. */
+	public final boolean[] occupancy;
+	/** ACTIVE_SLOT's: the slot routed, or null for none (and for other events). */
+	public final ActiveSlot activeSlot;
+	/** BASE_RESULT's; null for others. */
+	public final BaseResult base;
 
 	Event(Type type, LogAndStreamProtocol.State state, String message, double[] values, byte[] packet) {
 		this(type, state, message, values, packet, null, null);
@@ -182,6 +206,17 @@ public final class Event {
 		this.names = type == Type.NAMES_RESULT ? new NamesResult(values, message) : null;
 		this.memoryOffset = type == Type.EXPANSION_BOARD_MEMORY ? Integer.valueOf((int) values[0]) : null;
 		this.dock = type == Type.DOCK_RESULT ? new DockResult(values, message) : null;
+		this.occupancy = type == Type.OCCUPANCY ? occupancyOf(values) : null;
+		this.activeSlot = type == Type.ACTIVE_SLOT ? ActiveSlot.of(values) : null;
+		this.base = type == Type.BASE_RESULT ? new BaseResult(values, message) : null;
+	}
+
+	private static boolean[] occupancyOf(double[] values) {
+		boolean[] held = new boolean[values.length];
+		for (int i = 0; i < values.length; i++) {
+			held[i] = values[i] != 0;
+		}
+		return held;
 	}
 
 	@Override
@@ -195,6 +230,12 @@ public final class Event {
 			return type + " " + dataRate;
 		case REAL_TIME_CLOCK:
 			return type + " " + realTimeClockMs;
+		case OCCUPANCY:
+			return type + " " + java.util.Arrays.toString(occupancy);
+		case ACTIVE_SLOT:
+			return type + " " + (activeSlot == null ? "none" : activeSlot.toString());
+		case BASE_RESTARTED:
+			return type.toString();
 		default:
 			return type + " " + message;
 		}

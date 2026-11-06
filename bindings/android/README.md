@@ -39,7 +39,7 @@ with the library built for its ABI, through the same replays as the desktop's `T
 `VerisensePayload`, `VerisenseOperationalConfig`, and for its data `VerisenseDataStream`,
 `VerisenseDataFile` and `VerisenseDataBlock`) come with it, as every other class does.
 
-So do C ABI 18's: `SdSession`, which reads a logging session's files (`000`, `001`, ...) one after
+So do C ABI 19's: `SdSession`, which reads a logging session's files (`000`, `001`, ...) one after
 another as one recording, `SdSession.chooseFiles` choosing them from the folder's names, and returns
 a file refused as an ERROR event rather than throwing, since the session goes on;
 `FactoryTestReport.parse`, which reads a FACTORY_TEST_RESULT's report test by test (the report's
@@ -49,7 +49,7 @@ firmware meant names); and `LogAndStreamProtocol.startStreamingAndLogging` and
 test to a device that is sensing. The instrumented tests replay the SD session and factory report
 traces through the same `TraceReplayTest.replay`.
 
-And C ABI 19's, for a Verisense: `VerisenseSession`, a Verisense on one link (its bootstrap, streaming,
+And C ABI 20's, for a Verisense: `VerisenseSession`, a Verisense on one link (its bootstrap, streaming,
 the operational configuration's write with the comms interlock and the Bluetooth-off guard, and the
 logged data's transfer), fed and drained as `LogAndStreamProtocol` is, each call returning its writes
 (each with or without response) and events, with `VerisenseConnectRetry` deciding whether to try a
@@ -76,7 +76,10 @@ device's clock and its drift, the red LED, the Bluetooth module's version and th
 the Bluetooth module's update: the Java binding has the update's handle (`If820Update`), but no BLE
 link in the AAR to run it over yet (`GattLink` is the app's). Nor the USB connection: the AAR has
 the dock protocol (`DockProtocol`, C ABI 17, its traces replayed by the instrumented tests), but
-reaching a Shimmer3R's USB-C port needs a USB serial driver, which the app does not have yet.
+reaching a Shimmer3R's USB-C port needs a USB serial driver, which the app does not have yet. The
+same holds for a multi-slot dock: the AAR has its own protocol (`SmartDockProtocol`, C ABI 18, its
+traces replayed by the instrumented tests through the Java's replay), and the app's base view is to
+come.
 
 ```
 ./gradlew :capture:assembleDebug

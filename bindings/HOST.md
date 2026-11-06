@@ -43,10 +43,42 @@ A link moves bytes. It does no protocol work: no framing, no ACKs, no retries of
 
 | Link | What it opens |
 |---|---|
-| BLE | A device found by its advertised name (or the platform's id for it), and its serial service, found among those the device offers rather than from its name (below) |
+| BLE | A device found by its name (below), or the platform's id for it, and its serial service, found among those the device offers rather than from its name (below) |
 | Classic | The serial port the operating system makes for a paired device, where the platform has one (not iOS, not a browser without Web Serial) |
 | USB | A serial port that speaks the dock protocol: a Shimmer3R's USB-C port, or a Shimmer3's dock (below). Not iOS, not Android yet (it needs a USB serial driver) |
+| Base | Two USB serial ports of a multi-slot base (Base6, Base15): its command port, and the Shimmer's UART, a USB link to the slot it selects (below). Where the platform has USB serial ports |
 | Recorded | The recorded sensor: answers from the conformance traces `CAPTURE.md` names. A stream is cut to a whole number of packets, so that a STOP sent once the recording has run out is still acknowledged. On USB, it answers the dock protocol from the dock traces, a frame recorded with another clock or configuration answered as one of its command, length, component and property |
+
+**Finding a Shimmer over BLE.** A device has two names, and a platform may report either, or both.
+One is the local name in its advertisement. The other is its device name, which the platform reads
+from the device and caches (CoreBluetooth's `peripheral.name`, Android's `BluetoothDevice.getName`).
+They are not always the same:
+
+| Device | Advertised name | Device name |
+|---|---|---|
+| Shimmer3R (IF820) | `Shimmer3R-XXXX-BLE` | `Shimmer3R-XXXX-BLE` |
+| Shimmer3 (RN4678) | `S3BLE-XXXX`: its stock BLE name (`src/names.rs`, `stock_names`) | `Shimmer3-XXXX`: its Bluetooth Classic name |
+
+`XXXX` is the last four hex digits of the MAC. A unit whose names were written (the names view)
+advertises those names instead.
+
+Every binding's scan and BLE link apply the same rule:
+
+- **A device is a Shimmer** if either of its names starts with `Shimmer` or `S3BLE`, or if it
+  advertises the Shimmer3R's serial service, `65333333-A115-11E2-9E9A-0800200CA100`. A Shimmer3's
+  RN4678 advertises no service.
+- **A scan lists each Shimmer once,** under its device name where the platform reports one, else
+  under its advertised name.
+- **A link asked for a name** opens the first device whose advertised name or device name starts with
+  that name. So `Shimmer3-BE69` and `S3BLE-BE69` both open the same Shimmer3, where the platform
+  reports both names. Where it reports only the advertised name (WinRT's advertisement watcher), ask
+  for that one, as the scan lists it.
+
+A renamed unit is still found:
+- **A Shimmer3R** by its service, whatever its names.
+- **A Shimmer3** by a name that still starts with `Shimmer` or `S3BLE`, or by its exact name, asked
+  of a link. A scan does not list a Shimmer3 renamed to something else: nothing else about it says
+  it is a Shimmer.
 
 The serial services, the same in every binding:
 
@@ -88,6 +120,49 @@ a time); call `tick` when `next_deadline` is due (each request waits 500 ms, the
 `SERIAL_PORT_TIMEOUT`); and call `link_lost` when the port goes away (unplugged, undocked, a read or
 write that fails). The device answers nothing while it boots, and a docked device does not log.
 
+### The base's link (Base6, Base15)
+
+A multi-slot base is an FTDI FT4232H (USB 0403:6011), so one USB cable carries four serial ports,
+one per channel. Consensys opens two of them (`SmartDock.initialiseDock`, Shimmer-Advance-API), and
+so does a host here:
+
+| Channel | Port | What speaks on it |
+|---|---|---|
+| A | The base's bootloader | (not opened: the base's firmware update) |
+| B | **The base's command port** | The base's own protocol: the library's `SmartDockProtocol` (C ABI 18, `shimmer_logandstream_smart_dock_*`) |
+| C | The Shimmer's bootloader | (not opened: a Shimmer3's firmware update) |
+| D | **The Shimmer's UART** | The dock protocol, to the Shimmer in the slot the base selected: a `DockProtocol`, as on the USB link above |
+
+**The ports' settings:**
+
+| Setting | The command port (B) | The Shimmer's UART (D) | Where it comes from |
+|---|---|---|---|
+| Baud rate | 115200 | 115200 | B: `SmartDockUart.smartDockUartConnect`, `setParams(BAUDRATE_115200, ...)`. D: `SmartDock.initialiseDock` opens it through `SerialPortCommJssc` at `SHIMMER_UART_BAUD_RATES.SHIMMER3_DOCKED` |
+| Data bits, parity, stop bits | 8, none, 1 | 8, none, 1 | B: the same `setParams` (`DATABITS_8`, `STOPBITS_1`, `PARITY_NONE`). D: `SerialPortCommJssc.connect` |
+| Flow control | none | none | B: `setFlowControlMode(FLOWCONTROL_NONE)`. D: `SerialPortCommJssc.connect` |
+| RTS | asserted on open | asserted on open | B: `setParams`' `setRTS` true. D: `SerialPortCommJssc`'s `setRtsOnConnect` |
+| DTR | deasserted | deasserted | B: `setParams`' `setDTR` false. D: `SerialPortCommJssc`'s default, as for a Shimmer3's dock |
+
+**Telling the ports apart.** Consensys finds a base by its USB composite device, VID 0403 and PID
+6011 (`HwDriverShimmerDeviceDetails.COMP_DEV_BASE`), and each port by its USB interface: on Windows,
+the port whose hardware ID holds `MI_01` is the command port and `MI_03` the Shimmer's UART
+(`DeviceInfoWin.findMatchingCompositeSubDevices`, Shimmer-Advance-API). A host that can see a
+port's USB interface does the same. One that cannot (Web Serial gives a port's vendor and product
+IDs but not its interface) lists the base's four ports, by those IDs, and has the person pick
+channel B, then channel D; on Windows these are the second and fourth of the base's four COM ports,
+which are usually consecutive. A port picked as the command port that is not one fails at once:
+nothing answers `SDV$`, and the connection fails after 1 s, saying so.
+
+**The hand-over.** The base's protocol runs on the command port as the dock's does on its port
+(open, `connect`, every chunk to `receive`, each write written, `tick` at `next_deadline`,
+`link_lost` when the port goes). A slot select (`select_slot`) ends once the base has confirmed the
+slot and it has settled: 1.5 s without its SD card, 6 s with it, as the Java dock waits. From then,
+the Shimmer's UART is that slot's Shimmer's: the host opens it, if not open yet, and connects a new
+`DockProtocol` on it, a new one for each slot. Before the next slot change (`select_slot` or
+`disconnect_all_slots`) it ends that `DockProtocol` with `link_lost`, since its Shimmer leaves the
+port. Neither protocol sees the other's port, so the order of a slot's dock requests between two
+slot changes is the host's to keep.
+
 ### The Bluetooth module's update channel (Shimmer3R, BLE)
 
 A Shimmer3R's IF820 takes a new image through Infineon's OTA firmware upgrade service, on the same
@@ -117,7 +192,7 @@ chosen, or the page cannot reach them.
 3. **One update at a time per device,** in the process. A second channel on the same device fails
    to open until the first has ended, including any reconnect still settling that it gave up on.
 
-### A Verisense (C ABI 19)
+### A Verisense (C ABI 20)
 
 A Verisense speaks its own protocol, not LogAndStream, and no binding has a link for it yet. A host
 runs `VerisenseSession` over its BLE link (or the application's USB serial port) as it runs a
@@ -161,9 +236,9 @@ READY within 30 s.
 | Start streaming, stop streaming | STREAMING; READY | |
 | Set the sampling rate, write a configuration, write the ExG registers, write a calibration | The write's result | Complete, the sampling rate afterwards, the message |
 | Start logging, stop logging | The device's answer | Complete, the message |
-| Start streaming and logging, stop streaming and logging | STREAMING; READY, or from READY the device's answer | Stopped from READY, as stop logging: complete, the message. In each binding's protocol (C ABI 18); not yet a command of any session |
+| Start streaming and logging, stop streaming and logging | STREAMING; READY, or from READY the device's answer | Stopped from READY, as stop logging: complete, the message. In each binding's protocol (C ABI 19); not yet a command of any session |
 | Data-rate test | Its result | The figures (bytes, KiB/s, packets, missing, dropped, complete) and the message |
-| Factory test, with its suite | Its result | Complete, the outcome, the suite, the verdict, the failure mask, and the report. The device's status is read first (C ABI 18): a device that is sensing is not sent the test, which ends refused. The report is read test by test with `FactoryTestReport` |
+| Factory test, with its suite | Its result | Complete, the outcome, the suite, the verdict, the failure mask, and the report. The device's status is read first (C ABI 19): a device that is sensing is not sent the test, which ends refused. The report is read test by test with `FactoryTestReport` |
 | Read the Bluetooth module's version; toggle the red LED; update the SD log configuration | The device's answer | The version text; complete and the message |
 | Read the battery; read the status | The reply | Battery; device status |
 | Read the clock; set the clock | The reply; the write | The device's time in ms since the epoch; nothing |
@@ -219,13 +294,13 @@ configuration to edit (`Configuration`).
 
 | Binding | Link | Session |
 |---|---|---|
-| TypeScript | `Link` meets it: `BleLink` (Web Bluetooth, with the update channel), `SerialLink` (Web Serial), `UsbSerialLink` (Web Serial, the USB link), `TraceSensor` (with a recorded update channel; and on USB, the dock traces) | `ShimmerSession` meets it (opening is `start()`); over USB, `DockSession` runs `DockProtocol` the same way |
+| TypeScript | `Link` meets it: `BleLink` (Web Bluetooth, with the update channel), `SerialLink` (Web Serial), `UsbSerialLink` (Web Serial, the USB link, and both of a base's ports, `requestBasePort`), `TraceSensor` (with a recorded update channel; on USB, the dock traces; as a base, the smart dock traces) | `ShimmerSession` meets it (opening is `start()`); over USB, `DockSession` runs `DockProtocol` the same way, and `SmartDockSession` a base's `SmartDockProtocol` |
 | Python | `BleLink` meets it (with the update channel), as an informal shape: to be a named `typing.Protocol`. The Classic and USB links and the trace link are in the capture example and the tests: to move into the package | `Session` meets it, as blocking calls; the capture example's `DockDeviceSession` runs `DockProtocol` over USB |
 | Java | The update's handle (`If820Update`) and `DockProtocol`, but no link to run them over. `LogAndStreamSession.Transport` only writes: the application opens the link, passes bytes in (`onBytes`) and reports a loss (`onLinkLost`). To become a link with `open` and `close` | Commands return nothing; results come only as events. To return futures with their results |
 | Android | `GattLink` is in the example app, not the AAR: to move into the AAR as its BLE link | Java's |
 | Swift | `BleLink` meets it (with the update channel), but the `Link` protocol is in the Capture example (`CaptureKit`): to move into the package, with the Classic link (macOS) and the recorded sensor. `DockProtocol` is in the package; the USB link is to come | None in the package; Capture's `DeviceSession` and the HIL's `Host` are two hosts. To be one `Session`, with async/await |
 | C# | `ILink` meets it (with `IUpdateChannel`): `BleLink` (with the update channel) over any GATT, Windows' own through `WinRtBle` (`ShimmerResearch.LogAndStream.Ble`); `SerialLink` (Bluetooth Classic, a serial port; or any stream); `RecordedSensor` (with a recorded update channel). `DockProtocol` is in the package; the USB link is to come | `ShimmerSession` meets it, with async/await (opening is `OpenAsync()`) |
-| Dart (Flutter) | `Link` meets it: `BleLink` (`dart/ble`, over universal_ble, with the update channel), `TraceSensor` (with a recorded update channel). No Classic link yet. The dock (C ABI 17) is to come | `ShimmerSession` meets it, with futures (opening is `start()`) |
+| Dart (Flutter) | `Link` meets it: `BleLink` (`dart/ble`, over universal_ble, with the update channel), `TraceSensor` (with a recorded update channel). No Classic link yet. The dock (C ABI 17) and the bases (C ABI 18) are to come | `ShimmerSession` meets it, with futures (opening is `start()`) |
 | React Native | `BlePlxLink` meets it (react-native-ble-plx, with the update channel): the TypeScript binding's shared link (`typescript/src/gatt.ts`), which `BleLink` runs too, over ble-plx; not yet run against a unit (`typescript/REACT_NATIVE.md`, S2) | TypeScript's |
 
 Bringing a binding to this contract is its own change, with its own tests: a link against the rules

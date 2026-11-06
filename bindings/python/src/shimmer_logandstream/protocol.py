@@ -92,6 +92,15 @@ class EventType(enum.Enum):
     ``memory_offset`` and ``packet``."""
     DOCK_RESULT = _native.EVENT_DOCK_RESULT
     """How a ``DockProtocol`` request ended; see ``dock``."""
+    OCCUPANCY = _native.EVENT_OCCUPANCY
+    """Which of a base's slots hold a Shimmer, from ``SmartDockProtocol.connect`` and
+    ``read_occupancy``, and when the base sends them unasked; see ``occupancy``."""
+    ACTIVE_SLOT = _native.EVENT_ACTIVE_SLOT
+    """The slot a base routes to the Shimmer's UART, or none; see ``active_slot``."""
+    BASE_RESTARTED = _native.EVENT_BASE_RESTARTED
+    """The base restarted, and routes no slot."""
+    BASE_RESULT = _native.EVENT_BASE_RESULT
+    """How a ``SmartDockProtocol`` request ended; see ``base``."""
 
 
 class DockRequest(enum.IntEnum):
@@ -150,6 +159,87 @@ class DockResult:
     @staticmethod
     def from_values(v: Sequence[float], message: str) -> "DockResult":
         return DockResult(DockRequest(int(v[0])), DockOutcome(int(v[1])), message)
+
+
+class BaseRequest(enum.IntEnum):
+    """What a ``SmartDockProtocol`` call asked, by the C ABI's fixed codes (SHIMMER_BASE_REQUEST_)."""
+
+    READ_OCCUPANCY = 0
+    READ_ACTIVE_SLOT = 1
+    SELECT_SLOT = 2
+    DISCONNECT_ALL_SLOTS = 3
+
+
+class BaseOutcome(enum.IntEnum):
+    """How it ended, by the C ABI's fixed codes (SHIMMER_BASE_)."""
+
+    COMPLETE = 0
+    REFUSED = 1
+    """The base answered ``E``."""
+    UNANSWERED = 2
+    """No answer within 1000 ms, or 10000 ms for a slot change."""
+    MALFORMED_REPLY = 3
+    """The answer does not hold what it holds."""
+    OTHER_SLOT = 4
+    """A slot change the base answered with another slot, or none."""
+    UNFINISHED = 5
+    """The link was lost, or the protocol failed, first."""
+
+
+class SlotAccess(enum.IntEnum):
+    """How a slot is routed, by the C ABI's fixed codes (SHIMMER_SLOT_): without its SD card, only
+    the Shimmer's UART; with it, the host sees the card as a USB drive too."""
+
+    WITHOUT_SD_CARD = 0
+    WITH_SD_CARD = 1
+
+
+@dataclass(frozen=True)
+class ActiveSlot:
+    """The slot a base routes to the Shimmer's UART, numbered from 1, and how."""
+
+    slot: int
+    access: SlotAccess
+
+    @staticmethod
+    def from_values(v: Sequence[float]) -> "Optional[ActiveSlot]":
+        """From ACTIVE_SLOT's two values; None for no slot (0 and -1)."""
+        return None if int(v[0]) == 0 else ActiveSlot(int(v[0]), SlotAccess(int(v[1])))
+
+
+@dataclass(frozen=True)
+class BaseVersion:
+    """A base's version, as it answers SDV$: hardware 1 is a Base15, 2 a Base6."""
+
+    hardware: int
+    firmware_identifier: int
+    major: int
+    minor: int
+    internal: int
+
+
+@dataclass(frozen=True)
+class BaseResult:
+    """How a ``SmartDockProtocol`` request ended: every call but ``connect`` ends with exactly
+    one, in the order the calls were made."""
+
+    request: BaseRequest
+    outcome: BaseOutcome
+    message: str
+    """What was done, or why not."""
+
+    @property
+    def complete(self) -> bool:
+        return self.outcome is BaseOutcome.COMPLETE
+
+    @property
+    def values(self) -> tuple:
+        """The request and the outcome as the C ABI gives them."""
+        return (float(self.request), float(self.outcome))
+
+    @staticmethod
+    def from_values(v: Sequence[float], message: str) -> "BaseResult":
+        return BaseResult(BaseRequest(int(v[0])), BaseOutcome(int(v[1])), message)
 
 
 class NameField(enum.IntEnum):
@@ -517,6 +607,12 @@ class Event:
     """EXPANSION_BOARD_MEMORY's: the host offset its bytes (``packet``) were read from."""
     dock: Optional[DockResult] = None
     """DOCK_RESULT's."""
+    occupancy: Optional[Sequence[bool]] = None
+    """OCCUPANCY's: whether each slot holds a Shimmer, slot 1 first."""
+    active_slot: Optional[ActiveSlot] = None
+    """ACTIVE_SLOT's: the slot routed, or None for none."""
+    base: Optional[BaseResult] = None
+    """BASE_RESULT's."""
 
 
 @dataclass(frozen=True)

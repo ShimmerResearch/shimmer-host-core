@@ -25,6 +25,7 @@ export const KINDS = {
   ShimmerVerisenseBlock: "VerisenseBlock",
   ShimmerIf820Update: "If820Update",
   ShimmerDock: "Dock",
+  ShimmerSmartDock: "SmartDock",
   ShimmerSdSession: "SdSession",
   ShimmerFactoryTestReport: "FactoryTestReport",
   ShimmerVerisenseSession: "VerisenseSession",

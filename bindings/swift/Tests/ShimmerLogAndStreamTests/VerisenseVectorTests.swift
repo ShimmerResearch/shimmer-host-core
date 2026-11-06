@@ -255,7 +255,7 @@ func verisenseVectorsReplayIdentically(_ name: String) throws {
     }
 }
 
-// MARK: - The firmware update's way in and the calibration blob (ABI 19)
+// MARK: - The firmware update's way in and the calibration blob (ABI 20)
 
 /// A calibration as the vectors write it: its bytes, its header's values, each block's values and
 /// data.
@@ -273,7 +273,7 @@ func calibrationLines(_ c: VerisenseCalibration) -> [String] {
     return lines
 }
 
-/// The ABI 19 calls of the vectors; nil for another.
+/// The ABI 20 calls of the vectors; nil for another.
 func runAbi19(_ replay: VerisenseReplay, _ call: [String]) throws -> [String]? {
     let n = { (k: Int) -> Int in Int(call[k])! }
     switch call[1] {

@@ -16,7 +16,7 @@ import com.sun.jna.ptr.LongByReference;
  * The C ABI, as declared in include/shimmer_logandstream.h, mapped one to one. uint32_t is int,
  * uint64_t and int64_t are long; a protocol, an SD data file's reader, a configuration under edit, a
  * Verisense's messages, a Verisense's operational configuration, its data stream, its files, a
- * data block of either, a module update, a dock, an SD session's reader, a factory test report, a Verisense session and its connection's retries, a Verisense firmware update and its attempts, and a Verisense calibration blob are each an opaque Pointer. Strings from the core are read as UTF-8 from
+ * data block of either, a module update, a dock, a base, an SD session's reader and a factory test report are each an opaque Pointer. Strings from the core are read as UTF-8 from
  * the returned pointers; the strings passed in (link_lost's reason, a configuration's keys and text, an SD path, an SD session's file names, a factory test report) are encoded as UTF-8 by JNA.
  */
 interface NativeLibrary extends Library {
@@ -105,7 +105,7 @@ interface NativeLibrary extends Library {
 
 	int shimmer_logandstream_stop_logging(Pointer protocol, long monotonicMs, long wallMs);
 
-	// Streaming and logging together (ABI 18)
+	// Streaming and logging together (ABI 19)
 
 	int shimmer_logandstream_start_streaming_and_logging(Pointer protocol, long monotonicMs, long wallMs);
 
@@ -418,7 +418,7 @@ interface NativeLibrary extends Library {
 
 	Pointer shimmer_logandstream_sd_data_file_event_packet(Pointer file, IntByReference len);
 
-	// SD sessions (ABI 18)
+	// SD sessions (ABI 19)
 
 	Pointer shimmer_logandstream_sd_session_new();
 
@@ -460,7 +460,7 @@ interface NativeLibrary extends Library {
 
 	Pointer shimmer_logandstream_sd_session_event_packet(Pointer session, IntByReference len);
 
-	// The factory test report (ABI 18)
+	// The factory test report (ABI 19)
 
 	Pointer shimmer_logandstream_factory_test_report_parse(String text);
 
@@ -599,7 +599,48 @@ interface NativeLibrary extends Library {
 
 	Pointer shimmer_logandstream_dock_stock_name(Pointer dock, int field);
 
-	// A Verisense on one link (ABI 19)
+	// A multi-slot dock's own protocol (ABI 18): a handle per base's command port.
+
+	Pointer shimmer_logandstream_smart_dock_new();
+
+	void shimmer_logandstream_smart_dock_free(Pointer base);
+
+	int shimmer_logandstream_smart_dock_connect(Pointer base, long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_smart_dock_receive(Pointer base, byte[] data, int len, long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_smart_dock_tick(Pointer base, long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_smart_dock_link_lost(Pointer base, String reason, long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_smart_dock_read_occupancy(Pointer base, long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_smart_dock_read_active_slot(Pointer base, long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_smart_dock_select_slot(Pointer base, int slot, int access, long monotonicMs,
+			long wallMs);
+
+	int shimmer_logandstream_smart_dock_disconnect_all_slots(Pointer base, long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_smart_dock_state(Pointer base);
+
+	long shimmer_logandstream_smart_dock_next_deadline(Pointer base);
+
+	int shimmer_logandstream_smart_dock_base(Pointer base, int item);
+
+	int shimmer_logandstream_smart_dock_slot_count(Pointer base);
+
+	Pointer shimmer_logandstream_smart_dock_next_write(Pointer base, IntByReference len);
+
+	int shimmer_logandstream_smart_dock_next_event(Pointer base);
+
+	int shimmer_logandstream_smart_dock_event_state(Pointer base);
+
+	Pointer shimmer_logandstream_smart_dock_event_text(Pointer base);
+
+	Pointer shimmer_logandstream_smart_dock_event_values(Pointer base, IntByReference count);
+
+	// A Verisense on one link (ABI 20)
 
 	Pointer shimmer_logandstream_verisense_session_new();
 
@@ -664,7 +705,7 @@ interface NativeLibrary extends Library {
 
 	Pointer shimmer_logandstream_verisense_connect_retry_reason(Pointer retry);
 
-	// A Verisense's firmware update (ABI 19)
+	// A Verisense's firmware update (ABI 20)
 
 	Pointer shimmer_logandstream_verisense_dfu_new(int transport, int writeSize, int packetGapMs, byte[] init,
 			int initLen, byte[] image, int imageLen, int pingId, int objectAttempts, int requestTimeoutMs);
@@ -712,7 +753,7 @@ interface NativeLibrary extends Library {
 
 	int shimmer_logandstream_verisense_usb_dfu_refused(int header);
 
-	// A Verisense's calibration blob (ABI 19)
+	// A Verisense's calibration blob (ABI 20)
 
 	Pointer shimmer_logandstream_verisense_calibration_new();
 
@@ -751,11 +792,10 @@ interface NativeLibrary extends Library {
 
 	int shimmer_logandstream_verisense_files_set_calibration(Pointer files, Pointer calibration);
 
-	// The Verisense factory test report (ABI 19), read with the factory_test_report_ calls
+	// The Verisense factory test report (ABI 20), read with the factory_test_report_ calls
 
 	Pointer shimmer_logandstream_verisense_factory_test_report_parse(String text);
-
-	int ABI_VERSION = 19;
+	int ABI_VERSION = 20;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;
@@ -789,11 +829,15 @@ interface NativeLibrary extends Library {
 	int EVENT_NAMES_RESULT = 18;
 	int EVENT_EXPANSION_BOARD_MEMORY = 19;
 	int EVENT_DOCK_RESULT = 20;
-	int EVENT_VERISENSE_READY = 21;
-	int EVENT_VERISENSE_RESULT = 22;
-	int EVENT_VERISENSE_STREAM = 23;
-	int EVENT_VERISENSE_SYNC_DATA = 24;
-	int EVENT_VERISENSE_SYNC_RESULT = 25;
+	int EVENT_VERISENSE_READY = 25;
+	int EVENT_VERISENSE_RESULT = 26;
+	int EVENT_VERISENSE_STREAM = 27;
+	int EVENT_VERISENSE_SYNC_DATA = 28;
+	int EVENT_VERISENSE_SYNC_RESULT = 29;
+	int EVENT_OCCUPANCY = 21;
+	int EVENT_ACTIVE_SLOT = 22;
+	int EVENT_BASE_RESTARTED = 23;
+	int EVENT_BASE_RESULT = 24;
 
 	int DEVICE_HARDWARE_VERSION = 1;
 	int DEVICE_FIRMWARE_IDENTIFIER = 2;

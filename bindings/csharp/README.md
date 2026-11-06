@@ -1,9 +1,10 @@
 # The C# binding
 
-The Shimmer LogAndStream protocol and device model, the dock protocol, SD data files and sessions,
-the factory test's report and the Shimmer3R's Bluetooth module update, and a Verisense's session,
-firmware update, calibration blob and factory test report, from the shimmer-logandstream core
-through its C ABI (`include/shimmer_logandstream.h`, ABI 19), by P/Invoke. It is the way for .NET hosts, such as Consensys's C# tooling,
+The Shimmer LogAndStream protocol and device model, the dock protocol, a multi-slot dock's own
+protocol, SD data files and sessions, the factory test's report and the Shimmer3R's Bluetooth
+module update, and a Verisense's session, firmware update, calibration blob and factory test report,
+from the shimmer-logandstream core through its C ABI (`include/shimmer_logandstream.h`, ABI 20), by
+P/Invoke. It is the way for .NET hosts, such as Consensys's C# tooling,
 `Shimmer-C-API`'s users, and the LabVIEW wrapper that is moving onto the C# API, to move off
 `Shimmer-C-API`'s own parser and onto the one core every binding shares.
 
@@ -19,6 +20,7 @@ through its C ABI (`include/shimmer_logandstream.h`, ABI 19), by P/Invoke. It is
 |---|---|
 | `LogAndStreamProtocol` | The protocol: every input call, the queries (state, deadline, channels, configuration bytes, identity, MAC, calibrations, names, the module's update support), each call's writes and events as an `Output` |
 | `DockProtocol` | The dock protocol, over a Shimmer3R's USB-C port or a Shimmer3's dock: identity, configuration (to edit with `Configuration`), battery, clock, the expansion board's memory and the names in it, the Bluetooth module's version, the factory self-test; each request's `DockResult` as an event |
+| `SmartDockProtocol` | A multi-slot dock's own protocol, over a Base6's or a Base15's command port: the base's version and slots, which slots hold a Shimmer, the slot routed to the Shimmer's UART, a slot selected with or without its SD card, and every slot released; each request's `BaseResult` as an event |
 | `Configuration` | A configuration under edit: settings by name with their options, sensors with the driver's rules, problems; a refusal is a `ShimmerRefusedException` with the core's reason |
 | `SdDataFile` | A file logged to the SD card, read as Consensys imports it; a file it does not read is an `SdDataFileException` |
 | `SdSession` | A logging session's files (000, 001, ...) read as one recording: `ChooseFiles` puts its folder's names in order, and a file refused is an `Error` event, the session going on |
@@ -33,7 +35,7 @@ through its C ABI (`include/shimmer_logandstream.h`, ABI 19), by P/Invoke. It is
 | `BleLink`, `BleUpdateChannel` (`ShimmerResearch.LogAndStream.Ble`) | BLE: the device's serial service found among those it offers (the Shimmer3R's CYSPP, the Shimmer3's RN4678 UART), writes cut to the MTU, and the Shimmer3R's module update channel; over any GATT (`IBleCentral`) |
 | `WinRtBle` (the same package, built for `net8.0-windows10.0.22621.0`) | Windows' own Bluetooth stack (Windows 10 2004 on): a scan for the Shimmers advertising, and connections, asking Windows 11 for a short connection interval |
 | `RecordedSensor` | The recorded sensor: answers from the conformance traces, with a healthy IF820's update channel; `ForCapture` gives Shimmer Capture's (`bindings/CAPTURE.md`) |
-| `Interop.Native` | Every function of ABI 19 declared, Verisense's included, for anything the classes do not cover yet |
+| `Interop.Native` | Every function of ABI 20 declared, Verisense's included, for anything the classes do not cover yet |
 
 Shimmer Capture, the app every binding ships (`bindings/CAPTURE.md`), is in `examples/Capture`, on
 Avalonia: see its README.
@@ -109,6 +111,12 @@ A device over USB (a Shimmer3R's USB-C port, or a Shimmer3 in its dock) speaks t
 instead: `DockProtocol` is driven the same way, over a serial port opened as `bindings/HOST.md`'s USB
 link says, and each request ends with one `DockResult` event.
 
+A multi-slot dock (a Base6 or a Base15) is two serial ports from one base: its command port, which
+`SmartDockProtocol` drives the same way (C ABI 18), and the Shimmer's UART, which speaks the dock
+protocol. Once `SelectSlot` has ended complete, its `BaseResult` complete, the Shimmer's UART is that
+slot's Shimmer's: connect a new `DockProtocol` on it, and end that one with its `LinkLost` before the
+next slot change. `bindings/HOST.md` says how to find which port is which.
+
 Every call takes the time on two clocks, monotonic and wall, in milliseconds; both default to now
 (`Library.MonotonicMs()`, `Library.WallMs()`). Nothing blocks, starts a thread or calls back. An
 object is not thread-safe: call it from one thread at a time, and dispose of it when done.
@@ -125,7 +133,7 @@ with `cargo build --release` at the repository's root. The binding looks for it:
    is how the tests find it.
 
 The first and third need .NET (Core) 3.0 or later; on .NET Framework, put the library beside the
-application. On first use it checks that the library has ABI version 19.
+application. On first use it checks that the library has ABI version 20.
 
 ## Build and test
 

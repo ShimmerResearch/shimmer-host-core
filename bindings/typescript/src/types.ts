@@ -84,6 +84,15 @@ export const EventType = {
   EXPANSION_BOARD_MEMORY: 19,
   /** How a `DockProtocol` request ended; see `dock`. */
   DOCK_RESULT: 20,
+  /** Which of a base's slots hold a Shimmer, from `SmartDockProtocol.connect` and
+   * `readOccupancy`, and when the base sends its slots unasked; see `occupancy`. */
+  OCCUPANCY: 21,
+  /** The slot a base routes to the Shimmer's UART, or none; see `activeSlot`. */
+  ACTIVE_SLOT: 22,
+  /** The base restarted, and routes no slot. */
+  BASE_RESTARTED: 23,
+  /** How a `SmartDockProtocol` request ended; see `base`. */
+  BASE_RESULT: 24,
 } as const;
 export type EventType = (typeof EventType)[keyof typeof EventType];
 
@@ -135,6 +144,75 @@ export interface DockResult {
 export function dockResultFrom(v: ArrayLike<number>, message: string): DockResult {
   const outcome = v[1] as DockOutcome;
   return { request: v[0] as DockRequest, outcome, complete: outcome === DockOutcome.COMPLETE, message };
+}
+
+/** What a `SmartDockProtocol` call asked, by the C ABI's fixed codes (SHIMMER_BASE_REQUEST_). */
+export const BaseRequest = {
+  READ_OCCUPANCY: 0,
+  READ_ACTIVE_SLOT: 1,
+  SELECT_SLOT: 2,
+  DISCONNECT_ALL_SLOTS: 3,
+} as const;
+export type BaseRequest = (typeof BaseRequest)[keyof typeof BaseRequest];
+
+/** How it ended, by the C ABI's fixed codes (SHIMMER_BASE_). */
+export const BaseOutcome = {
+  COMPLETE: 0,
+  /** The base answered E. */
+  REFUSED: 1,
+  /** No answer within 1000 ms, or 10000 ms for a slot change. */
+  UNANSWERED: 2,
+  /** The answer does not hold what it holds. */
+  MALFORMED_REPLY: 3,
+  /** A slot change the base answered with another slot, or none. */
+  OTHER_SLOT: 4,
+  /** The link was lost, or the protocol failed, first. */
+  UNFINISHED: 5,
+} as const;
+export type BaseOutcome = (typeof BaseOutcome)[keyof typeof BaseOutcome];
+
+/** How a slot is routed to the Shimmer's UART, by the C ABI's fixed codes (SHIMMER_SLOT_): with its
+ * SD card, the host sees the card as a USB drive too. */
+export const SlotAccess = {
+  WITHOUT_SD_CARD: 0,
+  WITH_SD_CARD: 1,
+} as const;
+export type SlotAccess = (typeof SlotAccess)[keyof typeof SlotAccess];
+
+/** How a `SmartDockProtocol` request ended: every call but `connect` ends with exactly one, in the
+ * order the calls were made. */
+export interface BaseResult {
+  readonly request: BaseRequest;
+  readonly outcome: BaseOutcome;
+  readonly complete: boolean;
+  /** What was done, or why not. */
+  readonly message: string;
+}
+
+/** From BASE_RESULT's two values, in the C ABI's order. */
+export function baseResultFrom(v: ArrayLike<number>, message: string): BaseResult {
+  const outcome = v[1] as BaseOutcome;
+  return { request: v[0] as BaseRequest, outcome, complete: outcome === BaseOutcome.COMPLETE, message };
+}
+
+/** The slot a base routes to the Shimmer's UART, numbered from 1. */
+export interface ActiveSlot {
+  readonly slot: number;
+  readonly access: SlotAccess;
+}
+
+/** From ACTIVE_SLOT's two values: null for none (0 and -1). */
+export function activeSlotFrom(v: ArrayLike<number>): ActiveSlot | null {
+  return v[0] ? { slot: v[0], access: v[1] as SlotAccess } : null;
+}
+
+/** A base's versions, as it answers SDV$: its hardware is 1 for a Base15, 2 for a Base6. */
+export interface BaseVersion {
+  readonly hardware: number;
+  readonly firmwareIdentifier: number;
+  readonly major: number;
+  readonly minor: number;
+  readonly internal: number;
 }
 
 /** The device's four names, as the C ABI numbers them (SHIMMER_NAME_). */
@@ -515,6 +593,29 @@ export type Event =
       /** The request and the outcome, as the C ABI gives them. */
       readonly values: Float64Array;
       readonly dock: DockResult;
+      readonly message: string;
+    }
+  | {
+      readonly type: typeof EventType.OCCUPANCY;
+      /** One per slot, 1 or 0, as the C ABI gives them. */
+      readonly values: Float64Array;
+      /** Whether each slot holds a Shimmer, slot 1 first. */
+      readonly occupancy: boolean[];
+    }
+  | {
+      readonly type: typeof EventType.ACTIVE_SLOT;
+      /** The slot and the access, as the C ABI gives them; 0 and -1 for none. */
+      readonly values: Float64Array;
+      readonly activeSlot: ActiveSlot | null;
+    }
+  | {
+      readonly type: typeof EventType.BASE_RESTARTED;
+    }
+  | {
+      readonly type: typeof EventType.BASE_RESULT;
+      /** The request and the outcome, as the C ABI gives them. */
+      readonly values: Float64Array;
+      readonly base: BaseResult;
       readonly message: string;
     }
   | {

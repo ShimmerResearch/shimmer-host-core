@@ -313,6 +313,25 @@ export interface Exports {
   shimmer_logandstream_dock_name_problem(d: Handle, field: number, text: Ptr): Ptr;
   shimmer_logandstream_dock_name_preview(d: Handle, field: number, text: Ptr): Ptr;
   shimmer_logandstream_dock_stock_name(d: Handle, field: number): Ptr;
+  shimmer_logandstream_smart_dock_new(): Handle;
+  shimmer_logandstream_smart_dock_free(b: Handle): void;
+  shimmer_logandstream_smart_dock_connect(b: Handle, mono: Time, wall: Time): number;
+  shimmer_logandstream_smart_dock_receive(b: Handle, data: Ptr, len: number, mono: Time, wall: Time): number;
+  shimmer_logandstream_smart_dock_tick(b: Handle, mono: Time, wall: Time): number;
+  shimmer_logandstream_smart_dock_link_lost(b: Handle, reason: Ptr, mono: Time, wall: Time): number;
+  shimmer_logandstream_smart_dock_read_occupancy(b: Handle, mono: Time, wall: Time): number;
+  shimmer_logandstream_smart_dock_read_active_slot(b: Handle, mono: Time, wall: Time): number;
+  shimmer_logandstream_smart_dock_select_slot(b: Handle, slot: number, access: number, mono: Time, wall: Time): number;
+  shimmer_logandstream_smart_dock_disconnect_all_slots(b: Handle, mono: Time, wall: Time): number;
+  shimmer_logandstream_smart_dock_state(b: Handle): number;
+  shimmer_logandstream_smart_dock_next_deadline(b: Handle): bigint;
+  shimmer_logandstream_smart_dock_base(b: Handle, item: number): number;
+  shimmer_logandstream_smart_dock_slot_count(b: Handle): number;
+  shimmer_logandstream_smart_dock_next_write(b: Handle, len: Ptr): Ptr;
+  shimmer_logandstream_smart_dock_next_event(b: Handle): number;
+  shimmer_logandstream_smart_dock_event_state(b: Handle): number;
+  shimmer_logandstream_smart_dock_event_text(b: Handle): Ptr;
+  shimmer_logandstream_smart_dock_event_values(b: Handle, count: Ptr): Ptr;
 
   shimmer_logandstream_sd_session_new(): Handle;
   shimmer_logandstream_sd_session_free(s: Handle): void;
@@ -1586,6 +1605,89 @@ export class WasmCore implements Core {
 
   dockStockName(d: Handle, field: number): string | null {
     return this.text(this.x.shimmer_logandstream_dock_stock_name(d, field));
+  }
+
+  // --- A multi-slot dock's own protocol ----------------------------------------------------------
+
+  smartDockNew(): Handle {
+    return this.x.shimmer_logandstream_smart_dock_new();
+  }
+
+  smartDockFree(b: Handle): void {
+    this.x.shimmer_logandstream_smart_dock_free(b);
+  }
+
+  smartDockConnect(b: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_logandstream_smart_dock_connect(b, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  smartDockReceive(b: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number {
+    return this.withBytes(data, (ptr, len) =>
+      this.x.shimmer_logandstream_smart_dock_receive(b, ptr, len, BigInt(monotonicMs), BigInt(wallMs)),
+    );
+  }
+
+  smartDockTick(b: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_logandstream_smart_dock_tick(b, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  smartDockLinkLost(b: Handle, reason: string, monotonicMs: number, wallMs: number): number {
+    return this.withText(reason, (r) =>
+      this.x.shimmer_logandstream_smart_dock_link_lost(b, r, BigInt(monotonicMs), BigInt(wallMs)),
+    );
+  }
+
+  smartDockReadOccupancy(b: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_logandstream_smart_dock_read_occupancy(b, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  smartDockReadActiveSlot(b: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_logandstream_smart_dock_read_active_slot(b, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  smartDockSelectSlot(b: Handle, slot: number, access: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_logandstream_smart_dock_select_slot(b, slot, access, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  smartDockDisconnectAllSlots(b: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_logandstream_smart_dock_disconnect_all_slots(b, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  smartDockState(b: Handle): number {
+    return this.x.shimmer_logandstream_smart_dock_state(b);
+  }
+
+  smartDockNextDeadline(b: Handle): number {
+    return Number(this.x.shimmer_logandstream_smart_dock_next_deadline(b));
+  }
+
+  smartDockBase(b: Handle, item: number): number {
+    return this.x.shimmer_logandstream_smart_dock_base(b, item);
+  }
+
+  smartDockSlotCount(b: Handle): number {
+    return this.x.shimmer_logandstream_smart_dock_slot_count(b);
+  }
+
+  smartDockNextWrite(b: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_logandstream_smart_dock_next_write(b, this.scratch));
+  }
+
+  smartDockNextEvent(b: Handle): number {
+    return this.x.shimmer_logandstream_smart_dock_next_event(b);
+  }
+
+  smartDockEventState(b: Handle): number {
+    return this.x.shimmer_logandstream_smart_dock_event_state(b);
+  }
+
+  smartDockEventText(b: Handle): string | null {
+    return this.text(this.x.shimmer_logandstream_smart_dock_event_text(b));
+  }
+
+  smartDockEventValues(b: Handle): Float64Array {
+    const ptr = this.x.shimmer_logandstream_smart_dock_event_values(b, this.scratch);
+    return ptr ? this.doublesOut(ptr) : new Float64Array(0);
   }
 
   // --- SD sessions ---------------------------------------------------------------------------

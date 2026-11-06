@@ -24,6 +24,7 @@ so that the two compare.
 **What it does not do, of `CAPTURE.md`:**
 - **Bluetooth Classic:** iOS has none, and Android's needs a native module of its own (`../../REACT_NATIVE.md`, the open questions).
 - **USB to a real device:** React Native has no serial port. iOS has none for a Shimmer, and Android needs a USB serial driver, as the Android app does.
+- **A multi-slot dock (Base6, Base15):** the base view is to come. The binding has `SmartDockProtocol` (C ABI 18), and the test mode replays the smart dock traces.
 - **Link options:** the connection priority and the PHY on Android. The Link figure shows the transport and the MTU.
 
 **The test mode** opens as `logandstream://test`. It runs on the native core what the TypeScript binding's Node tests run on the WebAssembly one: every conformance trace and Verisense vector file, and the shared tests. Then it runs the native module's checks. Then it runs this app's check (`src/capture/check.ts`) through the same model and devices the screen drives, as `CAPTURE.md` asks:

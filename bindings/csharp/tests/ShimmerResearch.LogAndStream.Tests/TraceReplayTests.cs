@@ -1,6 +1,7 @@
 // Every conformance trace (conformance/traces; see conformance/README.md) replayed through the C#
 // binding: each call made through LogAndStreamProtocol, or for an SD trace through SdDataFile, for
-// a module update trace through If820Update, for a dock trace through DockProtocol, for an SD
+// a module update trace through If820Update, for a dock trace through DockProtocol, for a smart
+// dock trace through SmartDockProtocol (and a DockProtocol for its Shimmer's UART), for an SD
 // session trace through SdSession, for a factory report trace through FactoryTestReport, for a
 // Verisense session trace through VerisenseSession and VerisenseConnectRetry, or for a Verisense DFU
 // trace through VerisenseDfu and VerisenseDfuAttempts, and what it produced written back in the
@@ -22,6 +23,7 @@ namespace ShimmerResearch.LogAndStream.Tests
         private const string SdHeader = "shimmer-logandstream-sd-trace\t1";
         private const string If820Header = "shimmer-logandstream-if820-trace\t1";
         private const string DockHeader = "shimmer-logandstream-dock-trace\t1";
+        private const string SmartDockHeader = "shimmer-logandstream-smart-dock-trace\t1";
         private const string SdSessionHeader = "shimmer-logandstream-sd-session-trace\t1";
         private const string FactoryReportHeader = "shimmer-logandstream-factory-report-trace\t1";
         private const string VerisenseSessionHeader = "shimmer-logandstream-verisense-session-trace\t1";
@@ -50,6 +52,7 @@ namespace ShimmerResearch.LogAndStream.Tests
             Assert.True(names.Count(n => n.StartsWith("sd_", StringComparison.Ordinal)) >= 7);
             Assert.True(names.Count(n => n.StartsWith("if820_", StringComparison.Ordinal)) >= 10);
             Assert.True(names.Count(n => n.StartsWith("dock_", StringComparison.Ordinal)) >= 20);
+            Assert.True(names.Count(n => n.StartsWith("smart_dock_", StringComparison.Ordinal)) >= 20);
             Assert.True(names.Count(n => n.StartsWith("sd_session_", StringComparison.Ordinal)) >= 3);
             Assert.True(names.Count(n => n.StartsWith("factory_report_", StringComparison.Ordinal)) >= 11);
             Assert.True(names.Count(n => n.StartsWith("verisense_session_", StringComparison.Ordinal)) >= 8);
@@ -68,6 +71,7 @@ namespace ShimmerResearch.LogAndStream.Tests
                 case SdHeader: ReplaySdDataFile(lines); return;
                 case If820Header: ReplayIf820Update(lines); return;
                 case DockHeader: ReplayDock(lines); return;
+                case SmartDockHeader: ReplaySmartDock(lines); return;
                 case SdSessionHeader: ReplaySdSession(lines); return;
                 case FactoryReportHeader: ReplayFactoryReport(lines); return;
                 case VerisenseSessionHeader: ReplayVerisenseSession(lines); return;
@@ -574,6 +578,115 @@ namespace ShimmerResearch.LogAndStream.Tests
                 var expected = Expected(lines, i, out var end);
                 Assert.True(expected.SequenceEqual(got), Difference($"the output of the call on line {i + 1}", expected, got));
                 i = end;
+            }
+        }
+
+        // --- Smart dock traces ---------------------------------------------------------------------
+
+        private static Output? SmartDockCall(SmartDockProtocol b, string op, long m, long w, string[] a)
+        {
+            switch (op)
+            {
+                case "connect": return b.Connect(m, w);
+                case "receive": return b.Receive(FromHex(a[0]), m, w);
+                case "tick": return b.Tick(m, w);
+                case "linklost": return b.LinkLost(a[0], m, w);
+                case "readoccupancy": return b.ReadOccupancy(m, w);
+                case "readactiveslot": return b.ReadActiveSlot(m, w);
+                case "selectslot": return b.SelectSlot(uint.Parse(a[0]), (SlotAccess)int.Parse(a[1]), m, w);
+                case "disconnectall": return b.DisconnectAllSlots(m, w);
+                case "base": return null; // a query: its answer comes first, below
+                default: throw new InvalidOperationException($"unknown base call {op}");
+            }
+        }
+
+        /// <summary>A base's events in the trace's form: the protocol's, and its own from their typed values.</summary>
+        private static List<string> SmartDockEventLines(IEnumerable<Event> events)
+        {
+            var lines = new List<string>();
+            foreach (var e in events)
+            {
+                switch (e.Type)
+                {
+                    case EventType.Occupancy:
+                        lines.Add($"event\toccupancy\t{Bits(e.Occupancy!.Select(held => held ? 1.0 : 0.0))}");
+                        break;
+                    case EventType.ActiveSlot:
+                        lines.Add($"event\tactiveslot\t{Bits(ActiveSlot.ValuesOf(e.ActiveSlot))}");
+                        break;
+                    case EventType.BaseRestarted:
+                        lines.Add("event\trestarted");
+                        break;
+                    case EventType.BaseResult:
+                        lines.Add($"event\tbaseresult\t{Bits(e.Base!.Values)}\t{e.Base.Message}");
+                        break;
+                    default:
+                        lines.AddRange(EventLines(new[] { e }, Array.Empty<Channel>()));
+                        break;
+                }
+            }
+            return lines;
+        }
+
+        /// <summary>A base's trace, and its uart calls through a DockProtocol for the Shimmer's UART:
+        /// a new one at each uartconnect.</summary>
+        private static void ReplaySmartDock(string[] lines)
+        {
+            using var b = new SmartDockProtocol();
+            DockProtocol? uart = null;
+            try
+            {
+                var i = 1;
+                while (i < lines.Length)
+                {
+                    var f = lines[i].Split('\t');
+                    Assert.True(f[0] == "call", $"line {i + 1}: {lines[i]}");
+                    var args = f.Skip(4).ToArray();
+                    var (m, w) = (long.Parse(f[2]), long.Parse(f[3]));
+                    var got = new List<string>();
+                    long? deadline;
+                    if (f[1].StartsWith("uart", StringComparison.Ordinal))
+                    {
+                        var op = f[1].Substring("uart".Length);
+                        if (op == "connect")
+                        {
+                            uart?.Dispose();
+                            uart = new DockProtocol();
+                        }
+                        got.AddRange(DockAnswer(uart!, op, args));
+                        var output = DockCall(uart!, op, m, w, args);
+                        if (output != null)
+                        {
+                            got.AddRange(output.Writes.Select(x => $"write\t{Hex(x)}"));
+                            got.AddRange(DockEventLines(output.Events));
+                        }
+                        deadline = uart!.NextDeadline;
+                    }
+                    else
+                    {
+                        if (f[1] == "base")
+                        {
+                            var v = b.BaseVersion;
+                            var version = v == null ? "none" : string.Join("\t", v.Hardware, v.FirmwareIdentifier, v.Major, v.Minor, v.Internal);
+                            got.Add($"base\t{version}\t{b.SlotCount}");
+                        }
+                        var output = SmartDockCall(b, f[1], m, w, args);
+                        if (output != null)
+                        {
+                            got.AddRange(output.Writes.Select(x => $"write\t{Hex(x)}"));
+                            got.AddRange(SmartDockEventLines(output.Events));
+                        }
+                        deadline = b.NextDeadline;
+                    }
+                    got.Add(deadline == null ? "deadline\tnone" : $"deadline\t{deadline}");
+                    var expected = Expected(lines, i, out var end);
+                    Assert.True(expected.SequenceEqual(got), Difference($"the output of the call on line {i + 1}", expected, got));
+                    i = end;
+                }
+            }
+            finally
+            {
+                uart?.Dispose();
             }
         }
 

@@ -7,20 +7,21 @@ library. It is the same implementation every other language uses, called through
 and a Dart command-line program use it the same way.
 
 Every call in C ABI 16 is here, and every conformance trace and Verisense vector file replays
-identically, but those of the calls to come. C ABI 17 adds the dock protocol (`dock_*`), and C ABI
-18 SD sessions (`sd_session_*`), the factory test report read test by test
-(`factory_test_report_*`) and streaming and logging together (`start_streaming_and_logging`,
-`stop_streaming_and_logging`): their calls, with `lib/src/native.dart` regenerated from the header
-by `tool/ffigen.dart`, and the replay of their traces (`dock_*`, `sd_session_*`, `factory_report_*`
-and `streaming_and_logging_*`) are to come in this binding. So, with the dock, are C ABI 19's: a
+identically, but those of the calls to come. C ABI 17 adds the dock protocol (`dock_*`), C ABI 18
+a multi-slot dock's own protocol (`smart_dock_*`, the Base6 and the Base15), and C ABI 19 SD
+sessions (`sd_session_*`), the factory test report read test by test (`factory_test_report_*`) and
+streaming and logging together (`start_streaming_and_logging`, `stop_streaming_and_logging`): their
+calls, with `lib/src/native.dart` regenerated from the header by `tool/ffigen.dart`, and the replay
+of their traces (`dock_*`, `smart_dock_*`, `sd_session_*`, `factory_report_*` and
+`streaming_and_logging_*`) are to come in this binding, the bases with the dock. So are C ABI 20's: a
 Verisense's session (`verisense_session_*`, `verisense_connect_retry_*`), its firmware update
 (`verisense_dfu_*`, the WRITE_DFU_MODE request and `verisense_usb_dfu_refused`), its calibration blob
 (`verisense_calibration_*`, `verisense_stream_set_calibration`, `verisense_files_set_calibration`)
 and its factory test report (`verisense_factory_test_report_parse`), with the replay of their
 traces (`verisense_session_*`, `verisense_dfu_*`) and Verisense vectors (`firmware_update`,
-`calibration`). C ABI 18's other change is here
-already, as it is the library's: `startFactoryTest` reads the device's status first, and does not
-send the test to a device that is sensing. It also has the link and session `bindings/HOST.md` defines: `Link`, `TraceSensor`
+`calibration`). C ABI 19's other
+change is here already, as it is the library's: `startFactoryTest` reads the device's status first,
+and does not send the test to a device that is sensing. It also has the link and session `bindings/HOST.md` defines: `Link`, `TraceSensor`
 (the recorded sensor) and `ShimmerSession`, whose commands return futures. Beside it:
 
 | Path | What it is |

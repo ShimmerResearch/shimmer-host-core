@@ -21,9 +21,11 @@ import org.junit.runners.Parameterized.Parameters;
  * Every conformance trace (conformance/traces, see conformance/README.md) replayed through the Java
  * binding: each call made through {@link LogAndStreamProtocol}, or for an SD trace through
  * {@link SdDataFile}, a module update's through {@link If820Update}, a dock's through
- * {@link DockProtocol}, an SD session's through {@link SdSession}, a factory report's through
- * {@link FactoryTestReport}, a Verisense session's through {@link VerisenseSession} and a Verisense
- * DFU's through {@link VerisenseDfu}, and what it produced written back in the trace's form, must be the trace's
+ * {@link DockProtocol}, a base's through {@link SmartDockProtocol}, an SD session's through
+ * {@link SdSession}, a factory report's through {@link FactoryTestReport}, a Verisense session's
+ * through {@link VerisenseSession} and a Verisense DFU's through {@link VerisenseDfu}, and what it
+ * produced
+ * written back in the trace's form, must be the trace's
  * lines exactly. Values are compared as their IEEE bits.
  */
 @RunWith(Parameterized.class)
@@ -33,6 +35,7 @@ public class TraceReplayTest {
 	static final String SD_HEADER = "shimmer-logandstream-sd-trace\t1";
 	static final String IF820_HEADER = "shimmer-logandstream-if820-trace\t1";
 	static final String DOCK_HEADER = "shimmer-logandstream-dock-trace\t1";
+	static final String SMART_DOCK_HEADER = "shimmer-logandstream-smart-dock-trace\t1";
 	static final String SD_SESSION_HEADER = "shimmer-logandstream-sd-session-trace\t1";
 	static final String FACTORY_REPORT_HEADER = "shimmer-logandstream-factory-report-trace\t1";
 	static final String VERISENSE_SESSION_HEADER = "shimmer-logandstream-verisense-session-trace\t1";
@@ -80,6 +83,10 @@ public class TraceReplayTest {
 		}
 		if (lines.get(0).equals(DOCK_HEADER)) {
 			replayDock(name, lines);
+			return;
+		}
+		if (lines.get(0).equals(SMART_DOCK_HEADER)) {
+			replaySmartDock(name, lines);
 			return;
 		}
 		if (lines.get(0).equals(SD_SESSION_HEADER)) {
@@ -375,87 +382,7 @@ public class TraceReplayTest {
 				long mono = Long.parseLong(call[2]);
 				long wall = Long.parseLong(call[3]);
 				List<String> got = new ArrayList<String>();
-				Output out = new Output(new ArrayList<byte[]>(), new ArrayList<Event>());
-				switch (call[1]) {
-				case "connect":
-					out = d.connect(mono, wall);
-					break;
-				case "receive":
-					out = d.receive(unhex(call[4]), mono, wall);
-					break;
-				case "tick":
-					out = d.tick(mono, wall);
-					break;
-				case "linklost":
-					out = d.linkLost(call[4], mono, wall);
-					break;
-				case "readbattery":
-					out = d.readBattery(mono, wall);
-					break;
-				case "readclock":
-					out = d.readRealTimeClock(mono, wall);
-					break;
-				case "setclock":
-					out = d.setRealTimeClock(mono, wall);
-					break;
-				case "readconfig":
-					out = d.readConfiguration(mono, wall);
-					break;
-				case "writeconfig":
-					out = d.writeConfiguration(unhex(call[4]), mono, wall);
-					break;
-				case "readmemory":
-					out = d.readExpansionBoardMemory(Integer.parseInt(call[4]), Integer.parseInt(call[5]), mono, wall);
-					break;
-				case "writememory":
-					out = d.writeExpansionBoardMemory(Integer.parseInt(call[4]), unhex(call[5]), mono, wall);
-					break;
-				case "readbtversion":
-					out = d.readBluetoothModuleVersion(mono, wall);
-					break;
-				case "factorytest":
-					out = d.startFactoryTest(Integer.parseInt(call[4]), mono, wall);
-					break;
-				case "identity": {
-					DeviceIdentity id = d.getDeviceIdentity();
-					String mac = d.getMacAddress();
-					String device = id == null ? "none"
-							: id.hardwareVersion + "\t" + id.firmwareIdentifier + "\t" + id.firmwareMajor + "\t"
-									+ id.firmwareMinor + "\t" + id.firmwareInternal + "\t" + id.expansionBoardId + "\t"
-									+ id.expansionBoardRevision + "\t" + id.expansionBoardSpecial;
-					byte[] config = d.getConfiguration();
-					got.add("identity\t" + (mac == null ? "none" : mac) + "\t" + device);
-					got.add("configuration\t" + (config.length == 0 ? "none" : hex(config)));
-					break;
-				}
-				case "namesunsupported": {
-					String why = d.getNamesUnsupported();
-					got.add("namesunsupported\t" + (why == null ? "none" : why));
-					break;
-				}
-				case "readnames": {
-					boolean valid = d.readNames(unhex(call[4]));
-					Names n = d.getNames();
-					String problem = d.getNamesProblem();
-					got.add("names\t" + (valid ? 1 : 0) + "\t" + n.btClassic + "\t" + n.ble + "\t" + n.usbProduct + "\t"
-							+ n.usbManufacturer + "\t" + (problem == null ? "none" : problem));
-					break;
-				}
-				case "buildnames": {
-					byte[] record = d.buildNames(new Names(call[4], call[5], call[6], call[7]));
-					got.add("record\t" + (record == null ? "none" : hex(record)));
-					break;
-				}
-				case "namecheck": {
-					int field = Integer.parseInt(call[4]);
-					String problem = d.nameProblem(field, call[5]);
-					got.add("namecheck\t" + d.nameLimit(field) + "\t" + (problem == null ? "none" : problem) + "\t"
-							+ d.namePreview(field, call[5]) + "\t" + d.stockName(field));
-					break;
-				}
-				default:
-					throw new AssertionError(name + " line " + (i + 1) + ": unknown call " + call[1]);
-				}
+				Output out = dockCall(name + " line " + (i + 1), d, call, mono, wall, got);
 				for (byte[] w : out.getWrites()) {
 					got.add("write\t" + hex(w));
 				}
@@ -468,6 +395,180 @@ public class TraceReplayTest {
 				}
 				assertEquals(name + ": the output of the call on line " + (i + 1), lines.subList(i + 1, end), got);
 				i = end;
+			}
+		}
+	}
+
+	/**
+	 * Makes one dock trace call through {@link DockProtocol}: its output, with a query's answer added
+	 * to {@code got}. Shared with the smart dock traces' Shimmer's UART.
+	 */
+	static Output dockCall(String where, DockProtocol d, String[] call, long mono, long wall, List<String> got) {
+		Output out = new Output(new ArrayList<byte[]>(), new ArrayList<Event>());
+		switch (call[1]) {
+		case "connect":
+			out = d.connect(mono, wall);
+			break;
+		case "receive":
+			out = d.receive(unhex(call[4]), mono, wall);
+			break;
+		case "tick":
+			out = d.tick(mono, wall);
+			break;
+		case "linklost":
+			out = d.linkLost(call[4], mono, wall);
+			break;
+		case "readbattery":
+			out = d.readBattery(mono, wall);
+			break;
+		case "readclock":
+			out = d.readRealTimeClock(mono, wall);
+			break;
+		case "setclock":
+			out = d.setRealTimeClock(mono, wall);
+			break;
+		case "readconfig":
+			out = d.readConfiguration(mono, wall);
+			break;
+		case "writeconfig":
+			out = d.writeConfiguration(unhex(call[4]), mono, wall);
+			break;
+		case "readmemory":
+			out = d.readExpansionBoardMemory(Integer.parseInt(call[4]), Integer.parseInt(call[5]), mono, wall);
+			break;
+		case "writememory":
+			out = d.writeExpansionBoardMemory(Integer.parseInt(call[4]), unhex(call[5]), mono, wall);
+			break;
+		case "readbtversion":
+			out = d.readBluetoothModuleVersion(mono, wall);
+			break;
+		case "factorytest":
+			out = d.startFactoryTest(Integer.parseInt(call[4]), mono, wall);
+			break;
+		case "identity": {
+			DeviceIdentity id = d.getDeviceIdentity();
+			String mac = d.getMacAddress();
+			String device = id == null ? "none"
+					: id.hardwareVersion + "\t" + id.firmwareIdentifier + "\t" + id.firmwareMajor + "\t"
+							+ id.firmwareMinor + "\t" + id.firmwareInternal + "\t" + id.expansionBoardId + "\t"
+							+ id.expansionBoardRevision + "\t" + id.expansionBoardSpecial;
+			byte[] config = d.getConfiguration();
+			got.add("identity\t" + (mac == null ? "none" : mac) + "\t" + device);
+			got.add("configuration\t" + (config.length == 0 ? "none" : hex(config)));
+			break;
+		}
+		case "namesunsupported": {
+			String why = d.getNamesUnsupported();
+			got.add("namesunsupported\t" + (why == null ? "none" : why));
+			break;
+		}
+		case "readnames": {
+			boolean valid = d.readNames(unhex(call[4]));
+			Names n = d.getNames();
+			String problem = d.getNamesProblem();
+			got.add("names\t" + (valid ? 1 : 0) + "\t" + n.btClassic + "\t" + n.ble + "\t" + n.usbProduct + "\t"
+					+ n.usbManufacturer + "\t" + (problem == null ? "none" : problem));
+			break;
+		}
+		case "buildnames": {
+			byte[] record = d.buildNames(new Names(call[4], call[5], call[6], call[7]));
+			got.add("record\t" + (record == null ? "none" : hex(record)));
+			break;
+		}
+		case "namecheck": {
+			int field = Integer.parseInt(call[4]);
+			String problem = d.nameProblem(field, call[5]);
+			got.add("namecheck\t" + d.nameLimit(field) + "\t" + (problem == null ? "none" : problem) + "\t"
+					+ d.namePreview(field, call[5]) + "\t" + d.stockName(field));
+			break;
+		}
+		default:
+			throw new AssertionError(where + ": unknown call " + call[1]);
+		}
+		return out;
+	}
+
+	/**
+	 * Replays a smart dock trace through {@link SmartDockProtocol}, and its {@code uart} calls through
+	 * a {@link DockProtocol} for the Shimmer's UART: a new one at each {@code uartconnect}.
+	 */
+	static void replaySmartDock(String name, List<String> lines) {
+		DockProtocol uart = null;
+		try (SmartDockProtocol b = new SmartDockProtocol()) {
+			int i = 1;
+			while (i < lines.size()) {
+				String[] call = lines.get(i).split("\t", -1);
+				assertEquals(name + " line " + (i + 1), "call", call[0]);
+				long mono = Long.parseLong(call[2]);
+				long wall = Long.parseLong(call[3]);
+				List<String> got = new ArrayList<String>();
+				Output out = new Output(new ArrayList<byte[]>(), new ArrayList<Event>());
+				long deadline;
+				if (call[1].startsWith("uart")) {
+					String[] onUart = call.clone();
+					onUart[1] = call[1].substring("uart".length());
+					if (onUart[1].equals("connect")) {
+						if (uart != null) {
+							uart.close();
+						}
+						uart = new DockProtocol();
+					}
+					out = dockCall(name + " line " + (i + 1), uart, onUart, mono, wall, got);
+					deadline = uart.nextDeadline();
+				} else {
+					switch (call[1]) {
+					case "connect":
+						out = b.connect(mono, wall);
+						break;
+					case "receive":
+						out = b.receive(unhex(call[4]), mono, wall);
+						break;
+					case "tick":
+						out = b.tick(mono, wall);
+						break;
+					case "linklost":
+						out = b.linkLost(call[4], mono, wall);
+						break;
+					case "readoccupancy":
+						out = b.readOccupancy(mono, wall);
+						break;
+					case "readactiveslot":
+						out = b.readActiveSlot(mono, wall);
+						break;
+					case "selectslot":
+						out = b.selectSlot(Integer.parseInt(call[4]), SlotAccess.values()[Integer.parseInt(call[5])], mono,
+								wall);
+						break;
+					case "disconnectall":
+						out = b.disconnectAllSlots(mono, wall);
+						break;
+					case "base": {
+						BaseVersion v = b.getBaseVersion();
+						String version = v == null ? "none"
+								: v.hardware + "\t" + v.firmwareIdentifier + "\t" + v.major + "\t" + v.minor + "\t" + v.internal;
+						got.add("base\t" + version + "\t" + b.getSlotCount());
+						break;
+					}
+					default:
+						throw new AssertionError(name + " line " + (i + 1) + ": unknown call " + call[1]);
+					}
+					deadline = b.nextDeadline();
+				}
+				for (byte[] w : out.getWrites()) {
+					got.add("write\t" + hex(w));
+				}
+				eventLines(out.getEvents(), new ArrayList<Channel>(), got);
+				got.add("deadline\t" + (deadline == Long.MAX_VALUE ? "none" : Long.toString(deadline)));
+				int end = i + 1;
+				while (end < lines.size() && !lines.get(end).startsWith("call\t")) {
+					end++;
+				}
+				assertEquals(name + ": the output of the call on line " + (i + 1), lines.subList(i + 1, end), got);
+				i = end;
+			}
+		} finally {
+			if (uart != null) {
+				uart.close();
 			}
 		}
 	}
@@ -939,6 +1040,25 @@ public class TraceReplayTest {
 			case DOCK_RESULT:
 				// From the typed result, so that its reading of the codes is checked too.
 				lines.add("event\tdockresult\t" + bits(e.dock.values()) + "\t" + e.dock.message);
+				break;
+			case OCCUPANCY: {
+				// From the typed slots, active slot and result, so that their reading of the values is
+				// checked too.
+				double[] held = new double[e.occupancy.length];
+				for (int k = 0; k < held.length; k++) {
+					held[k] = e.occupancy[k] ? 1 : 0;
+				}
+				lines.add("event\toccupancy\t" + bits(held));
+				break;
+			}
+			case ACTIVE_SLOT:
+				lines.add("event\tactiveslot\t" + bits(ActiveSlot.values(e.activeSlot)));
+				break;
+			case BASE_RESTARTED:
+				lines.add("event\trestarted");
+				break;
+			case BASE_RESULT:
+				lines.add("event\tbaseresult\t" + bits(e.base.values()) + "\t" + e.base.message);
 				break;
 			case ERROR:
 				lines.add("event\terror\t" + e.message);

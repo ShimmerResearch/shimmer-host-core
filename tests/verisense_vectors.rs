@@ -1187,7 +1187,7 @@ fn logged_files_and_their_rtc_recovery_are_written_as_vectors() {
     v.recover(&files);
 }
 
-// --- The firmware update's way in (ABI 19) ---------------------------------------------------------
+// --- The firmware update's way in (ABI 20) ---------------------------------------------------------
 
 /// The DFU-mode request, and which replies to it over USB say the unit cannot take its update
 /// there (tests/verisense_dfu.rs): a NACK of DFU_MODE, generic or of its property; not a NACK of
@@ -1217,7 +1217,7 @@ fn the_dfu_mode_request_and_its_nack_over_usb_are_written_as_vectors() {
     }
 }
 
-// --- The calibration blob (ABI 19) -----------------------------------------------------------------
+// --- The calibration blob (ABI 20) -----------------------------------------------------------------
 
 impl Vectors {
     /// A blob as the C ABI gives it: its bytes, its header's values, then each block's values and

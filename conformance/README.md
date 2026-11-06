@@ -7,16 +7,18 @@ everything that call produced (the writes, the events with every sample value to
 next deadline). An SD trace records the same of an SD data file's reader: every chunk of the file
 passed in, and the events each produced; a module update trace, of a Shimmer3R's Bluetooth module
 update: every call into it, the steps each produced, and its next deadline; a dock trace, of the
-dock protocol over a USB port: every call and query, and everything each produced; an SD session
-trace, of an SD session's reader: the files chosen, each file started and its bytes passed in, and
-the events each produced; a factory report trace, of the factory test report readers: each report's
-text, and every record and failed test read from it; a Verisense session trace, of a Verisense on
-one link: every call into it and into its connection's retries, and everything each produced; a
+dock protocol over a USB port: every call and query, and everything each produced; a smart dock
+trace, of a multi-slot dock's own protocol on its command port, and of the dock protocol on its
+Shimmer's UART: every call into either, and everything each produced; an SD session trace, of an
+SD session's reader: the files chosen, each file started and its bytes passed in, and the events
+each produced; a factory report trace, of the factory test report readers: each report's text,
+and every record and failed test read from it; a Verisense session trace, of a Verisense on one
+link: every call into it and into its connection's retries, and everything each produced; a
 Verisense DFU trace, of a Verisense's firmware update: every call into an attempt, a buttonless
-entry or the attempts, and the steps each produced. The Verisense vectors (`verisense/`, below) do the same for
-a Verisense's own protocol: each request built, notifications joined, each payload read, each
-operational configuration edited, each streamed data payload decoded, each logged file read and
-each calibration blob read, with what each gave. A binding passes when replaying each trace
+entry or the attempts, and the steps each produced. The Verisense vectors (`verisense/`, below) do
+the same for a Verisense's own protocol: each request built, notifications joined, each payload
+read, each operational configuration edited, each streamed data payload decoded, each logged file
+read and each calibration blob read, with what each gave. A binding passes when replaying each trace
 and each vector file through its own API reproduces every line exactly. The traces are the specification of the interface's behaviour; the C header
 (`include/shimmer_logandstream.h`) is the specification of its form.
 
@@ -24,7 +26,7 @@ The traces in `traces/` are written by the core's Rust tests (`tests/protocol.rs
 `tests/replay.rs`, `tests/data_rate.rs`, `tests/battery.rs`, `tests/status.rs`,
 `tests/config_write.rs`, `tests/config_write_exg.rs`, `tests/session_calibration_writes.rs`,
 `tests/sd_logging.rs`, `tests/factory_test.rs`, `tests/command_results.rs`, `tests/mac_address.rs`,
-`tests/calibration_read.rs`, `tests/if820_update.rs`, `tests/dock.rs`,
+`tests/calibration_read.rs`, `tests/if820_update.rs`, `tests/dock.rs`, `tests/smart_dock.rs`,
 `tests/sd_data_file.rs`, `tests/older_firmware_handshake.rs`, `tests/older_firmware_timestamps.rs`,
 `tests/factory_test_after_status_read.rs`, `tests/streaming_and_logging.rs`, `tests/sd_session.rs`,
 `tests/factory_test_report.rs`, `tests/verisense_session.rs`, `tests/verisense_dfu.rs`,
@@ -55,6 +57,7 @@ against the Java driver's own output (see `tests/data/README.md`). They are rege
 | the others | One each per protocol test: settling, a device left streaming, timeouts, the first command sent again, with a late reply to it or a late ACK before it, unsupported hardware and firmware, the BMP581 rule, a lost link, misuse |
 | `if820_*` | The Bluetooth module's update (`tests/if820_update.rs`), against a module scripted after Infineon's OTA firmware upgrade service, as module update traces (below): an image sent whole and verified; the secure service; a device without the service; a first write refused and tried at 63 on the same link; a stalled link dropped, reconnected and finished at 63; one that will not come back; a reconnect given up on, answering late; PREPARE_DOWNLOAD refused; DOWNLOAD unanswered; CONTINUE mid-transfer; ABORT not taken; cancels before VERIFY, after it, and during a stalled write. And three protocol traces, `if820_shimmer3r_v1_01_022` (the recorded Shimmer3R's handshake, its firmware version set to v1.01.022, on which the update is offered; the recorded sensor's first trace), `if820_refused_before_v1_01_022` and `if820_refused_on_shimmer3`, each asked `if820unsupported` |
 | `dock_*` | The dock protocol (`tests/dock.rs`), as dock traces (below), against a device scripted after the firmware's dock handlers with the recorded units' identity and configuration: each unit identified (the MAC, the versions, the board, the configuration) and the name record its firmware has; the MAC asked again after a timeout, and unanswered twice; a firmware the library does not support; the battery and the clock read, set (stamped when sent, behind a read) and read again; the configuration read, written by its changed chunk only, unchanged, edited by name, and corrected by the device; a chunk refused (BAD_ARG) and the configuration read back; the expansion board memory read and written in chunks of 128; the Bluetooth module's version, and none; BAD_CMD, BAD_ARG and BAD_CRC; a request unanswered for 500 ms, with a late reply dropped; a damaged reply; malformed replies; a lost link ending every call waiting; a docked Shimmer3's factory test report, a call waiting for its end; a test refused and one unanswered; every reply cut a byte at a time and the report in 7-byte reads; a call before the device is identified, memory outside the EEPROM, a suite the firmware does not run and a configuration of another length, each failing the protocol; the names read, checked, built, written and read back. And `dock_capture_view`, what each Capture app does over USB, which the recorded sensor answers on USB (`bindings/CAPTURE.md`) |
+| `smart_dock_*` | A multi-slot dock's own protocol (`tests/smart_dock.rs`), as smart dock traces (below), against a base scripted after the Java listener's comments (`SmartDockUartListener`): a Base6 and a Base15 identified, the version asked before and after; each call and its result, a slot selected without its SD card and with it, each left to settle (1500 and 6000 ms) before its result, then read back, and every slot released; `E` for a read and a slot change; a read unanswered for 1000 ms, its late answer dropped, and a slot change for 10000 ms; a connection unanswered, refused, of a malformed version and of unknown hardware, each failing; slots of another count and a slot the base does not have, malformed; a slot change answered with another slot or none, and a release with a slot; a prototype Base15's slots mapped both ways; slot lines the base sends unasked, a line it drops, a line and an `E` with nothing asked, and its restart; a call before the base is identified, while it is, a second connect and a slot it does not have, each failing the protocol; a lost link ending every call waiting; lines cut a byte and three bytes at a time, empty lines, and bytes with no line end; calls waiting for a slot to settle. `smart_dock_slot_handed_over` holds both ports: slot 1 selected and settled, its Shimmer connected on the Shimmer's UART with the dock protocol and its link ended, then slot 4 and its Shimmer. And `smart_dock_capture_view`, what each Capture app does with a base, which the recorded base answers (`bindings/CAPTURE.md`) |
 | `sd_shimmer3r_imu_gsr_bmp390`, `sd_shimmer3_imu_gsr_bmp280`, `sd_shimmer3r_exg_24bit` | SD data files: the header and first 200 records of three recordings, 4 KiB at a time; every sample's values (up to 42) |
 | `sd_a_record_never_stamped_and_bytes_left_over` | A record dropped, and bytes at the end that are not a record |
 | `older_shimmer3_*`, `sd_shimmer3_v0_5_3_2_byte_timestamps` | A Shimmer3 on older LogAndStream releases (`tests/older_firmware_handshake.rs`), against a device scripted after the firmware: v0.5.3's handshake (the calibration, the BMP180's coefficients and both ExG chips' registers by their own commands; the calibrations at their ranges in use) and a stream whose 2-byte timestamp wraps; v0.2.0's, without the board; v0.5.15's configuration read and written at 0x1800; what v0.5.3 lacks, each refused unsent saying why; and v0.16.3's data-rate test refused and factory test failing the protocol. And an SD data file from v0.5.3 whose 2-byte timestamp wraps (`tests/older_firmware_timestamps.rs`) |
@@ -77,12 +80,13 @@ against the Java driver's own output (see `tests/data/README.md`). They are rege
 | Android (the Java binding, on an emulator or device) | `bindings/android/src/androidTest/java/com/shimmerresearch/logandstream/AndroidTraceReplayTest.java`, through the Java's replay | `AndroidVerisenseVectorsTest.java`, beside it, through the Java's replay |
 | Swift (over the XCFramework) | `bindings/swift/Tests/ShimmerLogAndStreamTests/TraceReplayTests.swift` | `VerisenseVectorTests.swift`, beside it |
 | C# (P/Invoke) | `bindings/csharp/tests/ShimmerResearch.LogAndStream.Tests/TraceReplayTests.cs` | Not yet: the binding has no Verisense messages, configuration, stream or files classes |
-| Dart (`dart:ffi`, for Dart and Flutter) | `bindings/dart/test/traces_test.dart`, but for the dock's, the SD sessions', the factory reports', `streaming_and_logging_*`, the Verisense sessions' and DFUs', to come | `verisense_vectors_test.dart`, beside it, but for `firmware_update` and `calibration`, to come |
+| Dart (`dart:ffi`, for Dart and Flutter) | `bindings/dart/test/traces_test.dart`, all but the dock and smart dock traces, which come with its dock, and the SD sessions', the factory reports', `streaming_and_logging_*`, the Verisense sessions' and DFUs', which come with their calls | `verisense_vectors_test.dart`, beside it, but for `firmware_update` and `calibration`, to come |
 
 For each `call` line: make that call, then collect what it produced in the trace's form, and
 compare it with the lines up to the next `call` line. One protocol object serves the whole trace;
 for an SD trace (its first line says so, below), one SD data file reader; for a module update
-trace, one update; for a dock trace, one dock; for an SD session trace, one session's reader; for a
+trace, one update; for a dock trace, one dock; for a smart dock trace, one base, and a dock for
+its Shimmer's UART at each `uartconnect`; for an SD session trace, one session's reader; for a
 factory report trace, a report for each call; for a Verisense session trace, a session (made afresh
 at each `new`) and a connection's retries; for a Verisense DFU trace, an attempt or buttonless entry
 (each made afresh at its call) and a run of attempts.
@@ -113,8 +117,8 @@ digits each, no separators. Times are decimal milliseconds.
 | `readstatus` | `shimmer_logandstream_read_status` | |
 | `startlogging` | `shimmer_logandstream_start_logging` | |
 | `stoplogging` | `shimmer_logandstream_stop_logging` | |
-| `startstreamingandlogging` | `shimmer_logandstream_start_streaming_and_logging` (ABI 18) | |
-| `stopstreamingandlogging` | `shimmer_logandstream_stop_streaming_and_logging` (ABI 18) | |
+| `startstreamingandlogging` | `shimmer_logandstream_start_streaming_and_logging` (ABI 19) | |
+| `stopstreamingandlogging` | `shimmer_logandstream_stop_streaming_and_logging` (ABI 19) | |
 | `factorytest` | `shimmer_logandstream_start_factory_test` | the suite, decimal |
 | `readbtversion` | `shimmer_logandstream_read_bluetooth_module_version` | |
 | `toggleled` | `shimmer_logandstream_toggle_led` | |
@@ -262,9 +266,39 @@ written, then the bytes, hex) and `event  dockresult  <values>  <text>` (DOCK_RE
 and the outcome, `SHIMMER_DOCK_REQUEST_*` and `SHIMMER_DOCK_*`, as a sample's values are written,
 then the text).
 
+## Smart dock traces, version 1
+
+The same, for a multi-slot dock's own protocol (ABI 18): a Base6's or a Base15's command port, and
+the dock protocol on the Shimmer's UART, its other port. The first line is
+`shimmer-logandstream-smart-dock-trace<TAB>1`, and the file name starts with `smart_dock_`. One
+base handle (`shimmer_logandstream_smart_dock_new`) serves the whole trace. They are written by
+`tests/smart_dock.rs`, against a base scripted after the Java listener's comments.
+
+**Calls,** `call  <op>  <monotonic_ms>  <wall_ms>  [argument]`, as a protocol trace's:
+
+| op | The call | argument |
+|---|---|---|
+| `connect`, `receive`, `tick`, `linklost` | `shimmer_logandstream_smart_dock_connect`, `_receive`, `_tick`, `_link_lost` | as a protocol trace's |
+| `readoccupancy`, `readactiveslot`, `disconnectall` | `smart_dock_read_occupancy`, `smart_dock_read_active_slot`, `smart_dock_disconnect_all_slots` | |
+| `selectslot` | `smart_dock_select_slot` | two fields: the slot and the access (`SHIMMER_SLOT_*`), decimal |
+| `base` | a query: each `smart_dock_base` item and `smart_dock_slot_count` | |
+| `uartconnect` | a new dock handle (`shimmer_logandstream_dock_new`) for the Shimmer's UART, freeing the one before, then `dock_connect` | |
+| `uartreceive`, `uarttick`, `uartlinklost` | `dock_receive`, `dock_tick` and `dock_link_lost` of that dock | as a dock trace's |
+
+**What a call produced.** A base call's: a query's answer first,
+`base  <the five SHIMMER_DEVICE_ items, HARDWARE_VERSION to FIRMWARE_INTERNAL, or none>  <slot
+count>`; then each write (`write  <bytes>`), each event, and `deadline  <ms>` or `deadline  none`
+(`smart_dock_next_deadline`). The events are a protocol trace's where they are the same kind
+(`state`, `initialised` with no channel lines, `error`, `discarded`, `linklost`), and four of the
+base's own, their values written as a sample's are: `event  occupancy  <values>` (OCCUPANCY: one
+per slot, 1 or 0), `event  activeslot  <values>` (ACTIVE_SLOT: the slot and the access, or 0 and
+-1), `event  restarted` (BASE_RESTARTED) and `event  baseresult  <values>  <text>` (BASE_RESULT:
+the request and the outcome, `SHIMMER_BASE_REQUEST_*` and `SHIMMER_BASE_*`, then the text). A
+`uart` call's is a dock trace's: that dock's writes, events and deadline.
+
 ## SD session traces, version 1
 
-The same, for an SD session's reader (ABI 18): a logging session's files read as one recording. The
+The same, for an SD session's reader (ABI 19): a logging session's files read as one recording. The
 first line is `shimmer-logandstream-sd-session-trace<TAB>1`, and the file name starts with
 `sd_session_`. One session handle (`shimmer_logandstream_sd_session_new`) serves the whole trace.
 
@@ -283,12 +317,12 @@ and the records the session's so far (`sd_session_records`, `sd_session_dropped_
 
 ## Factory report traces, version 1
 
-The factory test report reader (ABI 18). The first line is
+The factory test report reader (ABI 19). The first line is
 `shimmer-logandstream-factory-report-trace<TAB>1`, and the file name starts with `factory_report_`.
 
 **Calls.** `call  parse  <text>`: `shimmer_logandstream_factory_test_report_parse` of the report's
 text, given as the hex of its UTF-8, into a report of its own, freed after. `call  verisenseparse
-<text>` (ABI 19): the same with `shimmer_logandstream_verisense_factory_test_report_parse`, a
+<text>` (ABI 20): the same with `shimmer_logandstream_verisense_factory_test_report_parse`, a
 Verisense's report.
 
 **What it produced:** each record in order, `record  <i>` from 0 (the report, then each test), then
@@ -299,7 +333,7 @@ of its UTF-8, since a test's `detail` holds line feeds); then each failed test,
 
 ## Verisense session traces, version 1
 
-A Verisense on one link (ABI 19). The first line is
+A Verisense on one link (ABI 20). The first line is
 `shimmer-logandstream-verisense-session-trace<TAB>1`, and the file name starts with
 `verisense_session_`. Times are monotonic milliseconds.
 
@@ -325,7 +359,7 @@ the request `start_streaming`, `stop_streaming` or `write_operational_config`; `
 
 ## Verisense DFU traces, version 1
 
-A Verisense's firmware update (ABI 19). The first line is
+A Verisense's firmware update (ABI 20). The first line is
 `shimmer-logandstream-verisense-dfu-trace<TAB>1`, and the file name starts with `verisense_dfu_`.
 Times are monotonic milliseconds.
 
@@ -364,8 +398,8 @@ regenerated, like the traces, with `SHIMMER_UPDATE_TRACES=1 cargo test`.
 | `payloads` | Every payload kind empty; the reference's 114 statuses, and one built from the firmware's layout at every length from 23 to 66 bytes, with each charger status; the reference's production configurations, one of 56 bytes at every length from 10, its optional fields, each board's charger chip, the DFU flag, an erased one; the reference's times, pending events, record buffers, RWC schedules (and one at each length where a field arrives), event logs (the recorded one among them, and every event code), flash lookup tables (but its 50,692-byte one) and CRC-error banks; the BLE link's parameters |
 | `operational_config` | Operational configurations made: each of the reference's devices (its configuration on its board and firmware), each board on firmware v2.01.003, and each firmware where a field or rule arrives on a board that shows it; then every sensor turned on and off. Every setting set, on a first-generation board, both second-generation boards and the passkey's firmware; Bluetooth and USB kept as the firmware keeps them; values held to their fields; the codes the firmware reserves, and settings and sensors a board does not have, refused; configurations from 50 to 93 bytes; and bytes or versions that make none |
 | `data_blocks` | Streamed data payloads decoded, a stream per case of the reference, its payloads in turn: the LIS2DW12 and the LSM6DS3; the GSR on each front end, with the battery and the GSR+'s charge carried from block to block; the battery behind the second generation's divider; the charging voltage; the MAX86916 with all four channels and on the dev board; the second generation's PPG through the algorithm hub; the LSM6DSV with its accel, gyro and mag on both second-generation boards; the ambient light, with and without its dark channel; the skin temperature. The payloads the core refuses: sensor IDs without a decoder, the second generation's on a first-generation board, a sensor off, a rate off, samples not whole, an LSM6DSV entry count past its bytes, a PPG on a board without one, and the reference's payloads cut too short for a block or for a PPG's LED currents; two it decodes, half a FIFO and none. And ten blocks whose ticks wrap twice, the minutes counted across them |
-| `firmware_update` | The DFU-mode request (ABI 19), and which replies to it over USB say the unit cannot take its update there: NACKs of DFU_MODE, generic and of its property, and not a NACK of its command, its ACK, its response or a NACK of another property |
-| `calibration` | Calibration blobs (ABI 19, `tests/verisense_calibration.rs`): one read back as written, its own block dated and of good quality beside a default, and each block's calibration at its range or none; the blobs the core refuses; each seed, on a first-generation board and both second-generation ones; CRCs, each board's calibration sensors, and the firmware with the blob. A streamed LIS2DW12 block decoded with a device's blob at its range, with one lacking its range (the default kept) and with none; a logged file of the second generation's LSM6DSV read with a blob given a bias, and without |
+| `firmware_update` | The DFU-mode request (ABI 20), and which replies to it over USB say the unit cannot take its update there: NACKs of DFU_MODE, generic and of its property, and not a NACK of its command, its ACK, its response or a NACK of another property |
+| `calibration` | Calibration blobs (ABI 20, `tests/verisense_calibration.rs`): one read back as written, its own block dated and of good quality beside a default, and each block's calibration at its range or none; the blobs the core refuses; each seed, on a first-generation board and both second-generation ones; CRCs, each board's calibration sensors, and the firmware with the blob. A streamed LIS2DW12 block decoded with a device's blob at its range, with one lacking its range (the default kept) and with none; a logged file of the second generation's LSM6DSV read with a blob given a bias, and without |
 | `data_files` | Logged files read, from ASM_PC's reference: a GSR+'s three payloads of LIS2DW12, GSR and battery; the first generation's PPG; the second generation's LSM6DSV, ambient light and skin temperature, and its PPG through the hub; payload designs v8 and v11. Each restart (a configuration change, a reset, midday between payloads), a run started at midday between blocks, a block split at midnight. Each problem: a payload whose CRC fails, the run after it a gap; a file cut short; an erased bank; a payload before design v8; one whose blocks cannot be walked; a block with no decoder; the ambient light's rate field reserved. Then RTC recovery over a boot's files, another boot's file left on its own clock, and within one file |
 
 The format is the traces': UTF-8 text, LF line endings, fields separated by tabs, bytes as
@@ -392,8 +426,8 @@ below, and compare it with the lines up to the next `call` line.
 | `call  files` | `verisense_files_new` | Nothing |
 | `call  read  <bytes>` | `verisense_files_read` | The file just read, as below |
 | `call  recover` | `verisense_files_recover_rtc` | Every file, in order, as below |
-| `call  usbdfurefused  <header>` | `verisense_usb_dfu_refused`, the header as two hex digits (ABI 19) | `usbdfurefused  <1 or 0>` |
-| `call  calibration` | `verisense_calibration_new` (ABI 19) | Nothing |
+| `call  usbdfurefused  <header>` | `verisense_usb_dfu_refused`, the header as two hex digits (ABI 20) | `usbdfurefused  <1 or 0>` |
+| `call  calibration` | `verisense_calibration_new` (ABI 20) | Nothing |
 | `call  parsecalibration  <bytes>` | `verisense_calibration_parse` | `refused  <why>` (`verisense_calibration_refusal`); or the blob, as below |
 | `call  seed  <hardware major>  <hardware minor>  <firmware major>  <firmware minor>  <firmware internal>` | `verisense_calibration_seed` | The blob, as below |
 | `call  imu  <sensor ID>  <range>` | `verisense_calibration_imu` | `imu  <values>` (the 15 values as a sample's are written in the traces), or `imu  none` |
