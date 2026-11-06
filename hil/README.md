@@ -7,10 +7,13 @@ the tests against the Java driver's output prove that the core decodes as the dr
 proves the whole host on a real link, against real firmware.
 
 ```
-python -m pytest hil                                      # this checkout's library, every unit and transport
+python -m pytest hil                                      # short, no-write baseline: every unit and transport
+python -m pytest hil -m quick                             # the same named no-write baseline
+python -m pytest hil -m writes_infomem                    # opt-in configuration-rate write/read-back/restore
+python -m pytest hil -m slow                              # opt-in ten-minute timestamp rollover stream
 python -m pytest hil --checkout C:\wt\dev1256-logandstream   # another checkout's
 python -m pytest hil --unit s3r-86f8 --transport ble -k stream
-python -m pytest hil/test_quick_ble.py --rig /path/to/ble-rig.toml --transport ble  # 10 s smoke + reconnect
+python -m pytest hil/test_quick_ble.py --rig /path/to/ble-rig.toml --transport ble  # two 5 s streams, one link
 cd bindings/dart/capture && flutter run -d macos -t lib/hil.dart --dart-define=HIL_UNIT=2F31  # Dart BLE smoke + loop
 python -m pytest hil -m soak --sessions 20 --unit s3r-86f8 --transport ble   # the opt-in soak
 HIL_USB_PORT=/dev/cu.usbmodem1 python -m pytest hil/test_usb_config.py  # physical USB write/restore
@@ -29,22 +32,40 @@ The browser pages have their own, in JavaScript: Shimmer Capture (Rust) in headl
 Web Bluetooth (`bindings/typescript/examples/capture/hil.mjs`, DEV-1345, `npm run hil:capture`).
 Its report has this format, in `hil/out/<time>-web/`. So does the Swift binding's, over
 CoreBluetooth on macOS (`hil/swift-ble/run.sh`; see `hil/swift-ble/README.md`), in
-`hil/out/<time>-swift/`: the items below that change nothing on a unit, over BLE.
+`hil/out/<time>-swift/`: its default items change nothing on a unit over BLE; its separately named
+`config.sampling_rate` item follows this document's opt-in InfoMem sequence.
+
+## Basic binding HIL contract
+
+This contract applies to the protocol-level physical HIL runners in `hil/`, beginning with Python
+and the Swift BLE runner. It deliberately does **not** prescribe a Capture application check: app
+workflows, UI checks, and their browser/Dart runners are separate work. Keep the two paths separate
+when adding a basic HIL for another binding.
+
+| Path | Required sequence | Purpose |
+|---|---|---|
+| **Routine no-write stream baseline** | connect → stream → stop → stream → disconnect | Validates the normal application path without changing persistent unit state. It is the short, repeatable default and is the evidence used to compare link reliability over time. A fresh link starts each item or cycle. |
+| **Opt-in InfoMem configuration** | connect → write InfoMem → disconnect → fresh connect → verify the requested configuration → disconnect; repeat the same sequence to restore the saved configuration | Proves that a configuration write persisted and that a clean handshake can read it back. It must not use a stream on the same connection as the write, and must restore the saved configuration through its own fresh-link verification sequence. |
+
+Do not treat a successful stream after a configuration write on the same connection as proof that
+the write is safe. Conversely, a write failure must not turn a later no-write streaming result into
+a configuration-test result: close the failed link and let the next item start fresh. Long duration
+experiments such as timestamp rollover remain separate opt-in items.
 
 ## What it tests
 
 | Item | What it does | Fails when |
 |---|---|---|
-| `smoke.quick` | Connects, checks battery, streams 10 s, stops, rests, then reconnects | No battery reply or voltage outside 3.0-4.5 V; stream has over 20% missing samples, rate differs by over 1%, over 2 s silence, or a discarded/error event; stop or reconnect fails or identity changes |
+| `smoke.quick` | Connects, checks battery, streams 5 s, stops, then streams another 5 s before disconnecting | No battery reply or voltage outside 3.0-4.5 V; either stream has over 20% missing samples, rate differs by over 1%, over 2 s silence, or a discarded/error event; either stop fails |
 | `stream.rest` | Connects and streams 20 s at the unit's own configuration, the unit lying still | More than 1 % of samples missing, by gaps in the unit's own timestamps; a timestamp repeats; the rate those timestamps give is more than 1 % off the configured rate (on a Shimmer3R with an odd divider, the effective rate, DEV-1238); over 1 s of silence on the link; accel more than `accel_tolerance_ms2` from 9.81 m/s² |
-| `config.sampling_rate` | Sets 51.2, 256 and 512 Hz with `set_sampling_rate` (DEV-1256), streams 5 s at each, then sets the unit's own rate back | A write does not complete; the unit's rate is not the one asked for; a stream fails the loss, rate or silence checks; its own rate or channels do not come back |
+| `config.sampling_rate` | **Opt-in (`-m writes_infomem`):** for each requested rate, writes it, disconnects, then uses a fresh link to verify it; restores the unit's saved rate by the same write/disconnect/fresh-verify sequence | A write does not complete; the fresh link does not report the rate that was asked for; its own rate or channels do not come back after restoration |
 | `classic.idle_start` | Over Classic: 40 s connected and idle, then START_STREAMING | It takes over 500 ms. A Bluetooth Classic link left quiet answers its next command only after about 1.8 s (Windows), which the library's status poll prevents |
 | `link.data_rate` | The firmware's data-rate test, 5 s | Packets missing or bytes dropped; under 90 % of the unit's baseline, when the rig gives one |
 | `stream.in_stream` | Streams 10 s, and halfway through reads the battery and the status (`read_battery`, `read_status`, DEV-1268), whose replies come among the packets | No battery reply, or one outside 3.0-4.5 V; no status reply, or one that does not say streaming; anything discarded while streaming; the stream fails the checks of `stream.rest` |
 | `stream.in_stream_overlap` | Streams 20 s, and three times, 5 s apart, asks for the battery and the status together: both commands go out before either reply, as the Java HIL's `inStream` overlaps them (DEV-1262) | A round's two commands do not both go out; a round has no battery reply, one outside 3.0-4.5 V, no status reply, or one that does not say streaming; anything discarded; more than one sample missing where a round's replies came (one is reported, not failed: a Shimmer3 gives up a sample slot to answer, DEV-1297); elsewhere, the checks of `stream.rest` |
 | `link.start_on_connected` | Starts streaming the moment the library says READY, as an app does that starts on that state change, and streams 10 s. The Java driver said CONNECTED with connect commands still queued (DEV-1275); this library says READY only once its handshake queue is empty, and fails the protocol on an earlier `start_streaming` | READY did not come with INITIALISED, or before the channels and rate were known; anything discarded or an error between READY and streaming; the stream fails the checks of `stream.rest` |
 | `link.reconnect_loop` | Connects, streams 5 s and closes, five times, the unit resting between links | A cycle does not connect or stream, or its link does not close cleanly; a cycle's stream fails the 1% loss/rate, 1 s silence or 1 m/s² at-rest checks |
-| `stream.rollover` | Streams 10 minutes, past the 512 s wrap of the unit's 3-byte timestamp wherever the stream starts. Once a unit, over Classic if the rig lists it | The checks of `stream.rest`; the counter never wrapped; the library's calibrated timestamps do not step as the raw ticks do (its unwrap: DEV-1023 was the same wrong rule in four APIs). A record the firmware never stamped (a tick of 0) is held at the last time, as the unwrap does, and noted |
+| `stream.rollover` | **Opt-in (`-m slow`):** streams 10 minutes, past the 512 s wrap of the unit's 3-byte timestamp wherever the stream starts. Once a unit, over Classic if the rig lists it | The checks of `stream.rest`; the counter never wrapped; the library's calibrated timestamps do not step as the raw ticks do (its unwrap: DEV-1023 was the same wrong rule in four APIs). A record the firmware never stamped (a tick of 0) is held at the last time, as the unwrap does, and noted |
 
 An item is the worst of its runs, one per unit and transport (`stream.rollover`: one per unit):
 fail, then not_covered, then pass, as in the firmware HIL. **What the bench lacks is reported, not failed:** a transport the rig does not

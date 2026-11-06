@@ -9,6 +9,7 @@ SECONDS = 10
 VOLTS = (3.0, 4.5)
 
 
+@pytest.mark.quick
 @pytest.mark.hil("stream.in_stream")
 def test_in_stream(case, host_run):
     from shimmer_logandstream import LogAndStreamProtocol

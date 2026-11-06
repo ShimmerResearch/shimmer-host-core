@@ -20,6 +20,7 @@ VOLTS = (3.0, 4.5)
 NEAR_S = 1.0  # how long after a round its replies' cost can show
 
 
+@pytest.mark.quick
 @pytest.mark.hil("stream.in_stream_overlap")
 def test_in_stream_overlap(case, host_run):
     from shimmer_logandstream import LogAndStreamProtocol

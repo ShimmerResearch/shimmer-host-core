@@ -7,6 +7,7 @@ DURATION_MS = 5000
 BASELINE_MARGIN = 0.9
 
 
+@pytest.mark.quick
 @pytest.mark.hil("link.data_rate")
 def test_link_data_rate(case, host_run):
     async def scenario(h):

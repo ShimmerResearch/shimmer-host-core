@@ -21,6 +21,7 @@ def writable_differences(expected: bytes, actual: bytes) -> list[int]:
             if (a ^ b) & (0xFE if i == 230 else 0xFF)]
 
 
+@pytest.mark.writes_infomem
 def test_usb_configuration_write_restore():
     asyncio.run(_check_usb_configuration_write_restore())
 

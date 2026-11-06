@@ -11,6 +11,7 @@ from checks import failures, figures, timeline_faults, wraps
 SECONDS = 600
 
 
+@pytest.mark.slow
 @pytest.mark.hil("stream.rollover", transports=("classic", "ble"), once_per_unit=True)
 def test_stream_rollover(case, host_run):
     async def scenario(h):

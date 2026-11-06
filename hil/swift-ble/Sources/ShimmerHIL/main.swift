@@ -1,7 +1,7 @@
 // shimmer-hil: the hardware-in-the-loop suite (hil/README.md) through the Swift binding, over BLE
-// with CoreBluetooth, on real Shimmer3 and Shimmer3R units. The items are the Python suite's that
-// change nothing on a unit (no configuration write, no SD logging), with its checks, and the report
-// is its format, in hil/out/<time>-swift/report.json.
+// with CoreBluetooth, on real Shimmer3 and Shimmer3R units. The default items change nothing on a
+// unit; config.sampling_rate is an explicit InfoMem-write item. The report is the Python suite's
+// format, in hil/out/<time>-swift/report.json.
 //
 //     swift run -c release shimmer-hil Shimmer3R-86F8 Shimmer3-3E36:2
 //     swift run -c release shimmer-hil --items stream.rest,link.data_rate Shimmer3R-86F8
@@ -21,11 +21,8 @@ typealias Item = (id: String, run: (Unit, @escaping (String) -> Void) async thro
 
 let items: [Item] = [
     ("smoke.quick", { unit, say in
-        var identity: String?
-        var streamSummary = ""
         var problems: [String] = []
         _ = try await withHost(unit, say) { h in
-            identity = h.initialised
             let before = h.events.count
             try h.apply(h.p.readBattery())
             guard try await h.run(seconds: 5, until: { h.events.dropFirst(before).contains { $0.type == .battery } }),
@@ -37,21 +34,58 @@ let items: [Item] = [
             if !volts.contains(battery.volts) {
                 problems.append(String(format: "battery %.2f V outside 3.0-4.5 V", battery.volts))
             }
-            let f = figures(try await h.streamFor(10), unit.platform)
-            streamSummary = f.summary
-            problems += failures(f, maxLossPercent: 20, maxSilenceS: 2, accelToleranceMs2: nil)
-            say("battery \(String(format: "%.2f", battery.volts)) V; 10 s stream: \(f.summary); stop returned READY")
+            for number in 1...2 {
+                let f = figures(try await h.streamFor(5), unit.platform)
+                problems += failures(f, maxLossPercent: 20, maxSilenceS: 2, accelToleranceMs2: nil)
+                    .map { "stream \(number): \($0)" }
+                say("battery \(String(format: "%.2f", battery.volts)) V; stream \(number): \(f.summary); stop returned READY")
+            }
             return []
         }
-        try await Task.sleep(nanoseconds: 3_000_000_000)
-        var reconnected: String?
-        _ = try await withHost(unit, say) { h in
-            reconnected = h.initialised
-            return []
+        return problems
+    }),
+    ("config.sampling_rate", { unit, say in
+        // Explicit opt-in: never stream on a link that wrote InfoMem.  Each write is proved by a
+        // clean reconnect, and restoration follows exactly the same sequence.
+        let (originalRate, originalChannels) = try await withHost(unit, say) { h in
+            (h.p.samplingRate, h.p.channels.map(\.name))
         }
-        say("reconnected READY: \(reconnected ?? "unknown")")
-        if reconnected != identity { problems.append("identity changed after reconnect") }
-        if identity == nil || streamSummary.isEmpty { problems.append("initial connection did not identify or stream") }
+        var problems: [String] = []
+
+        func write(_ rate: Double) async throws -> (Bool, Double, String) {
+            try await withHost(unit, say) { h in
+                try await h.setSamplingRate(rate)
+            }
+        }
+        func verify(_ rate: Double, label: String) async throws {
+            let actual = try await withHost(unit, say) { h in
+                (h.p.samplingRate, h.p.channels.map(\.name))
+            }
+            let (actualRate, actualChannels) = actual
+            say("fresh verify \(label): \(actualRate) Hz")
+            if abs(actualRate - rate) > 0.005 * rate { problems.append("asked \(rate) Hz, fresh link has \(actualRate) Hz") }
+            if actualChannels != originalChannels { problems.append("\(label) changed its channels") }
+        }
+
+        do {
+            for rate in [51.2, 256.0, 512.0] {
+                let (complete, reported, message) = try await write(rate)
+                say("write \(rate) Hz: \(message)")
+                if !complete { problems.append("\(rate) Hz not written: \(message)"); continue }
+                if abs(reported - rate) > 0.005 * rate { problems.append("asked \(rate) Hz, write reported \(reported) Hz") }
+                try await verify(rate, label: "\(rate) Hz")
+            }
+        } catch {
+            problems.append("configuration sequence: \(error)")
+        }
+        do {
+            let (complete, _, message) = try await write(originalRate)
+            say("restore \(originalRate) Hz: \(message)")
+            if !complete { problems.append("its own \(originalRate) Hz was not restored: \(message)") }
+            try await verify(originalRate, label: "restore")
+        } catch {
+            problems.append("restoration sequence: \(error)")
+        }
         return problems
     }),
     ("stream.rest", { unit, say in
@@ -166,8 +200,7 @@ var identities: [String: String] = [:]
 
 /// Opens a host on the unit, runs `body` on it, and closes it whatever happens.
 @MainActor
-func withHost(_ unit: Unit, _ say: @escaping (String) -> Void, _ body: (Host) async throws -> [String]) async throws
-    -> [String]
+func withHost<T>(_ unit: Unit, _ say: @escaping (String) -> Void, _ body: (Host) async throws -> T) async throws -> T
 {
     let h = Host(unit, say: say)
     do {
@@ -206,7 +239,7 @@ let started = Date()
 print("shimmer-logandstream \(libraryVersion()) (ABI \(libraryAbiVersion())), Swift binding, BLE")
 
 for unit in units {
-    for item in items where only?.contains(item.id) ?? true {
+    for item in items where only?.contains(item.id) ?? item.id != "config.sampling_rate" {
         try await Task.sleep(nanoseconds: UInt64(settleS * 1e9))  // a unit takes a moment to accept the next link
         print("\n\(item.id) on \(unit.name)")
         var log: [String] = []

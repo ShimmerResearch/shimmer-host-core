@@ -11,6 +11,7 @@ CYCLES = 5
 SECONDS = 5
 
 
+@pytest.mark.quick
 @pytest.mark.hil("link.reconnect_loop")
 def test_reconnect_loop(case, host_run, request):
     from host import HostError
