@@ -23,9 +23,9 @@ void main(List<String> args) async {
     final rustflags = <String>[];
     switch (code.targetOS) {
       case OS.iOS:
-        environment['IPHONEOS_DEPLOYMENT_TARGET'] = '${code.iOS.targetVersion}.0';
+        environment['IPHONEOS_DEPLOYMENT_TARGET'] = '${code.iOS.deploymentVersion.major}.0';
       case OS.macOS:
-        environment['MACOSX_DEPLOYMENT_TARGET'] = '${code.macOS.targetVersion}.0';
+        environment['MACOSX_DEPLOYMENT_TARGET'] = '${code.macOS.deploymentVersion.major}.0';
       case OS.android:
         // The NDK's clang links, for the app's minimum API level.
         final clang = code.cCompiler?.compiler;

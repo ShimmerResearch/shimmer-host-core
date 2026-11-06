@@ -16,6 +16,32 @@ String libraryVersion() => shimmer_logandstream_version().cast<Utf8>().toDartStr
 /// (`SHIMMER_LOGANDSTREAM_ABI_VERSION`).
 int libraryAbiVersion() => shimmer_logandstream_abi_version();
 
+/// The C ABI version this binding is written for: the header's, which `native.dart` is generated
+/// from.
+const int bindingAbiVersion = SHIMMER_LOGANDSTREAM_ABI_VERSION;
+
+bool _abiChecked = false;
+
+/// Refuses a library of another C ABI version than this binding's, as every binding does
+/// (AGENTS.md): each class that makes a handle in the core calls it first.
+void checkAbi() {
+  if (_abiChecked) return;
+  final loaded = libraryAbiVersion();
+  if (loaded != bindingAbiVersion) {
+    throw StateError(
+      'the shimmer-logandstream library has C ABI version $loaded; this binding needs $bindingAbiVersion',
+    );
+  }
+  _abiChecked = true;
+}
+
+/// [make]'s result, once the library's C ABI version is checked ([checkAbi]): for an initializer
+/// list, which cannot call it first.
+T afterAbiCheck<T>(T Function() make) {
+  checkAbi();
+  return make();
+}
+
 final Stopwatch _monotonic = Stopwatch()..start();
 
 /// Milliseconds on a clock that never jumps, from an origin of its own, for the `monotonicMs`
