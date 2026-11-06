@@ -8,6 +8,7 @@
     "start": "react-native start",
     "replay:android": "sh scripts/replay-android.sh",
     "replay:ios": "sh scripts/replay-ios.sh",
+    "hil:android": "node scripts/hil-android.mjs",
     "typecheck": "tsc"
   },
   "dependencies": {

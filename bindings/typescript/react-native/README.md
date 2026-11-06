@@ -120,6 +120,7 @@ npm ci
 npm run typecheck             # the example, the package and the shared source, as React Native types them
 npm run replay:android        # build for release, install on the one device adb has, replay
 cd ios && pod install && cd .. && npm run replay:ios   # the same on the booted Simulator
+npm run hil:android -- --unit Shimmer3R-2F31   # the HIL on a real unit over BLE, the app installed (example/README.md)
 ```
 
 Android needs JDK 17, the Android SDK, the NDK React Native builds with (27.1.12297006), and

@@ -147,3 +147,6 @@ cd bindings/csharp && dotnet test
 
 The tests run on .NET 8 or any later runtime installed (`RollForward` is `Major`). The session's
 tests run against the recorded sensor at the pace it was recorded, a handshake taking about 2 s.
+
+On real Shimmers, over BLE and Bluetooth Classic on Windows, the HIL runner in `hil/csharp`
+(`hil/csharp/README.md`) runs the HIL suite's items through this binding's session.

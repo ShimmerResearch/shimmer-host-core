@@ -1,0 +1,43 @@
+{
+  "schema": "shimmer-logandstream-hil-report/1",
+  "kind": "automated",
+  "binding": "react-native",
+  "subject": "shimmer-logandstream: React Native (ShimmerSession over react-native-ble-plx)",
+  "commit": "02639f6f08ed2606fcaed97f7b06fd79764152f7+dirty",
+  "library": {
+    "version": "0.1.0",
+    "abi": 19,
+    "path": null
+  },
+  "os": "Android 15",
+  "bench": "unnamed",
+  "operator": "",
+  "created": "2026-11-06T13:20:44Z",
+  "duration_s": 233,
+  "units": [
+    {
+      "name": "Shimmer3-3E36",
+      "platform": "shimmer3",
+      "mac": "000000003E36",
+      "radio": "",
+      "transports": [
+        "ble"
+      ],
+      "identity": "Shimmer3, LogAndStream v1.01.005"
+    }
+  ],
+  "results": [
+    {
+      "id": "link.data_rate",
+      "status": "fail",
+      "runs": 1,
+      "note": "Shimmer3-3E36 ble: 3 packets missing"
+    },
+    {
+      "id": "smoke.quick",
+      "status": "pass",
+      "runs": 1,
+      "note": "Shimmer3-3E36 ble: battery 3.98 V; stream 1: 2560 samples, 0 missing; stream 2: 2560 samples, 0 missing"
+    }
+  ]
+}

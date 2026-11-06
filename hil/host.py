@@ -41,7 +41,8 @@ class Host:
         prefix = "Shimmer3R" if self.unit.platform == "shimmer3r" else "Shimmer3"
         name = f"{prefix}-{self.unit.mac[-4:]}"
         if self.transport == "ble":
-            return Target(name, BLE, ":".join(self.unit.mac[i:i + 2] for i in range(0, 12, 2)))
+            address = self.unit.ble_address or ":".join(self.unit.mac[i:i + 2] for i in range(0, 12, 2))
+            return Target(name, BLE, address)
         port = self.unit.classic_port()
         if port is None:
             raise HostError(f"no Bluetooth serial port for {self.unit.mac}: pair the unit in Windows")

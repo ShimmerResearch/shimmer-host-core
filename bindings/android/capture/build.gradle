@@ -16,6 +16,8 @@ android {
         targetSdk 34
         versionCode 1
         versionName '0.1.0'
+        // HilTest, the HIL runner (hil/android/README.md): it runs only when given -e hilUnit.
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
         // The library's ABIs. JNA's AAR also carries armeabi, mips and x86, which no current
         // phone uses.
         ndk {
@@ -27,8 +29,23 @@ android {
         sourceCompatibility JavaVersion.VERSION_1_8
         targetCompatibility JavaVersion.VERSION_1_8
     }
+
+    // The HIL runner's plain-Java parts (its checks, its plan and its report), in src/hil: on the
+    // phone for HilTest, and on the JVM for their unit tests, which need no phone. Not in the app.
+    sourceSets {
+        androidTest {
+            java.srcDirs += 'src/hil/java'
+        }
+        test {
+            java.srcDirs += 'src/hil/java'
+        }
+    }
 }
 
 dependencies {
     implementation project(':')
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
+    androidTestImplementation 'junit:junit:4.13.2'
+    testImplementation 'junit:junit:4.13.2'
 }

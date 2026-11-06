@@ -32,7 +32,7 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent-filter>
-        <!-- logandstream://test opens the test mode (scripts/replay-android.sh). -->
+        <!-- logandstream://test opens the test mode (scripts/replay-android.sh), logandstream://hil?unit=... the HIL mode (scripts/hil-android.mjs). -->
         <intent-filter>
             <action android:name="android.intent.action.VIEW" />
             <category android:name="android.intent.category.DEFAULT" />

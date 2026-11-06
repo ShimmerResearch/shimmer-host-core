@@ -1,0 +1,57 @@
+{
+  "schema": "shimmer-logandstream-hil-report/1",
+  "kind": "automated",
+  "binding": "web",
+  "subject": "shimmer-logandstream: Shimmer Capture (Rust) in Chrome (Web Serial, a multi-slot base)",
+  "commit": "02639f6f08ed2606fcaed97f7b06fd79764152f7",
+  "library": {
+    "version": "0.1.0",
+    "abi": 19,
+    "path": "target/wasm32-unknown-unknown/release/shimmer_logandstream.wasm"
+  },
+  "browser": "Chrome/141.0.7390.55",
+  "os": "Windows_NT 10.0.26200",
+  "bench": "unnamed",
+  "operator": "",
+  "created": "2026-11-06T08:25:03Z",
+  "duration_s": 31,
+  "units": [
+    {
+      "name": "base",
+      "platform": "base",
+      "transports": [
+        "base"
+      ],
+      "identity": "Base6, v0.4.3"
+    },
+    {
+      "name": "000000002F31",
+      "platform": "shimmer3r",
+      "mac": "000000002F31",
+      "transports": [
+        "base"
+      ],
+      "identity": "Shimmer3R, LogAndStream v1.01.025"
+    }
+  ],
+  "results": [
+    {
+      "id": "base.connect",
+      "status": "pass",
+      "runs": 1,
+      "note": "READY in 0.8 s: Base6, v0.4.3; slot(s) 1 hold a Shimmer; routed: none"
+    },
+    {
+      "id": "base.release",
+      "status": "pass",
+      "runs": 1,
+      "note": "none routed; the steps: select 1 | release all"
+    },
+    {
+      "id": "base.select",
+      "status": "fail",
+      "runs": 1,
+      "note": "battery 2.90 V, outside 3.0-4.5 V | slot 1 without its SD card: docked READY 2.1 s after the select"
+    }
+  ]
+}

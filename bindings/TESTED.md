@@ -41,21 +41,22 @@ everything those commits changed.
 |---|---|---|---|---|---|
 | Core (Rust) and the C ABI | macOS | passed, 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-macos-ci.md)) | n/a | n/a | n/a |
 | | Windows, Linux | Windows: passed, 2026-11-06, at C ABI 20 ([run](test-runs/2026-11-06-windows11-laptop-c-abi-20.md)); earlier at C ABI 19, 2026-11-05 ([run](test-runs/2026-11-05-windows11-laptop-c-abi-19.md)). Linux: passed, CI 2026-11-03 ([run](test-runs/2026-11-03-github-ci-main.md)) | n/a | n/a | n/a |
-| Java | macOS | CI 2026-11-03 ([run](test-runs/2026-11-03-github-ci-main.md)). Not run 2026-11-05: no JDK | – | – | – |
+| Java | macOS | CI 2026-11-03 ([run](test-runs/2026-11-03-github-ci-main.md)). Not run 2026-11-05: no JDK | – | – | 2F31 physical DockProtocol reads and RTC configuration write/read-back/restore passed, 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-hil-physical.md)) |
 | | Windows, Linux | Windows: passed, 2026-11-06, at C ABI 20 ([run](test-runs/2026-11-06-windows11-laptop-c-abi-20.md)); earlier at C ABI 19, 2026-11-05 ([run](test-runs/2026-11-05-windows11-laptop-c-abi-19.md)). Linux: CI 2026-11-03 ([run](test-runs/2026-11-03-github-ci-main.md)) | – | – | – |
-| C# and Shimmer Capture (Avalonia) | macOS | passed on .NET 10, 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-macos-ci.md)) | n/a: the BLE link is Windows-only | – | – |
-| | Windows, Linux | Windows: passed, 2026-11-06, at C ABI 20 ([run](test-runs/2026-11-06-windows11-laptop-c-abi-20.md)); earlier at C ABI 19, 2026-11-05 ([run](test-runs/2026-11-05-windows11-laptop-c-abi-19.md)), Capture's tests and its UI test with it. Linux: – | – | – | – |
-| Python and LogAndStream Capture | macOS | passed, 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-macos-ci.md)) | – | – | – |
-| | Windows, Linux | Windows: passed, 2026-11-06, at C ABI 20 ([run](test-runs/2026-11-06-windows11-laptop-c-abi-20.md)); earlier at C ABI 19, 2026-11-05 ([run](test-runs/2026-11-05-windows11-laptop-c-abi-19.md)), Capture's tests with it. Linux: CI 2026-11-03 ([run](test-runs/2026-11-03-github-ci-main.md)) | – | – | – |
-| Swift and Shimmer Capture (SwiftUI) | macOS | **failed**, 2026-11-05: the ABI test still asserts 16; passes once fixed ([run](test-runs/2026-11-05-macmini-m4-macos-ci.md)). Capture's check on the recorded sensor, 38 of 38, 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-swift-capture.md)) | Capture's check on Shimmer3R-2F31 (v1.01.025, 256 Hz), 20 of 20, 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-swift-capture.md)). On Shimmer3-BE69 (v1.01.009), once it was found by its stock BLE name: 19 of 20, a reconnection's handshake failing, 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-ble-scan-s3ble.md)). On main (`a7ae467`), the window: BE69 listed, connected (MTU 160) and streamed at 256 Hz, 0 missing, 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-main-after-ble-fix.md)) | – | – |
+| C# and Shimmer Capture (Avalonia) | macOS | passed on .NET 10, 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-macos-ci.md)) | n/a: the BLE link is Windows-only | – | C# binding: 2F31 physical reads and configuration write/read-back/restore passed; Capture app has no USB option, 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-hil-physical.md)) |
+| | Windows, Linux | Windows: passed, 2026-11-06, at C ABI 20 ([run](test-runs/2026-11-06-windows11-laptop-c-abi-20.md)); earlier at C ABI 19, 2026-11-05 ([run](test-runs/2026-11-05-windows11-laptop-c-abi-19.md)), Capture's tests and its UI test with it. Linux: – | Windows BE69 baseline passed; 2F31 passed on rerun with USB unplugged after its first run failed only at SD free-space, 2026-11-06 ([run](test-runs/2026-11-06-windows11-laptop-hil-physical.md)) | – | – |
+| Python and LogAndStream Capture | macOS | passed, 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-macos-ci.md)) | Quick smoke retry: BE69 passed stream/stop/reconnect; 2F31 streamed with 0 loss but again missed STOP_STREAMING ACK. Five-cycle reconnect on 2F31: failed on cycle 4, repeat failed on cycle 1. Earlier: both passed physical smoke checks and rate writes/restoration; BE69 exceeded strict 1% loss twice, field-accepted with a macOS BLE reception qualification; overlap HIL: BE69 passed, 2F31 command timeouts twice ([run](test-runs/2026-11-05-macmini-m4-hil-physical.md)) | – | 2F31: physical dock reads and configuration write/read-back/restore passed, 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-hil-physical.md)) |
+| | Windows, Linux | Windows: passed, 2026-11-06, at C ABI 20 ([run](test-runs/2026-11-06-windows11-laptop-c-abi-20.md)); earlier at C ABI 19, 2026-11-05 ([run](test-runs/2026-11-05-windows11-laptop-c-abi-19.md)), Capture's tests with it. Linux: CI 2026-11-03 ([run](test-runs/2026-11-03-github-ci-main.md)) | Windows 2F31 and BE69 quick smoke and five-cycle reconnect passed, 2026-11-06 ([run](test-runs/2026-11-06-windows11-laptop-hil-physical.md)) | Windows 2F31 and BE69 idle-start, rest stream and five-cycle reconnect passed, 2026-11-06 ([run](test-runs/2026-11-06-windows11-laptop-hil-physical.md)) | – |
+| Swift and Shimmer Capture (SwiftUI) | macOS | **failed**, 2026-11-05: the ABI test still asserts 16; passes once fixed ([run](test-runs/2026-11-05-macmini-m4-macos-ci.md)). Capture's check on the recorded sensor, 38 of 38, 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-swift-capture.md)) | Quick smoke: after BE69 power cycle, both units passed stream/stop/reconnect. Five-cycle reconnect on 2F31 failed on cycle 1, repeat on cycle 2. Earlier: Capture check on 2F31, 20/20; BE69 19/20 after reconnect handshake fail; main build on BE69 streamed 256 Hz with 0 missing; at `e775604` Capture passed on both while HIL saw intermittent command failures ([run](test-runs/2026-11-05-macmini-m4-hil-physical.md), [BE69 scan](test-runs/2026-11-05-macmini-m4-ble-scan-s3ble.md), [main run](test-runs/2026-11-05-macmini-m4-main-after-ble-fix.md)) | – | Swift binding: 2F31 physical reads and configuration write/read-back/restore passed; Capture app has no USB link, 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-hil-physical.md)) |
 | | iOS | the binding's tests on the Simulator, passed, 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-macos-ci.md)) | – | n/a | n/a |
 | Dart | macOS | tests passed, 2026-11-05; the CI job **fails** (analyze, ffigen) ([run](test-runs/2026-11-05-macmini-m4-macos-ci.md)) | n/a | n/a | n/a |
-| Flutter: the BLE link and Shimmer Capture | macOS | passed, 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-macos-ci.md)) | – | n/a | n/a |
+| Flutter: the BLE link and Shimmer Capture | macOS | passed, 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-macos-ci.md)) | Automated HIL: BE69 quick smoke and five-cycle reconnect passed; 2F31 quick smoke passed, but reconnect failed on cycle 1 and its repeat on cycle 2. Earlier manual checks passed on both units, 2026-11-05–06 ([run](test-runs/2026-11-05-macmini-m4-hil-physical.md)) | n/a | n/a |
 | | Linux, Windows, iOS, Android | – | – | n/a | n/a |
 | TypeScript, WebAssembly | Linux (Node) | CI 2026-11-03 ([run](test-runs/2026-11-03-github-ci-main.md)) | n/a | n/a | n/a |
-| | Windows (Node) | passed, 2026-11-06, at C ABI 20: the tests and every trace replayed ([run](test-runs/2026-11-06-windows11-laptop-c-abi-20.md)); earlier at C ABI 19, 2026-11-05 ([run](test-runs/2026-11-05-windows11-laptop-c-abi-19.md)) | n/a | n/a | n/a |
+| | Windows (Node) | passed, 2026-11-06, at C ABI 20: the tests and every trace replayed ([run](test-runs/2026-11-06-windows11-laptop-c-abi-20.md)); earlier at C ABI 19, 2026-11-05 ([run](test-runs/2026-11-05-windows11-laptop-c-abi-19.md)). The build, typecheck and tests also passed with the HIL runners, 2026-11-06 ([run](test-runs/2026-11-06-windows11-laptop-hil-physical.md)) | n/a | n/a | n/a |
 | Shimmer Capture (Rust), the web page | Linux (Chrome) | CI 2026-11-03 ([run](test-runs/2026-11-03-github-ci-main.md)) | – | – | – |
-| | macOS (Chrome) | – | – | – | – |
+| | macOS (Chrome) | 27/27 recorded-sensor checks passed, 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-hil-physical.md)) | BE69: 6/6 passed; 2F31: one intermittent stop ACK timeout, then two 6/6 repeats, 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-hil-physical.md)) | – | 2F31: physical reads and configuration write/read-back/restore passed, 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-hil-physical.md)) |
+| | Windows (Chrome) | – | 2F31 quick smoke passed; reconnect failed on cycle 3 handshake then passed on rerun. BE69 quick smoke passed; reconnect cycle 5 lost 154 samples then all five passed on rerun, 2026-11-06 ([run](test-runs/2026-11-06-windows11-laptop-hil-physical.md)) | – | – |
 | React Native and Shimmer Capture | iOS (Simulator) | passed, 305 of 305, 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-react-native.md)) | n/a: no Bluetooth there | n/a | n/a |
 | | macOS ("Designed for iPad") | – | one unit, most likely Shimmer3R-2F31 (not written down): scan, connect, stream, the delay flat; 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-react-native.md)) | n/a | n/a |
 | | iOS (a device), Android | – | – | n/a | – |
@@ -63,6 +64,13 @@ everything those commits changed.
 | Android (the AAR) and LogAndStream Capture | Android (emulator) | CI 2026-11-03 ([run](test-runs/2026-11-03-github-ci-main.md)) | – | – | – |
 
 ### Known gaps found by a run
+
+- **2F31 BLE in-stream command timeouts:** `stream.in_stream_overlap` failed twice with no replies to three battery/status request pairs and no STOP_STREAMING ACK. The unit reconnected afterward at 256 Hz. [Physical checks](test-runs/2026-11-05-macmini-m4-hil-physical.md).
+- **BE69 BLE rate-change stream loss (field-accepted with qualification):** physical `config.sampling_rate` failed the 1% missing-sample limit in two runs, at different rates (256 Hz: 15/1,283 missing; repeat at 512 Hz: 374/2,566 missing). All configuration writes completed and a fresh connection showed the original 256 Hz restored. The published [SwiftAPI BLE Throughput](https://github.com/ShimmerResearch/SwiftAPI/wiki/BLE-Throughput) results support accepting variable macOS BLE reception as a field performance characteristic, while the strict HIL test remains failed and the measurements are not directly comparable. [Physical checks](test-runs/2026-11-05-macmini-m4-hil-physical.md).
+- **Intermittent physical BLE command failures at `e775604`:** 2F31 missed STOP_STREAMING ACKs in Chrome and Swift HIL, and Swift HIL’s data-rate test did not stop; BE69 once missed GET_INFOMEM@256 during a fresh Swift handshake. Later app checks passed. Cause open. [Physical checks](test-runs/2026-11-05-macmini-m4-hil-physical.md).
+- **Intermittent quick BLE smoke failure on 2F31:** Python missed STOP_STREAMING ACK on both runs, even though the retried stream had 0 missing samples; Swift missed it once and then passed the complete smoke on retry. BE69 passed after a physical power cycle following its first reconnect handshake timeout. [Physical checks](test-runs/2026-11-05-macmini-m4-hil-physical.md).
+- **2F31 reconnect-loop stop ACK:** Python, Swift and Dart failed repeated five-cycle reconnect HIL runs, but the failing cycle varied: Python cycle 4 then cycle 1; Swift cycle 1 then cycle 2; Dart cycle 1 then cycle 2. The completed streams had no missing samples. This isolates the observed failure to stopping/acknowledgement, not sample reception. [Physical checks](test-runs/2026-11-05-macmini-m4-hil-physical.md).
+- **Python `Session.ble(BLEDevice)` across event loops:** passing a scan result from another loop failed on macOS; passing its UUID worked. [Physical checks](test-runs/2026-11-05-macmini-m4-hil-physical.md).
 
 - **Fixed:** a Shimmer3 advertising its stock BLE name, `S3BLE-XXXX`, was not found by any binding's scanner ([run](test-runs/2026-11-05-macmini-m4-shimmer3-ble-name.md)). Every binding now applies `HOST.md`'s rule. It was seen working in Swift on a unit; the other bindings' tests pass, but none of them has met a unit ([run](test-runs/2026-11-05-macmini-m4-ble-scan-s3ble.md)).
 - **Swift Capture's sampling rate chooser does not start at the device's rate** (51.2 Hz shown, 256 Hz set), and **the apps disagree on what the "Other" panel plots** (Swift: `Batt_Percentage`, `Event_Marker`; the web and React Native leave them out). [Run](test-runs/2026-11-05-macmini-m4-main-after-ble-fix.md).
@@ -80,7 +88,25 @@ These are in READMEs, PRs or Jira, from before this file. They are worth a run t
 - **React Native:** the test mode on an Android 16 emulator, at C ABI 16 (`typescript/react-native/README.md`).
 - **The web page:** its HIL over Web Bluetooth (`typescript/examples/capture/README.md`), and the Swift HIL over CoreBluetooth (`hil/README.md`).
 
+### HIL runners built, not yet run on a unit
+
+Each keeps `hil/SPEC.md` and writes its report for `hil/record.py`; their offline checks pass
+(`hil/README.md`, "The runners"), but none has met a unit, so no cell above claims them:
+
+- **C#:** `hil/csharp`, over BLE and Bluetooth Classic, on Windows.
+- **Java:** `hilClassic`, over Bluetooth Classic.
+- **Swift:** `hil/swift-classic`, over Bluetooth Classic on macOS (written, not yet built).
+- **Android:** the Capture app's `HilTest`, over BLE on a phone.
+- **React Native:** the example app's HIL mode, over BLE on an Android phone.
+- **Python:** `hil/base_hil.py`, a multi-slot base (Base6, Base15).
+- **The web page:** `hil-serial.mjs`, over Web Serial: USB and a multi-slot base (run so far only on the recorded sensor, `--mock`).
+
 ## A run's file
+
+A HIL run's file is written by `hil/record.py` from the runners' `report.json` files (`hil/README.md`,
+"Recording a run"): `python hil/record.py --machine <a generic name> <report.json ...>`. It writes
+the file in this format and prints the matrix cells to paste here. For any other run, write it by
+hand:
 
 ```
 # <what was run>

@@ -1,0 +1,17 @@
+{
+  "binding" : "swift",
+  "bench" : "unnamed",
+  "commit" : "e775604dbeda421b791a82c6182ff6f8e1f2399b",
+  "created" : "2026-11-05T07:53:52Z",
+  "duration_s" : 95,
+  "kind" : "automated",
+  "library" : {"abi" : 19, "binding" : "swift", "version" : "0.1.0"},
+  "operator" : "",
+  "os" : "macOS Version 26.6.2 (Build 25G100)",
+  "results" : [
+    {"id" : "smoke.quick", "note" : "Shimmer3-BE69 ble: battery 4.14 V; stream 2: 1278 samples, 0 missing", "runs" : 1, "status" : "pass"}
+  ],
+  "schema" : "shimmer-logandstream-hil-report/1",
+  "subject" : "shimmer-logandstream",
+  "units" : [{"identity" : "Shimmer3, LogAndStream v1.01.009, 256 Hz, packet size 30", "name" : "Shimmer3-BE69", "platform" : "shimmer3", "transports" : ["ble"]}]
+}

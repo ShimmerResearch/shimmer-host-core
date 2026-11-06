@@ -34,6 +34,47 @@ so that the two compare.
 
 The test mode shows the result and logs it a line at a time, each starting `SHIMMER-REPLAY` (each Capture step by name). `scripts/replay-android.sh` and `replay-ios.sh` read those lines.
 
+**The HIL mode** opens as `logandstream://hil?unit=Shimmer3R-2F31`. It runs the HIL suite's items
+(`hil/README.md`) on a real Shimmer3 or Shimmer3R over BLE, through the TypeScript binding's
+`ShimmerSession` over `BlePlxLink`, with the Python HIL's ids, definitions and limits (its checks are
+ported in `src/hil/checks.ts`). It finds the unit by the start of its BLE name, rests 8 s between
+links, logs each step as a `SHIMMER-HIL-LOG` line and the report as one `SHIMMER-HIL` line in the
+Python HIL's format. Nothing in it runs unless the app is opened with that link.
+
+```
+npm run hil:android -- --unit Shimmer3R-2F31                    # the quick items: about 4 minutes, writes nothing
+npm run hil:android -- --unit Shimmer3-3E36 --accel-tolerance 1.5 --items stream.rest
+npm run hil:android -- --unit Shimmer3R-2F31 --write --long     # the opt-ins as well
+```
+
+`scripts/hil-android.mjs` opens the app, already installed on the one phone adb has (build and
+install it as for `npm run replay:android`, which leaves the release build installed), with that
+link; prints the app's progress; and writes the report, with this checkout's commit, to
+`hil/out/<time>-react-native/report.json`. It exits 1 if an item failed, 2 if no report came. The
+first run asks for Bluetooth on the phone: allow it there. The unit lies still, connected to nothing
+else (close the other HILs and Consensys).
+
+| Item | Runs | As in the Python suite |
+|---|---|---|
+| `smoke.quick` | always | One link: identity, battery, a 5 s stream, stop, another 5 s stream, disconnect; 20 % loss, 2 s silence |
+| `stream.rest` | always | 20 s at the unit's own configuration: loss and rate by its timestamps, repeats, silence, accel at rest |
+| `stream.in_stream` | always | The battery and the status read halfway through a 10 s stream |
+| `link.data_rate` | always | The firmware's data-rate test, 5 s: complete, nothing missing or dropped |
+| `link.reconnect_loop` | always | Connect, stream 5 s and close, five times |
+| `config.sampling_rate` | `--write` | Each of 51.2, 256 and 512 Hz written, the link closed, verified on a fresh link; the unit's own rate restored the same way |
+| `stream.rollover` | `--long` | 10 minutes, past the wrap of the unit's 3-byte timestamp; the library's unwrap checked |
+
+Reported `not_covered`, saying why: `classic.idle_start` (no Bluetooth Classic link here),
+`stream.in_stream_overlap` and `link.start_on_connected` (not yet ported), `soak.config_sessions`
+(the Python suite's opt-in soak), and the opt-ins when not asked for. A unit not found in 30 s of
+scanning makes every item `not_covered`. The launch link's parsing, the checks, the report and the
+script's parsing are tested offline (`../test/hil.test.ts`), and `smoke.quick` runs there on the
+recorded sensor.
+
+Later: the HIL on iOS from a script (the link opens the mode there too, by hand); a unit that stops
+answering found and blamed as the Python suite does; the rig file's per-unit keys (the data-rate
+baseline, known issues); several units in one run; the items not yet ported.
+
 **Running it on a Mac:** there is no macOS target. On Apple silicon, the iOS app runs as "Designed for iPad", with the Mac's Bluetooth: choose **My Mac (Designed for iPad)** as Xcode's destination, with a signing team. The iOS Simulator has no Bluetooth, so the scan there says BluetoothLE is unsupported.
 
 How to build and run it: `../README.md`.

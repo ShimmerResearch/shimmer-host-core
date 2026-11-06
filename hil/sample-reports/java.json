@@ -1,0 +1,17 @@
+{
+  "schema": "shimmer-logandstream-hil-report/1",
+  "kind": "automated",
+  "binding": "java",
+  "subject": "shimmer-logandstream: the Java binding's DockProtocol over USB",
+  "commit": "544b4950000000000000000000000000000000000",
+  "library": {"version": "0.1.0", "abi": null},
+  "os": "Mac OS X 26.6.2",
+  "bench": "unnamed",
+  "operator": "",
+  "created": "2026-11-05T07:44:58Z",
+  "duration_s": 6,
+  "units": [{"name": "/dev/cu.usbmodem1", "platform": "", "transports": ["usb"], "identity": "Shimmer3R, LogAndStream v1.01.025, docked"}],
+  "results": [
+    {"id": "usb.reads", "status": "pass", "runs": 1, "note": "/dev/cu.usbmodem1 usb: battery, clock, Bluetooth module and configuration read"}
+  ]
+}

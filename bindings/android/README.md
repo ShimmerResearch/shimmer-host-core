@@ -92,6 +92,10 @@ turned on), Nearby devices from Android 12.
 
 ## On a real Shimmer
 
+The HIL suite's short items (`hil/README.md`) run through this binding and the Capture app's
+`GattLink` as `HilTest`, an instrumented test of the app that runs only when given a unit: see
+`hil/android/README.md`.
+
 `LiveDeviceTest` runs the library against a real Shimmer3 or Shimmer3R over Android's own
 Bluetooth: it scans by name, connects with MTU 517, subscribes to notifications, asks for a
 connection priority, and streams or runs the firmware's data-rate test. It runs only when asked for:

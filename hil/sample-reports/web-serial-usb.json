@@ -1,0 +1,55 @@
+{
+  "schema": "shimmer-logandstream-hil-report/1",
+  "kind": "automated",
+  "binding": "web",
+  "subject": "shimmer-logandstream: Shimmer Capture (Rust) in Chrome (Web Serial, USB)",
+  "commit": "02639f6f08ed2606fcaed97f7b06fd79764152f7",
+  "library": {
+    "version": "0.1.0",
+    "abi": 19,
+    "path": "target/wasm32-unknown-unknown/release/shimmer_logandstream.wasm"
+  },
+  "browser": "Chrome/141.0.7390.55",
+  "os": "Windows_NT 10.0.26200",
+  "bench": "unnamed",
+  "operator": "",
+  "created": "2026-11-06T08:17:41Z",
+  "duration_s": 25,
+  "units": [
+    {
+      "name": "Shimmer3R-2F31",
+      "platform": "shimmer3r",
+      "mac": "000000002F31",
+      "transports": [
+        "usb"
+      ],
+      "identity": "Shimmer3R, LogAndStream v1.01.025"
+    }
+  ],
+  "results": [
+    {
+      "id": "smoke.quick",
+      "status": "not_covered",
+      "runs": 1,
+      "note": "over USB the dock protocol cannot stream: run hil.mjs over BLE or Bluetooth Classic"
+    },
+    {
+      "id": "usb.connect",
+      "status": "pass",
+      "runs": 1,
+      "note": "Shimmer3R-2F31: READY in 1.2 s; Shimmer3R, v1.01.025, MAC 000000002F31, 256 Hz"
+    },
+    {
+      "id": "usb.greyed_out",
+      "status": "pass",
+      "runs": 1,
+      "note": "18 of 18 controls greyed out, each saying why"
+    },
+    {
+      "id": "usb.reads",
+      "status": "pass",
+      "runs": 1,
+      "note": "battery 4.10 V; clock read; Bluetooth module read; configuration read"
+    }
+  ]
+}
