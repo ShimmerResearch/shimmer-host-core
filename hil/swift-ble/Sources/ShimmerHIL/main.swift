@@ -239,7 +239,8 @@ let started = Date()
 print("shimmer-logandstream \(libraryVersion()) (ABI \(libraryAbiVersion())), Swift binding, BLE")
 
 for unit in units {
-    for item in items where only?.contains(item.id) ?? item.id != "config.sampling_rate" {
+    // The items asked for; with none named, all but the opt-in configuration write.
+    for item in items where only?.contains(item.id) ?? (item.id != "config.sampling_rate") {
         try await Task.sleep(nanoseconds: UInt64(settleS * 1e9))  // a unit takes a moment to accept the next link
         print("\n\(item.id) on \(unit.name)")
         var log: [String] = []

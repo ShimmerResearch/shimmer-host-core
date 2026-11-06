@@ -37,6 +37,11 @@ public struct FactoryTestReport: Equatable, Sendable {
         public var number: Int
         /// The test it names, as `TestResult.test` names it; nil where it names none.
         public var test: String?
+
+        public init(number: Int, test: String?) {
+            self.number = number
+            self.test = test
+        }
     }
 
     public var fields: VerisenseRecord

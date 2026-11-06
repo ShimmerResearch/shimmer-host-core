@@ -61,7 +61,7 @@ void main() async {
     // A link opens only _rest after this run last closed one.
     DateTime? lastLinkClosed;
     Future<void> rest() async {
-      final since = lastLinkClosed == null ? _rest : DateTime.now().difference(lastLinkClosed!);
+      final since = lastLinkClosed == null ? _rest : DateTime.now().difference(lastLinkClosed);
       if (since < _rest) await Future<void>.delayed(_rest - since);
     }
 

@@ -494,7 +494,7 @@ func eventLines(_ events: [Event], _ channels: [Channel]) -> [String] {
             // From the typed fields, so that their reading of the values is checked too.
             lines.append("event\toccupancy\t\(e.occupancy!.map { bits($0 ? 1 : 0) }.joined(separator: " "))")
         case .activeSlot:
-            let values = e.activeSlot.map { [Double($0.slot), Double($0.access.rawValue)] } ?? [0, -1]
+            let values: [Double] = e.activeSlot.map { [Double($0.slot), Double($0.access.rawValue)] } ?? [0, -1]
             lines.append("event\tactiveslot\t\(values.map(bits).joined(separator: " "))")
         case .baseRestarted: lines.append("event\trestarted")
         case .baseResult:
