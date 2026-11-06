@@ -16,8 +16,8 @@ import com.sun.jna.ptr.LongByReference;
  * The C ABI, as declared in include/shimmer_logandstream.h, mapped one to one. uint32_t is int,
  * uint64_t and int64_t are long; a protocol, an SD data file's reader, a configuration under edit, a
  * Verisense's messages, a Verisense's operational configuration, its data stream, its files, a
- * data block of either, a module update, a dock and a base are each an opaque Pointer. Strings from the core are read as UTF-8 from
- * the returned pointers; the strings passed in (link_lost's reason, a configuration's keys and text, an SD path) are encoded as UTF-8 by JNA.
+ * data block of either, a module update, a dock, a base, an SD session's reader and a factory test report are each an opaque Pointer. Strings from the core are read as UTF-8 from
+ * the returned pointers; the strings passed in (link_lost's reason, a configuration's keys and text, an SD path, an SD session's file names, a factory test report) are encoded as UTF-8 by JNA.
  */
 interface NativeLibrary extends Library {
 
@@ -104,6 +104,12 @@ interface NativeLibrary extends Library {
 	int shimmer_logandstream_start_logging(Pointer protocol, long monotonicMs, long wallMs);
 
 	int shimmer_logandstream_stop_logging(Pointer protocol, long monotonicMs, long wallMs);
+
+	// Streaming and logging together (ABI 19)
+
+	int shimmer_logandstream_start_streaming_and_logging(Pointer protocol, long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_stop_streaming_and_logging(Pointer protocol, long monotonicMs, long wallMs);
 
 	// The factory test (ABI 9)
 
@@ -412,6 +418,70 @@ interface NativeLibrary extends Library {
 
 	Pointer shimmer_logandstream_sd_data_file_event_packet(Pointer file, IntByReference len);
 
+	// SD sessions (ABI 19)
+
+	Pointer shimmer_logandstream_sd_session_new();
+
+	void shimmer_logandstream_sd_session_free(Pointer session);
+
+	int shimmer_logandstream_sd_session_choose_files(Pointer session, String names);
+
+	Pointer shimmer_logandstream_sd_session_file_name(Pointer session, int i);
+
+	Pointer shimmer_logandstream_sd_session_refusal(Pointer session);
+
+	int shimmer_logandstream_sd_session_start_file(Pointer session, String name);
+
+	int shimmer_logandstream_sd_session_receive(Pointer session, byte[] data, int len);
+
+	int shimmer_logandstream_sd_session_finish_file(Pointer session);
+
+	int shimmer_logandstream_sd_session_finish(Pointer session);
+
+	double shimmer_logandstream_sd_session_sampling_rate(Pointer session);
+
+	int shimmer_logandstream_sd_session_records(Pointer session);
+
+	int shimmer_logandstream_sd_session_dropped_records(Pointer session);
+
+	int shimmer_logandstream_sd_session_channel_count(Pointer session);
+
+	Pointer shimmer_logandstream_sd_session_channel_name(Pointer session, int i);
+
+	Pointer shimmer_logandstream_sd_session_channel_units(Pointer session, int i);
+
+	int shimmer_logandstream_sd_session_channel_format(Pointer session, int i);
+
+	int shimmer_logandstream_sd_session_next_event(Pointer session);
+
+	Pointer shimmer_logandstream_sd_session_event_text(Pointer session);
+
+	Pointer shimmer_logandstream_sd_session_event_values(Pointer session, IntByReference count);
+
+	Pointer shimmer_logandstream_sd_session_event_packet(Pointer session, IntByReference len);
+
+	// The factory test report (ABI 19)
+
+	Pointer shimmer_logandstream_factory_test_report_parse(String text);
+
+	void shimmer_logandstream_factory_test_report_free(Pointer report);
+
+	int shimmer_logandstream_factory_test_report_record_count(Pointer report);
+
+	int shimmer_logandstream_factory_test_report_field_count(Pointer report, int record);
+
+	Pointer shimmer_logandstream_factory_test_report_field_key(Pointer report, int record, int i);
+
+	double shimmer_logandstream_factory_test_report_field_number(Pointer report, int record, int i);
+
+	Pointer shimmer_logandstream_factory_test_report_field_text(Pointer report, int record, int i);
+
+	int shimmer_logandstream_factory_test_report_failed_count(Pointer report);
+
+	int shimmer_logandstream_factory_test_report_failed_number(Pointer report, int i);
+
+	Pointer shimmer_logandstream_factory_test_report_failed_test(Pointer report, int i);
+
 	// The Bluetooth module's update (ABI 16)
 
 	Pointer shimmer_logandstream_if820_update_new(byte[] image, int len, int firstChunk);
@@ -570,7 +640,7 @@ interface NativeLibrary extends Library {
 
 	Pointer shimmer_logandstream_smart_dock_event_values(Pointer base, IntByReference count);
 
-	int ABI_VERSION = 18;
+	int ABI_VERSION = 19;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;

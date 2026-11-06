@@ -198,6 +198,29 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	}
 
 	/**
+	 * Starts streaming and logging to the SD card together, from {@link State#READY}, as the Java
+	 * driver's ShimmerBluetooth.startDataLogAndStreaming (START_SDBT): it goes as {@link #startStreaming}
+	 * goes (STARTING, its ACK, then STREAMING; unanswered, the protocol fails), and its ACK is taken for
+	 * logging too. The firmware starts each of the two it can and says nothing more, so read the
+	 * device's status ({@link #readStatus}) to know whether it logs.
+	 */
+	public Output startStreamingAndLogging(long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_start_streaming_and_logging(protocol(), monotonicMs, wallMs));
+		return drain();
+	}
+
+	/**
+	 * Stops whichever of streaming and logging runs, as the Java driver's
+	 * ShimmerBluetooth.stopStreamingAndLogging (STOP_SDBT): while streaming it goes as
+	 * {@link #stopStreaming} goes; from {@link State#READY} it stops logging alone, and ends as
+	 * {@link #stopLogging} ends, with one {@link Event.Type#LOGGING_RESULT}.
+	 */
+	public Output stopStreamingAndLogging(long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_stop_streaming_and_logging(protocol(), monotonicMs, wallMs));
+		return drain();
+	}
+
+	/**
 	 * Runs the firmware's factory self-test, from {@link State#READY}: SET_FACTORY_TEST with the suite,
 	 * 0 everything, 1 the LEDs, 2 the chips, 3 the LEDs in the device's operating states. The everything
 	 * and chips suites test the SD card by creating, writing, reading and deleting a file on it. The
@@ -205,6 +228,10 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * {@link State#FACTORY_TESTING} meanwhile, and a call that needs READY fails the protocol. It ends
 	 * with one {@link Event.Type#FACTORY_TEST_RESULT}, then READY. A suite the firmware does not run
 	 * (above 3, or the LED states on a Shimmer3R before LogAndStream v1.00.031) fails the protocol.
+	 * <p>
+	 * The device's status is read first (GET_STATUS): a device that is sensing (streaming, or logging to
+	 * its SD card) would refuse the test, so it is not sent, a {@link Event.Type#DISCARDED} says why, and
+	 * the test ends refused. A status read that goes unanswered does not stop the test.
 	 */
 	public Output startFactoryTest(int suite, long monotonicMs, long wallMs) {
 		check(mLib.shimmer_logandstream_start_factory_test(protocol(), suite, monotonicMs, wallMs));

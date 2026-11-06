@@ -14,7 +14,7 @@ namespace ShimmerResearch.LogAndStream.Interop
     public static class Abi
     {
         /// <summary>The ABI version this binding declares (SHIMMER_LOGANDSTREAM_ABI_VERSION).</summary>
-        public const uint Version = 18;
+        public const uint Version = 19;
 
         public const int Ok = 0;
         public const int ErrorArgument = -1;
@@ -116,6 +116,22 @@ namespace ShimmerResearch.LogAndStream.Interop
         protected override bool ReleaseHandle() { Native.shimmer_logandstream_sd_data_file_free(handle); return true; }
     }
 
+    /// <summary>An SD session's reader (ShimmerSdSession *).</summary>
+    public sealed class SdSessionHandle : SafeHandle
+    {
+        public SdSessionHandle() : base(IntPtr.Zero, true) { }
+        public override bool IsInvalid => handle == IntPtr.Zero;
+        protected override bool ReleaseHandle() { Native.shimmer_logandstream_sd_session_free(handle); return true; }
+    }
+
+    /// <summary>A factory test report, read (ShimmerFactoryTestReport *).</summary>
+    public sealed class FactoryTestReportHandle : SafeHandle
+    {
+        public FactoryTestReportHandle() : base(IntPtr.Zero, true) { }
+        public override bool IsInvalid => handle == IntPtr.Zero;
+        protected override bool ReleaseHandle() { Native.shimmer_logandstream_factory_test_report_free(handle); return true; }
+    }
+
     /// <summary>A configuration under edit (ShimmerConfiguration *).</summary>
     public sealed class ConfigurationHandle : SafeHandle
     {
@@ -213,6 +229,8 @@ namespace ShimmerResearch.LogAndStream.Interop
         [DllImport(Lib)] public static extern int shimmer_logandstream_set_real_time_clock(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_start_logging(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_stop_logging(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_start_streaming_and_logging(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_stop_streaming_and_logging(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_start_factory_test(ProtocolHandle p, uint suite, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_read_bluetooth_module_version(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_toggle_led(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
@@ -310,6 +328,40 @@ namespace ShimmerResearch.LogAndStream.Interop
         [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_sd_data_file_event_text(SdDataFileHandle f);
         [DllImport(Lib)] public static extern double* shimmer_logandstream_sd_data_file_event_values(SdDataFileHandle f, out uint count);
         [DllImport(Lib)] public static extern byte* shimmer_logandstream_sd_data_file_event_packet(SdDataFileHandle f, out uint len);
+
+        // SD sessions (ABI 19)
+        [DllImport(Lib)] public static extern SdSessionHandle shimmer_logandstream_sd_session_new();
+        [DllImport(Lib)] public static extern void shimmer_logandstream_sd_session_free(IntPtr session);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_sd_session_choose_files(SdSessionHandle s, byte[] names);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_sd_session_file_name(SdSessionHandle s, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_sd_session_refusal(SdSessionHandle s);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_sd_session_start_file(SdSessionHandle s, byte[] name);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_sd_session_receive(SdSessionHandle s, byte[] data, uint len);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_sd_session_finish_file(SdSessionHandle s);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_sd_session_finish(SdSessionHandle s);
+        [DllImport(Lib)] public static extern double shimmer_logandstream_sd_session_sampling_rate(SdSessionHandle s);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_sd_session_records(SdSessionHandle s);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_sd_session_dropped_records(SdSessionHandle s);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_sd_session_channel_count(SdSessionHandle s);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_sd_session_channel_name(SdSessionHandle s, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_sd_session_channel_units(SdSessionHandle s, uint i);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_sd_session_channel_format(SdSessionHandle s, uint i);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_sd_session_next_event(SdSessionHandle s);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_sd_session_event_text(SdSessionHandle s);
+        [DllImport(Lib)] public static extern double* shimmer_logandstream_sd_session_event_values(SdSessionHandle s, out uint count);
+        [DllImport(Lib)] public static extern byte* shimmer_logandstream_sd_session_event_packet(SdSessionHandle s, out uint len);
+
+        // The factory test report (ABI 19)
+        [DllImport(Lib)] public static extern FactoryTestReportHandle shimmer_logandstream_factory_test_report_parse(byte[] text);
+        [DllImport(Lib)] public static extern void shimmer_logandstream_factory_test_report_free(IntPtr report);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_factory_test_report_record_count(FactoryTestReportHandle r);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_factory_test_report_field_count(FactoryTestReportHandle r, uint record);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_factory_test_report_field_key(FactoryTestReportHandle r, uint record, uint i);
+        [DllImport(Lib)] public static extern double shimmer_logandstream_factory_test_report_field_number(FactoryTestReportHandle r, uint record, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_factory_test_report_field_text(FactoryTestReportHandle r, uint record, uint i);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_factory_test_report_failed_count(FactoryTestReportHandle r);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_factory_test_report_failed_number(FactoryTestReportHandle r, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_factory_test_report_failed_test(FactoryTestReportHandle r, uint i);
 
         // A Verisense's messages (ABI 11)
         [DllImport(Lib)] public static extern VerisenseMessagesHandle shimmer_logandstream_verisense_new();

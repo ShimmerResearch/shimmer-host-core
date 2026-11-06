@@ -37,6 +37,9 @@ test("there are traces", () => {
   assert.ok(names.filter((n) => n.startsWith("if820_")).length >= 10);
   assert.ok(names.filter((n) => n.startsWith("dock_")).length >= 20);
   assert.ok(names.filter((n) => n.startsWith("smart_dock_")).length >= 20);
+  assert.ok(names.filter((n) => n.startsWith("sd_session_")).length >= 3);
+  assert.ok(names.filter((n) => n.startsWith("factory_report_")).length >= 7);
+  assert.ok(names.filter((n) => n.startsWith("streaming_and_logging_")).length >= 2);
 });
 
 test("a chunk size that is not a whole positive number is refused before anything", () => {

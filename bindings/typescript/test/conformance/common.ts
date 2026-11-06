@@ -23,6 +23,20 @@ export function unhex(text: string): Uint8Array<ArrayBuffer> {
   return out;
 }
 
+/** UTF-8 bytes as text, without TextDecoder, which not every engine has (React Native's Hermes). */
+export function utf8(bytes: Uint8Array): string {
+  let out = "";
+  for (let i = 0; i < bytes.length; ) {
+    const b = bytes[i]!;
+    const n = b < 0x80 ? 0 : b < 0xe0 ? 1 : b < 0xf0 ? 2 : 3;
+    let c = n === 0 ? b : b & (0x3f >> n);
+    for (let k = 1; k <= n; k++) c = (c << 6) | (bytes[i + k]! & 0x3f);
+    out += String.fromCodePoint(c);
+    i += n + 1;
+  }
+  return out;
+}
+
 /** A double's IEEE bits as 16 hex digits, most significant first. */
 export function bits(value: number): string {
   const view = new DataView(new ArrayBuffer(8));

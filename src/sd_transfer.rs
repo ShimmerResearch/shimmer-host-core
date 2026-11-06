@@ -1,7 +1,6 @@
 //! The SD card over Bluetooth (C ABI 14): a Shimmer3R's files listed, read and deleted without
 //! docking it, as log-and-stream-common's `docs/SHIMMER3R_SD_FILE_TRANSFER.md` specifies them and
-//! `Comms/shimmer_sd_file_transfer.{c,h}` implements them, cross-read against shimmer-web-sdk's port
-//! (`src/devices/shimmer3r/sdTransfer/`), which the Java driver does not have.
+//! `Comms/shimmer_sd_file_transfer.{c,h}` implements them. The Java driver does not have them.
 //!
 //! Four one-shot commands are answered `[ACK][response][status][...]` with the link's checksum, as
 //! any reply is: the free space, a directory's entries (16 at a time), a file's size and date, and
@@ -51,7 +50,7 @@ pub const XFER_NOT_FOUND: u8 = 7;
 pub const MAX_PATH_LEN: usize = 96;
 /// `SD_FT_LIST_MAX_ENTRIES`: the entries a listing asks for, and the most one gives.
 pub const LIST_MAX_ENTRIES: u8 = 16;
-/// The bytes asked for in each window, as shimmer-web-sdk asks.
+/// The bytes asked for in each window, a host's choice the firmware leaves open.
 pub const WINDOW_BYTES: u32 = 128 * 1024;
 /// The payload asked for in each data frame: `SD_FT_BLOCK_PAYLOAD_DEFAULT`.
 pub const BLOCK_BYTES: u16 = 512;
@@ -301,7 +300,7 @@ fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
 }
 
 /// A FAT date and time, in milliseconds since the Unix epoch, read as UTC; 0 for none or one that
-/// is not a date (shimmer-web-sdk's fatDateTimeToDate, in UTC).
+/// is not a date (the FAT date and time fields, read in UTC).
 pub fn fat_time_ms(fdate: u16, ftime: u16) -> i64 {
     if fdate == 0 {
         return 0;
@@ -432,7 +431,7 @@ pub fn one_shot_result(command: &[u8], payload: &[u8]) -> SdResult {
 }
 
 /// Where a file downloaded from the card goes for Consensys to import it ("Import Data From Backup
-/// Directory"), as shimmer-web-sdk's consensysBackupSegments lays it out:
+/// Directory"), laid out as Consensys imports it:
 /// `<import stamp>/<MAC>/<the card's path>`, the MAC as twelve lower-case hex digits, never the
 /// device's name, which is editable and not unique. Without a MAC, the session folder's device name
 /// (the last segment of the path that is `<name>-<NNN>`, so a session folder's path or a file's in

@@ -13,6 +13,9 @@
 //! the degree sign decoded three ways, text that is no report). The last tests read lines as the
 //! firmware prints them where the rules read them otherwise.
 
+mod common;
+
+use common::trace::TracedFactoryReports;
 use shimmer_logandstream::factory_test::FactoryTestVerdict;
 use shimmer_logandstream::factory_test_report::*;
 use shimmer_logandstream::verisense::fields::{Record, Value};
@@ -1543,9 +1546,10 @@ fn the_shimmer3rs_numbering_names_only_tests_the_reader_knows() {
 
 #[test]
 fn a_gsr_plus_boards_model_line_is_its_model_test_and_its_gsr_test_is_its_own() {
+    let mut t = TracedFactoryReports::new("factory_report_gsr_plus_model_line");
     // ShimBrd_parseDaughterCardId names a GSR+ board `Shimmer3 GSR+`, and print_shimmer_model
     // prints it (v1.01.025, hal_FactoryTest.c:414-419); I2C_test prints the GSR rig's tests.
-    let report = FactoryTestReport::parse(&framed(&[
+    let report = t.parse(&framed(&[
         "Shimmer model:",
         " - S3R_TEST_0003 - PASS: Shimmer3 GSR+ (SR48-8-1)",
         "I2C4:",
@@ -1578,7 +1582,7 @@ fn a_gsr_plus_boards_model_line_is_its_model_test_and_its_gsr_test_is_its_own() 
     });
     assert_eq!(report.model, model);
     // A Shimmer3's (v1.01.009, 5xx_HAL/hal_FactoryTest.c:70-75), which numbers none.
-    let report = FactoryTestReport::parse(&framed(&[
+    let report = t.parse(&framed(&[
         "Shimmer model:",
         " - PASS: Shimmer3 GSR+ (SR48-4-2)",
     ]));
@@ -1589,8 +1593,9 @@ fn a_gsr_plus_boards_model_line_is_its_model_test_and_its_gsr_test_is_its_own() 
 
 #[test]
 fn each_bluetooth_modules_version_is_read_as_it_answered() {
-    let version = |lines: &[&str]| {
-        let report = FactoryTestReport::parse(&framed(lines));
+    let mut t = TracedFactoryReports::new("factory_report_bluetooth_module_versions");
+    let mut version = |lines: &[&str]| {
+        let report = t.parse(&framed(lines));
         assert_eq!(report.unread, Vec::<String>::new(), "{:?}", lines);
         report.value("bt_module_version").cloned()
     };
@@ -1610,7 +1615,7 @@ fn each_bluetooth_modules_version_is_read_as_it_answered() {
     );
     // A Shimmer3's (v1.01.009, hal_FactoryTest.c:288) prints the module's answer as it came,
     // CRLF and all (RN4X.h): an RN42's and an RN41's over two lines.
-    let rn = |answer: &str| {
+    let mut rn = |answer: &str| {
         let line = format!(" - {}", answer);
         let mut lines = vec!["BT Module:", " - MAC ID: E8EB1B713E36"];
         lines.extend(line.split("\r\n"));
@@ -1633,12 +1638,13 @@ fn each_bluetooth_modules_version_is_read_as_it_answered() {
 
 #[test]
 fn a_shimmer3s_stack_high_water_is_read() {
+    let mut t = TracedFactoryReports::new("factory_report_stack_high_water");
     // print_mcu_details, from v1.01.007 (hal_FactoryTest.c:106-108).
     for (line, high_water) in [
         (" - Stack high-water = 312 of 1024 bytes", 312),
         (" - Stack high-water = 1024 of 1024 bytes (FULL)", 1024),
     ] {
-        let report = FactoryTestReport::parse(&framed(&[
+        let report = t.parse(&framed(&[
             "MCU:",
             " - Last reset reason = Brownout (BOR) (highest priority)",
             line,
@@ -1651,6 +1657,7 @@ fn a_shimmer3s_stack_high_water_is_read() {
 
 #[test]
 fn the_sd_cards_maker_and_size_are_read_apart() {
+    let mut t = TracedFactoryReports::new("factory_report_sd_card_maker_and_size");
     // printSdCardInfo (Core/Src/sdmmc.c): the size straight after the maker from v1.00.049
     // (printSdCardSize), after `, Size=` before; no maker for a card it does not know.
     for (line, maker, size) in [
@@ -1675,7 +1682,7 @@ fn the_sd_cards_maker_and_size_are_read_apart() {
             29.72,
         ),
     ] {
-        let report = FactoryTestReport::parse(&framed(&["SD Card:", line]));
+        let report = t.parse(&framed(&["SD Card:", line]));
         let mut values = vec![];
         if let Some(maker) = maker {
             values.push(s("sd_manufacturer", maker));
@@ -1721,6 +1728,7 @@ const SD_READ_WRITE_FAILED: &str = " - S3R_TEST_0013 - FAIL: MCU read/write test
 
 #[test]
 fn an_sd_cards_failure_added_to_the_mask_is_read_as_the_tests_the_firmware_meant() {
+    let mut t = TracedFactoryReports::new("factory_report_sd_failure_added_to_the_mask");
     // sd_card_test adds the SD test's 1-bit sdBadFile shifted by 6 to the mask
     // (`testResult += ShimSd_test1() << 6`, hal_FactoryTest.c:822 from v1.00.019), then sets
     // S3R_TEST_0013's bit: 0x40 sets S3R_TEST_0007's bit where it is clear, and otherwise carries
@@ -1771,7 +1779,7 @@ fn an_sd_cards_failure_added_to_the_mask_is_read_as_the_tests_the_firmware_meant
     ];
     for (verdicts, printed, meant, failed) in cases {
         let text = sd_card_report(true, verdicts, SD_READ_WRITE_FAILED, printed);
-        let report = FactoryTestReport::parse(&text);
+        let report = t.parse(&text);
         let printed = u32::from_str_radix(&printed[2..], 16).unwrap();
         assert_eq!(report.failure_mask, printed);
         assert_eq!(report.failure_mask_meant, meant, "{:#010x}", printed);
@@ -1812,4 +1820,28 @@ fn a_mask_nothing_was_added_to_stands_as_printed() {
         report.failed,
         [(7, Some(Test::Vref)), (13, Some(Test::SdCard))]
     );
+}
+
+// --- The conformance traces ---------------------------------------------------------------------
+
+/// The Shimmer3R's reports, everything with three tests failing and with its faults, read as the C
+/// ABI gives them; the cases the firmware's words mislead are traced by the tests above.
+#[test]
+fn the_shimmer3r_reports_are_kept_as_a_trace() {
+    let mut t = TracedFactoryReports::new("factory_report_shimmer3r");
+    let report = t.parse(&shimmer3r_main_report());
+    assert_eq!(report.board, Some(Board::Shimmer3R));
+    assert_eq!(report.failure_mask, 0x0011_2000);
+    let report = t.parse(&shimmer3r_faults_report());
+    assert!(report.complete);
+}
+
+/// The Shimmer3's reports, passing and with its faults, read as the C ABI gives them.
+#[test]
+fn the_shimmer3_reports_are_kept_as_a_trace() {
+    let mut t = TracedFactoryReports::new("factory_report_shimmer3");
+    let report = t.parse(&shimmer3_pass_report());
+    assert_eq!(report.board, Some(Board::Shimmer3));
+    let report = t.parse(&shimmer3_faults_report());
+    assert_eq!(report.board, Some(Board::Shimmer3));
 }

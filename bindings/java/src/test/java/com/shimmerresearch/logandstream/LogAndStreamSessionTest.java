@@ -139,14 +139,17 @@ public class LogAndStreamSessionTest {
 	}
 
 	/**
-	 * The recorded device, which also runs its factory test: SET_FACTORY_TEST acknowledged (0xFF 0xF4, with
-	 * the session's checksum byte), then its report as plain text, two writes, then a status it pushed.
+	 * The recorded device, which also runs its factory test: the status read before it answered idle
+	 * (the session's checksum byte last), SET_FACTORY_TEST acknowledged (0xFF 0xF4, with the session's
+	 * checksum byte), then its report as plain text, two writes, then a status it pushed.
 	 */
 	private static final class FactoryTestDevice implements LogAndStreamSession.Transport {
 		static final String REPORT = "//**************************** TEST START ************************************//\r\n"
 				+ "Firmware version: v1.01.016\r\n" + "\r\nOverall Result = PASS\r\n"
 				+ "//***************************** TEST END *************************************//\r\n";
 		final RecordedDevice recorded;
+		/** The host has asked for the test, so a status read is the one before it. */
+		volatile boolean testing;
 
 		FactoryTestDevice(RecordedDevice recorded) {
 			this.recorded = recorded;
@@ -154,6 +157,11 @@ public class LogAndStreamSessionTest {
 
 		@Override
 		public void write(byte[] bytes) {
+			if (bytes[0] == (byte) 0x72 && testing) {
+				byte[] idle = { (byte) 0xFF, (byte) 0x8A, 0x71, 0x24, 0x00, (byte) 0xBC };
+				recorded.radio.execute(() -> recorded.host.onBytes(idle));
+				return;
+			}
 			if (bytes[0] != (byte) 0xA8) {
 				recorded.write(bytes);
 				return;
@@ -330,11 +338,13 @@ public class LogAndStreamSessionTest {
 	public void theHostRunsTheFactoryTestAndGetsItsReport() throws Exception {
 		mDevice = new RecordedDevice(Files.readAllLines(TRACE.toPath(), StandardCharsets.UTF_8));
 		Recorder recorder = new Recorder();
-		mHost = new LogAndStreamSession(new FactoryTestDevice(mDevice), recorder);
+		FactoryTestDevice device = new FactoryTestDevice(mDevice);
+		mHost = new LogAndStreamSession(device, recorder);
 		mDevice.host = mHost;
 		mHost.connect();
 		waitUntil(() -> !recorder.ofType(Event.Type.INITIALISED).isEmpty());
 
+		device.testing = true;
 		mHost.startFactoryTest(2);
 		waitUntil(() -> recorder.ofType(Event.Type.FACTORY_TEST_RESULT).size() == 1);
 		waitUntil(() -> mHost.getState() == LogAndStreamProtocol.State.READY);
