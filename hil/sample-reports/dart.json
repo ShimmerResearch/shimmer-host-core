@@ -1,0 +1,17 @@
+{
+  "schema": "shimmer-logandstream-hil-report/1",
+  "kind": "automated",
+  "binding": "dart",
+  "subject": "shimmer-logandstream: Dart BLE",
+  "commit": "3df230c0000000000000000000000000000000000",
+  "library": {"version": "0.1.0", "abi": 19},
+  "os": "macos Version 26.6.2 (Build 25G100)",
+  "bench": "unnamed",
+  "operator": "",
+  "created": "2026-11-05T08:32:31.123456Z",
+  "duration_s": 120,
+  "units": [{"name": "S3BLE-BE69", "platform": "shimmer3", "transports": ["ble"], "identity": null}],
+  "results": [
+    {"id": "setup", "status": "fail", "runs": 1, "note": "BE69 ble: Bad state: Bluetooth is not powered on or permission was denied"}
+  ]
+}

@@ -16,17 +16,59 @@ python -m pytest hil --unit s3r-86f8 --transport ble -k stream
 python -m pytest hil/test_quick_ble.py --rig /path/to/ble-rig.toml --transport ble  # two 5 s streams, one link
 cd bindings/dart/capture && flutter run -d macos -t lib/hil.dart --dart-define=HIL_UNIT=2F31  # Dart BLE smoke + loop
 python -m pytest hil -m soak --sessions 20 --unit s3r-86f8 --transport ble   # the opt-in soak
-HIL_USB_PORT=/dev/cu.usbmodem1 python -m pytest hil/test_usb_config.py  # physical USB write/restore
-dotnet run --project hil/csharp-usb/CSharpUsbHil.csproj -- /dev/cu.usbmodem1  # C# USB reads
-dotnet run --project hil/csharp-usb/CSharpUsbHil.csproj -- /dev/cu.usbmodem1 --write  # C# write/restore
-swift run --package-path hil/swift-usb SwiftUsbHIL /dev/cu.usbmodem1  # Swift USB reads
-swift run --package-path hil/swift-usb SwiftUsbHIL /dev/cu.usbmodem1 --write  # Swift write/restore
-cd bindings/java && ./gradlew hilUsb -PhilArgs="/dev/cu.usbmodem1"  # Java USB reads
-cd bindings/java && ./gradlew hilUsb -PhilArgs="/dev/cu.usbmodem1 --write"  # Java write/restore
+HIL_USB_PORT=/dev/cu.usbmodem1 python -m pytest hil -m writes_infomem -k usb  # usb.config_write
+dotnet run --project hil/csharp-usb/CSharpUsbHil.csproj -- /dev/cu.usbmodem1  # C# usb.reads
+dotnet run --project hil/csharp-usb/CSharpUsbHil.csproj -- /dev/cu.usbmodem1 --write  # and usb.config_write
+swift run --package-path hil/swift-usb SwiftUsbHIL /dev/cu.usbmodem1  # Swift usb.reads
+swift run --package-path hil/swift-usb SwiftUsbHIL /dev/cu.usbmodem1 --write  # and usb.config_write
+cd bindings/java && ./gradlew hilUsb -PhilArgs="/dev/cu.usbmodem1"  # Java usb.reads (macOS, Linux)
+cd bindings/java && ./gradlew hilUsb -PhilArgs="/dev/cu.usbmodem1 --write"  # and usb.config_write
+python hil/record.py --machine windows11-laptop hil/out/<time>-python/report.json  # record a run
 ```
 
-Each run prints PASS, FAIL or NOT_COVERED per item and writes `hil/out/<time>/report.json`, with
-a log per run in `logs/`. It exits non-zero if any run failed.
+Each run prints PASS, FAIL or NOT_COVERED per item and writes `hil/out/<time>-python/report.json`,
+with a log per run in `logs/`. It exits non-zero if any run failed.
+
+**`SPEC.md` is the contract every runner keeps:** the items with their pass and fail rules, the
+groups (quick by default; writes and long runs only when asked for), the 8 s rest between links,
+the `report.json` format, and the byte-230 rule for comparing a configuration read back.
+
+## The runners, and what each implements
+
+| Item | Python (`hil/`) | Browser (`hil.mjs`) | Swift BLE (`swift-ble`) | Dart (`hil.dart`) | C# USB (`csharp-usb`) | Java USB (`hilUsb`) | Swift USB (`swift-usb`) |
+|---|---|---|---|---|---|---|---|
+| `smoke.quick` | BLE | BLE | BLE | BLE | – | – | – |
+| `stream.rest` | BLE, Classic | – | BLE | – | – | – | – |
+| `link.reconnect_loop` | BLE, Classic | BLE | BLE | BLE | – | – | – |
+| `classic.idle_start` | Classic | – | – | – | – | – | – |
+| `link.data_rate` | BLE, Classic | – | BLE | – | – | – | – |
+| `stream.in_stream` | BLE, Classic | – | BLE | – | – | – | – |
+| `stream.in_stream_overlap` | BLE, Classic | – | – | – | – | – | – |
+| `link.start_on_connected` | BLE, Classic | – | BLE | – | – | – | – |
+| `usb.reads` | – | – | – | – | USB | USB | USB |
+| `config.sampling_rate` (writes) | BLE, Classic | – | BLE | – | – | – | – |
+| `usb.config_write` (writes) | USB | – | – | – | USB | USB | USB |
+| `stream.rollover` (long) | Classic, else BLE | – | – | – | – | – | – |
+| `soak.config_sessions` (long) | BLE, Classic | – | – | – | – | – | – |
+| `web.*` (the page's own) | – | BLE, Classic | – | – | – | – | – |
+
+The browser's `smoke.quick` and `link.reconnect_loop` are BLE only; its `web.*` items run over Web
+Bluetooth or, with `--classic`, Web Serial. The Java USB runner sets the port up with `stty`, so it
+runs on macOS and Linux, not Windows. Each runner writes its report to
+`hil/out/<time>-<binding>/report.json`.
+
+## Recording a run
+
+1. Run the runner, as above.
+2. `python hil/record.py --machine <a generic name: windows11-laptop, macmini-m4> <report.json ...>`
+   writes `bindings/test-runs/<date>-<machine>-hil-<binding>.md`, with the commit (and whether the
+   working tree had uncommitted changes), the units and their firmware, and every item's result.
+   Add `--toolchains` and `--not-run` for what the reports cannot say. It prints the matrix cells.
+3. Paste the cells into `bindings/TESTED.md`'s matrix, and commit the run file with them, in the
+   same PR. Keep a failure and its rerun as two runs.
+
+`record.py` needs Python 3.9 and nothing else. It never copies the report's `operator`, `bench`
+or library path, and never names the machine from its host name: the repository is public.
 
 The browser pages have their own, in JavaScript: Shimmer Capture (Rust) in headless Chrome over
 Web Bluetooth (`bindings/typescript/examples/capture/hil.mjs`, DEV-1345, `npm run hil:capture`).
@@ -37,7 +79,7 @@ CoreBluetooth on macOS (`hil/swift-ble/run.sh`; see `hil/swift-ble/README.md`), 
 
 ## Basic binding HIL contract
 
-This contract applies to the protocol-level physical HIL runners in `hil/`, beginning with Python
+`SPEC.md` gives each item's rules; this section gives the reasons behind its shape. It applies to the protocol-level physical HIL runners in `hil/`, beginning with Python
 and the Swift BLE runner. It deliberately does **not** prescribe a Capture application check: app
 workflows, UI checks, and their browser/Dart runners are separate work. Keep the two paths separate
 when adding a basic HIL for another binding.
@@ -87,7 +129,7 @@ replace a failure with a retry. Recovery probing is diagnostic only, not a passi
 
 | Item | What it does | Fails when |
 |---|---|---|
-| `smoke.quick` | Connects, checks battery, streams 5 s, stops, then streams another 5 s before disconnecting | No battery reply or voltage outside 3.0-4.5 V; either stream has over 20% missing samples, rate differs by over 1%, over 2 s silence, or a discarded/error event; either stop fails |
+| `smoke.quick` | One link over BLE: connects, checks battery, streams 5 s, stops, then streams another 5 s before disconnecting | No battery reply or voltage outside 3.0-4.5 V; either stream has over 20% missing samples, a repeated timestamp, rate differs by over 1%, over 2 s silence, or a discarded/error event; either stop fails |
 | `stream.rest` | Connects and streams 20 s at the unit's own configuration, the unit lying still | More than 1 % of samples missing, by gaps in the unit's own timestamps; a timestamp repeats; the rate those timestamps give is more than 1 % off the configured rate (on a Shimmer3R with an odd divider, the effective rate, DEV-1238); over 1 s of silence on the link; accel more than `accel_tolerance_ms2` from 9.81 m/s² |
 | `config.sampling_rate` | **Opt-in (`-m writes_infomem`):** for each requested rate, writes it, disconnects, then uses a fresh link to verify it; restores the unit's saved rate by the same write/disconnect/fresh-verify sequence | A write does not complete; the fresh link does not report the rate that was asked for; its own rate or channels do not come back after restoration |
 | `classic.idle_start` | Over Classic: 40 s connected and idle, then START_STREAMING | It takes over 500 ms. A Bluetooth Classic link left quiet answers its next command only after about 1.8 s (Windows), which the library's status poll prevents |
@@ -132,39 +174,32 @@ cycle:
 3. Copy `rig.example.toml` to `rig.toml` (git-ignored), or keep it anywhere and set `HIL_RIG`.
    It is the firmware HIL's format (log-and-stream-common `Test/hil`): units named by their MAC,
    never by COM number. This suite's own keys are `transports`, `data_rate_kib_s`,
-   `accel_tolerance_ms2`, `known_issues` and `ble_address`. On macOS, scan with Bleak and set
-   `ble_address` to the CoreBluetooth UUID for each unit; the Bluetooth MAC is still used for
-   the unit's identity and report. A `known_issues` entry skips that combination, so leave it
+   `accel_tolerance_ms2`, `known_issues`, `ble_address` and `usb_port`. On macOS, scan with
+   Bleak and set `ble_address` to the CoreBluetooth UUID for each unit; the Bluetooth MAC is
+   still used for the unit's identity and report. A `known_issues` entry skips that combination, so leave it
    out when intentionally reproducing the issue.
 4. For Classic, pair each unit in Windows (no PIN on current firmware); the suite finds its port by
    the MAC in the port's hardware ID. BLE needs no pairing.
 5. Units lying still for `stream.rest`, and connected to nothing else: a Shimmer holds one link at
    a time, so close Consensys, the Android HIL and the firmware HIL first.
 
-Without a rig file, only the tests that need no hardware run (`test_checks.py`, `test_session.py`);
-CI runs those.
+Without a rig file, only the tests that need no hardware run (`test_checks.py`, `test_session.py`,
+`test_record.py`, and the byte-230 rule's test in `test_usb_config.py`); CI runs those.
 
-`test_usb_config.py` is a separate opt-in physical check. Set `HIL_USB_PORT` to the Shimmer3R's
-USB-C serial port or a Shimmer3 dock port; no rig file or Bluetooth Classic link is needed. It
-toggles `rtc_error_leds`, reads the result back, restores the original configuration even if the
-first check fails, then reconnects and verifies the restore. Its byte comparison excludes byte
-230 bit 0, which the firmware owns as its configuration-file flag. Run it only with the intended
-unit connected and idle; the USB dock protocol does not stream.
+**USB** is a transport like the other two. A rig unit lists `usb` in its `transports` with its
+`usb_port` (a Shimmer3R's USB-C serial port, or a Shimmer3 dock's); or, with no such unit,
+`HIL_USB_PORT` names a port and the suite adds a unit called `usb` for it. Only `usb.config_write`
+runs over USB, and only with `-m writes_infomem`: it toggles `rtc_error_leds`, reads it back,
+restores the original whatever the toggle did, then reads it on a fresh link, comparing by
+`SPEC.md`'s byte-230 rule. A failed write and a failed restore are reported apart. Run it only with
+the intended unit connected and idle; the USB dock protocol does not stream.
 
-`csharp-usb` exercises the C# binding's `DockProtocol` over `SerialLink` on a physical USB port.
-Its default run checks connect, battery, clock, module and configuration reads. `--write` opts in
-to the same reversible RTC error LED setting change, read-back and restore, with a final
-configuration read. The C# Capture app currently has no USB device option, so this tests the
-binding, not that app's UI.
-
-`swift-usb` exercises the Swift binding's `DockProtocol` through a macOS serial port. Its default
-run checks the same reads; `--write` opts in to the RTC error LED toggle and restore. Swift
-Capture does not yet have a USB link, so this also tests the binding rather than its app UI.
-
-The Java binding's `hilUsb` Gradle task does the same through `DockProtocol`; by default it checks
-identity, battery, clock, Bluetooth module and configuration reads. `-PhilArgs="<port> --write"`
-opts in to the reversible RTC error LED write, read-back and restore. Java currently has no BLE
-transport in this binding, so its physical HIL uses USB.
+`csharp-usb`, `swift-usb` and the Java binding's `hilUsb` Gradle task do the same through each
+binding's `DockProtocol`: `usb.reads` by default (the handshake, battery, clock, Bluetooth module
+and configuration), and `usb.config_write` with `--write`. A lost link fails at once, with its
+reason. `swift-usb` is macOS only; `hilUsb` is macOS and Linux (`stty -f` and `stty -F`), not
+Windows. The C# and Swift Capture apps have no USB link, so these test the bindings, not the apps.
+Java has no BLE transport in this binding, so its physical HIL is USB.
 
 ## Known issues on the bench
 
