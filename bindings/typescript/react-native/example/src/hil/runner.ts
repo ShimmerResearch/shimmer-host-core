@@ -27,8 +27,8 @@ export interface HilDeps {
   link: () => Link;
   /** A progress line, for the log. */
   log: (line: string) => void;
-  /** Where it runs, for the report, e.g. "android 35". */
-  host: string;
+  /** Where it runs, for the report's os, e.g. "Android 15". */
+  os: string;
   sleep?: (ms: number) => Promise<void>;
 }
 
@@ -440,12 +440,13 @@ export class Hil {
     return {
       schema: 'shimmer-logandstream-hil-report/1',
       kind: 'automated',
+      binding: 'react-native',
       subject: 'shimmer-logandstream: React Native (ShimmerSession over react-native-ble-plx)',
       commit: 'unknown',
       library: { version: this.deps.lib.version, abi: this.deps.lib.abiVersion, path: null },
-      bench: '',
+      os: this.deps.os,
+      bench: 'unnamed',
       operator: '',
-      host: this.deps.host,
       created: new Date().toISOString().replace(/\.\d+Z$/, 'Z'),
       duration_s: Math.round((Date.now() - started) / 1000),
       units: [this.unit],

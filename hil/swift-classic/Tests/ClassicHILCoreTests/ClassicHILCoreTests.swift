@@ -188,7 +188,7 @@ import Testing
         r.record("stream.rest", .pass, String(repeating: "y", count: 1500))
         r.record("classic.idle_start", .fail, "took 1800 ms")
         let c = ReportContext(
-            commit: "abc+dirty", libraryVersion: "0.1.0", abi: 19, bench: "bench-a", operatorName: "",
+            commit: "abc+dirty", libraryVersion: "0.1.0", abi: 19, bench: "bench-a", os: "macOS Version 26.1 (Build 25B78)",
             created: Date(timeIntervalSince1970: 0), durationS: 42)
         let units = [
             UnitRecord(name: "Shimmer3R-86F8", platform: "shimmer3r", port: "/dev/cu.Shimmer3R-86F8", mac: "EC06D80D86F8"),
@@ -200,6 +200,9 @@ import Testing
         #expect(json["schema"] as? String == "shimmer-logandstream-hil-report/1")
         #expect(json["kind"] as? String == "automated")
         #expect(json["subject"] as? String == "shimmer-logandstream")
+        #expect(json["binding"] as? String == "swift")
+        #expect(json["os"] as? String == "macOS Version 26.1 (Build 25B78)")
+        #expect(json["operator"] as? String == "")
         #expect(json["commit"] as? String == "abc+dirty")
         #expect(json["created"] as? String == "1970-01-01T00:00:00Z")
         #expect(json["duration_s"] as? Int == 42)

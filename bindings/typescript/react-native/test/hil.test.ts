@@ -150,12 +150,13 @@ function report(results: Report["results"]): Report {
   return {
     schema: "shimmer-logandstream-hil-report/1",
     kind: "automated",
+    binding: "react-native",
     subject: "test",
     commit: "unknown",
     library: { version: "0.1.0", abi: 19, path: null },
-    bench: "",
+    os: "Android 15",
+    bench: "unnamed",
     operator: "",
-    host: "android 35",
     created: "2026-01-01T00:00:00Z",
     duration_s: 1,
     units: [{ name: "Shimmer3R-0000", platform: "shimmer3r", mac: "", radio: "", transports: ["ble"], identity: null }],
@@ -205,19 +206,22 @@ test("the host script: its arguments as a launch link, the report and progress f
   const found = findReport(`${logcat}\n11-06 10:00:02.000  1 2 I ReactNativeJS: ${reportLine(r)}\n`);
   assert.deepEqual(found, r);
 
-  const done = finish(found, { commit: "abc+dirty", bench: "bench", operator: "op" });
+  const done = finish({ ...found, bench: "a-bench", operator: "someone" }, { commit: "abc+dirty", os: "Android 14" });
   assert.deepEqual(Object.keys(done), [
-    "schema", "kind", "subject", "commit", "library", "bench", "operator", "host", "created", "duration_s", "units", "results",
+    "schema", "kind", "binding", "subject", "commit", "library", "os", "bench", "operator", "created", "duration_s", "units", "results",
   ]);
+  assert.equal(done.binding, "react-native");
   assert.equal(done.commit, "abc+dirty");
-  assert.equal(done.bench, "bench");
-  assert.equal(done.operator, "op");
+  assert.equal(done.os, "Android 14");
+  assert.equal(done.bench, "unnamed");
+  assert.equal(done.operator, "");
+  assert.equal(finish(found, { commit: "c", os: "" }).os, "Android 15");
   assert.match(outDir("R", new Date("2026-11-06T09:08:07Z")).replace(/\\/g, "/"), /^R\/hil\/out\/20261106-090807-react-native$/);
 });
 
 test("the plan: the quick items run, the opt-ins and what this runner lacks are not_covered, saying why", () => {
   const plan = (link: string) =>
-    new Hil(parseHilLink(link), { lib: null as never, link: () => { throw new Error("no link"); }, log: () => undefined, host: "" }).plan();
+    new Hil(parseHilLink(link), { lib: null as never, link: () => { throw new Error("no link"); }, log: () => undefined, os: "" }).plan();
   const quick = plan("logandstream://hil?unit=X");
   const ran = quick.filter((p) => p.run !== null).map((p) => p.id);
   assert.deepEqual(ran, ["smoke.quick", "stream.rest", "stream.in_stream", "link.data_rate", "link.reconnect_loop"]);
@@ -255,7 +259,7 @@ test("the runner on the recorded sensor: smoke.quick passes through ShimmerSessi
     lib,
     link: () => new TraceSensor(traces),
     log: (line) => lines.push(line),
-    host: "node",
+    os: "Node",
   });
   const r = await hil.run();
   const smoke = r.results.find((x) => x.id === "smoke.quick")!;
@@ -265,12 +269,16 @@ test("the runner on the recorded sensor: smoke.quick passes through ShimmerSessi
   assert.equal(r.units[0]!.platform, "shimmer3r");
   assert.ok(r.units[0]!.identity);
   assert.equal(r.library.abi, lib.abiVersion);
+  assert.equal(r.binding, "react-native");
+  assert.equal(r.os, "Node");
+  assert.equal(r.bench, "unnamed");
+  assert.equal(r.operator, "");
 
   const none = new Hil(parseHilLink("logandstream://hil?unit=Shimmer3R&items=stream.rest"), {
     lib,
     link: () => new TraceSensor(traces),
     log: () => undefined,
-    host: "node",
+    os: "Node",
   }).notCovered("not found over BLE");
   assert.deepEqual(none.results, [{ id: "stream.rest", status: "not_covered", runs: 1, note: "Shimmer3R ble: not found over BLE" }]);
 });

@@ -169,7 +169,7 @@ void main() async {
     // Never the host's name or the user's: hil/SPEC.md.
     'bench': 'unnamed',
     'operator': '',
-    'created': DateTime.now().toUtc().toIso8601String(),
+    'created': DateTime.now().toUtc().toIso8601String().replaceFirst(RegExp(r'\.\d+Z$'), 'Z'),
     'duration_s': DateTime.now().difference(started).inSeconds,
     'units': [
       {

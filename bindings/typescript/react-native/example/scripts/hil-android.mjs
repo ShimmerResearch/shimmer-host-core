@@ -70,12 +70,16 @@ export function progressLines(logcat) {
   });
 }
 
-/** The report as written: the app's, with the commit, the bench and the operator this side knows,
- * the keys in the Python HIL's order. */
-export function finish(report, { commit, bench, operator }) {
+/** The report as written: the app's, with the commit and the phone's Android release this side
+ * knows, the keys in hil/SPEC.md's order. The bench is "unnamed" and the operator empty: never a
+ * name (hil/SPEC.md). */
+export function finish(report, { commit, os }) {
   // eslint-disable-next-line no-unused-vars
-  const { schema, kind, subject, commit: _c, library, bench: _b, operator: _o, host, created, duration_s, units, results, ...rest } = report;
-  return { schema, kind, subject, commit, library, bench, operator, host, created, duration_s, units, results, ...rest };
+  const { schema, kind, binding: _bi, subject, commit: _c, library, os: appOs, bench: _b, operator: _o, host: _h, created, duration_s, units, results, ...rest } = report;
+  return {
+    schema, kind, binding: "react-native", subject, commit, library, os: os || appOs || "Android",
+    bench: "unnamed", operator: "", created, duration_s, units, results, ...rest,
+  };
 }
 
 /** hil/out/<time>-react-native, the time as the other runners stamp it. */
@@ -146,10 +150,10 @@ async function main() {
   }
 
   const root = fileURLToPath(ROOT);
+  const release = (await sh("shell", "getprop", "ro.build.version.release").catch(() => "")).trim();
   const written = finish(report, {
     commit: await commit(root),
-    bench: process.env.COMPUTERNAME ?? "",
-    operator: process.env.USERNAME ?? process.env.USER ?? "",
+    os: release ? `Android ${release}` : "",
   });
   const dir = args.out ?? outDir(root);
   await mkdir(dir, { recursive: true });

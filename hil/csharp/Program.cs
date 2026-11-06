@@ -119,8 +119,8 @@ if (string.IsNullOrEmpty(libraryPath))
     var built = Path.Combine(checkout, "target", "release", Library.FileName);
     libraryPath = File.Exists(built) ? built : null;
 }
-var json = report.ToJson(Report.Commit(checkout), libraryVersion, abi, libraryPath, options.Bench,
-    Environment.GetEnvironmentVariable("USERNAME") ?? Environment.GetEnvironmentVariable("USER") ?? "",
+var json = report.ToJson(Report.Commit(checkout), libraryVersion, abi, Report.ReportedPath(libraryPath, checkout), options.Bench,
+    System.Runtime.InteropServices.RuntimeInformation.OSDescription,
     startedUtc, clock.Elapsed.TotalSeconds, unit);
 Directory.CreateDirectory(output);
 var path = Path.Combine(output, "report.json");

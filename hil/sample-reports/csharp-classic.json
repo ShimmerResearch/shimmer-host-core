@@ -1,0 +1,50 @@
+{
+  "schema": "shimmer-logandstream-hil-report/1",
+  "kind": "automated",
+  "binding": "csharp",
+  "subject": "shimmer-logandstream",
+  "commit": "02639f6f08ed2606fcaed97f7b06fd79764152f7",
+  "library": {
+    "version": "0.1.0",
+    "abi": 19,
+    "path": null,
+    "binding": "csharp"
+  },
+  "os": "Microsoft Windows 10.0.26200",
+  "bench": "unnamed",
+  "operator": "",
+  "created": "2026-11-06T09:30:15Z",
+  "duration_s": 214,
+  "units": [
+    {
+      "name": "Shimmer3R-86F8",
+      "platform": "shimmer3r",
+      "mac": "0000000086F8",
+      "radio": "",
+      "transports": [
+        "classic"
+      ],
+      "identity": "Shimmer3R, LogAndStream v1.01.025"
+    }
+  ],
+  "results": [
+    {
+      "id": "classic.idle_start",
+      "status": "pass",
+      "runs": 1,
+      "note": "Shimmer3R-86F8 classic: START_STREAMING after 40 s idle took 58 ms"
+    },
+    {
+      "id": "config.sampling_rate",
+      "status": "not_covered",
+      "runs": 1,
+      "note": "Shimmer3R-86F8 classic: opt-in: run with --write"
+    },
+    {
+      "id": "smoke.quick",
+      "status": "pass",
+      "runs": 1,
+      "note": "Shimmer3R-86F8 classic: battery 4.12 V; stream 1: 1280 samples, 0 missing; stream 2: 1279 samples, 0 missing"
+    }
+  ]
+}

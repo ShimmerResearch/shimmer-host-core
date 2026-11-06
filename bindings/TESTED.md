@@ -88,6 +88,19 @@ These are in READMEs, PRs or Jira, from before this file. They are worth a run t
 - **React Native:** the test mode on an Android 16 emulator, at C ABI 16 (`typescript/react-native/README.md`).
 - **The web page:** its HIL over Web Bluetooth (`typescript/examples/capture/README.md`), and the Swift HIL over CoreBluetooth (`hil/README.md`).
 
+### HIL runners built, not yet run on a unit
+
+Each keeps `hil/SPEC.md` and writes its report for `hil/record.py`; their offline checks pass
+(`hil/README.md`, "The runners"), but none has met a unit, so no cell above claims them:
+
+- **C#:** `hil/csharp`, over BLE and Bluetooth Classic, on Windows.
+- **Java:** `hilClassic`, over Bluetooth Classic.
+- **Swift:** `hil/swift-classic`, over Bluetooth Classic on macOS (written, not yet built).
+- **Android:** the Capture app's `HilTest`, over BLE on a phone.
+- **React Native:** the example app's HIL mode, over BLE on an Android phone.
+- **Python:** `hil/base_hil.py`, a multi-slot base (Base6, Base15).
+- **The web page:** `hil-serial.mjs`, over Web Serial: USB and a multi-slot base (run so far only on the recorded sensor, `--mock`).
+
 ## A run's file
 
 A HIL run's file is written by `hil/record.py` from the runners' `report.json` files (`hil/README.md`,

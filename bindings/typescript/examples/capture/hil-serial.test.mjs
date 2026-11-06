@@ -4,6 +4,8 @@
 //   node --test examples/capture/hil-serial.test.mjs        (from bindings/typescript)
 
 import assert from "node:assert/strict";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
@@ -20,6 +22,7 @@ import {
   outName,
   parseOptions,
   platformOf,
+  reportedPath,
   slotToSelect,
   voltsOf,
 } from "./hil-serial.mjs";
@@ -111,6 +114,7 @@ test("the report: the Python HIL's schema, in hil/out/<time>-web-serial", () => 
     commit: "abc",
     library: { version: "0.1.0", abi: 19, path: "x.wasm" },
     browser: "Chrome/157",
+    os: "Windows_NT 10.0.26200",
     started: now.getTime() - 4600,
     now,
     units: [{ name: "Shimmer3R-2F31", platform: "shimmer3r", transports: ["usb"], identity: "Shimmer3R" }],
@@ -121,13 +125,26 @@ test("the report: the Python HIL's schema, in hil/out/<time>-web-serial", () => 
   assert.equal(report.created, "2026-11-06T08:17:41Z");
   assert.equal(report.duration_s, 5);
   assert.match(report.subject, /Web Serial, USB\)$/);
-  assert.deepEqual(Object.keys(report), ["schema", "kind", "subject", "commit", "library", "browser", "bench", "operator", "created", "duration_s", "units", "results"]);
+  assert.deepEqual(Object.keys(report), ["schema", "kind", "binding", "subject", "commit", "library", "browser", "os", "bench", "operator", "created", "duration_s", "units", "results"]);
+  assert.equal(report.binding, "web");
+  assert.equal(report.os, "Windows_NT 10.0.26200");
+  assert.equal(report.bench, "unnamed");
+  assert.equal(report.operator, "");
   for (const id of ["smoke.quick", "stream.rest", "link.reconnect_loop", "stream.in_stream", "classic.idle_start"]) {
     assert.equal(report.results.find((r) => r.id === id)?.status, "not_covered", id);
   }
   assert.ok(report.results.every((r) => r.note.length > 0));
   assert.equal(outName(now, false), "20261106-081741-web-serial");
   assert.equal(outName(now, true), "20261106-081741-web-serial-mock");
+});
+
+test("a reported path names no user: relative to the checkout, else under ~", () => {
+  const root = join(tmpdir(), "checkout");
+  const home = join(tmpdir(), "home");
+  assert.equal(reportedPath(null, root, home), null);
+  assert.equal(reportedPath(join(root, "target", "x.wasm"), root, home), "target/x.wasm");
+  assert.equal(reportedPath(join(home, "build", "x.wasm"), root, home), "~/build/x.wasm");
+  assert.equal(reportedPath(join(tmpdir(), "elsewhere.wasm"), root, home), join(tmpdir(), "elsewhere.wasm"));
 });
 
 /** SERIAL_PICKS run against a stand-in for navigator.serial. */

@@ -98,8 +98,11 @@ final class Report {
         return u;
     }
 
-    /** The whole report. {@code abi} is null if it could not be read. */
-    Map<String, Object> report(String commit, String libraryVersion, Integer abi, String bench, String operator,
+    /**
+     * The whole report. {@code abi} is null if it could not be read; {@code os} is the host's
+     * operating system and version. The operator is always empty: never the user's name (hil/SPEC.md).
+     */
+    Map<String, Object> report(String commit, String libraryVersion, Integer abi, String bench, String os,
             String created, long durationS, List<Map<String, Object>> units) {
         Map<String, Object> library = new LinkedHashMap<String, Object>();
         library.put("version", libraryVersion);
@@ -108,11 +111,13 @@ final class Report {
         Map<String, Object> r = new LinkedHashMap<String, Object>();
         r.put("schema", SCHEMA);
         r.put("kind", "automated");
+        r.put("binding", "java");
         r.put("subject", "shimmer-logandstream");
         r.put("commit", commit);
         r.put("library", library);
+        r.put("os", os);
         r.put("bench", bench);
-        r.put("operator", operator);
+        r.put("operator", "");
         r.put("created", created);
         r.put("duration_s", durationS);
         r.put("units", units);

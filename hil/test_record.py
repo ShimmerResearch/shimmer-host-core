@@ -119,3 +119,80 @@ def test_a_host_like_machine_name_and_a_foreign_report_are_refused(tmp_path):
 def test_reports_from_two_platforms_are_recorded_apart(tmp_path):
     assert record.main(["--machine", "m", "--out-dir", str(tmp_path),
                         str(SAMPLES / "python.json"), str(SAMPLES / "swift.json")]) == 2
+
+
+# Each new runner's report, in the format it writes: the row, the platform and the links it gives.
+NEW_RUNNERS = {
+    # sample: (binding, row, platform, {column: start of the cell}, the run file's link words)
+    "csharp-classic": ("csharp", "C# and Shimmer Capture (Avalonia)", "Windows",
+                       {"Bluetooth Classic": "2 of 3 passed; not covered: config.sampling_rate"},
+                       "Bluetooth Classic"),
+    "java-classic": ("java", "Java", "Windows", {"Bluetooth Classic": "2 of 3 passed; not covered: link.data_rate"},
+                     "Bluetooth Classic"),
+    "swift-classic": ("swift", "Swift and Shimmer Capture (SwiftUI)", "macOS",
+                      {"Bluetooth Classic": "2 of 2 passed (classic.idle_start, stream.rest)"}, "Bluetooth Classic"),
+    "android": ("android", "Android (the AAR) and LogAndStream Capture", "Android",
+                {"BLE": "2 of 3 passed; not covered: classic.idle_start"}, "BLE"),
+    "react-native": ("react-native", "React Native and Shimmer Capture", "Android",
+                     {"BLE": "1 of 2 passed; **failed**: link.data_rate"}, "BLE"),
+    "base": ("python", "Python and LogAndStream Capture", "Windows",
+             {"USB": "through a base: 3 of 3 passed (base.active_slot, base.connect, base.select)"},
+             "USB, through a base"),
+    "web-serial-usb": ("web", "Shimmer Capture (Rust), the web page", "Windows (Chrome)",
+                       {"USB": "3 of 4 passed; not covered: smoke.quick"}, "USB"),
+    "web-serial-base": ("web", "Shimmer Capture (Rust), the web page", "Windows (Chrome)",
+                        {"USB": "through a base: 2 of 3 passed; **failed**: base.select"}, "USB, through a base"),
+}
+
+
+@pytest.mark.parametrize("name", sorted(NEW_RUNNERS))
+def test_each_new_runners_report_gives_its_row_platform_and_link(name):
+    binding, row, platform, columns, words = NEW_RUNNERS[name]
+    r = sample(name)
+    assert r["binding"] == binding
+    assert r["operator"] == "" and r["bench"] == "unnamed"
+    assert record.platform_of(r, None) == platform
+    got = record.cells([r], platform, "f.md")
+    assert {c[2]: c[3] for c in got}.keys() == columns.keys()
+    for (row_, platform_, column, text) in got:
+        assert (row_, platform_) == (row, platform)
+        assert text.startswith(columns[column]), text
+    text = record.render([r], "a-machine", platform)
+    for x in r["results"]:
+        assert f"| `{x['id']}` ({binding}, {words}) |" in text
+    assert "no link" not in text
+
+
+@pytest.mark.parametrize("suffix, binding", [
+    ("android", "android"), ("react-native", "react-native"), ("web-serial", "web"), ("web-serial-mock", "web"),
+    ("base", "python"), ("swift-classic", "swift"), ("csharp", "csharp"), ("java", "java"),
+])
+def test_a_report_without_binding_takes_it_from_its_directorys_suffix(tmp_path, suffix, binding):
+    report = json.loads((SAMPLES / "android.json").read_text(encoding="utf-8"))
+    del report["binding"], report["library"]["binding"]
+    path = tmp_path / f"20261106-120000-{suffix}" / "report.json"
+    path.parent.mkdir()
+    path.write_text(json.dumps(report), encoding="utf-8")
+    assert record.load(path)["binding"] == binding
+
+
+def test_without_a_top_level_binding_the_librarys_is_taken(tmp_path):
+    report = json.loads((SAMPLES / "android.json").read_text(encoding="utf-8"))
+    del report["binding"]
+    path = tmp_path / "20261106-120000-csharp" / "report.json"  # the library's wins over the directory
+    path.parent.mkdir()
+    path.write_text(json.dumps(report), encoding="utf-8")
+    assert record.load(path)["binding"] == "android"
+
+
+def test_android_and_ios_are_platforms_of_their_own():
+    assert record.platform_of({"binding": "react-native", "os": "Android 15"}, None) == "Android"
+    assert record.platform_of({"binding": "react-native", "os": "iOS 18.2"}, None) == "iOS"
+    assert record.platform_of({"binding": "swift", "os": "macOS Version 26.1 (Build 25B78)"}, None) == "macOS"
+
+
+def test_a_reported_path_names_no_user(tmp_path):
+    checkout = tmp_path / "checkout"
+    assert record.reported_path(None, checkout) is None
+    assert record.reported_path(checkout / "target" / "release" / "x.dll", checkout) == "target/release/x.dll"
+    assert record.reported_path(Path.home() / "build" / "x.dll", checkout) == "~/build/x.dll"

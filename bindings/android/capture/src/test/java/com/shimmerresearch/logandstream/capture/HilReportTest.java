@@ -42,19 +42,21 @@ public class HilReportTest {
 		r.record("classic.idle_start", "not_covered", "Shimmer3R-2F31 ble: BLE only");
 		assertFalse(r.anyFailed());
 
-		String json = r.toJson("abc123", "0.1.0", 19, "android: a phone", 1793966400000L, 95);
+		String json = r.toJson("abc123", "0.1.0", 19, "Android 14", 1793966400000L, 95);
 		String expected = String.join("\n",
 				"{",
 				"  \"schema\": \"shimmer-logandstream-hil-report/1\",",
 				"  \"kind\": \"automated\",",
-				"  \"subject\": \"shimmer-logandstream\",",
+				"  \"binding\": \"android\",",
+				"  \"subject\": \"shimmer-logandstream: the Android binding over BLE, in LogAndStream Capture\",",
 				"  \"commit\": \"abc123\",",
 				"  \"library\": {",
 				"    \"version\": \"0.1.0\",",
 				"    \"abi\": 19,",
 				"    \"binding\": \"android\"",
 				"  },",
-				"  \"bench\": \"android: a phone\",",
+				"  \"os\": \"Android 14\",",
+				"  \"bench\": \"unnamed\",",
 				"  \"operator\": \"\",",
 				"  \"created\": \"2026-11-06T12:00:00Z\",",
 				"  \"duration_s\": 95,",
@@ -94,7 +96,7 @@ public class HilReportTest {
 	public void aUnitNeverReachedHasNulls() {
 		HilReport r = new HilReport();
 		r.unit("Shimmer3-3E36");
-		String json = r.toJson("unknown", "0.1.0", null, "android", 0, 0);
+		String json = r.toJson("unknown", "0.1.0", null, "Android 14", 0, 0);
 		assertTrue(json, json.contains("\"abi\": null"));
 		assertTrue(json, json.contains("\"identity\": null"));
 		assertTrue(json, json.contains("\"results\": []"));
@@ -107,7 +109,7 @@ public class HilReportTest {
 		Arrays.fill(longNote, 'x');
 		r.record("link.reconnect_loop", "pass", new String(longNote));
 		r.record("link.reconnect_loop", "pass", new String(longNote));
-		String json = r.toJson("c", "v", 19, "b", 0, 0);
+		String json = r.toJson("c", "v", 19, "Android 14", 0, 0);
 		int start = json.indexOf("\"note\": \"") + 9;
 		assertEquals(2000, json.indexOf('"', start) - start);
 	}

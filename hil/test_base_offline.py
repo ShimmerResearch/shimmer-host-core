@@ -128,6 +128,9 @@ def test_every_item_passes_on_a_base6_with_two_held_slots(tmp_path):
     j = json.loads(path.read_text(encoding="utf-8"))
     assert j["schema"] == "shimmer-logandstream-hil-report/1"
     assert j["kind"] == "automated" and j["bench"] == "offline" and j["commit"]
+    assert j["binding"] == "python" and j["os"] and j["operator"] == ""
+    assert str(Path.home()) not in json.dumps(j)
+    assert all(r["links"] == {"base": r["status"]} for r in j["results"])
     assert j["base"]["slots"] == 6 and j["base"]["occupancy"] == [True, True, False, False, False, False]
     assert j["base"]["initialised"].startswith("Base6")
     assert [(u["slot"], u["mac"], u["platform"], u["name"]) for u in j["units"]] == [

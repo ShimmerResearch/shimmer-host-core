@@ -36,14 +36,16 @@ export interface UnitEntry {
 export interface Report {
   schema: 'shimmer-logandstream-hil-report/1';
   kind: 'automated';
+  binding: 'react-native';
   subject: string;
   /** Filled in by the host script, from its checkout. */
   commit: string;
   library: { version: string; abi: number; path: string | null };
+  /** Where it ran: the phone's OS and version, "Android 15". Never the phone's name. */
+  os: string;
+  /** Always "unnamed", and the operator always empty: never a name (hil/SPEC.md). */
   bench: string;
   operator: string;
-  /** Where it ran: the phone's OS and version. */
-  host: string;
   created: string;
   duration_s: number;
   units: UnitEntry[];

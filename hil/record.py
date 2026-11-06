@@ -29,7 +29,10 @@ RUNS = ROOT / "bindings" / "test-runs"
 MACHINE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 RANK = {"pass": 0, "not_covered": 1, "fail": 2}
 WORDS = {"pass": "passed", "fail": "failed", "not_covered": "not covered"}
-LINKS = {"ble": "BLE", "classic": "Bluetooth Classic", "usb": "USB"}
+# A link in words, in the run file's table.
+LINKS = {"ble": "BLE", "classic": "Bluetooth Classic", "usb": "USB", "base": "USB, through a base"}
+# A link's column in TESTED.md's matrix: a multi-slot base is a USB link, noted as a base in its cell.
+COLUMNS = {"ble": "BLE", "classic": "Bluetooth Classic", "usb": "USB", "base": "USB"}
 # The matrix's rows, by the report's binding.
 ROWS = {
     "python": "Python and LogAndStream Capture",
@@ -38,13 +41,32 @@ ROWS = {
     "dart": "Flutter: the BLE link and Shimmer Capture",
     "csharp": "C# and Shimmer Capture (Avalonia)",
     "java": "Java",
+    "android": "Android (the AAR) and LogAndStream Capture",
+    "react-native": "React Native and Shimmer Capture",
 }
-# An older report has no `binding`: its directory's name ends with it (hil/out/<time>-<binding>).
-DIRECTORY_BINDING = re.compile(r"-(python|web|swift|dart|csharp|java)$")
+# A report without `binding` (top-level or the library's): its directory's name ends with the
+# runner's suffix (hil/out/<time>-<suffix>), which names the binding.
+DIRECTORY_BINDING = re.compile(
+    r"-(python|web|swift|dart|csharp|java|android|react-native|web-serial|base|swift-classic)(-mock)?$")
+SUFFIX_BINDING = {"web-serial": "web", "base": "python", "swift-classic": "swift"}
 
 
 class ReportError(Exception):
     pass
+
+
+def reported_path(path, checkout) -> str | None:
+    """A path as a runner's report gives it (the library's): relative to the checkout when inside
+    it, else under `~` when inside the home folder, so that no user's name is in a report."""
+    if not path:
+        return None
+    p = Path(path).resolve()
+    for base, prefix in ((Path(checkout).resolve(), ""), (Path.home().resolve(), "~/")):
+        try:
+            return prefix + p.relative_to(base).as_posix()
+        except ValueError:
+            pass
+    return p.as_posix()
 
 
 def load(path: Path) -> dict:
@@ -55,9 +77,15 @@ def load(path: Path) -> dict:
     if report.get("schema") != SCHEMA:
         raise ReportError(f"{path}: not a {SCHEMA} report (schema {report.get('schema')!r})")
     if not report.get("binding"):
+        library = report.get("library")
         m = DIRECTORY_BINDING.search(path.parent.name)
-        # The Python HIL's directory had no suffix before the binding field.
-        report["binding"] = m.group(1) if m else "python"
+        if isinstance(library, dict) and library.get("binding"):
+            report["binding"] = library["binding"]
+        elif m:
+            report["binding"] = SUFFIX_BINDING.get(m.group(1), m.group(1))
+        else:
+            # The Python HIL's directory had no suffix before the binding field.
+            report["binding"] = "python"
     for r in report.get("results", []):
         if r.get("status") not in RANK:
             raise ReportError(f"{path}: {r.get('id')}: status {r.get('status')!r}")
@@ -65,13 +93,17 @@ def load(path: Path) -> dict:
 
 
 def platform_of(report: dict, given: str | None) -> str:
-    """The matrix's platform column: Windows, macOS or Linux, from the report's `os`; the web
-    page's in Chrome."""
+    """The matrix's platform column: Windows, macOS, Linux, Android or iOS, from the report's
+    `os`; the web page's in Chrome."""
     if given:
         name = given
     else:
         os_ = (report.get("os") or "").lower()
-        if os_.startswith("win") or "windows" in os_:
+        if "android" in os_:
+            name = "Android"
+        elif os_.startswith(("ios", "ipados")):
+            name = "iOS"
+        elif os_.startswith("win") or "windows" in os_:
             name = "Windows"
         elif "mac" in os_ or "darwin" in os_:
             name = "macOS"
@@ -183,7 +215,8 @@ def render(reports: list, machine: str, platform: str, *, toolchains: str = "", 
 
 
 def cells(reports: list, platform: str, run_file: str) -> list:
-    """The matrix cells, one per binding and link: (row, platform, link column, text)."""
+    """The matrix cells, one per binding and link: (row, platform, link column, text). A base's
+    link is in the USB column, its cell saying so."""
     out = []
     for binding in sorted({r["binding"] for r in reports}):
         merged: dict = {}
@@ -199,7 +232,9 @@ def cells(reports: list, platform: str, run_file: str) -> list:
                         into[item] = status
         for link in sorted(merged):
             text = f"{summary(merged[link])}, {min(dates)} ([run](test-runs/{run_file}))"
-            out.append((ROWS.get(binding, binding), platform, LINKS.get(link, link), text))
+            if link == "base":
+                text = "through a base: " + text
+            out.append((ROWS.get(binding, binding), platform, COLUMNS.get(link, link), text))
     return out
 
 

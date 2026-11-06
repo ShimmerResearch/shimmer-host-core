@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text.Json.Nodes;
 using ShimmerHil;
@@ -269,10 +270,13 @@ namespace ShimmerHil.Tests
             r.Record("stream.rest", Status.Pass, "x");
             r.Record("stream.rest", Status.Pass, "y");
             r.Record("smoke.quick", Status.Pass, new string('n', 2500));
-            var json = r.ToJson("abc+dirty", "0.1.0", 19, null, "bench-a", "op", new DateTimeOffset(2026, 11, 6, 9, 30, 15, 123, TimeSpan.Zero), 61.6, Unit);
+            var json = r.ToJson("abc+dirty", "0.1.0", 19, null, "bench-a", "Microsoft Windows 10.0.26200", new DateTimeOffset(2026, 11, 6, 9, 30, 15, 123, TimeSpan.Zero), 61.6, Unit);
             Assert.Equal("shimmer-logandstream-hil-report/1", (string?)json["schema"]);
             Assert.Equal("automated", (string?)json["kind"]);
             Assert.Equal("shimmer-logandstream", (string?)json["subject"]);
+            Assert.Equal("csharp", (string?)json["binding"]);
+            Assert.Equal("Microsoft Windows 10.0.26200", (string?)json["os"]);
+            Assert.Equal("", (string?)json["operator"]);
             Assert.Equal("abc+dirty", (string?)json["commit"]);
             Assert.Equal(19u, (uint?)json["library"]!["abi"]);
             Assert.Equal("csharp", (string?)json["library"]!["binding"]);
@@ -288,6 +292,18 @@ namespace ShimmerHil.Tests
             Assert.Equal("x; y", (string?)results[1]!["note"]);
             Assert.Equal(2, (int?)results[1]!["runs"]);
             Assert.Equal(new[] { "id", "status", "runs", "note" }, results[1]!.AsObject().Select(p => p.Key));
+        }
+
+        [Fact]
+        public void AReportedPathNamesNoUser()
+        {
+            var root = Path.Combine(Path.GetTempPath(), "checkout");
+            var home = Path.Combine(Path.GetTempPath(), "home");
+            Assert.Null(Report.ReportedPath(null, root, home));
+            Assert.Equal("target/release/x.dll", Report.ReportedPath(Path.Combine(root, "target", "release", "x.dll"), root, home));
+            Assert.Equal("~/build/x.dll", Report.ReportedPath(Path.Combine(home, "build", "x.dll"), root, home));
+            var elsewhere = Path.Combine(Path.GetTempPath(), "elsewhere.dll");
+            Assert.Equal(elsewhere, Report.ReportedPath(elsewhere, root, home));
         }
 
         [Fact]

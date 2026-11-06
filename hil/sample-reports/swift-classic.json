@@ -1,0 +1,44 @@
+{
+  "bench" : "unnamed",
+  "binding" : "swift",
+  "commit" : "02639f6f08ed2606fcaed97f7b06fd79764152f7",
+  "created" : "2026-11-06T11:15:02Z",
+  "duration_s" : 140,
+  "kind" : "automated",
+  "library" : {
+    "abi" : 19,
+    "binding" : "swift",
+    "version" : "0.1.0"
+  },
+  "operator" : "",
+  "os" : "macOS Version 26.1 (Build 25B78)",
+  "results" : [
+    {
+      "id" : "classic.idle_start",
+      "note" : "Shimmer3-3E36 classic: START_STREAMING after 40 s idle took 71 ms",
+      "runs" : 1,
+      "status" : "pass"
+    },
+    {
+      "id" : "stream.rest",
+      "note" : "Shimmer3-3E36 classic: 10240 samples, 0 missing, 512.000 Hz",
+      "runs" : 1,
+      "status" : "pass"
+    }
+  ],
+  "schema" : "shimmer-logandstream-hil-report/1",
+  "subject" : "shimmer-logandstream",
+  "units" : [
+    {
+      "firmware" : "v1.01.005",
+      "identity" : "Shimmer3, LogAndStream v1.01.005",
+      "mac" : "000000003E36",
+      "name" : "Shimmer3-3E36",
+      "platform" : "shimmer3",
+      "port" : "/dev/cu.Shimmer3-3E36",
+      "transports" : [
+        "classic"
+      ]
+    }
+  ]
+}

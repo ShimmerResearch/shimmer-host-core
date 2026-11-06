@@ -49,6 +49,7 @@ import { release, tmpdir, type as osType } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { reportedPath } from "./hil-serial.mjs";
 
 const { values: opts } = parseArgs({
   options: {
@@ -776,7 +777,7 @@ async function library() {
     process.env.SHIMMER_LOGANDSTREAM_WASM ??
     fileURLToPath(new URL("target/wasm32-unknown-unknown/release/shimmer_logandstream.wasm", ROOT));
   const lib = await loadWasm(await readFile(wasm));
-  return { version: lib.version, abi: lib.abiVersion, path: wasm };
+  return { version: lib.version, abi: lib.abiVersion, path: reportedPath(wasm) };
 }
 async function commit() {
   const git = (...args) =>

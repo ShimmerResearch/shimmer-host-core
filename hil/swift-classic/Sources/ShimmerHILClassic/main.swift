@@ -70,7 +70,7 @@ for unit in options.units {
 
 let context = ReportContext(
     commit: commit(), libraryVersion: libraryVersion(), abi: libraryAbiVersion(), bench: options.bench,
-    operatorName: ProcessInfo.processInfo.environment["USER"] ?? "", created: Date(),
+    os: "macOS \(ProcessInfo.processInfo.operatingSystemVersionString)", created: Date(),
     durationS: Int(Date().timeIntervalSince(started).rounded()))
 let units = options.units.map { bench.records[$0.name]! }
 let out = options.out.map { URL(fileURLWithPath: $0) }

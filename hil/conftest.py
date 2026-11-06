@@ -321,6 +321,7 @@ class Session:
             return "unknown"
 
     def report(self) -> dict:
+        import record  # hil/record.py, beside this file
         import shimmer_logandstream as sls
         from shimmer_logandstream import _native
 
@@ -331,7 +332,8 @@ class Session:
             "subject": "shimmer-logandstream",
             "commit": self.commit(),
             "library": {"version": sls.library_version(), "abi": _native.ABI_VERSION,
-                        "path": os.environ.get("SHIMMER_LOGANDSTREAM_LIBRARY")},
+                        "path": record.reported_path(os.environ.get("SHIMMER_LOGANDSTREAM_LIBRARY"),
+                                                     self.checkout)},
             "os": platform.platform(terse=True),
             "bench": self.bench,
             "operator": "",  # never the user's name: hil/SPEC.md

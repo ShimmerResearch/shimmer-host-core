@@ -109,10 +109,10 @@ final class HilReport {
 	/**
 	 * The report as JSON.
 	 *
-	 * @param library its version, ABI (null if unknown) and binding
-	 * @param bench what ran it: the phone
+	 * @param os the phone's Android release, as "Android 14". The bench is "unnamed" and the operator
+	 *            empty: never the phone's or the user's name (hil/SPEC.md)
 	 */
-	synchronized String toJson(String commit, String libraryVersion, Integer abi, String bench, long createdMs,
+	synchronized String toJson(String commit, String libraryVersion, Integer abi, String os, long createdMs,
 			long durationS) {
 		Map<String, Object> library = new LinkedHashMap<String, Object>();
 		library.put("version", libraryVersion);
@@ -148,10 +148,12 @@ final class HilReport {
 		Map<String, Object> report = new LinkedHashMap<String, Object>();
 		report.put("schema", SCHEMA);
 		report.put("kind", "automated");
-		report.put("subject", "shimmer-logandstream");
+		report.put("binding", "android");
+		report.put("subject", "shimmer-logandstream: the Android binding over BLE, in LogAndStream Capture");
 		report.put("commit", commit);
 		report.put("library", library);
-		report.put("bench", bench);
+		report.put("os", os);
+		report.put("bench", "unnamed");
 		report.put("operator", "");
 		report.put("created", iso(createdMs));
 		report.put("duration_s", durationS);

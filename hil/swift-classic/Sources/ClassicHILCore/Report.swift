@@ -74,19 +74,20 @@ public struct ReportContext {
     public var libraryVersion: String
     public var abi: UInt32
     public var bench: String
-    public var operatorName: String
+    /// The host's operating system and version, never its name. The operator is always empty (hil/SPEC.md).
+    public var os: String
     public var created: Date
     public var durationS: Int
 
     public init(
-        commit: String, libraryVersion: String, abi: UInt32, bench: String, operatorName: String, created: Date,
+        commit: String, libraryVersion: String, abi: UInt32, bench: String, os: String, created: Date,
         durationS: Int
     ) {
         self.commit = commit
         self.libraryVersion = libraryVersion
         self.abi = abi
         self.bench = bench
-        self.operatorName = operatorName
+        self.os = os
         self.created = created
         self.durationS = durationS
     }
@@ -98,11 +99,13 @@ public func reportObject(_ c: ReportContext, units: [UnitRecord], results: Resul
     return [
         "schema": "shimmer-logandstream-hil-report/1",
         "kind": "automated",
+        "binding": "swift",
         "subject": "shimmer-logandstream",
         "commit": c.commit,
         "library": ["version": c.libraryVersion, "abi": Int(c.abi), "binding": "swift"] as [String: Any],
+        "os": c.os,
         "bench": c.bench,
-        "operator": c.operatorName,
+        "operator": "",
         "created": iso.string(from: c.created),
         "duration_s": c.durationS,
         "units": units.map { u -> [String: Any] in

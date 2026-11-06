@@ -64,9 +64,12 @@ public class ReportTest {
         r.record("stream.rest", Report.PASS, "Shimmer3R-86F8 classic: fine");
         List<Map<String, Object>> units = new ArrayList<Map<String, Object>>();
         units.add(Report.unit("Shimmer3R-86F8", "shimmer3r", "EC06D80D86F8", "identity"));
-        Map<String, Object> report = r.report("abc+dirty", "0.1.0", 19, "unnamed", "", "2026-11-06T12:00:00Z", 42, units);
-        assertEquals(Arrays.asList("schema", "kind", "subject", "commit", "library", "bench", "operator", "created",
-                "duration_s", "units", "results"), new ArrayList<String>(report.keySet()));
+        Map<String, Object> report = r.report("abc+dirty", "0.1.0", 19, "unnamed", "Windows 11 10.0", "2026-11-06T12:00:00Z", 42, units);
+        assertEquals(Arrays.asList("schema", "kind", "binding", "subject", "commit", "library", "os", "bench", "operator",
+                "created", "duration_s", "units", "results"), new ArrayList<String>(report.keySet()));
+        assertEquals("java", report.get("binding"));
+        assertEquals("Windows 11 10.0", report.get("os"));
+        assertEquals("", report.get("operator"));
         assertEquals("shimmer-logandstream-hil-report/1", report.get("schema"));
         assertEquals("automated", report.get("kind"));
         @SuppressWarnings("unchecked")

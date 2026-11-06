@@ -1,6 +1,6 @@
 """A multi-slot base (Base6, Base15) on the bench: the Python binding's SmartDockProtocol on the
 base's command port (channel B) and DockProtocol on the Shimmer's UART (channel D), as
-bindings/HOST.md's base link says (hil/BASE.md).
+bindings/HOST.md's base link says (hil/README.md, "A multi-slot base").
 
     python hil/base_hil.py --command-port COM5 --uart-port COM7
 
@@ -25,6 +25,7 @@ import asyncio
 import datetime as dt
 import json
 import os
+import platform
 import subprocess
 import sys
 import time
@@ -164,24 +165,28 @@ class Report:
         return any(r["status"] == "fail" for r in self.items.values())
 
     def to_json(self, checkout: Path, bench: str) -> dict:
+        import record  # hil/record.py, beside this file
         import shimmer_logandstream as sls
         from shimmer_logandstream import _native
 
         return {
             "schema": SCHEMA,
             "kind": "automated",
-            "subject": "shimmer-logandstream",
+            "binding": "python",
+            "subject": "shimmer-logandstream: the Python binding's SmartDockProtocol and DockProtocol through a base",
             "commit": commit_of(checkout),
             "library": {"version": sls.library_version(), "abi": _native.ABI_VERSION,
-                        "path": os.environ.get("SHIMMER_LOGANDSTREAM_LIBRARY")},
+                        "path": record.reported_path(os.environ.get("SHIMMER_LOGANDSTREAM_LIBRARY"), checkout)},
+            "os": platform.platform(terse=True),
             "bench": bench,
-            "operator": os.environ.get("USERNAME") or os.environ.get("USER") or "",
+            "operator": "",  # never the user's name: hil/SPEC.md
             "created": dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
             "duration_s": round(time.time() - self.started),
             "base": self.base,
             "units": self.units,
+            # Every item ran over the base's link, whether or not a Shimmer was docked.
             "results": [{"id": r["id"], "status": r["status"], "runs": r["runs"],
-                         "note": "; ".join(r["notes"])[:2000]}
+                         "note": "; ".join(r["notes"])[:2000], "links": {"base": r["status"]}}
                         for r in sorted(self.items.values(), key=lambda r: r["id"])],
         }
 

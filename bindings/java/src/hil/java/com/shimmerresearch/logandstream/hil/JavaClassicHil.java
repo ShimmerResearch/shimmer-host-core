@@ -452,9 +452,8 @@ public final class JavaClassicHil {
 
         List<Map<String, Object>> units = new ArrayList<Map<String, Object>>();
         units.add(Report.unit(hil.unitName != null ? hil.unitName : options.port, hil.platform, hil.mac, hil.identity));
-        String operator = System.getenv("USERNAME") != null ? System.getenv("USERNAME") : System.getenv("USER");
         Map<String, Object> json = report.report(commit(repository), library, abi, "unnamed",
-                operator != null ? operator : "", stamp(System.currentTimeMillis(), "yyyy-MM-dd'T'HH:mm:ss'Z'", true),
+                System.getProperty("os.name") + " " + System.getProperty("os.version"), stamp(System.currentTimeMillis(), "yyyy-MM-dd'T'HH:mm:ss'Z'", true),
                 Math.round((System.currentTimeMillis() - started) / 1000.0), units);
         if (!out.isDirectory() && !out.mkdirs()) {
             throw new IOException("could not make " + out);

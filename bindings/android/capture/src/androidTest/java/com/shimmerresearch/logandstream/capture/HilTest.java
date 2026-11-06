@@ -131,7 +131,7 @@ public class HilTest {
 		long started = System.currentTimeMillis();
 		try {
 			log("shimmer-logandstream " + LogAndStreamProtocol.libraryVersion() + " (ABI " + abi()
-					+ "), Android binding, BLE, on " + bench());
+					+ "), Android binding, BLE, on " + os());
 			for (HilPlan.Unit unit : plan.units) {
 				mReport.unit(unit.name);
 				for (String item : plan.items) {
@@ -397,7 +397,7 @@ public class HilTest {
 			throw new IOException("cannot make " + dir);
 		}
 		long now = System.currentTimeMillis();
-		String json = mReport.toJson(plan.commit, LogAndStreamProtocol.libraryVersion(), abi(), bench(), now,
+		String json = mReport.toJson(plan.commit, LogAndStreamProtocol.libraryVersion(), abi(), os(), now,
 				Math.round((now - started) / 1000.0));
 		write(new File(dir, "report.json"), json);
 		synchronized (mLog) {
@@ -412,9 +412,9 @@ public class HilTest {
 		}
 	}
 
-	/** The phone, as the report's bench. */
-	private static String bench() {
-		return "android: " + Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE;
+	/** The phone's Android release, as the report's os: never the phone's own name (hil/SPEC.md). */
+	private static String os() {
+		return "Android " + Build.VERSION.RELEASE;
 	}
 
 	/**

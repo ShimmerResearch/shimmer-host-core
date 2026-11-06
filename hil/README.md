@@ -4,7 +4,8 @@ Hardware-in-the-loop tests of the library (DEV-1259): its Python binding, on rea
 Shimmer3R units, over BLE (bleak) and Bluetooth Classic (the serial port the operating system makes
 for a paired unit). The conformance traces prove that every binding does what the core does, and
 the tests against the Java driver's output prove that the core decodes as the driver does; this
-proves the whole host on a real link, against real firmware.
+proves the whole host on a real link, against real firmware. Every other binding has a runner of
+its own that keeps the same contract (`SPEC.md`); "The runners" below lists them.
 
 ```
 python -m pytest hil                                      # short, no-write baseline: every unit and transport
@@ -35,27 +36,76 @@ the `report.json` format, and the byte-230 rule for comparing a configuration re
 
 ## The runners, and what each implements
 
-| Item | Python (`hil/`) | Browser (`hil.mjs`) | Swift BLE (`swift-ble`) | Dart (`hil.dart`) | C# USB (`csharp-usb`) | Java USB (`hilUsb`) | Swift USB (`swift-usb`) |
-|---|---|---|---|---|---|---|---|
-| `smoke.quick` | BLE | BLE | BLE | BLE | – | – | – |
-| `stream.rest` | BLE, Classic | – | BLE | – | – | – | – |
-| `link.reconnect_loop` | BLE, Classic | BLE | BLE | BLE | – | – | – |
-| `classic.idle_start` | Classic | – | – | – | – | – | – |
-| `link.data_rate` | BLE, Classic | – | BLE | – | – | – | – |
-| `stream.in_stream` | BLE, Classic | – | BLE | – | – | – | – |
-| `stream.in_stream_overlap` | BLE, Classic | – | – | – | – | – | – |
-| `link.start_on_connected` | BLE, Classic | – | BLE | – | – | – | – |
-| `usb.reads` | – | – | – | – | USB | USB | USB |
-| `config.sampling_rate` (writes) | BLE, Classic | – | BLE | – | – | – | – |
-| `usb.config_write` (writes) | USB | – | – | – | USB | USB | USB |
-| `stream.rollover` (long) | Classic, else BLE | – | – | – | – | – | – |
-| `soak.config_sessions` (long) | BLE, Classic | – | – | – | – | – | – |
-| `web.*` (the page's own) | – | BLE, Classic | – | – | – | – | – |
+Every runner keeps `SPEC.md`: the same item ids, rules and report. Each cell names the links an
+item runs over in that runner; a dash, that the runner does not have the item (it reports
+`not_covered`, with the reason, where it lists the item at all). "base" is a Shimmer reached
+through a multi-slot base's slot, a USB link.
 
-The browser's `smoke.quick` and `link.reconnect_loop` are BLE only; its `web.*` items run over Web
-Bluetooth or, with `--classic`, Web Serial. The Java USB runner sets the port up with `stty`, so it
-runs on macOS and Linux, not Windows. Each runner writes its report to
-`hil/out/<time>-<binding>/report.json`.
+| Item | Python | Base | Browser | Web Serial | Swift BLE | Swift USB | Swift Classic | Dart | C# | C# USB | Java USB | Java Classic | Android | React Native |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `smoke.quick` | BLE | – | BLE | – | BLE | – | Classic | BLE | BLE, Classic | – | – | Classic | BLE | BLE |
+| `stream.rest` | BLE, Classic | – | – | – | BLE | – | Classic | – | BLE, Classic | – | – | Classic | BLE | BLE |
+| `link.reconnect_loop` | BLE, Classic | – | BLE | – | BLE | – | Classic | BLE | BLE, Classic | – | – | Classic | BLE | BLE |
+| `classic.idle_start` | Classic | – | – | – | – | – | Classic | – | Classic | – | – | Classic | – | – |
+| `link.data_rate` | BLE, Classic | – | – | – | BLE | – | Classic | – | BLE, Classic | – | – | – | BLE | BLE |
+| `stream.in_stream` | BLE, Classic | – | – | – | BLE | – | Classic | – | BLE, Classic | – | – | Classic | BLE | BLE |
+| `stream.in_stream_overlap` | BLE, Classic | – | – | – | – | – | – | – | – | – | – | – | – | – |
+| `link.start_on_connected` | BLE, Classic | – | – | – | BLE | – | Classic | – | – | – | – | – | – | – |
+| `usb.connect` | – | – | – | USB | – | – | – | – | – | – | – | – | – | – |
+| `usb.reads` | – | – | – | USB | – | USB | – | – | – | USB | USB | – | – | – |
+| `usb.greyed_out` | – | – | – | USB | – | – | – | – | – | – | – | – | – | – |
+| `base.connect` | – | base | – | base | – | – | – | – | – | – | – | – | – | – |
+| `base.active_slot` | – | base | – | – | – | – | – | – | – | – | – | – | – | – |
+| `base.select` | – | base | – | base | – | – | – | – | – | – | – | – | – | – |
+| `base.select_sd` | – | base | – | – | – | – | – | – | – | – | – | – | – | – |
+| `base.release` | – | base | – | base | – | – | – | – | – | – | – | – | – | – |
+| `config.sampling_rate` (writes) | BLE, Classic | – | – | – | BLE | – | Classic | – | BLE, Classic | – | – | Classic | – | BLE |
+| `usb.config_write` (writes) | USB | – | – | USB | – | USB | – | – | – | USB | USB | – | – | – |
+| `stream.rollover` (long) | Classic, else BLE | – | – | – | – | – | Classic | – | BLE, Classic | – | – | Classic | – | BLE |
+| `soak.config_sessions` (long) | BLE, Classic | – | – | – | – | – | – | – | – | – | – | – | – | – |
+| `web.*` (the page's own) | – | – | BLE, Classic | – | – | – | – | – | – | – | – | – | – | – |
+
+| Runner | Binding (`binding`) | Where | Built here? |
+|---|---|---|---|
+| Python (`hil/`, pytest) | `python` | Windows, macOS, Linux | built and tested offline here |
+| Base (`hil/base_hil.py`) | `python` | Windows, macOS, Linux | built and tested offline here |
+| Browser (`bindings/typescript/examples/capture/hil.mjs`) | `web` | Chrome on Windows, macOS, Linux | built and tested offline here |
+| Web Serial (`bindings/typescript/examples/capture/hil-serial.mjs`) | `web` | Chrome on Windows, macOS, Linux | built and tested offline here |
+| Swift BLE (`hil/swift-ble`) | `swift` | macOS | written, not built here (Swift) |
+| Swift USB (`hil/swift-usb`) | `swift` | macOS | written, not built here (Swift) |
+| Swift Classic (`hil/swift-classic`) | `swift` | macOS | written, not built here (Swift) |
+| Dart (`bindings/dart/capture/lib/hil.dart`) | `dart` | macOS | written, not built here (Dart) |
+| C# (`hil/csharp`), BLE and Classic | `csharp` | Windows | built and tested offline here |
+| C# USB (`hil/csharp-usb`) | `csharp` | Windows, macOS, Linux | built and tested offline here |
+| Java USB (`bindings/java`, `hilUsb`) | `java` | macOS, Linux | built and tested offline here |
+| Java Classic (`bindings/java`, `hilClassic`) | `java` | Windows, macOS | built and tested offline here |
+| Android (`bindings/android/capture`, `HilTest`) | `android` | an Android phone | built and tested offline here |
+| React Native (the example app's HIL mode) | `react-native` | an Android phone | built and tested offline here |
+
+"Built and tested offline here" is the repository's Windows checks: each runner compiles and its
+own tests pass with no unit and no port. None of these runners has yet run on a unit
+(`bindings/TESTED.md`). The browser's `smoke.quick` and `link.reconnect_loop` are BLE only; its
+`web.*` items run over Web Bluetooth or, with `--classic`, Web Serial. The Java USB runner sets the
+port up with `stty`, so it runs on macOS and Linux, not Windows. Each runner writes its report to
+`hil/out/<time>-<binding>/report.json` (`<time>-base`, `<time>-web-serial` and
+`<time>-swift-classic` for the runners that share a binding with another).
+
+## How to run each runner
+
+- **Python:** `python -m pytest hil` with a rig file; this file, "Setting up a bench".
+- **Base:** `python hil/base_hil.py --command-port COM5 --uart-port COM7`; this file, "A multi-slot base".
+- **Browser:** `npm run hil:capture -- --unit Shimmer3R-2F31` in `bindings/typescript`; `bindings/typescript/examples/capture/README.md`.
+- **Web Serial:** `npm run hil:serial -- --transport usb|base` in `bindings/typescript`; `bindings/typescript/examples/capture/README.md`, "On hardware over Web Serial".
+- **Swift BLE:** `hil/swift-ble/run.sh`; `hil/swift-ble/README.md`.
+- **Swift USB:** `swift run --package-path hil/swift-usb SwiftUsbHIL /dev/cu.usbmodem1`; the commands above.
+- **Swift Classic:** `swift run -c release shimmer-hil-classic /dev/cu.Shimmer3R-86F8` in `hil/swift-classic`; `hil/swift-classic/README.md`.
+- **Dart:** `flutter run -d macos -t lib/hil.dart --dart-define=HIL_UNIT=2F31` in `bindings/dart/capture`; `bindings/dart/capture/README.md`.
+- **C#:** `dotnet run --project hil/csharp -- --transport ble|classic --unit <name>`; `hil/csharp/README.md`.
+- **C# USB:** `dotnet run --project hil/csharp-usb/CSharpUsbHil.csproj -- <port>`; the commands above.
+- **Java USB:** `./gradlew hilUsb -PhilArgs="<port>"` in `bindings/java`; `bindings/java/src/hil/README.md`.
+- **Java Classic:** `./gradlew hilClassic -PhilArgs="COM7"` in `bindings/java`; `bindings/java/src/hil/README.md`.
+- **Android:** `adb shell am instrument ... -e hilUnit Shimmer3R-2F31`, then `hil/android/pull.sh`; `hil/android/README.md`.
+- **React Native:** `npm run hil:android -- --unit Shimmer3R-2F31` in `bindings/typescript/react-native/example`; its `README.md`.
 
 ## Recording a run
 
@@ -69,13 +119,6 @@ runs on macOS and Linux, not Windows. Each runner writes its report to
 
 `record.py` needs Python 3.9 and nothing else. It never copies the report's `operator`, `bench`
 or library path, and never names the machine from its host name: the repository is public.
-
-The browser pages have their own, in JavaScript: Shimmer Capture (Rust) in headless Chrome over
-Web Bluetooth (`bindings/typescript/examples/capture/hil.mjs`, DEV-1345, `npm run hil:capture`).
-Its report has this format, in `hil/out/<time>-web/`. So does the Swift binding's, over
-CoreBluetooth on macOS (`hil/swift-ble/run.sh`; see `hil/swift-ble/README.md`), in
-`hil/out/<time>-swift/`: its default items change nothing on a unit over BLE; its separately named
-`config.sampling_rate` item follows this document's opt-in InfoMem sequence.
 
 ## Basic binding HIL contract
 
@@ -129,7 +172,7 @@ replace a failure with a retry. Recovery probing is diagnostic only, not a passi
 
 | Item | What it does | Fails when |
 |---|---|---|
-| `smoke.quick` | One link over BLE: connects, checks battery, streams 5 s, stops, then streams another 5 s before disconnecting | No battery reply or voltage outside 3.0-4.5 V; either stream has over 20% missing samples, a repeated timestamp, rate differs by over 1%, over 2 s silence, or a discarded/error event; either stop fails |
+| `smoke.quick` | One link over BLE (Classic in the C#, Java and Swift Classic runners; `SPEC.md` defines it over either): connects, checks battery, streams 5 s, stops, then streams another 5 s before disconnecting | No battery reply or voltage outside 3.0-4.5 V; either stream has over 20% missing samples, a repeated timestamp, rate differs by over 1%, over 2 s silence, or a discarded/error event; either stop fails |
 | `stream.rest` | Connects and streams 20 s at the unit's own configuration, the unit lying still | More than 1 % of samples missing, by gaps in the unit's own timestamps; a timestamp repeats; the rate those timestamps give is more than 1 % off the configured rate (on a Shimmer3R with an odd divider, the effective rate, DEV-1238); over 1 s of silence on the link; accel more than `accel_tolerance_ms2` from 9.81 m/s² |
 | `config.sampling_rate` | **Opt-in (`-m writes_infomem`):** for each requested rate, writes it, disconnects, then uses a fresh link to verify it; restores the unit's saved rate by the same write/disconnect/fresh-verify sequence | A write does not complete; the fresh link does not report the rate that was asked for; its own rate or channels do not come back after restoration |
 | `classic.idle_start` | Over Classic: 40 s connected and idle, then START_STREAMING | It takes over 500 ms. A Bluetooth Classic link left quiet answers its next command only after about 1.8 s (Windows), which the library's status poll prevents |
@@ -184,7 +227,8 @@ cycle:
    a time, so close Consensys, the Android HIL and the firmware HIL first.
 
 Without a rig file, only the tests that need no hardware run (`test_checks.py`, `test_session.py`,
-`test_record.py`, and the byte-230 rule's test in `test_usb_config.py`); CI runs those.
+`test_record.py`, `test_base_offline.py`, and the byte-230 rule's test in `test_usb_config.py`); CI
+runs those.
 
 **USB** is a transport like the other two. A rig unit lists `usb` in its `transports` with its
 `usb_port` (a Shimmer3R's USB-C serial port, or a Shimmer3 dock's); or, with no such unit,
@@ -200,6 +244,67 @@ and configuration), and `usb.config_write` with `--write`. A lost link fails at 
 reason. `swift-usb` is macOS only; `hilUsb` is macOS and Linux (`stty -f` and `stty -F`), not
 Windows. The C# and Swift Capture apps have no USB link, so these test the bindings, not the apps.
 Java has no BLE transport in this binding, so its physical HIL is USB.
+
+## A multi-slot base (Base6, Base15)
+
+`hil/base_hil.py` tests the Python binding's base link (`bindings/HOST.md`, the base's link): its
+`SmartDockProtocol` on the base's command port, and a `DockProtocol` on the Shimmer's UART for each
+slot the base selects. It is its own program, not a pytest test, and writes nothing to the base or
+to a Shimmer.
+
+```
+python hil/base_hil.py --command-port COM5 --uart-port COM7     # Windows: channels B and D
+python hil/base_hil.py --command-port /dev/cu.usbserial-XXXXB --uart-port /dev/cu.usbserial-XXXXD
+python hil/base_hil.py --command-port COM5 --uart-port COM7 --checkout <another checkout>
+```
+
+It needs `pyserial`, the library built (`cargo build --release`, or `SHIMMER_LOGANDSTREAM_LIBRARY`
+naming it), a base on USB, and a Shimmer docked in at least one slot for the select items. Close
+Consensys, or anything else holding the base's ports, first. It prints PASS, FAIL or NOT_COVERED per
+item, writes `hil/out/<time>-base/report.json` in this suite's format, with the base's version and
+occupancy under `base` and each docked Shimmer under `units`, and `logs/base.log`. It exits non-zero
+if an item failed.
+
+| Item | What it does | Fails when |
+|---|---|---|
+| `base.connect` | Opens the command port and connects: the base's version (`SDV$`), then its occupancy (`SDQ$`) | Not READY within 5 s (nothing answers `SDV$` in 1 s, or an answer that is not a base's); no version; a slot count other than 6 or 15; no occupancy of every slot |
+| `base.active_slot` | Reads the slot routed to the Shimmer's UART (`SDP$`) | The request does not complete, or completes with no slot reported |
+| `base.select` | For each slot holding a Shimmer: selects it without its SD card (`SDP,NN$`) and lets it settle (1.5 s); connects its Shimmer over the dock protocol on the Shimmer's UART; reads its battery and its configuration; then releases every slot (`SDD$`). One run per slot, the unit resting 8 s (`--settle`) between slots | The select does not complete or routes another slot; the Shimmer is not READY over the dock protocol; no battery, or one outside 3.0-4.5 V; the configuration read does not complete; the release does not complete or leaves a slot routed |
+| `base.select_sd` | The first held slot with its SD card (`SDC,NN$`), settled (6 s); its Shimmer connected over the dock protocol; released. The card shows up on the host as a USB drive while selected; nothing reads it | As `base.select`'s select, connect and release |
+| `base.release` | Releases every slot (`SDD$`), then reads the routed slot | Either does not complete; a slot is still routed |
+
+A base that does not connect leaves the other items `not_covered`. With no slot holding a Shimmer,
+`base.select` and `base.select_sd` are `not_covered`. A slot whose Shimmer fails is released all the
+same, so the next slot starts clean. `--write` is accepted for the opt-in write items to come; none
+exists yet, and it reports `base.config_write` as `not_covered`.
+
+**Finding channels B and D.** A base is an FTDI FT4232H (USB 0403:6011): one cable, four serial
+ports, channels A to D. The command port is channel **B** and the Shimmer's UART channel **D**;
+A and C are the bootloaders and are never opened.
+
+- **Windows:** the four ports are four COM ports. In Device Manager, a port's *Details* tab,
+  *Hardware Ids*, holds `MI_01` for channel B and `MI_03` for channel D (`MI_00` A, `MI_02` C). Or,
+  in Python: `python -c "from serial.tools import list_ports; [print(p.device, p.hwid) for p in list_ports.comports() if 'VID:PID=0403:6011' in p.hwid]"`,
+  whose `LOCATION` ends in `x.1` for B and `x.3` for D. They are usually consecutive, B the second of
+  the four and D the fourth.
+- **macOS:** `ls /dev/cu.usbserial-*` lists four ports sharing a serial number, ending `A` to
+  `D`: B is the one ending `B`, D the one ending `D`.
+- **Linux:** four `/dev/ttyUSB*` ports; `udevadm info /dev/ttyUSBn | grep ID_USB_INTERFACE_NUM` gives
+  `01` for B and `03` for D.
+
+A port given as the command port that is not one fails `base.connect` at once: nothing answers
+`SDV$`.
+
+**Offline.** `hil/test_base_offline.py` runs every item against a scripted base and the dock traces'
+Shimmer (`conformance/traces/dock_capture_view.trace`), and `base.connect` against the recorded
+Base6 and Base15, opening no port: `python -m pytest hil/test_base_offline.py`.
+
+**Later:**
+- Opt-in write items behind `--write`: a configuration write over the dock, read back over a fresh
+  select of the same slot, then restored.
+- The SD card's drive while `base.select_sd` holds it: seen by the host, and a file read.
+- Finding channels B and D by the ports' USB interface, so only the base need be named.
+- A Shimmer's battery while it charges in the base, against its charger status.
 
 ## Known issues on the bench
 

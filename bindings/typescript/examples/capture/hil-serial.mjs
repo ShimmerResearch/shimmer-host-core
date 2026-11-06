@@ -39,8 +39,8 @@
 
 import { spawn } from "node:child_process";
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { homedir, release, tmpdir, type as osType } from "node:os";
+import { isAbsolute, join, relative, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
@@ -207,22 +207,36 @@ export class Results {
   }
 }
 
-/** The report, in the Python HIL's schema. */
-export function buildReport({ transport, mock, commit, library, browser, started, now = new Date(), units, results }) {
+/** The report, in hil/SPEC.md's schema. */
+export function buildReport({ transport, mock, commit, library, browser, os = `${osType()} ${release()}`, started, now = new Date(), units, results }) {
   return {
     schema: SCHEMA,
     kind: "automated",
+    binding: "web",
     subject: `shimmer-logandstream: Shimmer Capture (Rust) in Chrome (Web Serial, ${transport === "base" ? "a multi-slot base" : "USB"}${mock ? ", the recorded sensor" : ""})`,
     commit,
     library,
     browser,
-    bench: process.env.COMPUTERNAME ?? "",
-    operator: process.env.USERNAME ?? process.env.USER ?? "",
+    os,
+    // Never the host's name or the user's: hil/SPEC.md.
+    bench: "unnamed",
+    operator: "",
     created: now.toISOString().replace(/\.\d+Z$/, "Z"),
     duration_s: Math.round((now.getTime() - started) / 1000),
     units,
     results: results.toJSON(),
   };
+}
+
+/** A path as the report gives it (the library's): relative to the checkout when inside it, else
+ * under `~` when inside the home folder, so that no user's name is in a report (hil/SPEC.md). */
+export function reportedPath(path, root = fileURLToPath(ROOT), home = homedir()) {
+  if (!path) return null;
+  for (const [base, prefix] of [[root, ""], [home, "~/"]]) {
+    const r = relative(base, path);
+    if (r && !r.startsWith("..") && !isAbsolute(r)) return prefix + r.split(sep).join("/");
+  }
+  return path;
 }
 
 /** The report's folder name: hil/out/<time>-web-serial[-mock]. */
@@ -677,13 +691,13 @@ async function main() {
   if (identity) {
     units.push({
       name: TRANSPORT === "usb" ? unitLabel() : identity.mac,
-      platform: platformOf(identity.hw),
+      platform: platformOf(identity.hw) === "unknown" ? "" : platformOf(identity.hw),
       mac: identity.mac,
       transports: [TRANSPORT],
       identity: identity.summary,
     });
   } else if (TRANSPORT === "usb") {
-    units.push({ name: unitLabel(), platform: "unknown", transports: ["usb"], identity: null });
+    units.push({ name: unitLabel(), platform: "", transports: ["usb"], identity: null });
   }
   const now = new Date();
   const outDir = opts.out ?? fileURLToPath(new URL(`hil/out/${outName(now, MOCK)}/`, ROOT));
@@ -710,7 +724,7 @@ async function library() {
     const wasm =
       process.env.SHIMMER_LOGANDSTREAM_WASM ?? fileURLToPath(new URL("target/wasm32-unknown-unknown/release/shimmer_logandstream.wasm", ROOT));
     const lib = await loadWasm(await readFile(wasm));
-    return { version: lib.version, abi: lib.abiVersion, path: wasm };
+    return { version: lib.version, abi: lib.abiVersion, path: reportedPath(wasm) };
   } catch (e) {
     return { version: null, abi: null, path: null, error: e instanceof Error ? e.message : String(e) };
   }

@@ -61,7 +61,11 @@ async function runHil(url: string, lib: LogAndStream, show: (line: string) => vo
     lib,
     link: () => new BlePlxLink(device!),
     log: say,
-    host: `${Platform.OS} ${Platform.Version}`,
+    // Android's release ("15"), not its API level; iOS's version is already its release.
+    os:
+      Platform.OS === 'android'
+        ? `Android ${(Platform.constants as { Release?: string }).Release ?? Platform.Version}`
+        : `iOS ${Platform.Version}`,
   });
   if (!(await bluetoothGranted())) return hil.notCovered('the app was not granted Bluetooth');
   say(`scanning for ${options.unit}`);

@@ -54,7 +54,7 @@ namespace ShimmerHil
 
         public bool Failed => _items.Values.Any(r => r.Status == Status.Fail);
 
-        public JsonObject ToJson(string commit, string libraryVersion, uint abi, string? libraryPath, string bench, string operatorName,
+        public JsonObject ToJson(string commit, string libraryVersion, uint abi, string? libraryPath, string bench, string os,
             DateTimeOffset created, double durationS, UnitInfo unit)
         {
             var results = new JsonArray();
@@ -73,6 +73,7 @@ namespace ShimmerHil
             {
                 ["schema"] = "shimmer-logandstream-hil-report/1",
                 ["kind"] = "automated",
+                ["binding"] = "csharp",
                 ["subject"] = "shimmer-logandstream",
                 ["commit"] = commit,
                 ["library"] = new JsonObject
@@ -82,8 +83,9 @@ namespace ShimmerHil
                     ["path"] = libraryPath,
                     ["binding"] = "csharp",
                 },
+                ["os"] = os,
                 ["bench"] = bench,
-                ["operator"] = operatorName,
+                ["operator"] = "", // never the user's name: hil/SPEC.md
                 ["created"] = created.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture),
                 ["duration_s"] = (long)Math.Round(durationS),
                 ["units"] = new JsonArray
@@ -105,6 +107,24 @@ namespace ShimmerHil
         /// <summary>The JSON as the Python HIL writes it: two-space indent, LF, a final newline.</summary>
         public static string Text(JsonObject report) =>
             report.ToJsonString(new JsonSerializerOptions { WriteIndented = true }).Replace("\r\n", "\n") + "\n";
+
+        /// <summary>
+        /// A path as the report gives it (the library's): relative to the checkout when inside it, else under
+        /// <c>~</c> when inside the home folder, so that no user's name is in a report (hil/SPEC.md).
+        /// </summary>
+        public static string? ReportedPath(string? path, string checkout, string? home = null)
+        {
+            if (string.IsNullOrEmpty(path)) return null;
+            home ??= Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            foreach (var (root, prefix) in new[] { (checkout, ""), (home, "~/") })
+            {
+                if (string.IsNullOrEmpty(root)) continue;
+                var r = Path.GetRelativePath(root, path);
+                if (r != "." && !r.StartsWith("..", StringComparison.Ordinal) && !Path.IsPathRooted(r))
+                    return prefix + r.Replace(Path.DirectorySeparatorChar, '/');
+            }
+            return path;
+        }
 
         /// <summary>Where a run's report goes: hil/out/&lt;time&gt;-csharp in the checkout.</summary>
         public static string OutDirectory(string checkout, DateTime started) =>
