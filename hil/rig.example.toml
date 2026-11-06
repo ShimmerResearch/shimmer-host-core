@@ -14,7 +14,9 @@ platform = "shimmer3r"
 mac = "EC06D80D86F8"           # Bluetooth MAC, 12 hex digits
 radio = "IF820 v1.4.18.18"     # the module build, for the report
 # This suite's own keys:
-transports = ["ble", "classic"]   # which links to test; classic needs the unit paired in Windows
+transports = ["ble", "classic"]   # which links to test: ble, classic (paired in Windows), usb
+# usb_port = "COM7"               # with "usb" in transports: the unit's USB-C port, or its dock's
+# ble_address = "..."             # macOS: CoreBluetooth UUID from a scan; omit on Windows/Linux
 # data_rate_kib_s = { ble = 55.0, classic = 50.0 }   # baselines for link.data_rate; omit to record only
 # accel_tolerance_ms2 = 1.0       # stream.rest's allowance around 9.81 m/s^2 at rest
 

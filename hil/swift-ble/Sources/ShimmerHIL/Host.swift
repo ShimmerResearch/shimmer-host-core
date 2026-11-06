@@ -221,6 +221,20 @@ final class Host {
         return stream!
     }
 
+    /// The configuration result's (complete, rate afterwards, message).  Callers that want to
+    /// prove persistence close this host and verify on another freshly opened host.
+    func setSamplingRate(_ rateHz: Double) async throws -> (Bool, Double, String) {
+        let before = events.count
+        try apply(p.setSamplingRate(rateHz))
+        let result = { self.events[before...].last { $0.type == .configurationResult } }
+        guard try await run(seconds: 20, until: { try result() != nil && self.p.state == .ready }),
+            let event = result()
+        else {
+            throw HostError("no configuration result within 20 s")
+        }
+        return (event.values[0] != 0, event.values[1], event.message ?? "")
+    }
+
     /// What the link carried while a test ran: each chunk received (when it arrived, its size, and
     /// how long it waited to be taken in), and each write (when the host handed it to the link).
     struct Timeline {

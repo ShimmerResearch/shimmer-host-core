@@ -1,0 +1,49 @@
+{
+  "schema": "shimmer-logandstream-hil-report/1",
+  "kind": "automated",
+  "binding": "java",
+  "subject": "shimmer-logandstream",
+  "commit": "02639f6f08ed2606fcaed97f7b06fd79764152f7",
+  "library": {
+    "version": "0.1.0",
+    "abi": 19,
+    "binding": "java"
+  },
+  "os": "Windows 11 10.0",
+  "bench": "unnamed",
+  "operator": "",
+  "created": "2026-11-06T10:02:41Z",
+  "duration_s": 188,
+  "units": [
+    {
+      "name": "Shimmer3R-86F8",
+      "platform": "shimmer3r",
+      "mac": "0000000086F8",
+      "radio": "",
+      "transports": [
+        "classic"
+      ],
+      "identity": "Shimmer3R, LogAndStream v1.01.025"
+    }
+  ],
+  "results": [
+    {
+      "id": "link.data_rate",
+      "status": "not_covered",
+      "runs": 1,
+      "note": "Shimmer3R-86F8 classic: not yet in the Java Classic runner"
+    },
+    {
+      "id": "smoke.quick",
+      "status": "pass",
+      "runs": 1,
+      "note": "Shimmer3R-86F8 classic: battery 4.11 V; stream 1: 1280 samples, 0 missing; stream 2: 1280 samples, 0 missing"
+    },
+    {
+      "id": "stream.rest",
+      "status": "pass",
+      "runs": 1,
+      "note": "Shimmer3R-86F8 classic: 5120 samples, 0 missing, 256.000 Hz"
+    }
+  ]
+}

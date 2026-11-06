@@ -7,6 +7,7 @@ from checks import failures, figures
 SECONDS = 20
 
 
+@pytest.mark.quick
 @pytest.mark.hil("stream.rest")
 def test_stream_rest(case, host_run):
     async def scenario(h):

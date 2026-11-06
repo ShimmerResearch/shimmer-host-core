@@ -9,6 +9,8 @@ is that suite's format, in `hil/out/<time>-swift/report.json`.
 bindings/swift/build-xcframework.sh                       # once, and when the core changes
 hil/swift-ble/run.sh Shimmer3R-86F8 Shimmer3-3E36:2       # every item, on both units
 hil/swift-ble/run.sh --items stream.rest Shimmer3R-86F8
+hil/swift-ble/run.sh --items smoke.quick Shimmer3R-86F8 Shimmer3-3E36:2
+hil/swift-ble/run.sh --items config.sampling_rate Shimmer3R-86F8  # explicit InfoMem write/verify/restore
 ```
 
 A unit is named as it advertises; after a colon, its `accel_tolerance_ms2` (the rig file's key),
@@ -16,15 +18,17 @@ for one holding only its default calibration. Units lying still, and connected t
 
 | Item | As in the Python suite |
 |---|---|
+| `smoke.quick` | Battery check, 5 s stream, stop, then another 5 s stream on the same link; smoke tolerance is 20% sample loss / 2 s silence |
+| `config.sampling_rate` | Explicit only: write a rate, disconnect, fresh-connect to verify it; restores the original rate through the same sequence |
 | `stream.rest` | 20 s at the unit's own configuration: loss and rate by its timestamps, silence, accel at rest |
 | `link.start_on_connected` | Streaming started the moment the library says READY |
 | `stream.in_stream` | The battery and the status read halfway through a 10 s stream |
 | `link.data_rate` | The firmware's data-rate test, 5 s: complete, nothing missing or dropped |
 | `link.reconnect_loop` | Connect, stream 5 s and close, five times |
 
-Left out: the configuration writes (`config.sampling_rate`, the soak), which change a unit, and
-Bluetooth Classic, which CoreBluetooth does not offer. `stream.rollover` (10 minutes) is not yet
-ported.
+`config.sampling_rate` is left out unless explicitly named with `--items`; it changes a unit but
+restores the saved rate through a fresh-link verification. The soak, Bluetooth Classic (which
+CoreBluetooth does not offer), and `stream.rollover` (10 minutes) are not yet ported.
 
 **Why `run.sh`, and an app.** macOS ends a program that uses Bluetooth unless the app responsible
 for it says why in its Info.plist. Started from a terminal or a tool, the responsible app is the
