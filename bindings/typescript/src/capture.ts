@@ -88,14 +88,22 @@ export class StreamFigures {
 
   private readonly receivedAt: number;
   private readonly deviceAt: number;
+  private readonly accelAt: readonly number[];
   private readonly periodMs: number;
   private lastDeviceMs = NaN;
+  private lastArrivedMs = NaN;
+  private readonly deviceSteps: number[] = [];
+  private accelTotal = 0;
+  private accelSamples = 0;
+  longestSilenceMs = 0;
   private rate: { at: number; samples: number; hz: number };
 
   constructor(channels: readonly Channel[], rateHz: number, nowMs: number) {
     const find = (name: string): number => channels.findIndex((c) => c.name === name && c.format === Format.CALIBRATED);
     const unixAt = find("System_Timestamp_Plot");
     this.deviceAt = find("Timestamp");
+    const accel = (prefix: string): number[] => ["X", "Y", "Z"].map((axis) => find(`${prefix}_${axis}`));
+    this.accelAt = [accel("Accel_LN"), accel("Accel_WR"), accel("Accel_HighG")].find((v) => v.every((i) => i >= 0)) ?? [];
     this.xAt = unixAt >= 0 ? unixAt : this.deviceAt;
     this.xIsUnix = unixAt >= 0;
     this.receivedAt = find("Packet_Reception_Rate_Trial");
@@ -107,10 +115,13 @@ export class StreamFigures {
   /** Each sample, one value per channel, as it arrives. */
   sample(values: ArrayLike<number>, nowMs: number): void {
     this.samples++;
+    if (Number.isFinite(this.lastArrivedMs)) this.longestSilenceMs = Math.max(this.longestSilenceMs, nowMs - this.lastArrivedMs);
+    this.lastArrivedMs = nowMs;
     if (this.receivedAt >= 0) this.received = values[this.receivedAt]!;
     if (this.deviceAt >= 0) {
       const t = values[this.deviceAt]!;
       const step = t - this.lastDeviceMs;
+      if (step > 0) this.deviceSteps.push(step);
       if (step > this.periodMs * 1.5) {
         const missing = Math.round(step / this.periodMs) - 1;
         this.missing += missing;
@@ -119,6 +130,25 @@ export class StreamFigures {
       }
       this.lastDeviceMs = t;
     }
+    if (this.accelAt.length === 3) {
+      const x = values[this.accelAt[0]!]!;
+      const y = values[this.accelAt[1]!]!;
+      const z = values[this.accelAt[2]!]!;
+      this.accelTotal += Math.sqrt(x * x + y * y + z * z);
+      this.accelSamples++;
+    }
+  }
+
+  /** HIL figures measured from the device timeline and host arrivals. */
+  get hil(): { measuredHz: number; longestSilenceMs: number; accelMs2: number | null } {
+    const steps = [...this.deviceSteps].sort((a, b) => a - b);
+    const middle = Math.floor(steps.length / 2);
+    const median = steps.length ? (steps.length % 2 ? steps[middle]! : (steps[middle - 1]! + steps[middle]!) / 2) : NaN;
+    return {
+      measuredHz: 1000 / median,
+      longestSilenceMs: this.longestSilenceMs,
+      accelMs2: this.accelSamples ? this.accelTotal / this.accelSamples : null,
+    };
   }
 
   /** The samples received over the last second, in Hz, measured afresh once a second has passed. */

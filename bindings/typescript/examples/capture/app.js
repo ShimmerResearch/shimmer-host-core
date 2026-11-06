@@ -1784,6 +1784,11 @@ globalThis.capture = {
   get gaps() {
     return stream?.gaps ?? [];
   },
+  get streamFigures() {
+    return stream
+      ? { samples: stream.samples, missing: stream.missing, discarded: stream.discarded, received: stream.received, ...stream.hil }
+      : null;
+  },
   get samplingRate() {
     return session?.identity ? session.samplingRate : null;
   },

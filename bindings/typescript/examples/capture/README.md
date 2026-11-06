@@ -123,6 +123,7 @@ Bluetooth and the PC's adapter, so no window opens.
 
 ```
 npm run hil:capture -- --unit Shimmer3R-2F31            # from bindings/typescript
+npm run hil:capture -- --unit Shimmer3R-2F31 --items smoke.quick,link.reconnect_loop
 npm run hil:capture -- --unit Shimmer3R-2F31 --seconds 20 --baseline-kibps 15
 npm run hil:capture -- --unit Shimmer3R-2F31 --headed   # a Chrome window, not headless
 ```
@@ -160,6 +161,8 @@ and the page's `capture` handle (`app.js`).
 
 | Item | What it does | Fails when |
 |---|---|---|
+| `smoke.quick` | Connect, check battery, stream 10 s, stop, rest three seconds and reconnect | Battery is outside 3.0-4.5 V; over 20% loss; rate differs by over 1%; over 2 s silence; a discarded event; stop, reconnect or identity fails |
+| `link.reconnect_loop` | Connect, stream 5 s, stop and close, five times with an 8 s rest between links | A cycle does not connect, stream, stop or close; over 1% loss; rate differs by over 1%; over 1 s silence; a discarded event |
 | `web.connect` | Connect BLE, the unit picked in the chooser | The chooser does not list the unit within 30 s, or the handshake does not finish within 60 s |
 | `web.battery_status` | Read battery, then Read status | No battery reading or no status within 10 s |
 | `web.stream` | Start stream, then `--seconds` of it. Its note accounts for the bytes: what Chrome delivered, counted beneath the page's code, against the samples decoded; and where samples went missing by the device's timestamps (`capture.gaps`) | The samples arrive more than 2 % off the configured rate; under 99 % of the samples due received (the library's `Packet_Reception_Rate_Trial`, by the device's timestamps); anything discarded |

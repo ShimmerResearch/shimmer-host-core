@@ -60,6 +60,8 @@ const { values: opts } = parseArgs({
     "chooser-s": { type: "string", default: "30" },
     // Under 90 % of this the data-rate item fails; no floor by default.
     "baseline-kibps": { type: "string" },
+    // Comma-separated HIL item ids. With none, run the browser suite plus the two cross-binding checks.
+    items: { type: "string" },
     // A Chrome window rather than headless, to compare the two.
     headed: { type: "boolean", default: false },
     // Bluetooth Classic, through the serial port allowed once with --allow-classic.
@@ -81,6 +83,17 @@ const CDP = opts.cdp ?? (TRANSPORT === "classic" ? "9345" : "9335");
 const BENCH_CHROME = TRANSPORT === "classic";
 const SERVE = fileURLToPath(new URL("./serve.mjs", import.meta.url));
 const SECONDS = Number(opts.seconds);
+const ALL_ITEMS = [
+  "smoke.quick",
+  "link.reconnect_loop",
+  "web.connect",
+  "web.battery_status",
+  "web.stream",
+  "web.stop",
+  "web.data_rate",
+  "web.reconnect",
+];
+const SELECTED_ITEMS = new Set(opts.items ? opts.items.split(",").map((s) => s.trim()).filter(Boolean) : ALL_ITEMS);
 /** Between two links of our own, as the Python HIL rests (hil/conftest.py SETTLE_S). */
 const REST_MS = 8000;
 /** How far the stream's rate may be from the configured one. */
@@ -308,7 +321,7 @@ await send("Page.addScriptToEvaluateOnNewDocument", { source: BLE_TAP });
 
 const page = () =>
   evaluate(`({ state: capture.state, busy: capture.busy, identity: capture.identity, samples: capture.samples,
-    received: capture.received, discarded: capture.discarded, samplingRate: capture.samplingRate,
+    received: capture.received, discarded: capture.discarded, missing: capture.missing, streamFigures: capture.streamFigures, samplingRate: capture.samplingRate,
     dataRate: capture.dataRate })`);
 const text = (id) => evaluate(`document.getElementById(${JSON.stringify(id)}).textContent`);
 const click = (id) =>
@@ -428,11 +441,12 @@ function record(id, status, note) {
 }
 /** Runs an item; a later item whose precondition failed is not_covered, not failed. */
 async function item(id, needs, body) {
+  if (!SELECTED_ITEMS.has(id)) return;
   const missing = needs.find((n) => !results.some((r) => r.id === n && r.status === "pass"));
   if (missing) return record(id, "not_covered", `needs ${missing}, which did not pass`);
   try {
-    const { ok, note } = await body();
-    record(id, ok ? "pass" : "fail", note);
+    const { ok, note, status } = await body();
+    record(id, status ?? (ok ? "pass" : "fail"), note);
   } catch (e) {
     record(id, "fail", e instanceof Error ? e.message : `threw ${JSON.stringify(e) ?? String(e)}`);
     if (process.env.HIL_DEBUG) console.log(e?.stack ?? e);
@@ -473,6 +487,102 @@ if (opts["allow-classic"]) {
 
 const support = await evaluate(`({ bluetooth: "bluetooth" in navigator, serial: "serial" in navigator,
   available: navigator.bluetooth ? await navigator.bluetooth.getAvailability() : false })`);
+
+function streamProblems(s, { maxLossPercent, rateTolerance, maxSilenceMs, accelToleranceMs2 = null }) {
+  const total = s.samples + s.missing;
+  const lossPercent = total ? (100 * s.missing) / total : 0;
+  const problems = [];
+  if (s.samples < 2) problems.push(`only ${s.samples} sample(s) arrived`);
+  if (lossPercent > maxLossPercent) problems.push(`${s.missing} samples missing (${lossPercent.toFixed(2)} %, over ${maxLossPercent} %)`);
+  if (Math.abs(s.measuredHz - s.expectedHz) > rateTolerance * s.expectedHz) {
+    problems.push(`the rate is ${s.measuredHz.toFixed(3)} Hz, not ${s.expectedHz.toFixed(3)}`);
+  }
+  if (s.longestSilenceMs > maxSilenceMs) problems.push(`the stream went silent for ${(s.longestSilenceMs / 1000).toFixed(1)} s`);
+  if (s.discarded) problems.push(`${s.discarded} discarded event${s.discarded === 1 ? "" : "s"}`);
+  if (accelToleranceMs2 !== null && s.accelMs2 !== null && Math.abs(s.accelMs2 - 9.81) > accelToleranceMs2) {
+    problems.push(`accel at rest is ${s.accelMs2.toFixed(2)} m/s^2, more than ${accelToleranceMs2} from 9.81`);
+  }
+  return problems;
+}
+
+async function checkedStream(seconds, limits) {
+  await evaluate(`document.querySelector('.tabs [data-tab="tabStream"]').click(); true`);
+  await click("btnStreamStart");
+  await until(settled("STREAMING"), 15000, "the stream to start");
+  const first = await page();
+  const mark = await evaluate("bleTap.snapshot()");
+  await sleep(seconds * 1000);
+  const p = await page();
+  const tap = await evaluate(`bleTap.since(${JSON.stringify(mark)})`);
+  const samples = p.samples - first.samples;
+  const missing = p.streamFigures.missing;
+  const measuredHz = p.streamFigures.measuredHz;
+  const tappedSilenceMs = tap.silences.reduce((m, q) => Math.max(m, q.ms), 0);
+  const longestSilenceMs = Math.max(p.streamFigures.longestSilenceMs, tappedSilenceMs);
+  const summary = { samples, missing, measuredHz, expectedHz: p.samplingRate, longestSilenceMs, discarded: p.discarded, accelMs2: p.streamFigures.accelMs2 };
+  let stopError = null;
+  try {
+    await click("btnStreamStop");
+    await until(settled("READY"), 10000, "READY after Stop");
+  } catch (error) {
+    stopError = error instanceof Error ? error.message : String(error);
+  }
+  const total = samples + missing;
+  const loss = total ? (100 * missing) / total : 0;
+  const accel = summary.accelMs2 === null ? "" : `, accel ${summary.accelMs2.toFixed(2)} m/s^2`;
+  const note = `${samples} samples, ${missing} missing (${loss.toFixed(2)} %), ${measuredHz.toFixed(3)} Hz measured against ${p.samplingRate.toFixed(3)}, longest silence ${longestSilenceMs.toFixed(0)} ms${accel}`;
+  const problems = streamProblems(summary, limits);
+  if (stopError) problems.push(`stop did not return READY: ${stopError}`);
+  return { summary, note, problems };
+}
+
+await item("smoke.quick", [], async () => {
+  if (TRANSPORT !== "ble") return { status: "not_covered", note: "smoke.quick is a BLE check" };
+  if (!support.bluetooth || !support.available) return { ok: false, note: `Web Bluetooth ${support.bluetooth}, adapter available ${support.available}` };
+  const first = await connectBle();
+  unitIdentity = { hw: await text("idHw"), fw: await text("idFw"), rate: await text("idRate"), summary: (await page()).identity };
+  await evaluate(`document.getElementById("idBatt").textContent = ""`);
+  await click("btnBattery");
+  await until(async () => / V\b/.test(await text("idBatt")), 10000, "the battery");
+  const batteryText = await text("idBatt");
+  const volts = Number(/([0-9.]+) V\b/.exec(batteryText)?.[1]);
+  const run = await checkedStream(10, { maxLossPercent: 20, rateTolerance: 0.01, maxSilenceMs: 2000 });
+  if ((await page()).state !== "DISCONNECTED") await disconnect();
+  await sleep(3000);
+  const reconnected = await connectBle();
+  const reconnectedIdentity = (await page()).identity;
+  const problems = [...run.problems];
+  if (!(volts >= 3 && volts <= 4.5)) problems.push(`battery ${volts.toFixed(2)} V outside 3.0-4.5 V`);
+  if (reconnectedIdentity !== unitIdentity.summary) problems.push(`identity changed after reconnect: ${reconnectedIdentity}`);
+  await disconnect();
+  return {
+    ok: problems.length === 0,
+    note: `${problems.length ? problems.join("; ") + " | " : ""}${unitIdentity.summary}; battery ${volts.toFixed(2)} V; 10 s stream: ${run.note}; stop and reconnect READY in ${(reconnected.connectMs / 1000).toFixed(1)} s (initial ${(first.connectMs / 1000).toFixed(1)} s)`,
+  };
+});
+
+await item("link.reconnect_loop", [], async () => {
+  if (TRANSPORT !== "ble") return { status: "not_covered", note: "link.reconnect_loop is a BLE check" };
+  const notes = [];
+  const problems = [];
+  for (let cycle = 1; cycle <= 5; cycle++) {
+    try {
+      await connectBle();
+      unitIdentity ??= { hw: await text("idHw"), fw: await text("idFw"), rate: await text("idRate"), summary: (await page()).identity };
+      const run = await checkedStream(5, { maxLossPercent: 1, rateTolerance: 0.01, maxSilenceMs: 1000, accelToleranceMs2: 1 });
+      notes.push(`cycle ${cycle}: ${run.note}`);
+      problems.push(...run.problems.map((p) => `cycle ${cycle}: ${p}`));
+      if ((await page()).state !== "DISCONNECTED") await disconnect();
+      if (run.problems.some((p) => p.startsWith("stop did not"))) break;
+      if (cycle < 5) await sleep(REST_MS);
+    } catch (error) {
+      problems.push(`cycle ${cycle} of 5: ${error instanceof Error ? error.message : String(error)}`);
+      if ((await page().catch(() => ({}))).state !== "DISCONNECTED") await disconnect().catch(() => {});
+      break;
+    }
+  }
+  return { ok: problems.length === 0, note: `${problems.length ? problems.join("; ") + " | " : ""}${notes.join("; ")}` };
+});
 
 await item("web.connect", [], async () => {
   if (TRANSPORT === "classic" && !support.serial) return { ok: false, note: "this Chrome has no Web Serial" };
