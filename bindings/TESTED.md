@@ -60,7 +60,7 @@ everything those commits changed.
 | React Native and Shimmer Capture | iOS (Simulator) | passed, 305 of 305, 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-react-native.md)) | n/a: no Bluetooth there | n/a | n/a |
 | | macOS ("Designed for iPad") | – | one unit, most likely Shimmer3R-2F31 (not written down): scan, connect, stream, the delay flat; 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-react-native.md)) | n/a | n/a |
 | | iOS (a device), Android | – | – | n/a | – |
-| | Windows (Node, the package's tests) | **failed**, 22 of 23, 2026-11-06, at C ABI 20, as at C ABI 19 on 2026-11-05 ([run](test-runs/2026-11-06-windows11-laptop-c-abi-20.md)): the generated-file check sees the checkout's CRLF line endings; generating from the committed header gives the committed file ([run](test-runs/2026-11-05-windows11-laptop-c-abi-19.md)) | n/a | n/a | n/a |
+| | Windows (Node, the package's tests) | **failed**, 32 of 33, 2026-11-06, at C ABI 20, as at C ABI 19 on 2026-11-05 ([run](test-runs/2026-11-06-windows11-laptop-c-abi-20.md)): the generated-file check sees the checkout's CRLF line endings; generating from the committed header gives the committed file ([run](test-runs/2026-11-05-windows11-laptop-c-abi-19.md)) | n/a | n/a | n/a |
 | Android (the AAR) and LogAndStream Capture | Android (emulator) | CI 2026-11-03 ([run](test-runs/2026-11-03-github-ci-main.md)) | – | – | – |
 
 ### Known gaps found by a run
