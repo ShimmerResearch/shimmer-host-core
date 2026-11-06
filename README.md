@@ -38,10 +38,12 @@ is the reference: the core's tests require its results to the last bit (DEV-1134
 |---|---|
 | `src/protocol.rs` | The state machine: handshake, commands, timeouts, a device left streaming, link loss, the data-rate test, the factory test |
 | `src/factory_test.rs` | The firmware's factory self-test: its suites, its report cut from the link, and the report's verdict and failure mask |
+| `src/factory_test_report.rs` | The Shimmer3's and Shimmer3R's factory test report read test by test (C ABI 19) |
 | `src/dock.rs` | The dock protocol, a second protocol object beside the Bluetooth one: a Shimmer3R over its USB-C port, or a Shimmer3 in its dock; identity, configuration, battery, clock, expansion board memory, the Bluetooth module's version and the factory test (C ABI 17) |
 | `src/smart_dock.rs` | A multi-slot dock's own protocol (Base6, Base15), a third protocol object, on the base's command port: its version and slots, and a slot routed to the Shimmer's UART with or without its SD card, for a `DockProtocol` there (C ABI 18) |
 | `src/model.rs`, `src/calibration.rs`, `src/sensors.rs` | The device: identity and firmware rules, configuration, packet layout, calibration, decoding |
 | `src/sd_data_file.rs` | The files the firmware logs to its SD card, read as Consensys imports them |
+| `src/sd_session.rs` | A logging session's files, `000`, `001`, ..., read as one recording (C ABI 19) |
 | `src/framing.rs`, `src/crc.rs` | The streams: data packets and the data-rate test's packets, checksums, resynchronising after corruption |
 | `src/verisense/` | Verisense: its BLE messages and their checksum, the payloads a host reads (status, production configuration, time, pending events, the debug reads) and each as named fields, the operational configuration as named settings, the sensors' data blocks decoded into samples, the binary files it logs read into them, its factory test report read line by line, and its firmware update, application-only packages only (not yet in the C ABI) |
 | `src/ffi.rs`, `include/shimmer_logandstream.h` | The C ABI |
@@ -147,7 +149,7 @@ handshake's status sets the clock (54 cases, `tests/data/java_sd_logging.txt`). 
 device. The driver's setting of the clock when a later status says it is not set (a device that
 stopped logging, say) is left out.
 
-Streaming and logging together (the library only, not yet in the C ABI):
+Streaming and logging together (C ABI 19, and every binding but Dart):
 `start_streaming_and_logging`, from READY, sends START_SDBT, as the Java driver's
 `startDataLogAndStreaming` does, and goes as `start_streaming` goes (STARTING, its ACK, then
 STREAMING); its ACK is taken for logging too, as the driver takes it. The firmware starts each of
@@ -176,12 +178,13 @@ suite, the verdict of the report's Overall Result line (the LED suites print non
 mask that line prints, raw, and the report. Only that envelope is read; the tests' own lines are
 left as printed. A suite the firmware would acknowledge and then print nothing for (above 3, and
 the LED states on a Shimmer3R before LogAndStream v1.00.031) fails the protocol.
-`start_factory_test_after_status_read(suite)` (the library only, not yet in the C ABI) reads the
-device's status first (GET_STATUS): if it says the device is sensing, the command is not sent, a
-DISCARDED event says why and the test ends refused; if the read goes unanswered, the test is run
-all the same. Checked with reports built from what the firmware prints, after both recorded units'
-handshakes; not yet run on a device. `factory_test_report` (the library only, not yet in the C ABI) reads the report line by
-line: which board printed it (a Shimmer3R numbers its tests, S3R_TEST_00nn; a Shimmer3 numbers
+From C ABI 19, `start_factory_test` reads the device's status first (GET_STATUS): if it says the
+device is sensing, the command is not sent, a DISCARDED event says why and the test ends refused;
+if the read goes unanswered, the command is sent all the same, and a device that is sensing refuses
+it with its NACK. Checked with reports built from what the firmware prints, after both recorded
+units' handshakes; not yet run on a device. `factory_test_report` (C ABI 19, and every binding but
+Dart, as `FactoryTestReport`: the report's fields, then a record of fields per test, and the
+failed tests) reads the report line by line: which board printed it (a Shimmer3R numbers its tests, S3R_TEST_00nn; a Shimmer3 numbers
 none); each test's number, which test it is (known by its words, a Shimmer3R line without words by
 its number), its verdict (pass, fail, warning, not applicable, a line that reports without judging,
 or none where the report was cut mid-line; a test printed over several lines, as the ExG chips and
@@ -248,8 +251,8 @@ binding. Not yet run on a device.
 
 **The SD card over Bluetooth** (DEV-1134, C ABI 14; `src/sd_transfer.rs`): a Shimmer3R's card
 listed, read and deleted without docking it, as log-and-stream-common's
-`docs/SHIMMER3R_SD_FILE_TRANSFER.md` specifies, cross-read against shimmer-web-sdk's port (the Java
-driver has none). From READY, each ending with one SD_RESULT: `sd_free_space`, `sd_list_directory`
+`docs/SHIMMER3R_SD_FILE_TRANSFER.md` specifies and the firmware implements (the Java driver has
+none). From READY, each ending with one SD_RESULT: `sd_free_space`, `sd_list_directory`
 (16 entries at a time, read with `sd_entry_*`), `sd_file_info`, `sd_delete` (inside `data/` only),
 and `sd_download` from an offset: TRANSFERRING, the file in windows of 128 KiB, each frame's own
 CRC-16 and sequence checked, each verified run of bytes an SD_DATA, a bad block, a gap or a window
@@ -258,10 +261,10 @@ of an earlier window passed over by their session; `sd_abort` stops it. The firs
 command in flight, as any command does. Only a Shimmer3R on LogAndStream v1.01.011 or later: the
 library refuses the calls unsent on v1.01.009 and v1.01.010, which corrupt every block, on earlier
 releases, and on a Shimmer3. `sd_backup_path` gives the Consensys backup layout,
-`<import stamp>/<MAC>/<the card's path>`, as shimmer-web-sdk lays it out. `tests/sd_transfer.rs`
+`<import stamp>/<MAC>/<the card's path>`. `tests/sd_transfer.rs`
 drives it against a card scripted after the firmware's builders (`000`/`001` real logged files in
-one session), and holds the codec to shimmer-web-sdk's fixtures (the firmware's CRC vectors, the
-read command, a listing, its dates, the layout); 24 traces carry it to every binding.
+one session), and holds the codec to known answers (the firmware's CRC vectors, the read command, a
+listing, its dates, the layout); 24 traces carry it to every binding.
 Not yet run on a device.
 
 **The dock protocol** (DEV-1134, `src/dock.rs`; C ABI 17): what a Shimmer3R speaks over
@@ -373,8 +376,9 @@ first record keeps the header's time, and before v0.6.13 with no board in the he
 sessions the Java Advance API logged on LogAndStream v0.11.0 read as Consensys exported them, every
 record to the last bit.
 
-A session's files (`000`, `001`, ...) are read as one recording by `SdSession` (`sd_session`; the
-library only, not yet in the C ABI), as Consensys imports a session (the Java `UtilDock` and
+A session's files (`000`, `001`, ...) are read as one recording by `SdSession` (`sd_session`; C ABI
+19, and every binding but Dart, an ERROR there an event rather than thrown, since the session goes
+on), as Consensys imports a session (the Java `UtilDock` and
 `ParserLoggedDataToDatabase`): `session_files` chooses them from the names in the session's
 directory, in the order of their numbers, leaving out a name with a dot and refusing any other name
 that is not a number, a number given twice, or no data file at all; each file is then read by an
@@ -761,4 +765,8 @@ When the core's behaviour changes on purpose, regenerate the traces with
 4. Verisense (DEV-1381): the session through the C ABI and every binding, feeding the stream and
    files handles; then a BLE link for a Verisense in each binding, as `bindings/HOST.md` has one for
    LogAndStream.
-5. SD data files: a session's several files (`000`, `001`, ...), read as one.
+5. Dart: the dock's calls (C ABI 17), the multi-slot docks' (C ABI 18) and C ABI 19's (SD sessions, the factory test report,
+   streaming and logging together), with `lib/src/native.dart` regenerated by `tool/ffigen.dart`,
+   and the replay of their traces.
+6. The Capture apps: a session's files read as one, and the factory test's report shown test by
+   test, through `SdSession` and `FactoryTestReport`.

@@ -2,8 +2,9 @@
  * Every conformance trace (conformance/traces; see conformance/README.md) replayed through the
  * TypeScript binding, on whatever engine `lib` has: each call made through LogAndStreamProtocol, or
  * for an SD trace through SdDataFile, for a module update's through If820Update, for a dock's
- * through DockProtocol, or for a base's through SmartDockProtocol (and a DockProtocol on its
- * Shimmer's UART), and what it produced written back in the trace's form, must be the trace's
+ * through DockProtocol, for a base's through SmartDockProtocol (and a DockProtocol on its Shimmer's
+ * UART), for an SD session's through SdSession, or for a factory report's through
+ * `LogAndStream.parseFactoryTestReport`, and what it produced written back in the trace's form, must be the trace's
  * lines exactly. Values are compared
  * as their IEEE bits. The Node tests (test/traces.test.ts) run it on the WebAssembly core, and the
  * React Native example app on the native one.
@@ -18,6 +19,8 @@ import {
   nameOf,
   type Channel,
   type DockProtocol,
+  type FactoryTestReport,
+  type SdSession,
   type Event,
   type LogAndStream,
   type LogAndStreamProtocol,
@@ -26,13 +29,15 @@ import {
   type SmartDockProtocol,
   type UpdateStep,
 } from "../../src/index.ts";
-import { bits, expectedAfter, fileLines, hex, unhex, type Equal } from "./common.ts";
+import { bits, expectedAfter, fileLines, hex, unhex, utf8, type Equal } from "./common.ts";
 
 const HEADER = "shimmer-logandstream-trace\t1";
 const SD_HEADER = "shimmer-logandstream-sd-trace\t1";
 const IF820_HEADER = "shimmer-logandstream-if820-trace\t1";
 const DOCK_HEADER = "shimmer-logandstream-dock-trace\t1";
 const SMART_DOCK_HEADER = "shimmer-logandstream-smart-dock-trace\t1";
+const SD_SESSION_HEADER = "shimmer-logandstream-sd-session-trace\t1";
+const FACTORY_REPORT_HEADER = "shimmer-logandstream-factory-report-trace\t1";
 
 function unknownCall(i: number, op: string | undefined): never {
   throw new Error(`line ${i + 1}: unknown call ${op}`);
@@ -174,6 +179,8 @@ const CALLS: Record<string, Call> = {
   setclock: (p, m, w) => p.setRealTimeClock(m, w),
   startlogging: (p, m, w) => p.startLogging(m, w),
   stoplogging: (p, m, w) => p.stopLogging(m, w),
+  startstreamingandlogging: (p, m, w) => p.startStreamingAndLogging(m, w),
+  stopstreamingandlogging: (p, m, w) => p.stopStreamingAndLogging(m, w),
   factorytest: (p, m, w, arg) => p.startFactoryTest(Number(arg), m, w),
   readbtversion: (p, m, w) => p.readBluetoothModuleVersion(m, w),
   toggleled: (p, m, w) => p.toggleLed(m, w),
@@ -461,12 +468,82 @@ function replaySmartDock(lib: LogAndStream, lines: string[], equal: Equal): void
   }
 }
 
+/** An SD session's trace through one SdSession; the files chosen through the library. */
+function replaySdSession(lib: LogAndStream, lines: string[], equal: Equal): void {
+  const s: SdSession = lib.sdSession();
+  try {
+    for (let i = 1; i < lines.length; ) {
+      const [kind, op, ...args] = lines[i]!.split("\t");
+      equal([kind!], ["call"], `line ${i + 1}`);
+      let got: string[];
+      if (op === "choosefiles") {
+        try {
+          got = [["files", ...lib.chooseSessionFiles(args)].join("\t")];
+        } catch (e) {
+          got = [`refused\t${(e as Error).message}`];
+        }
+      } else {
+        const events =
+          op === "startfile" ? s.startFile(args[0] ?? "")
+          : op === "receive" ? s.receive(unhex(args[0] ?? ""))
+          : op === "finishfile" ? s.finishFile()
+          : op === "finish" ? s.finish()
+          : unknownCall(i, op);
+        got = eventLines(events, s.channels);
+        got.push(`records\t${s.records}\t${s.droppedRecords}`);
+      }
+      const [expected, end] = expectedAfter(lines, i);
+      equal(got, expected, `the output of the call on line ${i + 1}`);
+      i = end;
+    }
+  } finally {
+    s.close();
+  }
+}
+
+/** A report's records and failed tests in the trace's form, from the typed report: its fields, then
+ * each test's, then each failure. Text as the hex of its UTF-8. */
+function reportLines(r: FactoryTestReport): string[] {
+  const encoder = new TextEncoder();
+  const lines: string[] = [];
+  [r.fields, ...r.tests.map((t) => t.fields)].forEach((fields, i) => {
+    lines.push(`record\t${i}`);
+    for (const [key, value] of Object.entries(fields)) {
+      lines.push(typeof value === "number" ? `number\t${key}\t${bits(value)}` : `text\t${key}\t${hex(encoder.encode(value))}`);
+    }
+  });
+  for (const f of r.failed) lines.push(`failed\t${f.number}\t${f.test ?? "none"}`);
+  return lines;
+}
+
+/** A factory report trace: each text read through `LogAndStream.parseFactoryTestReport`, each test's
+ * own members checked against its fields. */
+function replayFactoryReports(lib: LogAndStream, lines: string[], equal: Equal): void {
+  for (let i = 1; i < lines.length; ) {
+    const [kind, op, arg = ""] = lines[i]!.split("\t");
+    equal([`${kind}\t${op}`], ["call\tparse"], `line ${i + 1}`);
+    const r = lib.parseFactoryTestReport(utf8(unhex(arg)));
+    for (const t of r.tests) {
+      equal(
+        [String(t.number), String(t.test), t.verdict, t.detail.join("\n")],
+        [String(t.fields["number"]), String(t.fields["test"]), String(t.fields["verdict"]), String(t.fields["detail"])],
+        `a test of the report on line ${i + 1}`,
+      );
+    }
+    const [expected, end] = expectedAfter(lines, i);
+    equal(reportLines(r), expected, `the output of the call on line ${i + 1}`);
+    i = end;
+  }
+}
+
 /** Replays one trace's text; `equal` compares each call's output with the trace's. */
 export function replayTrace(lib: LogAndStream, text: string, equal: Equal): void {
   const lines = fileLines(text);
   if (lines[0] === IF820_HEADER) return replayIf820Update(lib, lines, equal);
   if (lines[0] === DOCK_HEADER) return replayDock(lib, lines, equal);
   if (lines[0] === SMART_DOCK_HEADER) return replaySmartDock(lib, lines, equal);
+  if (lines[0] === SD_SESSION_HEADER) return replaySdSession(lib, lines, equal);
+  if (lines[0] === FACTORY_REPORT_HEADER) return replayFactoryReports(lib, lines, equal);
   // One protocol serves the whole trace; for an SD trace, one reader.
   const handle = lines[0] === SD_HEADER ? lib.sdDataFile() : lib.protocol();
   try {

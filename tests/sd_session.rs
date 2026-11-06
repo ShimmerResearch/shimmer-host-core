@@ -11,7 +11,13 @@
 //! twice or a header unlike the first's, and each file is read by a ShimmerSDLog of its own. Where
 //! the Java's two ways of reading a session part, over the gyro's on-the-fly calibration, its CSV
 //! export is followed (`the_gyros_on_the_fly_calibration_starts_afresh_in_each_file`).
+//!
+//! Three sessions are kept as conformance traces (`sd_session_*`, the last tests here): a good one
+//! with its files chosen, a file refused, and every file holding only its header.
 
+mod common;
+
+use common::trace::TracedSdSession;
 use shimmer_logandstream::model::{Format, SD_SYNC_NOT_SUPPORTED, SENSOR_MPU9X50_GYRO};
 use shimmer_logandstream::protocol::Event;
 use shimmer_logandstream::sd_session::{session_files, SdSession};
@@ -647,4 +653,93 @@ fn how_the_files_are_split_into_chunks_makes_no_difference() {
         let (_, events, _) = read(&files, chunk);
         assert_eq!(events, whole, "chunks of {}", chunk);
     }
+}
+
+// --- The conformance traces ---------------------------------------------------------------------
+
+/// Reads `files` in a traced session, each `chunk` bytes at a time, then finishes it.
+fn traced(name: &str, files: &[(String, Vec<u8>)], chunk: usize) -> Vec<Event> {
+    let mut s = TracedSdSession::new(name);
+    let mut events = Vec::new();
+    for (name, bytes) in files {
+        events.extend(s.start_file(name));
+        for part in bytes.chunks(chunk) {
+            events.extend(s.receive(part));
+        }
+        events.extend(s.finish_file());
+    }
+    events.extend(s.finish());
+    events
+}
+
+/// A Shimmer3 GSR+ session of three files, listed out of order beside a name with a dot, chosen
+/// and read 100 bytes at a time; and the lists refused: a name that is not a number, a number given
+/// twice, none.
+#[test]
+fn a_session_chosen_and_read_is_kept_as_a_trace() {
+    let written = session(3, 3);
+    let mut s = TracedSdSession::new("sd_session_read_in_order");
+    assert_eq!(
+        s.choose_files(&["002", "000", "Calib.ini", "001"]),
+        Ok(vec!["000".to_string(), "001".into(), "002".into()])
+    );
+    assert!(s.choose_files(&["000", "notes"]).is_err());
+    assert!(s.choose_files(&["1", "001"]).is_err());
+    assert!(s.choose_files(&[]).is_err());
+    let mut samples = 0;
+    for (name, bytes) in &written {
+        s.start_file(name);
+        for part in bytes.chunks(100) {
+            samples += s
+                .receive(part)
+                .iter()
+                .filter(|e| matches!(e, Event::Sample(_)))
+                .count();
+        }
+    }
+    assert_eq!(s.finish(), []);
+    assert_eq!(samples, 9);
+    assert_eq!(s.records(), 9);
+}
+
+/// The second of three files has another trial ID: it is refused saying which and why, and the
+/// session goes on with the third.
+#[test]
+fn a_session_with_a_file_refused_is_kept_as_a_trace() {
+    let mut written = session(3, 2);
+    written[1].1[32] = 2;
+    let events = traced("sd_session_a_file_refused", &written, 1 << 16);
+    assert!(events.contains(&Event::Error(
+        "file 001 refused: its trial ID (2) is not the first file's (1)".into()
+    )));
+    assert_eq!(
+        events
+            .iter()
+            .filter(|e| matches!(e, Event::Sample(_)))
+            .count(),
+        4
+    );
+}
+
+/// Every file holds only its header, the last nothing at all: INITIALISED, then no data.
+#[test]
+fn a_session_of_headers_alone_is_kept_as_a_trace() {
+    let files = vec![
+        (
+            "000".to_string(),
+            gsr_file(header(SHIMMER_3, GSR), START, &[]),
+        ),
+        (
+            "001".to_string(),
+            gsr_file(header(SHIMMER_3, GSR), START + PERIOD, &[]),
+        ),
+        ("002".to_string(), Vec::new()),
+    ];
+    let events = traced("sd_session_header_only", &files, 1 << 16);
+    assert_eq!(
+        events.last(),
+        Some(&Event::Error(
+            "no data: none of the session's files holds a sample".into()
+        ))
+    );
 }

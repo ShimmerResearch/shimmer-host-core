@@ -79,6 +79,21 @@ with SdDataFile() as f, open("000", "rb") as file:
 A file it does not read raises `SdDataFileError`: unsupported hardware or firmware, a header cut
 short, or a file logged with SD sync, which is not supported (Consensys imports those).
 
+**SD sessions, the factory test report, and streaming and logging together** (C ABI 19). `SdSession`
+reads a logging session's files (`000`, `001`, ...: a new one every hour of sampling) one after
+another as one recording: `SdSession.choose_files(os.listdir(folder))` puts the names in the order to
+read them, or raises ValueError saying why; then `start_file(name)`, `receive(...)` and `finish()`
+give the events as `SdDataFile` does, INITIALISED once. A file whose header is not the first's is
+refused with an ERROR event naming it, not raised, and the session goes on.
+`FactoryTestReport.parse(result.report)` reads a factory test's report test by test: its `fields`
+(the board, the MCU, the model, the mask as printed and as meant, ...), its `tests` (each a
+`TestResult` with its number, test, verdict, detail and fields) and the tests that `failed`.
+`LogAndStreamProtocol.start_streaming_and_logging` and `stop_streaming_and_logging` start and stop
+both at once, as the Java driver's startDataLogAndStreaming and stopStreamingAndLogging do; and
+`start_factory_test` reads the device's status first, so that a device that is sensing is not sent a
+test it would refuse. `Session` does not wrap the two new calls yet, and LogAndStream Capture still
+shows the factory test's report as the device printed it.
+
 A Verisense speaks its own protocol over BLE. `VerisenseMessages` builds each request it takes
 (`request`, and `write_time`, `write_operational_config` and the others that take something), joins
 the messages it sends from its notifications (`receive`, and `reset` as each request is written), and

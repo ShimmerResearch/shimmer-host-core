@@ -127,9 +127,29 @@ namespace ShimmerResearch.LogAndStream
             Call(Native.shimmer_logandstream_stop_logging, monotonicMs, wallMs);
 
         /// <summary>
+        /// Starts streaming and logging to the SD card together, from READY, as the Java driver's
+        /// ShimmerBluetooth.startDataLogAndStreaming (START_SDBT): it goes as <see cref="StartStreaming"/>
+        /// goes, and its ACK is taken for logging too. The device's status says whether it logs.
+        /// </summary>
+        public Output StartStreamingAndLogging(long? monotonicMs = null, long? wallMs = null) =>
+            Call(Native.shimmer_logandstream_start_streaming_and_logging, monotonicMs, wallMs);
+
+        /// <summary>
+        /// Stops streaming and logging together, as the Java driver's
+        /// ShimmerBluetooth.stopStreamingAndLogging (STOP_SDBT): while streaming it goes as
+        /// <see cref="StopStreaming"/> goes; from READY it stops logging alone, ending with one
+        /// LoggingResult as <see cref="StopLogging"/> does.
+        /// </summary>
+        public Output StopStreamingAndLogging(long? monotonicMs = null, long? wallMs = null) =>
+            Call(Native.shimmer_logandstream_stop_streaming_and_logging, monotonicMs, wallMs);
+
+        /// <summary>
         /// Runs the firmware's factory self-test, from READY, with a suite: 0 everything, 1 the LEDs,
         /// 2 the chips, 3 the LEDs in the device's operating states. FACTORY_TESTING meanwhile; one
-        /// FactoryTestResult, then READY.
+        /// FactoryTestResult, then READY. The device's status is read first: a device that is sensing
+        /// (streaming, or logging to its SD card) is not sent the test, which ends refused, a Discarded
+        /// event saying why; a status read unanswered does not stop it. Its report is read test by test
+        /// with <see cref="FactoryTestReport.Parse"/>.
         /// </summary>
         public Output StartFactoryTest(uint suite, long? monotonicMs = null, long? wallMs = null) =>
             Call((p, m, w) => Native.shimmer_logandstream_start_factory_test(p, suite, m, w), monotonicMs, wallMs);

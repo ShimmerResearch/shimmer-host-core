@@ -1,9 +1,8 @@
-//! The factory self-test with the device's status read first
-//! (`start_factory_test_after_status_read`): GET_STATUS, then SET_FACTORY_TEST only if the status
-//! does not say the device is sensing. A device that is sensing is not sent the command, which it
-//! would refuse (ShimBt_isCmdBlockedWhileSensing), and the test ends refused, saying why; a status
-//! read that goes unanswered does not stop the test, which then runs as `start_factory_test` runs
-//! it.
+//! The factory self-test's status read first (`start_factory_test`): GET_STATUS, then
+//! SET_FACTORY_TEST only if the status does not say the device is sensing. A device that is
+//! sensing is not sent the command, which it would refuse (ShimBt_isCmdBlockedWhileSensing), and
+//! the test ends refused, saying why; a status read that goes unanswered does not stop the test,
+//! whose command is then sent all the same.
 //!
 //! The firmware leaves the host this choice, and the Java driver has no factory test over
 //! Bluetooth: the read and the refusal are the library's. The firmware is the reference for the
@@ -11,7 +10,8 @@
 //! status bits, SET_FACTORY_TEST's ACK or NACK) and `Test/shimmer_test.c` (the report's banners).
 //!
 //! The device is the recorded Shimmer3R after its handshake, which leaves checksums on (one byte):
-//! its ACK is `FF F4`. The C ABI has no call for this yet, so no conformance trace holds it.
+//! its ACK is `FF F4`. Two runs are kept as conformance traces: a device refused on a status that
+//! says it is sensing, and a test run after a status read that went unanswered.
 
 mod common;
 
@@ -61,9 +61,9 @@ fn report_text() -> String {
     )
 }
 
-/// The recorded Shimmer3R, READY, untraced; and the time.
-fn ready() -> (Traced, u64) {
-    let mut p = Traced::untraced();
+/// The recorded Shimmer3R, READY (traced as `name`, or not if empty); and the time.
+fn ready(name: &str) -> (Traced, u64) {
+    let mut p = Traced::new(name);
     let t = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
     (p, t)
 }
@@ -102,8 +102,8 @@ fn errors(events: &[Event]) -> Vec<&str> {
 
 #[test]
 fn the_status_is_read_first_and_the_state_is_factory_testing_from_the_call() {
-    let (mut p, t) = ready();
-    let out = p.start_factory_test_after_status_read(FACTORY_TEST_ICS, t + 10);
+    let (mut p, t) = ready("");
+    let out = p.start_factory_test(FACTORY_TEST_ICS, t + 10);
     assert_eq!(out.writes, [vec![GET_STATUS_COMMAND]]);
     assert_eq!(out.events, [Event::StateChanged(State::FactoryTesting)]);
     assert_eq!(
@@ -125,8 +125,8 @@ fn a_device_that_is_sensing_is_not_sent_the_test_and_it_ends_refused_saying_why(
     // Logging (an SD recording somebody started with the button), streaming, or both: the sensing
     // bit is set in each.
     for sensing in [LOGGING, STREAMING, STREAMING_AND_LOGGING] {
-        let (mut p, t) = ready();
-        p.start_factory_test_after_status_read(FACTORY_TEST_MAIN, t + 10);
+        let (mut p, t) = ready("");
+        p.start_factory_test(FACTORY_TEST_MAIN, t + 10);
         let out = p.receive(&status(sensing), t + 30);
         assert!(out.writes.is_empty(), "{:02X}: {:?}", sensing, out.writes);
         assert!(matches!(out.events[0], Event::Status(s) if s.sensing));
@@ -153,10 +153,26 @@ fn a_device_that_is_sensing_is_not_sent_the_test_and_it_ends_refused_saying_why(
     }
 }
 
+/// A recording started with the device's button, which the host has not been told of: the status
+/// read says the device logs, and the test is not sent.
+#[test]
+fn a_device_logging_unknown_to_the_host_is_refused_on_its_status() {
+    let (mut p, t) = ready("factory_test_refused_on_a_status_that_says_sensing");
+    assert!(!p.sd_logging());
+    let out = p.start_factory_test(FACTORY_TEST_ICS, t + 10);
+    assert_eq!(out.writes, [vec![GET_STATUS_COMMAND]]);
+    let out = p.receive(&status(LOGGING), t + 30);
+    assert!(out.writes.is_empty());
+    assert_eq!(discarded(&out.events), [REFUSED_ON_STATUS]);
+    assert_eq!(results(&out.events)[0].outcome, FactoryTestOutcome::Refused);
+    assert_eq!(p.state(), State::Ready);
+    assert!(p.sd_logging());
+}
+
 #[test]
 fn an_idle_device_is_sent_the_test_once_its_status_is_in_and_it_runs() {
-    let (mut p, t) = ready();
-    p.start_factory_test_after_status_read(FACTORY_TEST_LEDS, t + 10);
+    let (mut p, t) = ready("");
+    p.start_factory_test(FACTORY_TEST_LEDS, t + 10);
     let out = p.receive(&status(IDLE), t + 30);
     assert_eq!(out.writes, [vec![SET_FACTORY_TEST, FACTORY_TEST_LEDS]]);
     assert!(matches!(out.events[..], [Event::Status(s)] if !s.sensing));
@@ -174,8 +190,8 @@ fn an_idle_device_is_sent_the_test_once_its_status_is_in_and_it_runs() {
 
 #[test]
 fn a_status_read_that_goes_unanswered_does_not_stop_the_test() {
-    let (mut p, t) = ready();
-    p.start_factory_test_after_status_read(FACTORY_TEST_MAIN, t + 10);
+    let (mut p, t) = ready("factory_test_runs_after_an_unanswered_status_read");
+    p.start_factory_test(FACTORY_TEST_MAIN, t + 10);
     let at = t + 10 + DEFAULT_TIMEOUT_MS;
     assert!(p.tick(at - 1).is_empty());
     let out = p.tick(at);
@@ -198,8 +214,8 @@ fn a_status_read_that_goes_unanswered_does_not_stop_the_test() {
 
 #[test]
 fn after_an_unanswered_status_read_a_sensing_device_still_refuses_with_its_nack() {
-    let (mut p, t) = ready();
-    p.start_factory_test_after_status_read(FACTORY_TEST_ICS, t + 10);
+    let (mut p, t) = ready("");
+    p.start_factory_test(FACTORY_TEST_ICS, t + 10);
     p.tick(t + 10 + DEFAULT_TIMEOUT_MS);
     let out = p.receive(&framed(vec![0xFE]), t + 30 + DEFAULT_TIMEOUT_MS);
     let r = results(&out.events);
@@ -214,8 +230,8 @@ fn after_an_unanswered_status_read_a_sensing_device_still_refuses_with_its_nack(
 
 #[test]
 fn a_link_lost_during_the_status_read_ends_the_test_with_its_result() {
-    let (mut p, t) = ready();
-    p.start_factory_test_after_status_read(FACTORY_TEST_ICS, t + 10);
+    let (mut p, t) = ready("");
+    p.start_factory_test(FACTORY_TEST_ICS, t + 10);
     let out = p.link_lost("gone", t + 20);
     let r = results(&out.events);
     assert_eq!(r.len(), 1, "{:?}", out.events);
@@ -225,21 +241,14 @@ fn a_link_lost_during_the_status_read_ends_the_test_with_its_result() {
 
 #[test]
 fn a_suite_the_firmware_does_not_run_fails_the_protocol_before_anything_is_sent() {
-    let (mut p, t) = ready();
-    let out = p.start_factory_test_after_status_read(4, t + 10);
+    let (mut p, t) = ready("");
+    let out = p.start_factory_test(4, t + 10);
     assert!(out.writes.is_empty());
     assert_eq!(
         errors(&out.events),
         [
-            "start_factory_test_after_status_read() given suite 4; the firmware runs suites 0 to \
+            "start_factory_test() given suite 4; the firmware runs suites 0 to \
              3, and prints nothing for another"
         ]
     );
-}
-
-#[test]
-fn start_factory_test_still_sends_the_command_straight_away() {
-    let (mut p, t) = ready();
-    let out = p.start_factory_test(FACTORY_TEST_MAIN, t + 10);
-    assert_eq!(out.writes, [vec![SET_FACTORY_TEST, FACTORY_TEST_MAIN]]);
 }

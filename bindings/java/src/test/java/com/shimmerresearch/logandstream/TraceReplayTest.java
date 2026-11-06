@@ -21,7 +21,9 @@ import org.junit.runners.Parameterized.Parameters;
  * Every conformance trace (conformance/traces, see conformance/README.md) replayed through the Java
  * binding: each call made through {@link LogAndStreamProtocol}, or for an SD trace through
  * {@link SdDataFile}, a module update's through {@link If820Update}, a dock's through
- * {@link DockProtocol} and a base's through {@link SmartDockProtocol}, and what it produced written back in the trace's form, must be the trace's
+ * {@link DockProtocol}, a base's through {@link SmartDockProtocol}, an SD session's through
+ * {@link SdSession} and a factory report's through {@link FactoryTestReport}, and what it produced
+ * written back in the trace's form, must be the trace's
  * lines exactly. Values are compared as their IEEE bits.
  */
 @RunWith(Parameterized.class)
@@ -32,6 +34,8 @@ public class TraceReplayTest {
 	static final String IF820_HEADER = "shimmer-logandstream-if820-trace\t1";
 	static final String DOCK_HEADER = "shimmer-logandstream-dock-trace\t1";
 	static final String SMART_DOCK_HEADER = "shimmer-logandstream-smart-dock-trace\t1";
+	static final String SD_SESSION_HEADER = "shimmer-logandstream-sd-session-trace\t1";
+	static final String FACTORY_REPORT_HEADER = "shimmer-logandstream-factory-report-trace\t1";
 
 	@Parameters(name = "{0}")
 	public static Collection<Object[]> traces() {
@@ -79,6 +83,14 @@ public class TraceReplayTest {
 		}
 		if (lines.get(0).equals(SMART_DOCK_HEADER)) {
 			replaySmartDock(name, lines);
+			return;
+		}
+		if (lines.get(0).equals(SD_SESSION_HEADER)) {
+			replaySdSession(name, lines);
+			return;
+		}
+		if (lines.get(0).equals(FACTORY_REPORT_HEADER)) {
+			replayFactoryReports(name, lines);
 			return;
 		}
 		assertEquals(name, HEADER, lines.get(0));
@@ -141,6 +153,12 @@ public class TraceReplayTest {
 					break;
 				case "stoplogging":
 					out = p.stopLogging(mono, wall);
+					break;
+				case "startstreamingandlogging":
+					out = p.startStreamingAndLogging(mono, wall);
+					break;
+				case "stopstreamingandlogging":
+					out = p.stopStreamingAndLogging(mono, wall);
 					break;
 				case "factorytest":
 					out = p.startFactoryTest(Integer.parseInt(call[4]), mono, wall);
@@ -578,6 +596,91 @@ public class TraceReplayTest {
 				got.add("records\t" + f.getRecords() + "\t" + f.getDroppedRecords());
 				assertEquals(name + ": the output of the call on line " + (i + 1), lines.subList(i + 1, end), got);
 				i = end;
+			}
+		}
+	}
+
+	/**
+	 * Replays an SD session's trace through {@link SdSession}: the files chosen with
+	 * {@link SdSession#chooseFiles}, whose refusal is written back as the trace's refused line.
+	 */
+	static void replaySdSession(String name, List<String> lines) {
+		try (SdSession s = new SdSession()) {
+			int i = 1;
+			while (i < lines.size()) {
+				String[] call = lines.get(i).split("\t", -1);
+				assertEquals(name + " line " + (i + 1), "call", call[0]);
+				List<String> got = new ArrayList<String>();
+				if (call[1].equals("choosefiles")) {
+					try {
+						List<String> files = SdSession.chooseFiles(Arrays.asList(call).subList(2, call.length));
+						got.add("files\t" + String.join("\t", files));
+					} catch (IllegalArgumentException e) {
+						got.add("refused\t" + e.getMessage());
+					}
+				} else {
+					List<Event> events;
+					switch (call[1]) {
+					case "startfile":
+						events = s.startFile(call[2]);
+						break;
+					case "receive":
+						events = s.receive(unhex(call[2]));
+						break;
+					case "finishfile":
+						events = s.finishFile();
+						break;
+					case "finish":
+						events = s.finish();
+						break;
+					default:
+						throw new AssertionError(name + " line " + (i + 1) + ": unknown call " + call[1]);
+					}
+					eventLines(events, s.getChannels(), got);
+					got.add("records\t" + s.getRecords() + "\t" + s.getDroppedRecords());
+				}
+				int end = i + 1;
+				while (end < lines.size() && !lines.get(end).startsWith("call\t")) {
+					end++;
+				}
+				assertEquals(name + ": the output of the call on line " + (i + 1), lines.subList(i + 1, end), got);
+				i = end;
+			}
+		}
+	}
+
+	/** Replays a factory report trace through {@link FactoryTestReport#parse}, a report per call. */
+	static void replayFactoryReports(String name, List<String> lines) {
+		int i = 1;
+		while (i < lines.size()) {
+			String[] call = lines.get(i).split("\t", -1);
+			assertEquals(name + " line " + (i + 1), "parse", call[1]);
+			FactoryTestReport report = FactoryTestReport.parse(new String(unhex(call[2]), StandardCharsets.UTF_8));
+			List<String> got = new ArrayList<String>();
+			recordLines(0, report.getFields(), got);
+			for (int t = 0; t < report.getTests().size(); t++) {
+				recordLines(t + 1, report.getTests().get(t).getFields(), got);
+			}
+			for (FactoryTestReport.FailedTest f : report.getFailed()) {
+				got.add("failed\t" + f.number + "\t" + (f.test == null ? "none" : f.test));
+			}
+			int end = i + 1;
+			while (end < lines.size() && !lines.get(end).startsWith("call\t")) {
+				end++;
+			}
+			assertEquals(name + ": the output of the call on line " + (i + 1), lines.subList(i + 1, end), got);
+			i = end;
+		}
+	}
+
+	/** A report's record in the trace's form: its index, then each field, text as the hex of its UTF-8. */
+	static void recordLines(int index, VerisensePayload.Record record, List<String> lines) {
+		lines.add("record\t" + index);
+		for (String key : record.keys()) {
+			if (record.isText(key)) {
+				lines.add("text\t" + key + "\t" + hex(record.text(key).getBytes(StandardCharsets.UTF_8)));
+			} else {
+				lines.add("number\t" + key + "\t" + bits(new double[] { record.number(key) }));
 			}
 		}
 	}

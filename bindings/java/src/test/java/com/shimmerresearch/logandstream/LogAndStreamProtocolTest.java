@@ -114,6 +114,27 @@ public class LogAndStreamProtocolTest {
 		}
 	}
 
+	/**
+	 * Streaming and logging are started together from READY only, and stopped from READY or while
+	 * streaming; asked for before, either fails the protocol.
+	 */
+	@Test
+	public void streamingAndLoggingTogetherAskedForBeforeTheHandshakeFailTheProtocol() {
+		try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
+			p.connect(MONO, WALL);
+			Output out = p.startStreamingAndLogging(MONO + 10, WALL + 10);
+			assertTrue(out.getWrites().isEmpty());
+			assertEquals("start_streaming_and_logging() called in state Connecting", out.getEvents().get(0).message);
+			assertEquals(LogAndStreamProtocol.State.FAILED, p.getState());
+		}
+		try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
+			p.connect(MONO, WALL);
+			Output out = p.stopStreamingAndLogging(MONO + 10, WALL + 10);
+			assertEquals("stop_streaming_and_logging() called in state Connecting", out.getEvents().get(0).message);
+			assertEquals(LogAndStreamProtocol.State.FAILED, p.getState());
+		}
+	}
+
 	/** The factory test is run from READY only; asked for before, it fails the protocol. */
 	@Test
 	public void aFactoryTestAskedForBeforeTheHandshakeFailsTheProtocol() {
