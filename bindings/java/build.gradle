@@ -27,13 +27,27 @@ java {
 }
 
 // Opt-in physical hardware checks. The USB runner drives DockProtocol through macOS's serial port;
-// it is separate from unit tests so a normal Gradle test run never opens hardware.
+// the Classic runner drives LogAndStreamProtocol through a paired unit's Bluetooth serial port. They
+// are separate from unit tests so a normal Gradle test run never opens hardware. hilTest holds the
+// runners' offline tests (their arithmetic, arguments and report), which touch no hardware.
 sourceSets {
     hil {
         java.srcDir 'src/hil/java'
         compileClasspath += sourceSets.main.output + configurations.compileClasspath
         runtimeClasspath += output + compileClasspath
     }
+    hilTest {
+        java.srcDir 'src/hilTest/java'
+        compileClasspath += sourceSets.hil.output + sourceSets.hil.compileClasspath
+        runtimeClasspath += output + compileClasspath + sourceSets.hil.runtimeClasspath
+    }
+}
+
+// The HIL's own dependencies, never the binding's: the jar and its POM take none of them.
+dependencies {
+    // Apache-2.0 (dual-licensed with LGPL-3.0). The Classic runner's serial port.
+    hilImplementation 'com.fazecast:jSerialComm:2.11.0'
+    hilTestImplementation 'junit:junit:4.13.2'
 }
 
 tasks.register('hilUsb', JavaExec) {
@@ -46,6 +60,33 @@ tasks.register('hilUsb', JavaExec) {
         args project.property('hilArgs').toString().split(' ')
     }
 }
+
+tasks.register('hilClassic', JavaExec) {
+    group = 'verification'
+    description = 'Runs the opt-in physical Bluetooth Classic HIL; pass -PhilArgs="<port> [--write] [--long]"'
+    dependsOn tasks.named('hilClasses')
+    classpath = sourceSets.hil.runtimeClasspath
+    mainClass = 'com.shimmerresearch.logandstream.hil.JavaClassicHil'
+    // The report goes to <repository>/hil/out/<time>-java/, with the repository's commit.
+    systemProperty 'shimmer.repository', file('../..').absolutePath
+    if (project.hasProperty('hilArgs')) {
+        args project.property('hilArgs').toString().trim().split(/\s+/)
+    }
+}
+
+// The HIL runners' offline tests; part of check, and never open a port.
+def hilTest = tasks.register('hilTest', Test) {
+    group = 'verification'
+    description = 'Runs the offline tests of the HIL runners (no hardware)'
+    testClassesDirs = sourceSets.hilTest.output.classesDirs
+    classpath = sourceSets.hilTest.runtimeClasspath
+    testLogging {
+        events = ['failed']
+        exceptionFormat = 'full'
+    }
+}
+tasks.named('check') { dependsOn hilTest }
+
 tasks.withType(JavaCompile).configureEach {
     options.release = 8
     options.encoding = 'UTF-8'
