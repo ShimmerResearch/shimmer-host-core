@@ -40,26 +40,26 @@ everything those commits changed.
 | Binding or app | Platform | No hardware | BLE | Bluetooth Classic | USB |
 |---|---|---|---|---|---|
 | Core (Rust) and the C ABI | macOS | passed, 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-macos-ci.md)) | n/a | n/a | n/a |
-| | Windows, Linux | Windows: passed, 2026-11-05, on #87's branch ([run](test-runs/2026-11-05-windows11-laptop-c-abi-19.md)). Linux: passed, CI 2026-11-03 ([run](test-runs/2026-11-03-github-ci-main.md)) | n/a | n/a | n/a |
+| | Windows, Linux | Windows: passed, 2026-11-06, at C ABI 20 ([run](test-runs/2026-11-06-windows11-laptop-c-abi-20.md)); earlier at C ABI 19, 2026-11-05 ([run](test-runs/2026-11-05-windows11-laptop-c-abi-19.md)). Linux: passed, CI 2026-11-03 ([run](test-runs/2026-11-03-github-ci-main.md)) | n/a | n/a | n/a |
 | Java | macOS | CI 2026-11-03 ([run](test-runs/2026-11-03-github-ci-main.md)). Not run 2026-11-05: no JDK | – | – | – |
-| | Windows, Linux | Windows: passed, 2026-11-05, on #87's branch ([run](test-runs/2026-11-05-windows11-laptop-c-abi-19.md)). Linux: CI 2026-11-03 ([run](test-runs/2026-11-03-github-ci-main.md)) | – | – | – |
+| | Windows, Linux | Windows: passed, 2026-11-06, at C ABI 20 ([run](test-runs/2026-11-06-windows11-laptop-c-abi-20.md)); earlier at C ABI 19, 2026-11-05 ([run](test-runs/2026-11-05-windows11-laptop-c-abi-19.md)). Linux: CI 2026-11-03 ([run](test-runs/2026-11-03-github-ci-main.md)) | – | – | – |
 | C# and Shimmer Capture (Avalonia) | macOS | passed on .NET 10, 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-macos-ci.md)) | n/a: the BLE link is Windows-only | – | – |
-| | Windows, Linux | Windows: passed, 2026-11-05, on #87's branch ([run](test-runs/2026-11-05-windows11-laptop-c-abi-19.md)), Capture's tests and its UI test with it. Linux: – | – | – | – |
+| | Windows, Linux | Windows: passed, 2026-11-06, at C ABI 20 ([run](test-runs/2026-11-06-windows11-laptop-c-abi-20.md)); earlier at C ABI 19, 2026-11-05 ([run](test-runs/2026-11-05-windows11-laptop-c-abi-19.md)), Capture's tests and its UI test with it. Linux: – | – | – | – |
 | Python and LogAndStream Capture | macOS | passed, 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-macos-ci.md)) | – | – | – |
-| | Windows, Linux | Windows: passed, 2026-11-05, on #87's branch ([run](test-runs/2026-11-05-windows11-laptop-c-abi-19.md)), Capture's tests with it. Linux: CI 2026-11-03 ([run](test-runs/2026-11-03-github-ci-main.md)) | – | – | – |
+| | Windows, Linux | Windows: passed, 2026-11-06, at C ABI 20 ([run](test-runs/2026-11-06-windows11-laptop-c-abi-20.md)); earlier at C ABI 19, 2026-11-05 ([run](test-runs/2026-11-05-windows11-laptop-c-abi-19.md)), Capture's tests with it. Linux: CI 2026-11-03 ([run](test-runs/2026-11-03-github-ci-main.md)) | – | – | – |
 | Swift and Shimmer Capture (SwiftUI) | macOS | **failed**, 2026-11-05: the ABI test still asserts 16; passes once fixed ([run](test-runs/2026-11-05-macmini-m4-macos-ci.md)). Capture's check on the recorded sensor, 38 of 38, 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-swift-capture.md)) | Capture's check on Shimmer3R-2F31 (v1.01.025, 256 Hz), 20 of 20, 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-swift-capture.md)). On Shimmer3-BE69 (v1.01.009), once it was found by its stock BLE name: 19 of 20, a reconnection's handshake failing, 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-ble-scan-s3ble.md)). On main (`a7ae467`), the window: BE69 listed, connected (MTU 160) and streamed at 256 Hz, 0 missing, 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-main-after-ble-fix.md)) | – | – |
 | | iOS | the binding's tests on the Simulator, passed, 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-macos-ci.md)) | – | n/a | n/a |
 | Dart | macOS | tests passed, 2026-11-05; the CI job **fails** (analyze, ffigen) ([run](test-runs/2026-11-05-macmini-m4-macos-ci.md)) | n/a | n/a | n/a |
 | Flutter: the BLE link and Shimmer Capture | macOS | passed, 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-macos-ci.md)) | – | n/a | n/a |
 | | Linux, Windows, iOS, Android | – | – | n/a | n/a |
 | TypeScript, WebAssembly | Linux (Node) | CI 2026-11-03 ([run](test-runs/2026-11-03-github-ci-main.md)) | n/a | n/a | n/a |
-| | Windows (Node) | passed, 2026-11-05, on #87's branch: the tests and every trace replayed ([run](test-runs/2026-11-05-windows11-laptop-c-abi-19.md)) | n/a | n/a | n/a |
+| | Windows (Node) | passed, 2026-11-06, at C ABI 20: the tests and every trace replayed ([run](test-runs/2026-11-06-windows11-laptop-c-abi-20.md)); earlier at C ABI 19, 2026-11-05 ([run](test-runs/2026-11-05-windows11-laptop-c-abi-19.md)) | n/a | n/a | n/a |
 | Shimmer Capture (Rust), the web page | Linux (Chrome) | CI 2026-11-03 ([run](test-runs/2026-11-03-github-ci-main.md)) | – | – | – |
 | | macOS (Chrome) | – | – | – | – |
 | React Native and Shimmer Capture | iOS (Simulator) | passed, 305 of 305, 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-react-native.md)) | n/a: no Bluetooth there | n/a | n/a |
 | | macOS ("Designed for iPad") | – | one unit, most likely Shimmer3R-2F31 (not written down): scan, connect, stream, the delay flat; 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-react-native.md)) | n/a | n/a |
 | | iOS (a device), Android | – | – | n/a | – |
-| | Windows (Node, the package's tests) | **failed**, 22 of 23, 2026-11-05, on #87's branch: the generated-file check sees the checkout's CRLF line endings; generating from the committed header gives the committed file ([run](test-runs/2026-11-05-windows11-laptop-c-abi-19.md)) | n/a | n/a | n/a |
+| | Windows (Node, the package's tests) | **failed**, 22 of 23, 2026-11-06, at C ABI 20, as at C ABI 19 on 2026-11-05 ([run](test-runs/2026-11-06-windows11-laptop-c-abi-20.md)): the generated-file check sees the checkout's CRLF line endings; generating from the committed header gives the committed file ([run](test-runs/2026-11-05-windows11-laptop-c-abi-19.md)) | n/a | n/a | n/a |
 | Android (the AAR) and LogAndStream Capture | Android (emulator) | CI 2026-11-03 ([run](test-runs/2026-11-03-github-ci-main.md)) | – | – | – |
 
 ### Known gaps found by a run
