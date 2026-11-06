@@ -29,7 +29,7 @@ const TABS = ['Device', 'Plot', 'Configure', 'Calibration', 'SD card', 'Names', 
 type Tab = (typeof TABS)[number];
 
 /** Android 12 on asks for scan and connect; before it, the location a scan needs. */
-async function bluetoothGranted(): Promise<boolean> {
+export async function bluetoothGranted(): Promise<boolean> {
   if (Platform.OS !== 'android') return true;
   const wanted =
     Number(Platform.Version) >= 31
