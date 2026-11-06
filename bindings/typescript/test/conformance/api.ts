@@ -1,15 +1,92 @@
 /**
  * What the traces do not cover of the library, once it is loaded: a protocol before and after
  * close, a host reading the configuration and the device, the Bluetooth module's version from its
- * banner, an SD data file reader's sampling rate, and a docked device's configuration to edit. Shared: test/api.test.ts runs these on the
+ * banner, an SD data file reader's sampling rate, a docked device's configuration to edit, an SD
+ * session's files chosen and its rate, the factory test's report read, and streaming and logging
+ * together out of place. Shared: test/api.test.ts runs these on the
  * WebAssembly core, and the React Native example app on the native one.
  */
 
-import { Format, State, type LogAndStream } from "../../src/index.ts";
-import { handshakeUntilWrite, unhex, type Assert, type SharedTest, type Traces } from "./common.ts";
+import { EventType, Format, State, type LogAndStream } from "../../src/index.ts";
+import { handshakeUntilWrite, unhex, utf8, type Assert, type SharedTest, type Traces } from "./common.ts";
 
 export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): SharedTest[] {
   return [
+    [
+      "an SD session's files are chosen by number, and a list the library refuses throws its reason",
+      () => {
+        assert.deepEqual(lib.chooseSessionFiles(["1000", "999", "Calib.ini"]), ["999", "1000"]);
+        assert.throws(() => lib.chooseSessionFiles([]), /no data file/);
+        assert.throws(() => lib.chooseSessionFiles(["000", "0"]), /file 0 is given twice/);
+        assert.throws(() => lib.chooseSessionFiles(["000", "notes"]), /"notes" is not a data file's name/);
+      },
+    ],
+    [
+      "an SD session's rate and channels are its headers', a refused file an ERROR event, and it closes",
+      () => {
+        const s = lib.sdSession();
+        assert.ok(Number.isNaN(s.samplingRate));
+        let errors = 0;
+        for (const line of traces["sd_session_a_file_refused.trace"]!.split("\n")) {
+          const [kind, op, arg = ""] = line.split("\t");
+          if (kind !== "call") continue;
+          const events =
+            op === "startfile" ? s.startFile(arg)
+            : op === "receive" ? s.receive(unhex(arg))
+            : op === "finishfile" ? s.finishFile()
+            : op === "finish" ? s.finish()
+            : [];
+          errors += events.filter((e) => e.type === EventType.ERROR).length;
+        }
+        assert.equal(errors, 1, "the refused file's, returned and not thrown");
+        assert.equal(s.samplingRate, 51.2);
+        assert.equal(s.records, 4);
+        assert.equal(s.droppedRecords, 0);
+        assert.ok(s.channelIndex("Timestamp", Format.RAW) >= 0);
+        s.close();
+        s.close();
+        assert.throws(() => s.finish(), /closed/);
+      },
+    ],
+    [
+      "the factory test's report is read test by test, its failed tests named",
+      () => {
+        const line = traces["factory_test_everything_fail.trace"]!.split("\n").find((l) => l.startsWith("event\tfactorytest\t"))!;
+        const r = lib.parseFactoryTestReport(utf8(unhex(line.split("\t")[3]!)));
+        assert.equal(r.fields["board"], "SHIMMER3R");
+        assert.equal(r.fields["verdict"], "FAIL");
+        assert.equal(r.fields["failure_mask"], 0x0080_1040);
+        assert.equal(r.fields["failure_mask_meant"], 0x0080_1000);
+        assert.deepEqual(r.failed, [
+          { number: 13, test: "SD_CARD" },
+          { number: 24, test: "I2C4" },
+        ]);
+        const sd = r.tests.find((t) => t.test === "SD_CARD")!;
+        assert.equal(sd.number, 13);
+        assert.equal(sd.verdict, "FAIL");
+        assert.ok(sd.detail.length > 0);
+        const empty = lib.parseFactoryTestReport("hello");
+        assert.equal(empty.fields["started"], 0);
+        assert.deepEqual([empty.tests, empty.failed], [[], []]);
+      },
+    ],
+    [
+      "streaming and logging together go from READY only: before it, either fails the protocol",
+      () => {
+        for (const call of ["startStreamingAndLogging", "stopStreamingAndLogging"] as const) {
+          const p = lib.protocol();
+          p.connect(1000, 2000);
+          const out = p[call](1010, 2010);
+          const name = call === "startStreamingAndLogging" ? "start_streaming_and_logging" : "stop_streaming_and_logging";
+          assert.ok(
+            out.events.some((e) => e.type === EventType.ERROR && e.message === `${name}() called in state Connecting`),
+            name,
+          );
+          assert.equal(p.state, State.FAILED);
+          p.close();
+        }
+      },
+    ],
     [
       "a docked device's configuration, as the dock read it, is edited as a connected device's",
       () => {

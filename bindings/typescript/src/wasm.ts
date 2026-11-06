@@ -74,6 +74,8 @@ export interface Exports {
   shimmer_logandstream_set_real_time_clock(p: Handle, mono: Time, wall: Time): number;
   shimmer_logandstream_start_logging(p: Handle, mono: Time, wall: Time): number;
   shimmer_logandstream_stop_logging(p: Handle, mono: Time, wall: Time): number;
+  shimmer_logandstream_start_streaming_and_logging(p: Handle, mono: Time, wall: Time): number;
+  shimmer_logandstream_stop_streaming_and_logging(p: Handle, mono: Time, wall: Time): number;
   shimmer_logandstream_start_factory_test(p: Handle, suite: number, mono: Time, wall: Time): number;
   shimmer_logandstream_read_bluetooth_module_version(p: Handle, mono: Time, wall: Time): number;
   shimmer_logandstream_toggle_led(p: Handle, mono: Time, wall: Time): number;
@@ -320,6 +322,38 @@ export interface Exports {
   shimmer_logandstream_smart_dock_event_state(b: Handle): number;
   shimmer_logandstream_smart_dock_event_text(b: Handle): Ptr;
   shimmer_logandstream_smart_dock_event_values(b: Handle, count: Ptr): Ptr;
+
+  shimmer_logandstream_sd_session_new(): Handle;
+  shimmer_logandstream_sd_session_free(s: Handle): void;
+  shimmer_logandstream_sd_session_choose_files(s: Handle, names: Ptr): number;
+  shimmer_logandstream_sd_session_file_name(s: Handle, i: number): Ptr;
+  shimmer_logandstream_sd_session_refusal(s: Handle): Ptr;
+  shimmer_logandstream_sd_session_start_file(s: Handle, name: Ptr): number;
+  shimmer_logandstream_sd_session_receive(s: Handle, data: Ptr, len: number): number;
+  shimmer_logandstream_sd_session_finish_file(s: Handle): number;
+  shimmer_logandstream_sd_session_finish(s: Handle): number;
+  shimmer_logandstream_sd_session_sampling_rate(s: Handle): number;
+  shimmer_logandstream_sd_session_records(s: Handle): number;
+  shimmer_logandstream_sd_session_dropped_records(s: Handle): number;
+  shimmer_logandstream_sd_session_channel_count(s: Handle): number;
+  shimmer_logandstream_sd_session_channel_name(s: Handle, i: number): Ptr;
+  shimmer_logandstream_sd_session_channel_units(s: Handle, i: number): Ptr;
+  shimmer_logandstream_sd_session_channel_format(s: Handle, i: number): number;
+  shimmer_logandstream_sd_session_next_event(s: Handle): number;
+  shimmer_logandstream_sd_session_event_text(s: Handle): Ptr;
+  shimmer_logandstream_sd_session_event_values(s: Handle, count: Ptr): Ptr;
+  shimmer_logandstream_sd_session_event_packet(s: Handle, len: Ptr): Ptr;
+
+  shimmer_logandstream_factory_test_report_parse(text: Ptr): Handle;
+  shimmer_logandstream_factory_test_report_free(r: Handle): void;
+  shimmer_logandstream_factory_test_report_record_count(r: Handle): number;
+  shimmer_logandstream_factory_test_report_field_count(r: Handle, record: number): number;
+  shimmer_logandstream_factory_test_report_field_key(r: Handle, record: number, i: number): Ptr;
+  shimmer_logandstream_factory_test_report_field_number(r: Handle, record: number, i: number): number;
+  shimmer_logandstream_factory_test_report_field_text(r: Handle, record: number, i: number): Ptr;
+  shimmer_logandstream_factory_test_report_failed_count(r: Handle): number;
+  shimmer_logandstream_factory_test_report_failed_number(r: Handle, i: number): number;
+  shimmer_logandstream_factory_test_report_failed_test(r: Handle, i: number): Ptr;
 }
 
 /** Where the module comes from: its bytes, a compiled module, or a fetch of the .wasm file. */
@@ -477,6 +511,14 @@ export class WasmCore implements Core {
 
   stopLogging(p: Handle, monotonicMs: number, wallMs: number): number {
     return this.x.shimmer_logandstream_stop_logging(p, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  startStreamingAndLogging(p: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_logandstream_start_streaming_and_logging(p, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  stopStreamingAndLogging(p: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_logandstream_stop_streaming_and_logging(p, BigInt(monotonicMs), BigInt(wallMs));
   }
 
   startFactoryTest(p: Handle, suite: number, monotonicMs: number, wallMs: number): number {
@@ -1532,6 +1574,130 @@ export class WasmCore implements Core {
   smartDockEventValues(b: Handle): Float64Array {
     const ptr = this.x.shimmer_logandstream_smart_dock_event_values(b, this.scratch);
     return ptr ? this.doublesOut(ptr) : new Float64Array(0);
+  }
+
+  // --- SD sessions ---------------------------------------------------------------------------
+
+  sdSessionNew(): Handle {
+    return this.x.shimmer_logandstream_sd_session_new();
+  }
+
+  sdSessionFree(s: Handle): void {
+    this.x.shimmer_logandstream_sd_session_free(s);
+  }
+
+  sdSessionChooseFiles(s: Handle, names: string): number {
+    return this.withText(names, (t) => this.x.shimmer_logandstream_sd_session_choose_files(s, t));
+  }
+
+  sdSessionFileName(s: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_logandstream_sd_session_file_name(s, i));
+  }
+
+  sdSessionRefusal(s: Handle): string | null {
+    return this.text(this.x.shimmer_logandstream_sd_session_refusal(s));
+  }
+
+  sdSessionStartFile(s: Handle, name: string): number {
+    return this.withText(name, (t) => this.x.shimmer_logandstream_sd_session_start_file(s, t));
+  }
+
+  sdSessionReceive(s: Handle, data: Uint8Array): number {
+    return this.withBytes(data, (ptr, len) => this.x.shimmer_logandstream_sd_session_receive(s, ptr, len));
+  }
+
+  sdSessionFinishFile(s: Handle): number {
+    return this.x.shimmer_logandstream_sd_session_finish_file(s);
+  }
+
+  sdSessionFinish(s: Handle): number {
+    return this.x.shimmer_logandstream_sd_session_finish(s);
+  }
+
+  sdSessionSamplingRate(s: Handle): number {
+    return this.x.shimmer_logandstream_sd_session_sampling_rate(s);
+  }
+
+  sdSessionRecords(s: Handle): number {
+    return this.x.shimmer_logandstream_sd_session_records(s);
+  }
+
+  sdSessionDroppedRecords(s: Handle): number {
+    return this.x.shimmer_logandstream_sd_session_dropped_records(s);
+  }
+
+  sdSessionChannelCount(s: Handle): number {
+    return this.x.shimmer_logandstream_sd_session_channel_count(s);
+  }
+
+  sdSessionChannelName(s: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_logandstream_sd_session_channel_name(s, i));
+  }
+
+  sdSessionChannelUnits(s: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_logandstream_sd_session_channel_units(s, i));
+  }
+
+  sdSessionChannelFormat(s: Handle, i: number): number {
+    return this.x.shimmer_logandstream_sd_session_channel_format(s, i);
+  }
+
+  sdSessionNextEvent(s: Handle): number {
+    return this.x.shimmer_logandstream_sd_session_next_event(s);
+  }
+
+  sdSessionEventText(s: Handle): string | null {
+    return this.text(this.x.shimmer_logandstream_sd_session_event_text(s));
+  }
+
+  sdSessionEventValues(s: Handle): Float64Array {
+    return this.doublesOut(this.x.shimmer_logandstream_sd_session_event_values(s, this.scratch));
+  }
+
+  sdSessionEventPacket(s: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_logandstream_sd_session_event_packet(s, this.scratch));
+  }
+
+  // --- The factory test report -----------------------------------------------------------------
+
+  factoryTestReportParse(text: string): Handle {
+    return this.withText(text, (t) => this.x.shimmer_logandstream_factory_test_report_parse(t));
+  }
+
+  factoryTestReportFree(r: Handle): void {
+    this.x.shimmer_logandstream_factory_test_report_free(r);
+  }
+
+  factoryTestReportRecordCount(r: Handle): number {
+    return this.x.shimmer_logandstream_factory_test_report_record_count(r);
+  }
+
+  factoryTestReportFieldCount(r: Handle, record: number): number {
+    return this.x.shimmer_logandstream_factory_test_report_field_count(r, record);
+  }
+
+  factoryTestReportFieldKey(r: Handle, record: number, i: number): string | null {
+    return this.text(this.x.shimmer_logandstream_factory_test_report_field_key(r, record, i));
+  }
+
+  factoryTestReportFieldNumber(r: Handle, record: number, i: number): number {
+    return this.x.shimmer_logandstream_factory_test_report_field_number(r, record, i);
+  }
+
+  factoryTestReportFieldText(r: Handle, record: number, i: number): string | null {
+    return this.text(this.x.shimmer_logandstream_factory_test_report_field_text(r, record, i));
+  }
+
+  factoryTestReportFailedCount(r: Handle): number {
+    return this.x.shimmer_logandstream_factory_test_report_failed_count(r);
+  }
+
+  factoryTestReportFailedNumber(r: Handle, i: number): number {
+    return this.x.shimmer_logandstream_factory_test_report_failed_number(r, i);
+  }
+
+  factoryTestReportFailedTest(r: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_logandstream_factory_test_report_failed_test(r, i));
   }
 
   // --- Memory. Views are made afresh each time: the memory can grow during a call. ------------

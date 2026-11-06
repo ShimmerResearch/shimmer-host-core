@@ -112,34 +112,42 @@ call	receive	3517	1790960002517	ff8a712e007d
 event	status	0000000000000000 3ff0000000000000 3ff0000000000000 3ff0000000000000 0000000000000000 3ff0000000000000 0000000000000000 0000000000000000 0000000000000000	sensing, RTC set, SD logging, SD card present, USB not plugged in
 deadline	8517
 call	factorytest	3527	1790960002527	0
-write	a800
+write	72
 event	state	FACTORY_TESTING
 deadline	5527
-call	receive	3547	1790960002547	fec5
+call	receive	3547	1790960002547	ff8a712e007d
+event	status	0000000000000000 3ff0000000000000 3ff0000000000000 3ff0000000000000 0000000000000000 3ff0000000000000 0000000000000000 0000000000000000 0000000000000000	sensing, RTC set, SD logging, SD card present, USB not plugged in
+event	discarded	SET_FACTORY_TEST not sent: the device's status says it is sensing (streaming or logging to its SD card), and the firmware refuses the test then
 event	factorytest	0000000000000000 3ff0000000000000 0000000000000000 0000000000000000 0000000000000000	
 event	state	READY
 deadline	8547
 call	factorytest	3567	1790960002567	1
-write	a801
+write	72
 event	state	FACTORY_TESTING
 deadline	5567
-call	receive	3587	1790960002587	fec5
+call	receive	3587	1790960002587	ff8a712e007d
+event	status	0000000000000000 3ff0000000000000 3ff0000000000000 3ff0000000000000 0000000000000000 3ff0000000000000 0000000000000000 0000000000000000 0000000000000000	sensing, RTC set, SD logging, SD card present, USB not plugged in
+event	discarded	SET_FACTORY_TEST not sent: the device's status says it is sensing (streaming or logging to its SD card), and the firmware refuses the test then
 event	factorytest	0000000000000000 3ff0000000000000 3ff0000000000000 0000000000000000 0000000000000000	
 event	state	READY
 deadline	8587
 call	factorytest	3607	1790960002607	2
-write	a802
+write	72
 event	state	FACTORY_TESTING
 deadline	5607
-call	receive	3627	1790960002627	fec5
+call	receive	3627	1790960002627	ff8a712e007d
+event	status	0000000000000000 3ff0000000000000 3ff0000000000000 3ff0000000000000 0000000000000000 3ff0000000000000 0000000000000000 0000000000000000 0000000000000000	sensing, RTC set, SD logging, SD card present, USB not plugged in
+event	discarded	SET_FACTORY_TEST not sent: the device's status says it is sensing (streaming or logging to its SD card), and the firmware refuses the test then
 event	factorytest	0000000000000000 3ff0000000000000 4000000000000000 0000000000000000 0000000000000000	
 event	state	READY
 deadline	8627
 call	factorytest	3647	1790960002647	3
-write	a803
+write	72
 event	state	FACTORY_TESTING
 deadline	5647
-call	receive	3667	1790960002667	fec5
+call	receive	3667	1790960002667	ff8a712e007d
+event	status	0000000000000000 3ff0000000000000 3ff0000000000000 3ff0000000000000 0000000000000000 3ff0000000000000 0000000000000000 0000000000000000 0000000000000000	sensing, RTC set, SD logging, SD card present, USB not plugged in
+event	discarded	SET_FACTORY_TEST not sent: the device's status says it is sensing (streaming or logging to its SD card), and the firmware refuses the test then
 event	factorytest	0000000000000000 3ff0000000000000 4008000000000000 0000000000000000 0000000000000000	
 event	state	READY
 deadline	8667

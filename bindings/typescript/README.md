@@ -53,6 +53,20 @@ f.finish();   // a file this library does not read throws SdDataFileError
 f.close();
 ```
 
+A logging session's files (`000`, `001`, ...) read as one recording, chosen from the names in its
+folder (C ABI 19). A file whose header is not the first's is refused with an ERROR event naming it,
+returned rather than thrown, since the session goes on with the next file:
+
+```ts
+const s = lib.sdSession();
+for (const name of lib.chooseSessionFiles(folderNames)) {   // by number; throws why for a bad list
+  s.startFile(name);
+  for (const chunk of chunksOf(name)) for (const e of s.receive(chunk)) { /* as a file's, and ERROR */ }
+}
+s.finish();   // an ERROR if no file held a sample
+s.close();
+```
+
 A device's configuration, edited with `Configuration` as the Java driver changes it, then written:
 
 ```ts
@@ -185,6 +199,14 @@ services are not advertised: `requestShimmer()` asks for them (`SHIMMER_REQUEST_
 that calls `requestDevice` itself must list `IF820_UPDATE_GATT`'s. One update runs per device
 (`whenModuleUpdateIdle(device)`). `TraceSensor`'s channel answers as a healthy module
 (`test/moduleUpdate.test.ts` holds the Web Bluetooth one to its rules). Not run on a device yet.
+
+**C ABI 19.** `p.startStreamingAndLogging()` and `p.stopStreamingAndLogging()` start and stop
+streaming and SD logging together, as the Java driver's ShimmerBluetooth.startDataLogAndStreaming and
+stopStreamingAndLogging do. `p.startFactoryTest(suite)` reads the device's status first, and does not
+send the test to a device that is sensing, which would refuse it. `lib.parseFactoryTestReport(text)`
+reads the report a FACTORY_TEST_RESULT carries test by test: `fields` (the board, the model, the
+MCU, the verdict, the mask as printed and as meant, the report's own values), `tests` (each its
+`number`, `test`, `verdict`, `detail` and `fields`) and `failed`, named as every binding names them.
 
 **The dock protocol** (C ABI 17): `lib.dock()` is a `DockProtocol`, what a Shimmer3R speaks over its
 USB-C port and a docked Shimmer3 over its dock's UART, driven as `LogAndStreamProtocol` is. Each

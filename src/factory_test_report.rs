@@ -393,6 +393,199 @@ impl FactoryTestReport {
     }
 }
 
+// --- As named fields, for the C ABI -------------------------------------------------------------
+//
+// The C ABI gives a report as records of named fields, as it gives a Verisense payload
+// (`verisense::fields`): a number or text each, an enum as text, its name in capitals, and a value
+// the report did not print left out. The names are the same in every binding.
+
+impl Board {
+    /// As the C ABI names it: `SHIMMER3R`, `SHIMMER3`, `VERISENSE`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Board::Shimmer3R => "SHIMMER3R",
+            Board::Shimmer3 => "SHIMMER3",
+            Board::Verisense => "VERISENSE",
+        }
+    }
+}
+
+impl Test {
+    /// As the C ABI names it: `MODEL`, `LSE_CRYSTAL`, ... `LED_STATES`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Test::Model => "MODEL",
+            Test::LseCrystal => "LSE_CRYSTAL",
+            Test::Vref => "VREF",
+            Test::Vcore => "VCORE",
+            Test::VbattPin => "VBATT_PIN",
+            Test::BatteryVoltage => "BATTERY_VOLTAGE",
+            Test::McuTemperature => "MCU_TEMPERATURE",
+            Test::Charger => "CHARGER",
+            Test::SdCard => "SD_CARD",
+            Test::Bluetooth => "BLUETOOTH",
+            Test::Ads7028 => "ADS7028",
+            Test::Lsm6dsv => "LSM6DSV",
+            Test::Bmp390 => "BMP390",
+            Test::Adxl371 => "ADXL371",
+            Test::Lis3mdl => "LIS3MDL",
+            Test::Lis2dw12 => "LIS2DW12",
+            Test::Ads1292r => "ADS1292R",
+            Test::Lis2mdl => "LIS2MDL",
+            Test::Lsm303 => "LSM303",
+            Test::Mpu9x50 => "MPU9X50",
+            Test::Bmpx80 => "BMPX80",
+            Test::Eeprom => "EEPROM",
+            Test::I2c4 => "I2C4",
+            Test::GsrSignal => "GSR_SIGNAL",
+            Test::Microphone => "MICROPHONE",
+            Test::Led => "LED",
+            Test::LedStates => "LED_STATES",
+        }
+    }
+}
+
+impl Verdict {
+    /// As the C ABI names it: `PASS`, `FAIL`, `WARNING`, `NOT_APPLICABLE`, `INFO`, `MISSING`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Verdict::Pass => "PASS",
+            Verdict::Fail => "FAIL",
+            Verdict::Warning => "WARNING",
+            Verdict::NotApplicable => "NOT_APPLICABLE",
+            Verdict::Info => "INFO",
+            Verdict::Missing => "MISSING",
+        }
+    }
+}
+
+impl TestResult {
+    /// The test as the C ABI gives it, in this order: `number` (where printed), `test` (where
+    /// known), `verdict`, `detail` (its lines, an LF between each two), then its values, then for a
+    /// test the reader does not know each `name = number` it printed as `printed_<name>`.
+    pub fn fields(&self) -> Vec<(String, Value)> {
+        let mut fields = Vec::new();
+        if let Some(id) = self.id {
+            fields.push(("number".to_string(), Value::Number(f64::from(id))));
+        }
+        if let Some(test) = self.test {
+            fields.push(("test".to_string(), Value::Text(test.name().into())));
+        }
+        fields.push((
+            "verdict".to_string(),
+            Value::Text(self.verdict.name().into()),
+        ));
+        fields.push(("detail".to_string(), Value::Text(self.detail.join("\n"))));
+        fields.extend(self.values.iter().map(|(k, v)| (k.to_string(), v.clone())));
+        fields.extend(
+            self.printed_values
+                .iter()
+                .map(|(k, v)| (format!("printed_{}", k), Value::Number(*v))),
+        );
+        fields
+    }
+}
+
+impl FactoryTestReport {
+    /// The report as the C ABI gives it, in this order, each left out where the report did not
+    /// print it: `started` and `complete` (1 or 0), `board`, `firmware`, `date`, `time_utc`,
+    /// `temperature_low_c` and `temperature_high_c`; the model, `model_name` and
+    /// `model_sr_revision`; the MCU's lines, `mac_id`, `device_id`, `revision_id`, `unique_id`,
+    /// `last_reset_reason`, `lse_drive`, `stack_high_water` and `stack_size`, and its I/O status,
+    /// `docked`, `bt_connected`, `button_pressed` and `usb_connected` (1 or 0); the Overall Result
+    /// line's `verdict` (`PASS` or `FAIL`), then always `failure_mask`, `failure_mask_meant` and
+    /// `failed_by_print_order` (1 or 0); then the report's own `values`.
+    pub fn fields(&self) -> Vec<(String, Value)> {
+        let mut fields: Vec<(String, Value)> = Vec::new();
+        let number = |fields: &mut Vec<(String, Value)>, key: &str, v: Option<f64>| {
+            if let Some(v) = v {
+                fields.push((key.to_string(), Value::Number(v)));
+            }
+        };
+        let flag = |b: bool| if b { 1.0 } else { 0.0 };
+        number(&mut fields, "started", Some(flag(self.started)));
+        number(&mut fields, "complete", Some(flag(self.complete)));
+        let text = |fields: &mut Vec<(String, Value)>, key: &str, v: Option<&str>| {
+            if let Some(v) = v {
+                fields.push((key.to_string(), Value::Text(v.to_string())));
+            }
+        };
+        text(&mut fields, "board", self.board.map(Board::name));
+        text(&mut fields, "firmware", self.firmware.as_deref());
+        text(&mut fields, "date", self.date.as_deref());
+        text(&mut fields, "time_utc", self.time_utc.as_deref());
+        number(
+            &mut fields,
+            "temperature_low_c",
+            self.temperature_range_c.map(|r| r.0),
+        );
+        number(
+            &mut fields,
+            "temperature_high_c",
+            self.temperature_range_c.map(|r| r.1),
+        );
+        let model = self.model.as_ref();
+        text(
+            &mut fields,
+            "model_name",
+            model.and_then(|m| m.name.as_deref()),
+        );
+        text(
+            &mut fields,
+            "model_sr_revision",
+            model.and_then(|m| m.sr_revision.as_deref()),
+        );
+        let mcu = &self.mcu;
+        text(&mut fields, "mac_id", mcu.mac_id.as_deref());
+        text(&mut fields, "device_id", mcu.device_id.as_deref());
+        text(&mut fields, "revision_id", mcu.revision_id.as_deref());
+        text(&mut fields, "unique_id", mcu.unique_id.as_deref());
+        text(
+            &mut fields,
+            "last_reset_reason",
+            mcu.last_reset_reason.as_deref(),
+        );
+        text(&mut fields, "lse_drive", mcu.lse_drive.as_deref());
+        number(
+            &mut fields,
+            "stack_high_water",
+            mcu.stack_high_water.map(f64::from),
+        );
+        number(&mut fields, "stack_size", mcu.stack_size.map(f64::from));
+        number(&mut fields, "docked", mcu.io.docked.map(flag));
+        number(&mut fields, "bt_connected", mcu.io.bt_connected.map(flag));
+        number(
+            &mut fields,
+            "button_pressed",
+            mcu.io.button_pressed.map(flag),
+        );
+        number(&mut fields, "usb_connected", mcu.io.usb_connected.map(flag));
+        let verdict = match self.verdict {
+            FactoryTestVerdict::None => None,
+            FactoryTestVerdict::Pass => Some("PASS"),
+            FactoryTestVerdict::Fail => Some("FAIL"),
+        };
+        text(&mut fields, "verdict", verdict);
+        number(
+            &mut fields,
+            "failure_mask",
+            Some(f64::from(self.failure_mask)),
+        );
+        number(
+            &mut fields,
+            "failure_mask_meant",
+            Some(f64::from(self.failure_mask_meant)),
+        );
+        number(
+            &mut fields,
+            "failed_by_print_order",
+            Some(flag(self.failed_by_print_order)),
+        );
+        fields.extend(self.values.iter().map(|(k, v)| (k.to_string(), v.clone())));
+        fields
+    }
+}
+
 /// The LED states walk's banners start with these words (ShimLeds_testOperationalStates).
 const LED_STATES: &str = "Testing Operational LED states";
 

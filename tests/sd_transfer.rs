@@ -1,8 +1,7 @@
 //! The SD card over Bluetooth (C ABI 14): the free space, a directory's entries, a file's details,
 //! a delete, and a file downloaded in windows, as log-and-stream-common's
 //! `docs/SHIMMER3R_SD_FILE_TRANSFER.md` specifies them. The Java driver has none of it; the
-//! firmware (`Comms/shimmer_sd_file_transfer.c`) and shimmer-web-sdk's port
-//! (`src/devices/shimmer3r/sdTransfer/`) are the reference.
+//! firmware (`Comms/shimmer_sd_file_transfer.c`) is the reference.
 //!
 //! The device is the recorded Shimmer3R (LogAndStream v1.01.016) after its handshake, with
 //! checksums on (one byte), and a card scripted after the firmware's builders: its replies laid
@@ -1118,14 +1117,13 @@ fn how_the_reads_cut_the_replies_makes_no_difference() {
     }
 }
 
-// --- shimmer-web-sdk's codec fixtures --------------------------------------------------------------
+// --- The codecs' known answers --------------------------------------------------------------------
 
-/// The fixtures of shimmer-web-sdk's `tests/shimmer3r/sd-transfer.test.ts`, the port the firmware's
-/// SD transfer was first used from: the CRC's known answers (the firmware's own self-test vectors,
+/// The codecs' known answers: the CRC's (the firmware's own self-test vectors,
 /// `CRC/shimmer_crc.c`), a read command's layout, a listing's entries and dates, and the Consensys
 /// layout, MAC given in each form it takes, and without one.
 #[test]
-fn the_codecs_agree_with_shimmer_web_sdks_fixtures() {
+fn the_codecs_give_their_known_answers() {
     use shimmer_logandstream::sd_transfer::{backup_path, fat_time_ms, one_shot_result, read_command};
 
     for (n, expected) in [(8u8, 0x48AAu16), (9, 0x2A5D), (10, 0x8B17), (11, 0x794E)] {

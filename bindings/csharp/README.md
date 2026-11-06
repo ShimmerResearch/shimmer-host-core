@@ -1,8 +1,9 @@
 # The C# binding
 
-The Shimmer LogAndStream protocol and device model, the dock protocol, SD data files and the
-Shimmer3R's Bluetooth module update, from the shimmer-logandstream core through its C ABI
-(`include/shimmer_logandstream.h`, ABI 18), by P/Invoke. It is the way for .NET hosts, such as Consensys's C# tooling,
+The Shimmer LogAndStream protocol and device model, the dock protocol, a multi-slot dock's own
+protocol, SD data files and sessions, the factory test's report and the Shimmer3R's Bluetooth
+module update, from the shimmer-logandstream core through its C ABI
+(`include/shimmer_logandstream.h`, ABI 19), by P/Invoke. It is the way for .NET hosts, such as Consensys's C# tooling,
 `Shimmer-C-API`'s users, and the LabVIEW wrapper that is moving onto the C# API, to move off
 `Shimmer-C-API`'s own parser and onto the one core every binding shares.
 
@@ -21,6 +22,8 @@ Shimmer3R's Bluetooth module update, from the shimmer-logandstream core through 
 | `SmartDockProtocol` | A multi-slot dock's own protocol, over a Base6's or a Base15's command port: the base's version and slots, which slots hold a Shimmer, the slot routed to the Shimmer's UART, a slot selected with or without its SD card, and every slot released; each request's `BaseResult` as an event |
 | `Configuration` | A configuration under edit: settings by name with their options, sensors with the driver's rules, problems; a refusal is a `ShimmerRefusedException` with the core's reason |
 | `SdDataFile` | A file logged to the SD card, read as Consensys imports it; a file it does not read is an `SdDataFileException` |
+| `SdSession` | A logging session's files (000, 001, ...) read as one recording: `ChooseFiles` puts its folder's names in order, and a file refused is an `Error` event, the session going on |
+| `FactoryTestReport` | The factory test's report read test by test (`Parse`): the report's fields, each test's number, test, verdict, detail and values, and the tests the firmware meant to fail |
 | `If820Update` | A Shimmer3R's IF820 update over BLE, as steps for the link to take |
 | `ShimmerSession` | The host (`bindings/HOST.md`'s session): one device on one link, every command a task that completes with its result |
 | `ILink`, `IUpdateChannel` | The link a session runs over, and the Bluetooth module's update channel beside it (`bindings/HOST.md`) |
@@ -28,7 +31,7 @@ Shimmer3R's Bluetooth module update, from the shimmer-logandstream core through 
 | `BleLink`, `BleUpdateChannel` (`ShimmerResearch.LogAndStream.Ble`) | BLE: the device's serial service found among those it offers (the Shimmer3R's CYSPP, the Shimmer3's RN4678 UART), writes cut to the MTU, and the Shimmer3R's module update channel; over any GATT (`IBleCentral`) |
 | `WinRtBle` (the same package, built for `net8.0-windows10.0.22621.0`) | Windows' own Bluetooth stack (Windows 10 2004 on): a scan for the Shimmers advertising, and connections, asking Windows 11 for a short connection interval |
 | `RecordedSensor` | The recorded sensor: answers from the conformance traces, with a healthy IF820's update channel; `ForCapture` gives Shimmer Capture's (`bindings/CAPTURE.md`) |
-| `Interop.Native` | Every function of ABI 18 declared, Verisense's included, for anything the classes do not cover yet |
+| `Interop.Native` | Every function of ABI 19 declared, Verisense's included, for anything the classes do not cover yet |
 
 Shimmer Capture, the app every binding ships (`bindings/CAPTURE.md`), is in `examples/Capture`, on
 Avalonia: see its README.
@@ -85,6 +88,13 @@ Send(protocol.Receive(bytes));
 Send(protocol.Tick());
 ```
 
+`StartStreamingAndLogging` and `StopStreamingAndLogging` start and stop streaming and logging to the
+SD card together, as the Java driver's `ShimmerBluetooth.startDataLogAndStreaming` and
+`stopStreamingAndLogging` do; from READY the stop stops logging alone, with one `LoggingResult`.
+`StartFactoryTest` reads the device's status first, and does not send the test to a device that is
+sensing: the test ends refused. `FactoryTestReport.Parse` reads the report its `FactoryTestResult`
+carries, test by test. `ShimmerSession` has neither combined call yet.
+
 A device over USB (a Shimmer3R's USB-C port, or a Shimmer3 in its dock) speaks the dock protocol
 instead: `DockProtocol` is driven the same way, over a serial port opened as `bindings/HOST.md`'s USB
 link says, and each request ends with one `DockResult` event.
@@ -111,7 +121,7 @@ with `cargo build --release` at the repository's root. The binding looks for it:
    is how the tests find it.
 
 The first and third need .NET (Core) 3.0 or later; on .NET Framework, put the library beside the
-application. On first use it checks that the library has ABI version 18.
+application. On first use it checks that the library has ABI version 19.
 
 ## Build and test
 

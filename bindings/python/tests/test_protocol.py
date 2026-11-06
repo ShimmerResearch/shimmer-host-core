@@ -90,7 +90,8 @@ def test_a_factory_test_that_fails_gives_the_firmware_s_mask() -> None:
             else:
                 assert call[1] == "factorytest"
                 out = p.start_factory_test(int(call[4]), m, w)
-                assert out.writes == [bytes([0xA8, 0x00])]
+                # The device's status read first (GET_STATUS); its answer sends SET_FACTORY_TEST.
+                assert out.writes == [bytes([0x72])]
                 assert p.state is State.FACTORY_TESTING
             results += [e.factory_test for e in out.events if e.type is EventType.FACTORY_TEST_RESULT]
         assert len(results) == 1
@@ -149,6 +150,42 @@ def test_a_logging_start_ends_with_one_result_saying_what_happened() -> None:
         assert results[0].values == (1.0, 1.0)
         assert results[0].message.startswith("SD logging start: acknowledged")
         assert p.state is State.READY
+
+
+def test_streaming_and_logging_start_and_stop_together() -> None:
+    """The streaming_and_logging_started_and_stopped trace: START_SDBT goes as a stream's start
+    goes, then STOP_SDBT as its stop; and either asked for before the handshake fails the
+    protocol."""
+    trace = Path(__file__).resolve().parents[3] / "conformance" / "traces" / "streaming_and_logging_started_and_stopped.trace"
+    with LogAndStreamProtocol() as p:
+        states = []
+        for line in trace.read_text(encoding="utf-8").splitlines():
+            call = line.split("\t")
+            if call[0] != "call":
+                continue
+            m, w = int(call[2]), int(call[3])
+            if call[1] == "connect":
+                out = p.connect(m, w)
+            elif call[1] == "receive":
+                out = p.receive(bytes.fromhex(call[4]), m, w)
+            elif call[1] == "tick":
+                out = p.tick(m, w)
+            elif call[1] == "startstreamingandlogging":
+                out = p.start_streaming_and_logging(m, w)
+                assert out.writes == [bytes([0x70])]
+            else:
+                assert call[1] == "stopstreamingandlogging"
+                out = p.stop_streaming_and_logging(m, w)
+                assert out.writes == [bytes([0x97])]
+            states += [e.state for e in out.events if e.type is EventType.STATE_CHANGED]
+        assert states[-4:] == [State.STARTING, State.STREAMING, State.STOPPING, State.READY]
+    for call in ("start_streaming_and_logging", "stop_streaming_and_logging"):
+        with LogAndStreamProtocol() as p:
+            p.connect(MONO, WALL)
+            out = getattr(p, call)(MONO + 10, WALL + 10)
+            assert not out.writes
+            assert out.events[0].message == f"{call}() called in state Connecting"
+            assert p.state is State.FAILED
 
 
 def test_no_mac_address_before_the_handshake_and_the_version_is_read_from_ready_only() -> None:

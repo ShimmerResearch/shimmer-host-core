@@ -154,6 +154,20 @@ jsi::Value stopLogging(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t
   return number(shimmer_logandstream_stop_logging(protocol_, args.u64(1), args.u64(2)));
 }
 
+// int32_t shimmer_logandstream_start_streaming_and_logging(ShimmerLogAndStream *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value startStreamingAndLogging(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "startStreamingAndLogging", a, n, 3);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_logandstream_start_streaming_and_logging(protocol_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_logandstream_stop_streaming_and_logging(ShimmerLogAndStream *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value stopStreamingAndLogging(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "stopStreamingAndLogging", a, n, 3);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_logandstream_stop_streaming_and_logging(protocol_, args.u64(1), args.u64(2)));
+}
+
 // int32_t shimmer_logandstream_start_factory_test(ShimmerLogAndStream *protocol, uint32_t suite, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value startFactoryTest(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "startFactoryTest", a, n, 4);
@@ -819,6 +833,226 @@ jsi::Value sdDataFileEventPacket(jsi::Runtime& rt, Handles& h, const jsi::Value*
   uint32_t outLen = 0;
   const uint8_t* out = shimmer_logandstream_sd_data_file_event_packet(file_, &outLen);
   return bytes(rt, out, outLen);
+}
+
+// ShimmerSdSession *shimmer_logandstream_sd_session_new(void)
+jsi::Value sdSessionNew(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "sdSessionNew", a, n, 0);
+  return h.own(Kind::SdSession, shimmer_logandstream_sd_session_new());
+}
+
+// void shimmer_logandstream_sd_session_free(ShimmerSdSession *session)
+jsi::Value sdSessionFree(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "sdSessionFree", a, n, 1);
+  auto* session_ = static_cast<ShimmerSdSession*>(h.get(args, 0, Kind::SdSession));
+  shimmer_logandstream_sd_session_free(session_);
+  h.remove(args.handle(0));
+  return jsi::Value::undefined();
+}
+
+// int32_t shimmer_logandstream_sd_session_choose_files(ShimmerSdSession *session, const char *names)
+jsi::Value sdSessionChooseFiles(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "sdSessionChooseFiles", a, n, 2);
+  auto* session_ = static_cast<ShimmerSdSession*>(h.get(args, 0, Kind::SdSession));
+  std::string names_ = args.text(1);
+  return number(shimmer_logandstream_sd_session_choose_files(session_, names_.c_str()));
+}
+
+// const char *shimmer_logandstream_sd_session_file_name(ShimmerSdSession *session, uint32_t i)
+jsi::Value sdSessionFileName(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "sdSessionFileName", a, n, 2);
+  auto* session_ = static_cast<ShimmerSdSession*>(h.get(args, 0, Kind::SdSession));
+  return text(rt, shimmer_logandstream_sd_session_file_name(session_, args.u32(1)));
+}
+
+// const char *shimmer_logandstream_sd_session_refusal(ShimmerSdSession *session)
+jsi::Value sdSessionRefusal(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "sdSessionRefusal", a, n, 1);
+  auto* session_ = static_cast<ShimmerSdSession*>(h.get(args, 0, Kind::SdSession));
+  return text(rt, shimmer_logandstream_sd_session_refusal(session_));
+}
+
+// int32_t shimmer_logandstream_sd_session_start_file(ShimmerSdSession *session, const char *name)
+jsi::Value sdSessionStartFile(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "sdSessionStartFile", a, n, 2);
+  auto* session_ = static_cast<ShimmerSdSession*>(h.get(args, 0, Kind::SdSession));
+  std::string name_ = args.text(1);
+  return number(shimmer_logandstream_sd_session_start_file(session_, name_.c_str()));
+}
+
+// int32_t shimmer_logandstream_sd_session_receive(ShimmerSdSession *session, const uint8_t *data, uint32_t len)
+jsi::Value sdSessionReceive(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "sdSessionReceive", a, n, 2);
+  auto* session_ = static_cast<ShimmerSdSession*>(h.get(args, 0, Kind::SdSession));
+  Bytes data_(args, 1);
+  return number(shimmer_logandstream_sd_session_receive(session_, data_.data(), data_.size()));
+}
+
+// int32_t shimmer_logandstream_sd_session_finish_file(ShimmerSdSession *session)
+jsi::Value sdSessionFinishFile(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "sdSessionFinishFile", a, n, 1);
+  auto* session_ = static_cast<ShimmerSdSession*>(h.get(args, 0, Kind::SdSession));
+  return number(shimmer_logandstream_sd_session_finish_file(session_));
+}
+
+// int32_t shimmer_logandstream_sd_session_finish(ShimmerSdSession *session)
+jsi::Value sdSessionFinish(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "sdSessionFinish", a, n, 1);
+  auto* session_ = static_cast<ShimmerSdSession*>(h.get(args, 0, Kind::SdSession));
+  return number(shimmer_logandstream_sd_session_finish(session_));
+}
+
+// double shimmer_logandstream_sd_session_sampling_rate(ShimmerSdSession *session)
+jsi::Value sdSessionSamplingRate(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "sdSessionSamplingRate", a, n, 1);
+  auto* session_ = static_cast<ShimmerSdSession*>(h.get(args, 0, Kind::SdSession));
+  return number(shimmer_logandstream_sd_session_sampling_rate(session_));
+}
+
+// uint32_t shimmer_logandstream_sd_session_records(ShimmerSdSession *session)
+jsi::Value sdSessionRecords(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "sdSessionRecords", a, n, 1);
+  auto* session_ = static_cast<ShimmerSdSession*>(h.get(args, 0, Kind::SdSession));
+  return number(shimmer_logandstream_sd_session_records(session_));
+}
+
+// uint32_t shimmer_logandstream_sd_session_dropped_records(ShimmerSdSession *session)
+jsi::Value sdSessionDroppedRecords(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "sdSessionDroppedRecords", a, n, 1);
+  auto* session_ = static_cast<ShimmerSdSession*>(h.get(args, 0, Kind::SdSession));
+  return number(shimmer_logandstream_sd_session_dropped_records(session_));
+}
+
+// uint32_t shimmer_logandstream_sd_session_channel_count(ShimmerSdSession *session)
+jsi::Value sdSessionChannelCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "sdSessionChannelCount", a, n, 1);
+  auto* session_ = static_cast<ShimmerSdSession*>(h.get(args, 0, Kind::SdSession));
+  return number(shimmer_logandstream_sd_session_channel_count(session_));
+}
+
+// const char *shimmer_logandstream_sd_session_channel_name(ShimmerSdSession *session, uint32_t i)
+jsi::Value sdSessionChannelName(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "sdSessionChannelName", a, n, 2);
+  auto* session_ = static_cast<ShimmerSdSession*>(h.get(args, 0, Kind::SdSession));
+  return text(rt, shimmer_logandstream_sd_session_channel_name(session_, args.u32(1)));
+}
+
+// const char *shimmer_logandstream_sd_session_channel_units(ShimmerSdSession *session, uint32_t i)
+jsi::Value sdSessionChannelUnits(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "sdSessionChannelUnits", a, n, 2);
+  auto* session_ = static_cast<ShimmerSdSession*>(h.get(args, 0, Kind::SdSession));
+  return text(rt, shimmer_logandstream_sd_session_channel_units(session_, args.u32(1)));
+}
+
+// int32_t shimmer_logandstream_sd_session_channel_format(ShimmerSdSession *session, uint32_t i)
+jsi::Value sdSessionChannelFormat(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "sdSessionChannelFormat", a, n, 2);
+  auto* session_ = static_cast<ShimmerSdSession*>(h.get(args, 0, Kind::SdSession));
+  return number(shimmer_logandstream_sd_session_channel_format(session_, args.u32(1)));
+}
+
+// int32_t shimmer_logandstream_sd_session_next_event(ShimmerSdSession *session)
+jsi::Value sdSessionNextEvent(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "sdSessionNextEvent", a, n, 1);
+  auto* session_ = static_cast<ShimmerSdSession*>(h.get(args, 0, Kind::SdSession));
+  return number(shimmer_logandstream_sd_session_next_event(session_));
+}
+
+// const char *shimmer_logandstream_sd_session_event_text(ShimmerSdSession *session)
+jsi::Value sdSessionEventText(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "sdSessionEventText", a, n, 1);
+  auto* session_ = static_cast<ShimmerSdSession*>(h.get(args, 0, Kind::SdSession));
+  return text(rt, shimmer_logandstream_sd_session_event_text(session_));
+}
+
+// const double *shimmer_logandstream_sd_session_event_values(ShimmerSdSession *session, uint32_t *count)
+jsi::Value sdSessionEventValues(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "sdSessionEventValues", a, n, 1);
+  auto* session_ = static_cast<ShimmerSdSession*>(h.get(args, 0, Kind::SdSession));
+  uint32_t outLen = 0;
+  const double* out = shimmer_logandstream_sd_session_event_values(session_, &outLen);
+  return doubles(rt, out, outLen);
+}
+
+// const uint8_t *shimmer_logandstream_sd_session_event_packet(ShimmerSdSession *session, uint32_t *len)
+jsi::Value sdSessionEventPacket(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "sdSessionEventPacket", a, n, 1);
+  auto* session_ = static_cast<ShimmerSdSession*>(h.get(args, 0, Kind::SdSession));
+  uint32_t outLen = 0;
+  const uint8_t* out = shimmer_logandstream_sd_session_event_packet(session_, &outLen);
+  return bytes(rt, out, outLen);
+}
+
+// ShimmerFactoryTestReport *shimmer_logandstream_factory_test_report_parse(const char *text)
+jsi::Value factoryTestReportParse(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "factoryTestReportParse", a, n, 1);
+  std::string text_ = args.text(0);
+  return h.own(Kind::FactoryTestReport, shimmer_logandstream_factory_test_report_parse(text_.c_str()));
+}
+
+// void shimmer_logandstream_factory_test_report_free(ShimmerFactoryTestReport *report)
+jsi::Value factoryTestReportFree(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "factoryTestReportFree", a, n, 1);
+  auto* report_ = static_cast<ShimmerFactoryTestReport*>(h.get(args, 0, Kind::FactoryTestReport));
+  shimmer_logandstream_factory_test_report_free(report_);
+  h.remove(args.handle(0));
+  return jsi::Value::undefined();
+}
+
+// uint32_t shimmer_logandstream_factory_test_report_record_count(ShimmerFactoryTestReport *report)
+jsi::Value factoryTestReportRecordCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "factoryTestReportRecordCount", a, n, 1);
+  auto* report_ = static_cast<ShimmerFactoryTestReport*>(h.get(args, 0, Kind::FactoryTestReport));
+  return number(shimmer_logandstream_factory_test_report_record_count(report_));
+}
+
+// uint32_t shimmer_logandstream_factory_test_report_field_count(ShimmerFactoryTestReport *report, uint32_t record)
+jsi::Value factoryTestReportFieldCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "factoryTestReportFieldCount", a, n, 2);
+  auto* report_ = static_cast<ShimmerFactoryTestReport*>(h.get(args, 0, Kind::FactoryTestReport));
+  return number(shimmer_logandstream_factory_test_report_field_count(report_, args.u32(1)));
+}
+
+// const char *shimmer_logandstream_factory_test_report_field_key(ShimmerFactoryTestReport *report, uint32_t record, uint32_t i)
+jsi::Value factoryTestReportFieldKey(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "factoryTestReportFieldKey", a, n, 3);
+  auto* report_ = static_cast<ShimmerFactoryTestReport*>(h.get(args, 0, Kind::FactoryTestReport));
+  return text(rt, shimmer_logandstream_factory_test_report_field_key(report_, args.u32(1), args.u32(2)));
+}
+
+// double shimmer_logandstream_factory_test_report_field_number(ShimmerFactoryTestReport *report, uint32_t record, uint32_t i)
+jsi::Value factoryTestReportFieldNumber(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "factoryTestReportFieldNumber", a, n, 3);
+  auto* report_ = static_cast<ShimmerFactoryTestReport*>(h.get(args, 0, Kind::FactoryTestReport));
+  return number(shimmer_logandstream_factory_test_report_field_number(report_, args.u32(1), args.u32(2)));
+}
+
+// const char *shimmer_logandstream_factory_test_report_field_text(ShimmerFactoryTestReport *report, uint32_t record, uint32_t i)
+jsi::Value factoryTestReportFieldText(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "factoryTestReportFieldText", a, n, 3);
+  auto* report_ = static_cast<ShimmerFactoryTestReport*>(h.get(args, 0, Kind::FactoryTestReport));
+  return text(rt, shimmer_logandstream_factory_test_report_field_text(report_, args.u32(1), args.u32(2)));
+}
+
+// uint32_t shimmer_logandstream_factory_test_report_failed_count(ShimmerFactoryTestReport *report)
+jsi::Value factoryTestReportFailedCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "factoryTestReportFailedCount", a, n, 1);
+  auto* report_ = static_cast<ShimmerFactoryTestReport*>(h.get(args, 0, Kind::FactoryTestReport));
+  return number(shimmer_logandstream_factory_test_report_failed_count(report_));
+}
+
+// int32_t shimmer_logandstream_factory_test_report_failed_number(ShimmerFactoryTestReport *report, uint32_t i)
+jsi::Value factoryTestReportFailedNumber(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "factoryTestReportFailedNumber", a, n, 2);
+  auto* report_ = static_cast<ShimmerFactoryTestReport*>(h.get(args, 0, Kind::FactoryTestReport));
+  return number(shimmer_logandstream_factory_test_report_failed_number(report_, args.u32(1)));
+}
+
+// const char *shimmer_logandstream_factory_test_report_failed_test(ShimmerFactoryTestReport *report, uint32_t i)
+jsi::Value factoryTestReportFailedTest(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "factoryTestReportFailedTest", a, n, 2);
+  auto* report_ = static_cast<ShimmerFactoryTestReport*>(h.get(args, 0, Kind::FactoryTestReport));
+  return text(rt, shimmer_logandstream_factory_test_report_failed_test(report_, args.u32(1)));
 }
 
 // ShimmerVerisenseMessages *shimmer_logandstream_verisense_new(void)
@@ -1910,6 +2144,8 @@ const CoreFunction kCoreFunctions[] = {
     {"setRealTimeClock", 3, setRealTimeClock},
     {"startLogging", 3, startLogging},
     {"stopLogging", 3, stopLogging},
+    {"startStreamingAndLogging", 3, startStreamingAndLogging},
+    {"stopStreamingAndLogging", 3, stopStreamingAndLogging},
     {"startFactoryTest", 4, startFactoryTest},
     {"readBluetoothModuleVersion", 3, readBluetoothModuleVersion},
     {"toggleLed", 3, toggleLed},
@@ -1999,6 +2235,36 @@ const CoreFunction kCoreFunctions[] = {
     {"sdDataFileEventText", 1, sdDataFileEventText},
     {"sdDataFileEventValues", 1, sdDataFileEventValues},
     {"sdDataFileEventPacket", 1, sdDataFileEventPacket},
+    {"sdSessionNew", 0, sdSessionNew},
+    {"sdSessionFree", 1, sdSessionFree},
+    {"sdSessionChooseFiles", 2, sdSessionChooseFiles},
+    {"sdSessionFileName", 2, sdSessionFileName},
+    {"sdSessionRefusal", 1, sdSessionRefusal},
+    {"sdSessionStartFile", 2, sdSessionStartFile},
+    {"sdSessionReceive", 2, sdSessionReceive},
+    {"sdSessionFinishFile", 1, sdSessionFinishFile},
+    {"sdSessionFinish", 1, sdSessionFinish},
+    {"sdSessionSamplingRate", 1, sdSessionSamplingRate},
+    {"sdSessionRecords", 1, sdSessionRecords},
+    {"sdSessionDroppedRecords", 1, sdSessionDroppedRecords},
+    {"sdSessionChannelCount", 1, sdSessionChannelCount},
+    {"sdSessionChannelName", 2, sdSessionChannelName},
+    {"sdSessionChannelUnits", 2, sdSessionChannelUnits},
+    {"sdSessionChannelFormat", 2, sdSessionChannelFormat},
+    {"sdSessionNextEvent", 1, sdSessionNextEvent},
+    {"sdSessionEventText", 1, sdSessionEventText},
+    {"sdSessionEventValues", 1, sdSessionEventValues},
+    {"sdSessionEventPacket", 1, sdSessionEventPacket},
+    {"factoryTestReportParse", 1, factoryTestReportParse},
+    {"factoryTestReportFree", 1, factoryTestReportFree},
+    {"factoryTestReportRecordCount", 1, factoryTestReportRecordCount},
+    {"factoryTestReportFieldCount", 2, factoryTestReportFieldCount},
+    {"factoryTestReportFieldKey", 3, factoryTestReportFieldKey},
+    {"factoryTestReportFieldNumber", 3, factoryTestReportFieldNumber},
+    {"factoryTestReportFieldText", 3, factoryTestReportFieldText},
+    {"factoryTestReportFailedCount", 1, factoryTestReportFailedCount},
+    {"factoryTestReportFailedNumber", 2, factoryTestReportFailedNumber},
+    {"factoryTestReportFailedTest", 2, factoryTestReportFailedTest},
     {"verisenseNew", 0, verisenseNew},
     {"verisenseFree", 1, verisenseFree},
     {"verisenseRequest", 4, verisenseRequest},
@@ -2143,7 +2409,7 @@ const CoreFunction kCoreFunctions[] = {
     {"smartDockEventValues", 1, smartDockEventValues},
 };
 
-const size_t kCoreFunctionCount = 251;
+const size_t kCoreFunctionCount = 283;
 
 void freeOwned(Kind kind, void* ptr) {
   switch (kind) {
@@ -2178,6 +2444,12 @@ void freeOwned(Kind kind, void* ptr) {
       return;
     case Kind::SmartDock:
       shimmer_logandstream_smart_dock_free(static_cast<ShimmerSmartDock*>(ptr));
+      return;
+    case Kind::SdSession:
+      shimmer_logandstream_sd_session_free(static_cast<ShimmerSdSession*>(ptr));
+      return;
+    case Kind::FactoryTestReport:
+      shimmer_logandstream_factory_test_report_free(static_cast<ShimmerFactoryTestReport*>(ptr));
       return;
   }
 }

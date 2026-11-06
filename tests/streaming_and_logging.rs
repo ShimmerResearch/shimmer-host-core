@@ -14,7 +14,8 @@
 //! its ACK is `FF F4`, and its stream is the recorded one, whose first notification carries the
 //! start's ACK.
 //!
-//! The C ABI has no call for either yet, so no conformance trace holds them.
+//! Two runs are kept as conformance traces: a combined start and stop around a few packets, and a
+//! combined stop from READY while only logging.
 
 mod common;
 
@@ -46,9 +47,9 @@ fn status(first: u8) -> Vec<u8> {
     framed(vec![0xFF, 0x8A, 0x71, first, 0x00])
 }
 
-/// The recorded Shimmer3R, READY, untraced; and the time.
-fn ready() -> (Traced, u64) {
-    let mut p = Traced::untraced();
+/// The recorded Shimmer3R, READY (traced as `name`, or not if empty); and the time.
+fn ready(name: &str) -> (Traced, u64) {
+    let mut p = Traced::new(name);
     let t = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
     (p, t)
 }
@@ -144,7 +145,7 @@ fn run(
     start: fn(&mut Traced, u64) -> Output,
     stop: fn(&mut Traced, u64) -> Output,
 ) -> (Vec<Vec<u8>>, Vec<Event>, bool, bool) {
-    let (mut p, t) = ready();
+    let (mut p, t) = ready("");
     let notifications = recorded_stream(493);
     let mut events = Vec::new();
     let out = start(&mut p, t + 10);
@@ -214,9 +215,27 @@ fn a_combined_start_and_stop_go_as_a_stream_s_start_and_stop_go() {
     assert!(!stopped, "not logging after the combined stop's ACK");
 }
 
+/// The same run, short: the combined start, its ACK with the first packets, then the combined
+/// stop and its ACK.
+#[test]
+fn a_combined_start_and_stop_around_a_few_packets() {
+    let (mut p, t) = ready("streaming_and_logging_started_and_stopped");
+    let out = p.start_streaming_and_logging(t + 10);
+    assert_eq!(out.writes, [vec![START_SDBT_COMMAND]]);
+    let (events, end) = stream(&mut p, &recorded_stream(4), t + 30);
+    assert_eq!(samples(&events).len(), 4);
+    assert!(p.sd_logging());
+    let out = p.stop_streaming_and_logging(end + 20);
+    assert_eq!(out.writes, [vec![STOP_SDBT_COMMAND]]);
+    assert_eq!(out.events, [Event::StateChanged(State::Stopping)]);
+    let out = p.receive(&ACK, end + 50);
+    assert_eq!(out.events, [Event::StateChanged(State::Ready)]);
+    assert!(!p.sd_logging());
+}
+
 #[test]
 fn logging_is_taken_to_have_started_only_once_the_start_is_acknowledged() {
-    let (mut p, t) = ready();
+    let (mut p, t) = ready("");
     let out = p.start_streaming_and_logging(t + 10);
     assert_eq!(out.writes, [vec![START_SDBT_COMMAND]]);
     assert_eq!(out.events, [Event::StateChanged(State::Starting)]);
@@ -232,7 +251,7 @@ fn logging_is_taken_to_have_started_only_once_the_start_is_acknowledged() {
 
 #[test]
 fn a_combined_start_unanswered_fails_the_protocol_as_a_stream_s_start_does() {
-    let (mut p, t) = ready();
+    let (mut p, t) = ready("");
     p.start_streaming_and_logging(t + 10);
     let out = p.tick(t + 10 + DEFAULT_TIMEOUT_MS);
     assert_eq!(errors(&out.events), ["no ACK to START_SDBT within 2000 ms"]);
@@ -242,7 +261,7 @@ fn a_combined_start_unanswered_fails_the_protocol_as_a_stream_s_start_does() {
 
 #[test]
 fn a_combined_stop_unanswered_while_streaming_fails_the_protocol_as_a_stream_s_stop_does() {
-    let (mut p, t) = ready();
+    let (mut p, t) = ready("");
     p.start_streaming_and_logging(t + 10);
     p.receive(&ACK, t + 30);
     p.stop_streaming_and_logging(t + 100);
@@ -257,7 +276,7 @@ fn a_combined_stop_unanswered_while_streaming_fails_the_protocol_as_a_stream_s_s
 #[test]
 fn a_combined_stop_while_only_streaming_stops_the_stream() {
     // The firmware stops whichever runs (ShimTask_setStopSensing), so a stream started alone stops.
-    let (mut p, t) = ready();
+    let (mut p, t) = ready("");
     p.start_streaming(t + 10);
     p.receive(&ACK, t + 30);
     assert!(!p.sd_logging());
@@ -271,7 +290,7 @@ fn a_combined_stop_while_only_streaming_stops_the_stream() {
 
 #[test]
 fn a_combined_stop_from_ready_while_only_logging_stops_logging_with_one_logging_result() {
-    let (mut p, t) = ready();
+    let (mut p, t) = ready("streaming_and_logging_stopped_from_ready");
     let out = p.start_logging(t + 10);
     assert_eq!(out.writes[0][0], SET_RWC_COMMAND);
     p.receive(&ACK, t + 30);
@@ -302,7 +321,7 @@ fn a_combined_stop_from_ready_while_only_logging_stops_logging_with_one_logging_
 fn a_combined_stop_from_ready_unanswered_keeps_the_link_and_takes_logging_to_have_stopped() {
     // As a logging stop unanswered: the Java driver sets no ACK timer for STOP_SDBT and takes
     // logging stopped when it writes it.
-    let (mut p, t) = ready();
+    let (mut p, t) = ready("");
     p.read_status(t + 10);
     p.receive(&status(LOGGING), t + 30);
     assert!(p.sd_logging());
@@ -324,7 +343,7 @@ fn a_combined_stop_from_ready_unanswered_keeps_the_link_and_takes_logging_to_hav
 
 #[test]
 fn a_combined_stop_from_ready_cut_short_by_a_lost_link_ends_with_its_logging_result() {
-    let (mut p, t) = ready();
+    let (mut p, t) = ready("");
     p.stop_streaming_and_logging(t + 10);
     let out = p.link_lost("gone", t + 20);
     assert_eq!(
@@ -344,7 +363,7 @@ fn a_status_pushed_while_streaming_and_logging_is_reported_and_followed() {
     // The firmware pushes no status after a host's start or stop (sensingStateChangeFromBtCmd), but
     // does when the device changes on its own: here the button stops logging, and the stream goes
     // on; then a push before the combined stop's ACK.
-    let (mut p, t) = ready();
+    let (mut p, t) = ready("");
     let bytes = recorded_stream(80).concat();
     let half = ACK.len() + 40 * FRAME;
     let (first, rest) = ([bytes[..half].to_vec()], [bytes[half..].to_vec()]);
@@ -379,7 +398,7 @@ fn a_status_pushed_while_streaming_and_logging_is_reported_and_followed() {
 
 #[test]
 fn a_status_pushed_before_the_combined_start_s_ack_is_reported_and_the_ack_still_taken() {
-    let (mut p, t) = ready();
+    let (mut p, t) = ready("");
     p.start_streaming_and_logging(t + 10);
     let out = p.receive(&[status(IDLE), ACK.to_vec()].concat(), t + 30);
     assert_eq!(statuses(&out.events).len(), 1, "{:?}", out.events);
@@ -394,7 +413,7 @@ fn a_status_pushed_before_the_combined_start_s_ack_is_reported_and_the_ack_still
 
 #[test]
 fn each_is_called_only_where_it_can_go_and_fails_the_protocol_elsewhere() {
-    let (mut p, t) = ready();
+    let (mut p, t) = ready("");
     p.start_streaming_and_logging(t + 10);
     let out = p.start_streaming_and_logging(t + 20);
     assert_eq!(
@@ -403,7 +422,7 @@ fn each_is_called_only_where_it_can_go_and_fails_the_protocol_elsewhere() {
     );
     assert_eq!(p.state(), State::Failed);
 
-    let (mut p, t) = ready();
+    let (mut p, t) = ready("");
     p.start_streaming(t + 10);
     let out = p.stop_streaming_and_logging(t + 20);
     assert_eq!(
@@ -425,7 +444,7 @@ fn each_is_called_only_where_it_can_go_and_fails_the_protocol_elsewhere() {
     );
 
     // After a lost link, nothing.
-    let (mut p, t) = ready();
+    let (mut p, t) = ready("");
     p.link_lost("gone", t + 10);
     assert!(p.start_streaming_and_logging(t + 20).is_empty());
     assert!(p.stop_streaming_and_logging(t + 30).is_empty());
@@ -506,7 +525,7 @@ fn reads_asked_in_the_same_turn_as_a_combined_stop_go_once_its_ack_is_in() {
     // Over BLE and over a byte stream: the status read asked in the same turn as the stop waits
     // for the stop's ACK, so that ACK can only be the stop's, and the read is answered.
     for link in [Link::Ble, Link::ByteStream] {
-        let (mut p, t) = ready();
+        let (mut p, t) = ready("");
         p.start_streaming_and_logging(t + 10);
         deliver(&mut p, link, &ACK, t + 30);
         assert_eq!(p.state(), State::Streaming, "{:?}", link);
@@ -543,7 +562,7 @@ fn a_combined_stop_hands_the_bytes_after_its_ack_back_and_frames_no_packet_from_
     // device had queued, is not framed as packets with the old alignment but dropped as replies'
     // noise, and the next start frames afresh.
     let notifications = recorded_stream(40);
-    let (mut p, t) = ready();
+    let (mut p, t) = ready("");
     p.start_streaming_and_logging(t + 10);
     let (first, end) = stream(&mut p, &notifications, t + 30);
     let first = samples(&first);

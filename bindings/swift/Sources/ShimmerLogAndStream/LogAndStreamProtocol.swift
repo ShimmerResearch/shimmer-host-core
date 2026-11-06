@@ -161,6 +161,21 @@ public final class LogAndStreamProtocol {
         try call(monotonicMs, wallMs) { shimmer_logandstream_stop_logging($0, $1, $2) }
     }
 
+    /// Starts streaming and logging to the device's SD card together, from READY, as the Java
+    /// driver's startDataLogAndStreaming (START_SDBT): it goes as `startStreaming()` goes, and its
+    /// ACK is taken for logging too. The firmware logs only if it can (an SD card in and usable, not
+    /// docked) and says nothing more, so read its status (`readStatus()`).
+    public func startStreamingAndLogging(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs, wallMs) { shimmer_logandstream_start_streaming_and_logging($0, $1, $2) }
+    }
+
+    /// Stops streaming and logging together, as the Java driver's stopStreamingAndLogging
+    /// (STOP_SDBT): while streaming it goes as `stopStreaming()` goes; from READY it stops logging
+    /// alone, and ends as `stopLogging()` ends, with one LOGGING_RESULT.
+    public func stopStreamingAndLogging(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs, wallMs) { shimmer_logandstream_stop_streaming_and_logging($0, $1, $2) }
+    }
+
     /// Runs the firmware's factory self-test, from READY: SET_FACTORY_TEST with the suite, 0
     /// everything, 1 the LEDs, 2 the chips, 3 the LEDs in the device's operating states. The
     /// everything and chips suites test the SD card by creating, writing, reading and deleting a
@@ -168,6 +183,10 @@ public final class LogAndStreamProtocol {
     /// collects; the state is FACTORY_TESTING meanwhile, and a call that needs READY fails the
     /// protocol. It ends with one FACTORY_TEST_RESULT, then READY. A suite the firmware does not run
     /// (above 3, or the LED states on a Shimmer3R before LogAndStream v1.00.031) fails the protocol.
+    /// The device's status is read first: a device that is sensing (streaming, or logging to its SD
+    /// card), which would refuse the test, is not sent it, and the test ends refused, a DISCARDED
+    /// saying why. A status read unanswered does not stop the test. `FactoryTestReport` reads the
+    /// report test by test.
     public func startFactoryTest(suite: UInt32, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws
         -> Output
     {

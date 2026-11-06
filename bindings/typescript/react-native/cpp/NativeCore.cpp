@@ -66,6 +66,10 @@ const char* kindName(Kind kind) {
       return "dock";
     case Kind::SmartDock:
       return "base";
+    case Kind::SdSession:
+      return "SD session";
+    case Kind::FactoryTestReport:
+      return "factory test report";
   }
   return "handle";
 }
