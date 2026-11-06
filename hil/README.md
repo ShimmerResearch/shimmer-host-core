@@ -52,6 +52,37 @@ the write is safe. Conversely, a write failure must not turn a later no-write st
 a configuration-test result: close the failed link and let the next item start fresh. Long duration
 experiments such as timestamp rollover remain separate opt-in items.
 
+### Required diagnostic ladder
+
+Every basic binding HIL should use these distinct items where its transport supports them. An item
+has one connection pattern and one question; it must not combine a configuration write, reconnect,
+or long run with evidence intended to answer a different question.
+
+| Layer | Item / sequence | Question it answers |
+|---|---|---|
+| 1. Handshake | connect → identify → read battery/status → disconnect | Can this transport establish a healthy protocol session? |
+| 2. Same-link lifecycle | connect → stream → stop → stream → disconnect | Can streaming start and stop twice on one healthy connection? |
+| 3. Fresh-link lifecycle | five times: connect → short stream → stop → disconnect | Does reconnecting introduce a failure that a same-link lifecycle does not? |
+| 4. In-stream commands | connect → stream while reading battery/status → stop → disconnect | Can replies coexist with sample traffic? |
+| 5. Persistent configuration | write InfoMem → disconnect → fresh-connect verify; restore by the same sequence | Did a configuration persist and can a fresh handshake read it safely? Explicit opt-in only. |
+| 6. Stress and duration | throughput, overlap, rollover, soak | Does the link hold under an intentionally more demanding or long-running case? Explicit opt-in only. |
+
+The routine baseline is layers 1–3 (and layer 4 where available), kept short enough for repeated
+bench runs. Layers 5–6 are investigations, not prerequisites for ordinary link-health evidence.
+If an implementation cannot provide a layer—for example, no BLE transport or no physical mobile
+device—it reports `not_covered` with the reason rather than claiming a pass.
+
+### Evidence and failure reporting
+
+Every physical result records the unit identity and firmware, transport, configured rate and
+channels, plus device-timestamp rate, missing samples, host-arrival silence, and stop latency where
+the host can observe them. For a command failure, record the command, expected ACK or reply, actual
+reply (if any), elapsed time, and whether samples continued afterwards. This makes a healthy stream
+with a failed stop ACK visibly different from a reception failure.
+
+Keep an initial failure and an intentional rerun as separate runs in `bindings/TESTED.md`; never
+replace a failure with a retry. Recovery probing is diagnostic only, not a passing test result.
+
 ## What it tests
 
 | Item | What it does | Fails when |
