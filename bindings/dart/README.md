@@ -136,9 +136,25 @@ for trying a host with no hardware. The BLE link for Flutter is `ble/`.
 changes; CI fails if the file differs from what it generates. The build hook names its library
 after that file, so the functions find the core without naming it.
 
+The binding is at C ABI 19 (`bindingAbiVersion`), and refuses a library of any other version: each
+class that makes a handle in the core checks it first. Beside `LogAndStreamProtocol`,
+`SdDataFile`, `If820Update` and the Verisense classes, it has:
+
+- `DockProtocol`, the dock protocol over a Shimmer3R's USB-C port or a Shimmer3's dock (C ABI 17):
+  the device's identity, battery, clock, configuration, expansion board memory and names, the
+  Bluetooth module's version and the factory test;
+- `SmartDockProtocol`, a multi-slot base's command port (Base6, Base15; C ABI 18): its occupancy,
+  the slot routed, a slot selected with or without its SD card;
+- `SdSession`, a session's SD files read as one recording, and `FactoryTestReport`, a factory test's
+  report read test by test (C ABI 19);
+- `startStreamingAndLogging` and `stopStreamingAndLogging` on `LogAndStreamProtocol` (C ABI 19).
+
+There is no USB link or dock session for Dart yet: a host drives `DockProtocol` over a serial port
+of its own.
+
 ## Tests
 
 `test/traces_test.dart` replays every conformance trace (`conformance/`) through the binding, each a
 case of its own, and must reproduce every line. `test/verisense_vectors_test.dart` does the same for
-the Verisense vectors. `test/api_test.dart` checks what they do not, as the Swift and Python
-bindings' tests do. CI runs them on Windows, macOS and Linux.
+the Verisense vectors. `test/api_test.dart` and `test/abi_17_to_19_test.dart` check what they
+do not, as the Swift and Python bindings' tests do. CI runs them on Windows, macOS and Linux.

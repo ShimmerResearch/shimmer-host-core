@@ -10,7 +10,7 @@ import 'package:ffi/ffi.dart';
 
 import 'configuration.dart' show Setting, SettingOption;
 import 'core.dart' as core;
-import 'core.dart' show bytesIn, bytesOf, doublesOf, string, stringIn;
+import 'core.dart' show afterAbiCheck, bytesIn, bytesOf, doublesOf, string, stringIn;
 import 'errors.dart';
 import 'native.dart';
 
@@ -157,7 +157,7 @@ final _messagesFinalizer = NativeFinalizer(
 
 /// One link's messages: requests built, notifications joined into messages, payloads read.
 final class VerisenseMessages implements Finalizable {
-  VerisenseMessages() : _m = shimmer_logandstream_verisense_new() {
+  VerisenseMessages() : _m = afterAbiCheck(shimmer_logandstream_verisense_new) {
     if (_m == nullptr) throw StateError("the shimmer-logandstream library could not make a Verisense's messages");
     _messagesFinalizer.attach(this, _m.cast(), detach: this);
   }
@@ -549,7 +549,7 @@ final class VerisenseDataFilePayload {
 }
 
 List<VerisenseDataFile> _files(List<List<int>> files, {required bool recover}) {
-  final f = shimmer_logandstream_verisense_files_new();
+  final f = afterAbiCheck(shimmer_logandstream_verisense_files_new);
   if (f == nullptr) throw StateError('the shimmer-logandstream library could not make a files handle');
   try {
     for (final file in files) {
