@@ -1,5 +1,6 @@
-// Physical BLE HIL for the Dart binding. Run as a macOS Flutter app so universal_ble gets the
-// platform's CoreBluetooth implementation and Bluetooth permission.
+// Physical BLE HIL for the Dart binding (hil/SPEC.md): smoke.quick and link.reconnect_loop. Run as
+// a macOS Flutter app so universal_ble gets the platform's CoreBluetooth implementation and
+// Bluetooth permission. Writes hil/out/<time>-dart/report.json.
 
 import 'dart:async';
 import 'dart:convert';
@@ -10,10 +11,11 @@ import 'package:flutter/widgets.dart' show WidgetsFlutterBinding;
 import 'package:shimmer_logandstream/shimmer_logandstream.dart';
 import 'package:shimmer_logandstream_ble/shimmer_logandstream_ble.dart';
 
-const _quickSeconds = 10;
+const _quickSeconds = 5;
 const _cycleSeconds = 5;
 const _cycles = 5;
-const _rest = Duration(seconds: 3);
+// The rest between two links, as every runner rests (hil/SPEC.md; the Python HIL's SETTLE_S).
+const _rest = Duration(seconds: 8);
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -56,6 +58,13 @@ void main() async {
     unitName = device.name;
     stdout.writeln('Found $unitName; running ${selectedItems.join(', ')}');
 
+    // A link opens only _rest after this run last closed one.
+    DateTime? lastLinkClosed;
+    Future<void> rest() async {
+      final since = lastLinkClosed == null ? _rest : DateTime.now().difference(lastLinkClosed!);
+      if (since < _rest) await Future<void>.delayed(_rest - since);
+    }
+
     Future<LiveHost> connect() async {
       final host = LiveHost(device);
       try {
@@ -71,43 +80,35 @@ void main() async {
     }
 
     if (selectedItems.contains('smoke.quick')) {
+      // hil/SPEC.md: one link, two streams. Reconnecting is link.reconnect_loop's question.
       final notes = <String>[];
-      var status = 'pass';
+      final problems = <String>[];
       LiveHost? host;
       try {
+        await rest();
         host = await connect();
         final battery = await host.session.readBattery();
-        notes.add('battery ${battery.volts.toStringAsFixed(2)} V');
+        notes.add('$identity; battery ${battery.volts.toStringAsFixed(2)} V');
         if (battery.volts < 3.0 || battery.volts > 4.5) {
-          throw StateError('battery ${battery.volts.toStringAsFixed(2)} V outside 3.0-4.5 V');
+          problems.add('battery ${battery.volts.toStringAsFixed(2)} V outside 3.0-4.5 V');
         }
-        final stream = await host.stream(_quickSeconds);
-        notes.add(stream.summary);
-        final streamProblems = stream.problems(
-          samplingRate: host.samplingRate,
-          maxLossPercent: 20,
-          maxSilenceSeconds: 2,
-        );
-        if (streamProblems.isNotEmpty) throw StateError(streamProblems.join('; '));
-        stdout.writeln('Stream stop returned READY');
-        await host.close();
-        host = null;
-        await Future<void>.delayed(_rest);
-        final reconnected = await connect();
-        try {
-          if (reconnected.identity != identity) throw StateError('identity changed after reconnect');
-        } finally {
-          await reconnected.close();
+        for (var number = 1; number <= 2; number++) {
+          final stream = await host.stream(_quickSeconds);
+          notes.add('stream $number: ${stream.summary}');
+          problems.addAll(stream
+              .problems(samplingRate: host.samplingRate, maxLossPercent: 20, maxSilenceSeconds: 2)
+              .map((p) => 'stream $number: $p'));
         }
-        notes.add('stop and reconnect READY');
       } catch (error) {
-        status = 'fail';
-        notes.add('$error');
+        problems.add('$error');
       } finally {
         await host?.close();
       }
-      results.add(_result('smoke.quick', status, '$unitName ble: ${notes.join('; ')}'));
-      stdout.writeln('${status.toUpperCase()} smoke.quick: ${notes.join('; ')}');
+      final status = problems.isEmpty ? 'pass' : 'fail';
+      final note = [...problems, ...notes].join('; ');
+      results.add(_result('smoke.quick', status, '$unitName ble: $note'));
+      stdout.writeln('${status.toUpperCase()} smoke.quick: $note');
+      lastLinkClosed = DateTime.now();
     }
 
     if (selectedItems.contains('link.reconnect_loop')) {
@@ -116,6 +117,7 @@ void main() async {
       for (var cycle = 1; cycle <= _cycles; cycle++) {
         LiveHost? host;
         try {
+          await rest();
           host = await connect();
           final stream = await host.stream(_cycleSeconds);
           notes.add('cycle $cycle: ${stream.summary}');
@@ -128,13 +130,16 @@ void main() async {
           if (problems.isNotEmpty) throw StateError(problems.join('; '));
           await host.close();
           host = null;
-          if (cycle < _cycles) await Future<void>.delayed(_rest);
+          lastLinkClosed = DateTime.now();
         } catch (error) {
           status = 'fail';
           notes.add('cycle $cycle of $_cycles: $error');
           break;
         } finally {
-          await host?.close();
+          if (host != null) {
+            await host.close();
+            lastLinkClosed = DateTime.now();
+          }
         }
       }
       results.add(_result('link.reconnect_loop', status, '$unitName ble: ${notes.join('; ')}'));
@@ -156,10 +161,13 @@ void main() async {
   final report = {
     'schema': 'shimmer-logandstream-hil-report/1',
     'kind': 'automated',
+    'binding': 'dart',
     'subject': 'shimmer-logandstream: Dart BLE',
     'commit': await _gitHead(root),
     'library': {'version': libraryVersion(), 'abi': libraryAbiVersion()},
-    'bench': await _machineModel(),
+    'os': '${Platform.operatingSystem} ${Platform.operatingSystemVersion}',
+    // Never the host's name or the user's: hil/SPEC.md.
+    'bench': 'unnamed',
     'operator': '',
     'created': DateTime.now().toUtc().toIso8601String(),
     'duration_s': DateTime.now().difference(started).inSeconds,
@@ -186,21 +194,16 @@ Map<String, Object?> _result(String id, String status, String note) => {
   'note': note.length > 2000 ? note.substring(0, 2000) : note,
 };
 
+/// The checkout's commit, with `+dirty` when tracked files have uncommitted changes (hil/SPEC.md).
 Future<String> _gitHead(String root) async {
   try {
-    final result = await Process.run('git', ['-C', root, 'rev-parse', 'HEAD']);
-    return result.exitCode == 0 ? (result.stdout as String).trim() : 'unknown';
+    final head = await Process.run('git', ['-C', root, 'rev-parse', 'HEAD']);
+    final status = await Process.run('git', ['-C', root, 'status', '--porcelain', '--untracked-files=no']);
+    if (head.exitCode != 0 || status.exitCode != 0) return 'unknown';
+    return (head.stdout as String).trim() + ((status.stdout as String).trim().isEmpty ? '' : '+dirty');
   } catch (_) {
     return 'unknown';
   }
-}
-
-Future<String> _machineModel() async {
-  if (Platform.isMacOS) {
-    final result = await Process.run('sysctl', ['-n', 'hw.model']);
-    if (result.exitCode == 0) return (result.stdout as String).trim();
-  }
-  return Platform.operatingSystem;
 }
 
 final class LiveHost {
@@ -296,9 +299,14 @@ int _missing({required double samplingRate, required List<double> timestamps}) {
   return missing;
 }
 
-double? _measuredRate(List<double> timestamps) => timestamps.length < 2 || timestamps.last <= timestamps.first
-    ? null
-    : (timestamps.length - 1) * 1000 / (timestamps.last - timestamps.first);
+/// The rate the unit's timestamps give: over their median step, as hil/SPEC.md measures it.
+double? _measuredRate(List<double> timestamps) {
+  if (timestamps.length < 2) return null;
+  final steps = [for (var i = 1; i < timestamps.length; i++) timestamps[i] - timestamps[i - 1]]..sort();
+  final m = steps.length ~/ 2;
+  final median = steps.length.isOdd ? steps[m] : (steps[m - 1] + steps[m]) / 2;
+  return median > 0 ? 1000 / median : null;
+}
 
 double _longestSilence(List<int> arrivalsMs) {
   var longest = 0;

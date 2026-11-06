@@ -26,8 +26,9 @@ java {
     targetCompatibility = JavaVersion.VERSION_1_8
 }
 
-// Opt-in physical hardware checks. The USB runner drives DockProtocol through macOS's serial port;
-// it is separate from unit tests so a normal Gradle test run never opens hardware.
+// Opt-in physical hardware checks (hil/SPEC.md). The USB runner drives DockProtocol through a serial
+// port it sets up with stty, so it runs on macOS and Linux, not Windows. It is a source set of its
+// own, so a normal Gradle test run never opens hardware.
 sourceSets {
     hil {
         java.srcDir 'src/hil/java'
@@ -38,10 +39,12 @@ sourceSets {
 
 tasks.register('hilUsb', JavaExec) {
     group = 'verification'
-    description = 'Runs the opt-in physical USB HIL check; pass -PhilArgs="<port> [--write]"'
+    description = 'Runs the USB HIL items on a unit (macOS and Linux only, not Windows); pass -PhilArgs="<port> [--write]"'
     dependsOn tasks.named('hilClasses')
     classpath = sourceSets.hil.runtimeClasspath
     mainClass = 'com.shimmerresearch.logandstream.hil.JavaUsbHil'
+    // The checkout, for its commit and hil/out/.
+    systemProperty 'shimmer.hil.root', file('../..').absolutePath
     if (project.hasProperty('hilArgs')) {
         args project.property('hilArgs').toString().split(' ')
     }

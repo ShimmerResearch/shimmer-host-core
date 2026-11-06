@@ -24,14 +24,16 @@
  *     node examples/capture/hil.mjs --unit Shimmer3-3E36 --classic
  *
  * It starts the example's server and Chrome itself, runs the items below in order, prints PASS,
- * FAIL or NOT_COVERED for each, writes hil/out/<time>-web/report.json in the Python HIL's format
- * (hil/README.md), and exits non-zero if anything failed. Build the binding and the module first,
- * as for `npm run example:capture`.
+ * FAIL or NOT_COVERED for each, writes hil/out/<time>-web/report.json in hil/SPEC.md's format,
+ * and exits non-zero if anything failed. Build the binding and the module first, as for
+ * `npm run example:capture`.
  *
  * The unit and the PC's Bluetooth adapter are shared with the other HILs: claim them first. The
  * page has no SD card controls, and this writes no configuration: the unit is left as it was found.
  *
- * Items:
+ * Items (hil/SPEC.md):
+ *   smoke.quick         one BLE link: battery, stream 5 s, stop, stream 5 s, stop, disconnect
+ *   link.reconnect_loop five fresh BLE links, each streaming 5 s
  *   web.connect         the chooser lists the unit, it is picked, and the handshake identifies it
  *   web.battery_status  Read battery, then Read status
  *   web.stream          Start stream, then --seconds of it: the rate, the samples received, none discarded
@@ -43,7 +45,7 @@
 
 import { spawn } from "node:child_process";
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { release, tmpdir, type as osType } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -94,8 +96,14 @@ const ALL_ITEMS = [
   "web.reconnect",
 ];
 const SELECTED_ITEMS = new Set(opts.items ? opts.items.split(",").map((s) => s.trim()).filter(Boolean) : ALL_ITEMS);
-/** Between two links of our own, as the Python HIL rests (hil/conftest.py SETTLE_S). */
+/** Between two links of our own, as the Python HIL rests (hil/SPEC.md; hil/conftest.py SETTLE_S). */
 const REST_MS = 8000;
+/** When this run last closed a link: the next opens only REST_MS after it. */
+let linkClosedAt = 0;
+async function rest() {
+  const wait = linkClosedAt + REST_MS - Date.now();
+  if (wait > 0) await sleep(wait);
+}
 /** How far the stream's rate may be from the configured one. */
 const RATE_TOLERANCE = 0.02;
 /** The least share of the samples due that must arrive, in percent. */
@@ -321,7 +329,7 @@ await send("Page.addScriptToEvaluateOnNewDocument", { source: BLE_TAP });
 
 const page = () =>
   evaluate(`({ state: capture.state, busy: capture.busy, identity: capture.identity, samples: capture.samples,
-    received: capture.received, discarded: capture.discarded, missing: capture.missing, streamFigures: capture.streamFigures, samplingRate: capture.samplingRate,
+    received: capture.received, discarded: capture.discarded, missing: capture.missing, samplingRate: capture.samplingRate,
     dataRate: capture.dataRate })`);
 const text = (id) => evaluate(`document.getElementById(${JSON.stringify(id)}).textContent`);
 const click = (id) =>
@@ -363,6 +371,7 @@ async function connectBle() {
     await send("DeviceAccess.selectPrompt", { id: msg.params.id, deviceId: device.id });
   };
   listeners.add(onPrompt);
+  await rest();
   const logFrom = (await logLines()).length;
   const clicked = Date.now();
   try {
@@ -407,6 +416,7 @@ async function connectClassic() {
         : `${allowed} Bluetooth Classic ports are allowed in the bench Chrome, and Web Serial cannot tell them apart`,
     );
   }
+  await rest();
   const clicked = Date.now();
   await click("btnClassicAgain");
   await until(
@@ -425,8 +435,12 @@ async function connectClassic() {
 const connect = TRANSPORT === "classic" ? connectClassic : connectBle;
 
 async function disconnect() {
-  await click("btnDisconnect");
-  await until(settled("DISCONNECTED"), 15000, "the page to disconnect");
+  try {
+    await click("btnDisconnect");
+    await until(settled("DISCONNECTED"), 15000, "the page to disconnect");
+  } finally {
+    linkClosedAt = Date.now();
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -488,38 +502,92 @@ if (opts["allow-classic"]) {
 const support = await evaluate(`({ bluetooth: "bluetooth" in navigator, serial: "serial" in navigator,
   available: navigator.bluetooth ? await navigator.bluetooth.getAvailability() : false })`);
 
+/** The rate a unit samples at: on a Shimmer3R an odd clock divider samples one tick early
+ * (hil/SPEC.md, the stream checks; DEV-1238). */
+function effectiveRateHz(platform, rateHz) {
+  const divider = Math.round(32768 / rateHz);
+  return platform === "shimmer3r" && divider % 2 ? 32768 / (2 * Math.floor(divider / 2)) : 32768 / divider;
+}
+
+function platformOf(identity) {
+  const hw = identity?.hw ?? "";
+  return /^Shimmer3R\b/.test(hw) ? "shimmer3r" : /^Shimmer3\b/.test(hw) ? "shimmer3" : "unknown";
+}
+
+/**
+ * hil/SPEC.md's stream figures, over the samples of one interval, each [device timestamp ms, page
+ * time ms, accel magnitude or null] (`capture.recentSamples`): missing and repeated by the device's
+ * timestamps, the rate by their median step, the longest silence between arrivals, the mean accel.
+ */
+function figures(samples, expectedHz) {
+  const periodMs = 1000 / expectedHz;
+  const steps = [];
+  let missing = 0;
+  let repeated = 0;
+  let longestSilenceMs = 0;
+  for (let i = 1; i < samples.length; i++) {
+    const step = samples[i][0] - samples[i - 1][0];
+    steps.push(step);
+    if (step === 0) repeated++;
+    if (step > 1.5 * periodMs) missing += Math.round(step / periodMs) - 1;
+    longestSilenceMs = Math.max(longestSilenceMs, samples[i][1] - samples[i - 1][1]);
+  }
+  steps.sort((a, b) => a - b);
+  const m = steps.length >> 1;
+  const median = steps.length % 2 ? steps[m] : (steps[m - 1] + steps[m]) / 2;
+  const accel = samples.map((x) => x[2]).filter((a) => a !== null);
+  return {
+    samples: samples.length,
+    missing,
+    repeated,
+    expectedHz,
+    measuredHz: steps.length ? 1000 / median : 0,
+    longestSilenceMs,
+    accelMs2: accel.length ? accel.reduce((a, b) => a + b, 0) / accel.length : null,
+  };
+}
+
 function streamProblems(s, { maxLossPercent, rateTolerance, maxSilenceMs, accelToleranceMs2 = null }) {
-  const total = s.samples + s.missing;
-  const lossPercent = total ? (100 * s.missing) / total : 0;
+  if (s.samples < 2) return [`only ${s.samples} sample(s) arrived`];
+  const lossPercent = (100 * s.missing) / (s.samples + s.missing);
   const problems = [];
-  if (s.samples < 2) problems.push(`only ${s.samples} sample(s) arrived`);
   if (lossPercent > maxLossPercent) problems.push(`${s.missing} samples missing (${lossPercent.toFixed(2)} %, over ${maxLossPercent} %)`);
+  if (s.repeated) problems.push(`a timestamp repeated ${s.repeated} time(s)`);
   if (Math.abs(s.measuredHz - s.expectedHz) > rateTolerance * s.expectedHz) {
     problems.push(`the rate is ${s.measuredHz.toFixed(3)} Hz, not ${s.expectedHz.toFixed(3)}`);
   }
   if (s.longestSilenceMs > maxSilenceMs) problems.push(`the stream went silent for ${(s.longestSilenceMs / 1000).toFixed(1)} s`);
   if (s.discarded) problems.push(`${s.discarded} discarded event${s.discarded === 1 ? "" : "s"}`);
+  if (s.lost) problems.push(`${s.lost} samples passed the page's buffer unread, so the figures are short of them`);
   if (accelToleranceMs2 !== null && s.accelMs2 !== null && Math.abs(s.accelMs2 - 9.81) > accelToleranceMs2) {
     problems.push(`accel at rest is ${s.accelMs2.toFixed(2)} m/s^2, more than ${accelToleranceMs2} from 9.81`);
   }
   return problems;
 }
 
+/**
+ * Starts a stream, takes `seconds` of it, and stops it. Every figure is over the same interval:
+ * the samples that arrived from the mark after STREAMING to the end of `seconds`, read from the
+ * page's bounded buffer as they come (`capture.recentSamples`).
+ */
 async function checkedStream(seconds, limits) {
   await evaluate(`document.querySelector('.tabs [data-tab="tabStream"]').click(); true`);
   await click("btnStreamStart");
   await until(settled("STREAMING"), 15000, "the stream to start");
   const first = await page();
-  const mark = await evaluate("bleTap.snapshot()");
-  await sleep(seconds * 1000);
+  let since = (await evaluate("capture.recentSamples(0)")).count;
+  const window = [];
+  let lost = 0;
+  for (const end = Date.now() + seconds * 1000; Date.now() < end; ) {
+    await sleep(Math.min(250, Math.max(0, end - Date.now())));
+    const r = await evaluate(`capture.recentSamples(${since})`);
+    window.push(...r.samples);
+    lost += r.lost;
+    since = r.count;
+  }
   const p = await page();
-  const tap = await evaluate(`bleTap.since(${JSON.stringify(mark)})`);
-  const samples = p.samples - first.samples;
-  const missing = p.streamFigures.missing;
-  const measuredHz = p.streamFigures.measuredHz;
-  const tappedSilenceMs = tap.silences.reduce((m, q) => Math.max(m, q.ms), 0);
-  const longestSilenceMs = Math.max(p.streamFigures.longestSilenceMs, tappedSilenceMs);
-  const summary = { samples, missing, measuredHz, expectedHz: p.samplingRate, longestSilenceMs, discarded: p.discarded, accelMs2: p.streamFigures.accelMs2 };
+  const f = figures(window, effectiveRateHz(platformOf(unitIdentity), p.samplingRate));
+  const summary = { ...f, discarded: p.discarded - first.discarded, lost };
   let stopError = null;
   try {
     await click("btnStreamStop");
@@ -527,38 +595,42 @@ async function checkedStream(seconds, limits) {
   } catch (error) {
     stopError = error instanceof Error ? error.message : String(error);
   }
-  const total = samples + missing;
-  const loss = total ? (100 * missing) / total : 0;
-  const accel = summary.accelMs2 === null ? "" : `, accel ${summary.accelMs2.toFixed(2)} m/s^2`;
-  const note = `${samples} samples, ${missing} missing (${loss.toFixed(2)} %), ${measuredHz.toFixed(3)} Hz measured against ${p.samplingRate.toFixed(3)}, longest silence ${longestSilenceMs.toFixed(0)} ms${accel}`;
+  const total = f.samples + f.missing;
+  const loss = total ? (100 * f.missing) / total : 0;
+  const accel = f.accelMs2 === null ? "" : `, accel ${f.accelMs2.toFixed(2)} m/s^2`;
+  const note =
+    `${f.samples} samples, ${f.missing} missing (${loss.toFixed(2)} %), ${f.measuredHz.toFixed(3)} Hz measured against ` +
+    `${f.expectedHz.toFixed(3)}, longest silence ${f.longestSilenceMs.toFixed(0)} ms${accel}`;
   const problems = streamProblems(summary, limits);
   if (stopError) problems.push(`stop did not return READY: ${stopError}`);
   return { summary, note, problems };
 }
 
 await item("smoke.quick", [], async () => {
+  // hil/SPEC.md: one link, two streams. Reconnecting is link.reconnect_loop's question.
   if (TRANSPORT !== "ble") return { status: "not_covered", note: "smoke.quick is a BLE check" };
   if (!support.bluetooth || !support.available) return { ok: false, note: `Web Bluetooth ${support.bluetooth}, adapter available ${support.available}` };
-  const first = await connectBle();
-  unitIdentity = { hw: await text("idHw"), fw: await text("idFw"), rate: await text("idRate"), summary: (await page()).identity };
-  await evaluate(`document.getElementById("idBatt").textContent = ""`);
-  await click("btnBattery");
-  await until(async () => / V\b/.test(await text("idBatt")), 10000, "the battery");
-  const batteryText = await text("idBatt");
-  const volts = Number(/([0-9.]+) V\b/.exec(batteryText)?.[1]);
-  const run = await checkedStream(10, { maxLossPercent: 20, rateTolerance: 0.01, maxSilenceMs: 2000 });
-  if ((await page()).state !== "DISCONNECTED") await disconnect();
-  await sleep(3000);
-  const reconnected = await connectBle();
-  const reconnectedIdentity = (await page()).identity;
-  const problems = [...run.problems];
-  if (!(volts >= 3 && volts <= 4.5)) problems.push(`battery ${volts.toFixed(2)} V outside 3.0-4.5 V`);
-  if (reconnectedIdentity !== unitIdentity.summary) problems.push(`identity changed after reconnect: ${reconnectedIdentity}`);
-  await disconnect();
-  return {
-    ok: problems.length === 0,
-    note: `${problems.length ? problems.join("; ") + " | " : ""}${unitIdentity.summary}; battery ${volts.toFixed(2)} V; 10 s stream: ${run.note}; stop and reconnect READY in ${(reconnected.connectMs / 1000).toFixed(1)} s (initial ${(first.connectMs / 1000).toFixed(1)} s)`,
-  };
+  await connectBle();
+  const problems = [];
+  const notes = [];
+  try {
+    unitIdentity = { hw: await text("idHw"), fw: await text("idFw"), rate: await text("idRate"), summary: (await page()).identity };
+    await evaluate(`document.getElementById("idBatt").textContent = ""`);
+    await click("btnBattery");
+    await until(async () => / V\b/.test(await text("idBatt")), 10000, "the battery");
+    const volts = Number(/([0-9.]+) V\b/.exec(await text("idBatt"))?.[1]);
+    if (!(volts >= 3 && volts <= 4.5)) problems.push(`battery ${volts.toFixed(2)} V outside 3.0-4.5 V`);
+    notes.push(`${unitIdentity.summary}; battery ${volts.toFixed(2)} V`);
+    for (const n of [1, 2]) {
+      const run = await checkedStream(5, { maxLossPercent: 20, rateTolerance: 0.01, maxSilenceMs: 2000 });
+      notes.push(`stream ${n}: ${run.note}`);
+      problems.push(...run.problems.map((p) => `stream ${n}: ${p}`));
+      if (run.problems.some((p) => p.startsWith("stop did not"))) break;
+    }
+  } finally {
+    if ((await page().catch(() => ({}))).state !== "DISCONNECTED") await disconnect().catch(() => {});
+  }
+  return { ok: problems.length === 0, note: `${problems.length ? problems.join("; ") + " | " : ""}${notes.join("; ")}` };
 });
 
 await item("link.reconnect_loop", [], async () => {
@@ -574,7 +646,6 @@ await item("link.reconnect_loop", [], async () => {
       problems.push(...run.problems.map((p) => `cycle ${cycle}: ${p}`));
       if ((await page()).state !== "DISCONNECTED") await disconnect();
       if (run.problems.some((p) => p.startsWith("stop did not"))) break;
-      if (cycle < 5) await sleep(REST_MS);
     } catch (error) {
       problems.push(`cycle ${cycle} of 5: ${error instanceof Error ? error.message : String(error)}`);
       if ((await page().catch(() => ({}))).state !== "DISCONNECTED") await disconnect().catch(() => {});
@@ -681,9 +752,8 @@ await item("web.data_rate", ["web.connect"], async () => {
 });
 
 await item("web.reconnect", ["web.connect"], async () => {
-  // A link an earlier item lost has already left the page disconnected.
+  // A link an earlier item lost has already left the page disconnected. connect() rests first.
   if ((await page()).state !== "DISCONNECTED") await disconnect();
-  await sleep(REST_MS);
   const c = await connect();
   return {
     ok: true,
@@ -697,7 +767,7 @@ if ((await page().catch(() => ({}))).state !== "DISCONNECTED") await disconnect(
 if (pageErrors.length) record("web.page_errors", "fail", pageErrors.slice(0, 3).join(" | "));
 
 // ---------------------------------------------------------------------------
-// The report, in the Python HIL's format (hil/conftest.py Session.report)
+// The report, in hil/SPEC.md's format
 // ---------------------------------------------------------------------------
 
 async function library() {
@@ -720,26 +790,25 @@ async function commit() {
   return head ? head + ((await git("status", "--porcelain", "--untracked-files=no")) ? "+dirty" : "") : "unknown";
 }
 
-const platform = /^Shimmer3R\b/.test(unitIdentity?.hw ?? "")
-  ? "shimmer3r"
-  : /^Shimmer3\b/.test(unitIdentity?.hw ?? "")
-    ? "shimmer3"
-    : "unknown";
+const platform = platformOf(unitIdentity);
 const stamp = new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
 const outDir = opts.out ?? fileURLToPath(new URL(`hil/out/${stamp}-web/`, ROOT));
 await mkdir(outDir, { recursive: true });
 const report = {
   schema: "shimmer-logandstream-hil-report/1",
   kind: "automated",
+  binding: "web",
   subject: `shimmer-logandstream: Shimmer Capture (Rust) in Chrome (${TRANSPORT === "classic" ? "Web Serial" : "Web Bluetooth"})`,
   commit: await commit(),
   library: await library(),
   browser: browser.Browser,
-  bench: process.env.COMPUTERNAME ?? "",
-  operator: process.env.USERNAME ?? process.env.USER ?? "",
+  os: `${osType()} ${release()}`,
+  // Never the host's name or the user's: hil/SPEC.md.
+  bench: "unnamed",
+  operator: "",
   created: new Date().toISOString().replace(/\.\d+Z$/, "Z"),
   duration_s: Math.round((Date.now() - started) / 1000),
-  units: [{ name: opts.unit, platform, transports: [TRANSPORT], identity: unitIdentity }],
+  units: [{ name: opts.unit, platform: platform === "unknown" ? "" : platform, transports: [TRANSPORT], identity: unitIdentity?.summary ?? null }],
   results: results.sort((a, b) => a.id.localeCompare(b.id)),
 };
 await writeFile(join(outDir, "report.json"), JSON.stringify(report, null, 2) + "\n");

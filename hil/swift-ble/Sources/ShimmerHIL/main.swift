@@ -14,7 +14,7 @@ import ShimmerLogAndStream
 
 setvbuf(stdout, nil, _IOLBF, 0)  // each line as it comes, also into a pipe
 
-let settleS = 8.0
+let settleS = 8.0  // the rest between links: hil/SPEC.md, as the Python HIL's SETTLE_S
 let volts = 3.0...4.5
 
 typealias Item = (id: String, run: (Unit, @escaping (String) -> Void) async throws -> [String])
@@ -292,11 +292,14 @@ let commit = git("rev-parse", "HEAD") + (git("status", "--porcelain", "--untrack
 let report: [String: Any] = [
     "schema": "shimmer-logandstream-hil-report/1",
     "kind": "automated",
+    "binding": "swift",
     "subject": "shimmer-logandstream",
     "commit": commit,
     "library": ["version": libraryVersion(), "abi": libraryAbiVersion(), "binding": "swift"],
-    "bench": ProcessInfo.processInfo.hostName,
-    "operator": ProcessInfo.processInfo.environment["USER"] ?? "",
+    "os": "macOS \(ProcessInfo.processInfo.operatingSystemVersionString)",
+    // Never the host's name or the user's: hil/SPEC.md.
+    "bench": "unnamed",
+    "operator": "",
     "created": iso.string(from: Date()),
     "duration_s": Int(Date().timeIntervalSince(started).rounded()),
     "units": units.map {

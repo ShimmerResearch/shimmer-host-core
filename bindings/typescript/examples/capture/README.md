@@ -155,14 +155,17 @@ page for BLE only; over Bluetooth Classic the stream's note gives the gaps by th
 timestamps.
 
 It starts the example's server and Chrome itself, and runs the items in order. It prints PASS,
-FAIL or NOT_COVERED for each and writes `hil/out/<time>-web/report.json` in the format of the
-Python HIL (`hil/README.md`). It exits non-zero if anything failed. It reads what the page shows,
-and the page's `capture` handle (`app.js`).
+FAIL or NOT_COVERED for each and writes `hil/out/<time>-web/report.json` in the format every HIL
+runner writes (`hil/SPEC.md`). It exits non-zero if anything failed. It reads what the page shows,
+and the page's `capture` handle (`app.js`). A stream's figures come from `capture.recentSamples`,
+a bounded buffer of the last samples' device timestamps, arrival times and accel, which the test
+reads as the stream goes; it computes them itself, over the same interval, as `hil/SPEC.md` does.
+Every link opens 8 s after the last one closed.
 
 | Item | What it does | Fails when |
 |---|---|---|
-| `smoke.quick` | Connect, check battery, stream 10 s, stop, rest three seconds and reconnect | Battery is outside 3.0-4.5 V; over 20% loss; rate differs by over 1%; over 2 s silence; a discarded event; stop, reconnect or identity fails |
-| `link.reconnect_loop` | Connect, stream 5 s, stop and close, five times with an 8 s rest between links | A cycle does not connect, stream, stop or close; over 1% loss; rate differs by over 1%; over 1 s silence; a discarded event |
+| `smoke.quick` | One link: connect, check battery, stream 5 s, stop, stream 5 s, stop, disconnect (`hil/SPEC.md`) | Battery is outside 3.0-4.5 V; either stream has over 20% loss, a repeated timestamp, a rate over 1% off, over 2 s silence or a discarded event; either stop fails |
+| `link.reconnect_loop` | Connect, stream 5 s, stop and close, five times with an 8 s rest between links | A cycle does not connect, stream, stop or close; over 1% loss; a repeated timestamp; rate differs by over 1%; over 1 s silence; accel over 1 m/s² from 9.81; a discarded event |
 | `web.connect` | Connect BLE, the unit picked in the chooser | The chooser does not list the unit within 30 s, or the handshake does not finish within 60 s |
 | `web.battery_status` | Read battery, then Read status | No battery reading or no status within 10 s |
 | `web.stream` | Start stream, then `--seconds` of it. Its note accounts for the bytes: what Chrome delivered, counted beneath the page's code, against the samples decoded; and where samples went missing by the device's timestamps (`capture.gaps`) | The samples arrive more than 2 % off the configured rate; under 99 % of the samples due received (the library's `Packet_Reception_Rate_Trial`, by the device's timestamps); anything discarded |

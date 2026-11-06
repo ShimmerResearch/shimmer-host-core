@@ -65,11 +65,11 @@ itself: it connects, streams, records, and opens each view, failing on any layou
 
 ## Not here yet
 
-- **Physical BLE HIL.** The same quick smoke and five-cycle reconnect checks used by the Python and
-  Swift HIL runners are available through `lib/hil.dart`. From this directory, run
-  `flutter run -d macos -t lib/hil.dart --dart-define=HIL_UNIT=2F31` (or `BE69`). The smoke checks
-  battery, a 10 s stream, stop and reconnect; the loop streams for 5 s on five fresh links. Reports
-  go to `../../../hil/out/<time>-dart/report.json`.
+- **Physical BLE HIL.** `smoke.quick` and `link.reconnect_loop`, as `hil/SPEC.md` defines them for
+  every runner, are available through `lib/hil.dart`. From this directory, run
+  `flutter run -d macos -t lib/hil.dart --dart-define=HIL_UNIT=2F31` (or `BE69`). The smoke reads
+  the battery and streams 5 s twice on one link; the loop streams for 5 s on five fresh links, with
+  8 s between links. Reports go to `../../../hil/out/<time>-dart/report.json`.
 - **Bluetooth Classic.** CAPTURE.md asks for the serial port of a paired device where the platform
   has one (Windows, macOS, Linux, Android). This app connects over BLE only for now.
 - **USB and the bases.** The USB connection (a Shimmer3R's USB-C port, or a dock's) and the base

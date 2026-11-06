@@ -231,7 +231,23 @@ const kindOf = (c) => (c.format === Format.CALIBRATED ? "cal" : "raw");
  * field per column. */
 function planStream(channels, rateHz) {
   const fields = channels.map((c) => ({ name: c.name, unit: c.units, kind: kindOf(c), value: NaN }));
-  return Object.assign(new StreamFigures(channels, rateHz, performance.now()), { frame: { fields } });
+  return Object.assign(new StreamFigures(channels, rateHz, performance.now()), { frame: { fields }, recent: planRecent(channels) });
+}
+
+/** For a test driving the page (the HIL): the last RECENT samples' device timestamp (ms), page
+ * arrival time (performance.now) and accel magnitude, in a ring the test reads as it goes
+ * (`capture.recentSamples`). Bounded, so a long stream costs no more than a short one. */
+const RECENT = 4096;
+function planRecent(channels) {
+  const at = (name) => channels.findIndex((c) => c.name === name && c.format === Format.CALIBRATED);
+  const accel = ["Accel_LN", "Accel_WR"].map((p) => ["X", "Y", "Z"].map((a) => at(`${p}_${a}`))).find((v) => v.every((i) => i >= 0));
+  return { count: 0, deviceAt: at("Timestamp"), accelAt: accel ?? null, ring: new Array(RECENT) };
+}
+function keepRecent(r, values, nowMs) {
+  const a = r.accelAt;
+  const accel = a ? Math.hypot(values[a[0]], values[a[1]], values[a[2]]) : null;
+  r.ring[r.count % RECENT] = [r.deviceAt >= 0 ? values[r.deviceAt] : NaN, nowMs, accel];
+  r.count++;
 }
 
 // ---------------------------------------------------------------------------
@@ -383,7 +399,9 @@ function onSample(values, s) {
   if (recorder) record(values);
   const st = stream;
   if (!st) return;
-  st.sample(values, performance.now());
+  const now = performance.now();
+  st.sample(values, now);
+  keepRecent(st.recent, values, now);
   const { fields } = st.frame;
   for (let k = 0; k < fields.length; k++) fields[k].value = values[k];
   if (st.xAt >= 0) plot.push(st.frame, values[st.xAt] / 1000, { unix: st.xIsUnix });
@@ -1784,10 +1802,16 @@ globalThis.capture = {
   get gaps() {
     return stream?.gaps ?? [];
   },
-  get streamFigures() {
-    return stream
-      ? { samples: stream.samples, missing: stream.missing, discarded: stream.discarded, received: stream.received, ...stream.hil }
-      : null;
+  /** The samples after the `since`-th of this stream, as [device timestamp ms, page time ms, accel
+   * magnitude or null], from the last 4096 kept; `count` is how many the stream has had, and
+   * `lost` how many after `since` were no longer kept. Read as the stream goes, by the HIL. */
+  recentSamples(since = 0) {
+    const r = stream?.recent;
+    if (!r) return { count: 0, lost: 0, samples: [] };
+    const from = Math.max(since, r.count - RECENT);
+    const samples = [];
+    for (let i = from; i < r.count; i++) samples.push(r.ring[i % RECENT]);
+    return { count: r.count, lost: from - since, samples };
   },
   get samplingRate() {
     return session?.identity ? session.samplingRate : null;
