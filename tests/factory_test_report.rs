@@ -1702,16 +1702,21 @@ const SD_IDENTITY: [&str; 3] = [
 ];
 
 /// A Shimmer3R's SD card section: the identity lines `sd`, then its read/write test.
-fn sd_identity(sd: &[&str]) -> FactoryTestReport {
+fn sd_identity_text(sd: &[&str]) -> String {
     let mut lines = vec!["SD Card:"];
     lines.extend(sd);
     lines.push(" - S3R_TEST_0013 - PASS: MCU read/write test");
-    FactoryTestReport::parse(&framed(&lines))
+    framed(&lines)
+}
+
+fn sd_identity(sd: &[&str]) -> FactoryTestReport {
+    FactoryTestReport::parse(&sd_identity_text(sd))
 }
 
 #[test]
 fn the_sd_cards_model_and_cid_are_read() {
-    let report = sd_identity(&SD_IDENTITY);
+    let mut t = TracedFactoryReports::new("factory_report_sd_card_identity");
+    let report = t.parse(&sd_identity_text(&SD_IDENTITY));
     assert_eq!(
         report.values,
         vec![
@@ -1735,12 +1740,13 @@ fn the_sd_cards_model_and_cid_are_read() {
 
 #[test]
 fn the_cids_oid_and_pnm_are_kept_as_printed() {
+    let mut t = TracedFactoryReports::new("factory_report_sd_card_cid_as_printed");
     // Hex where a byte is not printable: a Verbatim 47041's PNM is "SD" and three zero bytes.
-    let hex = sd_identity(&[
+    let hex = t.parse(&sd_identity_text(&[
         " - Manufacturer: Verbatim, Manufacture Date=2026-07",
         " - Model: matches Verbatim 32GB industrial 47041",
         " - CID: MID=0x9F, OID=0x0303, PNM=0x5344000000, PRV=2.0, PSN=0x00004953, Size=29.12GB",
-    ]);
+    ]));
     assert_eq!(
         hex.value("sd_mid"),
         Some(&Value::Number(f64::from(0x9F_u8)))
@@ -1757,11 +1763,11 @@ fn the_cids_oid_and_pnm_are_kept_as_printed() {
     assert_eq!(hex.unread, Vec::<String>::new());
 
     // A Silicon Power card's PNM ends in a space, which the width keeps.
-    let space = sd_identity(&[
+    let space = t.parse(&sd_identity_text(&[
         " - Manufacturer: Silicon Power, Manufacture Date=2026-06",
         " - Model: matches Silicon Power 16GB SP016GBSTHBU1V10SP",
         " - CID: MID=0x9F, OID=TI, PNM=SPCC , PRV=2.0, PSN=0x27780191, Size=14.48GB",
-    ]);
+    ]));
     assert_eq!(space.value("sd_pnm"), Some(&Value::Text("SPCC ".into())));
     assert_eq!(space.value("sd_size_gb"), Some(&Value::Number(14.48)));
 }
@@ -1800,7 +1806,8 @@ fn a_shimmer3_gives_its_sd_cards_identity_to_its_sd_test() {
     // shimmer3-firmware from DEV-1405 (hal_FactoryTest.c, sd_card_test): undocked, the lines come
     // after the read/write test has initialised the card; docked, it cannot reach the card, so
     // they are the copy from its last undock, or `unavailable` before the docked FAIL.
-    let undocked = FactoryTestReport::parse(&framed(&[
+    let mut t = TracedFactoryReports::new("factory_report_shimmer3_sd_card_identity");
+    let undocked = t.parse(&framed(&[
         "SD Card:",
         " - PASS: SD card detected",
         " - Manufacturer: SanDisk, Manufacture Date=2020-06",
@@ -1821,7 +1828,7 @@ fn a_shimmer3_gives_its_sd_cards_identity_to_its_sd_test() {
     assert_eq!(undocked.value("sd_size_gb"), Some(&Value::Number(7.40)));
     assert_eq!(undocked.unread, Vec::<String>::new());
 
-    let docked = FactoryTestReport::parse(&framed(&[
+    let docked = t.parse(&framed(&[
         "SD Card:",
         " - PASS: SD card detected",
         " - CID: unavailable (not read since boot, undock to read it)",

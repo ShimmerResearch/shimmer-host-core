@@ -469,7 +469,9 @@
  * sets or carries into another test's bit, and that is taken out) and failed_by_print_order (1
  * where the report printed no numbers, as a Shimmer3's, and its bits were read by the order of its
  * tests); then the report's own values (charging_status, sd_manufacturer, sd_size_gb,
- * sd_manufacture_date, bt_module_version, and a Shimmer3's Bluetooth fault counts). Each record
+ * sd_manufacture_date; where the firmware prints the card's model and CID, sd_model_recognised,
+ * sd_model, sd_cid_available, sd_mid, sd_oid, sd_pnm, sd_prv and sd_psn; bt_module_version, and
+ * a Shimmer3's Bluetooth fault counts). Each record
  * after it is one test, in the order printed: number (S3R_TEST_00nn, where printed), test (MODEL,
  * LSE_CRYSTAL, VREF, VCORE, VBATT_PIN, BATTERY_VOLTAGE, MCU_TEMPERATURE, CHARGER, SD_CARD,
  * BLUETOOTH, ADS7028, LSM6DSV, BMP390, ADXL371, LIS3MDL, LIS2DW12, ADS1292R, LIS2MDL, LSM303,
