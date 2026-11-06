@@ -1,0 +1,161 @@
+// The Web Serial HIL's offline parts: its arguments, its checks' arithmetic, its report, and the
+// script that answers the page's port chooser. Nothing here opens a port or starts a browser.
+//
+//   node --test examples/capture/hil-serial.test.mjs        (from bindings/typescript)
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { runInNewContext } from "node:vm";
+
+import {
+  GREYED_OVER_USB,
+  Results,
+  SCHEMA,
+  SERIAL_PICKS,
+  baseProblems,
+  batteryProblem,
+  buildReport,
+  greyedOutProblems,
+  notCoveredItems,
+  outName,
+  parseOptions,
+  platformOf,
+  slotToSelect,
+  voltsOf,
+} from "./hil-serial.mjs";
+
+test("the arguments: a transport, and the flags only where they apply", () => {
+  const usb = parseOptions(["--transport", "usb"]);
+  assert.equal(usb.transport, "usb");
+  assert.equal(usb.write, false);
+  assert.equal(usb.cdp, 9355);
+  assert.equal(usb.port, 8136);
+  assert.equal(parseOptions(["--transport", "base"]).cdp, 9356);
+  assert.equal(parseOptions(["--transport", "base", "--mock"]).cdp, 9357);
+  assert.equal(parseOptions(["--transport", "base", "--slot", "4"]).slot, 4);
+  assert.equal(parseOptions(["--transport", "usb", "--write", "--mock"]).write, true);
+  assert.throws(() => parseOptions([]), /--transport must be usb or base/);
+  assert.throws(() => parseOptions(["--transport", "ble"]), /--transport must be usb or base/);
+  assert.throws(() => parseOptions(["--transport", "base", "--write"]), /--write is for --transport usb/);
+  assert.throws(() => parseOptions(["--transport", "usb", "--slot", "1"]), /--slot is for --transport base/);
+  assert.throws(() => parseOptions(["--transport", "base", "--slot", "0"]), /--slot must be 1 to 15/);
+  assert.throws(() => parseOptions(["--transport", "usb", "--allow", "--mock"]), /--allow picks a real port/);
+  assert.throws(() => parseOptions(["--transport", "usb", "--allow", "--write"]), /--allow only picks/);
+  assert.throws(() => parseOptions(["--transport", "usb", "--long"]), /Unknown option/);
+});
+
+test("the battery: 3.0 to 4.5 V, read from what the page shows", () => {
+  assert.equal(voltsOf("3.73 V, 32.7 %, fully charged"), 3.73);
+  assert.ok(Number.isNaN(voltsOf("–")));
+  assert.equal(batteryProblem(3.0), null);
+  assert.equal(batteryProblem(4.5), null);
+  assert.match(batteryProblem(2.99), /battery 2.99 V outside 3.0-4.5 V/);
+  assert.match(batteryProblem(NaN), /battery unread V/);
+});
+
+test("greyed out over USB: disabled, and saying why", () => {
+  const all = Object.fromEntries(GREYED_OVER_USB.map((id) => [id, { disabled: true, title: "not over USB: the dock protocol cannot stream" }]));
+  all.btnModuleUpdate = { disabled: true, title: "only over BLE" };
+  assert.deepEqual(greyedOutProblems(all), []);
+  const wrong = { ...all, btnLed: { disabled: false, title: "" }, btnRate: { disabled: true, title: "" } };
+  delete wrong.btnSdOpen;
+  assert.deepEqual(greyedOutProblems(wrong), [
+    "btnRate is disabled without saying why (\"\")",
+    "btnSdOpen is not on the page",
+    "btnLed is enabled",
+  ]);
+});
+
+test("a base: its slots, and the slot to select", () => {
+  const b = { state: "READY", identity: "Base6, firmware 0.5.0 (identifier 3), 6 slots", slotCount: 6, occupancy: [true, true, false, true, false, false] };
+  assert.deepEqual(baseProblems(b), []);
+  assert.deepEqual(baseProblems({ ...b, occupancy: [true] }), ["occupancy for 1 slots, not 6"]);
+  assert.deepEqual(baseProblems({ ...b, state: "FAILED", identity: null }), ["the base is FAILED", "the base did not identify itself"]);
+  assert.deepEqual(baseProblems(null), ["no base"]);
+  assert.equal(slotToSelect(b.occupancy), 1);
+  assert.equal(slotToSelect(b.occupancy, 4), 4);
+  assert.equal(slotToSelect(b.occupancy, 3), null);
+  assert.equal(slotToSelect([false, false]), null);
+});
+
+test("the platform, from the hardware shown", () => {
+  assert.equal(platformOf("Shimmer3R GSR+ (SR48-8-1)"), "shimmer3r");
+  assert.equal(platformOf("Shimmer3 GSR+ (SR48-4-2)"), "shimmer3");
+  assert.equal(platformOf("–"), "unknown");
+  assert.equal(platformOf(null), "unknown");
+});
+
+test("the results: the worst of an item's runs, as the Python HIL ranks them", () => {
+  const r = new Results();
+  r.record("usb.reads", "pass", "a");
+  r.record("usb.reads", "fail", "b");
+  r.record("usb.reads", "not_covered", "c");
+  r.record("base.connect", "not_covered", "d");
+  r.record("base.connect", "pass", "e");
+  assert.equal(r.failed, 1);
+  assert.ok(r.has("base.connect", "not_covered"));
+  assert.deepEqual(r.toJSON(), [
+    { id: "base.connect", status: "not_covered", runs: 2, note: "d; e" },
+    { id: "usb.reads", status: "fail", runs: 3, note: "a; b; c" },
+  ]);
+  assert.throws(() => r.record("x", "passed", ""), /status passed/);
+});
+
+test("the report: the Python HIL's schema, in hil/out/<time>-web-serial", () => {
+  const results = new Results();
+  for (const [id, why] of notCoveredItems("usb")) results.record(id, "not_covered", why);
+  const now = new Date("2026-11-06T08:17:41.512Z");
+  const report = buildReport({
+    transport: "usb",
+    mock: false,
+    commit: "abc",
+    library: { version: "0.1.0", abi: 19, path: "x.wasm" },
+    browser: "Chrome/157",
+    started: now.getTime() - 4600,
+    now,
+    units: [{ name: "Shimmer3R-2F31", platform: "shimmer3r", transports: ["usb"], identity: "Shimmer3R" }],
+    results,
+  });
+  assert.equal(report.schema, SCHEMA);
+  assert.equal(report.kind, "automated");
+  assert.equal(report.created, "2026-11-06T08:17:41Z");
+  assert.equal(report.duration_s, 5);
+  assert.match(report.subject, /Web Serial, USB\)$/);
+  assert.deepEqual(Object.keys(report), ["schema", "kind", "subject", "commit", "library", "browser", "bench", "operator", "created", "duration_s", "units", "results"]);
+  for (const id of ["smoke.quick", "stream.rest", "link.reconnect_loop", "stream.in_stream", "classic.idle_start"]) {
+    assert.equal(report.results.find((r) => r.id === id)?.status, "not_covered", id);
+  }
+  assert.ok(report.results.every((r) => r.note.length > 0));
+  assert.equal(outName(now, false), "20261106-081741-web-serial");
+  assert.equal(outName(now, true), "20261106-081741-web-serial-mock");
+});
+
+/** SERIAL_PICKS run against a stand-in for navigator.serial. */
+function picker(allowed, chosen) {
+  const serial = {
+    getPorts: async () => allowed,
+    requestPort: async () => chosen,
+  };
+  const context = { navigator: { serial } };
+  context.globalThis = context;
+  runInNewContext(SERIAL_PICKS, context);
+  return { serial, hil: context.hilSerial };
+}
+
+test("the port picks: recorded at --allow, then answered with no chooser", async () => {
+  const ports = ["command", "uart"];
+  const allow = picker(ports, "uart");
+  assert.equal(await allow.serial.requestPort({}), "uart");
+  assert.deepEqual([...allow.hil.picked], [1]); // an array of the script's own realm
+
+  const run = picker(ports, "never the chooser");
+  run.hil.plan = [0, 1];
+  assert.equal(await run.serial.requestPort({}), "command");
+  assert.equal(await run.serial.requestPort({}), "uart");
+  await assert.rejects(run.serial.requestPort({}), /pick 3 is not among the 2 ports this profile allows/);
+
+  const lost = picker(["command"], null);
+  lost.hil.plan = [0, 1];
+  await lost.serial.requestPort({});
+  await assert.rejects(lost.serial.requestPort({}), /run with --allow again/);
+});
