@@ -207,11 +207,22 @@ struct Events {
     channel_strings: Vec<(CString, CString)>,
 }
 
+/// The event channel's events, which the C ABI does not carry yet.
+fn is_event_channel_event(e: &Event) -> bool {
+    matches!(
+        e,
+        Event::EventStreamResult { .. } | Event::EventRecord(_) | Event::EventChannelStatus(_)
+    )
+}
+
 impl Events {
     fn extend(&mut self, events: Vec<Event>, channels: &[Channel]) {
         // A configuration write can change the channels without changing how many there are.
         let initialised = events.iter().any(|e| matches!(e, Event::Initialised(_)));
-        self.queue.extend(events);
+        // The event channel's are not in the C ABI yet (DEV-971); nothing there opts in to it, so
+        // none come.
+        self.queue
+            .extend(events.into_iter().filter(|e| !is_event_channel_event(e)));
         if initialised || self.channel_strings.len() != channels.len() {
             self.channel_strings = channels
                 .iter()
@@ -305,6 +316,10 @@ impl Events {
             Some(Event::SdResult(_)) => SHIMMER_EVENT_SD_RESULT,
             Some(Event::SdData { .. }) => SHIMMER_EVENT_SD_DATA,
             Some(Event::NamesResult { .. }) => SHIMMER_EVENT_NAMES_RESULT,
+            // Never queued (`extend`).
+            Some(
+                Event::EventStreamResult { .. } | Event::EventRecord(_) | Event::EventChannelStatus(_),
+            ) => SHIMMER_EVENT_NONE,
         }
     }
 

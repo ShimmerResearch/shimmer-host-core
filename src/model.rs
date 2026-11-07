@@ -967,6 +967,11 @@ pub struct DeviceModel {
     pub packet_size: usize,
     pub streaming: bool,
     pub source: Source,
+    /// Whether the firmware has the event channel and configuration byte 232 (DEV-971), as the
+    /// device answered when asked (`LogAndStreamProtocol::probe_event_channel`); None until then.
+    /// The version cannot say: no release has it yet, and the builds that do report the version
+    /// of the release before them.
+    pub event_channel: Option<bool>,
 
     pub accel_range: u8,
     pub gyro_range: u8,
@@ -1007,6 +1012,8 @@ pub struct DeviceModel {
     pressure_sensor_in_band: Option<u8>,
     /// SDH_PRESSURE_SENSOR_ID, from firmware that records it.
     pressure_sensor_sd_header: Option<u8>,
+    /// SDH_BUTTON_LOG_MODE, an SD header's byte 225.
+    sd_button_log_mode: Option<u8>,
     /// (channel ID, type, offset) of each channel after the timestamp.
     layout: Vec<(u8, Kind, usize)>,
     channels: Vec<Channel>,
@@ -1796,6 +1803,15 @@ impl DeviceModel {
 
     // --- SD data files -------------------------------------------------------------------------
 
+    /// An SD header's byte 225 (SDH_BUTTON_LOG_MODE, DEV-971): configuration byte 232 as the
+    /// firmware acted on it for this file, its button mode, log triggers and TTL input, raw.
+    /// Firmware before the field leaves 0xFF, which `event_channel::ButtonLogMode::decode` reads as
+    /// "as before" by the byte's own rule. None until a header is read. From the firmware source
+    /// only: no file that carries the field has been read yet.
+    pub fn sd_button_log_mode(&self) -> Option<u8> {
+        self.sd_button_log_mode
+    }
+
     /// The header size of an SD data file from this hardware: SD_HEAD_SIZE.
     pub fn sd_header_size(hardware_version: u8) -> usize {
         if hardware_version == SHIMMER_3R {
@@ -1909,6 +1925,7 @@ impl DeviceModel {
             self.firmware_at_least((1, 1, 6))
         };
         self.pressure_sensor_sd_header = (records_sensor && h[224] != 0xFF).then_some(h[224]);
+        self.sd_button_log_mode = Some(h[225]);
         // The coefficients block (160) is read as 24 bytes, its last two from 222 where the Java's
         // isSupportedBmp280 holds: on a Shimmer3 for a BMP280, on a Shimmer3R for a board of the
         // newer-IMU generation by SR number. A block never written, all 0xFF, is skipped only if

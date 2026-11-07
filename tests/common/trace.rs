@@ -228,6 +228,24 @@ fn event_lines(events: &[Event], channels: &[Channel], lines: &mut Vec<String>) 
                 bits(&[*offset as f64]),
                 hex(bytes)
             )),
+            // Not in the C ABI yet, so in no committed trace: only the untraced runs of
+            // tests/event_channel.rs see these (DEV-971).
+            Event::EventStreamResult {
+                enabled,
+                complete,
+                message,
+            } => lines.push(format!(
+                "event\teventstream\t{}\t{}",
+                bits(&[u8::from(*complete) as f64, u8::from(*enabled) as f64]),
+                message
+            )),
+            Event::EventRecord(r) => lines.push(format!(
+                "event\teventrecord\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+                r.kind, r.flags, r.seq, r.ticks, r.channel, r.state, r.dropped
+            )),
+            Event::EventChannelStatus(st) => {
+                lines.push(format!("event\teventstatus\t{}", st.summary()))
+            }
         }
     }
 }
@@ -587,6 +605,22 @@ impl Traced {
         let lines = output_lines(&Output::default(), &self.p);
         self.lines.extend(lines);
         answer
+    }
+
+    pub fn probe_event_channel(&mut self, t: u64) -> Output {
+        let out = self.p.probe_event_channel(time(t));
+        self.record(Self::call_line("probeeventchannel", time(t)), out)
+    }
+
+    pub fn set_event_stream(&mut self, enabled: bool, t: u64) -> Output {
+        let out = self.p.set_event_stream(enabled, time(t));
+        let call = format!("{}\t{}", Self::call_line("seteventstream", time(t)), u8::from(enabled));
+        self.record(call, out)
+    }
+
+    pub fn read_event_channel_status(&mut self, t: u64) -> Output {
+        let out = self.p.read_event_channel_status(time(t));
+        self.record(Self::call_line("readeventchannelstatus", time(t)), out)
     }
 
     pub fn read_bluetooth_module_version(&mut self, t: u64) -> Output {

@@ -21,6 +21,7 @@
 //! (log-and-stream-common docs/SHIMMER3_CONFIGURATION_INFOMEM.md §10.6).
 
 use crate::calibration::KinematicCalibration;
+use crate::event_channel;
 use crate::model::{DeviceModel, Feature, Imu, LOGANDSTREAM};
 
 /// The sampling clock: the rate is 32768 Hz over the stored divider.
@@ -114,6 +115,9 @@ pub struct Configuration {
     /// then its calibration dump), else the defaults with the blocks the bytes hold. A range
     /// change writes the new range's into its block, as the Java driver's model does.
     pub(crate) calibrations: Vec<((u16, u8), KinematicCalibration)>,
+    /// Whether the firmware has configuration byte 232 (the event channel, DEV-971), as the device
+    /// answered: its settings exist only then (`set_event_channel`).
+    pub(crate) event_channel: bool,
 }
 
 impl Configuration {
@@ -131,7 +135,9 @@ impl Configuration {
         if !model.pressure_coefficients.is_empty() {
             device.apply_pressure_coefficients(&model.pressure_coefficients);
         }
-        Self::new(device, &model.config, model.calibrations.clone())
+        let mut configuration = Self::new(device, &model.config, model.calibrations.clone())?;
+        configuration.set_event_channel(model.event_channel == Some(true));
+        Some(configuration)
     }
 
     /// Configuration bytes read some other way (a docked device's, a file's), from a LogAndStream
@@ -167,7 +173,39 @@ impl Configuration {
             device,
             bytes: bytes.to_vec(),
             calibrations,
+            event_channel: false,
         })
+    }
+
+    /// Whether the firmware has the event channel and configuration byte 232 (DEV-971), which
+    /// brings the byte's three settings in: `button_mode`, `log_triggers` and `ttl_input`. A
+    /// connected device's configuration (`of`) has what the device answered when asked
+    /// (`LogAndStreamProtocol::probe_event_channel`); bytes read some other way have it only once
+    /// the host says so here, from what it knows of the device. The version cannot say: no release
+    /// has the byte yet, and the builds that do report the version of the release before them.
+    pub fn event_channel(&self) -> bool {
+        self.event_channel
+    }
+
+    /// Says whether the firmware has the event channel (`event_channel`).
+    pub fn set_event_channel(&mut self, has: bool) {
+        self.event_channel = has && self.bytes.len() > event_channel::BUTTON_LOG_MODE_BYTE;
+    }
+
+    /// Makes the firmware's own checks on byte 232 (`event_channel::apply_button_log_mode_rules`)
+    /// for this device's board, so that what is written is what the device holds after: the byte
+    /// corrected, single touch cleared, and Start Logging On Button Press (`button_start`) held at
+    /// the button mode's nearest equivalent. A host calls it before writing the bytes. Nothing
+    /// without the event channel. The offsets of the bytes it changed.
+    pub fn apply_button_log_mode_rules(&mut self) -> Vec<usize> {
+        if !self.event_channel {
+            return Vec::new();
+        }
+        let board = event_channel::BoardSupport::of(
+            self.device.hardware_version,
+            Some(self.device.expansion_board),
+        );
+        event_channel::apply_button_log_mode_rules(&mut self.bytes, board)
     }
 
     /// The bytes as edited so far, to write to the device.
