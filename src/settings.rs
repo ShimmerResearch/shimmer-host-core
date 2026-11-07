@@ -6,13 +6,15 @@
 //! A setting exists where the device's configuration carries it: a sensor's settings where its
 //! part is fitted and the Java driver offers them for this hardware and expansion board (its
 //! configuration options), the SD logging, trial and Bluetooth settings on every supported
-//! device, and configuration byte 232's where the firmware has the event channel
-//! (`Configuration::event_channel`), which the Java driver does not have yet.
+//! device, configuration byte 232's where the firmware has the event channel
+//! (`Configuration::event_channel`), and byte 233's where a Shimmer3R's firmware records audio
+//! (`Configuration::audio`), neither of which the Java driver has yet.
 
 use crate::configure::{self, corrected_sampling_rate, set_bits, Configuration, Setting};
 use crate::event_channel::{
     self, BUTTON_LOG_MODE_BYTE, BUTTON_MODE_OPTIONS, LOG_TRIGGER_OPTIONS, TRIGGER_SHIFT,
 };
+use crate::audio::{self, AUDIO_MODE_BYTE, AUDIO_MODE_OPTIONS};
 use crate::exg;
 use crate::model::{
     Feature, Imu, PRESSURE_SENSOR_BMP180, PRESSURE_SENSOR_BMP280, PRESSURE_SENSOR_BMP581,
@@ -451,6 +453,10 @@ static TRIAL_NAME_SETTING: Setting = text("trial_name", "Trial Name");
 static BUTTON_MODE: Setting = choice("button_mode", "Button Mode", BUTTON_MODE_OPTIONS);
 static LOG_TRIGGERS: Setting = choice("log_triggers", "What Else Starts Logging", LOG_TRIGGER_OPTIONS);
 static TTL_INPUT: Setting = choice("ttl_input", "Record TTL Input", OFF_ON);
+// Configuration byte 233 (DEV-99), from log-and-stream-common
+// docs/SHIMMER3_CONFIGURATION_INFOMEM.md §8.5. Modes 2 and 3 record speech: a host asks the user
+// before setting them (`audio::mode_records_speech`).
+static AUDIO_MODE: Setting = choice("audio_mode", "Audio Recording", AUDIO_MODE_OPTIONS);
 
 impl Configuration {
     /// The settings this device's configuration has: those its hardware, firmware and expansion
@@ -533,6 +539,9 @@ impl Configuration {
         if self.event_channel {
             settings.extend([&BUTTON_MODE, &LOG_TRIGGERS, &TTL_INPUT]);
         }
+        if self.audio {
+            settings.push(&AUDIO_MODE);
+        }
         settings.extend(exg::settings(self));
         settings
     }
@@ -592,6 +601,15 @@ impl Configuration {
             "button_mode" => self.button_log_mode_field(0, event_channel::BUTTON_MASK),
             "log_triggers" => self.button_log_mode_field(TRIGGER_SHIFT, 0x03),
             "ttl_input" => self.button_log_mode_field(5, 0x01),
+            // Byte 233's mode as stored, but 0 where bit 7 or a reserved gain preset is set, with
+            // either of which the firmware takes the whole byte for 0.
+            "audio_mode" => {
+                if self.bytes[AUDIO_MODE_BYTE] & audio::ZERO_WHEN_ANY_SET != 0 {
+                    0
+                } else {
+                    self.bits(AUDIO_MODE_BYTE, 0, audio::MODE_MASK) as i64
+                }
+            }
             _ => return None,
         })
     }
@@ -774,6 +792,15 @@ impl Configuration {
             "button_mode" => self.set_button_log_mode_field(0, event_channel::BUTTON_MASK, v),
             "log_triggers" => self.set_button_log_mode_field(TRIGGER_SHIFT, 0x03, v),
             "ttl_input" => self.set_button_log_mode_field(5, 0x01, v),
+            "audio_mode" => {
+                // From 0 where the firmware would take the byte for 0, so that setting the mode of
+                // a 0xFF byte does not leave it off. Not corrected: `apply_audio_mode_rules` makes
+                // the firmware's check before a write.
+                if self.bytes[AUDIO_MODE_BYTE] & audio::ZERO_WHEN_ANY_SET != 0 {
+                    self.bytes[AUDIO_MODE_BYTE] = 0;
+                }
+                self.set_field(AUDIO_MODE_BYTE, 0, audio::MODE_MASK, v)
+            }
             _ => unreachable!("set_choice({})", key),
         }
     }

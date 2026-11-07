@@ -677,7 +677,10 @@ impl BatteryStatus {
 /// The status bytes of `[ACK][0x8A][0x71][status]`, as the Java driver's
 /// ShimmerBluetooth.parseStatusByte reads them. Every release that answers GET_STATUS sends all of
 /// the first byte's bits (a Shimmer3's from LogAndStream v0.5.2; v0.8.0, its first tagged release,
-/// already sends them all); only a Shimmer3R from v1.00.024 sends the second byte, with USB.
+/// already sends them all); only a Shimmer3R from v1.00.024 sends the second byte, with USB in bit
+/// 0, and from DEV-99 audio recording and audio fault in bits 1 and 2
+/// (`shimmerStatus.usbPluggedIn | ShimAudio_statusBits()`, log-and-stream-common
+/// docs/SHIMMER3_BT_COMMUNICATION_PROTOCOL.md §5.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DeviceStatus {
     pub docked: bool,
@@ -690,6 +693,15 @@ pub struct DeviceStatus {
     pub red_led_on: bool,
     /// None when the firmware does not say.
     pub usb_plugged_in: Option<bool>,
+    /// Audio is being captured for the current log: the second byte's bit 1 (DEV-99,
+    /// docs/SHIMMER3R_AUDIO.md §5). None where that byte is absent. Firmware before DEV-99 sends
+    /// 0 there, so a false is the device's word only where it has said it records audio
+    /// (`DeviceModel::audio`). Not in the C ABI's values yet.
+    pub audio_recording: Option<bool>,
+    /// This session's audio failed or was degraded: the second byte's bit 2. It stays set after
+    /// logging stops, until the next session starts; the audio status says which fault. None where
+    /// the byte is absent, and to be read as `audio_recording` is. Not in the C ABI's values yet.
+    pub audio_fault: Option<bool>,
 }
 
 impl DeviceStatus {
@@ -706,6 +718,8 @@ impl DeviceStatus {
             sd_error: bit(6),
             red_led_on: bit(7),
             usb_plugged_in: status.get(1).map(|&b| b & 0x01 != 0),
+            audio_recording: status.get(1).map(|&b| b & crate::audio::STATUS_BIT_RECORDING != 0),
+            audio_fault: status.get(1).map(|&b| b & crate::audio::STATUS_BIT_FAULT != 0),
         }
     }
 
@@ -972,6 +986,11 @@ pub struct DeviceModel {
     /// The version cannot say: no release has it yet, and the builds that do report the version
     /// of the release before them.
     pub event_channel: Option<bool>,
+    /// Whether the firmware records audio and has configuration byte 233 (DEV-99), as the device
+    /// answered when asked (`LogAndStreamProtocol::probe_audio`); None until then. The version can
+    /// only rule older firmware out: no release has it yet, and the builds that do report the
+    /// release they were cut from (`audio::may_record_audio`).
+    pub audio: Option<bool>,
 
     pub accel_range: u8,
     pub gyro_range: u8,
@@ -1014,6 +1033,8 @@ pub struct DeviceModel {
     pressure_sensor_sd_header: Option<u8>,
     /// SDH_BUTTON_LOG_MODE, an SD header's byte 225.
     sd_button_log_mode: Option<u8>,
+    /// SDH_AUDIO_MODE, a Shimmer3R SD header's byte 226.
+    sd_audio_mode: Option<u8>,
     /// (channel ID, type, offset) of each channel after the timestamp.
     layout: Vec<(u8, Kind, usize)>,
     channels: Vec<Channel>,
@@ -1812,6 +1833,15 @@ impl DeviceModel {
         self.sd_button_log_mode
     }
 
+    /// A Shimmer3R SD header's byte 226 (SDH_AUDIO_MODE, DEV-99): configuration byte 233 as the
+    /// firmware acted on it for this file, what the microphone recorded into `audio/` beside it,
+    /// raw. Firmware before the field leaves 0xFF, which `audio::mode` reads as off by the byte's
+    /// own rule. None until a header is read, and for a Shimmer3, which has no microphone. From the
+    /// firmware source only: no file that carries the field has been read yet.
+    pub fn sd_audio_mode(&self) -> Option<u8> {
+        self.sd_audio_mode
+    }
+
     /// The header size of an SD data file from this hardware: SD_HEAD_SIZE.
     pub fn sd_header_size(hardware_version: u8) -> usize {
         if hardware_version == SHIMMER_3R {
@@ -1926,6 +1956,7 @@ impl DeviceModel {
         };
         self.pressure_sensor_sd_header = (records_sensor && h[224] != 0xFF).then_some(h[224]);
         self.sd_button_log_mode = Some(h[225]);
+        self.sd_audio_mode = (self.hardware_version == SHIMMER_3R).then_some(h[226]);
         // The coefficients block (160) is read as 24 bytes, its last two from 222 where the Java's
         // isSupportedBmp280 holds: on a Shimmer3 for a BMP280, on a Shimmer3R for a board of the
         // newer-IMU generation by SR number. A block never written, all 0xFF, is skipped only if

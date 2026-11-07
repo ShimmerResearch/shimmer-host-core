@@ -38,11 +38,13 @@
 //!
 //! On firmware with the event channel (DEV-971), a host can opt the link in to the button's and the
 //! TTL input's records (`probe_event_channel`, `set_event_stream`, `read_event_channel_status`).
-//! These are the library's only, not yet in the C ABI.
+//! On a Shimmer3R whose firmware records audio (DEV-99), it can read the recorder's status
+//! (`probe_audio`, `read_audio_status`). These are the library's only, not yet in the C ABI.
 
 use std::collections::VecDeque;
 use std::ops::Range;
 
+use crate::audio::{self, AudioStatus, AUDIO_STATUS_RESPONSE, GET_AUDIO_STATUS_COMMAND};
 use crate::calibration::{CalibrationDump, Matrix};
 use crate::crc::crc;
 use crate::event_channel::{
@@ -165,6 +167,9 @@ pub const STATUS_READ_PERIOD_MS: u64 = 5000;
 /// and SD configuration file from the new bytes.
 pub const CONFIG_CHUNK_PAUSE_MS: u64 = 500;
 pub const CONFIG_LAST_CHUNK_PAUSE_MS: u64 = 100;
+/// How long `probe_audio` waits for GET_AUDIO_STATUS's reply. Firmware that records audio answers
+/// at once; firmware without it never does, so this is what the probe costs there, once a link.
+pub const AUDIO_PROBE_TIMEOUT_MS: u64 = 1000;
 /// How an acknowledged TOGGLE_LED ends, from READY or while streaming.
 const LED_TOGGLE_ACKNOWLEDGED: &str = "acknowledged; the device's status says whether it is on";
 
@@ -284,6 +289,17 @@ pub enum Event {
     EventRecord(EventRecord),
     /// The event channel's status, from `read_event_channel_status`. Not yet in the C ABI.
     EventChannelStatus(EventChannelStatus),
+    /// How `probe_audio` ended; it ends with exactly one. `supported` says whether the firmware
+    /// records audio (DEV-99): `Some(true)` when the device answered GET_AUDIO_STATUS,
+    /// `Some(false)` when it did not, or when its version rules it out and it was not asked, and
+    /// None when the probe could not finish (the link lost, the protocol failed). The message says
+    /// what happened. Not yet in the C ABI.
+    AudioSupport {
+        supported: Option<bool>,
+        message: String,
+    },
+    /// The audio recorder's status, from `read_audio_status` (DEV-99). Not yet in the C ABI.
+    AudioStatus(AudioStatus),
 }
 
 /// What a data-rate test measured, so far or in the end.
@@ -386,6 +402,9 @@ enum Reply {
     ExgRegisters(u8),
     /// GET_EVENT_CHANNEL_STATUS's: `[0xBA][9 bytes]`.
     EventChannelStatus,
+    /// GET_AUDIO_STATUS's: `[0xBD][32 bytes]`; `probe` for `probe_audio`'s, whose silence is an
+    /// answer rather than a failure.
+    AudioStatus { probe: bool },
 }
 
 #[derive(Debug, Clone)]
@@ -902,6 +921,7 @@ impl LogAndStreamProtocol {
         self.end_factory_test_unfinished(FactoryTestOutcome::LinkLost, &mut out);
         self.end_commands_unfinished("the link was lost", &mut out);
         self.end_event_stream_unfinished("the link was lost", &mut out);
+        self.end_audio_probe_unfinished("the link was lost", &mut out);
         self.end_sd_unfinished("the link was lost", &mut out);
         self.end_names_unfinished("the link was lost", &mut out);
         self.link_lost = true;
@@ -1992,6 +2012,121 @@ impl LogAndStreamProtocol {
         }
     }
 
+    // --- Audio recording (DEV-99; not yet in the C ABI) -----------------------------------------
+
+    /// Whether the firmware records audio and has configuration byte 233, as the device answered
+    /// (`probe_audio`); None until then. A connected device's `Configuration` offers the byte's
+    /// setting only where this is true.
+    pub fn audio(&self) -> Option<bool> {
+        self.model.audio
+    }
+
+    /// Asks the device whether its firmware records audio, from READY (docs/SHIMMER3R_AUDIO.md
+    /// §5). No release records audio yet, and the builds that do report the release they were cut
+    /// from, so:
+    /// - firmware the version rules out (`audio::may_record_audio`: not a Shimmer3R, not
+    ///   LogAndStream, or older than v1.01.025) is not asked, and has none;
+    /// - otherwise GET_AUDIO_STATUS (0xBC) is sent, and a reply within `AUDIO_PROBE_TIMEOUT_MS`
+    ///   says yes, silence no.
+    ///
+    /// The probe is safe on firmware without audio, as SET_FEATURE is not: 0xBC was never a
+    /// command before DEV-99 and takes no arguments, so that firmware drops the one byte unanswered
+    /// and there is nothing after it to run as a command. Silence does not fail the protocol. It
+    /// ends with an `AudioSupport`, and `audio` holds the answer.
+    pub fn probe_audio(&mut self, now: Time) -> Output {
+        let mut out = Output::default();
+        if self.link_lost {
+            return out;
+        }
+        if self.state != State::Ready {
+            let why = format!("probe_audio() called in state {:?}", self.state);
+            return self.failed(out, why);
+        }
+        let m = &self.model;
+        if !audio::may_record_audio(m.hardware_version, m.firmware_identifier, m.firmware_version) {
+            self.model.audio = Some(false);
+            let how = format!(
+                "not asked; {} on this hardware does not record audio (a Shimmer3R on \
+                 LogAndStream v1.01.025 or later may)",
+                self.model.firmware_version_text()
+            );
+            Self::audio_support_result(Some(false), &how, &mut out);
+            return out;
+        }
+        let mut probe = Command::reply(
+            "GET_AUDIO_STATUS",
+            vec![GET_AUDIO_STATUS_COMMAND],
+            AUDIO_STATUS_RESPONSE,
+            Reply::AudioStatus { probe: true },
+        );
+        probe.timeout_ms = AUDIO_PROBE_TIMEOUT_MS;
+        self.queue.push_back(probe);
+        self.send_next(now, &mut out);
+        out
+    }
+
+    /// Reads the audio recorder's status, from READY: GET_AUDIO_STATUS, answered with the mode
+    /// configured, the recorder's state and the session's first fault, and this session's counters
+    /// (docs/SHIMMER3R_AUDIO.md §5). It comes as an `Event::AudioStatus`. Firmware without audio
+    /// does not answer it, so it is sent only where the device has said it records audio (`audio`);
+    /// otherwise it is said, and not sent. Unanswered, the protocol fails, as for any read.
+    pub fn read_audio_status(&mut self, now: Time) -> Output {
+        let mut out = Output::default();
+        if self.link_lost {
+            return out;
+        }
+        if self.state != State::Ready {
+            let why = format!("read_audio_status() called in state {:?}", self.state);
+            return self.failed(out, why);
+        }
+        let why = match self.model.audio {
+            Some(true) => None,
+            Some(false) => Some("the firmware does not record audio"),
+            None => Some("the device has not said whether it records audio (probe_audio)"),
+        };
+        if let Some(why) = why {
+            out.events.push(Event::Discarded(format!(
+                "read_audio_status() not sent; {}",
+                why
+            )));
+            return out;
+        }
+        self.queue.push_back(Command::reply(
+            "GET_AUDIO_STATUS",
+            vec![GET_AUDIO_STATUS_COMMAND],
+            AUDIO_STATUS_RESPONSE,
+            Reply::AudioStatus { probe: false },
+        ));
+        self.send_next(now, &mut out);
+        out
+    }
+
+    fn audio_support_result(supported: Option<bool>, how: &str, out: &mut Output) {
+        out.events.push(Event::AudioSupport {
+            supported,
+            message: format!("audio recording: {}", how),
+        });
+    }
+
+    /// Whether a command is `probe_audio`'s.
+    fn is_audio_probe(command: &Command) -> bool {
+        command.reply == Reply::AudioStatus { probe: true }
+    }
+
+    /// Audio probes that cannot finish (the link lost, the protocol failed): their results, the
+    /// answer unknown.
+    fn end_audio_probe_unfinished(&mut self, why: &str, out: &mut Output) {
+        let probes = self
+            .in_flight
+            .iter()
+            .chain(&self.queue)
+            .filter(|c| Self::is_audio_probe(c))
+            .count();
+        for _ in 0..probes {
+            Self::audio_support_result(None, &format!("not finished; {}", why), out);
+        }
+    }
+
     // --- The SD card (C ABI 14) ------------------------------------------------------------------
 
     /// Why this device cannot transfer SD files: only a Shimmer3R on LogAndStream v1.01.011 or
@@ -2099,7 +2234,8 @@ impl LogAndStreamProtocol {
     }
 
     /// Deletes a file or an empty directory inside `data/`, from READY: SD_DELETE, or inside
-    /// `events/` on firmware with the event channel (`sd_transfer::COMPANION_KINDS`). The firmware
+    /// `events/` on firmware with the event channel and `audio/` on firmware that records audio
+    /// (`sd_transfer::COMPANION_KINDS`). The firmware
     /// refuses anything else (bad arguments). It ends with an `SdResult`.
     pub fn sd_delete(&mut self, path: &str, now: Time) -> Output {
         self.sd_command(
@@ -2521,6 +2657,14 @@ impl LogAndStreamProtocol {
                 self.sd_logging = start;
                 let how = format!("{}; carrying on, as the Java driver does", why);
                 Self::logging_result(start, false, &how, &mut out);
+                self.send_next(now, &mut out);
+            } else if self.in_flight.as_ref().is_some_and(Self::is_audio_probe) {
+                // Firmware without audio drops 0xBC unanswered: the answer, not a failure.
+                self.in_flight = None;
+                self.deadline = None;
+                self.model.audio = Some(false);
+                let how = format!("{}; the firmware does not record audio", why);
+                Self::audio_support_result(Some(false), &how, &mut out);
                 self.send_next(now, &mut out);
             } else if optional {
                 out.events
@@ -2970,6 +3114,7 @@ impl LogAndStreamProtocol {
             }
             Reply::AllCalibration => Some(4 * 21),
             Reply::EventChannelStatus => Some(event_channel::STATUS_LENGTH),
+            Reply::AudioStatus { .. } => Some(audio::STATUS_LENGTH),
             Reply::LegacyPressureCoefficients => self
                 .model
                 .legacy_pressure_coefficients_command()
@@ -3573,6 +3718,16 @@ impl LogAndStreamProtocol {
                     out.events.push(Event::EventChannelStatus(status));
                 }
             }
+            Reply::AudioStatus { probe: true } => {
+                self.model.audio = Some(true);
+                let how = "answered GET_AUDIO_STATUS; the firmware records audio";
+                Self::audio_support_result(Some(true), how, out);
+            }
+            Reply::AudioStatus { probe: false } => {
+                if let Some(status) = AudioStatus::parse(payload) {
+                    out.events.push(Event::AudioStatus(status));
+                }
+            }
             Reply::HardwareVersion => {
                 self.model.apply_hardware_version(payload[0]);
                 if !self.model.is_supported_hardware() {
@@ -3964,6 +4119,7 @@ impl LogAndStreamProtocol {
         self.end_factory_test_unfinished(FactoryTestOutcome::Incomplete, &mut out);
         self.end_commands_unfinished(&why, &mut out);
         self.end_event_stream_unfinished(&why, &mut out);
+        self.end_audio_probe_unfinished(&why, &mut out);
         self.end_sd_unfinished(&why, &mut out);
         self.end_names_unfinished(&why, &mut out);
         self.settling = false;

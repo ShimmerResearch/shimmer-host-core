@@ -4,7 +4,8 @@
 //!
 //! Four one-shot commands are answered `[ACK][response][status][...]` with the link's checksum, as
 //! any reply is: the free space, a directory's entries (16 at a time), a file's size and date, and
-//! a delete (inside `data/`, and `events/` on firmware with the event channel). A file is read in
+//! a delete (inside `data/`, `events/` on firmware with the event channel, and `audio/` on
+//! firmware that records audio). A file is read in
 //! windows: SD_FILE_READ asks for a byte range,
 //! acknowledged; the device then sends it as data frames, `[0x8A][0xC5][session][seq u16][len
 //! u16][payload][CRC-16]`, and ends the window with one status frame, `[0x8A][0xC6][session]
@@ -452,14 +453,24 @@ pub struct CompanionKind {
 }
 
 /// Every kind of companion file the firmware writes, in the order a host lists them: the event
-/// file (`event_channel::EventFile`) is the first. A new kind is one more entry, as it is one more
-/// in the firmware's roots a host may delete under (`sdFtDeletableRoots`) and its session numbers
-/// are counted under (`sdCompanionRoots`).
-pub const COMPANION_KINDS: &[CompanionKind] = &[CompanionKind {
-    root: "events",
-    label: "event file",
-    extensions: &[],
-}];
+/// file (`event_channel::EventFile`, DEV-971) is the first, and a Shimmer3R's audio files the
+/// second (DEV-99): `audio/.../<NNN>.WAV`, the raw audio (`audio::AudioWavHeader`), and
+/// `audio/.../<NNN>.AFP`, its fingerprint (`audio::AudioFingerprintFile`), log-and-stream-common
+/// docs/SHIMMER3R_AUDIO.md §2. A new kind is one more entry, as it is one more in the firmware's
+/// roots a host may delete under (`sdFtDeletableRoots`) and its session numbers are counted under
+/// (`sdCompanionRoots`).
+pub const COMPANION_KINDS: &[CompanionKind] = &[
+    CompanionKind {
+        root: "events",
+        label: "event file",
+        extensions: &[],
+    },
+    CompanionKind {
+        root: "audio",
+        label: "audio file",
+        extensions: &[".WAV", ".AFP"],
+    },
+];
 
 /// What follows `root` in `path`: "" for the root itself, else from its '/'; None if `path` is not
 /// in that tree. The root's case is ignored, as FAT and the firmware ignore it; a leading '/' is

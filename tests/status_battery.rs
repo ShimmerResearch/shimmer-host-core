@@ -483,6 +483,8 @@ fn every_release_push_is_reported_once_all_of_it_has_come_and_the_next_command_s
                     sd_error: false,
                     red_led_on: false,
                     usb_plugged_in: release.usb(),
+                    audio_recording: release.usb().map(|_| false),
+                    audio_fault: release.usb().map(|_| false),
                 },
                 "{}",
                 what
@@ -633,6 +635,8 @@ fn a_status_or_battery_reply_is_read_however_it_is_split_and_reported_once() {
                 sd_error: false,
                 red_led_on: false,
                 usb_plugged_in: Some(true),
+                audio_recording: Some(false),
+                audio_fault: Some(false),
             },
         ),
         (
@@ -648,6 +652,8 @@ fn a_status_or_battery_reply_is_read_however_it_is_split_and_reported_once() {
                 sd_error: false,
                 red_led_on: false,
                 usb_plugged_in: None,
+                audio_recording: None,
+                audio_fault: None,
             },
         ),
     ] {
@@ -898,6 +904,8 @@ const SD_LOGGING_USB_IN: DeviceStatus = DeviceStatus {
     sd_error: false,
     red_led_on: false,
     usb_plugged_in: Some(true),
+    audio_recording: Some(false),
+    audio_fault: Some(false),
 };
 
 /// A Shimmer3R's push of SD_LOGGING_USB_IN, whole and with its second status byte lost: the
