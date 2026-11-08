@@ -34,6 +34,11 @@ enum class Kind : uint8_t {
   SmartDock,
   SdSession,
   FactoryTestReport,
+  VerisenseSession,
+  VerisenseConnectRetry,
+  VerisenseDfu,
+  VerisenseDfuAttempts,
+  VerisenseCalibration,
 };
 
 const char* kindName(Kind kind);

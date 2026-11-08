@@ -1,6 +1,7 @@
 //! Conformance traces (see conformance/README.md): every call into the protocol, an SD data file's
-//! or an SD session's reader, a module update or the dock, and everything it produced, and the
-//! factory test reports read; recorded by the Rust tests and replayed by every binding.
+//! or an SD session's reader, a module update, the dock, a Verisense session or a Verisense's
+//! firmware update, and everything it produced, and the factory test reports read; recorded by the
+//! Rust tests and replayed by every binding.
 
 use std::fmt::Write as _;
 use std::fs;
@@ -19,7 +20,16 @@ use shimmer_logandstream::sd_session::{self, SdSession};
 use shimmer_logandstream::smart_dock::{
     SlotAccess, SmartDockEvent, SmartDockOutput, SmartDockProtocol,
 };
-use shimmer_logandstream::verisense::fields::Value;
+use shimmer_logandstream::verisense::dfu::{
+    ButtonlessEntry, Channel as DfuChannel, DfuAttempts, Object as DfuObject, Outcome,
+    Retry as DfuRetry, SecureDfu, Stage, Step as DfuStep, Transport,
+};
+use shimmer_logandstream::verisense::factory_test_report::FactoryTestReport as VerisenseFactoryTestReport;
+use shimmer_logandstream::verisense::fields::{self, Value};
+use shimmer_logandstream::verisense::session::{
+    AttemptEnd, Cause, ConnectRetry, Event as VEvent, Output as VOutput, Request as VRequest,
+    Retry as VRetry, State as VState, VerisenseSession,
+};
 
 pub const TRACE_HEADER: &str = "shimmer-logandstream-trace\t1";
 pub const SD_TRACE_HEADER: &str = "shimmer-logandstream-sd-trace\t1";
@@ -27,6 +37,8 @@ pub const IF820_TRACE_HEADER: &str = "shimmer-logandstream-if820-trace\t1";
 pub const DOCK_TRACE_HEADER: &str = "shimmer-logandstream-dock-trace\t1";
 pub const SD_SESSION_TRACE_HEADER: &str = "shimmer-logandstream-sd-session-trace\t1";
 pub const FACTORY_REPORT_TRACE_HEADER: &str = "shimmer-logandstream-factory-report-trace\t1";
+pub const VERISENSE_SESSION_TRACE_HEADER: &str = "shimmer-logandstream-verisense-session-trace\t1";
+pub const VERISENSE_DFU_TRACE_HEADER: &str = "shimmer-logandstream-verisense-dfu-trace\t1";
 pub const SMART_DOCK_TRACE_HEADER: &str = "shimmer-logandstream-smart-dock-trace\t1";
 
 /// The tests keep one clock, the wall clock. The monotonic clock is derived from it with a
@@ -870,6 +882,33 @@ impl TracedFactoryReports {
         }
         report
     }
+
+    /// `verisense::factory_test_report::FactoryTestReport::parse`, recorded as
+    /// `verisense_factory_test_report_parse` gives it: `call verisenseparse`, then as `parse`.
+    pub fn parse_verisense(&mut self, text: &str) -> VerisenseFactoryTestReport {
+        let report = VerisenseFactoryTestReport::parse(text);
+        self.lines
+            .push(format!("call\tverisenseparse\t{}", hex(text.as_bytes())));
+        let records =
+            std::iter::once(report.fields()).chain(report.tests.iter().map(|t| t.fields()));
+        for (i, fields) in records.enumerate() {
+            self.lines.push(format!("record\t{}", i));
+            for (key, value) in fields {
+                self.lines.push(match value {
+                    Value::Number(n) => format!("number\t{}\t{}", key, bits(&[n])),
+                    Value::Text(t) => format!("text\t{}\t{}", key, hex(t.as_bytes())),
+                });
+            }
+        }
+        for (number, test) in report.failed() {
+            self.lines.push(format!(
+                "failed\t{}\t{}",
+                number,
+                test.map_or("none", |t| t.name())
+            ));
+        }
+        report
+    }
 }
 
 impl Drop for TracedFactoryReports {
@@ -1526,4 +1565,478 @@ pub fn smart_dock_output_lines(out: &SmartDockOutput, p: &SmartDockProtocol) -> 
         None => "deadline\tnone".to_string(),
     });
     lines
+}
+
+// --- Verisense (ABI 20) ------------------------------------------------------------------------------
+
+/// A Verisense session's state, as a trace names it: the protocol's states' names.
+pub fn verisense_state_name(state: VState) -> &'static str {
+    match state {
+        VState::Disconnected => "DISCONNECTED",
+        VState::Bootstrapping => "CONNECTING",
+        VState::Ready => "READY",
+        VState::Streaming => "STREAMING",
+        VState::Syncing => "TRANSFERRING",
+        VState::Failed => "FAILED",
+    }
+}
+
+/// A session's ERROR cause, as a trace names it.
+pub fn verisense_cause_name(cause: Cause) -> &'static str {
+    match cause {
+        Cause::Timeout => "timeout",
+        Cause::LinkLost => "linklost",
+        Cause::UnexpectedReply => "unexpectedreply",
+        Cause::Refused => "refused",
+    }
+}
+
+/// A record of named fields, as the traces and the Verisense vectors write one: text as the C ABI
+/// gives it, a NUL a space.
+pub fn record_lines(record: &[(&'static str, Value)]) -> Vec<String> {
+    record
+        .iter()
+        .map(|(key, value)| match value {
+            Value::Number(n) => format!("number\t{}\t{}", key, bits(&[*n])),
+            Value::Text(t) => format!("text\t{}\t{}", key, t.replace('\0', " ")),
+        })
+        .collect()
+}
+
+/// A Verisense session's output, as trace lines: each write (1 with response), each event, then the
+/// deadline.
+pub fn verisense_output_lines(out: &VOutput, s: &VerisenseSession) -> Vec<String> {
+    let mut lines = Vec::new();
+    for w in &out.writes {
+        lines.push(format!(
+            "write\t{}\t{}",
+            u8::from(w.with_response),
+            hex(&w.bytes)
+        ));
+    }
+    for e in &out.events {
+        match e {
+            VEvent::State(state) => {
+                lines.push(format!("event\tstate\t{}", verisense_state_name(*state)))
+            }
+            VEvent::Ready {
+                production,
+                operational,
+            } => {
+                lines.push("event\tready".to_string());
+                let record = production
+                    .as_ref()
+                    .map_or_else(Vec::new, fields::production);
+                lines.push(format!("production\t{}", record.len()));
+                lines.extend(record_lines(&record));
+                lines.push(match operational {
+                    Some(bytes) => format!("operational\t{}", hex(bytes)),
+                    None => "operational\tnone".to_string(),
+                });
+            }
+            VEvent::Result {
+                request,
+                complete,
+                message,
+            } => {
+                let request = match request {
+                    VRequest::StartStreaming => "start_streaming",
+                    VRequest::StopStreaming => "stop_streaming",
+                    VRequest::WriteOperationalConfig => "write_operational_config",
+                };
+                lines.push(format!(
+                    "event\tresult\t{}\t{}\t{}",
+                    request,
+                    u8::from(*complete),
+                    message
+                ));
+            }
+            VEvent::StreamPayload(payload) => {
+                lines.push(format!("event\tstream\t{}", hex(payload)))
+            }
+            VEvent::SyncPayload { index, payload } => {
+                lines.push(format!("event\tsyncdata\t{}\t{}", index, hex(payload)))
+            }
+            VEvent::SyncResult {
+                complete,
+                payloads,
+                message,
+            } => lines.push(format!(
+                "event\tsyncresult\t{}\t{}\t{}",
+                u8::from(*complete),
+                payloads,
+                message
+            )),
+            VEvent::Discarded(what) => lines.push(format!("event\tdiscarded\t{}", what)),
+            VEvent::Error { cause, message } => lines.push(format!(
+                "event\terror\t{}\t{}",
+                verisense_cause_name(*cause),
+                message
+            )),
+        }
+    }
+    let deadline = s
+        .next_deadline()
+        .map_or("none".to_string(), |d| d.to_string());
+    lines.push(format!("deadline\t{}", deadline));
+    lines
+}
+
+/// A Verisense on one link, recording every call into it and into its connection's retries, and
+/// what each produced; checks the trace when dropped (unless the test already failed). Untraced
+/// if `name` is empty. Times are monotonic milliseconds.
+pub struct TracedVerisenseSession {
+    session: VerisenseSession,
+    retry: Option<ConnectRetry>,
+    name: String,
+    lines: Vec<String>,
+}
+
+impl TracedVerisenseSession {
+    pub fn new(name: &str) -> Self {
+        TracedVerisenseSession {
+            session: VerisenseSession::new(),
+            retry: None,
+            name: name.to_string(),
+            lines: Vec::new(),
+        }
+    }
+
+    fn record(&mut self, call: String, out: VOutput) -> VOutput {
+        self.lines.push(call);
+        self.lines
+            .extend(verisense_output_lines(&out, &self.session));
+        out
+    }
+
+    pub fn connect(&mut self, now: u64) -> VOutput {
+        let out = self.session.connect(now);
+        self.record(format!("call\tconnect\t{}", now), out)
+    }
+
+    pub fn receive(&mut self, bytes: &[u8], now: u64) -> VOutput {
+        let out = self.session.receive(bytes, now);
+        self.record(format!("call\treceive\t{}\t{}", now, hex(bytes)), out)
+    }
+
+    pub fn tick(&mut self, now: u64) -> VOutput {
+        let out = self.session.tick(now);
+        self.record(format!("call\ttick\t{}", now), out)
+    }
+
+    pub fn link_lost(&mut self, now: u64) -> VOutput {
+        let out = self.session.link_lost(now);
+        self.record(format!("call\tlinklost\t{}", now), out)
+    }
+
+    pub fn start_streaming(&mut self, now: u64) -> VOutput {
+        let out = self.session.start_streaming(now);
+        self.record(format!("call\tstart\t{}", now), out)
+    }
+
+    pub fn stop_streaming(&mut self, now: u64) -> VOutput {
+        let out = self.session.stop_streaming(now);
+        self.record(format!("call\tstop\t{}", now), out)
+    }
+
+    pub fn write_operational_config(&mut self, config: &[u8], now: u64) -> VOutput {
+        let out = self.session.write_operational_config(config, now);
+        self.record(format!("call\twriteconfig\t{}\t{}", now, hex(config)), out)
+    }
+
+    pub fn sync(&mut self, now: u64) -> VOutput {
+        let out = self.session.sync(now);
+        self.record(format!("call\tsync\t{}", now), out)
+    }
+
+    /// A session of its own for the next attempt, the last one's dropped: `call new`.
+    pub fn new_session(&mut self) {
+        self.session = VerisenseSession::new();
+        self.lines.push("call\tnew".to_string());
+    }
+
+    /// A connection's retries, made afresh: `ConnectRetry::new`.
+    pub fn retry(&mut self, retries: u32) {
+        self.retry = Some(ConnectRetry::new(retries));
+        self.lines.push(format!("call\tretry\t{}", retries));
+    }
+
+    pub fn retry_begin(&mut self) {
+        self.retry.as_mut().expect("a retry").begin();
+        self.lines.push("call\tretrybegin".to_string());
+    }
+
+    pub fn retry_cancel(&mut self) {
+        self.retry.as_mut().expect("a retry").cancel();
+        self.lines.push("call\tretrycancel".to_string());
+    }
+
+    /// `ConnectRetry::failed`: the cause's name, or `other`.
+    pub fn retry_failed(&mut self, end: AttemptEnd) -> VRetry {
+        let retry = self.retry.as_mut().expect("a retry").failed(end);
+        let cause = match end {
+            AttemptEnd::Failed(cause) => verisense_cause_name(cause),
+            AttemptEnd::Other => "other",
+        };
+        self.lines.push(format!("call\tretryfailed\t{}", cause));
+        self.lines.push(match &retry {
+            VRetry::Again { retry, reason, .. } => format!("again\t{}\t{}", retry, reason),
+            VRetry::Cancelled => "cancelled".to_string(),
+            VRetry::GiveUp => "giveup".to_string(),
+        });
+        retry
+    }
+}
+
+impl Deref for TracedVerisenseSession {
+    type Target = VerisenseSession;
+    fn deref(&self) -> &VerisenseSession {
+        &self.session
+    }
+}
+
+impl Drop for TracedVerisenseSession {
+    fn drop(&mut self) {
+        if !self.name.is_empty() && !std::thread::panicking() {
+            check_trace_with_header(VERISENSE_SESSION_TRACE_HEADER, &self.name, &self.lines);
+        }
+    }
+}
+
+/// A DFU step, as a trace line.
+pub fn verisense_dfu_step_line(step: &DfuStep) -> String {
+    match step {
+        DfuStep::Write { id, channel, bytes } => {
+            let channel = match channel {
+                DfuChannel::Serial => "serial",
+                DfuChannel::ControlPoint => "controlpoint",
+                DfuChannel::Packet => "packet",
+                DfuChannel::Buttonless => "buttonless",
+            };
+            format!("step\twrite\t{}\t{}\t{}", id, channel, hex(bytes))
+        }
+        DfuStep::Progress {
+            object,
+            sent,
+            total,
+        } => {
+            let object = match object {
+                DfuObject::Init => "init",
+                DfuObject::Firmware => "firmware",
+            };
+            format!("step\tprogress\t{}\t{}\t{}", object, sent, total)
+        }
+        DfuStep::Status(text) => format!("step\tstatus\t{}", text),
+        DfuStep::Log(text) => format!("step\tlog\t{}", text),
+        DfuStep::Finished(o) => format!(
+            "step\tfinished\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            u8::from(o.complete),
+            u8::from(o.cancelled),
+            u8::from(o.transient),
+            o.result.map_or(-1, i32::from),
+            o.extended_error.map_or(-1, i32::from),
+            o.firmware_bytes,
+            o.message
+        ),
+    }
+}
+
+/// What a DFU handle runs.
+enum Machine {
+    Secure(SecureDfu),
+    Buttonless(ButtonlessEntry),
+}
+
+/// A Verisense's firmware update, recording every call into its attempt (or buttonless entry) and
+/// into its attempts, and what each produced; checks the trace when dropped (unless the test
+/// already failed). Untraced if `name` is empty. Times are monotonic milliseconds.
+pub struct TracedVerisenseDfu {
+    machine: Option<Machine>,
+    attempts: Option<DfuAttempts>,
+    name: String,
+    lines: Vec<String>,
+}
+
+impl TracedVerisenseDfu {
+    pub fn new(name: &str) -> Self {
+        TracedVerisenseDfu {
+            machine: None,
+            attempts: None,
+            name: name.to_string(),
+            lines: Vec::new(),
+        }
+    }
+
+    /// An attempt, as `SecureDfu::new` makes it, `with_object_attempts` and `with_request_timeout`
+    /// where given.
+    pub fn secure(
+        &mut self,
+        transport: Transport,
+        init: &[u8],
+        image: &[u8],
+        ping_id: u8,
+        object_attempts: Option<u32>,
+        request_timeout_ms: Option<u64>,
+    ) {
+        let mut dfu = SecureDfu::new(transport, init, image, ping_id);
+        if let Some(n) = object_attempts {
+            dfu = dfu.with_object_attempts(n);
+        }
+        if let Some(ms) = request_timeout_ms {
+            dfu = dfu.with_request_timeout(ms);
+        }
+        self.machine = Some(Machine::Secure(dfu));
+        let (kind, write_size, gap) = match transport {
+            Transport::Serial => ("serial", 0, 0),
+            Transport::Ble {
+                write_size,
+                packet_gap_ms,
+            } => ("ble", write_size, packet_gap_ms),
+        };
+        self.lines.push(format!(
+            "call\tsecure\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            kind,
+            write_size,
+            gap,
+            ping_id,
+            object_attempts.unwrap_or(0),
+            request_timeout_ms.unwrap_or(0),
+            hex(init),
+            hex(image)
+        ));
+    }
+
+    /// A buttonless entry, as `ButtonlessEntry::new` makes it.
+    pub fn buttonless(&mut self) {
+        self.machine = Some(Machine::Buttonless(ButtonlessEntry::new()));
+        self.lines.push("call\tbuttonless".to_string());
+    }
+
+    pub fn next_deadline(&self) -> Option<u64> {
+        match self.machine.as_ref().expect("a DFU") {
+            Machine::Secure(d) => d.next_deadline(),
+            Machine::Buttonless(e) => e.next_deadline(),
+        }
+    }
+
+    fn record(&mut self, call: String, steps: Vec<DfuStep>) -> Vec<DfuStep> {
+        self.lines.push(call);
+        self.lines.extend(steps.iter().map(verisense_dfu_step_line));
+        let deadline = self
+            .next_deadline()
+            .map_or("none".to_string(), |d| d.to_string());
+        self.lines.push(format!("deadline\t{}", deadline));
+        steps
+    }
+
+    fn run(
+        &mut self,
+        call: String,
+        secure: impl FnOnce(&mut SecureDfu) -> Vec<DfuStep>,
+        buttonless: impl FnOnce(&mut ButtonlessEntry) -> Vec<DfuStep>,
+    ) -> Vec<DfuStep> {
+        let steps = match self.machine.as_mut().expect("a DFU") {
+            Machine::Secure(d) => secure(d),
+            Machine::Buttonless(e) => buttonless(e),
+        };
+        self.record(call, steps)
+    }
+
+    pub fn start(&mut self, now: u64) -> Vec<DfuStep> {
+        self.run(
+            format!("call\tstart\t{}", now),
+            |d| d.start(now),
+            |e| e.start(now),
+        )
+    }
+
+    pub fn received(&mut self, bytes: &[u8], now: u64) -> Vec<DfuStep> {
+        let call = format!("call\treceived\t{}\t{}", now, hex(bytes));
+        self.run(call, |d| d.received(bytes, now), |e| e.received(bytes, now))
+    }
+
+    pub fn written(&mut self, id: u32, ok: bool, now: u64) -> Vec<DfuStep> {
+        let call = format!("call\twritten\t{}\t{}\t{}", id, u8::from(ok), now);
+        self.run(call, |d| d.written(id, ok, now), |e| e.written(id, ok, now))
+    }
+
+    pub fn link_lost(&mut self, now: u64) -> Vec<DfuStep> {
+        self.run(
+            format!("call\tlinklost\t{}", now),
+            |d| d.link_lost(now),
+            |e| e.link_lost(now),
+        )
+    }
+
+    /// A buttonless entry has no cancel: nothing.
+    pub fn cancel(&mut self, now: u64) -> Vec<DfuStep> {
+        self.run(
+            format!("call\tcancel\t{}", now),
+            |d| d.cancel(now),
+            |_| Vec::new(),
+        )
+    }
+
+    pub fn tick(&mut self, now: u64) -> Vec<DfuStep> {
+        self.run(
+            format!("call\ttick\t{}", now),
+            |d| d.tick(now),
+            |e| e.tick(now),
+        )
+    }
+
+    /// `SecureDfu::write_size`, a query: `writesize <bytes>` (0 for a buttonless entry).
+    pub fn write_size(&mut self) -> usize {
+        let size = match self.machine.as_ref().expect("a DFU") {
+            Machine::Secure(d) => d.write_size(),
+            Machine::Buttonless(_) => 0,
+        };
+        self.lines.push("call\twritesize".to_string());
+        self.lines.push(format!("writesize\t{}", size));
+        size
+    }
+
+    fn attempt_line(&mut self) {
+        let a = self.attempts.as_ref().expect("attempts");
+        self.lines
+            .push(format!("attempt\t{}\t{}", a.attempt(), a.total()));
+    }
+
+    /// A run of attempts, as `DfuAttempts::new` makes it: `attempt <attempt> <total>`.
+    pub fn attempts(&mut self, stage: Stage, total: u32) {
+        self.attempts = Some(DfuAttempts::new(stage, total));
+        let stage = match stage {
+            Stage::EnterDfuMode => "enterdfumode",
+            Stage::Transfer => "transfer",
+        };
+        self.lines
+            .push(format!("call\tattempts\t{}\t{}", stage, total));
+        self.attempt_line();
+    }
+
+    /// `DfuAttempts::failed` with the outcome's flags: `retry <attempt> <delay> <status>` or
+    /// `retry none`, then the attempt being made.
+    pub fn attempt_failed(&mut self, outcome: &Outcome) -> Option<DfuRetry> {
+        let retry = self.attempts.as_mut().expect("attempts").failed(outcome);
+        self.lines.push(format!(
+            "call\tattemptfailed\t{}\t{}\t{}",
+            u8::from(outcome.complete),
+            u8::from(outcome.cancelled),
+            u8::from(outcome.transient)
+        ));
+        self.lines.push(match &retry {
+            Some(r) => format!("retry\t{}\t{}\t{}", r.attempt, r.delay_ms, r.status),
+            None => "retry\tnone".to_string(),
+        });
+        self.attempt_line();
+        retry
+    }
+}
+
+impl Drop for TracedVerisenseDfu {
+    fn drop(&mut self) {
+        if !self.name.is_empty() && !std::thread::panicking() {
+            check_trace_with_header(VERISENSE_DFU_TRACE_HEADER, &self.name, &self.lines);
+        }
+    }
 }

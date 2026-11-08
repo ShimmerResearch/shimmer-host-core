@@ -18,7 +18,9 @@
 //!
 //! A file needs nothing from outside: from payload design v8 each payload's header holds its board
 //! and firmware (bytes 15-16 and 6-9) beside its settings. Its samples are calibrated with the
-//! default calibrations, as streaming's are.
+//! default calibrations, as streaming's are, or an inertial sensor's with a device's calibration
+//! blob where the host gives one (`read_data_file_calibrated`), as `DataState::set_calibration`
+//! calibrates a stream's.
 //!
 //! Besides the samples, the reader gives what the parser decides about them: where it starts afresh
 //! (a configuration change, a reset, midday or midnight between payloads), where a sensor's samples
@@ -27,6 +29,7 @@
 //! `recover_rtc` gives the payloads a device stored before its clock was set their real-world time
 //! from a later payload of the same boot, as ASM_PC's RTC recovery does.
 
+use super::calibration::CalibrationBlob;
 use super::data_block::{
     self, decode_logged_block, Adc, DataBlock, DataConfig, DataState, Light, Lis2dw12, Lsm6ds3,
     Lsm6dsv, Ppg, SkinTemperature, ACCEL_1, ADC, ALGO_HUB, GYRO_ACCEL2, LIGHT, LSM6DSV, PPG,
@@ -297,7 +300,15 @@ pub struct DataFile {
 
 /// Reads a file's bytes.
 pub fn read_data_file(file: &[u8]) -> DataFile {
-    read(file, &|_| None)
+    read(file, &|_| None, None)
+}
+
+/// Reads a file's bytes as `read_data_file` does, each inertial sensor's samples calibrated with
+/// the device's blob where it holds the sensor's block at its range, and with the default where it
+/// does not (`DataState::set_calibration`). None reads as `read_data_file` does. Which blob a file
+/// was recorded against (its payloads' calibration CRC) is the host's to match.
+pub fn read_data_file_calibrated(file: &[u8], calibration: Option<&CalibrationBlob>) -> DataFile {
+    read(file, &|_| None, calibration)
 }
 
 /// Reads several files one device logged, in order, giving the payloads it stored before its clock
@@ -311,6 +322,14 @@ pub fn read_data_file(file: &[u8]) -> DataFile {
 /// again with the offsets, so its samples, times, runs and restarts are those of the recovered
 /// clock.
 pub fn recover_rtc(files: &[&[u8]]) -> Vec<DataFile> {
+    recover_rtc_calibrated(files, None)
+}
+
+/// `recover_rtc`, each file read as `read_data_file_calibrated` reads it.
+pub fn recover_rtc_calibrated(
+    files: &[&[u8]],
+    calibration: Option<&CalibrationBlob>,
+) -> Vec<DataFile> {
     let plain: Vec<DataFile> = files.iter().map(|f| read_data_file(f)).collect();
     let all: Vec<(usize, &Payload)> = plain
         .iter()
@@ -357,7 +376,7 @@ pub fn recover_rtc(files: &[&[u8]]) -> Vec<DataFile> {
                     .find(|(at, _)| *at == (i, offset))
                     .map(|&(_, ms)| ms)
             };
-            let mut file = read(f, &lookup);
+            let mut file = read(f, &lookup, calibration);
             for (n, p) in file.payloads.iter().enumerate() {
                 if unrecovered.contains(&(i, p.offset)) {
                     file.problems
@@ -391,10 +410,15 @@ fn le(b: &[u8], at: usize, n: usize) -> u64 {
 }
 
 /// The file, payload by payload (`parseBinaryFile`). `recovered` gives a payload, by its offset,
-/// the real-world clock's offset `recover_rtc` found for it.
-fn read(file: &[u8], recovered: &dyn Fn(usize) -> Option<f64>) -> DataFile {
+/// the real-world clock's offset `recover_rtc` found for it; `calibration`, the device's blob.
+fn read(
+    file: &[u8],
+    recovered: &dyn Fn(usize) -> Option<f64>,
+    calibration: Option<&CalibrationBlob>,
+) -> DataFile {
     let mut out = DataFile::default();
     let mut state = DataState::new();
+    state.set_calibration(calibration.cloned());
     let mut run: Option<Run> = None;
     let mut at = 0;
     while at < file.len() {

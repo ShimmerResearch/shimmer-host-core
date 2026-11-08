@@ -24,7 +24,15 @@ const sdSessionHeader = 'shimmer-logandstream-sd-session-trace\t1';
 const factoryReportHeader = 'shimmer-logandstream-factory-report-trace\t1';
 
 void main() {
-  final names = traces.listSync().map((f) => f.uri.pathSegments.last).where((n) => n.endsWith('.trace')).toList()
+  // C ABI 20's traces (a Verisense's sessions, verisense_session_*; its firmware updates,
+  // verisense_dfu_*; and its factory test reports, factory_report_verisense_*) wait for their calls
+  // in this binding, and for lib/src/native.dart regenerated from the header by tool/ffigen.dart.
+  const toCome = ['verisense_session_', 'verisense_dfu_', 'factory_report_verisense_'];
+  final names = traces
+      .listSync()
+      .map((f) => f.uri.pathSegments.last)
+      .where((n) => n.endsWith('.trace') && !toCome.any(n.startsWith))
+      .toList()
     ..sort();
 
   test('there are traces, of every kind', () {

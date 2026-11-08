@@ -51,7 +51,21 @@ public struct FactoryTestReport: Equatable, Sendable {
 
     /// Reads a report from the text the device printed.
     public static func parse(_ text: String) -> FactoryTestReport {
-        guard let r = shimmer_logandstream_factory_test_report_parse(text) else {
+        read(shimmer_logandstream_factory_test_report_parse(text))
+    }
+
+    /// Reads a Verisense's report from the text it printed, into the same shape: `fields` are its
+    /// own (`started`, `complete`, `board` VERISENSE, `firmware_major`, `firmware_minor`,
+    /// `firmware_internal`, `numbering` CURRENT or LEGACY, the MCU's and the model's lines, `verdict`,
+    /// `failure_mask`, and `unread` and `split` where there are any); each test is known by its words
+    /// (`VCORE`, `LF_CRYSTAL`, `IMU`, ...), numbered WS_TEST_00nn; and the failed tests are the
+    /// mask's bits, each named by the test the report printed with its number.
+    public static func parseVerisense(_ text: String) -> FactoryTestReport {
+        read(shimmer_logandstream_verisense_factory_test_report_parse(text))
+    }
+
+    private static func read(_ r: OpaquePointer?) -> FactoryTestReport {
+        guard let r else {
             preconditionFailure("the shimmer-logandstream library could not read a factory test report")
         }
         defer { shimmer_logandstream_factory_test_report_free(r) }
