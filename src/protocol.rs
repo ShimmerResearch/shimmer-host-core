@@ -45,6 +45,7 @@ use crate::factory_test::{Due, FactoryTest, FactoryTestOutcome, FactoryTestRepor
 use crate::model::SHIMMER_3R;
 use crate::names::{self, NameField, NameRecord, Names};
 use crate::sd_transfer::{self, SdDownload, SdResult, Step};
+use crate::setting_commands;
 use crate::framing::{DataPacketFramer, DataRateFramer, Frame};
 use crate::model::{BatteryStatus, Channel, DeviceModel, DeviceStatus, Feature, Sample};
 
@@ -682,6 +683,9 @@ struct ConfigWrite {
     refused: bool,
     /// The bytes are a calibration dump (SET_CALIB_DUMP), not the configuration.
     calib_dump: bool,
+    /// Written as setting commands, on a release without configuration memory
+    /// (`setting_commands`).
+    by_commands: bool,
 }
 
 impl Default for LogAndStreamProtocol {
@@ -1088,6 +1092,99 @@ impl LogAndStreamProtocol {
         self.write_config(bytes.to_vec(), "configuration".into(), now, out)
     }
 
+    /// Writes configuration bytes the host built, from READY, on any release. Where the release
+    /// has configuration memory this is `write_configuration`. On a Shimmer3 before LogAndStream
+    /// v0.5.4, which has none, `bytes` are the settings as `Configuration::of_older` edits them
+    /// (`DeviceModel::older_config`), and each setting that changed is written by its own command,
+    /// as the Java driver's configureFromClone writes such a release (`setting_commands`): each
+    /// acknowledged and taken into the model as the driver takes it, then INQUIRY reads the
+    /// settings and the channels back, as the driver's writeEnabledSensors asks for them. The state
+    /// is CONFIGURING meanwhile, and it ends as `write_configuration` ends: an INITIALISED, one
+    /// `ConfigurationResult` and READY. A refusal (NACK) ends the commands there, with a result
+    /// that is not complete. Bytes that change what no command carries (the names, the trial and
+    /// Bluetooth settings, the derived channels) are refused unsent; bytes of another length than
+    /// the settings' fail the protocol, as a call in the wrong state does.
+    pub fn configure(&mut self, bytes: &[u8], now: Time) -> Output {
+        if self.model.has(Feature::ConfigurationMemory) {
+            return self.write_configuration(bytes, now);
+        }
+        let out = Output::default();
+        if self.link_lost {
+            return out;
+        }
+        if self.state != State::Ready {
+            let why = format!("configure() called in state {:?}", self.state);
+            return self.failed(out, why);
+        }
+        let mut out = out;
+        let Some(held) = self.model.older_config().map(<[u8]>::to_vec) else {
+            return self.failed(out, "no configuration to change".into());
+        };
+        if bytes.len() != held.len() {
+            let why = format!(
+                "configure() given {} bytes; the device's settings are {}",
+                bytes.len(),
+                held.len()
+            );
+            return self.failed(out, why);
+        }
+        let what = "configuration".to_string();
+        let commands = match setting_commands::commands(&held, bytes) {
+            Ok(commands) => commands,
+            Err(uncarried) => {
+                let at: Vec<String> = uncarried.iter().map(usize::to_string).collect();
+                let why = self
+                    .model
+                    .lacks(Feature::ConfigurationMemory)
+                    .unwrap_or_default();
+                out.events.push(Event::ConfigurationResult {
+                    complete: false,
+                    sampling_rate: self.model.sampling_rate,
+                    message: format!(
+                        "{}: not sent; byte(s) {} have no setting command, and {}",
+                        what,
+                        at.join(", "),
+                        why
+                    ),
+                });
+                return out;
+            }
+        };
+        if commands.is_empty() {
+            out.events.push(Event::ConfigurationResult {
+                complete: true,
+                sampling_rate: self.model.sampling_rate,
+                message: format!("{}: already the device's; nothing written", what),
+            });
+            return out;
+        }
+        let sent = format!("{} setting command(s)", commands.len());
+        let mut written = Vec::new();
+        for command in commands {
+            written.push(command.bytes);
+            self.queue
+                .push_back(Command::ack(&command.name, command.data));
+        }
+        self.queue.push_back(Command::reply(
+            "INQUIRY",
+            vec![INQUIRY_COMMAND],
+            INQUIRY_RESPONSE,
+            Reply::Inquiry,
+        ));
+        self.config_write = Some(ConfigWrite {
+            bytes: bytes.to_vec(),
+            written,
+            what,
+            sent,
+            refused: false,
+            calib_dump: false,
+            by_commands: true,
+        });
+        self.set_state(State::Configuring, &mut out);
+        self.send_next(now, &mut out);
+        out
+    }
+
     /// Writes a calibration dump, from READY, as the Java driver's writeCalibrationDump: the whole
     /// dump (`calibration::CalibrationDump::bytes`, or bytes the host built) in chunks of 128
     /// bytes from address 0 (SET_CALIB_DUMP), each acknowledged and followed by the driver's
@@ -1158,6 +1255,7 @@ impl LogAndStreamProtocol {
             sent,
             refused: false,
             calib_dump: true,
+            by_commands: false,
         });
         self.set_state(State::Configuring, &mut out);
         self.send_next(now, &mut out);
@@ -1270,6 +1368,7 @@ impl LogAndStreamProtocol {
             sent: sent.to_string(),
             refused: false,
             calib_dump: false,
+            by_commands: false,
         });
         self.set_state(State::Configuring, &mut out);
         self.send_next(now, &mut out);
@@ -2500,6 +2599,10 @@ impl LogAndStreamProtocol {
             let how = "acknowledged; the device rewrites the file if its configuration has \
                        changed since it was written, it has an SD card in and it is not docked";
             Self::command_result(done.data[0], true, how, out);
+        } else if self.writing_by_commands() && setting_commands::is_setting_command(done.data[0])
+        {
+            // As the Java driver's processAckFromSetCommand: the setting taken once acknowledged.
+            self.model.apply_setting_command(&done.data);
         } else if done.data[0] == names::SET_FEATURE_COMMAND {
             let how = if done.data[2] != 0 {
                 "armed; the device reboots when the link drops, and so takes the names it holds, \
@@ -2598,6 +2701,7 @@ impl LogAndStreamProtocol {
             sent,
             refused: false,
             calib_dump: false,
+            by_commands: false,
         });
         self.set_state(State::Configuring, &mut out);
         self.send_next(now, &mut out);
@@ -2636,6 +2740,11 @@ impl LogAndStreamProtocol {
         ));
     }
 
+    /// A configuration write by setting commands is under way (`configure`).
+    fn writing_by_commands(&self) -> bool {
+        self.config_write.as_ref().is_some_and(|w| w.by_commands)
+    }
+
     /// The device refused a configuration or calibration dump chunk (NACK): it does not take one
     /// while it is logging to its SD card. The chunks after it are not sent; what the device holds
     /// is still read back.
@@ -2647,11 +2756,12 @@ impl LogAndStreamProtocol {
         self.report_dropped(out);
         self.in_flight = None;
         self.deadline = None;
+        let by_commands = self.writing_by_commands();
         self.queue.retain(|c| {
-            !matches!(
+            !(matches!(
                 c.data[0],
                 SET_INFOMEM_COMMAND | SET_CALIB_DUMP_COMMAND | SET_EXG_REGS_COMMAND
-            )
+            ) || by_commands && setting_commands::is_setting_command(c.data[0]))
         });
         if let Some(write) = self.config_write.as_mut() {
             write.refused = true;
@@ -2685,7 +2795,13 @@ impl LogAndStreamProtocol {
         };
         self.set_state(State::Ready, out);
         out.events.push(self.initialised());
-        let message = if write.refused {
+        let message = if write.refused && write.by_commands {
+            format!(
+                "{}: refused (NACK); the setting commands after it were not sent, and the device's \
+                 settings were read back",
+                write.what
+            )
+        } else if write.refused {
             format!(
                 "{}: refused (NACK); the device does not take a configuration while it is logging \
                  to its SD card",
@@ -2707,7 +2823,11 @@ impl LogAndStreamProtocol {
         } else {
             // The firmware corrects what it is sent, and owns the MAC address (bytes 224-229)
             // and its configuration-file flag (byte 230 bit 0).
-            let stored = &self.model.config;
+            let stored = if write.by_commands {
+                self.model.older_config().unwrap_or_default()
+            } else {
+                &self.model.config[..]
+            };
             let corrected = write
                 .written
                 .iter()
@@ -2801,7 +2921,8 @@ impl LogAndStreamProtocol {
                     | UPD_SDLOG_CFG_COMMAND
                     | names::SET_DAUGHTER_CARD_MEM_COMMAND
                     | names::SET_FEATURE_COMMAND
-            );
+            ) || (self.writing_by_commands()
+                && setting_commands::is_setting_command(cmd.data[0]));
             let Some(ack) = self
                 .rx
                 .iter()

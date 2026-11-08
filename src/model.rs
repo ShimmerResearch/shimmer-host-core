@@ -904,6 +904,20 @@ fn sd_layout_shimmer3(enabled: u32, new_imu: bool) -> Vec<(u8, Kind)> {
     layout
 }
 
+/// A Shimmer3's enabled-sensor bits from the channels an inquiry lists, as
+/// ShimmerObject.updateEnabledSensorsFromChannels sets them: a sensor is on if any of its
+/// channels is listed (an ExG chip's status byte, which both resolutions share, does not count).
+fn sensors_from_channels(ids: &[u8]) -> u32 {
+    (0..24)
+        .map(|k| 1u32 << k)
+        .filter(|&bit| {
+            sd_layout_shimmer3(bit, false)
+                .iter()
+                .any(|&(id, _)| id != 0x1D && id != 0x20 && id < 0xE0 && ids.contains(&id))
+        })
+        .fold(0, |bits, bit| bits | bit)
+}
+
 /// Ten ExG registers, CONFIG1 first.
 fn exg_chip(registers: &[u8]) -> ExgChip {
     let mut chip = ExgChip::default();
@@ -987,6 +1001,9 @@ pub struct DeviceModel {
     /// ALL_CALIBRATION_RESPONSE's records, on firmware without the configuration memory, applied
     /// with each inquiry (`apply_all_calibration`).
     legacy_calibration: Vec<u8>,
+    /// On firmware without the configuration memory, its settings as the handshake read them by
+    /// their own commands, in the configuration's layout (`older_config`).
+    older_config: Vec<u8>,
     pub(crate) calibrations: Vec<((u16, u8), KinematicCalibration)>,
     /// A Shimmer3R's high-g accel and second mag where its board does not carry them, at their
     /// defaults. The Java decodes their channels anyway, with the sensor classes ShimmerObject
@@ -1704,6 +1721,44 @@ impl DeviceModel {
     pub fn apply_exg_registers(&mut self, chip: usize, registers: &[u8]) {
         if chip < 2 && registers.len() >= 10 {
             self.exg_chips[chip] = exg_chip(registers);
+            if !self.has(Feature::ConfigurationMemory) {
+                let at = 10 + 10 * chip;
+                self.older_config_mut()[at..at + 10].copy_from_slice(&registers[..10]);
+            }
+        }
+    }
+
+    /// On firmware without the configuration memory (`Feature::ConfigurationMemory`), the
+    /// settings the handshake read by their own commands, where the configuration bytes hold
+    /// them: the sampling rate (bytes 0-1), the buffer size (2), the sensors the channels show
+    /// (3-5, as ShimmerObject.updateEnabledSensorsFromChannels reads them), the four config setup
+    /// bytes (6-9) and both ExG chips' registers (10-29); every other byte 0. None until the
+    /// inquiry has been read, and on firmware with the configuration memory.
+    /// `configure::Configuration::of_older` edits them, and `LogAndStreamProtocol::configure`
+    /// writes them (`setting_commands`).
+    pub fn older_config(&self) -> Option<&[u8]> {
+        let read = !self.has(Feature::ConfigurationMemory)
+            && !self.sampling_rate.is_nan()
+            && self.older_config.len() == CONFIG_BYTE_LENGTH;
+        read.then_some(&self.older_config[..])
+    }
+
+    fn older_config_mut(&mut self) -> &mut Vec<u8> {
+        self.older_config.resize(CONFIG_BYTE_LENGTH, 0);
+        &mut self.older_config
+    }
+
+    /// A setting command the device acknowledged (`setting_commands`), taken into the settings
+    /// as the Java driver's processAckFromSetCommand takes it: the ExG chips' registers at once
+    /// (SET_EXG_REGS); the rest, which the inquiry after the write reads back, into the bytes.
+    pub fn apply_setting_command(&mut self, data: &[u8]) {
+        crate::setting_commands::apply(self.older_config_mut(), data);
+        if let [crate::setting_commands::SET_EXG_REGS_COMMAND, chip @ (0 | 1), _, _, registers @ ..] =
+            data
+        {
+            if registers.len() >= 10 {
+                self.exg_chips[*chip as usize] = exg_chip(registers);
+            }
         }
     }
 
@@ -1770,6 +1825,16 @@ impl DeviceModel {
         let count = inquiry[self.inquiry_channel_count_index()] as usize;
         let start = self.inquiry_settings_length();
         self.apply_channel_ids(&inquiry[start..start + count]);
+        if !self.has(Feature::ConfigurationMemory) {
+            // A Shimmer3's inquiry: the divider, the four config setup bytes, the channel count
+            // and the buffer size (`older_config`).
+            let sensors = sensors_from_channels(&self.channel_ids);
+            let config = self.older_config_mut();
+            config[0..2].copy_from_slice(&inquiry[0..2]);
+            config[2] = inquiry[7];
+            config[3..6].copy_from_slice(&sensors.to_le_bytes()[..3]);
+            config[6..10].copy_from_slice(&inquiry[2..6]);
+        }
         self.update_channels();
     }
 

@@ -357,8 +357,26 @@ derived-sensor bytes before v0.7.1; the status from v0.5.2, the battery from v0.
 dump from v0.6.7, checksums and the module's version from v0.13.7 (code 8), the pressure command
 from v0.16.6 (code 9), the data-rate test from v0.16.4 and the factory test from v1.00.003. What a
 release lacks is refused unsent, its result saying why, and the configuration offers only the
-settings it has. Checked against a device scripted after the firmware (`tests/older_firmware_*.rs`);
-not yet run on such a device. BtStream and SDLog, separate firmwares, are refused, and are to come;
+settings it has.
+
+A release before v0.5.4 is configured as the Java driver configures it without the configuration
+memory (ShimmerBluetooth.configureFromClone), one setting per command (`setting_commands`). The
+handshake keeps what the inquiry and the ExG reads gave in the configuration's layout
+(`DeviceModel::older_config`), `Configuration::of_older` edits it, offering only the settings that
+have a command (no names, trial or Bluetooth settings, no derived channels), and
+`LogAndStreamProtocol::configure` writes it. Each setting that changed goes out by its own command,
+once and in the driver's order: SET_SAMPLING_RATE, SET_ACCEL_SENSITIVITY, SET_GSR_RANGE,
+SET_MPU9150_GYRO_RANGE, SET_MAG_GAIN, SET_BMP180_PRES_RESOLUTION, the wide-range accel's
+SET_LSM303DLHC_ACCEL_HRMODE and _LPMODE, SET_ACCEL_SAMPLING_RATE, SET_MPU9150_SAMPLING_RATE,
+SET_MAG_SAMPLING_RATE, SET_EXG_REGS for each chip, SET_INTERNAL_EXP_POWER_ENABLE and SET_SENSORS
+last. Each is acknowledged and taken into the model as the driver takes it, then an INQUIRY reads
+the settings and the channels back. A refusal (NACK) ends the commands there, and bytes no command
+carries are refused unsent. On v0.5.4 and later `configure` is `write_configuration`.
+`write_configuration`, `set_sampling_rate` and `write_exg_registers` still refuse such a release, as
+their conformance traces record, and `configure` is not in the C ABI yet.
+
+Checked against a device scripted after the firmware (`tests/older_firmware_*.rs`); not yet run on
+such a device. BtStream and SDLog, separate firmwares, are refused, and are to come;
 the dock keeps v1.01.003 as its floor.
 
 **SD data files** (`SdDataFile`): the files the firmware logs to its SD card, read as Consensys
