@@ -653,6 +653,12 @@ impl Traced {
         self.record(Self::call_line("readbattery", time(t)), out)
     }
 
+    pub fn set_crc_mode(&mut self, mode: u8, t: u64) -> Output {
+        let out = self.p.set_crc_mode(mode, time(t));
+        let call = format!("{}\t{}", Self::call_line("crcmode", time(t)), mode);
+        self.record(call, out)
+    }
+
     pub fn read_status(&mut self, t: u64) -> Output {
         let out = self.p.read_status(time(t));
         self.record(Self::call_line("readstatus", time(t)), out)

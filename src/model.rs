@@ -1269,6 +1269,49 @@ impl DeviceModel {
         self.update_imu();
     }
 
+    /// Why the firmware does not take this checksum mode (SET_CRC: 0 off, 1 or 2 bytes), as the
+    /// Java driver's writeBtCommsCrcMode refuses one, or None if it does. Off needs the command,
+    /// version code 8 (a Shimmer3 from LogAndStream v0.13.7, every Shimmer3R); on also needs a
+    /// firmware that keeps it once sensing stops (`is_bt_crc_mode_supported`: not a Shimmer3R
+    /// before v1.00.011); and 2 bytes are refused on a Shimmer3R from v1.00.024 to v1.00.049,
+    /// whose pushed status overruns its buffer with a 2-byte checksum and faults
+    /// (isTwoByteCrcOverrunningStatusPush; log-and-stream-common's ShimBt_instreamStatusRespSend
+    /// before v1.00.050). A mode above 2 is not one: the firmware takes it as off
+    /// (ShimBt_setCrcMode), so it is refused too.
+    pub fn crc_mode_refusal(&self, mode: u8) -> Option<String> {
+        let firmware = self.firmware_version_text();
+        if mode > 2 {
+            return Some(format!(
+                "checksum mode {} is not one (0 off, 1 or 2 bytes)",
+                mode
+            ));
+        }
+        if self.firmware_version_code < 8 {
+            return Some(format!(
+                "{} has no checksums; they came with v0.13.7",
+                firmware
+            ));
+        }
+        if mode > 0 && !self.is_bt_crc_mode_supported() {
+            return Some(format!(
+                "{} turns checksums off whenever sensing stops without saying so; they are kept \
+                 from v1.00.011",
+                firmware
+            ));
+        }
+        let status_push_overrun = self.hardware_version == SHIMMER_3R
+            && self.firmware_at_least((1, 0, 24))
+            && !self.firmware_at_least((1, 0, 50));
+        if mode == 2 && status_push_overrun {
+            return Some(format!(
+                "{} faults when it pushes its status with a 2-byte checksum; 2 bytes are taken \
+                 from v1.00.050, and 1 byte here",
+                firmware
+            ));
+        }
+        None
+    }
+
     pub fn apply_crc_mode(&mut self, mode: u8) {
         self.crc_mode = mode;
     }

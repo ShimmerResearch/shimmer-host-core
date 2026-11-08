@@ -32,9 +32,10 @@
 //! And it can run the firmware's factory self-test (`start_factory_test`), which prints its report
 //! on the link as plain text (`factory_test`), then hands the link back READY. It reads the
 //! device's status first, and does not run the test while the device is sensing.
-//! The host can read the Bluetooth module's version, flip the red LED and have the device rewrite
-//! its SD configuration file (`read_bluetooth_module_version`, `toggle_led`,
-//! `update_sd_log_config`); each ends with one `Event::CommandResult`.
+//! The host can read the Bluetooth module's version, flip the red LED, have the device rewrite
+//! its SD configuration file and set the link's checksum mode (`read_bluetooth_module_version`,
+//! `toggle_led`, `update_sd_log_config`, `set_crc_mode`); each ends with one
+//! `Event::CommandResult`.
 
 use std::collections::VecDeque;
 use std::ops::Range;
@@ -235,8 +236,9 @@ pub enum Event {
     /// exactly one.
     FactoryTestResult(FactoryTestReport),
     /// How one of the commands a host sends on its own ended (`read_bluetooth_module_version`,
-    /// `toggle_led`, `update_sd_log_config`); each ends with exactly one. `command` is its opcode
-    /// (GET_BT_VERSION_STR_COMMAND, TOGGLE_LED_COMMAND or UPD_SDLOG_CFG_COMMAND), and `complete`
+    /// `toggle_led`, `update_sd_log_config`, `set_crc_mode`); each ends with exactly one. `command`
+    /// is its opcode (GET_BT_VERSION_STR_COMMAND, TOGGLE_LED_COMMAND, UPD_SDLOG_CFG_COMMAND or
+    /// SET_CRC_COMMAND), and `complete`
     /// says whether the device answered it. The text is the module's version for a version read
     /// that is complete, and otherwise says what happened, or why not.
     CommandResult {
@@ -576,6 +578,7 @@ fn command_result_name(opcode: u8) -> Option<&'static str> {
         TOGGLE_LED_COMMAND => Some("red LED toggle"),
         UPD_SDLOG_CFG_COMMAND => Some("SD configuration file update"),
         names::SET_FEATURE_COMMAND => Some("reboot on disconnect"),
+        SET_CRC_COMMAND => Some("checksum mode"),
         _ => None,
     }
 }
@@ -617,6 +620,8 @@ pub struct LogAndStreamProtocol {
     ack_seen: bool,
     deadline: Option<u64>,
     crc_bytes: usize,
+    /// Frames and replies whose checksum failed on this link (`crc_failures`).
+    crc_failures: u64,
     dropped: usize,
     link_lost: bool,
 
@@ -703,6 +708,7 @@ impl LogAndStreamProtocol {
             ack_seen: false,
             deadline: None,
             crc_bytes: 0,
+            crc_failures: 0,
             dropped: 0,
             link_lost: false,
             settling: false,
@@ -754,6 +760,25 @@ impl LogAndStreamProtocol {
     /// start or stop once acknowledged or unanswered. False until one of those.
     pub fn sd_logging(&self) -> bool {
         self.sd_logging
+    }
+
+    /// The checksum mode the link is in, as the core last set it (SET_CRC): 0 off, or the bytes
+    /// each frame from the device carries, 1 or 2. Off until the handshake turns it on (1 byte,
+    /// where `DeviceModel::is_bt_crc_mode_supported`), and then as `set_crc_mode` left it. The
+    /// firmware has no command to read it back, so this is the host's side, as the Java driver's
+    /// getCurrentBtCommsCrcMode is.
+    pub fn crc_mode(&self) -> u8 {
+        self.crc_bytes as u8
+    }
+
+    /// How many frames from the device failed their checksum on this link: data packets and
+    /// in-stream replies (battery, status) while streaming, each dropped, and replies to commands,
+    /// whose checksum is reported but not enforced (as the Java driver does not check it). A
+    /// damaged frame counts once, not each byte passed over to find the next. It counts from
+    /// `connect` and is never reset; with checksums off nothing is checked, so it does not move,
+    /// and a 0 then means only that. The Java driver keeps no such count.
+    pub fn crc_failures(&self) -> u64 {
+        self.crc_failures
     }
 
     /// The name record last read from the device, or read back after a write; None before.
@@ -1577,6 +1602,36 @@ impl LogAndStreamProtocol {
         }
         self.queue
             .push_back(Command::ack("UPD_SDLOG_CFG", vec![UPD_SDLOG_CFG_COMMAND]));
+        self.send_next(now, &mut out);
+        out
+    }
+
+    /// Sets the link's checksum mode, from READY, as the Java driver's writeBtCommsCrcMode
+    /// (disableBtCommsCrc, enableBtCommsOneByteCrc, enableBtCommsTwoByteCrc): SET_CRC with 0
+    /// (off), 1 or 2, the bytes of CRC-16 each frame from the device then carries (1 the low byte
+    /// of the same CRC), until the link drops or the mode is set again. The firmware answers the
+    /// command already in the new mode (it switches before composing its ACK: ShimBt_processCmd,
+    /// then ShimBt_sendRsp), so the core frames for it from when it sends it, as the handshake's
+    /// own SET_CRC does, and `crc_mode` gives it. It ends with a `CommandResult`. A mode the
+    /// firmware does not take (`DeviceModel::crc_mode_refusal`) is refused at once and nothing is
+    /// sent. Unanswered, the protocol fails, as for any command from READY. Not while streaming:
+    /// the stream's framer keeps the mode it started with.
+    pub fn set_crc_mode(&mut self, mode: u8, now: Time) -> Output {
+        let out = Output::default();
+        if self.link_lost {
+            return out;
+        }
+        if self.state != State::Ready {
+            let why = format!("set_crc_mode() called in state {:?}", self.state);
+            return self.failed(out, why);
+        }
+        let mut out = out;
+        if let Some(why) = self.model.crc_mode_refusal(mode) {
+            Self::command_result(SET_CRC_COMMAND, false, &format!("not sent; {}", why), &mut out);
+            return out;
+        }
+        self.queue
+            .push_back(Command::ack("SET_CRC", vec![SET_CRC_COMMAND, mode]));
         self.send_next(now, &mut out);
         out
     }
@@ -2496,6 +2551,13 @@ impl LogAndStreamProtocol {
             Self::logging_result(start, true, how, out);
         } else if done.data[0] == TOGGLE_LED_COMMAND {
             Self::command_result(done.data[0], true, LED_TOGGLE_ACKNOWLEDGED, out);
+        } else if done.data[0] == SET_CRC_COMMAND && self.state == State::Ready {
+            // The handshake's own (state CONNECTING) end with none.
+            let how = match done.data[1] {
+                0 => "acknowledged; checksums off".to_string(),
+                n => format!("acknowledged; {} checksum byte(s) on every frame", n),
+            };
+            Self::command_result(done.data[0], true, &how, out);
         } else if done.data[0] == UPD_SDLOG_CFG_COMMAND {
             let how = "acknowledged; the device rewrites the file if its configuration has \
                        changed since it was written, it has an SD card in and it is not docked";
@@ -3011,6 +3073,9 @@ impl LogAndStreamProtocol {
         if self.crc_bytes > 0
             && self.rx[framed..framed + self.crc_bytes] != crc(&self.rx[..framed])[..self.crc_bytes]
         {
+            if self.dropped == 0 {
+                self.crc_failures += 1;
+            }
             self.dropped += 1;
             self.rx.drain(..1);
             return true;
@@ -3047,6 +3112,7 @@ impl LogAndStreamProtocol {
             return false;
         };
         let frames = framer.push(&bytes);
+        self.crc_failures += framer.take_crc_failures();
         for frame in frames {
             match frame {
                 Frame::Packet(packet) => out
@@ -3285,7 +3351,7 @@ impl LogAndStreamProtocol {
 
     // --- Replies ------------------------------------------------------------------------------
 
-    fn check_response_crc(&self, framed: &[u8], covered: usize, name: &str, out: &mut Output) {
+    fn check_response_crc(&mut self, framed: &[u8], covered: usize, name: &str, out: &mut Output) {
         // Replies' checksums are reported, not enforced: the Java driver does not check them.
         if self.crc_bytes == 0 {
             return;
@@ -3294,6 +3360,7 @@ impl LogAndStreamProtocol {
         let ok = framed[covered] == expected[0]
             && (self.crc_bytes < 2 || framed[covered + 1] == expected[1]);
         if !ok {
+            self.crc_failures += 1;
             out.events.push(Event::Discarded(format!(
                 "CRC mismatch on the reply to {} (not enforced)",
                 name

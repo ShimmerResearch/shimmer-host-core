@@ -222,6 +222,20 @@ replies on four firmware (the recorded units', each module it knows, bytes that 
 what it sends, the red LED as it reads it from the status, the link kept or dropped when no reply
 comes, and the MAC of 70 configurations on both platforms (`tests/data/java_bt_version_mac_led.txt`).
 
+**The checksum mode** (DEV-1134; the library only, not yet in the C ABI): `set_crc_mode`, from
+READY, sends SET_CRC with 0 (off), 1 or 2, as the Java driver's `writeBtCommsCrcMode`, and ends
+with a COMMAND_RESULT; the device answers already in the new mode, so the core frames for it from
+the command on, and `crc_mode` gives it (the handshake leaves it at 1 byte where the firmware
+keeps it). A mode the firmware does not take is refused unsent, with the reason, as the driver
+refuses it: any before version code 8 (a Shimmer3 before LogAndStream v0.13.7), on before a
+Shimmer3R's v1.00.011 (it drops checksums when sensing stops), 2 bytes on a Shimmer3R from v1.00.024
+to v1.00.049 (its pushed status overruns its buffer with them), and any mode above 2. Not while
+streaming. `crc_failures` counts the frames from the device that failed their checksum on the link:
+packets and in-stream replies while streaming, each dropped, and replies to commands, reported but
+not enforced, as the driver does not check them; each damaged frame once. The Java driver keeps no
+such count. `tests/crc_mode.rs` holds what is sent, the framing after it, each release's modes and
+the count. Not yet run on a device.
+
 **The device's calibrations** (DEV-1134, C ABI 13): `calibration_count` lists every inertial
 calibration the device has, one per sensor and range, by the calibration dump's sensor ID then
 range, as the handshake read them (the dump, and the configuration's blocks for the ranges in use)
