@@ -34,7 +34,7 @@ use std::ops::Range;
 use crate::calibration::rtc_ms_from_ticks;
 use crate::crc::crc;
 use crate::factory_test::{Due, FactoryTest, FactoryTestOutcome, FactoryTestReport};
-use crate::model::{BatteryStatus, DeviceModel, SHIMMER_3};
+use crate::model::{BatteryStatus, DeviceModel, SHIMMER_3, SHIMMER_3R};
 use crate::protocol::{java_utf8, rtc_bytes, State, Time};
 
 /// The dock takes a Shimmer3 from LogAndStream v1.01.003: earlier releases' dock handlers are not
@@ -86,6 +86,9 @@ pub const PROPERTY_RTC_CFG_TIME: u8 = 0x04;
 pub const PROPERTY_CURR_LOCAL_TIME: u8 = 0x05;
 /// The configuration bytes (InfoMem): `[length][offset LSB][offset MSB]`, and the bytes to write.
 pub const PROPERTY_INFOMEM: u8 = 0x06;
+/// The main processor's reboot into its bootloader (UART_PROP_ENTER_BOOTLOADER): a Shimmer3R's
+/// only, from LogAndStream v1.00.027.
+pub const PROPERTY_ENTER_BOOTLOADER: u8 = 0x09;
 /// The battery: `[adc LSB][adc MSB][charger status]`.
 pub const PROPERTY_BAT_VALUE: u8 = 0x02;
 /// The expansion board's identity page, 16 bytes: `[length][offset]`, the offset one byte.
@@ -122,6 +125,9 @@ pub enum DockRequest {
     ReadExpansionBoardMemory = 5,
     WriteExpansionBoardMemory = 6,
     ReadBluetoothModuleVersion = 7,
+    ReadClockSetTime = 8,
+    WriteExpansionBoardId = 9,
+    EnterBootloader = 10,
 }
 
 impl DockRequest {
@@ -136,6 +142,9 @@ impl DockRequest {
             DockRequest::ReadExpansionBoardMemory => "expansion board memory read",
             DockRequest::WriteExpansionBoardMemory => "expansion board memory write",
             DockRequest::ReadBluetoothModuleVersion => "Bluetooth module version read",
+            DockRequest::ReadClockSetTime => "clock set time read",
+            DockRequest::WriteExpansionBoardId => "expansion board identity write",
+            DockRequest::EnterBootloader => "bootloader entry",
         }
     }
 }
@@ -434,6 +443,9 @@ impl Exchange {
             (COMPONENT_MAIN_PROCESSOR, PROPERTY_INFOMEM) => {
                 ("MAIN_PROCESSOR", "INFOMEM".to_string())
             }
+            (COMPONENT_MAIN_PROCESSOR, PROPERTY_ENTER_BOOTLOADER) => {
+                ("MAIN_PROCESSOR", "ENTER_BOOTLOADER".to_string())
+            }
             (COMPONENT_BAT, PROPERTY_BAT_VALUE) => ("BAT", "VALUE".to_string()),
             (COMPONENT_DAUGHTER_CARD, PROPERTY_CARD_ID) => ("DAUGHTER_CARD", "CARD_ID".to_string()),
             (COMPONENT_DAUGHTER_CARD, PROPERTY_CARD_MEM) => {
@@ -518,6 +530,8 @@ pub struct DockProtocol {
     /// A factory test, from its command until the link is handed back.
     factory_test: Option<FactoryTest>,
     link_lost: bool,
+    /// When the device's clock was last set, as `read_clock_set_time` last read it.
+    clock_set_time: Option<i64>,
 }
 
 impl Default for DockProtocol {
@@ -539,6 +553,7 @@ impl DockProtocol {
             damaged: false,
             factory_test: None,
             link_lost: false,
+            clock_set_time: None,
         }
     }
 
@@ -557,6 +572,12 @@ impl DockProtocol {
     /// None until then.
     pub fn mac_address(&self) -> Option<&str> {
         self.mac.as_deref()
+    }
+
+    /// The time the device's clock was last set to, in milliseconds since 1970, as
+    /// `read_clock_set_time` last read it; None before.
+    pub fn clock_set_time(&self) -> Option<i64> {
+        self.clock_set_time
     }
 
     /// When the host should next call `tick`, on the monotonic clock, or None if nothing is
@@ -646,6 +667,101 @@ impl DockProtocol {
             write,
             now,
         )
+    }
+
+    /// Reads the time the device's clock was last set to, as the Java driver's
+    /// readRealWorldClockConfigTime: READ RTC_CFG_TIME, whose 8 bytes are the ticks it was set to
+    /// (ShimRtc_getRwcConfigTime), converted as `read_real_time_clock` converts the clock. It is
+    /// `clock_set_time` from then on, and the result's text gives it.
+    pub fn read_clock_set_time(&mut self, now: Time) -> DockOutput {
+        let read = Exchange::read(COMPONENT_MAIN_PROCESSOR, PROPERTY_RTC_CFG_TIME, Vec::new());
+        self.request("read_clock_set_time", DockRequest::ReadClockSetTime, read, now)
+    }
+
+    /// Writes bytes into the expansion board's identity page at `offset`, as the Java driver's
+    /// writeDaughterCardId: WRITE CARD_ID, `[length][offset][bytes]`, the page the EEPROM's first
+    /// 16 bytes (the board's ID, revision and special revision first). Then the page is read back
+    /// (READ CARD_ID, 16 bytes from 0) and the board it names taken into the model, as `connect`
+    /// takes it, since the board decides the sensors; the result's text names it. The firmware
+    /// takes a length up to 16 at an offset below 16 and writes past the page if the two run over
+    /// it (ShimDock_processCmd), so a range outside the page, or of no bytes, fails the protocol
+    /// and is not sent.
+    pub fn write_expansion_board_id(&mut self, offset: u8, bytes: &[u8], now: Time) -> DockOutput {
+        let mut out = DockOutput::default();
+        let call = "write_expansion_board_id";
+        if !self.accepts(call, &mut out) {
+            return out;
+        }
+        if bytes.is_empty() || offset as usize + bytes.len() > CARD_ID_SIZE {
+            let why = format!(
+                "{}() given {} byte(s) at offset {}; the identity page is offsets 0 to {}",
+                call,
+                bytes.len(),
+                offset,
+                CARD_ID_SIZE - 1
+            );
+            self.failed(why, &mut out);
+            return out;
+        }
+        let mut queued = Call::new(Job::Request(DockRequest::WriteExpansionBoardId));
+        queued.offset = offset as usize;
+        queued.bytes = bytes.to_vec();
+        queued.exchanges.push_back(Exchange::memory(
+            WRITE,
+            PROPERTY_CARD_ID,
+            offset as usize,
+            bytes.len(),
+            bytes,
+        ));
+        queued.exchanges.push_back(Exchange::memory(
+            READ,
+            PROPERTY_CARD_ID,
+            0,
+            CARD_ID_SIZE,
+            &[],
+        ));
+        queued.planned = true;
+        self.queue(queued, now, out)
+    }
+
+    /// Has a Shimmer3R reboot into its bootloader `seconds` from now, for a firmware update over
+    /// the cable, as the Java driver's writeJumpToBootloaderMode: WRITE ENTER_BOOTLOADER with the
+    /// one byte; 0 cancels a reboot armed before (ShimDock_processCmd: RTC_setAlarmRebootToBootloader).
+    /// The device acknowledges it and goes on until then, and the link then drops. Only a
+    /// Shimmer3R from LogAndStream v1.00.027 has it (log-and-stream-common, with the
+    /// reboot-to-bootloader alarm); a Shimmer3, and an earlier Shimmer3R, answer BAD_CMD, so on
+    /// them it is not sent, and its result says so with that outcome.
+    pub fn enter_bootloader(&mut self, seconds: u8, now: Time) -> DockOutput {
+        let mut out = DockOutput::default();
+        if !self.accepts("enter_bootloader", &mut out) {
+            return out;
+        }
+        let m = &self.model;
+        let refusal = if m.hardware_version != SHIMMER_3R {
+            Some("a Shimmer3 has no bootloader entry over the dock".to_string())
+        } else if m.firmware_version < (1, 0, 27) {
+            Some(format!(
+                "{} has no bootloader entry over the dock; it came with v1.00.027",
+                m.firmware_version_text()
+            ))
+        } else {
+            None
+        };
+        if let Some(why) = refusal {
+            let request = DockRequest::EnterBootloader;
+            out.events.push(DockEvent::RequestResult {
+                request,
+                outcome: DockOutcome::BadCommand,
+                text: format!("{}: not sent; {}", request.what(), why),
+            });
+            return out;
+        }
+        let write = Exchange::write(COMPONENT_MAIN_PROCESSOR, PROPERTY_ENTER_BOOTLOADER, vec![seconds]);
+        let mut queued = Call::new(Job::Request(DockRequest::EnterBootloader));
+        queued.exchanges.push_back(write);
+        queued.planned = true;
+        queued.length = seconds as usize;
+        self.queue(queued, now, out)
     }
 
     /// Reads the configuration bytes again (`connect` read them), in three chunks of 128 from
@@ -1178,6 +1294,12 @@ impl DockProtocol {
                 call.text = battery.summary();
                 out.events.push(DockEvent::Battery(battery));
             }
+            (COMPONENT_MAIN_PROCESSOR, PROPERTY_RTC_CFG_TIME) => {
+                at_least(8)?;
+                let ms = rtc_ms_from_ticks(payload[..8].try_into().expect("8 bytes"));
+                self.clock_set_time = Some(ms);
+                call.text = format!("{} ms since 1970", ms);
+            }
             (COMPONENT_MAIN_PROCESSOR, PROPERTY_CURR_LOCAL_TIME) => {
                 at_least(8)?;
                 let ms = rtc_ms_from_ticks(payload[..8].try_into().expect("8 bytes"));
@@ -1299,6 +1421,24 @@ impl DockProtocol {
                 });
                 format!("{} byte(s) read at offset {}", call.read.len(), call.offset)
             }
+            DockRequest::WriteExpansionBoardId => {
+                let b = self.model.expansion_board;
+                format!(
+                    "{} byte(s) written at offset {}; the board reads back as SR{}-{}.{}",
+                    call.bytes.len(),
+                    call.offset,
+                    b[0],
+                    b[1],
+                    b[2]
+                )
+            }
+            DockRequest::EnterBootloader if call.length == 0 => {
+                "cancelled; the device stays in its application".to_string()
+            }
+            DockRequest::EnterBootloader => format!(
+                "armed; the device reboots into its bootloader in {} s",
+                call.length
+            ),
             DockRequest::WriteExpansionBoardMemory => format!(
                 "{} byte(s) written at offset {}",
                 call.bytes.len(),

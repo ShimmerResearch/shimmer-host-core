@@ -336,8 +336,14 @@ through the memory calls and the library's name record (`dock_read_names`, `dock
 binding wraps it as `DockProtocol`, beside its `LogAndStreamProtocol`; 24 dock traces carry it to
 every binding. `bindings/HOST.md` gives the USB link it runs over (115200 8N1, no flow control, as
 Consensys opens a dock's port), and the TypeScript and Python Capture apps connect over USB, greying
-out what the dock cannot do. Not yet: reading when the clock was last set, writing the expansion
-board's identity, and entering the bootloader.
+out what the dock cannot do. In the library, not yet in the C ABI or the bindings: reading when
+the clock was last set (`read_clock_set_time`, READ RTC_CFG_TIME, then `clock_set_time`), writing
+the expansion board's identity page (`write_expansion_board_id`, WRITE CARD_ID, up to 16 bytes, then
+read back and the board taken into the model), and rebooting a Shimmer3R into its bootloader in a
+number of seconds, or cancelling it (`enter_bootloader`, WRITE ENTER_BOOTLOADER; only a Shimmer3R
+from LogAndStream v1.00.027 has it, and on others it is not sent and ends BAD_CMD, which they would
+answer), each as the Java driver's `readRealWorldClockConfigTime`, `writeDaughterCardId` and
+`writeJumpToBootloaderMode` frame them (`tests/dock.rs`).
 Not yet run on a device.
 
 **Multi-slot docks** (DEV-1134, `src/smart_dock.rs`; C ABI 18): the
