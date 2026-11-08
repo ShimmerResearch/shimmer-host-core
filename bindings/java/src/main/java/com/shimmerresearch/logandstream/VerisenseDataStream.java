@@ -52,6 +52,19 @@ public final class VerisenseDataStream implements AutoCloseable {
 		return VerisenseDataBlock.read(mLib, mLib.shimmer_logandstream_verisense_stream_block(s));
 	}
 
+	/**
+	 * Calibrates the inertial sensors' samples from the next block on with the device's blob (a copy):
+	 * each sensor with the blob's block at the range it is at, and with its default where the blob has
+	 * none. Null goes back to the defaults.
+	 */
+	public void setCalibration(VerisenseCalibration calibration) {
+		int code = mLib.shimmer_logandstream_verisense_stream_set_calibration(stream(),
+				calibration == null ? null : calibration.calibration());
+		if (code < 0) {
+			throw new IllegalStateException("the shimmer-logandstream library failed internally (" + code + ")");
+		}
+	}
+
 	/** Frees the core's stream. Further calls throw IllegalStateException; closing again does nothing. */
 	@Override
 	public void close() {

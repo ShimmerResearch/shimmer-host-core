@@ -1,0 +1,14 @@
+shimmer-logandstream-verisense-session-trace	1
+call	connect	1000
+write	0	130000
+event	state	CONNECTING
+deadline	4000
+call	receive	1020	333800ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
+write	0	140000
+deadline	4020
+call	receive	1040	345c00ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
+event	state	READY
+event	ready
+production	0
+operational	none
+deadline	none

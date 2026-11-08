@@ -6,7 +6,7 @@
  */
 
 /** The ABI version this binding is written for: SHIMMER_LOGANDSTREAM_ABI_VERSION. */
-export const ABI_VERSION = 19;
+export const ABI_VERSION = 20;
 
 /** What `device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL,
  * 1 to 8 in this order. */
@@ -419,6 +419,107 @@ export interface Core {
   factoryTestReportFailedNumber(r: Handle, i: number): number;
   /** Null where the bit names no test. */
   factoryTestReportFailedTest(r: Handle, i: number): string | null;
+
+  /** A Verisense on one link (ABI 20): fed and drained as a protocol is, on the monotonic clock
+   * alone. */
+  verisenseSessionNew(): Handle;
+  verisenseSessionFree(s: Handle): void;
+  verisenseSessionConnect(s: Handle, monotonicMs: number): number;
+  verisenseSessionReceive(s: Handle, data: Uint8Array, monotonicMs: number): number;
+  verisenseSessionTick(s: Handle, monotonicMs: number): number;
+  verisenseSessionLinkLost(s: Handle, monotonicMs: number): number;
+  verisenseSessionStartStreaming(s: Handle, monotonicMs: number): number;
+  verisenseSessionStopStreaming(s: Handle, monotonicMs: number): number;
+  verisenseSessionWriteOperationalConfig(s: Handle, data: Uint8Array, monotonicMs: number): number;
+  verisenseSessionSync(s: Handle, monotonicMs: number): number;
+  verisenseSessionState(s: Handle): number;
+  verisenseSessionNextDeadline(s: Handle): number;
+  verisenseSessionProductionFieldCount(s: Handle): number;
+  verisenseSessionProductionFieldKey(s: Handle, i: number): string | null;
+  verisenseSessionProductionFieldNumber(s: Handle, i: number): number;
+  verisenseSessionProductionFieldText(s: Handle, i: number): string | null;
+  verisenseSessionOperational(s: Handle): Uint8Array<ArrayBuffer> | null;
+  verisenseSessionNextWrite(s: Handle): Uint8Array<ArrayBuffer> | null;
+  verisenseSessionWriteWithResponse(s: Handle): number;
+  verisenseSessionNextEvent(s: Handle): number;
+  verisenseSessionEventState(s: Handle): number;
+  verisenseSessionEventText(s: Handle): string | null;
+  verisenseSessionEventValues(s: Handle): Float64Array;
+  verisenseSessionEventBytes(s: Handle): Uint8Array<ArrayBuffer> | null;
+
+  /** Whether a host tries a Verisense connection again (ABI 20), across its sessions. */
+  verisenseConnectRetryNew(retries: number): Handle;
+  verisenseConnectRetryFree(r: Handle): void;
+  verisenseConnectRetryBegin(r: Handle): number;
+  verisenseConnectRetryCancel(r: Handle): number;
+  verisenseConnectRetryFailed(r: Handle, cause: number): number;
+  verisenseConnectRetryAgain(r: Handle): number;
+  verisenseConnectRetryReason(r: Handle): string | null;
+
+  /** A Verisense's firmware update (ABI 20): an attempt, or the buttonless entry, drained of its
+   * steps as a module update is; and the attempts a host makes. */
+  verisenseDfuNew(
+    transport: number,
+    writeSize: number,
+    packetGapMs: number,
+    init: Uint8Array,
+    image: Uint8Array,
+    pingId: number,
+    objectAttempts: number,
+    requestTimeoutMs: number,
+  ): Handle;
+  verisenseDfuNewButtonless(): Handle;
+  verisenseDfuFree(d: Handle): void;
+  verisenseDfuStart(d: Handle, monotonicMs: number): number;
+  verisenseDfuReceived(d: Handle, data: Uint8Array, monotonicMs: number): number;
+  verisenseDfuWritten(d: Handle, id: number, ok: number, monotonicMs: number): number;
+  verisenseDfuLinkLost(d: Handle, monotonicMs: number): number;
+  verisenseDfuCancel(d: Handle, monotonicMs: number): number;
+  verisenseDfuTick(d: Handle, monotonicMs: number): number;
+  verisenseDfuNextDeadline(d: Handle): number;
+  verisenseDfuWriteSize(d: Handle): number;
+  verisenseDfuNextStep(d: Handle): number;
+  verisenseDfuStepValues(d: Handle): Float64Array;
+  verisenseDfuStepBytes(d: Handle): Uint8Array<ArrayBuffer> | null;
+  verisenseDfuStepText(d: Handle): string | null;
+  verisenseDfuAttemptsNew(stage: number, total: number): Handle;
+  verisenseDfuAttemptsFree(a: Handle): void;
+  verisenseDfuAttemptsTotal(a: Handle): number;
+  verisenseDfuAttemptsAttempt(a: Handle): number;
+  verisenseDfuAttemptsFailed(a: Handle, complete: number, cancelled: number, transient: number): number;
+  verisenseDfuAttemptsStatus(a: Handle): string | null;
+
+  /** 1 if this reply header to WRITE_DFU_MODE over USB says the update goes over BLE. */
+  verisenseUsbDfuRefused(header: number): number;
+
+  /** A Verisense's calibration blob (ABI 20); a stream's or files' samples calibrated with it. */
+  verisenseCalibrationNew(): Handle;
+  verisenseCalibrationFree(c: Handle): void;
+  verisenseCalibrationParse(c: Handle, data: Uint8Array): number;
+  verisenseCalibrationSeed(
+    c: Handle,
+    hardwareMajor: number,
+    hardwareMinor: number,
+    firmwareMajor: number,
+    firmwareMinor: number,
+    firmwareInternal: number,
+  ): number;
+  verisenseCalibrationRefusal(c: Handle): string | null;
+  verisenseCalibrationBytes(c: Handle): Uint8Array<ArrayBuffer> | null;
+  verisenseCalibrationValues(c: Handle): Float64Array;
+  verisenseCalibrationBlockCount(c: Handle): number;
+  verisenseCalibrationBlockValues(c: Handle, i: number): Float64Array;
+  verisenseCalibrationBlockData(c: Handle, i: number): Uint8Array<ArrayBuffer> | null;
+  verisenseCalibrationImu(c: Handle, sensorId: number, range: number): Float64Array;
+  verisenseCalibrationCrc(data: Uint8Array): number;
+  verisenseCalibrationSensorCount(hardwareMajor: number, hardwareMinor: number): number;
+  verisenseCalibrationSensor(hardwareMajor: number, hardwareMinor: number, i: number): number;
+  verisenseCalibrationFirmwareHasBlob(firmwareMajor: number, firmwareMinor: number, firmwareInternal: number): number;
+  verisenseStreamSetCalibration(s: Handle, c: Handle): number;
+  verisenseFilesSetCalibration(f: Handle, c: Handle): number;
+
+  /** A Verisense's factory test report (ABI 20), read into a factory test report's handle. */
+  verisenseFactoryTestReportParse(text: string): Handle;
 }
 
 /** Throws for a negative return code. */

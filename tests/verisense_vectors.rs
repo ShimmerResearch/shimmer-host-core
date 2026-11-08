@@ -16,10 +16,18 @@ use std::path::PathBuf;
 
 use common::trace::{bits, check_file, hex};
 use common::{java_double, repo_text};
+use shimmer_logandstream::verisense::calibration::{
+    self as vc, CalibrationBlob, CalibrationBlock, ImuCalibration, FORMAT_VERSION,
+};
 use shimmer_logandstream::verisense::data_block::{decode_stream_payload, DataBlock, DataState};
-use shimmer_logandstream::verisense::data_file::{read_data_file, recover_rtc, DataFile};
+use shimmer_logandstream::verisense::data_file::{
+    read_data_file, read_data_file_calibrated, recover_rtc, DataFile,
+};
+use shimmer_logandstream::verisense::dfu;
 use shimmer_logandstream::verisense::fields::{self, Columns, PayloadKind, Record, Value};
-use shimmer_logandstream::verisense::message::{self as vm, MessageAssembler, Received};
+use shimmer_logandstream::verisense::message::{
+    self as vm, Command, Message, MessageAssembler, Property, Received,
+};
 use shimmer_logandstream::verisense::operational_config::OperationalConfig;
 use shimmer_logandstream::verisense::payloads::{LogEvent, ProductionConfig, TimePayload};
 use shimmer_logandstream::verisense::{FirmwareVersion, HardwareVersion};
@@ -1177,4 +1185,290 @@ fn logged_files_and_their_rtc_recovery_are_written_as_vectors() {
     let mut files = v.files();
     v.read(&mut files, &data_file("rtc_set_within_file"));
     v.recover(&files);
+}
+
+// --- The firmware update's way in (ABI 20) ---------------------------------------------------------
+
+/// The DFU-mode request, and which replies to it over USB say the unit cannot take its update
+/// there (tests/verisense_dfu.rs): a NACK of DFU_MODE, generic or of its property; not a NACK of
+/// its command, which names no property, nor its ACK, nor a NACK of another property.
+#[test]
+fn the_dfu_mode_request_and_its_nack_over_usb_are_written_as_vectors() {
+    let mut v = Vectors::new("firmware_update");
+    v.request("write_dfu_mode", 0, &[], Ok(vm::write_dfu_mode()));
+    for (command, property) in [
+        (Command::NackGeneric, Property::DfuMode),
+        (Command::NackBadHeaderProperty, Property::DfuMode),
+        (Command::NackBadHeaderCommand, Property::DfuMode),
+        (Command::Ack, Property::DfuMode),
+        (Command::NackGeneric, Property::Status),
+        (Command::Response, Property::DfuMode),
+    ] {
+        let header = command.mask() | property.mask();
+        v.push(format!("call\tusbdfurefused\t{:02x}", header));
+        let reply = Message {
+            header,
+            payload: Vec::new(),
+        };
+        v.push(format!(
+            "usbdfurefused\t{}",
+            u8::from(dfu::usb_dfu_refused(&reply))
+        ));
+    }
+}
+
+// --- The calibration blob (ABI 20) -----------------------------------------------------------------
+
+impl Vectors {
+    /// A blob as the C ABI gives it: its bytes, its header's values, then each block's values and
+    /// data.
+    fn blob(&mut self, blob: &CalibrationBlob) {
+        self.push(format!("bytes\t{}", hex(&blob.bytes().unwrap())));
+        let header = [
+            blob.format_version as f64,
+            blob.hardware.major as f64,
+            blob.hardware.minor as f64,
+            blob.firmware.major as f64,
+            blob.firmware.minor as f64,
+            blob.firmware.internal as f64,
+            blob.reserved as f64,
+        ];
+        self.push(format!("header\t{}", bits(&header)));
+        for (i, b) in blob.blocks.iter().enumerate() {
+            let values = [
+                b.sensor_id as f64,
+                b.range as f64,
+                b.quality as f64,
+                b.time_s as f64,
+            ];
+            self.push(format!("block\t{}\t{}\t{}", i, bits(&values), hex(&b.data)));
+        }
+    }
+
+    fn parse_calibration(&mut self, bytes: &[u8]) -> Option<CalibrationBlob> {
+        self.push(format!("call\tparsecalibration\t{}", hex(bytes)));
+        match CalibrationBlob::parse(bytes) {
+            Ok(blob) => {
+                self.blob(&blob);
+                Some(blob)
+            }
+            Err(why) => {
+                self.push(format!("refused\t{}", text(&why)));
+                None
+            }
+        }
+    }
+
+    fn seed(&mut self, hardware: HardwareVersion, firmware: FirmwareVersion) -> CalibrationBlob {
+        self.push(format!(
+            "call\tseed\t{}\t{}\t{}\t{}\t{}",
+            hardware.major, hardware.minor, firmware.major, firmware.minor, firmware.internal
+        ));
+        let blob = CalibrationBlob::seed(hardware, firmware);
+        self.blob(&blob);
+        blob
+    }
+
+    fn imu(&mut self, blob: &CalibrationBlob, sensor_id: u16, range: u8) {
+        self.push(format!("call\timu\t{}\t{}", sensor_id, range));
+        self.push(match blob.imu(sensor_id, range) {
+            Some(c) => {
+                let values: Vec<f64> = c
+                    .bias
+                    .iter()
+                    .chain(&c.sensitivity)
+                    .chain(c.alignment.iter().flatten())
+                    .map(|&v| v as f64)
+                    .collect();
+                format!("imu\t{}", bits(&values))
+            }
+            None => "imu\tnone".to_string(),
+        });
+    }
+}
+
+fn imu(bias: [f32; 3], sensitivity: [f32; 3], alignment: [[f32; 3]; 3]) -> ImuCalibration {
+    ImuCalibration {
+        bias,
+        sensitivity,
+        alignment,
+    }
+}
+
+const IDENTITY: [[f32; 3]; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+
+/// A blob of these blocks on an SR61-4 on v2.00.004.
+fn blob_of(blocks: Vec<CalibrationBlock>) -> CalibrationBlob {
+    CalibrationBlob {
+        format_version: FORMAT_VERSION,
+        hardware: hw(61, 4),
+        firmware: fw(2, 0, 4),
+        reserved: 0,
+        blocks,
+    }
+}
+
+/// Calibration blobs (tests/verisense_calibration.rs): one read back as it was written, its own
+/// calibration dated and of good quality beside a default; each seed the firmware makes, on a
+/// first-generation board and on both second-generation ones; the blobs the core refuses; the CRC,
+/// the boards' calibration sensors and the firmware with the blob. Then a streamed LIS2DW12 block
+/// decoded with a device's blob, with a blob lacking its range (the default kept), and with none;
+/// and a logged file of the second generation's LSM6DSV read with a blob whose bias is not 0, and
+/// without.
+#[test]
+fn calibration_blobs_and_samples_decoded_with_them_are_written_as_vectors() {
+    let mut v = Vectors::new("calibration");
+    v.push("call\tcalibration".to_string());
+    // An SR68-8's blob of two LSM6DSV accel blocks, as tests/verisense_calibration.rs builds it:
+    // a default at ±2 g and its own at ±16 g, with a quality and a time.
+    let swap = [[0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
+    let s2g = 1671.665922915_f64 as f32;
+    let mut own = CalibrationBlock::new(
+        vc::LSM6DSV_ACCEL,
+        3,
+        &imu([-1.5, 2.25, -3.75], [208.95; 3], swap),
+    );
+    own.time_s = u64::from_le_bytes([1, 2, 3, 4, 5, 6, 7, 8]);
+    own.quality = 3;
+    let two = CalibrationBlob {
+        format_version: FORMAT_VERSION,
+        hardware: hw(68, 8),
+        firmware: fw(1, 2, 73),
+        reserved: 0,
+        blocks: vec![
+            CalibrationBlock::new(vc::LSM6DSV_ACCEL, 0, &imu([0.0; 3], [s2g; 3], IDENTITY)),
+            own,
+        ],
+    };
+    let bytes = two.bytes().unwrap();
+    let read = v.parse_calibration(&bytes).unwrap();
+    assert_eq!(read, two);
+    v.imu(&read, vc::LSM6DSV_ACCEL, 3);
+    v.imu(&read, vc::LSM6DSV_ACCEL, 0);
+    v.imu(&read, vc::LSM6DSV_ACCEL, 1);
+    v.imu(&read, vc::LIS2DW12_ACCEL, 0);
+
+    // The blobs the core refuses: shorter than its header, its length field not its length less 2,
+    // a block past its end, bytes after its last block.
+    v.parse_calibration(&bytes[..11]);
+    let mut wrong_length = bytes.clone();
+    wrong_length[0] ^= 1;
+    v.parse_calibration(&wrong_length);
+    let mut short = bytes[..bytes.len() - 10].to_vec();
+    let n = (short.len() - 2) as u16;
+    short[..2].copy_from_slice(&n.to_le_bytes());
+    v.parse_calibration(&short);
+    let mut long = bytes.clone();
+    long.extend_from_slice(&[0, 0]);
+    let n = (long.len() - 2) as u16;
+    long[..2].copy_from_slice(&n.to_le_bytes());
+    v.parse_calibration(&long);
+
+    // Each seed: a first-generation board's, then both second-generation boards'.
+    for hardware in [hw(61, 4), hw(68, 9), hw(61, 5)] {
+        let seed = v.seed(hardware, fw(2, 0, 4));
+        v.imu(&seed, vc::calibration_sensors(hardware)[0], 1);
+    }
+
+    for data in [bytes.clone(), Vec::new(), b"123456789".to_vec()] {
+        v.push(format!("call\tcalibrationcrc\t{}", hex(&data)));
+        v.push(format!("crc\t{}", vc::crc(&data)));
+    }
+    for hardware in [hw(61, 4), hw(68, 8), hw(68, 9), hw(61, 5), hw(64, 1)] {
+        v.push(format!(
+            "call\tcalibrationsensors\t{}\t{}",
+            hardware.major, hardware.minor
+        ));
+        let ids: Vec<String> = vc::calibration_sensors(hardware)
+            .iter()
+            .map(u16::to_string)
+            .collect();
+        v.push(["sensors".to_string(), ids.join("\t")].join("\t"));
+    }
+    for firmware in [
+        fw(1, 2, 110),
+        fw(2, 0, 3),
+        fw(2, 0, 4),
+        fw(2, 1, 0),
+        fw(3, 0, 0),
+    ] {
+        v.push(format!(
+            "call\thasblob\t{}\t{}\t{}",
+            firmware.major, firmware.minor, firmware.internal
+        ));
+        v.push(format!(
+            "hasblob\t{}",
+            u8::from(vc::firmware_has_blob(firmware))
+        ));
+    }
+
+    // A streamed LIS2DW12 block at ±8 g (range 2), as tests/verisense_calibration.rs decodes it:
+    // with the device's blob at its range, the identity; with a blob of ±16 g alone, the default;
+    // with none, the default.
+    let mut op = vec![0u8; 72];
+    op[0] = 0x5A;
+    op[1] = 0x98;
+    op[5] = 0x30;
+    op[6] = 0x20;
+    let mut payload = vec![0x02, 100, 0, 0];
+    for axis in [1000i16, -2000, 3000] {
+        payload.extend_from_slice(&axis.to_le_bytes());
+    }
+    payload.extend_from_slice(&[0, 0]);
+    let s8g = 417.916480729_f64 as f32;
+    let at_its_range = blob_of(vec![CalibrationBlock::new(
+        vc::LIS2DW12_ACCEL,
+        2,
+        &imu([0.0; 3], [s8g; 3], IDENTITY),
+    )])
+    .bytes()
+    .unwrap();
+    let other_range = blob_of(vec![CalibrationBlock::new(
+        vc::LIS2DW12_ACCEL,
+        3,
+        &imu([0.0; 3], [1.0; 3], IDENTITY),
+    )])
+    .bytes()
+    .unwrap();
+    let mut s = v.stream(hw(61, 4), fw(1, 2, 110), &op);
+    for (blob, on) in [
+        (Some(&at_its_range), true),
+        (Some(&other_range), true),
+        (None, false),
+    ] {
+        if let Some(bytes) = blob {
+            v.parse_calibration(bytes);
+        }
+        v.push(format!("call\tstreamcalibration\t{}", u8::from(on)));
+        s.state.set_calibration(
+            blob.filter(|_| on)
+                .map(|b| CalibrationBlob::parse(b).unwrap()),
+        );
+        v.decode(&mut s, &payload);
+    }
+
+    // A logged file of the second generation's LSM6DSV, with the seed's blob given a bias, then
+    // without a blob: each block the bias makes differ, and then the defaults.
+    let mut biased = CalibrationBlob::seed(hw(68, 9), fw(2, 0, 4));
+    for b in &mut biased.blocks {
+        let mut c = b.imu().unwrap();
+        c.bias = [10.0, -20.0, 30.0];
+        b.data = c.bytes().to_vec();
+    }
+    let biased_bytes = biased.bytes().unwrap();
+    let file = data_file("gen2_lsm6dsv_light_skin_sr68_9");
+    let mut files = v.files();
+    v.parse_calibration(&biased_bytes);
+    v.push("call\tfilescalibration\t1".to_string());
+    v.push(format!("call\tread\t{}", hex(&file)));
+    files.push(file.clone());
+    let calibrated = read_data_file_calibrated(&file, Some(&biased));
+    assert_ne!(
+        calibrated,
+        read_data_file(&file),
+        "the blob calibrates the file's samples"
+    );
+    v.file(0, &calibrated);
+    v.push("call\tfilescalibration\t0".to_string());
+    v.read(&mut files, &file);
 }

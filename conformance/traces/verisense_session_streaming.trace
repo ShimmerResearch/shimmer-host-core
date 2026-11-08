@@ -1,0 +1,84 @@
+shimmer-logandstream-verisense-session-trace	1
+call	connect	1000
+write	0	130000
+event	state	CONNECTING
+deadline	4000
+call	receive	1020	3338005a312f674523e14409020103000000ffff
+deadline	4000
+call	receive	1021	ffffffffffffffffffffffffffffffffffffffff
+deadline	4000
+call	receive	1022	ffffffffffffffffffffffffffffffffffff01
+write	0	140000
+deadline	4022
+call	receive	1040	3448005a1b0000000020007f0000000000000080
+deadline	4022
+call	receive	1041	0000000000000000000000000003f4183c000a0f
+deadline	4022
+call	receive	1042	00183c000a0f00183c000a0f0000ffffffff3c00
+deadline	4022
+call	receive	1043	0e00006328cccc1e000a0000000001
+event	state	READY
+event	ready
+production	14
+text	verisense_id	E12345672F31
+text	manufacturing_order_number	E1234567
+text	mac_id_short	2F31
+number	hardware_major	4051000000000000
+number	hardware_minor	4022000000000000
+number	firmware_major	4000000000000000
+number	firmware_minor	3ff0000000000000
+number	firmware_internal	4008000000000000
+number	hardware_internal	0000000000000000
+number	dfu_enabled	3ff0000000000000
+text	advertised_name	Verisense-E12345672F31
+text	clinical_trial_passkey	135049
+text	charger_chip	XC6803
+number	lipo_present	3ff0000000000000
+operational	5a1b0000000020007f00000000000000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001
+deadline	none
+call	start	1050
+write	0	2a010001
+deadline	4050
+call	receive	1070	4a0000
+event	state	STREAMING
+event	result	start_streaming	1	streaming
+deadline	none
+call	receive	1071	3a400007000714212e3b4855626f7c8996a3b0bd
+deadline	none
+call	receive	1072	cad7e4f1fe0b1825323f4c596673808d9aa7b4c1
+deadline	none
+call	receive	1073	cedbe8f5020f1c293643505d6a7784919eabb8c5
+deadline	none
+call	receive	1074	d2dfecf906975b
+event	stream	07000714212e3b4855626f7c8996a3b0bdcad7e4f1fe0b1825323f4c596673808d9aa7b4c1cedbe8f5020f1c293643505d6a7784919eabb8c5d2dfecf906975b
+deadline	none
+call	receive	1075	3a400008000815222f3c495663707d8a97a4b1be
+deadline	none
+call	receive	1076	cbd8e5f2ff0c192633404d5a6774818e9ba8b5c2
+deadline	none
+call	receive	1077	cfdce9f603101d2a3744515e6b7885929facb9c6
+deadline	none
+call	receive	1078	d3e0edfa0717b8
+event	stream	08000815222f3c495663707d8a97a4b1becbd8e5f2ff0c192633404d5a6774818e9ba8b5c2cfdce9f603101d2a3744515e6b7885929facb9c6d3e0edfa0717b8
+deadline	none
+call	stop	1080
+write	1	2a010002
+event	state	READY
+event	result	stop_streaming	1	the stream stopped; its ACK is not waited for
+deadline	none
+call	receive	1100	3a2c000900091623303d4a5764717e8b98a5b2bf
+deadline	none
+call	receive	1101	ccd9e6f3000d1a2734414e5b6875828f9ca9b6c3
+deadline	none
+call	receive	1102	d0ddeaf704a2d0
+event	discarded	a stream payload while not streaming
+deadline	none
+call	receive	1103	4a0000
+event	discarded	a message not asked for (header 0x4A)
+deadline	none
+call	start	1110
+write	0	2a010001
+deadline	4110
+call	tick	4110
+event	result	start_streaming	0	no ACK to the stream's start within 3000 ms
+deadline	none

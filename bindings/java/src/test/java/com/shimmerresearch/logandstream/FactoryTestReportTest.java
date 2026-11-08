@@ -76,4 +76,19 @@ public class FactoryTestReportTest {
 		assertNull(model.getNumber());
 		assertEquals("MODEL", model.getTest());
 	}
+
+	@Test
+	public void aVerisenseReportCutShortIsReadIntoTheSameShape() {
+		FactoryTestReport r = FactoryTestReport.parseVerisense(
+				"//*** TEST START ***//\r\nFirmware version: v2.00.024\r\nShimmer model:\r\n"
+						+ " - WS_TEST_0006 - FAIL: production config not set\r\n");
+		assertEquals("VERISENSE", r.getFields().text("board"));
+		assertEquals(0, r.getFields().number("complete"), 0);
+		assertEquals("CURRENT", r.getFields().text("numbering"));
+		FactoryTestReport.TestResult model = r.getTests().get(0);
+		assertEquals(Integer.valueOf(6), model.getNumber());
+		assertEquals("SHIMMER_MODEL", model.getTest());
+		assertEquals("FAIL", model.getVerdict());
+		assertTrue(r.getFailed().isEmpty());
+	}
 }
