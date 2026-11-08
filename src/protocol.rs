@@ -32,15 +32,17 @@
 //! And it can run the firmware's factory self-test (`start_factory_test`), which prints its report
 //! on the link as plain text (`factory_test`), then hands the link back READY. It reads the
 //! device's status first, and does not run the test while the device is sensing.
-//! The host can read the Bluetooth module's version, flip the red LED and have the device rewrite
-//! its SD configuration file (`read_bluetooth_module_version`, `toggle_led`,
-//! `update_sd_log_config`); each ends with one `Event::CommandResult`.
+//! The host can read the Bluetooth module's version, flip the red LED, have the device rewrite
+//! its SD configuration file and set the link's checksum mode (`read_bluetooth_module_version`,
+//! `toggle_led`, `update_sd_log_config`, `set_crc_mode`); each ends with one
+//! `Event::CommandResult`.
 
 use std::collections::VecDeque;
 use std::ops::Range;
 
 use crate::calibration::{CalibrationDump, Matrix};
 use crate::crc::crc;
+use crate::dock::EXPANSION_BOARD_MEMORY_SIZE;
 use crate::factory_test::{Due, FactoryTest, FactoryTestOutcome, FactoryTestReport};
 use crate::model::SHIMMER_3R;
 use crate::names::{self, NameField, NameRecord, Names};
@@ -108,6 +110,10 @@ pub const GET_CALIB_DUMP_COMMAND: u8 = 0x9A;
 /// Has the firmware rewrite the configuration file on its SD card (sdlog.cfg) from its
 /// configuration: answered by an ACK alone, or refused (NACK) while it is sensing.
 pub const UPD_SDLOG_CFG_COMMAND: u8 = 0x9C;
+/// Has the firmware apply its calibration dump again, to its configuration bytes and SD header,
+/// and rewrite the calibration file on its SD card: answered by an ACK alone, or refused (NACK)
+/// while it is sensing.
+pub const UPD_CALIB_DUMP_COMMAND: u8 = 0x9B;
 /// `[0xA2][length][text]`: the Bluetooth module's version, as the firmware read it from the module.
 pub const GET_BT_VERSION_STR_COMMAND: u8 = 0xA1;
 pub const BT_VERSION_STR_RESPONSE: u8 = 0xA2;
@@ -235,8 +241,9 @@ pub enum Event {
     /// exactly one.
     FactoryTestResult(FactoryTestReport),
     /// How one of the commands a host sends on its own ended (`read_bluetooth_module_version`,
-    /// `toggle_led`, `update_sd_log_config`); each ends with exactly one. `command` is its opcode
-    /// (GET_BT_VERSION_STR_COMMAND, TOGGLE_LED_COMMAND or UPD_SDLOG_CFG_COMMAND), and `complete`
+    /// `toggle_led`, `update_sd_log_config`, `set_crc_mode`); each ends with exactly one. `command`
+    /// is its opcode (GET_BT_VERSION_STR_COMMAND, TOGGLE_LED_COMMAND, UPD_SDLOG_CFG_COMMAND or
+    /// SET_CRC_COMMAND), and `complete`
     /// says whether the device answered it. The text is the module's version for a version read
     /// that is complete, and otherwise says what happened, or why not.
     CommandResult {
@@ -359,6 +366,54 @@ enum Reply {
     /// GET_EXG_REGS's for a chip, 0 or 1, on firmware without the configuration memory:
     /// `[0x62][length][registers]`.
     ExgRegisters(u8),
+    /// A host's read of memory by address (`read_configuration_memory`,
+    /// `read_expansion_board_memory`): GET_INFOMEM's `[0x8D][length][bytes]` or
+    /// GET_DAUGHTER_CARD_MEM's `[0x68][length][bytes]`, for `memory_read`.
+    RawMemory,
+    /// A host's write of the expansion board's memory by address
+    /// (`write_expansion_board_memory`): SET_DAUGHTER_CARD_MEM, acknowledged.
+    RawWrite,
+}
+
+impl Reply {
+    /// A host's memory access by address, not the handshake's or the names'.
+    fn is_raw_memory(self) -> bool {
+        matches!(self, Reply::RawMemory | Reply::RawWrite)
+    }
+}
+
+/// Memory read by address (`LogAndStreamProtocol::memory_read`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MemoryRead {
+    /// GET_INFOMEM_COMMAND for the configuration memory, or GET_DAUGHTER_CARD_MEM_COMMAND for the
+    /// expansion board's.
+    pub command: u8,
+    /// The first byte's offset, as the call gave it: into the configuration (from its first byte,
+    /// wherever the firmware addresses it), or the host offset into the expansion board's memory.
+    pub offset: usize,
+    pub bytes: Vec<u8>,
+}
+
+/// A host's memory read or write by address, from its call to its result.
+struct MemoryOp {
+    /// GET_INFOMEM_COMMAND, GET_DAUGHTER_CARD_MEM_COMMAND or SET_DAUGHTER_CARD_MEM_COMMAND.
+    command: u8,
+    offset: usize,
+    length: usize,
+    /// What a read has gathered so far.
+    bytes: Vec<u8>,
+    /// A write's chunks, and how many the device acknowledged.
+    chunks: usize,
+    acknowledged: usize,
+}
+
+/// What a memory call's result calls it.
+fn memory_what(command: u8) -> &'static str {
+    match command {
+        GET_INFOMEM_COMMAND => "configuration memory read",
+        names::GET_DAUGHTER_CARD_MEM_COMMAND => "expansion board memory read",
+        _ => "expansion board memory write",
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -576,6 +631,7 @@ fn command_result_name(opcode: u8) -> Option<&'static str> {
         TOGGLE_LED_COMMAND => Some("red LED toggle"),
         UPD_SDLOG_CFG_COMMAND => Some("SD configuration file update"),
         names::SET_FEATURE_COMMAND => Some("reboot on disconnect"),
+        SET_CRC_COMMAND => Some("checksum mode"),
         _ => None,
     }
 }
@@ -617,6 +673,8 @@ pub struct LogAndStreamProtocol {
     ack_seen: bool,
     deadline: Option<u64>,
     crc_bytes: usize,
+    /// Frames and replies whose checksum failed on this link (`crc_failures`).
+    crc_failures: u64,
     dropped: usize,
     link_lost: bool,
 
@@ -667,6 +725,10 @@ pub struct LogAndStreamProtocol {
     /// When each TOGGLE_LED sent while streaming was sent, oldest first, until its ACK arrives
     /// among the packets.
     led_toggles_asked_at: Vec<u64>,
+    /// The host's memory reads and writes by address, in the order called, until their results.
+    memory_ops: VecDeque<MemoryOp>,
+    /// The memory a read by address read last.
+    memory_read: Option<MemoryRead>,
 }
 
 /// A configuration write in progress.
@@ -682,6 +744,9 @@ struct ConfigWrite {
     refused: bool,
     /// The bytes are a calibration dump (SET_CALIB_DUMP), not the configuration.
     calib_dump: bool,
+    /// Nothing was written: the device applied what it holds (UPD_CALIB_DUMP), and `bytes` is
+    /// the configuration as it was before.
+    applied: bool,
 }
 
 impl Default for LogAndStreamProtocol {
@@ -703,6 +768,7 @@ impl LogAndStreamProtocol {
             ack_seen: false,
             deadline: None,
             crc_bytes: 0,
+            crc_failures: 0,
             dropped: 0,
             link_lost: false,
             settling: false,
@@ -730,6 +796,8 @@ impl LogAndStreamProtocol {
             names_record: None,
             names_write: None,
             led_toggles_asked_at: Vec::new(),
+            memory_ops: VecDeque::new(),
+            memory_read: None,
         }
     }
 
@@ -754,6 +822,31 @@ impl LogAndStreamProtocol {
     /// start or stop once acknowledged or unanswered. False until one of those.
     pub fn sd_logging(&self) -> bool {
         self.sd_logging
+    }
+
+    /// The checksum mode the link is in, as the core last set it (SET_CRC): 0 off, or the bytes
+    /// each frame from the device carries, 1 or 2. Off until the handshake turns it on (1 byte,
+    /// where `DeviceModel::is_bt_crc_mode_supported`), and then as `set_crc_mode` left it. The
+    /// firmware has no command to read it back, so this is the host's side, as the Java driver's
+    /// getCurrentBtCommsCrcMode is.
+    pub fn crc_mode(&self) -> u8 {
+        self.crc_bytes as u8
+    }
+
+    /// How many frames from the device failed their checksum on this link: data packets and
+    /// in-stream replies (battery, status) while streaming, each dropped, and replies to commands,
+    /// whose checksum is reported but not enforced (as the Java driver does not check it). A
+    /// damaged frame counts once, not each byte passed over to find the next. It counts from
+    /// `connect` and is never reset; with checksums off nothing is checked, so it does not move,
+    /// and a 0 then means only that. The Java driver keeps no such count.
+    pub fn crc_failures(&self) -> u64 {
+        self.crc_failures
+    }
+
+    /// The memory the last complete read by address read (`read_configuration_memory`,
+    /// `read_expansion_board_memory`); None before one.
+    pub fn memory_read(&self) -> Option<&MemoryRead> {
+        self.memory_read.as_ref()
     }
 
     /// The name record last read from the device, or read back after a write; None before.
@@ -865,6 +958,7 @@ impl LogAndStreamProtocol {
         self.end_commands_unfinished("the link was lost", &mut out);
         self.end_sd_unfinished("the link was lost", &mut out);
         self.end_names_unfinished("the link was lost", &mut out);
+        self.end_memory_unfinished("the link was lost", &mut out);
         self.link_lost = true;
         self.settling = false;
         self.held_until = None;
@@ -1158,6 +1252,53 @@ impl LogAndStreamProtocol {
             sent,
             refused: false,
             calib_dump: true,
+            applied: false,
+        });
+        self.set_state(State::Configuring, &mut out);
+        self.send_next(now, &mut out);
+        out
+    }
+
+    /// Has the device apply its calibration dump again, from READY: UPD_CALIB_DUMP, which the
+    /// firmware answers once it has copied the dump's calibrations for the ranges in use into its
+    /// configuration bytes and SD header, and queued its calibration file on the SD card for
+    /// rewriting (log-and-stream-common `Comms/shimmer_bt_uart.c`, ShimBt_processCmd:
+    /// ShimCalib_calibDumpToConfigBytesAndSdHeaderAll). A dump written with
+    /// `write_calibration_dump` is applied already; this is for one that reached the device
+    /// otherwise. The Java driver names the command and never sends it. Every release with the
+    /// calibration dump has it, from the same firmware change (`Feature::CalibrationDump`: a
+    /// Shimmer3 from LogAndStream v0.6.7, every Shimmer3R); refused unsent on others. As a
+    /// configuration write does, it then reads the configuration and the calibration dump back
+    /// and asks for the channels again, and ends with an INITIALISED, one `ConfigurationResult`
+    /// (which says how many configuration bytes changed) and READY. The device refuses it while
+    /// it is sensing (ShimBt_isCmdBlockedWhileSensing), which from READY means logging to its SD
+    /// card: the result is not complete, and what it holds is still read back. Unanswered, the
+    /// protocol fails, as for any command from READY.
+    pub fn update_calibration_dump(&mut self, now: Time) -> Output {
+        let mut out = Output::default();
+        if self.link_lost {
+            return out;
+        }
+        if self.state != State::Ready {
+            let why = format!("update_calibration_dump() called in state {:?}", self.state);
+            return self.failed(out, why);
+        }
+        let what = "calibration dump update";
+        if self.configuration_refused(what, Feature::CalibrationDump, &mut out) {
+            return out;
+        }
+        let mut cmd = Command::ack("UPD_CALIB_DUMP", vec![UPD_CALIB_DUMP_COMMAND]);
+        cmd.pause_after_ms = CONFIG_LAST_CHUNK_PAUSE_MS;
+        self.queue.push_back(cmd);
+        self.queue_config_refresh();
+        self.config_write = Some(ConfigWrite {
+            bytes: self.model.config.clone(),
+            written: Vec::new(),
+            what: what.into(),
+            sent: "UPD_CALIB_DUMP".into(),
+            refused: false,
+            calib_dump: false,
+            applied: true,
         });
         self.set_state(State::Configuring, &mut out);
         self.send_next(now, &mut out);
@@ -1270,6 +1411,7 @@ impl LogAndStreamProtocol {
             sent: sent.to_string(),
             refused: false,
             calib_dump: false,
+            applied: false,
         });
         self.set_state(State::Configuring, &mut out);
         self.send_next(now, &mut out);
@@ -1581,6 +1723,324 @@ impl LogAndStreamProtocol {
         out
     }
 
+    /// Sets the link's checksum mode, from READY, as the Java driver's writeBtCommsCrcMode
+    /// (disableBtCommsCrc, enableBtCommsOneByteCrc, enableBtCommsTwoByteCrc): SET_CRC with 0
+    /// (off), 1 or 2, the bytes of CRC-16 each frame from the device then carries (1 the low byte
+    /// of the same CRC), until the link drops or the mode is set again. The firmware answers the
+    /// command already in the new mode (it switches before composing its ACK: ShimBt_processCmd,
+    /// then ShimBt_sendRsp), so the core frames for it from when it sends it, as the handshake's
+    /// own SET_CRC does, and `crc_mode` gives it. It ends with a `CommandResult`. A mode the
+    /// firmware does not take (`DeviceModel::crc_mode_refusal`) is refused at once and nothing is
+    /// sent. Unanswered, the protocol fails, as for any command from READY. Not while streaming:
+    /// the stream's framer keeps the mode it started with.
+    pub fn set_crc_mode(&mut self, mode: u8, now: Time) -> Output {
+        let out = Output::default();
+        if self.link_lost {
+            return out;
+        }
+        if self.state != State::Ready {
+            let why = format!("set_crc_mode() called in state {:?}", self.state);
+            return self.failed(out, why);
+        }
+        let mut out = out;
+        if let Some(why) = self.model.crc_mode_refusal(mode) {
+            Self::command_result(SET_CRC_COMMAND, false, &format!("not sent; {}", why), &mut out);
+            return out;
+        }
+        self.queue
+            .push_back(Command::ack("SET_CRC", vec![SET_CRC_COMMAND, mode]));
+        self.send_next(now, &mut out);
+        out
+    }
+
+    // --- Memory by address ------------------------------------------------------------------------
+
+    /// A memory call's `CommandResult`, its text as given (it names the call).
+    fn memory_result(command: u8, complete: bool, text: &str, out: &mut Output) {
+        out.events.push(Event::CommandResult {
+            command,
+            complete,
+            text: text.to_string(),
+        });
+    }
+
+    /// Why a memory call cannot be sent: not READY, or a range outside the memory, fails the
+    /// protocol (as a call in the wrong state, or an argument it does not take, does); a firmware
+    /// without the commands, its result. True if it was not sent.
+    fn memory_refused(
+        &mut self,
+        call: &str,
+        command: u8,
+        offset: usize,
+        length: usize,
+        out: &mut Output,
+    ) -> bool {
+        if self.state != State::Ready {
+            let why = format!("{}() called in state {:?}", call, self.state);
+            self.fail_in_place(out, why);
+            return true;
+        }
+        let (size, feature) = if command == GET_INFOMEM_COMMAND {
+            (self.model.config_byte_length(), Feature::ConfigurationMemory)
+        } else {
+            (EXPANSION_BOARD_MEMORY_SIZE, Feature::ExpansionBoardMemory)
+        };
+        if length == 0 || offset + length > size {
+            let why = format!(
+                "{}() given {} byte(s) at offset {}; the memory is offsets 0 to {}",
+                call,
+                length,
+                offset,
+                size - 1
+            );
+            self.fail_in_place(out, why);
+            return true;
+        }
+        if let Some(why) = self.model.lacks(feature) {
+            let how = format!("{}: not sent; {}", memory_what(command), why);
+            Self::memory_result(command, false, &how, out);
+            return true;
+        }
+        false
+    }
+
+    /// Reads `length` bytes of the configuration memory from `offset` (0 its first byte), from
+    /// READY: GET_INFOMEM in chunks of 128, as the Java driver's readMem cuts a read, each
+    /// `[0x8E][length][address LSB][address MSB]` at the address the firmware uses (from 0x1800 on
+    /// a Shimmer3 before LogAndStream v0.5.16). The handshake reads the whole configuration this
+    /// way into the model; this reads it again as the device holds it now, and leaves the model
+    /// as it is. It ends with a `CommandResult` (GET_INFOMEM_COMMAND), and the bytes are
+    /// `memory_read`. A range outside the configuration (`DeviceModel::config_byte_length`), or
+    /// of no bytes, fails the protocol and is not sent: the firmware answers a read out of its
+    /// bounds with a bare ACK and nothing more (`docs/SHIMMER3_BT_COMMUNICATION_PROTOCOL.md`
+    /// 7.5). A Shimmer3 before LogAndStream v0.5.4 has no configuration memory: refused unsent.
+    /// Unanswered, the protocol fails, as for any command from READY.
+    pub fn read_configuration_memory(&mut self, offset: usize, length: usize, now: Time) -> Output {
+        let mut out = Output::default();
+        let call = "read_configuration_memory";
+        if self.link_lost
+            || self.memory_refused(call, GET_INFOMEM_COMMAND, offset, length, &mut out)
+        {
+            return out;
+        }
+        let start = self.model.config_byte_start_address();
+        self.queue_memory_read(GET_INFOMEM_COMMAND, start, offset, length);
+        self.send_next(now, &mut out);
+        out
+    }
+
+    /// Reads `length` bytes of the expansion board's memory from host `offset`, from READY:
+    /// GET_DAUGHTER_CARD_MEM in chunks of 128, `[0x69][length][offset LSB][offset MSB]`, which the
+    /// firmware reads from the EEPROM at `offset` + 16, after the board's identity
+    /// (`Comms/shimmer_bt_uart.c`; the dock's `read_expansion_board_memory` reads the same
+    /// memory). The name record (`names`) is in it. It ends with a `CommandResult`
+    /// (GET_DAUGHTER_CARD_MEM_COMMAND), and the bytes are `memory_read`. A range outside the
+    /// memory (`EXPANSION_BOARD_MEMORY_SIZE`), or of no bytes, fails the protocol and is not sent,
+    /// since the firmware answers one with a bare ACK. On a firmware without the commands
+    /// (`Feature::ExpansionBoardMemory`) it is refused unsent. Unanswered, the protocol fails.
+    pub fn read_expansion_board_memory(&mut self, offset: usize, length: usize, now: Time) -> Output {
+        let mut out = Output::default();
+        let command = names::GET_DAUGHTER_CARD_MEM_COMMAND;
+        let call = "read_expansion_board_memory";
+        if self.link_lost || self.memory_refused(call, command, offset, length, &mut out) {
+            return out;
+        }
+        self.queue_memory_read(command, 0, offset, length);
+        self.send_next(now, &mut out);
+        out
+    }
+
+    /// The chunks of a read, and its record.
+    fn queue_memory_read(&mut self, command: u8, start: usize, offset: usize, length: usize) {
+        let (name, response) = if command == GET_INFOMEM_COMMAND {
+            ("GET_INFOMEM", INFOMEM_RESPONSE)
+        } else {
+            ("GET_DAUGHTER_CARD_MEM", names::DAUGHTER_CARD_MEM_RESPONSE)
+        };
+        for at in (offset..offset + length).step_by(MEM_CHUNK) {
+            let size = MEM_CHUNK.min(offset + length - at);
+            self.queue.push_back(Command::mem_read(
+                name,
+                command,
+                start + at,
+                size,
+                response,
+                Reply::RawMemory,
+            ));
+        }
+        self.memory_ops.push_back(MemoryOp {
+            command,
+            offset,
+            length,
+            bytes: Vec::new(),
+            chunks: length.div_ceil(MEM_CHUNK),
+            acknowledged: 0,
+        });
+    }
+
+    /// Writes bytes to the expansion board's memory at host `offset`, from READY:
+    /// SET_DAUGHTER_CARD_MEM in chunks of 128, `[0x67][length][offset LSB][offset MSB][bytes]`,
+    /// each acknowledged before the next, as the Java driver's writeMem cuts a write. It ends with
+    /// a `CommandResult` (SET_DAUGHTER_CARD_MEM_COMMAND); nothing is read back (read it with
+    /// `read_expansion_board_memory`). The device refuses a chunk (NACK) while it is sensing,
+    /// which from READY means logging to its SD card, or if the EEPROM write fails: the chunks
+    /// after it are not sent, and the result says how many were written. A write over the name
+    /// record (host offsets 1936-2015) makes `names` stale, so it is forgotten; the firmware
+    /// takes new names at its next Bluetooth start, as after `write_names`. A range outside the
+    /// memory, or of no bytes, fails the protocol and is not sent; on a firmware without the
+    /// commands it is refused unsent. Unanswered, the protocol fails.
+    pub fn write_expansion_board_memory(&mut self, offset: usize, bytes: &[u8], now: Time) -> Output {
+        let mut out = Output::default();
+        let command = names::SET_DAUGHTER_CARD_MEM_COMMAND;
+        let call = "write_expansion_board_memory";
+        if self.link_lost || self.memory_refused(call, command, offset, bytes.len(), &mut out) {
+            return out;
+        }
+        for (i, chunk) in bytes.chunks(MEM_CHUNK).enumerate() {
+            let at = offset + i * MEM_CHUNK;
+            let mut data = vec![
+                command,
+                chunk.len() as u8,
+                (at & 0xFF) as u8,
+                ((at >> 8) & 0xFF) as u8,
+            ];
+            data.extend_from_slice(chunk);
+            let mut cmd = Command::ack(&format!("SET_DAUGHTER_CARD_MEM@{}", at), data);
+            cmd.reply = Reply::RawWrite;
+            self.queue.push_back(cmd);
+        }
+        let start = names::RECORD_HOST_OFFSET as usize;
+        let record = start..start + names::RECORD_SIZE;
+        if offset < record.end && record.start < offset + bytes.len() {
+            self.names_record = None;
+        }
+        self.memory_ops.push_back(MemoryOp {
+            command,
+            offset,
+            length: bytes.len(),
+            bytes: Vec::new(),
+            chunks: bytes.len().div_ceil(MEM_CHUNK),
+            acknowledged: 0,
+        });
+        self.send_next(now, &mut out);
+        out
+    }
+
+    /// Writes `bytes` into the configuration memory at `offset` (0 its first byte), from READY:
+    /// the device's configuration as the core holds it with those bytes in it, written as
+    /// `write_configuration` writes (only the 128-byte chunks that differ, SET_INFOMEM, then read
+    /// back), so that the device ends holding what a write of those bytes alone would leave, and
+    /// the model follows it. It ends as that does, with an INITIALISED, one `ConfigurationResult`
+    /// and READY. A range outside the configuration, or of no bytes, fails the protocol; on a
+    /// firmware without the configuration memory it is refused unsent.
+    pub fn write_configuration_memory(&mut self, offset: usize, bytes: &[u8], now: Time) -> Output {
+        let out = Output::default();
+        if self.link_lost {
+            return out;
+        }
+        if self.state != State::Ready {
+            let why = format!("write_configuration_memory() called in state {:?}", self.state);
+            return self.failed(out, why);
+        }
+        let held = self.model.config.len();
+        if bytes.is_empty() || offset + bytes.len() > held {
+            let why = format!(
+                "write_configuration_memory() given {} byte(s) at offset {}; the configuration \
+                 is offsets 0 to {}",
+                bytes.len(),
+                offset,
+                held.saturating_sub(1)
+            );
+            return self.failed(out, why);
+        }
+        let what = format!("configuration memory, {} byte(s) at offset {}", bytes.len(), offset);
+        let mut out = out;
+        if self.configuration_refused(&what, Feature::ConfigurationMemory, &mut out) {
+            return out;
+        }
+        let mut config = self.model.config.clone();
+        config[offset..offset + bytes.len()].copy_from_slice(bytes);
+        self.write_config(config, what, now, out)
+    }
+
+    /// A chunk of a read by address arrived: `[length][bytes]`.
+    fn on_memory_chunk(&mut self, payload: &[u8], out: &mut Output) {
+        let Some(op) = self.memory_ops.front_mut() else {
+            return;
+        };
+        op.bytes.extend_from_slice(&payload[1..]);
+        if op.bytes.len() < op.length {
+            return;
+        }
+        let op = self.memory_ops.pop_front().expect("the read");
+        let how = format!(
+            "{}: {} byte(s) at offset {}",
+            memory_what(op.command),
+            op.bytes.len(),
+            op.offset
+        );
+        Self::memory_result(op.command, true, &how, out);
+        self.memory_read = Some(MemoryRead {
+            command: op.command,
+            offset: op.offset,
+            bytes: op.bytes,
+        });
+    }
+
+    /// A chunk of a write by address was acknowledged.
+    fn on_memory_chunk_written(&mut self, out: &mut Output) {
+        let Some(op) = self.memory_ops.front_mut() else {
+            return;
+        };
+        op.acknowledged += 1;
+        if op.acknowledged < op.chunks {
+            return;
+        }
+        let op = self.memory_ops.pop_front().expect("the write");
+        let how = format!(
+            "{}: {} byte(s) written at offset {}",
+            memory_what(op.command),
+            op.length,
+            op.offset
+        );
+        Self::memory_result(op.command, true, &how, out);
+    }
+
+    /// A chunk of a write by address refused (NACK): the chunks after it are not sent.
+    fn memory_write_refused(&mut self, now: Time, out: &mut Output) -> bool {
+        if self.rx.len() < 1 + self.crc_bytes {
+            return false;
+        }
+        self.rx.drain(..1 + self.crc_bytes);
+        self.report_dropped(out);
+        self.in_flight = None;
+        self.deadline = None;
+        while self.queue.front().is_some_and(|c| c.reply == Reply::RawWrite) {
+            self.queue.pop_front();
+        }
+        if let Some(op) = self.memory_ops.pop_front() {
+            let how = format!(
+                "{}: refused (NACK) after {} of {} chunk(s); the device does not write its \
+                 EEPROM while it is sensing (logging to its SD card), or the write failed",
+                memory_what(op.command),
+                op.acknowledged,
+                op.chunks
+            );
+            Self::memory_result(op.command, false, &how, out);
+        }
+        self.send_next(now, out);
+        true
+    }
+
+    /// Reads and writes by address that cannot finish (the link lost, the protocol failed): their
+    /// results, in the order they were asked for.
+    fn end_memory_unfinished(&mut self, why: &str, out: &mut Output) {
+        for op in std::mem::take(&mut self.memory_ops) {
+            let how = format!("{}: not finished; {}", memory_what(op.command), why);
+            Self::memory_result(op.command, false, &how, out);
+        }
+    }
+
     // --- The device's names (C ABI 15) -----------------------------------------------------------
 
     fn names_result(command: u8, complete: bool, valid: Option<bool>, message: String, out: &mut Output) {
@@ -1782,6 +2242,7 @@ impl LogAndStreamProtocol {
             .in_flight
             .iter()
             .chain(&self.queue)
+            .filter(|c| !c.reply.is_raw_memory())
             .map(|c| c.data[0])
             .filter(|&c| c == names::GET_DAUGHTER_CARD_MEM_COMMAND || c == names::SET_DAUGHTER_CARD_MEM_COMMAND)
             .collect();
@@ -2496,6 +2957,15 @@ impl LogAndStreamProtocol {
             Self::logging_result(start, true, how, out);
         } else if done.data[0] == TOGGLE_LED_COMMAND {
             Self::command_result(done.data[0], true, LED_TOGGLE_ACKNOWLEDGED, out);
+        } else if done.reply == Reply::RawWrite {
+            self.on_memory_chunk_written(out);
+        } else if done.data[0] == SET_CRC_COMMAND && self.state == State::Ready {
+            // The handshake's own (state CONNECTING) end with none.
+            let how = match done.data[1] {
+                0 => "acknowledged; checksums off".to_string(),
+                n => format!("acknowledged; {} checksum byte(s) on every frame", n),
+            };
+            Self::command_result(done.data[0], true, &how, out);
         } else if done.data[0] == UPD_SDLOG_CFG_COMMAND {
             let how = "acknowledged; the device rewrites the file if its configuration has \
                        changed since it was written, it has an SD card in and it is not docked";
@@ -2598,6 +3068,7 @@ impl LogAndStreamProtocol {
             sent,
             refused: false,
             calib_dump: false,
+            applied: false,
         });
         self.set_state(State::Configuring, &mut out);
         self.send_next(now, &mut out);
@@ -2691,6 +3162,19 @@ impl LogAndStreamProtocol {
                  to its SD card",
                 write.what
             )
+        } else if write.applied {
+            let stored = &self.model.config;
+            let changed = (0..write.bytes.len())
+                .filter(|&i| stored.get(i) != Some(&write.bytes[i]))
+                .count();
+            if changed == 0 {
+                format!("{}: applied and read back; the configuration is as it was", write.what)
+            } else {
+                format!(
+                    "{}: applied and read back; {} configuration byte(s) changed",
+                    write.what, changed
+                )
+            }
         } else if write.calib_dump {
             let stored = &self.calib_dump;
             let corrected = (0..write.bytes.len())
@@ -2762,9 +3246,11 @@ impl LogAndStreamProtocol {
             Reply::Battery => Some(4),
             Reply::Status => Some(1 + self.model.status_byte_count()),
             Reply::RealTimeClock => Some(8),
-            Reply::BluetoothModuleVersion | Reply::CardMemory | Reply::ExgRegisters(_) => {
-                length_prefixed(1)
-            }
+            Reply::BluetoothModuleVersion
+            | Reply::CardMemory
+            | Reply::ExgRegisters(_)
+            | Reply::RawMemory => length_prefixed(1),
+            Reply::RawWrite => Some(0),
             Reply::AllCalibration => Some(4 * 21),
             Reply::LegacyPressureCoefficients => self
                 .model
@@ -2799,6 +3285,7 @@ impl LogAndStreamProtocol {
                     | SET_EXG_REGS_COMMAND
                     | SET_FACTORY_TEST
                     | UPD_SDLOG_CFG_COMMAND
+                    | UPD_CALIB_DUMP_COMMAND
                     | names::SET_DAUGHTER_CARD_MEM_COMMAND
                     | names::SET_FEATURE_COMMAND
             );
@@ -2818,6 +3305,7 @@ impl LogAndStreamProtocol {
                     SET_DATA_RATE_TEST => self.data_rate_test_refused(now, out),
                     SET_FACTORY_TEST => self.factory_test_refused(out),
                     UPD_SDLOG_CFG_COMMAND => self.sd_log_config_refused(now, out),
+                    _ if cmd.reply == Reply::RawWrite => self.memory_write_refused(now, out),
                     names::SET_DAUGHTER_CARD_MEM_COMMAND => self.names_write_refused(now, out),
                     names::SET_FEATURE_COMMAND => self.reboot_on_disconnect_refused(now, out),
                     _ => self.config_write_refused(now, out),
@@ -3011,6 +3499,9 @@ impl LogAndStreamProtocol {
         if self.crc_bytes > 0
             && self.rx[framed..framed + self.crc_bytes] != crc(&self.rx[..framed])[..self.crc_bytes]
         {
+            if self.dropped == 0 {
+                self.crc_failures += 1;
+            }
             self.dropped += 1;
             self.rx.drain(..1);
             return true;
@@ -3047,6 +3538,7 @@ impl LogAndStreamProtocol {
             return false;
         };
         let frames = framer.push(&bytes);
+        self.crc_failures += framer.take_crc_failures();
         for frame in frames {
             match frame {
                 Frame::Packet(packet) => out
@@ -3285,7 +3777,7 @@ impl LogAndStreamProtocol {
 
     // --- Replies ------------------------------------------------------------------------------
 
-    fn check_response_crc(&self, framed: &[u8], covered: usize, name: &str, out: &mut Output) {
+    fn check_response_crc(&mut self, framed: &[u8], covered: usize, name: &str, out: &mut Output) {
         // Replies' checksums are reported, not enforced: the Java driver does not check them.
         if self.crc_bytes == 0 {
             return;
@@ -3294,6 +3786,7 @@ impl LogAndStreamProtocol {
         let ok = framed[covered] == expected[0]
             && (self.crc_bytes < 2 || framed[covered + 1] == expected[1]);
         if !ok {
+            self.crc_failures += 1;
             out.events.push(Event::Discarded(format!(
                 "CRC mismatch on the reply to {} (not enforced)",
                 name
@@ -3408,6 +3901,8 @@ impl LogAndStreamProtocol {
             Reply::ExgRegisters(chip) => {
                 self.model.apply_exg_registers(chip as usize, &payload[1..])
             }
+            Reply::RawMemory => self.on_memory_chunk(payload, out),
+            Reply::RawWrite => {}
         }
     }
 
@@ -3708,6 +4203,7 @@ impl LogAndStreamProtocol {
         self.end_commands_unfinished(&why, &mut out);
         self.end_sd_unfinished(&why, &mut out);
         self.end_names_unfinished(&why, &mut out);
+        self.end_memory_unfinished(&why, &mut out);
         self.settling = false;
         self.in_flight = None;
         self.deadline = None;

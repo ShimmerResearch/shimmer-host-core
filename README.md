@@ -125,6 +125,14 @@ the Java driver changes them; the host then writes them with `write_configuratio
   and one sensor's calibration at one range (`write_calibration`), the device's whole calibration
   dump with it set (SET_CALIB_DUMP), read back with the configuration, which the firmware updates
   from it. The device's clock is read (`read_real_time_clock`, a REAL_TIME_CLOCK event) and set.
+- **The calibration dump applied again** (the library only, not yet in the C ABI):
+  `update_calibration_dump` sends UPD_CALIB_DUMP, which the Java driver names and never sends: the
+  firmware copies its dump's calibrations into its configuration and SD header and rewrites its
+  calibration file (`Comms/shimmer_bt_uart.c`). A dump written with SET_CALIB_DUMP is applied
+  already; this is for one that reached the device otherwise. It is read back as a write is, and
+  its CONFIGURATION_RESULT says how many configuration bytes changed; refused (NACK) while the
+  device logs, and refused unsent on a Shimmer3 before LogAndStream v0.6.7, which has no dump.
+  `tests/session_calibration_writes.rs` and `tests/older_firmware_handshake.rs` hold it.
 
 Checked against the Java driver to the last bit, every byte of the 384: 2,827 setting changes, 860
 sensors turned on and off and 1,070 sensor states on 32 configurations; every ExG setting at every
@@ -222,6 +230,20 @@ replies on four firmware (the recorded units', each module it knows, bytes that 
 what it sends, the red LED as it reads it from the status, the link kept or dropped when no reply
 comes, and the MAC of 70 configurations on both platforms (`tests/data/java_bt_version_mac_led.txt`).
 
+**The checksum mode** (DEV-1134; the library only, not yet in the C ABI): `set_crc_mode`, from
+READY, sends SET_CRC with 0 (off), 1 or 2, as the Java driver's `writeBtCommsCrcMode`, and ends
+with a COMMAND_RESULT; the device answers already in the new mode, so the core frames for it from
+the command on, and `crc_mode` gives it (the handshake leaves it at 1 byte where the firmware
+keeps it). A mode the firmware does not take is refused unsent, with the reason, as the driver
+refuses it: any before version code 8 (a Shimmer3 before LogAndStream v0.13.7), on before a
+Shimmer3R's v1.00.011 (it drops checksums when sensing stops), 2 bytes on a Shimmer3R from v1.00.024
+to v1.00.049 (its pushed status overruns its buffer with them), and any mode above 2. Not while
+streaming. `crc_failures` counts the frames from the device that failed their checksum on the link:
+packets and in-stream replies while streaming, each dropped, and replies to commands, reported but
+not enforced, as the driver does not check them; each damaged frame once. The Java driver keeps no
+such count. `tests/crc_mode.rs` holds what is sent, the framing after it, each release's modes and
+the count. Not yet run on a device.
+
 **The device's calibrations** (DEV-1134, C ABI 13): `calibration_count` lists every inertial
 calibration the device has, one per sensor and range, by the calibration dump's sensor ID then
 range, as the handshake read them (the dump, and the configuration's blocks for the ranges in use)
@@ -247,6 +269,23 @@ on LogAndStream v1.01.009 or later, or a Shimmer3 on v1.01.004 or later, has the
 library refuses the calls unsent on others. `tests/names.rs` drives it against an EEPROM scripted
 after the firmware, with its replies cut as BLE and RFCOMM cut them; 19 traces carry it to every
 binding. Not yet run on a device.
+
+**Memory by address** (DEV-1134; the library only, not yet in the C ABI): from READY,
+`read_configuration_memory` and `read_expansion_board_memory` read a range of the configuration
+memory (GET_INFOMEM, at the firmware's addresses, from 0x1800 on a Shimmer3 before LogAndStream
+v0.5.16) or of the expansion board's EEPROM (GET_DAUGHTER_CARD_MEM, host offsets 0-2031, the
+EEPROM's bytes from 16) in chunks of 128, as the Java driver's `readMem` cuts them; each ends with
+a COMMAND_RESULT and the bytes are `memory_read`, and the model is left as it is.
+`write_expansion_board_memory` writes the EEPROM in chunks of 128 (SET_DAUGHTER_CARD_MEM), each
+acknowledged before the next; a chunk refused (NACK, while logging or a failed write) ends it, and
+the names read before a write over the name record are forgotten. `write_configuration_memory`
+puts bytes into the configuration at an offset and writes it as `write_configuration` does (the
+changed chunks, then read back). A range outside the memory fails the protocol unsent, since the
+firmware answers a read out of bounds with a bare ACK alone. The expansion board's commands, which
+the Java driver does not name, are sent to every Shimmer3R and to a Shimmer3 from LogAndStream
+v1.00.003, log-and-stream-common's first release, and refused unsent on earlier ones, which are not
+confirmed to have them. `tests/memory_by_address.rs` holds each command to its bytes. Not yet run on
+a device.
 
 **The SD card over Bluetooth** (DEV-1134, C ABI 14; `src/sd_transfer.rs`): a Shimmer3R's card
 listed, read and deleted without docking it, as log-and-stream-common's
@@ -297,8 +336,14 @@ through the memory calls and the library's name record (`dock_read_names`, `dock
 binding wraps it as `DockProtocol`, beside its `LogAndStreamProtocol`; 24 dock traces carry it to
 every binding. `bindings/HOST.md` gives the USB link it runs over (115200 8N1, no flow control, as
 Consensys opens a dock's port), and the TypeScript and Python Capture apps connect over USB, greying
-out what the dock cannot do. Not yet: reading when the clock was last set, writing the expansion
-board's identity, and entering the bootloader.
+out what the dock cannot do. In the library, not yet in the C ABI or the bindings: reading when
+the clock was last set (`read_clock_set_time`, READ RTC_CFG_TIME, then `clock_set_time`), writing
+the expansion board's identity page (`write_expansion_board_id`, WRITE CARD_ID, up to 16 bytes, then
+read back and the board taken into the model), and rebooting a Shimmer3R into its bootloader in a
+number of seconds, or cancelling it (`enter_bootloader`, WRITE ENTER_BOOTLOADER; only a Shimmer3R
+from LogAndStream v1.00.027 has it, and on others it is not sent and ends BAD_CMD, which they would
+answer), each as the Java driver's `readRealWorldClockConfigTime`, `writeDaughterCardId` and
+`writeJumpToBootloaderMode` frame them (`tests/dock.rs`).
 Not yet run on a device.
 
 **Multi-slot docks** (DEV-1134, `src/smart_dock.rs`; C ABI 18): the
