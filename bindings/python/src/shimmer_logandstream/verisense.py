@@ -1,5 +1,5 @@
-"""A Verisense's messages, its operational configuration and its data, streamed and in the files it
-logs, by the shimmer-logandstream library through its C ABI.
+"""A Verisense's messages, its operational configuration, its data, streamed and in the files it
+logs, and its calibration blob, by the shimmer-logandstream library through its C ABI.
 
 A Verisense speaks its own protocol over BLE, not LogAndStream: messages of a header byte (the
 command in its high nibble, the property in its low), a payload length and the payload. Which reply
@@ -53,6 +53,10 @@ class VerisenseRequest(IntEnum):
     WRITE_CLEAR_PENDING_EVENTS = 24
     WRITE_ERASE_LOGGED_DATA = 25
     """Erases the logged data and the flash lookup table."""
+    WRITE_DFU_MODE = 26
+    """Over BLE, turns the application's DFU service on, for the buttonless entry
+    (``VerisenseDfu.buttonless``); over USB, reboots a unit on bootloader v3 into its bootloader's
+    port. A unit on bootloader v2 NACKs it over USB (``VerisenseMessages.usb_dfu_refused``)."""
 
 
 _TAKE_SOMETHING = {
@@ -230,6 +234,15 @@ class VerisenseMessages:
         WRITE_LOGGED_DATA_ACK, or WRITE_LOGGED_DATA_NACK when it fails."""
         payload = bytes(payload)
         return _native.lib().shimmer_logandstream_verisense_crc_check(payload, len(payload)) == 1
+
+    @staticmethod
+    def usb_dfu_refused(header: int) -> bool:
+        """Whether this reply to WRITE_DFU_MODE over USB (its header byte) says the unit cannot take
+        its update there: a NACK of DFU_MODE, as a unit on bootloader v2 sends. Its update then goes
+        over BLE."""
+        if not 0 <= header <= 0xFF:
+            raise ValueError(f"a header is a byte; {header} is not")
+        return _native.lib().shimmer_logandstream_verisense_usb_dfu_refused(header) == 1
 
     def close(self) -> None:
         """Frees the core's messages. Further calls raise; closing again does nothing."""
@@ -583,6 +596,14 @@ class VerisenseDataStream:
             raise ValueError(f"the shimmer-logandstream library refused the call ({code})")
         return _block(lib, lib.shimmer_logandstream_verisense_stream_block(s))
 
+    def set_calibration(self, calibration: Optional["VerisenseCalibration"]) -> None:
+        """Calibrates the inertial sensors' samples from the next block on with the device's blob (a
+        copy): each sensor with the blob's block at the range it is at, and with its default where
+        the blob has none. None goes back to the defaults."""
+        handle = calibration._handle() if calibration is not None else None
+        if self._lib.shimmer_logandstream_verisense_stream_set_calibration(self._stream(), handle) != _native.OK:
+            raise RuntimeError("the shimmer-logandstream library could not set the stream's calibration")
+
     def close(self) -> None:
         """Frees the core's stream. Further calls raise; closing again does nothing."""
         if self._s:
@@ -637,22 +658,32 @@ class VerisenseDataFile:
     problems: tuple[dict[str, Union[float, str]], ...]
 
     @staticmethod
-    def read(data: bytes) -> "VerisenseDataFile":
-        """Reads one file, alone."""
-        return _read_files([data], False)[0]
+    def read(data: bytes, calibration: Optional["VerisenseCalibration"] = None) -> "VerisenseDataFile":
+        """Reads one file, alone; its inertial sensors' samples calibrated with the device's blob
+        where one is given (as ``VerisenseDataStream.set_calibration``). Which blob a file was
+        recorded against (its payloads' calibration CRC) is the host's to match."""
+        return _read_files([data], False, calibration)[0]
 
     @staticmethod
-    def recover_rtc(files: Sequence[bytes]) -> list["VerisenseDataFile"]:
+    def recover_rtc(
+        files: Sequence[bytes], calibration: Optional["VerisenseCalibration"] = None
+    ) -> list["VerisenseDataFile"]:
         """Reads one device's files together, in order, with ASM_PC's RTC recovery: the payloads a
         device stored before its clock was set take their real-world time from the next payload of
-        the same boot with it set, and those that cannot are each a CLOCK_NOT_RECOVERED problem."""
-        return _read_files(files, True)
+        the same boot with it set, and those that cannot are each a CLOCK_NOT_RECOVERED problem.
+        ``calibration`` as for ``read``."""
+        return _read_files(files, True, calibration)
 
 
-def _read_files(files: Sequence[bytes], recover: bool) -> list[VerisenseDataFile]:
+def _read_files(
+    files: Sequence[bytes], recover: bool, calibration: Optional["VerisenseCalibration"]
+) -> list[VerisenseDataFile]:
     lib = _native.lib()
     f = lib.shimmer_logandstream_verisense_files_new()
     try:
+        if calibration is not None:
+            if lib.shimmer_logandstream_verisense_files_set_calibration(f, calibration._handle()) != _native.OK:
+                raise RuntimeError("the shimmer-logandstream library could not set the files' calibration")
         for data in files:
             data = bytes(data)
             if lib.shimmer_logandstream_verisense_files_read(f, data, len(data)) < 0:
@@ -690,3 +721,196 @@ def _file(lib: ctypes.CDLL, f: int, i: int) -> VerisenseDataFile:
         for k in range(lib.shimmer_logandstream_verisense_files_problem_count(f, i))
     )
     return VerisenseDataFile(payloads, problems)
+
+
+# --- A Verisense's calibration blob -----------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class VerisenseImuCalibration:
+    """An inertial sensor's calibration at one range, as the blob holds it (each the float32 it holds):
+    the bias in counts and the sensitivity in counts per unit, per axis, and the alignment, row by
+    row, that turns the sensor's axes into the device's. A sample's value is
+    ``alignment · (raw − bias) / sensitivity``."""
+
+    bias: tuple[float, float, float]
+    sensitivity: tuple[float, float, float]
+    alignment: tuple[tuple[float, float, float], ...]
+
+
+@dataclass(frozen=True)
+class VerisenseCalibrationBlock:
+    """A block of the blob: a calibration sensor's calibration at one range. ``sensor_id`` is the
+    calibration sensor's own ID (``VerisenseCalibration.LSM6DSV_ACCEL`` and the others); ``quality``
+    0 unknown to 3 good; ``time_s`` when it was calibrated, seconds since 1970, 0 for a default the
+    firmware seeded; ``data`` the calibration, an inertial sensor's 60 bytes."""
+
+    sensor_id: int
+    range: int
+    quality: int
+    time_s: int
+    data: bytes
+
+    @property
+    def is_default(self) -> bool:
+        """A default the firmware seeded, not the device's own calibration."""
+        return self.time_s == 0
+
+
+class VerisenseCalibration:
+    """A Verisense's calibration blob (from firmware v2.00.004: ``firmware_has_blob``): each inertial
+    sensor's calibration at each of its ranges, as the device holds it and gives it to a host. Read
+    from the device's bytes (``parse``), or the one the firmware seeds for a board and firmware
+    (``seed``); ``bytes`` are the same bytes it was read from, to write back. Given to a stream
+    (``VerisenseDataStream.set_calibration``) or a file's reader (``VerisenseDataFile.read``), it
+    calibrates their inertial sensors' samples with the device's own calibration.
+
+    Not thread-safe: one thread at a time. Close it when done (or use it as a context manager)."""
+
+    LSM6DSV_ACCEL = 37
+    LSM6DSV_GYRO = 38
+    LIS2DW12_ACCEL = 39
+    LSM6DS3_ACCEL = 40
+    LSM6DS3_GYRO = 41
+    LIS2MDL_MAG = 42
+
+    def __init__(self) -> None:
+        """Use ``parse`` or ``seed``."""
+        self._lib = _native.lib()
+        self._c = self._lib.shimmer_logandstream_verisense_calibration_new()
+        self._len = ctypes.c_uint32()
+
+    @staticmethod
+    def parse(data: bytes) -> "VerisenseCalibration":
+        """Reads a blob as the device gave it. Raises ValueError with why where its lengths do not
+        add up: shorter than its header, its length field not its length less 2, a block past its
+        end, bytes after its last block."""
+        c = VerisenseCalibration()
+        data = bytes(data)
+        code = c._lib.shimmer_logandstream_verisense_calibration_parse(c._handle(), data, len(data))
+        if code == _native.ERROR_REFUSED:
+            why = c._lib.shimmer_logandstream_verisense_calibration_refusal(c._handle()).decode("utf-8")
+            c.close()
+            raise ValueError(why)
+        if code != _native.OK:
+            c.close()
+            raise RuntimeError(f"the shimmer-logandstream library refused the call ({code})")
+        return c
+
+    @staticmethod
+    def seed(
+        hardware_major: int, hardware_minor: int, firmware_major: int, firmware_minor: int, firmware_internal: int
+    ) -> "VerisenseCalibration":
+        """The blob the firmware seeds for this board and firmware where its EEPROM holds none: each
+        of the board's calibration sensors at each of its ranges, with no bias, the datasheet's
+        sensitivity and the sensor's alignment. Raises ValueError for numbers past their fields."""
+        c = VerisenseCalibration()
+        code = c._lib.shimmer_logandstream_verisense_calibration_seed(
+            c._handle(), hardware_major, hardware_minor, firmware_major, firmware_minor, firmware_internal
+        )
+        if code != _native.OK:
+            c.close()
+            raise ValueError("a board's or firmware's number past its field")
+        return c
+
+    @property
+    def bytes(self) -> bytes:
+        """The blob's bytes, as the device holds them and takes them back."""
+        ptr = self._lib.shimmer_logandstream_verisense_calibration_bytes(self._handle(), ctypes.byref(self._len))
+        return ctypes.string_at(ptr, self._len.value) if ptr else b""
+
+    def _header(self) -> list[int]:
+        ptr = self._lib.shimmer_logandstream_verisense_calibration_values(self._handle(), ctypes.byref(self._len))
+        return [int(ptr[i]) for i in range(self._len.value)]
+
+    @property
+    def format_version(self) -> int:
+        return self._header()[0]
+
+    @property
+    def hardware(self) -> tuple[int, int]:
+        """The board that wrote it: its major (the SR number) and minor."""
+        h = self._header()
+        return (h[1], h[2])
+
+    @property
+    def firmware(self) -> tuple[int, int, int]:
+        """The firmware that wrote it: major, minor, internal."""
+        h = self._header()
+        return (h[3], h[4], h[5])
+
+    @property
+    def reserved(self) -> int:
+        return self._header()[6]
+
+    @property
+    def blocks(self) -> tuple[VerisenseCalibrationBlock, ...]:
+        lib, c, n = self._lib, self._handle(), self._len
+        blocks = []
+        for i in range(lib.shimmer_logandstream_verisense_calibration_block_count(c)):
+            ptr = lib.shimmer_logandstream_verisense_calibration_block_values(c, i, ctypes.byref(n))
+            v = [int(ptr[k]) for k in range(n.value)]
+            data_ptr = lib.shimmer_logandstream_verisense_calibration_block_data(c, i, ctypes.byref(n))
+            data = ctypes.string_at(data_ptr, n.value) if data_ptr else b""
+            blocks.append(VerisenseCalibrationBlock(v[0], v[1], v[2], v[3], data))
+        return tuple(blocks)
+
+    def imu(self, sensor_id: int, sensor_range: int) -> Optional[VerisenseImuCalibration]:
+        """A calibration sensor's calibration at a range (the full scale's index, as a block's
+        ``range``), as the firmware finds it; None where the blob has none."""
+        ptr = self._lib.shimmer_logandstream_verisense_calibration_imu(
+            self._handle(), sensor_id, sensor_range, ctypes.byref(self._len)
+        )
+        if not ptr:
+            return None
+        v = [ptr[i] for i in range(self._len.value)]
+        return VerisenseImuCalibration(
+            (v[0], v[1], v[2]), (v[3], v[4], v[5]), ((v[6], v[7], v[8]), (v[9], v[10], v[11]), (v[12], v[13], v[14]))
+        )
+
+    @staticmethod
+    def crc(data: bytes) -> int:
+        """A blob's CRC-16/CCITT, over all its bytes: the calibration's version, which each payload
+        the device logs carries."""
+        data = bytes(data)
+        return _native.lib().shimmer_logandstream_verisense_calibration_crc(data, len(data))
+
+    @staticmethod
+    def sensors(hardware_major: int, hardware_minor: int) -> tuple[int, ...]:
+        """The calibration sensors a board's blob holds, in the blob's order, by its generation."""
+        lib = _native.lib()
+        return tuple(
+            lib.shimmer_logandstream_verisense_calibration_sensor(hardware_major, hardware_minor, i)
+            for i in range(lib.shimmer_logandstream_verisense_calibration_sensor_count(hardware_major, hardware_minor))
+        )
+
+    @staticmethod
+    def firmware_has_blob(firmware_major: int, firmware_minor: int, firmware_internal: int) -> bool:
+        """Whether this firmware has the blob: from v2.00.004."""
+        has = _native.lib().shimmer_logandstream_verisense_calibration_firmware_has_blob(
+            firmware_major, firmware_minor, firmware_internal
+        )
+        if has < 0:
+            raise ValueError("a firmware number past its field")
+        return has == 1
+
+    def close(self) -> None:
+        """Frees the core's blob. Further calls raise; closing again does nothing."""
+        if self._c:
+            self._lib.shimmer_logandstream_verisense_calibration_free(self._c)
+            self._c = None
+
+    def __enter__(self) -> "VerisenseCalibration":
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()
+
+    def __del__(self) -> None:
+        if getattr(self, "_c", None):
+            self.close()
+
+    def _handle(self) -> int:
+        if not self._c:
+            raise ValueError("this VerisenseCalibration is closed")
+        return self._c

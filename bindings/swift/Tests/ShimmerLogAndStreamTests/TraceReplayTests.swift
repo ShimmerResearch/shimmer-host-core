@@ -2,7 +2,8 @@
 // Swift binding: each call made through LogAndStreamProtocol, or for an SD trace through
 // SdDataFile, a module update's through If820Update, a dock's through DockProtocol, a base's
 // through SmartDockProtocol (and a DockProtocol on its Shimmer's UART), an SD session's through
-// SdSession and a factory report's through FactoryTestReport, and what it produced written back in
+// SdSession, a factory report's through FactoryTestReport, a Verisense session's through
+// VerisenseSession and a Verisense DFU's through VerisenseDfu, and what it produced written back in
 // the trace's form, must be the trace's lines exactly. Values are compared as their IEEE bits.
 
 import Foundation
@@ -21,6 +22,8 @@ let dockHeader = "shimmer-logandstream-dock-trace\t1"
 let smartDockHeader = "shimmer-logandstream-smart-dock-trace\t1"
 let sdSessionHeader = "shimmer-logandstream-sd-session-trace\t1"
 let factoryReportHeader = "shimmer-logandstream-factory-report-trace\t1"
+let verisenseSessionHeader = "shimmer-logandstream-verisense-session-trace\t1"
+let verisenseDfuHeader = "shimmer-logandstream-verisense-dfu-trace\t1"
 
 func traceNames() -> [String] {
     let names = (try? FileManager.default.contentsOfDirectory(atPath: traces.path)) ?? []
@@ -58,6 +61,14 @@ func replaysIdentically(_ trace: String) throws {
     }
     if lines[0] == factoryReportHeader {
         try replayFactoryReports(lines)
+        return
+    }
+    if lines[0] == verisenseSessionHeader {
+        try replayVerisenseSession(lines)
+        return
+    }
+    if lines[0] == verisenseDfuHeader {
+        try replayVerisenseDfu(lines)
         return
     }
     try #require(lines[0] == header)
@@ -117,7 +128,9 @@ func replaysIdentically(_ trace: String) throws {
     #expect(names.filter { $0.hasPrefix("sd_") }.count >= 7)
     #expect(names.filter { $0.hasPrefix("smart_dock_") }.count >= 20)
     #expect(names.filter { $0.hasPrefix("sd_session_") }.count >= 3)
-    #expect(names.filter { $0.hasPrefix("factory_report_") }.count >= 7)
+    #expect(names.filter { $0.hasPrefix("factory_report_") }.count >= 11)
+    #expect(names.filter { $0.hasPrefix("verisense_session_") }.count >= 8)
+    #expect(names.filter { $0.hasPrefix("verisense_dfu_") }.count >= 6)
 }
 
 func call(_ p: LogAndStreamProtocol, _ op: String, _ m: UInt64, _ w: UInt64, _ args: [String]) throws -> Output {
@@ -340,9 +353,9 @@ func replayFactoryReports(_ lines: [String]) throws {
     var i = 1
     while i < lines.count {
         let fields = lines[i].split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
-        try #require(fields[0] == "call" && fields[1] == "parse", "line \(i + 1)")
+        try #require(fields[0] == "call" && ["parse", "verisenseparse"].contains(fields[1]), "line \(i + 1)")
         let text = try #require(String(data: bytes(hex: fields[2]), encoding: .utf8))
-        let report = FactoryTestReport.parse(text)
+        let report = fields[1] == "parse" ? FactoryTestReport.parse(text) : FactoryTestReport.parseVerisense(text)
         var got: [String] = []
         for (n, record) in ([report.fields] + report.tests.map(\.fields)).enumerated() {
             got.append("record\t\(n)")
@@ -503,6 +516,9 @@ func eventLines(_ events: [Event], _ channels: [Channel]) -> [String] {
         case .error: lines.append("event\terror\t\(message)")
         case .discarded: lines.append("event\tdiscarded\t\(message)")
         case .linkLost: lines.append("event\tlinklost\t\(message)")
+        case .verisenseReady, .verisenseResult, .verisenseStream, .verisenseSyncData, .verisenseSyncResult:
+            // A Verisense session's own, which a protocol, a reader and a dock never make.
+            lines += verisenseEventLines(e, nil)
         }
     }
     return lines
@@ -553,4 +569,155 @@ func bits(_ value: Double) -> String {
 
 func double(bits: String) -> Double {
     Double(bitPattern: UInt64(bits, radix: 16)!)
+}
+
+// MARK: - A Verisense on one link, and its firmware update (ABI 20)
+
+let verisenseCauses: [VerisenseCause: String] = [
+    .timeout: "timeout", .linkLost: "linklost", .unexpectedReply: "unexpectedreply", .refused: "refused",
+]
+let verisenseSessionRequests: [VerisenseSessionRequest: String] = [
+    .startStreaming: "start_streaming", .stopStreaming: "stop_streaming",
+    .writeOperationalConfig: "write_operational_config",
+]
+
+/// A Verisense session's event in the trace's form; READY's production and operational configurations
+/// read from the session, which holds them until its next call.
+func verisenseEventLines(_ e: Event, _ s: VerisenseSession?) -> [String] {
+    let message = e.message ?? ""
+    switch e.type {
+    case .verisenseReady:
+        var lines = ["event\tready"]
+        let production = s?.production?.fields ?? []
+        lines.append("production\t\(production.count)")
+        lines += fieldLines(VerisenseRecord(fields: production))
+        lines.append("operational\t" + (s?.operational.map(hex) ?? "none"))
+        return lines
+    case .verisenseResult:
+        let r = e.verisenseResult!
+        return ["event\tresult\t\(verisenseSessionRequests[r.request]!)\t\(r.complete ? 1 : 0)\t\(r.message)"]
+    case .verisenseStream: return ["event\tstream\t\(hex(e.packet!))"]
+    case .verisenseSyncData: return ["event\tsyncdata\t\(e.verisenseSyncIndex!)\t\(hex(e.packet!))"]
+    case .verisenseSyncResult:
+        let r = e.verisenseSyncResult!
+        return ["event\tsyncresult\t\(r.complete ? 1 : 0)\t\(r.payloads)\t\(r.message)"]
+    case .stateChanged: return ["event\tstate\t\(stateName(e.state!))"]
+    case .discarded: return ["event\tdiscarded\t\(message)"]
+    case .error: return ["event\terror\t\(verisenseCauses[e.verisenseCause!]!)\t\(message)"]
+    default: return ["event\t\(e.type)\t\(message)"]
+    }
+}
+
+/// A Verisense session trace through VerisenseSession, made afresh at each `new`, and a
+/// VerisenseConnectRetry.
+func replayVerisenseSession(_ lines: [String]) throws {
+    var s = VerisenseSession()
+    var retry: VerisenseConnectRetry?
+    var i = 1
+    while i < lines.count {
+        let f = lines[i].split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+        try #require(f[0] == "call", "line \(i + 1)")
+        let t = { UInt64(f[2])! }
+        var out: VerisenseSession.Output?
+        var got: [String] = []
+        switch f[1] {
+        case "connect": out = try s.connect(monotonicMs: t())
+        case "receive": out = try s.receive(bytes(hex: f[3]), monotonicMs: t())
+        case "tick": out = try s.tick(monotonicMs: t())
+        case "linklost": out = try s.linkLost(monotonicMs: t())
+        case "start": out = try s.startStreaming(monotonicMs: t())
+        case "stop": out = try s.stopStreaming(monotonicMs: t())
+        case "writeconfig": out = try s.writeOperationalConfig(bytes(hex: f[3]), monotonicMs: t())
+        case "sync": out = try s.sync(monotonicMs: t())
+        case "new": s = VerisenseSession()
+        case "retry": retry = VerisenseConnectRetry(retries: UInt32(f[2])!)
+        case "retrybegin": try retry!.begin()
+        case "retrycancel": try retry!.cancel()
+        case "retryfailed":
+            let cause = verisenseCauses.first { $0.value == f[2] }?.key
+            switch try retry!.failed(cause) {
+            case .again(let n, let reason): got = ["again\t\(n)\t\(reason)"]
+            case .cancelled: got = ["cancelled"]
+            case .giveUp: got = ["giveup"]
+            }
+        default: throw TraceError.unknownCall(f[1])
+        }
+        if let out {
+            got = out.writes.map { "write\t\($0.withResponse ? 1 : 0)\t\(hex($0.bytes))" }
+            got += out.events.flatMap { verisenseEventLines($0, s) }
+            got.append(s.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone")
+        }
+        let end = nextCall(lines, after: i)
+        try #require(got == Array(lines[i + 1..<end]), "the output of the call on line \(i + 1)")
+        i = end
+    }
+}
+
+let dfuChannels: [VerisenseDfu.Channel: String] = [
+    .serial: "serial", .controlPoint: "controlpoint", .packet: "packet", .buttonless: "buttonless",
+]
+
+/// A DFU's steps, as trace lines.
+func dfuStepLines(_ steps: [VerisenseDfu.Step]) -> [String] {
+    steps.map { step in
+        switch step {
+        case .write(let id, let channel, let bytes): return "step\twrite\t\(id)\t\(dfuChannels[channel]!)\t\(hex(bytes))"
+        case .progress(let object, let sent, let total):
+            return "step\tprogress\t\(object == .initPacket ? "init" : "firmware")\t\(sent)\t\(total)"
+        case .status(let text): return "step\tstatus\t\(text)"
+        case .log(let text): return "step\tlog\t\(text)"
+        case .finished(let o):
+            let values = [
+                o.complete ? 1 : 0, o.cancelled ? 1 : 0, o.transient ? 1 : 0, o.result.map(Int.init) ?? -1,
+                o.extendedError.map(Int.init) ?? -1, o.firmwareBytes,
+            ]
+            return "step\tfinished\t\(values.map(String.init).joined(separator: "\t"))\t\(o.message)"
+        }
+    }
+}
+
+/// A Verisense DFU trace through VerisenseDfu, made afresh at each `secure` or `buttonless`, and
+/// VerisenseDfuAttempts.
+func replayVerisenseDfu(_ lines: [String]) throws {
+    var d: VerisenseDfu?
+    var attempts: VerisenseDfuAttempts?
+    var i = 1
+    while i < lines.count {
+        let f = lines[i].split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+        try #require(f[0] == "call", "line \(i + 1)")
+        let n = { (k: Int) -> UInt64 in UInt64(f[k + 2])! }
+        var got: [String] = []
+        var steps: [VerisenseDfu.Step]?
+        let attemptLine = { "attempt\t\(attempts!.attempt)\t\(attempts!.total)" }
+        switch f[1] {
+        case "secure":
+            let transport: VerisenseDfu.Transport =
+                f[2] == "serial" ? .serial : .ble(writeSize: UInt32(n(1)), packetGapMs: UInt32(n(2)))
+            d = VerisenseDfu(
+                transport: transport, initPacket: bytes(hex: f[8]), image: bytes(hex: f[9]), pingId: UInt8(n(3)),
+                objectAttempts: UInt32(n(4)), requestTimeoutMs: UInt32(n(5)))
+        case "buttonless": d = VerisenseDfu.buttonless()
+        case "start": steps = try d!.start(n(0))
+        case "received": steps = try d!.received(bytes(hex: f[3]), n(0))
+        case "written": steps = try d!.written(id: UInt32(n(0)), ok: n(1) == 1, n(2))
+        case "linklost": steps = try d!.linkLost(n(0))
+        case "cancel": steps = try d!.cancel(n(0))
+        case "tick": steps = try d!.tick(n(0))
+        case "writesize": got = ["writesize\t\(d!.writeSize)"]
+        case "attempts":
+            attempts = VerisenseDfuAttempts(stage: f[2] == "enterdfumode" ? .enterDfuMode : .transfer, total: UInt32(n(1)))
+            got = [attemptLine()]
+        case "attemptfailed":
+            let retry = attempts!.failed(
+                VerisenseDfuOutcome(complete: n(0) == 1, cancelled: n(1) == 1, transient: n(2) == 1))
+            got = [retry.map { "retry\t\($0.attempt)\t\($0.delayMs)\t\($0.status)" } ?? "retry\tnone", attemptLine()]
+        default: throw TraceError.unknownCall(f[1])
+        }
+        if let steps {
+            got = dfuStepLines(steps) + [d!.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone"]
+        }
+        let end = nextCall(lines, after: i)
+        try #require(got == Array(lines[i + 1..<end]), "the output of the call on line \(i + 1)")
+        i = end
+    }
 }

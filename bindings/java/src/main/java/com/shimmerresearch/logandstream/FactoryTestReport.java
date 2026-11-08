@@ -25,7 +25,7 @@ import com.sun.jna.Pointer;
  * failure taken out of the tests it does not name) and failed_by_print_order; then the report's own
  * values (charging_status, sd_manufacturer, sd_size_gb, bt_module_version, ...).
  * {@link #getTests()} are its tests in the order printed, and {@link #getFailed()} the tests the
- * meant mask names.
+ * meant mask names. A Verisense's report ({@link #parseVerisense}) is read into the same shape.
  */
 public final class FactoryTestReport {
 
@@ -104,7 +104,21 @@ public final class FactoryTestReport {
 	/** Reads a report, or as much of one as the text holds. */
 	public static FactoryTestReport parse(String text) {
 		NativeLibrary lib = NativeLibrary.Holder.LIB;
-		Pointer r = lib.shimmer_logandstream_factory_test_report_parse(text);
+		return read(lib, lib.shimmer_logandstream_factory_test_report_parse(text));
+	}
+
+	/**
+	 * Reads a Verisense's report, or as much of one as the text holds, into the same records: the report
+	 * (started, complete, board VERISENSE, firmware_major/_minor/_internal and numbering, the MCU's and the
+	 * model's lines, verdict, failure_mask, and the lines no rule read), its tests (WS_TEST_00nn: VCORE,
+	 * LF_CRYSTAL, ... BOOTLOADER), and the tests the mask names.
+	 */
+	public static FactoryTestReport parseVerisense(String text) {
+		NativeLibrary lib = NativeLibrary.Holder.LIB;
+		return read(lib, lib.shimmer_logandstream_verisense_factory_test_report_parse(text));
+	}
+
+	private static FactoryTestReport read(NativeLibrary lib, Pointer r) {
 		if (r == null) {
 			throw new IllegalStateException("the shimmer-logandstream library read no report");
 		}

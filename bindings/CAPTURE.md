@@ -484,5 +484,7 @@ What the library does that no app does yet, besides: importing the SD card's fil
 (`SdDataFile`, which the apps use only to verify a download; and `SdSession`, a session's files read
 as one, C ABI 19); showing the factory test's report test by test (`FactoryTestReport`, C ABI 19:
 each test's verdict, values and text, and the tests that failed), where the apps show the report as
-the device printed it; and streaming and logging together (`start_streaming_and_logging`,
-`stop_streaming_and_logging`, C ABI 19).
+the device printed it; streaming and logging together (`start_streaming_and_logging`,
+`stop_streaming_and_logging`, C ABI 19); and a Verisense, which no app connects to yet: its session,
+its firmware update, its calibration blob and its factory test report (`VerisenseSession`,
+`VerisenseDfu`, `VerisenseCalibration`, `FactoryTestReport`, C ABI 20).

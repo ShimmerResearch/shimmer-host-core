@@ -1552,7 +1552,7 @@ final class ShimmerVerisenseMessages extends ffi.Opaque {}
 final class ShimmerVerisenseStream extends ffi.Opaque {}
 
 // The header's constants.
-const int SHIMMER_LOGANDSTREAM_ABI_VERSION = 19;
+const int SHIMMER_LOGANDSTREAM_ABI_VERSION = 20;
 const int SHIMMER_OK = 0;
 const int SHIMMER_ERROR_ARGUMENT = -1;
 const int SHIMMER_ERROR_INTERNAL = -2;

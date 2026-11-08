@@ -1,6 +1,6 @@
 // Every Verisense vector file (conformance/verisense; see conformance/README.md) replayed through the
 // Swift binding: each call made through VerisenseMessages, VerisenseOperationalConfig,
-// VerisenseDataStream or VerisenseDataFile, and what it gave written back in the vectors' form, must
+// VerisenseDataStream, VerisenseDataFile, VerisenseDfu or VerisenseCalibration, and what it gave written back in the vectors' form, must
 // be the file's lines exactly. Numbers are compared as their IEEE bits.
 
 import Foundation
@@ -112,6 +112,9 @@ final class VerisenseReplay {
     var config: VerisenseOperationalConfig?
     var stream: VerisenseDataStream?
     var files: [Data] = []
+    /// The calibration a parse or seed last read (nil after a refusal), and the one the files read with.
+    var calibration: VerisenseCalibration?
+    var filesCalibration: VerisenseCalibration?
 
     func run(_ call: [String]) throws -> [String] {
         switch call[1] {
@@ -213,13 +216,18 @@ final class VerisenseReplay {
             }
         case "files":
             files = []
+            filesCalibration = nil
             return []
         case "read":
             files.append(bytes(hex: call[2]))
-            return fileLines(files.count - 1, VerisenseDataFile.read(files[files.count - 1]))
+            let file = VerisenseDataFile.read(files[files.count - 1], calibration: filesCalibration)
+            return fileLines(files.count - 1, file)
         case "recover":
-            return VerisenseDataFile.recoverRtc(files).enumerated().flatMap { fileLines($0.offset, $0.element) }
+            return VerisenseDataFile.recoverRtc(files, calibration: filesCalibration).enumerated().flatMap {
+                fileLines($0.offset, $0.element)
+            }
         default:
+            if let lines = try runAbi19(self, call) { return lines }
             Issue.record("unknown call \(call[1])")
             return []
         }
@@ -227,7 +235,7 @@ final class VerisenseReplay {
 }
 
 @Test func thereAreVerisenseVectors() {
-    #expect(vectorNames().count == 6)
+    #expect(vectorNames().count == 8)
 }
 
 @Test(arguments: vectorNames())
@@ -244,5 +252,70 @@ func verisenseVectorsReplayIdentically(_ name: String) throws {
         let got = try replay.run(call)
         try #require(got == Array(lines[i + 1..<end]), "the output of the call on line \(i + 1)")
         i = end
+    }
+}
+
+// MARK: - The firmware update's way in and the calibration blob (ABI 20)
+
+/// A calibration as the vectors write it: its bytes, its header's values, each block's values and
+/// data.
+func calibrationLines(_ c: VerisenseCalibration) -> [String] {
+    let h = c.header
+    let header = [
+        h.formatVersion, h.board.hardwareMajor, h.board.hardwareMinor, h.board.firmwareMajor, h.board.firmwareMinor,
+        h.board.firmwareInternal, h.reserved,
+    ].map(Double.init)
+    var lines = ["bytes\t" + hex(c.bytes), "header\t" + allBits(header)]
+    for (i, b) in c.blocks.enumerated() {
+        let values = [Double(b.sensorId), Double(b.range), Double(b.quality), Double(b.timeS)]
+        lines.append("block\t\(i)\t" + allBits(values) + "\t" + hex(b.data))
+    }
+    return lines
+}
+
+/// The ABI 20 calls of the vectors; nil for another.
+func runAbi19(_ replay: VerisenseReplay, _ call: [String]) throws -> [String]? {
+    let n = { (k: Int) -> Int in Int(call[k])! }
+    switch call[1] {
+    case "usbdfurefused":
+        return [VerisenseDfu.usbDfuRefused(header: UInt8(call[2], radix: 16)!) ? "usbdfurefused\t1" : "usbdfurefused\t0"]
+    case "calibration":
+        replay.calibration = nil
+        return []
+    case "parsecalibration":
+        replay.calibration = nil
+        do {
+            let c = try VerisenseCalibration(bytes(hex: call[2]))
+            replay.calibration = c
+            return calibrationLines(c)
+        } catch {
+            return [try refusedLine(error)]
+        }
+    case "seed":
+        let c = try VerisenseCalibration(
+            seedFor: VerisenseBoard(
+                hardwareMajor: n(2), hardwareMinor: n(3), firmwareMajor: n(4), firmwareMinor: n(5),
+                firmwareInternal: n(6)))
+        replay.calibration = c
+        return calibrationLines(c)
+    case "imu":
+        guard let imu = replay.calibration?.imu(sensorId: UInt16(n(2)), range: n(3)) else { return ["imu\tnone"] }
+        return ["imu\t" + allBits(imu.bias + imu.sensitivity + imu.alignment)]
+    case "calibrationcrc":
+        return ["crc\t\(VerisenseCalibration.crc(bytes(hex: call[2])))"]
+    case "calibrationsensors":
+        let ids = VerisenseCalibration.sensors(hardwareMajor: n(2), hardwareMinor: n(3)).map(String.init)
+        return [(["sensors"] + [ids.joined(separator: "\t")]).joined(separator: "\t")]
+    case "hasblob":
+        let has = VerisenseCalibration.firmwareHasBlob(major: n(2), minor: n(3), internal: n(4))
+        return [has ? "hasblob\t1" : "hasblob\t0"]
+    case "streamcalibration":
+        try #require(replay.stream).setCalibration(call[2] == "1" ? replay.calibration : nil)
+        return []
+    case "filescalibration":
+        replay.filesCalibration = call[2] == "1" ? replay.calibration : nil
+        return []
+    default:
+        return nil
     }
 }

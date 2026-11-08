@@ -15,7 +15,15 @@ final vectors = Directory('../../conformance/verisense');
 const verisenseHeader = 'shimmer-logandstream-verisense-vectors\t1';
 
 void main() {
-  final names = vectors.listSync().map((f) => f.uri.pathSegments.last).where((n) => n.endsWith('.vectors')).toList()
+  // C ABI 20's vectors (the DFU-mode request's, firmware_update, and the calibration blob's,
+  // calibration) wait for their calls in this binding, with the dock, and for lib/src/native.dart
+  // regenerated from the header by tool/ffigen.dart.
+  const toCome = ['firmware_update.vectors', 'calibration.vectors'];
+  final names = vectors
+      .listSync()
+      .map((f) => f.uri.pathSegments.last)
+      .where((n) => n.endsWith('.vectors') && !toCome.contains(n))
+      .toList()
     ..sort();
 
   test('there are Verisense vectors', () => expect(names.length, 6));
