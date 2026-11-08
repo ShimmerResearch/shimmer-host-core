@@ -15,9 +15,10 @@
 //! Java's 4096-byte ceiling is read no further than its first page
 //! (`a_calibration_dump_longer_than_the_java_drivers_ceiling_is_read_no_further_than_its_first_page`).
 //!
-//! Not covered here, because the library has no such thing: writing the calibration dump
-//! (SET_CALIB_DUMP, UPD_CALIB_DUMP), regenerating the SD configuration file (UPD_SDLOG_CFG), and
-//! writes at an address or in a chunk size the host chooses.
+//! Covered elsewhere: writing the calibration dump and applying it again (SET_CALIB_DUMP,
+//! UPD_CALIB_DUMP; `session_calibration_writes.rs`) and regenerating the SD configuration file
+//! (UPD_SDLOG_CFG; `command_results.rs`), and reads and writes at an address the host chooses
+//! (`memory_by_address.rs`).
 
 mod common;
 

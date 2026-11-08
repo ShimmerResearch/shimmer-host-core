@@ -22,14 +22,11 @@ use shimmer_logandstream::protocol::{
     rtc_bytes, Event, Output, State, CONFIG_CHUNK_PAUSE_MS, CONFIG_LAST_CHUNK_PAUSE_MS,
     GET_CALIB_DUMP_COMMAND, GET_INFOMEM_COMMAND, GET_RWC_COMMAND, INQUIRY_COMMAND,
     MAX_CALIB_DUMP_WRITE, RWC_RESPONSE, SET_CALIB_DUMP_COMMAND, SET_RWC_COMMAND,
-    START_STREAMING_COMMAND,
+    START_STREAMING_COMMAND, UPD_CALIB_DUMP_COMMAND,
 };
 
 const START_MS: u64 = 1790960000000;
 const SHIMMER3R: u8 = 10;
-/// The command that would apply a dump written; the Java driver never sends it, the firmware
-/// applying a dump once it has all of it.
-const UPD_CALIB_DUMP_COMMAND: u8 = 0x9B;
 
 fn framed(mut frame: Vec<u8>) -> Vec<u8> {
     frame.push(crc(&frame)[0]);
@@ -48,6 +45,11 @@ struct Device {
     /// Its clock, in 32768 Hz ticks.
     clock: u64,
     logging: bool,
+    /// The configuration bytes UPD_CALIB_DUMP changes, as the firmware's applying its dump to
+    /// the configuration would: (offset, new value).
+    applies: Vec<(usize, u8)>,
+    /// Commands it does not answer.
+    silent: Vec<u8>,
 }
 
 impl Device {
@@ -74,13 +76,26 @@ impl Device {
             channels: inquiry[settings..inquiry.len() - 1].to_vec(),
             clock: 0x0102030405060708,
             logging: false,
+            applies: Vec::new(),
+            silent: Vec::new(),
         }
     }
 
     fn answer(&mut self, w: &[u8]) -> Vec<u8> {
         let length = || w[1] as usize;
         let at = || w[2] as usize | (w[3] as usize) << 8;
+        if self.silent.contains(&w[0]) {
+            return Vec::new();
+        }
         match w[0] {
+            // Refused while sensing (ShimBt_isCmdBlockedWhileSensing).
+            UPD_CALIB_DUMP_COMMAND if self.logging => framed(vec![0xFE]),
+            UPD_CALIB_DUMP_COMMAND => {
+                for &(at, value) in &self.applies {
+                    self.config[at] = value;
+                }
+                framed(vec![0xFF])
+            }
             SET_CALIB_DUMP_COMMAND if self.logging => framed(vec![0xFE]),
             SET_CALIB_DUMP_COMMAND => {
                 self.calibration[at()..at() + length()].copy_from_slice(&w[4..4 + length()]);
@@ -338,6 +353,112 @@ fn a_dump_refused_while_the_device_logs_sends_no_more_chunks_and_is_read_back() 
     assert!(errors(&all.events).is_empty());
     assert_eq!(p.state(), State::Ready);
     assert_eq!(device.calibration, held);
+}
+
+// --- The dump applied again (UPD_CALIB_DUMP) -----------------------------------------------------
+
+/// The command alone, `[0x9B]`, acknowledged; then, after the pause that follows a configuration
+/// write's last chunk, the configuration, the dump and the channels read back, as after a write,
+/// and the result says how many configuration bytes the device changed.
+#[test]
+fn the_dump_applied_again_is_the_command_alone_then_read_back() {
+    let (mut p, t0, mut device) = ready(SHIMMER3R_SESSION);
+    // A byte of the configuration's calibration that the dump held otherwise.
+    let at = 40;
+    let value = device.config[at] ^ 0x5A;
+    device.applies.push((at, value));
+    let out = p.update_calibration_dump(t0 + 10);
+    assert_eq!(out.writes, vec![vec![UPD_CALIB_DUMP_COMMAND]]);
+    assert_eq!(out.events, vec![Event::StateChanged(State::Configuring)]);
+    let all = run(&mut p, &mut device, out, t0 + 10);
+
+    assert_eq!(all.of(UPD_CALIB_DUMP_COMMAND).len(), 1);
+    let (when, next) = &all.writes[1];
+    assert_eq!(next[..], [GET_INFOMEM_COMMAND, 0x80, 0x00, 0x00]);
+    assert_eq!(when - all.writes[0].0, 20 + CONFIG_LAST_CHUNK_PAUSE_MS);
+    assert_eq!(all.of(GET_INFOMEM_COMMAND).len(), 3);
+    assert_eq!(all.of(GET_CALIB_DUMP_COMMAND).len(), 4);
+    assert_eq!(all.of(INQUIRY_COMMAND).len(), 1);
+    assert!(all.of(SET_CALIB_DUMP_COMMAND).is_empty());
+
+    assert_eq!(
+        result(&all.events),
+        (
+            true,
+            "calibration dump update: applied and read back; 1 configuration byte(s) changed"
+                .to_string()
+        )
+    );
+    assert!(all
+        .events
+        .iter()
+        .any(|e| matches!(e, Event::Initialised(_))));
+    assert!(errors(&all.events).is_empty(), "{:?}", all.events);
+    assert_eq!(p.state(), State::Ready);
+    assert_eq!(p.model().config[at], value);
+}
+
+#[test]
+fn the_dump_applied_again_with_nothing_to_change_says_so() {
+    let (mut p, t0, mut device) = ready(SHIMMER3R_SESSION);
+    let out = p.update_calibration_dump(t0 + 10);
+    let all = run(&mut p, &mut device, out, t0 + 10);
+    assert_eq!(
+        result(&all.events),
+        (
+            true,
+            "calibration dump update: applied and read back; the configuration is as it was"
+                .to_string()
+        )
+    );
+}
+
+/// Refused while the device logs (NACK): not complete, and what it holds is still read back.
+#[test]
+fn the_dump_applied_again_while_the_device_logs_is_refused_and_read_back() {
+    let (mut p, t0, mut device) = ready(SHIMMER3R_SESSION);
+    device.logging = true;
+    device.applies.push((40, 0x00));
+    let held = device.config.clone();
+    let out = p.update_calibration_dump(t0 + 10);
+    let all = run(&mut p, &mut device, out, t0 + 10);
+    assert_eq!(all.writes[1].1[..], [GET_INFOMEM_COMMAND, 0x80, 0x00, 0x00]);
+    let (complete, message) = result(&all.events);
+    assert!(!complete);
+    assert!(
+        message.starts_with("calibration dump update: refused (NACK)"),
+        "{}",
+        message
+    );
+    assert!(errors(&all.events).is_empty());
+    assert_eq!(p.state(), State::Ready);
+    assert_eq!(device.config, held);
+}
+
+/// Unanswered, the protocol fails, as for any command from READY, and the result is not complete.
+#[test]
+fn the_dump_applied_again_unanswered_fails_the_protocol() {
+    let (mut p, t0, mut device) = ready(SHIMMER3R_SESSION);
+    device.silent.push(UPD_CALIB_DUMP_COMMAND);
+    p.update_calibration_dump(t0 + 10);
+    let deadline = p.next_deadline().unwrap();
+    let out = p.tick(deadline);
+    let (complete, message) = result(&out.events);
+    assert!(!complete);
+    assert!(message.starts_with("calibration dump update: not finished; no ACK to UPD_CALIB_DUMP"), "{}", message);
+    assert_eq!(p.state(), State::Failed);
+}
+
+/// Only from READY, as any configuration call.
+#[test]
+fn the_dump_applied_again_outside_ready_fails_and_sends_nothing() {
+    let mut p = Traced::untraced();
+    let out = p.update_calibration_dump(START_MS);
+    assert!(out.writes.is_empty());
+    assert_eq!(
+        errors(&out.events),
+        ["update_calibration_dump() called in state Disconnected"]
+    );
 }
 
 // --- Refused by the library ---------------------------------------------------------------------
