@@ -125,6 +125,14 @@ the Java driver changes them; the host then writes them with `write_configuratio
   and one sensor's calibration at one range (`write_calibration`), the device's whole calibration
   dump with it set (SET_CALIB_DUMP), read back with the configuration, which the firmware updates
   from it. The device's clock is read (`read_real_time_clock`, a REAL_TIME_CLOCK event) and set.
+- **The calibration dump applied again** (the library only, not yet in the C ABI):
+  `update_calibration_dump` sends UPD_CALIB_DUMP, which the Java driver names and never sends: the
+  firmware copies its dump's calibrations into its configuration and SD header and rewrites its
+  calibration file (`Comms/shimmer_bt_uart.c`). A dump written with SET_CALIB_DUMP is applied
+  already; this is for one that reached the device otherwise. It is read back as a write is, and
+  its CONFIGURATION_RESULT says how many configuration bytes changed; refused (NACK) while the
+  device logs, and refused unsent on a Shimmer3 before LogAndStream v0.6.7, which has no dump.
+  `tests/session_calibration_writes.rs` and `tests/older_firmware_handshake.rs` hold it.
 
 Checked against the Java driver to the last bit, every byte of the 384: 2,827 setting changes, 860
 sensors turned on and off and 1,070 sensor states on 32 configurations; every ExG setting at every

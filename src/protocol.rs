@@ -109,6 +109,10 @@ pub const GET_CALIB_DUMP_COMMAND: u8 = 0x9A;
 /// Has the firmware rewrite the configuration file on its SD card (sdlog.cfg) from its
 /// configuration: answered by an ACK alone, or refused (NACK) while it is sensing.
 pub const UPD_SDLOG_CFG_COMMAND: u8 = 0x9C;
+/// Has the firmware apply its calibration dump again, to its configuration bytes and SD header,
+/// and rewrite the calibration file on its SD card: answered by an ACK alone, or refused (NACK)
+/// while it is sensing.
+pub const UPD_CALIB_DUMP_COMMAND: u8 = 0x9B;
 /// `[0xA2][length][text]`: the Bluetooth module's version, as the firmware read it from the module.
 pub const GET_BT_VERSION_STR_COMMAND: u8 = 0xA1;
 pub const BT_VERSION_STR_RESPONSE: u8 = 0xA2;
@@ -687,6 +691,9 @@ struct ConfigWrite {
     refused: bool,
     /// The bytes are a calibration dump (SET_CALIB_DUMP), not the configuration.
     calib_dump: bool,
+    /// Nothing was written: the device applied what it holds (UPD_CALIB_DUMP), and `bytes` is
+    /// the configuration as it was before.
+    applied: bool,
 }
 
 impl Default for LogAndStreamProtocol {
@@ -1183,6 +1190,53 @@ impl LogAndStreamProtocol {
             sent,
             refused: false,
             calib_dump: true,
+            applied: false,
+        });
+        self.set_state(State::Configuring, &mut out);
+        self.send_next(now, &mut out);
+        out
+    }
+
+    /// Has the device apply its calibration dump again, from READY: UPD_CALIB_DUMP, which the
+    /// firmware answers once it has copied the dump's calibrations for the ranges in use into its
+    /// configuration bytes and SD header, and queued its calibration file on the SD card for
+    /// rewriting (log-and-stream-common `Comms/shimmer_bt_uart.c`, ShimBt_processCmd:
+    /// ShimCalib_calibDumpToConfigBytesAndSdHeaderAll). A dump written with
+    /// `write_calibration_dump` is applied already; this is for one that reached the device
+    /// otherwise. The Java driver names the command and never sends it. Every release with the
+    /// calibration dump has it, from the same firmware change (`Feature::CalibrationDump`: a
+    /// Shimmer3 from LogAndStream v0.6.7, every Shimmer3R); refused unsent on others. As a
+    /// configuration write does, it then reads the configuration and the calibration dump back
+    /// and asks for the channels again, and ends with an INITIALISED, one `ConfigurationResult`
+    /// (which says how many configuration bytes changed) and READY. The device refuses it while
+    /// it is sensing (ShimBt_isCmdBlockedWhileSensing), which from READY means logging to its SD
+    /// card: the result is not complete, and what it holds is still read back. Unanswered, the
+    /// protocol fails, as for any command from READY.
+    pub fn update_calibration_dump(&mut self, now: Time) -> Output {
+        let mut out = Output::default();
+        if self.link_lost {
+            return out;
+        }
+        if self.state != State::Ready {
+            let why = format!("update_calibration_dump() called in state {:?}", self.state);
+            return self.failed(out, why);
+        }
+        let what = "calibration dump update";
+        if self.configuration_refused(what, Feature::CalibrationDump, &mut out) {
+            return out;
+        }
+        let mut cmd = Command::ack("UPD_CALIB_DUMP", vec![UPD_CALIB_DUMP_COMMAND]);
+        cmd.pause_after_ms = CONFIG_LAST_CHUNK_PAUSE_MS;
+        self.queue.push_back(cmd);
+        self.queue_config_refresh();
+        self.config_write = Some(ConfigWrite {
+            bytes: self.model.config.clone(),
+            written: Vec::new(),
+            what: what.into(),
+            sent: "UPD_CALIB_DUMP".into(),
+            refused: false,
+            calib_dump: false,
+            applied: true,
         });
         self.set_state(State::Configuring, &mut out);
         self.send_next(now, &mut out);
@@ -1295,6 +1349,7 @@ impl LogAndStreamProtocol {
             sent: sent.to_string(),
             refused: false,
             calib_dump: false,
+            applied: false,
         });
         self.set_state(State::Configuring, &mut out);
         self.send_next(now, &mut out);
@@ -2660,6 +2715,7 @@ impl LogAndStreamProtocol {
             sent,
             refused: false,
             calib_dump: false,
+            applied: false,
         });
         self.set_state(State::Configuring, &mut out);
         self.send_next(now, &mut out);
@@ -2753,6 +2809,19 @@ impl LogAndStreamProtocol {
                  to its SD card",
                 write.what
             )
+        } else if write.applied {
+            let stored = &self.model.config;
+            let changed = (0..write.bytes.len())
+                .filter(|&i| stored.get(i) != Some(&write.bytes[i]))
+                .count();
+            if changed == 0 {
+                format!("{}: applied and read back; the configuration is as it was", write.what)
+            } else {
+                format!(
+                    "{}: applied and read back; {} configuration byte(s) changed",
+                    write.what, changed
+                )
+            }
         } else if write.calib_dump {
             let stored = &self.calib_dump;
             let corrected = (0..write.bytes.len())
@@ -2861,6 +2930,7 @@ impl LogAndStreamProtocol {
                     | SET_EXG_REGS_COMMAND
                     | SET_FACTORY_TEST
                     | UPD_SDLOG_CFG_COMMAND
+                    | UPD_CALIB_DUMP_COMMAND
                     | names::SET_DAUGHTER_CARD_MEM_COMMAND
                     | names::SET_FEATURE_COMMAND
             );
