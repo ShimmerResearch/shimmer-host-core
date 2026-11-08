@@ -89,3 +89,12 @@ def test_an_items_status_is_kept_per_link_for_the_report():
     s.record("stream.rest", "not_covered", "v ble: no link", "ble")
     assert s.items["stream.rest"]["status"] == "fail"
     assert s.items["stream.rest"]["links"] == {"ble": "not_covered", "classic": "fail"}
+
+
+def test_a_link_the_rig_does_not_give_a_unit_is_not_a_run_of_that_link():
+    from conftest import NOT_COVERED, link_of_skip
+    # Shimmer3 BE69 has no BLE link in the rig: its skip must not hide 2F31's BLE passes.
+    assert link_of_skip(f"{NOT_COVERED}the rig lists no ble link for s3-be69", "ble") is None
+    # Any other reason the case was not covered still counts against its link.
+    assert link_of_skip(f"{NOT_COVERED}a known issue on the bench", "ble") == "ble"
+    assert link_of_skip("Skipped: not_covered: the library cannot set the rate", "classic") == "classic"

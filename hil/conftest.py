@@ -272,6 +272,14 @@ async def wait_for_answer(unit, say, within_s: float) -> float | None:
 
 # --- The report -------------------------------------------------------------------------------
 
+def link_of_skip(reason: str, transport: str) -> str | None:
+    """The link a skipped case counts against, or None. A link the rig does not give the unit is
+    not a run of that link: it counts against the item, as the README says, but not against the
+    link's own result, which another unit may have run (record.py's matrix cells are per link)."""
+    reason = reason.removeprefix("Skipped: ").removeprefix(NOT_COVERED)
+    return None if reason.startswith(f"the rig lists no {transport} link") else transport
+
+
 class Session:
     def __init__(self, bench, units, checkout, out, settle_s):
         self.bench, self.units, self.checkout, self.out = bench, units, checkout, out
@@ -363,7 +371,7 @@ def pytest_runtest_makereport(item, call):
     if rep.when == "setup" and rep.skipped:
         reason = str(rep.longrepr[2]).removeprefix("Skipped: ")
         item.config.hil.record(marker.args[0], "not_covered", f"{where}: {reason.removeprefix(NOT_COVERED)}",
-                               transport)
+                               link_of_skip(reason, transport))
     elif rep.when == "call":
         notes = "; ".join(case.notes) if case else ""
         if rep.passed:

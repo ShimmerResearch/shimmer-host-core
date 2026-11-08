@@ -4,12 +4,16 @@
 library;
 
 export 'src/configuration.dart';
-export 'src/core.dart' show libraryAbiVersion, libraryVersion, monotonicMs, wallMs;
+export 'src/dock.dart';
+export 'src/factory_test_report.dart';
+export 'src/core.dart' show bindingAbiVersion, libraryAbiVersion, libraryVersion, monotonicMs, wallMs;
 export 'src/errors.dart';
 export 'src/if820_update.dart';
 export 'src/protocol.dart';
 export 'src/sd_data_file.dart';
+export 'src/sd_session.dart';
 export 'src/session.dart';
+export 'src/smart_dock.dart';
 export 'src/link.dart';
 export 'src/trace_sensor.dart';
 export 'src/types.dart';

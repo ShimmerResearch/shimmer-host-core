@@ -47,7 +47,7 @@ final class SdDataFileException implements Exception {
 ///
 /// One object reads one file, since each file of a session carries its own header and clocks.
 final class SdDataFile implements Finalizable {
-  SdDataFile() : _f = shimmer_logandstream_sd_data_file_new() {
+  SdDataFile() : _f = afterAbiCheck(shimmer_logandstream_sd_data_file_new) {
     if (_f == nullptr) throw StateError('the shimmer-logandstream library could not make an SD data file reader');
     _finalizer.attach(this, _f.cast(), detach: this);
   }

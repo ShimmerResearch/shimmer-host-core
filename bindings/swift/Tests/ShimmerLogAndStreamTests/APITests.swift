@@ -98,9 +98,13 @@ func handshake(_ p: LogAndStreamProtocol, from trace: String, until stop: String
         // The chips suite after the recorded handshake: the result, its outcome and the report.
         let p = LogAndStreamProtocol()
         try handshake(p, from: "factory_test_chips_pass.trace", until: "factorytest")
+        // The device's status is read first (C ABI 19); an idle device is then sent the test.
         #expect(try p.startFactoryTest(suite: 2, monotonicMs: 4000, wallMs: 1_790_960_003_000).writes
-            == [Data([0xA8, 0x02])])
+            == [Data([0x72])])
         #expect(try p.state == .factoryTesting)
+        #expect(try p.receive(
+            Data([0xFF, 0x8A, 0x71, 0x24, 0x00, 0xBC]), monotonicMs: 4000, wallMs: 1_790_960_003_000).writes
+            == [Data([0xA8, 0x02])])
         let report = "//**************************** TEST START ************************************//\r\n"
             + "\r\nOverall Result = PASS\r\n"
             + "//***************************** TEST END *************************************//\r\n"
