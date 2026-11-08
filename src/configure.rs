@@ -134,6 +134,23 @@ impl Configuration {
         Self::new(device, &model.config, model.calibrations.clone())
     }
 
+    /// The settings a connected Shimmer3 holds on a release without configuration memory (before
+    /// LogAndStream v0.5.4), as its handshake read them by their own commands
+    /// (`DeviceModel::older_config`), to edit as any configuration is edited and write with
+    /// `LogAndStreamProtocol::configure`. It offers only the settings those commands carry
+    /// (`setting_commands`). None until the handshake has read them, and on a release with
+    /// configuration memory, whose configuration is `of`'s.
+    pub fn of_older(model: &DeviceModel) -> Option<Self> {
+        let bytes = model.older_config()?;
+        let device = device(
+            model.hardware_version,
+            model.firmware_identifier,
+            model.firmware_version,
+            model.expansion_board,
+        );
+        Self::new(device, bytes, model.calibrations.clone())
+    }
+
     /// Configuration bytes read some other way (a docked device's, a file's), from a LogAndStream
     /// device with this hardware version, firmware version and expansion board. None for bytes too
     /// short to be a configuration, or hardware or firmware the library does not support.

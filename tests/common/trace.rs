@@ -376,6 +376,19 @@ impl Traced {
         self.record(call, out)
     }
 
+    /// Every line recorded so far.
+    pub fn lines(&self) -> &[String] {
+        &self.lines
+    }
+
+    /// `configure` has no op in the conformance traces yet (the C ABI does not have it): only in
+    /// untraced runs.
+    pub fn configure(&mut self, bytes: &[u8], t: u64) -> Output {
+        assert!(self.name.is_empty(), "configure() has no trace op");
+        let out = self.p.configure(bytes, time(t));
+        self.record(Self::call_line("configure", time(t)), out)
+    }
+
     pub fn write_configuration(&mut self, bytes: &[u8], t: u64) -> Output {
         let out = self.p.write_configuration(bytes, time(t));
         let call = format!(
