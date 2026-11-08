@@ -658,6 +658,30 @@ impl Traced {
         self.record(Self::call_line("updatecalibdump", time(t)), out)
     }
 
+    pub fn read_configuration_memory(&mut self, offset: usize, length: usize, t: u64) -> Output {
+        let out = self.p.read_configuration_memory(offset, length, time(t));
+        let call = format!("{}\t{}\t{}", Self::call_line("readinfomem", time(t)), offset, length);
+        self.record(call, out)
+    }
+
+    pub fn write_configuration_memory(&mut self, offset: usize, bytes: &[u8], t: u64) -> Output {
+        let out = self.p.write_configuration_memory(offset, bytes, time(t));
+        let call = format!("{}\t{}\t{}", Self::call_line("writeinfomem", time(t)), offset, hex(bytes));
+        self.record(call, out)
+    }
+
+    pub fn read_expansion_board_memory(&mut self, offset: usize, length: usize, t: u64) -> Output {
+        let out = self.p.read_expansion_board_memory(offset, length, time(t));
+        let call = format!("{}\t{}\t{}", Self::call_line("readcardmem", time(t)), offset, length);
+        self.record(call, out)
+    }
+
+    pub fn write_expansion_board_memory(&mut self, offset: usize, bytes: &[u8], t: u64) -> Output {
+        let out = self.p.write_expansion_board_memory(offset, bytes, time(t));
+        let call = format!("{}\t{}\t{}", Self::call_line("writecardmem", time(t)), offset, hex(bytes));
+        self.record(call, out)
+    }
+
     pub fn set_crc_mode(&mut self, mode: u8, t: u64) -> Output {
         let out = self.p.set_crc_mode(mode, time(t));
         let call = format!("{}\t{}", Self::call_line("crcmode", time(t)), mode);

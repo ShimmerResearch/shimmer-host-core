@@ -17,8 +17,8 @@
 //!
 //! Covered elsewhere: writing the calibration dump and applying it again (SET_CALIB_DUMP,
 //! UPD_CALIB_DUMP; `session_calibration_writes.rs`) and regenerating the SD configuration file
-//! (UPD_SDLOG_CFG; `command_results.rs`). Not covered, because the library has no such thing:
-//! writes at an address or in a chunk size the host chooses.
+//! (UPD_SDLOG_CFG; `command_results.rs`), and reads and writes at an address the host chooses
+//! (`memory_by_address.rs`).
 
 mod common;
 

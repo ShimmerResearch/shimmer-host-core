@@ -106,6 +106,12 @@ pub enum Feature {
     FactoryTest,
     /// The factory test's LED states suite (3), log-and-stream-common's `Test/shimmer_test.c`.
     FactoryTestLedStates,
+    /// The expansion board's memory read and written by address, GET_DAUGHTER_CARD_MEM and
+    /// SET_DAUGHTER_CARD_MEM: the Java driver does not name them. Every Shimmer3R release has
+    /// them (`Comms/shimmer_bt_uart.c` from the first); on a Shimmer3 they are taken from
+    /// log-and-stream-common's first release, the earliest whose source shows them, and refused on
+    /// earlier ones, which may have them but are not confirmed to.
+    ExpansionBoardMemory,
 }
 
 impl Feature {
@@ -130,6 +136,7 @@ impl Feature {
             Feature::DataRateTest => (0, 16, 4),
             Feature::FactoryTest => (1, 0, 3),
             Feature::FactoryTestLedStates => (1, 0, 5),
+            Feature::ExpansionBoardMemory => (1, 0, 3),
         }
     }
 
@@ -154,6 +161,9 @@ impl Feature {
             Feature::DataRateTest => "data-rate test",
             Feature::FactoryTest => "factory test",
             Feature::FactoryTestLedStates => "factory test LED states suite",
+            Feature::ExpansionBoardMemory => {
+                "expansion board memory access (GET_DAUGHTER_CARD_MEM, SET_DAUGHTER_CARD_MEM)"
+            }
         }
     }
 }

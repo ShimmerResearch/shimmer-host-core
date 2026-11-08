@@ -270,6 +270,23 @@ library refuses the calls unsent on others. `tests/names.rs` drives it against a
 after the firmware, with its replies cut as BLE and RFCOMM cut them; 19 traces carry it to every
 binding. Not yet run on a device.
 
+**Memory by address** (DEV-1134; the library only, not yet in the C ABI): from READY,
+`read_configuration_memory` and `read_expansion_board_memory` read a range of the configuration
+memory (GET_INFOMEM, at the firmware's addresses, from 0x1800 on a Shimmer3 before LogAndStream
+v0.5.16) or of the expansion board's EEPROM (GET_DAUGHTER_CARD_MEM, host offsets 0-2031, the
+EEPROM's bytes from 16) in chunks of 128, as the Java driver's `readMem` cuts them; each ends with
+a COMMAND_RESULT and the bytes are `memory_read`, and the model is left as it is.
+`write_expansion_board_memory` writes the EEPROM in chunks of 128 (SET_DAUGHTER_CARD_MEM), each
+acknowledged before the next; a chunk refused (NACK, while logging or a failed write) ends it, and
+the names read before a write over the name record are forgotten. `write_configuration_memory`
+puts bytes into the configuration at an offset and writes it as `write_configuration` does (the
+changed chunks, then read back). A range outside the memory fails the protocol unsent, since the
+firmware answers a read out of bounds with a bare ACK alone. The expansion board's commands, which
+the Java driver does not name, are sent to every Shimmer3R and to a Shimmer3 from LogAndStream
+v1.00.003, log-and-stream-common's first release, and refused unsent on earlier ones, which are not
+confirmed to have them. `tests/memory_by_address.rs` holds each command to its bytes. Not yet run on
+a device.
+
 **The SD card over Bluetooth** (DEV-1134, C ABI 14; `src/sd_transfer.rs`): a Shimmer3R's card
 listed, read and deleted without docking it, as log-and-stream-common's
 `docs/SHIMMER3R_SD_FILE_TRANSFER.md` specifies and the firmware implements (the Java driver has
