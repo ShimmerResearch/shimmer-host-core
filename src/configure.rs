@@ -242,6 +242,24 @@ impl Configuration {
         audio::apply_audio_mode_rules(&mut self.bytes, true)
     }
 
+    /// Clears the TCXO setting, byte 218 (ExperimentConfig1) bit 4, as the firmware does when it
+    /// takes a configuration: no LogAndStream build supports a TCXO
+    /// (`ShimConfig_checkAndCorrectConfig`, under `#if !IS_SUPPORTED_TCXO`, which holds on
+    /// Shimmer3, where `main.c` defines it as 0, and on Shimmer3R, which does not define it). A
+    /// host calls it before writing the bytes, so what is written is what the device holds after.
+    /// The offsets of the bytes it changed: none, or byte 218.
+    pub fn apply_tcxo_rule(&mut self) -> Vec<usize> {
+        const EXPERIMENT_1: usize = 218;
+        const TCXO: u8 = 0x10;
+        match self.bytes.get_mut(EXPERIMENT_1) {
+            Some(byte) if *byte & TCXO != 0 => {
+                *byte &= !TCXO;
+                vec![EXPERIMENT_1]
+            }
+            _ => Vec::new(),
+        }
+    }
+
     /// The bytes as edited so far, to write to the device.
     pub fn bytes(&self) -> &[u8] {
         &self.bytes

@@ -358,6 +358,20 @@ fn a_configuration_makes_the_firmwares_checks_for_its_own_board() {
     assert_eq!(sr48.bytes()[232], 0x03);
 }
 
+#[test]
+fn a_configuration_clears_the_tcxo_as_the_firmware_does() {
+    let c = configuration(false);
+    let mut bytes = c.bytes().to_vec();
+    bytes[218] = 0x90; // single touch and the TCXO
+    for (hardware, board) in [(SHIMMER_3R, [48, 3, 0]), (SHIMMER_3, [31, 3, 0])] {
+        let mut config = Configuration::for_device(hardware, (1, 1, 25), board, &bytes)
+            .expect("a configuration");
+        assert_eq!(config.apply_tcxo_rule(), vec![218], "hardware {hardware}");
+        assert_eq!(config.bytes()[218], 0x80, "only bit 4, hardware {hardware}");
+        assert!(config.apply_tcxo_rule().is_empty(), "nothing left to clear");
+    }
+}
+
 // --- Records and the event file ------------------------------------------------------------------
 
 /// docs/SHIMMER3_EVENT_CHANNEL.md §5: a Shimmer3R on v1.01.025, both inputs on, 2.5 minutes of
