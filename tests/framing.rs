@@ -1417,3 +1417,82 @@ fn a_status_push_with_or_without_its_ack_prefix_is_one_status_ready_before_an_ac
         }
     }
 }
+
+#[test]
+fn a_stop_cut_mid_packet_on_a_reply_opcode_still_ends_on_its_ack_and_reads_the_push_after() {
+    // A Shimmer3R that records audio (DEV-99) stopped from streaming and logging with a packet
+    // half sent: the rest of that packet, one more, the stop's ACK, then the push the firmware
+    // sends when the log closes, recording off. The cut falls where the packet's bytes read
+    // C1 3D 80 3E 18 0B, an SD directory listing (0xC1) whose entries run 2,840 bytes by its own
+    // header: a host that took the tail as replies waited for those bytes, lost the push and
+    // timed out its next command (seen on a bench unit over classic Bluetooth). The stop goes on
+    // framing packets until its ACK, so every packet is a sample, the push after the ACK is a
+    // status, and the status read after it is answered. Over BLE and a byte stream (3-byte reads).
+    const LOGGING: u8 = STREAMING | 0x0A; // sensing, logging
+    for read in [0, 3] {
+        let mut fw = Firmware::shimmer3r(Some((1, 25)));
+        fw.read = read;
+        let what = format!("reads of {}", read);
+        let mut p = Traced::untraced();
+        let mut t = START_MS;
+        let mut events = connect(&mut p, &mut fw, &mut t);
+        let out = p.start_streaming_and_logging(t);
+        events.extend(run(&mut p, &mut fw, out, &mut t, |p| {
+            p.state() == State::Streaming
+        }));
+        let size = p.model().packet_size;
+        let sent = payloads_of(size, 1000, 4, TICKS);
+        t += 20;
+        events.extend(receive(&mut p, fw.stream(&sent[..2]), t).events);
+        let recording = fw.compose(&[ACK, INSTREAM_CMD_RESPONSE, STATUS_RESPONSE, LOGGING, 0x02]);
+        events.extend(receive(&mut p, fw.reads(&recording), t).events);
+        events.extend(receive(&mut p, fw.stream(&sent[2..3]), t).events);
+
+        let mut cut_one = sent[3].clone();
+        cut_one[5..11].copy_from_slice(&[0xC1, 0x3D, 0x80, 0x3E, 0x18, 0x0B]);
+        let cut_wire = fw.packet(&cut_one);
+        events.extend(receive(&mut p, fw.reads(&cut_wire[..6]), t).events);
+        let out = p.stop_streaming_and_logging(t + 5);
+        assert_eq!(out.writes, vec![vec![STOP_SDBT_COMMAND]], "{}", what);
+        let ack = fw.answer(&out.writes[0]);
+        let last = payload(1000 + 4 * TICKS, size);
+        let closed = fw.compose(&[
+            ACK,
+            INSTREAM_CMD_RESPONSE,
+            STATUS_RESPONSE,
+            STREAMING | 0x02,
+            0x00,
+        ]);
+        let tail = [cut_wire[6..].to_vec(), fw.packet(&last), ack, closed].concat();
+        t += 10;
+        events.extend(receive(&mut p, fw.reads(&tail), t).events);
+        assert_eq!(p.state(), State::Ready, "{}: {:?}", what, events);
+
+        t += 10;
+        let out = p.read_status(t);
+        events.extend(run(&mut p, &mut fw, out, &mut t, ready));
+
+        let mut expected = sent[..3].to_vec();
+        expected.extend([cut_one, last]);
+        assert_eq!(samples(&events), expected, "{}", what);
+        // The handshake's read, then the two pushes and the read after the stop.
+        let s = statuses(&events);
+        let tail: Vec<_> = s[s.len() - 3..]
+            .iter()
+            .map(|s| (s.sd_logging, s.audio_recording))
+            .collect();
+        assert_eq!(
+            tail,
+            [
+                (true, Some(true)),
+                (false, Some(false)),
+                (false, Some(false))
+            ],
+            "{}: {:?}",
+            what,
+            events
+        );
+        assert!(errors(&events).is_empty(), "{}: {:?}", what, events);
+        assert!(discarded(&events).is_empty(), "{}: {:?}", what, events);
+    }
+}
