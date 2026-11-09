@@ -407,6 +407,14 @@ enum Reply {
     AudioStatus { probe: bool },
 }
 
+/// What starts at a byte before a command's ACK: the ACK (or the NACK of a command that may be
+/// refused), an event record frame, or a status the firmware pushed without its ACK prefix.
+enum BeforeAck {
+    Ack,
+    EventFrame(FrameLength),
+    UnprefixedStatus,
+}
+
 #[derive(Debug, Clone)]
 struct Command {
     name: String,
@@ -3152,32 +3160,47 @@ impl LogAndStreamProtocol {
                     | names::SET_FEATURE_COMMAND
             );
             // An event record frame before the ACK is taken first: its own bytes (an initial
-            // state's channel, 0xFF) must not pass for the ACK.
-            let found = (0..self.rx.len()).find_map(|i| match self.rx[i] {
-                ACK => Some((i, None)),
-                NACK_COMMAND_PROCESSED if refusable => Some((i, None)),
-                INSTREAM_CMD_RESPONSE if self.event_frames => {
-                    match event_channel::frame_length(&self.rx[i..]) {
-                        FrameLength::NotAFrame => None,
-                        frame => Some((i, Some(frame))),
+            // state's channel, 0xFF) must not pass for the ACK. So is a status pushed without its
+            // ACK prefix, whose status bytes and checksum may be 0xFF too.
+            let found = (0..self.rx.len()).find_map(|i| {
+                let what = match self.rx[i] {
+                    ACK => BeforeAck::Ack,
+                    NACK_COMMAND_PROCESSED if refusable => BeforeAck::Ack,
+                    INSTREAM_CMD_RESPONSE => {
+                        let event = if self.event_frames {
+                            event_channel::frame_length(&self.rx[i..])
+                        } else {
+                            FrameLength::NotAFrame
+                        };
+                        match (event, self.rx.get(i + 1)) {
+                            (FrameLength::NotAFrame, None | Some(&STATUS_RESPONSE)) => {
+                                BeforeAck::UnprefixedStatus
+                            }
+                            (FrameLength::NotAFrame, _) => return None,
+                            (frame, _) => BeforeAck::EventFrame(frame),
+                        }
                     }
-                }
-                _ => None,
+                    _ => return None,
+                };
+                Some((i, what))
             });
-            let Some((ack, frame)) = found else {
+            let Some((ack, what)) = found else {
                 self.dropped += self.rx.len();
                 self.rx.clear();
                 return false;
             };
             self.dropped += ack;
             self.rx.drain(..ack);
-            match frame {
-                Some(FrameLength::Frame(length)) => {
+            match what {
+                BeforeAck::EventFrame(FrameLength::Frame(length)) => {
                     self.take_event_frame(length, out);
                     return true;
                 }
-                Some(_) => return false,
-                None => {}
+                BeforeAck::EventFrame(_) => return false,
+                BeforeAck::UnprefixedStatus => {
+                    return self.take_unasked_frame(STATUS_RESPONSE, false, out)
+                }
+                BeforeAck::Ack => {}
             }
             if self.rx[0] == NACK_COMMAND_PROCESSED {
                 return match cmd.data[0] {
@@ -3342,8 +3365,11 @@ impl LogAndStreamProtocol {
 
     /// Bytes while no command is in flight. A battery or status reply sent unasked (a status the
     /// firmware pushes when its state changes, or a late reply to a read given up) is taken in and
-    /// reported; anything else is dropped, up to an `[ACK][0x8A]` that may start such a reply. A
-    /// lone ACK at the end waits for the byte after it.
+    /// reported, and so is a status pushed without its ACK prefix, `[0x8A][0x71]`, once a host has
+    /// turned that prefix off (SET_INSTREAM_RESPONSE_ACK_PREFIX_STATE; this library never does, but
+    /// the firmware keeps it off across a reconnection over a link it never saw drop). Anything
+    /// else is dropped, up to an `[ACK][0x8A]` or a `[0x8A][0x71]` that may start such a reply. A
+    /// lone ACK or 0x8A at the end waits for the byte after it.
     fn receive_unasked(&mut self, out: &mut Output) -> bool {
         if self.event_frames && self.rx[0] == INSTREAM_CMD_RESPONSE {
             match event_channel::frame_length(&self.rx) {
@@ -3368,17 +3394,31 @@ impl LogAndStreamProtocol {
                     Some(&INSTREAM_CMD_RESPONSE),
                     Some(&opcode @ (VBATT_RESPONSE | STATUS_RESPONSE)),
                 ) => {
-                    return self.take_unasked_frame(opcode, out);
+                    return self.take_unasked_frame(opcode, true, out);
                 }
                 _ => {}
             }
         }
-        // Only an ACK with 0x8A after it can start a reply here, or once the link has opted in a
-        // 0x8A an event record frame: any other is noise, and kept it could pass for the next
-        // command's ACK.
+        if self.rx[0] == INSTREAM_CMD_RESPONSE {
+            match self.rx.get(1) {
+                None => {
+                    self.report_dropped(out);
+                    return false;
+                }
+                Some(&STATUS_RESPONSE) => {
+                    return self.take_unasked_frame(STATUS_RESPONSE, false, out)
+                }
+                Some(_) => {}
+            }
+        }
+        // Only an ACK with 0x8A after it, or a 0x8A with a status's opcode after it, can start a
+        // reply here, or once the link has opted in a 0x8A an event record frame: any other is
+        // noise, and kept it could pass for the next command's ACK.
         let skip = (1..self.rx.len())
             .find(|&i| {
                 (self.rx[i] == ACK && self.rx.get(i + 1) == Some(&INSTREAM_CMD_RESPONSE))
+                    || (self.rx[i] == INSTREAM_CMD_RESPONSE
+                        && self.rx.get(i + 1) == Some(&STATUS_RESPONSE))
                     || (self.event_frames && self.rx[i] == INSTREAM_CMD_RESPONSE)
             })
             .unwrap_or(self.rx.len());
@@ -3391,15 +3431,18 @@ impl LogAndStreamProtocol {
         true
     }
 
-    /// A battery or status frame sent unasked, its checksum checked as the streaming framer checks
-    /// it: a frame one byte short would otherwise take the next frame's first byte for its own.
-    /// A frame that fails is dropped a byte at a time until the bytes line up again.
-    fn take_unasked_frame(&mut self, opcode: u8, out: &mut Output) -> bool {
+    /// A battery or status frame sent unasked, at the start of `rx`, with its ACK prefix or (a
+    /// status only) without it; its checksum checked as the streaming framer checks it, over every
+    /// byte from the prefix if there is one: a frame one byte short would otherwise take the next
+    /// frame's first byte for its own. A frame that fails is dropped a byte at a time until the
+    /// bytes line up again.
+    fn take_unasked_frame(&mut self, opcode: u8, prefixed: bool, out: &mut Output) -> bool {
         let payload = match opcode {
             VBATT_RESPONSE => 3,
             _ => self.model.status_byte_count(),
         };
-        let framed = 3 + payload;
+        let at = usize::from(prefixed);
+        let framed = at + 2 + payload;
         if self.rx.len() < framed + self.crc_bytes {
             self.report_dropped(out);
             return false;
@@ -3412,6 +3455,11 @@ impl LogAndStreamProtocol {
             return true;
         }
         self.report_dropped(out);
+        if !prefixed {
+            let frame: Vec<u8> = self.rx.drain(..framed + self.crc_bytes).collect();
+            self.in_stream_reply(opcode, &frame[2..framed], out);
+            return true;
+        }
         self.ack_seen = false;
         self.take_in_stream_frame("no command", out)
     }

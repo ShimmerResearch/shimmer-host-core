@@ -4,11 +4,16 @@
 //! streaming half of the Java `LogAndStreamProtocol.receive`. Bytes may arrive in any chunks. A
 //! packet is `[0x00][packet_size bytes][checksum]`; with checksums on, a packet whose checksum
 //! does not match is skipped one byte at a time until the stream lines up again, and with them
-//! off, the byte after a packet must start the next one (0x00 or an ACK). A command answered while
-//! the device streams arrives between packets as an in-stream reply,
-//! `[ACK][0x8A][opcode][payload][checksum]` (the firmware's INSTREAM_CMD_RESPONSE). Once the link
-//! has opted in to the event channel (DEV-971), its record frames, `[0x8A][0xBB][length][record]
-//! [CRC-16]`, come between packets too, with no ACK and their own CRC (`event_channel`).
+//! off, the bytes after a packet must start the next frame (0x00, an ACK, or one of the frames
+//! below that start with 0x8A). A command answered while the device streams arrives between
+//! packets as an in-stream reply, `[ACK][0x8A][opcode][payload][checksum]` (the firmware's
+//! INSTREAM_CMD_RESPONSE). So does a status the firmware pushes unasked,
+//! `[ACK][0x8A][0x71][status][checksum]`, or without the ACK once a host has turned that prefix
+//! off (SET_INSTREAM_RESPONSE_ACK_PREFIX_STATE), its checksum then over the rest
+//! (log-and-stream-common `Comms/shimmer_bt_uart.c` `ShimBt_instreamStatusRespSend`). Once the
+//! link has opted in to the event channel (DEV-971), its record frames,
+//! `[0x8A][0xBB][length][record][CRC-16]`, come between packets too, with no ACK and their own CRC
+//! (`event_channel`).
 //!
 //! `DataRateFramer` does the same for the data-rate test's packets (SET_DATA_RATE_TEST).
 
@@ -42,6 +47,15 @@ enum BareAck {
     Not,
     /// The bytes so far could still be one.
     Incomplete,
+}
+
+/// What the bytes at a 0x8A are, as a status pushed without its ACK prefix.
+enum UnprefixedStatus {
+    /// One, this long with its checksum.
+    Frame(usize),
+    Not,
+    /// The bytes so far could still be one.
+    NeedMore,
 }
 
 pub struct DataPacketFramer {
@@ -100,6 +114,64 @@ impl DataPacketFramer {
         }
     }
 
+    /// Whether `next`, the bytes after a packet or a frame sent with no checksum, start one: a
+    /// packet's header, an ACK, an event record frame, or a status pushed without its ACK prefix.
+    /// None until enough of them have come to say.
+    fn starts_frame(&self, next: &[u8]) -> Option<bool> {
+        match *next.first()? {
+            DATA_PACKET | ACK => Some(true),
+            INSTREAM_CMD_RESPONSE => {
+                if self.event_frames {
+                    match event_channel::frame_length(next) {
+                        FrameLength::NeedMore => return None,
+                        FrameLength::Frame(_) => return Some(true),
+                        FrameLength::NotAFrame => {}
+                    }
+                }
+                if self.status_bytes.is_none() {
+                    return Some(false);
+                }
+                next.get(1).map(|&opcode| opcode == STATUS_RESPONSE)
+            }
+            _ => Some(false),
+        }
+    }
+
+    /// A status the firmware pushed with its ACK prefix turned off, `[0x8A][0x71][status]
+    /// [checksum]`, at the start of `rest` (whose first byte is 0x8A): its checksum, over the
+    /// 0x8A, the opcode and the status, must check out, or with no checksum the bytes after it
+    /// must start a frame, as a packet's must. A status frame is never asked for this way: a
+    /// GET_STATUS reply always has its ACK.
+    fn unprefixed_status(&self, rest: &[u8]) -> UnprefixedStatus {
+        let Some(n) = self.status_bytes else {
+            return UnprefixedStatus::Not;
+        };
+        match rest.get(1) {
+            None => return UnprefixedStatus::NeedMore,
+            Some(&STATUS_RESPONSE) => {}
+            Some(_) => return UnprefixedStatus::Not,
+        }
+        let framed = 2 + n;
+        if self.crc_bytes > 0 {
+            if rest.len() < framed + self.crc_bytes {
+                return UnprefixedStatus::NeedMore;
+            }
+            let expected = crc(&rest[..framed]);
+            if rest[framed..framed + self.crc_bytes] != expected[..self.crc_bytes] {
+                return UnprefixedStatus::Not;
+            }
+            return UnprefixedStatus::Frame(framed + self.crc_bytes);
+        }
+        if rest.len() < framed {
+            return UnprefixedStatus::NeedMore;
+        }
+        match self.starts_frame(&rest[framed..]) {
+            None => UnprefixedStatus::NeedMore,
+            Some(true) => UnprefixedStatus::Frame(framed),
+            Some(false) => UnprefixedStatus::Not,
+        }
+    }
+
     /// The next ACK in the stream answers a command (START_ or STOP_STREAMING), not noise.
     pub fn expect_ack(&mut self) {
         self.ack_expected = true;
@@ -144,6 +216,25 @@ impl DataPacketFramer {
                     FrameLength::NotAFrame => {}
                 }
             }
+            if rest[0] == INSTREAM_CMD_RESPONSE {
+                match self.unprefixed_status(rest) {
+                    UnprefixedStatus::NeedMore => break,
+                    UnprefixedStatus::Frame(length) => {
+                        let frame = Frame::InStream {
+                            opcode: STATUS_RESPONSE,
+                            payload: rest[2..length - self.crc_bytes].to_vec(),
+                        };
+                        // As a status frame with its ACK: whatever the reply asked for, it is
+                        // taken as said.
+                        self.stop_expecting_in_stream_reply(STATUS_RESPONSE);
+                        self.report_dropped(&mut out);
+                        out.push(frame);
+                        at += length;
+                        continue;
+                    }
+                    UnprefixedStatus::Not => {}
+                }
+            }
             if rest[0] == DATA_PACKET {
                 let size = self.packet_size;
                 // With no checksum, the next packet's header is what confirms this one's length.
@@ -162,17 +253,9 @@ impl DataPacketFramer {
                     rest[1 + size] == expected[0]
                         && (self.crc_bytes < 2 || rest[2 + size] == expected[1])
                 } else {
-                    let next = &rest[1 + size..];
-                    match next[0] {
-                        DATA_PACKET | ACK => true,
-                        INSTREAM_CMD_RESPONSE if self.event_frames => {
-                            match event_channel::frame_length(next) {
-                                FrameLength::NeedMore => break,
-                                FrameLength::Frame(_) => true,
-                                FrameLength::NotAFrame => false,
-                            }
-                        }
-                        _ => false,
+                    match self.starts_frame(&rest[1 + size..]) {
+                        None => break,
+                        Some(starts) => starts,
                     }
                 };
                 if !valid {
@@ -556,6 +639,113 @@ mod tests {
             }
             assert_eq!(frames, expected, "checksums {}", with_crc);
         }
+    }
+
+    /// `bytes`, then `crc_bytes` of their checksum, low byte first, as the firmware appends it.
+    fn with_checksum(bytes: &[u8], crc_bytes: usize) -> Vec<u8> {
+        let mut v = bytes.to_vec();
+        v.extend_from_slice(&crc(bytes)[..crc_bytes]);
+        v
+    }
+
+    #[test]
+    fn a_status_push_between_packets_is_framed_in_every_shape_the_firmware_sends() {
+        // ShimBt_instreamStatusRespSend: [ACK if the prefix is on][0x8A][0x71][status bytes]
+        // [checksum over all of it, if the link's checksum is on], one status byte on a
+        // Shimmer3 and two on a Shimmer3R, the second here 0x02: audio recording (DEV-99). Whole,
+        // and one byte at a time; with no checksum, the last packet waits for the header after
+        // it.
+        for crc_bytes in 0..=2 {
+            for status in [vec![0x3C], vec![0x3C, 0x02]] {
+                for prefix in [true, false] {
+                    let mut push = if prefix { vec![ACK] } else { Vec::new() };
+                    push.extend([INSTREAM_CMD_RESPONSE, STATUS_RESPONSE]);
+                    push.extend(&status);
+                    let push = with_checksum(&push, crc_bytes);
+                    let packet = |fill: u8| {
+                        with_checksum(&[&[DATA_PACKET][..], &[fill; 4]].concat(), crc_bytes)
+                    };
+                    let bytes = [packet(0x11), push, packet(0x22), packet(0x33)].concat();
+                    let mut expected = vec![
+                        Frame::Packet(vec![0x11; 4]),
+                        Frame::InStream {
+                            opcode: STATUS_RESPONSE,
+                            payload: status.clone(),
+                        },
+                        Frame::Packet(vec![0x22; 4]),
+                    ];
+                    if crc_bytes > 0 {
+                        expected.push(Frame::Packet(vec![0x33; 4]));
+                    }
+                    let what = format!(
+                        "{} checksum byte(s), {} status byte(s), prefix {}",
+                        crc_bytes,
+                        status.len(),
+                        prefix
+                    );
+                    let new =
+                        || DataPacketFramer::new(4, crc_bytes).with_status_bytes(status.len());
+                    assert_eq!(new().push(&bytes), expected, "{}, whole", what);
+                    let mut f = new();
+                    let frames: Vec<Frame> = bytes.iter().flat_map(|b| f.push(&[*b])).collect();
+                    assert_eq!(frames, expected, "{}, a byte at a time", what);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_status_push_without_its_prefix_is_taken_only_whole() {
+        // With checksums on, one whose checksum fails is dropped and the stream lines up again.
+        let mut push = with_checksum(&[INSTREAM_CMD_RESPONSE, STATUS_RESPONSE, 0x3C, 0x02], 1);
+        push[3] ^= 0x01;
+        let bytes: Vec<u8> = [packet(4, 0x11, true), push, packet(4, 0x22, true)].concat();
+        let frames = DataPacketFramer::new(4, 1)
+            .with_status_bytes(2)
+            .push(&bytes);
+        assert_eq!(
+            frames,
+            vec![
+                Frame::Packet(vec![0x11; 4]),
+                Frame::Dropped(5),
+                Frame::Packet(vec![0x22; 4])
+            ]
+        );
+        // With them off, the bytes after it must start a frame, as after a packet; a 0x8A before
+        // anything else is noise.
+        let push = [INSTREAM_CMD_RESPONSE, STATUS_RESPONSE, 0x3C, 0x02];
+        let bytes: Vec<u8> = [
+            packet(4, 0x11, false),
+            push.to_vec(),
+            vec![0x42],
+            packet(4, 0x22, false),
+            vec![ACK],
+        ]
+        .concat();
+        let mut f = DataPacketFramer::new(4, 0).with_status_bytes(2);
+        f.expect_ack();
+        assert_eq!(
+            f.push(&bytes),
+            vec![
+                Frame::Packet(vec![0x11; 4]),
+                Frame::Dropped(5),
+                Frame::Packet(vec![0x22; 4]),
+                Frame::Ack
+            ]
+        );
+        let bytes: Vec<u8> = [
+            packet(4, 0x11, false),
+            vec![INSTREAM_CMD_RESPONSE, 0x72],
+            packet(4, 0x22, false),
+            vec![ACK],
+        ]
+        .concat();
+        let mut f = DataPacketFramer::new(4, 0).with_status_bytes(2);
+        f.expect_ack();
+        assert_eq!(
+            f.push(&bytes),
+            vec![Frame::Dropped(7), Frame::Packet(vec![0x22; 4]), Frame::Ack]
+        );
     }
 
     #[test]

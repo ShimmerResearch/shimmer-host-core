@@ -536,7 +536,14 @@ given up, or a status the firmware pushed, is taken whole and reported: its 0xFF
 that command's ACK, as the firmware documents. While
 streaming, the framer knows a status frame's length too, so one pushed, or a late reply, is
 framed between packets rather than dropped byte by byte, where a Shimmer3R's second status byte,
-usually 0x00, could pass for a packet's header.
+usually 0x00, could pass for a packet's header. A status pushed without its ACK prefix,
+`[0x8A][0x71][status]` with the checksum over those bytes, is read the same way, while READY,
+before a command's ACK and between packets: the firmware sends it where a host before this one
+turned the prefix off (SET_INSTREAM_RESPONSE_ACK_PREFIX_STATE, which the core never sends) and never
+saw that link drop (log-and-stream-common `docs/SHIMMER3_BT_COMMUNICATION_PROTOCOL.md` §5.4). Its
+checksum must check out or, with checksums off, the bytes after it must start a frame, as after a
+packet; before, such a push was dropped as noise, and with checksums off cost the packet before it
+too, or came through as part of a sample.
 
 Bindings, each replaying all 213 traces identically (158 of the protocol, 14 of SD data files, 17 of
 the Bluetooth module's update and 24 of the dock), and

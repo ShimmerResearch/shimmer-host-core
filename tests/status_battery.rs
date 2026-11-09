@@ -8,7 +8,8 @@
 //! width is known from READY on, and until then it is one byte, as the Java driver's
 //! isSupportedUSBPluggedInStatus says; checksums are on (one byte) from the handshake's SET_CRC
 //! on; the library never turns the firmware's ACK prefix off
-//! (SET_INSTREAM_RESPONSE_ACK_PREFIX_STATE), so every push carries its ACK; every reply, asked for
+//! (SET_INSTREAM_RESPONSE_ACK_PREFIX_STATE), but a host before it may have, so a push without its
+//! ACK is read as one with it is; every reply, asked for
 //! or not, is an event, and a read already on its way answers a second request for it; and a read
 //! that goes unanswered is given up without an error.
 //!
@@ -950,10 +951,17 @@ fn bytes_no_reply_explains_are_dropped_and_the_next_read_still_works() {
     // A stray NACK with no command in flight.
     let out = p.receive(&[0xFE], t + 1000);
     assert_eq!(discarded(&out.events), vec!["1 unexpected byte(s) dropped"]);
-    // A status without its ACK prefix, which the firmware sends only once the host has turned the
-    // prefix off (SET_INSTREAM_RESPONSE_ACK_PREFIX_STATE), as the library never does: noise.
-    let out = p.receive(&[0x8A, 0x71, 0x01, 0x01], t + 1010);
-    assert_eq!(discarded(&out.events), vec!["4 unexpected byte(s) dropped"]);
+    // What starts as a status without its ACK prefix (which the firmware sends once a host has
+    // turned the prefix off) but fails its checksum: noise. One whose checksum checks out is
+    // reported (below).
+    let mut bad = with_crc(&[0x8A, 0x71, 0x01, 0x01]);
+    *bad.last_mut().unwrap() ^= 0x01;
+    assert!(
+        ![0x00, 0x8A, 0xFF].contains(&bad[4]),
+        "a checksum that starts nothing"
+    );
+    let out = p.receive(&bad, t + 1010);
+    assert_eq!(discarded(&out.events), vec!["5 unexpected byte(s) dropped"]);
     assert!(statuses(&out.events).is_empty());
 
     assert_eq!(
@@ -963,6 +971,46 @@ fn bytes_no_reply_explains_are_dropped_and_the_next_read_still_works() {
     let out = p.receive(&status_frame(&[DOCKED, 0x00]), t + 1130);
     assert_eq!(out.events.len(), 1, "{:?}", out.events);
     assert!(statuses(&out.events)[0].docked);
+}
+
+#[test]
+fn a_push_without_its_ack_prefix_is_reported_as_one_with_it_is() {
+    // The firmware leaves the prefix off where a host before this one turned it off and the link
+    // dropped without the firmware seeing it (log-and-stream-common
+    // docs/SHIMMER3_BT_COMMUNICATION_PROTOCOL.md §5.4); its checksum is then over the rest. Whole,
+    // and a byte at a time, while READY; tests/framing.rs has it before an ACK and while streaming.
+    let push = with_crc(&[0x8A, 0x71, DOCKED, 0x01]);
+    for whole in [true, false] {
+        let (mut p, t) = ready(SHIMMER3R_SESSION);
+        let events: Vec<Event> = if whole {
+            p.receive(&push, t + 1000).events
+        } else {
+            push.iter()
+                .flat_map(|b| p.receive(&[*b], t + 1000).events)
+                .collect()
+        };
+        assert_eq!(
+            statuses(&events),
+            vec![DeviceStatus::from_bytes(&[DOCKED, 0x01])],
+            "whole {}: {:?}",
+            whole,
+            events
+        );
+        assert!(
+            discarded(&events).is_empty(),
+            "whole {}: {:?}",
+            whole,
+            events
+        );
+        // And the next read is answered.
+        assert_eq!(
+            p.read_status(t + 1100).writes,
+            vec![vec![GET_STATUS_COMMAND]]
+        );
+        let out = p.receive(&status_frame(&[UNDOCKED, 0x00]), t + 1130);
+        assert_eq!(out.events.len(), 1, "{:?}", out.events);
+        assert!(!statuses(&out.events)[0].docked);
+    }
 }
 
 // --- Reads asked together, while streaming, and a link that goes ----------------------------

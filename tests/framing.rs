@@ -12,7 +12,8 @@
 //! Not covered here, because the core has no such thing: a checksum mode the host chooses (the
 //! core always asks for one byte, as the Java driver does, and never two), so neither host-driven
 //! width changes nor SET_INSTREAM_RESPONSE_ACK_PREFIX_STATE (0xA3), which a two-byte checksum
-//! needs on some releases; commands sent mid-stream to set the clock or the sampling rate, or to
+//! needs on some releases (but a push without the prefix, as a host before this one may have left
+//! the firmware, is covered); commands sent mid-stream to set the clock or the sampling rate, or to
 //! toggle the LED; SD file transfer and SD sync; framing by timestamps and the reported rate.
 
 mod common;
@@ -214,6 +215,10 @@ struct Firmware {
     /// 3 + status bytes + 3 from it, seven on a Shimmer3 (from the firmware source). A push that
     /// does not fit hardfaults it, and it sends nothing more.
     push_buffer: usize,
+    /// Whether its pushes carry the ACK prefix: on from startup and after a disconnect it sees,
+    /// and off where a host before this one turned it off (SET_INSTREAM_RESPONSE_ACK_PREFIX_STATE)
+    /// and the link dropped without the firmware seeing it.
+    ack_prefix: bool,
     hardfaulted: bool,
     /// Commands it never answers, whole.
     ignored: Vec<Vec<u8>>,
@@ -237,6 +242,7 @@ impl Firmware {
             streaming: false,
             status_bytes: if v >= (0, 24) { 2 } else { 1 },
             push_buffer: if v >= (0, 50) { 8 } else { 6 },
+            ack_prefix: true,
             hardfaulted: false,
             ignored: Vec::new(),
             corrupt: None,
@@ -330,9 +336,15 @@ impl Firmware {
     }
 
     /// The status it pushes unasked when its state changes, as ShimBt_instreamStatusRespSend
-    /// composes it: behind the ACK prefix, with the checksum on top. Nothing if it does not fit.
+    /// composes it: behind the ACK prefix if that is on, with the checksum on top. Nothing if it
+    /// does not fit.
     fn push(&mut self, first: u8) -> Vec<u8> {
-        let mut msg = vec![ACK, INSTREAM_CMD_RESPONSE, STATUS_RESPONSE];
+        let mut msg = if self.ack_prefix {
+            vec![ACK]
+        } else {
+            Vec::new()
+        };
+        msg.extend([INSTREAM_CMD_RESPONSE, STATUS_RESPONSE]);
         msg.extend(self.status(first));
         let push = self.compose(&msg);
         if self.hardfaulted || push.len() > self.push_buffer {
@@ -1319,6 +1331,89 @@ fn on_shimmer3r_v1_00_024_to_v1_00_049_the_one_byte_checksum_keeps_a_status_push
             );
             assert!(errors(&events).is_empty(), "{}: {:?}", what, events);
             assert!(discarded(&events).is_empty(), "{}: {:?}", what, events);
+        }
+    }
+}
+
+#[test]
+fn a_status_push_with_or_without_its_ack_prefix_is_one_status_ready_before_an_ack_or_streaming() {
+    // The firmware pushes its status when docking, logging, streaming, USB or (on a Shimmer3R
+    // that records audio, DEV-99) its audio bits change, as ShimBt_instreamStatusRespSend composes
+    // it: [ACK if the prefix is on][0x8A][0x71][status bytes][checksum over all of it]. The prefix
+    // is off only where a host before this one turned it off and the firmware never saw that link
+    // drop. Either way the push is one STATUS event, as the reply to GET_STATUS is, wherever it
+    // comes: while READY, before the ACK of a command on its way, or between packets. On firmware
+    // without checksums (Shimmer3R before v1.00.011), with one checksum byte and one status byte
+    // (a Shimmer3R before v1.00.024, and a Shimmer3) or two; over BLE and a byte stream (3-byte
+    // reads).
+    let devices: [(&str, fn() -> Firmware); 4] = [
+        ("Shimmer3R v1.00.010", || Firmware::shimmer3r(Some((0, 10)))),
+        ("Shimmer3R v1.00.023", || Firmware::shimmer3r(Some((0, 23)))),
+        ("Shimmer3R v1.01.016", || Firmware::shimmer3r(None)),
+        ("Shimmer3 v1.01.003", Firmware::shimmer3),
+    ];
+    for (device, firmware) in devices {
+        for ack_prefix in [true, false] {
+            for read in [0, 3] {
+                let mut fw = firmware();
+                fw.read = read;
+                fw.ack_prefix = ack_prefix;
+                let what = format!("{}, prefix {}, reads of {}", device, ack_prefix, read);
+                let mut p = Traced::untraced();
+                let mut t = START_MS;
+                let mut events = connect(&mut p, &mut fw, &mut t);
+                assert_eq!(p.state(), State::Ready, "{}", what);
+
+                // READY, with nothing on its way: docked.
+                t += 100;
+                let push = fw.push(IDLE | DOCKED);
+                events.extend(receive(&mut p, fw.reads(&push), t).events);
+                // Undocked just before a battery read's reply.
+                t += 100;
+                let out = p.read_battery(t);
+                assert_eq!(out.writes, vec![vec![GET_VBATT_COMMAND]], "{}", what);
+                let reply = fw.answer(&out.writes[0]);
+                let push = fw.push(IDLE);
+                let read_back = fw.reads(&[push, reply].concat());
+                events.extend(receive(&mut p, read_back, t + 10).events);
+                // Docked while streaming, between packets.
+                t += 100;
+                let out = p.start_streaming(t);
+                events.extend(run(&mut p, &mut fw, out, &mut t, |p| {
+                    p.state() == State::Streaming
+                }));
+                let sent = payloads_of(p.model().packet_size, 1000, 8, TICKS);
+                t += 20;
+                events.extend(receive(&mut p, fw.stream(&sent[..4]), t).events);
+                let push = fw.push(STREAMING | DOCKED);
+                events.extend(receive(&mut p, fw.reads(&push), t).events);
+                events.extend(receive(&mut p, fw.stream(&sent[4..]), t).events);
+                let out = p.stop_streaming(t + 20);
+                events.extend(run(&mut p, &mut fw, out, &mut t, ready));
+
+                assert!(!fw.hardfaulted, "{}", what);
+                assert_eq!(samples(&events), sent, "{}", what);
+                // The handshake's own read, then the three pushes.
+                let s = statuses(&events);
+                let flags: Vec<_> = s.iter().map(|s| (s.docked, s.streaming)).collect();
+                assert_eq!(
+                    flags,
+                    [(false, false), (true, false), (false, false), (true, true)],
+                    "{}: {:?}",
+                    what,
+                    events
+                );
+                assert!(
+                    s.iter()
+                        .all(|s| s.usb_plugged_in.is_some() == (fw.status_bytes == 2)),
+                    "{}",
+                    what
+                );
+                // The handshake's, and the one the push came before.
+                assert_eq!(batteries(&events).len(), 2, "{}: {:?}", what, events);
+                assert!(errors(&events).is_empty(), "{}: {:?}", what, events);
+                assert!(discarded(&events).is_empty(), "{}: {:?}", what, events);
+            }
         }
     }
 }
