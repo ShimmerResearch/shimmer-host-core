@@ -139,7 +139,48 @@ public final class DockProtocol implements AutoCloseable {
 		return drain();
 	}
 
+	/**
+	 * READ RTC_CFG_TIME, as the Java driver's readRealWorldClockConfigTime: the time the device's
+	 * clock was last set to, the result's message, and {@link #getClockSetTime()} then.
+	 */
+	public Output readClockSetTime(long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_dock_read_clock_set_time(dock(), monotonicMs, wallMs));
+		return drain();
+	}
+
+	/**
+	 * WRITE CARD_ID, as the Java driver's writeDaughterCardId: bytes into the expansion board's
+	 * 16-byte identity page at {@code offset}, then the page read back and the board it names taken
+	 * into {@link #getDeviceIdentity()}; the result's message names it. A range outside the page fails
+	 * the protocol and is not sent.
+	 */
+	public Output writeExpansionBoardId(int offset, byte[] bytes, long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_dock_write_expansion_board_id(dock(), offset, bytes, bytes.length,
+				monotonicMs, wallMs));
+		return drain();
+	}
+
+	/**
+	 * WRITE ENTER_BOOTLOADER, as the Java driver's writeJumpToBootloaderMode: a Shimmer3R reboots into
+	 * its bootloader {@code seconds} from now (0 cancels one armed before). A Shimmer3, and a
+	 * Shimmer3R before LogAndStream v1.00.027, are not sent it: the result is
+	 * {@link DockResult.Outcome#BAD_COMMAND} at once, saying why.
+	 */
+	public Output enterBootloader(int seconds, long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_dock_enter_bootloader(dock(), seconds, monotonicMs, wallMs));
+		return drain();
+	}
+
 	// --- Queries -----------------------------------------------------------------------------------
+
+	/**
+	 * The time the device's clock was last set to, in milliseconds since 1970, as
+	 * {@link #readClockSetTime} last read it; null before.
+	 */
+	public Long getClockSetTime() {
+		double ms = mLib.shimmer_logandstream_dock_clock_set_time(dock());
+		return Double.isNaN(ms) ? null : (long) ms;
+	}
 
 	/** DISCONNECTED, CONNECTING, READY, FAILED or FACTORY_TESTING. */
 	public LogAndStreamProtocol.State getState() {
