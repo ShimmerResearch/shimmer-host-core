@@ -1,0 +1,66 @@
+shimmer-logandstream-verisense-dfu-trace	1
+call	buttonless
+call	start	0
+step	write	1	buttonless	01
+deadline	30000
+call	written	1	1	5
+deadline	30000
+call	received	8	200201
+step	log	a buttonless indication of 3 bytes ignored
+deadline	30000
+call	received	10	200101
+step	finished	1	0	0	-1	-1	0	rebooting into its bootloader
+deadline	none
+call	buttonless
+call	start	100
+step	write	1	buttonless	01
+deadline	30100
+call	cancel	105
+deadline	30100
+call	linklost	110
+step	finished	1	0	0	-1	-1	0	rebooting into its bootloader
+deadline	none
+call	buttonless
+call	start	200
+step	write	1	buttonless	01
+deadline	30200
+call	received	210	200104
+step	finished	0	0	0	-1	-1	0	the unit refused to enter DFU mode: Operation failed
+deadline	none
+call	buttonless
+call	start	300
+step	write	1	buttonless	01
+deadline	30300
+call	written	1	0	310
+deadline	810
+call	tick	810
+step	write	2	buttonless	01
+deadline	30300
+call	written	2	0	900
+step	finished	0	0	1	-1	-1	0	the DFU mode request's write failed twice
+deadline	none
+call	buttonless
+call	start	1000
+step	write	1	buttonless	01
+deadline	31000
+call	tick	30999
+deadline	31000
+call	tick	31000
+step	finished	0	0	1	-1	-1	0	Enter DFU mode timed out after 30000 ms
+deadline	none
+call	attempts	enterdfumode	3
+attempt	1	3
+call	attemptfailed	0	0	1
+retry	2	2000	Connection hiccup - retrying (attempt 2 of 3)...
+attempt	2	3
+call	attemptfailed	0	0	1
+retry	3	2000	Connection hiccup - retrying (attempt 3 of 3)...
+attempt	3	3
+call	attemptfailed	0	0	1
+retry	none
+attempt	3	3
+call	attempts	transfer	0
+attempt	1	1
+call	attemptfailed	0	0	1
+retry	none
+attempt	1	1

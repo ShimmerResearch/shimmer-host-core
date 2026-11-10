@@ -301,6 +301,14 @@ fn status(s: &StatusPayload, f: &mut Fields) {
     );
 }
 
+/// A production configuration already read, as `read` gives one: the record a session's bootstrap
+/// gives the host.
+pub fn production(p: &ProductionConfig) -> Record {
+    let mut f = Fields::default();
+    production_config(p, &mut f);
+    f.0
+}
+
 /// The production configuration's fields, then what its board gives: the charger chip, where the
 /// configuration holds the hardware's internal version that decides it, and the fixed LiPo.
 fn production_config(p: &ProductionConfig, f: &mut Fields) {

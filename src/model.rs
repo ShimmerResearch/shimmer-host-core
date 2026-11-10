@@ -106,6 +106,12 @@ pub enum Feature {
     FactoryTest,
     /// The factory test's LED states suite (3), log-and-stream-common's `Test/shimmer_test.c`.
     FactoryTestLedStates,
+    /// The expansion board's memory read and written by address, GET_DAUGHTER_CARD_MEM and
+    /// SET_DAUGHTER_CARD_MEM: the Java driver does not name them. Every Shimmer3R release has
+    /// them (`Comms/shimmer_bt_uart.c` from the first); on a Shimmer3 they are taken from
+    /// log-and-stream-common's first release, the earliest whose source shows them, and refused on
+    /// earlier ones, which may have them but are not confirmed to.
+    ExpansionBoardMemory,
 }
 
 impl Feature {
@@ -130,6 +136,7 @@ impl Feature {
             Feature::DataRateTest => (0, 16, 4),
             Feature::FactoryTest => (1, 0, 3),
             Feature::FactoryTestLedStates => (1, 0, 5),
+            Feature::ExpansionBoardMemory => (1, 0, 3),
         }
     }
 
@@ -154,6 +161,9 @@ impl Feature {
             Feature::DataRateTest => "data-rate test",
             Feature::FactoryTest => "factory test",
             Feature::FactoryTestLedStates => "factory test LED states suite",
+            Feature::ExpansionBoardMemory => {
+                "expansion board memory access (GET_DAUGHTER_CARD_MEM, SET_DAUGHTER_CARD_MEM)"
+            }
         }
     }
 }
@@ -918,6 +928,20 @@ fn sd_layout_shimmer3(enabled: u32, new_imu: bool) -> Vec<(u8, Kind)> {
     layout
 }
 
+/// A Shimmer3's enabled-sensor bits from the channels an inquiry lists, as
+/// ShimmerObject.updateEnabledSensorsFromChannels sets them: a sensor is on if any of its
+/// channels is listed (an ExG chip's status byte, which both resolutions share, does not count).
+fn sensors_from_channels(ids: &[u8]) -> u32 {
+    (0..24)
+        .map(|k| 1u32 << k)
+        .filter(|&bit| {
+            sd_layout_shimmer3(bit, false)
+                .iter()
+                .any(|&(id, _)| id != 0x1D && id != 0x20 && id < 0xE0 && ids.contains(&id))
+        })
+        .fold(0, |bits, bit| bits | bit)
+}
+
 /// Ten ExG registers, CONFIG1 first.
 fn exg_chip(registers: &[u8]) -> ExgChip {
     let mut chip = ExgChip::default();
@@ -1011,6 +1035,9 @@ pub struct DeviceModel {
     /// ALL_CALIBRATION_RESPONSE's records, on firmware without the configuration memory, applied
     /// with each inquiry (`apply_all_calibration`).
     legacy_calibration: Vec<u8>,
+    /// On firmware without the configuration memory, its settings as the handshake read them by
+    /// their own commands, in the configuration's layout (`older_config`).
+    older_config: Vec<u8>,
     pub(crate) calibrations: Vec<((u16, u8), KinematicCalibration)>,
     /// A Shimmer3R's high-g accel and second mag where its board does not carry them, at their
     /// defaults. The Java decodes their channels anyway, with the sensor classes ShimmerObject
@@ -1295,6 +1322,49 @@ impl DeviceModel {
         self.pressure_sensor_in_band = None;
         self.pressure_sensor_sd_header = None;
         self.update_imu();
+    }
+
+    /// Why the firmware does not take this checksum mode (SET_CRC: 0 off, 1 or 2 bytes), as the
+    /// Java driver's writeBtCommsCrcMode refuses one, or None if it does. Off needs the command,
+    /// version code 8 (a Shimmer3 from LogAndStream v0.13.7, every Shimmer3R); on also needs a
+    /// firmware that keeps it once sensing stops (`is_bt_crc_mode_supported`: not a Shimmer3R
+    /// before v1.00.011); and 2 bytes are refused on a Shimmer3R from v1.00.024 to v1.00.049,
+    /// whose pushed status overruns its buffer with a 2-byte checksum and faults
+    /// (isTwoByteCrcOverrunningStatusPush; log-and-stream-common's ShimBt_instreamStatusRespSend
+    /// before v1.00.050). A mode above 2 is not one: the firmware takes it as off
+    /// (ShimBt_setCrcMode), so it is refused too.
+    pub fn crc_mode_refusal(&self, mode: u8) -> Option<String> {
+        let firmware = self.firmware_version_text();
+        if mode > 2 {
+            return Some(format!(
+                "checksum mode {} is not one (0 off, 1 or 2 bytes)",
+                mode
+            ));
+        }
+        if self.firmware_version_code < 8 {
+            return Some(format!(
+                "{} has no checksums; they came with v0.13.7",
+                firmware
+            ));
+        }
+        if mode > 0 && !self.is_bt_crc_mode_supported() {
+            return Some(format!(
+                "{} turns checksums off whenever sensing stops without saying so; they are kept \
+                 from v1.00.011",
+                firmware
+            ));
+        }
+        let status_push_overrun = self.hardware_version == SHIMMER_3R
+            && self.firmware_at_least((1, 0, 24))
+            && !self.firmware_at_least((1, 0, 50));
+        if mode == 2 && status_push_overrun {
+            return Some(format!(
+                "{} faults when it pushes its status with a 2-byte checksum; 2 bytes are taken \
+                 from v1.00.050, and 1 byte here",
+                firmware
+            ));
+        }
+        None
     }
 
     pub fn apply_crc_mode(&mut self, mode: u8) {
@@ -1732,6 +1802,44 @@ impl DeviceModel {
     pub fn apply_exg_registers(&mut self, chip: usize, registers: &[u8]) {
         if chip < 2 && registers.len() >= 10 {
             self.exg_chips[chip] = exg_chip(registers);
+            if !self.has(Feature::ConfigurationMemory) {
+                let at = 10 + 10 * chip;
+                self.older_config_mut()[at..at + 10].copy_from_slice(&registers[..10]);
+            }
+        }
+    }
+
+    /// On firmware without the configuration memory (`Feature::ConfigurationMemory`), the
+    /// settings the handshake read by their own commands, where the configuration bytes hold
+    /// them: the sampling rate (bytes 0-1), the buffer size (2), the sensors the channels show
+    /// (3-5, as ShimmerObject.updateEnabledSensorsFromChannels reads them), the four config setup
+    /// bytes (6-9) and both ExG chips' registers (10-29); every other byte 0. None until the
+    /// inquiry has been read, and on firmware with the configuration memory.
+    /// `configure::Configuration::of_older` edits them, and `LogAndStreamProtocol::configure`
+    /// writes them (`setting_commands`).
+    pub fn older_config(&self) -> Option<&[u8]> {
+        let read = !self.has(Feature::ConfigurationMemory)
+            && !self.sampling_rate.is_nan()
+            && self.older_config.len() == CONFIG_BYTE_LENGTH;
+        read.then_some(&self.older_config[..])
+    }
+
+    fn older_config_mut(&mut self) -> &mut Vec<u8> {
+        self.older_config.resize(CONFIG_BYTE_LENGTH, 0);
+        &mut self.older_config
+    }
+
+    /// A setting command the device acknowledged (`setting_commands`), taken into the settings
+    /// as the Java driver's processAckFromSetCommand takes it: the ExG chips' registers at once
+    /// (SET_EXG_REGS); the rest, which the inquiry after the write reads back, into the bytes.
+    pub fn apply_setting_command(&mut self, data: &[u8]) {
+        crate::setting_commands::apply(self.older_config_mut(), data);
+        if let [crate::setting_commands::SET_EXG_REGS_COMMAND, chip @ (0 | 1), _, _, registers @ ..] =
+            data
+        {
+            if registers.len() >= 10 {
+                self.exg_chips[*chip as usize] = exg_chip(registers);
+            }
         }
     }
 
@@ -1798,6 +1906,16 @@ impl DeviceModel {
         let count = inquiry[self.inquiry_channel_count_index()] as usize;
         let start = self.inquiry_settings_length();
         self.apply_channel_ids(&inquiry[start..start + count]);
+        if !self.has(Feature::ConfigurationMemory) {
+            // A Shimmer3's inquiry: the divider, the four config setup bytes, the channel count
+            // and the buffer size (`older_config`).
+            let sensors = sensors_from_channels(&self.channel_ids);
+            let config = self.older_config_mut();
+            config[0..2].copy_from_slice(&inquiry[0..2]);
+            config[2] = inquiry[7];
+            config[3..6].copy_from_slice(&sensors.to_le_bytes()[..3]);
+            config[6..10].copy_from_slice(&inquiry[2..6]);
+        }
         self.update_channels();
     }
 

@@ -21,8 +21,8 @@ use shimmer_logandstream::dock::{
     BAD_ARG_RESPONSE, BAD_CMD_RESPONSE, BAD_CRC_RESPONSE, COMPONENT_BAT, COMPONENT_DAUGHTER_CARD,
     COMPONENT_MAIN_PROCESSOR, COMPONENT_RADIO_BLUETOOTH, COMPONENT_TEST, DATA_RESPONSE,
     EXPANSION_BOARD_MEMORY_SIZE, PROPERTY_BAT_VALUE, PROPERTY_BT_FW_VER, PROPERTY_CARD_ID,
-    PROPERTY_CARD_MEM, PROPERTY_CURR_LOCAL_TIME, PROPERTY_INFOMEM, PROPERTY_MAC,
-    PROPERTY_RTC_CFG_TIME, PROPERTY_VER, READ, REPLY_TIMEOUT_MS, WRITE,
+    PROPERTY_CARD_MEM, PROPERTY_CURR_LOCAL_TIME, PROPERTY_ENTER_BOOTLOADER, PROPERTY_INFOMEM,
+    PROPERTY_MAC, PROPERTY_RTC_CFG_TIME, PROPERTY_VER, READ, REPLY_TIMEOUT_MS, WRITE,
 };
 use shimmer_logandstream::factory_test::{
     FactoryTestOutcome, FactoryTestReport, FactoryTestVerdict, FACTORY_TEST_LIMIT_MS,
@@ -94,6 +94,10 @@ struct Device {
     battery: Vec<u8>,
     clock: [u8; 8],
     clock_set: Option<Vec<u8>>,
+    /// The ticks the clock was last set to, as READ RTC_CFG_TIME answers (ShimRtc_getRwcConfigTime).
+    clock_set_time: [u8; 8],
+    /// The seconds of the last bootloader entry acknowledged.
+    bootloader: Option<u8>,
     bt_version: Vec<u8>,
     /// The factory test's report, printed after its ACK.
     report: Vec<u8>,
@@ -133,6 +137,8 @@ impl Device {
             battery: vec![0x00, 0x0A, 0x40],
             clock: (1790960000000_i64 * 32768 / 1000).to_le_bytes(),
             clock_set: None,
+            clock_set_time: (1790950000000_i64 * 32768 / 1000).to_le_bytes(),
+            bootloader: None,
             bt_version:
                 b"CYW20820 app=v01.04.18.18, stack=0x00000233, protocol=0x0104, hardware=0x50"
                     .to_vec(),
@@ -203,6 +209,7 @@ impl Device {
             (READ, COMPONENT_MAIN_PROCESSOR, PROPERTY_MAC) => fixed(&self.mac),
             (READ, COMPONENT_MAIN_PROCESSOR, PROPERTY_VER) => fixed(&self.version),
             (READ, COMPONENT_MAIN_PROCESSOR, PROPERTY_CURR_LOCAL_TIME) => fixed(&self.clock),
+            (READ, COMPONENT_MAIN_PROCESSOR, PROPERTY_RTC_CFG_TIME) => fixed(&self.clock_set_time),
             (READ, COMPONENT_MAIN_PROCESSOR, PROPERTY_INFOMEM) => {
                 let (n, at) = (data[0] as usize, offset16(data));
                 if n > 128 || at > 0x1FF || n + at > 0x200 {
@@ -252,6 +259,22 @@ impl Device {
                     return short_reply(BAD_ARG_RESPONSE);
                 }
                 self.eeprom[at..at + n].copy_from_slice(&data[3..3 + n]);
+                short_reply(ACK_RESPONSE)
+            }
+            (WRITE, COMPONENT_DAUGHTER_CARD, PROPERTY_CARD_ID) => {
+                // Up to 16 bytes at an offset below 16; the firmware does not check the sum.
+                let (n, at) = (data[0] as usize, data[1] as usize);
+                if n > 16 || at >= 16 {
+                    return short_reply(BAD_ARG_RESPONSE);
+                }
+                self.card_id[at..at + n].copy_from_slice(&data[2..2 + n]);
+                short_reply(ACK_RESPONSE)
+            }
+            // A Shimmer3R's only (#if defined(SHIMMER3R)); the length is not checked.
+            (WRITE, COMPONENT_MAIN_PROCESSOR, PROPERTY_ENTER_BOOTLOADER)
+                if self.version[0] == SHIMMER_3R =>
+            {
+                self.bootloader = Some(data[0]);
                 short_reply(ACK_RESPONSE)
             }
             (WRITE, COMPONENT_TEST, suite) if suite < 4 => {
@@ -2430,4 +2453,174 @@ fn what_each_capture_app_does_over_usb_is_traced() {
     step(&mut p, &mut dev, out, &mut now);
     assert_eq!(outcomes(&events), vec![DockOutcome::Complete; 11]);
     assert!(factory_results(&events)[0].complete());
+}
+
+// --- The clock set time, the board's identity, the bootloader ------------------------------------
+
+/// readRealWorldClockConfigTime's frame, and its 8 bytes converted as the clock's are: the time the
+/// clock was last set to, kept for `clock_set_time` and given in the result.
+#[test]
+fn the_clock_set_time_is_read_as_the_java_driver_reads_it() {
+    for dev in [Device::shimmer3r(), Device::shimmer3()] {
+        let mut dev = dev;
+        let (mut p, mut now, _) = connected(&mut dev);
+        assert_eq!(p.clock_set_time(), None);
+        let out = p.read_clock_set_time(time(now));
+        assert_eq!(out.writes, vec![unhex("24 03 02 01 04 5D 45")]);
+        let events = run(&mut p, &mut dev, out, &mut now);
+        assert_eq!(
+            one_result(&events),
+            (
+                DockRequest::ReadClockSetTime,
+                DockOutcome::Complete,
+                "1790950000000 ms since 1970".to_string()
+            )
+        );
+        assert_eq!(p.clock_set_time(), Some(1790950000000));
+        assert!(
+            !events.iter().any(|e| matches!(e, DockEvent::RealTimeClock(_))),
+            "not the clock itself: {:?}",
+            events
+        );
+    }
+}
+
+/// A short reply is malformed, as the Java driver's MESSAGE_CONTENTS error has it.
+#[test]
+fn a_clock_set_time_shorter_than_8_bytes_is_malformed() {
+    let mut dev = Device::shimmer3r();
+    let (mut p, now, _) = connected(&mut dev);
+    p.read_clock_set_time(time(now));
+    let reply = data_response(COMPONENT_MAIN_PROCESSOR, PROPERTY_RTC_CFG_TIME, &[1, 2, 3]);
+    let out = p.receive(&reply, time(now + 5));
+    let (request, outcome, _) = one_result(&out.events);
+    assert_eq!(request, DockRequest::ReadClockSetTime);
+    assert_eq!(outcome, DockOutcome::MalformedReply);
+    assert_eq!(p.clock_set_time(), None);
+}
+
+/// writeDaughterCardId's frame, `[length][offset][bytes]`, then the identity page read back as
+/// `connect` reads it, and the board it names taken into the model.
+#[test]
+fn the_expansion_board_identity_is_written_then_read_back() {
+    let mut dev = Device::shimmer3r();
+    let (mut p, mut now, _) = connected(&mut dev);
+    // A GSR+ board, SR48-9-2.
+    let out = p.write_expansion_board_id(0, &[0x30, 0x09, 0x02], time(now));
+    assert_eq!(out.writes, vec![unhex("24 01 07 03 02 03 00 30 09 02 30 1C")]);
+    let events = run(&mut p, &mut dev, out, &mut now);
+    assert_eq!(
+        dev.requests,
+        vec![
+            unhex("24 01 07 03 02 03 00 30 09 02 30 1C"),
+            unhex("24 03 04 03 02 10 00 F9 D4"),
+        ]
+    );
+    assert_eq!(dev.card_id[..3], [0x30, 0x09, 0x02]);
+    assert_eq!(
+        one_result(&events),
+        (
+            DockRequest::WriteExpansionBoardId,
+            DockOutcome::Complete,
+            "3 byte(s) written at offset 0; the board reads back as SR48-9.2".to_string()
+        )
+    );
+    assert_eq!(p.model().expansion_board, [0x30, 0x09, 0x02]);
+}
+
+/// Refused (BAD_ARG): the result says so, and nothing is read back.
+#[test]
+fn an_identity_write_refused_reads_nothing_back() {
+    let mut dev = Device::shimmer3r();
+    let (mut p, mut now, _) = connected(&mut dev);
+    let board = p.model().expansion_board;
+    dev.errors.push((unhex("24 01 07 03 02"), BAD_ARG_RESPONSE));
+    let out = p.write_expansion_board_id(0, &[0x30, 0x09, 0x02], time(now));
+    let events = run(&mut p, &mut dev, out, &mut now);
+    assert_eq!(dev.requests.len(), 1);
+    let (request, outcome, text) = one_result(&events);
+    assert_eq!(request, DockRequest::WriteExpansionBoardId);
+    assert_eq!(outcome, DockOutcome::BadArgument);
+    assert!(text.starts_with("expansion board identity write: WRITE DAUGHTER_CARD CARD_ID@0: refused (BAD_ARG)"), "{}", text);
+    assert_eq!(p.model().expansion_board, board);
+}
+
+/// The page is 16 bytes: a range past it, which the firmware would write into the memory after
+/// it, or of no bytes, fails the protocol and is not sent.
+#[test]
+fn an_identity_write_outside_the_page_fails_and_sends_nothing() {
+    for (offset, bytes, why) in [
+        (14u8, vec![1, 2, 3], "write_expansion_board_id() given 3 byte(s) at offset 14; the identity page is offsets 0 to 15"),
+        (0, vec![], "write_expansion_board_id() given 0 byte(s) at offset 0; the identity page is offsets 0 to 15"),
+    ] {
+        let mut dev = Device::shimmer3r();
+        let (mut p, now, _) = connected(&mut dev);
+        let out = p.write_expansion_board_id(offset, &bytes, time(now));
+        assert!(out.writes.is_empty());
+        assert_eq!(errors(&out.events), [why.to_string()]);
+        assert_eq!(p.state(), State::Failed);
+    }
+}
+
+/// writeJumpToBootloaderMode's frame, the seconds as its one byte; 0 cancels.
+#[test]
+fn a_shimmer3r_is_sent_into_its_bootloader_as_the_java_driver_sends_it() {
+    let mut dev = Device::shimmer3r();
+    let (mut p, mut now, _) = connected(&mut dev);
+    let out = p.enter_bootloader(10, time(now));
+    assert_eq!(out.writes, vec![unhex("24 01 03 01 09 0A 7C A0")]);
+    let events = run(&mut p, &mut dev, out, &mut now);
+    assert_eq!(dev.bootloader, Some(10));
+    assert_eq!(
+        one_result(&events),
+        (
+            DockRequest::EnterBootloader,
+            DockOutcome::Complete,
+            "armed; the device reboots into its bootloader in 10 s".to_string()
+        )
+    );
+    let out = p.enter_bootloader(0, time(now));
+    assert_eq!(out.writes, vec![unhex("24 01 03 01 09 00 36 01")]);
+    let events = run(&mut p, &mut dev, out, &mut now);
+    assert_eq!(dev.bootloader, Some(0));
+    assert_eq!(
+        one_result(&events).2,
+        "cancelled; the device stays in its application"
+    );
+}
+
+/// Only a Shimmer3R from LogAndStream v1.00.027 has it; a Shimmer3, and an earlier Shimmer3R,
+/// answer BAD_CMD, so it is not sent and the result says so with that outcome.
+#[test]
+fn the_bootloader_entry_is_not_sent_where_the_firmware_has_none() {
+    let mut dev = Device::shimmer3();
+    let (mut p, _, _) = connected(&mut dev);
+    let out = p.enter_bootloader(10, time(START_MS + 1000));
+    assert!(out.writes.is_empty());
+    assert_eq!(
+        one_result(&out.events),
+        (
+            DockRequest::EnterBootloader,
+            DockOutcome::BadCommand,
+            "bootloader entry: not sent; a Shimmer3 has no bootloader entry over the dock"
+                .to_string()
+        )
+    );
+    assert_eq!(p.state(), State::Ready);
+
+    for (version, sent) in [((1, 0, 26), false), ((1, 0, 27), true)] {
+        let mut unit = recorded(SHIMMER3R_SESSION);
+        unit.firmware = version;
+        let mut dev = Device::of(&unit);
+        let (mut p, now, _) = connected(&mut dev);
+        let out = p.enter_bootloader(10, time(now));
+        assert_eq!(out.writes.len(), usize::from(sent), "{:?}", version);
+        if !sent {
+            assert_eq!(
+                one_result(&out.events).2,
+                "bootloader entry: not sent; LogAndStream v1.00.026 has no bootloader entry over \
+                 the dock; it came with v1.00.027"
+            );
+        }
+    }
 }

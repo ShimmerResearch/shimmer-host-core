@@ -204,14 +204,24 @@ export interface Exports {
   shimmer_logandstream_verisense_files_payload_count(f: Handle, file: number): number;
   shimmer_logandstream_verisense_files_payload_field_count(f: Handle, file: number, payload: number): number;
   shimmer_logandstream_verisense_files_payload_field_key(f: Handle, file: number, payload: number, i: number): Ptr;
-  shimmer_logandstream_verisense_files_payload_field_number(f: Handle, file: number, payload: number, i: number): number;
+  shimmer_logandstream_verisense_files_payload_field_number(
+    f: Handle,
+    file: number,
+    payload: number,
+    i: number,
+  ): number;
   shimmer_logandstream_verisense_files_payload_field_text(f: Handle, file: number, payload: number, i: number): Ptr;
   shimmer_logandstream_verisense_files_block_count(f: Handle, file: number, payload: number): number;
   shimmer_logandstream_verisense_files_block(f: Handle, file: number, payload: number, block: number): Handle;
   shimmer_logandstream_verisense_files_problem_count(f: Handle, file: number): number;
   shimmer_logandstream_verisense_files_problem_field_count(f: Handle, file: number, problem: number): number;
   shimmer_logandstream_verisense_files_problem_field_key(f: Handle, file: number, problem: number, i: number): Ptr;
-  shimmer_logandstream_verisense_files_problem_field_number(f: Handle, file: number, problem: number, i: number): number;
+  shimmer_logandstream_verisense_files_problem_field_number(
+    f: Handle,
+    file: number,
+    problem: number,
+    i: number,
+  ): number;
   shimmer_logandstream_verisense_files_problem_field_text(f: Handle, file: number, problem: number, i: number): Ptr;
   shimmer_logandstream_verisense_block_field_count(b: Handle): number;
   shimmer_logandstream_verisense_block_field_key(b: Handle, i: number): Ptr;
@@ -354,6 +364,110 @@ export interface Exports {
   shimmer_logandstream_factory_test_report_failed_count(r: Handle): number;
   shimmer_logandstream_factory_test_report_failed_number(r: Handle, i: number): number;
   shimmer_logandstream_factory_test_report_failed_test(r: Handle, i: number): Ptr;
+
+  shimmer_logandstream_verisense_session_new(): Handle;
+  shimmer_logandstream_verisense_session_free(s: Handle): void;
+  shimmer_logandstream_verisense_session_connect(s: Handle, monotonicMs: Time): number;
+  shimmer_logandstream_verisense_session_receive(s: Handle, data: Ptr, len: number, monotonicMs: Time): number;
+  shimmer_logandstream_verisense_session_tick(s: Handle, monotonicMs: Time): number;
+  shimmer_logandstream_verisense_session_link_lost(s: Handle, monotonicMs: Time): number;
+  shimmer_logandstream_verisense_session_start_streaming(s: Handle, monotonicMs: Time): number;
+  shimmer_logandstream_verisense_session_stop_streaming(s: Handle, monotonicMs: Time): number;
+  shimmer_logandstream_verisense_session_write_operational_config(
+    s: Handle,
+    data: Ptr,
+    len: number,
+    monotonicMs: Time,
+  ): number;
+  shimmer_logandstream_verisense_session_sync(s: Handle, monotonicMs: Time): number;
+  shimmer_logandstream_verisense_session_state(s: Handle): number;
+  shimmer_logandstream_verisense_session_next_deadline(s: Handle): Time;
+  shimmer_logandstream_verisense_session_production_field_count(s: Handle): number;
+  shimmer_logandstream_verisense_session_production_field_key(s: Handle, i: number): Ptr;
+  shimmer_logandstream_verisense_session_production_field_number(s: Handle, i: number): number;
+  shimmer_logandstream_verisense_session_production_field_text(s: Handle, i: number): Ptr;
+  shimmer_logandstream_verisense_session_operational(s: Handle, len: Ptr): Ptr;
+  shimmer_logandstream_verisense_session_next_write(s: Handle, len: Ptr): Ptr;
+  shimmer_logandstream_verisense_session_write_with_response(s: Handle): number;
+  shimmer_logandstream_verisense_session_next_event(s: Handle): number;
+  shimmer_logandstream_verisense_session_event_state(s: Handle): number;
+  shimmer_logandstream_verisense_session_event_text(s: Handle): Ptr;
+  shimmer_logandstream_verisense_session_event_values(s: Handle, count: Ptr): Ptr;
+  shimmer_logandstream_verisense_session_event_bytes(s: Handle, len: Ptr): Ptr;
+  shimmer_logandstream_verisense_connect_retry_new(retries: number): Handle;
+  shimmer_logandstream_verisense_connect_retry_free(r: Handle): void;
+  shimmer_logandstream_verisense_connect_retry_begin(r: Handle): number;
+  shimmer_logandstream_verisense_connect_retry_cancel(r: Handle): number;
+  shimmer_logandstream_verisense_connect_retry_failed(r: Handle, cause: number): number;
+  shimmer_logandstream_verisense_connect_retry_again(r: Handle): number;
+  shimmer_logandstream_verisense_connect_retry_reason(r: Handle): Ptr;
+  shimmer_logandstream_verisense_dfu_new(
+    transport: number,
+    writeSize: number,
+    packetGapMs: number,
+    init: Ptr,
+    initLen: number,
+    image: Ptr,
+    imageLen: number,
+    pingId: number,
+    objectAttempts: number,
+    requestTimeoutMs: number,
+  ): Handle;
+  shimmer_logandstream_verisense_dfu_new_buttonless(): Handle;
+  shimmer_logandstream_verisense_dfu_free(d: Handle): void;
+  shimmer_logandstream_verisense_dfu_start(d: Handle, monotonicMs: Time): number;
+  shimmer_logandstream_verisense_dfu_received(d: Handle, data: Ptr, len: number, monotonicMs: Time): number;
+  shimmer_logandstream_verisense_dfu_written(d: Handle, id: number, ok: number, monotonicMs: Time): number;
+  shimmer_logandstream_verisense_dfu_link_lost(d: Handle, monotonicMs: Time): number;
+  shimmer_logandstream_verisense_dfu_cancel(d: Handle, monotonicMs: Time): number;
+  shimmer_logandstream_verisense_dfu_tick(d: Handle, monotonicMs: Time): number;
+  shimmer_logandstream_verisense_dfu_next_deadline(d: Handle): Time;
+  shimmer_logandstream_verisense_dfu_write_size(d: Handle): number;
+  shimmer_logandstream_verisense_dfu_next_step(d: Handle): number;
+  shimmer_logandstream_verisense_dfu_step_values(d: Handle, count: Ptr): Ptr;
+  shimmer_logandstream_verisense_dfu_step_bytes(d: Handle, len: Ptr): Ptr;
+  shimmer_logandstream_verisense_dfu_step_text(d: Handle): Ptr;
+  shimmer_logandstream_verisense_dfu_attempts_new(stage: number, total: number): Handle;
+  shimmer_logandstream_verisense_dfu_attempts_free(a: Handle): void;
+  shimmer_logandstream_verisense_dfu_attempts_total(a: Handle): number;
+  shimmer_logandstream_verisense_dfu_attempts_attempt(a: Handle): number;
+  shimmer_logandstream_verisense_dfu_attempts_failed(
+    a: Handle,
+    complete: number,
+    cancelled: number,
+    transient: number,
+  ): number;
+  shimmer_logandstream_verisense_dfu_attempts_status(a: Handle): Ptr;
+  shimmer_logandstream_verisense_usb_dfu_refused(header: number): number;
+  shimmer_logandstream_verisense_calibration_new(): Handle;
+  shimmer_logandstream_verisense_calibration_free(c: Handle): void;
+  shimmer_logandstream_verisense_calibration_parse(c: Handle, data: Ptr, len: number): number;
+  shimmer_logandstream_verisense_calibration_seed(
+    c: Handle,
+    hardwareMajor: number,
+    hardwareMinor: number,
+    firmwareMajor: number,
+    firmwareMinor: number,
+    firmwareInternal: number,
+  ): number;
+  shimmer_logandstream_verisense_calibration_refusal(c: Handle): Ptr;
+  shimmer_logandstream_verisense_calibration_bytes(c: Handle, len: Ptr): Ptr;
+  shimmer_logandstream_verisense_calibration_values(c: Handle, count: Ptr): Ptr;
+  shimmer_logandstream_verisense_calibration_block_count(c: Handle): number;
+  shimmer_logandstream_verisense_calibration_block_values(c: Handle, i: number, count: Ptr): Ptr;
+  shimmer_logandstream_verisense_calibration_block_data(c: Handle, i: number, len: Ptr): Ptr;
+  shimmer_logandstream_verisense_calibration_imu(c: Handle, sensorId: number, range: number, count: Ptr): Ptr;
+  shimmer_logandstream_verisense_calibration_crc(data: Ptr, len: number): number;
+  shimmer_logandstream_verisense_calibration_sensor_count(hardwareMajor: number, hardwareMinor: number): number;
+  shimmer_logandstream_verisense_calibration_sensor(hardwareMajor: number, hardwareMinor: number, i: number): number;
+  shimmer_logandstream_verisense_calibration_firmware_has_blob(
+    firmwareMajor: number,
+    firmwareMinor: number,
+    firmwareInternal: number,
+  ): number;
+  shimmer_logandstream_verisense_stream_set_calibration(s: Handle, c: Handle): number;
+  shimmer_logandstream_verisense_files_set_calibration(f: Handle, c: Handle): number;
+  shimmer_logandstream_verisense_factory_test_report_parse(text: Ptr): Handle;
 }
 
 /** Where the module comes from: its bytes, a compiled module, or a fetch of the .wasm file. */
@@ -1698,6 +1812,344 @@ export class WasmCore implements Core {
 
   factoryTestReportFailedTest(r: Handle, i: number): string | null {
     return this.text(this.x.shimmer_logandstream_factory_test_report_failed_test(r, i));
+  }
+
+  // --- A Verisense on one link, its firmware update, its calibration blob and its report ------
+
+  verisenseSessionNew(): Handle {
+    return this.x.shimmer_logandstream_verisense_session_new();
+  }
+
+  verisenseSessionFree(s: Handle): void {
+    this.x.shimmer_logandstream_verisense_session_free(s);
+  }
+
+  verisenseSessionConnect(s: Handle, monotonicMs: number): number {
+    return this.x.shimmer_logandstream_verisense_session_connect(s, BigInt(monotonicMs));
+  }
+
+  verisenseSessionReceive(s: Handle, data: Uint8Array, monotonicMs: number): number {
+    return this.withBytes(data, (dataPtr, dataLen) =>
+      this.x.shimmer_logandstream_verisense_session_receive(s, dataPtr, dataLen, BigInt(monotonicMs)),
+    );
+  }
+
+  verisenseSessionTick(s: Handle, monotonicMs: number): number {
+    return this.x.shimmer_logandstream_verisense_session_tick(s, BigInt(monotonicMs));
+  }
+
+  verisenseSessionLinkLost(s: Handle, monotonicMs: number): number {
+    return this.x.shimmer_logandstream_verisense_session_link_lost(s, BigInt(monotonicMs));
+  }
+
+  verisenseSessionStartStreaming(s: Handle, monotonicMs: number): number {
+    return this.x.shimmer_logandstream_verisense_session_start_streaming(s, BigInt(monotonicMs));
+  }
+
+  verisenseSessionStopStreaming(s: Handle, monotonicMs: number): number {
+    return this.x.shimmer_logandstream_verisense_session_stop_streaming(s, BigInt(monotonicMs));
+  }
+
+  verisenseSessionWriteOperationalConfig(s: Handle, data: Uint8Array, monotonicMs: number): number {
+    return this.withBytes(data, (dataPtr, dataLen) =>
+      this.x.shimmer_logandstream_verisense_session_write_operational_config(s, dataPtr, dataLen, BigInt(monotonicMs)),
+    );
+  }
+
+  verisenseSessionSync(s: Handle, monotonicMs: number): number {
+    return this.x.shimmer_logandstream_verisense_session_sync(s, BigInt(monotonicMs));
+  }
+
+  verisenseSessionState(s: Handle): number {
+    return this.x.shimmer_logandstream_verisense_session_state(s);
+  }
+
+  verisenseSessionNextDeadline(s: Handle): number {
+    return Number(this.x.shimmer_logandstream_verisense_session_next_deadline(s));
+  }
+
+  verisenseSessionProductionFieldCount(s: Handle): number {
+    return this.x.shimmer_logandstream_verisense_session_production_field_count(s);
+  }
+
+  verisenseSessionProductionFieldKey(s: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_logandstream_verisense_session_production_field_key(s, i));
+  }
+
+  verisenseSessionProductionFieldNumber(s: Handle, i: number): number {
+    return this.x.shimmer_logandstream_verisense_session_production_field_number(s, i);
+  }
+
+  verisenseSessionProductionFieldText(s: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_logandstream_verisense_session_production_field_text(s, i));
+  }
+
+  verisenseSessionOperational(s: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_logandstream_verisense_session_operational(s, this.scratch));
+  }
+
+  verisenseSessionNextWrite(s: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_logandstream_verisense_session_next_write(s, this.scratch));
+  }
+
+  verisenseSessionWriteWithResponse(s: Handle): number {
+    return this.x.shimmer_logandstream_verisense_session_write_with_response(s);
+  }
+
+  verisenseSessionNextEvent(s: Handle): number {
+    return this.x.shimmer_logandstream_verisense_session_next_event(s);
+  }
+
+  verisenseSessionEventState(s: Handle): number {
+    return this.x.shimmer_logandstream_verisense_session_event_state(s);
+  }
+
+  verisenseSessionEventText(s: Handle): string | null {
+    return this.text(this.x.shimmer_logandstream_verisense_session_event_text(s));
+  }
+
+  verisenseSessionEventValues(s: Handle): Float64Array {
+    return this.doublesOut(this.x.shimmer_logandstream_verisense_session_event_values(s, this.scratch));
+  }
+
+  verisenseSessionEventBytes(s: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_logandstream_verisense_session_event_bytes(s, this.scratch));
+  }
+
+  verisenseConnectRetryNew(retries: number): Handle {
+    return this.x.shimmer_logandstream_verisense_connect_retry_new(retries);
+  }
+
+  verisenseConnectRetryFree(r: Handle): void {
+    this.x.shimmer_logandstream_verisense_connect_retry_free(r);
+  }
+
+  verisenseConnectRetryBegin(r: Handle): number {
+    return this.x.shimmer_logandstream_verisense_connect_retry_begin(r);
+  }
+
+  verisenseConnectRetryCancel(r: Handle): number {
+    return this.x.shimmer_logandstream_verisense_connect_retry_cancel(r);
+  }
+
+  verisenseConnectRetryFailed(r: Handle, cause: number): number {
+    return this.x.shimmer_logandstream_verisense_connect_retry_failed(r, cause);
+  }
+
+  verisenseConnectRetryAgain(r: Handle): number {
+    return this.x.shimmer_logandstream_verisense_connect_retry_again(r);
+  }
+
+  verisenseConnectRetryReason(r: Handle): string | null {
+    return this.text(this.x.shimmer_logandstream_verisense_connect_retry_reason(r));
+  }
+
+  verisenseDfuNew(
+    transport: number,
+    writeSize: number,
+    packetGapMs: number,
+    init: Uint8Array,
+    image: Uint8Array,
+    pingId: number,
+    objectAttempts: number,
+    requestTimeoutMs: number,
+  ): Handle {
+    return this.withBytes(init, (initPtr, initLen) =>
+      this.withBytes(image, (imagePtr, imageLen) =>
+        this.x.shimmer_logandstream_verisense_dfu_new(
+          transport,
+          writeSize,
+          packetGapMs,
+          initPtr,
+          initLen,
+          imagePtr,
+          imageLen,
+          pingId,
+          objectAttempts,
+          requestTimeoutMs,
+        ),
+      ),
+    );
+  }
+
+  verisenseDfuNewButtonless(): Handle {
+    return this.x.shimmer_logandstream_verisense_dfu_new_buttonless();
+  }
+
+  verisenseDfuFree(d: Handle): void {
+    this.x.shimmer_logandstream_verisense_dfu_free(d);
+  }
+
+  verisenseDfuStart(d: Handle, monotonicMs: number): number {
+    return this.x.shimmer_logandstream_verisense_dfu_start(d, BigInt(monotonicMs));
+  }
+
+  verisenseDfuReceived(d: Handle, data: Uint8Array, monotonicMs: number): number {
+    return this.withBytes(data, (dataPtr, dataLen) =>
+      this.x.shimmer_logandstream_verisense_dfu_received(d, dataPtr, dataLen, BigInt(monotonicMs)),
+    );
+  }
+
+  verisenseDfuWritten(d: Handle, id: number, ok: number, monotonicMs: number): number {
+    return this.x.shimmer_logandstream_verisense_dfu_written(d, id, ok, BigInt(monotonicMs));
+  }
+
+  verisenseDfuLinkLost(d: Handle, monotonicMs: number): number {
+    return this.x.shimmer_logandstream_verisense_dfu_link_lost(d, BigInt(monotonicMs));
+  }
+
+  verisenseDfuCancel(d: Handle, monotonicMs: number): number {
+    return this.x.shimmer_logandstream_verisense_dfu_cancel(d, BigInt(monotonicMs));
+  }
+
+  verisenseDfuTick(d: Handle, monotonicMs: number): number {
+    return this.x.shimmer_logandstream_verisense_dfu_tick(d, BigInt(monotonicMs));
+  }
+
+  verisenseDfuNextDeadline(d: Handle): number {
+    return Number(this.x.shimmer_logandstream_verisense_dfu_next_deadline(d));
+  }
+
+  verisenseDfuWriteSize(d: Handle): number {
+    return this.x.shimmer_logandstream_verisense_dfu_write_size(d);
+  }
+
+  verisenseDfuNextStep(d: Handle): number {
+    return this.x.shimmer_logandstream_verisense_dfu_next_step(d);
+  }
+
+  verisenseDfuStepValues(d: Handle): Float64Array {
+    return this.doublesOut(this.x.shimmer_logandstream_verisense_dfu_step_values(d, this.scratch));
+  }
+
+  verisenseDfuStepBytes(d: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_logandstream_verisense_dfu_step_bytes(d, this.scratch));
+  }
+
+  verisenseDfuStepText(d: Handle): string | null {
+    return this.text(this.x.shimmer_logandstream_verisense_dfu_step_text(d));
+  }
+
+  verisenseDfuAttemptsNew(stage: number, total: number): Handle {
+    return this.x.shimmer_logandstream_verisense_dfu_attempts_new(stage, total);
+  }
+
+  verisenseDfuAttemptsFree(a: Handle): void {
+    this.x.shimmer_logandstream_verisense_dfu_attempts_free(a);
+  }
+
+  verisenseDfuAttemptsTotal(a: Handle): number {
+    return this.x.shimmer_logandstream_verisense_dfu_attempts_total(a);
+  }
+
+  verisenseDfuAttemptsAttempt(a: Handle): number {
+    return this.x.shimmer_logandstream_verisense_dfu_attempts_attempt(a);
+  }
+
+  verisenseDfuAttemptsFailed(a: Handle, complete: number, cancelled: number, transient: number): number {
+    return this.x.shimmer_logandstream_verisense_dfu_attempts_failed(a, complete, cancelled, transient);
+  }
+
+  verisenseDfuAttemptsStatus(a: Handle): string | null {
+    return this.text(this.x.shimmer_logandstream_verisense_dfu_attempts_status(a));
+  }
+
+  verisenseUsbDfuRefused(header: number): number {
+    return this.x.shimmer_logandstream_verisense_usb_dfu_refused(header);
+  }
+
+  verisenseCalibrationNew(): Handle {
+    return this.x.shimmer_logandstream_verisense_calibration_new();
+  }
+
+  verisenseCalibrationFree(c: Handle): void {
+    this.x.shimmer_logandstream_verisense_calibration_free(c);
+  }
+
+  verisenseCalibrationParse(c: Handle, data: Uint8Array): number {
+    return this.withBytes(data, (dataPtr, dataLen) =>
+      this.x.shimmer_logandstream_verisense_calibration_parse(c, dataPtr, dataLen),
+    );
+  }
+
+  verisenseCalibrationSeed(
+    c: Handle,
+    hardwareMajor: number,
+    hardwareMinor: number,
+    firmwareMajor: number,
+    firmwareMinor: number,
+    firmwareInternal: number,
+  ): number {
+    return this.x.shimmer_logandstream_verisense_calibration_seed(
+      c,
+      hardwareMajor,
+      hardwareMinor,
+      firmwareMajor,
+      firmwareMinor,
+      firmwareInternal,
+    );
+  }
+
+  verisenseCalibrationRefusal(c: Handle): string | null {
+    return this.text(this.x.shimmer_logandstream_verisense_calibration_refusal(c));
+  }
+
+  verisenseCalibrationBytes(c: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_logandstream_verisense_calibration_bytes(c, this.scratch));
+  }
+
+  verisenseCalibrationValues(c: Handle): Float64Array {
+    return this.doublesOut(this.x.shimmer_logandstream_verisense_calibration_values(c, this.scratch));
+  }
+
+  verisenseCalibrationBlockCount(c: Handle): number {
+    return this.x.shimmer_logandstream_verisense_calibration_block_count(c);
+  }
+
+  verisenseCalibrationBlockValues(c: Handle, i: number): Float64Array {
+    return this.doublesOut(this.x.shimmer_logandstream_verisense_calibration_block_values(c, i, this.scratch));
+  }
+
+  verisenseCalibrationBlockData(c: Handle, i: number): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_logandstream_verisense_calibration_block_data(c, i, this.scratch));
+  }
+
+  verisenseCalibrationImu(c: Handle, sensorId: number, range: number): Float64Array {
+    return this.doublesOut(this.x.shimmer_logandstream_verisense_calibration_imu(c, sensorId, range, this.scratch));
+  }
+
+  verisenseCalibrationCrc(data: Uint8Array): number {
+    return this.withBytes(data, (dataPtr, dataLen) =>
+      this.x.shimmer_logandstream_verisense_calibration_crc(dataPtr, dataLen),
+    );
+  }
+
+  verisenseCalibrationSensorCount(hardwareMajor: number, hardwareMinor: number): number {
+    return this.x.shimmer_logandstream_verisense_calibration_sensor_count(hardwareMajor, hardwareMinor);
+  }
+
+  verisenseCalibrationSensor(hardwareMajor: number, hardwareMinor: number, i: number): number {
+    return this.x.shimmer_logandstream_verisense_calibration_sensor(hardwareMajor, hardwareMinor, i);
+  }
+
+  verisenseCalibrationFirmwareHasBlob(firmwareMajor: number, firmwareMinor: number, firmwareInternal: number): number {
+    return this.x.shimmer_logandstream_verisense_calibration_firmware_has_blob(
+      firmwareMajor,
+      firmwareMinor,
+      firmwareInternal,
+    );
+  }
+
+  verisenseStreamSetCalibration(s: Handle, c: Handle): number {
+    return this.x.shimmer_logandstream_verisense_stream_set_calibration(s, c);
+  }
+
+  verisenseFilesSetCalibration(f: Handle, c: Handle): number {
+    return this.x.shimmer_logandstream_verisense_files_set_calibration(f, c);
+  }
+
+  verisenseFactoryTestReportParse(text: string): Handle {
+    return this.withText(text, (textPtr) => this.x.shimmer_logandstream_verisense_factory_test_report_parse(textPtr));
   }
 
   // --- Memory. Views are made afresh each time: the memory can grow during a call. ------------

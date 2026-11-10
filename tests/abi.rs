@@ -1,7 +1,8 @@
 //! The C ABI (include/shimmer_logandstream.h), called as a C host would: every conformance trace is
 //! replayed through it and must come out the same, line for line, the protocol's through a
-//! protocol, the SD data files' and sessions' through a reader, and the factory test reports'
-//! through a report. This is the reference trace interpreter that
+//! protocol, the SD data files' and sessions' through a reader, the factory test reports' through a
+//! report, and a Verisense's sessions and firmware updates through theirs. This is the reference
+//! trace interpreter that
 //! each language's binding mirrors (see conformance/README.md).
 
 mod common;
@@ -12,6 +13,7 @@ use std::fs;
 use common::{
     bits, hex, DOCK_TRACE_HEADER, FACTORY_REPORT_TRACE_HEADER, IF820_TRACE_HEADER,
     SD_SESSION_TRACE_HEADER, SD_TRACE_HEADER, SMART_DOCK_TRACE_HEADER, TRACE_HEADER,
+    VERISENSE_DFU_TRACE_HEADER, VERISENSE_SESSION_TRACE_HEADER,
 };
 use shimmer_logandstream::configure::Configuration;
 use shimmer_logandstream::ffi::*;
@@ -634,6 +636,7 @@ fn every_trace_replays_identically_through_the_c_abi() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("conformance/traces");
     let (mut protocol, mut sd, mut if820, mut docks, mut bases) = (0, 0, 0, 0, 0);
     let (mut sessions, mut reports) = (0, 0);
+    let (mut verisense_sessions, mut dfus) = (0, 0);
     for entry in fs::read_dir(&dir).unwrap() {
         let path = entry.unwrap().path();
         if path.extension().is_some_and(|e| e == "trace") {
@@ -657,6 +660,12 @@ fn every_trace_replays_identically_through_the_c_abi() {
             } else if trace.starts_with(FACTORY_REPORT_TRACE_HEADER) {
                 factory_report_replay(name, &trace);
                 reports += 1;
+            } else if trace.starts_with(VERISENSE_SESSION_TRACE_HEADER) {
+                verisense_session_replay(name, &trace);
+                verisense_sessions += 1;
+            } else if trace.starts_with(VERISENSE_DFU_TRACE_HEADER) {
+                verisense_dfu_replay(name, &trace);
+                dfus += 1;
             } else {
                 replay(name, &trace);
                 protocol += 1;
@@ -669,12 +678,14 @@ fn every_trace_replays_identically_through_the_c_abi() {
     assert!(docks >= 20, "only {} dock traces", docks);
     assert!(bases >= 20, "only {} smart dock traces", bases);
     assert!(sessions >= 3, "only {} SD session traces", sessions);
-    assert!(reports >= 7, "only {} factory report traces", reports);
+    assert!(reports >= 11, "only {} factory report traces", reports);
+    assert!(verisense_sessions >= 8, "only {} Verisense session traces", verisense_sessions);
+    assert!(dfus >= 6, "only {} Verisense DFU traces", dfus);
 }
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_logandstream_abi_version(), 19);
+    assert_eq!(shimmer_logandstream_abi_version(), 20);
     assert_eq!(
         text(shimmer_logandstream_version()),
         env!("CARGO_PKG_VERSION")
@@ -1320,7 +1331,7 @@ fn a_host_builds_each_verisense_request_as_the_core_does() {
         }
         // An unknown request changes nothing: the last request is still there.
         let status = verisense_request(m, SHIMMER_VERISENSE_REQUEST_READ_STATUS, 0, &[]).unwrap();
-        for unknown in [0, 26, -1] {
+        for unknown in [0, 27, -1] {
             assert_eq!(
                 shimmer_logandstream_verisense_request(m, unknown, 0, std::ptr::null(), 0),
                 SHIMMER_ERROR_ARGUMENT
@@ -2549,7 +2560,7 @@ fn a_host_reads_each_verisense_file_as_the_core_reads_it() {
 // --- The Verisense vectors -------------------------------------------------------------------------
 
 /// The requests as the vectors name them, in the order of their SHIMMER_VERISENSE_REQUEST_ codes.
-const VERISENSE_REQUESTS: [&str; 25] = [
+const VERISENSE_REQUESTS: [&str; 26] = [
     "read_status",
     "read_status2",
     "read_pending_events",
@@ -2575,6 +2586,7 @@ const VERISENSE_REQUESTS: [&str; 25] = [
     "write_erase_operational_configuration",
     "write_clear_pending_events",
     "write_erase_logged_data",
+    "write_dfu_mode",
 ];
 
 /// The payloads as the vectors name them, in the order of their SHIMMER_VERISENSE_PAYLOAD_ codes.
@@ -2672,10 +2684,85 @@ unsafe fn verisense_call(
     c: &mut *mut ShimmerVerisenseConfig,
     s: &mut *mut ShimmerVerisenseStream,
     f: &mut *mut ShimmerVerisenseFiles,
+    b: &mut *mut ShimmerVerisenseCalibration,
     call: &[&str],
 ) -> Vec<String> {
     let mut lines = Vec::new();
+    let n = |i: usize| call[i].parse::<u32>().unwrap();
     match call[1] {
+        "usbdfurefused" => {
+            let header = i32::from_str_radix(call[2], 16).unwrap();
+            let refused = shimmer_logandstream_verisense_usb_dfu_refused(header);
+            lines.push(format!("usbdfurefused\t{}", refused));
+        }
+        "calibration" => {
+            shimmer_logandstream_verisense_calibration_free(*b);
+            *b = shimmer_logandstream_verisense_calibration_new();
+        }
+        "parsecalibration" => {
+            let data = unhex(call[2]);
+            match shimmer_logandstream_verisense_calibration_parse(
+                *b,
+                data.as_ptr(),
+                data.len() as u32,
+            ) {
+                SHIMMER_OK => lines.extend(calibration_lines(*b)),
+                SHIMMER_ERROR_REFUSED => lines.push(format!(
+                    "refused\t{}",
+                    text(shimmer_logandstream_verisense_calibration_refusal(*b))
+                )),
+                rc => panic!("parse returned {}", rc),
+            }
+        }
+        "seed" => {
+            let rc =
+                shimmer_logandstream_verisense_calibration_seed(*b, n(2), n(3), n(4), n(5), n(6));
+            assert_eq!(rc, SHIMMER_OK);
+            lines.extend(calibration_lines(*b));
+        }
+        "imu" => {
+            let mut count = 0;
+            let imu = shimmer_logandstream_verisense_calibration_imu(*b, n(2), n(3), &mut count);
+            lines.push(if imu.is_null() {
+                "imu\tnone".to_string()
+            } else {
+                format!("imu\t{}", bits(&doubles(imu, count)))
+            });
+        }
+        "calibrationcrc" => {
+            let data = unhex(call[2]);
+            let crc =
+                shimmer_logandstream_verisense_calibration_crc(data.as_ptr(), data.len() as u32);
+            lines.push(format!("crc\t{}", crc));
+        }
+        "calibrationsensors" => {
+            let count = shimmer_logandstream_verisense_calibration_sensor_count(n(2), n(3));
+            let ids: Vec<String> = (0..count)
+                .map(|i| {
+                    shimmer_logandstream_verisense_calibration_sensor(n(2), n(3), i).to_string()
+                })
+                .collect();
+            lines.push(["sensors".to_string(), ids.join("\t")].join("\t"));
+        }
+        "hasblob" => {
+            let has =
+                shimmer_logandstream_verisense_calibration_firmware_has_blob(n(2), n(3), n(4));
+            lines.push(format!("hasblob\t{}", has));
+        }
+        "streamcalibration" => {
+            let blob = if n(2) == 1 { *b } else { std::ptr::null_mut() };
+            assert_eq!(
+                shimmer_logandstream_verisense_stream_set_calibration(*s, blob),
+                SHIMMER_OK
+            );
+        }
+        "filescalibration" => {
+            let blob = if n(2) == 1 { *b } else { std::ptr::null_mut() };
+            assert_eq!(
+                shimmer_logandstream_verisense_files_set_calibration(*f, blob),
+                SHIMMER_OK
+            );
+        }
         "request" => {
             let request = code_of(&VERISENSE_REQUESTS, call[2]);
             let data = unhex(call[4]);
@@ -2876,11 +2963,12 @@ fn every_verisense_vector_replays_identically_through_the_c_abi() {
         let mut c = std::ptr::null_mut();
         let mut s = std::ptr::null_mut();
         let mut f = std::ptr::null_mut();
+        let mut b = std::ptr::null_mut();
         let mut i = 1;
         while i < lines.len() {
             let call: Vec<&str> = lines[i].split('\t').collect();
             assert_eq!(call[0], "call", "{} line {}", name, i + 1);
-            let got = unsafe { verisense_call(m, &mut c, &mut s, &mut f, &call) };
+            let got = unsafe { verisense_call(m, &mut c, &mut s, &mut f, &mut b, &call) };
             let end = (i + 1..lines.len())
                 .find(|&j| lines[j].starts_with("call\t"))
                 .unwrap_or(lines.len());
@@ -2897,11 +2985,12 @@ fn every_verisense_vector_replays_identically_through_the_c_abi() {
             shimmer_logandstream_verisense_config_free(c);
             shimmer_logandstream_verisense_stream_free(s);
             shimmer_logandstream_verisense_files_free(f);
+            shimmer_logandstream_verisense_calibration_free(b);
             shimmer_logandstream_verisense_free(m);
         }
         files += 1;
     }
-    assert_eq!(files, 6);
+    assert_eq!(files, 8);
 }
 
 // --- The dock protocol (ABI 17) ------------------------------------------------------------------
@@ -3858,10 +3947,16 @@ fn factory_report_replay(name: &str, trace: &str) {
     let mut i = 1;
     while i < lines.len() {
         let call: Vec<&str> = lines[i].split('\t').collect();
-        assert_eq!(call[..2], ["call", "parse"], "{} line {}", name, i + 1);
+        assert_eq!(call[0], "call", "{} line {}", name, i + 1);
         let text = CString::new(unhex(call[2])).unwrap();
         let got = unsafe {
-            let r = shimmer_logandstream_factory_test_report_parse(text.as_ptr());
+            let r = match call[1] {
+                "parse" => shimmer_logandstream_factory_test_report_parse(text.as_ptr()),
+                "verisenseparse" => {
+                    shimmer_logandstream_verisense_factory_test_report_parse(text.as_ptr())
+                }
+                other => panic!("{} line {}: unknown call {}", name, i + 1, other),
+            };
             assert!(!r.is_null(), "{} line {}", name, i + 1);
             let got = report_lines(r);
             shimmer_logandstream_factory_test_report_free(r);
@@ -4008,4 +4103,975 @@ fn streaming_and_logging_together_refuse_a_null_handle_and_fail_out_of_place() {
     );
     assert_eq!(shimmer_logandstream_state(p), 6, "FAILED");
     unsafe { shimmer_logandstream_free(p) };
+}
+
+// --- A Verisense on one link (ABI 20) -------------------------------------------------------------
+
+const VERISENSE_CAUSES: [&str; 4] = ["timeout", "linklost", "unexpectedreply", "refused"];
+const VERISENSE_SESSION_REQUESTS: [&str; 3] = [
+    "start_streaming",
+    "stop_streaming",
+    "write_operational_config",
+];
+
+/// The bytes a buffer call gives, `len` of them; empty for null.
+unsafe fn buffer(ptr: *const u8, len: u32) -> Vec<u8> {
+    if ptr.is_null() {
+        Vec::new()
+    } else {
+        std::slice::from_raw_parts(ptr, len as usize).to_vec()
+    }
+}
+
+/// The doubles a values call gives, `count` of them; empty for null.
+unsafe fn doubles(ptr: *const f64, count: u32) -> Vec<f64> {
+    if ptr.is_null() {
+        Vec::new()
+    } else {
+        std::slice::from_raw_parts(ptr, count as usize).to_vec()
+    }
+}
+
+/// Drains a Verisense session's writes and events as trace lines, then its deadline.
+unsafe fn verisense_session_drain(s: *mut ShimmerVerisenseSession) -> Vec<String> {
+    let mut lines = Vec::new();
+    loop {
+        let mut len = 0;
+        let w = shimmer_logandstream_verisense_session_next_write(s, &mut len);
+        if w.is_null() {
+            assert_eq!(
+                shimmer_logandstream_verisense_session_write_with_response(s),
+                -1
+            );
+            break;
+        }
+        let with_response = shimmer_logandstream_verisense_session_write_with_response(s);
+        lines.push(format!(
+            "write\t{}\t{}",
+            with_response,
+            hex(&buffer(w, len))
+        ));
+    }
+    loop {
+        let kind = shimmer_logandstream_verisense_session_next_event(s);
+        if kind == SHIMMER_EVENT_NONE {
+            break;
+        }
+        let mut count = 0;
+        let values = doubles(
+            shimmer_logandstream_verisense_session_event_values(s, &mut count),
+            count,
+        );
+        let event_text = || text(shimmer_logandstream_verisense_session_event_text(s));
+        let mut len = 0;
+        let bytes = buffer(
+            shimmer_logandstream_verisense_session_event_bytes(s, &mut len),
+            len,
+        );
+        match kind {
+            SHIMMER_EVENT_STATE_CHANGED => {
+                let state = shimmer_logandstream_verisense_session_event_state(s);
+                lines.push(format!("event\tstate\t{}", STATES[state as usize]));
+            }
+            SHIMMER_EVENT_VERISENSE_READY => {
+                lines.push("event\tready".to_string());
+                let n = shimmer_logandstream_verisense_session_production_field_count(s);
+                lines.push(format!("production\t{}", n));
+                for i in 0..n {
+                    let key = text(shimmer_logandstream_verisense_session_production_field_key(
+                        s, i,
+                    ));
+                    let t = shimmer_logandstream_verisense_session_production_field_text(s, i);
+                    lines.push(if t.is_null() {
+                        let n =
+                            shimmer_logandstream_verisense_session_production_field_number(s, i);
+                        format!("number\t{}\t{}", key, bits(&[n]))
+                    } else {
+                        format!("text\t{}\t{}", key, text(t))
+                    });
+                }
+                let mut len = 0;
+                let op = shimmer_logandstream_verisense_session_operational(s, &mut len);
+                lines.push(if op.is_null() {
+                    "operational\tnone".to_string()
+                } else {
+                    format!("operational\t{}", hex(&buffer(op, len)))
+                });
+            }
+            SHIMMER_EVENT_VERISENSE_RESULT => lines.push(format!(
+                "event\tresult\t{}\t{}\t{}",
+                VERISENSE_SESSION_REQUESTS[values[0] as usize],
+                values[1],
+                event_text()
+            )),
+            SHIMMER_EVENT_VERISENSE_STREAM => lines.push(format!("event\tstream\t{}", hex(&bytes))),
+            SHIMMER_EVENT_VERISENSE_SYNC_DATA => {
+                lines.push(format!("event\tsyncdata\t{}\t{}", values[0], hex(&bytes)))
+            }
+            SHIMMER_EVENT_VERISENSE_SYNC_RESULT => lines.push(format!(
+                "event\tsyncresult\t{}\t{}\t{}",
+                values[0],
+                values[1],
+                event_text()
+            )),
+            SHIMMER_EVENT_DISCARDED => lines.push(format!("event\tdiscarded\t{}", event_text())),
+            SHIMMER_EVENT_ERROR => lines.push(format!(
+                "event\terror\t{}\t{}",
+                VERISENSE_CAUSES[values[0] as usize],
+                event_text()
+            )),
+            other => panic!("unknown event {}", other),
+        }
+    }
+    let deadline = shimmer_logandstream_verisense_session_next_deadline(s);
+    lines.push(if deadline < 0 {
+        "deadline\tnone".to_string()
+    } else {
+        format!("deadline\t{}", deadline)
+    });
+    lines
+}
+
+/// Replays one Verisense session trace: a session (made afresh at each `new`) and a connection's
+/// retries.
+fn verisense_session_replay(name: &str, trace: &str) {
+    let lines: Vec<&str> = trace.lines().collect();
+    assert_eq!(lines[0], VERISENSE_SESSION_TRACE_HEADER, "{}", name);
+    let mut s = shimmer_logandstream_verisense_session_new();
+    let mut r: *mut ShimmerVerisenseConnectRetry = std::ptr::null_mut();
+    let mut i = 1;
+    while i < lines.len() {
+        let call: Vec<&str> = lines[i].split('\t').collect();
+        assert_eq!(call[0], "call", "{} line {}", name, i + 1);
+        let t = || call[2].parse::<u64>().unwrap();
+        let got = unsafe {
+            let input = |rc: i32| {
+                assert_eq!(rc, SHIMMER_OK, "{} line {}", name, i + 1);
+                verisense_session_drain(s)
+            };
+            match call[1] {
+                "connect" => input(shimmer_logandstream_verisense_session_connect(s, t())),
+                "receive" => {
+                    let data = unhex(call[3]);
+                    input(shimmer_logandstream_verisense_session_receive(
+                        s,
+                        data.as_ptr(),
+                        data.len() as u32,
+                        t(),
+                    ))
+                }
+                "tick" => input(shimmer_logandstream_verisense_session_tick(s, t())),
+                "linklost" => input(shimmer_logandstream_verisense_session_link_lost(s, t())),
+                "start" => input(shimmer_logandstream_verisense_session_start_streaming(
+                    s,
+                    t(),
+                )),
+                "stop" => input(shimmer_logandstream_verisense_session_stop_streaming(
+                    s,
+                    t(),
+                )),
+                "writeconfig" => {
+                    let data = unhex(call[3]);
+                    input(
+                        shimmer_logandstream_verisense_session_write_operational_config(
+                            s,
+                            data.as_ptr(),
+                            data.len() as u32,
+                            t(),
+                        ),
+                    )
+                }
+                "sync" => input(shimmer_logandstream_verisense_session_sync(s, t())),
+                "new" => {
+                    shimmer_logandstream_verisense_session_free(s);
+                    s = shimmer_logandstream_verisense_session_new();
+                    Vec::new()
+                }
+                "retry" => {
+                    shimmer_logandstream_verisense_connect_retry_free(r);
+                    r = shimmer_logandstream_verisense_connect_retry_new(call[2].parse().unwrap());
+                    Vec::new()
+                }
+                "retrybegin" => {
+                    assert_eq!(
+                        shimmer_logandstream_verisense_connect_retry_begin(r),
+                        SHIMMER_OK
+                    );
+                    Vec::new()
+                }
+                "retrycancel" => {
+                    assert_eq!(
+                        shimmer_logandstream_verisense_connect_retry_cancel(r),
+                        SHIMMER_OK
+                    );
+                    Vec::new()
+                }
+                "retryfailed" => {
+                    let cause = match call[2] {
+                        "other" => -1,
+                        c => VERISENSE_CAUSES.iter().position(|&n| n == c).unwrap() as i32,
+                    };
+                    vec![
+                        match shimmer_logandstream_verisense_connect_retry_failed(r, cause) {
+                            SHIMMER_VERISENSE_RETRY_AGAIN => format!(
+                                "again\t{}\t{}",
+                                shimmer_logandstream_verisense_connect_retry_again(r),
+                                text(shimmer_logandstream_verisense_connect_retry_reason(r))
+                            ),
+                            SHIMMER_VERISENSE_RETRY_CANCELLED => "cancelled".to_string(),
+                            SHIMMER_VERISENSE_RETRY_GIVE_UP => "giveup".to_string(),
+                            other => panic!("{} line {}: {}", name, i + 1, other),
+                        },
+                    ]
+                }
+                other => panic!("{} line {}: unknown call {}", name, i + 1, other),
+            }
+        };
+        let end = (i + 1..lines.len())
+            .find(|&j| lines[j].starts_with("call\t"))
+            .unwrap_or(lines.len());
+        assert_eq!(
+            got,
+            lines[i + 1..end],
+            "{}: the output of the call on line {}",
+            name,
+            i + 1
+        );
+        i = end;
+    }
+    unsafe {
+        shimmer_logandstream_verisense_session_free(s);
+        shimmer_logandstream_verisense_connect_retry_free(r);
+    }
+}
+
+/// A session refuses a null handle and a null pointer with a length, gives nothing before the
+/// bootstrap, and a call out of place fails it.
+#[test]
+fn a_verisense_session_refuses_what_it_cannot_take() {
+    let null = std::ptr::null_mut();
+    unsafe {
+        assert_eq!(
+            shimmer_logandstream_verisense_session_connect(null, 0),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_logandstream_verisense_session_sync(null, 0),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_logandstream_verisense_session_state(null),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_logandstream_verisense_session_next_deadline(null),
+            -1
+        );
+        assert_eq!(
+            shimmer_logandstream_verisense_session_next_event(null),
+            SHIMMER_EVENT_NONE
+        );
+        let s = shimmer_logandstream_verisense_session_new();
+        assert_eq!(
+            shimmer_logandstream_verisense_session_receive(s, std::ptr::null(), 4, 0),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_logandstream_verisense_session_write_operational_config(
+                s,
+                std::ptr::null(),
+                4,
+                0
+            ),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_logandstream_verisense_session_state(s),
+            0,
+            "DISCONNECTED"
+        );
+        assert_eq!(
+            shimmer_logandstream_verisense_session_production_field_count(s),
+            0
+        );
+        assert!(shimmer_logandstream_verisense_session_production_field_key(s, 0).is_null());
+        assert!(shimmer_logandstream_verisense_session_production_field_number(s, 0).is_nan());
+        let mut len = 9;
+        assert!(shimmer_logandstream_verisense_session_operational(s, &mut len).is_null());
+        assert_eq!(len, 0);
+        assert!(
+            shimmer_logandstream_verisense_session_operational(s, std::ptr::null_mut()).is_null()
+        );
+        assert!(
+            shimmer_logandstream_verisense_session_next_write(s, std::ptr::null_mut()).is_null()
+        );
+        assert_eq!(
+            shimmer_logandstream_verisense_session_write_with_response(s),
+            -1
+        );
+        assert_eq!(shimmer_logandstream_verisense_session_event_state(s), -1);
+        assert!(shimmer_logandstream_verisense_session_event_text(s).is_null());
+        assert_eq!(
+            shimmer_logandstream_verisense_session_start_streaming(s, 1000),
+            SHIMMER_OK
+        );
+        assert_eq!(
+            verisense_session_drain(s),
+            [
+                "event\terror\trefused\tstart_streaming() called in state Disconnected",
+                "event\tstate\tFAILED",
+                "deadline\tnone"
+            ]
+        );
+        assert_eq!(shimmer_logandstream_verisense_session_state(s), 6);
+        shimmer_logandstream_verisense_session_free(s);
+        shimmer_logandstream_verisense_session_free(null);
+
+        assert_eq!(
+            shimmer_logandstream_verisense_connect_retry_begin(std::ptr::null_mut()),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_logandstream_verisense_connect_retry_cancel(std::ptr::null_mut()),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_logandstream_verisense_connect_retry_failed(std::ptr::null_mut(), 0),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        let r = shimmer_logandstream_verisense_connect_retry_new(
+            SHIMMER_VERISENSE_CONNECT_RETRIES as u32,
+        );
+        assert_eq!(
+            shimmer_logandstream_verisense_connect_retry_failed(r, 4),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_logandstream_verisense_connect_retry_failed(r, -2),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(shimmer_logandstream_verisense_connect_retry_again(r), 0);
+        assert!(shimmer_logandstream_verisense_connect_retry_reason(r).is_null());
+        assert_eq!(
+            shimmer_logandstream_verisense_connect_retry_failed(r, SHIMMER_VERISENSE_CAUSE_TIMEOUT),
+            SHIMMER_VERISENSE_RETRY_AGAIN
+        );
+        assert_eq!(
+            text(shimmer_logandstream_verisense_connect_retry_reason(r)),
+            "request-timeout"
+        );
+        shimmer_logandstream_verisense_connect_retry_free(r);
+        shimmer_logandstream_verisense_connect_retry_free(std::ptr::null_mut());
+    }
+}
+
+// --- A Verisense's firmware update (ABI 20) -------------------------------------------------------
+
+const DFU_CHANNELS: [&str; 4] = ["serial", "controlpoint", "packet", "buttonless"];
+const DFU_OBJECTS: [&str; 2] = ["init", "firmware"];
+
+/// Drains a DFU's steps as trace lines, then its deadline.
+unsafe fn verisense_dfu_drain(d: *mut ShimmerVerisenseDfu) -> Vec<String> {
+    let mut lines = Vec::new();
+    loop {
+        let kind = shimmer_logandstream_verisense_dfu_next_step(d);
+        if kind == SHIMMER_VERISENSE_DFU_STEP_NONE {
+            break;
+        }
+        let mut count = 0;
+        let v = doubles(
+            shimmer_logandstream_verisense_dfu_step_values(d, &mut count),
+            count,
+        );
+        let step_text = || text(shimmer_logandstream_verisense_dfu_step_text(d));
+        lines.push(match kind {
+            SHIMMER_VERISENSE_DFU_STEP_WRITE => {
+                let mut len = 0;
+                let bytes = buffer(
+                    shimmer_logandstream_verisense_dfu_step_bytes(d, &mut len),
+                    len,
+                );
+                format!(
+                    "step\twrite\t{}\t{}\t{}",
+                    v[0],
+                    DFU_CHANNELS[v[1] as usize],
+                    hex(&bytes)
+                )
+            }
+            SHIMMER_VERISENSE_DFU_STEP_PROGRESS => {
+                format!(
+                    "step\tprogress\t{}\t{}\t{}",
+                    DFU_OBJECTS[v[0] as usize], v[1], v[2]
+                )
+            }
+            SHIMMER_VERISENSE_DFU_STEP_STATUS => format!("step\tstatus\t{}", step_text()),
+            SHIMMER_VERISENSE_DFU_STEP_LOG => format!("step\tlog\t{}", step_text()),
+            SHIMMER_VERISENSE_DFU_STEP_FINISHED => format!(
+                "step\tfinished\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+                v[0],
+                v[1],
+                v[2],
+                v[3],
+                v[4],
+                v[5],
+                step_text()
+            ),
+            other => panic!("unknown step {}", other),
+        });
+    }
+    let deadline = shimmer_logandstream_verisense_dfu_next_deadline(d);
+    lines.push(if deadline < 0 {
+        "deadline\tnone".to_string()
+    } else {
+        format!("deadline\t{}", deadline)
+    });
+    lines
+}
+
+/// What a run of attempts says of the attempt being made.
+fn attempt_line(a: *mut ShimmerVerisenseDfuAttempts) -> String {
+    format!(
+        "attempt\t{}\t{}",
+        shimmer_logandstream_verisense_dfu_attempts_attempt(a),
+        shimmer_logandstream_verisense_dfu_attempts_total(a)
+    )
+}
+
+/// Replays one Verisense DFU trace: an attempt or buttonless entry (each made afresh at its call)
+/// and a run of attempts.
+fn verisense_dfu_replay(name: &str, trace: &str) {
+    let lines: Vec<&str> = trace.lines().collect();
+    assert_eq!(lines[0], VERISENSE_DFU_TRACE_HEADER, "{}", name);
+    let mut d: *mut ShimmerVerisenseDfu = std::ptr::null_mut();
+    let mut a: *mut ShimmerVerisenseDfuAttempts = std::ptr::null_mut();
+    let mut i = 1;
+    while i < lines.len() {
+        let call: Vec<&str> = lines[i].split('\t').collect();
+        assert_eq!(call[0], "call", "{} line {}", name, i + 1);
+        let n = |k: usize| call[k].parse::<u64>().unwrap();
+        let got = unsafe {
+            let input = |rc: i32| {
+                assert_eq!(rc, SHIMMER_OK, "{} line {}", name, i + 1);
+                verisense_dfu_drain(d)
+            };
+            match call[1] {
+                "secure" => {
+                    shimmer_logandstream_verisense_dfu_free(d);
+                    let transport = match call[2] {
+                        "serial" => SHIMMER_VERISENSE_DFU_SERIAL,
+                        _ => SHIMMER_VERISENSE_DFU_BLE,
+                    };
+                    let (init, image) = (unhex(call[8]), unhex(call[9]));
+                    d = shimmer_logandstream_verisense_dfu_new(
+                        transport,
+                        n(3) as u32,
+                        n(4) as u32,
+                        init.as_ptr(),
+                        init.len() as u32,
+                        image.as_ptr(),
+                        image.len() as u32,
+                        n(5) as u32,
+                        n(6) as u32,
+                        n(7) as u32,
+                    );
+                    assert!(!d.is_null(), "{} line {}", name, i + 1);
+                    Vec::new()
+                }
+                "buttonless" => {
+                    shimmer_logandstream_verisense_dfu_free(d);
+                    d = shimmer_logandstream_verisense_dfu_new_buttonless();
+                    Vec::new()
+                }
+                "start" => input(shimmer_logandstream_verisense_dfu_start(d, n(2))),
+                "received" => {
+                    let data = unhex(call[3]);
+                    input(shimmer_logandstream_verisense_dfu_received(
+                        d,
+                        data.as_ptr(),
+                        data.len() as u32,
+                        n(2),
+                    ))
+                }
+                "written" => input(shimmer_logandstream_verisense_dfu_written(
+                    d,
+                    n(2) as u32,
+                    n(3) as u32,
+                    n(4),
+                )),
+                "linklost" => input(shimmer_logandstream_verisense_dfu_link_lost(d, n(2))),
+                "cancel" => input(shimmer_logandstream_verisense_dfu_cancel(d, n(2))),
+                "tick" => input(shimmer_logandstream_verisense_dfu_tick(d, n(2))),
+                "writesize" => vec![format!(
+                    "writesize\t{}",
+                    shimmer_logandstream_verisense_dfu_write_size(d)
+                )],
+                "attempts" => {
+                    shimmer_logandstream_verisense_dfu_attempts_free(a);
+                    let stage = match call[2] {
+                        "enterdfumode" => SHIMMER_VERISENSE_DFU_STAGE_ENTER_DFU_MODE,
+                        _ => SHIMMER_VERISENSE_DFU_STAGE_TRANSFER,
+                    };
+                    a = shimmer_logandstream_verisense_dfu_attempts_new(stage, n(3) as u32);
+                    vec![attempt_line(a)]
+                }
+                "attemptfailed" => {
+                    let next = shimmer_logandstream_verisense_dfu_attempts_failed(
+                        a,
+                        n(2) as u32,
+                        n(3) as u32,
+                        n(4) as u32,
+                    );
+                    let retry = if next == 0 {
+                        assert!(shimmer_logandstream_verisense_dfu_attempts_status(a).is_null());
+                        "retry\tnone".to_string()
+                    } else {
+                        format!(
+                            "retry\t{}\t{}\t{}",
+                            next,
+                            SHIMMER_VERISENSE_DFU_RETRY_DELAY_MS,
+                            text(shimmer_logandstream_verisense_dfu_attempts_status(a))
+                        )
+                    };
+                    vec![retry, attempt_line(a)]
+                }
+                other => panic!("{} line {}: unknown call {}", name, i + 1, other),
+            }
+        };
+        let end = (i + 1..lines.len())
+            .find(|&j| lines[j].starts_with("call\t"))
+            .unwrap_or(lines.len());
+        assert_eq!(
+            got,
+            lines[i + 1..end],
+            "{}: the output of the call on line {}",
+            name,
+            i + 1
+        );
+        i = end;
+    }
+    unsafe {
+        shimmer_logandstream_verisense_dfu_free(d);
+        shimmer_logandstream_verisense_dfu_attempts_free(a);
+    }
+}
+
+/// A DFU refuses what it cannot take: another transport or stage, a PING id past a byte, a null
+/// pointer with a length, a null handle; and a buttonless entry has no write size or cancel.
+#[test]
+fn a_verisense_dfu_refuses_what_it_cannot_take() {
+    let null = std::ptr::null_mut();
+    unsafe {
+        let some = [1u8];
+        let new = |transport: i32, ping: u32, init: *const u8| {
+            shimmer_logandstream_verisense_dfu_new(
+                transport,
+                20,
+                0,
+                init,
+                1,
+                some.as_ptr(),
+                1,
+                ping,
+                0,
+                0,
+            )
+        };
+        assert!(new(2, 7, some.as_ptr()).is_null(), "another transport");
+        assert!(
+            new(SHIMMER_VERISENSE_DFU_SERIAL, 256, some.as_ptr()).is_null(),
+            "a PING id past a byte"
+        );
+        assert!(
+            new(SHIMMER_VERISENSE_DFU_BLE, 7, std::ptr::null()).is_null(),
+            "a null init packet"
+        );
+        assert!(shimmer_logandstream_verisense_dfu_attempts_new(2, 3).is_null());
+        assert_eq!(
+            shimmer_logandstream_verisense_dfu_start(null, 0),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_logandstream_verisense_dfu_next_step(null),
+            SHIMMER_VERISENSE_DFU_STEP_NONE
+        );
+        assert_eq!(shimmer_logandstream_verisense_dfu_next_deadline(null), -1);
+        let d = shimmer_logandstream_verisense_dfu_new_buttonless();
+        assert_eq!(
+            shimmer_logandstream_verisense_dfu_received(d, std::ptr::null(), 3, 0),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(shimmer_logandstream_verisense_dfu_write_size(d), 0);
+        assert_eq!(shimmer_logandstream_verisense_dfu_cancel(d, 0), SHIMMER_OK);
+        assert_eq!(verisense_dfu_drain(d), ["deadline\tnone"]);
+        assert!(shimmer_logandstream_verisense_dfu_step_values(d, std::ptr::null_mut()).is_null());
+        assert!(shimmer_logandstream_verisense_dfu_step_text(d).is_null());
+        shimmer_logandstream_verisense_dfu_free(d);
+        shimmer_logandstream_verisense_dfu_free(null);
+        let a = shimmer_logandstream_verisense_dfu_attempts_new(
+            SHIMMER_VERISENSE_DFU_STAGE_TRANSFER,
+            SHIMMER_VERISENSE_DFU_ATTEMPTS as u32,
+        );
+        assert_eq!(attempt_line(a), "attempt\t1\t3");
+        assert_eq!(
+            shimmer_logandstream_verisense_dfu_attempts_failed(a, 0, 0, 1),
+            2
+        );
+        assert_eq!(
+            shimmer_logandstream_verisense_dfu_attempts_failed(a, 0, 1, 1),
+            0,
+            "cancelled"
+        );
+        assert!(shimmer_logandstream_verisense_dfu_attempts_status(a).is_null());
+        shimmer_logandstream_verisense_dfu_attempts_free(a);
+        assert_eq!(
+            shimmer_logandstream_verisense_dfu_attempts_total(std::ptr::null_mut()),
+            0
+        );
+        assert_eq!(shimmer_logandstream_verisense_usb_dfu_refused(0x76), 1);
+        assert_eq!(shimmer_logandstream_verisense_usb_dfu_refused(0x46), 0);
+        assert_eq!(
+            shimmer_logandstream_verisense_usb_dfu_refused(256),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_logandstream_verisense_usb_dfu_refused(-1),
+            SHIMMER_ERROR_ARGUMENT
+        );
+    }
+}
+
+// --- A Verisense's calibration blob (ABI 20) ------------------------------------------------------
+
+/// A calibration handle's blob, as the Verisense vectors write it.
+unsafe fn calibration_lines(c: *mut ShimmerVerisenseCalibration) -> Vec<String> {
+    let mut len = 0;
+    let bytes = buffer(
+        shimmer_logandstream_verisense_calibration_bytes(c, &mut len),
+        len,
+    );
+    let mut count = 0;
+    let header = doubles(
+        shimmer_logandstream_verisense_calibration_values(c, &mut count),
+        count,
+    );
+    let mut lines = vec![
+        format!("bytes\t{}", hex(&bytes)),
+        format!("header\t{}", bits(&header)),
+    ];
+    for i in 0..shimmer_logandstream_verisense_calibration_block_count(c) {
+        let values = doubles(
+            shimmer_logandstream_verisense_calibration_block_values(c, i, &mut count),
+            count,
+        );
+        let data = buffer(
+            shimmer_logandstream_verisense_calibration_block_data(c, i, &mut len),
+            len,
+        );
+        lines.push(format!("block\t{}\t{}\t{}", i, bits(&values), hex(&data)));
+    }
+    lines
+}
+
+/// A calibration handle refuses what it cannot take, and holds nothing until it reads a blob.
+#[test]
+fn a_verisense_calibration_refuses_what_it_cannot_take() {
+    let null = std::ptr::null_mut();
+    unsafe {
+        let c = shimmer_logandstream_verisense_calibration_new();
+        let mut len = 9;
+        assert!(shimmer_logandstream_verisense_calibration_bytes(c, &mut len).is_null());
+        assert_eq!(len, 0);
+        assert_eq!(shimmer_logandstream_verisense_calibration_block_count(c), 0);
+        assert!(shimmer_logandstream_verisense_calibration_values(c, &mut len).is_null());
+        assert!(shimmer_logandstream_verisense_calibration_imu(c, 37, 0, &mut len).is_null());
+        assert_eq!(
+            text(shimmer_logandstream_verisense_calibration_refusal(c)),
+            ""
+        );
+        assert_eq!(
+            shimmer_logandstream_verisense_calibration_parse(c, std::ptr::null(), 3),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_logandstream_verisense_calibration_seed(c, 256, 0, 2, 0, 4),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_logandstream_verisense_calibration_seed(c, 68, 9, 2, 0, 65536),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_logandstream_verisense_calibration_seed(c, 68, 9, 2, 0, 4),
+            SHIMMER_OK
+        );
+        assert_eq!(
+            shimmer_logandstream_verisense_calibration_block_count(c),
+            14
+        );
+        assert!(shimmer_logandstream_verisense_calibration_block_values(c, 14, &mut len).is_null());
+        assert!(shimmer_logandstream_verisense_calibration_block_data(c, 14, &mut len).is_null());
+        assert!(shimmer_logandstream_verisense_calibration_imu(c, 37, 256, &mut len).is_null());
+        assert!(
+            shimmer_logandstream_verisense_calibration_imu(c, 37, 0, std::ptr::null_mut())
+                .is_null()
+        );
+        let short = [0u8; 4];
+        assert_eq!(
+            shimmer_logandstream_verisense_calibration_parse(c, short.as_ptr(), 4),
+            SHIMMER_ERROR_REFUSED
+        );
+        assert_eq!(
+            text(shimmer_logandstream_verisense_calibration_refusal(c)),
+            "a calibration blob is at least 12 bytes; this is 4"
+        );
+        assert_eq!(
+            shimmer_logandstream_verisense_calibration_block_count(c),
+            0,
+            "none held"
+        );
+        assert_eq!(
+            shimmer_logandstream_verisense_calibration_crc(std::ptr::null(), 1),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_logandstream_verisense_calibration_crc(std::ptr::null(), 0),
+            0xFFFF
+        );
+        assert_eq!(
+            shimmer_logandstream_verisense_calibration_sensor_count(256, 0),
+            0
+        );
+        assert_eq!(
+            shimmer_logandstream_verisense_calibration_sensor(68, 9, 4),
+            -1
+        );
+        assert_eq!(
+            shimmer_logandstream_verisense_calibration_sensor(68, 9, 0),
+            SHIMMER_VERISENSE_CALIBRATION_LSM6DSV_ACCEL
+        );
+        assert_eq!(
+            shimmer_logandstream_verisense_calibration_firmware_has_blob(2, 0, 65536),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_logandstream_verisense_stream_set_calibration(null, c),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_logandstream_verisense_files_set_calibration(std::ptr::null_mut(), c),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        let f = shimmer_logandstream_verisense_files_new();
+        assert_eq!(
+            shimmer_logandstream_verisense_files_set_calibration(f, std::ptr::null_mut()),
+            SHIMMER_OK,
+            "the defaults"
+        );
+        shimmer_logandstream_verisense_files_free(f);
+        shimmer_logandstream_verisense_calibration_free(c);
+        shimmer_logandstream_verisense_calibration_free(std::ptr::null_mut());
+        assert!(shimmer_logandstream_verisense_calibration_refusal(std::ptr::null_mut()).is_null());
+    }
+}
+
+/// The Verisense report is read into the Shimmer report's handle, and refuses what it does too.
+#[test]
+fn a_verisense_factory_test_report_reads_into_the_shimmer_reports_handle() {
+    unsafe {
+        assert!(
+            shimmer_logandstream_verisense_factory_test_report_parse(std::ptr::null()).is_null()
+        );
+        let bad = CString::new(vec![b'T', 0xFF, b'E']).unwrap();
+        assert!(shimmer_logandstream_verisense_factory_test_report_parse(bad.as_ptr()).is_null());
+        let hello = CString::new("hello").unwrap();
+        let r = shimmer_logandstream_verisense_factory_test_report_parse(hello.as_ptr());
+        assert_eq!(shimmer_logandstream_factory_test_report_record_count(r), 1);
+        let lines = report_lines(r);
+        assert!(lines.contains(&format!("text\tboard\t{}", hex(b"VERISENSE"))));
+        assert!(lines.contains(&format!("text\tunread\t{}", hex(b"hello"))));
+        shimmer_logandstream_factory_test_report_free(r);
+    }
+}
+
+/// Every code the header gives the ABI 20 calls is the library's.
+#[test]
+fn the_header_gives_the_verisense_codes_the_library_uses() {
+    let header = fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("include/shimmer_logandstream.h"),
+    )
+    .unwrap();
+    let defined = |name: &str| -> i32 {
+        let line = header
+            .lines()
+            .find(|l| l.split_whitespace().nth(1) == Some(name) && l.starts_with("#define"))
+            .unwrap_or_else(|| panic!("the header does not define {}", name));
+        line.split_whitespace().nth(2).unwrap().parse().unwrap()
+    };
+    let codes = [
+        (
+            "SHIMMER_VERISENSE_REQUEST_WRITE_DFU_MODE",
+            SHIMMER_VERISENSE_REQUEST_WRITE_DFU_MODE,
+        ),
+        (
+            "SHIMMER_EVENT_VERISENSE_READY",
+            SHIMMER_EVENT_VERISENSE_READY,
+        ),
+        (
+            "SHIMMER_EVENT_VERISENSE_RESULT",
+            SHIMMER_EVENT_VERISENSE_RESULT,
+        ),
+        (
+            "SHIMMER_EVENT_VERISENSE_STREAM",
+            SHIMMER_EVENT_VERISENSE_STREAM,
+        ),
+        (
+            "SHIMMER_EVENT_VERISENSE_SYNC_DATA",
+            SHIMMER_EVENT_VERISENSE_SYNC_DATA,
+        ),
+        (
+            "SHIMMER_EVENT_VERISENSE_SYNC_RESULT",
+            SHIMMER_EVENT_VERISENSE_SYNC_RESULT,
+        ),
+        (
+            "SHIMMER_VERISENSE_SESSION_START_STREAMING",
+            SHIMMER_VERISENSE_SESSION_START_STREAMING,
+        ),
+        (
+            "SHIMMER_VERISENSE_SESSION_STOP_STREAMING",
+            SHIMMER_VERISENSE_SESSION_STOP_STREAMING,
+        ),
+        (
+            "SHIMMER_VERISENSE_SESSION_WRITE_OPERATIONAL_CONFIG",
+            SHIMMER_VERISENSE_SESSION_WRITE_OPERATIONAL_CONFIG,
+        ),
+        (
+            "SHIMMER_VERISENSE_CAUSE_TIMEOUT",
+            SHIMMER_VERISENSE_CAUSE_TIMEOUT,
+        ),
+        (
+            "SHIMMER_VERISENSE_CAUSE_LINK_LOST",
+            SHIMMER_VERISENSE_CAUSE_LINK_LOST,
+        ),
+        (
+            "SHIMMER_VERISENSE_CAUSE_UNEXPECTED_REPLY",
+            SHIMMER_VERISENSE_CAUSE_UNEXPECTED_REPLY,
+        ),
+        (
+            "SHIMMER_VERISENSE_CAUSE_REFUSED",
+            SHIMMER_VERISENSE_CAUSE_REFUSED,
+        ),
+        (
+            "SHIMMER_VERISENSE_RETRY_GIVE_UP",
+            SHIMMER_VERISENSE_RETRY_GIVE_UP,
+        ),
+        (
+            "SHIMMER_VERISENSE_RETRY_AGAIN",
+            SHIMMER_VERISENSE_RETRY_AGAIN,
+        ),
+        (
+            "SHIMMER_VERISENSE_RETRY_CANCELLED",
+            SHIMMER_VERISENSE_RETRY_CANCELLED,
+        ),
+        (
+            "SHIMMER_VERISENSE_CONNECT_RETRIES",
+            SHIMMER_VERISENSE_CONNECT_RETRIES,
+        ),
+        (
+            "SHIMMER_VERISENSE_DFU_STEP_NONE",
+            SHIMMER_VERISENSE_DFU_STEP_NONE,
+        ),
+        (
+            "SHIMMER_VERISENSE_DFU_STEP_WRITE",
+            SHIMMER_VERISENSE_DFU_STEP_WRITE,
+        ),
+        (
+            "SHIMMER_VERISENSE_DFU_STEP_PROGRESS",
+            SHIMMER_VERISENSE_DFU_STEP_PROGRESS,
+        ),
+        (
+            "SHIMMER_VERISENSE_DFU_STEP_STATUS",
+            SHIMMER_VERISENSE_DFU_STEP_STATUS,
+        ),
+        (
+            "SHIMMER_VERISENSE_DFU_STEP_LOG",
+            SHIMMER_VERISENSE_DFU_STEP_LOG,
+        ),
+        (
+            "SHIMMER_VERISENSE_DFU_STEP_FINISHED",
+            SHIMMER_VERISENSE_DFU_STEP_FINISHED,
+        ),
+        (
+            "SHIMMER_VERISENSE_DFU_CHANNEL_SERIAL",
+            SHIMMER_VERISENSE_DFU_CHANNEL_SERIAL,
+        ),
+        (
+            "SHIMMER_VERISENSE_DFU_CHANNEL_CONTROL_POINT",
+            SHIMMER_VERISENSE_DFU_CHANNEL_CONTROL_POINT,
+        ),
+        (
+            "SHIMMER_VERISENSE_DFU_CHANNEL_PACKET",
+            SHIMMER_VERISENSE_DFU_CHANNEL_PACKET,
+        ),
+        (
+            "SHIMMER_VERISENSE_DFU_CHANNEL_BUTTONLESS",
+            SHIMMER_VERISENSE_DFU_CHANNEL_BUTTONLESS,
+        ),
+        (
+            "SHIMMER_VERISENSE_DFU_OBJECT_INIT",
+            SHIMMER_VERISENSE_DFU_OBJECT_INIT,
+        ),
+        (
+            "SHIMMER_VERISENSE_DFU_OBJECT_FIRMWARE",
+            SHIMMER_VERISENSE_DFU_OBJECT_FIRMWARE,
+        ),
+        ("SHIMMER_VERISENSE_DFU_SERIAL", SHIMMER_VERISENSE_DFU_SERIAL),
+        ("SHIMMER_VERISENSE_DFU_BLE", SHIMMER_VERISENSE_DFU_BLE),
+        (
+            "SHIMMER_VERISENSE_DFU_BLE_PACKET_GAP_MS",
+            SHIMMER_VERISENSE_DFU_BLE_PACKET_GAP_MS,
+        ),
+        (
+            "SHIMMER_VERISENSE_DFU_STAGE_ENTER_DFU_MODE",
+            SHIMMER_VERISENSE_DFU_STAGE_ENTER_DFU_MODE,
+        ),
+        (
+            "SHIMMER_VERISENSE_DFU_STAGE_TRANSFER",
+            SHIMMER_VERISENSE_DFU_STAGE_TRANSFER,
+        ),
+        (
+            "SHIMMER_VERISENSE_DFU_ATTEMPTS",
+            SHIMMER_VERISENSE_DFU_ATTEMPTS,
+        ),
+        (
+            "SHIMMER_VERISENSE_DFU_RETRY_DELAY_MS",
+            SHIMMER_VERISENSE_DFU_RETRY_DELAY_MS,
+        ),
+        (
+            "SHIMMER_VERISENSE_CALIBRATION_LSM6DSV_ACCEL",
+            SHIMMER_VERISENSE_CALIBRATION_LSM6DSV_ACCEL,
+        ),
+        (
+            "SHIMMER_VERISENSE_CALIBRATION_LSM6DSV_GYRO",
+            SHIMMER_VERISENSE_CALIBRATION_LSM6DSV_GYRO,
+        ),
+        (
+            "SHIMMER_VERISENSE_CALIBRATION_LIS2DW12_ACCEL",
+            SHIMMER_VERISENSE_CALIBRATION_LIS2DW12_ACCEL,
+        ),
+        (
+            "SHIMMER_VERISENSE_CALIBRATION_LSM6DS3_ACCEL",
+            SHIMMER_VERISENSE_CALIBRATION_LSM6DS3_ACCEL,
+        ),
+        (
+            "SHIMMER_VERISENSE_CALIBRATION_LSM6DS3_GYRO",
+            SHIMMER_VERISENSE_CALIBRATION_LSM6DS3_GYRO,
+        ),
+        (
+            "SHIMMER_VERISENSE_CALIBRATION_LIS2MDL_MAG",
+            SHIMMER_VERISENSE_CALIBRATION_LIS2MDL_MAG,
+        ),
+    ];
+    for (name, code) in codes {
+        assert_eq!(defined(name), code, "{}", name);
+    }
 }

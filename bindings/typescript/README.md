@@ -208,6 +208,25 @@ reads the report a FACTORY_TEST_RESULT carries test by test: `fields` (the board
 MCU, the verdict, the mask as printed and as meant, the report's own values), `tests` (each its
 `number`, `test`, `verdict`, `detail` and `fields`) and `failed`, named as every binding names them.
 
+**C ABI 20: a Verisense's session, firmware update, calibration and report.** `lib.verisenseSession()`
+is a `VerisenseSession`, a Verisense on one link driven as a protocol is, on the monotonic clock:
+`connect()` (the bootstrap, a "ready" event with the production configuration's fields and the
+operational configuration's bytes), `startStreaming()`, `stopStreaming()` (written with response:
+each `writes` entry says `withResponse`), `writeOperationalConfig(bytes)` (with the firmware's comms
+interlock and Bluetooth-off guard) and `sync()` (each data response that passes its CRC a "syncData"
+event, then "syncResult"); `lib.verisenseConnectRetry()` says whether to try a connection again after
+a session's "error". `lib.verisenseDfu({ transport, init, image })` is one attempt at updating the
+firmware with an application-only package (one carrying a SoftDevice or a bootloader finishes at its
+start), and `lib.verisenseButtonlessEntry()` the BLE way into the bootloader, each driven as
+`If820Update` is, by its steps; `lib.verisenseDfuAttempts(stage)` says whether to make another
+attempt. `VerisenseRequest.WRITE_DFU_MODE` asks for DFU mode, and `lib.verisenseUsbDfuRefused(header)`
+reads a NACK of it over USB (a unit on bootloader v2: update it over BLE). `lib.parseVerisenseCalibration(bytes)`
+and `lib.seedVerisenseCalibration(board)` give a `VerisenseCalibration` (its bytes, header, blocks
+and `imu(sensor, range)`), which `stream.setCalibration(c)`, `lib.readVerisenseFile(file, c)` and
+`lib.recoverVerisenseRtc(files, c)` calibrate the inertial sensors' samples with.
+`lib.parseVerisenseFactoryTestReport(text)` reads a Verisense's factory test report into the same
+`FactoryTestReport` a Shimmer's is.
+
 **The dock protocol** (C ABI 17): `lib.dock()` is a `DockProtocol`, what a Shimmer3R speaks over its
 USB-C port and a docked Shimmer3 over its dock's UART, driven as `LogAndStreamProtocol` is. Each
 request ends with a DOCK_RESULT event (`dock`: a `DockRequest` and a `DockOutcome`), the battery, the

@@ -24,7 +24,7 @@ const lib = await loadWasm(await readFile(wasm));
 const names = (await readdir(VECTORS)).filter((n) => n.endsWith(".vectors")).sort();
 
 test("there are Verisense vectors", () => {
-  assert.equal(names.length, 6);
+  assert.equal(names.length, 8);
 });
 
 for (const name of names) {

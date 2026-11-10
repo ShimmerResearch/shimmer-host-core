@@ -10,6 +10,7 @@ import {
   type Handle,
 } from "./core.ts";
 import type { Setting, SettingOption } from "./types.ts";
+import type { VerisenseCalibration } from "./verisenseCalibration.ts";
 
 /** The requests a host writes, as the C ABI numbers them (SHIMMER_VERISENSE_REQUEST_). */
 export const VerisenseRequest = {
@@ -45,6 +46,9 @@ export const VerisenseRequest = {
   WRITE_CLEAR_PENDING_EVENTS: 24,
   /** Erases the logged data and the flash lookup table. */
   WRITE_ERASE_LOGGED_DATA: 25,
+  /** Turns the application's DFU service on over BLE, or over USB reboots a unit on bootloader v3
+   * into it; a unit on bootloader v2 NACKs it over USB (`LogAndStream.verisenseUsbDfuRefused`). */
+  WRITE_DFU_MODE: 26,
 } as const;
 export type VerisenseRequest = (typeof VerisenseRequest)[keyof typeof VerisenseRequest];
 
@@ -541,6 +545,14 @@ export class VerisenseDataStream {
     return readBlock(this.core, this.core.verisenseStreamBlock(s));
   }
 
+  /** Calibrates the inertial sensors' samples from the next block on with the device's own blob (a
+   * copy): each sensor with the blob's block at the range it is at, and with its default where the
+   * blob has none. Null goes back to the defaults. */
+  setCalibration(calibration: VerisenseCalibration | null): void {
+    const code = this.core.verisenseStreamSetCalibration(this.handle(), calibration?.handle() ?? 0);
+    check(code, () => null, "this VerisenseDataStream");
+  }
+
   /** Frees the core's stream. Further calls throw; closing again does nothing. */
   close(): void {
     if (this.s) {
@@ -560,10 +572,17 @@ export class VerisenseDataStream {
 }
 
 /** @internal Files read, alone or together with RTC recovery: `LogAndStream.readVerisenseFile`
- * and `LogAndStream.recoverVerisenseRtc`. */
-export function readVerisenseFiles(core: Core, files: readonly Uint8Array[], recover: boolean): VerisenseDataFile[] {
+ * and `LogAndStream.recoverVerisenseRtc`; their inertial sensors' samples calibrated with
+ * `calibration` where given. */
+export function readVerisenseFiles(
+  core: Core,
+  files: readonly Uint8Array[],
+  recover: boolean,
+  calibration: VerisenseCalibration | null = null,
+): VerisenseDataFile[] {
   const f = core.verisenseFilesNew();
   try {
+    if (calibration) check(core.verisenseFilesSetCalibration(f, calibration.handle()), () => null, "the files");
     for (const file of files) check(core.verisenseFilesRead(f, file), () => null, "the files");
     if (recover) check(core.verisenseFilesRecoverRtc(f), () => null, "the files");
     const read: VerisenseDataFile[] = [];

@@ -28,6 +28,11 @@ export const KINDS = {
   ShimmerSmartDock: "SmartDock",
   ShimmerSdSession: "SdSession",
   ShimmerFactoryTestReport: "FactoryTestReport",
+  ShimmerVerisenseSession: "VerisenseSession",
+  ShimmerVerisenseConnectRetry: "VerisenseConnectRetry",
+  ShimmerVerisenseDfu: "VerisenseDfu",
+  ShimmerVerisenseDfuAttempts: "VerisenseDfuAttempts",
+  ShimmerVerisenseCalibration: "VerisenseCalibration",
 };
 /** Handles another lends rather than the app owning: a stream's one block (a new one ends the last),
  * and the files' blocks. */

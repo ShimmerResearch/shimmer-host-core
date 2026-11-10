@@ -7,8 +7,15 @@
 //! it is taking until the host executes it, and what it has executed across attempts, so that
 //! CREATE always makes an object where the last executed one ends. The init packets are built here
 //! field by field, in the layout nrfutil writes; no package from a release is used.
+//!
+//! The last tests write the DFU traces every binding replays (conformance/README.md): the same
+//! bootloader, through an update that records each call and the steps it produced.
+
+mod common;
 
 use std::collections::VecDeque;
+
+use common::trace::TracedVerisenseDfu;
 
 use shimmer_logandstream::verisense::dfu::*;
 use shimmer_logandstream::verisense::message::{self, Message};
@@ -406,14 +413,66 @@ enum Fate {
     Lost,
 }
 
-fn drive(dfu: &mut SecureDfu, boot: &mut Bootloader) -> Run {
+/// What `drive_with` drives: an attempt, or a traced one.
+trait Attempt {
+    fn start(&mut self, now: u64) -> Vec<Step>;
+    fn received(&mut self, bytes: &[u8], now: u64) -> Vec<Step>;
+    fn written(&mut self, id: u32, ok: bool, now: u64) -> Vec<Step>;
+    fn link_lost(&mut self, now: u64) -> Vec<Step>;
+    fn tick(&mut self, now: u64) -> Vec<Step>;
+    fn next_deadline(&self) -> Option<u64>;
+}
+
+impl Attempt for SecureDfu {
+    fn start(&mut self, now: u64) -> Vec<Step> {
+        SecureDfu::start(self, now)
+    }
+    fn received(&mut self, bytes: &[u8], now: u64) -> Vec<Step> {
+        SecureDfu::received(self, bytes, now)
+    }
+    fn written(&mut self, id: u32, ok: bool, now: u64) -> Vec<Step> {
+        SecureDfu::written(self, id, ok, now)
+    }
+    fn link_lost(&mut self, now: u64) -> Vec<Step> {
+        SecureDfu::link_lost(self, now)
+    }
+    fn tick(&mut self, now: u64) -> Vec<Step> {
+        SecureDfu::tick(self, now)
+    }
+    fn next_deadline(&self) -> Option<u64> {
+        SecureDfu::next_deadline(self)
+    }
+}
+
+impl Attempt for TracedVerisenseDfu {
+    fn start(&mut self, now: u64) -> Vec<Step> {
+        TracedVerisenseDfu::start(self, now)
+    }
+    fn received(&mut self, bytes: &[u8], now: u64) -> Vec<Step> {
+        TracedVerisenseDfu::received(self, bytes, now)
+    }
+    fn written(&mut self, id: u32, ok: bool, now: u64) -> Vec<Step> {
+        TracedVerisenseDfu::written(self, id, ok, now)
+    }
+    fn link_lost(&mut self, now: u64) -> Vec<Step> {
+        TracedVerisenseDfu::link_lost(self, now)
+    }
+    fn tick(&mut self, now: u64) -> Vec<Step> {
+        TracedVerisenseDfu::tick(self, now)
+    }
+    fn next_deadline(&self) -> Option<u64> {
+        TracedVerisenseDfu::next_deadline(self)
+    }
+}
+
+fn drive(dfu: &mut impl Attempt, boot: &mut Bootloader) -> Run {
     drive_with(dfu, boot, 0, |_| Fate::Made)
 }
 
 /// Runs the attempt to its end, starting at `start_ms`: each write to the bootloader, its replies
 /// back before the write is reported made (a response often comes first), and each deadline met.
 fn drive_with(
-    dfu: &mut SecureDfu,
+    dfu: &mut impl Attempt,
     boot: &mut Bootloader,
     start_ms: u64,
     mut fate: impl FnMut(usize) -> Fate,
@@ -1305,4 +1364,209 @@ fn a_transfer_tried_again_resumes_where_the_bootloader_is() {
         .logs()
         .contains(&"the init packet is there already; executing it".to_string()));
     assert_eq!(retry.delay_ms, RETRY_DELAY_MS);
+}
+
+// -- the traces every binding replays -----------------------------------------------------------
+
+/// A traced attempt over USB with the library's settings, its PING's id 7.
+fn traced_serial(t: &mut TracedVerisenseDfu, init: &[u8], image: &[u8]) {
+    t.secure(Transport::Serial, init, image, 7, None, None);
+}
+
+/// A whole image over USB, its init packet first, each object checked then executed, and the
+/// write size from the bootloader's MTU; and over BLE, requests to the control point and the image
+/// to the packet characteristic, 10 ms apart.
+#[test]
+fn a_whole_update_is_traced() {
+    let image = make_image(4096 + 500);
+    let init = Init::application(image.len()).encode();
+    let mut t = TracedVerisenseDfu::new("verisense_dfu_whole");
+    traced_serial(&mut t, &init, &image);
+    let run = drive(&mut t, &mut Bootloader::serial());
+    assert!(run.outcome.complete);
+    assert_eq!(t.write_size(), 1024);
+
+    let image = make_image(1200);
+    let init = Init::application(image.len()).encode();
+    t.secure(BLE, &init, &image, 7, None, None);
+    let mut boot = Bootloader::ble();
+    let run = drive(&mut t, &mut boot);
+    assert!(run.outcome.complete);
+    assert_eq!(boot.firmware, image);
+}
+
+/// An interrupted image resumed at the object it had reached; an init packet the bootloader holds
+/// already, executed and not sent again; and an object whose CRC fails, sent again.
+#[test]
+fn a_resume_an_init_packet_held_and_an_object_sent_again_are_traced() {
+    let image = make_image(4096 * 2 + 100);
+    let init = Init::application(image.len()).encode();
+    let mut t = TracedVerisenseDfu::new("verisense_dfu_resumed");
+    let mut boot = Bootloader::serial();
+    boot.preloaded = image[..4096 + 2048].to_vec();
+    traced_serial(&mut t, &init, &image);
+    let run = drive(&mut t, &mut boot);
+    assert!(run.outcome.complete);
+    assert_eq!(boot.created[1..], [4096, 100]);
+
+    let image = make_image(100);
+    let init = Init::application(image.len()).encode();
+    let mut boot = Bootloader::serial();
+    boot.init = init.clone();
+    traced_serial(&mut t, &init, &image);
+    assert!(drive(&mut t, &mut boot).outcome.complete);
+    assert_eq!(boot.created, vec![100]);
+
+    let image = make_image(4096 + 100);
+    let init = Init::application(image.len()).encode();
+    let mut boot = Bootloader::serial();
+    boot.corrupt_first_objects = 1;
+    let mut t = TracedVerisenseDfu::new("verisense_dfu_object_sent_again");
+    traced_serial(&mut t, &init, &image);
+    let run = drive(&mut t, &mut boot);
+    assert!(run.outcome.complete);
+    assert_eq!(boot.created, vec![init.len(), 4096, 4096, 100]);
+    // Every time, with two sendings of an object at most: the attempt ends.
+    let mut boot = Bootloader::serial();
+    boot.corrupt_first_objects = 99;
+    t.secure(Transport::Serial, &init, &image, 7, Some(2), None);
+    let run = drive(&mut t, &mut boot);
+    assert!(!run.outcome.complete && !run.outcome.transient);
+}
+
+/// The bootloader's refusal of EXECUTE, named with its extended error and not worth another
+/// attempt; a request unanswered, worth another, after the attempt's own timeout; a package with a
+/// SoftDevice and a bootloader refused at the start, nothing sent.
+#[test]
+fn the_bootloaders_refusal_a_timeout_and_a_package_refused_are_traced() {
+    let image = make_image(10);
+    let init = Init::application(image.len()).encode();
+    let mut t = TracedVerisenseDfu::new("verisense_dfu_refused");
+    let mut boot = Bootloader::serial();
+    boot.refuse = Some((op::EXECUTE, vec![0x0B, 0x0C]));
+    traced_serial(&mut t, &init, &image);
+    let run = drive(&mut t, &mut boot);
+    assert_eq!(
+        run.outcome.message,
+        "DFU EXECUTE failed: Signature verification failed"
+    );
+
+    let mut boot = Bootloader::serial();
+    boot.silent = true;
+    t.secure(Transport::Serial, &init, &image, 7, None, Some(50));
+    let run = drive(&mut t, &mut boot);
+    assert_eq!(run.outcome.message, "DFU PING timed out after 50 ms");
+    assert!(run.outcome.transient);
+
+    let mut t = TracedVerisenseDfu::new("verisense_dfu_package_refused");
+    let init = Init::softdevice_bootloader().encode();
+    traced_serial(&mut t, &init, &make_image(1000));
+    let steps = t.start(0);
+    assert!(matches!(&steps[..], [Step::Finished(o)] if !o.complete && !o.transient));
+    let mut bootloader = Init::application(10);
+    bootloader.fw_type = 2;
+    bootloader.bl_size = 10;
+    bootloader.app_size = 0;
+    t.secure(BLE, &bootloader.encode(), &make_image(10), 7, None, None);
+    let steps = t.start(0);
+    assert!(matches!(&steps[..], [Step::Finished(o)] if !o.complete && !o.transient));
+}
+
+/// The link lost in the image's second object over BLE: the attempt ends worth another, with the
+/// first object executed; the attempts give another, and it resumes there. A write that fails is
+/// made again 500 ms later; a cancel ends an attempt at once.
+#[test]
+fn a_lost_link_a_failed_write_a_cancel_and_the_attempts_are_traced() {
+    let image = make_image(4096 * 2 + 300);
+    let init = Init::application(image.len()).encode();
+    let mut boot = Bootloader::ble();
+    let mut t = TracedVerisenseDfu::new("verisense_dfu_link_lost");
+    t.attempts(Stage::Transfer, CONNECT_ATTEMPTS);
+    t.secure(BLE, &init, &image, 7, None, None);
+    let mut writes = 0;
+    let first = drive_with(&mut t, &mut boot, 0, |_| {
+        writes += 1;
+        if writes == 40 {
+            Fate::Lost
+        } else {
+            Fate::Made
+        }
+    });
+    assert_eq!(first.outcome.firmware_bytes, 4096);
+    let retry = t.attempt_failed(&first.outcome).unwrap();
+    assert_eq!(retry.attempt, 2);
+    t.secure(BLE, &init, &image, 7, None, None);
+    let second = drive(&mut t, &mut boot);
+    assert!(second.outcome.complete);
+    assert_eq!(t.attempt_failed(&second.outcome), None);
+
+    let image = make_image(100);
+    let init = Init::application(image.len()).encode();
+    t.secure(BLE, &init, &image, 7, None, None);
+    let run = drive_with(&mut t, &mut Bootloader::ble(), 1000, |n| {
+        if n == 0 {
+            Fate::Failed
+        } else {
+            Fate::Made
+        }
+    });
+    assert!(run.outcome.complete);
+    t.secure(BLE, &init, &image, 7, None, None);
+    t.start(0);
+    t.cancel(1);
+    assert_eq!(t.next_deadline(), None);
+}
+
+/// The buttonless entry: done on the unit's Success; done when the unit drops the link after the
+/// write; its refusal named; its write failed, made again, and failed twice; given up after 30 s.
+/// And the attempts at entering DFU mode, each worth another, until the last.
+#[test]
+fn the_buttonless_entry_and_its_attempts_are_traced() {
+    let mut t = TracedVerisenseDfu::new("verisense_dfu_buttonless");
+    t.buttonless();
+    let steps = t.start(0);
+    let [Step::Write { id, .. }] = &steps[..] else {
+        panic!("{:?}", steps)
+    };
+    let id = *id;
+    t.written(id, true, 5);
+    t.received(&[0x20, 0x02, 0x01], 8);
+    t.received(&[0x20, 0x01, 0x01], 10);
+    assert_eq!(t.next_deadline(), None);
+
+    t.buttonless();
+    t.start(100);
+    t.cancel(105);
+    t.link_lost(110);
+
+    t.buttonless();
+    t.start(200);
+    t.received(&[0x20, 0x01, 0x04], 210);
+
+    t.buttonless();
+    let steps = t.start(300);
+    let [Step::Write { id, .. }] = &steps[..] else {
+        panic!("{:?}", steps)
+    };
+    let id = *id;
+    t.written(id, false, 310);
+    let steps = t.tick(310 + WRITE_RETRY_DELAY_MS);
+    let [Step::Write { id: again, .. }] = &steps[..] else {
+        panic!("{:?}", steps)
+    };
+    let again = *again;
+    t.written(again, false, 900);
+
+    t.buttonless();
+    t.start(1000);
+    t.tick(1000 + ENTER_DFU_MODE_TIMEOUT_MS - 1);
+    let o = finished(&t.tick(1000 + ENTER_DFU_MODE_TIMEOUT_MS)).clone();
+    assert!(o.transient);
+
+    t.attempts(Stage::EnterDfuMode, 3);
+    assert_eq!(t.attempt_failed(&o).map(|r| r.attempt), Some(2));
+    assert_eq!(t.attempt_failed(&o).map(|r| r.attempt), Some(3));
+    assert_eq!(t.attempt_failed(&o), None);
+    t.attempts(Stage::Transfer, 0);
+    assert_eq!(t.attempt_failed(&o), None);
 }

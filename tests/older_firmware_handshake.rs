@@ -446,6 +446,30 @@ fn a_calibration_dump_is_written_only_from_v0_6_7() {
     }
 }
 
+/// The dump applied again (UPD_CALIB_DUMP) came with the calibration dump, in the same firmware
+/// change: from v0.6.7, and refused unsent before it.
+#[test]
+fn the_calibration_dump_is_applied_again_only_from_v0_6_7() {
+    for (release, refused) in [((0, 6, 6), true), ((0, 6, 7), false)] {
+        let mut dev = OlderShimmer3::new(release);
+        let mut p = Traced::untraced();
+        let now = handshake_older(&mut p, &mut dev, START_MS);
+        let out = p.update_calibration_dump(now + 10);
+        if refused {
+            assert!(out.writes.is_empty());
+        } else {
+            assert_eq!(out.writes, vec![vec![0x9B]]);
+        }
+        let message = out.events.iter().find_map(|e| match e {
+            Event::ConfigurationResult { message, .. } => Some(message.clone()),
+            _ => None,
+        });
+        let why = "calibration dump update: not sent; LogAndStream v0.06.006 has no calibration \
+                   dump; it came with v0.06.007";
+        assert_eq!(message, refused.then(|| why.to_string()), "{:?}", release);
+    }
+}
+
 /// LogAndStream v0.16.3 has no data-rate test (BLE v0.16.002 had one, v0.16.003 not; every release
 /// from v0.16.004 has), and no factory test the library can read: the data-rate test is refused
 /// at once, and a factory test fails the protocol, as a suite a firmware does not run does.

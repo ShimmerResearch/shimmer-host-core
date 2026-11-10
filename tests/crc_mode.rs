@@ -1,0 +1,270 @@
+//! The link's checksum mode (SET_CRC) set by the host, and the count of frames that failed it.
+//!
+//! The Java driver is the reference for what is sent and which firmware takes which mode
+//! (ShimmerBluetooth.writeBtCommsCrcMode, isBtCrcModeSupported, isTwoByteCrcOverrunningStatusPush);
+//! the firmware (log-and-stream-common `Comms/shimmer_bt_uart.c`) for how the device answers: it
+//! switches its mode while taking the command's argument and composes the ACK afterwards, so the
+//! ACK already carries the new mode's checksum (ShimBt_processCmd, ShimBt_sendRsp).
+//!
+//! The device is the recorded Shimmer3R after its handshake, which left the checksum at one byte,
+//! answering by hand in whatever mode it is in.
+
+mod common;
+
+use common::older_shimmer3::{handshake_older, OlderShimmer3};
+use common::*;
+use shimmer_logandstream::crc::crc;
+use shimmer_logandstream::model::{DeviceModel, LOGANDSTREAM, SHIMMER_3, SHIMMER_3R};
+use shimmer_logandstream::protocol::{
+    Event, State, DEFAULT_TIMEOUT_MS, GET_STATUS_COMMAND, SET_CRC_COMMAND,
+};
+
+const START_MS: u64 = 1790960000000;
+
+/// A frame as the device sends it with `crc_bytes` of checksum.
+fn framed(frame: &[u8], crc_bytes: usize) -> Vec<u8> {
+    [frame, &crc(frame)[..crc_bytes]].concat()
+}
+
+/// The Shimmer3R's status reply, two status bytes: idle, an SD card in, the clock set.
+fn status(crc_bytes: usize) -> Vec<u8> {
+    framed(&[0xFF, 0x8A, 0x71, 0x24, 0x00], crc_bytes)
+}
+
+fn command_results(events: &[Event]) -> Vec<(u8, bool, String)> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            Event::CommandResult {
+                command,
+                complete,
+                text,
+            } => Some((*command, *complete, text.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+fn discarded(events: &[Event]) -> Vec<&str> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            Event::Discarded(m) => Some(m.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn ready(version: Option<(u8, u8, u8)>) -> (Traced, u64) {
+    let mut p = Traced::untraced();
+    let t = match version {
+        Some(v) => handshake_with(&mut p, session_on(SHIMMER3R_SESSION, v), START_MS),
+        None => handshake(&mut p, SHIMMER3R_SESSION, START_MS),
+    };
+    (p, t)
+}
+
+/// What the Java driver writes for each mode, `[0x8B][mode]`; the ACK in the new mode completes
+/// it, and the next reply is read in that mode: off, two bytes, back to one.
+#[test]
+fn each_mode_is_sent_as_the_java_driver_sends_it_and_framed_from_then_on() {
+    let (mut p, mut t) = ready(None);
+    assert_eq!(p.crc_mode(), 1, "the handshake turns one byte on");
+    for mode in [0u8, 2, 1] {
+        t += 100;
+        let out = p.set_crc_mode(mode, t);
+        assert_eq!(out.writes, vec![vec![SET_CRC_COMMAND, mode]]);
+        assert!(out.events.is_empty(), "{:?}", out.events);
+        assert_eq!(p.crc_mode(), mode, "framed for the new mode from the command on");
+
+        let out = p.receive(&framed(&[0xFF], mode as usize), t + 20);
+        let results = command_results(&out.events);
+        assert_eq!(results.len(), 1, "{:?}", out.events);
+        let (command, complete, text) = &results[0];
+        assert_eq!(*command, SET_CRC_COMMAND);
+        assert!(*complete, "{}", text);
+        assert!(text.starts_with("checksum mode: acknowledged"), "{}", text);
+        assert_eq!(p.state(), State::Ready);
+
+        let out = p.read_status(t + 30);
+        assert_eq!(out.writes, vec![vec![GET_STATUS_COMMAND]]);
+        let out = p.receive(&status(mode as usize), t + 50);
+        assert!(
+            out.events.iter().any(|e| matches!(e, Event::Status(_))),
+            "{:?}",
+            out.events
+        );
+        assert!(discarded(&out.events).is_empty(), "{:?}", out.events);
+        assert_eq!(p.crc_failures(), 0);
+    }
+}
+
+/// The modes each release takes, as writeBtCommsCrcMode allows them: off from version code 8; on
+/// where the firmware keeps it once sensing stops (a Shimmer3R from v1.00.011); two bytes not on a
+/// Shimmer3R from v1.00.024 to v1.00.049, whose pushed status overruns its buffer with them; and no
+/// mode above 2 anywhere.
+#[test]
+fn each_release_takes_the_modes_the_java_driver_allows() {
+    // (hardware, release, [takes off, one byte, two bytes])
+    type Case = (u8, (u16, u8, u8), [bool; 3]);
+    let cases: [Case; 12] = [
+        (SHIMMER_3, (0, 13, 6), [false, false, false]),
+        (SHIMMER_3, (0, 13, 7), [true, true, true]),
+        (SHIMMER_3, (1, 0, 30), [true, true, true]),
+        (SHIMMER_3, (1, 1, 3), [true, true, true]),
+        (SHIMMER_3R, (1, 0, 10), [true, false, false]),
+        (SHIMMER_3R, (1, 0, 11), [true, true, true]),
+        (SHIMMER_3R, (1, 0, 23), [true, true, true]),
+        (SHIMMER_3R, (1, 0, 24), [true, true, false]),
+        (SHIMMER_3R, (1, 0, 49), [true, true, false]),
+        (SHIMMER_3R, (1, 0, 50), [true, true, true]),
+        (SHIMMER_3R, (1, 1, 16), [true, true, true]),
+        (SHIMMER_3R, (0, 0, 2), [true, false, false]),
+    ];
+    for (hardware, (major, minor, internal), takes) in cases {
+        let mut m = DeviceModel::new();
+        m.apply_hardware_version(hardware);
+        let [id_lo, id_hi] = LOGANDSTREAM.to_le_bytes();
+        let [lo, hi] = major.to_le_bytes();
+        m.apply_firmware_version(&[id_lo, id_hi, lo, hi, minor, internal]);
+        for mode in 0..3u8 {
+            let refusal = m.crc_mode_refusal(mode);
+            assert_eq!(
+                refusal.is_none(),
+                takes[mode as usize],
+                "hardware {} v{}.{}.{} mode {}: {:?}",
+                hardware,
+                major,
+                minor,
+                internal,
+                mode,
+                refusal
+            );
+        }
+        assert!(m.crc_mode_refusal(3).is_some());
+    }
+}
+
+/// A mode the firmware does not take is refused at once, with the reason, and nothing is sent;
+/// the link stays READY and in its mode.
+#[test]
+fn a_mode_the_firmware_does_not_take_is_refused_unsent() {
+    let (mut p, t) = ready(Some((1, 0, 30)));
+    for (mode, why) in [(2u8, "v1.00.050"), (3, "is not one")] {
+        let out = p.set_crc_mode(mode, t + 10);
+        assert!(out.writes.is_empty(), "{:?}", out.writes);
+        let results = command_results(&out.events);
+        assert_eq!(results.len(), 1, "{:?}", out.events);
+        let (command, complete, text) = &results[0];
+        assert_eq!((*command, *complete), (SET_CRC_COMMAND, false));
+        assert!(text.starts_with("checksum mode: not sent; "), "{}", text);
+        assert!(text.contains(why), "{}", text);
+        assert_eq!(p.state(), State::Ready);
+        assert_eq!(p.crc_mode(), 1);
+    }
+    // One byte, which this release takes, is sent.
+    let out = p.set_crc_mode(1, t + 20);
+    assert_eq!(out.writes, vec![vec![SET_CRC_COMMAND, 1]]);
+}
+
+/// A Shimmer3 before version code 8 has no SET_CRC at all: even off is refused unsent.
+#[test]
+fn a_shimmer3_without_the_command_is_not_sent_it() {
+    let mut p = Traced::untraced();
+    let mut dev = OlderShimmer3::new((0, 13, 6));
+    let t = handshake_older(&mut p, &mut dev, START_MS);
+    assert_eq!(p.state(), State::Ready);
+    let out = p.set_crc_mode(0, t + 10);
+    assert!(out.writes.is_empty());
+    let results = command_results(&out.events);
+    assert_eq!(results.len(), 1);
+    assert!(!results[0].1);
+    assert!(results[0].2.contains("came with v0.13.7"), "{}", results[0].2);
+}
+
+/// Unanswered, the protocol fails, as for any command from READY: the result is not complete.
+#[test]
+fn unanswered_it_fails_the_protocol() {
+    let (mut p, t) = ready(None);
+    p.set_crc_mode(2, t + 10);
+    let deadline = p.next_deadline().expect("the ACK awaited");
+    assert_eq!(deadline, t + 10 + DEFAULT_TIMEOUT_MS);
+    let out = p.tick(deadline);
+    let results = command_results(&out.events);
+    assert_eq!(results.len(), 1, "{:?}", out.events);
+    assert_eq!(results[0].0, SET_CRC_COMMAND);
+    assert!(!results[0].1);
+    assert!(results[0].2.contains("not finished"), "{}", results[0].2);
+    assert_eq!(p.state(), State::Failed);
+}
+
+/// Only from READY: while streaming the stream's framer keeps its mode, so the call fails the
+/// protocol, as a call in the wrong state does.
+#[test]
+fn not_while_streaming() {
+    let (mut p, t) = ready(None);
+    p.start_streaming(t + 10);
+    p.receive(&framed(&[0xFF], 1), t + 30);
+    assert_eq!(p.state(), State::Streaming);
+    let out = p.set_crc_mode(0, t + 40);
+    assert!(out.writes.is_empty());
+    assert_eq!(p.state(), State::Failed);
+}
+
+/// A data packet of the recorded Shimmer3R's 23 bytes, with one checksum byte.
+fn packet(fill: u8) -> Vec<u8> {
+    let mut p = vec![0x00];
+    p.extend(std::iter::repeat_n(fill, 23));
+    framed(&p, 1)
+}
+
+/// A damaged packet counts once, however many bytes are passed over to find the next; a reply
+/// whose checksum fails counts too, though it is still taken (not enforced, as the Java driver
+/// does not check it). With checksums off nothing is checked, so nothing counts.
+#[test]
+fn each_frame_that_fails_its_checksum_counts_once() {
+    let (mut p, t) = ready(None);
+    p.start_streaming(t + 10);
+    p.receive(&framed(&[0xFF], 1), t + 30);
+    let mut damaged = packet(0x11);
+    *damaged.last_mut().unwrap() ^= 0x5A;
+    let stream = [packet(0x10), damaged, packet(0x12), packet(0x13)].concat();
+    let out = p.receive(&stream, t + 40);
+    let samples = out
+        .events
+        .iter()
+        .filter(|e| matches!(e, Event::Sample(_)))
+        .count();
+    assert_eq!(samples, 3, "the damaged packet dropped: {:?}", out.events);
+    assert_eq!(p.crc_failures(), 1);
+
+    // A status pushed while streaming, damaged: one more.
+    let mut pushed = status(1);
+    *pushed.last_mut().unwrap() ^= 0x01;
+    p.receive(&[pushed, packet(0x14)].concat(), t + 50);
+    assert_eq!(p.crc_failures(), 2);
+
+    p.stop_streaming(t + 60);
+    p.receive(&framed(&[0xFF], 1), t + 80);
+    assert_eq!(p.state(), State::Ready);
+
+    // A reply whose checksum fails: taken, reported, and counted.
+    p.read_status(t + 100);
+    let mut reply = status(1);
+    *reply.last_mut().unwrap() ^= 0x01;
+    let out = p.receive(&reply, t + 120);
+    assert!(out.events.iter().any(|e| matches!(e, Event::Status(_))));
+    assert_eq!(discarded(&out.events).len(), 1, "{:?}", out.events);
+    assert_eq!(p.crc_failures(), 3);
+
+    // Checksums off: nothing is checked, and nothing more counts.
+    p.set_crc_mode(0, t + 200);
+    p.receive(&[0xFF], t + 220);
+    assert_eq!(p.crc_mode(), 0);
+    p.start_streaming(t + 300);
+    p.receive(&[0xFF], t + 320);
+    assert_eq!(p.state(), State::Streaming);
+    let bare = |fill: u8| [vec![0x00], vec![fill; 23]].concat();
+    p.receive(&[bare(1), bare(2), bare(3), vec![0x00]].concat(), t + 330);
+    assert_eq!(p.crc_failures(), 3);
+}
