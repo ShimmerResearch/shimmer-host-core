@@ -106,6 +106,9 @@ export const DockRequest = {
   READ_EXPANSION_BOARD_MEMORY: 5,
   WRITE_EXPANSION_BOARD_MEMORY: 6,
   READ_BLUETOOTH_MODULE_VERSION: 7,
+  READ_CLOCK_SET_TIME: 8,
+  WRITE_EXPANSION_BOARD_ID: 9,
+  ENTER_BOOTLOADER: 10,
 } as const;
 export type DockRequest = (typeof DockRequest)[keyof typeof DockRequest];
 
@@ -454,6 +457,16 @@ export function calibrationValuesFrom(v: ArrayLike<number>, at = 0): Calibration
     sensitivity: a(3, 3) as unknown as CalibrationValues["sensitivity"],
     alignment: a(6, 9) as unknown as CalibrationValues["alignment"],
   };
+}
+
+/** What a read by address read (C ABI 21): `LogAndStreamProtocol.memoryRead`. */
+export interface MemoryRead {
+  /** GET_INFOMEM (0x8E) for the configuration memory, GET_DAUGHTER_CARD_MEM (0x69) for the
+   * expansion board's. */
+  readonly command: number;
+  /** The first byte's offset, as the call gave it. */
+  readonly offset: number;
+  readonly bytes: Uint8Array<ArrayBuffer>;
 }
 
 export interface DeviceIdentity {
