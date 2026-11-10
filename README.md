@@ -745,7 +745,7 @@ on one link, as `LogAndStreamProtocol` is a Shimmer3: calls in with the time, wr
 `tests/verisense_session.rs` drives it against a Verisense scripted after the firmware's handlers,
 and writes the session traces every binding replays. Not yet run on a device.
 
-**The session's operations** (DEV-1381; in the library, C ABI in the next C ABI version): three
+**The session's operations** (in the library, C ABI in the next C ABI version): three
 operations a host asks for from READY, each ending with one result in `Output::operations`, the
 state left as it was.
 - **The calibration blob over the link** (`read_calibration`, `write_calibration`; firmware
