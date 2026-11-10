@@ -63,6 +63,38 @@ everything those commits changed.
 | | Windows (Node, the package's tests) | passed, 33 of 33, 2026-11-10, at C ABI 21, the regenerated file written with LF ([run](test-runs/2026-11-10-windows11-laptop-c-abi-21.md)). Earlier: **failed**, 32 of 33, at C ABI 20 on 2026-11-06 and 19 on 2026-11-05 ([run](test-runs/2026-11-06-windows11-laptop-c-abi-20.md)): the generated-file check sees the checkout's CRLF line endings; generating from the committed header gives the committed file | n/a | n/a | n/a |
 | Android (the AAR) and LogAndStream Capture | Android (emulator) | CI 2026-11-03 ([run](test-runs/2026-11-03-github-ci-main.md)) | – | – | – |
 
+### Verisense
+
+The matrix above is the Shimmer3 and Shimmer3R side. This is the Verisense side: what each
+binding's Verisense tests replay or cover, and their latest result. **No binding has a Verisense
+link yet, and no HIL runner covers a Verisense**, so nothing has run over a link. A dash means no
+run's file shows the binding's Verisense tests running there.
+
+The conformance set holds 21 Verisense traces (10 sessions, 7 firmware updates, 4 factory reports)
+and 8 Verisense vector files (requests, received, payloads, operational configuration, data blocks,
+data files, calibration, firmware update).
+
+| Binding | Platform | What its Verisense tests replay or cover | No hardware | Over a link |
+|---|---|---|---|---|
+| Core (Rust) and the C ABI | Windows | the 17 `verisense_*` test targets: messages, payloads, the operational configuration, data blocks and logged files against the Java driver's output, the calibration blob and the firmware's seed, the second generation's default alignment, the firmware update, the session, the factory report, the utilities, the vectors and traces | passed, 434 of 434, 2026-11-10 ([run](test-runs/2026-11-10-windows11-laptop-verisense.md)) | – |
+| | macOS, Linux | the same | – | – |
+| WebAssembly | Windows (Node) | `conformance/run_traces.mjs`: the 8 vector files, and the 21 traces among every trace | passed, 8 of 8 vector files and 21 of 21 traces, 2026-11-10 ([run](test-runs/2026-11-10-windows11-laptop-verisense.md)). Earlier, the vector files 8 of 8 at C ABI 20, 2026-11-06 ([run](test-runs/2026-11-06-windows11-laptop-c-abi-20.md)) | – |
+| | Linux (Node) | the same | – | – |
+| Java | Windows | `VerisenseTest`, `VerisenseVectorsTest` (the 8 vector files), `VerisenseSessionTest` (the session and the firmware update), and the 21 traces | passed, 24 of 24 and 21 of 21 traces, 2026-11-10 ([run](test-runs/2026-11-10-windows11-laptop-verisense.md)) | – |
+| | macOS, Linux | the same | – | – |
+| Python | Windows | `test_verisense.py`, `test_verisense_vectors.py` (the 8 vector files), `test_verisense_session.py`, and the 21 traces | passed, 42 of 42 (`-k verisense`), 2026-11-10 ([run](test-runs/2026-11-10-windows11-laptop-verisense.md)) | – |
+| | macOS, Linux | the same | – | – |
+| TypeScript | Windows (Node) | the two Verisense test files (`verisense`, and `verisenseVectors` over the 8 vector files), and the 21 traces | passed, 35 of 35, 2026-11-10 ([run](test-runs/2026-11-10-windows11-laptop-verisense.md)) | – |
+| | Linux (Node) | the same | – | – |
+| C# | Windows | the session, the firmware update, the calibration blob and the factory report through the API (4 tests), and the 21 traces; no vector replay | passed, 25 of 25, 2026-11-10 ([run](test-runs/2026-11-10-windows11-laptop-verisense.md)) | – |
+| | macOS | the same | – | – |
+| React Native | iOS (Simulator) | the test mode: every trace and the Verisense vector files | ABI 19, 2026-11-06: 344 of 344, the Verisense files among them ([run](test-runs/2026-11-06-macmini-m4-abi-19.md)). Earlier, 305 of 305, all 6 vector files then, 2026-11-05 ([run](test-runs/2026-11-05-macmini-m4-react-native.md)) | – |
+| | Android (emulator) | the test mode, as on iOS | – | – |
+| | Windows (Node, the package's tests) | the native module's functions against the core, with every trace and Verisense vector file | – (its 33 tests passed at C ABI 21, but that run does not count the Verisense part) | – |
+| Swift | macOS, iOS | the API's and the trace replay's tests | – | – |
+| Dart | macOS | the vector files and the traces | – | – |
+| Android (the AAR) | Android (emulator) | `AndroidVerisenseVectorsTest`, instrumented | – | – |
+
 ### Known gaps found by a run
 
 - **Fixed:** at C ABI 19 (`cf8bdff`), Swift and Flutter did not pass ([run](test-runs/2026-11-06-macmini-m4-abi-19.md)): the Swift binding's tests and `hil/swift-ble` did not compile, the tests' factory-test case predated #87, and Swift Capture's and Flutter Capture's trace copies were stale. All of it was fixed and rerun ([run](test-runs/2026-11-06-macmini-m4-abi-19-fixed.md)).
