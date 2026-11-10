@@ -744,7 +744,7 @@ on one link, as `LogAndStreamProtocol` is a Shimmer3: calls in with the time, wr
 `tests/verisense_session.rs` drives it against a Verisense scripted after the firmware's handlers,
 and writes the session traces every binding replays. Not yet run on a device.
 
-**The session's operations** (DEV-1381; in the library, C ABI in the next C ABI version): two
+**The session's operations** (DEV-1381; in the library, C ABI in the next C ABI version): three
 operations a host asks for from READY, each ending with one result in `Output::operations`, the
 state left as it was.
 - **The calibration blob over the link** (`read_calibration`, `write_calibration`; firmware
@@ -762,6 +762,19 @@ state left as it was.
   what a NACK is (`ppg_led_test`, with the firmware's rule for a MAX86xxx): `ppg-comms` (a PPG bus
   fault; the LEDs are not known to be dead) on a board with one or a board not known,
   `not-supported` on one without; `no-response` after 3 s; `unknown` for the link lost.
+- **The debug commands** (`debug_command`, a `DebugCommand`; each also a request builder in
+  `message`), FW_DEBUG writes of a mode and its arguments, waited for 3 s:
+  - ACKed: a status LED lit by index (0x0D; 0xFF all off), the power profiler (0x11), the system
+    reset (0x13; ACKed at once, the reset made when the link next closes), the ICs'
+    power-consumption test with its loops and stage interval (0x14), and every BLE bond deleted
+    (0x15; refused while a DFU request is pending).
+  - Answered: the payload CRC check (0x0F), whose reply gives the bank indexes that fail; and the
+    test lookup table (0x0C), which erases the logged data, and is run only by firmware built
+    with the table.
+  - Refused by the firmware, the requests there for completeness: the flash lookup table's erase
+    (0x02) and the flash erases 0x04 to 0x06. `write_erase_logged_data` is the erase it runs.
+  - A NACK says why the firmware refuses each. The data transfer loop (0x0B) is a request builder
+    only, with no measurement.
 
 `tests/verisense_session_operations.rs` drives them against a Verisense scripted after the
 firmware's handlers, and writes their traces to `conformance/library-traces/`, which no binding

@@ -37,15 +37,21 @@
 //!   `REQUEST_TIMEOUT_MS`. A NACK, no reply or the link lost ends it with a `PpgLedTestFailure`,
 //!   the board the production configuration gives deciding what a NACK means (`ppg_led_test`).
 //!
-//! These last two are operations: their events are `Output::operations`, apart from `events`, and
-//! each ends with one `OperationEvent::Result`. They run from READY, one request at a time as the
-//! others do, and leave the state as it was.
+//! - **The debug commands** (`debug_command`, a `DebugCommand`): each written, then its ACK
+//!   waited for `REQUEST_TIMEOUT_MS`, or for the two that are answered, the reply: the payload
+//!   CRC check's bank indexes, and the test lookup table. A NACK ends it refused, saying what the
+//!   firmware refuses it for. The system reset is complete on its ACK: the device resets when the
+//!   link next closes.
+//!
+//! These last three are operations: their events are `Output::operations`, apart from `events`,
+//! and each ends with one `OperationEvent::Result`. They run from READY, one request at a time as
+//! the others do, and leave the state as it was.
 
 
 use super::calibration::CalibrationBlob;
 use super::message::{self, Command, Message, MessageAssembler, Property, Received};
 use super::operational_config::{bluetooth_enabled, enforce_bluetooth_off_guard, enforce_comms_interlock};
-use super::payloads::{ProductionConfig, VALID_CONFIG_BYTE};
+use super::payloads::{payload_crc_error_bank_indexes, ProductionConfig, VALID_CONFIG_BYTE};
 use super::ppg_led_test::{self, PpgLedTestFailure};
 use super::FirmwareVersion;
 
@@ -130,6 +136,114 @@ pub enum Event {
     Error { cause: Cause, message: String },
 }
 
+/// A debug command the session sends and waits for (`message`'s builder of the same name says
+/// what each does on the device).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DebugCommand {
+    /// `message::write_led_test`: the status LED at the index lit, 0xFF all off.
+    LedTest(u8),
+    /// `message::write_power_profiler`.
+    PowerProfiler,
+    /// `message::write_system_reset`: the device resets when the link next closes.
+    SystemReset,
+    /// `message::write_ic_power_consumption_test`.
+    IcPowerConsumptionTest { loops: u16, stage_interval_ms: u16 },
+    /// `message::write_delete_all_bonds`: every bonded host must pair again.
+    DeleteAllBonds,
+    /// `message::write_erase_flash_lookup_table`, which the firmware refuses.
+    EraseFlashLookupTable,
+    /// `message::write_erase_long_term_flash`, which the firmware refuses.
+    EraseLongTermFlash,
+    /// `message::write_erase_short_term_flash_1`, which the firmware refuses.
+    EraseShortTermFlash1,
+    /// `message::write_erase_short_term_flash_2`, which the firmware refuses.
+    EraseShortTermFlash2,
+    /// `message::write_load_test_lookup_table`: erases all the logged data; answered with the
+    /// lookup table.
+    LoadTestLookupTable,
+    /// `message::read_payload_crc_errors`: answered with the bank indexes that fail.
+    CheckPayloadCrcErrors,
+}
+
+impl DebugCommand {
+    /// Its request.
+    pub fn request(self) -> Vec<u8> {
+        match self {
+            DebugCommand::LedTest(index) => message::write_led_test(index),
+            DebugCommand::PowerProfiler => message::write_power_profiler(),
+            DebugCommand::SystemReset => message::write_system_reset(),
+            DebugCommand::IcPowerConsumptionTest {
+                loops,
+                stage_interval_ms,
+            } => message::write_ic_power_consumption_test(loops, stage_interval_ms),
+            DebugCommand::DeleteAllBonds => message::write_delete_all_bonds(),
+            DebugCommand::EraseFlashLookupTable => message::write_erase_flash_lookup_table(),
+            DebugCommand::EraseLongTermFlash => message::write_erase_long_term_flash(),
+            DebugCommand::EraseShortTermFlash1 => message::write_erase_short_term_flash_1(),
+            DebugCommand::EraseShortTermFlash2 => message::write_erase_short_term_flash_2(),
+            DebugCommand::LoadTestLookupTable => message::write_load_test_lookup_table(),
+            DebugCommand::CheckPayloadCrcErrors => message::read_payload_crc_errors(),
+        }
+    }
+
+    /// Whether the device answers it with an FW_DEBUG response rather than an ACK.
+    pub fn is_answered(self) -> bool {
+        matches!(
+            self,
+            DebugCommand::LoadTestLookupTable | DebugCommand::CheckPayloadCrcErrors
+        )
+    }
+
+    /// Its name, as hosts and traces give it.
+    pub fn name(self) -> &'static str {
+        match self {
+            DebugCommand::LedTest(_) => "led_test",
+            DebugCommand::PowerProfiler => "power_profiler",
+            DebugCommand::SystemReset => "system_reset",
+            DebugCommand::IcPowerConsumptionTest { .. } => "ic_power_consumption_test",
+            DebugCommand::DeleteAllBonds => "delete_all_bonds",
+            DebugCommand::EraseFlashLookupTable => "erase_flash_lookup_table",
+            DebugCommand::EraseLongTermFlash => "erase_long_term_flash",
+            DebugCommand::EraseShortTermFlash1 => "erase_short_term_flash_1",
+            DebugCommand::EraseShortTermFlash2 => "erase_short_term_flash_2",
+            DebugCommand::LoadTestLookupTable => "load_test_lookup_table",
+            DebugCommand::CheckPayloadCrcErrors => "check_payload_crc_errors",
+        }
+    }
+
+    /// What its ACK, or its reply, means.
+    fn done(self) -> &'static str {
+        match self {
+            DebugCommand::LedTest(0xFF) => "the status LEDs turned off",
+            DebugCommand::LedTest(_) => "the status LED lit, the others off",
+            DebugCommand::PowerProfiler => "the power profiler started",
+            DebugCommand::SystemReset => "the device resets when the link next closes",
+            DebugCommand::IcPowerConsumptionTest { .. } => "the ICs' power-consumption test started",
+            DebugCommand::DeleteAllBonds => {
+                "the bonds are deleted once advertising stops; every bonded host must pair again"
+            }
+            DebugCommand::LoadTestLookupTable => {
+                "the logged data erased and the test lookup table loaded"
+            }
+            _ => "done",
+        }
+    }
+
+    /// Why the firmware refuses it.
+    fn refused(self) -> &'static str {
+        match self {
+            DebugCommand::LedTest(_) => "the board has no status LEDs",
+            DebugCommand::DeleteAllBonds => "a DFU request is pending in this connection",
+            DebugCommand::EraseFlashLookupTable
+            | DebugCommand::EraseLongTermFlash
+            | DebugCommand::EraseShortTermFlash1
+            | DebugCommand::EraseShortTermFlash2 => "the firmware does not run it",
+            DebugCommand::LoadTestLookupTable => "firmware built without the test lookup table",
+            _ => "firmware without it",
+        }
+    }
+}
+
 /// An operation a host asks for, for its result.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Operation {
@@ -139,6 +253,7 @@ pub enum Operation {
     StartPpgLedTest,
     /// The MAX86xxx PPG LED test stopped: its LEDs off.
     StopPpgLedTest,
+    Debug(DebugCommand),
 }
 
 /// What an operation gave.
@@ -157,6 +272,15 @@ pub enum OperationEvent {
         failure: PpgLedTestFailure,
         hardware_ppg_support: Option<bool>,
     },
+    /// An answered debug command's reply, as the device sent it: the test lookup table
+    /// (`payloads::MemoryLookupTable` reads it), or the payload CRC check's. Before its result.
+    DebugReply {
+        command: DebugCommand,
+        payload: Vec<u8>,
+    },
+    /// The payload CRC check's bank indexes, those whose payload fails its CRC; none if every one
+    /// passes. After its `DebugReply`, before its result.
+    PayloadCrcErrors { bank_indexes: Vec<u16> },
     /// An operation's end.
     Result {
         operation: Operation,
@@ -187,6 +311,7 @@ enum Awaiting {
     CalibrationWrite(Vec<Vec<u8>>, usize),
     /// The LED test, started (true) or stopped.
     PpgLedTest(bool),
+    Debug(DebugCommand),
 }
 
 #[derive(Debug, Clone)]
@@ -229,6 +354,7 @@ const STREAM_ACK: u8 = header(Command::Ack, Property::Streaming);
 const CALIBRATION: u8 = header(Command::Response, Property::Calibration);
 const CALIBRATION_ACK: u8 = header(Command::Ack, Property::Calibration);
 const DEBUG_ACK: u8 = header(Command::Ack, Property::FwDebug);
+const DEBUG_RESPONSE: u8 = header(Command::Response, Property::FwDebug);
 
 impl VerisenseSession {
     pub fn new() -> Self {
@@ -348,6 +474,11 @@ impl VerisenseSession {
             Some(Awaiting::PpgLedTest(start)) => {
                 let why = format!("no reply within {} ms", REQUEST_TIMEOUT_MS);
                 self.led_test_failed(start, PpgLedTestFailure::NoResponse, &why, &mut out);
+            }
+            Some(Awaiting::Debug(command)) => {
+                let what = if command.is_answered() { "reply" } else { "ACK" };
+                let why = format!("no {} within {} ms", what, REQUEST_TIMEOUT_MS);
+                operation_result(Operation::Debug(command), false, why, &mut out);
             }
             Some(Awaiting::Production) | Some(Awaiting::Operational) => {
                 let what = if self.production.is_none() && !self.production_erased {
@@ -493,6 +624,19 @@ impl VerisenseSession {
         out.writes
             .push(plain(message::write_max86xxx_led_test(start)));
         self.awaiting = Some(Awaiting::PpgLedTest(start));
+        self.deadline = Some(now + REQUEST_TIMEOUT_MS);
+        out
+    }
+
+    /// Sends a debug command, from READY: the result complete on its ACK, or for one the device
+    /// answers (`DebugCommand::is_answered`), on its reply, an `OperationEvent::DebugReply` first.
+    pub fn debug_command(&mut self, command: DebugCommand, now: u64) -> Output {
+        let mut out = Output::default();
+        if self.state != State::Ready || self.awaiting.is_some() {
+            return self.misuse("debug_command", out);
+        }
+        out.writes.push(plain(command.request()));
+        self.awaiting = Some(Awaiting::Debug(command));
         self.deadline = Some(now + REQUEST_TIMEOUT_MS);
         out
     }
@@ -651,6 +795,45 @@ impl VerisenseSession {
                 let (operation, message) = led_test_operation(start);
                 operation_result(operation, true, message.into(), out);
             }
+            Awaiting::Debug(command) if !command.is_answered() && m.header == DEBUG_ACK => {
+                self.deadline = None;
+                operation_result(Operation::Debug(command), true, command.done().into(), out);
+            }
+            Awaiting::Debug(command) if command.is_answered() && m.header == DEBUG_RESPONSE => {
+                self.deadline = None;
+                let (complete, message) = if command == DebugCommand::CheckPayloadCrcErrors {
+                    match payload_crc_error_bank_indexes(&m.payload) {
+                        Ok(bank_indexes) => {
+                            let n = bank_indexes.len();
+                            out.operations.push(OperationEvent::DebugReply {
+                                command,
+                                payload: m.payload,
+                            });
+                            out.operations.push(OperationEvent::PayloadCrcErrors { bank_indexes });
+                            (true, format!("{} payloads fail their CRC", n))
+                        }
+                        Err(why) => {
+                            out.operations.push(OperationEvent::DebugReply {
+                                command,
+                                payload: m.payload,
+                            });
+                            (false, format!("the reply could not be read: {}", why))
+                        }
+                    }
+                } else {
+                    out.operations.push(OperationEvent::DebugReply {
+                        command,
+                        payload: m.payload,
+                    });
+                    (true, command.done().to_string())
+                };
+                operation_result(Operation::Debug(command), complete, message, out);
+            }
+            Awaiting::Debug(command) if nack && m.property() == Some(Property::FwDebug) => {
+                self.deadline = None;
+                let why = format!("the device refused it ({})", command.refused());
+                operation_result(Operation::Debug(command), false, why, out);
+            }
             Awaiting::PpgLedTest(start) if nack && m.property() == Some(Property::FwDebug) => {
                 self.deadline = None;
                 let support = ppg_led_test::hardware_ppg_support(self.production.as_ref());
@@ -782,6 +965,9 @@ impl VerisenseSession {
             }
             Some(Awaiting::PpgLedTest(start)) => {
                 self.led_test_failed(start, PpgLedTestFailure::Unknown, why, out)
+            }
+            Some(Awaiting::Debug(command)) => {
+                operation_result(Operation::Debug(command), false, why.into(), out)
             }
             _ => {}
         }

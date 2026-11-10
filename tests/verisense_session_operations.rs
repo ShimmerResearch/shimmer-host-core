@@ -6,7 +6,9 @@
 //! the calibration read answered with one response holding the whole blob; each chunk of a write
 //! put at its offset, the blob taken once its length field's bytes have come, and every chunk
 //! ACKed; the LED test ACKed on a board with a MAX86xxx that answers, and NACKed (NACK_GENERIC)
-//! on one whose MAX86xxx does not, and on a board without one.
+//! on one whose MAX86xxx does not, and on a board without one; and the other debug commands as
+//! the firmware's debug dispatch takes them by their length, each ACKed, answered or NACKed as it
+//! does.
 //!
 //! The last tests write the operations' traces (conformance/README.md), to
 //! `conformance/library-traces/`: the C ABI does not carry these calls yet, so no binding replays
@@ -24,7 +26,9 @@ use shimmer_logandstream::verisense::calibration::{
 use shimmer_logandstream::verisense::message::{
     self, encode, header, Command, Property, CALIBRATION_CHUNK, CALIBRATION_MAX_BYTES,
 };
-use shimmer_logandstream::verisense::payloads::{ProductionConfig, ProductionConfigExtension};
+use shimmer_logandstream::verisense::payloads::{
+    MemoryLookupTable, ProductionConfig, ProductionConfigExtension,
+};
 use shimmer_logandstream::verisense::ppg_led_test::{
     classify_refusal, failure_message, hardware_ppg_support, PpgLedTestFailure,
 };
@@ -100,6 +104,15 @@ struct Sensor {
     /// Each answer cut into pieces of this many bytes.
     piece: Option<usize>,
     writes: Vec<Write>,
+    /// The board has status LEDs; a DFU request is pending; the firmware is built with the test
+    /// lookup table; the payloads whose CRC fails, by bank index; a reset is armed for the next
+    /// disconnect; the logged data was erased.
+    leds: bool,
+    dfu_pending: bool,
+    test_table: bool,
+    crc_failures: Vec<u16>,
+    reset_armed: bool,
+    erased: bool,
 }
 
 impl Sensor {
@@ -121,6 +134,44 @@ impl Sensor {
             chunks: 0,
             piece: None,
             writes: Vec::new(),
+            leds: true,
+            dfu_pending: false,
+            test_table: false,
+            crc_failures: Vec::new(),
+            reset_armed: false,
+            erased: false,
+        }
+    }
+
+    /// A debug write (CMD_AR_TEST_CMD), by its payload's length then its mode.
+    fn debug(&mut self, payload: &[u8]) -> Vec<u8> {
+        let ack = Self::message(Command::Ack, Property::FwDebug, &[]);
+        let nack = Self::message(Command::NackGeneric, Property::FwDebug, &[]);
+        let response = |p: &[u8]| Self::message(Command::Response, Property::FwDebug, p);
+        match (payload.len(), payload[0]) {
+            (1, 0x11) | (5, 0x14) => ack,
+            (1, 0x13) => {
+                self.reset_armed = true;
+                ack
+            }
+            (1, 0x15) if self.dfu_pending => nack,
+            (1, 0x15) => ack,
+            (1, 0x0C) if self.test_table => {
+                self.erased = true;
+                // The tail and head, then two banks.
+                response(&[0x00, 0x00, 0x02, 0x00, 0x01, 0x00, 0x00, 0x01, 0x01, 0x00])
+            }
+            (1, 0x0F) => {
+                let bytes: Vec<u8> = self
+                    .crc_failures
+                    .iter()
+                    .flat_map(|i| i.to_le_bytes())
+                    .collect();
+                response(&bytes)
+            }
+            (2, 0x0D) if self.leds => ack,
+            (2, 0x0E) if self.ppg_fitted && self.ppg_answers => ack,
+            _ => nack,
         }
     }
 
@@ -177,10 +228,10 @@ impl Sensor {
                 let payload = w.bytes[3..].to_vec();
                 self.write_chunk(&payload)
             }
-            0x29 if w.bytes[3] == 0x0E && self.ppg_fitted && self.ppg_answers => {
-                Self::message(Command::Ack, Property::FwDebug, &[])
+            0x29 => {
+                let payload = w.bytes[3..].to_vec();
+                self.debug(&payload)
             }
-            0x29 => Self::message(Command::NackGeneric, Property::FwDebug, &[]),
             _ => return Vec::new(),
         };
         match self.piece {
@@ -967,4 +1018,308 @@ fn the_operations_cut_by_the_link_are_traced() {
         led_failure(&out.operations).unwrap().0,
         PpgLedTestFailure::Unknown
     );
+}
+
+// --- The debug commands ----------------------------------------------------------------------------
+
+/// Each request: a debug write of its mode, then its arguments (u16s LSB first).
+#[test]
+fn each_debug_commands_request() {
+    assert_eq!(message::write_led_test(1), [0x29, 0x02, 0x00, 0x0D, 0x01]);
+    assert_eq!(
+        message::write_led_test(0xFF),
+        [0x29, 0x02, 0x00, 0x0D, 0xFF]
+    );
+    assert_eq!(message::write_power_profiler(), [0x29, 0x01, 0x00, 0x11]);
+    assert_eq!(message::write_system_reset(), [0x29, 0x01, 0x00, 0x13]);
+    assert_eq!(
+        message::write_ic_power_consumption_test(0x0102, 500),
+        [0x29, 0x05, 0x00, 0x14, 0x02, 0x01, 0xF4, 0x01]
+    );
+    assert_eq!(message::write_delete_all_bonds(), [0x29, 0x01, 0x00, 0x15]);
+    assert_eq!(
+        message::write_erase_flash_lookup_table(),
+        [0x29, 0x01, 0x00, 0x02]
+    );
+    assert_eq!(
+        message::write_erase_long_term_flash(),
+        [0x29, 0x01, 0x00, 0x04]
+    );
+    assert_eq!(
+        message::write_erase_short_term_flash_1(),
+        [0x29, 0x01, 0x00, 0x05]
+    );
+    assert_eq!(
+        message::write_erase_short_term_flash_2(),
+        [0x29, 0x01, 0x00, 0x06]
+    );
+    assert_eq!(
+        message::write_load_test_lookup_table(),
+        [0x29, 0x01, 0x00, 0x0C]
+    );
+    assert_eq!(message::read_payload_crc_errors(), [0x29, 0x01, 0x00, 0x0F]);
+    assert_eq!(
+        message::write_test_data_transfer_loop(10_000),
+        [0x29, 0x03, 0x00, 0x0B, 0x10, 0x27]
+    );
+    assert_eq!(
+        DebugCommand::IcPowerConsumptionTest {
+            loops: 3,
+            stage_interval_ms: 250
+        }
+        .request(),
+        message::write_ic_power_consumption_test(3, 250)
+    );
+    assert!(DebugCommand::CheckPayloadCrcErrors.is_answered());
+    assert!(DebugCommand::LoadTestLookupTable.is_answered());
+    assert!(!DebugCommand::SystemReset.is_answered());
+}
+
+/// Runs a debug command on a READY session to its result.
+fn debug(s: &mut impl DebugLink, sensor: &mut Sensor, command: DebugCommand, t: u64) -> Run {
+    let out = s.debug(command, t);
+    run(s, sensor, out, t, has_result)
+}
+
+trait DebugLink: Link {
+    fn debug(&mut self, command: DebugCommand, now: u64) -> Output;
+}
+
+impl DebugLink for VerisenseSession {
+    fn debug(&mut self, command: DebugCommand, now: u64) -> Output {
+        self.debug_command(command, now)
+    }
+}
+
+impl DebugLink for TracedVerisenseSession {
+    fn debug(&mut self, command: DebugCommand, now: u64) -> Output {
+        self.debug_command(command, now)
+    }
+}
+
+/// The commands the device ACKs: each complete on its ACK, saying what it did.
+#[test]
+fn the_acked_debug_commands_are_complete_on_their_ack() {
+    let mut sensor = Sensor::new(hw(68, 9));
+    let (mut s, mut t) = ready(&mut sensor);
+    for command in [
+        DebugCommand::LedTest(0),
+        DebugCommand::LedTest(0xFF),
+        DebugCommand::PowerProfiler,
+        DebugCommand::IcPowerConsumptionTest {
+            loops: 2,
+            stage_interval_ms: 1000,
+        },
+        DebugCommand::DeleteAllBonds,
+        DebugCommand::SystemReset,
+    ] {
+        let r = debug(&mut s, &mut sensor, command, t + 10);
+        assert_eq!(sensor.writes.last().unwrap().bytes, command.request());
+        let (operation, complete, _) = result(&r.operations);
+        assert_eq!(
+            (operation, complete),
+            (Operation::Debug(command), true),
+            "{:?}",
+            command
+        );
+        assert_eq!(s.state(), State::Ready);
+        t = r.end;
+    }
+    assert!(sensor.reset_armed);
+}
+
+/// The system reset is complete on its ACK, the reset made when the link closes: the link lost
+/// after it ends nothing.
+#[test]
+fn the_system_reset_ends_on_its_ack() {
+    let mut sensor = Sensor::new(hw(68, 9));
+    let (mut s, t) = ready(&mut sensor);
+    let r = debug(&mut s, &mut sensor, DebugCommand::SystemReset, t + 10);
+    assert_eq!(
+        result(&r.operations).2,
+        "the device resets when the link next closes"
+    );
+    let out = s.link_lost(r.end + 10);
+    assert!(out.operations.is_empty());
+    assert_eq!(out.events, [Event::State(State::Disconnected)]);
+}
+
+/// Refused: the LED test on a board without status LEDs, the bonds' deletion with a DFU request
+/// pending, each flash erase the firmware does not run, and the test lookup table on firmware
+/// without it; each saying why.
+#[test]
+fn a_refused_debug_command_says_why() {
+    let mut sensor = Sensor::new(hw(61, 5));
+    sensor.leds = false;
+    sensor.dfu_pending = true;
+    let (mut s, mut t) = ready(&mut sensor);
+    let cases = [
+        (DebugCommand::LedTest(0), "the board has no status LEDs"),
+        (
+            DebugCommand::DeleteAllBonds,
+            "a DFU request is pending in this connection",
+        ),
+        (
+            DebugCommand::EraseFlashLookupTable,
+            "the firmware does not run it",
+        ),
+        (
+            DebugCommand::EraseLongTermFlash,
+            "the firmware does not run it",
+        ),
+        (
+            DebugCommand::EraseShortTermFlash1,
+            "the firmware does not run it",
+        ),
+        (
+            DebugCommand::EraseShortTermFlash2,
+            "the firmware does not run it",
+        ),
+        (
+            DebugCommand::LoadTestLookupTable,
+            "firmware built without the test lookup table",
+        ),
+    ];
+    for (command, why) in cases {
+        let r = debug(&mut s, &mut sensor, command, t + 10);
+        let (_, complete, message) = result(&r.operations);
+        assert!(!complete, "{:?}", command);
+        assert_eq!(message, format!("the device refused it ({})", why));
+        t = r.end;
+    }
+    assert!(!sensor.erased);
+}
+
+/// The payload CRC check: its reply's bank indexes, and none where every payload passes; a reply
+/// that is not whole indexes not complete.
+#[test]
+fn the_payload_crc_check_gives_the_failing_banks() {
+    let mut sensor = Sensor::new(hw(68, 9));
+    sensor.crc_failures = vec![3, 0x0102];
+    let (mut s, t) = ready(&mut sensor);
+    let r = debug(
+        &mut s,
+        &mut sensor,
+        DebugCommand::CheckPayloadCrcErrors,
+        t + 10,
+    );
+    assert_eq!(
+        r.operations[1],
+        OperationEvent::PayloadCrcErrors {
+            bank_indexes: vec![3, 0x0102]
+        }
+    );
+    assert_eq!(result(&r.operations).2, "2 payloads fail their CRC");
+
+    sensor.crc_failures.clear();
+    let r = debug(
+        &mut s,
+        &mut sensor,
+        DebugCommand::CheckPayloadCrcErrors,
+        r.end + 10,
+    );
+    assert_eq!(
+        r.operations[1],
+        OperationEvent::PayloadCrcErrors {
+            bank_indexes: vec![]
+        }
+    );
+
+    s.debug_command(DebugCommand::CheckPayloadCrcErrors, r.end + 10);
+    let odd = encode(header(Command::Response, Property::FwDebug), &[1, 2, 3]);
+    let out = s.receive(&odd, r.end + 30);
+    let (_, complete, why) = result(&out.operations);
+    assert!(
+        !complete && why.starts_with("the reply could not be read"),
+        "{}",
+        why
+    );
+}
+
+/// The test lookup table loaded: the logged data erased, the table given as the device sent it.
+#[test]
+fn the_test_lookup_table_is_given_as_its_reply() {
+    let mut sensor = Sensor::new(hw(68, 9));
+    sensor.test_table = true;
+    let (mut s, t) = ready(&mut sensor);
+    let r = debug(
+        &mut s,
+        &mut sensor,
+        DebugCommand::LoadTestLookupTable,
+        t + 10,
+    );
+    let OperationEvent::DebugReply { command, payload } = &r.operations[0] else {
+        panic!("{:?}", r.operations)
+    };
+    assert_eq!(*command, DebugCommand::LoadTestLookupTable);
+    let table = MemoryLookupTable::parse(payload).unwrap();
+    assert_eq!(table.tail_and_head, Some((0, 2)));
+    assert_eq!(table.banks.len(), 2);
+    assert!(result(&r.operations).1);
+    assert!(sensor.erased);
+}
+
+/// An ACK to an answered command is not its reply: the command waits on, and ends at its
+/// deadline without one. An ACKed command unanswered ends at its deadline too; one cut by the
+/// link ends not complete.
+#[test]
+fn a_debug_command_unanswered_or_cut_by_the_link_is_not_complete() {
+    let mut sensor = Sensor::new(hw(68, 9));
+    let (mut s, t) = ready(&mut sensor);
+    s.debug_command(DebugCommand::CheckPayloadCrcErrors, t);
+    let ack = encode(header(Command::Ack, Property::FwDebug), &[]);
+    let out = s.receive(&ack, t + 10);
+    assert!(out.operations.is_empty());
+    let out = s.tick(t + REQUEST_TIMEOUT_MS);
+    assert_eq!(result(&out.operations).2, "no reply within 3000 ms");
+
+    s.debug_command(DebugCommand::PowerProfiler, t + 4000);
+    let out = s.tick(t + 4000 + REQUEST_TIMEOUT_MS);
+    assert_eq!(result(&out.operations).2, "no ACK within 3000 ms");
+
+    s.debug_command(DebugCommand::DeleteAllBonds, t + 8000);
+    let out = s.link_lost(t + 8010);
+    assert_eq!(
+        result(&out.operations),
+        (
+            Operation::Debug(DebugCommand::DeleteAllBonds),
+            false,
+            "the link was lost".into()
+        )
+    );
+}
+
+/// The debug commands: each ACKed one, the payload CRC check with two failing banks, the test
+/// lookup table loaded, refusals (a flash erase, the LEDs on a board without them), one
+/// unanswered, and the system reset with the link closed after it.
+#[test]
+fn the_debug_commands_are_traced() {
+    let mut sensor = Sensor::new(hw(68, 9));
+    sensor.crc_failures = vec![3, 0x0102];
+    sensor.test_table = true;
+    let (mut s, t) = traced_ready("verisense_session_debug_commands", &mut sensor);
+    let mut t = t;
+    for command in [
+        DebugCommand::LedTest(1),
+        DebugCommand::LedTest(0xFF),
+        DebugCommand::PowerProfiler,
+        DebugCommand::IcPowerConsumptionTest {
+            loops: 2,
+            stage_interval_ms: 1000,
+        },
+        DebugCommand::DeleteAllBonds,
+        DebugCommand::CheckPayloadCrcErrors,
+        DebugCommand::LoadTestLookupTable,
+        DebugCommand::EraseLongTermFlash,
+    ] {
+        t = debug(&mut s, &mut sensor, command, t + 10).end;
+    }
+    sensor.leds = false;
+    t = debug(&mut s, &mut sensor, DebugCommand::LedTest(0), t + 10).end;
+    sensor.silent.insert(0x29);
+    t = debug(&mut s, &mut sensor, DebugCommand::PowerProfiler, t + 10).end;
+    sensor.silent.clear();
+    let r = debug(&mut s, &mut sensor, DebugCommand::SystemReset, t + 10);
+    assert!(result(&r.operations).1);
+    s.link_lost(r.end + 10);
 }

@@ -153,7 +153,15 @@ pub const fn header(command: Command, property: Property) -> u8 {
 /// firmware is to do.
 pub mod debug_mode {
     pub const FLASH_LOOKUP_TABLE_READ: u8 = 0x01;
+    /// Refused by the firmware (NACK_GENERIC): its handler is disabled.
+    pub const FLASH_LOOKUP_TABLE_ERASE: u8 = 0x02;
     pub const RWC_SCHEDULE_READ: u8 = 0x03;
+    /// Refused by the firmware (NACK_GENERIC): its handler is disabled.
+    pub const ERASE_LONG_TERM_FLASH: u8 = 0x04;
+    /// Refused by the firmware (NACK_GENERIC): it has no handler.
+    pub const ERASE_SHORT_TERM_FLASH_1: u8 = 0x05;
+    /// Refused by the firmware (NACK_GENERIC): it has no handler.
+    pub const ERASE_SHORT_TERM_FLASH_2: u8 = 0x06;
     pub const ERASE_OPERATIONAL_CONFIG: u8 = 0x07;
     pub const ERASE_PRODUCTION_CONFIG: u8 = 0x08;
     pub const CLEAR_PENDING_EVENTS: u8 = 0x09;
@@ -161,12 +169,20 @@ pub mod debug_mode {
     pub const ERASE_FLASH_AND_LOOKUP: u8 = 0x0A;
     /// For the firmware's own testing.
     pub const TRANSFER_LOOP: u8 = 0x0B;
+    /// Fills the flash from a test lookup table, in firmware built with one.
+    pub const LOAD_TEST_LOOKUP_TABLE: u8 = 0x0C;
+    /// Lights one status LED.
+    pub const LED_TEST: u8 = 0x0D;
     pub const MAX86XXX_LED_TEST: u8 = 0x0E;
     /// Answered by the bank indexes of the payloads whose CRC fails
     /// (`payloads::payload_crc_error_bank_indexes`).
     pub const CHECK_PAYLOADS_FOR_CRC_ERRORS: u8 = 0x0F;
     pub const EVENT_LOG: u8 = 0x10;
+    pub const POWER_PROFILER: u8 = 0x11;
     pub const RECORD_BUFFER_DETAILS: u8 = 0x12;
+    pub const SYSTEM_RESET: u8 = 0x13;
+    pub const IC_POWER_CONSUMPTION_TEST: u8 = 0x14;
+    pub const DELETE_ALL_BONDS: u8 = 0x15;
     /// DEBUG_BLE_LINK_PARAMS_READ (firmware v1.04.023 on, BLE only): answered by
     /// `payloads::BleLinkParameters`.
     pub const BLE_LINK_PARAMS_READ: u8 = 0x16;
@@ -649,6 +665,102 @@ pub fn write_max86xxx_led_test(start: bool) -> Vec<u8> {
         Command::Write,
         Property::FwDebug,
         &[debug_mode::MAX86XXX_LED_TEST, u8::from(start)],
+    )
+}
+
+// The debug commands the firmware ACKs, or answers with a reply (asm_payload_parse.c,
+// CMD_AR_TEST_CMD, which takes a debug write by its length: 1, 2, 3 or 5 bytes, the mode first).
+
+/// Lights the status LED at `index` and turns the board's others off; 0xFF turns them all off
+/// (`debug_mode::LED_TEST`). ACKed; NACKed on a board without status LEDs. The LEDs by index: on
+/// the dev board and the GSR+ three, on the Pulse+ from SR68-7 (internal 1) two; on other boards
+/// none, though the firmware ACKs it where it has LEDs at all.
+pub fn write_led_test(index: u8) -> Vec<u8> {
+    request(
+        Command::Write,
+        Property::FwDebug,
+        &[debug_mode::LED_TEST, index],
+    )
+}
+
+/// Starts the firmware's power-profiler sequence (`debug_mode::POWER_PROFILER`): ACKed, then the
+/// device runs it.
+pub fn write_power_profiler() -> Vec<u8> {
+    debug_request(debug_mode::POWER_PROFILER)
+}
+
+/// Resets the device (`debug_mode::SYSTEM_RESET`): ACKed at once, and the reset made when the link
+/// next closes (AppProcessDisconnect), so the host disconnects to have it.
+pub fn write_system_reset() -> Vec<u8> {
+    debug_request(debug_mode::SYSTEM_RESET)
+}
+
+/// Starts the ICs' power-consumption test (`debug_mode::IC_POWER_CONSUMPTION_TEST`): `loops`
+/// rounds of its stages, each `stage_interval_ms` long, both u16 LSB first. ACKed, then the device
+/// runs it.
+pub fn write_ic_power_consumption_test(loops: u16, stage_interval_ms: u16) -> Vec<u8> {
+    let [l0, l1] = loops.to_le_bytes();
+    let [s0, s1] = stage_interval_ms.to_le_bytes();
+    let payload = [debug_mode::IC_POWER_CONSUMPTION_TEST, l0, l1, s0, s1];
+    request(Command::Write, Property::FwDebug, &payload)
+}
+
+/// Deletes every BLE bonding the device holds (`debug_mode::DELETE_ALL_BONDS`): ACKed, the bonds
+/// deleted once advertising stops; NACKed while a DFU request is pending in the same connection.
+/// Every host bonded to it has to pair again.
+pub fn write_delete_all_bonds() -> Vec<u8> {
+    debug_request(debug_mode::DELETE_ALL_BONDS)
+}
+
+/// Erases the flash lookup table (`debug_mode::FLASH_LOOKUP_TABLE_ERASE`). The firmware refuses it
+/// (NACK_GENERIC), its handler disabled; were it run, the logged data's index would go.
+pub fn write_erase_flash_lookup_table() -> Vec<u8> {
+    debug_request(debug_mode::FLASH_LOOKUP_TABLE_ERASE)
+}
+
+/// Erases the long-term flash (`debug_mode::ERASE_LONG_TERM_FLASH`). The firmware refuses it
+/// (NACK_GENERIC), its handler disabled; were it run, the logged data would go.
+/// `write_erase_logged_data` is the erase the firmware runs.
+pub fn write_erase_long_term_flash() -> Vec<u8> {
+    debug_request(debug_mode::ERASE_LONG_TERM_FLASH)
+}
+
+/// Erases the first short-term flash (`debug_mode::ERASE_SHORT_TERM_FLASH_1`). The firmware has no
+/// handler for it and refuses it (NACK_GENERIC).
+pub fn write_erase_short_term_flash_1() -> Vec<u8> {
+    debug_request(debug_mode::ERASE_SHORT_TERM_FLASH_1)
+}
+
+/// Erases the second short-term flash (`debug_mode::ERASE_SHORT_TERM_FLASH_2`). The firmware has
+/// no handler for it and refuses it (NACK_GENERIC).
+pub fn write_erase_short_term_flash_2() -> Vec<u8> {
+    debug_request(debug_mode::ERASE_SHORT_TERM_FLASH_2)
+}
+
+/// Stops the sensors, **erases all the logged data**, fills the flash from the firmware's test
+/// lookup table, and answers with the lookup table as `read_flash_lookup_table` is answered
+/// (`payloads::MemoryLookupTable`) (`debug_mode::LOAD_TEST_LOOKUP_TABLE`). Only firmware built
+/// with the test table runs it; other firmware refuses it (NACK_GENERIC).
+pub fn write_load_test_lookup_table() -> Vec<u8> {
+    debug_request(debug_mode::LOAD_TEST_LOOKUP_TABLE)
+}
+
+/// Checks every logged payload's CRC (`debug_mode::CHECK_PAYLOADS_FOR_CRC_ERRORS`): answered by an
+/// FW_DEBUG response, no ACK first, holding the bank indexes of those that fail
+/// (`payloads::payload_crc_error_bank_indexes`), none if every one passes.
+pub fn read_payload_crc_errors() -> Vec<u8> {
+    debug_request(debug_mode::CHECK_PAYLOADS_FOR_CRC_ERRORS)
+}
+
+/// Has the device send dummy data as fast as the link takes it for `duration_ms`
+/// (`debug_mode::TRANSFER_LOOP`, u16 LSB first): ACKed, then the bytes, which are no messages.
+/// The request alone: measuring the link is the host's.
+pub fn write_test_data_transfer_loop(duration_ms: u16) -> Vec<u8> {
+    let [d0, d1] = duration_ms.to_le_bytes();
+    request(
+        Command::Write,
+        Property::FwDebug,
+        &[debug_mode::TRANSFER_LOOP, d0, d1],
     )
 }
 

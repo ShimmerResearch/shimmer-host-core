@@ -27,7 +27,8 @@ use shimmer_logandstream::verisense::dfu::{
 use shimmer_logandstream::verisense::factory_test_report::FactoryTestReport as VerisenseFactoryTestReport;
 use shimmer_logandstream::verisense::fields::{self, Value};
 use shimmer_logandstream::verisense::session::{
-    AttemptEnd, Cause, ConnectRetry, Event as VEvent, Operation as VOperation,
+    AttemptEnd, Cause, ConnectRetry, DebugCommand as VDebugCommand, Event as VEvent,
+    Operation as VOperation,
     OperationEvent as VOperationEvent, Output as VOutput, Request as VRequest, Retry as VRetry,
     State as VState, VerisenseSession,
 };
@@ -1740,6 +1741,13 @@ pub fn verisense_output_lines(out: &VOutput, s: &VerisenseSession) -> Vec<String
                     support
                 ));
             }
+            VOperationEvent::DebugReply { command, payload } => {
+                lines.push(format!("event\tdebugreply\t{}\t{}", command.name(), hex(payload)));
+            }
+            VOperationEvent::PayloadCrcErrors { bank_indexes } => {
+                let list: Vec<String> = bank_indexes.iter().map(u16::to_string).collect();
+                lines.push(format!("event\tpayloadcrcerrors\t{}\t{}", list.len(), list.join(",")));
+            }
             VOperationEvent::Result {
                 operation,
                 complete,
@@ -1750,6 +1758,7 @@ pub fn verisense_output_lines(out: &VOutput, s: &VerisenseSession) -> Vec<String
                     VOperation::WriteCalibration => "write_calibration",
                     VOperation::StartPpgLedTest => "start_ppg_led_test",
                     VOperation::StopPpgLedTest => "stop_ppg_led_test",
+                    VOperation::Debug(command) => command.name(),
                 };
                 lines.push(format!(
                     "event\toperation\t{}\t{}\t{}",
@@ -1852,6 +1861,13 @@ impl TracedVerisenseSession {
     pub fn write_calibration(&mut self, blob: &[u8], now: u64) -> VOutput {
         let out = self.session.write_calibration(blob, now);
         self.record(format!("call\twritecalibration\t{}\t{}", now, hex(blob)), out)
+    }
+
+    /// `debug_command`: its request's bytes stand for the command.
+    pub fn debug_command(&mut self, command: VDebugCommand, now: u64) -> VOutput {
+        let out = self.session.debug_command(command, now);
+        let request = hex(&command.request());
+        self.record(format!("call\tdebugcommand\t{}\t{}", now, request), out)
     }
 
     pub fn max86xxx_led_test(&mut self, start: bool, now: u64) -> VOutput {

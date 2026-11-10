@@ -201,10 +201,12 @@ without response but where it says with response (a stream's stop); `tick` at it
 `link_lost` when the link goes. Each attempt at a connection is a session of its own, and
 `VerisenseConnectRetry` says whether to make another.
 
-The calibration blob read and written over the link, and the MAX86xxx PPG LED test, are the
-session's operations in the library (`read_calibration`, `write_calibration`, `max86xxx_led_test`),
-C ABI in the next C ABI version. A host gets each one's events from its output's `operations`: the
-blob read, the LED test's failure with its reason, and one result per operation. The LED test's
+The calibration blob read and written over the link, the MAX86xxx PPG LED test and the debug
+commands are the session's operations in the library (`read_calibration`, `write_calibration`,
+`max86xxx_led_test`, `debug_command`), C ABI in the next C ABI version. A host gets each one's
+events from its output's `operations`: the blob read, the LED test's failure with its reason, a
+debug command's reply and the payload CRC check's failing banks, and one result per operation. The
+system reset is complete on its ACK; the device resets when the host closes the link. The LED test's
 reason is the one to show an operator: `ppg-comms` means the PPG did not answer, not that its LEDs
 are dead.
 
