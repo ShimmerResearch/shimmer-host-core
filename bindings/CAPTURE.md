@@ -487,4 +487,8 @@ each test's verdict, values and text, and the tests that failed), where the apps
 the device printed it; streaming and logging together (`start_streaming_and_logging`,
 `stop_streaming_and_logging`, C ABI 19); and a Verisense, which no app connects to yet: its session,
 its firmware update, its calibration blob and its factory test report (`VerisenseSession`,
-`VerisenseDfu`, `VerisenseCalibration`, `FactoryTestReport`, C ABI 20).
+`VerisenseDfu`, `VerisenseCalibration`, `FactoryTestReport`, C ABI 20); and C ABI 21's last small
+commands: the link's checksum mode and its failed frames (`set_crc_mode`, `crc_failures`), the
+calibration dump applied again (`update_calibration_dump`), memory read and written by address, the
+dock's clock set time, board identity and bootloader entry, and a Shimmer3 before LogAndStream
+v0.5.4 configured by its settings' own commands (`configure`).

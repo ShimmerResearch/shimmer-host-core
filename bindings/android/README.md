@@ -62,6 +62,15 @@ and `VerisenseMessages.Request.WRITE_DFU_MODE` and `usbDfuRefused` for the way i
 Shimmer's. The instrumented tests replay the Verisense session and DFU traces and the calibration
 and firmware update vectors through the same replays.
 
+And C ABI 21's, shared with the Java binding: `LogAndStreamProtocol.setCrcMode`, `getCrcMode` and
+`getCrcFailures` (the link's checksum mode); `updateCalibrationDump` (the calibration dump applied
+again); `readConfigurationMemory`, `writeConfigurationMemory`, `readExpansionBoardMemory`,
+`writeExpansionBoardMemory` and `getMemoryRead` (memory by address, a `MemoryRead`); `configure` and
+`editOlderConfiguration` (a Shimmer3 before LogAndStream v0.5.4, configured by its settings' own
+commands); and `DockProtocol.readClockSetTime`, `getClockSetTime`, `writeExpansionBoardId` and
+`enterBootloader`, with `DockResult.Request` 8 to 10. The instrumented tests replay their traces with
+the rest.
+
 ## LogAndStream Capture, the example app
 
 `capture/` is an app over this library: one Shimmer3 or Shimmer3R over Android's own Bluetooth. It

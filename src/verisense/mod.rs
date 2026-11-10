@@ -19,7 +19,9 @@
 //! columns. `session` is a Verisense on one link: its bootstrap, streaming, the operational
 //! configuration's write, the logged data's transfer, the calibration blob read and written, and
 //! the MAX86xxx PPG LED test, whose verdict `ppg_led_test` gives. `dfu` updates its firmware, with
-//! application-only packages and nothing else.
+//! application-only packages and nothing else. `identity` derives a device's pairing PIN and
+//! passkey and splits and builds its advertised name; `file_names` names the files and folders a
+//! host writes what it syncs from one into.
 
 pub mod calibration;
 pub mod data_block;
@@ -27,6 +29,8 @@ pub mod data_file;
 pub mod dfu;
 pub mod factory_test_report;
 pub mod fields;
+pub mod file_names;
+pub mod identity;
 pub mod message;
 pub mod operational_config;
 pub mod payloads;
@@ -65,4 +69,11 @@ pub struct FirmwareVersion {
     pub major: u8,
     pub minor: u8,
     pub internal: u16,
+}
+
+/// `major.minor.internal`, each in decimal, unpadded: `2.1.3`.
+impl std::fmt::Display for FirmwareVersion {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}.{}.{}", self.major, self.minor, self.internal)
+    }
 }

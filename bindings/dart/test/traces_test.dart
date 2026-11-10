@@ -25,9 +25,23 @@ const factoryReportHeader = 'shimmer-logandstream-factory-report-trace\t1';
 
 void main() {
   // C ABI 20's traces (a Verisense's sessions, verisense_session_*; its firmware updates,
-  // verisense_dfu_*; and its factory test reports, factory_report_verisense_*) wait for their calls
-  // in this binding, and for lib/src/native.dart regenerated from the header by tool/ffigen.dart.
-  const toCome = ['verisense_session_', 'verisense_dfu_', 'factory_report_verisense_'];
+  // verisense_dfu_*; and its factory test reports, factory_report_verisense_*) and C ABI 21's (the
+  // checksum mode, crc_mode_*; the calibration dump applied again, calibration_dump_applied_again*;
+  // memory by address, memory_*; an older Shimmer3 configured by its setting commands,
+  // older_configuration_*; and the dock's last properties, dock_clock_set_time_* and
+  // dock_bootloader_*) wait for their calls in this binding, and for lib/src/native.dart regenerated
+  // from the header by tool/ffigen.dart.
+  const toCome = [
+    'verisense_session_',
+    'verisense_dfu_',
+    'factory_report_verisense_',
+    'crc_mode_',
+    'calibration_dump_applied_again',
+    'memory_',
+    'older_configuration_',
+    'dock_clock_set_time_',
+    'dock_bootloader_',
+  ];
   final names = traces
       .listSync()
       .map((f) => f.uri.pathSegments.last)

@@ -389,12 +389,56 @@ impl Traced {
         &self.lines
     }
 
-    /// `configure` has no op in the conformance traces yet (the C ABI does not have it): only in
-    /// untraced runs.
     pub fn configure(&mut self, bytes: &[u8], t: u64) -> Output {
-        assert!(self.name.is_empty(), "configure() has no trace op");
         let out = self.p.configure(bytes, time(t));
-        self.record(Self::call_line("configure", time(t)), out)
+        let call = format!("{}\t{}", Self::call_line("configure", time(t)), hex(bytes));
+        self.record(call, out)
+    }
+
+    /// The settings of a release without configuration memory, as the C ABI's
+    /// config_new_from_older_device gives them to edit (C ABI 21), asked as a host asks them: a
+    /// query, whose answer the trace keeps before the deadline: `olderconfig  <bytes, or none>`.
+    pub fn older_configuration(&mut self, t: u64) -> Option<Vec<u8>> {
+        let bytes = shimmer_logandstream::configure::Configuration::of_older(self.p.model())
+            .map(|c| c.bytes().to_vec());
+        self.lines.push(Self::call_line("olderconfig", time(t)));
+        self.lines.push(format!(
+            "olderconfig\t{}",
+            bytes.as_deref().map_or("none".to_string(), hex)
+        ));
+        let lines = output_lines(&Output::default(), &self.p);
+        self.lines.extend(lines);
+        bytes
+    }
+
+    /// The link's checksum mode and the frames that failed it (C ABI 21), asked as a host asks
+    /// them: `crc  <mode>  <failures>`, a query.
+    pub fn crc(&mut self, t: u64) -> (u8, u64) {
+        let answer = (self.p.crc_mode(), self.p.crc_failures());
+        self.lines.push(Self::call_line("crc", time(t)));
+        self.lines.push(format!("crc\t{}\t{}", answer.0, answer.1));
+        let lines = output_lines(&Output::default(), &self.p);
+        self.lines.extend(lines);
+        answer
+    }
+
+    /// The memory the last read by address read (C ABI 21), asked as a host asks it: `memoryread
+    /// <command>  <offset>  <bytes>`, or `memoryread  none`, a query.
+    pub fn memory_read_query(&mut self, t: u64) -> Option<(u8, usize, Vec<u8>)> {
+        let read = self
+            .p
+            .memory_read()
+            .map(|r| (r.command, r.offset, r.bytes.clone()));
+        self.lines.push(Self::call_line("memoryread", time(t)));
+        self.lines.push(match &read {
+            Some((command, offset, bytes)) => {
+                format!("memoryread\t{}\t{}\t{}", command, offset, hex(bytes))
+            }
+            None => "memoryread\tnone".to_string(),
+        });
+        let lines = output_lines(&Output::default(), &self.p);
+        self.lines.extend(lines);
+        read
     }
 
     pub fn write_configuration(&mut self, bytes: &[u8], t: u64) -> Output {
@@ -1210,6 +1254,40 @@ impl TracedDock {
         let out = self.p.start_factory_test(suite, time(t));
         let call = format!("{}\t{}", Self::call_line("factorytest", t), suite);
         self.record(call, out)
+    }
+
+    pub fn read_clock_set_time(&mut self, t: u64) -> DockOutput {
+        let out = self.p.read_clock_set_time(time(t));
+        self.record(Self::call_line("readclocksettime", t), out)
+    }
+
+    pub fn write_expansion_board_id(&mut self, offset: u8, bytes: &[u8], t: u64) -> DockOutput {
+        let out = self.p.write_expansion_board_id(offset, bytes, time(t));
+        let call = format!(
+            "{}\t{}\t{}",
+            Self::call_line("writeboardid", t),
+            offset,
+            hex(bytes)
+        );
+        self.record(call, out)
+    }
+
+    pub fn enter_bootloader(&mut self, seconds: u8, t: u64) -> DockOutput {
+        let out = self.p.enter_bootloader(seconds, time(t));
+        let call = format!("{}\t{}", Self::call_line("enterbootloader", t), seconds);
+        self.record(call, out)
+    }
+
+    /// The time the device's clock was last set to, as dock_clock_set_time gives it (C ABI 21):
+    /// `clocksettime  <its bits as a double, or none>`.
+    pub fn clock_set_time(&mut self, t: u64) -> Option<i64> {
+        let ms = self.p.clock_set_time();
+        let answer = vec![format!(
+            "clocksettime\t{}",
+            ms.map_or("none".to_string(), |ms| bits(&[ms as f64]))
+        )];
+        self.answer(Self::call_line("clocksettime", t), answer);
+        ms
     }
 
     /// What a host reads of the device once it is identified, as the C ABI's dock_mac_address,

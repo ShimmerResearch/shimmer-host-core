@@ -196,6 +196,58 @@ jsi::Value updateSdLogConfig(jsi::Runtime& rt, Handles& h, const jsi::Value* a, 
   return number(shimmer_logandstream_update_sd_log_config(protocol_, args.u64(1), args.u64(2)));
 }
 
+// int32_t shimmer_logandstream_set_crc_mode(ShimmerLogAndStream *protocol, uint32_t mode, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value setCrcMode(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "setCrcMode", a, n, 4);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_logandstream_set_crc_mode(protocol_, args.u32(1), args.u64(2), args.u64(3)));
+}
+
+// int32_t shimmer_logandstream_update_calibration_dump(ShimmerLogAndStream *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value updateCalibrationDump(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "updateCalibrationDump", a, n, 3);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_logandstream_update_calibration_dump(protocol_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_logandstream_read_configuration_memory(ShimmerLogAndStream *protocol, uint32_t offset, uint32_t length, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value readConfigurationMemory(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "readConfigurationMemory", a, n, 5);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_logandstream_read_configuration_memory(protocol_, args.u32(1), args.u32(2), args.u64(3), args.u64(4)));
+}
+
+// int32_t shimmer_logandstream_write_configuration_memory(ShimmerLogAndStream *protocol, uint32_t offset, const uint8_t *data, uint32_t len, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value writeConfigurationMemory(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "writeConfigurationMemory", a, n, 5);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  Bytes data_(args, 2);
+  return number(shimmer_logandstream_write_configuration_memory(protocol_, args.u32(1), data_.data(), data_.size(), args.u64(3), args.u64(4)));
+}
+
+// int32_t shimmer_logandstream_read_expansion_board_memory(ShimmerLogAndStream *protocol, uint32_t offset, uint32_t length, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value readExpansionBoardMemory(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "readExpansionBoardMemory", a, n, 5);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_logandstream_read_expansion_board_memory(protocol_, args.u32(1), args.u32(2), args.u64(3), args.u64(4)));
+}
+
+// int32_t shimmer_logandstream_write_expansion_board_memory(ShimmerLogAndStream *protocol, uint32_t offset, const uint8_t *data, uint32_t len, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value writeExpansionBoardMemory(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "writeExpansionBoardMemory", a, n, 5);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  Bytes data_(args, 2);
+  return number(shimmer_logandstream_write_expansion_board_memory(protocol_, args.u32(1), data_.data(), data_.size(), args.u64(3), args.u64(4)));
+}
+
+// int32_t shimmer_logandstream_configure(ShimmerLogAndStream *protocol, const uint8_t *data, uint32_t len, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value configure(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "configure", a, n, 4);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  Bytes data_(args, 1);
+  return number(shimmer_logandstream_configure(protocol_, data_.data(), data_.size(), args.u64(2), args.u64(3)));
+}
+
 // int32_t shimmer_logandstream_sd_free_space(ShimmerLogAndStream *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value sdFreeSpace(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdFreeSpace", a, n, 3);
@@ -308,6 +360,38 @@ jsi::Value channelCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_
   Args args(rt, "channelCount", a, n, 1);
   auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
   return number(shimmer_logandstream_channel_count(protocol_));
+}
+
+// int32_t shimmer_logandstream_crc_mode(ShimmerLogAndStream *protocol)
+jsi::Value crcMode(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "crcMode", a, n, 1);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_logandstream_crc_mode(protocol_));
+}
+
+// uint64_t shimmer_logandstream_crc_failures(ShimmerLogAndStream *protocol)
+jsi::Value crcFailures(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "crcFailures", a, n, 1);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_logandstream_crc_failures(protocol_));
+}
+
+// const uint8_t *shimmer_logandstream_memory_read(ShimmerLogAndStream *protocol, uint32_t *len)
+jsi::Value memoryRead(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "memoryRead", a, n, 1);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  uint32_t outLen = 0;
+  const uint8_t* out = shimmer_logandstream_memory_read(protocol_, &outLen);
+  return bytes(rt, out, outLen);
+}
+
+// const double *shimmer_logandstream_memory_read_values(ShimmerLogAndStream *protocol, uint32_t *count)
+jsi::Value memoryReadValues(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "memoryReadValues", a, n, 1);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  uint32_t outLen = 0;
+  const double* out = shimmer_logandstream_memory_read_values(protocol_, &outLen);
+  return doubles(rt, out, outLen);
 }
 
 // const char *shimmer_logandstream_channel_name(ShimmerLogAndStream *protocol, uint32_t i)
@@ -527,6 +611,13 @@ jsi::Value configNewFromDevice(jsi::Runtime& rt, Handles& h, const jsi::Value* a
   Args args(rt, "configNewFromDevice", a, n, 1);
   auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
   return h.own(Kind::Configuration, shimmer_logandstream_config_new_from_device(protocol_));
+}
+
+// ShimmerConfiguration *shimmer_logandstream_config_new_from_older_device( ShimmerLogAndStream *protocol)
+jsi::Value configNewFromOlderDevice(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "configNewFromOlderDevice", a, n, 1);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return h.own(Kind::Configuration, shimmer_logandstream_config_new_from_older_device(protocol_));
 }
 
 // ShimmerConfiguration *shimmer_logandstream_config_new(uint32_t hardware, uint32_t firmware_major, uint32_t firmware_minor, uint32_t firmware_internal, uint32_t board_id, uint32_t board_revision, uint32_t board_special, const uint8_t *data, uint32_t len)
@@ -1817,6 +1908,28 @@ jsi::Value dockStartFactoryTest(jsi::Runtime& rt, Handles& h, const jsi::Value* 
   return number(shimmer_logandstream_dock_start_factory_test(dock_, args.u32(1), args.u64(2), args.u64(3)));
 }
 
+// int32_t shimmer_logandstream_dock_read_clock_set_time(ShimmerDock *dock, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value dockReadClockSetTime(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockReadClockSetTime", a, n, 3);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_logandstream_dock_read_clock_set_time(dock_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_logandstream_dock_write_expansion_board_id(ShimmerDock *dock, uint32_t offset, const uint8_t *data, uint32_t len, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value dockWriteExpansionBoardId(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockWriteExpansionBoardId", a, n, 5);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  Bytes data_(args, 2);
+  return number(shimmer_logandstream_dock_write_expansion_board_id(dock_, args.u32(1), data_.data(), data_.size(), args.u64(3), args.u64(4)));
+}
+
+// int32_t shimmer_logandstream_dock_enter_bootloader(ShimmerDock *dock, uint32_t seconds, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value dockEnterBootloader(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockEnterBootloader", a, n, 4);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_logandstream_dock_enter_bootloader(dock_, args.u32(1), args.u64(2), args.u64(3)));
+}
+
 // int32_t shimmer_logandstream_dock_state(ShimmerDock *dock)
 jsi::Value dockState(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockState", a, n, 1);
@@ -1836,6 +1949,13 @@ jsi::Value dockMacAddress(jsi::Runtime& rt, Handles& h, const jsi::Value* a, siz
   Args args(rt, "dockMacAddress", a, n, 1);
   auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
   return text(rt, shimmer_logandstream_dock_mac_address(dock_));
+}
+
+// double shimmer_logandstream_dock_clock_set_time(ShimmerDock *dock)
+jsi::Value dockClockSetTime(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockClockSetTime", a, n, 1);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_logandstream_dock_clock_set_time(dock_));
 }
 
 // const uint8_t *shimmer_logandstream_dock_configuration(ShimmerDock *dock, uint32_t *len)
@@ -2682,6 +2802,13 @@ const CoreFunction kCoreFunctions[] = {
     {"readBluetoothModuleVersion", 3, readBluetoothModuleVersion},
     {"toggleLed", 3, toggleLed},
     {"updateSdLogConfig", 3, updateSdLogConfig},
+    {"setCrcMode", 4, setCrcMode},
+    {"updateCalibrationDump", 3, updateCalibrationDump},
+    {"readConfigurationMemory", 5, readConfigurationMemory},
+    {"writeConfigurationMemory", 5, writeConfigurationMemory},
+    {"readExpansionBoardMemory", 5, readExpansionBoardMemory},
+    {"writeExpansionBoardMemory", 5, writeExpansionBoardMemory},
+    {"configure", 4, configure},
     {"sdFreeSpace", 3, sdFreeSpace},
     {"sdListDirectory", 5, sdListDirectory},
     {"sdFileInfo", 4, sdFileInfo},
@@ -2697,6 +2824,10 @@ const CoreFunction kCoreFunctions[] = {
     {"nextDeadline", 1, nextDeadline},
     {"samplingRate", 1, samplingRate},
     {"channelCount", 1, channelCount},
+    {"crcMode", 1, crcMode},
+    {"crcFailures", 1, crcFailures},
+    {"memoryRead", 1, memoryRead},
+    {"memoryReadValues", 1, memoryReadValues},
     {"channelName", 2, channelName},
     {"channelUnits", 2, channelUnits},
     {"channelFormat", 2, channelFormat},
@@ -2726,6 +2857,7 @@ const CoreFunction kCoreFunctions[] = {
     {"eventValues", 1, eventValues},
     {"eventPacket", 1, eventPacket},
     {"configNewFromDevice", 1, configNewFromDevice},
+    {"configNewFromOlderDevice", 1, configNewFromOlderDevice},
     {"configNew", 8, configNew},
     {"configFree", 1, configFree},
     {"configBytes", 1, configBytes},
@@ -2899,9 +3031,13 @@ const CoreFunction kCoreFunctions[] = {
     {"dockWriteExpansionBoardMemory", 5, dockWriteExpansionBoardMemory},
     {"dockReadBluetoothModuleVersion", 3, dockReadBluetoothModuleVersion},
     {"dockStartFactoryTest", 4, dockStartFactoryTest},
+    {"dockReadClockSetTime", 3, dockReadClockSetTime},
+    {"dockWriteExpansionBoardId", 5, dockWriteExpansionBoardId},
+    {"dockEnterBootloader", 4, dockEnterBootloader},
     {"dockState", 1, dockState},
     {"dockNextDeadline", 1, dockNextDeadline},
     {"dockMacAddress", 1, dockMacAddress},
+    {"dockClockSetTime", 1, dockClockSetTime},
     {"dockConfiguration", 1, dockConfiguration},
     {"dockDevice", 2, dockDevice},
     {"configNewFromDock", 1, configNewFromDock},
@@ -3012,7 +3148,7 @@ const CoreFunction kCoreFunctions[] = {
     {"verisenseFactoryTestReportParse", 1, verisenseFactoryTestReportParse},
 };
 
-const size_t kCoreFunctionCount = 354;
+const size_t kCoreFunctionCount = 370;
 
 void freeOwned(Kind kind, void* ptr) {
   switch (kind) {

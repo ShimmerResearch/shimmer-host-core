@@ -37,6 +37,11 @@
 //! stream and files then calibrate with. Its factory test report is read into the Shimmer report's
 //! handle.
 //!
+//! And no new handle in ABI 21: a protocol's last small commands (the link's checksum mode, the
+//! calibration dump applied again, memory read and written by address), the dock's last three
+//! properties, and a Shimmer3 before LogAndStream v0.5.4 configured by its single-setting commands
+//! (`configure`, `config_new_from_older_device`).
+//!
 //! Lengths, counts and indices are u32 (uint32_t), the same width on every platform.
 //!
 //! Pointers returned to the host stay valid until the next call that replaces them (the next
@@ -106,8 +111,17 @@ use crate::verisense::{FirmwareVersion, HardwareVersion};
 /// Verisense on one link (verisense_session_*, verisense_connect_retry_*), its firmware update
 /// (verisense_dfu_*, WRITE_DFU_MODE, verisense_usb_dfu_refused), its calibration blob
 /// (verisense_calibration_*, verisense_stream_set_calibration, verisense_files_set_calibration) and
-/// its factory test report (verisense_factory_test_report_parse).
-pub const ABI_VERSION: u32 = 20;
+/// its factory test report (verisense_factory_test_report_parse). 21: the link's checksum mode
+/// (set_crc_mode, crc_mode, crc_failures), the calibration dump applied again
+/// (update_calibration_dump), memory by address (read_configuration_memory,
+/// write_configuration_memory, read_expansion_board_memory, write_expansion_board_memory,
+/// memory_read, memory_read_values), the dock's clock set time, board identity and bootloader entry
+/// (dock_read_clock_set_time, dock_clock_set_time, dock_write_expansion_board_id,
+/// dock_enter_bootloader, SHIMMER_DOCK_REQUEST_READ_CLOCK_SET_TIME to _ENTER_BOOTLOADER), and a
+/// Shimmer3 before LogAndStream v0.5.4 configured by its single-setting commands (configure,
+/// config_new_from_older_device), which set_sampling_rate, write_configuration and
+/// write_exg_registers then use on it.
+pub const ABI_VERSION: u32 = 21;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null handle or pointer.
@@ -442,6 +456,9 @@ pub struct ShimmerLogAndStream {
     current_name_text: CString,
     /// The text last asked of the Bluetooth module's update.
     current_if820_text: CString,
+    /// The memory last read by address, as `memory_read` and `memory_read_values` gave it.
+    current_memory_read: Vec<u8>,
+    current_memory_values: [f64; 2],
     events: Events,
     poisoned: bool,
 }
@@ -668,6 +685,8 @@ pub extern "C" fn shimmer_logandstream_new() -> *mut ShimmerLogAndStream {
         current_names: Default::default(),
         current_name_text: CString::default(),
         current_if820_text: CString::default(),
+        current_memory_read: Vec::new(),
+        current_memory_values: [0.0; 2],
         events: Events::default(),
         poisoned: false,
     }))
@@ -1026,6 +1045,224 @@ pub unsafe extern "C" fn shimmer_logandstream_link_lost(
     input(p, |p| {
         p.link_lost(&reason, Time::new(monotonic_ms, wall_ms))
     })
+}
+
+// --- The last small commands (ABI 21) ----------------------------------------------------------
+
+/// Sets the link's checksum mode, from READY, as the Java driver's writeBtCommsCrcMode: 0 off, or
+/// 1 or 2 bytes of CRC on every frame from the device, framed for from the command on. A
+/// COMMAND_RESULT when the device has acknowledged it (or not); a mode this firmware does not take
+/// ends with one at once, not complete, saying why, and nothing is sent. A mode that is not a byte
+/// is SHIMMER_ERROR_ARGUMENT.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_set_crc_mode(
+    p: *mut ShimmerLogAndStream,
+    mode: u32,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    let Ok(mode) = u8::try_from(mode) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    input(p, |p| {
+        p.set_crc_mode(mode, Time::new(monotonic_ms, wall_ms))
+    })
+}
+
+/// The link's checksum mode as the core last set it: 0 off, or the bytes each frame carries, 1 or
+/// 2 (the handshake turns 1 on where the firmware keeps it). -1 for a null handle.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_crc_mode(p: *mut ShimmerLogAndStream) -> i32 {
+    with(p, -1, |p| i32::from(p.protocol.crc_mode()))
+}
+
+/// How many frames from the device failed their checksum on this link since `connect`: data
+/// packets and in-stream replies, each dropped, and replies to commands, reported but not
+/// enforced. A damaged frame counts once. 0 with checksums off, when nothing is checked.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_crc_failures(p: *mut ShimmerLogAndStream) -> u64 {
+    with(p, 0, |p| p.protocol.crc_failures())
+}
+
+/// Has the device apply its calibration dump again, from READY (UPD_CALIB_DUMP), then reads the
+/// configuration back as a configuration write does: CONFIGURING, INITIALISED, one
+/// CONFIGURATION_RESULT (saying how many configuration bytes changed; not complete if the device
+/// refused it while logging) and READY. Refused unsent, with its CONFIGURATION_RESULT, on a
+/// Shimmer3 before LogAndStream v0.6.7.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_update_calibration_dump(
+    p: *mut ShimmerLogAndStream,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    input(p, |p| {
+        p.update_calibration_dump(Time::new(monotonic_ms, wall_ms))
+    })
+}
+
+/// Reads `length` bytes of the configuration memory from `offset` (0 its first byte), from READY,
+/// in chunks of 128 (GET_INFOMEM), leaving the configuration the handshake read as it is: a
+/// COMMAND_RESULT (GET_INFOMEM, 0x8E), and the bytes then `memory_read`. A range outside the
+/// configuration, or of no bytes, fails the protocol and is not sent; a firmware without the
+/// configuration memory ends with a COMMAND_RESULT at once, not complete.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_read_configuration_memory(
+    p: *mut ShimmerLogAndStream,
+    offset: u32,
+    length: u32,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    input(p, |p| {
+        let now = Time::new(monotonic_ms, wall_ms);
+        p.read_configuration_memory(offset as usize, length as usize, now)
+    })
+}
+
+/// Writes `len` bytes into the configuration memory at `offset`, from READY: the device's
+/// configuration with those bytes in it, written and read back as `write_configuration` writes
+/// (CONFIGURING, INITIALISED, one CONFIGURATION_RESULT, READY). A range outside the configuration,
+/// or of no bytes, fails the protocol; a firmware without the configuration memory ends with a
+/// CONFIGURATION_RESULT at once, not complete.
+///
+/// # Safety
+/// `data` must point at `len` readable bytes (it may be null if `len` is 0).
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_write_configuration_memory(
+    p: *mut ShimmerLogAndStream,
+    offset: u32,
+    data: *const u8,
+    len: u32,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    let Some(bytes) = bytes(data, len) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    input(p, |p| {
+        let now = Time::new(monotonic_ms, wall_ms);
+        p.write_configuration_memory(offset as usize, bytes, now)
+    })
+}
+
+/// Reads `length` bytes of the expansion board's memory from host `offset` (0 to 2031, after the
+/// board's identity), from READY, in chunks of 128 (GET_DAUGHTER_CARD_MEM): a COMMAND_RESULT
+/// (0x69), and the bytes then `memory_read`. A range outside the memory, or of no bytes, fails the
+/// protocol and is not sent; a firmware without the commands (a Shimmer3 before LogAndStream
+/// v1.00.003) ends with a COMMAND_RESULT at once, not complete.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_read_expansion_board_memory(
+    p: *mut ShimmerLogAndStream,
+    offset: u32,
+    length: u32,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    input(p, |p| {
+        let now = Time::new(monotonic_ms, wall_ms);
+        p.read_expansion_board_memory(offset as usize, length as usize, now)
+    })
+}
+
+/// Writes `len` bytes to the expansion board's memory at host `offset`, from READY, in chunks of
+/// 128 (SET_DAUGHTER_CARD_MEM), each acknowledged before the next: a COMMAND_RESULT (0x67), not
+/// complete if a chunk was refused (the chunks after it are not sent). Nothing is read back. As
+/// the read, for the range and the firmware.
+///
+/// # Safety
+/// `data` must point at `len` readable bytes (it may be null if `len` is 0).
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_write_expansion_board_memory(
+    p: *mut ShimmerLogAndStream,
+    offset: u32,
+    data: *const u8,
+    len: u32,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    let Some(bytes) = bytes(data, len) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    input(p, |p| {
+        let now = Time::new(monotonic_ms, wall_ms);
+        p.write_expansion_board_memory(offset as usize, bytes, now)
+    })
+}
+
+/// The bytes the last complete read by address read (`read_configuration_memory`,
+/// `read_expansion_board_memory`); null with `*len` 0 before one. Valid until the next call to
+/// this function.
+///
+/// # Safety
+/// `len` must point at a writable u32.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_memory_read(
+    p: *mut ShimmerLogAndStream,
+    len: *mut u32,
+) -> *const u8 {
+    let Some(len) = len.as_mut() else {
+        return ptr::null();
+    };
+    *len = 0;
+    with(p, ptr::null(), |p| match p.protocol.memory_read() {
+        Some(read) => {
+            p.current_memory_read = read.bytes.clone();
+            *len = p.current_memory_read.len() as u32;
+            p.current_memory_read.as_ptr()
+        }
+        None => ptr::null(),
+    })
+}
+
+/// What the last complete read by address was, `count` (2) values: its command (GET_INFOMEM 0x8E
+/// for the configuration memory, GET_DAUGHTER_CARD_MEM 0x69 for the expansion board's) and the
+/// offset it was read from, as the call gave it. Null with `*count` 0 before one. Valid until the
+/// next call to this function.
+///
+/// # Safety
+/// `count` must point at a writable u32.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_memory_read_values(
+    p: *mut ShimmerLogAndStream,
+    count: *mut u32,
+) -> *const f64 {
+    let Some(count) = count.as_mut() else {
+        return ptr::null();
+    };
+    *count = 0;
+    with(p, ptr::null(), |p| match p.protocol.memory_read() {
+        Some(read) => {
+            p.current_memory_values = [f64::from(read.command), read.offset as f64];
+            *count = 2;
+            p.current_memory_values.as_ptr()
+        }
+        None => ptr::null(),
+    })
+}
+
+/// Writes configuration bytes the host built, from READY, on any LogAndStream release. Where the
+/// release has configuration memory this is `write_configuration`. On a Shimmer3 before
+/// LogAndStream v0.5.4 the bytes are the settings `config_new_from_older_device` edits, and each
+/// setting that changed goes out by its own command, as the Java driver's configureFromClone
+/// writes such a release, then an INQUIRY reads them back: CONFIGURING, INITIALISED, one
+/// CONFIGURATION_RESULT and READY. A refusal (NACK) ends the commands there, with a result that
+/// is not complete; bytes that change what no command carries end with one at once, not complete,
+/// and nothing is sent; bytes of another length fail the protocol.
+///
+/// # Safety
+/// `data` must point at `len` readable bytes (it may be null if `len` is 0).
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_configure(
+    p: *mut ShimmerLogAndStream,
+    data: *const u8,
+    len: u32,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    let Some(bytes) = bytes(data, len) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    input(p, |p| p.configure(bytes, Time::new(monotonic_ms, wall_ms)))
 }
 
 // --- The SD card (ABI 14) ---------------------------------------------------------------------
@@ -1696,6 +1933,22 @@ pub extern "C" fn shimmer_logandstream_config_new_from_device(
 ) -> *mut ShimmerConfiguration {
     with(p, ptr::null_mut(), |p| {
         Configuration::of(p.protocol.model()).map_or(ptr::null_mut(), ShimmerConfiguration::new)
+    })
+}
+
+/// The settings a connected Shimmer3 before LogAndStream v0.5.4 holds, which has no configuration
+/// memory, as its handshake read them by their own commands, in the configuration's layout, to
+/// edit and write with `shimmer_logandstream_configure`: only the settings and sensors a command
+/// carries are offered. Null before the handshake has read them, and on a release with
+/// configuration memory (`config_new_from_device` is its configuration). Free it with
+/// `shimmer_logandstream_config_free`.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_config_new_from_older_device(
+    p: *mut ShimmerLogAndStream,
+) -> *mut ShimmerConfiguration {
+    with(p, ptr::null_mut(), |p| {
+        Configuration::of_older(p.protocol.model())
+            .map_or(ptr::null_mut(), ShimmerConfiguration::new)
     })
 }
 
@@ -4376,6 +4629,11 @@ pub const SHIMMER_DOCK_REQUEST_WRITE_EXPANSION_BOARD_MEMORY: i32 =
     DockRequest::WriteExpansionBoardMemory as i32;
 pub const SHIMMER_DOCK_REQUEST_READ_BLUETOOTH_MODULE_VERSION: i32 =
     DockRequest::ReadBluetoothModuleVersion as i32;
+/// ABI 21.
+pub const SHIMMER_DOCK_REQUEST_READ_CLOCK_SET_TIME: i32 = DockRequest::ReadClockSetTime as i32;
+pub const SHIMMER_DOCK_REQUEST_WRITE_EXPANSION_BOARD_ID: i32 =
+    DockRequest::WriteExpansionBoardId as i32;
+pub const SHIMMER_DOCK_REQUEST_ENTER_BOOTLOADER: i32 = DockRequest::EnterBootloader as i32;
 
 pub const SHIMMER_DOCK_COMPLETE: i32 = DockOutcome::Complete as i32;
 pub const SHIMMER_DOCK_BAD_COMMAND: i32 = DockOutcome::BadCommand as i32;
@@ -4708,6 +4966,72 @@ pub extern "C" fn shimmer_logandstream_dock_start_factory_test(
     };
     dock_input(d, |d| {
         d.start_factory_test(suite, Time::new(monotonic_ms, wall_ms))
+    })
+}
+
+/// READ RTC_CFG_TIME, the time the device's clock was last set to (ABI 21): a DOCK_RESULT, its
+/// text the time; then `dock_clock_set_time`.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_dock_read_clock_set_time(
+    d: *mut ShimmerDock,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    dock_input(d, |d| {
+        d.read_clock_set_time(Time::new(monotonic_ms, wall_ms))
+    })
+}
+
+/// The time the device's clock was last set to, in milliseconds since 1970, as
+/// `dock_read_clock_set_time` last read it; NaN before (ABI 21).
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_dock_clock_set_time(d: *mut ShimmerDock) -> f64 {
+    with(d, f64::NAN, |d| {
+        d.dock.clock_set_time().map_or(f64::NAN, |ms| ms as f64)
+    })
+}
+
+/// Writes `len` bytes into the expansion board's identity page at `offset` (WRITE CARD_ID), then
+/// reads the page back and takes the board it names into the device (ABI 21): a DOCK_RESULT, its
+/// text the board. A range outside the page's 16 bytes, or of no bytes, fails the protocol and is
+/// not sent; an offset that is not a byte is SHIMMER_ERROR_ARGUMENT.
+///
+/// # Safety
+/// `data` must point at `len` readable bytes (it may be null if `len` is 0).
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_dock_write_expansion_board_id(
+    d: *mut ShimmerDock,
+    offset: u32,
+    data: *const u8,
+    len: u32,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    let (Ok(offset), Some(bytes)) = (u8::try_from(offset), bytes(data, len)) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    dock_input(d, |d| {
+        let now = Time::new(monotonic_ms, wall_ms);
+        d.write_expansion_board_id(offset, bytes, now)
+    })
+}
+
+/// Has a Shimmer3R reboot into its bootloader `seconds` from now (WRITE ENTER_BOOTLOADER), or
+/// cancels a reboot armed before with 0 (ABI 21): a DOCK_RESULT. A Shimmer3, and a Shimmer3R
+/// before LogAndStream v1.00.027, are not sent it: the DOCK_RESULT is SHIMMER_DOCK_BAD_COMMAND at
+/// once, saying why. Seconds that are not a byte are SHIMMER_ERROR_ARGUMENT.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_dock_enter_bootloader(
+    d: *mut ShimmerDock,
+    seconds: u32,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    let Ok(seconds) = u8::try_from(seconds) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    dock_input(d, |d| {
+        d.enter_bootloader(seconds, Time::new(monotonic_ms, wall_ms))
     })
 }
 

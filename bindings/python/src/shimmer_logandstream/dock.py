@@ -4,6 +4,7 @@ over its dock's UART, as the Java driver's CommsProtocolWiredShimmerViaDock spea
 from __future__ import annotations
 
 import ctypes
+import math
 from typing import Optional
 
 from . import _native
@@ -171,7 +172,50 @@ class DockProtocol:
             wall_ms,
         )
 
+    def read_clock_set_time(
+        self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """READ RTC_CFG_TIME, as the Java driver's readRealWorldClockConfigTime: the time the
+        device's clock was last set to, the result's message, and ``clock_set_time`` then."""
+        return self._call(self._lib.shimmer_logandstream_dock_read_clock_set_time, monotonic_ms, wall_ms)
+
+    def write_expansion_board_id(
+        self, offset: int, data: bytes, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """WRITE CARD_ID, as the Java driver's writeDaughterCardId: bytes into the expansion
+        board's 16-byte identity page at ``offset``, then the page read back and the board it names
+        taken into ``device_identity``; the result's message names it. A range outside the page
+        fails the protocol and is not sent."""
+        data = bytes(data)
+        return self._call(
+            lambda d, m, w: self._lib.shimmer_logandstream_dock_write_expansion_board_id(
+                d, offset, data, len(data), m, w
+            ),
+            monotonic_ms,
+            wall_ms,
+        )
+
+    def enter_bootloader(
+        self, seconds: int, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """WRITE ENTER_BOOTLOADER, as the Java driver's writeJumpToBootloaderMode: a Shimmer3R
+        reboots into its bootloader ``seconds`` from now (0 cancels one armed before). A Shimmer3,
+        and a Shimmer3R before LogAndStream v1.00.027, are not sent it: the result is BAD_COMMAND at
+        once, saying why."""
+        return self._call(
+            lambda d, m, w: self._lib.shimmer_logandstream_dock_enter_bootloader(d, seconds, m, w),
+            monotonic_ms,
+            wall_ms,
+        )
+
     # --- Queries ---------------------------------------------------------------------------
+
+    @property
+    def clock_set_time(self) -> Optional[int]:
+        """The time the device's clock was last set to, in milliseconds since 1970, as
+        ``read_clock_set_time`` last read it; None before."""
+        ms = self._lib.shimmer_logandstream_dock_clock_set_time(self._dock())
+        return None if math.isnan(ms) else int(ms)
 
     @property
     def state(self) -> State:

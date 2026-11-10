@@ -114,6 +114,9 @@ class DockRequest(enum.IntEnum):
     READ_EXPANSION_BOARD_MEMORY = 5
     WRITE_EXPANSION_BOARD_MEMORY = 6
     READ_BLUETOOTH_MODULE_VERSION = 7
+    READ_CLOCK_SET_TIME = 8
+    WRITE_EXPANSION_BOARD_ID = 9
+    ENTER_BOOTLOADER = 10
 
 
 class DockOutcome(enum.IntEnum):
@@ -545,6 +548,18 @@ class Calibration:
 
 
 @dataclass(frozen=True)
+class MemoryRead:
+    """What the last read by address read (``LogAndStreamProtocol.memory_read``)."""
+
+    command: int
+    """GET_INFOMEM (0x8E) for the configuration memory, GET_DAUGHTER_CARD_MEM (0x69) for the
+    expansion board's."""
+    offset: int
+    """The first byte's offset, as the call gave it."""
+    data: bytes
+
+
+@dataclass(frozen=True)
 class DeviceIdentity:
     """What the handshake read of the device: its hardware, firmware and expansion board. A host
     that builds configuration bytes needs these to read the device's own (the Java driver's
@@ -892,6 +907,138 @@ class LogAndStreamProtocol:
         and it is not docked. It ends with one COMMAND_RESULT, not complete if the device refuses it
         (it does while logging to its SD card). Unanswered, the protocol fails."""
         return self._call(self._lib.shimmer_logandstream_update_sd_log_config, monotonic_ms, wall_ms)
+
+    # --- The last small commands ----------------------------------------------------------
+    #
+    # Each from READY; a call in another state fails the protocol.
+
+    def set_crc_mode(
+        self, mode: int, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Sets the link's checksum mode, as the Java driver's writeBtCommsCrcMode (SET_CRC): 0 off,
+        or 1 or 2 bytes of CRC on every frame from the device, framed for from the command on. It
+        ends with one COMMAND_RESULT; a mode the firmware does not take ends with one at once, not
+        complete, saying why, and nothing is sent."""
+        return self._call(
+            lambda p, m, w: self._lib.shimmer_logandstream_set_crc_mode(p, mode, m, w),
+            monotonic_ms,
+            wall_ms,
+        )
+
+    @property
+    def crc_mode(self) -> int:
+        """The link's checksum mode in force: 0 off, or the bytes each frame carries, 1 or 2."""
+        return self._lib.shimmer_logandstream_crc_mode(self._protocol())
+
+    @property
+    def crc_failures(self) -> int:
+        """How many frames from the device failed their checksum on this link: data packets and
+        in-stream replies, each dropped, and replies to commands, reported but not enforced; a
+        damaged frame once. With checksums off nothing is checked, and it does not move."""
+        return self._lib.shimmer_logandstream_crc_failures(self._protocol())
+
+    def update_calibration_dump(
+        self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Has the device apply its calibration dump again (UPD_CALIB_DUMP), to its configuration
+        bytes and SD header, then reads the configuration back as a configuration write does:
+        CONFIGURING, INITIALISED, one CONFIGURATION_RESULT saying how many configuration bytes
+        changed, and READY. Not complete if the device refuses it (while logging); refused unsent
+        on a Shimmer3 before LogAndStream v0.6.7."""
+        return self._call(self._lib.shimmer_logandstream_update_calibration_dump, monotonic_ms, wall_ms)
+
+    def read_configuration_memory(
+        self, offset: int, length: int, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Reads ``length`` bytes of the configuration memory from ``offset`` (0 its first byte),
+        in chunks of 128 (GET_INFOMEM), leaving ``configuration`` as it is: one COMMAND_RESULT, and
+        the bytes are then ``memory_read``. A range outside the configuration fails the protocol
+        and is not sent."""
+        return self._call(
+            lambda p, m, w: self._lib.shimmer_logandstream_read_configuration_memory(p, offset, length, m, w),
+            monotonic_ms,
+            wall_ms,
+        )
+
+    def write_configuration_memory(
+        self, offset: int, data: bytes, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Puts ``data`` into the device's configuration at ``offset`` and writes it as
+        ``write_configuration`` writes, ending as it ends. A range outside the configuration fails
+        the protocol."""
+        data = bytes(data)
+        return self._call(
+            lambda p, m, w: self._lib.shimmer_logandstream_write_configuration_memory(
+                p, offset, data, len(data), m, w
+            ),
+            monotonic_ms,
+            wall_ms,
+        )
+
+    def read_expansion_board_memory(
+        self, offset: int, length: int, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Reads ``length`` bytes of the expansion board's EEPROM from host ``offset`` (0 to 2031,
+        after its identity page), in chunks of 128 (GET_DAUGHTER_CARD_MEM): one COMMAND_RESULT, and
+        the bytes are then ``memory_read``. A range outside the memory fails the protocol and is
+        not sent; a Shimmer3 before LogAndStream v1.00.003 is not sent it."""
+        return self._call(
+            lambda p, m, w: self._lib.shimmer_logandstream_read_expansion_board_memory(p, offset, length, m, w),
+            monotonic_ms,
+            wall_ms,
+        )
+
+    def write_expansion_board_memory(
+        self, offset: int, data: bytes, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Writes ``data`` to the expansion board's EEPROM at host ``offset``, in chunks of 128
+        (SET_DAUGHTER_CARD_MEM), each acknowledged before the next: one COMMAND_RESULT, not
+        complete if a chunk was refused (the chunks after it are not sent). Nothing is read
+        back."""
+        data = bytes(data)
+        return self._call(
+            lambda p, m, w: self._lib.shimmer_logandstream_write_expansion_board_memory(
+                p, offset, data, len(data), m, w
+            ),
+            monotonic_ms,
+            wall_ms,
+        )
+
+    @property
+    def memory_read(self) -> Optional[MemoryRead]:
+        """What the last complete read by address read; None before one."""
+        p, n = self._protocol(), ctypes.c_uint32()
+        ptr = self._lib.shimmer_logandstream_memory_read(p, ctypes.byref(n))
+        if not ptr:
+            return None
+        data = ctypes.string_at(ptr, n.value)
+        values = self._lib.shimmer_logandstream_memory_read_values(p, ctypes.byref(n))
+        return MemoryRead(int(values[0]), int(values[1]), data)
+
+    def configure(
+        self, data: bytes, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Writes configuration bytes the host built, on any LogAndStream release. Where the
+        release has configuration memory it is ``write_configuration``. On a Shimmer3 before
+        LogAndStream v0.5.4 the bytes are the settings ``edit_older_configuration`` edits, and each
+        setting that changed goes out by its own command, as the Java driver's configureFromClone
+        sends them, then an INQUIRY reads them back; it ends as ``write_configuration`` ends. A
+        refusal (NACK) ends the commands there; bytes that change what no command carries are
+        refused unsent."""
+        data = bytes(data)
+        return self._call(
+            lambda p, m, w: self._lib.shimmer_logandstream_configure(p, data, len(data), m, w),
+            monotonic_ms,
+            wall_ms,
+        )
+
+    def edit_older_configuration(self) -> Optional[Configuration]:
+        """A Shimmer3 before LogAndStream v0.5.4's settings, which has no configuration memory, as
+        its handshake read them by their own commands, to edit and write with ``configure``: only
+        the settings and sensors a command carries are offered. None before the handshake has read
+        them, and on a release with configuration memory (``edit_configuration`` is its)."""
+        handle = self._lib.shimmer_logandstream_config_new_from_older_device(self._protocol())
+        return Configuration._of(handle) if handle else None
 
     # --- The SD card over Bluetooth ----------------------------------------------------------
     #

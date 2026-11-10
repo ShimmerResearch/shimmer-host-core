@@ -217,6 +217,94 @@ public final class LogAndStreamProtocol {
         try call(monotonicMs, wallMs) { shimmer_logandstream_update_sd_log_config($0, $1, $2) }
     }
 
+    // MARK: The last small commands (C ABI 21)
+    //
+    // Each from READY; a call in another state fails the protocol.
+
+    /// Sets the link's checksum mode, as the Java driver's writeBtCommsCrcMode (SET_CRC): 0 off, or
+    /// 1 or 2 bytes of CRC on every frame from the device, framed for from the command on. It ends
+    /// with one COMMAND_RESULT; a mode the firmware does not take ends with one at once, not
+    /// complete, saying why, and nothing is sent.
+    public func setCrcMode(_ mode: UInt32, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs, wallMs) { shimmer_logandstream_set_crc_mode($0, mode, $1, $2) }
+    }
+
+    /// The link's checksum mode in force: 0 off, or the bytes each frame carries, 1 or 2.
+    public var crcMode: Int { Int(shimmer_logandstream_crc_mode(p)) }
+
+    /// How many frames from the device failed their checksum on this link: data packets and
+    /// in-stream replies, each dropped, and replies to commands, reported but not enforced; a
+    /// damaged frame once. With checksums off nothing is checked, and it does not move.
+    public var crcFailures: UInt64 { shimmer_logandstream_crc_failures(p) }
+
+    /// Has the device apply its calibration dump again (UPD_CALIB_DUMP), then reads the
+    /// configuration back as a configuration write does: one CONFIGURATION_RESULT saying how many
+    /// configuration bytes changed. Not complete if the device refuses it (while logging); refused
+    /// unsent on a Shimmer3 before LogAndStream v0.6.7.
+    public func updateCalibrationDump(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs, wallMs) { shimmer_logandstream_update_calibration_dump($0, $1, $2) }
+    }
+
+    /// Reads `length` bytes of the configuration memory from `offset` (0 its first byte), in chunks
+    /// of 128 (GET_INFOMEM), leaving `configuration` as it is: one COMMAND_RESULT, and the bytes are
+    /// then `memoryRead`. A range outside the configuration fails the protocol and is not sent.
+    public func readConfigurationMemory(
+        offset: UInt32, length: UInt32, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil
+    ) throws -> Output {
+        try call(monotonicMs, wallMs) { shimmer_logandstream_read_configuration_memory($0, offset, length, $1, $2) }
+    }
+
+    /// Puts the bytes into the device's configuration at `offset` and writes it as
+    /// `writeConfiguration(_:)` writes, ending as it ends.
+    public func writeConfigurationMemory(
+        offset: UInt32, _ data: Data, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil
+    ) throws -> Output {
+        try call(monotonicMs, wallMs) { p, m, w in
+            withBytes(data) { shimmer_logandstream_write_configuration_memory(p, offset, $0, $1, m, w) }
+        }
+    }
+
+    /// Reads `length` bytes of the expansion board's EEPROM from host `offset` (0 to 2031), in
+    /// chunks of 128 (GET_DAUGHTER_CARD_MEM): one COMMAND_RESULT, and the bytes are then
+    /// `memoryRead`. A Shimmer3 before LogAndStream v1.00.003 is not sent it.
+    public func readExpansionBoardMemory(
+        offset: UInt32, length: UInt32, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil
+    ) throws -> Output {
+        try call(monotonicMs, wallMs) { shimmer_logandstream_read_expansion_board_memory($0, offset, length, $1, $2) }
+    }
+
+    /// Writes the bytes to the expansion board's EEPROM at host `offset`, in chunks of 128
+    /// (SET_DAUGHTER_CARD_MEM), each acknowledged before the next: one COMMAND_RESULT, not complete
+    /// if a chunk was refused. Nothing is read back.
+    public func writeExpansionBoardMemory(
+        offset: UInt32, _ data: Data, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil
+    ) throws -> Output {
+        try call(monotonicMs, wallMs) { p, m, w in
+            withBytes(data) { shimmer_logandstream_write_expansion_board_memory(p, offset, $0, $1, m, w) }
+        }
+    }
+
+    /// What the last complete read by address read; nil before one.
+    public var memoryRead: MemoryRead? {
+        var count: UInt32 = 0
+        guard let bytes = shimmer_logandstream_memory_read(p, &count) else { return nil }
+        let read = data(bytes, count)
+        let v = doubles(shimmer_logandstream_memory_read_values(p, &count), count)
+        return MemoryRead(command: Int(v[0]), offset: Int(v[1]), bytes: read)
+    }
+
+    /// Writes configuration bytes the host built, on any LogAndStream release. Where the release has
+    /// configuration memory it is `writeConfiguration(_:)`. On a Shimmer3 before LogAndStream v0.5.4
+    /// the bytes are the settings `editOlderConfiguration()` edits, and each setting that changed
+    /// goes out by its own command, as the Java driver's configureFromClone sends them, then an
+    /// INQUIRY reads them back. A refusal (NACK) ends the commands there; bytes that change what no
+    /// command carries are refused unsent.
+    public func configure(_ data: Data, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs, wallMs) { p, m, w in
+            withBytes(data) { shimmer_logandstream_configure(p, $0, $1, m, w) }
+        }
+    }
+
     // MARK: The SD card over Bluetooth
     //
     // A Shimmer3R on LogAndStream v1.01.011 or later. Each call is from READY and ends with one
@@ -458,6 +546,14 @@ public final class LogAndStreamProtocol {
     /// write its bytes with `writeConfiguration(_:)`.
     public func editConfiguration() -> Configuration? {
         shimmer_logandstream_config_new_from_device(p).map(Configuration.init(handle:))
+    }
+
+    /// A Shimmer3 before LogAndStream v0.5.4's settings, as its handshake read them by their own
+    /// commands, to edit and write with `configure(_:)`: only the settings and sensors a command
+    /// carries are offered. Nil before the handshake has read them, and on a release with
+    /// configuration memory (`editConfiguration()` is its).
+    public func editOlderConfiguration() -> Configuration? {
+        shimmer_logandstream_config_new_from_older_device(p).map(Configuration.init(handle:))
     }
 
     /// Where a channel is in `Event.values`; nil if there is none.

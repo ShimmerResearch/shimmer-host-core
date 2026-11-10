@@ -56,7 +56,12 @@ fn discarded(events: &[Event]) -> Vec<&str> {
 }
 
 fn ready(version: Option<(u8, u8, u8)>) -> (Traced, u64) {
-    let mut p = Traced::untraced();
+    ready_traced(version, "")
+}
+
+/// `ready`, recording a conformance trace of that name (none if it is empty).
+fn ready_traced(version: Option<(u8, u8, u8)>, name: &str) -> (Traced, u64) {
+    let mut p = Traced::new(name);
     let t = match version {
         Some(v) => handshake_with(&mut p, session_on(SHIMMER3R_SESSION, v), START_MS),
         None => handshake(&mut p, SHIMMER3R_SESSION, START_MS),
@@ -65,11 +70,11 @@ fn ready(version: Option<(u8, u8, u8)>) -> (Traced, u64) {
 }
 
 /// What the Java driver writes for each mode, `[0x8B][mode]`; the ACK in the new mode completes
-/// it, and the next reply is read in that mode: off, two bytes, back to one.
+/// it, and the next reply is read in that mode: off, two bytes, back to one. Traced.
 #[test]
 fn each_mode_is_sent_as_the_java_driver_sends_it_and_framed_from_then_on() {
-    let (mut p, mut t) = ready(None);
-    assert_eq!(p.crc_mode(), 1, "the handshake turns one byte on");
+    let (mut p, mut t) = ready_traced(None, "crc_mode_each_mode_sent_and_framed_after");
+    assert_eq!(p.crc(t), (1, 0), "the handshake turns one byte on");
     for mode in [0u8, 2, 1] {
         t += 100;
         let out = p.set_crc_mode(mode, t);
@@ -95,7 +100,7 @@ fn each_mode_is_sent_as_the_java_driver_sends_it_and_framed_from_then_on() {
             out.events
         );
         assert!(discarded(&out.events).is_empty(), "{:?}", out.events);
-        assert_eq!(p.crc_failures(), 0);
+        assert_eq!(p.crc(t + 60), (mode, 0));
     }
 }
 
@@ -146,10 +151,10 @@ fn each_release_takes_the_modes_the_java_driver_allows() {
 }
 
 /// A mode the firmware does not take is refused at once, with the reason, and nothing is sent;
-/// the link stays READY and in its mode.
+/// the link stays READY and in its mode. Traced.
 #[test]
 fn a_mode_the_firmware_does_not_take_is_refused_unsent() {
-    let (mut p, t) = ready(Some((1, 0, 30)));
+    let (mut p, t) = ready_traced(Some((1, 0, 30)), "crc_mode_refused_unsent");
     for (mode, why) in [(2u8, "v1.00.050"), (3, "is not one")] {
         let out = p.set_crc_mode(mode, t + 10);
         assert!(out.writes.is_empty(), "{:?}", out.writes);
@@ -160,7 +165,7 @@ fn a_mode_the_firmware_does_not_take_is_refused_unsent() {
         assert!(text.starts_with("checksum mode: not sent; "), "{}", text);
         assert!(text.contains(why), "{}", text);
         assert_eq!(p.state(), State::Ready);
-        assert_eq!(p.crc_mode(), 1);
+        assert_eq!(p.crc(t + 15).0, 1);
     }
     // One byte, which this release takes, is sent.
     let out = p.set_crc_mode(1, t + 20);
@@ -220,10 +225,10 @@ fn packet(fill: u8) -> Vec<u8> {
 
 /// A damaged packet counts once, however many bytes are passed over to find the next; a reply
 /// whose checksum fails counts too, though it is still taken (not enforced, as the Java driver
-/// does not check it). With checksums off nothing is checked, so nothing counts.
+/// does not check it). With checksums off nothing is checked, so nothing counts. Traced.
 #[test]
 fn each_frame_that_fails_its_checksum_counts_once() {
-    let (mut p, t) = ready(None);
+    let (mut p, t) = ready_traced(None, "crc_mode_failed_frames_counted");
     p.start_streaming(t + 10);
     p.receive(&framed(&[0xFF], 1), t + 30);
     let mut damaged = packet(0x11);
@@ -236,13 +241,13 @@ fn each_frame_that_fails_its_checksum_counts_once() {
         .filter(|e| matches!(e, Event::Sample(_)))
         .count();
     assert_eq!(samples, 3, "the damaged packet dropped: {:?}", out.events);
-    assert_eq!(p.crc_failures(), 1);
+    assert_eq!(p.crc(t + 45), (1, 1));
 
     // A status pushed while streaming, damaged: one more.
     let mut pushed = status(1);
     *pushed.last_mut().unwrap() ^= 0x01;
     p.receive(&[pushed, packet(0x14)].concat(), t + 50);
-    assert_eq!(p.crc_failures(), 2);
+    assert_eq!(p.crc(t + 55), (1, 2));
 
     p.stop_streaming(t + 60);
     p.receive(&framed(&[0xFF], 1), t + 80);
@@ -255,7 +260,7 @@ fn each_frame_that_fails_its_checksum_counts_once() {
     let out = p.receive(&reply, t + 120);
     assert!(out.events.iter().any(|e| matches!(e, Event::Status(_))));
     assert_eq!(discarded(&out.events).len(), 1, "{:?}", out.events);
-    assert_eq!(p.crc_failures(), 3);
+    assert_eq!(p.crc(t + 125), (1, 3));
 
     // Checksums off: nothing is checked, and nothing more counts.
     p.set_crc_mode(0, t + 200);
@@ -266,5 +271,5 @@ fn each_frame_that_fails_its_checksum_counts_once() {
     assert_eq!(p.state(), State::Streaming);
     let bare = |fill: u8| [vec![0x00], vec![fill; 23]].concat();
     p.receive(&[bare(1), bare(2), bare(3), vec![0x00]].concat(), t + 330);
-    assert_eq!(p.crc_failures(), 3);
+    assert_eq!(p.crc(t + 340), (0, 3));
 }
