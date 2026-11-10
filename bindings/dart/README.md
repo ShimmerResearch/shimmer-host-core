@@ -14,12 +14,23 @@ the factory test report read test by test (`FactoryTestReport`) and streaming an
 (`verisense_session_*`, `verisense_connect_retry_*`), its firmware update (`verisense_dfu_*`, the
 WRITE_DFU_MODE request and `verisense_usb_dfu_refused`), its calibration blob
 (`verisense_calibration_*`, `verisense_stream_set_calibration`, `verisense_files_set_calibration`)
-and its factory test report (`verisense_factory_test_report_parse`), with `lib/src/native.dart`
+and its factory test report (`verisense_factory_test_report_parse`); and C ABI 21's: the link's
+checksum mode (`set_crc_mode`, `crc_mode`, `crc_failures`), the calibration dump applied again
+(`update_calibration_dump`), memory by address (`read_configuration_memory`,
+`write_configuration_memory`, `read_expansion_board_memory`, `write_expansion_board_memory`,
+`memory_read`, `memory_read_values`), the dock's clock set time, board identity and bootloader entry
+(`dock_read_clock_set_time`, `dock_clock_set_time`, `dock_write_expansion_board_id`,
+`dock_enter_bootloader`), and a Shimmer3 before LogAndStream v0.5.4 configured by its setting
+commands (`configure`, `config_new_from_older_device`). They come with `lib/src/native.dart`
 regenerated from the header by `tool/ffigen.dart`, and the replay of their traces
-(`verisense_session_*`, `verisense_dfu_*`, `factory_report_verisense_*`) and Verisense vectors
-(`firmware_update`, `calibration`). Until it is regenerated, `native.dart`'s
-`SHIMMER_LOGANDSTREAM_ABI_VERSION` is 20, set by hand as ffigen sets it from the header, so the
-binding loads the library; the calls it binds are C ABI 19's, which C ABI 20 keeps unchanged. It also has the link and session `bindings/HOST.md` defines: `Link`, `TraceSensor`
+(`verisense_session_*`, `verisense_dfu_*`, `factory_report_verisense_*`, `crc_mode_*`,
+`calibration_dump_applied_again*`, `memory_*`, `older_configuration_*`, `dock_clock_set_time_*`,
+`dock_bootloader_*`) and Verisense vectors (`firmware_update`, `calibration`). Until it is
+regenerated, `native.dart`'s `SHIMMER_LOGANDSTREAM_ABI_VERSION` is 21, set by hand as ffigen sets
+it from the header, so the binding loads the library; the calls it binds are C ABI 19's, which C
+ABI 20 and 21 keep unchanged. C ABI 21's one change to them is the library's, and here already: on
+a Shimmer3 before LogAndStream v0.5.4, `setSamplingRate`, `writeConfiguration` and
+`writeExgRegisters` write by the settings' own commands. It also has the link and session `bindings/HOST.md` defines: `Link`, `TraceSensor`
 (the recorded sensor) and `ShimmerSession`, whose commands return futures. Beside it:
 
 | Path | What it is |

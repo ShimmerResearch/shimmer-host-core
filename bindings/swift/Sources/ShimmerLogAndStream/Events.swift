@@ -1,5 +1,15 @@
 import Foundation
 
+/// What a read by address read (C ABI 21): `LogAndStreamProtocol.memoryRead`.
+public struct MemoryRead: Equatable, Sendable {
+    /// GET_INFOMEM (0x8E) for the configuration memory, GET_DAUGHTER_CARD_MEM (0x69) for the
+    /// expansion board's.
+    public var command: Int
+    /// The first byte's offset, as the call gave it.
+    public var offset: Int
+    public var bytes: Data
+}
+
 public enum State: Int32, Sendable {
     case disconnected = 0
     case connecting = 1
