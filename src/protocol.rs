@@ -235,7 +235,7 @@ pub enum Event {
     RealTimeClock(i64),
     /// How `start_logging` or `stop_logging` ended (`start` says which), or
     /// `stop_streaming_and_logging` sent from READY, which stops logging alone; each ends with
-    /// exactly one. `complete` if the device acknowledged the command. An acknowledged start does not say
+    /// exactly one. So does `start_streaming_and_logging` when the device refuses it (NACK). `complete` if the device acknowledged the command. An acknowledged start does not say
     /// the device is logging: the firmware starts only if it can (an SD card in and usable, not
     /// docked or on USB) and says nothing more, so its status says whether it did (`read_status`).
     /// The message says what happened, or why not.
@@ -980,8 +980,10 @@ impl LogAndStreamProtocol {
     /// the driver's processAckFromSetCommand does (`sd_logging`). The firmware starts each of the
     /// two it can (ShimTask_setStartStreamingAndLoggingIfReady), logging only with an SD card in
     /// and usable and the device not docked, and says nothing more, so the device's status says
-    /// whether it logs (`read_status`, answered while streaming too). It pushes no status after
-    /// the command, since the host caused the change. The device's clock is not set first: the
+    /// whether it logs (`read_status`, answered while streaming too). Firmware that refuses a
+    /// start it cannot log for (NACK) starts nothing: STARTING goes back to READY, with a
+    /// `LoggingResult` that is not complete. It pushes no status after the command, since the
+    /// host caused the change. The device's clock is not set first: the
     /// handshake set it, as it does for `start_streaming`. Unanswered, the protocol fails, as a
     /// stream's start does.
     pub fn start_streaming_and_logging(&mut self, now: Time) -> Output {
@@ -1390,10 +1392,11 @@ impl LogAndStreamProtocol {
     /// already (`sd_logging`), then START_LOGGING_ONLY. The device then logs on its own, and the
     /// link stays READY. It ends with one `LoggingResult`.
     ///
-    /// The firmware refuses neither command, even while it is sensing (neither is among
+    /// The firmware does not refuse either command for sensing (neither is among
     /// ShimBt_isCmdBlockedWhileSensing's), and pushes no status after either, since the host
-    /// caused the change. A start that cannot proceed is acknowledged all the same, so the
-    /// device's status says whether it logs (`read_status`). If the ACK does not come, the link is
+    /// caused the change. A start that cannot proceed is acknowledged all the same by firmware
+    /// released so far, so the device's status says whether it logs (`read_status`); firmware
+    /// that refuses it (NACK) ends the start with a `LoggingResult` that is not complete. If the ACK does not come, the link is
     /// kept and the result is not complete, and the core takes the command to have worked, as the
     /// driver's ACK timer does (checkForAckOrRespTask). The firmware takes both while streaming
     /// too, but the core sends them only from READY, where no data packet can hide their ACK.
@@ -1822,6 +1825,37 @@ impl LogAndStreamProtocol {
         let how = "names write: refused (NACK); the device does not write its EEPROM while it is \
                    sensing (logging to its SD card), or the write failed";
         Self::names_result(names::SET_DAUGHTER_CARD_MEM_COMMAND, false, None, how.into(), out);
+        self.send_next(now, out);
+        true
+    }
+
+    /// START_LOGGING_ONLY or START_SDBT refused (NACK): the device cannot log now (docked, on USB,
+    /// no SD card or a bad one, or logging turned off in its configuration), and starts nothing,
+    /// not even START_SDBT's stream. Firmware released so far acknowledges such a start instead;
+    /// firmware that refuses it ends it here, with a `LoggingResult` that is not complete, and
+    /// START_SDBT's STARTING goes back to READY.
+    fn log_start_refused(&mut self, now: Time, out: &mut Output) -> bool {
+        if self.rx.len() < 1 + self.crc_bytes {
+            return false;
+        }
+        self.rx.drain(..1 + self.crc_bytes);
+        self.report_dropped(out);
+        let refused = self.in_flight.take();
+        self.deadline = None;
+        let with_stream = refused.is_some_and(|c| c.data[0] == START_SDBT_COMMAND);
+        if with_stream {
+            self.set_state(State::Ready, out);
+        }
+        let how = format!(
+            "refused (NACK); the device logs only when undocked, off USB, with an SD card in and \
+             usable, and with logging turned on in its configuration{}",
+            if with_stream {
+                ", and started nothing, not even the stream"
+            } else {
+                ""
+            }
+        );
+        Self::logging_result(true, false, &how, out);
         self.send_next(now, out);
         true
     }
@@ -3146,11 +3180,14 @@ impl LogAndStreamProtocol {
         if !self.ack_seen {
             // Only the data-rate test's start, the factory test, UPD_SDLOG_CFG, and a
             // configuration, calibration dump or ExG register write are expected to be refused
-            // (while the device logs to its SD card), so only there is 0xFE a NACK rather than a
-            // stray byte.
+            // (while the device logs to its SD card), and a log's start (where the device cannot
+            // log, by firmware that says so), so only there is 0xFE a NACK rather than a stray
+            // byte.
             let refusable = matches!(
                 cmd.data[0],
-                SET_DATA_RATE_TEST
+                START_LOGGING_ONLY_COMMAND
+                    | START_SDBT_COMMAND
+                    | SET_DATA_RATE_TEST
                     | SET_INFOMEM_COMMAND
                     | SET_CALIB_DUMP_COMMAND
                     | SET_EXG_REGS_COMMAND
@@ -3204,6 +3241,9 @@ impl LogAndStreamProtocol {
             }
             if self.rx[0] == NACK_COMMAND_PROCESSED {
                 return match cmd.data[0] {
+                    START_LOGGING_ONLY_COMMAND | START_SDBT_COMMAND => {
+                        self.log_start_refused(now, out)
+                    }
                     SET_DATA_RATE_TEST => self.data_rate_test_refused(now, out),
                     SET_FACTORY_TEST => self.factory_test_refused(out),
                     UPD_SDLOG_CFG_COMMAND => self.sd_log_config_refused(now, out),

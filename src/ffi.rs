@@ -879,7 +879,7 @@ pub extern "C" fn shimmer_logandstream_set_real_time_clock(
 }
 
 /// Starts logging to the device's SD card, from READY, as the Java driver's startSDLogging: a
-/// LOGGING_RESULT when the device has answered (or not).
+/// LOGGING_RESULT when the device has answered (or not), not complete when it refused (NACK).
 #[no_mangle]
 pub extern "C" fn shimmer_logandstream_start_logging(
     p: *mut ShimmerLogAndStream,
@@ -902,6 +902,7 @@ pub extern "C" fn shimmer_logandstream_stop_logging(
 /// Starts streaming and logging to the SD card together, from READY, as the Java driver's
 /// startDataLogAndStreaming (START_SDBT): it goes as start_streaming goes (STARTING, then
 /// STREAMING), and its ACK is taken for logging too. The device's status says whether it logs.
+/// Refused (NACK), it starts nothing: READY again, with one LOGGING_RESULT, not complete.
 #[no_mangle]
 pub extern "C" fn shimmer_logandstream_start_streaming_and_logging(
     p: *mut ShimmerLogAndStream,
