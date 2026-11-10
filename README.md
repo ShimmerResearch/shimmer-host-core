@@ -789,6 +789,20 @@ before, so the vectors are unchanged. Checked against
 the doc's layout, its seed (each value, and the whole by its CRC), its math, and decoding with the
 seed against the defaults.
 
+**A host's utilities** (`verisense::identity` and `verisense::file_names`, with
+`payloads::charger_status_text` and `FirmwareVersion`'s text; the library only, not yet in the C
+ABI): the pairing PIN from a device's ID, as the firmware derives its clinical trials passkey (each
+of three digits modulo 10, so A to F give 0 to 5), and `ProductionConfig::clinical_trial_passkey`
+for a 12-digit ID; the fixed passkey of passkey ID `01`; the advertised name
+`<prefix>-<passkey ID>-<ID>` split into its parts, the prefix keeping its dashes, and built back
+from them; the MAC ID at the end of a name, and the four-digit tag a host puts in a device's file
+names. The names of what a host writes: a synced binary file (`yyMMdd_HHmmss_00000.bin`, by its
+first payload's index), a calibration blob (`yyMMdd_HHmmss_XXXX.calib`, by its CRC), a parsed CSV
+file (`yyMMdd_HHmmss_<source>_00000.csv`), the trial, participant and sensor folders and the
+`BinaryFiles`, `CalibrationParameters` and `SensorCalibration` folders under a sensor's, and a
+duplicate's ` (n)` suffix. The charger's status as text for its chip, and a firmware version as
+`major.minor.internal`. `tests/verisense_utilities.rs` holds them.
+
 Not yet: through the session, the other reads (status, time, pending events), the calibration blob
 read and written over the link, and the factory test report taken from it; the algorithm hub's
 blocks, the MAX86150, payload designs before v8, a file's header configuration as settings, and a
