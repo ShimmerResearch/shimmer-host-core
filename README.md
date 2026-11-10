@@ -744,6 +744,29 @@ on one link, as `LogAndStreamProtocol` is a Shimmer3: calls in with the time, wr
 `tests/verisense_session.rs` drives it against a Verisense scripted after the firmware's handlers,
 and writes the session traces every binding replays. Not yet run on a device.
 
+**The session's operations** (DEV-1381; in the library, C ABI in the next C ABI version): two
+operations a host asks for from READY, each ending with one result in `Output::operations`, the
+state left as it was.
+- **The calibration blob over the link** (`read_calibration`, `write_calibration`; firmware
+  v2.00.004 on, docs/VERISENSE_CALIBRATION.md §7 the reference). The read is READ of
+  CMD_AR_CFG_CALIB (`1D 00 00`), answered by one response holding the whole blob, joined from
+  however many notifications carry it and waited for 8 s; it gives the blob's bytes and the
+  `CalibrationBlob` they read as. The write sends the blob in chunks of 128 bytes, each WRITE of
+  CMD_AR_CFG_CALIB with the chunk's offset (u16, LSB first) before it, the next only once the device
+  has ACKed the one before, each waited for 3 s. A NACK or a chunk unanswered ends it, the result
+  saying the device holds a part-written blob until it is written again or restarts. A blob that
+  does not read as one, or is over the firmware's 1280 bytes, is refused unsent.
+- **The MAX86xxx PPG LED test** (`max86xxx_led_test`): debug mode 0x0E with 1 to light the PPG's
+  LEDs or 0 to turn them off, passed on its ACK. The firmware NACKs it alike when the MAX86xxx does
+  not answer, on a board without one, and when it does not know the test, so the board decides
+  what a NACK is (`ppg_led_test`, with the firmware's rule for a MAX86xxx): `ppg-comms` (a PPG bus
+  fault; the LEDs are not known to be dead) on a board with one or a board not known,
+  `not-supported` on one without; `no-response` after 3 s; `unknown` for the link lost.
+
+`tests/verisense_session_operations.rs` drives them against a Verisense scripted after the
+firmware's handlers, and writes their traces to `conformance/library-traces/`, which no binding
+replays until the C ABI carries the calls. Not yet run on a device.
+
 **The firmware update** (`verisense::dfu`; C ABI 20, and every binding but Dart, as `VerisenseDfu`,
 its secure attempt and its buttonless entry, and `VerisenseDfuAttempts`): Nordic's Secure DFU as the
 Verisense bootloader answers it, over USB (bootloader v3) and over BLE (v2 and v3). The library
@@ -788,8 +811,9 @@ before, so the vectors are unchanged. Checked against
 the doc's layout, its seed (each value, and the whole by its CRC), its math, and decoding with the
 seed against the defaults.
 
-Not yet: through the session, the other reads (status, time, pending events), the calibration blob
-read and written over the link, and the factory test report taken from it; the algorithm hub's
+Not yet: through the session, the other reads (status, time, pending events), and the factory test
+report taken from it; the calibration blob and the PPG LED test through the C ABI (in the library;
+C ABI in the next C ABI version); the algorithm hub's
 blocks, the MAX86150, payload designs before v8, a file's header configuration as settings, and a
 logged file decoded with the calibration its payloads' tag names.
 

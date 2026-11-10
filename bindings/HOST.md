@@ -201,6 +201,13 @@ without response but where it says with response (a stream's stop); `tick` at it
 `link_lost` when the link goes. Each attempt at a connection is a session of its own, and
 `VerisenseConnectRetry` says whether to make another.
 
+The calibration blob read and written over the link, and the MAX86xxx PPG LED test, are the
+session's operations in the library (`read_calibration`, `write_calibration`, `max86xxx_led_test`),
+C ABI in the next C ABI version. A host gets each one's events from its output's `operations`: the
+blob read, the LED test's failure with its reason, and one result per operation. The LED test's
+reason is the one to show an operator: `ppg-comms` means the PPG did not answer, not that its LEDs
+are dead.
+
 Its firmware update (`VerisenseDfu`) runs over its own channels, which the library names
 (`verisense::dfu`) and the host only reaches:
 

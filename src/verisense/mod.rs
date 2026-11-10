@@ -17,7 +17,8 @@
 //! the sensors' data blocks into samples; `data_file` reads the binary files a Verisense logs,
 //! whose blocks, payloads and problems `fields` gives as named fields too, and a block's samples as
 //! columns. `session` is a Verisense on one link: its bootstrap, streaming, the operational
-//! configuration's write and the logged data's transfer. `dfu` updates its firmware, with
+//! configuration's write, the logged data's transfer, the calibration blob read and written, and
+//! the MAX86xxx PPG LED test, whose verdict `ppg_led_test` gives. `dfu` updates its firmware, with
 //! application-only packages and nothing else.
 
 pub mod calibration;
@@ -29,6 +30,7 @@ pub mod fields;
 pub mod message;
 pub mod operational_config;
 pub mod payloads;
+pub mod ppg_led_test;
 pub mod session;
 
 /// `ShimmerVerDetails.HW_ID`: the Verisense boards' SR numbers.

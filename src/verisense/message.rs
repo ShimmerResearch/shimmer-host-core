@@ -593,6 +593,65 @@ pub fn write_erase_logged_data() -> Vec<u8> {
     debug_request(debug_mode::ERASE_FLASH_AND_LOOKUP)
 }
 
+/// Reads the calibration blob (CMD_AR_CFG_CALIB, firmware v2.00.004 on,
+/// `calibration::FIRMWARE_WITH_BLOB`): answered by one response holding the whole blob, which the
+/// link carries in as many notifications as it needs and `MessageAssembler` joins. Earlier firmware
+/// NACKs it or lets it go unanswered (verisense-firmware: docs/VERISENSE_CALIBRATION.md, section 7).
+pub fn read_calibration() -> Vec<u8> {
+    request(Command::Read, Property::Calibration, &[])
+}
+
+/// The most blob bytes one write of the calibration carries: the firmware's chunk limit
+/// (asm_calibration.c, AsmCalib_ramWrite), which NACKs a longer one.
+pub const CALIBRATION_CHUNK: usize = 128;
+
+/// The most a calibration blob can be: the firmware's RAM copy of it (asm_calibration.h,
+/// SC_RAM_MAX), past which a chunk is NACKed.
+pub const CALIBRATION_MAX_BYTES: usize = 1280;
+
+/// Writes a calibration blob (`calibration::CalibrationBlob::bytes`), as the requests to make one
+/// after another, each once the device has ACKed the one before: the blob in `CALIBRATION_CHUNK`s
+/// from its start, each request's payload the chunk's offset in the blob (u16, LSB first), then the
+/// chunk (asm_payload_parse.c, CMD_OP_WRITE, CMD_AR_CFG_CALIB). The first chunk carries the blob's
+/// length field, from which the firmware knows its end; it takes the blob, and saves it, once that
+/// many bytes have come, and ACKs every chunk, the last included, or NACKs one it cannot take.
+///
+/// Refused unsent, where the firmware would take it wrongly or NACK it: a blob that does not read
+/// as one (`CalibrationBlob::parse`; a length field that is not its length less 2 would have the
+/// firmware end the write early or never), or one over `CALIBRATION_MAX_BYTES`.
+pub fn write_calibration(blob: &[u8]) -> Result<Vec<Vec<u8>>, String> {
+    super::calibration::CalibrationBlob::parse(blob)?;
+    if blob.len() > CALIBRATION_MAX_BYTES {
+        return Err(format!(
+            "the firmware holds a calibration blob of at most {} bytes; this is {}",
+            CALIBRATION_MAX_BYTES,
+            blob.len()
+        ));
+    }
+    Ok(blob
+        .chunks(CALIBRATION_CHUNK)
+        .enumerate()
+        .map(|(i, chunk)| {
+            let mut payload = ((i * CALIBRATION_CHUNK) as u16).to_le_bytes().to_vec();
+            payload.extend_from_slice(chunk);
+            request(Command::Write, Property::Calibration, &payload)
+        })
+        .collect())
+}
+
+/// Starts the MAX86xxx PPG LED test, which lights the PPG's LEDs for an operator to see, or stops
+/// it (`start` false), which turns them off: `debug_mode::MAX86XXX_LED_TEST` and 1 or 0
+/// (asm_payload_parse.c, CMD_AR_TEST_CMD). The device ACKs it once the LEDs are set, and NACKs it
+/// (NACK_GENERIC) alike when the MAX86xxx does not answer, when the board has none, and when the
+/// firmware does not know the test (`ppg_led_test`).
+pub fn write_max86xxx_led_test(start: bool) -> Vec<u8> {
+    request(
+        Command::Write,
+        Property::FwDebug,
+        &[debug_mode::MAX86XXX_LED_TEST, u8::from(start)],
+    )
+}
+
 /// DFU_MODE, with no payload (asm_payload_parse.c, CMD_AR_DFU_MODE): over BLE the application turns
 /// on its DFU service and ACKs; over USB a unit whose bootloader takes USB DFU ACKs and reboots into
 /// it ~300 ms later, and one whose bootloader does not NACKs (`dfu::usb_dfu_refused`). The update
