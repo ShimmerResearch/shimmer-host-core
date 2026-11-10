@@ -1,7 +1,9 @@
 // Every conformance trace (conformance/traces; see conformance/README.md) replayed through the
-// Dart binding: each call made through LogAndStreamProtocol, or for an SD trace through
-// SdDataFile, or for a module update trace through If820Update, and what it produced written back
-// in the trace's form, must be the trace's lines exactly. Values are compared as their IEEE bits.
+// Dart binding: each call made through LogAndStreamProtocol; for an SD trace through SdDataFile; a
+// module update's through If820Update; a dock's through DockProtocol; a multi-slot base's through
+// SmartDockProtocol (and a DockProtocol on its Shimmer's UART); an SD session's through SdSession;
+// a factory report's through FactoryTestReport. What it produced, written back in the trace's form,
+// must be the trace's lines exactly. Values are compared as their IEEE bits.
 
 import 'dart:convert';
 import 'dart:io';
@@ -16,13 +18,16 @@ final traces = Directory('../../conformance/traces');
 const header = 'shimmer-logandstream-trace\t1';
 const sdHeader = 'shimmer-logandstream-sd-trace\t1';
 const if820Header = 'shimmer-logandstream-if820-trace\t1';
+const dockHeader = 'shimmer-logandstream-dock-trace\t1';
+const smartDockHeader = 'shimmer-logandstream-smart-dock-trace\t1';
+const sdSessionHeader = 'shimmer-logandstream-sd-session-trace\t1';
+const factoryReportHeader = 'shimmer-logandstream-factory-report-trace\t1';
 
 void main() {
-  // The dock's traces (dock_*, C ABI 17) and the bases' (smart_dock_*, C ABI 18) wait for the dock in
-  // this binding; C ABI 19's (the SD sessions', sd_session_*; the factory test reports',
-  // factory_report_*; and streaming and logging together, streaming_and_logging_*) wait for their
-  // calls; and all for lib/src/native.dart regenerated from the header by tool/ffigen.dart.
-  const toCome = ['dock_', 'smart_dock_', 'sd_session_', 'factory_report_', 'streaming_and_logging_'];
+  // C ABI 20's traces (a Verisense's sessions, verisense_session_*; its firmware updates,
+  // verisense_dfu_*; and its factory test reports, factory_report_verisense_*) wait for their calls
+  // in this binding, and for lib/src/native.dart regenerated from the header by tool/ffigen.dart.
+  const toCome = ['verisense_session_', 'verisense_dfu_', 'factory_report_verisense_'];
   final names = traces
       .listSync()
       .map((f) => f.uri.pathSegments.last)
@@ -30,9 +35,12 @@ void main() {
       .toList()
     ..sort();
 
-  test('there are traces', () {
+  test('there are traces, of every kind', () {
     expect(names.length, greaterThanOrEqualTo(20));
     expect(names.where((n) => n.startsWith('sd_')).length, greaterThanOrEqualTo(7));
+    for (final prefix in ['dock_', 'smart_dock_', 'sd_session_', 'factory_report_', 'streaming_and_logging_']) {
+      expect(names.where((n) => n.startsWith(prefix)), isNotEmpty, reason: prefix);
+    }
   });
 
   for (final name in names) {
@@ -43,6 +51,10 @@ void main() {
 void replay(List<String> lines) {
   if (lines.first == sdHeader) return replaySdDataFile(lines);
   if (lines.first == if820Header) return replayIf820Update(lines);
+  if (lines.first == dockHeader) return replayDock(lines);
+  if (lines.first == smartDockHeader) return replaySmartDock(lines);
+  if (lines.first == sdSessionHeader) return replaySdSession(lines);
+  if (lines.first == factoryReportHeader) return replayFactoryReports(lines);
   expect(lines.first, header);
   final p = LogAndStreamProtocol();
   String deadline() => 'deadline\t${p.nextDeadline ?? 'none'}';
@@ -123,6 +135,8 @@ Output call(LogAndStreamProtocol p, String op, int m, int w, List<String> args) 
     'setclock' => p.setRealTimeClock(monotonicMs: m, wallMs: w),
     'startlogging' => p.startLogging(monotonicMs: m, wallMs: w),
     'stoplogging' => p.stopLogging(monotonicMs: m, wallMs: w),
+    'startstreamingandlogging' => p.startStreamingAndLogging(monotonicMs: m, wallMs: w),
+    'stopstreamingandlogging' => p.stopStreamingAndLogging(monotonicMs: m, wallMs: w),
     'factorytest' => p.startFactoryTest(int.parse(arg), monotonicMs: m, wallMs: w),
     'readbtversion' => p.readBluetoothModuleVersion(monotonicMs: m, wallMs: w),
     'toggleled' => p.toggleLed(monotonicMs: m, wallMs: w),
@@ -169,6 +183,216 @@ void replaySdDataFile(List<String> lines) {
     i = end;
   }
   f.dispose();
+}
+
+/// A dock query's answer, the trace's lines before the deadline.
+List<String> dockAnswer(DockProtocol d, String op, List<String> args) {
+  switch (op) {
+    case 'identity':
+      final i = d.deviceIdentity;
+      final device = i == null
+          ? 'none'
+          : [
+              i.hardwareVersion,
+              i.firmwareIdentifier,
+              i.firmwareMajor,
+              i.firmwareMinor,
+              i.firmwareInternal,
+              i.expansionBoardId,
+              i.expansionBoardRevision,
+              i.expansionBoardSpecial,
+            ].join('\t');
+      final config = d.configuration;
+      return [
+        'identity\t${d.macAddress ?? 'none'}\t$device',
+        'configuration\t${config.isEmpty ? 'none' : hex(config)}',
+      ];
+    case 'namesunsupported':
+      return ['namesunsupported\t${d.namesUnsupported ?? 'none'}'];
+    case 'readnames':
+      final valid = d.readNames(bytes(args[0]));
+      final r = d.names!;
+      expect(r.valid, valid);
+      final names = [for (final f in NameField.values) r.names[f]].join('\t');
+      return ['names\t${valid ? 1 : 0}\t$names\t${d.namesProblem ?? 'none'}'];
+    case 'buildnames':
+      final record = d.buildNames(
+        Names(btClassic: args[0], ble: args[1], usbProduct: args[2], usbManufacturer: args[3]),
+      );
+      return ['record\t${record == null ? 'none' : hex(record)}'];
+    case 'namecheck':
+      final field = NameField.values[int.parse(args[0])];
+      final text = args.length > 1 ? args[1] : '';
+      return [
+        'namecheck\t${d.nameLimit(field)}\t${d.nameProblem(field, text) ?? 'none'}\t'
+            '${d.namePreview(field, text)}\t${d.stockName(field)}',
+      ];
+    default:
+      return const [];
+  }
+}
+
+/// Makes one dock trace call; null for a query, which makes none.
+Output? dockCall(DockProtocol d, String op, int m, int w, List<String> args) => switch (op) {
+  'connect' => d.connect(monotonicMs: m, wallMs: w),
+  'receive' => d.receive(bytes(args[0]), monotonicMs: m, wallMs: w),
+  'tick' => d.tick(monotonicMs: m, wallMs: w),
+  'linklost' => d.linkLost(args.isEmpty ? '' : args[0], monotonicMs: m, wallMs: w),
+  'readbattery' => d.readBattery(monotonicMs: m, wallMs: w),
+  'readclock' => d.readRealTimeClock(monotonicMs: m, wallMs: w),
+  'setclock' => d.setRealTimeClock(monotonicMs: m, wallMs: w),
+  'readconfig' => d.readConfiguration(monotonicMs: m, wallMs: w),
+  'writeconfig' => d.writeConfiguration(bytes(args[0]), monotonicMs: m, wallMs: w),
+  'readmemory' => d.readExpansionBoardMemory(int.parse(args[0]), int.parse(args[1]), monotonicMs: m, wallMs: w),
+  'writememory' => d.writeExpansionBoardMemory(int.parse(args[0]), bytes(args[1]), monotonicMs: m, wallMs: w),
+  'readbtversion' => d.readBluetoothModuleVersion(monotonicMs: m, wallMs: w),
+  'factorytest' => d.startFactoryTest(int.parse(args[0]), monotonicMs: m, wallMs: w),
+  _ => null,
+};
+
+/// A call's writes, events and deadline, as trace lines.
+List<String> outputLines(Output? out, int? deadline) => [
+  for (final w in out?.writes ?? const []) 'write\t${hex(w)}',
+  ...eventLines(out?.events ?? const [], const []),
+  'deadline\t${deadline ?? 'none'}',
+];
+
+/// A dock trace through one DockProtocol.
+void replayDock(List<String> lines) {
+  final d = DockProtocol();
+  var i = 1;
+  while (i < lines.length) {
+    final fields = lines[i].split('\t');
+    expect(fields[0], 'call', reason: 'line ${i + 1}');
+    final args = fields.sublist(4);
+    final got = [...dockAnswer(d, fields[1], args)];
+    final out = dockCall(d, fields[1], int.parse(fields[2]), int.parse(fields[3]), args);
+    got.addAll(outputLines(out, d.nextDeadline));
+    final end = nextCall(lines, i);
+    expect(got, lines.sublist(i + 1, end), reason: 'the output of the call on line ${i + 1}');
+    i = end;
+  }
+  d.dispose();
+}
+
+Output? smartDockCall(SmartDockProtocol b, String op, int m, int w, List<String> args) => switch (op) {
+  'connect' => b.connect(monotonicMs: m, wallMs: w),
+  'receive' => b.receive(bytes(args[0]), monotonicMs: m, wallMs: w),
+  'tick' => b.tick(monotonicMs: m, wallMs: w),
+  'linklost' => b.linkLost(args.isEmpty ? '' : args[0], monotonicMs: m, wallMs: w),
+  'readoccupancy' => b.readOccupancy(monotonicMs: m, wallMs: w),
+  'readactiveslot' => b.readActiveSlot(monotonicMs: m, wallMs: w),
+  'selectslot' => b.selectSlot(
+    int.parse(args[0]),
+    access: SlotAccess.fromCode(int.parse(args[1]))!,
+    monotonicMs: m,
+    wallMs: w,
+  ),
+  'disconnectall' => b.disconnectAllSlots(monotonicMs: m, wallMs: w),
+  _ => null,
+};
+
+/// A smart dock trace through one SmartDockProtocol, and a DockProtocol for its Shimmer's UART: a
+/// new one at each `uartconnect`.
+void replaySmartDock(List<String> lines) {
+  final b = SmartDockProtocol();
+  DockProtocol? uart;
+  var i = 1;
+  while (i < lines.length) {
+    final fields = lines[i].split('\t');
+    expect(fields[0], 'call', reason: 'line ${i + 1}');
+    final args = fields.sublist(4);
+    final m = int.parse(fields[2]);
+    final w = int.parse(fields[3]);
+    final got = <String>[];
+    if (fields[1].startsWith('uart')) {
+      final op = fields[1].substring('uart'.length);
+      if (op == 'connect') {
+        uart?.dispose();
+        uart = DockProtocol();
+      }
+      final d = uart ?? (throw StateError("line ${i + 1}: the Shimmer's UART before uartconnect"));
+      got.addAll(outputLines(dockCall(d, op, m, w, args), d.nextDeadline));
+    } else {
+      if (fields[1] == 'base') {
+        final v = b.baseVersion;
+        final version = v == null
+            ? 'none'
+            : '${v.hardware}\t${v.firmwareIdentifier}\t${v.major}\t${v.minor}\t${v.internalVersion}';
+        got.add('base\t$version\t${b.slotCount}');
+      }
+      got.addAll(outputLines(smartDockCall(b, fields[1], m, w, args), b.nextDeadline));
+    }
+    final end = nextCall(lines, i);
+    expect(got, lines.sublist(i + 1, end), reason: 'the output of the call on line ${i + 1}');
+    i = end;
+  }
+  uart?.dispose();
+  b.dispose();
+}
+
+/// An SD session's trace through one SdSession: its ERROR events are events, as the trace's.
+void replaySdSession(List<String> lines) {
+  final s = SdSession();
+  var i = 1;
+  while (i < lines.length) {
+    final fields = lines[i].split('\t');
+    expect(fields[0], 'call', reason: 'line ${i + 1}');
+    List<String> got;
+    if (fields[1] == 'choosefiles') {
+      try {
+        got = [
+          ['files', ...SdSession.chooseFiles(fields.sublist(2))].join('\t'),
+        ];
+      } on Refused catch (e) {
+        got = ['refused\t${e.reason}'];
+      }
+    } else {
+      final events = switch (fields[1]) {
+        'startfile' => s.startFile(fields[2]),
+        'receive' => s.receive(bytes(fields[2])),
+        'finishfile' => s.finishFile(),
+        'finish' => s.finish(),
+        _ => throw ArgumentError('unknown call ${fields[1]}'),
+      };
+      got = [...eventLines(events, s.channels), 'records\t${s.records}\t${s.droppedRecords}'];
+    }
+    final end = nextCall(lines, i);
+    expect(got, lines.sublist(i + 1, end), reason: 'the output of the call on line ${i + 1}');
+    i = end;
+  }
+  s.dispose();
+}
+
+/// A factory report trace: each text read through FactoryTestReport, its records written back,
+/// text as the hex of its UTF-8. Each test's own members must be its fields'.
+void replayFactoryReports(List<String> lines) {
+  var i = 1;
+  while (i < lines.length) {
+    final fields = lines[i].split('\t');
+    expect(fields[0] == 'call' && fields[1] == 'parse', isTrue, reason: 'line ${i + 1}');
+    final report = FactoryTestReport.parse(utf8.decode(bytes(fields[2])));
+    final got = <String>[];
+    final records = [report.fields, for (final t in report.tests) t.fields];
+    for (var n = 0; n < records.length; n++) {
+      got.add('record\t$n');
+      for (final f in records[n].fields) {
+        got.add(
+          f.text != null ? 'text\t${f.key}\t${hex(utf8.encode(f.text!))}' : 'number\t${f.key}\t${bits(f.number!)}',
+        );
+      }
+    }
+    for (final t in report.tests) {
+      expect(t.number?.toDouble(), t.fields.number('number'));
+      expect(t.test, t.fields.text('test'));
+      expect(t.verdict, t.fields.text('verdict'));
+      expect(t.detail.join('\n'), t.fields.text('detail') ?? '');
+    }
+    got.addAll([for (final f in report.failed) 'failed\t${f.number}\t${f.test ?? 'none'}']);
+    final end = nextCall(lines, i);
+    expect(got, lines.sublist(i + 1, end), reason: 'the output of the call on line ${i + 1}');
+    i = end;
+  }
 }
 
 /// A module update's trace through If820Update.
@@ -271,6 +495,24 @@ List<String> eventLines(List<Event> events, List<Channel> channels) {
         lines.add('event\tdiscarded\t$message');
       case EventType.linkLost:
         lines.add('event\tlinklost\t$message');
+      case EventType.expansionBoardMemory:
+        lines.add('event\tmemory\t${bits(e.memoryOffset!.toDouble())}\t${hex(e.packet!)}');
+      case EventType.dockResult:
+        // From the typed result, so that its reading of the codes is checked too.
+        final r = e.dock!;
+        lines.add('event\tdockresult\t${r.values.map(bits).join(' ')}\t${r.message}');
+      case EventType.occupancy:
+        // From the typed fields, so that their reading of the values is checked too.
+        lines.add('event\toccupancy\t${e.occupancy!.map((o) => bits(o ? 1 : 0)).join(' ')}');
+      case EventType.activeSlot:
+        final slot = e.activeSlot;
+        final v = slot == null ? [0.0, -1.0] : [slot.slot.toDouble(), slot.access.code.toDouble()];
+        lines.add('event\tactiveslot\t${v.map(bits).join(' ')}');
+      case EventType.baseRestarted:
+        lines.add('event\trestarted');
+      case EventType.baseResult:
+        final r = e.base!;
+        lines.add('event\tbaseresult\t${r.values.map(bits).join(' ')}\t${r.message}');
     }
   }
   return lines;

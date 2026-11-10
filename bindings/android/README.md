@@ -49,6 +49,19 @@ firmware meant names); and `LogAndStreamProtocol.startStreamingAndLogging` and
 test to a device that is sensing. The instrumented tests replay the SD session and factory report
 traces through the same `TraceReplayTest.replay`.
 
+And C ABI 20's, for a Verisense: `VerisenseSession`, a Verisense on one link (its bootstrap, streaming,
+the operational configuration's write with the comms interlock and the Bluetooth-off guard, and the
+logged data's transfer), fed and drained as `LogAndStreamProtocol` is, each call returning its writes
+(each with or without response) and events, with `VerisenseConnectRetry` deciding whether to try a
+connection again; `VerisenseDfu`, the firmware update over the bootloader's USB port or BLE service
+and the buttonless entry into it, drained of steps as `If820Update` is, with `VerisenseDfuAttempts`
+and `VerisenseMessages.Request.WRITE_DFU_MODE` and `usbDfuRefused` for the way in;
+`VerisenseCalibration`, the device's calibration blob, read or seeded, which
+`VerisenseDataStream.setCalibration` and `VerisenseDataFile.read(file, calibration)` decode with; and
+`FactoryTestReport.parseVerisense`, a Verisense's factory test report in the same shape as a
+Shimmer's. The instrumented tests replay the Verisense session and DFU traces and the calibration
+and firmware update vectors through the same replays.
+
 ## LogAndStream Capture, the example app
 
 `capture/` is an app over this library: one Shimmer3 or Shimmer3R over Android's own Bluetooth. It
@@ -78,6 +91,10 @@ the Bluetooth permissions itself before it first scans: location up to Android 1
 turned on), Nearby devices from Android 12.
 
 ## On a real Shimmer
+
+The HIL suite's short items (`hil/README.md`) run through this binding and the Capture app's
+`GattLink` as `HilTest`, an instrumented test of the app that runs only when given a unit: see
+`hil/android/README.md`.
 
 `LiveDeviceTest` runs the library against a real Shimmer3 or Shimmer3R over Android's own
 Bluetooth: it scans by name, connects with MTU 517, subscribes to notifications, asks for a

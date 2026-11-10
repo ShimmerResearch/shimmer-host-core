@@ -19,6 +19,7 @@ from checks import failures, figures
 SECONDS = 10
 
 
+@pytest.mark.quick
 @pytest.mark.hil("link.start_on_connected")
 def test_start_on_connected(case, host_run):
     from shimmer_logandstream import EventType, State

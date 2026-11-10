@@ -1,6 +1,6 @@
 """Every Verisense vector file (conformance/verisense; see conformance/README.md) replayed through the
 Python binding: each call made through VerisenseMessages, VerisenseOperationalConfig,
-VerisenseDataStream or VerisenseDataFile, and what it gave written back in the vectors' form, must be
+VerisenseDataStream, VerisenseDataFile or VerisenseCalibration, and what it gave written back in the vectors' form, must be
 the file's lines exactly. Numbers are compared as their IEEE bits."""
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ from typing import Callable, Optional
 import pytest
 
 from shimmer_logandstream import (
+    VerisenseCalibration,
     VerisenseDataBlock,
     VerisenseDataFile,
     VerisenseDataStream,
@@ -93,6 +94,8 @@ class Replay:
         self.c: Optional[VerisenseOperationalConfig] = None
         self.stream: Optional[VerisenseDataStream] = None
         self.files: list[bytes] = []
+        self.calibration: Optional[VerisenseCalibration] = None
+        self.files_calibration: Optional[VerisenseCalibration] = None
 
     def close(self) -> None:
         self.m.close()
@@ -103,6 +106,40 @@ class Replay:
 
     def call(self, call: list[str]) -> list[str]:
         m, op = self.m, call[1]
+        if op == "usbdfurefused":
+            return [f"usbdfurefused\t{int(VerisenseMessages.usb_dfu_refused(int(call[2], 16)))}"]
+        if op == "calibration":
+            self.calibration = None
+            return []
+        if op == "parsecalibration":
+            try:
+                self.calibration = VerisenseCalibration.parse(bytes.fromhex(call[2]))
+            except ValueError as e:
+                self.calibration = None
+                return [f"refused\t{e}"]
+            return calibration_lines(self.calibration)
+        if op == "seed":
+            self.calibration = VerisenseCalibration.seed(*(int(n) for n in call[2:7]))
+            return calibration_lines(self.calibration)
+        if op == "imu":
+            imu = self.calibration.imu(int(call[2]), int(call[3])) if self.calibration is not None else None
+            if imu is None:
+                return ["imu\tnone"]
+            values = [*imu.bias, *imu.sensitivity, *(v for row in imu.alignment for v in row)]
+            return ["imu\t" + " ".join(bits(v) for v in values)]
+        if op == "calibrationcrc":
+            return [f"crc\t{VerisenseCalibration.crc(bytes.fromhex(call[2]))}"]
+        if op == "calibrationsensors":
+            return ["\t".join(["sensors", *(str(i) for i in VerisenseCalibration.sensors(int(call[2]), int(call[3])))])]
+        if op == "hasblob":
+            return [f"hasblob\t{int(VerisenseCalibration.firmware_has_blob(*(int(n) for n in call[2:5])))}"]
+        if op == "streamcalibration":
+            assert self.stream is not None
+            self.stream.set_calibration(self.calibration if call[2] == "1" else None)
+            return []
+        if op == "filescalibration":
+            self.files_calibration = self.calibration if call[2] == "1" else None
+            return []
         if op == "request":
             try:
                 return [f"request\t{request(m, call[2], int(call[3]), bytes.fromhex(call[4])).hex()}"]
@@ -146,9 +183,10 @@ class Replay:
             return []
         if op == "read":
             self.files.append(bytes.fromhex(call[2]))
-            return file_lines(len(self.files) - 1, VerisenseDataFile.read(self.files[-1]))
+            return file_lines(len(self.files) - 1, VerisenseDataFile.read(self.files[-1], self.files_calibration))
         if op == "recover":
-            return [line for i, f in enumerate(VerisenseDataFile.recover_rtc(self.files)) for line in file_lines(i, f)]
+            recovered = VerisenseDataFile.recover_rtc(self.files, self.files_calibration)
+            return [line for i, f in enumerate(recovered) for line in file_lines(i, f)]
         if op == "config":
             if self.c is not None:
                 self.c.close()
@@ -178,12 +216,22 @@ class Replay:
         raise AssertionError(f"unknown call {op}")
 
 
+def calibration_lines(c: VerisenseCalibration) -> list[str]:
+    """A blob in the vectors' form: its bytes, its header's values, each block's values and data."""
+    header = [c.format_version, *c.hardware, *c.firmware, c.reserved]
+    lines = [f"bytes\t{c.bytes.hex()}", "header\t" + " ".join(bits(float(v)) for v in header)]
+    for i, b in enumerate(c.blocks):
+        values = " ".join(bits(float(v)) for v in (b.sensor_id, b.range, b.quality, b.time_s))
+        lines.append(f"block\t{i}\t{values}\t{b.data.hex()}")
+    return lines
+
+
 def vector_files() -> list[str]:
     return sorted(p.name for p in VECTORS.glob("*.vectors"))
 
 
 def test_there_are_vectors() -> None:
-    assert len(vector_files()) == 6
+    assert len(vector_files()) == 8
 
 
 @pytest.mark.parametrize("name", vector_files())

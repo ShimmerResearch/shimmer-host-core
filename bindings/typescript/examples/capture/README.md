@@ -77,6 +77,8 @@ sensor on USB in whichever slot is selected.
 | `common/vendor/chart.umd.min.js` | Chart.js 4.5.1, which the plot draws with |
 | `serve.mjs` | The local server |
 | `verify.mjs` | The page in a headless Chrome, against the recorded sensor |
+| `hil.mjs` | The web HIL over Web Bluetooth and Bluetooth Classic |
+| `hil-serial.mjs`, `hil-serial.test.mjs` | The web HIL over Web Serial, USB and a base; its offline tests |
 
 The plot groups the library's channels into panels by their names, which are the Java
 driver's (`Accel_LN_X`), and the CSV keeps those names with their formats and units.
@@ -123,6 +125,7 @@ Bluetooth and the PC's adapter, so no window opens.
 
 ```
 npm run hil:capture -- --unit Shimmer3R-2F31            # from bindings/typescript
+npm run hil:capture -- --unit Shimmer3R-2F31 --items smoke.quick,link.reconnect_loop
 npm run hil:capture -- --unit Shimmer3R-2F31 --seconds 20 --baseline-kibps 15
 npm run hil:capture -- --unit Shimmer3R-2F31 --headed   # a Chrome window, not headless
 ```
@@ -154,12 +157,17 @@ page for BLE only; over Bluetooth Classic the stream's note gives the gaps by th
 timestamps.
 
 It starts the example's server and Chrome itself, and runs the items in order. It prints PASS,
-FAIL or NOT_COVERED for each and writes `hil/out/<time>-web/report.json` in the format of the
-Python HIL (`hil/README.md`). It exits non-zero if anything failed. It reads what the page shows,
-and the page's `capture` handle (`app.js`).
+FAIL or NOT_COVERED for each and writes `hil/out/<time>-web/report.json` in the format every HIL
+runner writes (`hil/SPEC.md`). It exits non-zero if anything failed. It reads what the page shows,
+and the page's `capture` handle (`app.js`). A stream's figures come from `capture.recentSamples`,
+a bounded buffer of the last samples' device timestamps, arrival times and accel, which the test
+reads as the stream goes; it computes them itself, over the same interval, as `hil/SPEC.md` does.
+Every link opens 8 s after the last one closed.
 
 | Item | What it does | Fails when |
 |---|---|---|
+| `smoke.quick` | One link: connect, check battery, stream 5 s, stop, stream 5 s, stop, disconnect (`hil/SPEC.md`) | Battery is outside 3.0-4.5 V; either stream has over 20% loss, a repeated timestamp, a rate over 1% off, over 2 s silence or a discarded event; either stop fails |
+| `link.reconnect_loop` | Connect, stream 5 s, stop and close, five times with an 8 s rest between links | A cycle does not connect, stream, stop or close; over 1% loss; a repeated timestamp; rate differs by over 1%; over 1 s silence; accel over 1 m/s² from 9.81; a discarded event |
 | `web.connect` | Connect BLE, the unit picked in the chooser | The chooser does not list the unit within 30 s, or the handshake does not finish within 60 s |
 | `web.battery_status` | Read battery, then Read status | No battery reading or no status within 10 s |
 | `web.stream` | Start stream, then `--seconds` of it. Its note accounts for the bytes: what Chrome delivered, counted beneath the page's code, against the samples decoded; and where samples went missing by the device's timestamps (`capture.gaps`) | The samples arrive more than 2 % off the configured rate; under 99 % of the samples due received (the library's `Packet_Reception_Rate_Trial`, by the device's timestamps); anything discarded |
@@ -266,3 +274,73 @@ Not yet covered:
   Chrome.
 - The sampling-rate write, which changes the unit's configuration.
 - A CI runner with a radio.
+
+## On hardware over Web Serial: USB and a base
+
+`hil-serial.mjs` runs the page against a Shimmer on USB (a Shimmer3R's USB-C port, or a Shimmer3
+in its dock), or a multi-slot base (a Base6 or a Base15), through Chrome's Web Serial. It drives the
+page as `hil.mjs` does: it starts the server, opens the page in Chrome over the DevTools protocol,
+clicks the page's own buttons and reads what it shows and its `capture` handle. It writes nothing to
+a unit unless `--write` is given.
+
+```
+npm run hil:serial -- --transport usb --allow           # once per profile, by hand: pick the port
+npm run hil:serial -- --transport usb --unit Shimmer3R-2F31
+npm run hil:serial -- --transport usb --write           # opt-in: the configuration write and restore
+npm run hil:serial -- --transport base --allow          # once per profile, by hand: pick B, then D
+npm run hil:serial -- --transport base --slot 2         # the first held slot without --slot
+npm run hil:serial -- --transport usb --mock            # no hardware: the recorded sensor on USB
+npm run hil:serial -- --transport base --mock           # no hardware: the recorded Base6
+```
+
+**The port, allowed once.** Web Serial's chooser has no DevTools answer. So each transport has a
+bench Chrome with its own profile (`hil/out/web-serial-usb-chrome-profile`, or `-base-`; `--profile`
+names another), on its own DevTools port (9355 for USB, 9356 for a base; `--cdp`). The runner
+starts it if it is not running, and leaves it running. With `--allow`, a person picks the ports in
+it: for USB, **Connect USB** and the unit's port; for a base, **Connect base** and the command port
+(channel B, the second), then a held slot's **Select** and the Shimmer's UART (channel D, the
+fourth). A script the runner installs before the page's own records which of the profile's allowed
+ports each pick was, in `hil-serial-ports.json` in the profile. Every later run answers the page's
+`requestPort` with the same ports, from `navigator.serial.getPorts()`, with no chooser. Chrome keeps
+a USB serial port's permission in the profile when the device has a USB serial number; if a run
+says a pick is not among the ports the profile allows, allow them again.
+
+It prints PASS, FAIL or NOT_COVERED for each item, writes `hil/out/<time>-web-serial/report.json`
+in the Python HIL's format (`hil/README.md`), with the units, their firmware and the commit, and
+exits non-zero if anything failed. It rests 8 s between two links of its own, as the Python HIL
+does.
+
+| Item | What it does | Fails when |
+|---|---|---|
+| `usb.connect` | **Connect USB**: the dock protocol identifies the sensor | Not READY within 30 s; no identity, no MAC, or hardware that is not a Shimmer3 or Shimmer3R |
+| `usb.reads` | Read battery, Read clock, Read the Bluetooth module's version; the configuration as the connect read it | A read does not finish within 10 s; the battery is outside 3.0-4.5 V; no module version; no configuration |
+| `usb.greyed_out` | Every control the dock protocol cannot serve (streaming, status, the data-rate test, SD, calibration, the LED, the reboot, the module's update) | One is enabled, or disabled without a title saying why |
+| `usb.config_write` | **Opt-in (`--write`):** toggles `rtc_error_leds` in Configure and writes it, reads it back, writes the original back, then checks it on a fresh link after an 8 s rest, as the Python, C#, Swift and Java USB HILs do | A write does not finish; the setting toggles more than one byte; what is read back, after the write, the restore or on the fresh link, is not what was written |
+| `base.connect` | **Connect base**: its version, its slot count and which slots hold a Shimmer | Not READY within 15 s; no identity; the occupancy is not one per slot; the page shows another number of slots |
+| `base.select` | A held slot's **Select** (without its SD card): the base routes it, it settles, its Shimmer is connected as a docked device, and its battery is read | Not docked and READY within 30 s; the slot routed is not the one asked for; docked sooner than the 1.5 s settle; the battery is outside 3.0-4.5 V |
+| `base.release` | **Release all slots** | The docked device does not end, or a slot is still routed |
+| `web.page_errors` | Only when the page threw | Any uncaught exception |
+
+The dock protocol cannot stream, so the Python HIL's streaming items (`smoke.quick`, `stream.rest`,
+`stream.in_stream`, `link.reconnect_loop`) are reported `not_covered`, saying so, as are
+`link.data_rate`, `classic.idle_start` and `config.sampling_rate`, which need a Bluetooth link: run
+`hil.mjs` for those. A later item whose precondition failed is `not_covered` too.
+
+**Without hardware**, `--mock` runs every item against the page's recorded sensor (`?mock=1`): the
+recorded sensor on USB, and the recorded Base6 with that sensor in each slot. It uses a headless
+Chrome of its own and no port, and writes its report to `hil/out/<time>-web-serial-mock/`. The
+recording answers every configuration read with what was recorded, so with `--mock --write` the
+write's steps all run but what is read back is noted, not checked. The arguments, the checks'
+arithmetic, the report and the port picks have offline tests, run by `npm test`:
+
+```
+node --test examples/capture/hil-serial.test.mjs
+```
+
+Not yet:
+- Telling a base's ports apart by more than their place in `getPorts()`: Web Serial gives a port's
+  USB ids, but not its channel. If Chrome lists them in another order, `base.connect` fails on the
+  wrong port; allow them again.
+- `base.select` with the SD card, and every held slot in turn.
+- A base's docked device's own items (`usb.reads`, `usb.greyed_out`) after `base.select`.
+- Not run on hardware yet.

@@ -10,6 +10,13 @@ import { If820Update } from "./if820Update.ts";
 import { parseFactoryTestReport, type FactoryTestReport } from "./factoryTestReport.ts";
 import { SdDataFile } from "./sdDataFile.ts";
 import { SdSession } from "./sdSession.ts";
+import {
+  parseVerisenseCalibration,
+  seedVerisenseCalibration,
+  type VerisenseCalibration,
+} from "./verisenseCalibration.ts";
+import { VerisenseDfu, VerisenseDfuAttempts, type VerisenseDfuOptions } from "./verisenseDfu.ts";
+import { VERISENSE_CONNECT_RETRIES, VerisenseConnectRetry, VerisenseSession } from "./verisenseSession.ts";
 import type { DeviceIdentity } from "./types.ts";
 import {
   VerisenseDataStream,
@@ -107,6 +114,14 @@ export class LogAndStream {
     return parseFactoryTestReport(this.core, text);
   }
 
+  /** The report a Verisense printed for its factory test, whole or cut short, read test by test as a
+   * Shimmer's is: its own fields (firmware_major, numbering, the MCU's and the model's lines, the
+   * Overall Result's verdict and failure_mask), its tests (VCORE ... BOOTLOADER) and the failed
+   * tests the mask names. */
+  parseVerisenseFactoryTestReport(text: string): FactoryTestReport {
+    return parseFactoryTestReport(this.core, text, true);
+  }
+
   /**
    * Configuration bytes read some other way (a docked device's, a file's), to edit: from a
    * LogAndStream device with this hardware version, firmware version and expansion board (a
@@ -168,14 +183,78 @@ export class LogAndStream {
   }
 
   /** A file a Verisense logged (a synced `.bin`, whole), read alone. */
-  readVerisenseFile(file: Uint8Array): VerisenseDataFile {
-    return readVerisenseFiles(this.core, [file], false)[0]!;
+  readVerisenseFile(file: Uint8Array, calibration: VerisenseCalibration | null = null): VerisenseDataFile {
+    return readVerisenseFiles(this.core, [file], false, calibration)[0]!;
   }
 
   /** One device's files read together, in order, with ASM_PC's RTC recovery: the payloads a device
    * stored before its clock was set take their real-world time from the next payload of the same
    * boot with it set, and those that cannot are each a CLOCK_NOT_RECOVERED problem. */
-  recoverVerisenseRtc(files: readonly Uint8Array[]): VerisenseDataFile[] {
-    return readVerisenseFiles(this.core, files, true);
+  recoverVerisenseRtc(files: readonly Uint8Array[], calibration: VerisenseCalibration | null = null): VerisenseDataFile[] {
+    return readVerisenseFiles(this.core, files, true, calibration);
+  }
+
+  /** A Verisense on one link: its bootstrap, streaming, the operational configuration's write and
+   * the logged data's transfer. Close it when done. */
+  verisenseSession(): VerisenseSession {
+    return new VerisenseSession(this.core);
+  }
+
+  /** Whether a host tries a Verisense connection again, `retries` times after the first. Close it
+   * when done. */
+  verisenseConnectRetry(retries = VERISENSE_CONNECT_RETRIES): VerisenseConnectRetry {
+    return new VerisenseConnectRetry(this.core, retries);
+  }
+
+  /** One attempt at updating a Verisense's firmware with an application-only package, over the
+   * bootloader's USB port or its BLE service. Close it when done. */
+  verisenseDfu(options: VerisenseDfuOptions): VerisenseDfu {
+    return new VerisenseDfu(this.core, options);
+  }
+
+  /** The buttonless entry into a Verisense's bootloader over BLE, run as an update's attempt is.
+   * Close it when done. */
+  verisenseButtonlessEntry(): VerisenseDfu {
+    return new VerisenseDfu(this.core, null);
+  }
+
+  /** The attempts a host makes at entering DFU mode or at the transfer, `total` in all. Close it
+   * when done. */
+  verisenseDfuAttempts(stage: "enterDfuMode" | "transfer", total?: number): VerisenseDfuAttempts {
+    return new VerisenseDfuAttempts(this.core, stage, total);
+  }
+
+  /** Whether this reply header to `VerisenseRequest.WRITE_DFU_MODE` over USB says the unit cannot
+   * take its update there (its bootloader is v2): it goes over BLE instead. */
+  verisenseUsbDfuRefused(header: number): boolean {
+    return this.core.verisenseUsbDfuRefused(header) === 1;
+  }
+
+  /** A Verisense's calibration blob as the device gave it. Throws a RangeError, with why, for bytes
+   * whose lengths do not add up. Close it when done. */
+  parseVerisenseCalibration(bytes: Uint8Array): VerisenseCalibration {
+    return parseVerisenseCalibration(this.core, bytes);
+  }
+
+  /** The blob the firmware seeds for this board and firmware where it holds none. Close it when
+   * done. */
+  seedVerisenseCalibration(board: VerisenseBoard): VerisenseCalibration {
+    return seedVerisenseCalibration(this.core, board);
+  }
+
+  /** A blob's CRC-16/CCITT, which each payload a Verisense logs carries. */
+  verisenseCalibrationCrc(bytes: Uint8Array): number {
+    return this.core.verisenseCalibrationCrc(bytes);
+  }
+
+  /** The calibration sensors a board's blob holds, in the blob's order. */
+  verisenseCalibrationSensors(hardwareMajor: number, hardwareMinor: number): number[] {
+    const n = this.core.verisenseCalibrationSensorCount(hardwareMajor, hardwareMinor);
+    return Array.from({ length: n }, (_, i) => this.core.verisenseCalibrationSensor(hardwareMajor, hardwareMinor, i));
+  }
+
+  /** Whether this firmware has the calibration blob (from v2.00.004). */
+  verisenseFirmwareHasCalibration(firmwareMajor: number, firmwareMinor: number, firmwareInternal: number): boolean {
+    return this.core.verisenseCalibrationFirmwareHasBlob(firmwareMajor, firmwareMinor, firmwareInternal) === 1;
   }
 }

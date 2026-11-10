@@ -1,0 +1,20 @@
+{
+  "schema": "shimmer-logandstream-hil-report/1",
+  "kind": "automated",
+  "binding": "web",
+  "subject": "shimmer-logandstream: Shimmer Capture (Rust) in Chrome (Web Bluetooth)",
+  "commit": "8eb8d52d060566340cc6f3d6db51956b62c5e37d+dirty",
+  "library": {"version": "0.1.0", "abi": 19, "path": "/path/to/shimmer_logandstream.wasm"},
+  "os": "Windows_NT 10.0.26200",
+  "browser": "Chrome/157.0.8103.38",
+  "bench": "unnamed",
+  "operator": "",
+  "created": "2026-11-06T02:51:58Z",
+  "duration_s": 140,
+  "units": [{"name": "Shimmer3R-2F31", "platform": "shimmer3r", "transports": ["ble"],
+             "identity": "Shimmer3R, LogAndStream v1.01.025, 256 Hz, packet size 23"}],
+  "results": [
+    {"id": "link.reconnect_loop", "status": "fail", "runs": 1, "note": "Shimmer3R-2F31 ble: cycle 3 of 5: the page did not connect"},
+    {"id": "smoke.quick", "status": "pass", "runs": 1, "note": "Shimmer3R-2F31 ble: battery 4.15 V; stream 1: 1279 samples, 0 missing"}
+  ]
+}

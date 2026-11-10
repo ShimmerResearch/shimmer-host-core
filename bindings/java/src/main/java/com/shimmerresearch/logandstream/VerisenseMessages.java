@@ -62,7 +62,12 @@ public final class VerisenseMessages implements AutoCloseable {
 		WRITE_ERASE_OPERATIONAL_CONFIGURATION(23),
 		WRITE_CLEAR_PENDING_EVENTS(24),
 		/** Erases the logged data and the flash lookup table. */
-		WRITE_ERASE_LOGGED_DATA(25);
+		WRITE_ERASE_LOGGED_DATA(25),
+		/**
+		 * Turns on the application's DFU service over BLE, or over USB reboots a unit on bootloader v3 into
+		 * it; a unit on v2 refuses it there ({@link VerisenseMessages#usbDfuRefused}). See {@link VerisenseDfu}.
+		 */
+		WRITE_DFU_MODE(26);
 
 		final int code;
 		final boolean takesSomething;
@@ -232,6 +237,19 @@ public final class VerisenseMessages implements AutoCloseable {
 	 */
 	public static boolean crcCheck(byte[] payload) {
 		return NativeLibrary.Holder.LIB.shimmer_logandstream_verisense_crc_check(payload, payload.length) == 1;
+	}
+
+	/**
+	 * Whether this reply to {@link Request#WRITE_DFU_MODE} over USB (its {@link Received#header}) says
+	 * the unit cannot take its update there: a NACK of DFU_MODE, as a unit on bootloader v2 sends. Its
+	 * update goes over BLE.
+	 */
+	public static boolean usbDfuRefused(int header) {
+		int code = NativeLibrary.Holder.LIB.shimmer_logandstream_verisense_usb_dfu_refused(header);
+		if (code < 0) {
+			throw new IllegalArgumentException("a header of " + header + " is not a byte");
+		}
+		return code == 1;
 	}
 
 	/** Frees the core's messages. Further calls throw IllegalStateException; closing again does nothing. */

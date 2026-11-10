@@ -192,6 +192,32 @@ chosen, or the page cannot reach them.
 3. **One update at a time per device,** in the process. A second channel on the same device fails
    to open until the first has ended, including any reconnect still settling that it gave up on.
 
+### A Verisense (C ABI 20)
+
+A Verisense speaks its own protocol, not LogAndStream, and no binding has a link for it yet. A host
+runs `VerisenseSession` over its BLE link (or the application's USB serial port) as it runs a
+protocol: every notification, as it arrived, to `receive`; each write it gives, in order, made
+without response but where it says with response (a stream's stop); `tick` at its deadline;
+`link_lost` when the link goes. Each attempt at a connection is a session of its own, and
+`VerisenseConnectRetry` says whether to make another.
+
+Its firmware update (`VerisenseDfu`) runs over its own channels, which the library names
+(`verisense::dfu`) and the host only reaches:
+
+| Where | UUID or ID | What the library writes there |
+|---|---|---|
+| The DFU service, the application's and the bootloader's | `0000fe59-0000-1000-8000-00805f9b34fb` | |
+| The bootloader's control point (write with response; responses notified) | `8ec90001-f315-4f60-9fb8-838830daea50` | Requests (channel CONTROL_POINT) |
+| The bootloader's packet characteristic (write without response) | `8ec90002-f315-4f60-9fb8-838830daea50` | An object's bytes (PACKET) |
+| The application's buttonless characteristic (write with response; indications on) | `8ec90003-f315-4f60-9fb8-838830daea50` | The buttonless entry's request (BUTTONLESS) |
+| The v3 bootloader's USB port | vendor `0x1915`, product `0x521F` (the application's is `0x520F`) | SLIP frames (SERIAL) |
+
+Over BLE, after the buttonless entry the unit reboots into its bootloader, which advertises as
+`Verisense-DFU-XXXX` (v3) or `Verisense-BL-XXXX` (v2): the host finds it by name, connects, turns the
+control point's notifications on, and starts a `VerisenseDfu` over BLE. Writes go one at a time,
+each reported with `written`. `VerisenseDfuAttempts` says whether to connect again and make another
+attempt, and when.
+
 ## The session
 
 One device on one link. It drives the protocol as every host does: each chunk from the link to
@@ -274,7 +300,7 @@ configuration to edit (`Configuration`).
 | Android | `GattLink` is in the example app, not the AAR: to move into the AAR as its BLE link | Java's |
 | Swift | `BleLink` meets it (with the update channel), but the `Link` protocol is in the Capture example (`CaptureKit`): to move into the package, with the Classic link (macOS) and the recorded sensor. `DockProtocol` is in the package; the USB link is to come | None in the package; Capture's `DeviceSession` and the HIL's `Host` are two hosts. To be one `Session`, with async/await |
 | C# | `ILink` meets it (with `IUpdateChannel`): `BleLink` (with the update channel) over any GATT, Windows' own through `WinRtBle` (`ShimmerResearch.LogAndStream.Ble`); `SerialLink` (Bluetooth Classic, a serial port; or any stream); `RecordedSensor` (with a recorded update channel). `DockProtocol` is in the package; the USB link is to come | `ShimmerSession` meets it, with async/await (opening is `OpenAsync()`) |
-| Dart (Flutter) | `Link` meets it: `BleLink` (`dart/ble`, over universal_ble, with the update channel), `TraceSensor` (with a recorded update channel). No Classic link yet. The dock (C ABI 17) and the bases (C ABI 18) are to come | `ShimmerSession` meets it, with futures (opening is `start()`) |
+| Dart (Flutter) | `Link` meets it: `BleLink` (`dart/ble`, over universal_ble, with the update channel), `TraceSensor` (with a recorded update channel). No Classic link yet. The dock (`DockProtocol`, C ABI 17) and the bases (`SmartDockProtocol`, C ABI 18) are in; a USB link and a dock session are to come | `ShimmerSession` meets it, with futures (opening is `start()`) |
 | React Native | `BlePlxLink` meets it (react-native-ble-plx, with the update channel): the TypeScript binding's shared link (`typescript/src/gatt.ts`), which `BleLink` runs too, over ble-plx; not yet run against a unit (`typescript/REACT_NATIVE.md`, S2) | TypeScript's |
 
 Bringing a binding to this contract is its own change, with its own tests: a link against the rules

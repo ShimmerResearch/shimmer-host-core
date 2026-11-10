@@ -2,9 +2,10 @@
 // binding: each call made through LogAndStreamProtocol, or for an SD trace through SdDataFile, for
 // a module update trace through If820Update, for a dock trace through DockProtocol, for a smart
 // dock trace through SmartDockProtocol (and a DockProtocol for its Shimmer's UART), for an SD
-// session trace through SdSession, or for a factory report trace through FactoryTestReport, and
-// what it produced written back in the trace's form, must be the trace's lines exactly. Values are compared
-// as their IEEE bits.
+// session trace through SdSession, for a factory report trace through FactoryTestReport, for a
+// Verisense session trace through VerisenseSession and VerisenseConnectRetry, or for a Verisense DFU
+// trace through VerisenseDfu and VerisenseDfuAttempts, and what it produced written back in the
+// trace's form, must be the trace's lines exactly. Values are compared as their IEEE bits.
 
 using System;
 using System.Collections.Generic;
@@ -25,6 +26,8 @@ namespace ShimmerResearch.LogAndStream.Tests
         private const string SmartDockHeader = "shimmer-logandstream-smart-dock-trace\t1";
         private const string SdSessionHeader = "shimmer-logandstream-sd-session-trace\t1";
         private const string FactoryReportHeader = "shimmer-logandstream-factory-report-trace\t1";
+        private const string VerisenseSessionHeader = "shimmer-logandstream-verisense-session-trace\t1";
+        private const string VerisenseDfuHeader = "shimmer-logandstream-verisense-dfu-trace\t1";
 
         internal static readonly string Root = FindRoot();
 
@@ -51,7 +54,9 @@ namespace ShimmerResearch.LogAndStream.Tests
             Assert.True(names.Count(n => n.StartsWith("dock_", StringComparison.Ordinal)) >= 20);
             Assert.True(names.Count(n => n.StartsWith("smart_dock_", StringComparison.Ordinal)) >= 20);
             Assert.True(names.Count(n => n.StartsWith("sd_session_", StringComparison.Ordinal)) >= 3);
-            Assert.True(names.Count(n => n.StartsWith("factory_report_", StringComparison.Ordinal)) >= 7);
+            Assert.True(names.Count(n => n.StartsWith("factory_report_", StringComparison.Ordinal)) >= 11);
+            Assert.True(names.Count(n => n.StartsWith("verisense_session_", StringComparison.Ordinal)) >= 8);
+            Assert.True(names.Count(n => n.StartsWith("verisense_dfu_", StringComparison.Ordinal)) >= 6);
         }
 
         [Theory]
@@ -69,6 +74,8 @@ namespace ShimmerResearch.LogAndStream.Tests
                 case SmartDockHeader: ReplaySmartDock(lines); return;
                 case SdSessionHeader: ReplaySdSession(lines); return;
                 case FactoryReportHeader: ReplayFactoryReport(lines); return;
+                case VerisenseSessionHeader: ReplayVerisenseSession(lines); return;
+                case VerisenseDfuHeader: ReplayVerisenseDfu(lines); return;
                 default: Assert.Equal(Header, lines[0]); ReplayProtocol(lines); return;
             }
         }
@@ -371,8 +378,9 @@ namespace ShimmerResearch.LogAndStream.Tests
             while (i < lines.Length)
             {
                 var f = lines[i].Split('\t');
-                Assert.True(f[0] == "call" && f[1] == "parse", $"line {i + 1}: {lines[i]}");
-                var report = FactoryTestReport.Parse(Encoding.UTF8.GetString(FromHex(f[2])));
+                Assert.True(f[0] == "call" && (f[1] == "parse" || f[1] == "verisenseparse"), $"line {i + 1}: {lines[i]}");
+                var printed = Encoding.UTF8.GetString(FromHex(f[2]));
+                var report = f[1] == "parse" ? FactoryTestReport.Parse(printed) : FactoryTestReport.ParseVerisense(printed);
                 var got = new List<string>();
                 var records = new[] { report.Fields }.Concat(report.Tests.Select(t => t.Fields)).ToList();
                 for (var r = 0; r < records.Count; r++)
@@ -679,6 +687,196 @@ namespace ShimmerResearch.LogAndStream.Tests
             finally
             {
                 uart?.Dispose();
+            }
+        }
+
+        // --- Verisense session traces --------------------------------------------------------------
+
+        private static readonly string[] VerisenseCauses = { "timeout", "linklost", "unexpectedreply", "refused" };
+
+        private static string Number(double v) => v.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+        private static List<string> VerisenseLines(VerisenseSession s, VerisenseOutput output)
+        {
+            var lines = output.Writes.Select(w => $"write\t{(w.WithResponse ? 1 : 0)}\t{Hex(w.Data)}").ToList();
+            foreach (var e in output.Events)
+            {
+                switch (e.Kind)
+                {
+                    case VerisenseEventKind.StateChanged: lines.Add($"event\tstate\t{StateName(e.State!.Value)}"); break;
+                    case VerisenseEventKind.Ready:
+                    {
+                        lines.Add("event\tready");
+                        var production = s.Production;
+                        lines.Add($"production\t{production?.Count ?? 0}");
+                        if (production != null)
+                            foreach (var field in production)
+                                lines.Add(field.Value is string text ? $"text\t{field.Key}\t{text}" : $"number\t{field.Key}\t{Bits((double)field.Value)}");
+                        var operational = s.Operational;
+                        lines.Add(operational == null ? "operational\tnone" : $"operational\t{Hex(operational)}");
+                        break;
+                    }
+                    case VerisenseEventKind.Result:
+                    {
+                        var request = e.Request switch
+                        {
+                            VerisenseRequest.StartStreaming => "start_streaming",
+                            VerisenseRequest.StopStreaming => "stop_streaming",
+                            _ => "write_operational_config",
+                        };
+                        lines.Add($"event\tresult\t{request}\t{(e.Complete ? 1 : 0)}\t{e.Text}");
+                        break;
+                    }
+                    case VerisenseEventKind.Stream: lines.Add($"event\tstream\t{Hex(e.Data)}"); break;
+                    case VerisenseEventKind.SyncData: lines.Add($"event\tsyncdata\t{e.Index}\t{Hex(e.Data)}"); break;
+                    case VerisenseEventKind.SyncResult: lines.Add($"event\tsyncresult\t{(e.Complete ? 1 : 0)}\t{e.Payloads}\t{e.Text}"); break;
+                    case VerisenseEventKind.Discarded: lines.Add($"event\tdiscarded\t{e.Text}"); break;
+                    case VerisenseEventKind.Error: lines.Add($"event\terror\t{VerisenseCauses[(int)e.Cause!.Value]}\t{e.Text}"); break;
+                }
+            }
+            var deadline = s.NextDeadline;
+            lines.Add(deadline == null ? "deadline\tnone" : $"deadline\t{deadline}");
+            return lines;
+        }
+
+        private static void ReplayVerisenseSession(string[] lines)
+        {
+            var s = new VerisenseSession();
+            VerisenseConnectRetry? retry = null;
+            try
+            {
+                var i = 1;
+                while (i < lines.Length)
+                {
+                    var f = lines[i].Split('\t');
+                    Assert.True(f[0] == "call", $"line {i + 1}: {lines[i]}");
+                    long T() => long.Parse(f[2]);
+                    var got = new List<string>();
+                    switch (f[1])
+                    {
+                        case "connect": got = VerisenseLines(s, s.Connect(T())); break;
+                        case "receive": got = VerisenseLines(s, s.Receive(FromHex(f[3]), T())); break;
+                        case "tick": got = VerisenseLines(s, s.Tick(T())); break;
+                        case "linklost": got = VerisenseLines(s, s.LinkLost(T())); break;
+                        case "start": got = VerisenseLines(s, s.StartStreaming(T())); break;
+                        case "stop": got = VerisenseLines(s, s.StopStreaming(T())); break;
+                        case "writeconfig": got = VerisenseLines(s, s.WriteOperationalConfig(FromHex(f[3]), T())); break;
+                        case "sync": got = VerisenseLines(s, s.Sync(T())); break;
+                        case "new": s.Dispose(); s = new VerisenseSession(); break;
+                        case "retry": retry?.Dispose(); retry = new VerisenseConnectRetry(int.Parse(f[2])); break;
+                        case "retrybegin": retry!.Begin(); break;
+                        case "retrycancel": retry!.Cancel(); break;
+                        case "retryfailed":
+                        {
+                            var r = retry!.Failed(f[2] == "other" ? null : (VerisenseCause?)Array.IndexOf(VerisenseCauses, f[2]));
+                            got.Add(r.Again ? $"again\t{r.Retry}\t{r.Reason}" : r.Cancelled ? "cancelled" : "giveup");
+                            break;
+                        }
+                        default: throw new InvalidOperationException($"line {i + 1}: unknown call {f[1]}");
+                    }
+                    var expected = Expected(lines, i, out var end);
+                    Assert.True(expected.SequenceEqual(got), Difference($"the output of the call on line {i + 1}", expected, got));
+                    i = end;
+                }
+            }
+            finally
+            {
+                s.Dispose();
+                retry?.Dispose();
+            }
+        }
+
+        // --- Verisense DFU traces ------------------------------------------------------------------
+
+        private static List<string> VerisenseDfuLines(VerisenseDfu d, IEnumerable<VerisenseDfuStep> steps)
+        {
+            var lines = new List<string>();
+            foreach (var s in steps)
+            {
+                switch (s.Kind)
+                {
+                    case VerisenseDfuStepKind.Write:
+                    {
+                        var channel = s.Channel switch
+                        {
+                            VerisenseDfuChannel.Serial => "serial",
+                            VerisenseDfuChannel.ControlPoint => "controlpoint",
+                            VerisenseDfuChannel.Packet => "packet",
+                            _ => "buttonless",
+                        };
+                        lines.Add($"step\twrite\t{s.Id}\t{channel}\t{Hex(s.Data)}");
+                        break;
+                    }
+                    case VerisenseDfuStepKind.Progress: lines.Add($"step\tprogress\t{(s.InitPacket ? "init" : "firmware")}\t{s.Sent}\t{s.Total}"); break;
+                    case VerisenseDfuStepKind.Status: lines.Add($"step\tstatus\t{s.Text}"); break;
+                    case VerisenseDfuStepKind.Log: lines.Add($"step\tlog\t{s.Text}"); break;
+                    case VerisenseDfuStepKind.Finished:
+                    {
+                        var r = s.Result!;
+                        var values = new long[] { r.Complete ? 1 : 0, r.Cancelled ? 1 : 0, r.Transient ? 1 : 0, r.Result ?? -1, r.ExtendedError ?? -1, r.FirmwareBytes };
+                        lines.Add("step\tfinished\t" + string.Join("\t", values) + "\t" + r.Message);
+                        break;
+                    }
+                }
+            }
+            var deadline = d.NextDeadline;
+            lines.Add(deadline == null ? "deadline\tnone" : $"deadline\t{deadline}");
+            return lines;
+        }
+
+        private static void ReplayVerisenseDfu(string[] lines)
+        {
+            VerisenseDfu? d = null;
+            VerisenseDfuAttempts? a = null;
+            try
+            {
+                var i = 1;
+                while (i < lines.Length)
+                {
+                    var f = lines[i].Split('\t');
+                    Assert.True(f[0] == "call", $"line {i + 1}: {lines[i]}");
+                    int N(int k) => int.Parse(f[k]);
+                    string Attempt() => $"attempt\t{a!.Attempt}\t{a.Total}";
+                    var got = new List<string>();
+                    switch (f[1])
+                    {
+                        case "secure":
+                            d?.Dispose();
+                            d = f[2] == "serial"
+                                ? VerisenseDfu.Serial(FromHex(f[8]), FromHex(f[9]), N(5), N(6), N(7))
+                                : VerisenseDfu.Ble(FromHex(f[8]), FromHex(f[9]), N(3), N(4), N(5), N(6), N(7));
+                            break;
+                        case "buttonless": d?.Dispose(); d = VerisenseDfu.Buttonless(); break;
+                        case "start": got = VerisenseDfuLines(d!, d!.Start(N(2))); break;
+                        case "received": got = VerisenseDfuLines(d!, d!.Received(FromHex(f[3]), N(2))); break;
+                        case "written": got = VerisenseDfuLines(d!, d!.Written(N(2), N(3) == 1, N(4))); break;
+                        case "linklost": got = VerisenseDfuLines(d!, d!.LinkLost(N(2))); break;
+                        case "cancel": got = VerisenseDfuLines(d!, d!.Cancel(N(2))); break;
+                        case "tick": got = VerisenseDfuLines(d!, d!.Tick(N(2))); break;
+                        case "writesize": got.Add($"writesize\t{d!.WriteSize}"); break;
+                        case "attempts":
+                            a?.Dispose();
+                            a = new VerisenseDfuAttempts(f[2] == "enterdfumode" ? VerisenseDfuStage.EnterDfuMode : VerisenseDfuStage.Transfer, N(3));
+                            got.Add(Attempt());
+                            break;
+                        case "attemptfailed":
+                        {
+                            var retry = a!.Failed(new VerisenseDfuResult(N(2) == 1, N(3) == 1, N(4) == 1, null, null, 0, ""));
+                            got.Add(retry == null ? "retry\tnone" : $"retry\t{retry.Attempt}\t{retry.DelayMs}\t{retry.Status}");
+                            got.Add(Attempt());
+                            break;
+                        }
+                        default: throw new InvalidOperationException($"line {i + 1}: unknown call {f[1]}");
+                    }
+                    var expected = Expected(lines, i, out var end);
+                    Assert.True(expected.SequenceEqual(got), Difference($"the output of the call on line {i + 1}", expected, got));
+                    i = end;
+                }
+            }
+            finally
+            {
+                d?.Dispose();
+                a?.Dispose();
             }
         }
 

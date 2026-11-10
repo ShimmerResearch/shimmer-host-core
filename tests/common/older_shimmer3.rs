@@ -69,6 +69,28 @@ pub struct OlderShimmer3 {
     pub requests: Vec<Vec<u8>>,
     /// The checksum bytes it appends, once SET_CRC turned them on.
     pub crc_bytes: usize,
+    /// A setting command it refuses (NACK), as the firmware refuses a command it will not take.
+    pub refuse: Option<u8>,
+}
+
+/// The channels a Shimmer3 lists for the enabled-sensor bits, in the firmware's order: the
+/// low-noise accel, the battery, the wide-range accel, the mag, the gyro and GSR, the sensors
+/// these tests turn on.
+pub fn channels_for(sensors: [u8; 3]) -> Vec<u8> {
+    let bits = u32::from_le_bytes([sensors[0], sensors[1], sensors[2], 0]);
+    let groups: [(u32, &[u8]); 6] = [
+        (0x80, &[0x00, 0x01, 0x02]),
+        (0x2000, &[0x03]),
+        (0x1000, &[0x04, 0x05, 0x06]),
+        (0x20, &[0x07, 0x08, 0x09]),
+        (0x40, &[0x0A, 0x0B, 0x0C]),
+        (0x04, &[0x1C]),
+    ];
+    groups
+        .iter()
+        .filter(|(bit, _)| bits & bit != 0)
+        .flat_map(|(_, ids)| ids.iter().copied())
+        .collect()
 }
 
 impl OlderShimmer3 {
@@ -118,6 +140,7 @@ impl OlderShimmer3 {
             calib_dump: vec![0x0A, 0x00, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
             requests: Vec::new(),
             crc_bytes: 0,
+            refuse: None,
         }
     }
 
@@ -157,9 +180,43 @@ impl OlderShimmer3 {
         [&frame[..], &check[..self.crc_bytes]].concat()
     }
 
+    /// A setting command (ShimmerBluetooth's single-setting writes): the setting taken, where the
+    /// firmware keeps it (the divider, a config setup byte's bits, a chip's registers, or the
+    /// sensors, which change the channels the inquiry lists). False for another command.
+    fn take_setting(&mut self, w: &[u8]) -> bool {
+        let mut bits = |index: usize, shift: u32, mask: u8| {
+            let m = mask << shift;
+            self.setup[index] = (self.setup[index] & !m) | ((w[1] & mask) << shift);
+        };
+        match w[0] {
+            0x05 => self.divider = u16::from_le_bytes([w[1], w[2]]),
+            0x09 => bits(0, 2, 0x03),
+            0x46 => bits(0, 0, 0x01),
+            0x43 => bits(0, 1, 0x01),
+            0x40 => bits(0, 4, 0x0F),
+            0x4C => bits(1, 0, 0xFF),
+            0x49 => bits(2, 0, 0x03),
+            0x3A => bits(2, 2, 0x07),
+            0x37 => bits(2, 5, 0x07),
+            0x5E => bits(3, 0, 0x01),
+            0x21 => bits(3, 1, 0x07),
+            0x52 => bits(3, 4, 0x03),
+            0x61 => self.exg[w[1] as usize].copy_from_slice(&w[4..14]),
+            0x08 => self.channels = channels_for([w[1], w[2], w[3]]),
+            _ => return false,
+        }
+        true
+    }
+
     /// What it answers a command with; nothing for a command its release does not have.
     pub fn answer(&mut self, w: &[u8]) -> Vec<u8> {
         self.requests.push(w.to_vec());
+        if self.refuse == Some(w[0]) {
+            return self.framed(vec![0xFE]);
+        }
+        if self.take_setting(w) {
+            return self.framed(vec![0xFF]);
+        }
         let (major, minor, internal) = self.release;
         let reply = |code: u8, payload: &[u8]| [&[0xFF, code][..], payload].concat();
         let frame = match w[0] {

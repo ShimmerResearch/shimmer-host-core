@@ -1,0 +1,18 @@
+{
+  "schema": "shimmer-logandstream-hil-report/1",
+  "kind": "automated",
+  "binding": "csharp",
+  "subject": "shimmer-logandstream: the C# binding's DockProtocol over USB",
+  "commit": "unknown",
+  "library": {"version": "0.1.0", "abi": 19},
+  "os": "Microsoft Windows 10.0.26200",
+  "bench": "unnamed",
+  "operator": "",
+  "created": "2026-11-05T06:13:52Z",
+  "duration_s": 9,
+  "units": [{"name": "COM7", "platform": "shimmer3r", "transports": ["usb"], "identity": "Shimmer3R, LogAndStream v1.01.025, docked"}],
+  "results": [
+    {"id": "usb.config_write", "status": "fail", "runs": 1, "note": "COM7 usb: restore: the USB link was lost: the port closed"},
+    {"id": "usb.reads", "status": "pass", "runs": 1, "note": "COM7 usb: battery, clock, Bluetooth module and configuration read"}
+  ]
+}

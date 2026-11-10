@@ -28,7 +28,7 @@ final _finalizer = NativeFinalizer(
 /// One object serves one link, from one isolate. Its native memory is freed by [dispose], or when
 /// it is garbage collected.
 final class LogAndStreamProtocol implements Finalizable {
-  LogAndStreamProtocol() : _p = shimmer_logandstream_new() {
+  LogAndStreamProtocol() : _p = afterAbiCheck(shimmer_logandstream_new) {
     if (_p == nullptr) throw StateError('the shimmer-logandstream library could not make a protocol');
     _finalizer.attach(this, _p.cast(), detach: this);
   }
@@ -75,6 +75,19 @@ final class LogAndStreamProtocol implements Finalizable {
 
   Output stopStreaming({int? monotonicMs, int? wallMs}) =>
       _call(monotonicMs, wallMs, (p, m, w) => shimmer_logandstream_stop_streaming(p, m, w));
+
+  /// Starts streaming and logging to the SD card together (C ABI 19), as the Java driver's
+  /// startStreamingAndLogging (START_SDBT): it goes as [startStreaming] goes, and its ACK is taken
+  /// for logging too. The firmware logs only if it can (an SD card in and usable, not docked) and
+  /// says nothing more, so read its status ([readStatus]).
+  Output startStreamingAndLogging({int? monotonicMs, int? wallMs}) =>
+      _call(monotonicMs, wallMs, (p, m, w) => shimmer_logandstream_start_streaming_and_logging(p, m, w));
+
+  /// Stops streaming and logging together (C ABI 19), as the Java driver's stopStreamingAndLogging
+  /// (STOP_SDBT): while streaming it goes as [stopStreaming] goes; from READY it stops logging alone,
+  /// and ends as [stopLogging] ends, with one LOGGING_RESULT.
+  Output stopStreamingAndLogging({int? monotonicMs, int? wallMs}) =>
+      _call(monotonicMs, wallMs, (p, m, w) => shimmer_logandstream_stop_streaming_and_logging(p, m, w));
 
   /// Runs the firmware's data-rate test for [durationMs], from READY, to measure the link itself.
   /// The state is TESTING meanwhile; DATA_RATE_PROGRESS events come every 250 ms, then exactly one

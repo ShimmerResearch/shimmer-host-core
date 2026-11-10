@@ -3,6 +3,9 @@
 
 import 'dart:typed_data';
 
+import 'dock.dart' show DockResult;
+import 'smart_dock.dart' show ActiveSlot, BaseResult, SlotAccess;
+
 enum State {
   disconnected(0),
   connecting(1),
@@ -86,7 +89,27 @@ enum EventType {
   sdData(17),
 
   /// How a names read or write ended; see [Event.names].
-  namesResult(18);
+  namesResult(18),
+
+  /// Bytes the dock read from the expansion board's memory (C ABI 17); see [Event.memoryOffset] and
+  /// [Event.packet].
+  expansionBoardMemory(19),
+
+  /// How a dock request ended (C ABI 17); see [Event.dock].
+  dockResult(20),
+
+  /// Which slots of a multi-slot base hold a Shimmer (C ABI 18), asked or sent unasked; see
+  /// [Event.occupancy].
+  occupancy(21),
+
+  /// The slot a base routes to the Shimmer's UART, or none; see [Event.activeSlot].
+  activeSlot(22),
+
+  /// The base restarted, and sent its start banner.
+  baseRestarted(23),
+
+  /// How a base request ended; see [Event.base].
+  baseResult(24);
 
   const EventType(this.code);
   final int code;
@@ -483,6 +506,25 @@ final class Event {
 
   NamesResult? get names =>
       type == EventType.namesResult && values.length >= 3 ? NamesResult._(values, message ?? '') : null;
+
+  /// EXPANSION_BOARD_MEMORY's host offset, where its bytes ([packet]) were read from.
+  int? get memoryOffset => type == EventType.expansionBoardMemory && values.isNotEmpty ? _integer(values.first) : null;
+
+  /// DOCK_RESULT's; null for codes this binding does not know.
+  DockResult? get dock => type == EventType.dockResult ? DockResult.fromValues(values, message ?? '') : null;
+
+  /// OCCUPANCY's: whether each slot holds a Shimmer, slot 1 first.
+  List<bool>? get occupancy => type == EventType.occupancy ? [for (final v in values) v != 0] : null;
+
+  /// ACTIVE_SLOT's: the slot routed, or null for none (and for other events).
+  ActiveSlot? get activeSlot {
+    if (type != EventType.activeSlot || values.length < 2 || values[0] < 1) return null;
+    final access = SlotAccess.fromCode(values[1].toInt());
+    return access == null ? null : ActiveSlot(values[0].toInt(), access);
+  }
+
+  /// BASE_RESULT's; null for codes this binding does not know.
+  BaseResult? get base => type == EventType.baseResult ? BaseResult.fromValues(values, message ?? '') : null;
 
   /// An SD_DATA's offset in the file.
   int? get sdOffset => type == EventType.sdData && values.isNotEmpty ? _integer(values.first) : null;

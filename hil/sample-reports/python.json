@@ -1,0 +1,27 @@
+{
+  "schema": "shimmer-logandstream-hil-report/1",
+  "kind": "automated",
+  "binding": "python",
+  "subject": "shimmer-logandstream",
+  "commit": "02639f6f08ed2606fcaed97f7b06fd79764152f7",
+  "library": {"version": "0.1.0", "abi": 19, "path": "/path/to/target/release/libshimmer_logandstream.so"},
+  "os": "Windows-11",
+  "bench": "sample-bench",
+  "operator": "someone",
+  "created": "2026-11-06T02:56:24Z",
+  "duration_s": 312,
+  "units": [
+    {"name": "s3r-2f31", "platform": "shimmer3r", "mac": "000000002F31", "radio": "CYW20820 v01.04.16.16",
+     "transports": ["ble", "classic"], "identity": "Shimmer3R, LogAndStream v1.01.025, 256 Hz, packet size 23"}
+  ],
+  "results": [
+    {"id": "classic.idle_start", "status": "pass", "runs": 1, "links": {"classic": "pass"},
+     "note": "s3r-2f31 classic: START_STREAMING after 40 s idle took 62 ms"},
+    {"id": "link.reconnect_loop", "status": "fail", "runs": 2, "links": {"ble": "pass", "classic": "fail"},
+     "note": "s3r-2f31 ble: 5 cycles connected, streamed 5 s and closed; s3r-2f31 classic: cycle 4 of 5: no ACK | to STOP_STREAMING"},
+    {"id": "smoke.quick", "status": "pass", "runs": 1, "links": {"ble": "pass"},
+     "note": "s3r-2f31 ble: battery 4.17 V; stream 1: 1280 samples, 0 missing"},
+    {"id": "stream.rest", "status": "not_covered", "runs": 2, "links": {"ble": "not_covered", "classic": "pass"},
+     "note": "s3r-2f31 ble: DEV-0000: a known issue; s3r-2f31 classic: 5092 samples, 0 missing"}
+  ]
+}

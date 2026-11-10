@@ -8,8 +8,15 @@
 //! with its response, each write with its ACK, the logged data a data response at a time, each
 //! taken with ACK_NEXT_STAGE and the next sent, each refused sent again, and an ACK of DATA when
 //! there is no more.
+//!
+//! The last tests write the session traces every binding replays (conformance/README.md): the
+//! same sensor, through a session that records each call and what it produced.
+
+mod common;
 
 use std::collections::HashSet;
+
+use common::trace::TracedVerisenseSession;
 
 use shimmer_logandstream::verisense::message::{crc16_ccitt, encode, Command, Property};
 use shimmer_logandstream::verisense::operational_config::{
@@ -173,10 +180,41 @@ struct Run {
 
 const START: u64 = 1000;
 
+/// What `run` drives: a session, or a traced one.
+trait Link {
+    fn receive(&mut self, bytes: &[u8], now: u64) -> Output;
+    fn tick(&mut self, now: u64) -> Output;
+    fn next_deadline(&self) -> Option<u64>;
+}
+
+impl Link for VerisenseSession {
+    fn receive(&mut self, bytes: &[u8], now: u64) -> Output {
+        VerisenseSession::receive(self, bytes, now)
+    }
+    fn tick(&mut self, now: u64) -> Output {
+        VerisenseSession::tick(self, now)
+    }
+    fn next_deadline(&self) -> Option<u64> {
+        VerisenseSession::next_deadline(self)
+    }
+}
+
+impl Link for TracedVerisenseSession {
+    fn receive(&mut self, bytes: &[u8], now: u64) -> Output {
+        TracedVerisenseSession::receive(self, bytes, now)
+    }
+    fn tick(&mut self, now: u64) -> Output {
+        TracedVerisenseSession::tick(self, now)
+    }
+    fn next_deadline(&self) -> Option<u64> {
+        VerisenseSession::next_deadline(self)
+    }
+}
+
 /// Runs the session against the sensor from `out` until `done` holds for an event and nothing is
 /// left to answer: each write answered 20 ms after it, each deadline ticked.
 fn run(
-    s: &mut VerisenseSession,
+    s: &mut impl Link,
     sensor: &mut Sensor,
     out: Output,
     start: u64,
@@ -785,4 +823,256 @@ fn commands_are_from_ready_only() {
     assert!(out.writes.is_empty());
     let why = "sync() called in state Disconnected".to_string();
     assert!(out.events.contains(&Event::Error { cause: Cause::Refused, message: why }));
+}
+
+// --- The traces every binding replays ----------------------------------------------------------
+
+/// A traced session READY on the sensor.
+fn traced_ready(name: &str, sensor: &mut Sensor) -> (TracedVerisenseSession, u64) {
+    let mut s = TracedVerisenseSession::new(name);
+    let out = s.connect(START);
+    let r = run(&mut s, sensor, out, START, is_ready);
+    assert_eq!(s.state(), State::Ready, "{:?}", r.events);
+    (s, r.end)
+}
+
+/// The bootstrap: both configurations read, the production one given as its fields.
+#[test]
+fn the_bootstrap_is_traced() {
+    let mut sensor = Sensor::new(fw(2, 1, 3));
+    let (s, _) = traced_ready("verisense_session_bootstrap", &mut sensor);
+    assert_eq!(s.firmware(), Some(fw(2, 1, 3)));
+}
+
+/// A unit never provisioned: READY with both configurations erased; and one whose operational
+/// configuration is not valid, which fails.
+#[test]
+fn a_unit_never_provisioned_and_a_configuration_not_valid_are_traced() {
+    let mut sensor = Sensor::new(fw(2, 1, 3));
+    sensor.production = vec![0xFF; 56];
+    sensor.operational = vec![0xFF; 92];
+    let (s, _) = traced_ready("verisense_session_never_provisioned", &mut sensor);
+    assert_eq!((s.production(), s.operational()), (None, None));
+
+    let mut sensor = Sensor::new(fw(2, 1, 3));
+    sensor.operational = vec![0xFF; 92];
+    let mut s = TracedVerisenseSession::new("verisense_session_configuration_not_valid");
+    let out = s.connect(START);
+    run(&mut s, &mut sensor, out, START, is_error);
+    assert_eq!(s.state(), State::Failed);
+}
+
+/// Attempts at a connection, a session each: a read unanswered (a timeout) and a link lost during
+/// the bootstrap, each retried; a third cancelled by the host's disconnect; then a fresh round,
+/// whose refusal and other failure are not retried, and a reply of another property, retried.
+#[test]
+fn a_connection_retried_and_its_cancel_are_traced() {
+    let mut s = TracedVerisenseSession::new("verisense_session_connect_retried");
+    s.retry(CONNECT_RETRIES);
+    s.retry_begin();
+    let mut sensor = Sensor::new(fw(2, 1, 3));
+    sensor.silent.insert(0x14);
+    let out = s.connect(START);
+    run(&mut s, &mut sensor, out, START, is_error);
+    let again = s.retry_failed(AttemptEnd::Failed(Cause::Timeout));
+    assert_eq!(
+        again,
+        Retry::Again {
+            retry: 1,
+            of: 2,
+            reason: "request-timeout"
+        }
+    );
+
+    s.new_session();
+    s.connect(10_000);
+    s.link_lost(10_050);
+    let again = s.retry_failed(AttemptEnd::Failed(Cause::LinkLost));
+    assert_eq!(
+        again,
+        Retry::Again {
+            retry: 2,
+            of: 2,
+            reason: "gatt-disconnected"
+        }
+    );
+
+    s.new_session();
+    s.connect(20_000);
+    s.retry_cancel();
+    s.link_lost(20_050);
+    assert_eq!(
+        s.retry_failed(AttemptEnd::Failed(Cause::LinkLost)),
+        Retry::Cancelled
+    );
+
+    s.retry_begin();
+    assert_eq!(
+        s.retry_failed(AttemptEnd::Failed(Cause::Refused)),
+        Retry::GiveUp
+    );
+    assert_eq!(s.retry_failed(AttemptEnd::Other), Retry::GiveUp);
+    s.new_session();
+    s.connect(30_000);
+    let reply = encode(header(Command::Response, Property::Time), &[0; 7]);
+    s.receive(&reply, 30_030);
+    let again = s.retry_failed(AttemptEnd::Failed(Cause::UnexpectedReply));
+    assert_eq!(
+        again,
+        Retry::Again {
+            retry: 1,
+            of: 2,
+            reason: "unexpected-response-property"
+        }
+    );
+}
+
+/// The stream started on its ACK, its payloads cut into 20-byte notifications and each handed over
+/// whole; the stop written with response and READY at once; its tail and late ACK discarded; a
+/// start unanswered.
+#[test]
+fn streaming_and_its_stop_are_traced() {
+    let mut sensor = Sensor::new(fw(2, 1, 3));
+    sensor.piece = Some(20);
+    sensor.stream = vec![data_payload(7, 60), data_payload(8, 60)];
+    let (mut s, t) = traced_ready("verisense_session_streaming", &mut sensor);
+    let out = s.start_streaming(t + 10);
+    let r = run(&mut s, &mut sensor, out, t + 10, |e| {
+        matches!(e, Event::StreamPayload(_))
+    });
+    assert_eq!(s.state(), State::Streaming);
+    sensor.stream = vec![data_payload(9, 40)];
+    sensor.stop_ack = true;
+    let out = s.stop_streaming(r.end + 10);
+    let r = run(&mut s, &mut sensor, out, r.end + 10, is_result);
+    assert!(r.events.contains(&Event::Discarded(
+        "a stream payload while not streaming".into()
+    )));
+    assert_eq!(s.state(), State::Ready);
+    sensor.silent.insert(0x2A);
+    let out = s.start_streaming(r.end + 10);
+    let r = run(&mut s, &mut sensor, out, r.end + 10, is_result);
+    assert!(!result(&r.events).1);
+}
+
+/// The operational configuration written: as given; with both channels off, both turned on (the
+/// comms interlock); with Bluetooth off on v2.01.002, Bluetooth kept on (the guard); refused by the
+/// device; and too short to send.
+#[test]
+fn the_operational_configurations_write_is_traced() {
+    let mut sensor = Sensor::new(fw(2, 1, 2));
+    let (mut s, t) = traced_ready("verisense_session_config_written", &mut sensor);
+    let mut c = operational();
+    c[20] = 3;
+    let out = s.write_operational_config(&c, t + 10);
+    let r = run(&mut s, &mut sensor, out, t + 10, is_result);
+    assert!(result(&r.events).1);
+    let mut c = operational();
+    c[1] &= !(BLUETOOTH | USB);
+    let out = s.write_operational_config(&c, r.end + 10);
+    let r = run(&mut s, &mut sensor, out, r.end + 10, is_result);
+    assert!(result(&r.events)
+        .2
+        .contains("bluetooth_enabled and usb_enabled turned on"));
+    let out = s.write_operational_config(&bluetooth_off(), r.end + 10);
+    let r = run(&mut s, &mut sensor, out, r.end + 10, is_result);
+    assert!(result(&r.events)
+        .2
+        .ends_with("(the device reports v2.01.002)"));
+    assert!(bluetooth_enabled(&written_config(&sensor)));
+    let nack = encode(header(Command::NackGeneric, Property::ConfigOper), &[]);
+    s.write_operational_config(&operational(), r.end + 10);
+    let out = s.receive(&nack, r.end + 30);
+    assert!(!result(&out.events).1);
+    let out = s.write_operational_config(&operational()[..40], r.end + 50);
+    assert!(out.writes.is_empty());
+}
+
+/// The version read before a write that turns Bluetooth off when none is known: on v2.01.003,
+/// Bluetooth off goes through.
+#[test]
+fn the_version_read_before_bluetooth_off_is_traced() {
+    let mut sensor = Sensor::new(fw(2, 1, 3));
+    sensor.production = vec![0x01, 0x02];
+    let (mut s, t) = traced_ready("verisense_session_version_read_first", &mut sensor);
+    sensor.production = production(fw(2, 1, 3));
+    let out = s.write_operational_config(&bluetooth_off(), t + 10);
+    let r = run(&mut s, &mut sensor, out, t + 10, is_result);
+    assert_eq!(result(&r.events).2, "the operational configuration written");
+    assert!(!bluetooth_enabled(&written_config(&sensor)));
+}
+
+/// The logged data transferred in 20-byte notifications: a payload that fails its CRC refused and
+/// taken when sent again, one sent again after its ACK was lost not handed over twice.
+#[test]
+fn a_sync_with_a_refusal_and_a_repeat_is_traced() {
+    let mut sensor = Sensor::new(fw(2, 1, 3));
+    sensor.piece = Some(20);
+    sensor.logged = (0..3).map(|i| data_payload(i, 50)).collect();
+    sensor.corrupt = vec![(1, 1)];
+    sensor.lose_ack = Some(2);
+    let (mut s, t) = traced_ready("verisense_session_sync", &mut sensor);
+    let out = s.sync(t + 10);
+    let r = run(&mut s, &mut sensor, out, t + 10, is_sync_result);
+    assert!(r.events.contains(&Event::SyncResult {
+        complete: true,
+        payloads: 3,
+        message: "the logged data transferred: 3 payloads".into()
+    }));
+}
+
+/// Five refusals in a row end the transfer; a transfer that goes quiet asks again, then refuses.
+#[test]
+fn five_refusals_and_a_quiet_transfer_are_traced() {
+    let mut sensor = Sensor::new(fw(2, 1, 3));
+    sensor.logged = (0..2).map(|i| data_payload(i, 30)).collect();
+    sensor.corrupt = vec![(1, 99)];
+    let (mut s, t) = traced_ready("verisense_session_sync_refused", &mut sensor);
+    let out = s.sync(t + 10);
+    let r = run(&mut s, &mut sensor, out, t + 10, is_sync_result);
+    assert!(r.events.iter().any(|e| matches!(
+        e,
+        Event::SyncResult {
+            complete: false,
+            payloads: 1,
+            ..
+        }
+    )));
+
+    let t = r.end + 10;
+    s.sync(t);
+    s.tick(t + DATA_TIMEOUT_MS);
+    let payload = encode(
+        header(Command::Response, Property::Data),
+        &data_payload(0, 10),
+    );
+    s.receive(&payload, t + 6000);
+    let out = s.tick(t + 6000 + DATA_TIMEOUT_MS);
+    assert_eq!(out.writes[0].bytes, [0x72, 0, 0]);
+}
+
+/// The link lost: mid-transfer (not finished, DISCONNECTED), while streaming, and during the
+/// bootstrap (an ERROR); and a call out of place, which fails the session.
+#[test]
+fn a_lost_link_and_a_call_out_of_place_are_traced() {
+    let mut sensor = Sensor::new(fw(2, 1, 3));
+    let (mut s, t) = traced_ready("verisense_session_link_lost", &mut sensor);
+    s.sync(t + 10);
+    let out = s.link_lost(t + 100);
+    assert_eq!(out.events.last(), Some(&Event::State(State::Disconnected)));
+    s.new_session();
+    let (mut s2, t) = (s, t + 1000);
+    let out = s2.connect(t);
+    run(&mut s2, &mut sensor, out, t, is_ready);
+    let out = s2.start_streaming(t + 200);
+    let r = run(&mut s2, &mut sensor, out, t + 200, is_result);
+    assert_eq!(s2.state(), State::Streaming);
+    s2.link_lost(r.end + 10);
+    s2.new_session();
+    s2.connect(t + 5000);
+    let out = s2.link_lost(t + 5010);
+    assert!(out.events.iter().any(is_error));
+    s2.new_session();
+    let out = s2.sync(t + 6000);
+    assert!(out.events.iter().any(is_error));
 }

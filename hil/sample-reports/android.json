@@ -1,0 +1,50 @@
+{
+  "schema": "shimmer-logandstream-hil-report/1",
+  "kind": "automated",
+  "binding": "android",
+  "subject": "shimmer-logandstream: the Android binding over BLE, in LogAndStream Capture",
+  "commit": "unknown",
+  "library": {
+    "version": "0.1.0",
+    "abi": 19,
+    "binding": "android"
+  },
+  "os": "Android 14",
+  "bench": "unnamed",
+  "operator": "",
+  "created": "2026-11-06T12:00:00Z",
+  "duration_s": 251,
+  "units": [
+    {
+      "name": "Shimmer3R-2F31",
+      "platform": "shimmer3r",
+      "mac": "000000002F31",
+      "radio": "",
+      "transports": [
+        "ble"
+      ],
+      "identity": "Shimmer3R, LogAndStream v1.01.025",
+      "firmware": "v1.01.025"
+    }
+  ],
+  "results": [
+    {
+      "id": "classic.idle_start",
+      "status": "not_covered",
+      "runs": 1,
+      "note": "Shimmer3R-2F31 ble: a Bluetooth Classic item; the Android runner has BLE only"
+    },
+    {
+      "id": "link.reconnect_loop",
+      "status": "pass",
+      "runs": 1,
+      "note": "Shimmer3R-2F31 ble: 5 cycles connected, streamed 5 s and closed"
+    },
+    {
+      "id": "smoke.quick",
+      "status": "pass",
+      "runs": 1,
+      "note": "Shimmer3R-2F31 ble: battery 4.08 V; stream 1: 1280 samples, 0 missing; stream 2: 1280 samples, 0 missing"
+    }
+  ]
+}

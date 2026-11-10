@@ -1,0 +1,71 @@
+{
+  "schema": "shimmer-logandstream-hil-report/1",
+  "kind": "automated",
+  "binding": "python",
+  "subject": "shimmer-logandstream: the Python binding's SmartDockProtocol and DockProtocol through a base",
+  "commit": "02639f6f08ed2606fcaed97f7b06fd79764152f7",
+  "library": {
+    "version": "0.1.0",
+    "abi": 19,
+    "path": null
+  },
+  "os": "Windows-11",
+  "bench": "unnamed",
+  "operator": "",
+  "created": "2026-11-06T14:05:10Z",
+  "duration_s": 61,
+  "base": {
+    "initialised": "Base6, v0.4.3",
+    "slots": 6,
+    "occupancy": [
+      true,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "units": [
+    {
+      "name": "Shimmer3R-2F31",
+      "platform": "shimmer3r",
+      "mac": "000000002F31",
+      "radio": "",
+      "transports": [
+        "base"
+      ],
+      "slot": 1,
+      "identity": "Shimmer3R, LogAndStream v1.01.025, docked"
+    }
+  ],
+  "results": [
+    {
+      "id": "base.active_slot",
+      "status": "pass",
+      "runs": 1,
+      "note": "routed: none",
+      "links": {
+        "base": "pass"
+      }
+    },
+    {
+      "id": "base.connect",
+      "status": "pass",
+      "runs": 1,
+      "note": "Base6, v0.4.3: 6 slots, slot 1 holds a Shimmer",
+      "links": {
+        "base": "pass"
+      }
+    },
+    {
+      "id": "base.select",
+      "status": "pass",
+      "runs": 1,
+      "note": "slot 1 without its SD card: battery 3.73 V, configuration read",
+      "links": {
+        "base": "pass"
+      }
+    }
+  ]
+}

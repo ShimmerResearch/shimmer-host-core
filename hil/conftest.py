@@ -12,6 +12,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import os
+import platform
 import subprocess
 import sys
 import time
@@ -26,7 +27,10 @@ except ModuleNotFoundError:  # pragma: no cover
     import tomli as tomllib
 
 HERE = Path(__file__).resolve().parent
-TRANSPORTS = ("ble", "classic")
+TRANSPORTS = ("ble", "classic", "usb")
+# The links an item runs over unless its marker names others: USB is the dock protocol, which does
+# not stream, so only the USB items (usb.config_write) ask for it.
+BLUETOOTH = ("ble", "classic")
 RANK = {"pass": 0, "not_covered": 1, "fail": 2}
 NOT_COVERED = "not_covered: "
 # Between two links, a unit's rest: Windows can hold a closed link for a few seconds, and a
@@ -54,6 +58,8 @@ class Unit:
     data_rate_kib_s: dict = field(default_factory=dict)
     accel_tolerance_ms2: float = 1.0
     known_issues: dict = field(default_factory=dict)
+    ble_address: str = ""
+    usb_port: str = ""
 
     def classic_port(self) -> str | None:
         """The serial port Windows made for this unit's Bluetooth Classic side, found by its MAC
@@ -66,10 +72,19 @@ class Unit:
         return None
 
 
-def load_rig(path: Path) -> tuple[str, list[Unit], float]:
+def load_rig(path: Path, usb_port: str = "") -> tuple[str, list[Unit], float]:
+    """The bench, its units and the rest between links. `usb_port` ($HIL_USB_PORT), when no unit in
+    the rig has a USB port, adds a unit named `usb` with only that link, rig or no rig."""
+    bench, units, settle_s = _rig_units(path)
+    if usb_port and not any("usb" in u.transports for u in units):
+        units.append(Unit("usb", "", "", transports=("usb",), usb_port=usb_port))
+    return bench, units, settle_s
+
+
+def _rig_units(path: Path) -> tuple[str, list[Unit], float]:
     if not path.exists():
         # No bench: only the tests that need no hardware run (as in CI).
-        return "none", [], 0.0
+        return "none", [], SETTLE_S
     rig = tomllib.loads(path.read_text(encoding="utf-8"))
     units = []
     for u in rig.get("unit", []):
@@ -79,10 +94,13 @@ def load_rig(path: Path) -> tuple[str, list[Unit], float]:
         transports = tuple(u.get("transports", ["classic"]))
         for t in transports:
             if t not in TRANSPORTS:
-                raise pytest.UsageError(f"{path}: unit {u['name']}: transport {t!r} is not ble or classic")
+                raise pytest.UsageError(f"{path}: unit {u['name']}: transport {t!r} is not ble, classic or usb")
+        if "usb" in transports and not u.get("usb_port"):
+            raise pytest.UsageError(f"{path}: unit {u['name']}: transport usb needs usb_port")
         units.append(Unit(u["name"], u["platform"], mac, u.get("radio", ""), transports,
                           dict(u.get("data_rate_kib_s", {})), float(u.get("accel_tolerance_ms2", 1.0)),
-                          dict(u.get("known_issues", {}))))
+                          dict(u.get("known_issues", {})), str(u.get("ble_address", "")),
+                          str(u.get("usb_port", ""))))
     return rig.get("bench", "unnamed"), units, float(rig.get("settle_seconds", SETTLE_S))
 
 
@@ -96,8 +114,8 @@ def pytest_addoption(parser):
                 help="the shimmer-logandstream checkout under test: its Python binding, its "
                      "capture app's links, and its target/release library (default this one)")
     g.addoption("--unit", action="append", default=[], help="only this unit (repeatable)")
-    g.addoption("--transport", action="append", default=[], help="only ble or classic")
-    g.addoption("--out", default=None, help="where the report goes (default hil/out/<time>)")
+    g.addoption("--transport", action="append", default=[], help="only ble, classic or usb")
+    g.addoption("--out", default=None, help="where the report goes (default hil/out/<time>-python)")
     g.addoption("--sessions", type=int, default=10, help="soak.config_sessions: how many sessions")
 
 
@@ -109,8 +127,8 @@ def pytest_configure(config):
     sys.path[:0] = [str(python / "src"), str(python / "examples" / "capture")]
     library = checkout / "target" / "release" / LIBRARY.get(sys.platform, "libshimmer_logandstream.so")
     os.environ.setdefault("SHIMMER_LOGANDSTREAM_LIBRARY", str(library))
-    bench, units, settle_s = load_rig(Path(config.getoption("--rig")))
-    out = Path(config.getoption("--out") or HERE / "out" / dt.datetime.now().strftime("%Y%m%d-%H%M%S"))
+    bench, units, settle_s = load_rig(Path(config.getoption("--rig")), os.environ.get("HIL_USB_PORT", ""))
+    out = Path(config.getoption("--out") or HERE / "out" / dt.datetime.now().strftime("%Y%m%d-%H%M%S-python"))
     config.hil = Session(bench, units, checkout, out, settle_s)
 
 
@@ -119,7 +137,7 @@ def pytest_generate_tests(metafunc):
         return
     hil = metafunc.config.hil
     marker = metafunc.definition.get_closest_marker("hil")
-    cases = cases_for(hil.units, marker.kwargs.get("transports", TRANSPORTS),
+    cases = cases_for(hil.units, marker.kwargs.get("transports", BLUETOOTH),
                       metafunc.config.getoption("--unit"), metafunc.config.getoption("--transport"),
                       marker.kwargs.get("once_per_unit", False))
     metafunc.parametrize("case_params", cases, ids=[f"{u.name}-{t}" for u, t in cases])
@@ -254,6 +272,14 @@ async def wait_for_answer(unit, say, within_s: float) -> float | None:
 
 # --- The report -------------------------------------------------------------------------------
 
+def link_of_skip(reason: str, transport: str) -> str | None:
+    """The link a skipped case counts against, or None. A link the rig does not give the unit is
+    not a run of that link: it counts against the item, as the README says, but not against the
+    link's own result, which another unit may have run (record.py's matrix cells are per link)."""
+    reason = reason.removeprefix("Skipped: ").removeprefix(NOT_COVERED)
+    return None if reason.startswith(f"the rig lists no {transport} link") else transport
+
+
 class Session:
     def __init__(self, bench, units, checkout, out, settle_s):
         self.bench, self.units, self.checkout, self.out = bench, units, checkout, out
@@ -276,7 +302,7 @@ class Session:
             why = (f"stopped answering on every link after {item} over {transport}, and had not "
                    f"answered again {RECOVER_S:.0f} s later; it needs a power cycle")
             self.record(item, "fail", f"{unit.name} {transport}: the unit stopped answering after this run "
-                                      f"(on every link, for {RECOVER_S:.0f} s; it needs a power cycle)")
+                                      f"(on every link, for {RECOVER_S:.0f} s; it needs a power cycle)", transport)
         else:
             why = f"answered on none of its links for {RECOVER_S:.0f} s before any test (off, or hung): {error}"
         self.unresponsive[unit.name] = why
@@ -285,11 +311,13 @@ class Session:
     def identify(self, unit: Unit, initialised: str) -> None:
         self.identities[unit.name] = initialised
 
-    def record(self, item: str, status: str, note: str) -> None:
-        r = self.items.setdefault(item, {"id": item, "status": "pass", "notes": [], "runs": 0})
+    def record(self, item: str, status: str, note: str, transport: str | None = None) -> None:
+        r = self.items.setdefault(item, {"id": item, "status": "pass", "notes": [], "runs": 0, "links": {}})
         r["runs"] += 1
         if RANK[status] > RANK[r["status"]]:
             r["status"] = status
+        if transport is not None and RANK[status] >= RANK[r["links"].get(transport, "pass")]:
+            r["links"][transport] = status
         r["notes"].append(note)
 
     def commit(self) -> str:
@@ -301,25 +329,29 @@ class Session:
             return "unknown"
 
     def report(self) -> dict:
+        import record  # hil/record.py, beside this file
         import shimmer_logandstream as sls
         from shimmer_logandstream import _native
 
         return {
             "schema": "shimmer-logandstream-hil-report/1",
             "kind": "automated",
+            "binding": "python",
             "subject": "shimmer-logandstream",
             "commit": self.commit(),
             "library": {"version": sls.library_version(), "abi": _native.ABI_VERSION,
-                        "path": os.environ.get("SHIMMER_LOGANDSTREAM_LIBRARY")},
+                        "path": record.reported_path(os.environ.get("SHIMMER_LOGANDSTREAM_LIBRARY"),
+                                                     self.checkout)},
+            "os": platform.platform(terse=True),
             "bench": self.bench,
-            "operator": os.environ.get("USERNAME") or os.environ.get("USER") or "",
+            "operator": "",  # never the user's name: hil/SPEC.md
             "created": dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
             "duration_s": round(time.time() - self.started),
             "units": [{"name": u.name, "platform": u.platform, "mac": u.mac, "radio": u.radio,
                        "transports": list(u.transports), "identity": self.identities.get(u.name)}
                       for u in self.units],
             "results": [{"id": r["id"], "status": r["status"], "runs": r["runs"],
-                         "note": "; ".join(r["notes"])[:2000]}
+                         "note": "; ".join(r["notes"])[:2000], "links": r["links"]}
                         for r in sorted(self.items.values(), key=lambda r: r["id"])],
         }
 
@@ -338,20 +370,24 @@ def pytest_runtest_makereport(item, call):
     case = getattr(item, "hil_case", None)
     if rep.when == "setup" and rep.skipped:
         reason = str(rep.longrepr[2]).removeprefix("Skipped: ")
-        item.config.hil.record(marker.args[0], "not_covered", f"{where}: {reason.removeprefix(NOT_COVERED)}")
+        item.config.hil.record(marker.args[0], "not_covered", f"{where}: {reason.removeprefix(NOT_COVERED)}",
+                               link_of_skip(reason, transport))
     elif rep.when == "call":
         notes = "; ".join(case.notes) if case else ""
         if rep.passed:
-            item.config.hil.record(marker.args[0], "pass", f"{where}: {notes}")
+            item.config.hil.record(marker.args[0], "pass", f"{where}: {notes}", transport)
         elif rep.skipped:
             reason = str(rep.longrepr[2]).removeprefix("Skipped: ")
-            item.config.hil.record(marker.args[0], "not_covered", f"{where}: {reason.removeprefix(NOT_COVERED)}")
+            item.config.hil.record(marker.args[0], "not_covered", f"{where}: {reason.removeprefix(NOT_COVERED)}",
+                                   transport)
         elif call.excinfo is not None and isinstance(call.excinfo.value, UnitHung):
             # Not this run's doing: the run before it was blamed (Session.unit_hung).
-            item.config.hil.record(marker.args[0], "not_covered", f"{where}: {unit.name} {call.excinfo.value}")
+            item.config.hil.record(marker.args[0], "not_covered", f"{where}: {unit.name} {call.excinfo.value}",
+                                   transport)
         else:
             message = call.excinfo.exconly().splitlines()[0] if call.excinfo else "failed"
-            item.config.hil.record(marker.args[0], "fail", f"{where}: {message}{'; ' + notes if notes else ''}")
+            item.config.hil.record(marker.args[0], "fail", f"{where}: {message}{'; ' + notes if notes else ''}",
+                                   transport)
     if rep.when == "teardown" and case is not None:
         logs = item.config.hil.out / "logs"
         logs.mkdir(parents=True, exist_ok=True)

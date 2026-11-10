@@ -21,7 +21,7 @@ import org.junit.runners.Parameterized.Parameters;
 /**
  * Every Verisense vector file (conformance/verisense, see conformance/README.md) replayed through the
  * Java binding: each call made through {@link VerisenseMessages}, {@link VerisenseOperationalConfig},
- * {@link VerisenseDataStream} or {@link VerisenseDataFile}, and what it gave written back in the
+ * {@link VerisenseDataStream}, {@link VerisenseDataFile} or {@link VerisenseCalibration}, and what it gave written back in the
  * vectors' form, must be the file's lines exactly. Numbers are compared as their IEEE bits.
  */
 @RunWith(Parameterized.class)
@@ -85,6 +85,10 @@ public class VerisenseVectorsTest {
 			if (data.stream != null) {
 				data.stream.close();
 			}
+			data.calibration(null);
+			if (data.filesCalibration != null) {
+				data.filesCalibration.close();
+			}
 		}
 	}
 
@@ -92,6 +96,16 @@ public class VerisenseVectorsTest {
 	private static final class Data {
 		VerisenseDataStream stream;
 		List<byte[]> files = new ArrayList<byte[]>();
+		/** The blob the last parse or seed made (none after a refusal), and the one the files read with. */
+		VerisenseCalibration calibration;
+		VerisenseCalibration filesCalibration;
+
+		void calibration(VerisenseCalibration c) {
+			if (calibration != null && calibration != filesCalibration) {
+				calibration.close();
+			}
+			calibration = c;
+		}
 	}
 
 	private static List<String> call(VerisenseMessages m, VerisenseOperationalConfig[] config, Data data,
@@ -197,18 +211,80 @@ public class VerisenseVectorsTest {
 			break;
 		case "read":
 			data.files.add(TraceReplayTest.unhex(call[2]));
-			file(lines, data.files.size() - 1, VerisenseDataFile.read(data.files.get(data.files.size() - 1)));
+			file(lines, data.files.size() - 1,
+					VerisenseDataFile.read(data.files.get(data.files.size() - 1), data.filesCalibration));
 			break;
 		case "recover":
-			List<VerisenseDataFile> recovered = VerisenseDataFile.recoverRtc(data.files);
+			List<VerisenseDataFile> recovered = VerisenseDataFile.recoverRtc(data.files, data.filesCalibration);
 			for (int i = 0; i < recovered.size(); i++) {
 				file(lines, i, recovered.get(i));
 			}
+			break;
+		case "usbdfurefused":
+			lines.add("usbdfurefused\t" + (VerisenseMessages.usbDfuRefused(Integer.parseInt(call[2], 16)) ? 1 : 0));
+			break;
+		case "calibration":
+			data.calibration(null);
+			break;
+		case "parsecalibration":
+			try {
+				data.calibration(VerisenseCalibration.parse(TraceReplayTest.unhex(call[2])));
+				calibration(lines, data.calibration);
+			} catch (IllegalArgumentException e) {
+				data.calibration(null);
+				lines.add("refused\t" + e.getMessage());
+			}
+			break;
+		case "seed":
+			data.calibration(VerisenseCalibration.seed(Integer.parseInt(call[2]), Integer.parseInt(call[3]),
+					Integer.parseInt(call[4]), Integer.parseInt(call[5]), Integer.parseInt(call[6])));
+			calibration(lines, data.calibration);
+			break;
+		case "imu": {
+			VerisenseCalibration.Imu imu = data.calibration.imu(Integer.parseInt(call[2]), Integer.parseInt(call[3]));
+			lines.add(imu == null ? "imu\tnone" : "imu\t" + TraceReplayTest.bits(imu.values()));
+			break;
+		}
+		case "calibrationcrc":
+			lines.add("crc\t" + VerisenseCalibration.crc(TraceReplayTest.unhex(call[2])));
+			break;
+		case "calibrationsensors": {
+			StringBuilder sb = new StringBuilder("sensors");
+			for (int id : VerisenseCalibration.calibrationSensors(Integer.parseInt(call[2]), Integer.parseInt(call[3]))) {
+				sb.append('\t').append(id);
+			}
+			lines.add(sb.toString());
+			break;
+		}
+		case "hasblob":
+			lines.add("hasblob\t" + (VerisenseCalibration.firmwareHasBlob(Integer.parseInt(call[2]), Integer.parseInt(call[3]),
+					Integer.parseInt(call[4])) ? 1 : 0));
+			break;
+		case "streamcalibration":
+			data.stream.setCalibration(call[2].equals("1") ? data.calibration : null);
+			break;
+		case "filescalibration":
+			if (data.filesCalibration != null && data.filesCalibration != data.calibration) {
+				data.filesCalibration.close();
+			}
+			data.filesCalibration = call[2].equals("1") ? data.calibration : null;
 			break;
 		default:
 			throw new AssertionError("unknown call " + call[1]);
 		}
 		return lines;
+	}
+
+	/** A calibration blob in the vectors' form: its bytes, its header's values, each block's values and data. */
+	private static void calibration(List<String> lines, VerisenseCalibration c) {
+		lines.add("bytes\t" + TraceReplayTest.hex(c.getBytes()));
+		lines.add("header\t" + TraceReplayTest.bits(new double[] { c.formatVersion, c.hardwareMajor, c.hardwareMinor,
+				c.firmwareMajor, c.firmwareMinor, c.firmwareInternal, c.reserved }));
+		for (int i = 0; i < c.blocks.size(); i++) {
+			VerisenseCalibration.Block b = c.blocks.get(i);
+			lines.add("block\t" + i + "\t" + TraceReplayTest.bits(new double[] { b.sensorId, b.range, b.quality, b.timeS })
+					+ "\t" + TraceReplayTest.hex(b.data));
+		}
 	}
 
 	/** A request by the name the vectors give it, through the method a host would call. */

@@ -1,0 +1,55 @@
+shimmer-logandstream-verisense-session-trace	1
+call	retry	2
+call	retrybegin
+call	connect	1000
+write	0	130000
+event	state	CONNECTING
+deadline	4000
+call	receive	1020	3338005a312f674523e14409020103000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01
+write	0	140000
+deadline	4020
+call	tick	4020
+event	error	timeout	request timeout: no reply to the read of the operational configuration within 3000 ms
+event	state	FAILED
+deadline	none
+call	retryfailed	timeout
+again	1	request-timeout
+call	new
+call	connect	10000
+write	0	130000
+event	state	CONNECTING
+deadline	13000
+call	linklost	10050
+event	error	linklost	the link was lost during the bootstrap
+event	state	FAILED
+deadline	none
+call	retryfailed	linklost
+again	2	gatt-disconnected
+call	new
+call	connect	20000
+write	0	130000
+event	state	CONNECTING
+deadline	23000
+call	retrycancel
+call	linklost	20050
+event	error	linklost	the link was lost during the bootstrap
+event	state	FAILED
+deadline	none
+call	retryfailed	linklost
+cancelled
+call	retrybegin
+call	retryfailed	refused
+giveup
+call	retryfailed	other
+giveup
+call	new
+call	connect	30000
+write	0	130000
+event	state	CONNECTING
+deadline	33000
+call	receive	30030	35070000000000000000
+event	error	unexpectedreply	unexpected response property: header 0x35 during the bootstrap
+event	state	FAILED
+deadline	none
+call	retryfailed	unexpectedreply
+again	1	unexpected-response-property

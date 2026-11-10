@@ -15,7 +15,7 @@
 
 use crate::configure::Configuration;
 use crate::exg;
-use crate::model::{Imu, SHIMMER_3R};
+use crate::model::{Feature, Imu, SHIMMER_3R};
 use crate::sensors::{exg_mode, ExgChip, ExgMode};
 use crate::settings::{CALIBRATION_ALT_ACCEL, SETUP_1, SETUP_2, SETUP_3};
 
@@ -646,6 +646,14 @@ fn derived_sensors(config: &Configuration) -> u64 {
         .fold(0, |d, (k, &at)| d | (b[at] as u64) << (8 * k))
 }
 
+/// The release can write the sensor: one that is a derived channel, or reads one, needs the
+/// derived-sensor bytes, which a Shimmer3 release without configuration memory has no command for
+/// (the Java driver's writeDerivedChannels is from version code 6; `setting_commands`).
+fn offered(config: &Configuration, s: &Sensor) -> bool {
+    config.device.has(Feature::ConfigurationMemory)
+        || (s.derived == 0 && s.inputs.iter().all(|&i| SENSORS[index(i)].derived == 0))
+}
+
 /// The sensor is in the driver's map for this device: the Shimmer3R's ADXL371 and LIS3MDL only
 /// where the board carries them, and the MPU9x50's temperature only on a Shimmer3.
 fn present(config: &Configuration, s: &Sensor) -> bool {
@@ -751,7 +759,7 @@ impl Configuration {
     pub fn sensors(&self) -> Vec<&'static str> {
         SENSORS
             .iter()
-            .filter(|s| !s.hidden && present(self, s) && fitted(self, s))
+            .filter(|s| !s.hidden && present(self, s) && fitted(self, s) && offered(self, s))
             .map(|s| s.key)
             .collect()
     }
@@ -759,7 +767,9 @@ impl Configuration {
     fn sensor_index(&self, key: &str) -> Option<usize> {
         SENSORS
             .iter()
-            .position(|s| s.key == key && !s.hidden && present(self, s) && fitted(self, s))
+            .position(|s| {
+                s.key == key && !s.hidden && present(self, s) && fitted(self, s) && offered(self, s)
+            })
     }
 
     /// Whether the sensor is on, as the Java driver reads the bytes (configBytesParse); None for a

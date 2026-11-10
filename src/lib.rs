@@ -30,6 +30,7 @@ pub mod sd_session;
 pub mod sd_transfer;
 pub mod sensor_rules;
 pub mod sensors;
+pub mod setting_commands;
 pub mod settings;
 pub mod smart_dock;
 pub mod verisense;
