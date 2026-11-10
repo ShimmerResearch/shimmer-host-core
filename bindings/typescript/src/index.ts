@@ -155,6 +155,7 @@ export {
   type Channel,
   type DataRate,
   type DeviceIdentity,
+  type MemoryRead,
   type DeviceStatus,
   type DockResult,
   type Event,

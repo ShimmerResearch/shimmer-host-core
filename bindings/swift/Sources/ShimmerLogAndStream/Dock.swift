@@ -13,6 +13,9 @@ public enum DockRequest: Int32, CaseIterable, Sendable {
     case readExpansionBoardMemory = 5
     case writeExpansionBoardMemory = 6
     case readBluetoothModuleVersion = 7
+    case readClockSetTime = 8
+    case writeExpansionBoardId = 9
+    case enterBootloader = 10
 }
 
 /// How it ended, by the C ABI's fixed codes (SHIMMER_DOCK_).
@@ -184,6 +187,32 @@ public final class DockProtocol {
         try call(monotonicMs, wallMs) { shimmer_logandstream_dock_start_factory_test($0, suite, $1, $2) }
     }
 
+    /// READ RTC_CFG_TIME, as the Java driver's readRealWorldClockConfigTime: the time the device's
+    /// clock was last set to, the result's message, and `clockSetTime` then (C ABI 21).
+    public func readClockSetTime(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs, wallMs) { shimmer_logandstream_dock_read_clock_set_time($0, $1, $2) }
+    }
+
+    /// WRITE CARD_ID, as the Java driver's writeDaughterCardId: bytes into the expansion board's
+    /// 16-byte identity page at `offset`, then the page read back and the board it names taken into
+    /// `deviceIdentity` (C ABI 21). A range outside the page fails the protocol.
+    public func writeExpansionBoardId(
+        offset: UInt32, _ data: Data, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil
+    ) throws -> Output {
+        try call(monotonicMs, wallMs) { d, m, w in
+            withBytes(data) { shimmer_logandstream_dock_write_expansion_board_id(d, offset, $0, $1, m, w) }
+        }
+    }
+
+    /// WRITE ENTER_BOOTLOADER, as the Java driver's writeJumpToBootloaderMode: a Shimmer3R reboots
+    /// into its bootloader `seconds` from now, 0 cancelling one armed before (C ABI 21). A Shimmer3,
+    /// and a Shimmer3R before LogAndStream v1.00.027, are not sent it: `.badCommand` at once.
+    public func enterBootloader(seconds: UInt32, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws
+        -> Output
+    {
+        try call(monotonicMs, wallMs) { shimmer_logandstream_dock_enter_bootloader($0, seconds, $1, $2) }
+    }
+
     // MARK: Queries
 
     /// DISCONNECTED, CONNECTING, READY, FAILED or FACTORY_TESTING.
@@ -205,6 +234,13 @@ public final class DockProtocol {
     /// The MAC the device answered READ MAC with, 12 upper-case hex digits; nil before.
     public var macAddress: String? {
         string(shimmer_logandstream_dock_mac_address(d))
+    }
+
+    /// The time the device's clock was last set to, in milliseconds since 1970, as
+    /// `readClockSetTime()` last read it; nil before.
+    public var clockSetTime: Int64? {
+        let ms = shimmer_logandstream_dock_clock_set_time(d)
+        return ms.isNaN ? nil : Int64(ms)
     }
 
     /// The configuration bytes the device holds, as last read; empty before.

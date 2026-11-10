@@ -6,7 +6,7 @@
  */
 
 /** The ABI version this binding is written for: SHIMMER_LOGANDSTREAM_ABI_VERSION. */
-export const ABI_VERSION = 20;
+export const ABI_VERSION = 21;
 
 /** What `device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL,
  * 1 to 8 in this order. */
@@ -85,6 +85,21 @@ export interface Core {
   readBluetoothModuleVersion(p: Handle, monotonicMs: number, wallMs: number): number;
   toggleLed(p: Handle, monotonicMs: number, wallMs: number): number;
   updateSdLogConfig(p: Handle, monotonicMs: number, wallMs: number): number;
+  /** ABI 21: the last small commands, and a Shimmer3 before LogAndStream v0.5.4. */
+  setCrcMode(p: Handle, mode: number, monotonicMs: number, wallMs: number): number;
+  crcMode(p: Handle): number;
+  /** A whole number, as the times are. */
+  crcFailures(p: Handle): number;
+  updateCalibrationDump(p: Handle, monotonicMs: number, wallMs: number): number;
+  readConfigurationMemory(p: Handle, offset: number, length: number, monotonicMs: number, wallMs: number): number;
+  writeConfigurationMemory(p: Handle, offset: number, data: Uint8Array, monotonicMs: number, wallMs: number): number;
+  readExpansionBoardMemory(p: Handle, offset: number, length: number, monotonicMs: number, wallMs: number): number;
+  writeExpansionBoardMemory(p: Handle, offset: number, data: Uint8Array, monotonicMs: number, wallMs: number): number;
+  /** Null before a read by address. */
+  memoryRead(p: Handle): Uint8Array<ArrayBuffer> | null;
+  /** Its command and offset; empty before one. */
+  memoryReadValues(p: Handle): Float64Array;
+  configure(p: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number;
   sdFreeSpace(p: Handle, monotonicMs: number, wallMs: number): number;
   sdListDirectory(p: Handle, path: string, start: number, monotonicMs: number, wallMs: number): number;
   sdFileInfo(p: Handle, path: string, monotonicMs: number, wallMs: number): number;
@@ -150,6 +165,8 @@ export interface Core {
   eventPacket(p: Handle): Uint8Array<ArrayBuffer> | null;
 
   configNewFromDevice(p: Handle): Handle;
+  /** ABI 21. */
+  configNewFromOlderDevice(p: Handle): Handle;
   configNew(
     hardware: number,
     firmwareMajor: number,
@@ -325,6 +342,12 @@ export interface Core {
   dockWriteExpansionBoardMemory(d: Handle, offset: number, data: Uint8Array, monotonicMs: number, wallMs: number): number;
   dockReadBluetoothModuleVersion(d: Handle, monotonicMs: number, wallMs: number): number;
   dockStartFactoryTest(d: Handle, suite: number, monotonicMs: number, wallMs: number): number;
+  /** ABI 21. */
+  dockReadClockSetTime(d: Handle, monotonicMs: number, wallMs: number): number;
+  /** NaN before it is read. */
+  dockClockSetTime(d: Handle): number;
+  dockWriteExpansionBoardId(d: Handle, offset: number, data: Uint8Array, monotonicMs: number, wallMs: number): number;
+  dockEnterBootloader(d: Handle, seconds: number, monotonicMs: number, wallMs: number): number;
   dockState(d: Handle): number;
   /** On the monotonic clock; negative if nothing is pending. */
   dockNextDeadline(d: Handle): number;

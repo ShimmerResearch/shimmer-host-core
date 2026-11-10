@@ -80,6 +80,17 @@ export interface Exports {
   shimmer_logandstream_read_bluetooth_module_version(p: Handle, mono: Time, wall: Time): number;
   shimmer_logandstream_toggle_led(p: Handle, mono: Time, wall: Time): number;
   shimmer_logandstream_update_sd_log_config(p: Handle, mono: Time, wall: Time): number;
+  shimmer_logandstream_set_crc_mode(p: Handle, mode: number, mono: Time, wall: Time): number;
+  shimmer_logandstream_crc_mode(p: Handle): number;
+  shimmer_logandstream_crc_failures(p: Handle): bigint;
+  shimmer_logandstream_update_calibration_dump(p: Handle, mono: Time, wall: Time): number;
+  shimmer_logandstream_read_configuration_memory(p: Handle, offset: number, length: number, mono: Time, wall: Time): number;
+  shimmer_logandstream_write_configuration_memory(p: Handle, offset: number, data: Ptr, len: number, mono: Time, wall: Time): number;
+  shimmer_logandstream_read_expansion_board_memory(p: Handle, offset: number, length: number, mono: Time, wall: Time): number;
+  shimmer_logandstream_write_expansion_board_memory(p: Handle, offset: number, data: Ptr, len: number, mono: Time, wall: Time): number;
+  shimmer_logandstream_memory_read(p: Handle, len: Ptr): Ptr;
+  shimmer_logandstream_memory_read_values(p: Handle, count: Ptr): Ptr;
+  shimmer_logandstream_configure(p: Handle, data: Ptr, len: number, mono: Time, wall: Time): number;
   shimmer_logandstream_mac_address(p: Handle): Ptr;
   shimmer_logandstream_calibration_count(p: Handle): number;
   shimmer_logandstream_calibration_sensor_id(p: Handle, i: number): number;
@@ -109,6 +120,7 @@ export interface Exports {
   shimmer_logandstream_stock_name(p: Handle, field: number): Ptr;
 
   shimmer_logandstream_config_new_from_device(p: Handle): Handle;
+  shimmer_logandstream_config_new_from_older_device(p: Handle): Handle;
   shimmer_logandstream_config_new(
     hardware: number,
     firmwareMajor: number,
@@ -292,6 +304,10 @@ export interface Exports {
   ): number;
   shimmer_logandstream_dock_read_bluetooth_module_version(d: Handle, mono: Time, wall: Time): number;
   shimmer_logandstream_dock_start_factory_test(d: Handle, suite: number, mono: Time, wall: Time): number;
+  shimmer_logandstream_dock_read_clock_set_time(d: Handle, mono: Time, wall: Time): number;
+  shimmer_logandstream_dock_clock_set_time(d: Handle): number;
+  shimmer_logandstream_dock_write_expansion_board_id(d: Handle, offset: number, data: Ptr, len: number, mono: Time, wall: Time): number;
+  shimmer_logandstream_dock_enter_bootloader(d: Handle, seconds: number, mono: Time, wall: Time): number;
   shimmer_logandstream_dock_state(d: Handle): number;
   shimmer_logandstream_dock_next_deadline(d: Handle): bigint;
   shimmer_logandstream_dock_mac_address(d: Handle): Ptr;
@@ -651,6 +667,56 @@ export class WasmCore implements Core {
     return this.x.shimmer_logandstream_update_sd_log_config(p, BigInt(monotonicMs), BigInt(wallMs));
   }
 
+  setCrcMode(p: Handle, mode: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_logandstream_set_crc_mode(p, mode, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  crcMode(p: Handle): number {
+    return this.x.shimmer_logandstream_crc_mode(p);
+  }
+
+  crcFailures(p: Handle): number {
+    return Number(this.x.shimmer_logandstream_crc_failures(p));
+  }
+
+  updateCalibrationDump(p: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_logandstream_update_calibration_dump(p, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  readConfigurationMemory(p: Handle, offset: number, length: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_logandstream_read_configuration_memory(p, offset, length, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  writeConfigurationMemory(p: Handle, offset: number, data: Uint8Array, monotonicMs: number, wallMs: number): number {
+    return this.withBytes(data, (ptr, len) =>
+      this.x.shimmer_logandstream_write_configuration_memory(p, offset, ptr, len, BigInt(monotonicMs), BigInt(wallMs)),
+    );
+  }
+
+  readExpansionBoardMemory(p: Handle, offset: number, length: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_logandstream_read_expansion_board_memory(p, offset, length, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  writeExpansionBoardMemory(p: Handle, offset: number, data: Uint8Array, monotonicMs: number, wallMs: number): number {
+    return this.withBytes(data, (ptr, len) =>
+      this.x.shimmer_logandstream_write_expansion_board_memory(p, offset, ptr, len, BigInt(monotonicMs), BigInt(wallMs)),
+    );
+  }
+
+  memoryRead(p: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_logandstream_memory_read(p, this.scratch));
+  }
+
+  memoryReadValues(p: Handle): Float64Array {
+    return this.doublesOut(this.x.shimmer_logandstream_memory_read_values(p, this.scratch));
+  }
+
+  configure(p: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number {
+    return this.withBytes(data, (ptr, len) =>
+      this.x.shimmer_logandstream_configure(p, ptr, len, BigInt(monotonicMs), BigInt(wallMs)),
+    );
+  }
+
   sdFreeSpace(p: Handle, monotonicMs: number, wallMs: number): number {
     return this.x.shimmer_logandstream_sd_free_space(p, BigInt(monotonicMs), BigInt(wallMs));
   }
@@ -849,6 +915,10 @@ export class WasmCore implements Core {
 
   configNewFromDevice(p: Handle): Handle {
     return this.x.shimmer_logandstream_config_new_from_device(p);
+  }
+
+  configNewFromOlderDevice(p: Handle): Handle {
+    return this.x.shimmer_logandstream_config_new_from_older_device(p);
   }
 
   configNew(
@@ -1506,6 +1576,24 @@ export class WasmCore implements Core {
 
   dockStartFactoryTest(d: Handle, suite: number, monotonicMs: number, wallMs: number): number {
     return this.x.shimmer_logandstream_dock_start_factory_test(d, suite, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  dockReadClockSetTime(d: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_logandstream_dock_read_clock_set_time(d, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  dockClockSetTime(d: Handle): number {
+    return this.x.shimmer_logandstream_dock_clock_set_time(d);
+  }
+
+  dockWriteExpansionBoardId(d: Handle, offset: number, data: Uint8Array, monotonicMs: number, wallMs: number): number {
+    return this.withBytes(data, (ptr, len) =>
+      this.x.shimmer_logandstream_dock_write_expansion_board_id(d, offset, ptr, len, BigInt(monotonicMs), BigInt(wallMs)),
+    );
+  }
+
+  dockEnterBootloader(d: Handle, seconds: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_logandstream_dock_enter_bootloader(d, seconds, BigInt(monotonicMs), BigInt(wallMs));
   }
 
   dockState(d: Handle): number {

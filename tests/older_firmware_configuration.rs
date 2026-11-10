@@ -5,9 +5,8 @@
 //! order of the Java driver's ShimmerBluetooth.configureFromClone where it does not use the
 //! configuration memory, then reads them back with an inquiry, as writeEnabledSensors does. From
 //! v0.5.4 `configure` is `write_configuration`. Each boundary is run on the last release before it
-//! and the first after it.
-//!
-//! No traces: `configure` is not in the C ABI yet.
+//! and the first after it. A whole command sequence, a refusal and the boundary are traced
+//! (C ABI 21).
 
 mod common;
 
@@ -48,9 +47,14 @@ fn configure(p: &mut Traced, dev: &mut OlderShimmer3, bytes: &[u8], now: u64) ->
 }
 
 fn connected(release: Release, board: [u8; 3]) -> (Traced, OlderShimmer3, u64) {
+    connected_traced(release, board, "")
+}
+
+/// `connected`, recording a conformance trace of that name (none if it is empty).
+fn connected_traced(release: Release, board: [u8; 3], name: &str) -> (Traced, OlderShimmer3, u64) {
     let mut dev = OlderShimmer3::new(release);
     dev.board = board;
-    let mut p = Traced::untraced();
+    let mut p = Traced::new(name);
     let now = handshake_older(&mut p, &mut dev, START_MS);
     assert_eq!(p.state(), State::Ready, "{:?}", release);
     dev.requests.clear();
@@ -132,11 +136,18 @@ fn a_release_without_configuration_memory_offers_only_what_its_commands_carry() 
 /// order (configureFromClone: the sampling rate, then the wide-range accel's range, the GSR
 /// range, the gyro's range, the mag's range, the pressure resolution, the wide-range accel's
 /// modes, the rates, the ExG chips, the expansion power, and the sensors last), each ACKed, then
-/// an inquiry reads them back. The device holds them, and so does the model.
+/// an inquiry reads them back. The device holds them, and so does the model. Traced, the settings
+/// read before and after as a host reads them.
 #[test]
 fn each_changed_setting_goes_out_as_its_command_in_the_java_driver_s_order() {
-    let (mut p, mut dev, now) = connected((0, 5, 3), GSR_BOARD);
+    let (mut p, mut dev, now) = connected_traced(
+        (0, 5, 3),
+        GSR_BOARD,
+        "older_configuration_by_setting_commands",
+    );
+    let held = p.older_configuration(now + 5).expect("the settings read");
     let mut config = Configuration::of_older(p.model()).unwrap();
+    assert_eq!(config.bytes(), &held[..]);
     config.set_sampling_rate(102.4);
     config.set("wr_accel_range", 2).unwrap();
     config.set("gsr_range", 3).unwrap();
@@ -185,12 +196,12 @@ fn each_changed_setting_goes_out_as_its_command_in_the_java_driver_s_order() {
         2 + 4 * 2 + 2,
         "a 2-byte timestamp, then the channels"
     );
-    let held = m.older_config().unwrap();
+    let held = m.older_config().unwrap().to_vec();
     assert_eq!(held[..2], config.bytes()[..2]);
     assert_eq!(held[3..30], config.bytes()[3..30]);
+    assert_eq!(p.older_configuration(now + 900).as_deref(), Some(&held[..]));
     // Nothing left to write.
     dev.requests.clear();
-    let held = held.to_vec();
     let (complete, message) = configure(&mut p, &mut dev, &held, now + 1000);
     assert!(complete);
     assert_eq!(
@@ -238,10 +249,11 @@ fn the_exg_chips_registers_go_out_whole_and_are_taken_once_acknowledged() {
 }
 
 /// A refused command (NACK) ends the commands there: the rest are not sent, the settings are
-/// read back, and the result is not complete. The model keeps what the device holds.
+/// read back, and the result is not complete. The model keeps what the device holds. Traced.
 #[test]
 fn a_refused_command_ends_the_write_and_the_settings_are_read_back() {
-    let (mut p, mut dev, now) = connected((0, 5, 3), GSR_BOARD);
+    let (mut p, mut dev, now) =
+        connected_traced((0, 5, 3), GSR_BOARD, "older_configuration_refused");
     dev.refuse = Some(0x21);
     let mut config = Configuration::of_older(p.model()).unwrap();
     config.set("gsr_range", 3).unwrap();
@@ -290,16 +302,20 @@ fn what_no_command_carries_is_refused_unsent() {
 
 /// At the boundary: v0.5.3, the last release without configuration memory, writes by setting
 /// commands; v0.5.4, the first with it, writes its configuration memory (SET_INFOMEM) as
-/// `write_configuration` does, unchanged.
+/// `write_configuration` does, unchanged. Each traced; on v0.5.4 there are no older settings to
+/// edit.
 #[test]
 fn from_v0_5_4_configure_writes_the_configuration_memory_as_before() {
-    let (mut p, mut dev, now) = connected((0, 5, 3), GSR_BOARD);
+    let (mut p, mut dev, now) =
+        connected_traced((0, 5, 3), GSR_BOARD, "older_configuration_v0_5_3");
     let mut config = Configuration::of_older(p.model()).unwrap();
     config.set("gsr_range", 2).unwrap();
     configure(&mut p, &mut dev, config.bytes(), now + 10);
     assert_eq!(dev.requests, [vec![0x21, 0x02], vec![0x01]]);
 
-    let (mut p, mut dev, now) = connected((0, 5, 4), GSR_BOARD);
+    let (mut p, mut dev, now) =
+        connected_traced((0, 5, 4), GSR_BOARD, "older_configuration_v0_5_4");
+    assert_eq!(p.older_configuration(now + 5), None);
     let mut config = Configuration::of(p.model()).unwrap();
     config.set("gsr_range", 2).unwrap();
     let (complete, message) = configure(&mut p, &mut dev, config.bytes(), now + 10);

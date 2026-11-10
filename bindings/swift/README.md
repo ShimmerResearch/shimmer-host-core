@@ -110,6 +110,16 @@ attempt, and `VerisenseDfu.usbDfuRefused(header:)` reads the answer to `.writeDf
 inertial sensors' samples with it. `FactoryTestReport.parseVerisense(_:)` reads a Verisense's factory
 test report into the same shape as a Shimmer's.
 
+C ABI 21's last small commands: `setCrcMode(_:)`, `crcMode` and `crcFailures` (the link's checksum
+mode); `updateCalibrationDump()` (the calibration dump applied again);
+`readConfigurationMemory(offset:length:)`, `writeConfigurationMemory(offset:_:)`,
+`readExpansionBoardMemory(offset:length:)`, `writeExpansionBoardMemory(offset:_:)` and `memoryRead`
+(memory by address, a `MemoryRead`); `configure(_:)` and `editOlderConfiguration()` for a Shimmer3
+before LogAndStream v0.5.4, configured by its settings' own commands; and the dock's
+`readClockSetTime()`, `clockSetTime`, `writeExpansionBoardId(offset:_:)` and
+`enterBootloader(seconds:)`, with `DockRequest` 8 to 10 (`.readClockSetTime`,
+`.writeExpansionBoardId`, `.enterBootloader`).
+
 Calls throw `LogAndStreamError`: a configuration change refused (with the core's reason), an
 argument it cannot pass on, or the core failing internally. A protocol failure (a timeout, an
 unsupported device) is not thrown: it is an ERROR event and the FAILED state, as in every binding.

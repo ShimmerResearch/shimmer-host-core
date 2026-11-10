@@ -181,4 +181,53 @@ public class LogAndStreamProtocolTest {
 			assertFalse(out.getEvents().isEmpty());
 		}
 	}
+
+	/**
+	 * Before the handshake: checksums off, none failed, nothing read by address and no older
+	 * settings; each of C ABI 21's commands fails the protocol, as any call from the wrong state
+	 * does, and a mode that is not a byte is refused as an argument.
+	 */
+	@Test
+	public void theLastSmallCommandsBeforeTheHandshake() {
+		String[] calls = { "set_crc_mode", "update_calibration_dump", "read_configuration_memory",
+				"write_configuration_memory", "read_expansion_board_memory", "write_expansion_board_memory" };
+		for (int i = 0; i < calls.length; i++) {
+			try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
+				assertEquals(0, p.getCrcMode());
+				assertEquals(0, p.getCrcFailures());
+				assertNull(p.getMemoryRead());
+				assertNull(p.editOlderConfiguration());
+				p.connect(MONO, WALL);
+				long m = MONO + 10, w = WALL + 10;
+				Output out;
+				switch (i) {
+				case 0: out = p.setCrcMode(0, m, w); break;
+				case 1: out = p.updateCalibrationDump(m, w); break;
+				case 2: out = p.readConfigurationMemory(0, 4, m, w); break;
+				case 3: out = p.writeConfigurationMemory(0, new byte[] { 1 }, m, w); break;
+				case 4: out = p.readExpansionBoardMemory(0, 4, m, w); break;
+				default: out = p.writeExpansionBoardMemory(0, new byte[] { 1 }, m, w); break;
+				}
+				assertTrue(out.getWrites().isEmpty());
+				assertEquals(calls[i] + "() called in state Connecting", out.getEvents().get(0).message);
+				assertEquals(LogAndStreamProtocol.State.FAILED, p.getState());
+			}
+		}
+		try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
+			p.setCrcMode(256, MONO, WALL);
+			fail("a mode that is not a byte");
+		} catch (IllegalArgumentException expected) {
+			// refused as an argument
+		}
+	}
+
+	/** The dock's requests are the header's codes, the three of C ABI 21 among them. */
+	@Test
+	public void theDockRequestsAreTheHeaderCodes() throws Exception {
+		String header = new String(Files.readAllBytes(new File("../../include/shimmer_logandstream.h").toPath()),
+				StandardCharsets.UTF_8);
+		for (DockResult.Request r : DockResult.Request.values()) {
+			assertTrue(r.name(), header.contains("#define SHIMMER_DOCK_REQUEST_" + r.name() + " " + r.ordinal()));
+		}
+	}
 }

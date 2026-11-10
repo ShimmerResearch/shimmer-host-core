@@ -143,6 +143,15 @@ CALLS = {
     "readbtversion": lambda p, m, w, arg: p.read_bluetooth_module_version(m, w),
     "toggleled": lambda p, m, w, arg: p.toggle_led(m, w),
     "updatesdlogconfig": lambda p, m, w, arg: p.update_sd_log_config(m, w),
+    "crcmode": lambda p, m, w, mode: p.set_crc_mode(int(mode), m, w),
+    "updatecalibdump": lambda p, m, w, arg: p.update_calibration_dump(m, w),
+    "readinfomem": lambda p, m, w, offset, length: p.read_configuration_memory(int(offset), int(length), m, w),
+    "writeinfomem": lambda p, m, w, offset, data: p.write_configuration_memory(int(offset), bytes.fromhex(data), m, w),
+    "readcardmem": lambda p, m, w, offset, length: p.read_expansion_board_memory(int(offset), int(length), m, w),
+    "writecardmem": lambda p, m, w, offset, data: p.write_expansion_board_memory(
+        int(offset), bytes.fromhex(data), m, w
+    ),
+    "configure": lambda p, m, w, data: p.configure(bytes.fromhex(data), m, w),
     "sdfreespace": lambda p, m, w, arg: p.sd_free_space(m, w),
     "sdlist": lambda p, m, w, start, path: p.sd_list_directory(path, int(start), m, w),
     "sdinfo": lambda p, m, w, path: p.sd_file_info(path, m, w),
@@ -160,6 +169,9 @@ CALLS = {
     "names": lambda p, m, w, arg: Output([], []),
     "namecheck": lambda p, m, w, field, text: Output([], []),
     "if820unsupported": lambda p, m, w, arg: Output([], []),
+    "crc": lambda p, m, w, arg: Output([], []),
+    "memoryread": lambda p, m, w, arg: Output([], []),
+    "olderconfig": lambda p, m, w, arg: Output([], []),
     "startstreamingandlogging": lambda p, m, w, arg: p.start_streaming_and_logging(m, w),
     "stopstreamingandlogging": lambda p, m, w, arg: p.stop_streaming_and_logging(m, w),
     "readbattery": lambda p, m, w, arg: p.read_battery(m, w),
@@ -220,6 +232,16 @@ def test_replays_identically(trace: Path) -> None:
                 got.append(f"namecheck\t{p.name_limit(field)}\t{problem}\t{p.name_preview(field, text)}\t{p.stock_name(field)}")
             if fields[1] == "if820unsupported":
                 got.append(f"if820unsupported\t{p.if820_unsupported or 'none'}")
+            if fields[1] == "crc":
+                got.append(f"crc\t{p.crc_mode}\t{p.crc_failures}")
+            if fields[1] == "memoryread":
+                r = p.memory_read
+                got.append("memoryread\tnone" if r is None else f"memoryread\t{r.command}\t{r.offset}\t{r.data.hex()}")
+            if fields[1] == "olderconfig":
+                c = p.edit_older_configuration()
+                got.append("olderconfig\tnone" if c is None else f"olderconfig\t{c.bytes.hex()}")
+                if c is not None:
+                    c.close()
             if fields[1] == "sdbackuppath":
                 got.append(f"sdbackuppath\t{p.sd_backup_path(args[1], args[0])}")
             if fields[1] == "calibrations":
@@ -571,6 +593,9 @@ DOCK_CALLS = {
     "writememory": lambda d, m, w, args: d.write_expansion_board_memory(int(args[0]), bytes.fromhex(args[1]), m, w),
     "readbtversion": lambda d, m, w, args: d.read_bluetooth_module_version(m, w),
     "factorytest": lambda d, m, w, args: d.start_factory_test(int(args[0]), m, w),
+    "readclocksettime": lambda d, m, w, args: d.read_clock_set_time(m, w),
+    "writeboardid": lambda d, m, w, args: d.write_expansion_board_id(int(args[0]), bytes.fromhex(args[1]), m, w),
+    "enterbootloader": lambda d, m, w, args: d.enter_bootloader(int(args[0]), m, w),
 }
 
 
@@ -583,6 +608,9 @@ def dock_answer(d: DockProtocol, op: str, args: list) -> list:
         return [f"identity\t{d.mac_address or 'none'}\t{device}", f"configuration\t{config}"]
     if op == "namesunsupported":
         return [f"namesunsupported\t{d.names_unsupported or 'none'}"]
+    if op == "clocksettime":
+        ms = d.clock_set_time
+        return [f"clocksettime\t{'none' if ms is None else bits(float(ms))}"]
     if op == "readnames":
         valid = d.read_names(bytes.fromhex(args[0]))
         r = d.names

@@ -254,3 +254,74 @@ def test_the_base_codes_are_the_header_s() -> None:
         assert defined[f"SHIMMER_SLOT_{e.name}"] == e.value
     for name in ("OCCUPANCY", "ACTIVE_SLOT", "BASE_RESTARTED", "BASE_RESULT"):
         assert defined[f"SHIMMER_EVENT_{name}"] == EventType[name].value
+
+
+def test_the_dock_request_codes_are_the_header_s() -> None:
+    # Each SHIMMER_DOCK_REQUEST_ code as the C header defines it, the bootloader's and the board
+    # identity's among them.
+    from shimmer_logandstream import DockRequest
+
+    header = (Path(__file__).resolve().parents[3] / "include" / "shimmer_logandstream.h").read_text()
+    defined = {}
+    for line in header.splitlines():
+        fields = line.split()
+        if len(fields) >= 3 and fields[0] == "#define" and fields[2].lstrip("-").isdigit():
+            defined[fields[1]] = int(fields[2])
+    for e in DockRequest:
+        assert defined[f"SHIMMER_DOCK_REQUEST_{e.name}"] == e.value
+    assert DockRequest.ENTER_BOOTLOADER == 10
+
+
+def test_the_last_small_commands_before_the_handshake() -> None:
+    """Before the handshake: checksums off, none failed, nothing read by address and no older
+    settings; each call fails the protocol, as any call from the wrong state does, and a mode that
+    is not a byte is refused as an argument."""
+    for call, run in (
+        ("set_crc_mode", lambda p: p.set_crc_mode(0, MONO + 10, WALL + 10)),
+        ("update_calibration_dump", lambda p: p.update_calibration_dump(MONO + 10, WALL + 10)),
+        ("read_configuration_memory", lambda p: p.read_configuration_memory(0, 4, MONO + 10, WALL + 10)),
+        ("write_configuration_memory", lambda p: p.write_configuration_memory(0, b"\x01", MONO + 10, WALL + 10)),
+        ("read_expansion_board_memory", lambda p: p.read_expansion_board_memory(0, 4, MONO + 10, WALL + 10)),
+        ("write_expansion_board_memory", lambda p: p.write_expansion_board_memory(0, b"\x01", MONO + 10, WALL + 10)),
+        ("configure", lambda p: p.configure(bytes(384), MONO + 10, WALL + 10)),
+    ):
+        with LogAndStreamProtocol() as p:
+            assert (p.crc_mode, p.crc_failures, p.memory_read) == (0, 0, None)
+            assert p.edit_older_configuration() is None
+            p.connect(MONO, WALL)
+            out = run(p)
+            assert not out.writes, call
+            assert out.events[0].message.endswith("() called in state Connecting"), call
+            assert out.events[0].message.startswith(call) or call == "configure"
+            assert p.state is State.FAILED
+    with LogAndStreamProtocol() as p:
+        with pytest.raises(ValueError):
+            p.set_crc_mode(256, MONO, WALL)
+
+
+def test_the_older_settings_are_edited_and_written_by_their_commands() -> None:
+    """The older_configuration_v0_5_3 trace's device: its settings read by their own commands, to
+    edit, offering no device name; the GSR range changed goes out as SET_GSR_RANGE alone, then an
+    inquiry."""
+    trace = Path(__file__).resolve().parents[3] / "conformance" / "traces" / "older_configuration_v0_5_3.trace"
+    with LogAndStreamProtocol() as p:
+        for line in trace.read_text(encoding="utf-8").splitlines():
+            call = line.split("\t")
+            if call[0] != "call":
+                continue
+            m, w = int(call[2]), int(call[3])
+            if call[1] == "configure":
+                break
+            if call[1] == "connect":
+                p.connect(m, w)
+            elif call[1] == "receive":
+                p.receive(bytes.fromhex(call[4]), m, w)
+            elif call[1] == "tick":
+                p.tick(m, w)
+        assert p.state is State.READY
+        assert p.edit_configuration() is None
+        with p.edit_older_configuration() as c:
+            assert "device_name" not in [s.key for s in c.settings]
+            c.set("gsr_range", 2)
+            out = p.configure(c.bytes, m + 10, w + 10)
+        assert out.writes == [bytes([0x21, 0x02])]
