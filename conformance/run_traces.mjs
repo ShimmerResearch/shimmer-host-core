@@ -143,6 +143,24 @@ function call(p, op, mono, wall, arg, more) {
       return x.shimmer_logandstream_toggle_led(p, mono, wall);
     case "updatesdlogconfig":
       return x.shimmer_logandstream_update_sd_log_config(p, mono, wall);
+    case "crcmode":
+      return x.shimmer_logandstream_set_crc_mode(p, Number(arg), mono, wall);
+    case "updatecalibdump":
+      return x.shimmer_logandstream_update_calibration_dump(p, mono, wall);
+    case "readinfomem":
+      return x.shimmer_logandstream_read_configuration_memory(p, Number(arg), Number(more[0]), mono, wall);
+    case "writeinfomem":
+      return withBytes(unhex(more[0]), (ptr, len) =>
+        x.shimmer_logandstream_write_configuration_memory(p, Number(arg), ptr, len, mono, wall),
+      );
+    case "readcardmem":
+      return x.shimmer_logandstream_read_expansion_board_memory(p, Number(arg), Number(more[0]), mono, wall);
+    case "writecardmem":
+      return withBytes(unhex(more[0]), (ptr, len) =>
+        x.shimmer_logandstream_write_expansion_board_memory(p, Number(arg), ptr, len, mono, wall),
+      );
+    case "configure":
+      return withBytes(unhex(arg), (ptr, len) => x.shimmer_logandstream_configure(p, ptr, len, mono, wall));
     case "sdfreespace":
       return x.shimmer_logandstream_sd_free_space(p, mono, wall);
     case "sdlist":
@@ -173,6 +191,9 @@ function call(p, op, mono, wall, arg, more) {
     case "names":
     case "namecheck":
     case "if820unsupported":
+    case "crc":
+    case "memoryread":
+    case "olderconfig":
       return 0; // a query: its answer is the lines replay reads first
     case "linklost":
       return withBytes(encoder.encode(arg + "\0"), (ptr) => x.shimmer_logandstream_link_lost(p, ptr, mono, wall));
@@ -274,6 +295,26 @@ function replay(name, trace) {
       if (op === "if820unsupported") {
         const why = x.shimmer_logandstream_if820_unsupported(p);
         got.push(`if820unsupported\t${why ? text(why) : "none"}`);
+      }
+      if (op === "crc") {
+        got.push(`crc\t${x.shimmer_logandstream_crc_mode(p)}\t${x.shimmer_logandstream_crc_failures(p)}`);
+      }
+      if (op === "memoryread") {
+        const bytes = x.shimmer_logandstream_memory_read(p, scratch);
+        const read = memory().slice(bytes, bytes + lengthOut());
+        const at = x.shimmer_logandstream_memory_read_values(p, scratch);
+        const values = Array.from({ length: lengthOut() }, (_, k) => view().getFloat64(at + 8 * k, true));
+        got.push(bytes ? `memoryread\t${values[0]}\t${values[1]}\t${hex(read)}` : "memoryread\tnone");
+      }
+      if (op === "olderconfig") {
+        const c = x.shimmer_logandstream_config_new_from_older_device(p);
+        if (c) {
+          const bytes = x.shimmer_logandstream_config_bytes(c, scratch);
+          got.push(`olderconfig\t${hex(memory().slice(bytes, bytes + lengthOut()))}`);
+          x.shimmer_logandstream_config_free(c);
+        } else {
+          got.push("olderconfig\tnone");
+        }
       }
       if (op === "names") {
         const valid = x.shimmer_logandstream_names_valid(p);
@@ -654,6 +695,10 @@ function dockAnswer(d, op, args) {
       `configuration\t${config ? hex(memory().slice(config, config + lengthOut())) : "none"}`,
     ];
   }
+  if (op === "clocksettime") {
+    const ms = x.shimmer_logandstream_dock_clock_set_time(d);
+    return [`clocksettime\t${Number.isNaN(ms) ? "none" : doubleBits(ms)}`];
+  }
   if (op === "namesunsupported") return [`namesunsupported\t${maybe(x.shimmer_logandstream_dock_names_unsupported(d))}`];
   if (op === "readnames") {
     const valid = withBytes(unhex(args[0]), (ptr, len) => x.shimmer_logandstream_dock_read_names(d, ptr, len));
@@ -716,6 +761,15 @@ function dockCall(d, op, mono, wall, args) {
       return x.shimmer_logandstream_dock_read_bluetooth_module_version(d, mono, wall);
     case "factorytest":
       return x.shimmer_logandstream_dock_start_factory_test(d, Number(args[0]), mono, wall);
+    case "readclocksettime":
+      return x.shimmer_logandstream_dock_read_clock_set_time(d, mono, wall);
+    case "writeboardid":
+      return withBytes(unhex(args[1]), (ptr, len) =>
+        x.shimmer_logandstream_dock_write_expansion_board_id(d, Number(args[0]), ptr, len, mono, wall),
+      );
+    case "enterbootloader":
+      return x.shimmer_logandstream_dock_enter_bootloader(d, Number(args[0]), mono, wall);
+    case "clocksettime":
     case "identity":
     case "namesunsupported":
     case "readnames":

@@ -286,6 +286,44 @@ fn make_call(p: *mut ShimmerLogAndStream, call: &[&str]) -> i32 {
             "readbtversion" => shimmer_logandstream_read_bluetooth_module_version(p, mono, wall),
             "toggleled" => shimmer_logandstream_toggle_led(p, mono, wall),
             "updatesdlogconfig" => shimmer_logandstream_update_sd_log_config(p, mono, wall),
+            "crcmode" => shimmer_logandstream_set_crc_mode(p, call[4].parse().unwrap(), mono, wall),
+            "updatecalibdump" => shimmer_logandstream_update_calibration_dump(p, mono, wall),
+            "readinfomem" => {
+                let (offset, length) = (call[4].parse().unwrap(), call[5].parse().unwrap());
+                shimmer_logandstream_read_configuration_memory(p, offset, length, mono, wall)
+            }
+            "writeinfomem" => {
+                let (offset, data) = (call[4].parse().unwrap(), unhex(call[5]));
+                let len = data.len() as u32;
+                shimmer_logandstream_write_configuration_memory(
+                    p,
+                    offset,
+                    data.as_ptr(),
+                    len,
+                    mono,
+                    wall,
+                )
+            }
+            "readcardmem" => {
+                let (offset, length) = (call[4].parse().unwrap(), call[5].parse().unwrap());
+                shimmer_logandstream_read_expansion_board_memory(p, offset, length, mono, wall)
+            }
+            "writecardmem" => {
+                let (offset, data) = (call[4].parse().unwrap(), unhex(call[5]));
+                let len = data.len() as u32;
+                shimmer_logandstream_write_expansion_board_memory(
+                    p,
+                    offset,
+                    data.as_ptr(),
+                    len,
+                    mono,
+                    wall,
+                )
+            }
+            "configure" => {
+                let data = unhex(call[4]);
+                shimmer_logandstream_configure(p, data.as_ptr(), data.len() as u32, mono, wall)
+            }
             "sdfreespace" => shimmer_logandstream_sd_free_space(p, mono, wall),
             "sdlist" => {
                 let path = CString::new(call[5]).unwrap();
@@ -324,9 +362,8 @@ fn make_call(p: *mut ShimmerLogAndStream, call: &[&str]) -> i32 {
                 shimmer_logandstream_set_reboot_on_disconnect(p, call[4].parse().unwrap(), mono, wall)
             }
             // A query: its answer is the line `replay` reads first.
-            "macaddress" | "calibrations" | "sdbackuppath" | "names" | "namecheck" | "if820unsupported" => {
-                SHIMMER_OK
-            }
+            "macaddress" | "calibrations" | "sdbackuppath" | "names" | "namecheck"
+            | "if820unsupported" | "crc" | "memoryread" | "olderconfig" => SHIMMER_OK,
             "readbattery" => shimmer_logandstream_read_battery(p, mono, wall),
             "readstatus" => shimmer_logandstream_read_status(p, mono, wall),
             "linklost" => {
@@ -384,6 +421,39 @@ fn replay(name: &str, trace: &str) {
             let preview = text(unsafe { shimmer_logandstream_name_preview(p, field, name.as_ptr()) });
             let stock = text(shimmer_logandstream_stock_name(p, field));
             got.push(format!("namecheck\t{}\t{}\t{}\t{}", limit, problem, preview, stock));
+        }
+        if call[1] == "crc" {
+            got.push(format!(
+                "crc\t{}\t{}",
+                shimmer_logandstream_crc_mode(p),
+                shimmer_logandstream_crc_failures(p)
+            ));
+        }
+        if call[1] == "memoryread" {
+            let (mut len, mut count) = (0, 0);
+            let bytes = unsafe { shimmer_logandstream_memory_read(p, &mut len) };
+            let values = unsafe { shimmer_logandstream_memory_read_values(p, &mut count) };
+            got.push(if bytes.is_null() {
+                assert!(values.is_null() && count == 0);
+                "memoryread\tnone".to_string()
+            } else {
+                let bytes = unsafe { std::slice::from_raw_parts(bytes, len as usize) };
+                let values = unsafe { std::slice::from_raw_parts(values, count as usize) };
+                format!("memoryread\t{}\t{}\t{}", values[0], values[1], hex(bytes))
+            });
+        }
+        if call[1] == "olderconfig" {
+            let c = shimmer_logandstream_config_new_from_older_device(p);
+            got.push(if c.is_null() {
+                "olderconfig\tnone".to_string()
+            } else {
+                let mut len = 0;
+                let bytes = unsafe { shimmer_logandstream_config_bytes(c, &mut len) };
+                let bytes = unsafe { std::slice::from_raw_parts(bytes, len as usize) };
+                let line = format!("olderconfig\t{}", hex(bytes));
+                unsafe { shimmer_logandstream_config_free(c) };
+                line
+            });
         }
         if call[1] == "sdbackuppath" {
             let (stamp, card) = (CString::new(call[4]).unwrap(), CString::new(call[5]).unwrap());
@@ -685,7 +755,7 @@ fn every_trace_replays_identically_through_the_c_abi() {
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_logandstream_abi_version(), 20);
+    assert_eq!(shimmer_logandstream_abi_version(), 21);
     assert_eq!(
         text(shimmer_logandstream_version()),
         env!("CARGO_PKG_VERSION")
@@ -3105,6 +3175,15 @@ unsafe fn dock_answer(d: *mut ShimmerDock, call: &[&str]) -> Vec<String> {
                 format!("configuration\t{}", config),
             ]
         }
+        "clocksettime" => {
+            let ms = shimmer_logandstream_dock_clock_set_time(d);
+            let ms = if ms.is_nan() {
+                "none".to_string()
+            } else {
+                bits(&[ms])
+            };
+            vec![format!("clocksettime\t{}", ms)]
+        }
         "namesunsupported" => vec![format!(
             "namesunsupported\t{}",
             maybe(shimmer_logandstream_dock_names_unsupported(d))
@@ -3212,7 +3291,24 @@ unsafe fn dock_call(d: *mut ShimmerDock, call: &[&str]) -> i32 {
         "factorytest" => {
             shimmer_logandstream_dock_start_factory_test(d, call[4].parse().unwrap(), mono, wall)
         }
-        "identity" | "namesunsupported" | "readnames" | "buildnames" | "namecheck" => SHIMMER_OK,
+        "readclocksettime" => shimmer_logandstream_dock_read_clock_set_time(d, mono, wall),
+        "writeboardid" => {
+            let (offset, data) = (call[4].parse().unwrap(), unhex(call[5]));
+            let len = data.len() as u32;
+            shimmer_logandstream_dock_write_expansion_board_id(
+                d,
+                offset,
+                data.as_ptr(),
+                len,
+                mono,
+                wall,
+            )
+        }
+        "enterbootloader" => {
+            shimmer_logandstream_dock_enter_bootloader(d, call[4].parse().unwrap(), mono, wall)
+        }
+        "identity" | "namesunsupported" | "readnames" | "buildnames" | "namecheck"
+        | "clocksettime" => SHIMMER_OK,
         other => panic!("unknown dock call {}", other),
     }
 }
@@ -3307,6 +3403,18 @@ fn the_header_gives_the_dock_codes_the_library_uses() {
         ("SHIMMER_DOCK_DAMAGED_REPLY", SHIMMER_DOCK_DAMAGED_REPLY),
         ("SHIMMER_DOCK_MALFORMED_REPLY", SHIMMER_DOCK_MALFORMED_REPLY),
         ("SHIMMER_DOCK_UNFINISHED", SHIMMER_DOCK_UNFINISHED),
+        (
+            "SHIMMER_DOCK_REQUEST_READ_CLOCK_SET_TIME",
+            SHIMMER_DOCK_REQUEST_READ_CLOCK_SET_TIME,
+        ),
+        (
+            "SHIMMER_DOCK_REQUEST_WRITE_EXPANSION_BOARD_ID",
+            SHIMMER_DOCK_REQUEST_WRITE_EXPANSION_BOARD_ID,
+        ),
+        (
+            "SHIMMER_DOCK_REQUEST_ENTER_BOOTLOADER",
+            SHIMMER_DOCK_REQUEST_ENTER_BOOTLOADER,
+        ),
         ("SHIMMER_DOCK_EXPANSION_BOARD_MEMORY_SIZE", 2032),
         (
             "SHIMMER_NAME_RECORD_OFFSET",
