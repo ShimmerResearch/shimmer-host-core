@@ -503,33 +503,37 @@ impl Configuration {
         if self.sensors().contains(&"gsr") {
             settings.push(&GSR_RANGE);
         }
-        settings.extend([
-            &INTERNAL_EXP_POWER,
-            &BLUETOOTH_BAUD_RATE,
-            &BLUETOOTH_DISABLED,
-            &BUTTON_START,
-            &SINGLE_TOUCH,
-            &TCXO,
-        ]);
-        // Each from the Shimmer3 release whose configuration first has it.
-        for (setting, feature) in [
-            (&RTC_ERROR_LEDS, Feature::RtcErrorLeds),
-            (&SD_ERROR_LEDS, Feature::SdErrorLeds),
-            (&LOW_POWER_AUTOSTOP, Feature::LowPowerAutostop),
-        ] {
-            if self.device.has(feature) {
-                settings.push(setting);
+        settings.push(&INTERNAL_EXP_POWER);
+        // A release without configuration memory has a command only for the settings above and
+        // the ExG chips' (`setting_commands`).
+        if self.device.has(Feature::ConfigurationMemory) {
+            settings.extend([
+                &BLUETOOTH_BAUD_RATE,
+                &BLUETOOTH_DISABLED,
+                &BUTTON_START,
+                &SINGLE_TOUCH,
+                &TCXO,
+            ]);
+            // Each from the Shimmer3 release whose configuration first has it.
+            for (setting, feature) in [
+                (&RTC_ERROR_LEDS, Feature::RtcErrorLeds),
+                (&SD_ERROR_LEDS, Feature::SdErrorLeds),
+                (&LOW_POWER_AUTOSTOP, Feature::LowPowerAutostop),
+            ] {
+                if self.device.has(feature) {
+                    settings.push(setting);
+                }
             }
+            settings.extend([
+                &ESTIMATED_EXPERIMENT_LENGTH,
+                &MAXIMUM_EXPERIMENT_LENGTH,
+                &TRIAL_ID_SETTING,
+                &NUMBER_OF_SHIMMERS_SETTING,
+                &CONFIGURATION_TIME,
+                &DEVICE_NAME_SETTING,
+                &TRIAL_NAME_SETTING,
+            ]);
         }
-        settings.extend([
-            &ESTIMATED_EXPERIMENT_LENGTH,
-            &MAXIMUM_EXPERIMENT_LENGTH,
-            &TRIAL_ID_SETTING,
-            &NUMBER_OF_SHIMMERS_SETTING,
-            &CONFIGURATION_TIME,
-            &DEVICE_NAME_SETTING,
-            &TRIAL_NAME_SETTING,
-        ]);
         if self.event_channel {
             settings.extend([&BUTTON_MODE, &LOG_TRIGGERS, &TTL_INPUT]);
         }
@@ -651,6 +655,7 @@ impl Configuration {
     /// that is not (ShimmerObject.configBytesParse). None if this configuration has no such
     /// setting.
     pub fn get_text(&self, key: &str) -> Option<String> {
+        self.setting(key)?;
         let at = match key {
             "device_name" => DEVICE_NAME,
             "trial_name" => TRIAL_NAME,
@@ -673,6 +678,9 @@ impl Configuration {
     /// `DEFAULT_TRIAL_NAME` (setTrialNameAndCheck). A device name with no character a name may
     /// have is refused: the driver fails on it.
     pub fn set_text(&mut self, key: &str, value: &str) -> Result<(), String> {
+        if self.setting(key).is_none() {
+            return Err(format!("no setting {}", key));
+        }
         let kept: String = value.chars().filter(|&c| valid_name_char(c)).collect();
         let (at, name) = match key {
             "device_name" if value.is_empty() => {

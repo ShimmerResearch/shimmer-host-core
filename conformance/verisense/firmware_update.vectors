@@ -1,0 +1,15 @@
+shimmer-logandstream-verisense-vectors	1
+call	request	write_dfu_mode	0	
+request	260000
+call	usbdfurefused	76
+usbdfurefused	1
+call	usbdfurefused	66
+usbdfurefused	1
+call	usbdfurefused	56
+usbdfurefused	0
+call	usbdfurefused	46
+usbdfurefused	0
+call	usbdfurefused	71
+usbdfurefused	0
+call	usbdfurefused	36
+usbdfurefused	0

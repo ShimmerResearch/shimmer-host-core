@@ -1,6 +1,6 @@
 /*
  * shimmer_logandstream.h: the C interface to shimmer-logandstream, the Shimmer LogAndStream library
- * (ABI version 19).
+ * (ABI version 20).
  *
  * The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) as an
  * I/O-free state machine, with the device model behind it: configuration, calibration and
@@ -581,6 +581,114 @@
  * Every field is a number or text by its name, the same in every release and binding; one a block
  * or payload does not have is not there.
  *
+ * A Verisense on one link (ABI 20). A ShimmerVerisenseSession (verisense_session_new) drives one
+ * Verisense over its BLE link (or a USB serial port), fed and drained as a protocol is:
+ * verisense_session_connect once the link is open, verisense_session_receive with every
+ * notification, verisense_session_tick at verisense_session_next_deadline, verisense_session_link_lost
+ * when the link goes; after each, every write (verisense_session_next_write, each one write, made
+ * with response where verisense_session_write_with_response is 1: a stream's stop) and every event
+ * (verisense_session_next_event and the event_ accessors). Its states are a protocol's:
+ * DISCONNECTED, CONNECTING (the bootstrap), READY, STREAMING, TRANSFERRING (the logged data's
+ * transfer) and FAILED, each a STATE_CHANGED. Its events are a protocol's where they are the same
+ * thing (STATE_CHANGED, DISCARDED, and ERROR, its value the cause, SHIMMER_VERISENSE_CAUSE_*, after
+ * which it is FAILED), and five of its own:
+ *   VERISENSE_READY: the bootstrap read the production configuration, then the operational one.
+ *     verisense_session_production_field_* then give the production configuration's fields, read
+ *     as verisense_parse_payload reads one (none where it is erased), and
+ *     verisense_session_operational its operational configuration (none where it is erased: a
+ *     unit never provisioned has both erased). An operational configuration not valid on a unit
+ *     provisioned, a read unanswered for 3 s, a reply of another property, or the link lost, fails
+ *     the bootstrap (an ERROR whose cause a ShimmerVerisenseConnectRetry weighs).
+ *   VERISENSE_RESULT [request, complete] and its text: the end of verisense_session_start_streaming
+ *     (from READY; its ACK makes it STREAMING, none within 3 s is not complete),
+ *     verisense_session_stop_streaming (written with response, READY at once, its ACK not waited
+ *     for; what streams after it is DISCARDED) or verisense_session_write_operational_config (from
+ *     READY: the comms interlock and the Bluetooth-off guard applied to its bytes, with the version
+ *     the device reported, which is read first where the bytes would turn Bluetooth off and none is
+ *     known; the text names what they changed). The request is SHIMMER_VERISENSE_SESSION_*.
+ *   VERISENSE_STREAM and its bytes: a stream payload, as the device sent it, to decode with a
+ *     ShimmerVerisenseStream.
+ *   VERISENSE_SYNC_DATA [index] and its bytes: verisense_session_sync (from READY) transfers the
+ *     logged data, each data response that passes its CRC handed over whole (as ASM_PC writes it to
+ *     its file) and acknowledged, one that fails refused (a NACK), a repeat of the last index (its
+ *     ACK lost) acknowledged again but not handed over twice; nothing for 5 s asks again.
+ *   VERISENSE_SYNC_RESULT [complete, payloads] and its text: the transfer's end, the device's ACK
+ *     of DATA; five refusals in a row, or the link lost, end it not complete.
+ * A call out of place (verisense_session_sync while streaming, say) fails the session, as a
+ * protocol's does. A ShimmerVerisenseConnectRetry (verisense_connect_retry_new) says whether a host
+ * tries a connection again across its sessions: verisense_connect_retry_begin starts a round,
+ * verisense_connect_retry_failed with each failed attempt's ERROR cause (-1 for any other failure)
+ * says AGAIN (verisense_connect_retry_again and _reason say which retry and why), GIVE_UP or
+ * CANCELLED, which it is once verisense_connect_retry_cancel says the host disconnected while an
+ * attempt ran. A timeout, a lost link and an unexpected reply are retried, the retries given.
+ *
+ * A Verisense's firmware update (ABI 20). Nordic's Secure DFU, as the Verisense bootloader answers
+ * it over USB (SLIP-framed, bootloader v3) and over BLE (its control point and packet
+ * characteristics, both bootloaders; bindings/HOST.md names them). The way in: over USB,
+ * SHIMMER_VERISENSE_REQUEST_WRITE_DFU_MODE on the application's port; a v3 unit ACKs and reboots
+ * into its bootloader's port, and one on bootloader v2 NACKs (verisense_usb_dfu_refused of the
+ * reply's header is 1) and is updated over BLE. Over BLE, WRITE_DFU_MODE turns the application's
+ * DFU service on, and the buttonless entry (verisense_dfu_new_buttonless) asks it to reboot into
+ * the bootloader, which advertises as Verisense-DFU-XXXX (v3) or Verisense-BL-XXXX (v2). A
+ * ShimmerVerisenseDfu (verisense_dfu_new) is one attempt at sending a package's init packet and
+ * image, over the bootloader's port or its BLE service; it, or the buttonless entry, is fed what
+ * the link reports (verisense_dfu_start once it is open, verisense_dfu_received with each
+ * notification or the port's bytes, verisense_dfu_written with each write's report,
+ * verisense_dfu_link_lost, verisense_dfu_cancel, verisense_dfu_tick at verisense_dfu_next_deadline),
+ * and after each call drained of its steps (verisense_dfu_next_step and the step_ accessors):
+ *   WRITE [id, channel] and its bytes: make the write (SHIMMER_VERISENSE_DFU_CHANNEL_*: the port;
+ *     the control point or the buttonless characteristic, with response; the packet characteristic,
+ *     without), then verisense_dfu_written with the id. One at a time.
+ *   PROGRESS [object, sent, total]; STATUS and its text, for the person watching; LOG and its text,
+ *     protocol detail (an object sent again, a frame ignored).
+ *   FINISHED [complete, cancelled, transient, result or -1, extended error or -1, firmware bytes
+ *     executed] and its message: the end. Transient is 1 where another attempt is worth making (the
+ *     link lost or stalled, a write failed twice), 0 for the bootloader's refusal or a package it
+ *     cannot take.
+ * Only an application-only package is sent: one whose init packet carries a SoftDevice or a
+ * bootloader finishes at its start, nothing sent, as the firmware's rule against bricking units
+ * says. An attempt asks the bootloader what it holds first: the init packet is sent only if it is
+ * not there, and the image resumes at the object it had reached; each object is checked by its CRC
+ * before it is executed, and sent again if that fails. A ShimmerVerisenseDfuAttempts
+ * (verisense_dfu_attempts_new) says whether to make another attempt after one finishes
+ * (verisense_dfu_attempts_failed with FINISHED's first three values): only after one worth another,
+ * SHIMMER_VERISENSE_DFU_RETRY_DELAY_MS later, saying verisense_dfu_attempts_status, up to its total.
+ *
+ * A Verisense's calibration blob (ABI 20). Each inertial sensor's calibration at each of its
+ * ranges, as the device holds it and gives it to a host (from firmware v2.00.004:
+ * verisense_calibration_firmware_has_blob). A ShimmerVerisenseCalibration
+ * (verisense_calibration_new) holds one blob: read from the device's bytes
+ * (verisense_calibration_parse; refused, with why in verisense_calibration_refusal, where its
+ * lengths do not add up), or the one the firmware seeds for a board and firmware
+ * (verisense_calibration_seed). verisense_calibration_bytes gives its bytes, the same bytes it was
+ * read from; verisense_calibration_values its header; verisense_calibration_block_count and the
+ * block_ calls each block (its calibration sensor, SHIMMER_VERISENSE_CALIBRATION_*, its range,
+ * quality and time, and its data); verisense_calibration_imu a sensor's calibration at a range.
+ * verisense_calibration_crc is a blob's CRC, which each payload the device logs carries, and
+ * verisense_calibration_sensor_count and _sensor the calibration sensors a board's blob holds.
+ * verisense_stream_set_calibration and verisense_files_set_calibration then calibrate a stream's or
+ * files' inertial sensors' samples with it: each with the blob's block at the range it is at, and
+ * with its default where the blob has none.
+ *
+ * The Verisense factory test report (ABI 20). verisense_factory_test_report_parse reads the report
+ * a Verisense printed for its factory test (whole or cut short; NULL for a NULL string or one that
+ * is not UTF-8) into a ShimmerFactoryTestReport, read and freed with the factory_test_report_ calls
+ * as a Shimmer's is. Record 0 is the report: started and complete; board (VERISENSE);
+ * firmware_major, firmware_minor and firmware_internal, and numbering (CURRENT, or LEGACY before
+ * v2.00.012); temperature_low_c and temperature_high_c; the MCU's lines, mac_id, device_id, part,
+ * variant, last_reset, last_reset_reasons and boot_count; the model's, model_name, hardware_major,
+ * hardware_minor, hardware_internal, manufacturing_order_number, mac_id_short, advertising_prefix,
+ * passkey_id and passkey_kind (the passkey itself is kept nowhere); the Overall Result line's
+ * verdict; then always failure_mask; then unread and split, the lines no rule read and the lines
+ * the firmware ran together, where there are any. Each record after it is one test, in the order
+ * printed: number (WS_TEST_00nn), test (VCORE, MCU_TEMPERATURE, LF_CRYSTAL, USB_POWER_GOOD, EEPROM,
+ * SHIMMER_MODEL, BATTERY_VOLTAGE, BATTERY_CHARGER, LIGHT_SENSOR, THERMAL_SENSOR, ALGORITHM_HUB,
+ * PULSE_OXIMETER, ACCELEROMETER, IMU, MAGNETOMETER, LONG_TERM_FLASH, SHORT_TERM_FLASH_1,
+ * SHORT_TERM_FLASH_2, STATUS_LED, BATTERY_LED, NAND_HEALTH or BOOTLOADER, known by its words; not
+ * there for one the reader does not know), verdict, detail and its values. The failed tests are the
+ * mask's bits, each named by the test the report printed with its number, or by the report's
+ * numbering where it printed none.
+ *
  * Memory. A handle owns everything it returns. A returned pointer stays valid until the next
  * call that replaces it (next_write for a write; next_event for an event's text, values and
  * packet; configuration for the configuration; for a configuration handle, the next edit for its
@@ -593,8 +701,11 @@
  * or verisense_files_recover_rtc for all they hold, their blocks among it; for a dock, as for a
  * protocol, with its own queries and name calls as each says; for a base, as for a protocol; for an
  * SD session, as for an SD data file, and the next sd_session_choose_files for its files and
- * refusal; for a factory test report, everything it holds, which never changes) or until the
- * handle is freed; a configuration handle's setting and sensor names, labels and option labels last
+ * refusal; for a factory test report, everything it holds, which never changes; for a Verisense
+ * session, as for a protocol, its production fields and operational configuration until the next
+ * input call; for a DFU, as for the module update; for a connection's retries or the DFU attempts,
+ * the next failed call; for a calibration, the next parse or seed for its bytes and refusal, the
+ * next of the value calls for their values) or until the handle is freed; a configuration handle's setting and sensor names, labels and option labels last
  * as long as the handle. Copy what you keep.
  *
  * Lengths, counts and indices are uint32_t, the same width on every platform.
@@ -618,7 +729,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_LOGANDSTREAM_ABI_VERSION 19
+#define SHIMMER_LOGANDSTREAM_ABI_VERSION 20
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -628,7 +739,9 @@ extern "C" {
                                      configuration change; verisense_refusal or
                                      verisense_config_refusal says why. ABI 12: also a
                                      Verisense's streamed data payload;
-                                     verisense_stream_refusal says why */
+                                     verisense_stream_refusal says why. ABI 20: also a
+                                     Verisense calibration blob;
+                                     verisense_calibration_refusal says why */
 
 /* States, as returned by shimmer_logandstream_state and shimmer_logandstream_event_state. */
 #define SHIMMER_STATE_DISCONNECTED 0
@@ -734,6 +847,7 @@ extern "C" {
 #define SHIMMER_VERISENSE_REQUEST_WRITE_ERASE_OPERATIONAL_CONFIGURATION 23
 #define SHIMMER_VERISENSE_REQUEST_WRITE_CLEAR_PENDING_EVENTS 24
 #define SHIMMER_VERISENSE_REQUEST_WRITE_ERASE_LOGGED_DATA 25 /* and the flash lookup table */
+#define SHIMMER_VERISENSE_REQUEST_WRITE_DFU_MODE 26 /* ABI 20: see the firmware update, above */
 
 /* What shimmer_logandstream_verisense_next_received returns (ABI 11). */
 #define SHIMMER_VERISENSE_RECEIVED_NONE 0
@@ -1476,6 +1590,235 @@ const char *shimmer_logandstream_smart_dock_event_text(ShimmerSmartDock *base);
 /* NULL: no values */
 const double *shimmer_logandstream_smart_dock_event_values(ShimmerSmartDock *base,
                                                            uint32_t *count);
+
+/* A Verisense on one link (ABI 20, above) */
+typedef struct ShimmerVerisenseSession ShimmerVerisenseSession;
+typedef struct ShimmerVerisenseConnectRetry ShimmerVerisenseConnectRetry;
+
+#define SHIMMER_EVENT_VERISENSE_READY 25       /* verisense_session_production_field_*, _operational */
+#define SHIMMER_EVENT_VERISENSE_RESULT 26      /* event_values [request, complete], event_text */
+#define SHIMMER_EVENT_VERISENSE_STREAM 27      /* verisense_session_event_bytes */
+#define SHIMMER_EVENT_VERISENSE_SYNC_DATA 28   /* event_values [index], verisense_session_event_bytes */
+#define SHIMMER_EVENT_VERISENSE_SYNC_RESULT 29 /* event_values [complete, payloads], event_text */
+
+/* A VERISENSE_RESULT's request, its first value */
+#define SHIMMER_VERISENSE_SESSION_START_STREAMING 0
+#define SHIMMER_VERISENSE_SESSION_STOP_STREAMING 1
+#define SHIMMER_VERISENSE_SESSION_WRITE_OPERATIONAL_CONFIG 2
+/* An ERROR's cause, its value */
+#define SHIMMER_VERISENSE_CAUSE_TIMEOUT 0          /* a reply did not come in its time */
+#define SHIMMER_VERISENSE_CAUSE_LINK_LOST 1
+#define SHIMMER_VERISENSE_CAUSE_UNEXPECTED_REPLY 2 /* a reply of another property */
+#define SHIMMER_VERISENSE_CAUSE_REFUSED 3          /* an answer the session cannot go on from */
+/* What verisense_connect_retry_failed says to do */
+#define SHIMMER_VERISENSE_RETRY_GIVE_UP 0
+#define SHIMMER_VERISENSE_RETRY_AGAIN 1
+#define SHIMMER_VERISENSE_RETRY_CANCELLED 2
+#define SHIMMER_VERISENSE_CONNECT_RETRIES 2 /* the hosts' default */
+
+ShimmerVerisenseSession *shimmer_logandstream_verisense_session_new(void);
+void shimmer_logandstream_verisense_session_free(ShimmerVerisenseSession *session); /* NULL is ignored */
+/* Input */
+int32_t shimmer_logandstream_verisense_session_connect(ShimmerVerisenseSession *session,
+                                                       uint64_t monotonic_ms);
+int32_t shimmer_logandstream_verisense_session_receive(ShimmerVerisenseSession *session,
+                                                       const uint8_t *data, uint32_t len,
+                                                       uint64_t monotonic_ms);
+int32_t shimmer_logandstream_verisense_session_tick(ShimmerVerisenseSession *session,
+                                                    uint64_t monotonic_ms);
+int32_t shimmer_logandstream_verisense_session_link_lost(ShimmerVerisenseSession *session,
+                                                         uint64_t monotonic_ms);
+int32_t shimmer_logandstream_verisense_session_start_streaming(ShimmerVerisenseSession *session,
+                                                               uint64_t monotonic_ms);
+int32_t shimmer_logandstream_verisense_session_stop_streaming(ShimmerVerisenseSession *session,
+                                                              uint64_t monotonic_ms);
+/* An operational configuration's bytes, as verisense_config_bytes gives them */
+int32_t shimmer_logandstream_verisense_session_write_operational_config(
+    ShimmerVerisenseSession *session, const uint8_t *data, uint32_t len, uint64_t monotonic_ms);
+int32_t shimmer_logandstream_verisense_session_sync(ShimmerVerisenseSession *session,
+                                                    uint64_t monotonic_ms);
+/* Queries */
+int32_t shimmer_logandstream_verisense_session_state(ShimmerVerisenseSession *session);
+/* Monotonic ms, or -1: none */
+int64_t shimmer_logandstream_verisense_session_next_deadline(ShimmerVerisenseSession *session);
+/* The production configuration's fields, as verisense_parse_payload's record 0; 0, NULL or NaN out
+   of range, before the bootstrap has read it, or where it is erased. Text NULL for a number,
+   number NaN for text */
+uint32_t shimmer_logandstream_verisense_session_production_field_count(ShimmerVerisenseSession *session);
+const char *shimmer_logandstream_verisense_session_production_field_key(ShimmerVerisenseSession *session,
+                                                                        uint32_t i);
+double shimmer_logandstream_verisense_session_production_field_number(ShimmerVerisenseSession *session,
+                                                                      uint32_t i);
+const char *shimmer_logandstream_verisense_session_production_field_text(ShimmerVerisenseSession *session,
+                                                                         uint32_t i);
+/* The operational configuration as last read or written; NULL with *len 0 before, or if erased */
+const uint8_t *shimmer_logandstream_verisense_session_operational(ShimmerVerisenseSession *session,
+                                                                  uint32_t *len);
+/* Output: writes first, then events */
+const uint8_t *shimmer_logandstream_verisense_session_next_write(ShimmerVerisenseSession *session,
+                                                                 uint32_t *len);
+/* 1 if the write next_write last gave is made with response, 0 without; -1 after none */
+int32_t shimmer_logandstream_verisense_session_write_with_response(ShimmerVerisenseSession *session);
+int32_t shimmer_logandstream_verisense_session_next_event(ShimmerVerisenseSession *session);
+/* -1: not STATE_CHANGED */
+int32_t shimmer_logandstream_verisense_session_event_state(ShimmerVerisenseSession *session);
+/* NULL: no text */
+const char *shimmer_logandstream_verisense_session_event_text(ShimmerVerisenseSession *session);
+/* NULL: no values */
+const double *shimmer_logandstream_verisense_session_event_values(ShimmerVerisenseSession *session,
+                                                                  uint32_t *count);
+/* NULL: not VERISENSE_STREAM or VERISENSE_SYNC_DATA */
+const uint8_t *shimmer_logandstream_verisense_session_event_bytes(ShimmerVerisenseSession *session,
+                                                                  uint32_t *len);
+
+/* retries after the first attempt */
+ShimmerVerisenseConnectRetry *shimmer_logandstream_verisense_connect_retry_new(uint32_t retries);
+void shimmer_logandstream_verisense_connect_retry_free(ShimmerVerisenseConnectRetry *retry); /* NULL is ignored */
+int32_t shimmer_logandstream_verisense_connect_retry_begin(ShimmerVerisenseConnectRetry *retry);
+int32_t shimmer_logandstream_verisense_connect_retry_cancel(ShimmerVerisenseConnectRetry *retry);
+/* cause: SHIMMER_VERISENSE_CAUSE_*, or -1 for another failure. A SHIMMER_VERISENSE_RETRY_ */
+int32_t shimmer_logandstream_verisense_connect_retry_failed(ShimmerVerisenseConnectRetry *retry,
+                                                            int32_t cause);
+/* After AGAIN: the retry about to be made, from 1, and why; 0 and NULL otherwise */
+uint32_t shimmer_logandstream_verisense_connect_retry_again(ShimmerVerisenseConnectRetry *retry);
+const char *shimmer_logandstream_verisense_connect_retry_reason(ShimmerVerisenseConnectRetry *retry);
+
+/* A Verisense's firmware update (ABI 20, above) */
+typedef struct ShimmerVerisenseDfu ShimmerVerisenseDfu;
+typedef struct ShimmerVerisenseDfuAttempts ShimmerVerisenseDfuAttempts;
+
+#define SHIMMER_VERISENSE_DFU_STEP_NONE 0
+#define SHIMMER_VERISENSE_DFU_STEP_WRITE 1    /* [id, channel]; step_bytes */
+#define SHIMMER_VERISENSE_DFU_STEP_PROGRESS 2 /* [object, sent, total] */
+#define SHIMMER_VERISENSE_DFU_STEP_STATUS 3   /* step_text */
+#define SHIMMER_VERISENSE_DFU_STEP_LOG 4      /* step_text */
+#define SHIMMER_VERISENSE_DFU_STEP_FINISHED 5 /* [complete, cancelled, transient, result or -1,
+                                                 extended error or -1, firmware bytes]; step_text */
+/* A WRITE's channel */
+#define SHIMMER_VERISENSE_DFU_CHANNEL_SERIAL 0
+#define SHIMMER_VERISENSE_DFU_CHANNEL_CONTROL_POINT 1 /* with response */
+#define SHIMMER_VERISENSE_DFU_CHANNEL_PACKET 2        /* without response */
+#define SHIMMER_VERISENSE_DFU_CHANNEL_BUTTONLESS 3    /* with response */
+/* A PROGRESS's object */
+#define SHIMMER_VERISENSE_DFU_OBJECT_INIT 0
+#define SHIMMER_VERISENSE_DFU_OBJECT_FIRMWARE 1
+/* verisense_dfu_new's transport */
+#define SHIMMER_VERISENSE_DFU_SERIAL 0
+#define SHIMMER_VERISENSE_DFU_BLE 1
+#define SHIMMER_VERISENSE_DFU_BLE_PACKET_GAP_MS 10 /* the hosts' default */
+/* verisense_dfu_attempts_new's stage */
+#define SHIMMER_VERISENSE_DFU_STAGE_ENTER_DFU_MODE 0 /* drop the link and connect again before another */
+#define SHIMMER_VERISENSE_DFU_STAGE_TRANSFER 1       /* connect to the bootloader again; it resumes */
+#define SHIMMER_VERISENSE_DFU_ATTEMPTS 3             /* the hosts' default, the first included */
+#define SHIMMER_VERISENSE_DFU_RETRY_DELAY_MS 2000
+
+/* transport SHIMMER_VERISENSE_DFU_SERIAL or _BLE (write_size, packet_gap_ms: BLE only); ping_id a
+   byte; object_attempts and request_timeout_ms 0 for the library's. NULL for another transport, a
+   ping_id past 255, or a NULL pointer with a length */
+ShimmerVerisenseDfu *shimmer_logandstream_verisense_dfu_new(int32_t transport, uint32_t write_size,
+                                                            uint32_t packet_gap_ms,
+                                                            const uint8_t *init, uint32_t init_len,
+                                                            const uint8_t *image, uint32_t image_len,
+                                                            uint32_t ping_id, uint32_t object_attempts,
+                                                            uint32_t request_timeout_ms);
+ShimmerVerisenseDfu *shimmer_logandstream_verisense_dfu_new_buttonless(void);
+void shimmer_logandstream_verisense_dfu_free(ShimmerVerisenseDfu *dfu); /* NULL is ignored */
+int32_t shimmer_logandstream_verisense_dfu_start(ShimmerVerisenseDfu *dfu, uint64_t monotonic_ms);
+int32_t shimmer_logandstream_verisense_dfu_received(ShimmerVerisenseDfu *dfu, const uint8_t *data,
+                                                    uint32_t len, uint64_t monotonic_ms);
+/* ok: 1 if the write was made */
+int32_t shimmer_logandstream_verisense_dfu_written(ShimmerVerisenseDfu *dfu, uint32_t id, uint32_t ok,
+                                                   uint64_t monotonic_ms);
+int32_t shimmer_logandstream_verisense_dfu_link_lost(ShimmerVerisenseDfu *dfu, uint64_t monotonic_ms);
+int32_t shimmer_logandstream_verisense_dfu_cancel(ShimmerVerisenseDfu *dfu, uint64_t monotonic_ms);
+int32_t shimmer_logandstream_verisense_dfu_tick(ShimmerVerisenseDfu *dfu, uint64_t monotonic_ms);
+/* -1 for none */
+int64_t shimmer_logandstream_verisense_dfu_next_deadline(ShimmerVerisenseDfu *dfu);
+/* 0 before the bootloader's MTU over USB, and for the buttonless entry */
+uint32_t shimmer_logandstream_verisense_dfu_write_size(ShimmerVerisenseDfu *dfu);
+/* SHIMMER_VERISENSE_DFU_STEP_* */
+int32_t shimmer_logandstream_verisense_dfu_next_step(ShimmerVerisenseDfu *dfu);
+const double *shimmer_logandstream_verisense_dfu_step_values(ShimmerVerisenseDfu *dfu, uint32_t *count);
+const uint8_t *shimmer_logandstream_verisense_dfu_step_bytes(ShimmerVerisenseDfu *dfu, uint32_t *len);
+const char *shimmer_logandstream_verisense_dfu_step_text(ShimmerVerisenseDfu *dfu);
+
+/* total: the attempts, the first included, at least 1. NULL for another stage */
+ShimmerVerisenseDfuAttempts *shimmer_logandstream_verisense_dfu_attempts_new(int32_t stage,
+                                                                             uint32_t total);
+void shimmer_logandstream_verisense_dfu_attempts_free(ShimmerVerisenseDfuAttempts *attempts); /* NULL is ignored */
+uint32_t shimmer_logandstream_verisense_dfu_attempts_total(ShimmerVerisenseDfuAttempts *attempts);
+/* The attempt being made, 1 at first */
+uint32_t shimmer_logandstream_verisense_dfu_attempts_attempt(ShimmerVerisenseDfuAttempts *attempts);
+/* FINISHED's first three values: the attempt to make next, or 0 for none */
+uint32_t shimmer_logandstream_verisense_dfu_attempts_failed(ShimmerVerisenseDfuAttempts *attempts,
+                                                            uint32_t complete, uint32_t cancelled,
+                                                            uint32_t transient);
+/* NULL after failed gave none */
+const char *shimmer_logandstream_verisense_dfu_attempts_status(ShimmerVerisenseDfuAttempts *attempts);
+/* A reply's header to WRITE_DFU_MODE over USB: 1 if it says the update goes over BLE, else 0 */
+int32_t shimmer_logandstream_verisense_usb_dfu_refused(int32_t header);
+
+/* A Verisense's calibration blob (ABI 20, above) */
+typedef struct ShimmerVerisenseCalibration ShimmerVerisenseCalibration;
+
+/* The calibration sensors' IDs */
+#define SHIMMER_VERISENSE_CALIBRATION_LSM6DSV_ACCEL 37
+#define SHIMMER_VERISENSE_CALIBRATION_LSM6DSV_GYRO 38
+#define SHIMMER_VERISENSE_CALIBRATION_LIS2DW12_ACCEL 39
+#define SHIMMER_VERISENSE_CALIBRATION_LSM6DS3_ACCEL 40
+#define SHIMMER_VERISENSE_CALIBRATION_LSM6DS3_GYRO 41
+#define SHIMMER_VERISENSE_CALIBRATION_LIS2MDL_MAG 42
+
+/* Holding no blob */
+ShimmerVerisenseCalibration *shimmer_logandstream_verisense_calibration_new(void);
+void shimmer_logandstream_verisense_calibration_free(ShimmerVerisenseCalibration *calibration); /* NULL is ignored */
+/* SHIMMER_OK, or SHIMMER_ERROR_REFUSED (verisense_calibration_refusal), holding none */
+int32_t shimmer_logandstream_verisense_calibration_parse(ShimmerVerisenseCalibration *calibration,
+                                                         const uint8_t *data, uint32_t len);
+int32_t shimmer_logandstream_verisense_calibration_seed(ShimmerVerisenseCalibration *calibration,
+                                                        uint32_t hardware_major,
+                                                        uint32_t hardware_minor,
+                                                        uint32_t firmware_major,
+                                                        uint32_t firmware_minor,
+                                                        uint32_t firmware_internal);
+/* Why the last parse was refused; empty after one that was not */
+const char *shimmer_logandstream_verisense_calibration_refusal(ShimmerVerisenseCalibration *calibration);
+/* NULL with *len 0 when holding none */
+const uint8_t *shimmer_logandstream_verisense_calibration_bytes(ShimmerVerisenseCalibration *calibration,
+                                                                uint32_t *len);
+/* 7: the format version, hardware major and minor, firmware major, minor and internal, reserved */
+const double *shimmer_logandstream_verisense_calibration_values(ShimmerVerisenseCalibration *calibration,
+                                                                uint32_t *count);
+uint32_t shimmer_logandstream_verisense_calibration_block_count(ShimmerVerisenseCalibration *calibration);
+/* 4: the sensor ID, range, quality and time (s since 1970, 0 a default); NULL out of range */
+const double *shimmer_logandstream_verisense_calibration_block_values(
+    ShimmerVerisenseCalibration *calibration, uint32_t i, uint32_t *count);
+const uint8_t *shimmer_logandstream_verisense_calibration_block_data(
+    ShimmerVerisenseCalibration *calibration, uint32_t i, uint32_t *len);
+/* 15: bias 3, sensitivity 3, alignment 9 by rows; NULL where the blob has none */
+const double *shimmer_logandstream_verisense_calibration_imu(ShimmerVerisenseCalibration *calibration,
+                                                             uint32_t sensor_id, uint32_t range,
+                                                             uint32_t *count);
+/* 0 to 65535 */
+int32_t shimmer_logandstream_verisense_calibration_crc(const uint8_t *data, uint32_t len);
+uint32_t shimmer_logandstream_verisense_calibration_sensor_count(uint32_t hardware_major,
+                                                                 uint32_t hardware_minor);
+/* -1 out of range */
+int32_t shimmer_logandstream_verisense_calibration_sensor(uint32_t hardware_major,
+                                                          uint32_t hardware_minor, uint32_t i);
+/* 1 or 0 */
+int32_t shimmer_logandstream_verisense_calibration_firmware_has_blob(uint32_t firmware_major,
+                                                                     uint32_t firmware_minor,
+                                                                     uint32_t firmware_internal);
+/* A copy of the blob; NULL, or a handle holding none, for the defaults */
+int32_t shimmer_logandstream_verisense_stream_set_calibration(ShimmerVerisenseStream *stream,
+                                                              ShimmerVerisenseCalibration *calibration);
+/* For the files read from now on, and read again by recover_rtc */
+int32_t shimmer_logandstream_verisense_files_set_calibration(ShimmerVerisenseFiles *files,
+                                                             ShimmerVerisenseCalibration *calibration);
+
+/* The Verisense factory test report (ABI 20, above): read with the factory_test_report_ calls */
+ShimmerFactoryTestReport *shimmer_logandstream_verisense_factory_test_report_parse(const char *text);
 
 #ifdef __cplusplus
 }

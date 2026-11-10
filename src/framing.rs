@@ -56,6 +56,8 @@ pub struct DataPacketFramer {
     status_bytes: Option<usize>,
     /// Whether event record frames may come: the link has opted in.
     event_frames: bool,
+    /// Frames whose checksum failed where a frame was due, since `take_crc_failures`.
+    crc_failures: u64,
 }
 
 impl DataPacketFramer {
@@ -70,7 +72,16 @@ impl DataPacketFramer {
             in_stream_expected: Vec::new(),
             status_bytes: None,
             event_frames: false,
+            crc_failures: 0,
         }
+    }
+
+    /// The frames whose checksum failed since the last call: a data packet or an in-stream reply
+    /// found where the frame before it ended (nothing dropped since), which the checksum then
+    /// refused. Candidates tried while resynchronising after one are not counted again, so each
+    /// damaged frame counts once.
+    pub fn take_crc_failures(&mut self) -> u64 {
+        std::mem::take(&mut self.crc_failures)
     }
 
     /// Whether the link has opted in to the event channel's record frames, which then come
@@ -176,6 +187,9 @@ impl DataPacketFramer {
                     }
                 };
                 if !valid {
+                    if self.crc_bytes > 0 && self.dropped == 0 {
+                        self.crc_failures += 1;
+                    }
                     // A packet followed by a bare ACK, when one is awaited, is framed on the
                     // ACK's own checksum: only the packet is dropped, and the ACK is taken
                     // (ShimmerBluetooth.processPacket, isBareAckCrcSoFar). Its slot ends where
@@ -224,6 +238,9 @@ impl DataPacketFramer {
                     if rest[framed] != expected[0]
                         || (self.crc_bytes == 2 && rest[framed + 1] != expected[1])
                     {
+                        if self.dropped == 0 {
+                            self.crc_failures += 1;
+                        }
                         at += 1;
                         self.dropped += 1;
                         continue;

@@ -90,6 +90,17 @@ public enum EventType: Int32, Sendable {
     case baseRestarted = 23
     /// How a `SmartDockProtocol` request ended; see `Event.base`.
     case baseResult = 24
+    /// A `VerisenseSession`'s bootstrap read both configurations: see `VerisenseSession.production`
+    /// and `VerisenseSession.operational`.
+    case verisenseReady = 25
+    /// How a `VerisenseSession` request ended; see `Event.verisenseResult`.
+    case verisenseResult = 26
+    /// A Verisense's stream payload, as the device sent it: `Event.packet`.
+    case verisenseStream = 27
+    /// A data response the logged data's transfer took: `Event.verisenseSyncIndex` and `Event.packet`.
+    case verisenseSyncData = 28
+    /// How the logged data's transfer ended; see `Event.verisenseSyncResult`.
+    case verisenseSyncResult = 29
 }
 
 /// How a factory test ended: FACTORY_TEST_RESULT's second value.

@@ -1,4 +1,4 @@
-"""The factory test report a Shimmer3 or Shimmer3R printed, read test by test by the
+"""The factory test report a Shimmer3, a Shimmer3R or a Verisense printed, read test by test by the
 shimmer-logandstream library through its C ABI."""
 
 from __future__ import annotations
@@ -65,22 +65,36 @@ class FactoryTestReport:
     @staticmethod
     def parse(text: str) -> "FactoryTestReport":
         """Reads a report, from the text the device printed (``FactoryTestResult.report``)."""
-        lib = _native.lib()
-        r = lib.shimmer_logandstream_factory_test_report_parse(text.encode("utf-8"))
-        if not r:
-            raise ValueError("the shimmer-logandstream library read no report")
-        try:
-            records = [_record(lib, r, i) for i in range(lib.shimmer_logandstream_factory_test_report_record_count(r))]
-            failed = tuple(
-                FailedTest(
-                    lib.shimmer_logandstream_factory_test_report_failed_number(r, i),
-                    _text(lib.shimmer_logandstream_factory_test_report_failed_test(r, i)),
-                )
-                for i in range(lib.shimmer_logandstream_factory_test_report_failed_count(r))
+        return _read(_native.lib().shimmer_logandstream_factory_test_report_parse, text)
+
+    @staticmethod
+    def parse_verisense(text: str) -> "FactoryTestReport":
+        """Reads the report a Verisense printed for its factory test, into the same shape: its
+        ``fields`` ("board" VERISENSE, the firmware's numbers and "numbering", CURRENT or LEGACY, the
+        MCU's and the model's lines, the Overall Result's "verdict", then always "failure_mask", and
+        "unread" and "split" where there are any), its ``tests`` (VCORE, LF_CRYSTAL, ...
+        BOOTLOADER, known by their words) and the tests the mask names as ``failed``."""
+        return _read(_native.lib().shimmer_logandstream_verisense_factory_test_report_parse, text)
+
+
+def _read(parse, text: str) -> FactoryTestReport:
+    """A report read by ``parse``, copied out of the library's handle and freed."""
+    lib = _native.lib()
+    r = parse(text.encode("utf-8"))
+    if not r:
+        raise ValueError("the shimmer-logandstream library read no report")
+    try:
+        records = [_record(lib, r, i) for i in range(lib.shimmer_logandstream_factory_test_report_record_count(r))]
+        failed = tuple(
+            FailedTest(
+                lib.shimmer_logandstream_factory_test_report_failed_number(r, i),
+                _text(lib.shimmer_logandstream_factory_test_report_failed_test(r, i)),
             )
-        finally:
-            lib.shimmer_logandstream_factory_test_report_free(r)
-        return FactoryTestReport(records[0], tuple(_test(f) for f in records[1:]), failed)
+            for i in range(lib.shimmer_logandstream_factory_test_report_failed_count(r))
+        )
+    finally:
+        lib.shimmer_logandstream_factory_test_report_free(r)
+    return FactoryTestReport(records[0], tuple(_test(f) for f in records[1:]), failed)
 
 
 def _text(t: Optional[bytes]) -> Optional[str]:

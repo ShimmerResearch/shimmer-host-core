@@ -326,6 +326,199 @@ impl FactoryTestReport {
     }
 }
 
+// --- As named fields, for the C ABI -------------------------------------------------------------
+//
+// The C ABI gives a report as records of named fields, as it gives the Shimmer's report
+// (`crate::factory_test_report`) and a payload (`fields`): a number or text each, an enum as text,
+// its name in capitals, and a value the report did not print left out. The names are the same in
+// every binding, and the same as the Shimmer report's where they are the same thing.
+
+impl Test {
+    /// As the C ABI names it: `VCORE`, `MCU_TEMPERATURE`, ... `BOOTLOADER`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Test::Vcore => "VCORE",
+            Test::McuTemperature => "MCU_TEMPERATURE",
+            Test::LfCrystal => "LF_CRYSTAL",
+            Test::UsbPowerGood => "USB_POWER_GOOD",
+            Test::Eeprom => "EEPROM",
+            Test::ShimmerModel => "SHIMMER_MODEL",
+            Test::BatteryVoltage => "BATTERY_VOLTAGE",
+            Test::BatteryCharger => "BATTERY_CHARGER",
+            Test::LightSensor => "LIGHT_SENSOR",
+            Test::ThermalSensor => "THERMAL_SENSOR",
+            Test::AlgorithmHub => "ALGORITHM_HUB",
+            Test::PulseOximeter => "PULSE_OXIMETER",
+            Test::Accelerometer => "ACCELEROMETER",
+            Test::Imu => "IMU",
+            Test::Magnetometer => "MAGNETOMETER",
+            Test::LongTermFlash => "LONG_TERM_FLASH",
+            Test::ShortTermFlash1 => "SHORT_TERM_FLASH_1",
+            Test::ShortTermFlash2 => "SHORT_TERM_FLASH_2",
+            Test::StatusLed => "STATUS_LED",
+            Test::BatteryLed => "BATTERY_LED",
+            Test::NandHealth => "NAND_HEALTH",
+            Test::Bootloader => "BOOTLOADER",
+        }
+    }
+}
+
+impl Verdict {
+    /// As the C ABI names it, as the Shimmer report's verdicts: `PASS`, `FAIL`, `WARNING`,
+    /// `NOT_APPLICABLE`, `INFO`, `MISSING`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Verdict::Pass => "PASS",
+            Verdict::Fail => "FAIL",
+            Verdict::Warning => "WARNING",
+            Verdict::NotApplicable => "NOT_APPLICABLE",
+            Verdict::Info => "INFO",
+            Verdict::Missing => "MISSING",
+        }
+    }
+}
+
+impl TestResult {
+    /// The test as the C ABI gives it, as the Shimmer report's tests: `number` (where printed),
+    /// `test` (where known), `verdict`, `detail` (its lines, an LF between each two), then its
+    /// values.
+    pub fn fields(&self) -> Vec<(String, Value)> {
+        let mut fields = Vec::new();
+        if let Some(id) = self.id {
+            fields.push(("number".to_string(), Value::Number(f64::from(id))));
+        }
+        if let Some(test) = self.test {
+            fields.push(("test".to_string(), Value::Text(test.name().into())));
+        }
+        fields.push((
+            "verdict".to_string(),
+            Value::Text(self.verdict.name().into()),
+        ));
+        fields.push(("detail".to_string(), Value::Text(self.detail.join("\n"))));
+        fields.extend(self.values.iter().map(|(k, v)| (k.to_string(), v.clone())));
+        fields
+    }
+}
+
+impl FactoryTestReport {
+    /// The report as the C ABI gives it, in this order, each left out where the report did not
+    /// print it: `started` and `complete` (1 or 0), `board` (`VERISENSE`, as the Shimmer report
+    /// names it); `firmware_major`, `firmware_minor` and `firmware_internal`, and `numbering`
+    /// (`CURRENT` or `LEGACY`, by the firmware); `temperature_low_c` and `temperature_high_c`; the
+    /// MCU's lines, `mac_id`, `device_id`, `part`, `variant`, `last_reset`, `last_reset_reasons` and
+    /// `boot_count`; the model, `model_name`, `hardware_major`, `hardware_minor`,
+    /// `hardware_internal`, `manufacturing_order_number`, `mac_id_short`, `advertising_prefix`,
+    /// `passkey_id` and `passkey_kind`; the Overall Result line's `verdict` (`PASS` or `FAIL`), then
+    /// always `failure_mask`; then `unread` and `split`, the lines no rule read and the lines the
+    /// firmware ran together, an LF between each two, where there are any.
+    pub fn fields(&self) -> Vec<(String, Value)> {
+        let mut fields: Vec<(String, Value)> = Vec::new();
+        let number = |fields: &mut Vec<(String, Value)>, key: &str, v: Option<f64>| {
+            if let Some(v) = v {
+                fields.push((key.to_string(), Value::Number(v)));
+            }
+        };
+        let text = |fields: &mut Vec<(String, Value)>, key: &str, v: Option<&str>| {
+            if let Some(v) = v {
+                fields.push((key.to_string(), Value::Text(v.to_string())));
+            }
+        };
+        let flag = |b: bool| if b { 1.0 } else { 0.0 };
+        number(&mut fields, "started", Some(flag(self.started)));
+        number(&mut fields, "complete", Some(flag(self.complete)));
+        text(&mut fields, "board", Some("VERISENSE"));
+        let firmware = self.firmware;
+        number(
+            &mut fields,
+            "firmware_major",
+            firmware.map(|f| f64::from(f.major)),
+        );
+        number(
+            &mut fields,
+            "firmware_minor",
+            firmware.map(|f| f64::from(f.minor)),
+        );
+        number(
+            &mut fields,
+            "firmware_internal",
+            firmware.map(|f| f64::from(f.internal)),
+        );
+        let numbering = self.numbering().map(|n| match n {
+            Numbering::Current => "CURRENT",
+            Numbering::Legacy => "LEGACY",
+        });
+        text(&mut fields, "numbering", numbering);
+        number(
+            &mut fields,
+            "temperature_low_c",
+            self.temperature_range_c.map(|r| r.0),
+        );
+        number(
+            &mut fields,
+            "temperature_high_c",
+            self.temperature_range_c.map(|r| r.1),
+        );
+        let mcu = &self.mcu;
+        text(&mut fields, "mac_id", mcu.mac_id.as_deref());
+        text(&mut fields, "device_id", mcu.device_id.as_deref());
+        text(&mut fields, "part", mcu.part.as_deref());
+        text(&mut fields, "variant", mcu.variant.as_deref());
+        number(&mut fields, "last_reset", mcu.last_reset.map(f64::from));
+        text(
+            &mut fields,
+            "last_reset_reasons",
+            mcu.last_reset_reasons.as_deref(),
+        );
+        number(&mut fields, "boot_count", mcu.boot_count.map(f64::from));
+        if let Some(m) = &self.model {
+            text(&mut fields, "model_name", m.name.as_deref());
+            number(
+                &mut fields,
+                "hardware_major",
+                m.hardware.map(|h| f64::from(h.major)),
+            );
+            number(
+                &mut fields,
+                "hardware_minor",
+                m.hardware.map(|h| f64::from(h.minor)),
+            );
+            number(
+                &mut fields,
+                "hardware_internal",
+                m.hardware_internal.map(f64::from),
+            );
+            text(
+                &mut fields,
+                "manufacturing_order_number",
+                m.manufacturing_order_number.as_deref(),
+            );
+            text(&mut fields, "mac_id_short", m.mac_id_short.as_deref());
+            text(
+                &mut fields,
+                "advertising_prefix",
+                m.advertising_prefix.as_deref(),
+            );
+            text(&mut fields, "passkey_id", m.passkey_id.as_deref());
+            text(&mut fields, "passkey_kind", m.passkey_kind.as_deref());
+        }
+        let verdict = match self.verdict {
+            FactoryTestVerdict::None => None,
+            FactoryTestVerdict::Pass => Some("PASS"),
+            FactoryTestVerdict::Fail => Some("FAIL"),
+        };
+        text(&mut fields, "verdict", verdict);
+        number(
+            &mut fields,
+            "failure_mask",
+            Some(f64::from(self.failure_mask)),
+        );
+        let lines = |l: &[String]| (!l.is_empty()).then(|| l.join("\n"));
+        text(&mut fields, "unread", lines(&self.unread).as_deref());
+        text(&mut fields, "split", lines(&self.split).as_deref());
+        fields
+    }
+}
+
 /// Whether a board carries a MAX86xxx PPG front end, as the firmware decides it (shimmer_boards.c,
 /// ShimBrd_isMax86xxxSupportedForHwVersion): the PPG and dev boards and the Pulse+, but an SR68-8
 /// whose production configuration's internal version has bit 1 set (HW_INTERNAL_VER_FLAG_MAX86XXX,

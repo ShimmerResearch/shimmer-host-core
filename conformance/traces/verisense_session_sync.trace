@@ -1,0 +1,85 @@
+shimmer-logandstream-verisense-session-trace	1
+call	connect	1000
+write	0	130000
+event	state	CONNECTING
+deadline	4000
+call	receive	1020	3338005a312f674523e14409020103000000ffff
+deadline	4000
+call	receive	1021	ffffffffffffffffffffffffffffffffffffffff
+deadline	4000
+call	receive	1022	ffffffffffffffffffffffffffffffffffff01
+write	0	140000
+deadline	4022
+call	receive	1040	3448005a1b0000000020007f0000000000000080
+deadline	4022
+call	receive	1041	0000000000000000000000000003f4183c000a0f
+deadline	4022
+call	receive	1042	00183c000a0f00183c000a0f0000ffffffff3c00
+deadline	4022
+call	receive	1043	0e00006328cccc1e000a0000000001
+event	state	READY
+event	ready
+production	14
+text	verisense_id	E12345672F31
+text	manufacturing_order_number	E1234567
+text	mac_id_short	2F31
+number	hardware_major	4051000000000000
+number	hardware_minor	4022000000000000
+number	firmware_major	4000000000000000
+number	firmware_minor	3ff0000000000000
+number	firmware_internal	4008000000000000
+number	hardware_internal	0000000000000000
+number	dfu_enabled	3ff0000000000000
+text	advertised_name	Verisense-E12345672F31
+text	clinical_trial_passkey	135049
+text	charger_chip	XC6803
+number	lipo_present	3ff0000000000000
+operational	5a1b0000000020007f00000000000000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001
+deadline	none
+call	sync	1050
+write	0	120000
+event	state	TRANSFERRING
+deadline	6050
+call	receive	1070	3236000000000d1a2734414e5b6875828f9ca9b6
+deadline	6050
+call	receive	1071	c3d0ddeaf704111e2b3845525f6c798693a0adba
+deadline	6050
+call	receive	1072	c7d4e1eefb0815222f3c495663707df761
+write	0	820000
+event	syncdata	0	0000000d1a2734414e5b6875828f9ca9b6c3d0ddeaf704111e2b3845525f6c798693a0adbac7d4e1eefb0815222f3c495663707df761
+deadline	6072
+call	receive	1090	3236000100010e1b2835424f5c697683909daab7
+deadline	6072
+call	receive	1091	c4d1deebf805121f2c394653606d7a8794a1aebb
+deadline	6072
+call	receive	1092	c8d5e2effc091623303d4a5764717e6356
+write	0	720000
+event	discarded	a data response failed its CRC: refused (1 of 5)
+deadline	6092
+call	receive	1110	3236000100010e1b2835424f5c697683909daab7
+deadline	6092
+call	receive	1111	c4d1deebf805121f2c394653606d7a8794a1aebb
+deadline	6092
+call	receive	1112	c8d5e2effc091623303d4a5764717e63a9
+write	0	820000
+event	syncdata	1	0100010e1b2835424f5c697683909daab7c4d1deebf805121f2c394653606d7a8794a1aebbc8d5e2effc091623303d4a5764717e63a9
+deadline	6112
+call	receive	1130	3236000200020f1c293643505d6a7784919eabb8
+deadline	6112
+call	receive	1131	c5d2dfecf90613202d3a4754616e7b8895a2afbc
+deadline	6112
+call	receive	1132	c9d6e3f0fd0a1724313e4b5865727ff04a
+write	0	820000
+event	syncdata	2	0200020f1c293643505d6a7784919eabb8c5d2dfecf90613202d3a4754616e7b8895a2afbcc9d6e3f0fd0a1724313e4b5865727ff04a
+deadline	6132
+call	receive	1150	3236000200020f1c293643505d6a7784919eabb8
+deadline	6132
+call	receive	1151	c5d2dfecf90613202d3a4754616e7b8895a2afbc
+deadline	6132
+call	receive	1152	c9d6e3f0fd0a1724313e4b5865727ff04a
+write	0	820000
+deadline	6152
+call	receive	1170	420000
+event	syncresult	1	3	the logged data transferred: 3 payloads
+event	state	READY
+deadline	none
