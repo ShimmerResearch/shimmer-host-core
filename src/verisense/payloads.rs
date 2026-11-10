@@ -247,6 +247,33 @@ pub fn charger_chip(hardware: HardwareVersion, hardware_internal: u16) -> Option
     }
 }
 
+/// What a charger's status value (`Charger::status_value`, bits 1-3) means on its chip
+/// (VERISENSE_COMMUNICATION_PROTOCOL.md 7.2, BatteryChargerStatus_t): 7 is not read yet on every
+/// chip; a value the chip does not give, or any but 7 where the chip is not known, is "Unknown".
+pub fn charger_status_text(chip: Option<ChargerChip>, status_value: u8) -> &'static str {
+    const POWER_DOWN: &str = "Power-down, charging suspended or interrupted";
+    const CHARGING: &str = "Pre-qualification, CC/CV charging, or top-off mode";
+    const COMPLETE: &str = "Charge completed";
+    match (chip, status_value) {
+        (_, 7) => "Not read yet",
+        (Some(ChargerChip::Ltc4123), 0) => {
+            "Zinc-air/reverse polarity/temp out-of-range/UVCL at start of charge cycle"
+        }
+        (Some(ChargerChip::Ltc4123), 1) => "Powered on/charging",
+        (Some(ChargerChip::Ltc4123), 2) => COMPLETE,
+        (Some(ChargerChip::Ltc4123), 3) => "No power/not charging",
+        (Some(ChargerChip::Lm3658d), 0 | 3) => POWER_DOWN,
+        (Some(ChargerChip::Lm3658d), 1) => CHARGING,
+        (Some(ChargerChip::Lm3658d), 2) => COMPLETE,
+        (Some(ChargerChip::Xc6803), 0) => "Fault (overvoltage, overcurrent, shorted battery, etc.)",
+        (Some(ChargerChip::Xc6803), 1) => CHARGING,
+        (Some(ChargerChip::Xc6803), 2) => COMPLETE,
+        (Some(ChargerChip::Xc6803), 3) => POWER_DOWN,
+        (Some(ChargerChip::Xc6803), 4) => "Trickle charging",
+        _ => "Unknown",
+    }
+}
+
 /// Whether the board's battery is a fixed LiPo (shimmer_boards.c
 /// ShimBrd_isLipoPresentForHwVersion): the GSR+, and the second-generation SR61 from 5 and SR68
 /// from 9. The Java has no such rule.

@@ -218,6 +218,16 @@ control point's notifications on, and starts a `VerisenseDfu` over BLE. Writes g
 each reported with `written`. `VerisenseDfuAttempts` says whether to connect again and make another
 attempt, and when.
 
+What a host does around the link is named by the library too, so that every host does it the same
+(the library only, not yet in the C ABI, so not yet in any binding: `verisense::identity` and
+`verisense::file_names`). Finding a unit by its advertised name, `<prefix>-<passkey ID>-<ID>`: the
+name split into its parts and built back, and the MAC ID at its end. Pairing: the PIN a unit with no
+passkey set pairs with, from its ID, and the fixed passkey of passkey ID `01`. Writing what it
+syncs, which stays the host's: the names of a synced binary file, a calibration blob and a parsed
+CSV file, by the time the host passes (the device's clock, to name them by local time), the
+trial, participant and sensor folders they go in, which refuse a path separator, and a duplicate's
+` (n)` suffix.
+
 ## The session
 
 One device on one link. It drives the protocol as every host does: each chunk from the link to
