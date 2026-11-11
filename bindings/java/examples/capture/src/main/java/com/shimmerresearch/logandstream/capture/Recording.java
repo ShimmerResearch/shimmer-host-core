@@ -129,6 +129,44 @@ final class Recording implements AutoCloseable {
 	}
 
 	/**
+	 * Why a recording's file is not whole, or null if it is: names led by HostTime_ms and TIMESTAMP,
+	 * each other a channel's _CAL or _RAW, units led by ms and ticks, then {@code rows} rows of as
+	 * many cells, every line ended CRLF.
+	 */
+	static String problem(File file, long rows) {
+		String text;
+		try {
+			text = new String(java.nio.file.Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
+		} catch (IOException e) {
+			return "cannot be read back";
+		}
+		if (!text.endsWith(CRLF)) {
+			return "its last line does not end CRLF";
+		}
+		String[] lines = text.split(CRLF, -1);
+		if (rows <= 0 || lines.length != 2 + rows + 1) {
+			return (lines.length - 3) + " rows where " + rows + " were recorded";
+		}
+		String[] names = lines[0].split(",", -1);
+		String[] units = lines[1].split(",", -1);
+		if (names.length < 2 || !names[0].equals("HostTime_ms") || !names[1].equals("TIMESTAMP") || units.length != names.length
+				|| !units[0].equals("ms") || !units[1].equals("ticks")) {
+			return "its header rows are not HostTime_ms, TIMESTAMP and ms, ticks";
+		}
+		for (int i = 2; i < names.length; i++) {
+			if (!names[i].endsWith("_CAL") && !names[i].endsWith("_RAW")) {
+				return "a column is neither _CAL nor _RAW: " + names[i];
+			}
+		}
+		for (int i = 2; i < 2 + rows; i++) {
+			if (lines[i].split(",", -1).length != names.length) {
+				return "row " + (i - 1) + " has another number of cells";
+			}
+		}
+		return null;
+	}
+
+	/**
 	 * {@code Shimmer3R_2F31_20261103_142501.csv}: the platform, the MAC's last four hex digits in
 	 * upper case ({@code 0000} for none), and when the recording started, in local time.
 	 */

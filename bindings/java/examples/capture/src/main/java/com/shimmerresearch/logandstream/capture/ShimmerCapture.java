@@ -8,8 +8,13 @@ import java.awt.event.WindowEvent;
 import java.io.File;
 import java.io.IOException;
 import java.text.SimpleDateFormat;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.Date;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
@@ -362,13 +367,55 @@ public final class ShimmerCapture extends JFrame {
 	}
 
 	/**
+	 * The check of bindings/CAPTURE.md, with no window, on each device named: {@code recorded} (the
+	 * recorded sensor), {@code recorded-usb} (the recorded sensor on USB), a serial port over
+	 * Bluetooth Classic ({@code COM7}, {@code /dev/cu.Shimmer3R-2F31}), or a USB one ({@code usb:COM5}).
+	 * On a real unit it leaves out what changes the unit. Its files go to {@code folder}; the number of
+	 * steps that failed.
+	 */
+	static int check(String[] names, File traces, File folder) throws InterruptedException {
+		CaptureCheck.Say say = System.out::println;
+		Map<String, List<String>> problems = new LinkedHashMap<String, List<String>>();
+		for (String name : names.length == 0 ? new String[] { "recorded", "recorded-usb" } : names) {
+			say.line("--- " + name);
+			Device.Log log = line -> say.line("  " + line);
+			if (name.equals("recorded")) {
+				problems.put(name, CaptureCheck.bluetooth(() -> {
+					try {
+						return new Device(RecordedSensor.NAME, RecordedSensor.forCapture(traces), false, log);
+					} catch (IOException e) {
+						throw new IllegalStateException("the recorded sensor needs the conformance traces: " + e.getMessage(), e);
+					}
+				}, folder, 3, true, true, say));
+			} else if (name.equals("recorded-usb")) {
+				try {
+					problems.put(name, CaptureCheck.usb(
+							new Device(RecordedSensor.USB_NAME, RecordedSensor.forUsb(traces), true, log), folder, true, say));
+				} catch (IOException e) {
+					problems.put(name, Collections.singletonList("the recorded sensor needs the conformance traces: " + e.getMessage()));
+				}
+			} else if (name.startsWith("usb:")) {
+				String port = name.substring(4);
+				problems.put(name, CaptureCheck.usb(new Device(port, new SerialPortLink(port, true), true, log), folder, false, say));
+			} else {
+				problems.put(name, CaptureCheck.bluetooth(() -> new Device(name, new SerialPortLink(name, false), false, log), folder,
+						3, false, false, say));
+			}
+		}
+		return CaptureCheck.report(problems, say);
+	}
+
+	/**
 	 * Starts the app. The recorded sensor answers from the traces in the system property
 	 * {@code shimmer.traces} (conformance/traces); recordings, reports and downloads go to
 	 * {@code Shimmer Capture} in Documents.
 	 */
-	public static void main(String[] args) {
+	public static void main(String[] args) throws InterruptedException {
 		File traces = new File(System.getProperty("shimmer.traces", "../../conformance/traces"));
 		File folder = new File(new File(System.getProperty("user.home"), "Documents"), "Shimmer Capture");
+		if (args.length > 0 && args[0].equals("--check")) {
+			System.exit(check(Arrays.copyOfRange(args, 1, args.length), traces, new File(folder, "check")) == 0 ? 0 : 1);
+		}
 		try {
 			System.out.println("shimmer-logandstream " + LogAndStreamProtocol.libraryVersion());
 		} catch (LinkageError e) {

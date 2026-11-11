@@ -180,6 +180,10 @@ tasks.register('runCapture', JavaExec) {
     mainClass = 'com.shimmerresearch.logandstream.capture.ShimmerCapture'
     systemProperty 'jna.library.path', nativeDir.absolutePath
     systemProperty 'shimmer.traces', new File(coreRoot, 'conformance/traces').absolutePath
+    // -PcaptureArgs="--check recorded recorded-usb" runs the check of bindings/CAPTURE.md with no window.
+    if (project.hasProperty('captureArgs')) {
+        args project.property('captureArgs').toString().trim().split(/\s+/)
+    }
 }
 
 def captureTest = tasks.register('captureTest', Test) {
