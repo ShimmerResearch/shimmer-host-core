@@ -8,13 +8,19 @@
 //! - its width on each platform: two bytes on a Shimmer3R, none on a Shimmer3, which never sends it;
 //! - a packet from an inquiry's channel list, with the firmware's order: the sound level just before
 //!   GSR and the battery, which stays last;
-//! - an SD data file whose header lists it.
+//! - an SD data file whose header lists it;
+//! - a stream a Shimmer3R sent on the channel's firmware build, its levels as an independent decoder
+//!   read them (tests/data/shimmer3r_sound_level_stream.bin).
 //!
-//! Nothing here has run against a device: no release has the channel yet.
+//! No release has the channel yet.
 
+mod common;
+
+use common::*;
 use shimmer_logandstream::audio::{
     sound_level_db_a, SOUND_LEVEL_CHANNEL, SOUND_LEVEL_NONE, SOUND_LEVEL_UNITS,
 };
+use shimmer_logandstream::crc::crc;
 use shimmer_logandstream::model::{DeviceModel, Format, Sample};
 use shimmer_logandstream::protocol::Event;
 use shimmer_logandstream::sd_data_file::SdDataFile;
@@ -206,4 +212,99 @@ fn an_sd_data_file_that_lists_it_gives_nominal_db_a_and_no_level_as_nan() {
         .map(|s| value(m, s, "Battery", Format::Raw))
         .collect();
     assert_eq!(battery, [2600.0, 2601.0, 2602.0, 2603.0]);
+}
+
+/// The channels the capture's inquiry listed: every sensor the unit offers at 1024 Hz, the sound
+/// level just before GSR and the battery.
+const CAPTURE_CHANNELS: [u8; 23] = [
+    0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x00, 0x01, 0x02, 0x1B, 0x1A, 0x14, 0x15, 0x16, 0x04, 0x05,
+    0x06, 0x17, 0x18, 0x19, 0x38, 0x1C, 0x03,
+];
+/// 1024 Hz.
+const CAPTURE_DIVIDER: u16 = 32;
+const CAPTURE_PACKET_BYTES: usize = 52;
+/// Its levels, as the firmware's own test rig decoded them: (first packet, raw count) for each run.
+/// Room sound; 0x8000 for the first 28 packets, the capture's start settling.
+const CAPTURE_LEVELS: [(usize, i16); 3] = [(0, -32768), (28, 4941), (159, 4933)];
+
+#[test]
+fn a_stream_from_a_shimmer3r_decodes_its_levels_and_every_channel_after_them() {
+    let capture = repo_bytes("tests/data/shimmer3r_sound_level_stream.bin");
+    let packets = capture.len() / CAPTURE_PACKET_BYTES;
+    assert_eq!(packets, 200);
+
+    // The recorded Shimmer3R handshake, its inquiry reply listing the capture's channels at its rate
+    // (the recorded configuration bytes kept), in the one-byte checksum the handshake turns on.
+    let mut entries = session_on(SHIMMER3R_SESSION, (1, 1, 25));
+    let at = entries
+        .iter()
+        .position(|e| !e.tx && e.data.starts_with(&[0xFF, 0x02]))
+        .expect("the inquiry reply");
+    let recorded = [entries[at].data.clone(), entries[at + 1].data.clone()].concat();
+    let mut reply = vec![0xFF, 0x02];
+    reply.extend(CAPTURE_DIVIDER.to_le_bytes());
+    reply.extend_from_slice(&recorded[4..11]);
+    reply.extend([CAPTURE_CHANNELS.len() as u8, 1]);
+    reply.extend(CAPTURE_CHANNELS);
+    reply.push(crc(&reply)[0]);
+    entries[at].data = reply;
+    entries.remove(at + 1);
+
+    let mut p = Traced::untraced();
+    let mut t = handshake_with(&mut p, entries, START_MS);
+    // It was captured with the checksum off.
+    p.set_crc_mode(0, t + 50);
+    p.receive(&[0xFF], t + 70);
+    t += 100;
+    p.start_streaming(t);
+    p.receive(&[0xFF], t + 20);
+    t += 20;
+
+    let m = p.model();
+    assert_eq!(m.packet_size, CAPTURE_PACKET_BYTES - 1);
+    let cal = m.channel_index("Sound_Level", Format::Calibrated).unwrap();
+    let raw = m.channel_index("Sound_Level", Format::Raw).unwrap();
+    let battery = m.channel_index("Battery", Format::Raw).unwrap();
+
+    // As the link delivered it, in pieces that split packets. The framer releases a packet once the
+    // next one starts, so the last one waits.
+    let mut samples = Vec::new();
+    for (i, piece) in capture.chunks(97).enumerate() {
+        for e in p.receive(piece, t + i as u64 * 3).events {
+            match e {
+                Event::Sample(s) => samples.push(s),
+                e => panic!("{:?}", e),
+            }
+        }
+    }
+    assert!(samples.len() >= packets - 1, "{}", samples.len());
+
+    for (i, s) in samples.iter().enumerate() {
+        let level = CAPTURE_LEVELS
+            .iter()
+            .rev()
+            .find(|(from, _)| i >= *from)
+            .unwrap()
+            .1;
+        assert_eq!(s.values[raw], f64::from(level), "packet {}", i);
+        let got = s.values[cal];
+        if level == SOUND_LEVEL_NONE {
+            assert!(got.is_nan(), "packet {}: {}", i, got);
+        } else {
+            assert_eq!(got, f64::from(level) / 100.0, "packet {}", i);
+        }
+        // The channels after it, GSR and the battery, come from where the firmware put them: the
+        // battery is the packet's last two bytes.
+        let end = (i + 1) * CAPTURE_PACKET_BYTES;
+        let last_two = u16::from_le_bytes([capture[end - 2], capture[end - 1]]);
+        assert_eq!(s.values[battery], f64::from(last_two), "packet {}", i);
+        assert!(
+            (2700.0..3000.0).contains(&s.values[battery]),
+            "packet {}",
+            i
+        );
+        assert_eq!(s.values.len(), samples[0].values.len());
+    }
+    let levels = samples.iter().filter(|s| s.values[cal].is_finite()).count();
+    assert_eq!(levels, samples.len() - 28);
 }

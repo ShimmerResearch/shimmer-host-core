@@ -406,9 +406,10 @@ firmware's specification, as the Java driver has none of it.
   (`sound_level_supported_by_readback`); only on firmware that has byte 233, as older firmware
   stores the byte as written. `mode_records_speech` reads a whole byte by its bits 0-1.
 
-`tests/sound_level.rs` (5 tests) decodes it from an inquiry's channel list and from an SD data file,
-no level included, and `tests/audio.rs` holds bit 4 to the rule. Nothing has been run against a
-device: no release has the channel yet.
+`tests/sound_level.rs` (6 tests) decodes it from an inquiry's channel list and from an SD data file,
+no level included, and `tests/audio.rs` holds bit 4 to the rule. It also replays 200 packets a
+Shimmer3R streamed on the channel's firmware build (`tests/data/shimmer3r_sound_level_stream.bin`)
+against the levels the firmware's own test rig decoded from them. No release has the channel yet.
 
 **The dock protocol** (DEV-1134, `src/dock.rs`; C ABI 17): what a Shimmer3R speaks over
 its USB-C port and a docked Shimmer3 over its dock's UART, a different protocol from the Bluetooth
