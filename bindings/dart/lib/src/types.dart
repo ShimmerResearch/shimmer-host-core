@@ -5,6 +5,8 @@ import 'dart:typed_data';
 
 import 'dock.dart' show DockResult;
 import 'smart_dock.dart' show ActiveSlot, BaseResult, SlotAccess;
+import 'verisense_session.dart'
+    show VerisenseCause, VerisenseSession, VerisenseSessionRequest, VerisenseSessionResult, VerisenseSyncResult;
 
 enum State {
   disconnected(0),
@@ -109,7 +111,23 @@ enum EventType {
   baseRestarted(23),
 
   /// How a base request ended; see [Event.base].
-  baseResult(24);
+  baseResult(24),
+
+  /// A [VerisenseSession]'s bootstrap read the production and operational configurations (C ABI
+  /// 20): [VerisenseSession.production] and [VerisenseSession.operational] give them.
+  verisenseReady(25),
+
+  /// How a [VerisenseSession] request ended; see [Event.verisenseResult].
+  verisenseResult(26),
+
+  /// A Verisense stream payload, [Event.packet], to decode with a `VerisenseDataStream`.
+  verisenseStream(27),
+
+  /// A data response the transfer took: [Event.verisenseSyncIndex] and [Event.packet].
+  verisenseSyncData(28),
+
+  /// How the logged data's transfer ended; see [Event.verisenseSyncResult].
+  verisenseSyncResult(29);
 
   const EventType(this.code);
   final int code;
@@ -526,6 +544,26 @@ final class Event {
   /// BASE_RESULT's; null for codes this binding does not know.
   BaseResult? get base => type == EventType.baseResult ? BaseResult.fromValues(values, message ?? '') : null;
 
+  /// VERISENSE_RESULT's.
+  VerisenseSessionResult? get verisenseResult {
+    if (type != EventType.verisenseResult || values.length < 2) return null;
+    final request = VerisenseSessionRequest.fromCode(values[0].toInt());
+    return request == null ? null : VerisenseSessionResult(request, values[1] == 1, message ?? '');
+  }
+
+  /// VERISENSE_SYNC_RESULT's.
+  VerisenseSyncResult? get verisenseSyncResult => type == EventType.verisenseSyncResult && values.length >= 2
+      ? VerisenseSyncResult(values[0] == 1, _integer(values[1]), message ?? '')
+      : null;
+
+  /// VERISENSE_SYNC_DATA's: the data response's index (its payload is [packet]).
+  int? get verisenseSyncIndex =>
+      type == EventType.verisenseSyncData && values.isNotEmpty ? _integer(values.first) : null;
+
+  /// A [VerisenseSession]'s ERROR's cause.
+  VerisenseCause? get verisenseCause =>
+      type == EventType.error && values.isNotEmpty ? VerisenseCause.fromCode(values.first.toInt()) : null;
+
   /// An SD_DATA's offset in the file.
   int? get sdOffset => type == EventType.sdData && values.isNotEmpty ? _integer(values.first) : null;
 
@@ -546,4 +584,18 @@ final class Output {
   final List<Event> events;
 
   bool get isEmpty => writes.isEmpty && events.isEmpty;
+}
+
+/// What a read by address read (C ABI 21): [LogAndStreamProtocol.memoryRead].
+final class MemoryRead {
+  const MemoryRead({required this.command, required this.offset, required this.bytes});
+
+  /// GET_INFOMEM (0x8E) for the configuration memory, GET_DAUGHTER_CARD_MEM (0x69) for the
+  /// expansion board's.
+  final int command;
+
+  /// The first byte's offset, as the call gave it.
+  final int offset;
+
+  final Uint8List bytes;
 }

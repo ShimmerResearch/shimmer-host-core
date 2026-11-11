@@ -2,6 +2,8 @@
 
 import 'dart:typed_data';
 
+import 'package:shimmer_logandstream/shimmer_logandstream.dart' show VerisenseRecord;
+
 /// Where the next call's line is: the end of what the call on line [i] produced.
 int nextCall(List<String> lines, int i) {
   var end = i + 1;
@@ -28,3 +30,8 @@ double double_(String bits) {
     ..setUint32(4, int.parse(bits.substring(8), radix: 16));
   return b.getFloat64(0);
 }
+
+/// A record's fields as the vectors and traces write them.
+List<String> fieldLines(VerisenseRecord record) => [
+  for (final f in record.fields) f.text != null ? 'text\t${f.key}\t${f.text}' : 'number\t${f.key}\t${bits(f.number!)}',
+];

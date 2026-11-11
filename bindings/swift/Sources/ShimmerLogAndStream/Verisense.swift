@@ -87,6 +87,10 @@ public struct VerisenseField: Equatable, Sendable {
 public struct VerisenseRecord: Equatable, Sendable {
     public var fields: [VerisenseField]
 
+    public init(fields: [VerisenseField]) {
+        self.fields = fields
+    }
+
     /// A field's value; nil for a field the payload does not hold.
     public subscript(key: String) -> VerisenseValue? {
         fields.first { $0.key == key }?.value
