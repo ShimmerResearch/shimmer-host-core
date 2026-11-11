@@ -49,7 +49,7 @@ is the reference: the core's tests require its results to the last bit (DEV-1134
 | `src/ffi.rs`, `include/shimmer_logandstream.h` | The C ABI |
 | `tests/` | Against the Java driver's output (`tests/data/`), and writing the traces |
 | `conformance/` | The traces and the Verisense vectors, their format, and the WebAssembly interpreter |
-| `bindings/java/` | The Java binding (JNA), Java 8 bytecode, with the native libraries in its jar |
+| `bindings/java/` | The Java binding (JNA), Java 8 bytecode, with the native libraries in its jar; Java Shimmer Capture, a Swing app over it (`examples/capture/`) |
 | `bindings/python/` | The Python binding (ctypes), Python 3.9 on, a wheel per platform; a BLE link over bleak (`BleLink`) and a synchronous host (`Session`); a bleak example, and LogAndStream Capture (BLE and Bluetooth Classic) |
 | `bindings/typescript/` | The TypeScript binding, over the core built as WebAssembly, for browsers and Node; a host over Web Bluetooth (`ShimmerSession`), and Shimmer Capture on it alone (`examples/capture/`); on React Native, over the core as a native module (`react-native/`) |
 | `bindings/android/` | The Java binding as an Android library (AAR), Android 7.0 on, with the library for each ABI; LogAndStream Capture, an example app (`capture/`) |
@@ -822,6 +822,7 @@ cargo test --release                         # the core, the traces, the C ABI
 cargo build --release                        # the shared library, in target/release
 
 cd bindings/java && ./gradlew test checkJar  # the Java binding, against that library
+./gradlew captureTest                        # Java Shimmer Capture's tests; ./gradlew runCapture starts it
 
 rustup target add wasm32-unknown-unknown
 cargo build --release --target wasm32-unknown-unknown

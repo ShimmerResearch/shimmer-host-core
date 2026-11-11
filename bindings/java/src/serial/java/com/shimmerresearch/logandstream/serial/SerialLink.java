@@ -1,30 +1,59 @@
-package com.shimmerresearch.logandstream.hil;
+package com.shimmerresearch.logandstream.serial;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 
 import com.fazecast.jSerialComm.SerialPort;
 
 /**
- * A Bluetooth Classic link: the serial port the operating system makes for a paired Shimmer
- * (COM7 on Windows, /dev/cu.Shimmer3R-86F8 on macOS), through jSerialComm. The HIL's own: the
- * binding has no link, and its jar takes no serial dependency.
+ * A serial link: the port the operating system makes for a paired Shimmer over Bluetooth Classic
+ * (COM7 on Windows, /dev/cu.Shimmer3R-86F8 on macOS), through jSerialComm. Shared by the HIL and
+ * Java Shimmer Capture; the binding has no link, and its jar takes no serial dependency.
  */
-final class SerialLink {
+public final class SerialLink {
+
+    /** A serial port the operating system lists: its name, to open, and its description. */
+    public static final class Port {
+        public final String name;
+        public final String description;
+
+        Port(String name, String description) {
+            this.name = name;
+            this.description = description;
+        }
+
+        @Override
+        public String toString() {
+            return description.isEmpty() || description.equals(name) ? name : name + " (" + description + ")";
+        }
+    }
 
     private static final byte[] NOTHING = new byte[0];
     private static final int WRITE_TIMEOUT_MS = 2000;
 
     private final String name;
-    private SerialPort port;
+    // Volatile: a reader thread polls the port while another thread may close it.
+    private volatile SerialPort port;
 
     private SerialLink(String name, SerialPort port) {
         this.name = name;
         this.port = port;
     }
 
+    /** The serial ports the operating system lists now. Listing them opens none. */
+    public static List<Port> ports() {
+        List<Port> ports = new ArrayList<Port>();
+        for (SerialPort p : SerialPort.getCommPorts()) {
+            String description = p.getPortDescription();
+            ports.add(new Port(p.getSystemPortName(), description == null ? "" : description.trim()));
+        }
+        return ports;
+    }
+
     /** Opens the port: over Bluetooth Classic, opening it is what connects to the unit. */
-    static SerialLink open(String name) throws IOException {
+    public static SerialLink open(String name) throws IOException {
         SerialPort port = SerialPort.getCommPort(name);
         // A Bluetooth serial port ignores the line settings; set as a cable would need them.
         port.setComPortParameters(115200, 8, SerialPort.ONE_STOP_BIT, SerialPort.NO_PARITY);
@@ -37,7 +66,7 @@ final class SerialLink {
         return new SerialLink(name, port);
     }
 
-    void write(byte[] bytes) throws IOException {
+    public void write(byte[] bytes) throws IOException {
         int n = port().writeBytes(bytes, bytes.length);
         if (n != bytes.length) {
             throw new IOException("the link was lost: " + name + " took " + n + " of " + bytes.length + " bytes");
@@ -45,7 +74,7 @@ final class SerialLink {
     }
 
     /** What has arrived, possibly nothing; throws if the link was lost. */
-    byte[] read() throws IOException {
+    public byte[] read() throws IOException {
         int available = port().bytesAvailable();
         if (available < 0) {
             throw new IOException("the link was lost: " + name + " closed");
@@ -62,7 +91,7 @@ final class SerialLink {
     }
 
     /** Closes the port, once; throws if it did not close cleanly. */
-    void close() throws IOException {
+    public void close() throws IOException {
         SerialPort p = port;
         port = null;
         if (p != null && !p.closePort()) {
@@ -71,9 +100,10 @@ final class SerialLink {
     }
 
     private SerialPort port() throws IOException {
-        if (port == null) {
+        SerialPort p = port;
+        if (p == null) {
             throw new IOException(name + " is closed");
         }
-        return port;
+        return p;
     }
 }

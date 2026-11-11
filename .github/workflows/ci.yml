@@ -35,9 +35,9 @@ jobs:
         with:
           distribution: corretto
           java-version: '11'
-      - name: Java - replay the traces, and load the core from the jar alone
+      - name: Java - replay the traces, load the core from the jar alone, and Java Shimmer Capture's tests
         working-directory: bindings/java
-        run: ./gradlew test checkJar --console=plain
+        run: ./gradlew test checkJar captureTest --console=plain
       - name: Java - keep this platform's library, in its JNA folder
         uses: actions/upload-artifact@v7
         with:
