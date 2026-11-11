@@ -1,23 +1,22 @@
 package com.shimmerresearch.logandstream.capture;
 
-import java.text.SimpleDateFormat;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Date;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 import com.shimmerresearch.logandstream.Channel;
-import com.shimmerresearch.logandstream.Event;
 import com.shimmerresearch.logandstream.LogAndStreamProtocol.State;
-import com.shimmerresearch.logandstream.LogAndStreamSession;
 import com.shimmerresearch.logandstream.ShimmerNames;
 
 import android.Manifest;
@@ -32,13 +31,13 @@ import android.bluetooth.le.ScanCallback;
 import android.bluetooth.le.ScanRecord;
 import android.bluetooth.le.ScanResult;
 import android.bluetooth.le.ScanSettings;
+import android.content.Context;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.ParcelUuid;
-import android.os.SystemClock;
 import android.text.TextUtils;
 import android.util.Log;
 import android.view.View;
@@ -52,21 +51,21 @@ import android.widget.Spinner;
 import android.widget.TextView;
 
 /**
- * LogAndStream Capture: one Shimmer3 or Shimmer3R over Android's own Bluetooth, through the
- * shimmer-logandstream library. Scan, connect, stream with a live plot, and run the firmware's
- * data-rate test.
+ * LogAndStream Capture: a Shimmer3 or Shimmer3R over Android's own Bluetooth, or the recorded
+ * sensor, through the shimmer-logandstream library, doing what bindings/CAPTURE.md has every
+ * Capture app do.
  * <p>
- * The library runs the protocol; this app moves bytes ({@link GattLink}) and shows what the
- * session reports. The session's events arrive on its event thread, so whatever touches a view
- * goes through {@link #runOnUiThread}. Opening and closing the link block, so they run on
- * {@link #mWorker}.
+ * The library runs the protocol; {@link Device} runs the binding's session over a link
+ * ({@link GattLink}, {@link RecordedSensor}) and keeps what it reports, and this shows it. Commands
+ * block until the device answers, so they run on {@link #mWorker}, one at a time; whatever touches
+ * a view goes through {@link #runOnUiThread}.
  */
 @SuppressLint("MissingPermission") // the Bluetooth permissions are granted before the first scan
-public final class CaptureActivity extends Activity implements LogAndStreamSession.Listener, GattLink.Listener {
+public final class CaptureActivity extends Activity implements Device.Listener, GattLink.Listener {
 
 	private static final String TAG = "LogAndStreamCapture";
 	private static final long SCAN_MS = 15000;
-	private static final int RATE_TEST_MS = 5000;
+	private static final int RATE_TEST_S = 5;
 	private static final long REFRESH_MS = 40;
 	private static final int LOG_LINES = 200;
 	private static final String[] PRIORITY_NAMES = { "high", "balanced", "low power" };
@@ -76,24 +75,13 @@ public final class CaptureActivity extends Activity implements LogAndStreamSessi
 	private final Handler mUi = new Handler(Looper.getMainLooper());
 	private final ExecutorService mWorker = Executors.newSingleThreadExecutor();
 	private final Map<String, TextView> mFound = new HashMap<String, TextView>();
-	private final ArrayDeque<String> mLogLines = new ArrayDeque<String>();
+	private final ArrayDeque<LogEntry> mLogLines = new ArrayDeque<LogEntry>();
 	private BluetoothAdapter mAdapter;
 	private boolean mScanning;
 
-	private volatile GattLink mLink;
-	private volatile LogAndStreamSession mSession;
-	private volatile String mDeviceName;
-	private volatile State mState = State.DISCONNECTED;
-
-	// The stream, counted on the session's event thread.
-	private final Object mStats = new Object();
-	private long mSamples;
-	private long mMissing;
-	private long mFirstSampleMs;
-	private long mLastSampleMs;
-	private long mLastTimestamp = -1;
-	private volatile int mTimestampColumn = -1;
-	private volatile long mTicksPerPacket;
+	private volatile Device mDevice;
+	/** The channels the panel menu was made for, to make it again when they change. */
+	private List<Channel> mPanelsFor;
 	/**
 	 * The columns the plot shows, and for each of the panel menu's items, its channels' columns,
 	 * names and units (bindings/CAPTURE.md's panels).
@@ -119,6 +107,22 @@ public final class CaptureActivity extends Activity implements LogAndStreamSessi
 	private TextView mRateResult;
 	private TextView mLog;
 	private LinearLayout mDeviceList;
+
+	/** The recorded sensor's traces, from the app's assets, in the order it answers from them. */
+	static List<String> recordedTraces(Context context) throws IOException {
+		List<String> traces = new ArrayList<String>();
+		for (String name : RecordedSensor.CAPTURE_TRACES) {
+			try (InputStream in = context.getAssets().open("traces/" + name + ".trace")) {
+				ByteArrayOutputStream text = new ByteArrayOutputStream();
+				byte[] buffer = new byte[64 * 1024];
+				for (int n = in.read(buffer); n >= 0; n = in.read(buffer)) {
+					text.write(buffer, 0, n);
+				}
+				traces.add(new String(text.toByteArray(), StandardCharsets.UTF_8));
+			}
+		}
+		return traces;
+	}
 
 	@Override
 	protected void onCreate(Bundle state) {
@@ -147,40 +151,45 @@ public final class CaptureActivity extends Activity implements LogAndStreamSessi
 		mChannel.setAdapter(menu(new String[0]));
 
 		mScanButton.setOnClickListener(v -> scan());
-		mDisconnectButton.setOnClickListener(v -> mWorker.execute(this::closeLink));
-		mStartButton.setOnClickListener(v -> startStreaming());
-		mStopButton.setOnClickListener(v -> {
-			LogAndStreamSession session = mSession;
-			if (session != null) {
-				session.stopStreaming();
-			}
+		mDisconnectButton.setOnClickListener(v -> command(Device::disconnect));
+		mStartButton.setOnClickListener(v -> {
+			showPanel(mChannel.getSelectedItemPosition());
+			command(Device::startStreaming);
 		});
-		mRateButton.setOnClickListener(v -> startRateTest());
+		mStopButton.setOnClickListener(v -> command(Device::stopStreaming));
+		mRateButton.setOnClickListener(v -> {
+			mRateResult.setText("Measuring…");
+			command(d -> d.dataRateTest(RATE_TEST_S));
+		});
 		mPriority.setOnItemSelectedListener(new Chosen(position -> {
-			GattLink link = mLink;
+			GattLink link = gattLink();
 			if (link != null) {
 				link.setPriority(PRIORITIES[position]);
-				log("Asked for " + PRIORITY_NAMES[position] + " priority");
+				say("Asked for " + PRIORITY_NAMES[position] + " priority");
 			}
 		}));
 		mPhy2m.setOnCheckedChangeListener((v, checked) -> {
-			GattLink link = mLink;
+			GattLink link = gattLink();
 			if (link != null) {
 				link.setPhy2m(checked);
-				log("Asked for the " + (checked ? "2M" : "1M") + " PHY");
+				say("Asked for the " + (checked ? "2M" : "1M") + " PHY");
 			}
 		});
 		mChannel.setOnItemSelectedListener(new Chosen(this::showPanel));
-		showState(State.DISCONNECTED);
+		listRecordedSensor();
+		showState();
 		mUi.post(mRefresh);
-		log("Ready: scan for a Shimmer3 or Shimmer3R");
+		say("Ready: scan for a Shimmer3 or Shimmer3R, or connect the recorded sensor");
 	}
 
 	@Override
 	protected void onDestroy() {
 		mUi.removeCallbacksAndMessages(null);
 		stopScan();
-		mWorker.execute(this::closeLink);
+		Device device = mDevice;
+		if (device != null) {
+			mWorker.execute(device::disconnect);
+		}
 		mWorker.shutdown();
 		super.onDestroy();
 	}
@@ -202,26 +211,27 @@ public final class CaptureActivity extends Activity implements LogAndStreamSessi
 			}
 		}
 		if (mAdapter == null || !mAdapter.isEnabled()) {
-			log("Bluetooth is off: turn it on, then scan again");
+			say("Bluetooth is off: turn it on, then scan again");
 			return;
 		}
 		BluetoothLeScanner scanner = mAdapter.getBluetoothLeScanner();
 		mFound.clear();
 		mDeviceList.removeAllViews();
+		listRecordedSensor();
 		scanner.startScan(null, new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(),
 				mScanCallback);
 		mScanning = true;
 		mScanButton.setText("Scanning…");
 		mScanButton.setEnabled(false);
 		mUi.postDelayed(this::stopScan, SCAN_MS);
-		log("Scanning for " + SCAN_MS / 1000 + " s" + (Build.VERSION.SDK_INT < 31 ? " (needs location on)" : ""));
+		say("Scanning for " + SCAN_MS / 1000 + " s" + (Build.VERSION.SDK_INT < 31 ? " (needs location on)" : ""));
 	}
 
 	@Override
 	public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
 		for (int result : results) {
 			if (result != PackageManager.PERMISSION_GRANTED) {
-				log("Without the Bluetooth permissions the app cannot scan");
+				say("Without the Bluetooth permissions the app cannot scan");
 				return;
 			}
 		}
@@ -235,8 +245,23 @@ public final class CaptureActivity extends Activity implements LogAndStreamSessi
 				mAdapter.getBluetoothLeScanner().stopScan(mScanCallback);
 			}
 			mScanButton.setText("Scan");
-			showState(mState);
+			showState();
 		}
+	}
+
+	/** The recorded sensor, first in the device list: a Shimmer3R answered from the conformance traces. */
+	private void listRecordedSensor() {
+		TextView row = deviceRow();
+		row.setText(RecordedSensor.NAME + "    no hardware    connect ›");
+		row.setOnClickListener(v -> connectRecorded());
+		mDeviceList.addView(row);
+	}
+
+	private TextView deviceRow() {
+		TextView row = new TextView(this);
+		row.setTextSize(16);
+		row.setPadding(8, 24, 8, 24);
+		return row;
 	}
 
 	/** On the main thread. */
@@ -264,9 +289,7 @@ public final class CaptureActivity extends Activity implements LogAndStreamSessi
 			BluetoothDevice device = result.getDevice();
 			TextView row = mFound.get(device.getAddress());
 			if (row == null) {
-				row = new TextView(CaptureActivity.this);
-				row.setTextSize(16);
-				row.setPadding(8, 24, 8, 24);
+				row = deviceRow();
 				String chosen = name;
 				row.setOnClickListener(v -> connect(device, chosen));
 				mFound.put(device.getAddress(), row);
@@ -277,65 +300,85 @@ public final class CaptureActivity extends Activity implements LogAndStreamSessi
 
 		@Override
 		public void onScanFailed(int errorCode) {
-			log("Scan failed, error " + errorCode);
+			say("Scan failed, error " + errorCode);
 			stopScan();
 		}
 	};
 
 	// The link
 
-	private void connect(BluetoothDevice device, String name) {
+	/** Whether a device is connected or connecting: then Connect only says so (bindings/CAPTURE.md, each device once). */
+	private boolean alreadyConnected(String name) {
+		Device device = mDevice;
+		if (device == null || device.figures().ended) {
+			return false;
+		}
+		say((device.name.equals(name) ? name + " is already connected"
+				: device.name + " is connected: disconnect it first, as the app connects one device at a time"));
+		return true;
+	}
+
+	private void connect(BluetoothDevice target, String name) {
+		if (alreadyConnected(name)) {
+			return;
+		}
 		stopScan();
-		mFound.clear();
-		mDeviceList.removeAllViews();
-		mDeviceName = name;
 		int priority = PRIORITIES[mPriority.getSelectedItemPosition()];
 		boolean phy2m = mPhy2m.isChecked();
+		connecting(name);
+		say("Connecting to " + name + " (" + target.getAddress() + ")");
+		mWorker.execute(() -> {
+			GattLink link = new GattLink(this);
+			try {
+				link.open(this, target, name, priority, phy2m);
+			} catch (Exception e) {
+				link.close();
+				say("Could not connect to " + name + ": " + e.getMessage());
+				runOnUiThread(this::showState);
+				return;
+			}
+			handshake(new Device(name, link, this));
+		});
+	}
+
+	private void connectRecorded() {
+		if (alreadyConnected(RecordedSensor.NAME)) {
+			return;
+		}
+		stopScan();
+		connecting(RecordedSensor.NAME);
+		mWorker.execute(() -> {
+			List<String> traces;
+			try {
+				traces = recordedTraces(this);
+			} catch (IOException e) {
+				say("The recorded sensor's traces are missing: " + e.getMessage());
+				return;
+			}
+			handshake(new Device(RecordedSensor.NAME, new RecordedSensor(traces), this));
+		});
+	}
+
+	private void connecting(String name) {
 		mLinkState.setText("Connecting to " + name + "…");
 		mScanButton.setEnabled(false);
 		mDeviceInfo.setText("–");
 		mRateResult.setText("");
 		mStreamStats.setText("");
-		log("Connecting to " + name + " (" + device.getAddress() + ")");
-		mWorker.execute(() -> {
-			GattLink link = new GattLink(this);
-			mLink = link;
-			try {
-				link.open(this, device, name, priority, phy2m);
-				LogAndStreamSession session = new LogAndStreamSession(link, this);
-				mSession = session;
-				link.attach(session);
-				session.connect();
-			} catch (Exception e) {
-				log("Could not connect to " + name + ": " + e.getMessage());
-				closeLink();
-			}
-		});
 	}
 
-	/** On the worker. Stops a stream first, so the device is not left streaming. */
-	private void closeLink() {
-		LogAndStreamSession session = mSession;
-		GattLink link = mLink;
-		if (session != null && session.getState() == State.STREAMING) {
-			session.stopStreaming();
-			for (int i = 0; i < 20 && session.getState() != State.READY; i++) {
-				SystemClock.sleep(100);
-			}
+	/** On the worker: the handshake over a link already open. */
+	private void handshake(Device device) {
+		mDevice = device;
+		if (!device.connect()) {
+			say("Could not connect to " + device.name + ": " + device.figures().lastError);
 		}
-		mSession = null;
-		mLink = null;
-		if (session != null) {
-			session.close();
-		}
-		if (link != null) {
-			link.close();
-			log("Disconnected");
-		}
-		runOnUiThread(() -> {
-			mLinkInfo.setText("");
-			showState(State.DISCONNECTED);
-		});
+		runOnUiThread(this::showState);
+	}
+
+	private GattLink gattLink() {
+		Device device = mDevice;
+		return device != null && device.link instanceof GattLink ? (GattLink) device.link : null;
 	}
 
 	@Override
@@ -344,53 +387,57 @@ public final class CaptureActivity extends Activity implements LogAndStreamSessi
 		runOnUiThread(() -> mLinkInfo.setText(text));
 	}
 
-	// The session's events, on its event thread
+	// The device's log and samples, on its session's event thread
 
 	@Override
-	public void onEvent(Event e) {
-		switch (e.type) {
-		case STATE_CHANGED:
-			mState = e.state;
-			runOnUiThread(() -> showState(e.state));
-			break;
-		case INITIALISED:
-			initialised(e.message);
-			break;
-		case SAMPLE:
-			sample(e.values);
-			break;
-		case DATA_RATE_PROGRESS:
-			String soFar = "So far: " + e.dataRate;
-			runOnUiThread(() -> mRateResult.setText(soFar));
-			break;
-		case DATA_RATE_RESULT:
-			GattLink link = mLink;
-			String result = e.message + (link != null ? "\n" + link.describe() : "");
-			runOnUiThread(() -> mRateResult.setText(result));
-			log("Data-rate test: " + e.message);
-			break;
-		case LINK_LOST:
-			log("Link lost: " + e.message);
-			mWorker.execute(this::closeLink);
-			break;
-		case ERROR:
-			log("Error: " + e.message);
-			break;
-		case DISCARDED:
-			log("Discarded: " + e.message);
-			break;
-		default:
-			break;
+	public void onLog(LogEntry entry) {
+		Log.i(TAG, entry.line());
+		runOnUiThread(() -> {
+			mLogLines.addFirst(entry);
+			while (mLogLines.size() > LOG_LINES) {
+				mLogLines.removeLast();
+			}
+			List<String> lines = new ArrayList<String>();
+			for (LogEntry e : mLogLines) {
+				lines.add(e.line());
+			}
+			mLog.setText(TextUtils.join("\n", lines));
+		});
+	}
+
+	@Override
+	public void onSample(double[] values) {
+		int[] columns = mPlotColumns;
+		if (columns.length > 0) {
+			double[] sample = new double[columns.length];
+			for (int k = 0; k < columns.length; k++) {
+				sample[k] = columns[k] < values.length ? values[columns[k]] : 0;
+			}
+			mPlot.add(sample);
 		}
 	}
 
-	private void initialised(String description) {
-		LogAndStreamSession session = mSession;
-		if (session == null) {
+	/** What the app did, in the event log. Any thread. */
+	private void say(String line) {
+		onLog(new LogEntry(System.currentTimeMillis(), "", LogEntry.Level.INFO, line));
+	}
+
+	// Commands
+
+	/** A command on the chosen device, on the worker, then the screen brought up to date. */
+	private void command(java.util.function.Consumer<Device> command) {
+		Device device = mDevice;
+		if (device == null) {
 			return;
 		}
-		List<Channel> channels = session.getChannels();
-		int timestamp = -1;
+		mWorker.execute(() -> {
+			command.accept(device);
+			runOnUiThread(this::showState);
+		});
+	}
+
+	/** The plot's panels for the channels the stream has: the menu, each panel's columns, names and units. */
+	private void makePanels(List<Channel> channels) {
 		// Each panel's calibrated channels, in the library's order; the panels in CAPTURE.md's.
 		List<List<Integer>> byPanel = new ArrayList<List<Integer>>();
 		for (int p = 0; p < Panels.ALL.length; p++) {
@@ -399,9 +446,6 @@ public final class CaptureActivity extends Activity implements LogAndStreamSessi
 		for (int i = 0; i < channels.size(); i++) {
 			Channel c = channels.get(i);
 			if (c.format == Channel.Format.RAW) {
-				if (c.name.equals("Timestamp")) {
-					timestamp = i;
-				}
 				continue;
 			}
 			String panel = Panels.of(c.name);
@@ -410,9 +454,9 @@ public final class CaptureActivity extends Activity implements LogAndStreamSessi
 			}
 		}
 		List<String> menuItems = new ArrayList<String>();
-		List<int[]> panelColumns = new ArrayList<int[]>();
-		List<String[]> panelNames = new ArrayList<String[]>();
-		List<String> panelUnits = new ArrayList<String>();
+		mPanelColumns = new ArrayList<int[]>();
+		mPanelNames = new ArrayList<String[]>();
+		mPanelUnits = new ArrayList<String>();
 		int preferred = -1;
 		for (int p = 0; p < Panels.ALL.length; p++) {
 			List<Integer> members = byPanel.get(p);
@@ -428,77 +472,20 @@ public final class CaptureActivity extends Activity implements LogAndStreamSessi
 				names[k] = c.name;
 				units.add(c.units);
 			}
-			String unit = String.join(", ", units);
 			if (preferred < 0 && Panels.ALL[p].contains("accel")) {
 				preferred = menuItems.size();
 			}
 			menuItems.add(Panels.ALL[p] + " (" + cols.length + ")");
-			panelColumns.add(cols);
-			panelNames.add(names);
-			panelUnits.add(unit);
+			mPanelColumns.add(cols);
+			mPanelNames.add(names);
+			mPanelUnits.add(TextUtils.join(", ", units));
 		}
-		mTimestampColumn = timestamp;
-		mTicksPerPacket = Math.round(32768 / session.getSamplingRate());
 		int chosen = Math.max(preferred, 0);
-		runOnUiThread(() -> {
-			mPanelColumns = panelColumns;
-			mPanelNames = panelNames;
-			mPanelUnits = panelUnits;
-			mChannel.setAdapter(menu(menuItems.toArray(new String[0])));
-			if (!menuItems.isEmpty()) {
-				mChannel.setSelection(chosen);
-				showPanel(chosen);
-			}
-			mDeviceInfo.setText(description);
-			mLinkState.setText("Connected to " + mDeviceName);
-		});
-		log("Initialised: " + description + "; " + channels.size() + " columns");
-	}
-
-	private void sample(double[] values) {
-		synchronized (mStats) {
-			long now = SystemClock.elapsedRealtime();
-			if (mSamples == 0) {
-				mFirstSampleMs = now;
-			}
-			mLastSampleMs = now;
-			mSamples++;
-			int ts = mTimestampColumn;
-			if (ts >= 0 && mTicksPerPacket > 0) {
-				long timestamp = (long) values[ts];
-				if (mLastTimestamp >= 0) {
-					long step = (timestamp - mLastTimestamp) & 0xFFFFFF;
-					if (step > mTicksPerPacket) {
-						mMissing += step / mTicksPerPacket - 1;
-					}
-				}
-				mLastTimestamp = timestamp;
-			}
+		mChannel.setAdapter(menu(menuItems.toArray(new String[0])));
+		if (!menuItems.isEmpty()) {
+			mChannel.setSelection(chosen);
 		}
-		int[] columns = mPlotColumns;
-		if (columns.length > 0) {
-			double[] sample = new double[columns.length];
-			for (int k = 0; k < columns.length; k++) {
-				sample[k] = columns[k] < values.length ? values[columns[k]] : 0;
-			}
-			mPlot.add(sample);
-		}
-	}
-
-	// Commands
-
-	private void startStreaming() {
-		LogAndStreamSession session = mSession;
-		if (session == null) {
-			return;
-		}
-		synchronized (mStats) {
-			mSamples = 0;
-			mMissing = 0;
-			mLastTimestamp = -1;
-		}
-		showPanel(mChannel.getSelectedItemPosition());
-		session.startStreaming();
+		showPanel(chosen);
 	}
 
 	/** Plots the panel the menu's item names, emptied: its channels' columns, names and units. */
@@ -512,50 +499,66 @@ public final class CaptureActivity extends Activity implements LogAndStreamSessi
 		mPlot.clear(mPanelNames.get(position), mPanelUnits.get(position));
 	}
 
-	private void startRateTest() {
-		LogAndStreamSession session = mSession;
-		if (session != null) {
-			mRateResult.setText("Measuring…");
-			session.startDataRateTest(RATE_TEST_MS);
-		}
-	}
-
 	// The screen
 
-	private void showState(State state) {
-		boolean linked = mLink != null;
-		mScanButton.setEnabled(!linked && !mScanning);
+	private void showState() {
+		Device device = mDevice;
+		DeviceFigures f = device == null ? null : device.figures();
+		boolean linked = f != null && (f.connected() || f.connecting);
+		State state = f == null || f.state == null ? State.DISCONNECTED : f.state;
+		mScanButton.setEnabled(!mScanning);
 		mDisconnectButton.setEnabled(linked);
-		mStartButton.setEnabled(state == State.READY);
-		mStopButton.setEnabled(state == State.STREAMING);
-		mRateButton.setEnabled(state == State.READY);
-		if (!linked) {
+		mStartButton.setEnabled(linked && state == State.READY);
+		mStopButton.setEnabled(linked && state == State.STREAMING);
+		mRateButton.setEnabled(linked && state == State.READY);
+		if (f == null) {
 			mLinkState.setText("Not connected");
-		} else if (mDeviceName != null) {
-			mLinkState.setText(mDeviceName + ": " + state);
+		} else {
+			mLinkState.setText(f.name + ": " + (f.ended ? "ended" : state));
+			mLinkInfo.setText(f.link);
 		}
 	}
 
 	private final Runnable mRefresh = new Runnable() {
+		private long mLastWindow;
+		private long mLastFigures;
+
 		@Override
 		public void run() {
-			if (mState == State.STREAMING || mState == State.STOPPING) {
-				long samples;
-				long missing;
-				long spanMs;
-				synchronized (mStats) {
-					samples = mSamples;
-					missing = mMissing;
-					spanMs = mLastSampleMs - mFirstSampleMs;
+			Device device = mDevice;
+			if (device != null) {
+				long now = System.currentTimeMillis();
+				if (now - mLastWindow >= 1000) {
+					mLastWindow = now;
+					device.endWindow();
 				}
-				double rate = samples > 1 && spanMs > 0 ? (samples - 1) * 1000.0 / spanMs : 0;
-				mStreamStats.setText(String.format(Locale.ROOT, "%d samples · %.1f Hz received · %d missing", samples,
-						rate, missing));
-				mPlot.invalidate();
+				List<Channel> channels = device.channels();
+				if (channels != mPanelsFor) {
+					mPanelsFor = channels;
+					makePanels(channels);
+				}
+				DeviceFigures f = device.figures();
+				if (f.streaming()) {
+					mPlot.invalidate();
+				}
+				if (now - mLastFigures >= 250) {
+					mLastFigures = now;
+					showFigures(f);
+				}
 			}
 			mUi.postDelayed(this, REFRESH_MS);
 		}
 	};
+
+	private void showFigures(DeviceFigures f) {
+		showState();
+		mDeviceInfo.setText(f.hardware == null ? "–" : f.hardware);
+		mStreamStats.setText(f.samples + " samples · " + Text.number(f.rxPerSecond, 1) + " Hz received · " + f.missing
+				+ " missing");
+		if (f.dataRate != null) {
+			mRateResult.setText(f.dataRate + (f.dataRateMessage == null ? "" : "\n" + f.dataRateMessage));
+		}
+	}
 
 	private ArrayAdapter<String> menu(String[] items) {
 		ArrayAdapter<String> adapter = new ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, items);
@@ -563,21 +566,8 @@ public final class CaptureActivity extends Activity implements LogAndStreamSessi
 		return adapter;
 	}
 
-	/** Any thread. */
-	private void log(String line) {
-		Log.i(TAG, line);
-		String stamped = new SimpleDateFormat("HH:mm:ss", Locale.ROOT).format(new Date()) + "  " + line;
-		runOnUiThread(() -> {
-			mLogLines.addFirst(stamped);
-			while (mLogLines.size() > LOG_LINES) {
-				mLogLines.removeLast();
-			}
-			mLog.setText(TextUtils.join("\n", mLogLines));
-		});
-	}
-
 	/** A menu choice, without the nothing-selected case. */
-	private static final class Chosen implements AdapterView.OnItemSelectedListener {
+	static final class Chosen implements AdapterView.OnItemSelectedListener {
 		interface Choice {
 			void chosen(int position);
 		}

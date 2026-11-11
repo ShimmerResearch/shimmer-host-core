@@ -30,7 +30,7 @@ import android.os.Build;
  * call it off the main thread.
  */
 @SuppressLint("MissingPermission") // CaptureActivity has the Bluetooth permissions before it scans
-final class GattLink extends BluetoothGattCallback implements LogAndStreamSession.Transport {
+final class GattLink extends BluetoothGattCallback implements CaptureLink {
 
 	/** Hears that the MTU, the connection interval or the PHY changed; on a Binder thread. */
 	interface Listener {
@@ -117,7 +117,8 @@ final class GattLink extends BluetoothGattCallback implements LogAndStreamSessio
 	}
 
 	/** Gives the session every notification from now on. */
-	void attach(LogAndStreamSession session) {
+	@Override
+	public void attach(LogAndStreamSession session) {
 		mSession = session;
 	}
 
@@ -138,13 +139,20 @@ final class GattLink extends BluetoothGattCallback implements LogAndStreamSessio
 		}
 	}
 
-	/** The link as it is now: MTU, connection interval and PHY. */
-	String describe() {
-		return "MTU " + mMtu + " · " + mInterval + " · " + mPhy;
+	/** The link as it is now: BLE, the MTU, the connection interval and the PHY. */
+	@Override
+	public String describe() {
+		return "BLE, MTU " + mMtu + ", " + mInterval + ", " + mPhy;
+	}
+
+	@Override
+	public UpdateChannel moduleUpdate() {
+		return null;
 	}
 
 	/** Ends the link; the session hears nothing more from it. */
-	void close() {
+	@Override
+	public void close() {
 		mClosed = true;
 		mSession = null;
 		BluetoothGatt gatt = mGatt;
