@@ -168,6 +168,13 @@
             android:id="@+id/rate_result"
             style="@style/Figures" />
 
+        <!-- The configuration, calibration, names and SD card views, made in code. -->
+        <LinearLayout
+            android:id="@+id/views"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+
         <TextView
             style="@style/Section"
             android:text="Event log" />

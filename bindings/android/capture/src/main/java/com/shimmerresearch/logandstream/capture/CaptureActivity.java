@@ -116,6 +116,7 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 	private volatile java.io.File mLastReport;
 	private long mShownReportAt;
 	private TextView mRecordingText;
+	private ConfigureView mConfigure;
 
 	/** The recorded sensor's traces, from the app's assets, in the order it answers from them. */
 	static List<String> recordedTraces(Context context) throws IOException {
@@ -159,6 +160,8 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 		mUiViews = new Ui(this);
 		makeCommands(findViewById(R.id.commands));
 		makeRecording(findViewById(R.id.recording));
+		LinearLayout views = findViewById(R.id.views);
+		mConfigure = new ConfigureView(this, mUiViews, mWorker, () -> mDevice, views);
 
 		mAdapter = ((BluetoothManager) getSystemService(BLUETOOTH_SERVICE)).getAdapter();
 		mPriority.setAdapter(menu(PRIORITY_NAMES));
@@ -692,6 +695,7 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 
 	private void showFigures(DeviceFigures f) {
 		showState();
+		mConfigure.refresh(mDevice, f);
 		mDeviceInfo.setText(FiguresText.figures(f));
 		mDeviceMore.setText(FiguresText.chosen(f));
 		mRecordingText.setText(f.recording == null ? "Not recorded yet"
