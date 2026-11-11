@@ -87,6 +87,13 @@
             style="@style/Figures"
             android:layout_marginTop="8dp" />
 
+        <!-- The commands, made in code (CaptureActivity.makeCommands). -->
+        <LinearLayout
+            android:id="@+id/commands"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+
         <TextView
             style="@style/Section"
             android:text="Stream" />
@@ -130,11 +137,25 @@
             style="@style/Section"
             android:text="Throughput" />
 
-        <Button
-            android:id="@+id/rate_test"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Measure for 5 s" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <Spinner
+                android:id="@+id/rate_seconds"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1" />
+
+            <Button
+                android:id="@+id/rate_test"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Measure" />
+        </LinearLayout>
 
         <TextView
             android:id="@+id/rate_result"

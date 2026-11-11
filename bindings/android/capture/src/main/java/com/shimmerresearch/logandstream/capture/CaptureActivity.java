@@ -65,7 +65,8 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 
 	private static final String TAG = "LogAndStreamCapture";
 	private static final long SCAN_MS = 15000;
-	private static final int RATE_TEST_S = 5;
+	private static final int[] RATE_TEST_S = { 5, 10, 30 };
+	private static final double[] DRIFT_EVERY_S = { 1, 10, 30, 60 };
 	private static final long REFRESH_MS = 40;
 	private static final int LOG_LINES = 200;
 	private static final String[] PRIORITY_NAMES = { "high", "balanced", "low power" };
@@ -108,6 +109,12 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 	private TextView mRateResult;
 	private TextView mLog;
 	private LinearLayout mDeviceList;
+	private Spinner mRateSeconds;
+	private Ui mUiViews;
+	private TextView mFactoryReport;
+	private Button mShareReport;
+	private volatile java.io.File mLastReport;
+	private long mShownReportAt;
 
 	/** The recorded sensor's traces, from the app's assets, in the order it answers from them. */
 	static List<String> recordedTraces(Context context) throws IOException {
@@ -147,6 +154,9 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 		mRateResult = findViewById(R.id.rate_result);
 		mLog = findViewById(R.id.log);
 		mDeviceList = findViewById(R.id.device_list);
+		mRateSeconds = findViewById(R.id.rate_seconds);
+		mUiViews = new Ui(this);
+		makeCommands(findViewById(R.id.commands));
 
 		mAdapter = ((BluetoothManager) getSystemService(BLUETOOTH_SERVICE)).getAdapter();
 		mPriority.setAdapter(menu(PRIORITY_NAMES));
@@ -159,9 +169,15 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 			command(Device::startStreaming);
 		});
 		mStopButton.setOnClickListener(v -> command(Device::stopStreaming));
+		String[] seconds = new String[RATE_TEST_S.length];
+		for (int i = 0; i < seconds.length; i++) {
+			seconds[i] = RATE_TEST_S[i] + " s";
+		}
+		mRateSeconds.setAdapter(menu(seconds));
 		mRateButton.setOnClickListener(v -> {
 			mRateResult.setText("Measuring…");
-			command(d -> d.dataRateTest(RATE_TEST_S));
+			int s = RATE_TEST_S[mRateSeconds.getSelectedItemPosition()];
+			command(d -> d.dataRateTest(s));
 		});
 		mPriority.setOnItemSelectedListener(new Chosen(position -> {
 			GattLink link = gattLink();
@@ -438,6 +454,100 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 		});
 	}
 
+	/**
+	 * The commands of bindings/CAPTURE.md that act on the chosen device besides streaming: the
+	 * battery and status, the red LED, the Bluetooth module, the sampling rate, the clock and its
+	 * drift, SD logging and its configuration file, and the factory self-test. Each runs on the worker
+	 * and waits for the device; another waits behind it.
+	 */
+	private void makeCommands(LinearLayout into) {
+		Ui ui = mUiViews;
+		java.util.function.Predicate<DeviceFigures> ready = DeviceFigures::ready;
+		java.util.function.Predicate<DeviceFigures> readyOrStreaming = f -> f.ready() || f.streaming();
+		into.addView(ui.section("Commands"));
+		into.addView(ui.row(ui.button("Read battery", readyOrStreaming, v -> command(Device::readBattery)),
+				ui.button("Read status", readyOrStreaming, v -> command(Device::readStatus))));
+		into.addView(ui.row(ui.button("Toggle red LED", readyOrStreaming, v -> command(Device::toggleLed)),
+				ui.button("Read Bluetooth module", ready, v -> command(Device::readBluetoothModule))));
+
+		String[] rates = new String[Device.SAMPLING_RATES.length];
+		for (int i = 0; i < rates.length; i++) {
+			rates[i] = CsvFiles.number(Device.SAMPLING_RATES[i]) + " Hz";
+		}
+		Spinner rate = ui.menu(rates);
+		into.addView(ui.row(rate, ui.button("Write the sampling rate", ready, v -> {
+			double hz = Device.SAMPLING_RATES[rate.getSelectedItemPosition()];
+			command(d -> d.setSamplingRate(hz));
+		})));
+
+		into.addView(ui.section("Clock"));
+		into.addView(ui.row(ui.button("Read clock", ready, v -> command(Device::readClock)),
+				ui.button("Set from this phone", ready, v -> command(Device::setClock))));
+		String[] every = new String[DRIFT_EVERY_S.length];
+		for (int i = 0; i < every.length; i++) {
+			every[i] = "every " + CsvFiles.number(DRIFT_EVERY_S[i]) + " s";
+		}
+		Spinner drift = ui.menu(every);
+		into.addView(ui.row(drift, ui.button("Measure drift", f -> f.connected() && !f.measuringDrift,
+				v -> mDevice.startDrift(DRIFT_EVERY_S[drift.getSelectedItemPosition()]))));
+		into.addView(ui.row(ui.button("Stop drift", f -> f.measuringDrift, v -> mDevice.stopDrift()),
+				ui.button("Save drift", f -> f.driftSamples > 0, v -> command(d -> {
+					try {
+						shareLater(d.saveDrift(SharedFiles.folder(this)));
+					} catch (IOException e) {
+						say("Could not save the clock drift: " + e.getMessage());
+					}
+				}))));
+
+		into.addView(ui.section("SD logging"));
+		into.addView(ui.row(ui.button("Start logging", ready, v -> command(Device::startLogging)),
+				ui.button("Stop logging", ready, v -> command(Device::stopLogging))));
+		into.addView(ui.button("Update the SD configuration file", ready, v -> command(Device::updateSdLogConfig)));
+
+		into.addView(ui.section("Factory self-test"));
+		Spinner suite = ui.menu(Text.FACTORY_TEST_SUITES);
+		into.addView(ui.row(suite, ui.button("Run", ready, v -> {
+			int s = suite.getSelectedItemPosition();
+			say("The factory test holds the device until its report ends; every other command waits");
+			command(d -> {
+				if (d.factoryTest(s)) {
+					try {
+						mLastReport = d.saveFactoryReport(SharedFiles.folder(this));
+					} catch (IOException e) {
+						say("Could not save the report: " + e.getMessage());
+					}
+				}
+			});
+		})));
+		mShareReport = ui.button("Share the report", f -> mLastReport != null, v -> {
+			if (mLastReport != null) {
+				startActivity(SharedFiles.share(this, mLastReport));
+			}
+		});
+		into.addView(mShareReport);
+		mFactoryReport = ui.figures();
+		into.addView(mFactoryReport);
+	}
+
+	/** Offers a file just saved to share, on the main thread. */
+	private void shareLater(java.io.File file) {
+		runOnUiThread(() -> startActivity(SharedFiles.share(this, file)));
+	}
+
+	/** The factory test's report, its PASS, FAIL and WARNING lines picked out. */
+	private static CharSequence markedReport(String report) {
+		android.text.SpannableStringBuilder s = new android.text.SpannableStringBuilder();
+		for (String line : report.split("\n", -1)) {
+			int start = s.length();
+			s.append(line).append('\n');
+			int colour = Text.reportMark(line);
+			if (colour != 0) {
+				s.setSpan(new android.text.style.ForegroundColorSpan(colour), start, s.length(), 0);
+			}
+		}
+		return s;
+	}
+
 	/** The plot's panels for the channels the stream has: the menu, each panel's columns, names and units. */
 	private void makePanels(List<Channel> channels) {
 		// Each panel's calibrated channels, in the library's order; the panels in CAPTURE.md's.
@@ -513,6 +623,7 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 		mStartButton.setEnabled(linked && state == State.READY);
 		mStopButton.setEnabled(linked && state == State.STREAMING);
 		mRateButton.setEnabled(linked && state == State.READY);
+		mUiViews.enable(f != null && !f.ended ? f : null);
 		if (f == null) {
 			mLinkState.setText("Not connected");
 		} else {
@@ -559,7 +670,12 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 		mStreamStats.setText(f.samples + " samples · " + Text.number(f.rxPerSecond, 1) + " Hz received · " + f.missing
 				+ " missing");
 		if (f.dataRate != null) {
-			mRateResult.setText(f.dataRate + (f.dataRateMessage == null ? "" : "\n" + f.dataRateMessage));
+			mRateResult.setText(f.dataRate + (f.dataRateMessage == null ? "" : "\n" + f.dataRateMessage)
+					+ (Double.isNaN(f.dataRateSteadyKiBs) ? "" : "\nsteady from 1 s in: " + Text.number(f.dataRateSteadyKiBs, 2) + " KiB/s"));
+		}
+		if (f.factoryTestReport != null && f.factoryTestAtMs != mShownReportAt) {
+			mShownReportAt = f.factoryTestAtMs;
+			mFactoryReport.setText(markedReport(f.factoryTestReport));
 		}
 	}
 

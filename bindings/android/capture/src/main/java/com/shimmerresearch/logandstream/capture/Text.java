@@ -121,6 +121,23 @@ final class Text {
 		return sign + (d > 0 ? d + " d " : "") + h + ":" + String.format(Locale.ROOT, "%02d:%06.3f", m, s);
 	}
 
+	/**
+	 * The colour a factory test report's line is picked out in: red for FAIL, orange for WARNING,
+	 * green for PASS; 0 for none.
+	 */
+	static int reportMark(String line) {
+		if (line.contains("FAIL")) {
+			return 0xFFC62828;
+		}
+		if (line.contains("WARNING")) {
+			return 0xFFEF6C00;
+		}
+		if (line.contains("PASS")) {
+			return 0xFF2E7D32;
+		}
+		return 0;
+	}
+
 	/** A sensor's name; its key where bindings/CAPTURE.md gives none. */
 	static String sensorName(String key) {
 		String name = SENSOR_NAMES.get(key);

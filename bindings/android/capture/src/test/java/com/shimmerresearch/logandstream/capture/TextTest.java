@@ -52,4 +52,13 @@ public class TextTest {
 		assertEquals(0, Text.changedBytes(new byte[] { 1, 2 }, new byte[] { 1, 2 }));
 		assertEquals(2, Text.changedBytes(new byte[] { 1, 3, 4 }, new byte[] { 1, 2 }));
 	}
+
+	@Test
+	public void aReportsFailWarningAndPassLinesArePickedOutFailFirst() {
+		assertEquals(0xFFC62828, Text.reportMark("Overall Result = FAIL"));
+		assertEquals(0xFFC62828, Text.reportMark("PASS then FAIL"));
+		assertEquals(0xFFEF6C00, Text.reportMark("WARNING: no SD card"));
+		assertEquals(0xFF2E7D32, Text.reportMark("Overall Result = PASS"));
+		assertEquals(0, Text.reportMark("Firmware version: v1.01.016"));
+	}
 }
