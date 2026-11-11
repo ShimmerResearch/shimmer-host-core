@@ -115,6 +115,7 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 	private Button mShareReport;
 	private volatile java.io.File mLastReport;
 	private long mShownReportAt;
+	private TextView mRecordingText;
 
 	/** The recorded sensor's traces, from the app's assets, in the order it answers from them. */
 	static List<String> recordedTraces(Context context) throws IOException {
@@ -157,6 +158,7 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 		mRateSeconds = findViewById(R.id.rate_seconds);
 		mUiViews = new Ui(this);
 		makeCommands(findViewById(R.id.commands));
+		makeRecording(findViewById(R.id.recording));
 
 		mAdapter = ((BluetoothManager) getSystemService(BLUETOOTH_SERVICE)).getAdapter();
 		mPriority.setAdapter(menu(PRIORITY_NAMES));
@@ -529,6 +531,31 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 		into.addView(mFactoryReport);
 	}
 
+	/**
+	 * Record to CSV (bindings/CAPTURE.md, Files): a file per recording in the app's storage, under
+	 * recordings/, written as it records and closed when it stops, when the stream stops or when the
+	 * link drops; then shared from here.
+	 */
+	private void makeRecording(LinearLayout into) {
+		Ui ui = mUiViews;
+		into.addView(ui.row(ui.button("Record to CSV", f -> f.streaming() && !f.recordingNow, v -> {
+			Device d = mDevice;
+			try {
+				d.startRecording(new java.io.File(SharedFiles.folder(this), "recordings"));
+			} catch (IOException e) {
+				say("Could not record: " + e.getMessage());
+			}
+		}), ui.button("Stop recording", f -> f.recordingNow, v -> mDevice.stopRecording())));
+		into.addView(ui.button("Share the last recording", f -> !f.recordingNow && f.recording != null, v -> {
+			String file = mDevice.figures().recording;
+			if (file != null) {
+				startActivity(SharedFiles.share(this, new java.io.File(file)));
+			}
+		}));
+		mRecordingText = ui.figures();
+		into.addView(mRecordingText);
+	}
+
 	/** Offers a file just saved to share, on the main thread. */
 	private void shareLater(java.io.File file) {
 		runOnUiThread(() -> startActivity(SharedFiles.share(this, file)));
@@ -667,6 +694,8 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 		showState();
 		mDeviceInfo.setText(FiguresText.figures(f));
 		mDeviceMore.setText(FiguresText.chosen(f));
+		mRecordingText.setText(f.recording == null ? "Not recorded yet"
+				: (f.recordingNow ? "Recording " : "Recorded ") + f.recordedRows + " samples to " + new java.io.File(f.recording).getName());
 		mStreamStats.setText(f.samples + " samples · " + Text.number(f.rxPerSecond, 1) + " Hz received · " + f.missing
 				+ " missing");
 		if (f.dataRate != null) {

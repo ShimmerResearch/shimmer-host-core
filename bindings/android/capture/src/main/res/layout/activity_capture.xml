@@ -133,6 +133,13 @@
             android:id="@+id/stream_stats"
             style="@style/Figures" />
 
+        <!-- Record to CSV, made in code (CaptureActivity.makeRecording). -->
+        <LinearLayout
+            android:id="@+id/recording"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+
         <TextView
             style="@style/Section"
             android:text="Throughput" />
