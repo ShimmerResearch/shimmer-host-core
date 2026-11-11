@@ -545,8 +545,8 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 	}
 
 	/**
-	 * Record to CSV (bindings/CAPTURE.md, Files): a file per recording in the app's storage, under
-	 * recordings/, written as it records and closed when it stops, when the stream stops or when the
+	 * Record to CSV (bindings/CAPTURE.md, Files): a file per recording in the app's storage, the
+	 * folder the SD card's downloads go under too, written as it records and closed when it stops, when the stream stops or when the
 	 * link drops; then shared from here.
 	 */
 	private void makeRecording(LinearLayout into) {
@@ -554,7 +554,7 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 		into.addView(ui.row(ui.button("Record to CSV", f -> f.streaming() && !f.recordingNow, v -> {
 			Device d = mDevice;
 			try {
-				d.startRecording(new java.io.File(SharedFiles.folder(this), "recordings"));
+				d.startRecording(SharedFiles.folder(this));
 			} catch (IOException e) {
 				say("Could not record: " + e.getMessage());
 			}

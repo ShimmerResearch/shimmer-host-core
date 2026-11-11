@@ -11,7 +11,7 @@ something yet, its README says so. Which has run where, on which units and at wh
 |---|---|---|
 | TypeScript | `typescript/examples/capture` (Shimmer Capture, Rust) | Chrome and Edge: Web Bluetooth, Web Serial |
 | Python | `python/examples/capture` (LogAndStream Capture) | Windows, macOS, Linux: bleak, the OS's serial ports |
-| Android | `android/capture` (LogAndStream Capture) | Android 7.0 on |
+| Android | `android/capture` (LogAndStream Capture) | Android 7.0 on: BLE over Android's own Bluetooth, one device at a time. No Bluetooth Classic or USB yet (its README) |
 | Swift | `swift/examples/Capture` (Shimmer Capture) | macOS 13 and iOS 16 on: CoreBluetooth; on macOS the serial ports too (Bluetooth Classic; USB is to come) |
 | React Native | `typescript/react-native/example` (Shimmer Capture) | Android 7.0 on, iOS, and Macs with Apple silicon as "Designed for iPad": react-native-ble-plx. No Bluetooth Classic, and USB only to the recorded sensor (its README) |
 | C# | `csharp/examples/Capture` (Shimmer Capture, Avalonia) | Windows: WinRT BLE and the serial ports; macOS and Linux: the serial ports (USB is to come) |
