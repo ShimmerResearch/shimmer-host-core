@@ -3,11 +3,14 @@ package com.shimmerresearch.logandstream.capture;
 import java.text.SimpleDateFormat;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -91,10 +94,14 @@ public final class CaptureActivity extends Activity implements LogAndStreamSessi
 	private long mLastTimestamp = -1;
 	private volatile int mTimestampColumn = -1;
 	private volatile long mTicksPerPacket;
-	/** The column the plot shows, and for each of the channel menu's items, its column. */
-	private volatile int mPlotColumn = -1;
-	private List<Integer> mChannelColumns = new ArrayList<Integer>();
-	private List<String> mChannelUnits = new ArrayList<String>();
+	/**
+	 * The columns the plot shows, and for each of the panel menu's items, its channels' columns,
+	 * names and units (bindings/CAPTURE.md's panels).
+	 */
+	private volatile int[] mPlotColumns = new int[0];
+	private List<int[]> mPanelColumns = new ArrayList<int[]>();
+	private List<String[]> mPanelNames = new ArrayList<String[]>();
+	private List<String> mPanelUnits = new ArrayList<String>();
 
 	private Button mScanButton;
 	private Button mDisconnectButton;
@@ -163,12 +170,7 @@ public final class CaptureActivity extends Activity implements LogAndStreamSessi
 				log("Asked for the " + (checked ? "2M" : "1M") + " PHY");
 			}
 		});
-		mChannel.setOnItemSelectedListener(new Chosen(position -> {
-			if (position < mChannelColumns.size()) {
-				mPlotColumn = mChannelColumns.get(position);
-				mPlot.clear(mChannelUnits.get(position));
-			}
-		}));
+		mChannel.setOnItemSelectedListener(new Chosen(this::showPanel));
 		showState(State.DISCONNECTED);
 		mUi.post(mRefresh);
 		log("Ready: scan for a Shimmer3 or Shimmer3R");
@@ -388,11 +390,12 @@ public final class CaptureActivity extends Activity implements LogAndStreamSessi
 			return;
 		}
 		List<Channel> channels = session.getChannels();
-		List<String> names = new ArrayList<String>();
-		List<Integer> columns = new ArrayList<Integer>();
-		List<String> units = new ArrayList<String>();
 		int timestamp = -1;
-		int preferred = -1;
+		// Each panel's calibrated channels, in the library's order; the panels in CAPTURE.md's.
+		List<List<Integer>> byPanel = new ArrayList<List<Integer>>();
+		for (int p = 0; p < Panels.ALL.length; p++) {
+			byPanel.add(new ArrayList<Integer>());
+		}
 		for (int i = 0; i < channels.size(); i++) {
 			Channel c = channels.get(i);
 			if (c.format == Channel.Format.RAW) {
@@ -401,22 +404,50 @@ public final class CaptureActivity extends Activity implements LogAndStreamSessi
 				}
 				continue;
 			}
-			if (preferred < 0 && c.name.contains("Accel")) {
-				preferred = names.size();
+			String panel = Panels.of(c.name);
+			if (panel != null) {
+				byPanel.get(Arrays.asList(Panels.ALL).indexOf(panel)).add(i);
 			}
-			names.add(c.name + " (" + c.units + ")");
-			columns.add(i);
-			units.add(c.units);
+		}
+		List<String> menuItems = new ArrayList<String>();
+		List<int[]> panelColumns = new ArrayList<int[]>();
+		List<String[]> panelNames = new ArrayList<String[]>();
+		List<String> panelUnits = new ArrayList<String>();
+		int preferred = -1;
+		for (int p = 0; p < Panels.ALL.length; p++) {
+			List<Integer> members = byPanel.get(p);
+			if (members.isEmpty()) {
+				continue;
+			}
+			int[] cols = new int[members.size()];
+			String[] names = new String[members.size()];
+			Set<String> units = new LinkedHashSet<String>();
+			for (int k = 0; k < cols.length; k++) {
+				Channel c = channels.get(members.get(k));
+				cols[k] = members.get(k);
+				names[k] = c.name;
+				units.add(c.units);
+			}
+			String unit = String.join(", ", units);
+			if (preferred < 0 && Panels.ALL[p].contains("accel")) {
+				preferred = menuItems.size();
+			}
+			menuItems.add(Panels.ALL[p] + " (" + cols.length + ")");
+			panelColumns.add(cols);
+			panelNames.add(names);
+			panelUnits.add(unit);
 		}
 		mTimestampColumn = timestamp;
 		mTicksPerPacket = Math.round(32768 / session.getSamplingRate());
 		int chosen = Math.max(preferred, 0);
 		runOnUiThread(() -> {
-			mChannelColumns = columns;
-			mChannelUnits = units;
-			mChannel.setAdapter(menu(names.toArray(new String[0])));
-			if (!names.isEmpty()) {
+			mPanelColumns = panelColumns;
+			mPanelNames = panelNames;
+			mPanelUnits = panelUnits;
+			mChannel.setAdapter(menu(menuItems.toArray(new String[0])));
+			if (!menuItems.isEmpty()) {
 				mChannel.setSelection(chosen);
+				showPanel(chosen);
 			}
 			mDeviceInfo.setText(description);
 			mLinkState.setText("Connected to " + mDeviceName);
@@ -444,9 +475,13 @@ public final class CaptureActivity extends Activity implements LogAndStreamSessi
 				mLastTimestamp = timestamp;
 			}
 		}
-		int column = mPlotColumn;
-		if (column >= 0 && column < values.length) {
-			mPlot.add(values[column]);
+		int[] columns = mPlotColumns;
+		if (columns.length > 0) {
+			double[] sample = new double[columns.length];
+			for (int k = 0; k < columns.length; k++) {
+				sample[k] = columns[k] < values.length ? values[columns[k]] : 0;
+			}
+			mPlot.add(sample);
 		}
 	}
 
@@ -462,8 +497,19 @@ public final class CaptureActivity extends Activity implements LogAndStreamSessi
 			mMissing = 0;
 			mLastTimestamp = -1;
 		}
-		mPlot.clear(mChannelUnits.isEmpty() ? "" : mChannelUnits.get(mChannel.getSelectedItemPosition()));
+		showPanel(mChannel.getSelectedItemPosition());
 		session.startStreaming();
+	}
+
+	/** Plots the panel the menu's item names, emptied: its channels' columns, names and units. */
+	private void showPanel(int position) {
+		if (position < 0 || position >= mPanelColumns.size()) {
+			mPlotColumns = new int[0];
+			mPlot.clear(new String[0], "");
+			return;
+		}
+		mPlotColumns = mPanelColumns.get(position);
+		mPlot.clear(mPanelNames.get(position), mPanelUnits.get(position));
 	}
 
 	private void startRateTest() {
