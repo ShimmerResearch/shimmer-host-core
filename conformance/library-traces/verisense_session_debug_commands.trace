@@ -42,7 +42,7 @@ call	debugcommand	1110	29010011
 write	0	29010011
 deadline	4110
 call	receive	1130	490000
-event	operation	power_profiler	1	the power profiler started
+event	operation	power_profiler	1	the power profiler runs once the link closes
 deadline	none
 call	debugcommand	1140	290500140200e803
 write	0	290500140200e803

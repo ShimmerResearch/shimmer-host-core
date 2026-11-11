@@ -470,6 +470,66 @@ fn a_blob_the_firmware_would_take_wrongly_is_refused_unsent() {
     );
 }
 
+/// Refused unsent: a blob in a layout other than the one the firmware loads. The firmware would
+/// take it and ACK every chunk, then fall back to its defaults at its next start.
+#[test]
+fn a_blob_in_another_format_is_refused_unsent() {
+    let other = CalibrationBlob {
+        format_version: 1,
+        ..CalibrationBlob::seed(hw(68, 9), fw(2, 1, 3))
+    };
+    let bytes = other.bytes().unwrap();
+    let why = message::write_calibration(&bytes).unwrap_err();
+    assert!(
+        why.contains("format version is 1") && why.contains("only version 2"),
+        "{}",
+        why
+    );
+}
+
+/// Refused unsent unless the device reports v2.00.006 or later: before it a chunk overran the
+/// firmware's receive buffer. Firmware not known (a production configuration erased) is refused
+/// too; v2.00.006 is written.
+#[test]
+fn a_calibration_write_needs_firmware_v2_00_006() {
+    for (production, says) in [
+        (
+            ProductionConfig::new("2F31", "E1234567", hw(68, 9), fw(2, 0, 5))
+                .bytes()
+                .unwrap(),
+            "the device reports v2.00.005",
+        ),
+        (vec![0xFF; 56], "the device's firmware version is not known"),
+    ] {
+        let mut sensor = Sensor::new(hw(68, 9));
+        sensor.production = production;
+        let mut s = VerisenseSession::new();
+        let out = s.connect(START);
+        let r = run(&mut s, &mut sensor, out, START, is_ready);
+        let out = s.write_calibration(&calibrated(), r.end + 10);
+        assert!(out.writes.is_empty());
+        let (_, complete, why) = result(&out.operations);
+        assert!(
+            !complete && why.starts_with("not sent: ") && why.contains(says),
+            "{}",
+            why
+        );
+        assert!(why.contains("before v2.00.006"), "{}", why);
+        assert_eq!(s.next_deadline(), None);
+        assert!(calibration_writes(&sensor).is_empty());
+    }
+
+    let mut sensor = Sensor::new(hw(68, 9));
+    sensor.production = ProductionConfig::new("2F31", "E1234567", hw(68, 9), fw(2, 0, 6))
+        .bytes()
+        .unwrap();
+    let (mut s, t) = ready(&mut sensor);
+    let out = s.write_calibration(&calibrated(), t + 10);
+    let r = run(&mut s, &mut sensor, out, t + 10, has_result);
+    assert!(result(&r.operations).1);
+    assert_eq!(sensor.calibration, calibrated());
+}
+
 /// The LED test: WRITE of FW_DEBUG, MAX86XXX_LED_TEST then 1 to start or 0 to stop.
 #[test]
 fn the_led_test_is_a_debug_write_of_its_mode_and_start() {
@@ -518,9 +578,9 @@ fn which_boards_have_a_max86xxx() {
     assert_eq!(hardware_ppg_support(None), None);
 }
 
-/// A NACK on a board without a MAX86xxx is not supported; on one with it, or one not known, a PPG
-/// fault, its words saying the LEDs are not known to be dead, and where the board is not known,
-/// why.
+/// A NACK on a board without a MAX86xxx is not supported; on one with it, a PPG fault, its words
+/// saying the LEDs are not known to be dead; on one not known, inconclusive: the firmware refuses
+/// alike for all three.
 #[test]
 fn a_refusal_is_classified_by_the_board() {
     assert_eq!(
@@ -528,21 +588,16 @@ fn a_refusal_is_classified_by_the_board() {
         PpgLedTestFailure::NotSupported
     );
     assert_eq!(classify_refusal(Some(true)), PpgLedTestFailure::PpgComms);
-    assert_eq!(classify_refusal(None), PpgLedTestFailure::PpgComms);
+    assert_eq!(classify_refusal(None), PpgLedTestFailure::Unknown);
 
-    let known = failure_message(PpgLedTestFailure::PpgComms, Some(true), "");
+    let known = failure_message(PpgLedTestFailure::PpgComms, "");
     assert!(known.contains("PPG bus fault") && known.contains("not known to be dead"));
-    assert!(!known.contains("the board is not known"));
-    let unknown = failure_message(PpgLedTestFailure::PpgComms, None, "");
-    assert!(unknown.contains("the board is not known"));
-    let not_supported = failure_message(PpgLedTestFailure::NotSupported, Some(false), "");
+    let not_supported = failure_message(PpgLedTestFailure::NotSupported, "");
     assert!(not_supported.contains("no MAX86xxx") && not_supported.contains("not a fault"));
-    let quiet = failure_message(
-        PpgLedTestFailure::NoResponse,
-        Some(true),
-        "no reply within 3000 ms",
-    );
+    let quiet = failure_message(PpgLedTestFailure::NoResponse, "no reply within 3000 ms");
     assert!(quiet.contains("no reply within 3000 ms") && quiet.contains("not a verdict"));
+    let unknown = failure_message(PpgLedTestFailure::Unknown, "the device refused it");
+    assert!(unknown.contains("inconclusive") && !unknown.contains("bus fault"));
     assert_eq!(PpgLedTestFailure::NoResponse.name(), "no-response");
 }
 
@@ -811,9 +866,10 @@ fn a_refusal_on_a_board_without_a_max86xxx_is_not_supported() {
     assert!(!result(&r.operations).1);
 }
 
-/// A NACK on a unit whose production configuration is erased: a PPG fault, the board not known.
+/// A NACK on a unit whose production configuration is erased: inconclusive, the board not known,
+/// and not called a PPG fault.
 #[test]
-fn a_refusal_on_a_board_not_known_is_a_ppg_fault_saying_so() {
+fn a_refusal_on_a_board_not_known_is_inconclusive_saying_so() {
     let mut sensor = Sensor::new(hw(68, 9));
     sensor.production = vec![0xFF; 56];
     sensor.ppg_fitted = false;
@@ -824,9 +880,11 @@ fn a_refusal_on_a_board_not_known_is_a_ppg_fault_saying_so() {
     let r = run(&mut s, &mut sensor, out, r.end + 10, has_result);
     assert_eq!(
         led_failure(&r.operations),
-        Some((PpgLedTestFailure::PpgComms, None))
+        Some((PpgLedTestFailure::Unknown, None))
     );
-    assert!(result(&r.operations).2.contains("the board is not known"));
+    let why = result(&r.operations).2;
+    assert!(why.contains("inconclusive") && why.contains("the board is not known"));
+    assert!(!why.contains("bus fault"));
 }
 
 /// No reply: no response, at the request's deadline; the link lost: unknown, and DISCONNECTED.
@@ -963,8 +1021,8 @@ fn the_led_test_is_traced() {
     );
 }
 
-/// The LED test refused on an IMU board (not supported), and on a unit never provisioned (a PPG
-/// fault, the board not known).
+/// The LED test refused on an IMU board (not supported), and on a unit never provisioned
+/// (inconclusive, the board not known).
 #[test]
 fn the_led_test_refused_by_the_board_is_traced() {
     let mut sensor = Sensor::new(hw(61, 5));
@@ -988,7 +1046,7 @@ fn the_led_test_refused_by_the_board_is_traced() {
     let r = run(&mut s, &mut sensor, out, r.end + 10, has_result);
     assert_eq!(
         led_failure(&r.operations),
-        Some((PpgLedTestFailure::PpgComms, None))
+        Some((PpgLedTestFailure::Unknown, None))
     );
 }
 
@@ -1210,6 +1268,19 @@ fn the_payload_crc_check_gives_the_failing_banks() {
         }
     );
     assert_eq!(result(&r.operations).2, "2 payloads fail their CRC");
+
+    // The firmware lists no more than PAYLOAD_CRC_CHECK_MOST: a full list says there may be more.
+    sensor.crc_failures = vec![1, 2, 3, 4];
+    let r = debug(
+        &mut s,
+        &mut sensor,
+        DebugCommand::CheckPayloadCrcErrors,
+        r.end + 10,
+    );
+    assert_eq!(
+        result(&r.operations).2,
+        "at least 4 payloads fail their CRC: the firmware lists no more than 4"
+    );
 
     sensor.crc_failures.clear();
     let r = debug(

@@ -51,6 +51,6 @@ call	ppgledtest	2120	1
 write	0	2902000e01
 deadline	5120
 call	receive	2140	790000
-event	ppgledtestfailed	ppg-comms	unknown
-event	operation	start_ppg_led_test	0	the PPG LED test failed: the device refused it, so the MAX86xxx did not answer (a PPG bus fault); its LEDs are not known to be dead, so the board is not to be failed for them (the board is not known: one without a MAX86xxx, or firmware without the test, refuses it the same way; read the production configuration to tell)
+event	ppgledtestfailed	unknown	unknown
+event	operation	start_ppg_led_test	0	the PPG LED test is inconclusive: the device refused it, and the board is not known (a board without a MAX86xxx, a PPG that does not answer and firmware without the test are refused alike; read the production configuration to tell); no verdict on the PPG LEDs
 deadline	none

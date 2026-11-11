@@ -634,9 +634,21 @@ pub const CALIBRATION_MAX_BYTES: usize = 1280;
 ///
 /// Refused unsent, where the firmware would take it wrongly or NACK it: a blob that does not read
 /// as one (`CalibrationBlob::parse`; a length field that is not its length less 2 would have the
-/// firmware end the write early or never), or one over `CALIBRATION_MAX_BYTES`.
+/// firmware end the write early or never); one in a layout other than
+/// `calibration::FORMAT_VERSION`, which the firmware takes and ACKs but does not load at its next
+/// start, falling back to its defaults (asm_calibration.c, AsmCalib_loadFromStore); or one over
+/// `CALIBRATION_MAX_BYTES`. The firmware's version is the session's to check
+/// (`calibration::firmware_takes_blob_write`).
 pub fn write_calibration(blob: &[u8]) -> Result<Vec<Vec<u8>>, String> {
-    super::calibration::CalibrationBlob::parse(blob)?;
+    let parsed = super::calibration::CalibrationBlob::parse(blob)?;
+    if parsed.format_version != super::calibration::FORMAT_VERSION {
+        return Err(format!(
+            "the blob's format version is {}; the firmware loads only version {} at its next \
+             start, and would fall back to its default calibration",
+            parsed.format_version,
+            super::calibration::FORMAT_VERSION
+        ));
+    }
     if blob.len() > CALIBRATION_MAX_BYTES {
         return Err(format!(
             "the firmware holds a calibration blob of at most {} bytes; this is {}",
@@ -684,7 +696,8 @@ pub fn write_led_test(index: u8) -> Vec<u8> {
 }
 
 /// Starts the firmware's power-profiler sequence (`debug_mode::POWER_PROFILER`): ACKed, then the
-/// device runs it.
+/// device runs it once the link closes (asm_payload_parse.c sets it; main.c runs it on the
+/// disconnect).
 pub fn write_power_profiler() -> Vec<u8> {
     debug_request(debug_mode::POWER_PROFILER)
 }
@@ -753,7 +766,8 @@ pub fn read_payload_crc_errors() -> Vec<u8> {
 }
 
 /// Has the device send dummy data as fast as the link takes it for `duration_ms`
-/// (`debug_mode::TRANSFER_LOOP`, u16 LSB first): ACKed, then the bytes, which are no messages.
+/// (`debug_mode::TRANSFER_LOOP`, u16 LSB first; the firmware runs at most 60000 ms, a longer one
+/// cut to that): ACKed, then the bytes, which are no messages.
 /// The request alone: measuring the link is the host's.
 pub fn write_test_data_transfer_loop(duration_ms: u16) -> Vec<u8> {
     let [d0, d1] = duration_ms.to_le_bytes();

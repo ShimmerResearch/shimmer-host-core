@@ -105,5 +105,5 @@ deadline	6130
 call	linklost	3140
 event	state	DISCONNECTED
 event	ppgledtestfailed	unknown	1
-event	operation	start_ppg_led_test	0	the PPG LED test did not finish: the link was lost; no verdict on the PPG LEDs
+event	operation	start_ppg_led_test	0	the PPG LED test is inconclusive: the link was lost; no verdict on the PPG LEDs
 deadline	none

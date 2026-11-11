@@ -208,7 +208,8 @@ events from its output's `operations`: the blob read, the LED test's failure wit
 debug command's reply and the payload CRC check's failing banks, and one result per operation. The
 system reset is complete on its ACK; the device resets when the host closes the link. The LED test's
 reason is the one to show an operator: `ppg-comms` means the PPG did not answer, not that its LEDs
-are dead.
+are dead, and `unknown` gives no verdict. A calibration write is refused unless the device reports
+firmware v2.00.006 or later.
 
 Its firmware update (`VerisenseDfu`) runs over its own channels, which the library names
 (`verisense::dfu`) and the host only reaches:

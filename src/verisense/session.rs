@@ -31,8 +31,10 @@
 //!   write goes a chunk at a time (`message::write_calibration`), each sent once the one before is
 //!   ACKed, each waited for `REQUEST_TIMEOUT_MS`; a NACK or a chunk unanswered ends it, the chunks
 //!   after it not sent, and the device holds a part-written blob until it is written again or the
-//!   device restarts (asm_calibration.c, AsmCalib_ramWrite). No version is checked first: earlier
-//!   firmware NACKs or does not answer, and the result says so.
+//!   device restarts (asm_calibration.c, AsmCalib_ramWrite). The read checks no version first:
+//!   firmware before v2.00.004 NACKs it, and the result says so. The write is refused unsent unless
+//!   the device reports v2.00.006 or later (`calibration::FIRMWARE_BLOB_WRITABLE`): before it a
+//!   chunk overran the firmware's receive buffer and corrupted the blob.
 //! - **The MAX86xxx PPG LED test** (`max86xxx_led_test`): started or stopped, its ACK waited for
 //!   `REQUEST_TIMEOUT_MS`. A NACK, no reply or the link lost ends it with a `PpgLedTestFailure`,
 //!   the board the production configuration gives deciding what a NACK means (`ppg_led_test`).
@@ -48,7 +50,7 @@
 //! the others do, and leave the state as it was.
 
 
-use super::calibration::CalibrationBlob;
+use super::calibration::{self, CalibrationBlob};
 use super::message::{self, Command, Message, MessageAssembler, Property, Received};
 use super::operational_config::{bluetooth_enabled, enforce_bluetooth_off_guard, enforce_comms_interlock};
 use super::payloads::{payload_crc_error_bank_indexes, ProductionConfig, VALID_CONFIG_BYTE};
@@ -60,6 +62,10 @@ pub const REQUEST_TIMEOUT_MS: u64 = 3000;
 /// How long the calibration's read waits for the whole blob, a kilobyte that can take many
 /// notifications.
 pub const CALIBRATION_READ_TIMEOUT_MS: u64 = 8000;
+/// The most bank indexes the payload CRC check's reply holds: the firmware stops looking after
+/// this many (main.c passes `sizeof` of an expression as `checkForCrcFailsInPayloads`'s
+/// `maxResultsToFind`, 4 on the nRF52), so a reply this long may leave more out.
+pub const PAYLOAD_CRC_CHECK_MOST: usize = 4;
 /// How long the logged data's transfer waits for the next data response before asking again.
 pub const DATA_TIMEOUT_MS: u64 = 5000;
 /// Refusals in a row that end the transfer.
@@ -142,7 +148,7 @@ pub enum Event {
 pub enum DebugCommand {
     /// `message::write_led_test`: the status LED at the index lit, 0xFF all off.
     LedTest(u8),
-    /// `message::write_power_profiler`.
+    /// `message::write_power_profiler`: run once the link closes.
     PowerProfiler,
     /// `message::write_system_reset`: the device resets when the link next closes.
     SystemReset,
@@ -159,7 +165,9 @@ pub enum DebugCommand {
     /// `message::write_erase_short_term_flash_2`, which the firmware refuses.
     EraseShortTermFlash2,
     /// `message::write_load_test_lookup_table`: erases all the logged data; answered with the
-    /// lookup table.
+    /// lookup table. Current firmware is built without it and refuses it. One built with it sends
+    /// the reply's header without its table (main.c clears the command before the reply's task
+    /// runs), so the wait ends at its deadline, unanswered.
     LoadTestLookupTable,
     /// `message::read_payload_crc_errors`: answered with the bank indexes that fail.
     CheckPayloadCrcErrors,
@@ -216,7 +224,7 @@ impl DebugCommand {
         match self {
             DebugCommand::LedTest(0xFF) => "the status LEDs turned off",
             DebugCommand::LedTest(_) => "the status LED lit, the others off",
-            DebugCommand::PowerProfiler => "the power profiler started",
+            DebugCommand::PowerProfiler => "the power profiler runs once the link closes",
             DebugCommand::SystemReset => "the device resets when the link next closes",
             DebugCommand::IcPowerConsumptionTest { .. } => "the ICs' power-consumption test started",
             DebugCommand::DeleteAllBonds => {
@@ -279,7 +287,8 @@ pub enum OperationEvent {
         payload: Vec<u8>,
     },
     /// The payload CRC check's bank indexes, those whose payload fails its CRC; none if every one
-    /// passes. After its `DebugReply`, before its result.
+    /// passes. At most `PAYLOAD_CRC_CHECK_MOST`, the firmware's limit, so a full list may leave
+    /// some out. After its `DebugReply`, before its result.
     PayloadCrcErrors { bank_indexes: Vec<u16> },
     /// An operation's end.
     Result {
@@ -293,7 +302,8 @@ pub enum OperationEvent {
 pub struct Output {
     pub writes: Vec<Write>,
     pub events: Vec<Event>,
-    /// The operations' events (`read_calibration`, `write_calibration`, `max86xxx_led_test`).
+    /// The operations' events (`read_calibration`, `write_calibration`, `max86xxx_led_test`,
+    /// `debug_command`).
     pub operations: Vec<OperationEvent>,
 }
 
@@ -599,6 +609,23 @@ impl VerisenseSession {
         if self.state != State::Ready || self.awaiting.is_some() {
             return self.misuse("write_calibration", out);
         }
+        let firmware = self.firmware();
+        if !firmware.is_some_and(calibration::firmware_takes_blob_write) {
+            let version = match firmware {
+                Some(f) => format!(
+                    "the device reports v{}.{:02}.{:03}",
+                    f.major, f.minor, f.internal
+                ),
+                None => "the device's firmware version is not known".to_string(),
+            };
+            let why = format!(
+                "not sent: {}, and before v2.00.006 a chunk overruns the firmware's receive \
+                 buffer, corrupting its RAM and the calibration blob",
+                version
+            );
+            operation_result(Operation::WriteCalibration, false, why, &mut out);
+            return out;
+        }
         match message::write_calibration(blob) {
             Ok(chunks) => {
                 out.writes.push(plain(chunks[0].clone()));
@@ -810,7 +837,16 @@ impl VerisenseSession {
                                 payload: m.payload,
                             });
                             out.operations.push(OperationEvent::PayloadCrcErrors { bank_indexes });
-                            (true, format!("{} payloads fail their CRC", n))
+                            let message = if n >= PAYLOAD_CRC_CHECK_MOST {
+                                format!(
+                                    "at least {} payloads fail their CRC: the firmware lists no \
+                                     more than {}",
+                                    n, PAYLOAD_CRC_CHECK_MOST
+                                )
+                            } else {
+                                format!("{} payloads fail their CRC", n)
+                            };
+                            (true, message)
                         }
                         Err(why) => {
                             out.operations.push(OperationEvent::DebugReply {
@@ -838,7 +874,14 @@ impl VerisenseSession {
                 self.deadline = None;
                 let support = ppg_led_test::hardware_ppg_support(self.production.as_ref());
                 let failure = ppg_led_test::classify_refusal(support);
-                self.led_test_failed(start, failure, "the device refused it", out);
+                let detail = if failure == PpgLedTestFailure::Unknown {
+                    "the device refused it, and the board is not known (a board without a \
+                     MAX86xxx, a PPG that does not answer and firmware without the test are \
+                     refused alike; read the production configuration to tell)"
+                } else {
+                    "the device refused it"
+                };
+                self.led_test_failed(start, failure, detail, out);
             }
             other => {
                 if self.state == State::Bootstrapping {
@@ -980,7 +1023,7 @@ impl VerisenseSession {
             failure,
             hardware_ppg_support: support,
         });
-        let message = ppg_led_test::failure_message(failure, support, detail);
+        let message = ppg_led_test::failure_message(failure, detail);
         operation_result(led_test_operation(start).0, false, message, out);
     }
 

@@ -752,30 +752,34 @@ and writes the session traces every binding replays. Not yet run on a device.
 **The session's operations** (in the library, C ABI in the next C ABI version): three
 operations a host asks for from READY, each ending with one result in `Output::operations`, the
 state left as it was.
-- **The calibration blob over the link** (`read_calibration`, `write_calibration`; firmware
-  v2.00.004 on, docs/VERISENSE_CALIBRATION.md §7 the reference). The read is READ of
-  CMD_AR_CFG_CALIB (`1D 00 00`), answered by one response holding the whole blob, joined from
-  however many notifications carry it and waited for 8 s; it gives the blob's bytes and the
-  `CalibrationBlob` they read as. The write sends the blob in chunks of 128 bytes, each WRITE of
+- **The calibration blob over the link** (`read_calibration`, `write_calibration`; the read from
+  firmware v2.00.004, the write from v2.00.006; docs/VERISENSE_CALIBRATION.md §7 the reference). The
+  read is READ of CMD_AR_CFG_CALIB (`1D 00 00`), answered by one response holding the whole blob,
+  joined from however many notifications carry it and waited for 8 s; it gives the blob's bytes and
+  the `CalibrationBlob` they read as. The write sends the blob in chunks of 128 bytes, each WRITE of
   CMD_AR_CFG_CALIB with the chunk's offset (u16, LSB first) before it, the next only once the device
   has ACKed the one before, each waited for 3 s. A NACK or a chunk unanswered ends it, the result
-  saying the device holds a part-written blob until it is written again or restarts. A blob that
-  does not read as one, or is over the firmware's 1280 bytes, is refused unsent.
+  saying the device holds a part-written blob until it is written again or restarts. Refused unsent:
+  a write unless the device reports v2.00.006 or later (before it, a 128-byte chunk overran the
+  firmware's receive buffer and corrupted the blob; firmware not known is refused too); a blob that
+  does not read as one; one in a format other than version 2, which the firmware ACKs but drops for
+  its defaults at its next start; and one over the firmware's 1280 bytes.
 - **The MAX86xxx PPG LED test** (`max86xxx_led_test`): debug mode 0x0E with 1 to light the PPG's
   LEDs or 0 to turn them off, passed on its ACK. The firmware NACKs it alike when the MAX86xxx does
   not answer, on a board without one, and when it does not know the test, so the board decides
   what a NACK is (`ppg_led_test`, with the firmware's rule for a MAX86xxx): `ppg-comms` (a PPG bus
-  fault; the LEDs are not known to be dead) on a board with one or a board not known,
-  `not-supported` on one without; `no-response` after 3 s; `unknown` for the link lost.
+  fault; the LEDs are not known to be dead) on a board with one, `not-supported` on one without,
+  `unknown` (inconclusive) on a board not known; `no-response` after 3 s; `unknown` for the link
+  lost.
 - **The debug commands** (`debug_command`, a `DebugCommand`; each also a request builder in
   `message`), FW_DEBUG writes of a mode and its arguments, waited for 3 s:
-  - ACKed: a status LED lit by index (0x0D; 0xFF all off), the power profiler (0x11), the system
-    reset (0x13; ACKed at once, the reset made when the link next closes), the ICs'
-    power-consumption test with its loops and stage interval (0x14), and every BLE bond deleted
-    (0x15; refused while a DFU request is pending).
-  - Answered: the payload CRC check (0x0F), whose reply gives the bank indexes that fail; and the
-    test lookup table (0x0C), which erases the logged data, and is run only by firmware built
-    with the table.
+  - ACKed: a status LED lit by index (0x0D; 0xFF all off), the power profiler (0x11; run once the
+    link closes), the system reset (0x13; ACKed at once, the reset made when the link next closes),
+    the ICs' power-consumption test with its loops and stage interval (0x14), and every BLE bond
+    deleted (0x15; refused while a DFU request is pending).
+  - Answered: the payload CRC check (0x0F), whose reply gives the bank indexes that fail, at most
+    4 (the firmware's limit, so a full list may leave some out); and the test lookup table
+    (0x0C), which erases the logged data, and is run only by firmware built with the table.
   - Refused by the firmware, the requests there for completeness: the flash lookup table's erase
     (0x02) and the flash erases 0x04 to 0x06. `write_erase_logged_data` is the erase it runs.
   - A NACK says why the firmware refuses each. The data transfer loop (0x0B) is a request builder
