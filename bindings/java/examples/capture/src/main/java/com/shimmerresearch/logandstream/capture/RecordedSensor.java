@@ -100,6 +100,7 @@ final class RecordedSensor implements Link {
 	/** By kind: a write's opcode, or a dock frame's first five bytes; see {@link #kindOf}. */
 	private final Map<String, List<Exchange>> byKind = new HashMap<String, List<Exchange>>();
 	private final Map<Object, Integer> answered = new HashMap<Object, Integer>();
+	private final List<byte[]> writes = new ArrayList<byte[]>();
 	private final ScheduledExecutorService replies;
 	private Receiver receiver;
 	private Stream stream;
@@ -150,7 +151,8 @@ final class RecordedSensor implements Link {
 		return new RecordedSensor(read(tracesFolder, USB_TRACES), "Recorded USB");
 	}
 
-	private static List<String> read(File folder, List<String> names) throws IOException {
+	/** The text of each named trace in {@code folder}. */
+	static List<String> read(File folder, List<String> names) throws IOException {
 		List<String> traces = new ArrayList<String>();
 		for (String name : names) {
 			traces.add(new String(Files.readAllBytes(new File(folder, name + ".trace").toPath()), StandardCharsets.UTF_8));
@@ -176,6 +178,7 @@ final class RecordedSensor implements Link {
 		if (closed) {
 			throw new IOException("the recorded sensor is closed");
 		}
+		writes.add(bytes.clone());
 		String hex = hex(bytes);
 		int opcode = bytes[0] & 0xFF;
 		// A write with the time in it (SET_RWC) never matches a recording exactly: then its kind does.
@@ -207,6 +210,11 @@ final class RecordedSensor implements Link {
 			Reply reply = answer.get(i);
 			send(reply.bytes, reply.afterMs + (tail != null ? 1 : 0), started, i);
 		}
+	}
+
+	/** Every write the host made, in order. */
+	synchronized List<byte[]> writes() {
+		return new ArrayList<byte[]>(writes);
 	}
 
 	@Override

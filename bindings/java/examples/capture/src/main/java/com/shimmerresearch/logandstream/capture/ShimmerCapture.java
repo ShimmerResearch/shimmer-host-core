@@ -83,6 +83,7 @@ public final class ShimmerCapture extends JFrame {
 	};
 	private final PlotView plot = new PlotView();
 	private final DeviceTab deviceTab;
+	private final ConfigureTab configureTab;
 	private final JTextArea log = new JTextArea(7, 80);
 	private volatile Device device;
 	/** A link being opened, off the Swing thread. */
@@ -150,9 +151,11 @@ public final class ShimmerCapture extends JFrame {
 		streamTab.add(plot, BorderLayout.CENTER);
 
 		deviceTab = new DeviceTab(this);
+		configureTab = new ConfigureTab(this);
 		JTabbedPane tabs = new JTabbedPane();
 		tabs.addTab("Stream", streamTab);
 		tabs.addTab("Device", deviceTab);
+		tabs.addTab("Configure", configureTab);
 
 		JTable table = new JTable(figures);
 		table.getColumnModel().getColumn(0).setPreferredWidth(120);
@@ -320,6 +323,7 @@ public final class ShimmerCapture extends JFrame {
 		start.setToolTipText(noStream);
 		record.setToolTipText(noStream == null ? "Records the stream to " + folder : noStream);
 		deviceTab.refresh(d, connected ? f : null, running);
+		configureTab.refresh(d, connected ? f : null, running);
 	}
 
 	// --- Helpers ---------------------------------------------------------------------------------------
