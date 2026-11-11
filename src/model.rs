@@ -1014,13 +1014,15 @@ pub struct DeviceModel {
     pub source: Source,
     /// Whether the firmware has the event channel and configuration byte 232 (DEV-971), as the
     /// device answered when asked (`LogAndStreamProtocol::probe_event_channel`); None until then.
-    /// The version cannot say: no release has it yet, and the builds that do report the version
-    /// of the release before them.
+    /// LogAndStream_Shimmer3R v1.01.026 is the first Shimmer3R release with it, and no Shimmer3
+    /// release has it yet. The builds before a release report the version of the release before
+    /// them, so the device is asked.
     pub event_channel: Option<bool>,
-    /// Whether the firmware records audio and has configuration byte 233 (DEV-99), as the device
-    /// answered when asked (`LogAndStreamProtocol::probe_audio`); None until then. The version can
-    /// only rule older firmware out: no release has it yet, and the builds that do report the
-    /// release they were cut from (`audio::may_record_audio`).
+    /// Whether the firmware records audio and has configuration byte 233 (DEV-99), as
+    /// `LogAndStreamProtocol::probe_audio` found; None until then. From LogAndStream_Shimmer3R
+    /// v1.01.026, the first release with it, the version says so (`audio::records_audio`); on
+    /// v1.01.025, which the builds before that release report, the device is asked
+    /// (`audio::may_record_audio`).
     pub audio: Option<bool>,
 
     pub accel_range: u8,

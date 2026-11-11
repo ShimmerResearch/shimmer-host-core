@@ -84,6 +84,17 @@ fn audio_may_be_recorded_only_by_a_shimmer3r_on_logandstream_v1_01_025_or_later(
     assert!(!may_record_audio(SHIMMER_3, LOGANDSTREAM, (1, 1, 25)), "no microphone");
 }
 
+#[test]
+fn audio_is_recorded_by_version_from_v1_01_026_the_first_release_with_it() {
+    assert!(!records_audio(SHIMMER_3R, LOGANDSTREAM, (1, 1, 24)));
+    assert!(!records_audio(SHIMMER_3R, LOGANDSTREAM, (1, 1, 25)), "the builds before it: ask");
+    assert!(records_audio(SHIMMER_3R, LOGANDSTREAM, (1, 1, 26)));
+    assert!(records_audio(SHIMMER_3R, LOGANDSTREAM, (1, 1, 27)));
+    assert!(records_audio(SHIMMER_3R, LOGANDSTREAM, (1, 2, 0)));
+    assert!(!records_audio(SHIMMER_3R, 1, (1, 1, 26)), "not LogAndStream");
+    assert!(!records_audio(SHIMMER_3, LOGANDSTREAM, (1, 1, 26)), "no microphone");
+}
+
 /// The recorded Shimmer3R's configuration, on firmware that records audio or not.
 fn configuration(audio: bool) -> Configuration {
     let mut p = Traced::untraced();
@@ -476,6 +487,24 @@ fn firmware_older_than_the_builds_with_audio_is_never_asked() {
     assert!(message.contains("not asked"), "{}", message);
     assert_eq!(p.audio(), Some(false));
     assert_eq!(device.asked, 0);
+}
+
+#[test]
+fn the_first_release_with_audio_is_not_asked_and_has_it() {
+    let (mut p, t, device) = ready((1, 1, 26), true);
+    let out = p.probe_audio(t);
+    assert!(out.writes.is_empty(), "{:?}", out.writes);
+    let (supported, message) = support(&out.events);
+    assert_eq!(supported, Some(true), "{}", message);
+    assert!(message.contains("not asked"), "{}", message);
+    assert!(message.contains("v1.01.026"), "{}", message);
+    assert_eq!(p.audio(), Some(true));
+    assert_eq!(device.asked, 0);
+    assert_eq!(p.state(), State::Ready);
+    // A connected device's configuration has byte 233's setting, as after a probe answered.
+    let c = Configuration::of(p.model()).unwrap();
+    assert!(c.audio());
+    assert!(keys(&c).contains(&"audio_mode"));
 }
 
 #[test]

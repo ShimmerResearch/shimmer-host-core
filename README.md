@@ -327,7 +327,8 @@ the Java driver has none of it: `docs/SHIMMER3_EVENT_CHANNEL.md`,
 - **The records**: an event file (`EventFile`, the 64-byte `SEVT` header and 16-byte records, its
   own lengths honoured), the frame (`[0x8A][0xBB][length][record][CRC-16]`, no ACK, its own CRC
   whatever the link's mode), the status, and an SD header's byte 225 (`sd_button_log_mode`).
-- **Over Bluetooth**, from READY: no release has the event channel yet, and the builds that do
+- **Over Bluetooth**, from READY: LogAndStream_Shimmer3R v1.01.026 is the first Shimmer3R release
+  with the event channel and no Shimmer3 release has it yet, and the builds before a release
   report the version of the release before them, so `probe_event_channel` asks the device (an
   opt-out, which changes nothing, ACKed by firmware with it and NACKed by firmware without), and
   `event_channel` holds the answer. `set_event_stream` opts the link in or out, and
@@ -363,10 +364,11 @@ keeps. From log-and-stream-common's documents and source, as the Java driver has
 - **Status**: status byte 1's bits 1 and 2, audio recording and audio fault
   (`DeviceStatus::audio_recording`, `audio_fault`; not in the C ABI's status values yet), beside USB
   in bit 0; and GET_AUDIO_STATUS (`0xBC` → `0xBD` and 32 bytes, `AudioStatus`).
-- **Over Bluetooth**, from READY: no release records audio yet, and the builds that do report the
-  release they were cut from, v1.01.025, so `probe_audio` sends nothing to firmware its version rules
-  out (`audio::may_record_audio`) and otherwise sends GET_AUDIO_STATUS: a reply within a second says
-  yes, silence no, and does not fail the protocol. 0xBC was never a command before DEV-99 and takes
+- **Over Bluetooth**, from READY: LogAndStream_Shimmer3R v1.01.026 is the first release that
+  records audio, and the builds before it that do report the release they were cut from, v1.01.025.
+  So `probe_audio` sends nothing to firmware its version rules out (`audio::may_record_audio`) or
+  rules in (v1.01.026 or later, `audio::records_audio`), and on v1.01.025 sends GET_AUDIO_STATUS:
+  a reply within a second says yes, silence no, and does not fail the protocol. 0xBC was never a command before DEV-99 and takes
   no arguments, so firmware without audio drops it, with nothing after it to run as a command.
   `audio` holds the answer, and `read_audio_status` reads the status once it is yes.
 - **The files**: `AudioWavHeader` (the `shim` chunk: the data file's initial timestamp to pair on,
@@ -409,7 +411,8 @@ firmware's specification, as the Java driver has none of it.
 `tests/sound_level.rs` (6 tests) decodes it from an inquiry's channel list and from an SD data file,
 no level included, and `tests/audio.rs` holds bit 4 to the rule. It also replays 200 packets a
 Shimmer3R streamed on the channel's firmware build (`tests/data/shimmer3r_sound_level_stream.bin`)
-against the levels the firmware's own test rig decoded from them. No release has the channel yet.
+against the levels the firmware's own test rig decoded from them. LogAndStream_Shimmer3R v1.01.026
+is the first release with the channel.
 
 **The dock protocol** (DEV-1134, `src/dock.rs`; C ABI 17): what a Shimmer3R speaks over
 its USB-C port and a docked Shimmer3 over its dock's UART, a different protocol from the Bluetooth

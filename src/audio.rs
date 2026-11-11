@@ -21,8 +21,9 @@
 //! (`mode_records_speech`), and everyone near the device needs to know it is recording. The
 //! fingerprint (mode 1) stores no audio.
 //!
-//! No firmware release records audio yet, and the builds that do report the release they were cut
-//! from, v1.01.025, so the version can only rule older firmware out: a host asks the device
+//! LogAndStream_Shimmer3R v1.01.026 is the first firmware release that records audio, and its
+//! version answers on its own (`records_audio`). The builds before it that record audio report
+//! the release they were cut from, v1.01.025, so on that version a host asks the device
 //! (`LogAndStreamProtocol::probe_audio`). Nothing here has been run against a device yet.
 //!
 //! **The sound level** (DEV-1413) is the microphone's other output: not a file beside the data but
@@ -182,12 +183,19 @@ pub fn apply_audio_mode_rules(bytes: &mut [u8], microphone: bool) -> Vec<usize> 
     vec![AUDIO_MODE_BYTE]
 }
 
-/// Whether this firmware might record audio, and so is worth asking: a Shimmer3R on LogAndStream
-/// v1.01.025 or later. No release records audio yet, and the builds that do report the release
-/// they were cut from, v1.01.025, so the version can only rule older firmware out. Once a release
-/// carries it, that release's version answers on its own. A Shimmer3 has no microphone.
+/// Whether this firmware might record audio: a Shimmer3R on LogAndStream v1.01.025 or later.
+/// False rules it out without asking. From v1.01.026 the version says yes on its own
+/// (`records_audio`); on v1.01.025, which the builds before that release with audio report, only
+/// the device can say. A Shimmer3 has no microphone.
 pub fn may_record_audio(hardware: u8, firmware_identifier: u16, firmware: (u16, u8, u8)) -> bool {
     hardware == SHIMMER_3R && firmware_identifier == LOGANDSTREAM && firmware >= (1, 1, 25)
+}
+
+/// Whether this firmware records audio by its version alone: a Shimmer3R on LogAndStream v1.01.026,
+/// the first release with audio, or later. Every build from that release on has it, so a host need
+/// not ask. False does not rule audio out on v1.01.025 (`may_record_audio`).
+pub fn records_audio(hardware: u8, firmware_identifier: u16, firmware: (u16, u8, u8)) -> bool {
+    hardware == SHIMMER_3R && firmware_identifier == LOGANDSTREAM && firmware >= (1, 1, 26)
 }
 
 // --- The sound-level channel ---------------------------------------------------------------------
