@@ -77,46 +77,54 @@ final class FactoryTestReport {
   /// The Overall Result line's verdict, PASS or FAIL; null where the report has none.
   String? get verdict => fields.text('verdict');
 
-  /// Reads a report from the text the device printed.
+  /// Reads a report from the text a Shimmer3 or Shimmer3R printed.
   static FactoryTestReport parse(String text) {
     checkAbi();
-    return using((a) {
-      final r = shimmer_logandstream_factory_test_report_parse(stringIn(a, text));
-      if (r == nullptr) throw StateError('the shimmer-logandstream library could not read a factory test report');
-      try {
-        final records = [
-          for (var record = 0; record < shimmer_logandstream_factory_test_report_record_count(r); record++)
-            VerisenseRecord([
-              for (var i = 0; i < shimmer_logandstream_factory_test_report_field_count(r, record); i++)
-                _field(
-                  string(shimmer_logandstream_factory_test_report_field_key(r, record, i)) ?? '',
-                  string(shimmer_logandstream_factory_test_report_field_text(r, record, i)),
-                  shimmer_logandstream_factory_test_report_field_number(r, record, i),
-                ),
-            ]),
-        ];
-        final tests = [
-          for (final fields in records.skip(1))
-            FactoryTestReportTest(
-              number: fields.number('number')?.toInt(),
-              test: fields.text('test'),
-              verdict: fields.text('verdict') ?? '',
-              detail: (fields.text('detail') ?? '').isEmpty ? const [] : fields.text('detail')!.split('\n'),
-              fields: fields,
-            ),
-        ];
-        final failed = [
-          for (var i = 0; i < shimmer_logandstream_factory_test_report_failed_count(r); i++)
-            FactoryTestFailedTest(
-              shimmer_logandstream_factory_test_report_failed_number(r, i),
-              string(shimmer_logandstream_factory_test_report_failed_test(r, i)),
-            ),
-        ];
-        return FactoryTestReport(records.first, tests, failed);
-      } finally {
-        shimmer_logandstream_factory_test_report_free(r);
-      }
-    });
+    return using((a) => _read(shimmer_logandstream_factory_test_report_parse(stringIn(a, text))));
+  }
+
+  /// Reads a report from the text a Verisense printed over USB (C ABI 20), into the same fields:
+  /// its `board` is VERISENSE.
+  static FactoryTestReport parseVerisense(String text) {
+    checkAbi();
+    return using((a) => _read(shimmer_logandstream_verisense_factory_test_report_parse(stringIn(a, text))));
+  }
+
+  static FactoryTestReport _read(Pointer<ShimmerFactoryTestReport> r) {
+    if (r == nullptr) throw StateError('the shimmer-logandstream library could not read a factory test report');
+    try {
+      final records = [
+        for (var record = 0; record < shimmer_logandstream_factory_test_report_record_count(r); record++)
+          VerisenseRecord([
+            for (var i = 0; i < shimmer_logandstream_factory_test_report_field_count(r, record); i++)
+              _field(
+                string(shimmer_logandstream_factory_test_report_field_key(r, record, i)) ?? '',
+                string(shimmer_logandstream_factory_test_report_field_text(r, record, i)),
+                shimmer_logandstream_factory_test_report_field_number(r, record, i),
+              ),
+          ]),
+      ];
+      final tests = [
+        for (final fields in records.skip(1))
+          FactoryTestReportTest(
+            number: fields.number('number')?.toInt(),
+            test: fields.text('test'),
+            verdict: fields.text('verdict') ?? '',
+            detail: (fields.text('detail') ?? '').isEmpty ? const [] : fields.text('detail')!.split('\n'),
+            fields: fields,
+          ),
+      ];
+      final failed = [
+        for (var i = 0; i < shimmer_logandstream_factory_test_report_failed_count(r); i++)
+          FactoryTestFailedTest(
+            shimmer_logandstream_factory_test_report_failed_number(r, i),
+            string(shimmer_logandstream_factory_test_report_failed_test(r, i)),
+          ),
+      ];
+      return FactoryTestReport(records.first, tests, failed);
+    } finally {
+      shimmer_logandstream_factory_test_report_free(r);
+    }
   }
 }
 

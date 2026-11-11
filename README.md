@@ -125,7 +125,7 @@ the Java driver changes them; the host then writes them with `write_configuratio
   and one sensor's calibration at one range (`write_calibration`), the device's whole calibration
   dump with it set (SET_CALIB_DUMP), read back with the configuration, which the firmware updates
   from it. The device's clock is read (`read_real_time_clock`, a REAL_TIME_CLOCK event) and set.
-- **The calibration dump applied again** (C ABI 21, and every binding but Dart):
+- **The calibration dump applied again** (C ABI 21, in every binding):
   `update_calibration_dump` sends UPD_CALIB_DUMP, which the Java driver names and never sends: the
   firmware copies its dump's calibrations into its configuration and SD header and rewrites its
   calibration file (`Comms/shimmer_bt_uart.c`). A dump written with SET_CALIB_DUMP is applied
@@ -231,7 +231,7 @@ replies on four firmware (the recorded units', each module it knows, bytes that 
 what it sends, the red LED as it reads it from the status, the link kept or dropped when no reply
 comes, and the MAC of 70 configurations on both platforms (`tests/data/java_bt_version_mac_led.txt`).
 
-**The checksum mode** (DEV-1134; C ABI 21, and every binding but Dart): `set_crc_mode`, from
+**The checksum mode** (DEV-1134; C ABI 21, in every binding): `set_crc_mode`, from
 READY, sends SET_CRC with 0 (off), 1 or 2, as the Java driver's `writeBtCommsCrcMode`, and ends
 with a COMMAND_RESULT; the device answers already in the new mode, so the core frames for it from
 the command on, and `crc_mode` gives it (the handshake leaves it at 1 byte where the firmware
@@ -271,7 +271,7 @@ library refuses the calls unsent on others. `tests/names.rs` drives it against a
 after the firmware, with its replies cut as BLE and RFCOMM cut them; 19 traces carry it to every
 binding. Not yet run on a device.
 
-**Memory by address** (DEV-1134; C ABI 21, and every binding but Dart): from READY,
+**Memory by address** (DEV-1134; C ABI 21, in every binding): from READY,
 `read_configuration_memory` and `read_expansion_board_memory` read a range of the configuration
 memory (GET_INFOMEM, at the firmware's addresses, from 0x1800 on a Shimmer3 before LogAndStream
 v0.5.16) or of the expansion board's EEPROM (GET_DAUGHTER_CARD_MEM, host offsets 0-2031, the
@@ -337,7 +337,7 @@ through the memory calls and the library's name record (`dock_read_names`, `dock
 binding wraps it as `DockProtocol`, beside its `LogAndStreamProtocol`; 24 dock traces carry it to
 every binding. `bindings/HOST.md` gives the USB link it runs over (115200 8N1, no flow control, as
 Consensys opens a dock's port), and the TypeScript and Python Capture apps connect over USB, greying
-out what the dock cannot do. Through C ABI 21, and every binding but Dart (`SHIMMER_DOCK_REQUEST_READ_CLOCK_SET_TIME` to
+out what the dock cannot do. Through C ABI 21, in every binding (`SHIMMER_DOCK_REQUEST_READ_CLOCK_SET_TIME` to
 `_ENTER_BOOTLOADER`, 8 to 10): reading when
 the clock was last set (`read_clock_set_time`, READ RTC_CFG_TIME, then `clock_set_time`), writing
 the expansion board's identity page (`write_expansion_board_id`, WRITE CARD_ID, up to 16 bytes, then
@@ -422,7 +422,7 @@ carries are refused unsent. On v0.5.4 and later `configure` is `write_configurat
 `set_sampling_rate`, `write_configuration` and `write_exg_registers` write through it on such a
 release: the rate set in its settings, the bytes taken as its settings, the registers put in them
 (`older_shimmer3_v0_5_3_commands_refused` records the rate and the registers written so, and whole
-configuration bytes that change what no command carries refused unsent). Through C ABI 21, and every binding but Dart:
+configuration bytes that change what no command carries refused unsent). Through C ABI 21, in every binding:
 `shimmer_logandstream_configure`, and `config_new_from_older_device` for the settings to edit.
 
 Checked against a device scripted after the firmware (`tests/older_firmware_*.rs`); not yet run on
@@ -532,8 +532,8 @@ usually 0x00, could pass for a packet's header.
 
 Bindings, each replaying all 269 traces identically (168 of the protocol, 11 of SD data files, 3 of
 SD sessions, 14 of the Bluetooth module's update, 24 of the dock, 21 of the multi-slot docks, 11 of
-factory test reports, 10 of Verisense sessions and 7 of Verisense firmware updates; Dart all but the kinds to come), and the
-eight Verisense vector files (below; Dart six):
+factory test reports, 10 of Verisense sessions and 7 of Verisense firmware updates), and the
+eight Verisense vector files (below):
 
 | Binding | Where it runs in CI |
 |---|---|
@@ -704,8 +704,8 @@ language's own array. Two more vector files hold every binding to the core's dec
 (`data_blocks`, `data_files`): each sensor, front end and board, each refusal, a stream's state
 carried across its payloads, each restart, run start, split and problem, and RTC recovery.
 
-**The factory test report** (`verisense::factory_test_report`; C ABI 20, and every binding but
-Dart, read into the Shimmer report's `FactoryTestReport`, the same records of named fields and
+**The factory test report** (`verisense::factory_test_report`; C ABI 20, in every binding,
+read into the Shimmer report's `FactoryTestReport`, the same records of named fields and
 failed tests, by its own parse): the text a
 Verisense prints for its hardware test report (test mode 0xFE) read line by line, the firmware the
 reference (`Test/hal_factoryTest.c` and `.h`, `Test/shimmer_test.c`, and
@@ -726,7 +726,7 @@ whether a NACK to the MAX86xxx LED test is the PPG's fault or a board without on
 decides it. Checked against reports the firmware printed (the docs' SR68-9-0 and SR61-5-0 reports
 and a capture), reports built from its source, and malformed ones.
 
-**The session** (DEV-1381; `verisense::session`; C ABI 20, and every binding but Dart, as
+**The session** (DEV-1381; `verisense::session`; C ABI 20, in every binding, as
 `VerisenseSession` and `VerisenseConnectRetry`): a Verisense
 on one link, as `LogAndStreamProtocol` is a Shimmer3: calls in with the time, writes and events out.
 - **The bootstrap:** the production configuration read, then the operational one. An operational
@@ -749,7 +749,7 @@ on one link, as `LogAndStreamProtocol` is a Shimmer3: calls in with the time, wr
 `tests/verisense_session.rs` drives it against a Verisense scripted after the firmware's handlers,
 and writes the session traces every binding replays. Not yet run on a device.
 
-**The firmware update** (`verisense::dfu`; C ABI 20, and every binding but Dart, as `VerisenseDfu`,
+**The firmware update** (`verisense::dfu`; C ABI 20, in every binding, as `VerisenseDfu`,
 its secure attempt and its buttonless entry, and `VerisenseDfuAttempts`): Nordic's Secure DFU as the
 Verisense bootloader answers it, over USB (bootloader v3) and over BLE (v2 and v3). The library
 sends application-only packages and nothing else. An init packet whose type is not APPLICATION, or
@@ -774,7 +774,7 @@ The tests run every transfer against a bootloader played in Rust (`tests/verisen
 write the DFU traces every binding replays. The DFU-mode request is `WRITE_DFU_MODE` among the
 requests, and `verisense_usb_dfu_refused` reads its NACK over USB. Not yet run on a device.
 
-**The calibration blob** (`verisense::calibration`; C ABI 20, and every binding but Dart, as
+**The calibration blob** (`verisense::calibration`; C ABI 20, in every binding, as
 `VerisenseCalibration`, which the stream and the files' reader take; C# has the blob but no stream
 or files yet): the per-device
 calibration a Verisense holds from firmware v2.00.004 and gives a host over CMD_AR_CFG_CALIB, read
@@ -856,14 +856,8 @@ When the core's behaviour changes on purpose, regenerate the traces with
    for LogAndStream, driving `VerisenseSession` and `VerisenseDfu`; the session reading the
    calibration blob over the link, and a file decoded with the blob its payloads' CRC names; and
    C#'s Verisense messages, configuration, stream and files classes, and its replay of the vectors.
-5. Dart: done to C ABI 19 (2026-11-06): the dock's calls (C ABI 17), the multi-slot docks' (C ABI
-   18) and C ABI 19's (SD sessions, the factory test report, streaming and logging together), with
-   `lib/src/native.dart` regenerated by `tool/ffigen.dart`, and every trace replayed. Still to come:
-   C ABI 20's calls (the Verisense session, its firmware update, its calibration blob and its
-   factory test report) and C ABI 21's (the checksum mode, the calibration dump applied again,
-   memory by address, the dock's last three properties, and a Shimmer3 before LogAndStream v0.5.4
-   configured by its settings' commands), with `native.dart` regenerated and the replay of their
-   traces and vectors;
-   and a USB link and a dock session for Dart.
+5. Dart: done to C ABI 21 (2026-11-11), with `lib/src/native.dart` regenerated by
+   `tool/ffigen.dart` and every trace and Verisense vector file replayed. Still to come: a USB
+   link and a dock session for Dart.
 6. The Capture apps: a session's files read as one, and the factory test's report shown test by
    test, through `SdSession` and `FactoryTestReport`.

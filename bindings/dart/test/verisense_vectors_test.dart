@@ -15,18 +15,10 @@ final vectors = Directory('../../conformance/verisense');
 const verisenseHeader = 'shimmer-logandstream-verisense-vectors\t1';
 
 void main() {
-  // C ABI 20's vectors (the DFU-mode request's, firmware_update, and the calibration blob's,
-  // calibration) wait for their calls in this binding, with the dock, and for lib/src/native.dart
-  // regenerated from the header by tool/ffigen.dart.
-  const toCome = ['firmware_update.vectors', 'calibration.vectors'];
-  final names = vectors
-      .listSync()
-      .map((f) => f.uri.pathSegments.last)
-      .where((n) => n.endsWith('.vectors') && !toCome.contains(n))
-      .toList()
+  final names = vectors.listSync().map((f) => f.uri.pathSegments.last).where((n) => n.endsWith('.vectors')).toList()
     ..sort();
 
-  test('there are Verisense vectors', () => expect(names.length, 6));
+  test('there are Verisense vectors', () => expect(names.length, 8));
 
   for (final name in names) {
     test(name, () {
@@ -60,11 +52,6 @@ Uint8List verisenseRequest(VerisenseMessages m, String name, int timeMs, Uint8Li
   'write_ble_link_optimisation' => m.writeBleLinkOptimisation(data.isEmpty ? null : data),
   _ => m.request(VerisenseRequest.values.byName(camelCase(name))),
 };
-
-/// A record's fields as the vectors write them.
-List<String> fieldLines(VerisenseRecord record) => [
-  for (final f in record.fields) f.text != null ? 'text\t${f.key}\t${f.text}' : 'number\t${f.key}\t${bits(f.number!)}',
-];
 
 String allBits(List<double> values) => values.map(bits).join(' ');
 
@@ -118,6 +105,11 @@ final class VerisenseReplay {
   VerisenseOperationalConfig? config;
   VerisenseDataStream? stream;
   List<Uint8List> files = [];
+
+  /// The calibration a parse or seed last read (null after a refusal), and the one the files read
+  /// with.
+  VerisenseCalibration? calibration;
+  VerisenseCalibration? filesCalibration;
 
   List<String> run(List<String> call) {
     switch (call[1]) {
@@ -181,6 +173,7 @@ final class VerisenseReplay {
         final c = config!;
         return changedLines(c, () => c.setSensorEnabled(call[2], call[3] == '1'));
       case 'stream':
+        stream?.dispose();
         final made = VerisenseOperationalConfig(bytes(call[7]), board(call));
         stream = VerisenseDataStream(made);
         made.dispose();
@@ -193,14 +186,83 @@ final class VerisenseReplay {
         }
       case 'files':
         files = [];
+        filesCalibration = null;
         return [];
       case 'read':
         files.add(bytes(call[2]));
-        return fileLines(files.length - 1, VerisenseDataFile.read(files.last));
+        return fileLines(files.length - 1, VerisenseDataFile.read(files.last, calibration: filesCalibration));
       case 'recover':
-        return [for (final (i, f) in VerisenseDataFile.recoverRtc(files).indexed) ...fileLines(i, f)];
+        return [
+          for (final (i, f) in VerisenseDataFile.recoverRtc(files, calibration: filesCalibration).indexed)
+            ...fileLines(i, f),
+        ];
       default:
-        fail('unknown call ${call[1]}');
+        return runAbi20(call) ?? fail('unknown call ${call[1]}');
     }
   }
+
+  /// The C ABI 20 calls: the firmware update's way in and the calibration blob. Null for another.
+  List<String>? runAbi20(List<String> call) {
+    int n(int k) => int.parse(call[k]);
+    switch (call[1]) {
+      case 'usbdfurefused':
+        return ['usbdfurefused\t${VerisenseDfu.usbDfuRefused(int.parse(call[2], radix: 16)) ? 1 : 0}'];
+      case 'calibration':
+        calibration = null;
+        return [];
+      case 'parsecalibration':
+        calibration = null;
+        try {
+          final c = VerisenseCalibration(bytes(call[2]));
+          calibration = c;
+          return calibrationLines(c);
+        } on Refused catch (e) {
+          return ['refused\t${e.reason}'];
+        }
+      case 'seed':
+        final c = VerisenseCalibration.seed(board(call));
+        calibration = c;
+        return calibrationLines(c);
+      case 'imu':
+        final imu = calibration?.imu(n(2), n(3));
+        return [
+          imu == null ? 'imu\tnone' : 'imu\t${allBits([...imu.bias, ...imu.sensitivity, ...imu.alignment])}',
+        ];
+      case 'calibrationcrc':
+        return ['crc\t${VerisenseCalibration.crc(bytes(call[2]))}'];
+      case 'calibrationsensors':
+        return ['sensors\t${VerisenseCalibration.sensors(n(2), n(3)).join('\t')}'];
+      case 'hasblob':
+        return ['hasblob\t${VerisenseCalibration.firmwareHasBlob(n(2), n(3), n(4)) ? 1 : 0}'];
+      case 'streamcalibration':
+        stream!.setCalibration(call[2] == '1' ? calibration : null);
+        return [];
+      case 'filescalibration':
+        filesCalibration = call[2] == '1' ? calibration : null;
+        return [];
+      default:
+        return null;
+    }
+  }
+}
+
+/// A calibration as the vectors write it: its bytes, its header's values, each block's values and
+/// data.
+List<String> calibrationLines(VerisenseCalibration c) {
+  final h = c.header;
+  final header = [
+    h.formatVersion,
+    h.board.hardwareMajor,
+    h.board.hardwareMinor,
+    h.board.firmwareMajor,
+    h.board.firmwareMinor,
+    h.board.firmwareInternal,
+    h.reserved,
+  ].map((v) => v.toDouble()).toList();
+  return [
+    'bytes\t${hex(c.bytes)}',
+    'header\t${allBits(header)}',
+    for (final (i, b) in c.blocks.indexed)
+      'block\t$i\t${allBits([b.sensorId, b.range, b.quality, b.timeS].map((v) => v.toDouble()).toList())}\t${hex(b.data)}',
+  ];
 }
