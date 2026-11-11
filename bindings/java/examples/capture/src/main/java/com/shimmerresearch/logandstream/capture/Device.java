@@ -2,358 +2,763 @@ package com.shimmerresearch.logandstream.capture;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 
+import com.shimmerresearch.logandstream.Calibration;
 import com.shimmerresearch.logandstream.Channel;
+import com.shimmerresearch.logandstream.Configuration;
+import com.shimmerresearch.logandstream.DataRate;
 import com.shimmerresearch.logandstream.DeviceIdentity;
+import com.shimmerresearch.logandstream.DockProtocol;
+import com.shimmerresearch.logandstream.DockResult;
 import com.shimmerresearch.logandstream.Event;
+import com.shimmerresearch.logandstream.LogAndStreamProtocol;
 import com.shimmerresearch.logandstream.LogAndStreamProtocol.State;
-import com.shimmerresearch.logandstream.LogAndStreamSession;
+import com.shimmerresearch.logandstream.Names;
+import com.shimmerresearch.logandstream.SdResult;
 
 /**
- * One device on one link: connect, start, stop, record and disconnect, and the figures
- * bindings/CAPTURE.md has every Capture app show. The protocol is the library's, run by the
- * binding's {@link LogAndStreamSession}; this only counts, records and keeps what the plot shows.
- * No Swing here, so that it runs headless in the tests.
+ * One device in the app: its {@link Session} on one link, the commands bindings/CAPTURE.md lists,
+ * and the latest of everything it reported, for the figures, the plot and the files. No Swing here,
+ * so that the tests and {@code --check} run it headless.
  * <p>
- * Events arrive on the session's event thread; the window reads the figures on its own, so what
- * both touch is volatile or synchronised.
+ * Over Bluetooth Classic (or the recorded sensor) the protocol is LogAndStream; over USB it is the
+ * dock protocol, which has no stream: what it cannot do is refused, saying why ({@link #NOT_OVER_USB}).
+ * <p>
+ * Each command returns once the device has answered: true if it finished (its result may still say
+ * the device refused), false if it could not, logged as an error and counted. Commands block, so the
+ * window runs them off its own thread. Events arrive under the session's lock; the device keeps what
+ * they say behind its own, and never calls into the session while holding only its own.
  */
 final class Device {
 
-	/** Where the device says what it and the app did, a line at a time. */
+	/** Where the device says what it and the app did, a line at a time: "WARN " or "ERROR " before a warning or an error. */
 	interface Log {
 		void say(String line);
 	}
 
-	/** After a stop, how long to wait for the device's ACK before closing the link anyway. */
-	private static final long STOP_WAIT_MS = 2000;
-	/** After a link loss is reported, how long to wait for the protocol to take it in. */
-	private static final long LOSS_WAIT_MS = 1000;
-	/** A stream with no sample for this long is marked stalled. */
-	private static final long STALLED_MS = 1000;
+	/** What the dock protocol cannot do, by command, and why: greyed out over USB. */
+	static final Map<String, String> NOT_OVER_USB;
+
+	static {
+		Map<String, String> m = new LinkedHashMap<String, String>();
+		m.put("start", "not over USB: the dock protocol cannot stream; connect over Bluetooth Classic");
+		m.put("stop", "not over USB: the dock protocol cannot stream");
+		m.put("record", "not over USB: the dock protocol cannot stream");
+		m.put("read status", "not over USB: the dock protocol has no status read");
+		m.put("sampling rate", "over USB, set the sampling rate in the configuration");
+		m.put("data-rate test", "not over USB: the data-rate test measures a Bluetooth link");
+		m.put("start logging", "not over USB: the sensor does not log while docked or on USB");
+		m.put("stop logging", "not over USB: the sensor does not log while docked or on USB");
+		m.put("update the SD configuration file",
+				"not over USB: the dock protocol has no command for the SD card's configuration file");
+		m.put("toggle the red LED", "not over USB: the dock protocol has no LED command");
+		m.put("write the calibration", "not over USB: the dock protocol reaches no calibration dump");
+		m.put("SD card", "not over USB: the SD card is read over Bluetooth; on USB it is the computer's drive");
+		m.put("reboot on disconnect", "not over USB: the reboot on disconnect is a Bluetooth command");
+		NOT_OVER_USB = Collections.unmodifiableMap(m);
+	}
+
+	static final long HANDSHAKE_MS = 30_000;
+	static final long STEP_MS = 10_000;
+	static final long SD_FREE_SPACE_MS = 30_000;
+	static final long FACTORY_TEST_MS = 250_000;
+	/** A data-rate test's steady rate is counted from this far in. */
+	private static final long STEADY_FROM_MS = 1000;
+	private static final int BT_VERSION = 0xA1;
+	private static final int TOGGLE_LED = 0x06;
+	private static final int UPD_SDLOG_CFG = 0x9C;
 
 	private final Link link;
+	private final boolean usb;
 	private final Log log;
-	private final String linkName;
-	final ReceptionStats stats;
+	private final Object gate = new Object();
+	private final Figures f = new Figures();
 	final PlotBuffer plot = new PlotBuffer();
-
-	private LogAndStreamSession session;
-	private volatile String name;
-	private volatile boolean active;
-	/** Why the session ended, once it has; null while it runs or before it starts. */
-	private volatile String ended;
-	private volatile List<Channel> channels = Collections.emptyList();
-	private volatile int timestampIndex = -1;
-	private volatile int arrivalIndex = -1;
-	private volatile int plotTimeIndex = -1;
-	private volatile int batteryIndex = -1;
-	private volatile int prrIndex = -1;
-	private volatile String summary;
-	private volatile String platform = "Shimmer3";
-	private volatile String macAddress;
-	private volatile double battery = Double.NaN;
-	private volatile double prr = Double.NaN;
-	private volatile int errors;
-	private volatile String lastError;
-	private volatile int linkLosses;
+	private final ReceptionStats stats = new ReceptionStats(now());
+	private List<Channel> channels = Collections.emptyList();
+	private int timestampIndex = -1;
+	private int arrivalIndex = -1;
+	private int batteryIndex = -1;
+	private int prrIndex = -1;
 	private Recording recording;
-	private final Object recordingLock = new Object();
+	private long[] steadyFrom;
+	private ScheduledExecutorService driftTimer;
+	private volatile Session<LogAndStreamProtocol> bluetooth;
+	private volatile Session<DockProtocol> dock;
+	private volatile boolean disconnecting;
+	private final AtomicInteger busy = new AtomicInteger();
+	private final AtomicBoolean clockBusy = new AtomicBoolean();
 
-	Device(String name, Link link, Log log) {
-		this.name = name;
+	Device(String name, Link link, boolean usb, Log log) {
 		this.link = link;
+		this.usb = usb;
 		this.log = log;
-		this.linkName = link.description();
-		this.stats = new ReceptionStats(now());
+		f.name = name;
+		f.link = link.description();
+		f.usb = usb;
 	}
 
 	String name() {
-		return name;
-	}
-
-	/** The library's state, or DISCONNECTED (with why, if the session ended other than by Disconnect). */
-	String state() {
-		LogAndStreamSession s = session;
-		if (s == null || !active) {
-			return ended == null || ended.equals("disconnected") ? "DISCONNECTED" : "DISCONNECTED (" + ended + ")";
+		synchronized (gate) {
+			return f.name;
 		}
-		return s.getState().name();
 	}
 
-	boolean is(State state) {
-		LogAndStreamSession s = session;
-		return s != null && active && s.getState() == state;
+	boolean usb() {
+		return usb;
 	}
 
-	boolean isConnected() {
-		return active;
+	/** What the device shows now. */
+	Figures figures() {
+		synchronized (gate) {
+			Figures o = f.copy();
+			ReceptionStats.Snapshot s = stats.snapshot(now(), false);
+			o.samples = s.samples;
+			o.missing = s.missing;
+			o.reception = s.reception;
+			o.delayMs = s.delayMs;
+			o.worstDelayMs = s.maxDelayMs;
+			o.sinceLastMs = s.sinceLastMs;
+			o.recordingNow = recording != null;
+			o.recordedRows = recording != null ? recording.rows() : f.recordedRows;
+			o.busy = busy.get() > 0;
+			return o;
+		}
+	}
+
+	/** Ends the reception window, once a second: sets Rx /s. */
+	void endWindow() {
+		synchronized (gate) {
+			f.rxPerSecond = stats.snapshot(now(), true).rxPerSecond();
+		}
 	}
 
 	List<Channel> channels() {
-		return channels;
+		synchronized (gate) {
+			return channels;
+		}
 	}
 
-	/** Opens the link and starts the handshake; READY once it is done. */
-	synchronized void connect() throws IOException {
-		if (active) {
-			return;
-		}
-		ended = null;
-		errors = 0;
-		lastError = null;
-		final LogAndStreamSession s = new LogAndStreamSession(link::write, this::onEvent);
-		session = s;
-		try {
-			link.open(new Link.Receiver() {
-				@Override
-				public void onBytes(byte[] bytes) {
-					s.onBytes(bytes);
-				}
+	// --- Connecting --------------------------------------------------------------------------------
 
-				@Override
-				public void onLost(String reason) {
-					linkLosses++;
-					log.say("link lost: " + reason);
-					shut(reason, true);
-				}
-			});
-		} catch (IOException e) {
-			s.close();
-			session = null;
-			ended = e.getMessage();
-			throw e;
+	/** Opens the link and runs the handshake; false, saying why, if either fails, the link closed again. */
+	boolean connect() {
+		Session.Listener listener = new Session.Listener() {
+			@Override
+			public void onEvent(Event e) {
+				Device.this.onEvent(e);
+			}
+
+			@Override
+			public void onEnded(String reason) {
+				Device.this.onEnded(reason);
+			}
+		};
+		synchronized (gate) {
+			f.connecting = true;
+			f.ended = false;
+			f.endReason = null;
 		}
-		active = true;
-		log.say("connecting over " + linkName);
-		s.connect();
+		say("connecting over " + link.description());
+		try {
+			if (usb) {
+				dock = Session.dock(link, listener);
+				dock.open(HANDSHAKE_MS);
+			} else {
+				bluetooth = Session.bluetooth(link, listener);
+				bluetooth.open(HANDSHAKE_MS);
+			}
+		} catch (Session.Failed e) {
+			synchronized (gate) {
+				f.connecting = false;
+				f.ended = true;
+				f.endReason = e.getMessage();
+				f.lastError = e.getMessage();
+			}
+			say("ERROR did not connect: " + e.getMessage());
+			closeSession();
+			return false;
+		}
+		synchronized (gate) {
+			f.connecting = false;
+		}
+		return true;
+	}
+
+	/** Stops a stream, then ends the session and closes the link. */
+	void disconnect() {
+		disconnecting = true;
+		if (figures().streaming()) {
+			stop();
+		}
+		closeSession();
+		synchronized (gate) {
+			closeRecording("disconnected");
+			endDrift("disconnected");
+			f.ended = true;
+			f.connecting = false;
+			f.state = State.DISCONNECTED;
+		}
+		say("disconnected");
+	}
+
+	// --- Commands ------------------------------------------------------------------------------------
+
+	boolean readBattery() {
+		if (usb) {
+			return run("read battery", () -> dockResult(DockProtocol::readBattery, DockResult.Request.READ_BATTERY));
+		}
+		return run("read battery", () -> bt(LogAndStreamProtocol::readBattery, Event.Type.BATTERY, STEP_MS, "the battery") != null);
+	}
+
+	boolean readStatus() {
+		if (refusedOverUsb("read status")) {
+			return false;
+		}
+		return run("read status", () -> bt(LogAndStreamProtocol::readStatus, Event.Type.STATUS, STEP_MS, "the status") != null);
 	}
 
 	/** Starts streaming, from READY; the figures count afresh. */
-	void start() {
-		LogAndStreamSession s = session;
-		if (s == null || !is(State.READY)) {
-			return;
+	boolean start() {
+		if (refusedOverUsb("start")) {
+			return false;
 		}
-		stats.reset(s.getSamplingRate(), now());
-		plot.clear();
-		s.startStreaming();
+		synchronized (gate) {
+			stats.reset(f.rateHz, now());
+			plot.clear();
+		}
+		return run("start", () -> {
+			bt(LogAndStreamProtocol::startStreaming, (e, p) -> e == null && p.getState() == State.STREAMING, STEP_MS,
+					"the stream to start");
+			return true;
+		});
 	}
 
-	void stop() {
-		LogAndStreamSession s = session;
-		if (s != null && is(State.STREAMING)) {
-			s.stopStreaming();
+	boolean stop() {
+		if (refusedOverUsb("stop")) {
+			return false;
 		}
+		return run("stop", () -> {
+			bt(LogAndStreamProtocol::stopStreaming, (e, p) -> e == null && p.getState() == State.READY, STEP_MS,
+					"the stream to stop");
+			return true;
+		});
+	}
+
+	/** Writes the sampling rate, as the Java driver does; the result's rate and message in the figures. */
+	boolean setSamplingRate(double hz) {
+		if (refusedOverUsb("sampling rate")) {
+			return false;
+		}
+		synchronized (gate) {
+			f.configurationResult = "writing " + Recording.number(hz) + " Hz";
+		}
+		return run("write the sampling rate", () -> bt((p, m, w) -> p.setSamplingRate(hz, m, w),
+				Event.Type.CONFIGURATION_RESULT, 2 * STEP_MS, "the configuration write") != null);
+	}
+
+	/**
+	 * The device's configuration to edit, from what the handshake (or the last write) read; null
+	 * before. Nothing reaches the device until {@link #writeConfiguration}; close it when done.
+	 */
+	Configuration editConfiguration() {
+		Session<LogAndStreamProtocol> b = bluetooth;
+		Session<DockProtocol> d = dock;
+		if (b != null) {
+			return b.read(LogAndStreamProtocol::editConfiguration, null);
+		}
+		return d == null ? null : d.read(DockProtocol::editConfiguration, null);
+	}
+
+	/** The configuration the device holds. */
+	byte[] deviceConfiguration() {
+		Session<LogAndStreamProtocol> b = bluetooth;
+		Session<DockProtocol> d = dock;
+		if (b != null) {
+			return b.read(LogAndStreamProtocol::getConfiguration, new byte[0]);
+		}
+		return d == null ? new byte[0] : d.read(DockProtocol::getConfiguration, new byte[0]);
+	}
+
+	/**
+	 * Writes configuration bytes (an edit's). Over Bluetooth, the ExG registers first if they changed,
+	 * which the chips take from their own command, then the configuration, read back. Over USB, the
+	 * changed 128-byte chunks, read back: the dock has no command for the ExG registers, which go as
+	 * configuration bytes.
+	 */
+	boolean writeConfiguration(byte[] bytes) {
+		synchronized (gate) {
+			f.configurationResult = "writing the configuration";
+		}
+		if (usb) {
+			return run("write the configuration", () -> dockResult((p, m, w) -> p.writeConfiguration(bytes, m, w),
+					DockResult.Request.WRITE_CONFIGURATION));
+		}
+		return run("write the configuration", () -> {
+			byte[] held = deviceConfiguration();
+			if (bytes.length >= 30 && held.length >= 30
+					&& !Arrays.equals(Arrays.copyOfRange(bytes, 10, 30), Arrays.copyOfRange(held, 10, 30))) {
+				byte[] registers = Arrays.copyOfRange(bytes, 10, 30);
+				Event exg = bt((p, m, w) -> p.writeExgRegisters(registers, m, w), Event.Type.CONFIGURATION_RESULT,
+						2 * STEP_MS, "the ExG registers' write");
+				if (exg.values[0] != 1) {
+					return true;
+				}
+			}
+			bt((p, m, w) -> p.writeConfiguration(bytes, m, w), Event.Type.CONFIGURATION_RESULT, 2 * STEP_MS,
+					"the configuration write");
+			return true;
+		});
+	}
+
+	/** The device's calibrations, each sensor and range, as the library last read them; none over USB. */
+	List<Calibration> calibrations() {
+		Session<LogAndStreamProtocol> b = bluetooth;
+		return b == null ? Collections.<Calibration>emptyList()
+				: b.read(LogAndStreamProtocol::getCalibrations, Collections.<Calibration>emptyList());
+	}
+
+	/**
+	 * Writes one sensor's calibration at one range, the offset (3), sensitivity (3) and alignment (9,
+	 * row by row), as the Java driver writes one; read back.
+	 */
+	boolean writeCalibration(Calibration c, double[] values) {
+		if (refusedOverUsb("write the calibration")) {
+			return false;
+		}
+		double[] offset = Arrays.copyOfRange(values, 0, 3);
+		double[] sensitivity = Arrays.copyOfRange(values, 3, 6);
+		double[] alignment = Arrays.copyOfRange(values, 6, 15);
+		synchronized (gate) {
+			f.configurationResult = "writing the calibration";
+		}
+		return run("write the calibration",
+				() -> bt((p, m, w) -> p.writeCalibration(c.sensorId, c.range, offset, sensitivity, alignment, m, w),
+						Event.Type.CONFIGURATION_RESULT, 2 * STEP_MS, "the calibration write") != null);
+	}
+
+	/** The firmware's data-rate test for {@code seconds}: the link's throughput. */
+	boolean dataRateTest(int seconds) {
+		if (refusedOverUsb("data-rate test")) {
+			return false;
+		}
+		synchronized (gate) {
+			f.dataRate = "starting";
+			f.dataRateMessage = null;
+			f.dataRateSteadyKiBs = null;
+			steadyFrom = null;
+		}
+		return run("data-rate test", () -> bt((p, m, w) -> p.startDataRateTest(seconds * 1000, m, w),
+				Event.Type.DATA_RATE_RESULT, seconds * 1000L + STEP_MS, "the data-rate test") != null);
+	}
+
+	/**
+	 * The firmware's factory self-test with one of its suites (0 everything, 1 the LEDs, 2 the chips, 3
+	 * the LED operating states). The device answers nothing else until its report ends.
+	 */
+	boolean factoryTest(int suite) {
+		say("factory test: " + Text.FACTORY_TEST_SUITES[suite] + "; the device answers nothing else until it ends");
+		final Event[] result = new Event[1];
+		if (usb) {
+			return run("factory test", () -> {
+				dock.step((p, m, w) -> p.startFactoryTest(suite, m, w), (e, p) -> {
+					if (e != null && e.type == Event.Type.FACTORY_TEST_RESULT) {
+						result[0] = e;
+					}
+					return result[0] != null && p.getState() != State.FACTORY_TESTING;
+				}, FACTORY_TEST_MS, "the factory test");
+				return true;
+			});
+		}
+		return run("factory test", () -> {
+			bt((p, m, w) -> p.startFactoryTest(suite, m, w), (e, p) -> {
+				if (e != null && e.type == Event.Type.FACTORY_TEST_RESULT) {
+					result[0] = e;
+				}
+				return result[0] != null && p.getState() != State.FACTORY_TESTING;
+			}, FACTORY_TEST_MS, "the factory test");
+			return true;
+		});
+	}
+
+	/** Saves the last factory test's report as text in {@code folder}, as the device printed it; its file. */
+	File saveFactoryReport(File folder) throws IOException {
+		Event r;
+		long at;
+		String name;
+		synchronized (gate) {
+			r = f.factoryTest;
+			at = f.factoryTestAtMs;
+			name = f.name;
+		}
+		if (r == null) {
+			throw new IOException("no factory test has run");
+		}
+		File file = new File(folder, Text.deviceFileName("shimmer-factory-test", name, at, "txt"));
+		write(file, r.message == null ? "" : r.message);
+		say("saved the factory test's report to " + file.getName());
+		return file;
+	}
+
+	/**
+	 * Tells the device to log to its SD card (its clock set first, unless it logs already), then reads
+	 * the status, which alone says whether it logs.
+	 */
+	boolean startLogging() {
+		if (refusedOverUsb("start logging")) {
+			return false;
+		}
+		return run("start logging", () -> bt(LogAndStreamProtocol::startLogging, Event.Type.LOGGING_RESULT, STEP_MS,
+				"SD logging") != null) && readStatus();
+	}
+
+	/** Tells the device to stop logging to its SD card, then reads the status. */
+	boolean stopLogging() {
+		if (refusedOverUsb("stop logging")) {
+			return false;
+		}
+		return run("stop logging", () -> bt(LogAndStreamProtocol::stopLogging, Event.Type.LOGGING_RESULT, STEP_MS,
+				"SD logging") != null) && readStatus();
+	}
+
+	/** Has the device rewrite its SD card's configuration file, if its configuration changed since. */
+	boolean updateSdLogConfig() {
+		if (refusedOverUsb("update the SD configuration file")) {
+			return false;
+		}
+		return run("update the SD configuration file", () -> command(LogAndStreamProtocol::updateSdLogConfig,
+				UPD_SDLOG_CFG, "the SD configuration file update") != null);
+	}
+
+	/** Reads the device's clock (in the figures), with this host's at the middle of the round trip. */
+	boolean readClock() {
+		return readClock(false);
+	}
+
+	/** Sets the device's clock from this host's (the device keeps UTC), then reads it back. */
+	boolean setClock() {
+		boolean set;
+		if (usb) {
+			set = run("set the clock", () -> dockResult(DockProtocol::setRealTimeClock, DockResult.Request.SET_REAL_TIME_CLOCK));
+		} else {
+			// Its ACK is the protocol's: one that never comes fails it, and ends the session.
+			set = run("set the clock", () -> {
+				bt(LogAndStreamProtocol::setRealTimeClock, (e, p) -> e == null, STEP_MS, "the clock's setting");
+				return true;
+			});
+		}
+		if (!set) {
+			return false;
+		}
+		say("the clock set from this computer's");
+		return readClock(false);
+	}
+
+	/** Flips the firmware's red-LED override, then reads the status, which says whether it is on. */
+	boolean toggleLed() {
+		if (refusedOverUsb("toggle the red LED")) {
+			return false;
+		}
+		return run("toggle the red LED", () -> command(LogAndStreamProtocol::toggleLed, TOGGLE_LED,
+				"the red LED toggle") != null) && readStatus();
+	}
+
+	/** Reads the Bluetooth module's own version text (in the figures). */
+	boolean readBluetoothModule() {
+		if (usb) {
+			return run("read the Bluetooth module", () -> dockResult(DockProtocol::readBluetoothModuleVersion,
+					DockResult.Request.READ_BLUETOOTH_MODULE_VERSION));
+		}
+		return run("read the Bluetooth module", () -> command(LogAndStreamProtocol::readBluetoothModuleVersion, BT_VERSION,
+				"the Bluetooth module's version") != null);
+	}
+
+	/**
+	 * Reads the device's clock every {@code seconds} while it is READY and no other command runs, and
+	 * fits its drift; a new measurement each time.
+	 */
+	void startDrift(double seconds) {
+		synchronized (gate) {
+			endDrift(null);
+			f.drift = new ClockDrift(System.currentTimeMillis());
+			f.measuringDrift = true;
+			driftTimer = Executors.newSingleThreadScheduledExecutor(r -> {
+				Thread t = new Thread(r, "Device-drift");
+				t.setDaemon(true);
+				return t;
+			});
+			driftTimer.scheduleWithFixedDelay(() -> {
+				boolean due;
+				synchronized (gate) {
+					due = f.measuringDrift && f.ready() && busy.get() == 0 && !clockBusy.get();
+				}
+				if (due) {
+					readClock(true);
+				}
+			}, 0, (long) (seconds * 1000), TimeUnit.MILLISECONDS);
+		}
+		say("clock drift: measuring every " + Recording.number(seconds) + " s");
+	}
+
+	void stopDrift() {
+		synchronized (gate) {
+			endDrift("stopped");
+		}
+	}
+
+	/** Saves the clock drift's samples as CSV in {@code folder}; its file. */
+	File saveDrift(File folder) throws IOException {
+		ClockDrift drift;
+		String name;
+		synchronized (gate) {
+			drift = f.drift;
+			name = f.name;
+		}
+		if (drift == null || drift.samples() == 0) {
+			throw new IOException("no clock drift measured");
+		}
+		File file = new File(folder, Text.deviceFileName("shimmer-clock-drift", name, drift.startedAtMs, "csv"));
+		write(file, drift.csv());
+		say("saved " + drift.samples() + " clock-drift samples to " + file.getName());
+		return file;
 	}
 
 	/** Records the stream to a new CSV file in {@code folder}, until it is stopped, the stream stops or the link drops. */
 	File startRecording(File folder) throws IOException {
-		if (!is(State.STREAMING)) {
-			throw new IOException("records only while streaming");
+		if (usb) {
+			throw new IOException(NOT_OVER_USB.get("record"));
 		}
-		synchronized (recordingLock) {
+		File file;
+		synchronized (gate) {
+			if (!f.streaming() || channels.isEmpty()) {
+				throw new IOException("records only while streaming");
+			}
 			closeRecording("a new recording");
-			recording = new Recording(folder, platform, macAddress, channels, System.currentTimeMillis(), now());
-			log.say("recording to " + recording.file);
-			return recording.file;
+			recording = new Recording(folder, f.platform, f.macAddress, channels, System.currentTimeMillis(), now());
+			f.recording = recording.file;
+			f.recordedRows = 0;
+			file = recording.file;
 		}
+		say("recording to " + file.getName());
+		return file;
 	}
 
 	void stopRecording() {
-		closeRecording("stopped");
-	}
-
-	boolean isRecording() {
-		synchronized (recordingLock) {
-			return recording != null;
+		synchronized (gate) {
+			closeRecording("stopped");
 		}
 	}
 
-	/** Stops a stream, then reports the link lost to the protocol and closes the link. */
-	void disconnect() {
-		LogAndStreamSession s = session;
-		if (s == null || !active) {
-			return;
+	// --- The names (bindings/CAPTURE.md, "The names"), over Bluetooth or USB -------------------------
+
+	/** Reads the name record: what failed, or null; the names are then {@link #names()}. */
+	String readNames() {
+		try {
+			if (usb) {
+				byte[][] record = new byte[1][];
+				Event r = dockSession().step((p, m, w) -> p.readExpansionBoardMemory(DockProtocol.NAME_RECORD_OFFSET,
+						DockProtocol.NAME_RECORD_SIZE, m, w), (e, p) -> {
+							if (e != null && e.type == Event.Type.EXPANSION_BOARD_MEMORY) {
+								record[0] = e.packet;
+							}
+							return e != null && e.type == Event.Type.DOCK_RESULT;
+						}, STEP_MS, "the names read");
+				if (!r.dock.isComplete() || record[0] == null) {
+					return "the names read: " + r.dock.message;
+				}
+				dock.read(p -> p.readNames(record[0]), false);
+				Names n = names();
+				say("names: " + (n == null ? "-" : n.btClassic + ", " + n.ble + ", " + n.usbProduct + ", " + n.usbManufacturer));
+				return null;
+			}
+			Event r = bt(LogAndStreamProtocol::readNames, Event.Type.NAMES_RESULT, STEP_MS, "the names read");
+			return r.names.complete ? null : r.names.message;
+		} catch (Session.Failed e) {
+			return e.getMessage();
 		}
-		if (s.getState() == State.STREAMING) {
-			s.stopStreaming();
-			await(() -> s.getState() != State.STREAMING && s.getState() != State.STOPPING, STOP_WAIT_MS);
+	}
+
+	/** Writes the names and reads them back: what failed, or null. */
+	String writeNames(Names names) {
+		try {
+			if (usb) {
+				byte[] record = dockSession().read(p -> p.buildNames(names), null);
+				if (record == null) {
+					return "the names: " + firstNameProblem(names);
+				}
+				Event r = dock.step((p, m, w) -> p.writeExpansionBoardMemory(DockProtocol.NAME_RECORD_OFFSET, record, m, w),
+						(e, p) -> e != null && e.type == Event.Type.DOCK_RESULT, STEP_MS, "the names write");
+				if (!r.dock.isComplete()) {
+					return "the names write: " + r.dock.message;
+				}
+				String back = readNames();
+				return back != null ? back : names.equals(names()) ? null : "the names read back differ from those written";
+			}
+			Event r = bt((p, m, w) -> p.writeNames(names, m, w), Event.Type.NAMES_RESULT, STEP_MS, "the names write");
+			return r.names.complete ? null : r.names.message;
+		} catch (Session.Failed e) {
+			return e.getMessage();
 		}
-		shut("disconnected", false);
+	}
+
+	/** Writes this hardware's stock names and reads them back: what failed, or null. */
+	String restoreStockNames() {
+		if (usb) {
+			return writeNames(new Names(stockName(Names.BT_CLASSIC), stockName(Names.BLE), stockName(Names.USB_PRODUCT),
+					stockName(Names.USB_MANUFACTURER)));
+		}
+		try {
+			Event r = bt(LogAndStreamProtocol::restoreStockNames, Event.Type.NAMES_RESULT, STEP_MS, "the names write");
+			return r.names.complete ? null : r.names.message;
+		} catch (Session.Failed e) {
+			return e.getMessage();
+		}
+	}
+
+	/** Arms the reboot on disconnect, so that the device takes new names: what failed, or null. */
+	String armRebootOnDisconnect() {
+		if (usb) {
+			return NOT_OVER_USB.get("reboot on disconnect");
+		}
+		try {
+			Event r = bt((p, m, w) -> p.setRebootOnDisconnect(true, m, w), Event.Type.COMMAND_RESULT, STEP_MS,
+					"the reboot on disconnect");
+			return r.values[0] == 1 ? null : r.message;
+		} catch (Session.Failed e) {
+			return e.getMessage();
+		}
+	}
+
+	/** The names of the record last read, or read back; null before. */
+	Names names() {
+		Session<LogAndStreamProtocol> b = bluetooth;
+		Session<DockProtocol> d = dock;
+		if (b != null) {
+			return b.read(LogAndStreamProtocol::getNames, null);
+		}
+		return d == null ? null : d.read(DockProtocol::getNames, null);
+	}
+
+	/** Whether the record last read is one the firmware takes; null before one is read. */
+	Boolean namesValid() {
+		Session<LogAndStreamProtocol> b = bluetooth;
+		Session<DockProtocol> d = dock;
+		if (b != null) {
+			return b.read(LogAndStreamProtocol::getNamesValid, null);
+		}
+		return d == null ? null : d.read(DockProtocol::getNamesValid, null);
+	}
+
+	/** The most characters of a name this device carries. */
+	int nameLimit(int field) {
+		Session<LogAndStreamProtocol> b = bluetooth;
+		Session<DockProtocol> d = dock;
+		return b != null ? b.read(p -> p.nameLimit(field), 0) : d == null ? 0 : d.read(p -> p.nameLimit(field), 0);
+	}
+
+	/** Why the device would not take {@code text} as this name; null if it would. */
+	String nameProblem(int field, String text) {
+		Session<LogAndStreamProtocol> b = bluetooth;
+		Session<DockProtocol> d = dock;
+		return b != null ? b.read(p -> p.nameProblem(field, text), "not connected")
+				: d == null ? "not connected" : d.read(p -> p.nameProblem(field, text), "not connected");
+	}
+
+	/** The name {@code text} makes on this device. */
+	String namePreview(int field, String text) {
+		Session<LogAndStreamProtocol> b = bluetooth;
+		Session<DockProtocol> d = dock;
+		return b != null ? b.read(p -> p.namePreview(field, text), "")
+				: d == null ? "" : d.read(p -> p.namePreview(field, text), "");
+	}
+
+	/** This hardware's stock name. */
+	String stockName(int field) {
+		Session<LogAndStreamProtocol> b = bluetooth;
+		Session<DockProtocol> d = dock;
+		return b != null ? b.read(p -> p.stockName(field), "") : d == null ? "" : d.read(p -> p.stockName(field), "");
+	}
+
+	private String firstNameProblem(Names names) {
+		for (int field = 0; field < 4; field++) {
+			String problem = nameProblem(field, names.get(field));
+			if (problem != null) {
+				return problem;
+			}
+		}
+		return "the device is not identified";
+	}
+
+	// --- The SD card over Bluetooth (bindings/CAPTURE.md, "The SD card") ------------------------------
+
+	/** An SD call's result, complete or not; Failed if the session could not finish it. */
+	SdResult sd(Session.Call<LogAndStreamProtocol> call, long ms, String what) throws Session.Failed {
+		if (usb) {
+			throw new Session.Failed(NOT_OVER_USB.get("SD card"));
+		}
+		return bt(call, Event.Type.SD_RESULT, ms, what).sd;
 	}
 
 	/**
-	 * The figures bindings/CAPTURE.md lists that this app has, as name and value. Rx /s counts the
-	 * samples since the call before, so the window calls it once a second.
+	 * Downloads a file from {@code offset} to its end: {@code onData} gets each verified run of bytes
+	 * with its offset in the file; the result once READY again. The protocol ends every download
+	 * itself, so this has no time limit of its own; {@link #sdAbort()} stops it.
 	 */
-	List<String[]> figures() {
-		ReceptionStats.Snapshot s = stats.snapshot(now(), true);
-		LogAndStreamSession session = this.session;
-		boolean streaming = is(State.STREAMING);
-		List<String[]> rows = new ArrayList<String[]>();
-		rows.add(row("Device", name));
-		rows.add(row("Link", linkName));
-		rows.add(row("State", state()));
-		rows.add(row("Rate Hz", session == null ? "-" : number(session.getSamplingRate(), 1)));
-		rows.add(row("Rx /s", number(s.rxPerSecond(), 1)));
-		rows.add(row("Samples", Long.toString(s.samples)));
-		rows.add(row("Missing", Long.toString(s.missing)));
-		rows.add(row("Reception", Double.isNaN(s.reception) ? "-" : number(s.reception, 1) + " %"));
-		rows.add(row("PRR", Double.isNaN(prr) ? "-" : number(prr, 1) + " %"));
-		rows.add(row("Delay ms", Double.isNaN(s.delayMs) ? "-" : number(s.delayMs, 0) + ", worst " + number(s.maxDelayMs, 0)));
-		rows.add(row("Last sample", lastSample(s.sinceLastMs, streaming)));
-		rows.add(row("Battery", Double.isNaN(battery) ? "-" : number(battery, 0) + " %"));
-		rows.add(row("Link lost", Integer.toString(linkLosses)));
-		rows.add(row("Errors", errors == 0 ? "0" : errors + ": " + lastError));
-		rows.add(row("Hardware / firmware", summary == null ? "-" : summary));
-		return rows;
-	}
-
-	static String lastSample(long sinceLastMs, boolean streaming) {
-		if (sinceLastMs < 0) {
-			return "-";
+	SdResult sdDownload(String path, long offset, BiConsumer<Long, byte[]> onData) throws Session.Failed {
+		if (usb) {
+			throw new Session.Failed(NOT_OVER_USB.get("SD card"));
 		}
-		String ago = number(sinceLastMs / 1000.0, 1) + " s ago";
-		return streaming && sinceLastMs > STALLED_MS ? ago + ", stalled" : ago;
-	}
-
-	// --- On the session's event thread ----------------------------------------------------------
-
-	private void onEvent(Event e) {
-		switch (e.type) {
-		case SAMPLE:
-			onSample(e.values);
-			break;
-		case STATE_CHANGED:
-			log.say("state " + e.state);
-			if (e.state == State.READY) {
-				// The stream ended: STOP_STREAMING's ACK came after its last packet.
-				closeRecording("the stream stopped");
-			} else if (e.state == State.FAILED) {
-				new Thread(() -> shut("the protocol failed", false), "Device-shut").start();
+		final SdResult[] result = new SdResult[1];
+		bt((p, m, w) -> p.sdDownload(path, offset, m, w), (e, p) -> {
+			if (e != null && e.type == Event.Type.SD_DATA) {
+				onData.accept(e.sdOffset, e.packet);
 			}
-			break;
-		case INITIALISED:
-			initialised(e.message);
-			break;
-		case ERROR:
-			errors++;
-			lastError = e.message;
-			log.say("ERROR " + e.message);
-			break;
-		case BATTERY:
-			if (batteryIndex < 0) {
-				battery = e.battery.percent;
+			if (e != null && e.type == Event.Type.SD_RESULT) {
+				result[0] = e.sd;
 			}
-			log.say("battery: " + e.message);
-			break;
-		case DISCARDED:
-			log.say("WARN " + e.message);
-			break;
-		default:
-			log.say(e.message == null ? e.type.name() : e.type + ": " + e.message);
-			break;
+			return result[0] != null && p.getState() != State.TRANSFERRING;
+		}, 0, "the SD download of " + path);
+		return result[0];
+	}
+
+	void sdAbort() {
+		Session<LogAndStreamProtocol> b = bluetooth;
+		if (b != null) {
+			b.send(LogAndStreamProtocol::sdAbort);
 		}
 	}
 
-	private void initialised(String text) {
-		LogAndStreamSession s = session;
-		summary = text;
-		List<Channel> c = s.getChannels();
-		channels = c;
-		timestampIndex = indexOf(c, "Timestamp");
-		arrivalIndex = indexOf(c, "System_Timestamp");
-		plotTimeIndex = indexOf(c, "System_Timestamp_Plot");
-		batteryIndex = indexOf(c, "Batt_Percentage");
-		prrIndex = indexOf(c, "Packet_Reception_Rate_Trial");
-		DeviceIdentity identity = s.getDeviceIdentity();
-		platform = identity != null && identity.hardwareVersion == 10 ? "Shimmer3R" : "Shimmer3";
-		macAddress = s.getMacAddress();
-		if (!(link instanceof RecordedSensor) && macAddress != null) {
-			// Named as it advertises: Shimmer3R-2F31.
-			name = platform + "-" + macAddress.substring(macAddress.length() - 4);
-		}
-		log.say("ready: " + text);
+	/** Where a file downloaded from {@code cardPath} goes for Consensys to import it. */
+	String sdBackupPath(String cardPath, String importStamp) {
+		Session<LogAndStreamProtocol> b = bluetooth;
+		return b == null ? cardPath : b.read(p -> p.sdBackupPath(cardPath, importStamp), cardPath);
 	}
 
-	private void onSample(double[] v) {
-		double arrival = arrivalIndex >= 0 ? v[arrivalIndex] : System.currentTimeMillis();
-		long now = now();
-		stats.onSample(timestampIndex >= 0 ? v[timestampIndex] : Double.NaN, arrival, now);
-		if (prrIndex >= 0) {
-			prr = v[prrIndex];
-		}
-		if (batteryIndex >= 0) {
-			battery = v[batteryIndex];
-		}
-		synchronized (recordingLock) {
-			if (recording != null) {
-				try {
-					recording.append(v, arrival, now);
-				} catch (IOException e) {
-					errors++;
-					lastError = "the recording failed: " + e.getMessage();
-					log.say("ERROR " + lastError);
-					closeRecording("it failed");
-				}
-			}
-		}
-		plot.add(plotTimeIndex >= 0 ? v[plotTimeIndex] : arrival, v);
+	/** Logs a line as this device's: for what a view does with it. */
+	void note(String line) {
+		say(line);
 	}
 
-	// --- Ending ----------------------------------------------------------------------------------
-
-	/** Ends the session: the protocol told the link is gone, the link closed, the recording closed. */
-	private synchronized void shut(String why, boolean lost) {
-		if (!active) {
-			return;
-		}
-		active = false;
-		ended = why;
-		LogAndStreamSession s = session;
-		s.onLinkLost(why);
-		await(() -> s.getState() == State.DISCONNECTED, LOSS_WAIT_MS);
-		link.close();
-		closeRecording(why);
-		s.close();
-		log.say(lost ? "ended: " + why : why);
-	}
-
-	private void closeRecording(String why) {
-		synchronized (recordingLock) {
-			if (recording == null) {
-				return;
-			}
-			try {
-				recording.close();
-				log.say("saved " + recording.rows() + " samples to " + recording.file + " (" + why + ")");
-			} catch (IOException e) {
-				log.say("ERROR the recording did not close: " + e.getMessage());
-			}
-			recording = null;
-		}
-	}
-
-	// --- Helpers ---------------------------------------------------------------------------------
-
-	private static int indexOf(List<Channel> channels, String name) {
-		for (int i = 0; i < channels.size(); i++) {
-			if (channels.get(i).name.equals(name) && channels.get(i).format == Channel.Format.CALIBRATED) {
-				return i;
-			}
-		}
-		return -1;
-	}
-
-	private static boolean await(BooleanSupplier done, long timeoutMs) {
-		long until = System.nanoTime() + timeoutMs * 1_000_000;
-		while (!done.getAsBoolean()) {
+	/** Waits until {@code condition} holds, or {@code ms} pass; whether it held. */
+	static boolean await(BooleanSupplier condition, long ms) {
+		long until = System.nanoTime() + ms * 1_000_000;
+		while (!condition.getAsBoolean()) {
 			if (System.nanoTime() > until) {
 				return false;
 			}
@@ -367,15 +772,456 @@ final class Device {
 		return true;
 	}
 
+	// --- Internals -------------------------------------------------------------------------------------
+
+	private interface Body {
+		boolean run() throws Session.Failed;
+	}
+
+	/** A command: false, logged and counted, if it could not finish. */
+	private boolean run(String what, Body body) {
+		if ((usb ? dock : bluetooth) == null) {
+			say("WARN " + what + ": not connected");
+			return false;
+		}
+		busy.incrementAndGet();
+		try {
+			return body.run();
+		} catch (Session.Failed e) {
+			synchronized (gate) {
+				f.errors++;
+				f.lastError = e.getMessage();
+			}
+			say("ERROR " + what + ": " + e.getMessage());
+			return false;
+		} finally {
+			busy.decrementAndGet();
+		}
+	}
+
+	private boolean refusedOverUsb(String command) {
+		if (!usb) {
+			return false;
+		}
+		say("WARN " + NOT_OVER_USB.get(command));
+		return true;
+	}
+
+	private Event bt(Session.Call<LogAndStreamProtocol> call, Session.Settle<LogAndStreamProtocol> settle, long ms,
+			String what) throws Session.Failed {
+		Session<LogAndStreamProtocol> b = bluetooth;
+		if (b == null) {
+			throw new Session.Failed("not connected");
+		}
+		return b.step(call, settle, ms, what);
+	}
+
+	private Event bt(Session.Call<LogAndStreamProtocol> call, Event.Type type, long ms, String what) throws Session.Failed {
+		return bt(call, (e, p) -> e != null && e.type == type, ms, what);
+	}
+
+	/** A command that ends with one COMMAND_RESULT for its opcode. */
+	private Event command(Session.Call<LogAndStreamProtocol> call, int opcode, String what) throws Session.Failed {
+		return bt(call, (e, p) -> e != null && e.type == Event.Type.COMMAND_RESULT && (int) e.values[1] == opcode, STEP_MS,
+				what);
+	}
+
+	private Session<DockProtocol> dockSession() throws Session.Failed {
+		Session<DockProtocol> d = dock;
+		if (d == null) {
+			throw new Session.Failed("not connected");
+		}
+		return d;
+	}
+
+	/** A dock request, ending with its DOCK_RESULT: whether it was complete. */
+	private boolean dockResult(Session.Call<DockProtocol> call, DockResult.Request request) throws Session.Failed {
+		Event r = dockSession().step(call,
+				(e, p) -> e != null && e.type == Event.Type.DOCK_RESULT && e.dock.request == request, STEP_MS,
+				request.toString().toLowerCase(Locale.ROOT).replace('_', ' '));
+		return r.dock.isComplete();
+	}
+
+	private boolean readClock(boolean forDrift) {
+		if (!clockBusy.compareAndSet(false, true)) {
+			return false;
+		}
+		try {
+			if ((usb ? dock : bluetooth) == null) {
+				return false;
+			}
+			double sent = wall();
+			final Long[] deviceMs = new Long[1];
+			try {
+				if (usb) {
+					Event r = dockSession().step(DockProtocol::readRealTimeClock, (e, p) -> {
+						if (e != null && e.type == Event.Type.REAL_TIME_CLOCK) {
+							deviceMs[0] = e.realTimeClockMs;
+						}
+						return e != null && e.type == Event.Type.DOCK_RESULT
+								&& e.dock.request == DockResult.Request.READ_REAL_TIME_CLOCK;
+					}, STEP_MS, "the device's clock");
+					if (!r.dock.isComplete() || deviceMs[0] == null) {
+						throw new Session.Failed(r.dock.message);
+					}
+				} else {
+					deviceMs[0] = bt(LogAndStreamProtocol::readRealTimeClock, Event.Type.REAL_TIME_CLOCK, STEP_MS,
+							"the device's clock").realTimeClockMs;
+				}
+			} catch (Session.Failed e) {
+				synchronized (gate) {
+					f.errors++;
+					f.lastError = e.getMessage();
+				}
+				say("ERROR read the clock: " + e.getMessage());
+				return false;
+			}
+			double back = wall();
+			ClockDrift.Reading reading = new ClockDrift.Reading(deviceMs[0], sent, back);
+			String said = null;
+			synchronized (gate) {
+				f.clock = reading;
+				if (forDrift && f.measuringDrift && f.drift != null) {
+					Double step = f.drift.add(reading, back - now());
+					if (step != null) {
+						said = "WARN this computer's clock stepped by " + Text.difference(step) + ": the drift's fit starts again";
+					}
+				}
+			}
+			if (said != null) {
+				say(said);
+			}
+			if (!forDrift) {
+				say("the clock: " + Text.difference(reading.offsetMs()) + " from this computer's (round trip "
+						+ Text.number(reading.roundTripMs, 0) + " ms)");
+			}
+			return true;
+		} finally {
+			clockBusy.set(false);
+		}
+	}
+
+	private void closeSession() {
+		Session<LogAndStreamProtocol> b = bluetooth;
+		Session<DockProtocol> d = dock;
+		if (b != null) {
+			b.close();
+		}
+		if (d != null) {
+			d.close();
+		}
+	}
+
+	/** The session ended without Disconnect: the link was lost, or the protocol failed. Under the session's lock. */
+	private void onEnded(String why) {
+		if (disconnecting) {
+			return;
+		}
+		synchronized (gate) {
+			f.ended = true;
+			f.endReason = why;
+			closeRecording("the link was lost");
+			endDrift("the session ended");
+		}
+		say("WARN the session ended: " + why);
+		// Frees the protocol, off the session's lock.
+		Thread closer = new Thread(this::closeSession, "Device-close");
+		closer.setDaemon(true);
+		closer.start();
+	}
+
+	/** Every event the protocol reports, under the session's lock. */
+	private void onEvent(Event e) {
+		List<String> lines = new ArrayList<String>();
+		synchronized (gate) {
+			switch (e.type) {
+			case STATE_CHANGED:
+				State was = f.state;
+				f.state = e.state;
+				if (was == State.STREAMING && e.state != State.STREAMING) {
+					closeRecording("the stream stopped");
+				}
+				break;
+			case INITIALISED:
+				initialised(e.message);
+				lines.add("ready: " + e.message);
+				break;
+			case SAMPLE:
+				onSample(e.values);
+				break;
+			case ERROR:
+				f.errors++;
+				f.lastError = e.message;
+				lines.add("ERROR " + e.message);
+				break;
+			case DISCARDED:
+				lines.add("WARN " + e.message);
+				break;
+			case LINK_LOST:
+				if (!disconnecting) {
+					f.linkLost++;
+					lines.add("WARN the link was lost: " + e.message);
+				}
+				break;
+			case DATA_RATE_PROGRESS:
+			case DATA_RATE_RESULT:
+				dataRate(e, lines);
+				break;
+			case CONFIGURATION_RESULT: {
+				boolean complete = e.values[0] == 1;
+				f.configurationResult = e.message;
+				f.configurationComplete = complete;
+				f.rateHz = e.values[1];
+				f.configurationWrites++;
+				lines.add((complete ? "" : "WARN ") + e.message);
+				break;
+			}
+			case BATTERY:
+				f.batteryDetail = e.battery;
+				f.batteryText = e.message;
+				if (Double.isNaN(f.battery) || batteryIndex < 0) {
+					f.battery = e.battery.percent;
+				}
+				lines.add("battery: " + e.message);
+				break;
+			case STATUS:
+				f.status = e.status;
+				f.statusText = e.message;
+				lines.add("status: " + e.message);
+				break;
+			case FACTORY_TEST_RESULT:
+				f.factoryTest = e;
+				f.factoryTestAtMs = System.currentTimeMillis();
+				lines.add((Text.factoryTestPassed(e) ? "" : (int) e.values[1] == Event.FACTORY_TEST_REFUSED ? "WARN " : "ERROR ")
+						+ "factory test, " + Text.factoryTestSummary(e));
+				break;
+			case COMMAND_RESULT:
+				commandResult(e, lines);
+				break;
+			case LOGGING_RESULT:
+				f.loggingResult = e.message;
+				lines.add((e.values[0] == 1 ? "" : "WARN ") + e.message);
+				break;
+			case SD_RESULT:
+				// A listing says itself in the view; each other result is logged.
+				if (e.sd.command != SdResult.LIST_DIRECTORY || !e.sd.complete) {
+					lines.add((e.sd.complete ? "" : "WARN ") + e.sd.message);
+				}
+				break;
+			case NAMES_RESULT:
+				lines.add((e.names.complete ? "" : "WARN ") + e.message);
+				break;
+			case DOCK_RESULT:
+				dockResult(e.dock, lines);
+				break;
+			default:
+				break;
+			}
+		}
+		for (String line : lines) {
+			say(line);
+		}
+	}
+
+	/** Under the device's lock, and the session's. */
+	private void initialised(String summary) {
+		f.hardware = summary;
+		if (usb) {
+			f.rateHz = configuredRate();
+			DeviceIdentity identity = dock.read(DockProtocol::getDeviceIdentity, null);
+			f.platform = identity != null && identity.hardwareVersion == 10 ? "Shimmer3R" : "Shimmer3";
+			f.macAddress = dock.read(DockProtocol::getMacAddress, null);
+			return;
+		}
+		Session<LogAndStreamProtocol> b = bluetooth;
+		f.rateHz = b.read(LogAndStreamProtocol::getSamplingRate, Double.NaN);
+		channels = b.read(LogAndStreamProtocol::getChannels, Collections.<Channel>emptyList());
+		timestampIndex = indexOf(channels, "Timestamp");
+		arrivalIndex = indexOf(channels, "System_Timestamp");
+		batteryIndex = indexOf(channels, "Batt_Percentage");
+		prrIndex = indexOf(channels, "Packet_Reception_Rate_Trial");
+		DeviceIdentity identity = b.read(LogAndStreamProtocol::getDeviceIdentity, null);
+		f.platform = identity != null && identity.hardwareVersion == 10 ? "Shimmer3R" : "Shimmer3";
+		f.macAddress = b.read(LogAndStreamProtocol::getMacAddress, null);
+		if (!(link instanceof RecordedSensor) && f.macAddress != null && !f.name.startsWith("Shimmer")) {
+			// Named as it advertises: Shimmer3R-2F31.
+			f.name = f.platform + "-" + f.macAddress.substring(f.macAddress.length() - 4);
+		}
+	}
+
+	/** The sampling rate a docked device's configuration sets: the dock has no channel list to give it. */
+	private double configuredRate() {
+		Configuration c = dock.read(DockProtocol::editConfiguration, null);
+		if (c == null) {
+			return Double.NaN;
+		}
+		try {
+			return c.getSamplingRate();
+		} finally {
+			c.close();
+		}
+	}
+
+	/** Under the device's lock. */
+	private void onSample(double[] v) {
+		double arrival = arrivalIndex >= 0 ? v[arrivalIndex] : System.currentTimeMillis();
+		double deviceMs = timestampIndex >= 0 ? v[timestampIndex] : Double.NaN;
+		stats.onSample(deviceMs, arrival, now());
+		if (prrIndex >= 0) {
+			f.prr = v[prrIndex];
+		}
+		if (batteryIndex >= 0) {
+			f.battery = v[batteryIndex];
+		}
+		if (recording != null) {
+			try {
+				recording.append(v, arrival, now());
+			} catch (IOException e) {
+				f.errors++;
+				f.lastError = "the recording failed: " + e.getMessage();
+				closeRecording("it failed");
+			}
+		}
+		// Plotted on the device's own clock, which is monotonic; arrival times step back within a
+		// chunk of the link.
+		plot.add(Double.isNaN(deviceMs) ? arrival : deviceMs, v);
+	}
+
+	/** Under the device's lock. */
+	private void commandResult(Event e, List<String> lines) {
+		boolean complete = e.values[0] == 1;
+		int opcode = (int) e.values[1];
+		if (opcode == BT_VERSION) {
+			if (complete) {
+				f.bluetoothModule = e.message == null ? "" : e.message.trim();
+				lines.add("Bluetooth module: " + (f.bluetoothModule.isEmpty() ? "not reported" : f.bluetoothModule));
+			} else {
+				lines.add("WARN Bluetooth module: " + e.message);
+			}
+			return;
+		}
+		if (opcode == UPD_SDLOG_CFG) {
+			f.sdConfigResult = e.message;
+		}
+		lines.add((complete ? "" : "WARN ") + e.message);
+	}
+
+	/** Under the device's lock. */
+	private void dataRate(Event e, List<String> lines) {
+		DataRate r = e.dataRate;
+		if (steadyFrom == null && r.elapsedMs >= STEADY_FROM_MS) {
+			steadyFrom = new long[] { r.bytes, r.elapsedMs };
+		}
+		String figures = Text.number(r.kibPerSecond, 2) + " KiB/s";
+		if (r.missingPackets > 0 || r.droppedBytes > 0) {
+			figures += ", " + r.missingPackets + " missing, " + r.droppedBytes + " B dropped";
+		}
+		if (e.type == Event.Type.DATA_RATE_RESULT) {
+			f.dataRate = figures;
+			f.dataRateMessage = e.message;
+			if (steadyFrom != null && r.elapsedMs > steadyFrom[1]) {
+				f.dataRateSteadyKiBs = (double) (r.bytes - steadyFrom[0]) / (r.elapsedMs - steadyFrom[1]) * 1000 / 1024;
+			}
+			lines.add((r.complete && r.missingPackets == 0 && r.droppedBytes == 0 ? "" : "WARN ") + "data-rate test: "
+					+ (e.message == null ? figures : e.message));
+		} else {
+			f.dataRate = figures + " ...";
+		}
+	}
+
+	/** Under the device's lock, and the session's. */
+	private void dockResult(DockResult r, List<String> lines) {
+		switch (r.request) {
+		case READ_BLUETOOTH_MODULE_VERSION:
+			if (r.isComplete()) {
+				f.bluetoothModule = r.message == null ? "" : r.message.trim();
+				lines.add("Bluetooth module: " + (f.bluetoothModule.isEmpty() ? "not reported" : f.bluetoothModule));
+				return;
+			}
+			break;
+		case WRITE_CONFIGURATION:
+			f.configurationResult = r.message;
+			f.configurationComplete = r.isComplete();
+			f.rateHz = configuredRate();
+			f.configurationWrites++;
+			break;
+		case READ_BATTERY:
+		case READ_REAL_TIME_CLOCK:
+		case READ_EXPANSION_BOARD_MEMORY:
+			if (r.isComplete()) {
+				return; // the battery's, the clock's and the memory's own events said it
+			}
+			break;
+		default:
+			break;
+		}
+		lines.add((r.isComplete() ? "" : "WARN ") + r.message);
+	}
+
+	/** Under the device's lock; a null {@code why} says nothing. */
+	private void endDrift(String why) {
+		if (driftTimer != null) {
+			driftTimer.shutdownNow();
+			driftTimer = null;
+		}
+		if (!f.measuringDrift) {
+			return;
+		}
+		f.measuringDrift = false;
+		if (why != null) {
+			sayLater("clock drift: " + why + " after " + (f.drift == null ? 0 : f.drift.samples()) + " samples");
+		}
+	}
+
+	/** Under the device's lock. */
+	private void closeRecording(String why) {
+		Recording r = recording;
+		if (r == null) {
+			return;
+		}
+		recording = null;
+		f.recordedRows = r.rows();
+		try {
+			r.close();
+			sayLater("saved " + r.rows() + " samples to " + r.file.getName() + " (" + why + ")");
+		} catch (IOException e) {
+			sayLater("ERROR the recording did not close: " + e.getMessage());
+		}
+	}
+
+	/** Logs off the device's lock, for what happens under it. */
+	private void sayLater(String line) {
+		Thread t = new Thread(() -> say(line), "Device-log");
+		t.setDaemon(true);
+		t.start();
+	}
+
+	private void say(String line) {
+		log.say(line);
+	}
+
+	private static void write(File file, String text) throws IOException {
+		File folder = file.getParentFile();
+		if (folder != null && !folder.isDirectory() && !folder.mkdirs()) {
+			throw new IOException("cannot make " + folder);
+		}
+		Files.write(file.toPath(), text.getBytes(StandardCharsets.UTF_8));
+	}
+
+	private static int indexOf(List<Channel> channels, String name) {
+		for (int i = 0; i < channels.size(); i++) {
+			if (channels.get(i).name.equals(name) && channels.get(i).format == Channel.Format.CALIBRATED) {
+				return i;
+			}
+		}
+		return -1;
+	}
+
 	private static long now() {
 		return System.nanoTime() / 1_000_000;
 	}
 
-	static String number(double value, int decimals) {
-		return Double.isNaN(value) ? "-" : String.format(Locale.ROOT, "%." + decimals + "f", value);
-	}
-
-	private static String[] row(String name, String value) {
-		return new String[] { name, value };
+	private static long wall() {
+		return System.currentTimeMillis();
 	}
 }

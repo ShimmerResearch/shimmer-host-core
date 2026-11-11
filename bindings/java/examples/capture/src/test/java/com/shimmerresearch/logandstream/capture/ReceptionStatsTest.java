@@ -77,12 +77,12 @@ public class ReceptionStatsTest {
 		ReceptionStats stats = new ReceptionStats(0);
 		stats.reset(RATE_HZ, 0);
 		assertEquals(-1, stats.snapshot(500, false).sinceLastMs);
-		assertEquals("-", Device.lastSample(-1, true));
+		assertEquals("-", Figures.lastSample(-1, true));
 		stats.onSample(0, 0, 1000);
 		assertEquals(1500, stats.snapshot(2500, false).sinceLastMs);
-		assertEquals("1.5 s ago, stalled", Device.lastSample(1500, true));
-		assertEquals("1.5 s ago", Device.lastSample(1500, false));
-		assertEquals("0.2 s ago", Device.lastSample(200, true));
+		assertEquals("1.5 s ago, stalled", Figures.lastSample(1500, true));
+		assertEquals("1.5 s ago", Figures.lastSample(1500, false));
+		assertEquals("0.2 s ago", Figures.lastSample(200, true));
 	}
 
 	@Test

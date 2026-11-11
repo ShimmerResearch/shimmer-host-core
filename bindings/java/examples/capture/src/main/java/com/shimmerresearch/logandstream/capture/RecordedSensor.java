@@ -27,6 +27,10 @@ import java.util.concurrent.TimeUnit;
  * answer again after that. A write it has no record of goes unanswered, as a real device would leave
  * a command it did not understand; one with the time in it (SET_RWC) is matched by its opcode.
  * <p>
+ * Given the dock's trace, it is a sensor on a USB port answering the dock protocol the same way: a
+ * frame recorded with another clock or configuration is answered as the recorded one of its command,
+ * length, component and property (its first five bytes).
+ * <p>
  * It is not a simulation: it answers what was recorded. A STOP it has no record of is answered with
  * the ACK a Shimmer3R sends under the 1-byte link CRC the recorded handshake asks for, and a stream
  * is sent cut to whole packets, so that a STOP after all of it is acknowledged too. Its replies come
@@ -44,8 +48,15 @@ final class RecordedSensor implements Link {
 			"bt_version_read", "red_led_toggled", "logging_started", "logging_stopped", "sd_log_config_updated",
 			"calibration_written", "sd_card_browsed", "names_view"));
 
-	/** The name the app lists it by. */
+	/** The trace bindings/CAPTURE.md has the recorded sensor on USB answer from. */
+	static final List<String> USB_TRACES = Collections.singletonList("dock_capture_view");
+
+	/** The names the app lists it by. */
 	static final String NAME = "Shimmer3R-2F31 (recorded)";
+	static final String USB_NAME = "Shimmer3R-2F31 (recorded, USB)";
+
+	/** A dock frame's first byte, '$'. */
+	private static final int DOCK_FRAME = 0x24;
 
 	private static final int START_STREAMING = 0x07;
 	private static final int STOP_STREAMING = 0x20;
@@ -86,7 +97,8 @@ final class RecordedSensor implements Link {
 	}
 
 	private final Map<String, List<Exchange>> byWrite = new HashMap<String, List<Exchange>>();
-	private final Map<Integer, List<Exchange>> byOpcode = new HashMap<Integer, List<Exchange>>();
+	/** By kind: a write's opcode, or a dock frame's first five bytes; see {@link #kindOf}. */
+	private final Map<String, List<Exchange>> byKind = new HashMap<String, List<Exchange>>();
 	private final Map<Object, Integer> answered = new HashMap<Object, Integer>();
 	private final ScheduledExecutorService replies;
 	private Receiver receiver;
@@ -94,27 +106,32 @@ final class RecordedSensor implements Link {
 	/** Bumped to drop every reply not yet sent. */
 	private long generation;
 	private boolean closed;
+	private final String description;
 
-	/** @param traces the text of each trace, the first taking precedence where two record a write */
-	RecordedSensor(List<String> traces) {
+	/**
+	 * @param traces      the text of each trace, the first taking precedence where two record a write
+	 * @param description the Link figure: {@code Recorded}, or {@code Recorded USB}
+	 */
+	RecordedSensor(List<String> traces, String description) {
+		this.description = description;
 		for (String trace : traces) {
 			Map<String, List<Exchange>> own = new HashMap<String, List<Exchange>>();
-			Map<Integer, List<Exchange>> ownByOpcode = new HashMap<Integer, List<Exchange>>();
+			Map<String, List<Exchange>> ownByKind = new HashMap<String, List<Exchange>>();
 			for (Exchange e : exchangesOf(trace)) {
 				add(own, e.write, e);
-				add(ownByOpcode, Integer.parseInt(e.write.substring(0, 2), 16), e);
+				add(ownByKind, kindOf(unhex(e.write)), e);
 			}
 			for (Map.Entry<String, List<Exchange>> kv : own.entrySet()) {
 				byWrite.putIfAbsent(kv.getKey(), kv.getValue());
 			}
-			for (Map.Entry<Integer, List<Exchange>> kv : ownByOpcode.entrySet()) {
-				byOpcode.putIfAbsent(kv.getKey(), kv.getValue());
+			for (Map.Entry<String, List<Exchange>> kv : ownByKind.entrySet()) {
+				byKind.putIfAbsent(kv.getKey(), kv.getValue());
 			}
 		}
-		if (!byOpcode.containsKey(STOP_STREAMING)) {
+		if (!byKind.containsKey(kindOf(new byte[] { STOP_STREAMING }))) {
 			Exchange stop = new Exchange("20");
 			stop.replies.add(new Reply(STOP_REPLY, 10));
-			byOpcode.put(STOP_STREAMING, new ArrayList<Exchange>(Collections.singletonList(stop)));
+			byKind.put(kindOf(new byte[] { STOP_STREAMING }), new ArrayList<Exchange>(Collections.singletonList(stop)));
 		}
 		replies = Executors.newSingleThreadScheduledExecutor(r -> {
 			Thread t = new Thread(r, "RecordedSensor");
@@ -125,17 +142,25 @@ final class RecordedSensor implements Link {
 
 	/** The recorded sensor Shimmer Capture offers, from the traces in {@code tracesFolder}. */
 	static RecordedSensor forCapture(File tracesFolder) throws IOException {
+		return new RecordedSensor(read(tracesFolder, CAPTURE_TRACES), "Recorded");
+	}
+
+	/** The recorded sensor on USB, answering the dock protocol from {@link #USB_TRACES}. */
+	static RecordedSensor forUsb(File tracesFolder) throws IOException {
+		return new RecordedSensor(read(tracesFolder, USB_TRACES), "Recorded USB");
+	}
+
+	private static List<String> read(File folder, List<String> names) throws IOException {
 		List<String> traces = new ArrayList<String>();
-		for (String name : CAPTURE_TRACES) {
-			traces.add(new String(Files.readAllBytes(new File(tracesFolder, name + ".trace").toPath()),
-					StandardCharsets.UTF_8));
+		for (String name : names) {
+			traces.add(new String(Files.readAllBytes(new File(folder, name + ".trace").toPath()), StandardCharsets.UTF_8));
 		}
-		return new RecordedSensor(traces);
+		return traces;
 	}
 
 	@Override
 	public String description() {
-		return "Recorded";
+		return description;
 	}
 
 	@Override
@@ -153,10 +178,11 @@ final class RecordedSensor implements Link {
 		}
 		String hex = hex(bytes);
 		int opcode = bytes[0] & 0xFF;
-		// A write with the time in it (SET_RWC) never matches a recording exactly: then its opcode does.
+		// A write with the time in it (SET_RWC) never matches a recording exactly: then its kind does.
 		Exchange exchange = next(byWrite, hex, hex);
 		if (exchange == null) {
-			exchange = next(byOpcode, opcode, opcode);
+			String kind = kindOf(bytes);
+			exchange = next(byKind, kind, kind);
 		}
 		// A STOP ends the stream being sent, after the packet in flight, as the firmware does: a
 		// packet cut short would swallow the STOP's ACK.
@@ -329,6 +355,12 @@ final class RecordedSensor implements Link {
 			map.put(key, list);
 		}
 		list.add(e);
+	}
+
+	/** What a write is answered by when no recording holds it exactly: its opcode, or a dock frame's first five bytes. */
+	private static String kindOf(byte[] bytes) {
+		return (bytes[0] & 0xFF) == DOCK_FRAME && bytes.length >= 5 ? "dock " + hex(Arrays.copyOf(bytes, 5))
+				: String.format("%02x", bytes[0] & 0xFF);
 	}
 
 	static String hex(byte[] bytes) {

@@ -6,29 +6,32 @@ import com.shimmerresearch.logandstream.serial.SerialLink;
 
 /**
  * A serial port as a {@link Link}: the port the operating system makes for a paired Shimmer over
- * Bluetooth Classic, through the {@link SerialLink} the HIL uses, with a thread of its own that
- * reads it every {@value #POLL_MS} ms.
+ * Bluetooth Classic, or a USB serial port (a Shimmer3R's USB-C port, a Shimmer3's dock), through the
+ * {@link SerialLink} the HIL uses, with a thread of its own that reads it every {@value #POLL_MS} ms.
  */
 final class SerialPortLink implements Link {
 
 	private static final long POLL_MS = 5;
 
 	private final String port;
+	private final boolean usb;
 	private volatile SerialLink link;
 	private Thread reader;
 
-	SerialPortLink(String port) {
+	/** A port: a paired Shimmer's over Bluetooth Classic, or with {@code usb} one that speaks the dock protocol. */
+	SerialPortLink(String port, boolean usb) {
 		this.port = port;
+		this.usb = usb;
 	}
 
 	@Override
 	public String description() {
-		return "Classic, " + port;
+		return (usb ? "USB, " : "Classic, ") + port;
 	}
 
 	@Override
 	public void open(final Receiver receiver) throws IOException {
-		final SerialLink opened = SerialLink.open(port);
+		final SerialLink opened = usb ? SerialLink.openUsb(port) : SerialLink.open(port);
 		link = opened;
 		reader = new Thread(() -> {
 			try {

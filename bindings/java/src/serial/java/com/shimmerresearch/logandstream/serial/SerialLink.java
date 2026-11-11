@@ -14,14 +14,17 @@ import com.fazecast.jSerialComm.SerialPort;
  */
 public final class SerialLink {
 
-    /** A serial port the operating system lists: its name, to open, and its description. */
+    /** A serial port the operating system lists: its name, to open, its description, and whether it is a USB device's. */
     public static final class Port {
         public final String name;
         public final String description;
+        /** It has a USB vendor: a USB serial port, not a Bluetooth one or a built-in UART. */
+        public final boolean usb;
 
-        Port(String name, String description) {
+        Port(String name, String description, boolean usb) {
             this.name = name;
             this.description = description;
+            this.usb = usb;
         }
 
         @Override
@@ -47,13 +50,26 @@ public final class SerialLink {
         List<Port> ports = new ArrayList<Port>();
         for (SerialPort p : SerialPort.getCommPorts()) {
             String description = p.getPortDescription();
-            ports.add(new Port(p.getSystemPortName(), description == null ? "" : description.trim()));
+            ports.add(new Port(p.getSystemPortName(), description == null ? "" : description.trim(), p.getVendorID() > 0));
         }
         return ports;
     }
 
     /** Opens the port: over Bluetooth Classic, opening it is what connects to the unit. */
     public static SerialLink open(String name) throws IOException {
+        return open(name, false);
+    }
+
+    /**
+     * Opens a USB serial port that speaks the dock protocol (a Shimmer3R's USB-C port, a Shimmer3's
+     * dock), as bindings/HOST.md's USB link opens it: 115200 baud, 8N1, no flow control, as Consensys
+     * opens a dock's port; RTS and DTR asserted, as Consensys opens a Shimmer3R's USB-C port.
+     */
+    public static SerialLink openUsb(String name) throws IOException {
+        return open(name, true);
+    }
+
+    private static SerialLink open(String name, boolean usb) throws IOException {
         SerialPort port = SerialPort.getCommPort(name);
         // A Bluetooth serial port ignores the line settings; set as a cable would need them.
         port.setComPortParameters(115200, 8, SerialPort.ONE_STOP_BIT, SerialPort.NO_PARITY);
@@ -62,6 +78,10 @@ public final class SerialLink {
                 WRITE_TIMEOUT_MS);
         if (!port.openPort()) {
             throw new IOException("could not open " + name + " (error " + port.getLastErrorCode() + ")");
+        }
+        if (usb) {
+            port.setRTS();
+            port.setDTR();
         }
         return new SerialLink(name, port);
     }

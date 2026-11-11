@@ -14,7 +14,6 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.BooleanSupplier;
 
 import org.junit.After;
 import org.junit.Rule;
@@ -22,15 +21,12 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 import com.shimmerresearch.logandstream.Channel;
-import com.shimmerresearch.logandstream.LogAndStreamProtocol.State;
 
 /**
  * The app's device against the recorded sensor, with no window: connect, stream a few hundred ms of
  * the replayed trace while recording it, stop and disconnect, as a person would in the window.
  */
 public class RecordedSensorRunTest {
-
-	private static final long WAIT_MS = 10_000;
 
 	@Rule
 	public TemporaryFolder folder = new TemporaryFolder();
@@ -48,26 +44,24 @@ public class RecordedSensorRunTest {
 	@Test
 	public void itConnectsStreamsRecordsAndStopsWithoutAWindow() throws Exception {
 		assertTrue("runs headless", GraphicsEnvironment.isHeadless());
-		device = new Device(RecordedSensor.NAME, RecordedSensor.forCapture(RecordingTest.TRACES), log::add);
-		device.connect();
-		await("READY", () -> device.is(State.READY));
-		Map<String, String> figures = figures(device);
+		device = new Device(RecordedSensor.NAME, RecordedSensor.forCapture(RecordingTest.TRACES), false, log::add);
+		assertTrue("connected: " + log, device.connect());
+		Map<String, String> figures = rows(device.figures());
 		assertEquals("Recorded", figures.get("Link"));
+		assertEquals("READY", figures.get("State"));
 		assertEquals("51.2", figures.get("Rate Hz"));
 		assertEquals("Shimmer3R GSR+ (SR48-8-1), LogAndStream v1.01.022, 51.2 Hz, packet size 23",
 				figures.get("Hardware / firmware"));
 
-		device.start();
-		await("STREAMING", () -> device.is(State.STREAMING));
+		assertTrue(device.start());
 		File recording = device.startRecording(folder.getRoot());
 		Thread.sleep(600);
-		device.stop();
-		await("READY after the stop", () -> device.is(State.READY));
-		await("the recording closed", () -> !device.isRecording());
+		assertTrue(device.stop());
+		assertTrue("the recording closed", Device.await(() -> !device.figures().recordingNow, 2000));
 
-		figures = figures(device);
-		long samples = Long.parseLong(figures.get("Samples"));
-		assertTrue("samples streamed: " + samples, samples >= 10);
+		Figures f = device.figures();
+		assertTrue("samples streamed: " + f.samples, f.samples >= 10);
+		figures = rows(f);
 		assertEquals("0", figures.get("Missing"));
 		assertEquals("100.0 %", figures.get("Reception"));
 		assertEquals("0", figures.get("Errors"));
@@ -76,7 +70,7 @@ public class RecordedSensorRunTest {
 		// Two header rows, then a row per sample recorded, every row as long as the names.
 		List<String> rows = Files.readAllLines(recording.toPath(), StandardCharsets.UTF_8);
 		assertTrue(recording.getName().startsWith("Shimmer3R_2F31_"));
-		assertTrue("rows recorded: " + rows.size(), rows.size() > 2 && rows.size() - 2 <= samples);
+		assertTrue("rows recorded: " + rows.size(), rows.size() > 2 && rows.size() - 2 <= f.samples);
 		int columns = rows.get(0).split(",").length;
 		for (String row : rows) {
 			assertEquals(columns, row.split(",", -1).length);
@@ -100,8 +94,8 @@ public class RecordedSensorRunTest {
 		assertTrue(device.plot.window(30_000).size() > 0);
 
 		device.disconnect();
-		assertEquals("DISCONNECTED", device.state());
-		assertEquals("0", figures(device).get("Link lost"));
+		assertEquals("DISCONNECTED", device.figures().stateText());
+		assertEquals("0", rows(device.figures()).get("Link lost"));
 	}
 
 	private static List<String> names(List<Channel> channels, List<Integer> indexes) {
@@ -112,21 +106,11 @@ public class RecordedSensorRunTest {
 		return names;
 	}
 
-	private static Map<String, String> figures(Device d) {
+	static Map<String, String> rows(Figures f) {
 		Map<String, String> byName = new HashMap<String, String>();
-		for (String[] row : d.figures()) {
+		for (String[] row : f.rows()) {
 			byName.put(row[0], row[1]);
 		}
 		return byName;
-	}
-
-	private void await(String what, BooleanSupplier done) throws InterruptedException {
-		long until = System.currentTimeMillis() + WAIT_MS;
-		while (!done.getAsBoolean()) {
-			if (System.currentTimeMillis() > until) {
-				throw new AssertionError("not " + what + " (" + device.state() + "); log: " + log);
-			}
-			Thread.sleep(10);
-		}
 	}
 }

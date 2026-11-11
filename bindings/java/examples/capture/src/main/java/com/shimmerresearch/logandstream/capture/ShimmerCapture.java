@@ -19,6 +19,7 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
+import javax.swing.JTabbedPane;
 import javax.swing.JTable;
 import javax.swing.JTextArea;
 import javax.swing.JToggleButton;
@@ -29,31 +30,48 @@ import javax.swing.table.DefaultTableModel;
 
 import com.shimmerresearch.logandstream.Channel;
 import com.shimmerresearch.logandstream.LogAndStreamProtocol;
-import com.shimmerresearch.logandstream.LogAndStreamProtocol.State;
 import com.shimmerresearch.logandstream.serial.SerialLink;
 
 /**
  * Java Shimmer Capture: the Capture app of bindings/CAPTURE.md on the Java binding, in Swing. One
- * device at a time, over a serial port (a paired Shimmer's Bluetooth Classic port) or the recorded
- * sensor: connect, start, stop, record to CSV and disconnect, its figures, and its stream plotted.
+ * device at a time, over a serial port (a paired Shimmer's Bluetooth Classic port, or a USB one that
+ * speaks the dock protocol) or the recorded sensor: its figures, its stream plotted and recorded, and
+ * its commands and views in tabs.
  * <p>
- * The window only shows and asks: the device's work is {@link Device}'s, and anything that can
- * block (opening a link, a disconnect waiting for the stop's ACK) runs off the Swing thread.
+ * The window only shows and asks: the device's work is {@link Device}'s, and every command, which
+ * waits for the device's answer, runs off the Swing thread, one at a time.
  */
 public final class ShimmerCapture extends JFrame {
 
 	private static final long serialVersionUID = 1L;
-	private static final String RECORDED = "Recorded sensor (" + RecordedSensor.NAME + ")";
 	private static final String[] WINDOWS = { "5 s", "10 s", "30 s" };
 	private static final long[] WINDOW_MS = { 5_000, 10_000, 30_000 };
 
+	/** A device the list offers: the recorded sensor (over Bluetooth or USB), or a serial port. */
+	private static final class Choice {
+		final String label;
+		final String port;
+		final boolean usb;
+
+		Choice(String label, String port, boolean usb) {
+			this.label = label;
+			this.port = port;
+			this.usb = usb;
+		}
+
+		@Override
+		public String toString() {
+			return label;
+		}
+	}
+
 	private final File traces;
-	private final File recordings;
-	private final JComboBox<Object> devices = new JComboBox<Object>();
+	private final File folder;
+	private final JComboBox<Choice> devices = new JComboBox<Choice>();
 	private final JButton connect = new JButton("Connect");
+	private final JButton disconnect = new JButton("Disconnect");
 	private final JButton start = new JButton("Start");
 	private final JButton stop = new JButton("Stop");
-	private final JButton disconnect = new JButton("Disconnect");
 	private final JToggleButton record = new JToggleButton("Record to CSV");
 	private final DefaultTableModel figures = new DefaultTableModel(new Object[] { "Figure", "Value" }, 0) {
 		private static final long serialVersionUID = 1L;
@@ -64,15 +82,18 @@ public final class ShimmerCapture extends JFrame {
 		}
 	};
 	private final PlotView plot = new PlotView();
+	private final DeviceTab deviceTab;
 	private final JTextArea log = new JTextArea(7, 80);
 	private volatile Device device;
 	/** A link being opened, off the Swing thread. */
 	private volatile boolean opening;
+	/** A command running, off the Swing thread: the others wait. */
+	private volatile boolean running;
 
-	ShimmerCapture(File traces, File recordings) {
+	ShimmerCapture(File traces, File folder) {
 		super("Java Shimmer Capture");
 		this.traces = traces;
-		this.recordings = recordings;
+		this.folder = folder;
 		setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
 		addWindowListener(new WindowAdapter() {
 			@Override
@@ -84,21 +105,24 @@ public final class ShimmerCapture extends JFrame {
 		JButton refresh = new JButton("Refresh");
 		refresh.addActionListener(e -> listDevices());
 		connect.addActionListener(e -> connect());
-		start.addActionListener(e -> withDevice(Device::start));
-		stop.addActionListener(e -> withDevice(Device::stop));
-		disconnect.addActionListener(e -> offSwing(() -> withDevice(Device::disconnect)));
-		record.addActionListener(e -> record(record.isSelected()));
-		record.setToolTipText("Records the stream to " + recordings);
+		disconnect.addActionListener(e -> offSwing(() -> {
+			Device d = device;
+			if (d != null) {
+				d.disconnect();
+			}
+			later(this::refresh);
+		}));
 		JPanel commands = new JPanel(new FlowLayout(FlowLayout.LEFT));
 		commands.add(new JLabel("Device"));
 		commands.add(devices);
 		commands.add(refresh);
 		commands.add(connect);
-		commands.add(start);
-		commands.add(stop);
-		commands.add(record);
 		commands.add(disconnect);
 
+		start.addActionListener(e -> run(Device::start));
+		stop.addActionListener(e -> run(Device::stop));
+		record.addActionListener(e -> record(record.isSelected()));
+		record.setToolTipText("Records the stream to " + folder);
 		JComboBox<String> window = new JComboBox<String>(WINDOWS);
 		window.setSelectedIndex(1);
 		window.addActionListener(e -> plot.setWindowMs(WINDOW_MS[window.getSelectedIndex()]));
@@ -106,23 +130,36 @@ public final class ShimmerCapture extends JFrame {
 		values.addActionListener(e -> plot.setFormat(
 				values.getSelectedIndex() == 0 ? Channel.Format.CALIBRATED : Channel.Format.RAW));
 		JButton clear = new JButton("Clear");
-		clear.addActionListener(e -> withDevice(d -> d.plot.clear()));
-		JPanel plotControls = new JPanel(new FlowLayout(FlowLayout.LEFT));
-		plotControls.add(new JLabel("Window"));
-		plotControls.add(window);
-		plotControls.add(new JLabel("Values"));
-		plotControls.add(values);
-		plotControls.add(clear);
-		JPanel plotPane = new JPanel(new BorderLayout());
-		plotPane.add(plotControls, BorderLayout.NORTH);
-		plotPane.add(plot, BorderLayout.CENTER);
+		clear.addActionListener(e -> {
+			Device d = device;
+			if (d != null) {
+				d.plot.clear();
+			}
+		});
+		JPanel streamControls = new JPanel(new FlowLayout(FlowLayout.LEFT));
+		streamControls.add(start);
+		streamControls.add(stop);
+		streamControls.add(record);
+		streamControls.add(new JLabel("   Window"));
+		streamControls.add(window);
+		streamControls.add(new JLabel("Values"));
+		streamControls.add(values);
+		streamControls.add(clear);
+		JPanel streamTab = new JPanel(new BorderLayout());
+		streamTab.add(streamControls, BorderLayout.NORTH);
+		streamTab.add(plot, BorderLayout.CENTER);
+
+		deviceTab = new DeviceTab(this);
+		JTabbedPane tabs = new JTabbedPane();
+		tabs.addTab("Stream", streamTab);
+		tabs.addTab("Device", deviceTab);
 
 		JTable table = new JTable(figures);
 		table.getColumnModel().getColumn(0).setPreferredWidth(120);
-		table.getColumnModel().getColumn(1).setPreferredWidth(260);
+		table.getColumnModel().getColumn(1).setPreferredWidth(300);
 		JScrollPane tablePane = new JScrollPane(table);
-		tablePane.setPreferredSize(new Dimension(380, 400));
-		JSplitPane middle = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, tablePane, plotPane);
+		tablePane.setPreferredSize(new Dimension(420, 400));
+		JSplitPane middle = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, tablePane, tabs);
 		middle.setResizeWeight(0);
 
 		log.setEditable(false);
@@ -132,47 +169,87 @@ public final class ShimmerCapture extends JFrame {
 		getContentPane().add(commands, BorderLayout.NORTH);
 		getContentPane().add(middle, BorderLayout.CENTER);
 		getContentPane().add(logPane, BorderLayout.SOUTH);
-		setSize(1200, 800);
+		setSize(1300, 860);
 		setLocationByPlatform(true);
 
 		listDevices();
-		refreshFigures();
-		new Timer(1000, e -> refreshFigures()).start();
+		refresh();
+		new Timer(1000, e -> {
+			Device d = device;
+			if (d != null) {
+				d.endWindow();
+			}
+			refresh();
+		}).start();
 		new Timer(100, e -> plot.repaint()).start();
 	}
 
-	// --- Commands, on the Swing thread ----------------------------------------------------------
+	/** Where recordings, reports and downloads go. */
+	File folder() {
+		return folder;
+	}
 
-	/** The recorded sensor, then the serial ports the operating system lists; listing opens none. */
+	Device device() {
+		return device;
+	}
+
+	/** A command on the device, off the Swing thread; the others wait until it ends. */
+	void run(DeviceCommand command) {
+		Device d = device;
+		if (d == null || running) {
+			return;
+		}
+		running = true;
+		refresh();
+		offSwing(() -> {
+			try {
+				command.run(d);
+			} finally {
+				running = false;
+				later(this::refresh);
+			}
+		});
+	}
+
+	interface DeviceCommand {
+		void run(Device d);
+	}
+
+	// --- On the Swing thread --------------------------------------------------------------------------
+
+	/** The recorded sensor, over Bluetooth and on USB, then the serial ports the operating system lists; listing opens none. */
 	private void listDevices() {
 		Object chosen = devices.getSelectedItem();
 		devices.removeAllItems();
-		devices.addItem(RECORDED);
+		devices.addItem(new Choice("Recorded sensor (" + RecordedSensor.NAME + ")", null, false));
+		devices.addItem(new Choice("Recorded sensor on USB (" + RecordedSensor.USB_NAME + ")", null, true));
 		try {
 			for (SerialLink.Port port : SerialLink.ports()) {
-				devices.addItem(port);
+				devices.addItem(new Choice((port.usb ? "USB, " : "Classic, ") + port, port.name, port.usb));
 			}
 		} catch (RuntimeException | LinkageError e) {
-			say("the serial ports could not be listed: " + e);
+			say("WARN the serial ports could not be listed: " + e);
 		}
-		if (chosen != null) {
-			devices.setSelectedItem(chosen);
+		for (int i = 0; chosen != null && i < devices.getItemCount(); i++) {
+			if (devices.getItemAt(i).toString().equals(chosen.toString())) {
+				devices.setSelectedIndex(i);
+			}
 		}
 	}
 
 	private void connect() {
-		Object chosen = devices.getSelectedItem();
+		Choice chosen = (Choice) devices.getSelectedItem();
 		Device current = device;
-		if (chosen == null || opening || (current != null && current.isConnected())) {
+		if (chosen == null || opening || (current != null && current.figures().connected())) {
 			return;
 		}
 		final Device d;
-		if (chosen instanceof SerialLink.Port) {
-			String port = ((SerialLink.Port) chosen).name;
-			d = new Device(port, new SerialPortLink(port), this::say);
+		if (chosen.port != null) {
+			d = new Device(chosen.port, new SerialPortLink(chosen.port, chosen.usb), chosen.usb, this::say);
 		} else {
 			try {
-				d = new Device(RecordedSensor.NAME, RecordedSensor.forCapture(traces), this::say);
+				d = chosen.usb ? new Device(RecordedSensor.USB_NAME, RecordedSensor.forUsb(traces), true, this::say)
+						: new Device(RecordedSensor.NAME, RecordedSensor.forCapture(traces), false, this::say);
 			} catch (IOException e) {
 				say("ERROR the recorded sensor needs the conformance traces (" + traces + "): " + e.getMessage());
 				return;
@@ -180,15 +257,16 @@ public final class ShimmerCapture extends JFrame {
 		}
 		device = d;
 		plot.show(d);
-		connect.setEnabled(false);
 		opening = true;
+		refresh();
 		offSwing(() -> {
 			try {
 				d.connect();
-			} catch (IOException | RuntimeException | LinkageError e) {
+			} catch (RuntimeException | LinkageError e) {
 				say("ERROR " + d.name() + " did not connect: " + e.getMessage());
 			} finally {
 				opening = false;
+				later(this::refresh);
 			}
 		});
 	}
@@ -203,7 +281,7 @@ public final class ShimmerCapture extends JFrame {
 			return;
 		}
 		try {
-			d.startRecording(recordings);
+			d.startRecording(folder);
 		} catch (IOException e) {
 			say("ERROR cannot record: " + e.getMessage());
 			record.setSelected(false);
@@ -220,37 +298,31 @@ public final class ShimmerCapture extends JFrame {
 		});
 	}
 
-	/** The figures, and which commands the device's state allows; once a second. */
-	private void refreshFigures() {
+	/** The figures, the tabs, and which commands the device's state allows. */
+	private void refresh() {
 		Device d = device;
+		Figures f = d == null ? null : d.figures();
 		figures.setRowCount(0);
-		if (d != null) {
-			for (String[] row : d.figures()) {
+		if (f != null) {
+			for (String[] row : f.rows()) {
 				figures.addRow(row);
 			}
 		}
-		boolean connected = d != null && d.isConnected();
+		boolean connected = f != null && f.connected();
 		connect.setEnabled(!connected && !opening);
 		devices.setEnabled(!connected && !opening);
-		start.setEnabled(d != null && d.is(State.READY));
-		stop.setEnabled(d != null && d.is(State.STREAMING));
-		record.setEnabled(d != null && (d.is(State.STREAMING) || d.isRecording()));
-		record.setSelected(d != null && d.isRecording());
 		disconnect.setEnabled(connected);
+		String noStream = d != null && d.usb() ? Device.NOT_OVER_USB.get("start") : null;
+		start.setEnabled(f != null && f.ready() && !running && noStream == null);
+		stop.setEnabled(f != null && f.streaming() && !running);
+		record.setEnabled(f != null && (f.streaming() || f.recordingNow) && noStream == null);
+		record.setSelected(f != null && f.recordingNow);
+		start.setToolTipText(noStream);
+		record.setToolTipText(noStream == null ? "Records the stream to " + folder : noStream);
+		deviceTab.refresh(d, connected ? f : null, running);
 	}
 
-	// --- Helpers ---------------------------------------------------------------------------------
-
-	private interface DeviceCommand {
-		void run(Device d);
-	}
-
-	private void withDevice(DeviceCommand command) {
-		Device d = device;
-		if (d != null) {
-			command.run(d);
-		}
-	}
+	// --- Helpers ---------------------------------------------------------------------------------------
 
 	private static void offSwing(Runnable task) {
 		Thread t = new Thread(task, "ShimmerCapture-command");
@@ -258,12 +330,16 @@ public final class ShimmerCapture extends JFrame {
 		t.start();
 	}
 
+	private static void later(Runnable task) {
+		SwingUtilities.invokeLater(task);
+	}
+
 	/** A line in the log, with the time and the device's name; from any thread. */
 	private void say(String line) {
 		Device d = device;
 		String text = new SimpleDateFormat("HH:mm:ss.SSS", Locale.ROOT).format(new Date()) + "  "
-				+ (d == null ? "" : d.name() + ": ") + line + "\n";
-		SwingUtilities.invokeLater(() -> {
+				+ (d == null ? "-" : d.name()) + "  " + line + "\n";
+		later(() -> {
 			log.append(text);
 			log.setCaretPosition(log.getDocument().getLength());
 		});
@@ -271,12 +347,12 @@ public final class ShimmerCapture extends JFrame {
 
 	/**
 	 * Starts the app. The recorded sensor answers from the traces in the system property
-	 * {@code shimmer.traces} (conformance/traces); recordings go to {@code Shimmer Capture} in
-	 * Documents.
+	 * {@code shimmer.traces} (conformance/traces); recordings, reports and downloads go to
+	 * {@code Shimmer Capture} in Documents.
 	 */
 	public static void main(String[] args) {
 		File traces = new File(System.getProperty("shimmer.traces", "../../conformance/traces"));
-		File recordings = new File(new File(System.getProperty("user.home"), "Documents"), "Shimmer Capture");
+		File folder = new File(new File(System.getProperty("user.home"), "Documents"), "Shimmer Capture");
 		try {
 			System.out.println("shimmer-logandstream " + LogAndStreamProtocol.libraryVersion());
 		} catch (LinkageError e) {
@@ -290,7 +366,7 @@ public final class ShimmerCapture extends JFrame {
 			} catch (Exception e) {
 				// The default look and feel, then.
 			}
-			new ShimmerCapture(traces, recordings).setVisible(true);
+			new ShimmerCapture(traces, folder).setVisible(true);
 		});
 	}
 }
