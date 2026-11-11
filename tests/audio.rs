@@ -31,12 +31,13 @@ const START_MS: u64 = 1790960000000;
 // --- Configuration byte 233 ----------------------------------------------------------------------
 
 #[test]
-fn every_value_either_stands_with_bits_4_to_6_cleared_or_reads_as_off() {
+fn every_value_either_stands_with_bits_5_and_6_cleared_or_reads_as_off() {
     for raw in 0..=255u8 {
         let fixed = correct(raw);
         let valid = raw & 0x80 == 0 && raw & 0x0C == 0;
-        assert_eq!(fixed, if valid { raw & 0x0F } else { 0 }, "0x{:02X}", raw);
-        assert_eq!(fixed & 0xF0, 0);
+        // Bit 4, the sound level (DEV-1413), stands with the rest.
+        assert_eq!(fixed, if valid { raw & 0x1F } else { 0 }, "0x{:02X}", raw);
+        assert_eq!(fixed & 0xE0, 0);
         assert_eq!(correct(fixed), fixed, "correcting twice changes nothing");
         assert_eq!(mode(raw), fixed & 0x03);
         assert_eq!(gain_preset(raw), 0);
@@ -53,7 +54,8 @@ fn erased_flash_a_zeroing_host_and_reserved_values_read_as_off() {
     assert_eq!(correct(0x83), 0, "raw audio, bit 7 set");
     assert_eq!(correct(0x05), 0, "fingerprint, gain preset 1");
     assert_eq!(correct(0x0F), 0, "raw audio, gain preset 3");
-    assert_eq!(correct(0x73), 0x03, "unused bits cleared, the mode kept");
+    assert_eq!(correct(0x73), 0x13, "unused bits cleared, mode and sound level kept");
+    assert_eq!(correct(0x63), 0x03, "unused bits cleared, the mode kept");
 }
 
 #[test]
@@ -117,10 +119,17 @@ fn byte_233s_setting_exists_only_where_a_shimmer3rs_firmware_records_audio() {
     assert!(with.audio());
     let all = keys(&with);
     assert!(all.contains(&"audio_mode"));
-    let others: Vec<_> = all.iter().filter(|&&k| k != "audio_mode").copied().collect();
+    assert!(all.contains(&"sound_level"));
+    let others: Vec<_> = all
+        .iter()
+        .filter(|&&k| k != "audio_mode" && k != "sound_level")
+        .copied()
+        .collect();
     assert_eq!(others, keys(&without));
     let mut without = without;
     assert!(without.set("audio_mode", 1).is_err());
+    assert!(without.set("sound_level", 1).is_err());
+    assert_eq!(without.get("sound_level"), None);
 
     // A Shimmer3 has no microphone: saying it records audio changes nothing.
     let mut p = Traced::untraced();
@@ -129,6 +138,7 @@ fn byte_233s_setting_exists_only_where_a_shimmer3rs_firmware_records_audio() {
     s3.set_audio(true);
     assert!(!s3.audio());
     assert!(!keys(&s3).contains(&"audio_mode"));
+    assert!(!keys(&s3).contains(&"sound_level"));
 }
 
 #[test]
@@ -150,6 +160,92 @@ fn a_byte_with_bit_7_or_a_reserved_gain_preset_reads_off_and_is_written_from_0()
     assert_eq!(with_byte_233(0x83).bytes()[AUDIO_MODE_BYTE], 0x83);
 }
 
+// --- Byte 233's bit 4: the sound level (DEV-1413) --------------------------------------------------
+
+#[test]
+fn bit_4_survives_the_firmwares_correction_and_bits_5_and_6_do_not() {
+    assert_eq!(SOUND_LEVEL, 0x10);
+    assert_eq!(correct(0x10), 0x10);
+    assert_eq!(correct(0x12), 0x12);
+    assert_eq!(correct(0x73), 0x13);
+    assert_eq!(correct(0x60), 0x00);
+    // Bit 7 or a reserved gain preset still turns the whole byte off, bit 4 with it.
+    assert_eq!(correct(0x90), 0);
+    assert_eq!(correct(0x14), 0);
+    assert_eq!(correct(0xFF), 0);
+}
+
+#[test]
+fn the_sound_level_is_independent_of_the_mode() {
+    for m in 0..4i64 {
+        let byte = with_sound_level(encode(m), true);
+        assert_eq!(byte, 0x10 | m as u8);
+        assert_eq!(mode(byte), m as u8);
+        assert!(sound_level(byte));
+        assert_eq!(with_sound_level(byte, false), m as u8);
+        assert!(!sound_level(encode(m)));
+    }
+    // A mode that records speech still does with the sound level on.
+    assert!(mode_records_speech(0x12));
+    assert!(mode_records_speech(0x13));
+    assert!(!mode_records_speech(0x11));
+    assert!(!mode_records_speech(0x10));
+    for raw in 0..=255u8 {
+        assert_eq!(sound_level(raw), correct(raw) & 0x10 != 0, "0x{:02X}", raw);
+        let on = with_sound_level(raw, true);
+        let off = with_sound_level(raw, false);
+        assert_eq!(on, correct(raw) | 0x10, "0x{:02X}", raw);
+        assert_eq!(off, correct(raw) & !0x10, "0x{:02X}", raw);
+        assert_eq!(mode(on), mode(raw));
+        assert_eq!(mode(off), mode(raw));
+    }
+}
+
+#[test]
+fn the_byte_read_back_says_whether_a_unit_has_the_sound_level() {
+    // 0x11: the fingerprint, and the sound level.
+    let written = with_sound_level(encode(i64::from(MODE_FINGERPRINT)), true);
+    assert_eq!(written, 0x11);
+    // Firmware with the channel keeps bit 4; firmware before it clears it.
+    assert_eq!(sound_level_supported_by_readback(written, 0x11), Some(true));
+    assert_eq!(
+        sound_level_supported_by_readback(written, 0x01),
+        Some(false)
+    );
+    // Bit 4 not written: the byte read back says nothing about the channel.
+    assert_eq!(sound_level_supported_by_readback(0x01, 0x01), None);
+    // Nor does a byte the firmware reads as off.
+    assert_eq!(sound_level_supported_by_readback(0x90, 0x00), None);
+}
+
+#[test]
+fn the_sound_level_setting_round_trips_and_leaves_the_mode_alone() {
+    let mut c = with_byte_233(0x02);
+    assert_eq!(c.get("sound_level"), Some(0));
+    c.set("sound_level", 1).unwrap();
+    assert_eq!(c.bytes()[AUDIO_MODE_BYTE], 0x12);
+    assert_eq!(c.get("sound_level"), Some(1));
+    assert_eq!(c.get("audio_mode"), Some(2));
+    c.set("audio_mode", 1).unwrap();
+    assert_eq!(c.bytes()[AUDIO_MODE_BYTE], 0x11);
+    c.set("sound_level", 0).unwrap();
+    assert_eq!(c.bytes()[AUDIO_MODE_BYTE], 0x01);
+    assert!(c.set("sound_level", 2).is_err());
+
+    // Erased flash reads off, and the bit is written over it from 0.
+    let mut c = with_byte_233(0xFF);
+    assert_eq!(c.get("sound_level"), Some(0));
+    c.set("sound_level", 1).unwrap();
+    assert_eq!(c.bytes()[AUDIO_MODE_BYTE], 0x10);
+
+    // An unedited configuration keeps it, and the firmware's check keeps it too.
+    let mut c = with_byte_233(0x13);
+    assert_eq!(c.bytes()[AUDIO_MODE_BYTE], 0x13);
+    assert_eq!(c.get("sound_level"), Some(1));
+    assert!(c.apply_audio_mode_rules().is_empty());
+    assert_eq!(c.bytes()[AUDIO_MODE_BYTE], 0x13);
+}
+
 #[test]
 fn a_mode_that_is_not_an_option_is_refused() {
     let mut c = configuration(true);
@@ -163,7 +259,7 @@ fn the_firmwares_check_corrects_the_byte_before_a_write() {
     assert_eq!(c.bytes()[AUDIO_MODE_BYTE], 0);
     let mut c = with_byte_233(0x73);
     assert_eq!(c.apply_audio_mode_rules(), [AUDIO_MODE_BYTE]);
-    assert_eq!(c.bytes()[AUDIO_MODE_BYTE], 0x03);
+    assert_eq!(c.bytes()[AUDIO_MODE_BYTE], 0x13);
     assert!(c.apply_audio_mode_rules().is_empty());
     // Not without audio.
     let mut c = configuration(false);

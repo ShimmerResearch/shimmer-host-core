@@ -1,0 +1,209 @@
+//! A Shimmer3R's sound level (DEV-1413), as log-and-stream-common specifies the channel (the Java
+//! driver has none of it): channel ID 0x38, a signed 16-bit little-endian count of 0.01 dB(A), the
+//! A-weighted level over the microphone's most recent 128 ms block, 0x8000 for no level. It is
+//! nominal, from the microphone's datasheet sensitivity. Byte 233's bit 4 turns it on; that rule and
+//! its setting are in tests/audio.rs.
+//!
+//! - the count in dB(A), and no level as NaN, never -327.68 dB;
+//! - its width on each platform: two bytes on a Shimmer3R, none on a Shimmer3, which never sends it;
+//! - a packet from an inquiry's channel list, with the firmware's order: the sound level just before
+//!   GSR and the battery, which stays last;
+//! - an SD data file whose header lists it.
+//!
+//! Nothing here has run against a device: no release has the channel yet.
+
+use shimmer_logandstream::audio::{
+    sound_level_db_a, SOUND_LEVEL_CHANNEL, SOUND_LEVEL_NONE, SOUND_LEVEL_UNITS,
+};
+use shimmer_logandstream::model::{DeviceModel, Format, Sample};
+use shimmer_logandstream::protocol::Event;
+use shimmer_logandstream::sd_data_file::SdDataFile;
+
+const START_MS: u64 = 1790960000000;
+const SHIMMER_3: u8 = 3;
+const SHIMMER_3R: u8 = 10;
+const SHIMMER3_NEWER: [u8; 3] = [31, 6, 0];
+const SHIMMER3R_GSR: [u8; 3] = [48, 8, 1];
+const BATTERY: u8 = 0x03;
+const GSR: u8 = 0x1C;
+
+/// Raw counts and the level each gives.
+const VECTORS: [(f64, f64); 7] = [
+    (0.0, 0.0),
+    (6543.0, 65.43),
+    (3000.0, 30.0),
+    (12000.0, 120.0),
+    (-1234.0, -12.34),
+    (-32767.0, -327.67),
+    (32767.0, 327.67),
+];
+
+fn close(a: f64, b: f64) -> bool {
+    (a - b).abs() < 1e-9
+}
+
+#[test]
+fn a_count_is_a_hundredth_of_a_db_a() {
+    for (raw, db) in VECTORS {
+        assert!(
+            close(sound_level_db_a(raw), db),
+            "{} gave {}",
+            raw,
+            sound_level_db_a(raw)
+        );
+    }
+    assert_eq!(SOUND_LEVEL_CHANNEL, 0x38);
+    assert_eq!(SOUND_LEVEL_UNITS, "dB(A)");
+}
+
+#[test]
+fn no_level_is_nan_never_minus_327_68_db() {
+    assert_eq!(SOUND_LEVEL_NONE, -32768);
+    assert!(sound_level_db_a(-32768.0).is_nan());
+    for raw in [f64::NAN, f64::INFINITY, 1.5, 32768.0, -32769.0] {
+        assert!(sound_level_db_a(raw).is_nan(), "{}", raw);
+    }
+}
+
+/// A device of `hardware` on `board`, given the channel list `ids` by an inquiry reply at 51.2 Hz,
+/// on LogAndStream v1.01.025.
+fn with_channels(hardware: u8, board: [u8; 3], ids: &[u8]) -> DeviceModel {
+    let mut m = DeviceModel::new();
+    m.apply_hardware_version(hardware);
+    m.apply_firmware_version(&[3, 0, 1, 0, 1, 25]);
+    m.apply_expansion_board(&board);
+    let settings = if hardware == SHIMMER_3R { 7 } else { 4 };
+    let mut inquiry = vec![0x80, 0x02];
+    inquiry.extend(std::iter::repeat_n(0, settings));
+    inquiry.extend([ids.len() as u8, 1]);
+    inquiry.extend_from_slice(ids);
+    m.apply_inquiry(&inquiry);
+    m
+}
+
+fn value(m: &DeviceModel, s: &Sample, name: &str, format: Format) -> f64 {
+    let at = m.channel_index(name, format);
+    s.values[at.unwrap_or_else(|| panic!("no channel {} {:?}", name, format))]
+}
+
+#[test]
+fn it_takes_two_bytes_on_a_shimmer3r_and_none_on_a_shimmer3() {
+    // On a Shimmer3R, the battery after it decodes from where the firmware put it.
+    let mut m = with_channels(SHIMMER_3R, SHIMMER3R_GSR, &[SOUND_LEVEL_CHANNEL, BATTERY]);
+    assert_eq!(m.packet_size, 3 + 2 + 2);
+    let s = m.decode(&[0x80, 0x02, 0x00, 0x8F, 0x19, 0xEE, 0x0B], START_MS);
+    assert_eq!(value(&m, &s, "Sound_Level", Format::Raw), 6543.0);
+    assert_eq!(value(&m, &s, "Battery", Format::Raw), 3054.0);
+
+    // A Shimmer3 has no microphone and never lists it: no bytes, no column.
+    let m = with_channels(SHIMMER_3, SHIMMER3_NEWER, &[SOUND_LEVEL_CHANNEL, BATTERY]);
+    assert_eq!(m.packet_size, 3 + 2);
+    assert_eq!(m.channel_index("Sound_Level", Format::Raw), None);
+}
+
+#[test]
+fn a_streamed_packet_gives_nominal_db_a_and_no_level_as_nan() {
+    // As the firmware orders it: just before the ADS7028's GSR and the battery, which stays last.
+    let mut m = with_channels(
+        SHIMMER_3R,
+        SHIMMER3R_GSR,
+        &[0x00, SOUND_LEVEL_CHANNEL, GSR, BATTERY],
+    );
+    assert_eq!(m.packet_size, 3 + 2 + 2 + 2 + 2);
+    let cal = m.channel_index("Sound_Level", Format::Calibrated).unwrap();
+    let raw = m.channel_index("Sound_Level", Format::Raw).unwrap();
+    assert_eq!(m.channels()[cal].units, "dB(A)");
+    assert_eq!(m.channels()[raw].units, "no_units");
+    // After GSR's columns, as the firmware's channel follows the Java's sections.
+    assert!(
+        cal > m
+            .channel_index("GSR_Skin_Conductance", Format::Raw)
+            .unwrap()
+    );
+
+    let levels: [i16; 6] = [-32768, -32768, 6543, -1234, 32767, -32768];
+    let expected = [f64::NAN, f64::NAN, 65.43, -12.34, 327.67, f64::NAN];
+    let mut width = None;
+    for (i, &level) in levels.iter().enumerate() {
+        let ts = 1000 + i as u32 * 640;
+        let mut p = ts.to_le_bytes()[..3].to_vec();
+        p.extend(100i16.to_le_bytes());
+        p.extend(level.to_le_bytes());
+        p.extend(1500u16.to_le_bytes());
+        p.extend((2600 + i as u16).to_le_bytes());
+        let s = m.decode(&p, START_MS + i as u64 * 12);
+        assert_eq!(s.values[raw], f64::from(level));
+        let got = s.values[cal];
+        if expected[i].is_nan() {
+            assert!(got.is_nan(), "frame {}: {}", i, got);
+        } else {
+            assert!(close(got, expected[i]), "frame {}: {}", i, got);
+        }
+        assert_eq!(
+            value(&m, &s, "Battery", Format::Raw),
+            f64::from(2600 + i as u16)
+        );
+        // The column is there for no level too, so every sample keeps its width.
+        assert_eq!(*width.get_or_insert(s.values.len()), s.values.len());
+    }
+}
+
+/// A Shimmer3R LogAndStream v1.01.025 SD header listing `ids`, on SR48-8-1.
+fn sd_header(ids: &[u8]) -> Vec<u8> {
+    let mut h = vec![0u8; 384];
+    h[0..2].copy_from_slice(&512u16.to_le_bytes());
+    h[31] = SHIMMER_3R;
+    h[35] = 3; // LogAndStream
+    h[36..38].copy_from_slice(&1u16.to_be_bytes());
+    h[38] = 1;
+    h[39] = 25;
+    h[76..182].fill(0xFF);
+    h[214..217].copy_from_slice(&SHIMMER3R_GSR);
+    h[222..225].fill(0xFF);
+    h[226] = 0x10; // byte 233 as the firmware acted on it: the sound level on
+    h[314] = ids.len() as u8;
+    h[315..315 + ids.len()].copy_from_slice(ids);
+    h
+}
+
+#[test]
+fn an_sd_data_file_that_lists_it_gives_nominal_db_a_and_no_level_as_nan() {
+    let levels: [i16; 4] = [-32768, 6543, -1234, 32767];
+    let mut bytes = sd_header(&[0x00, SOUND_LEVEL_CHANNEL, BATTERY]);
+    for (i, &level) in levels.iter().enumerate() {
+        let ts = 100 + i as u32 * 512;
+        bytes.extend(&ts.to_le_bytes()[..3]);
+        bytes.extend(7i16.to_le_bytes());
+        bytes.extend(level.to_le_bytes());
+        bytes.extend((2600 + i as i16).to_le_bytes());
+    }
+    let mut sd = SdDataFile::new();
+    let mut events = sd.receive(&bytes);
+    events.extend(sd.finish());
+    let samples: Vec<&Sample> = events
+        .iter()
+        .filter_map(|e| match e {
+            Event::Sample(s) => Some(s),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(samples.len(), 4, "{:?}", events);
+    assert_eq!(sd.model().sd_audio_mode(), Some(0x10));
+    let m = sd.model();
+    let cal = m.channel_index("Sound_Level", Format::Calibrated).unwrap();
+    let raw = m.channel_index("Sound_Level", Format::Raw).unwrap();
+    assert_eq!(sd.channels()[cal].units, "dB(A)");
+    let got: Vec<f64> = samples.iter().map(|s| s.values[cal]).collect();
+    assert!(got[0].is_nan());
+    for (g, want) in got[1..].iter().zip([65.43, -12.34, 327.67]) {
+        assert!(close(*g, want), "{} vs {}", g, want);
+    }
+    let raws: Vec<f64> = samples.iter().map(|s| s.values[raw]).collect();
+    assert_eq!(raws, [-32768.0, 6543.0, -1234.0, 32767.0]);
+    // The battery after it decodes from the right place.
+    let battery: Vec<f64> = samples
+        .iter()
+        .map(|s| value(m, s, "Battery", Format::Raw))
+        .collect();
+    assert_eq!(battery, [2600.0, 2601.0, 2602.0, 2603.0]);
+}

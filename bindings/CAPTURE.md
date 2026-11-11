@@ -376,7 +376,7 @@ driver's):
 | ExG | `ExG1_CH*`, `ExG2_CH*`, `Test_CHIP*_CH*`, `ECG_*`, `EMG_*`, but not `*_Status<n>` |
 | GSR | `GSR_*` |
 | PPG | `PPG_A<n>`, `PPG<n>_A<n>` |
-| Other | The rest, but the timestamps and the reception figures |
+| Other | The rest, but the timestamps and the reception figures: a Shimmer3R's `Sound_Level` (nominal dB(A), NaN where there is no level) among them |
 
 A window of 5, 10 or 30 s; calibrated or raw values; Clear. With several devices streaming, the plot
 shows the chosen device.
