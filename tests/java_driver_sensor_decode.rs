@@ -1,6 +1,7 @@
 //! The channels decoded last (DEV-1339): a Shimmer3R's high-g accel (ADXL371) and second mag
-//! (LIS3MDL), the BMP581, a Shimmer3's BMP180, and the bridge amplifier, against the Java driver's
-//! buildMsg, streamed and from SD data files: tests/data/java_sensor_decode.txt, written by
+//! (LIS3MDL), the BMP581, a Shimmer3's BMP180, and the bridge amplifier; and a Shimmer3's
+//! alternative accel and mag (DEV-1451); against the Java driver's buildMsg, streamed and from SD
+//! data files: tests/data/java_sensor_decode.txt, written by
 //! tools/java-reference/SensorDecodeReference.java. Every column the Java adds, in its order, with
 //! its units, and every value to the last bit.
 //!
@@ -232,9 +233,9 @@ fn run(prefix: &str) -> usize {
 #[test]
 fn the_reference_holds_every_case() {
     let cases = cases();
-    assert_eq!(cases.len(), 38);
-    assert_eq!(cases.iter().filter(|c| c.sd).count(), 18);
-    assert_eq!(cases.iter().map(|c| c.packets.len()).sum::<usize>(), 570);
+    assert_eq!(cases.len(), 42);
+    assert_eq!(cases.iter().filter(|c| c.sd).count(), 19);
+    assert_eq!(cases.iter().map(|c| c.packets.len()).sum::<usize>(), 630);
 }
 
 /// The ADXL371 and LIS3MDL at each of the LIS3MDL's ranges (the ADXL371 has one, +/-200 g), each
@@ -285,7 +286,7 @@ fn a_shimmer3r_sd_data_file_decodes_as_java() {
 /// as coefficients; and on a newer board whose header names a BMP180.
 #[test]
 fn a_shimmer3_sd_data_file_decodes_as_java() {
-    assert_eq!(run("sd_shimmer3_"), 11);
+    assert_eq!(run("sd_shimmer3_"), 12); // with the alternative accel and mag's
 }
 
 /// The second mag's range is the inquiry's, so its calibration is that range's; the
@@ -330,4 +331,16 @@ fn the_raw_gsr_conductance_has_the_units_java_gives_it() {
         .find(|c| c.name == "GSR_Skin_Conductance" && c.format == Format::Raw)
         .unwrap();
     assert_eq!(ours.units, java.2);
+}
+
+/// A Shimmer3's alternative accel (0x14-0x16: the MPU9x50/ICM-20948 accel, big-endian) and
+/// alternative mag (0x17-0x19: its magnetometer, little-endian), two bytes each, as the firmware
+/// sends them (shimmer3-firmware I2C_configureChannels): with every other inertial sensor and the
+/// pressure sensor after them on a newer board, on an older board (whose LSM303DLHC sends its mag
+/// X, Z, Y), and the mag on its own; and an SD data file with both. The Java decodes them raw
+/// only, as Accel_MPU and Mag_MPU, so their calibrated columns hold NaN (DEV-1451).
+#[test]
+fn a_shimmer3_alternative_accel_and_mag_decode_as_java() {
+    assert_eq!(run("shimmer3_alt"), 3);
+    assert_eq!(run("sd_shimmer3_alt"), 1);
 }

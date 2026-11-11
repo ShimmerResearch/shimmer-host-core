@@ -846,12 +846,14 @@ fn a_shimmer3_channel_list_sets_the_packet_layout_as_the_java_driver_does() {
         ]
     );
 
-    // 0x17-0x19 (the alternative mag) are sized only on a Shimmer3R, as the Java driver sizes them
-    // (ShimmerObject.interpretDataPacketFormat): on a Shimmer3 they take no bytes. The battery and
-    // the bridge amplifier take two each.
+    // 0x17-0x19 (the alternative mag) take two bytes each on a Shimmer3 too, as the firmware sends
+    // them (I2C_configureChannels) and the Java driver sizes them
+    // (ShimmerObject.interpretDataPacketFormat, DEV-1451). The battery and the bridge amplifier
+    // take two each.
     let m = shimmer3_channels(&[0x03, 0x17, 0x18, 0x19, 0x27, 0x28]);
-    assert_eq!(m.packet_size, 3 + 2 + 2 + 2);
+    assert_eq!(m.packet_size, 3 + 2 + 3 * 2 + 2 + 2);
     assert!(calibrated_names(&m).contains(&"Battery"));
+    assert!(calibrated_names(&m).contains(&"Mag_MPU_X"));
 
     // A channel ID nobody describes takes two bytes, as Java's u12 fallback, so the channels after
     // it stay where the firmware put them.
