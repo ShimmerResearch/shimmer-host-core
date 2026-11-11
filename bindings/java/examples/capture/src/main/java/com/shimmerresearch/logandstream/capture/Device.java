@@ -334,6 +334,27 @@ final class Device {
 				: b.read(LogAndStreamProtocol::getCalibrations, Collections.<Calibration>emptyList());
 	}
 
+	/** The range each calibrated sensor's configuration has in use, by sensor, to mark it and choose it first. */
+	Map<String, Long> rangesInUse() {
+		Map<String, Long> inUse = new java.util.HashMap<String, Long>();
+		Configuration c = usb ? null : editConfiguration();
+		if (c == null) {
+			return inUse;
+		}
+		try {
+			for (Map.Entry<String, String> e : Configure.RANGE_SETTINGS.entrySet()) {
+				try {
+					inUse.put(e.getKey(), c.get(e.getValue()));
+				} catch (IllegalArgumentException none) {
+					// A sensor this device has not, or with one range.
+				}
+			}
+		} finally {
+			c.close();
+		}
+		return inUse;
+	}
+
 	/**
 	 * Writes one sensor's calibration at one range, the offset (3), sensitivity (3) and alignment (9,
 	 * row by row), as the Java driver writes one; read back.
