@@ -117,6 +117,8 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 	private long mShownReportAt;
 	private TextView mRecordingText;
 	private ConfigureView mConfigure;
+	private CalibrationView mCalibration;
+	private SdCardView mSdCard;
 
 	/** The recorded sensor's traces, from the app's assets, in the order it answers from them. */
 	static List<String> recordedTraces(Context context) throws IOException {
@@ -162,6 +164,9 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 		makeRecording(findViewById(R.id.recording));
 		LinearLayout views = findViewById(R.id.views);
 		mConfigure = new ConfigureView(this, mUiViews, mWorker, () -> mDevice, views);
+		mCalibration = new CalibrationView(this, mUiViews, mWorker, () -> mDevice, views);
+		new NamesView(this, mUiViews, mWorker, () -> mDevice, views);
+		mSdCard = new SdCardView(this, mUiViews, mWorker, () -> mDevice, views);
 
 		mAdapter = ((BluetoothManager) getSystemService(BLUETOOTH_SERVICE)).getAdapter();
 		mPriority.setAdapter(menu(PRIORITY_NAMES));
@@ -696,6 +701,8 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 	private void showFigures(DeviceFigures f) {
 		showState();
 		mConfigure.refresh(mDevice, f);
+		mCalibration.refresh(mDevice, f);
+		mSdCard.refresh();
 		mDeviceInfo.setText(FiguresText.figures(f));
 		mDeviceMore.setText(FiguresText.chosen(f));
 		mRecordingText.setText(f.recording == null ? "Not recorded yet"
