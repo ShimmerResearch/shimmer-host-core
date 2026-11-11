@@ -245,7 +245,9 @@ def main(argv=None) -> int:
                     help='a generic name for the machine, its model and OS: "windows11-laptop"; never its host name')
     ap.add_argument("--platform", help="the matrix's platform when the report does not say: Windows, macOS, Linux")
     ap.add_argument("--toolchains", default="", help="the versions that matter, beyond the library's")
-    ap.add_argument("--not-run", default="", help="what was not run, and why")
+    ap.add_argument(
+        "--not-run", action="append", default=[], help="what was not run, and why; give it once for each"
+    )
     ap.add_argument("--out-dir", type=Path, default=RUNS, help="where the run file goes (default bindings/test-runs)")
     ap.add_argument("--overwrite", action="store_true", help="replace a run file of the same name")
     a = ap.parse_args(argv)
@@ -271,7 +273,7 @@ def main(argv=None) -> int:
         return 2
     a.out_dir.mkdir(parents=True, exist_ok=True)
     with open(path, "w", encoding="utf-8", newline="\n") as f:  # LF on every OS
-        f.write(render(reports, a.machine, platform, toolchains=a.toolchains, not_run=a.not_run))
+        f.write(render(reports, a.machine, platform, toolchains=a.toolchains, not_run="; ".join(a.not_run)))
     print(f"wrote {path}")
     print("\nThe matrix cells for bindings/TESTED.md (row | platform | column | cell):")
     for row, plat, column, text in cells(reports, platform, name):

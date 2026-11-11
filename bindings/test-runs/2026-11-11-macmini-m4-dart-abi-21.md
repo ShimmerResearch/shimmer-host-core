@@ -22,7 +22,7 @@ This change binds them all.
 | Flutter Capture | `flutter analyze --fatal-infos`, `flutter test` in `bindings/dart/capture` | no issues; 3 passed |
 
 Before the change, at `ea5f36b`, `dart test` passed 304 tests and ffigen differed by 574 lines
-([run](2026-11-11-macmini-m4-abi-21.md), on another branch when this was written).
+([run](2026-11-11-macmini-m4-abi-21.md)).
 
 **Not run:**
 - **The Dart and Flutter jobs on Windows and Linux:** CI is off, and this Mac is the only machine
