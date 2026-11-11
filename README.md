@@ -403,7 +403,8 @@ firmware's specification, as the Java driver has none of it.
   still makes the whole byte 0. `sound_level` reads it and `with_sound_level` sets it, and the
   setting `sound_level` sits beside `audio_mode`. Firmware without the channel clears the bit when
   it corrects the byte, so a host writes it and reads the configuration back
-  (`sound_level_supported_by_readback`). `mode_records_speech` reads a whole byte by its bits 0-1.
+  (`sound_level_supported_by_readback`); only on firmware that has byte 233, as older firmware
+  stores the byte as written. `mode_records_speech` reads a whole byte by its bits 0-1.
 
 `tests/sound_level.rs` (5 tests) decodes it from an inquiry's channel list and from an SD data file,
 no level included, and `tests/audio.rs` holds bit 4 to the rule. Nothing has been run against a

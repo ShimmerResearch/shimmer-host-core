@@ -137,7 +137,9 @@ pub fn with_sound_level(raw: u8, on: bool) -> u8 {
 /// bit 4 set: Some(true) when the bit came back (the firmware has the channel), Some(false) when
 /// the firmware cleared it (it does not). None when the byte written did not set the bit, which
 /// asks nothing. Compare with what the device reads back, which the firmware has corrected, not
-/// with the bytes written.
+/// with the bytes written. Only firmware that has byte 233 corrects it: firmware from before audio
+/// recording stores it as written, so there the bit reads back set with no channel behind it. Ask
+/// only where `Configuration::audio` is set, which is where the setting is offered.
 pub fn sound_level_supported_by_readback(written: u8, read_back: u8) -> Option<bool> {
     sound_level(written).then(|| sound_level(read_back))
 }
