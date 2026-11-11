@@ -155,4 +155,20 @@ public class DeviceJvmTest {
 		assertEquals("data", card.at);
 		assertEquals(18, card.entries().size());
 	}
+
+	@Test
+	public void theBluetoothModuleTakesAnImageInWritesOf512BytesAndRestarts() {
+		assertEquals(null, mDevice.moduleUpdateBlocked());
+		byte[] image = new byte[1300];
+		for (int i = 0; i < image.length; i++) {
+			image[i] = (byte) (i * 7 + 3);
+		}
+		ModuleUpdate.Result r = mDevice.updateModule(image);
+		assertNotNull(r);
+		assertTrue(r.describe(), r.complete);
+		assertEquals(512, r.chunk);
+		assertEquals(1300, r.bytes);
+		assertEquals(1300, mDevice.figures().moduleSent);
+		assertTrue("the session ended as the module restarted", mDevice.waitFor(5, f -> f.ended));
+	}
 }

@@ -119,6 +119,10 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 	private ConfigureView mConfigure;
 	private CalibrationView mCalibration;
 	private SdCardView mSdCard;
+	private static final int CHOOSE_IMAGE = 2;
+	private volatile byte[] mImage;
+	private volatile String mImageName;
+	private TextView mModuleText;
 
 	/** The recorded sensor's traces, from the app's assets, in the order it answers from them. */
 	static List<String> recordedTraces(Context context) throws IOException {
@@ -167,6 +171,7 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 		mCalibration = new CalibrationView(this, mUiViews, mWorker, () -> mDevice, views);
 		new NamesView(this, mUiViews, mWorker, () -> mDevice, views);
 		mSdCard = new SdCardView(this, mUiViews, mWorker, () -> mDevice, views);
+		makeModuleUpdate(views);
 
 		mAdapter = ((BluetoothManager) getSystemService(BLUETOOTH_SERVICE)).getAdapter();
 		mPriority.setAdapter(menu(PRIORITY_NAMES));
@@ -564,6 +569,67 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 		into.addView(mRecordingText);
 	}
 
+	/**
+	 * The Bluetooth module's update (bindings/CAPTURE.md): a Shimmer3R's IF820 updated over this BLE
+	 * link with an image the person picks, after asking; its progress, what it is doing, Cancel
+	 * (before VERIFY), and its result. Every other command waits behind it on the worker.
+	 */
+	private void makeModuleUpdate(LinearLayout into) {
+		Ui ui = mUiViews;
+		into.addView(ui.section("Bluetooth module's update"));
+		into.addView(ui.row(ui.button("Choose the image", null, v -> {
+			android.content.Intent pick = new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT)
+					.addCategory(android.content.Intent.CATEGORY_OPENABLE).setType("*/*");
+			startActivityForResult(pick, CHOOSE_IMAGE);
+		}), ui.button("Update", f -> f.ready() && mImage != null && !f.updatingModule, v -> confirmModuleUpdate()),
+				ui.button("Cancel", f -> f.updatingModule, v -> mDevice.cancelModuleUpdate())));
+		mModuleText = ui.figures();
+		into.addView(mModuleText);
+	}
+
+	@Override
+	protected void onActivityResult(int requestCode, int resultCode, android.content.Intent data) {
+		super.onActivityResult(requestCode, resultCode, data);
+		if (requestCode != CHOOSE_IMAGE || resultCode != RESULT_OK || data == null || data.getData() == null) {
+			return;
+		}
+		android.net.Uri uri = data.getData();
+		try (InputStream in = getContentResolver().openInputStream(uri)) {
+			ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+			byte[] buffer = new byte[64 * 1024];
+			for (int n = in.read(buffer); n >= 0; n = in.read(buffer)) {
+				bytes.write(buffer, 0, n);
+			}
+			mImage = bytes.toByteArray();
+			mImageName = uri.getLastPathSegment();
+			say("The module's image: " + mImageName + ", " + mImage.length + " bytes");
+		} catch (IOException | NullPointerException e) {
+			say("Could not read the image: " + e.getMessage());
+		}
+	}
+
+	private void confirmModuleUpdate() {
+		Device device = mDevice;
+		byte[] image = mImage;
+		if (device == null || image == null) {
+			return;
+		}
+		mWorker.execute(() -> {
+			String blocked = device.moduleUpdateBlocked();
+			runOnUiThread(() -> {
+				if (blocked != null) {
+					mModuleText.setText("Cannot update: " + blocked);
+					return;
+				}
+				new android.app.AlertDialog.Builder(this).setTitle("Update the Bluetooth module?")
+						.setMessage("Update " + device.name + "'s Bluetooth module with " + mImageName + " (" + image.length
+								+ " bytes)? The module restarts afterwards, which ends the session: connect again to read its version.")
+						.setPositiveButton("Update", (d, w) -> command(x -> x.updateModule(image)))
+						.setNegativeButton("Cancel", null).show();
+			});
+		});
+	}
+
 	/** Offers a file just saved to share, on the main thread. */
 	private void shareLater(java.io.File file) {
 		runOnUiThread(() -> startActivity(SharedFiles.share(this, file)));
@@ -703,6 +769,10 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 		mConfigure.refresh(mDevice, f);
 		mCalibration.refresh(mDevice, f);
 		mSdCard.refresh();
+		mModuleText.setText(f.updatingModule
+				? "Updating: " + f.moduleSent + " of " + f.moduleTotal + " bytes taken" + (f.moduleStatus == null ? "" : ", " + f.moduleStatus)
+				: f.moduleResult != null ? "The last update: " + f.moduleResult
+						: mImage == null ? "Choose an image: nothing is bundled" : "The image: " + mImageName + ", " + mImage.length + " bytes");
 		mDeviceInfo.setText(FiguresText.figures(f));
 		mDeviceMore.setText(FiguresText.chosen(f));
 		mRecordingText.setText(f.recording == null ? "Not recorded yet"
