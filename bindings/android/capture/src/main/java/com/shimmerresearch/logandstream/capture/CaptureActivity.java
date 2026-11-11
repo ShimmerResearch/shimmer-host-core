@@ -103,6 +103,7 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 	private TextView mLinkState;
 	private TextView mLinkInfo;
 	private TextView mDeviceInfo;
+	private TextView mDeviceMore;
 	private TextView mStreamStats;
 	private TextView mRateResult;
 	private TextView mLog;
@@ -141,6 +142,7 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 		mLinkState = findViewById(R.id.link_state);
 		mLinkInfo = findViewById(R.id.link_info);
 		mDeviceInfo = findViewById(R.id.device_info);
+		mDeviceMore = findViewById(R.id.device_more);
 		mStreamStats = findViewById(R.id.stream_stats);
 		mRateResult = findViewById(R.id.rate_result);
 		mLog = findViewById(R.id.log);
@@ -552,7 +554,8 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 
 	private void showFigures(DeviceFigures f) {
 		showState();
-		mDeviceInfo.setText(f.hardware == null ? "–" : f.hardware);
+		mDeviceInfo.setText(FiguresText.figures(f));
+		mDeviceMore.setText(FiguresText.chosen(f));
 		mStreamStats.setText(f.samples + " samples · " + Text.number(f.rxPerSecond, 1) + " Hz received · " + f.missing
 				+ " missing");
 		if (f.dataRate != null) {

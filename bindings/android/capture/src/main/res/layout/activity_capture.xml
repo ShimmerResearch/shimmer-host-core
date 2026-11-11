@@ -79,8 +79,13 @@
 
         <TextView
             android:id="@+id/device_info"
-            style="@style/Value"
+            style="@style/Figures"
             android:text="–" />
+
+        <TextView
+            android:id="@+id/device_more"
+            style="@style/Figures"
+            android:layout_marginTop="8dp" />
 
         <TextView
             style="@style/Section"
