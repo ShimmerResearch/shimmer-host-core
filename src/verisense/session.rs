@@ -25,15 +25,47 @@
 //!   fails refused; a repeat of the last index taken (its ACK lost) acknowledged again but not
 //!   handed over twice. The device's ACK of DATA ends it. Nothing for `DATA_TIMEOUT_MS` asks again:
 //!   the read, before any reply, else a refusal. Five refusals in a row end it, not complete.
+//! - **The calibration blob** (`read_calibration`, `write_calibration`; firmware v2.00.004 on):
+//!   the read is one response, the whole blob in as many notifications as the link needs, waited
+//!   for `CALIBRATION_READ_TIMEOUT_MS`, and given as its bytes and as the blob they read as. The
+//!   write goes a chunk at a time (`message::write_calibration`), each sent once the one before is
+//!   ACKed, each waited for `REQUEST_TIMEOUT_MS`; a NACK or a chunk unanswered ends it, the chunks
+//!   after it not sent, and the device holds a part-written blob until it is written again or the
+//!   device restarts (asm_calibration.c, AsmCalib_ramWrite). The read checks no version first:
+//!   firmware before v2.00.004 NACKs it, and the result says so. The write is refused unsent unless
+//!   the device reports v2.00.006 or later (`calibration::FIRMWARE_BLOB_WRITABLE`): before it a
+//!   chunk overran the firmware's receive buffer and corrupted the blob.
+//! - **The MAX86xxx PPG LED test** (`max86xxx_led_test`): started or stopped, its ACK waited for
+//!   `REQUEST_TIMEOUT_MS`. A NACK, no reply or the link lost ends it with a `PpgLedTestFailure`,
+//!   the board the production configuration gives deciding what a NACK means (`ppg_led_test`).
+//!
+//! - **The debug commands** (`debug_command`, a `DebugCommand`): each written, then its ACK
+//!   waited for `REQUEST_TIMEOUT_MS`, or for the two that are answered, the reply: the payload
+//!   CRC check's bank indexes, and the test lookup table. A NACK ends it refused, saying what the
+//!   firmware refuses it for. The system reset is complete on its ACK: the device resets when the
+//!   link next closes.
+//!
+//! These last three are operations: their events are `Output::operations`, apart from `events`,
+//! and each ends with one `OperationEvent::Result`. They run from READY, one request at a time as
+//! the others do, and leave the state as it was.
 
 
+use super::calibration::{self, CalibrationBlob};
 use super::message::{self, Command, Message, MessageAssembler, Property, Received};
 use super::operational_config::{bluetooth_enabled, enforce_bluetooth_off_guard, enforce_comms_interlock};
-use super::payloads::{ProductionConfig, VALID_CONFIG_BYTE};
+use super::payloads::{payload_crc_error_bank_indexes, ProductionConfig, VALID_CONFIG_BYTE};
+use super::ppg_led_test::{self, PpgLedTestFailure};
 use super::FirmwareVersion;
 
 /// How long a request waits for its reply.
 pub const REQUEST_TIMEOUT_MS: u64 = 3000;
+/// How long the calibration's read waits for the whole blob, a kilobyte that can take many
+/// notifications.
+pub const CALIBRATION_READ_TIMEOUT_MS: u64 = 8000;
+/// The most bank indexes the payload CRC check's reply holds: the firmware stops looking after
+/// this many (main.c passes `sizeof` of an expression as `checkForCrcFailsInPayloads`'s
+/// `maxResultsToFind`, 4 on the nRF52), so a reply this long may leave more out.
+pub const PAYLOAD_CRC_CHECK_MOST: usize = 4;
 /// How long the logged data's transfer waits for the next data response before asking again.
 pub const DATA_TIMEOUT_MS: u64 = 5000;
 /// Refusals in a row that end the transfer.
@@ -110,10 +142,169 @@ pub enum Event {
     Error { cause: Cause, message: String },
 }
 
+/// A debug command the session sends and waits for (`message`'s builder of the same name says
+/// what each does on the device).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DebugCommand {
+    /// `message::write_led_test`: the status LED at the index lit, 0xFF all off.
+    LedTest(u8),
+    /// `message::write_power_profiler`: run once the link closes.
+    PowerProfiler,
+    /// `message::write_system_reset`: the device resets when the link next closes.
+    SystemReset,
+    /// `message::write_ic_power_consumption_test`.
+    IcPowerConsumptionTest { loops: u16, stage_interval_ms: u16 },
+    /// `message::write_delete_all_bonds`: every bonded host must pair again.
+    DeleteAllBonds,
+    /// `message::write_erase_flash_lookup_table`, which the firmware refuses.
+    EraseFlashLookupTable,
+    /// `message::write_erase_long_term_flash`, which the firmware refuses.
+    EraseLongTermFlash,
+    /// `message::write_erase_short_term_flash_1`, which the firmware refuses.
+    EraseShortTermFlash1,
+    /// `message::write_erase_short_term_flash_2`, which the firmware refuses.
+    EraseShortTermFlash2,
+    /// `message::write_load_test_lookup_table`: erases all the logged data; answered with the
+    /// lookup table. Current firmware is built without it and refuses it. One built with it sends
+    /// the reply's header without its table (main.c clears the command before the reply's task
+    /// runs), so the wait ends at its deadline, unanswered.
+    LoadTestLookupTable,
+    /// `message::read_payload_crc_errors`: answered with the bank indexes that fail.
+    CheckPayloadCrcErrors,
+}
+
+impl DebugCommand {
+    /// Its request.
+    pub fn request(self) -> Vec<u8> {
+        match self {
+            DebugCommand::LedTest(index) => message::write_led_test(index),
+            DebugCommand::PowerProfiler => message::write_power_profiler(),
+            DebugCommand::SystemReset => message::write_system_reset(),
+            DebugCommand::IcPowerConsumptionTest {
+                loops,
+                stage_interval_ms,
+            } => message::write_ic_power_consumption_test(loops, stage_interval_ms),
+            DebugCommand::DeleteAllBonds => message::write_delete_all_bonds(),
+            DebugCommand::EraseFlashLookupTable => message::write_erase_flash_lookup_table(),
+            DebugCommand::EraseLongTermFlash => message::write_erase_long_term_flash(),
+            DebugCommand::EraseShortTermFlash1 => message::write_erase_short_term_flash_1(),
+            DebugCommand::EraseShortTermFlash2 => message::write_erase_short_term_flash_2(),
+            DebugCommand::LoadTestLookupTable => message::write_load_test_lookup_table(),
+            DebugCommand::CheckPayloadCrcErrors => message::read_payload_crc_errors(),
+        }
+    }
+
+    /// Whether the device answers it with an FW_DEBUG response rather than an ACK.
+    pub fn is_answered(self) -> bool {
+        matches!(
+            self,
+            DebugCommand::LoadTestLookupTable | DebugCommand::CheckPayloadCrcErrors
+        )
+    }
+
+    /// Its name, as hosts and traces give it.
+    pub fn name(self) -> &'static str {
+        match self {
+            DebugCommand::LedTest(_) => "led_test",
+            DebugCommand::PowerProfiler => "power_profiler",
+            DebugCommand::SystemReset => "system_reset",
+            DebugCommand::IcPowerConsumptionTest { .. } => "ic_power_consumption_test",
+            DebugCommand::DeleteAllBonds => "delete_all_bonds",
+            DebugCommand::EraseFlashLookupTable => "erase_flash_lookup_table",
+            DebugCommand::EraseLongTermFlash => "erase_long_term_flash",
+            DebugCommand::EraseShortTermFlash1 => "erase_short_term_flash_1",
+            DebugCommand::EraseShortTermFlash2 => "erase_short_term_flash_2",
+            DebugCommand::LoadTestLookupTable => "load_test_lookup_table",
+            DebugCommand::CheckPayloadCrcErrors => "check_payload_crc_errors",
+        }
+    }
+
+    /// What its ACK, or its reply, means.
+    fn done(self) -> &'static str {
+        match self {
+            DebugCommand::LedTest(0xFF) => "the status LEDs turned off",
+            DebugCommand::LedTest(_) => "the status LED lit, the others off",
+            DebugCommand::PowerProfiler => "the power profiler runs once the link closes",
+            DebugCommand::SystemReset => "the device resets when the link next closes",
+            DebugCommand::IcPowerConsumptionTest { .. } => "the ICs' power-consumption test started",
+            DebugCommand::DeleteAllBonds => {
+                "the bonds are deleted once advertising stops; every bonded host must pair again"
+            }
+            DebugCommand::LoadTestLookupTable => {
+                "the logged data erased and the test lookup table loaded"
+            }
+            _ => "done",
+        }
+    }
+
+    /// Why the firmware refuses it.
+    fn refused(self) -> &'static str {
+        match self {
+            DebugCommand::LedTest(_) => "the board has no status LEDs",
+            DebugCommand::DeleteAllBonds => "a DFU request is pending in this connection",
+            DebugCommand::EraseFlashLookupTable
+            | DebugCommand::EraseLongTermFlash
+            | DebugCommand::EraseShortTermFlash1
+            | DebugCommand::EraseShortTermFlash2 => "the firmware does not run it",
+            DebugCommand::LoadTestLookupTable => "firmware built without the test lookup table",
+            _ => "firmware without it",
+        }
+    }
+}
+
+/// An operation a host asks for, for its result.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Operation {
+    ReadCalibration,
+    WriteCalibration,
+    /// The MAX86xxx PPG LED test started: its LEDs lit.
+    StartPpgLedTest,
+    /// The MAX86xxx PPG LED test stopped: its LEDs off.
+    StopPpgLedTest,
+    Debug(DebugCommand),
+}
+
+/// What an operation gave.
+#[derive(Debug, Clone, PartialEq)]
+pub enum OperationEvent {
+    /// The calibration read: the blob's bytes as the device sent them, and the blob they read as
+    /// (None where they do not read as one, the result saying why). Before the read's result.
+    Calibration {
+        bytes: Vec<u8>,
+        blob: Option<CalibrationBlob>,
+    },
+    /// The PPG LED test did not pass: why, and whether the board is known to have a MAX86xxx
+    /// (`ppg_led_test::hardware_ppg_support`). Before the test's result, whose message says it in
+    /// words.
+    PpgLedTestFailed {
+        failure: PpgLedTestFailure,
+        hardware_ppg_support: Option<bool>,
+    },
+    /// An answered debug command's reply, as the device sent it: the test lookup table
+    /// (`payloads::MemoryLookupTable` reads it), or the payload CRC check's. Before its result.
+    DebugReply {
+        command: DebugCommand,
+        payload: Vec<u8>,
+    },
+    /// The payload CRC check's bank indexes, those whose payload fails its CRC; none if every one
+    /// passes. At most `PAYLOAD_CRC_CHECK_MOST`, the firmware's limit, so a full list may leave
+    /// some out. After its `DebugReply`, before its result.
+    PayloadCrcErrors { bank_indexes: Vec<u16> },
+    /// An operation's end.
+    Result {
+        operation: Operation,
+        complete: bool,
+        message: String,
+    },
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Output {
     pub writes: Vec<Write>,
     pub events: Vec<Event>,
+    /// The operations' events (`read_calibration`, `write_calibration`, `max86xxx_led_test`,
+    /// `debug_command`).
+    pub operations: Vec<OperationEvent>,
 }
 
 /// What a reply is awaited for.
@@ -125,6 +316,12 @@ enum Awaiting {
     /// The production configuration, read for a write that would turn Bluetooth off.
     VersionFor(Vec<u8>, Vec<String>),
     ConfigWrite(Vec<u8>, Vec<String>),
+    CalibrationRead,
+    /// The write's requests, and the one whose ACK is awaited.
+    CalibrationWrite(Vec<Vec<u8>>, usize),
+    /// The LED test, started (true) or stopped.
+    PpgLedTest(bool),
+    Debug(DebugCommand),
 }
 
 #[derive(Debug, Clone)]
@@ -164,6 +361,10 @@ const OPERATIONAL: u8 = header(Command::Response, Property::ConfigOper);
 const OPERATIONAL_ACK: u8 = header(Command::Ack, Property::ConfigOper);
 const STREAM: u8 = header(Command::Response, Property::Streaming);
 const STREAM_ACK: u8 = header(Command::Ack, Property::Streaming);
+const CALIBRATION: u8 = header(Command::Response, Property::Calibration);
+const CALIBRATION_ACK: u8 = header(Command::Ack, Property::Calibration);
+const DEBUG_ACK: u8 = header(Command::Ack, Property::FwDebug);
+const DEBUG_RESPONSE: u8 = header(Command::Response, Property::FwDebug);
 
 impl VerisenseSession {
     pub fn new() -> Self {
@@ -208,6 +409,7 @@ impl VerisenseSession {
         if self.state != State::Disconnected {
             return self.misuse("connect", out);
         }
+        self.assembler.reset();
         self.set_state(State::Bootstrapping, &mut out);
         self.ask(message::read_production_config(), Awaiting::Production, now, &mut out);
         out
@@ -238,6 +440,9 @@ impl VerisenseSession {
             return out;
         }
         self.deadline = None;
+        // A reply cut short is given up with its wait: left in, its bytes would be taken as the
+        // start of the next reply.
+        self.assembler.reset();
         if let Some(t) = self.transfer.as_mut() {
             if t.replied {
                 self.refuse("nothing came for 5000 ms", now, &mut out);
@@ -261,6 +466,33 @@ impl VerisenseSession {
             Some(Awaiting::ConfigWrite(..)) => {
                 let why = "no ACK to the operational configuration's write within 3000 ms";
                 self.result(Request::WriteOperationalConfig, false, why, &mut out);
+            }
+            Some(Awaiting::CalibrationRead) => {
+                let why = format!(
+                    "no reply to the calibration's read within {} ms (firmware before v2.00.004 \
+                     has no calibration blob)",
+                    CALIBRATION_READ_TIMEOUT_MS
+                );
+                operation_result(Operation::ReadCalibration, false, why, &mut out);
+            }
+            Some(Awaiting::CalibrationWrite(chunks, at)) => {
+                let why = format!(
+                    "no ACK to chunk {} of {} within {} ms; the device holds a part-written blob \
+                     until it is written again or restarts",
+                    at + 1,
+                    chunks.len(),
+                    REQUEST_TIMEOUT_MS
+                );
+                operation_result(Operation::WriteCalibration, false, why, &mut out);
+            }
+            Some(Awaiting::PpgLedTest(start)) => {
+                let why = format!("no reply within {} ms", REQUEST_TIMEOUT_MS);
+                self.led_test_failed(start, PpgLedTestFailure::NoResponse, &why, &mut out);
+            }
+            Some(Awaiting::Debug(command)) => {
+                let what = if command.is_answered() { "reply" } else { "ACK" };
+                let why = format!("no {} within {} ms", what, REQUEST_TIMEOUT_MS);
+                operation_result(Operation::Debug(command), false, why, &mut out);
             }
             Some(Awaiting::Production) | Some(Awaiting::Operational) => {
                 let what = if self.production.is_none() && !self.production_erased {
@@ -286,6 +518,7 @@ impl VerisenseSession {
             return out;
         }
         let bootstrapping = self.state == State::Bootstrapping;
+        self.assembler.reset();
         self.end_pending("the link was lost", &mut out);
         if bootstrapping {
             self.fail(Cause::LinkLost, "the link was lost during the bootstrap".into(), &mut out);
@@ -358,6 +591,85 @@ impl VerisenseSession {
         self.set_state(State::Syncing, &mut out);
         out.writes.push(plain(message::read_logged_data()));
         self.deadline = Some(now + DATA_TIMEOUT_MS);
+        out
+    }
+
+    /// Reads the calibration blob, from READY: an `OperationEvent::Calibration`, then the result.
+    pub fn read_calibration(&mut self, now: u64) -> Output {
+        let mut out = Output::default();
+        if self.state != State::Ready || self.awaiting.is_some() {
+            return self.misuse("read_calibration", out);
+        }
+        out.writes.push(plain(message::read_calibration()));
+        self.awaiting = Some(Awaiting::CalibrationRead);
+        self.deadline = Some(now + CALIBRATION_READ_TIMEOUT_MS);
+        out
+    }
+
+    /// Writes a calibration blob (`CalibrationBlob::bytes`, or the bytes a read gave), from READY:
+    /// a chunk at a time, each once the one before is ACKed. Not sent, the result saying why, where
+    /// `message::write_calibration` refuses it.
+    pub fn write_calibration(&mut self, blob: &[u8], now: u64) -> Output {
+        let mut out = Output::default();
+        if self.state != State::Ready || self.awaiting.is_some() {
+            return self.misuse("write_calibration", out);
+        }
+        let firmware = self.firmware();
+        if !firmware.is_some_and(calibration::firmware_takes_blob_write) {
+            let version = match firmware {
+                Some(f) => format!(
+                    "the device reports v{}.{:02}.{:03}",
+                    f.major, f.minor, f.internal
+                ),
+                None => "the device's firmware version is not known".to_string(),
+            };
+            let why = format!(
+                "not sent: {}, and before v2.00.006 a chunk overruns the firmware's receive \
+                 buffer, corrupting its RAM and the calibration blob",
+                version
+            );
+            operation_result(Operation::WriteCalibration, false, why, &mut out);
+            return out;
+        }
+        match message::write_calibration(blob) {
+            Ok(chunks) => {
+                out.writes.push(plain(chunks[0].clone()));
+                self.awaiting = Some(Awaiting::CalibrationWrite(chunks, 0));
+                self.deadline = Some(now + REQUEST_TIMEOUT_MS);
+            }
+            Err(why) => {
+                let why = format!("not sent: {}", why);
+                operation_result(Operation::WriteCalibration, false, why, &mut out);
+            }
+        }
+        out
+    }
+
+    /// Starts the MAX86xxx PPG LED test (`start`), which lights the PPG's LEDs, or stops it, from
+    /// READY: the result complete on the device's ACK, else an `OperationEvent::PpgLedTestFailed`
+    /// first.
+    pub fn max86xxx_led_test(&mut self, start: bool, now: u64) -> Output {
+        let mut out = Output::default();
+        if self.state != State::Ready || self.awaiting.is_some() {
+            return self.misuse("max86xxx_led_test", out);
+        }
+        out.writes
+            .push(plain(message::write_max86xxx_led_test(start)));
+        self.awaiting = Some(Awaiting::PpgLedTest(start));
+        self.deadline = Some(now + REQUEST_TIMEOUT_MS);
+        out
+    }
+
+    /// Sends a debug command, from READY: the result complete on its ACK, or for one the device
+    /// answers (`DebugCommand::is_answered`), on its reply, an `OperationEvent::DebugReply` first.
+    pub fn debug_command(&mut self, command: DebugCommand, now: u64) -> Output {
+        let mut out = Output::default();
+        if self.state != State::Ready || self.awaiting.is_some() {
+            return self.misuse("debug_command", out);
+        }
+        out.writes.push(plain(command.request()));
+        self.awaiting = Some(Awaiting::Debug(command));
+        self.deadline = Some(now + REQUEST_TIMEOUT_MS);
         out
     }
 
@@ -456,6 +768,125 @@ impl VerisenseSession {
                 self.deadline = None;
                 let why = "the device refused the operational configuration";
                 self.result(Request::WriteOperationalConfig, false, why, out);
+            }
+            Awaiting::CalibrationRead if m.header == CALIBRATION => {
+                self.deadline = None;
+                let (blob, complete, message) = match CalibrationBlob::parse(&m.payload) {
+                    Ok(blob) => {
+                        let message = format!(
+                            "the calibration read: {} bytes, {} blocks",
+                            m.payload.len(),
+                            blob.blocks.len()
+                        );
+                        (Some(blob), true, message)
+                    }
+                    Err(why) => (None, false, format!("the calibration could not be read: {}", why)),
+                };
+                out.operations.push(OperationEvent::Calibration {
+                    bytes: m.payload,
+                    blob,
+                });
+                operation_result(Operation::ReadCalibration, complete, message, out);
+            }
+            Awaiting::CalibrationRead if nack && m.property() == Some(Property::Calibration) => {
+                self.deadline = None;
+                let why = "the device refused the calibration's read (firmware before v2.00.004 \
+                           has no calibration blob)";
+                operation_result(Operation::ReadCalibration, false, why.into(), out);
+            }
+            Awaiting::CalibrationWrite(chunks, at) if m.header == CALIBRATION_ACK => {
+                if at + 1 < chunks.len() {
+                    out.writes.push(plain(chunks[at + 1].clone()));
+                    self.awaiting = Some(Awaiting::CalibrationWrite(chunks, at + 1));
+                    self.deadline = Some(now + REQUEST_TIMEOUT_MS);
+                } else {
+                    self.deadline = None;
+                    let bytes: usize = chunks.iter().map(|c| c.len() - 5).sum();
+                    let message = format!(
+                        "the calibration written: {} bytes in {} chunks",
+                        bytes,
+                        chunks.len()
+                    );
+                    operation_result(Operation::WriteCalibration, true, message, out);
+                }
+            }
+            Awaiting::CalibrationWrite(chunks, at)
+                if nack && m.property() == Some(Property::Calibration) =>
+            {
+                self.deadline = None;
+                let why = format!(
+                    "the device refused chunk {} of {}; it holds a part-written blob until it is \
+                     written again or restarts",
+                    at + 1,
+                    chunks.len()
+                );
+                operation_result(Operation::WriteCalibration, false, why, out);
+            }
+            Awaiting::PpgLedTest(start) if m.header == DEBUG_ACK => {
+                self.deadline = None;
+                let (operation, message) = led_test_operation(start);
+                operation_result(operation, true, message.into(), out);
+            }
+            Awaiting::Debug(command) if !command.is_answered() && m.header == DEBUG_ACK => {
+                self.deadline = None;
+                operation_result(Operation::Debug(command), true, command.done().into(), out);
+            }
+            Awaiting::Debug(command) if command.is_answered() && m.header == DEBUG_RESPONSE => {
+                self.deadline = None;
+                let (complete, message) = if command == DebugCommand::CheckPayloadCrcErrors {
+                    match payload_crc_error_bank_indexes(&m.payload) {
+                        Ok(bank_indexes) => {
+                            let n = bank_indexes.len();
+                            out.operations.push(OperationEvent::DebugReply {
+                                command,
+                                payload: m.payload,
+                            });
+                            out.operations.push(OperationEvent::PayloadCrcErrors { bank_indexes });
+                            let message = if n >= PAYLOAD_CRC_CHECK_MOST {
+                                format!(
+                                    "at least {} payloads fail their CRC: the firmware lists no \
+                                     more than {}",
+                                    n, PAYLOAD_CRC_CHECK_MOST
+                                )
+                            } else {
+                                format!("{} payloads fail their CRC", n)
+                            };
+                            (true, message)
+                        }
+                        Err(why) => {
+                            out.operations.push(OperationEvent::DebugReply {
+                                command,
+                                payload: m.payload,
+                            });
+                            (false, format!("the reply could not be read: {}", why))
+                        }
+                    }
+                } else {
+                    out.operations.push(OperationEvent::DebugReply {
+                        command,
+                        payload: m.payload,
+                    });
+                    (true, command.done().to_string())
+                };
+                operation_result(Operation::Debug(command), complete, message, out);
+            }
+            Awaiting::Debug(command) if nack && m.property() == Some(Property::FwDebug) => {
+                self.deadline = None;
+                let why = format!("the device refused it ({})", command.refused());
+                operation_result(Operation::Debug(command), false, why, out);
+            }
+            Awaiting::PpgLedTest(start) if nack && m.property() == Some(Property::FwDebug) => {
+                self.deadline = None;
+                let support = ppg_led_test::hardware_ppg_support(self.production.as_ref());
+                let failure = ppg_led_test::classify_refusal(support);
+                let detail = if failure == PpgLedTestFailure::Unknown {
+                    "the device refused it, and the board is not known (a board without a \
+                     MAX86xxx, a PPG that does not answer and firmware without the test are \
+                     refused alike; read the production configuration to tell)"
+                } else {
+                    "the device refused it"
+                };
+                self.led_test_failed(start, failure, detail, out);
             }
             other => {
                 if self.state == State::Bootstrapping {
@@ -569,8 +1000,36 @@ impl VerisenseSession {
             Some(Awaiting::VersionFor(..)) | Some(Awaiting::ConfigWrite(..)) => {
                 self.result(Request::WriteOperationalConfig, false, why, out)
             }
+            Some(Awaiting::CalibrationRead) => {
+                operation_result(Operation::ReadCalibration, false, why.into(), out)
+            }
+            Some(Awaiting::CalibrationWrite(..)) => {
+                let why = format!(
+                    "{}; the device may hold a part-written blob until it is written again or \
+                     restarts",
+                    why
+                );
+                operation_result(Operation::WriteCalibration, false, why, out)
+            }
+            Some(Awaiting::PpgLedTest(start)) => {
+                self.led_test_failed(start, PpgLedTestFailure::Unknown, why, out)
+            }
+            Some(Awaiting::Debug(command)) => {
+                operation_result(Operation::Debug(command), false, why.into(), out)
+            }
             _ => {}
         }
+    }
+
+    /// The LED test's end, not passed: its failure, then its result in words.
+    fn led_test_failed(&mut self, start: bool, failure: PpgLedTestFailure, detail: &str, out: &mut Output) {
+        let support = ppg_led_test::hardware_ppg_support(self.production.as_ref());
+        out.operations.push(OperationEvent::PpgLedTestFailed {
+            failure,
+            hardware_ppg_support: support,
+        });
+        let message = ppg_led_test::failure_message(failure, detail);
+        operation_result(led_test_operation(start).0, false, message, out);
     }
 
     fn result(&mut self, request: Request, complete: bool, message: &str, out: &mut Output) {
@@ -599,6 +1058,23 @@ impl VerisenseSession {
             self.state = state;
             out.events.push(Event::State(state));
         }
+    }
+}
+
+fn operation_result(operation: Operation, complete: bool, message: String, out: &mut Output) {
+    out.operations.push(OperationEvent::Result {
+        operation,
+        complete,
+        message,
+    });
+}
+
+/// The LED test's operation, and what its ACK means.
+fn led_test_operation(start: bool) -> (Operation, &'static str) {
+    if start {
+        (Operation::StartPpgLedTest, "the PPG LED test started: its LEDs lit")
+    } else {
+        (Operation::StopPpgLedTest, "the PPG LED test stopped: its LEDs off")
     }
 }
 

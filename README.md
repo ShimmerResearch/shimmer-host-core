@@ -49,7 +49,7 @@ is the reference: the core's tests require its results to the last bit (DEV-1134
 | `src/ffi.rs`, `include/shimmer_logandstream.h` | The C ABI |
 | `tests/` | Against the Java driver's output (`tests/data/`), and writing the traces |
 | `conformance/` | The traces and the Verisense vectors, their format, and the WebAssembly interpreter |
-| `bindings/java/` | The Java binding (JNA), Java 8 bytecode, with the native libraries in its jar |
+| `bindings/java/` | The Java binding (JNA), Java 8 bytecode, with the native libraries in its jar; Java Shimmer Capture, a Swing app over it (`examples/capture/`) |
 | `bindings/python/` | The Python binding (ctypes), Python 3.9 on, a wheel per platform; a BLE link over bleak (`BleLink`) and a synchronous host (`Session`); a bleak example, and LogAndStream Capture (BLE and Bluetooth Classic) |
 | `bindings/typescript/` | The TypeScript binding, over the core built as WebAssembly, for browsers and Node; a host over Web Bluetooth (`ShimmerSession`), and Shimmer Capture on it alone (`examples/capture/`); on React Native, over the core as a native module (`react-native/`) |
 | `bindings/android/` | The Java binding as an Android library (AAR), Android 7.0 on, with the library for each ABI; LogAndStream Capture, an example app (`capture/`) |
@@ -336,7 +336,7 @@ is edited with the configuration handle (`config_new_from_dock`), and the names 
 through the memory calls and the library's name record (`dock_read_names`, `dock_build_names`). Every
 binding wraps it as `DockProtocol`, beside its `LogAndStreamProtocol`; 24 dock traces carry it to
 every binding. `bindings/HOST.md` gives the USB link it runs over (115200 8N1, no flow control, as
-Consensys opens a dock's port), and the TypeScript and Python Capture apps connect over USB, greying
+Consensys opens a dock's port), and the TypeScript, Python and Java Capture apps connect over USB, greying
 out what the dock cannot do. Through C ABI 21, in every binding (`SHIMMER_DOCK_REQUEST_READ_CLOCK_SET_TIME` to
 `_ENTER_BOOTLOADER`, 8 to 10): reading when
 the clock was last set (`read_clock_set_time`, READ RTC_CFG_TIME, then `clock_set_time`), writing
@@ -749,6 +749,46 @@ on one link, as `LogAndStreamProtocol` is a Shimmer3: calls in with the time, wr
 `tests/verisense_session.rs` drives it against a Verisense scripted after the firmware's handlers,
 and writes the session traces every binding replays. Not yet run on a device.
 
+**The session's operations** (in the library, C ABI in the next C ABI version): three
+operations a host asks for from READY, each ending with one result in `Output::operations`, the
+state left as it was.
+- **The calibration blob over the link** (`read_calibration`, `write_calibration`; the read from
+  firmware v2.00.004, the write from v2.00.006; docs/VERISENSE_CALIBRATION.md §7 the reference). The
+  read is READ of CMD_AR_CFG_CALIB (`1D 00 00`), answered by one response holding the whole blob,
+  joined from however many notifications carry it and waited for 8 s; it gives the blob's bytes and
+  the `CalibrationBlob` they read as. The write sends the blob in chunks of 128 bytes, each WRITE of
+  CMD_AR_CFG_CALIB with the chunk's offset (u16, LSB first) before it, the next only once the device
+  has ACKed the one before, each waited for 3 s. A NACK or a chunk unanswered ends it, the result
+  saying the device holds a part-written blob until it is written again or restarts. Refused unsent:
+  a write unless the device reports v2.00.006 or later (before it, a 128-byte chunk overran the
+  firmware's receive buffer and corrupted the blob; firmware not known is refused too); a blob that
+  does not read as one; one in a format other than version 2, which the firmware ACKs but drops for
+  its defaults at its next start; and one over the firmware's 1280 bytes.
+- **The MAX86xxx PPG LED test** (`max86xxx_led_test`): debug mode 0x0E with 1 to light the PPG's
+  LEDs or 0 to turn them off, passed on its ACK. The firmware NACKs it alike when the MAX86xxx does
+  not answer, on a board without one, and when it does not know the test, so the board decides
+  what a NACK is (`ppg_led_test`, with the firmware's rule for a MAX86xxx): `ppg-comms` (a PPG bus
+  fault; the LEDs are not known to be dead) on a board with one, `not-supported` on one without,
+  `unknown` (inconclusive) on a board not known; `no-response` after 3 s; `unknown` for the link
+  lost.
+- **The debug commands** (`debug_command`, a `DebugCommand`; each also a request builder in
+  `message`), FW_DEBUG writes of a mode and its arguments, waited for 3 s:
+  - ACKed: a status LED lit by index (0x0D; 0xFF all off), the power profiler (0x11; run once the
+    link closes), the system reset (0x13; ACKed at once, the reset made when the link next closes),
+    the ICs' power-consumption test with its loops and stage interval (0x14), and every BLE bond
+    deleted (0x15; refused while a DFU request is pending).
+  - Answered: the payload CRC check (0x0F), whose reply gives the bank indexes that fail, at most
+    4 (the firmware's limit, so a full list may leave some out); and the test lookup table
+    (0x0C), which erases the logged data, and is run only by firmware built with the table.
+  - Refused by the firmware, the requests there for completeness: the flash lookup table's erase
+    (0x02) and the flash erases 0x04 to 0x06. `write_erase_logged_data` is the erase it runs.
+  - A NACK says why the firmware refuses each. The data transfer loop (0x0B) is a request builder
+    only, with no measurement.
+
+`tests/verisense_session_operations.rs` drives them against a Verisense scripted after the
+firmware's handlers, and writes their traces to `conformance/library-traces/`, which no binding
+replays until the C ABI carries the calls. Not yet run on a device.
+
 **The firmware update** (`verisense::dfu`; C ABI 20, in every binding, as `VerisenseDfu`,
 its secure attempt and its buttonless entry, and `VerisenseDfuAttempts`): Nordic's Secure DFU as the
 Verisense bootloader answers it, over USB (bootloader v3) and over BLE (v2 and v3). The library
@@ -807,8 +847,9 @@ file (`yyMMdd_HHmmss_<source>_00000.csv`), the trial, participant and sensor fol
 duplicate's ` (n)` suffix. The charger's status as text for its chip, and a firmware version as
 `major.minor.internal`. `tests/verisense_utilities.rs` holds them.
 
-Not yet: through the session, the other reads (status, time, pending events), the calibration blob
-read and written over the link, and the factory test report taken from it; the algorithm hub's
+Not yet: through the session, the other reads (status, time, pending events), and the factory test
+report taken from it; the calibration blob and the PPG LED test through the C ABI (in the library;
+C ABI in the next C ABI version); the algorithm hub's
 blocks, the MAX86150, payload designs before v8, a file's header configuration as settings, and a
 logged file decoded with the calibration its payloads' tag names.
 
@@ -822,6 +863,7 @@ cargo test --release                         # the core, the traces, the C ABI
 cargo build --release                        # the shared library, in target/release
 
 cd bindings/java && ./gradlew test checkJar  # the Java binding, against that library
+./gradlew captureTest                        # Java Shimmer Capture's tests; ./gradlew runCapture starts it
 
 rustup target add wasm32-unknown-unknown
 cargo build --release --target wasm32-unknown-unknown
@@ -842,7 +884,7 @@ When the core's behaviour changes on purpose, regenerate the traces with
 ## Next
 
 1. The USB connection in the Swift app (serial ports on macOS) and the Android app (a USB serial
-   driver), as the TypeScript and Python apps have it (`bindings/CAPTURE.md`).
+   driver), as the TypeScript, Python and Java apps have it (`bindings/CAPTURE.md`).
 2. Android over a real device: the AAR behind ShimmerAndroidAPI's Bluetooth transport, beside its
    ShimmerBluetooth driver, as the desktop capture example does.
 3. More bindings on the same ABI: React Native, through the TypeScript binding, whose native core
