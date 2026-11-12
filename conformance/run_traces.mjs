@@ -2,7 +2,8 @@
 // browser or Node host would (see README.md): the protocol's through a protocol, the SD data
 // files' and sessions' through a reader, the Bluetooth module's updates through an update, the
 // dock's through a dock, a multi-slot dock's through a base (and a dock on its Shimmer's UART), the
-// factory test reports' through a report, and a Verisense's sessions and firmware updates through
+// factory test reports' through a report, the files written beside a data file through a file's
+// records, and a Verisense's sessions and firmware updates through
 // theirs; then every Verisense vector, through a Verisense's messages, its operational
 // configuration, a stream of its data, the files it logs and its calibration blob. Build first:
 //
@@ -28,6 +29,7 @@ const DOCK_HEADER = "shimmer-logandstream-dock-trace\t1";
 const SMART_DOCK_HEADER = "shimmer-logandstream-smart-dock-trace\t1";
 const SD_SESSION_HEADER = "shimmer-logandstream-sd-session-trace\t1";
 const FACTORY_REPORT_HEADER = "shimmer-logandstream-factory-report-trace\t1";
+const FILE_RECORDS_HEADER = "shimmer-logandstream-file-records-trace\t1";
 const VERISENSE_HEADER = "shimmer-logandstream-verisense-vectors\t1";
 const STATES = ["DISCONNECTED", "CONNECTING", "READY", "STARTING", "STREAMING", "STOPPING", "FAILED", "TESTING", "CONFIGURING", "FACTORY_TESTING", "TRANSFERRING"];
 const KINDS = { 4: "error", 5: "discarded", 6: "linklost" };
@@ -38,6 +40,16 @@ const COMMAND_RESULT = 15;
 const SD_RESULT = 16;
 const SD_DATA = 17;
 const NAMES_RESULT = 18;
+// The event channel's and audio recording's events (ABI 22): values, then text.
+const EVENT_CHANNEL_EVENTS = {
+  30: "eventstream",
+  31: "eventrecord",
+  32: "eventstatus",
+  33: "audiosupport",
+  34: "audiostatus",
+};
+// What shimmer_logandstream_device returns, in config_new's order.
+const DEVICE_ITEMS = [1, 3, 4, 5, 6, 7, 8];
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -161,6 +173,16 @@ function call(p, op, mono, wall, arg, more) {
       );
     case "configure":
       return withBytes(unhex(arg), (ptr, len) => x.shimmer_logandstream_configure(p, ptr, len, mono, wall));
+    case "probeevents":
+      return x.shimmer_logandstream_probe_event_channel(p, mono, wall);
+    case "eventstream":
+      return x.shimmer_logandstream_set_event_stream(p, Number(arg), mono, wall);
+    case "readeventstatus":
+      return x.shimmer_logandstream_read_event_channel_status(p, mono, wall);
+    case "probeaudio":
+      return x.shimmer_logandstream_probe_audio(p, mono, wall);
+    case "readaudiostatus":
+      return x.shimmer_logandstream_read_audio_status(p, mono, wall);
     case "sdfreespace":
       return x.shimmer_logandstream_sd_free_space(p, mono, wall);
     case "sdlist":
@@ -194,6 +216,9 @@ function call(p, op, mono, wall, arg, more) {
     case "crc":
     case "memoryread":
     case "olderconfig":
+    case "eventchannel":
+    case "audio":
+    case "firmwarerules":
       return 0; // a query: its answer is the lines replay reads first
     case "linklost":
       return withBytes(encoder.encode(arg + "\0"), (ptr) => x.shimmer_logandstream_link_lost(p, ptr, mono, wall));
@@ -264,6 +289,9 @@ function drain(p) {
       lines.push(`event\tsddata\t${bits}\t${hex(memory().slice(bytes, bytes + lengthOut()))}`);
     } else if (kind === COMMAND_RESULT) {
       lines.push(`event\tcommandresult\t${valueBits(p)}\t${text(x.shimmer_logandstream_event_text(p))}`);
+    } else if (EVENT_CHANNEL_EVENTS[kind]) {
+      const name = EVENT_CHANNEL_EVENTS[kind];
+      lines.push(`event\t${name}\t${valueBits(p)}\t${text(x.shimmer_logandstream_event_text(p))}`);
     } else if (KINDS[kind]) {
       lines.push(`event\t${KINDS[kind]}\t${text(x.shimmer_logandstream_event_text(p))}`);
     } else {
@@ -314,6 +342,26 @@ function replay(name, trace) {
           x.shimmer_logandstream_config_free(c);
         } else {
           got.push("olderconfig\tnone");
+        }
+      }
+      if (op === "eventchannel") {
+        got.push(`eventchannel\t${x.shimmer_logandstream_event_channel(p)}`);
+      }
+      if (op === "audio") {
+        got.push(`audio\t${x.shimmer_logandstream_audio(p)}`);
+      }
+      if (op === "firmwarerules") {
+        // A configuration of the trace's bytes for the connected device, then the firmware's
+        // checks made on it for that device.
+        const device = DEVICE_ITEMS.map((item) => x.shimmer_logandstream_device(p, item));
+        const c = withBytes(unhex(arg), (ptr, len) => x.shimmer_logandstream_config_new(...device, ptr, len));
+        if (c) {
+          const changed = x.shimmer_logandstream_config_apply_firmware_rules(p, c);
+          const bytes = x.shimmer_logandstream_config_bytes(c, scratch);
+          got.push(`firmwarerules\t${changed}\t${hex(memory().slice(bytes, bytes + lengthOut()))}`);
+          x.shimmer_logandstream_config_free(c);
+        } else {
+          got.push("firmwarerules\tnone");
         }
       }
       if (op === "names") {
@@ -559,6 +607,66 @@ function factoryReportReplay(name, trace) {
       got = reportLines(r);
     } finally {
       x.shimmer_logandstream_factory_test_report_free(r);
+    }
+    let end = i + 1;
+    while (end < lines.length && !lines[end].startsWith("call\t")) end++;
+    compare(name, i, got, lines.slice(i + 1, end));
+    i = end;
+  }
+}
+
+// --- The files written beside a data file (ABI 22) ----------------------------------------------
+
+/** What a file read holds, in the trace's form: why it does not read, or each record's fields. */
+function fileRecordsLines(r) {
+  const refusal = x.shimmer_logandstream_file_records_refusal(r);
+  if (refusal) return [`refused\t${text(refusal)}`];
+  const lines = [];
+  const records = x.shimmer_logandstream_file_records_record_count(r);
+  for (let record = 0; record < records; record++) {
+    lines.push(`record\t${record}`);
+    const count = x.shimmer_logandstream_file_records_field_count(r, record);
+    for (let i = 0; i < count; i++) {
+      const key = text(x.shimmer_logandstream_file_records_field_key(r, record, i));
+      const t = x.shimmer_logandstream_file_records_field_text(r, record, i);
+      if (t) {
+        lines.push(`text\t${key}\t${hex(encoder.encode(text(t)))}`);
+      } else {
+        const number = x.shimmer_logandstream_file_records_field_number(r, record, i);
+        const bits = new DataView(new ArrayBuffer(8));
+        bits.setFloat64(0, number);
+        lines.push(`number\t${key}\t${bits.getBigUint64(0).toString(16).padStart(16, "0")}`);
+      }
+    }
+  }
+  return lines;
+}
+
+function fileRecordsReplay(name, trace) {
+  const lines = trace.split("\n").filter((l, i, all) => l !== "" || i < all.length - 1);
+  if (lines[0] !== FILE_RECORDS_HEADER) throw new Error(`${name}: not a version 1 file records trace`);
+  for (let i = 1; i < lines.length; ) {
+    const [kind, op, ...args] = lines[i].split("\t");
+    if (kind !== "call") throw new Error(`${name} line ${i + 1}: expected a call`);
+    let r;
+    if (op === "eventfile") {
+      r = withBytes(unhex(args[0]), (ptr, len) => x.shimmer_logandstream_event_file_parse(ptr, len));
+    } else if (op === "audiowav") {
+      // The file's length, a uint64_t, then the bytes.
+      r = withBytes(unhex(args[1]), (ptr, len) =>
+        x.shimmer_logandstream_audio_wav_header_parse(ptr, len, BigInt(args[0])),
+      );
+    } else if (op === "audiofingerprint") {
+      r = withBytes(unhex(args[0]), (ptr, len) => x.shimmer_logandstream_audio_fingerprint_file_parse(ptr, len));
+    } else {
+      throw new Error(`${name} line ${i + 1}: unknown call ${op}`);
+    }
+    if (!r) throw new Error(`${name} line ${i + 1}: no handle`);
+    let got;
+    try {
+      got = fileRecordsLines(r);
+    } finally {
+      x.shimmer_logandstream_file_records_free(r);
     }
     let end = i + 1;
     while (end < lines.length && !lines[end].startsWith("call\t")) end++;
@@ -1522,7 +1630,9 @@ for (const name of names) {
                   ? verisenseSessionReplay
                   : trace.startsWith(VERISENSE_DFU_HEADER)
                     ? verisenseDfuReplay
-                    : replay;
+                    : trace.startsWith(FILE_RECORDS_HEADER)
+                      ? fileRecordsReplay
+                      : replay;
     replayer(name, trace);
   } catch (e) {
     failed++;

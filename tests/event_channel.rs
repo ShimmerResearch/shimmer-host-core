@@ -13,6 +13,9 @@
 //!   straight after the ACK, in the same notification, as the firmware does, or NACKs it where it
 //!   has no event channel, and answers GET_EVENT_CHANNEL_STATUS.
 //!
+//! The protocol's runs are conformance traces, `event_channel_*`, and the event files read are a
+//! file records trace, `file_records_event_files`, which the C ABI (22) and every binding replay.
+//!
 //! Nothing here has run against a device: no release has the event channel yet.
 
 mod common;
@@ -491,7 +494,100 @@ fn what_is_not_an_event_file_is_refused() {
     assert!(EventFile::parse(&short_header).is_err());
 }
 
+/// The files as the C ABI gives them, a file records trace: the worked file whole, one whose
+/// header gives longer lengths, one cut short, and each that is refused.
+#[test]
+fn event_files_are_read_into_records_of_named_fields() {
+    let mut files = TracedFileRecords::new("file_records_event_files");
+    let bytes = unhex(WORKED_FILE);
+
+    let whole = files.event_file(&bytes).unwrap();
+    let records = whole.fields();
+    assert_eq!(records.len(), 1 + 17, "the header, then every record");
+    let keys: Vec<&str> = records[0].iter().map(|(key, _)| *key).collect();
+    assert_eq!(
+        keys,
+        [
+            "version",
+            "header_length",
+            "record_length",
+            "hardware_version",
+            "file_open_ticks",
+            "rtc_offset_ticks",
+            "config_time",
+            "firmware_identifier",
+            "firmware_major",
+            "firmware_minor",
+            "firmware_internal",
+            "first_seq",
+            "opened_for",
+            "inputs",
+            "trailing_bytes",
+            "complete"
+        ]
+    );
+    let keys: Vec<&str> = records[1].iter().map(|(key, _)| *key).collect();
+    assert_eq!(
+        keys,
+        ["kind", "flags", "seq", "ticks", "channel", "state", "dropped", "describe"]
+    );
+    use shimmer_logandstream::verisense::fields::Value;
+    assert_eq!(records[0][4].1, Value::Number(0x357237122000u64 as f64));
+    assert_eq!(records[0][15].1, Value::Number(1.0), "complete");
+    assert_eq!(records[1][7].1, Value::Text("Button pressed".into()));
+    assert_eq!(records[17][7].1, Value::Text("End of file".into()));
+
+    // A header of 80 bytes and records of 20: the bytes beyond those known are skipped.
+    let mut longer = vec![0u8; 80 + 20];
+    longer[..64].copy_from_slice(&bytes[..64]);
+    longer[5] = 80;
+    longer[6] = 20;
+    longer[80..96].copy_from_slice(&bytes[64..80]);
+    let file = files.event_file(&longer).unwrap();
+    assert_eq!(
+        (file.header.header_length, file.header.record_length),
+        (80, 20)
+    );
+    assert_eq!(file.records.len(), 1);
+
+    // Cut short mid-record: read as far as it goes, and not complete.
+    let cut = files.event_file(&bytes[..64 + 16 * 5 + 7]).unwrap();
+    assert_eq!(
+        (cut.records.len(), cut.trailing_bytes, cut.complete),
+        (5, 7, false)
+    );
+
+    // A header alone.
+    assert!(files.event_file(&bytes[..64]).unwrap().records.is_empty());
+
+    // Refused: too short, another magic, a later version, lengths too small, a header cut short.
+    assert!(files.event_file(&[]).is_err());
+    assert!(files.event_file(&[0, 1, 2, 3, 4, 5, 6, 7]).is_err());
+    let mut v2 = bytes.clone();
+    v2[4] = 2;
+    assert!(files.event_file(&v2).unwrap_err().contains("version 2"));
+    let mut short_header = bytes.clone();
+    short_header[5] = 32;
+    assert!(files.event_file(&short_header).is_err());
+    assert!(files.event_file(&bytes[..40]).is_err());
+}
+
 // --- The frame and the status --------------------------------------------------------------------
+
+/// A record's and the status's values, in the C ABI's order.
+#[test]
+fn a_record_and_the_status_give_their_values_in_the_c_abis_order() {
+    let r = parse_frame(&unhex(WORKED_FRAME)).unwrap();
+    assert_eq!(
+        r.values(),
+        [1.0, 0.0, 1.0, 0x357237185333u64 as f64, 0.0, 1.0, 0.0]
+    );
+    let s = EventChannelStatus::parse(&[0x03, 0x0B, 0x02, 5, 0, 2, 0, 1, 0]).unwrap();
+    assert_eq!(
+        s.values(),
+        [3.0, 1.0, 1.0, 0.0, 1.0, 0.0, 2.0, 5.0, 2.0, 1.0]
+    );
+}
 
 #[test]
 fn the_worked_frame_is_read_its_crc_included() {
@@ -829,10 +925,11 @@ impl Device {
     }
 }
 
-/// The recorded Shimmer3R on `version`, READY, and the time.
-fn ready(version: (u8, u8, u8), event_channel: bool) -> (Traced, u64, Device) {
+/// The recorded Shimmer3R on `version`, READY, and the time; the run recorded as the conformance
+/// trace `name` (none if it is empty).
+fn ready(name: &str, version: (u8, u8, u8), event_channel: bool) -> (Traced, u64, Device) {
     let entries = session_on(SHIMMER3R_SESSION, version);
-    let mut p = Traced::untraced();
+    let mut p = Traced::new(name);
     let t = handshake_with(&mut p, entries.clone(), START_MS);
     let device = Device {
         recorded: SessionResponder::new(entries),
@@ -925,15 +1022,27 @@ fn discarded_or_error(events: &[Event]) -> bool {
 
 #[test]
 fn the_probe_finds_the_event_channel_and_changes_nothing() {
-    let (mut p, t, mut device) = ready((1, 1, 25), true);
-    assert_eq!(p.event_channel(), None);
+    let (mut p, t, mut device) = ready("event_channel_probe_answered", (1, 1, 25), true);
+    assert_eq!(p.event_channel_query(t), None);
+    // Before the device has said so, its configuration has none of byte 232's settings, and the
+    // firmware's checks on bytes about to be written leave the byte alone: only the TCXO goes.
+    let c = Configuration::of(p.model()).unwrap();
+    assert!(!c.event_channel());
+    assert!(!keys(&c).contains(&"button_mode"));
+    let mut bytes = c.bytes().to_vec();
+    bytes[232] = 0x7C; // a recorded double press, reserved log triggers, the TTL input, bit 6
+    bytes[218] |= 0x90; // single touch and the TCXO
+    let (changed, after) = p.firmware_rules(&bytes, t).unwrap();
+    assert_eq!(changed, 1);
+    assert_eq!((after[232], after[218]), (0x7C, bytes[218] & !0x10));
+
     let out = p.probe_event_channel(t);
-    let (writes, events, _) = run(&mut p, &mut device, out, t, is_result);
+    let (writes, events, t) = run(&mut p, &mut device, out, t, is_result);
     let set_feature: Vec<_> = writes.iter().filter(|w| w[0] == 0xB7).collect();
     assert_eq!(set_feature, [&vec![0xB7, FEATURE_EVENT_STREAM, 0]]);
     let (enabled, complete, message) = result(&events);
     assert!(!enabled && complete, "{}", message);
-    assert_eq!(p.event_channel(), Some(true));
+    assert_eq!(p.event_channel_query(t + 1), Some(true));
     assert!(!device.opted_in);
     assert!(records(&events).is_empty());
     assert_eq!(p.state(), State::Ready);
@@ -941,18 +1050,27 @@ fn the_probe_finds_the_event_channel_and_changes_nothing() {
     let c = Configuration::of(p.model()).unwrap();
     assert!(c.event_channel());
     assert!(keys(&c).contains(&"button_mode"));
+    // And the firmware's checks are made for it: the byte corrected (reserved log triggers leave
+    // only the TTL input), single touch cleared with the TCXO.
+    let (changed, after) = p.firmware_rules(&bytes, t + 2).unwrap();
+    assert_eq!(changed, 2);
+    assert_eq!((after[232], after[218]), (0x20, bytes[218] & !0x90));
+    // Bytes that make no configuration.
+    assert_eq!(p.firmware_rules(&bytes[..100], t + 3), None);
 }
 
 #[test]
 fn firmware_without_the_event_channel_nacks_the_probe() {
-    let (mut p, t, mut device) = ready((1, 1, 25), false);
+    let (mut p, t, mut device) = ready("event_channel_probe_refused", (1, 1, 25), false);
     let out = p.probe_event_channel(t);
     let (_, events, t) = run(&mut p, &mut device, out, t, is_result);
     let (_, complete, message) = result(&events);
     assert!(!complete);
     assert!(message.contains("NACK") && message.contains("no event channel"), "{}", message);
-    assert_eq!(p.event_channel(), Some(false));
+    assert_eq!(p.event_channel_query(t), Some(false));
     assert_eq!(p.state(), State::Ready);
+    // So its configuration has none of byte 232's settings.
+    assert!(!Configuration::of(p.model()).unwrap().event_channel());
     // So its status is not asked for: that firmware does not answer it.
     let out = p.read_event_channel_status(t);
     assert!(out.writes.is_empty());
@@ -961,14 +1079,19 @@ fn firmware_without_the_event_channel_nacks_the_probe() {
 
 #[test]
 fn firmware_older_than_set_feature_is_never_sent_it() {
-    for version in [(1, 0, 51), (1, 0, 20)] {
-        let (mut p, t, _) = ready(version, true);
+    // The release before SET_FEATURE is the trace.
+    for (name, version) in [
+        ("event_channel_not_asked_v1_00_051", (1, 0, 51)),
+        ("", (1, 0, 20)),
+    ] {
+        let (mut p, t, _) = ready(name, version, true);
+        assert_eq!(p.event_channel_query(t), None);
         for out in [p.probe_event_channel(t), p.set_event_stream(true, t)] {
             assert!(out.writes.is_empty(), "{:?}: {:?}", version, out.writes);
             let (_, complete, message) = result(&out.events);
             assert!(!complete && message.contains("no SET_FEATURE"), "{}", message);
         }
-        assert_eq!(p.event_channel(), Some(false));
+        assert_eq!(p.event_channel_query(t), Some(false));
         // Nor the reboot on disconnect, which needs a later release still.
         assert!(p.set_reboot_on_disconnect(true, t).writes.is_empty());
     }
@@ -976,7 +1099,7 @@ fn firmware_older_than_set_feature_is_never_sent_it() {
 
 #[test]
 fn the_status_is_asked_for_only_once_the_device_has_said_it_has_the_event_channel() {
-    let (mut p, t, mut device) = ready((1, 1, 25), true);
+    let (mut p, t, mut device) = ready("event_channel_status_read", (1, 1, 25), true);
     let out = p.read_event_channel_status(t);
     assert!(out.writes.is_empty());
     assert!(matches!(&out.events[..], [Event::Discarded(why)] if why.contains("probe_event_channel")));
@@ -1000,9 +1123,9 @@ fn the_status_is_asked_for_only_once_the_device_has_said_it_has_the_event_channe
 }
 
 /// The recorded Shimmer3R on firmware with the event channel, opted in; the time, and the opt-in's
-/// events.
-fn opted_in() -> (Traced, u64, Device, Vec<Event>) {
-    let (mut p, t, mut device) = ready((1, 1, 25), true);
+/// events. The run is the conformance trace `name` (none if it is empty).
+fn opted_in(name: &str) -> (Traced, u64, Device, Vec<Event>) {
+    let (mut p, t, mut device) = ready(name, (1, 1, 25), true);
     let out = p.set_event_stream(true, t);
     assert_eq!(out.writes, [vec![0xB7, FEATURE_EVENT_STREAM, 1]]);
     let (_, events, t) = run(&mut p, &mut device, out, t, is_result);
@@ -1011,20 +1134,30 @@ fn opted_in() -> (Traced, u64, Device, Vec<Event>) {
 
 #[test]
 fn the_opt_in_takes_the_inputs_state_sent_straight_after_its_ack() {
-    let (p, _, device, events) = opted_in();
+    let (mut p, t, mut device, events) = opted_in("event_channel_opted_in_and_out");
     let (enabled, complete, message) = result(&events);
     assert!(enabled && complete, "{}", message);
     assert!(device.opted_in);
-    assert_eq!(p.event_channel(), Some(true));
+    assert_eq!(p.event_channel_query(t), Some(true));
     let r = records(&events);
     assert_eq!(r.len(), 1, "{:?}", events);
     assert_eq!((r[0].kind, r[0].seq, r[0].ticks), (RECORD_INITIAL_STATE, 0, 1000));
     assert!(!discarded_or_error(&events), "{:?}", events);
+
+    // And out again: acknowledged, with no record after it.
+    let out = p.set_event_stream(false, t + 10);
+    assert_eq!(out.writes, [vec![0xB7, FEATURE_EVENT_STREAM, 0]]);
+    let (_, events, _) = run(&mut p, &mut device, out, t + 10, is_result);
+    let (enabled, complete, message) = result(&events);
+    assert!(!enabled && complete, "{}", message);
+    assert!(!device.opted_in);
+    assert!(records(&events).is_empty());
+    assert_eq!(p.state(), State::Ready);
 }
 
 #[test]
 fn frames_while_idle_are_taken_one_by_one_and_several_to_a_notification() {
-    let (mut p, t, _, _) = opted_in();
+    let (mut p, t, _, _) = opted_in("event_channel_records_while_idle");
     let mut events = p.receive(&press(1, 5000, true), t + 1).events;
     let two: Vec<u8> = [press(2, 6000, false), press(3, 7000, true)].concat();
     events.extend(p.receive(&two, t + 2).events);
@@ -1037,7 +1170,7 @@ fn frames_while_idle_are_taken_one_by_one_and_several_to_a_notification() {
 
 #[test]
 fn a_frame_cut_anywhere_is_put_back_together() {
-    let (mut p, t, _, _) = opted_in();
+    let (mut p, t, _, _) = opted_in("event_channel_record_cut_across_reads");
     let frame = press(3, 4000, true);
     let mut events = Vec::new();
     for cut in 1..frame.len() {
@@ -1052,7 +1185,7 @@ fn a_frame_cut_anywhere_is_put_back_together() {
 
 #[test]
 fn a_frame_whose_crc_fails_is_dropped() {
-    let (mut p, t, _, _) = opted_in();
+    let (mut p, t, _, _) = opted_in("event_channel_record_crc_failed");
     let mut bad = press(1, 5000, true);
     bad[8] ^= 0x40;
     let out = p.receive(&bad, t + 1);
@@ -1063,7 +1196,7 @@ fn a_frame_whose_crc_fails_is_dropped() {
 
 #[test]
 fn a_frame_in_front_of_a_reply_leaves_the_reply_to_its_command() {
-    let (mut p, t, _, _) = opted_in();
+    let (mut p, t, _, _) = opted_in("event_channel_record_in_front_of_a_reply");
     let out = p.read_event_channel_status(t);
     assert_eq!(out.writes, [vec![GET_EVENT_CHANNEL_STATUS_COMMAND]]);
     // Its 0xFF bytes must not pass for the ACK.
@@ -1080,7 +1213,7 @@ fn a_frame_in_front_of_a_reply_leaves_the_reply_to_its_command() {
 
 #[test]
 fn a_frame_behind_a_reply_and_split_across_two_notifications_is_taken() {
-    let (mut p, t, _, _) = opted_in();
+    let (mut p, t, _, _) = opted_in("event_channel_record_behind_a_reply");
     p.read_event_channel_status(t);
     let frame = press(6, 6000, false);
     let mut first = framed(STATUS_REPLY.to_vec());
@@ -1101,8 +1234,12 @@ fn stream_packet(fill: u8) -> Vec<u8> {
 
 #[test]
 fn frames_between_stream_packets_are_taken_and_every_packet_kept() {
-    for chunk in [1000, 5] {
-        let (mut p, t, _, _) = opted_in();
+    let runs = [
+        ("event_channel_records_between_packets", 1000),
+        ("event_channel_records_between_packets_in_5_byte_reads", 5),
+    ];
+    for (name, chunk) in runs {
+        let (mut p, t, _, _) = opted_in(name);
         p.start_streaming(t);
         p.receive(&ack(), t + 20);
         assert_eq!(p.state(), State::Streaming);
@@ -1127,7 +1264,7 @@ fn frames_between_stream_packets_are_taken_and_every_packet_kept() {
 
 #[test]
 fn a_lost_link_ends_an_opt_in_unfinished_and_never_as_a_reboot_result() {
-    let (mut p, t, _) = ready((1, 1, 25), true);
+    let (mut p, t, _) = ready("event_channel_link_lost", (1, 1, 25), true);
     p.set_event_stream(true, t);
     let out = p.link_lost("gone", t + 5);
     let (enabled, complete, message) = result(&out.events);
@@ -1137,7 +1274,7 @@ fn a_lost_link_ends_an_opt_in_unfinished_and_never_as_a_reboot_result() {
 
 #[test]
 fn the_calls_are_taken_only_from_ready() {
-    let (mut p, t, _, _) = opted_in();
+    let (mut p, t, _, _) = opted_in("event_channel_call_out_of_place");
     p.start_streaming(t);
     p.receive(&ack(), t + 20);
     let out = p.set_event_stream(false, t + 30);

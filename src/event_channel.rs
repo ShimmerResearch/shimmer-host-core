@@ -19,6 +19,7 @@
 
 use crate::crc::crc;
 use crate::model::SHIMMER_3R;
+use crate::verisense::fields::{Record, Value};
 
 // --- Configuration byte 232 ----------------------------------------------------------------------
 
@@ -502,6 +503,37 @@ impl EventRecord {
             kind => format!("Record type 0x{:02x}", kind),
         }
     }
+
+    /// As the C ABI gives them, in this order: the type, the flags, the sequence number, the
+    /// ticks, the channel, the state and the dropped count. The ticks are exact as a double up to
+    /// 2^53, some 8700 years of them.
+    pub fn values(&self) -> [f64; 7] {
+        [
+            f64::from(self.kind),
+            f64::from(self.flags),
+            f64::from(self.seq),
+            self.ticks as f64,
+            f64::from(self.channel),
+            f64::from(self.state),
+            f64::from(self.dropped),
+        ]
+    }
+
+    /// The record as the C ABI gives a file's: `kind`, `flags`, `seq`, `ticks`, `channel`, `state`
+    /// and `dropped`, then `describe`, what it says.
+    pub fn fields(&self) -> Record {
+        let [kind, flags, seq, ticks, channel, state, dropped] = self.values();
+        vec![
+            ("kind", Value::Number(kind)),
+            ("flags", Value::Number(flags)),
+            ("seq", Value::Number(seq)),
+            ("ticks", Value::Number(ticks)),
+            ("channel", Value::Number(channel)),
+            ("state", Value::Number(state)),
+            ("dropped", Value::Number(dropped)),
+            ("describe", Value::Text(self.describe())),
+        ]
+    }
 }
 
 /// A record's real-world time in milliseconds since 1970: its ticks, plus the file's RTC offset on
@@ -612,6 +644,40 @@ impl EventFile {
             records,
             complete,
         })
+    }
+
+    /// The file as the C ABI gives it, records of named fields: record 0 the header's, each under
+    /// its own name (`version`, `header_length`, `record_length`, `hardware_version`,
+    /// `file_open_ticks`, `rtc_offset_ticks`, `config_time`, `firmware_identifier`,
+    /// `firmware_major`, `firmware_minor`, `firmware_internal`, `first_seq`, `opened_for`,
+    /// `inputs`), then the file's `trailing_bytes` and `complete` (1 or 0); then one per record, in
+    /// the file's order (`EventRecord::fields`).
+    pub fn fields(&self) -> Vec<Record> {
+        let h = &self.header;
+        let number = |v: f64| Value::Number(v);
+        let mut records = vec![vec![
+            ("version", number(f64::from(h.version))),
+            ("header_length", number(h.header_length as f64)),
+            ("record_length", number(h.record_length as f64)),
+            ("hardware_version", number(f64::from(h.hardware_version))),
+            ("file_open_ticks", number(h.file_open_ticks as f64)),
+            ("rtc_offset_ticks", number(h.rtc_offset_ticks as f64)),
+            ("config_time", number(f64::from(h.config_time))),
+            (
+                "firmware_identifier",
+                number(f64::from(h.firmware_identifier)),
+            ),
+            ("firmware_major", number(f64::from(h.firmware_version.0))),
+            ("firmware_minor", number(f64::from(h.firmware_version.1))),
+            ("firmware_internal", number(f64::from(h.firmware_version.2))),
+            ("first_seq", number(f64::from(h.first_seq))),
+            ("opened_for", number(f64::from(h.opened_for))),
+            ("inputs", number(f64::from(h.inputs))),
+            ("trailing_bytes", number(self.trailing_bytes as f64)),
+            ("complete", number(f64::from(u8::from(self.complete)))),
+        ]];
+        records.extend(self.records.iter().map(EventRecord::fields));
+        records
     }
 }
 
@@ -755,6 +821,25 @@ impl EventChannelStatus {
         parts.push(format!("{} dropped this session", self.session_dropped));
         parts.push(format!("{} lost on the link", self.link_lost));
         parts.join(", ")
+    }
+
+    /// As the C ABI gives them, in this order: the inputs enabled, then streaming, file open, file
+    /// error, TTL armed and TTL throttled (each 1 or 0), the inputs' state, the next sequence
+    /// number, the edges dropped this session and the records lost on the link.
+    pub fn values(&self) -> [f64; 10] {
+        let f = |b: bool| f64::from(u8::from(b));
+        [
+            f64::from(self.inputs_enabled),
+            f(self.streaming),
+            f(self.file_open),
+            f(self.file_error),
+            f(self.ttl_armed),
+            f(self.ttl_throttled),
+            f64::from(self.state),
+            f64::from(self.next_seq),
+            f64::from(self.session_dropped),
+            f64::from(self.link_lost),
+        ]
     }
 }
 

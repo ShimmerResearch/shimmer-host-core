@@ -12,7 +12,9 @@ trace, of a multi-slot dock's own protocol on its command port, and of the dock 
 Shimmer's UART: every call into either, and everything each produced; an SD session trace, of an
 SD session's reader: the files chosen, each file started and its bytes passed in, and the events
 each produced; a factory report trace, of the factory test report readers: each report's text,
-and every record and failed test read from it; a Verisense session trace, of a Verisense on one
+and every record and failed test read from it; a file records trace, of the readers of the files
+written beside a data file (an event file, an audio WAV's header, an audio fingerprint file): each
+file's bytes, and every record read from it, or why it does not read; a Verisense session trace, of a Verisense on one
 link: every call into it and into its connection's retries, and everything each produced; a
 Verisense DFU trace, of a Verisense's firmware update: every call into an attempt, a buttonless
 entry or the attempts, and the steps each produced. The Verisense vectors (`verisense/`, below) do
@@ -31,7 +33,8 @@ The traces in `traces/` are written by the core's Rust tests (`tests/protocol.rs
 `tests/factory_test_after_status_read.rs`, `tests/streaming_and_logging.rs`, `tests/sd_session.rs`,
 `tests/factory_test_report.rs`, `tests/verisense_session.rs`, `tests/verisense_dfu.rs`,
 `tests/verisense_factory_test_report.rs`, `tests/crc_mode.rs`, `tests/memory_by_address.rs`,
-`tests/older_firmware_configuration.rs`),
+`tests/older_firmware_configuration.rs`, `tests/event_channel.rs`, `tests/audio.rs`,
+`tests/sound_level.rs`),
 which also check the core
 against the Java driver's own output (see `tests/data/README.md`). They are regenerated, when the core's behaviour changes on purpose, with
 `SHIMMER_UPDATE_TRACES=1 cargo test`; otherwise those tests fail if a trace differs.
@@ -60,6 +63,9 @@ against the Java driver's own output (see `tests/data/README.md`). They are rege
 | `calibration_dump_applied_again*` | The calibration dump applied again (`tests/session_calibration_writes.rs`, C ABI 21): UPD_CALIB_DUMP acknowledged, then the configuration, the dump and the channels read back, one configuration byte changed; and refused (NACK) while the device logs, what it holds still read back |
 | `memory_*` | Memory by address (`tests/memory_by_address.rs`, C ABI 21), after the recorded Shimmer3R handshake: 200 bytes of the configuration memory read in two chunks at their addresses, `memoryread` asked before and after; one byte written into it as a configuration write; the expansion board's EEPROM read over the name record and written in three chunks; a write refused (NACK) mid-way, the chunk before it kept; and a read outside the memory failing the protocol unsent |
 | `older_configuration_*` | A Shimmer3 before LogAndStream v0.5.4 configured by its settings' own commands (`tests/older_firmware_configuration.rs`, C ABI 21), against the scripted older device: its settings asked (`olderconfig`) and written as twelve commands in the Java driver's order, then an inquiry, and asked again; a command refused (NACK), the rest not sent and the settings read back; and the boundary, v0.5.3 written by SET_GSR_RANGE and an inquiry, v0.5.4 with no older settings and its configuration memory written |
+| `event_channel_*` | The event channel (`tests/event_channel.rs`, C ABI 22), after the recorded Shimmer3R handshake on v1.01.025 against a device scripted after the firmware, checksums at one byte: the probe acknowledged, `eventchannel` asked before and after and the firmware's checks made on configuration bytes before and after (`firmwarerules`: only the TCXO cleared, then byte 232 corrected and single touch cleared too, and bytes that make no configuration); the probe refused (NACK), and the status then not sent; v1.00.051, older than SET_FEATURE, not sent the probe, the opt-in or the reboot on disconnect; the status not sent before the probe, then read; the opt-in acknowledged with the inputs' state straight after its ACK in the same read, and the opt-out; records while idle, one to a read and two to a read; a record cut at each of its bytes across two reads; a record whose CRC fails dropped and reported; a record in front of a status reply in one read, and one behind a reply and cut across two reads; two records between data packets while streaming, whole and in 5-byte reads, every packet kept; the link lost with an opt-in under way; and an opt-out called while streaming, which fails the protocol |
+| `audio_*` | Audio recording (`tests/audio.rs`, `tests/sound_level.rs`, C ABI 22), after the recorded Shimmer3R handshake: on v1.01.025 the probe answered (`audio` asked before and after, and the firmware's checks made on configuration bytes before and after: only the TCXO cleared, then byte 233 corrected too); the probe unanswered for a second, which says no and leaves the link READY, the status then not sent and a status read still answered; v1.01.024 not asked and without it, v1.01.026 not asked and with it; the recorder's status not sent before the probe, then read; the link lost with the probe under way; the probe and the status read each called while streaming, failing the protocol; a status pushed with audio recording set, one with audio fault and USB set, and one read with neither (`audio_status_pushed_with_its_bits`: the STATUS event's last two values); and `audio_sound_level_stream`, 200 packets a Shimmer3R streamed with the sound-level channel on, its inquiry listing the channel, the checksum turned off first as the capture had it: no level (NaN) while the capture settles, then the level in dB(A), and every channel after it |
+| `file_records_*` | The files written beside a data file, as file records traces (below; `tests/event_channel.rs`, `tests/audio.rs`, C ABI 22), built as the firmware's documents and host tests build them. `file_records_event_files`: the firmware document's worked event file whole, one whose header gives an 80-byte header and 20-byte records, one cut short inside a record, a header alone; and no bytes, another magic, a later version, lengths too small and a header cut short, each refused. `file_records_audio_wav_headers`: a WAV closed normally; one cut short read from its header alone (no sample count), with the file's length (1000 samples and a byte over, and exactly its header), and from its own bytes; a closed one with a length given; and a WAV without the `shim` chunk, bytes with no RIFF header, too few bytes, a later version and no bytes, each refused. `file_records_audio_fingerprint_files`: a file of two chunks and three landmarks with a chunk skipped between them; one whose last chunk is cut short, with stray bytes after it; one with bytes after its header that are no chunk; and a WAV, a later layout, a header cut short and too few bytes, each refused |
 | `if820_*` | The Bluetooth module's update (`tests/if820_update.rs`), against a module scripted after Infineon's OTA firmware upgrade service, as module update traces (below): an image sent whole and verified; the secure service; a device without the service; a first write refused and tried at 63 on the same link; a stalled link dropped, reconnected and finished at 63; one that will not come back; a reconnect given up on, answering late; PREPARE_DOWNLOAD refused; DOWNLOAD unanswered; CONTINUE mid-transfer; ABORT not taken; cancels before VERIFY, after it, and during a stalled write. And three protocol traces, `if820_shimmer3r_v1_01_022` (the recorded Shimmer3R's handshake, its firmware version set to v1.01.022, on which the update is offered; the recorded sensor's first trace), `if820_refused_before_v1_01_022` and `if820_refused_on_shimmer3`, each asked `if820unsupported` |
 | `dock_*` | The dock protocol (`tests/dock.rs`), as dock traces (below), against a device scripted after the firmware's dock handlers with the recorded units' identity and configuration: each unit identified (the MAC, the versions, the board, the configuration) and the name record its firmware has; the MAC asked again after a timeout, and unanswered twice; a firmware the library does not support; the battery and the clock read, set (stamped when sent, behind a read) and read again; the configuration read, written by its changed chunk only, unchanged, edited by name, and corrected by the device; a chunk refused (BAD_ARG) and the configuration read back; the expansion board memory read and written in chunks of 128; the Bluetooth module's version, and none; BAD_CMD, BAD_ARG and BAD_CRC; a request unanswered for 500 ms, with a late reply dropped; a damaged reply; malformed replies; a lost link ending every call waiting; a docked Shimmer3's factory test report, a call waiting for its end; a test refused and one unanswered; every reply cut a byte at a time and the report in 7-byte reads; a call before the device is identified, memory outside the EEPROM, a suite the firmware does not run and a configuration of another length, each failing the protocol; the names read, checked, built, written and read back; and (C ABI 21) the clock's set time read, the board's identity written and read back, the bootloader armed and cancelled on a Shimmer3R, and refused on a Shimmer3. And `dock_capture_view`, what each Capture app does over USB, which the recorded sensor answers on USB (`bindings/CAPTURE.md`) |
 | `smart_dock_*` | A multi-slot dock's own protocol (`tests/smart_dock.rs`), as smart dock traces (below), against a base scripted after the Java listener's comments (`SmartDockUartListener`): a Base6 and a Base15 identified, the version asked before and after; each call and its result, a slot selected without its SD card and with it, each left to settle (1500 and 6000 ms) before its result, then read back, and every slot released; `E` for a read and a slot change; a read unanswered for 1000 ms, its late answer dropped, and a slot change for 10000 ms; a connection unanswered, refused, of a malformed version and of unknown hardware, each failing; slots of another count and a slot the base does not have, malformed; a slot change answered with another slot or none, and a release with a slot; a prototype Base15's slots mapped both ways; slot lines the base sends unasked, a line it drops, a line and an `E` with nothing asked, and its restart; a call before the base is identified, while it is, a second connect and a slot it does not have, each failing the protocol; a lost link ending every call waiting; lines cut a byte and three bytes at a time, empty lines, and bytes with no line end; calls waiting for a slot to settle. `smart_dock_slot_handed_over` holds both ports: slot 1 selected and settled, its Shimmer connected on the Shimmer's UART with the dock protocol and its link ended, then slot 4 and its Shimmer. And `smart_dock_capture_view`, what each Capture app does with a base, which the recorded base answers (`bindings/CAPTURE.md`) |
@@ -88,12 +94,16 @@ against the Java driver's own output (see `tests/data/README.md`). They are rege
 | C# (P/Invoke) | `bindings/csharp/tests/ShimmerResearch.LogAndStream.Tests/TraceReplayTests.cs` | Not yet: the binding has no Verisense messages, configuration, stream or files classes |
 | Dart (`dart:ffi`, for Dart and Flutter) | `bindings/dart/test/traces_test.dart`: the dock's through `DockProtocol`, the bases' through `SmartDockProtocol`, the SD sessions' through `SdSession`, the factory reports' through `FactoryTestReport` (a Verisense's with `parseVerisense`), the Verisense sessions' through `VerisenseSession` and `VerisenseConnectRetry`, and the DFUs' through `VerisenseDfu` and `VerisenseDfuAttempts` | `verisense_vectors_test.dart`, beside it |
 
+The traces C ABI 22 added (`event_channel_*`, `audio_*` and `file_records_*`), and the eleven
+values of every trace's status lines, are replayed so far by `tests/abi.rs` and `run_traces.mjs`;
+each binding replays them once it is brought from C ABI 21 to 22.
+
 For each `call` line: make that call, then collect what it produced in the trace's form, and
 compare it with the lines up to the next `call` line. One protocol object serves the whole trace;
 for an SD trace (its first line says so, below), one SD data file reader; for a module update
 trace, one update; for a dock trace, one dock; for a smart dock trace, one base, and a dock for
 its Shimmer's UART at each `uartconnect`; for an SD session trace, one session's reader; for a
-factory report trace, a report for each call; for a Verisense session trace, a session (made afresh
+factory report trace, a report for each call; for a file records trace, a handle for each call; for a Verisense session trace, a session (made afresh
 at each `new`) and a connection's retries; for a Verisense DFU trace, an attempt or buttonless entry
 (each made afresh at its call) and a run of attempts.
 
@@ -136,6 +146,11 @@ digits each, no separators. Times are decimal milliseconds.
 | `readcardmem` | `shimmer_logandstream_read_expansion_board_memory` (ABI 21) | two fields: the host offset and the length, decimal |
 | `writecardmem` | `shimmer_logandstream_write_expansion_board_memory` (ABI 21) | two fields: the host offset, decimal, then the bytes, hex |
 | `configure` | `shimmer_logandstream_configure` (ABI 21) | the bytes, hex |
+| `probeevents` | `shimmer_logandstream_probe_event_channel` (ABI 22) | |
+| `eventstream` | `shimmer_logandstream_set_event_stream` (ABI 22) | 1 to opt in, 0 to opt out |
+| `readeventstatus` | `shimmer_logandstream_read_event_channel_status` (ABI 22) | |
+| `probeaudio` | `shimmer_logandstream_probe_audio` (ABI 22) | |
+| `readaudiostatus` | `shimmer_logandstream_read_audio_status` (ABI 22) | |
 | `sdfreespace` | `shimmer_logandstream_sd_free_space` | |
 | `sdlist` | `shimmer_logandstream_sd_list_directory` | two fields: the start, decimal, then the path, text |
 | `sdinfo` | `shimmer_logandstream_sd_file_info` | the path, text (possibly empty) |
@@ -155,6 +170,9 @@ digits each, no separators. Times are decimal milliseconds.
 | `crc` | `shimmer_logandstream_crc_mode` and `_crc_failures`, a query (ABI 21) | |
 | `memoryread` | `shimmer_logandstream_memory_read` and `_memory_read_values`, a query (ABI 21) | |
 | `olderconfig` | `shimmer_logandstream_config_new_from_older_device`, then its `config_bytes`, a query (ABI 21) | |
+| `eventchannel` | `shimmer_logandstream_event_channel`, a query (ABI 22) | |
+| `audio` | `shimmer_logandstream_audio`, a query (ABI 22) | |
+| `firmwarerules` | `shimmer_logandstream_config_new` of the argument's bytes for the connected device (its hardware version, firmware major, minor and internal, and expansion board ID, revision and special revision, each as `shimmer_logandstream_device` gives it), then `shimmer_logandstream_config_apply_firmware_rules` on it with this protocol, then its `config_bytes`; the configuration freed. A query (ABI 22) | the configuration bytes, hex |
 | `linklost` | `shimmer_logandstream_link_lost` | the reason, text (possibly empty) |
 
 The two clocks have different origins (monotonic time starts at 1000), so a binding that swapped
@@ -177,8 +195,8 @@ them fails.
    - `event  configresult  <values>  <text>`: a configuration write's two values (complete, and
      the sampling rate afterwards), as a sample's are written.
    - `event  battery  <values>  <text>` and `event  status  <values>  <text>`: the battery's three
-     values and the status's nine (in the C ABI's order, see the header), as a sample's are
-     written, then the summary.
+     values and the status's eleven (in the C ABI's order, see the header; nine before ABI 22,
+     which added audio recording and audio fault), as a sample's are written, then the summary.
    - `event  clock  <value>`: the device's clock, in milliseconds since the Unix epoch, as a
      sample's values are written.
    - `event  loggingresult  <values>  <text>`: a logging start's or stop's two values (complete,
@@ -199,6 +217,22 @@ them fails.
      written, then the bytes, hex.
    - `event  namesresult  <values>  <text>`: a names read's or write's three values (complete, the
      command, and the record's validity, 1, 0 or -1), as a sample's are written, then the text.
+   - `event  eventstream  <values>  <text>` (EVENT_STREAM_RESULT, ABI 22): an event channel probe's
+     or opt-in's two values (complete, and enabled: 1 for an opt-in, 0 for an opt-out or the
+     probe), as a sample's are written, then the text.
+   - `event  eventrecord  <values>  <text>` (EVENT_RECORD, ABI 22): a record's seven values (its
+     type, flags, sequence number, ticks, channel, state and dropped count), as a sample's are
+     written, then what it says.
+   - `event  eventstatus  <values>  <text>` (EVENT_CHANNEL_STATUS, ABI 22): the event channel's
+     status's ten values (the inputs enabled, streaming, file open, file error, TTL armed, TTL
+     throttled, the inputs' state, the next sequence number, the edges dropped this session and
+     the records lost on the link), as a sample's are written, then the summary.
+   - `event  audiosupport  <value>  <text>` (AUDIO_SUPPORT, ABI 22): an audio probe's one value
+     (1 yes, 0 no, -1 not finished), as a sample's values are written, then the text.
+   - `event  audiostatus  <values>  <text>` (AUDIO_STATUS, ABI 22): the audio recorder's status's
+     twelve values (the version, mode, state, fault, seconds, silence samples, escape drains,
+     write errors, ADF errors, ADF saturation, fingerprint chunks and chunks skipped), as a
+     sample's are written, then the summary.
 3. For a `macaddress` call, its answer, before the deadline: `macaddress  <12 hex digits>`, or
    `macaddress  none`. For a `calibrations` call, a line per calibration, before the deadline:
    `calibration  <sensor ID>  <range>  <sensor key>  <range label>  <values>`, the 33 values as a
@@ -209,6 +243,11 @@ them fails.
    `crc  <mode>  <failures>`, decimal. For a `memoryread` call: `memoryread  none` before a read
    by address, else `memoryread  <command>  <offset>  <bytes>`, the command and offset decimal and
    the bytes hex. For an `olderconfig` call: `olderconfig  <bytes>`, hex, or `olderconfig  none`.
+   For an `eventchannel` call: `eventchannel  <1, 0 or -1>`, and for an `audio` call:
+   `audio  <1, 0 or -1>`, as the query returned it. For a `firmwarerules` call:
+   `firmwarerules  <changed>  <bytes>`, what `config_apply_firmware_rules` returned, decimal, and
+   the configuration's bytes afterwards, hex; or `firmwarerules  none` where `config_new` gave no
+   configuration.
 4. The next deadline afterwards: `deadline  <monotonic_ms>`, or `deadline  none`.
 
 Event texts are the core's, in English, and are compared exactly.
@@ -354,6 +393,26 @@ each of its fields in order: `number  <key>  <bits>` (`factory_test_report_field
 sample's values are written) or `text  <key>  <text>` (`factory_test_report_field_text`, as the hex
 of its UTF-8, since a test's `detail` holds line feeds); then each failed test,
 `failed  <number>  <test, or none>` (`factory_test_report_failed_number` and `_failed_test`).
+
+## File records traces, version 1
+
+The readers of the files written beside a data file (ABI 22). The first line is
+`shimmer-logandstream-file-records-trace<TAB>1`, and the file name starts with `file_records_`.
+
+**Calls,** each into a handle of its own, freed after (`shimmer_logandstream_file_records_free`):
+
+| Call | The call |
+|---|---|
+| `call  eventfile  <bytes>` | `shimmer_logandstream_event_file_parse` of the file's bytes, hex (possibly none) |
+| `call  audiowav  <file length>  <bytes>` | `shimmer_logandstream_audio_wav_header_parse` of the bytes, hex (possibly none), with the file length, decimal (0 where the host does not know it) |
+| `call  audiofingerprint  <bytes>` | `shimmer_logandstream_audio_fingerprint_file_parse` of the file's bytes, hex |
+
+**What it produced:** for a file that does not read, one line, `refused  <why>`
+(`file_records_refusal`, which is NULL for a file that reads; its record count is then 0).
+Otherwise each record in order, `record  <i>` from 0 (the header, then each record of the file),
+then each of its fields in order: `number  <key>  <bits>` (`file_records_field_number`, as a
+sample's values are written) or `text  <key>  <text>` (`file_records_field_text`, as the hex of its
+UTF-8), as a factory report trace writes them.
 
 ## Verisense session traces, version 1
 

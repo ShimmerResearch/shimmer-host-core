@@ -713,11 +713,11 @@ pub struct DeviceStatus {
     /// Audio is being captured for the current log: the second byte's bit 1 (DEV-99,
     /// docs/SHIMMER3R_AUDIO.md §5). None where that byte is absent. Firmware before DEV-99 sends
     /// 0 there, so a false is the device's word only where it has said it records audio
-    /// (`DeviceModel::audio`). Not in the C ABI's values yet.
+    /// (`DeviceModel::audio`).
     pub audio_recording: Option<bool>,
     /// This session's audio failed or was degraded: the second byte's bit 2. It stays set after
     /// logging stops, until the next session starts; the audio status says which fault. None where
-    /// the byte is absent, and to be read as `audio_recording` is. Not in the C ABI's values yet.
+    /// the byte is absent, and to be read as `audio_recording` is.
     pub audio_fault: Option<bool>,
 }
 
@@ -741,8 +741,10 @@ impl DeviceStatus {
     }
 
     /// As the C ABI gives them, in this order, each 1 or 0: docked, sensing, RTC set, SD logging,
-    /// streaming, SD card present, SD error, red LED on, and USB plugged in (-1 if not known).
-    pub fn values(&self) -> [f64; 9] {
+    /// streaming, SD card present, SD error, red LED on, USB plugged in (-1 if not known), and
+    /// from C ABI 22 audio recording and audio fault (each -1 where the second status byte is
+    /// absent).
+    pub fn values(&self) -> [f64; 11] {
         let f = |b: bool| if b { 1.0 } else { 0.0 };
         [
             f(self.docked),
@@ -754,6 +756,8 @@ impl DeviceStatus {
             f(self.sd_error),
             f(self.red_led_on),
             self.usb_plugged_in.map_or(-1.0, f),
+            self.audio_recording.map_or(-1.0, f),
+            self.audio_fault.map_or(-1.0, f),
         ]
     }
 

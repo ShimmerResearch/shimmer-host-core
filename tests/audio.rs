@@ -11,6 +11,9 @@
 //!   the values its host test `Test/host/test_audio_file.c` uses (docs/SHIMMER3R_AUDIO.md §3);
 //! - the `audio/` companion files and an SD header's byte 226.
 //!
+//! The protocol's runs are conformance traces, `audio_*`, and the files read are file records
+//! traces, `file_records_audio_*`, which the C ABI (22) and every binding replay.
+//!
 //! Nothing here has run against a device: no release records audio yet.
 
 mod common;
@@ -303,6 +306,20 @@ fn status_byte_1_is_read_bit_by_bit_usb_then_audio_recording_and_fault() {
     );
     let s = DeviceStatus::from_bytes(&[0x21]);
     assert_eq!((s.audio_recording, s.audio_fault), (None, None));
+    // As the C ABI gives them: after USB, audio recording and audio fault, -1 without the byte.
+    assert_eq!(
+        DeviceStatus::from_bytes(&[0x0A, 0x02]).values()[8..],
+        [0.0, 1.0, 0.0]
+    );
+    assert_eq!(
+        DeviceStatus::from_bytes(&[0x00, 0x05]).values()[8..],
+        [1.0, 0.0, 1.0]
+    );
+    assert_eq!(
+        DeviceStatus::from_bytes(&[0x21]).values()[8..],
+        [-1.0, -1.0, -1.0]
+    );
+    assert_eq!(DeviceStatus::from_bytes(&[0x21]).values().len(), 11);
 }
 
 // --- GET_AUDIO_STATUS ----------------------------------------------------------------------------
@@ -346,6 +363,11 @@ fn the_status_is_read() {
     longer.push(0xAA);
     assert_eq!(AudioStatus::parse(&longer), Some(DECODED), "a later version's extra bytes");
     assert!(DECODED.summary().contains("240 s"));
+    // As the C ABI gives them, in the struct's order.
+    assert_eq!(
+        DECODED.values(),
+        [1.0, 2.0, 2.0, 4.0, 240.0, 65536.0, 140.0, 0.0, 270.0, 266.0, 59.0, 3.0]
+    );
     assert!(is_fault_fatal(FAULT_WRITE) && !is_fault_fatal(FAULT_OVERRUN) && !is_fault_fatal(FAULT_FP_BEHIND));
     assert_eq!(describe_state(STATE_FAULT), "Stopped by a fault");
 }
@@ -384,10 +406,11 @@ impl Device {
     }
 }
 
-/// The recorded Shimmer3R on `version`, READY, and the time.
-fn ready(version: (u8, u8, u8), audio: bool) -> (Traced, u64, Device) {
+/// The recorded Shimmer3R on `version`, READY, and the time; the run recorded as the conformance
+/// trace `name` (none if it is empty).
+fn ready(name: &str, version: (u8, u8, u8), audio: bool) -> (Traced, u64, Device) {
     let entries = session_on(SHIMMER3R_SESSION, version);
-    let mut p = Traced::untraced();
+    let mut p = Traced::new(name);
     let t = handshake_with(&mut p, entries.clone(), START_MS);
     let device = Device {
         recorded: SessionResponder::new(entries),
@@ -460,45 +483,103 @@ fn failed_or_error(events: &[Event]) -> bool {
 
 #[test]
 fn the_probe_finds_audio_when_the_unit_answers() {
-    let (mut p, t, mut device) = ready((1, 1, 25), true);
-    assert_eq!(p.audio(), None);
+    let (mut p, t, mut device) = ready("audio_probe_answered", (1, 1, 25), true);
+    assert_eq!(p.audio_query(t), None);
+    // Before the device has said so, its configuration has none of byte 233's settings, and the
+    // firmware's checks on bytes about to be written leave the byte alone: only the TCXO goes.
+    let c = Configuration::of(p.model()).unwrap();
+    assert!(!c.audio());
+    assert!(!keys(&c).contains(&"audio_mode"));
+    let mut bytes = c.bytes().to_vec();
+    bytes[AUDIO_MODE_BYTE] = 0x73; // raw audio and the sound level, with bits 5 and 6
+    bytes[232] = 0x7C;
+    bytes[218] |= 0x10; // the TCXO
+    let (changed, after) = p.firmware_rules(&bytes, t).unwrap();
+    assert_eq!(changed, 1);
+    assert_eq!((after[AUDIO_MODE_BYTE], after[218] & 0x10), (0x73, 0));
+
     let out = p.probe_audio(t);
     assert_eq!(out.writes, [vec![GET_AUDIO_STATUS_COMMAND]]);
-    let (_, events, _) = run(&mut p, &mut device, out, t, is_support);
+    let (_, events, t) = run(&mut p, &mut device, out, t, is_support);
     let (supported, message) = support(&events);
     assert_eq!(supported, Some(true), "{}", message);
-    assert_eq!(p.audio(), Some(true));
+    assert_eq!(p.audio_query(t + 1), Some(true));
     assert_eq!(device.asked, 1);
     assert_eq!(p.state(), State::Ready);
     assert!(!failed_or_error(&events), "{:?}", events);
-    // A connected device's configuration now has byte 233's setting.
+    // A connected device's configuration now has byte 233's settings.
     let c = Configuration::of(p.model()).unwrap();
     assert!(c.audio());
     assert!(keys(&c).contains(&"audio_mode"));
+    assert!(keys(&c).contains(&"sound_level"));
+    // And the firmware's check is made for it: byte 233 corrected, the TCXO cleared, and byte
+    // 232 left, the device not having said it has the event channel.
+    let (changed, after) = p.firmware_rules(&bytes, t + 2).unwrap();
+    assert_eq!(changed, 2);
+    assert_eq!(
+        (after[AUDIO_MODE_BYTE], after[232], after[218] & 0x10),
+        (0x13, 0x7C, 0)
+    );
+}
+
+/// The status a unit pushes when its recorder starts and when its session's audio has failed:
+/// status byte 1's bits 1 and 2, the STATUS event's two values after USB.
+#[test]
+fn a_status_pushed_or_read_carries_the_audio_bits() {
+    let (mut p, t, mut device) = ready("audio_status_pushed_with_its_bits", (1, 1, 26), true);
+    let out = p.probe_audio(t);
+    assert_eq!(support(&out.events).0, Some(true));
+    let audio_values = |events: &[Event]| -> Vec<Vec<f64>> {
+        events
+            .iter()
+            .filter_map(|e| match e {
+                Event::Status(s) => Some(s.values()[8..].to_vec()),
+                _ => None,
+            })
+            .collect()
+    };
+    // Logging on battery, the recorder running.
+    let out = p.receive(&framed(vec![0xFF, 0x8A, 0x71, 0x2C, 0x02]), t + 100);
+    assert_eq!(audio_values(&out.events), [[0.0, 1.0, 0.0]]);
+    // Logging stopped and USB plugged in, the session's audio degraded: the fault stays.
+    let out = p.receive(&framed(vec![0xFF, 0x8A, 0x71, 0x24, 0x05]), t + 200);
+    assert_eq!(audio_values(&out.events), [[1.0, 0.0, 1.0]]);
+    // A read, answered with neither.
+    let out = p.read_status(t + 300);
+    let is_status = |e: &Event| matches!(e, Event::Status(_));
+    let (_, events, _) = run(&mut p, &mut device, out, t + 300, is_status);
+    assert_eq!(audio_values(&events), [[0.0, 0.0, 0.0]]);
+    assert!(!failed_or_error(&events), "{:?}", events);
 }
 
 #[test]
 fn firmware_older_than_the_builds_with_audio_is_never_asked() {
-    let (mut p, t, device) = ready((1, 1, 24), true);
+    let (mut p, t, device) = ready("audio_not_asked_v1_01_024", (1, 1, 24), true);
+    assert_eq!(p.audio_query(t), None);
     let out = p.probe_audio(t);
     assert!(out.writes.is_empty(), "{:?}", out.writes);
     let (supported, message) = support(&out.events);
     assert_eq!(supported, Some(false));
     assert!(message.contains("not asked"), "{}", message);
-    assert_eq!(p.audio(), Some(false));
+    assert_eq!(p.audio_query(t), Some(false));
     assert_eq!(device.asked, 0);
+    // So its status is not asked for either.
+    let out = p.read_audio_status(t);
+    assert!(out.writes.is_empty());
+    assert!(matches!(&out.events[..], [Event::Discarded(_)]));
 }
 
 #[test]
 fn the_first_release_with_audio_is_not_asked_and_has_it() {
-    let (mut p, t, device) = ready((1, 1, 26), true);
+    let (mut p, t, device) = ready("audio_not_asked_v1_01_026", (1, 1, 26), true);
+    assert_eq!(p.audio_query(t), None);
     let out = p.probe_audio(t);
     assert!(out.writes.is_empty(), "{:?}", out.writes);
     let (supported, message) = support(&out.events);
     assert_eq!(supported, Some(true), "{}", message);
     assert!(message.contains("not asked"), "{}", message);
     assert!(message.contains("v1.01.026"), "{}", message);
-    assert_eq!(p.audio(), Some(true));
+    assert_eq!(p.audio_query(t), Some(true));
     assert_eq!(device.asked, 0);
     assert_eq!(p.state(), State::Ready);
     // A connected device's configuration has byte 233's setting, as after a probe answered.
@@ -509,14 +590,14 @@ fn the_first_release_with_audio_is_not_asked_and_has_it() {
 
 #[test]
 fn silence_says_the_firmware_does_not_record_audio_and_the_link_carries_on() {
-    let (mut p, t, mut device) = ready((1, 1, 25), false);
+    let (mut p, t, mut device) = ready("audio_probe_unanswered", (1, 1, 25), false);
     let out = p.probe_audio(t);
     let (_, events, t) = run(&mut p, &mut device, out, t, is_support);
     let (supported, message) = support(&events);
     assert_eq!(supported, Some(false));
     assert!(message.contains("does not record audio"), "{}", message);
     assert!(message.contains(&AUDIO_PROBE_TIMEOUT_MS.to_string()), "{}", message);
-    assert_eq!(p.audio(), Some(false));
+    assert_eq!(p.audio_query(t), Some(false));
     assert_eq!(p.state(), State::Ready);
     assert!(!failed_or_error(&events), "{:?}", events);
     // So its status is not asked for, and the link still answers what is.
@@ -524,13 +605,18 @@ fn silence_says_the_firmware_does_not_record_audio_and_the_link_carries_on() {
     assert!(out.writes.is_empty());
     assert!(matches!(&out.events[..], [Event::Discarded(why)] if why.contains("does not record audio")));
     assert_eq!(device.asked, 1);
+    let out = p.read_status(t + 10);
+    let is_status = |e: &Event| matches!(e, Event::Status(_));
+    let (_, events, _) = run(&mut p, &mut device, out, t + 10, is_status);
+    assert!(!failed_or_error(&events), "{:?}", events);
+    assert_eq!(p.state(), State::Ready);
 }
 
 use shimmer_logandstream::protocol::AUDIO_PROBE_TIMEOUT_MS;
 
 #[test]
 fn the_status_is_asked_for_only_once_the_device_has_said_it_records_audio() {
-    let (mut p, t, mut device) = ready((1, 1, 25), true);
+    let (mut p, t, mut device) = ready("audio_status_read", (1, 1, 25), true);
     let out = p.read_audio_status(t);
     assert!(out.writes.is_empty());
     assert!(matches!(&out.events[..], [Event::Discarded(why)] if why.contains("probe_audio")));
@@ -554,20 +640,24 @@ fn the_status_is_asked_for_only_once_the_device_has_said_it_records_audio() {
 
 #[test]
 fn a_probe_cut_short_by_a_lost_link_ends_unanswered() {
-    let (mut p, t, _) = ready((1, 1, 25), false);
+    let (mut p, t, _) = ready("audio_probe_link_lost", (1, 1, 25), false);
     let out = p.probe_audio(t);
     assert_eq!(out.writes, [vec![GET_AUDIO_STATUS_COMMAND]]);
     let out = p.link_lost("gone", t + 10);
     let (supported, message) = support(&out.events);
     assert_eq!(supported, None);
     assert!(message.contains("link was lost"), "{}", message);
-    assert_eq!(p.audio(), None);
+    assert_eq!(p.audio_query(t + 11), None);
 }
 
 #[test]
 fn the_calls_are_taken_only_from_ready() {
-    for read in [false, true] {
-        let (mut p, t, _) = ready((1, 1, 25), true);
+    let runs = [
+        ("audio_probe_out_of_place", false),
+        ("audio_status_read_out_of_place", true),
+    ];
+    for (name, read) in runs {
+        let (mut p, t, _) = ready(name, (1, 1, 25), true);
         p.start_streaming(t);
         p.receive(&framed(vec![0xFF]), t + 20);
         let out = if read { p.read_audio_status(t + 30) } else { p.probe_audio(t + 30) };
@@ -881,6 +971,231 @@ fn what_is_not_a_fingerprint_file_is_refused() {
     let short = fp_header(&sample(), 899, 0, 0, 7);
     assert!(AudioFingerprintHeader::parse(&short[..300]).unwrap_err().contains("cut short"));
     assert_eq!(FILE_HEADER_LENGTH, 512);
+}
+
+fn keys_of(record: &shimmer_logandstream::verisense::fields::Record) -> Vec<&'static str> {
+    record.iter().map(|(key, _)| *key).collect()
+}
+
+const IDENTITY_KEYS: [&str; 21] = [
+    "format_version",
+    "hardware_version",
+    "mode",
+    "opened_for",
+    "file_number",
+    "data_file_ticks",
+    "config_time",
+    "firmware_identifier",
+    "firmware_major",
+    "firmware_minor",
+    "firmware_internal",
+    "mac",
+    "decimation",
+    "gain",
+    "closed",
+    "fault",
+    "escape_drains",
+    "write_errors",
+    "adf_errors",
+    "adf_saturation",
+    "adf_overflow",
+];
+
+/// WAV headers as the C ABI gives them, a file records trace: one closed, one cut short (from its
+/// header alone, with the file's length, and with the file's bytes), and each that is refused.
+#[test]
+fn wav_headers_are_read_into_a_record_of_named_fields() {
+    use shimmer_logandstream::verisense::fields::Value;
+    let mut files = TracedFileRecords::new("file_records_audio_wav_headers");
+
+    let closed = files.audio_wav_header(&wav_header(&sample()), 0).unwrap();
+    assert_eq!(closed.samples, Some(57_600_000));
+    let fields = closed.fields();
+    let mut keys = IDENTITY_KEYS.to_vec();
+    keys.extend([
+        "data_offset",
+        "samples_in_header",
+        "data_bytes_in_header",
+        "samples",
+        "first_sample_ticks",
+        "last_sample_ticks",
+        "silence_samples",
+    ]);
+    assert_eq!(keys_of(&fields), keys);
+    assert_eq!(fields[11].1, Value::Text("CF9B9E3615BC".into()));
+    assert_eq!(fields[13].1, Value::Number(-8.0), "the gain is signed");
+    assert_eq!(fields[24].1, Value::Number(57_600_000.0));
+
+    let info = Info {
+        closed: 0,
+        samples: 0,
+        last_sample_ticks: 0,
+        ..sample()
+    };
+    let cut = wav_header(&info);
+    // Its header alone: how many samples it holds is not known, and the field is not there.
+    let alone = files.audio_wav_header(&cut, 0).unwrap();
+    assert_eq!(alone.samples, None);
+    assert!(!keys_of(&alone.fields()).contains(&"samples"));
+    // With the file's length, as a host reads a large file: 1000 samples and a byte left over.
+    let by_length = files.audio_wav_header(&cut, 512 + 2 * 1000 + 1).unwrap();
+    assert_eq!(by_length.samples, Some(1000));
+    // A file that is its header and nothing more holds none.
+    assert_eq!(files.audio_wav_header(&cut, 512).unwrap().samples, Some(0));
+    // With the file's own bytes and no length given: from the bytes.
+    let mut file = cut.clone();
+    file.extend(vec![0u8; 2 * 20 + 1]);
+    let whole = files.audio_wav_header(&file, 0).unwrap();
+    assert_eq!(whole.samples, Some(20));
+    assert_eq!(whole, AudioWavHeader::parse(&file).unwrap());
+    // A closed file keeps its header's count whatever length is given.
+    let h = files
+        .audio_wav_header(&wav_header(&sample()), 1000)
+        .unwrap();
+    assert_eq!(h.samples, Some(57_600_000));
+
+    // Refused: another chunk where `shim` goes, no RIFF header, too short, a later version.
+    let mut plain = wav_header(&sample());
+    put(&mut plain, 36, b"LIST");
+    assert!(files
+        .audio_wav_header(&plain, 0)
+        .unwrap_err()
+        .contains("shim"));
+    assert!(files
+        .audio_wav_header(&[0u8; 512], 0)
+        .unwrap_err()
+        .contains("RIFF"));
+    assert!(files
+        .audio_wav_header(&[0u8; 100], 0)
+        .unwrap_err()
+        .contains("512"));
+    let mut future = wav_header(&sample());
+    future[48] = 2;
+    assert!(files
+        .audio_wav_header(&future, 0)
+        .unwrap_err()
+        .contains("version 2"));
+    assert!(files.audio_wav_header(&[], 0).is_err());
+}
+
+/// Fingerprint files as the C ABI gives them, a file records trace: one whole, one whose last
+/// chunk is cut short, one with bytes after its header that are no chunk, and each refused.
+#[test]
+fn fingerprint_files_are_read_into_records_of_named_fields() {
+    use shimmer_logandstream::verisense::fields::Value;
+    let mut files = TracedFileRecords::new("file_records_audio_fingerprint_files");
+
+    let info = Info {
+        mode: 1,
+        ..sample()
+    };
+    let mut file = fp_header(&info, 2, 100_000 + 2 * 131_072, 3, 1);
+    file.extend(chunk_header(0, 100_000, 2));
+    file.extend(record(1, 10, 12, 3));
+    file.extend(record(2, 20, 25, 4));
+    file.extend(chunk_header(2, 100_000 + 2 * 131_072, 1));
+    file.extend(record(300, 30, 31, 5));
+    let whole = files.audio_fingerprint_file(&file).unwrap();
+    let records = whole.fields();
+    assert_eq!(
+        records.len(),
+        1 + 2 + 3,
+        "the header, two chunks and three landmarks"
+    );
+    let mut keys = IDENTITY_KEYS.to_vec();
+    keys.extend([
+        "layout_version",
+        "header_length",
+        "sample_rate_hz",
+        "frame_hop_samples",
+        "chunk_header_length",
+        "record_length",
+        "chunk_samples",
+        "chunk_hop_samples",
+        "first_chunk_ticks",
+        "chunks",
+        "last_chunk_ticks",
+        "records",
+        "chunks_skipped",
+        "last_chunk_truncated",
+        "trailing_bytes",
+    ]);
+    assert_eq!(keys_of(&records[0]), keys);
+    let kinds: Vec<&Value> = records[1..].iter().map(|r| &r[0].1).collect();
+    let (chunk, landmark) = (Value::Text("CHUNK".into()), Value::Text("LANDMARK".into()));
+    assert_eq!(kinds, [&chunk, &landmark, &landmark, &chunk, &landmark]);
+    assert_eq!(
+        keys_of(&records[1]),
+        [
+            "kind",
+            "index",
+            "start_ticks",
+            "declared_records",
+            "records"
+        ]
+    );
+    assert_eq!(
+        keys_of(&records[2]),
+        [
+            "kind",
+            "raw",
+            "t1",
+            "dt",
+            "df",
+            "f1",
+            "hash",
+            "record_ticks"
+        ]
+    );
+    // The second chunk is number 2, one having been skipped, and its landmark 4.8 s into it.
+    assert_eq!(records[4][1].1, Value::Number(2.0));
+    assert_eq!(
+        records[5][6].1,
+        Value::Number(f64::from(audfprint_hash(30, 31, 5)))
+    );
+    let Value::Number(ticks) = records[5][7].1 else {
+        panic!("record_ticks is a number");
+    };
+    assert!((ticks - (362_144.0 + 157_286.4)).abs() < 1e-6, "{}", ticks);
+
+    // Cut short: the last chunk says three records and holds one, then two stray bytes.
+    let open = Info {
+        closed: 0,
+        ..sample()
+    };
+    let mut cut = fp_header(&open, 0, 0, 0, 0);
+    cut.extend(chunk_header(0, 5, 1));
+    cut.extend(record(1, 1, 2, 3));
+    cut.extend(chunk_header(1, 6, 3));
+    cut.extend(record(1, 1, 2, 3));
+    cut.extend([0xAA, 0xBB]);
+    let f = files.audio_fingerprint_file(&cut).unwrap();
+    assert!(f.last_chunk_truncated);
+    assert_eq!(f.fields().len(), 1 + 2 + 2);
+
+    // Bytes after the header that are no chunk: the header alone, and the bytes counted.
+    let mut junk = fp_header(&sample(), 899, 0, 0, 7);
+    junk.extend([0u8; 20]);
+    let j = files.audio_fingerprint_file(&junk).unwrap();
+    assert_eq!((j.chunks.len(), j.trailing_bytes), (0, 20));
+
+    // Refused: a WAV, a later layout, a header cut short, too short to tell.
+    assert!(files
+        .audio_fingerprint_file(&wav_header(&sample()))
+        .unwrap_err()
+        .contains("SAFP"));
+    let mut later = fp_header(&sample(), 899, 0, 0, 7);
+    later[4] = 2;
+    assert!(files
+        .audio_fingerprint_file(&later)
+        .unwrap_err()
+        .contains("version 2"));
+    let short = fp_header(&sample(), 899, 0, 0, 7);
+    assert!(files
+        .audio_fingerprint_file(&short[..300])
+        .unwrap_err()
+        .contains("cut short"));
+    assert!(files.audio_fingerprint_file(&short[..10]).is_err());
 }
 
 // --- The SD card ---------------------------------------------------------------------------------

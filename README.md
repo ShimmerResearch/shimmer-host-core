@@ -44,8 +44,8 @@ is the reference: the core's tests require its results to the last bit (DEV-1134
 | `src/model.rs`, `src/calibration.rs`, `src/sensors.rs` | The device: identity and firmware rules, configuration, packet layout, calibration, decoding |
 | `src/sd_data_file.rs` | The files the firmware logs to its SD card, read as Consensys imports them |
 | `src/sd_session.rs` | A logging session's files, `000`, `001`, ..., read as one recording (C ABI 19) |
-| `src/event_channel.rs` | The Shimmer3's and Shimmer3R's event channel: configuration byte 232's rules, the button's and the TTL input's records, the event file and the Bluetooth frame (DEV-971; not yet in the C ABI) |
-| `src/audio.rs` | A Shimmer3R's audio recording: configuration byte 233's rule, the recorder's status, and the WAV and fingerprint files it writes under `audio/` (DEV-99; not yet in the C ABI); and the sound-level channel 0x38 that byte 233's bit 4 turns on (DEV-1413) |
+| `src/event_channel.rs` | The Shimmer3's and Shimmer3R's event channel: configuration byte 232's rules, the button's and the TTL input's records, the event file and the Bluetooth frame (DEV-971; C ABI 22) |
+| `src/audio.rs` | A Shimmer3R's audio recording: configuration byte 233's rule, the recorder's status, and the WAV and fingerprint files it writes under `audio/` (DEV-99; C ABI 22); and the sound-level channel 0x38 that byte 233's bit 4 turns on (DEV-1413) |
 | `src/framing.rs`, `src/crc.rs` | The streams: data packets and the data-rate test's packets, checksums, resynchronising after corruption |
 | `src/verisense/` | Verisense: its BLE messages and their checksum, the payloads a host reads (status, production configuration, time, pending events, the debug reads) and each as named fields, the operational configuration as named settings, the sensors' data blocks decoded into samples, the binary files it logs read into them and calibrated with its calibration blob, its factory test report read line by line, its session on one link, and its firmware update, application-only packages only (C ABI 11, 12 and 20) |
 | `src/ffi.rs`, `include/shimmer_logandstream.h` | The C ABI |
@@ -310,7 +310,7 @@ one session), and holds the codec to known answers (the firmware's CRC vectors, 
 listing, its dates, the layout); 24 traces carry it to every binding.
 Not yet run on a device.
 
-**The event channel** (DEV-971; `src/event_channel.rs`, the library only, not yet in the C ABI):
+**The event channel** (DEV-971; `src/event_channel.rs`; C ABI 22, in no binding yet):
 the user button's and the TTL input's edges, each with its own RTC time, which LogAndStream firmware
 with the event channel writes to an event file beside each SD data file and sends to a Bluetooth host
 that opts in; and configuration byte 232, which sets what the button does, what else may start SD
@@ -345,11 +345,29 @@ the Java driver has none of it: `docs/SHIMMER3_EVENT_CHANNEL.md`,
   `companion_path` and `data_path_for_companion` pair them by path, so a further kind is one more
   entry, as it is in the firmware's tables.
 
-`tests/event_channel.rs` (53 tests) holds byte 232 to the firmware's rules for every value, decodes the
-documents' worked event file and frame byte for byte, CRC included, and drives the protocol against
-a device scripted after the recorded Shimmer3R. Nothing has been run against a device.
+- **Through the C ABI** (22): `probe_event_channel`, `set_event_stream` and
+  `read_event_channel_status`, with the query `event_channel` (1, 0, or -1 until the device has been
+  asked), and three events, each with values and a text: EVENT_STREAM_RESULT (complete, enabled),
+  EVENT_RECORD (the record's type, flags, sequence number, ticks, channel, state and dropped count;
+  what it says) and EVENT_CHANNEL_STATUS (its ten figures; its summary). A connected device's
+  configuration handle has byte 232's settings exactly where the device has said it has the event
+  channel, and `config_set_event_channel` says so for bytes read some other way.
+  `config_apply_firmware_rules` makes the firmware's checks on a configuration for the connected
+  device (`Configuration::apply_firmware_rules`: the TCXO rule always, byte 232's where the device
+  has the event channel, byte 233's where it records audio) and returns how many bytes it changed.
+  An event file is read with `event_file_parse` into records of named fields (`file_records_*`):
+  its header, then each record with what it says. `sd_companion_*` and
+  `sd_data_path_for_companion` list the kinds of companion file and pair their paths, and
+  `sd_data_file_button_log_mode` and `sd_session_button_log_mode` give an SD header's byte 225.
 
-**Audio recording** (DEV-99; `src/audio.rs`, the library only, not yet in the C ABI): a Shimmer3R
+`tests/event_channel.rs` (56 tests) holds byte 232 to the firmware's rules for every value, decodes the
+documents' worked event file and frame byte for byte, CRC included, and drives the protocol against
+a device scripted after the recorded Shimmer3R. Its protocol runs are 14 conformance traces
+(`event_channel_*`) and its event files a file records trace (`file_records_event_files`), which
+`tests/abi.rs` and the WebAssembly interpreter replay through the C ABI, as every binding will.
+Nothing has been run against a device.
+
+**Audio recording** (DEV-99; `src/audio.rs`; C ABI 22, in no binding yet): a Shimmer3R
 whose firmware records from its microphone while it logs to SD, into a WAV of the raw 16 kHz audio
 and a file of its fingerprint beside each data file; and configuration byte 233, which says which it
 keeps. From log-and-stream-common's documents and source, as the Java driver has none of it:
@@ -363,7 +381,8 @@ keeps. From log-and-stream-common's documents and source, as the Java driver has
   and `apply_audio_mode_rules`, the firmware's check before a write. **Modes 2 and 3 record
   speech**: `audio::mode_records_speech` says which, and a host asks the user before setting them.
 - **Status**: status byte 1's bits 1 and 2, audio recording and audio fault
-  (`DeviceStatus::audio_recording`, `audio_fault`; not in the C ABI's status values yet), beside USB
+  (`DeviceStatus::audio_recording`, `audio_fault`; the STATUS event's tenth and eleventh values
+  from C ABI 22, -1 where the firmware sends one status byte), beside USB
   in bit 0; and GET_AUDIO_STATUS (`0xBC` → `0xBD` and 32 bytes, `AudioStatus`).
 - **Over Bluetooth**, from READY: LogAndStream_Shimmer3R v1.01.026 is the first release that
   records audio, and the builds before it that do report the release they were cut from, v1.01.025.
@@ -380,10 +399,29 @@ keeps. From log-and-stream-common's documents and source, as the Java driver has
   second of `sd_transfer::COMPANION_KINDS`, with `.WAV` and `.AFP`, and an SD header's byte 226 is
   `sd_audio_mode`.
 
-`tests/audio.rs` (32 tests) holds byte 233 to the firmware's rule for every value, reads files packed
+- **Through the C ABI** (22): `probe_audio` and `read_audio_status`, with the query `audio` (1, 0,
+  or -1 until the device has been asked), and two events, each with values and a text:
+  AUDIO_SUPPORT (1 yes, 0 no, -1 not finished) and AUDIO_STATUS (the status's twelve fields in
+  their order; its summary). The STATUS event's values grew from nine to eleven, audio recording
+  and audio fault last, which changed the status lines of 158 existing traces and nothing else in
+  them. A connected device's configuration handle has byte 233's settings (`audio_mode`,
+  `sound_level`) exactly where the device has said it records audio, and `config_set_audio` says so
+  for bytes read some other way; `audio_mode_records_speech` tells a host which values to ask the
+  user about, and `config_apply_firmware_rules` corrects the byte before a write. A WAV's header
+  is read with `audio_wav_header_parse` (from its first 512 bytes and the file's length, so a host
+  need not pass a large file in) and a fingerprint file with `audio_fingerprint_file_parse`, each
+  into records of named fields (`file_records_*`): a fingerprint file's header, then each chunk
+  and each landmark in the file's order, a landmark with its hash and its time. `sd_companion_*`
+  gives the `audio/` paths, and `sd_data_file_audio_mode` and `sd_session_audio_mode` an SD
+  header's byte 226.
+
+`tests/audio.rs` (37 tests) holds byte 233 to the firmware's rule for every value, reads files packed
 as the firmware packs them with its host test's values, and drives the probe and the status against a
-device scripted after the recorded Shimmer3R, one that answers and one that does not. Nothing has
-been run against a device.
+device scripted after the recorded Shimmer3R, one that answers and one that does not. Its protocol
+runs are 9 conformance traces (`audio_*`, a tenth from `tests/sound_level.rs`) and its files two
+file records traces (`file_records_audio_wav_headers`, `file_records_audio_fingerprint_files`),
+which `tests/abi.rs` and the WebAssembly interpreter replay through the C ABI, as every binding
+will. Nothing has been run against a device.
 
 **The sound level** (DEV-1413; `src/audio.rs` and the device model): a Shimmer3R channel, ID 0x38,
 the A-weighted level, LAeq over the most recent completed 128 ms block of microphone audio, as a
@@ -412,8 +450,9 @@ firmware's specification, as the Java driver has none of it.
 `tests/sound_level.rs` (6 tests) decodes it from an inquiry's channel list and from an SD data file,
 no level included, and `tests/audio.rs` holds bit 4 to the rule. It also replays 200 packets a
 Shimmer3R streamed on the channel's firmware build (`tests/data/shimmer3r_sound_level_stream.bin`)
-against the levels the firmware's own test rig decoded from them. LogAndStream_Shimmer3R v1.01.026
-is the first release with the channel.
+against the levels the firmware's own test rig decoded from them, a run that is the conformance
+trace `audio_sound_level_stream`. LogAndStream_Shimmer3R v1.01.026 is the first release with the
+channel. Its setting, `sound_level`, reaches a host with byte 233's other setting (C ABI 22, above).
 
 **The dock protocol** (DEV-1134, `src/dock.rs`; C ABI 17): what a Shimmer3R speaks over
 its USB-C port and a docked Shimmer3 over its dock's UART, a different protocol from the Bluetooth
@@ -646,10 +685,12 @@ checksum must check out or, with checksums off, the bytes after it must start a 
 packet; before, such a push was dropped as noise, and with checksums off cost the packet before it
 too, or came through as part of a sample.
 
-Bindings, each replaying all 269 traces identically (168 of the protocol, 11 of SD data files, 3 of
-SD sessions, 14 of the Bluetooth module's update, 24 of the dock, 21 of the multi-slot docks, 11 of
-factory test reports, 10 of Verisense sessions and 7 of Verisense firmware updates), and the
-eight Verisense vector files (below):
+Bindings, each replaying every trace identically, and the eight Verisense vector files (below).
+At C ABI 22 there are 318 traces (209 of the protocol, 11 of SD data files, 3 of SD sessions, 14 of
+the Bluetooth module's update, 26 of the dock, 21 of the multi-slot docks, 14 of factory test
+reports, 10 of Verisense sessions, 7 of Verisense firmware updates and 3 of file records), which
+the C ABI's own replay (`tests/abi.rs`) and the WebAssembly interpreter replay; each binding
+below replays them once it is brought from C ABI 21 to 22:
 
 | Binding | Where it runs in CI |
 |---|---|
@@ -1019,10 +1060,14 @@ When the core's behaviour changes on purpose, regenerate the traces with
    link and a dock session for Dart.
 6. The Capture apps: a session's files read as one, and the factory test's report shown test by
    test, through `SdSession` and `FactoryTestReport`.
-7. The event channel (DEV-971) through the C ABI and every binding: the probe, the opt-in, the status
-   and the records, byte 232's settings, the event file and the companion paths; and its traces.
-   Once a firmware release has it and a unit has been run against it.
-8. Audio recording (DEV-99) through the C ABI and every binding: the probe and the status, the
-   status byte's audio bits, byte 233's settings (the mode and the sound level, DEV-1413), the WAV
-   and fingerprint files; and its traces. Once
-   a firmware release has it and a unit has been run against it.
+7. The event channel (DEV-971): in the library, the C ABI (22) and its traces. Still to come: every
+   binding brought to C ABI 22 (the three calls and the query, the three events, byte 232's
+   settings and `config_apply_firmware_rules`, the event file's records, the companion paths, and
+   the replay of the `event_channel_*` and `file_records_*` traces); the Capture apps
+   (`bindings/CAPTURE.md`); and a run against a unit, once a firmware release has it.
+8. Audio recording (DEV-99): in the library, the C ABI (22) and its traces. Still to come: every
+   binding brought to C ABI 22 (the two calls and the query, the two events, the status's two audio
+   values, byte 233's settings (the mode and the sound level, DEV-1413) with the question a host
+   asks before it writes a mode that records speech, the WAV header's and the fingerprint file's
+   records, and the replay of the `audio_*` and `file_records_*` traces); the Capture apps; and a
+   run against a unit, once a firmware release has it.
