@@ -15,19 +15,23 @@
 //!
 //! The protocol's runs are conformance traces, `event_channel_*`, and the event files read are a
 //! file records trace, `file_records_event_files`, which the C ABI (22) and every binding replay.
+//! `events_and_audio_view` is what the Capture apps do in their event markers and audio view, which
+//! their recorded sensor answers.
 //!
 //! Nothing here has run against a device: no release has the event channel yet.
 
 mod common;
 
 use common::*;
+use shimmer_logandstream::audio::{AUDIO_STATUS_RESPONSE, GET_AUDIO_STATUS_COMMAND};
 use shimmer_logandstream::configure::Configuration;
 use shimmer_logandstream::crc::crc;
 use shimmer_logandstream::event_channel::*;
 use shimmer_logandstream::framing::{DataPacketFramer, Frame};
 use shimmer_logandstream::model::{SHIMMER_3, SHIMMER_3R};
 use shimmer_logandstream::protocol::{
-    Event, Output, State, GET_STATUS_COMMAND, START_STREAMING_COMMAND,
+    Event, Output, State, GET_INFOMEM_COMMAND, GET_STATUS_COMMAND, INQUIRY_COMMAND,
+    SET_INFOMEM_COMMAND, START_STREAMING_COMMAND,
 };
 use shimmer_logandstream::sd_data_file::SdDataFile;
 use shimmer_logandstream::sd_transfer::{
@@ -948,6 +952,17 @@ fn run(
     start: u64,
     done: impl Fn(&Event) -> bool,
 ) -> (Vec<Vec<u8>>, Vec<Event>, u64) {
+    run_against(p, &mut |w| device.answer(w), out, start, done)
+}
+
+/// `run`, against whatever answers a write.
+fn run_against(
+    p: &mut Traced,
+    answer: &mut dyn FnMut(&[u8]) -> Vec<Vec<u8>>,
+    out: Output,
+    start: u64,
+    done: impl Fn(&Event) -> bool,
+) -> (Vec<Vec<u8>>, Vec<Event>, u64) {
     let mut writes = out.writes.clone();
     let mut events = out.events;
     let mut pending: Vec<(u64, Vec<u8>)> = out.writes.into_iter().map(|w| (start + 20, w)).collect();
@@ -960,7 +975,7 @@ fn run(
                 let (when, w) = pending.remove(0);
                 t = when;
                 let mut out = Output::default();
-                for (i, chunk) in device.answer(&w).into_iter().enumerate() {
+                for (i, chunk) in answer(&w).into_iter().enumerate() {
                     let o = p.receive(&chunk, t + i as u64);
                     out.writes.extend(o.writes);
                     out.events.extend(o.events);
@@ -1280,4 +1295,249 @@ fn the_calls_are_taken_only_from_ready() {
     let out = p.set_event_stream(false, t + 30);
     assert!(out.writes.is_empty());
     assert_eq!(p.state(), State::Failed);
+}
+
+// --- The Capture apps' event markers and audio view ----------------------------------------------
+
+/// The Shimmer clock at a wall-clock time: a Shimmer3R's RTC counts real time, 32768 ticks a
+/// second.
+fn ticks_at(wall_ms: u64) -> u64 {
+    wall_ms * u64::from(TICKS_PER_SECOND) / 1000
+}
+
+/// The recorded Shimmer3R reporting LogAndStream v1.01.026, after its handshake, as the Capture
+/// apps' recorded sensor plays it: it has the event channel (SET_FEATURE acknowledged, the inputs'
+/// state straight after an opt-in's ACK, the status answered) and records audio (the recorder's
+/// status answered); SET_INFOMEM stores the chunk, GET_INFOMEM answers from what it holds and the
+/// inquiry from its configuration and its recorded channels, as the configuration write traces'
+/// device does; anything else as recorded. Checksums are on (one byte), as the handshake leaves
+/// them.
+struct ViewSensor {
+    recorded: SessionResponder,
+    config: Vec<u8>,
+    /// The inquiry reply's tail, as recorded: the channel count, the buffer size, the channels.
+    channels: Vec<u8>,
+    /// The Shimmer clock when the link opts in.
+    opt_in_ticks: u64,
+}
+
+/// GET_EVENT_CHANNEL_STATUS's answer in the view: both inputs on, the link opted in, the TTL
+/// input armed, nothing held or high, the next sequence number 3, nothing dropped or lost.
+const VIEW_EVENT_STATUS: [u8; 11] = [0xFF, 0xBA, 0x03, 0x09, 0x00, 3, 0, 0, 0, 0, 0];
+
+impl ViewSensor {
+    fn after(p: &Traced, entries: Vec<Entry>, opt_in_ticks: u64) -> Self {
+        let inquiry = entries
+            .iter()
+            .skip_while(|e| !(e.tx && e.data == [INQUIRY_COMMAND]))
+            .skip(1)
+            .take_while(|e| !e.tx)
+            .flat_map(|e| e.data.clone())
+            .collect::<Vec<u8>>();
+        ViewSensor {
+            config: p.model().config.clone(),
+            recorded: SessionResponder::new(entries),
+            channels: inquiry[11..inquiry.len() - 1].to_vec(),
+            opt_in_ticks,
+        }
+    }
+
+    fn answer(&mut self, w: &[u8]) -> Vec<Vec<u8>> {
+        let length = || w[1] as usize;
+        let at = || w[2] as usize | (w[3] as usize) << 8;
+        match w[0] {
+            0xB7 if w[1] == FEATURE_EVENT_STREAM => {
+                let mut reply = ack();
+                if w[2] != 0 {
+                    reply.extend(initial_state(self.opt_in_ticks));
+                }
+                vec![reply]
+            }
+            GET_EVENT_CHANNEL_STATUS_COMMAND => vec![framed(VIEW_EVENT_STATUS.to_vec())],
+            GET_AUDIO_STATUS_COMMAND => {
+                // Version 1, the fingerprint configured, the recorder off (the unit is not
+                // logging), no fault, every counter 0.
+                let mut reply = vec![0xFF, AUDIO_STATUS_RESPONSE, 1, self.config[233] & 0x03];
+                reply.extend([0u8; 30]);
+                vec![framed(reply)]
+            }
+            SET_INFOMEM_COMMAND => {
+                self.config[at()..at() + length()].copy_from_slice(&w[4..4 + length()]);
+                vec![ack()]
+            }
+            GET_INFOMEM_COMMAND => {
+                let mut f = vec![0xFF, 0x8D, length() as u8];
+                f.extend_from_slice(&self.config[at()..at() + length()]);
+                vec![framed(f)]
+            }
+            INQUIRY_COMMAND => {
+                let c = &self.config;
+                let mut f = vec![0xFF, 0x02, c[0], c[1]];
+                f.extend_from_slice(&c[6..10]);
+                f.extend_from_slice(&c[130..133]);
+                f.extend_from_slice(&self.channels);
+                vec![framed(f)]
+            }
+            _ => match self.recorded.answer(w) {
+                Some((_, entries)) => entries.into_iter().map(|e| e.data).collect(),
+                None => panic!("nothing scripted for {:02X?}", w),
+            },
+        }
+    }
+}
+
+/// What the Capture apps do in their event markers and audio view (bindings/CAPTURE.md), which
+/// their recorded sensor answers from this trace, the first in its list, so that it is a Shimmer3R
+/// on LogAndStream v1.01.026: the recorded handshake with the firmware version set so; the two
+/// probes, both yes; the device's configuration with Button Mode set to every press recorded,
+/// Record TTL Input turned on and Audio Recording set to the fingerprint only, the firmware's
+/// checks made on it, written and read back; event markers on, the inputs' state, then a button
+/// press and its release, which that button mode records; the event
+/// channel's status and the audio recorder's read; event markers off.
+///
+/// Sound Level is left as it is: a unit that has the channel lists it in its inquiry from then
+/// on, and the recorded stream the same sensor plays after a start has no such channel.
+#[test]
+fn the_capture_apps_probe_configure_and_watch_the_event_markers_and_audio() {
+    let entries = session_on(SHIMMER3R_SESSION, (1, 1, 26));
+    let mut p = Traced::new("events_and_audio_view");
+    let t = handshake_with(&mut p, entries.clone(), START_MS);
+    // The link opts in a second into the view; the press comes 1.5 s later, held for 250 ms.
+    let opt_in = t + 1000;
+    let mut device = ViewSensor::after(&p, entries, ticks_at(opt_in + 20));
+    let mut answer = |w: &[u8]| device.answer(w);
+
+    // The two probes: the version answers for audio, the device for the event channel.
+    let out = p.probe_audio(t + 10);
+    assert!(out.writes.is_empty(), "{:?}", out.writes);
+    assert!(matches!(
+        &out.events[..],
+        [Event::AudioSupport {
+            supported: Some(true),
+            ..
+        }]
+    ));
+    let out = p.probe_event_channel(t + 20);
+    assert_eq!(out.writes, [vec![0xB7, FEATURE_EVENT_STREAM, 0]]);
+    let (_, events, _) = run_against(&mut p, &mut answer, out, t + 20, is_result);
+    let (enabled, complete, message) = result(&events);
+    assert!(!enabled && complete, "{}", message);
+    assert_eq!(p.audio_query(t + 50), Some(true));
+    assert_eq!(p.event_channel_query(t + 50), Some(true));
+
+    // The configuration taken afresh, edited, checked and written.
+    let mut c = Configuration::of(p.model()).unwrap();
+    assert!(c.event_channel() && c.audio());
+    let held = c.bytes().to_vec();
+    assert_eq!(i64::from(BUTTON_MODE_RECORDED), 5);
+    c.set("button_mode", 5).unwrap();
+    c.set("ttl_input", 1).unwrap();
+    c.set("audio_mode", 1).unwrap();
+    let edited = c.bytes().to_vec();
+    assert_eq!((edited[232], edited[233]), (0x25, 0x01));
+    let differing: Vec<usize> = (0..held.len()).filter(|&i| held[i] != edited[i]).collect();
+    assert_eq!(differing, [232, 233], "only bytes 232 and 233");
+    let (changed, checked) = p.firmware_rules(&edited, t + 100).unwrap();
+    // Start Logging On Button Press is on as recorded (byte 217, 0xB1), which is this button
+    // mode's nearest equivalent, so the firmware has nothing to correct.
+    assert_eq!(
+        (changed, &checked),
+        (0, &edited),
+        "nothing for the firmware to correct"
+    );
+    let out = p.write_configuration(&checked, t + 110);
+    let mut chunk = vec![SET_INFOMEM_COMMAND, 0x80, 0x80, 0x00];
+    chunk.extend_from_slice(&checked[128..256]);
+    assert_eq!(
+        out.writes,
+        [chunk],
+        "the one chunk that holds bytes 232 and 233"
+    );
+    let is_written = |e: &Event| matches!(e, Event::ConfigurationResult { .. });
+    let (_, events, written_at) = run_against(&mut p, &mut answer, out, t + 110, is_written);
+    assert!(events.iter().any(|e| matches!(e, Event::Initialised(_))));
+    let complete = events
+        .iter()
+        .any(|e| matches!(e, Event::ConfigurationResult { complete: true, .. }));
+    assert!(complete, "{:?}", events);
+    assert_eq!(p.state(), State::Ready);
+    assert_eq!(p.model().config, checked, "read back as written");
+    let read_back = Configuration::of(p.model()).unwrap();
+    assert_eq!(read_back.get("button_mode"), Some(5));
+    assert_eq!(read_back.get("ttl_input"), Some(1));
+    assert_eq!(read_back.get("audio_mode"), Some(1));
+    assert!(written_at < opt_in, "{} ms into the view", written_at - t);
+
+    // Event markers on: the inputs' state with the ACK, then a press and its release.
+    let out = p.set_event_stream(true, opt_in);
+    assert_eq!(out.writes, [vec![0xB7, FEATURE_EVENT_STREAM, 1]]);
+    let (_, mut events, _) = run_against(&mut p, &mut answer, out, opt_in, is_result);
+    let (enabled, complete, message) = result(&events);
+    assert!(enabled && complete, "{}", message);
+    let pressed = opt_in + 1500;
+    events.extend(
+        p.receive(&press(1, ticks_at(pressed), true), pressed + 5)
+            .events,
+    );
+    let released = pressed + 250;
+    events.extend(
+        p.receive(&press(2, ticks_at(released), false), released + 5)
+            .events,
+    );
+    let said: Vec<(u16, String)> = records(&events)
+        .iter()
+        .map(|r| (r.seq, r.describe()))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            (0, "Initial state".to_string()),
+            (1, "Button pressed".to_string()),
+            (2, "Button released".to_string())
+        ]
+    );
+    assert!(!discarded_or_error(&events), "{:?}", events);
+
+    // The two statuses read.
+    let out = p.read_event_channel_status(opt_in + 2500);
+    let is_status = |e: &Event| matches!(e, Event::EventChannelStatus(_));
+    let (_, events, _) = run_against(&mut p, &mut answer, out, opt_in + 2500, is_status);
+    let streaming = events
+        .iter()
+        .any(|e| matches!(e, Event::EventChannelStatus(s) if s.streaming && s.next_seq == 3));
+    assert!(streaming, "{:?}", events);
+    let out = p.read_audio_status(opt_in + 2600);
+    assert_eq!(out.writes, [vec![GET_AUDIO_STATUS_COMMAND]]);
+    let is_status = |e: &Event| matches!(e, Event::AudioStatus(_));
+    let (_, events, _) = run_against(&mut p, &mut answer, out, opt_in + 2600, is_status);
+    let fingerprint_off = events
+        .iter()
+        .any(|e| matches!(e, Event::AudioStatus(s) if s.mode == 1 && s.state == 0 && s.fault == 0));
+    assert!(fingerprint_off, "{:?}", events);
+
+    // Event markers off.
+    let out = p.set_event_stream(false, opt_in + 3500);
+    let (_, events, _) = run_against(&mut p, &mut answer, out, opt_in + 3500, is_result);
+    let (enabled, complete, message) = result(&events);
+    assert!(!enabled && complete, "{}", message);
+    assert_eq!(p.state(), State::Ready);
+
+    // The recorded sensor answers a write as the first trace that holds it answered, each time in
+    // turn: nothing here but the handshake reads the status or the battery, so those stay the
+    // handshake's.
+    let after_handshake: Vec<Vec<u8>> = p
+        .lines()
+        .iter()
+        .skip_while(|l| !l.contains("\tprobeaudio\t"))
+        .filter_map(|l| l.strip_prefix("write\t"))
+        .map(|h| {
+            (0..h.len() / 2)
+                .map(|i| u8::from_str_radix(&h[2 * i..2 * i + 2], 16).unwrap())
+                .collect()
+        })
+        .collect();
+    assert!(!after_handshake.is_empty());
+    assert!(after_handshake
+        .iter()
+        .all(|w| w[0] != GET_STATUS_COMMAND && w[0] != 0x95));
 }

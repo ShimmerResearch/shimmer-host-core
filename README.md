@@ -360,10 +360,13 @@ the Java driver has none of it: `docs/SHIMMER3_EVENT_CHANNEL.md`,
   `sd_data_path_for_companion` list the kinds of companion file and pair their paths, and
   `sd_data_file_button_log_mode` and `sd_session_button_log_mode` give an SD header's byte 225.
 
-`tests/event_channel.rs` (56 tests) holds byte 232 to the firmware's rules for every value, decodes the
+`tests/event_channel.rs` (57 tests) holds byte 232 to the firmware's rules for every value, decodes the
 documents' worked event file and frame byte for byte, CRC included, and drives the protocol against
 a device scripted after the recorded Shimmer3R. Its protocol runs are 14 conformance traces
-(`event_channel_*`) and its event files a file records trace (`file_records_event_files`), which
+(`event_channel_*`), with a fifteenth, `events_and_audio_view`, that holds what the Capture apps do
+in their event markers and audio view for their recorded sensor to answer (the handshake on
+v1.01.026, both probes, bytes 232 and 233 edited and written, the opt-in and three records, both
+statuses, the opt-out), and its event files a file records trace (`file_records_event_files`), which
 `tests/abi.rs` and the WebAssembly interpreter replay through the C ABI, as every binding will.
 Nothing has been run against a device.
 
@@ -686,7 +689,7 @@ packet; before, such a push was dropped as noise, and with checksums off cost th
 too, or came through as part of a sample.
 
 Bindings, each replaying every trace identically, and the eight Verisense vector files (below).
-At C ABI 22 there are 318 traces (209 of the protocol, 11 of SD data files, 3 of SD sessions, 14 of
+At C ABI 22 there are 319 traces (210 of the protocol, 11 of SD data files, 3 of SD sessions, 14 of
 the Bluetooth module's update, 26 of the dock, 21 of the multi-slot docks, 14 of factory test
 reports, 10 of Verisense sessions, 7 of Verisense firmware updates and 3 of file records), which
 the C ABI's own replay (`tests/abi.rs`) and the WebAssembly interpreter replay; each binding
