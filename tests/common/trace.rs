@@ -27,8 +27,10 @@ use shimmer_logandstream::verisense::dfu::{
 use shimmer_logandstream::verisense::factory_test_report::FactoryTestReport as VerisenseFactoryTestReport;
 use shimmer_logandstream::verisense::fields::{self, Value};
 use shimmer_logandstream::verisense::session::{
-    AttemptEnd, Cause, ConnectRetry, Event as VEvent, Output as VOutput, Request as VRequest,
-    Retry as VRetry, State as VState, VerisenseSession,
+    AttemptEnd, Cause, ConnectRetry, DebugCommand as VDebugCommand, Event as VEvent,
+    Operation as VOperation,
+    OperationEvent as VOperationEvent, Output as VOutput, Request as VRequest, Retry as VRetry,
+    State as VState, VerisenseSession,
 };
 
 pub const TRACE_HEADER: &str = "shimmer-logandstream-trace\t1";
@@ -245,9 +247,15 @@ fn event_lines(events: &[Event], channels: &[Channel], lines: &mut Vec<String>) 
 }
 
 pub fn trace_path(name: &str) -> PathBuf {
+    trace_path_in("traces", name)
+}
+
+/// A trace in a directory of `conformance/`: `traces` for those every binding replays,
+/// `library-traces` for the library's calls the C ABI does not carry yet.
+pub fn trace_path_in(dir: &str, name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("conformance")
-        .join("traces")
+        .join(dir)
         .join(format!("{}.trace", name))
 }
 
@@ -1788,6 +1796,57 @@ pub fn verisense_output_lines(out: &VOutput, s: &VerisenseSession) -> Vec<String
             )),
         }
     }
+    for e in &out.operations {
+        match e {
+            VOperationEvent::Calibration { bytes, blob } => {
+                let blocks = blob
+                    .as_ref()
+                    .map_or("none".to_string(), |b| b.blocks.len().to_string());
+                lines.push(format!("event\tcalibration\t{}\t{}", blocks, hex(bytes)));
+            }
+            VOperationEvent::PpgLedTestFailed {
+                failure,
+                hardware_ppg_support,
+            } => {
+                let support = match hardware_ppg_support {
+                    Some(true) => "1",
+                    Some(false) => "0",
+                    None => "unknown",
+                };
+                lines.push(format!(
+                    "event\tppgledtestfailed\t{}\t{}",
+                    failure.name(),
+                    support
+                ));
+            }
+            VOperationEvent::DebugReply { command, payload } => {
+                lines.push(format!("event\tdebugreply\t{}\t{}", command.name(), hex(payload)));
+            }
+            VOperationEvent::PayloadCrcErrors { bank_indexes } => {
+                let list: Vec<String> = bank_indexes.iter().map(u16::to_string).collect();
+                lines.push(format!("event\tpayloadcrcerrors\t{}\t{}", list.len(), list.join(",")));
+            }
+            VOperationEvent::Result {
+                operation,
+                complete,
+                message,
+            } => {
+                let operation = match operation {
+                    VOperation::ReadCalibration => "read_calibration",
+                    VOperation::WriteCalibration => "write_calibration",
+                    VOperation::StartPpgLedTest => "start_ppg_led_test",
+                    VOperation::StopPpgLedTest => "stop_ppg_led_test",
+                    VOperation::Debug(command) => command.name(),
+                };
+                lines.push(format!(
+                    "event\toperation\t{}\t{}\t{}",
+                    operation,
+                    u8::from(*complete),
+                    message
+                ));
+            }
+        }
+    }
     let deadline = s
         .next_deadline()
         .map_or("none".to_string(), |d| d.to_string());
@@ -1802,6 +1861,7 @@ pub struct TracedVerisenseSession {
     session: VerisenseSession,
     retry: Option<ConnectRetry>,
     name: String,
+    dir: &'static str,
     lines: Vec<String>,
 }
 
@@ -1811,8 +1871,17 @@ impl TracedVerisenseSession {
             session: VerisenseSession::new(),
             retry: None,
             name: name.to_string(),
+            dir: "traces",
             lines: Vec::new(),
         }
+    }
+
+    /// A trace of calls the C ABI does not carry yet, in `conformance/library-traces/`, which no
+    /// binding replays.
+    pub fn library_only(name: &str) -> Self {
+        let mut s = Self::new(name);
+        s.dir = "library-traces";
+        s
     }
 
     fn record(&mut self, call: String, out: VOutput) -> VOutput {
@@ -1860,6 +1929,28 @@ impl TracedVerisenseSession {
     pub fn sync(&mut self, now: u64) -> VOutput {
         let out = self.session.sync(now);
         self.record(format!("call\tsync\t{}", now), out)
+    }
+
+    pub fn read_calibration(&mut self, now: u64) -> VOutput {
+        let out = self.session.read_calibration(now);
+        self.record(format!("call\treadcalibration\t{}", now), out)
+    }
+
+    pub fn write_calibration(&mut self, blob: &[u8], now: u64) -> VOutput {
+        let out = self.session.write_calibration(blob, now);
+        self.record(format!("call\twritecalibration\t{}\t{}", now, hex(blob)), out)
+    }
+
+    /// `debug_command`: its request's bytes stand for the command.
+    pub fn debug_command(&mut self, command: VDebugCommand, now: u64) -> VOutput {
+        let out = self.session.debug_command(command, now);
+        let request = hex(&command.request());
+        self.record(format!("call\tdebugcommand\t{}\t{}", now, request), out)
+    }
+
+    pub fn max86xxx_led_test(&mut self, start: bool, now: u64) -> VOutput {
+        let out = self.session.max86xxx_led_test(start, now);
+        self.record(format!("call\tppgledtest\t{}\t{}", now, u8::from(start)), out)
     }
 
     /// A session of its own for the next attempt, the last one's dropped: `call new`.
@@ -1911,7 +2002,8 @@ impl Deref for TracedVerisenseSession {
 impl Drop for TracedVerisenseSession {
     fn drop(&mut self) {
         if !self.name.is_empty() && !std::thread::panicking() {
-            check_trace_with_header(VERISENSE_SESSION_TRACE_HEADER, &self.name, &self.lines);
+            let path = trace_path_in(self.dir, &self.name);
+            check_file(&path, VERISENSE_SESSION_TRACE_HEADER, &self.lines);
         }
     }
 }
