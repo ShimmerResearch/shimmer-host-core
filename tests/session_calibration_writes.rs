@@ -213,7 +213,12 @@ fn errors(events: &[Event]) -> Vec<&str> {
 
 /// The recorded unit, READY: the protocol, the time, and the device.
 fn ready(session: &str) -> (Traced, u64, Device) {
-    let mut p = Traced::untraced();
+    ready_traced(session, "")
+}
+
+/// `ready`, recording a conformance trace of that name (none if it is empty).
+fn ready_traced(session: &str, name: &str) -> (Traced, u64, Device) {
+    let mut p = Traced::new(name);
     let t = handshake(&mut p, session, START_MS);
     let device = Device::after(&p, session);
     (p, t, device)
@@ -359,10 +364,10 @@ fn a_dump_refused_while_the_device_logs_sends_no_more_chunks_and_is_read_back() 
 
 /// The command alone, `[0x9B]`, acknowledged; then, after the pause that follows a configuration
 /// write's last chunk, the configuration, the dump and the channels read back, as after a write,
-/// and the result says how many configuration bytes the device changed.
+/// and the result says how many configuration bytes the device changed. Traced.
 #[test]
 fn the_dump_applied_again_is_the_command_alone_then_read_back() {
-    let (mut p, t0, mut device) = ready(SHIMMER3R_SESSION);
+    let (mut p, t0, mut device) = ready_traced(SHIMMER3R_SESSION, "calibration_dump_applied_again");
     // A byte of the configuration's calibration that the dump held otherwise.
     let at = 40;
     let value = device.config[at] ^ 0x5A;
@@ -414,9 +419,13 @@ fn the_dump_applied_again_with_nothing_to_change_says_so() {
 }
 
 /// Refused while the device logs (NACK): not complete, and what it holds is still read back.
+/// Traced.
 #[test]
 fn the_dump_applied_again_while_the_device_logs_is_refused_and_read_back() {
-    let (mut p, t0, mut device) = ready(SHIMMER3R_SESSION);
+    let (mut p, t0, mut device) = ready_traced(
+        SHIMMER3R_SESSION,
+        "calibration_dump_applied_again_refused_while_logging",
+    );
     device.logging = true;
     device.applies.push((40, 0x00));
     let held = device.config.clone();

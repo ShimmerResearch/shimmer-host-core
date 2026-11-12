@@ -123,6 +123,36 @@ interface NativeLibrary extends Library {
 
 	int shimmer_logandstream_update_sd_log_config(Pointer protocol, long monotonicMs, long wallMs);
 
+	// The last small commands, and a Shimmer3 before LogAndStream v0.5.4 (ABI 21)
+
+	int shimmer_logandstream_set_crc_mode(Pointer protocol, int mode, long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_crc_mode(Pointer protocol);
+
+	long shimmer_logandstream_crc_failures(Pointer protocol);
+
+	int shimmer_logandstream_update_calibration_dump(Pointer protocol, long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_read_configuration_memory(Pointer protocol, int offset, int length, long monotonicMs,
+			long wallMs);
+
+	int shimmer_logandstream_write_configuration_memory(Pointer protocol, int offset, byte[] data, int len,
+			long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_read_expansion_board_memory(Pointer protocol, int offset, int length,
+			long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_write_expansion_board_memory(Pointer protocol, int offset, byte[] data, int len,
+			long monotonicMs, long wallMs);
+
+	Pointer shimmer_logandstream_memory_read(Pointer protocol, IntByReference len);
+
+	Pointer shimmer_logandstream_memory_read_values(Pointer protocol, IntByReference count);
+
+	int shimmer_logandstream_configure(Pointer protocol, byte[] data, int len, long monotonicMs, long wallMs);
+
+	Pointer shimmer_logandstream_config_new_from_older_device(Pointer protocol);
+
 	Pointer shimmer_logandstream_mac_address(Pointer protocol);
 
 	// The SD card over Bluetooth (ABI 14)
@@ -556,6 +586,15 @@ interface NativeLibrary extends Library {
 
 	int shimmer_logandstream_dock_start_factory_test(Pointer dock, int suite, long monotonicMs, long wallMs);
 
+	int shimmer_logandstream_dock_read_clock_set_time(Pointer dock, long monotonicMs, long wallMs);
+
+	double shimmer_logandstream_dock_clock_set_time(Pointer dock);
+
+	int shimmer_logandstream_dock_write_expansion_board_id(Pointer dock, int offset, byte[] data, int len,
+			long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_dock_enter_bootloader(Pointer dock, int seconds, long monotonicMs, long wallMs);
+
 	int shimmer_logandstream_dock_state(Pointer dock);
 
 	long shimmer_logandstream_dock_next_deadline(Pointer dock);
@@ -795,7 +834,7 @@ interface NativeLibrary extends Library {
 	// The Verisense factory test report (ABI 20), read with the factory_test_report_ calls
 
 	Pointer shimmer_logandstream_verisense_factory_test_report_parse(String text);
-	int ABI_VERSION = 20;
+	int ABI_VERSION = 21;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;

@@ -42,6 +42,9 @@ struct Device {
     /// The inquiry reply's tail: channel count, buffer size, the channels.
     channels: Vec<u8>,
     logging: bool,
+    /// Expansion board memory chunks it takes before it refuses the rest, as when logging starts
+    /// mid-write.
+    takes: Option<usize>,
     silent: bool,
 }
 
@@ -63,6 +66,7 @@ impl Device {
             eeprom: (0..EXPANSION_BOARD_MEMORY_SIZE).map(|i| (i * 7 % 251) as u8).collect(),
             channels: inquiry[11..inquiry.len() - 1].to_vec(),
             logging: false,
+            takes: None,
             silent: false,
         }
     }
@@ -106,8 +110,11 @@ impl Device {
                 framed(f)
             }
             // Refused while sensing (ShimBt_isCmdBlockedWhileSensing).
-            SET_DAUGHTER_CARD_MEM_COMMAND if self.logging => framed(vec![0xFE]),
+            SET_DAUGHTER_CARD_MEM_COMMAND if self.logging || self.takes == Some(0) => {
+                framed(vec![0xFE])
+            }
             SET_DAUGHTER_CARD_MEM_COMMAND => {
+                self.takes = self.takes.map(|n| n - 1);
                 self.eeprom[at()..at() + length].copy_from_slice(&w[4..4 + length]);
                 framed(vec![0xFF])
             }
@@ -154,7 +161,12 @@ fn run(p: &mut Traced, device: &mut Device, out: Output, start: u64) -> Run {
 }
 
 fn ready() -> (Traced, u64, Device) {
-    let mut p = Traced::untraced();
+    ready_traced("")
+}
+
+/// `ready`, recording a conformance trace of that name (none if it is empty).
+fn ready_traced(name: &str) -> (Traced, u64, Device) {
+    let mut p = Traced::new(name);
     let t = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
     let device = Device::after(&p);
     (p, t, device)
@@ -192,10 +204,11 @@ fn headers(writes: &[Vec<u8>]) -> Vec<[u8; 4]> {
 // --- The configuration memory -------------------------------------------------------------------
 
 /// 200 bytes from offset 100: two chunks, 128 then 72, at their addresses; the bytes as the device
-/// holds them, and the model left as it is.
+/// holds them, and the model left as it is. Traced.
 #[test]
 fn the_configuration_memory_is_read_in_chunks_of_128_at_its_addresses() {
-    let (mut p, t, mut device) = ready();
+    let (mut p, t, mut device) = ready_traced("memory_configuration_read");
+    assert_eq!(p.memory_read_query(t + 5), None);
     // The device holds something the model does not, so that the read is seen to be the device's.
     device.config[150] ^= 0xFF;
     let model_before = p.model().config.clone();
@@ -213,19 +226,19 @@ fn the_configuration_memory_is_read_in_chunks_of_128_at_its_addresses() {
             "configuration memory read: 200 byte(s) at offset 100".to_string()
         )]
     );
-    let read = p.memory_read().expect("the bytes");
-    assert_eq!(read.command, GET_INFOMEM_COMMAND);
-    assert_eq!(read.offset, 100);
-    assert_eq!(read.bytes, device.config[100..300]);
+    let (command, offset, bytes) = p.memory_read_query(t + 2000).expect("the bytes");
+    assert_eq!(command, GET_INFOMEM_COMMAND);
+    assert_eq!(offset, 100);
+    assert_eq!(bytes, device.config[100..300]);
     assert_eq!(p.model().config, model_before);
     assert_eq!(p.state(), State::Ready);
 }
 
 /// One byte at offset 10: only the chunk holding it is written (the device's own bytes around it),
-/// then the configuration is read back, as a configuration write is.
+/// then the configuration is read back, as a configuration write is. Traced.
 #[test]
 fn the_configuration_memory_is_written_as_the_configuration_is() {
-    let (mut p, t, mut device) = ready();
+    let (mut p, t, mut device) = ready_traced("memory_configuration_written");
     let value = device.config[10] ^ 0x01;
     let out = p.write_configuration_memory(10, &[value], t + 10);
     let r = run(&mut p, &mut device, out, t + 10);
@@ -293,10 +306,10 @@ fn an_older_shimmer3_is_read_where_it_keeps_its_configuration_or_not_at_all() {
 
 // --- The expansion board's memory ---------------------------------------------------------------
 
-/// 132 bytes from host offset 1900, over the name record: 128 then 4, at their offsets.
+/// 132 bytes from host offset 1900, over the name record: 128 then 4, at their offsets. Traced.
 #[test]
 fn the_expansion_board_memory_is_read_in_chunks_of_128_at_its_offsets() {
-    let (mut p, t, mut device) = ready();
+    let (mut p, t, mut device) = ready_traced("memory_expansion_board_read");
     let out = p.read_expansion_board_memory(1900, 132, t + 10);
     let r = run(&mut p, &mut device, out, t + 10);
     assert_eq!(
@@ -311,16 +324,16 @@ fn the_expansion_board_memory_is_read_in_chunks_of_128_at_its_offsets() {
             "expansion board memory read: 132 byte(s) at offset 1900".to_string()
         )]
     );
-    let read = p.memory_read().unwrap();
-    assert_eq!(read.command, GET_DAUGHTER_CARD_MEM_COMMAND);
-    assert_eq!(read.bytes, device.eeprom[1900..2032]);
+    let (command, offset, bytes) = p.memory_read_query(t + 2000).unwrap();
+    assert_eq!((command, offset), (GET_DAUGHTER_CARD_MEM_COMMAND, 1900));
+    assert_eq!(bytes, device.eeprom[1900..2032]);
 }
 
 /// 300 bytes from offset 0: three chunks, each acknowledged before the next, as the Java driver's
-/// writeMem cuts them.
+/// writeMem cuts them. Traced.
 #[test]
 fn the_expansion_board_memory_is_written_in_chunks_of_128() {
-    let (mut p, t, mut device) = ready();
+    let (mut p, t, mut device) = ready_traced("memory_expansion_board_written");
     let bytes: Vec<u8> = (0..300).map(|i| (i % 256) as u8 ^ 0xA5).collect();
     let out = p.write_expansion_board_memory(0, &bytes, t + 10);
     assert_eq!(out.writes.len(), 1, "one chunk at a time");
@@ -366,6 +379,33 @@ fn a_write_refused_sends_no_more_chunks() {
     assert!(errors(&r.events).is_empty());
     assert_eq!(p.state(), State::Ready);
     assert_eq!(device.eeprom, held);
+}
+
+/// Refused mid-way, as when the device starts logging between two chunks: the chunk before it
+/// stays written, the ones after it are not sent, and the result says so. Traced.
+#[test]
+fn a_write_refused_mid_way_keeps_the_chunks_before_it() {
+    let (mut p, t, mut device) = ready_traced("memory_expansion_board_write_refused_mid_way");
+    device.takes = Some(1);
+    let out = p.write_expansion_board_memory(0, &[0x11; 300], t + 10);
+    let r = run(&mut p, &mut device, out, t + 10);
+    assert_eq!(
+        headers(&r.writes),
+        vec![[0x67, 128, 0, 0], [0x67, 128, 128, 0]]
+    );
+    let results = command_results(&r.events);
+    assert_eq!(results.len(), 1, "{:?}", r.events);
+    assert!(!results[0].1);
+    assert!(
+        results[0]
+            .2
+            .starts_with("expansion board memory write: refused (NACK) after 1 of 3 chunk(s)"),
+        "{}",
+        results[0].2
+    );
+    assert_eq!(device.eeprom[..128], [0x11; 128]);
+    assert_ne!(device.eeprom[128..256], [0x11; 128]);
+    assert_eq!(p.state(), State::Ready);
 }
 
 /// A write over the name record makes the record read before it stale: it is forgotten. A names
@@ -442,8 +482,14 @@ fn a_range_outside_the_memory_fails_and_sends_nothing() {
         ("read_configuration_memory() given 85 byte(s) at offset 300; the memory is offsets 0 to 383", |p, t| p.read_configuration_memory(300, 85, t)),
         ("write_configuration_memory() given 2 byte(s) at offset 383; the configuration is offsets 0 to 383", |p, t| p.write_configuration_memory(383, &[0, 0], t)),
     ];
-    for (why, call) in cases {
-        let (mut p, t, _) = ready();
+    // The first is traced.
+    for (i, (why, call)) in cases.into_iter().enumerate() {
+        let name = if i == 0 {
+            "memory_range_outside_fails"
+        } else {
+            ""
+        };
+        let (mut p, t, _) = ready_traced(name);
         let out = call(&mut p, t + 10);
         assert!(out.writes.is_empty(), "{}", why);
         assert_eq!(errors(&out.events), [why]);

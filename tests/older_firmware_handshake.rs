@@ -335,15 +335,18 @@ fn a_release_before_v0_5_16_is_read_and_written_at_0x1800() {
 }
 
 /// What LogAndStream v0.5.3 does not have is refused at once, each with its result saying why,
-/// and nothing is sent: a configuration or calibration write (no configuration memory, no
-/// calibration dump; the dump's own write is below), logging and the SD configuration file, the Bluetooth module's version, the
-/// data-rate test and the battery. The clock, which every LogAndStream release takes, is set.
+/// and nothing is sent: a calibration write (no calibration dump; the dump's own write is below),
+/// logging and the SD configuration file, the Bluetooth module's version, the data-rate test and
+/// the battery. The clock, which every LogAndStream release takes, is set. A configuration write,
+/// which it has no configuration memory for, goes out by the settings' own commands, as
+/// `configure` sends them (`tests/older_firmware_configuration.rs`): the sampling rate and the ExG
+/// registers are written so, and whole configuration bytes that change what no command carries are
+/// refused unsent.
 #[test]
 fn what_a_release_does_not_have_is_refused_unsent() {
     let mut dev = OlderShimmer3::new((0, 5, 3));
     let mut p = Traced::new("older_shimmer3_v0_5_3_commands_refused");
     let mut now = handshake_older(&mut p, &mut dev, START_MS);
-    let sent = dev.requests.len();
     let alignment = [[0.0, -1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, -1.0]];
     let mut messages = Vec::new();
     for call in 0..9 {
@@ -359,6 +362,26 @@ fn what_a_release_does_not_have_is_refused_unsent() {
             7 => p.read_bluetooth_module_version(now),
             _ => p.start_data_rate_test(1000, now),
         };
+        if call == 0 || call == 2 {
+            // Written by the settings' own commands, then read back.
+            assert!(!out.writes.is_empty(), "call {}", call);
+            let from = p.lines().len();
+            now = settle(&mut p, &mut dev, out, now);
+            let results: Vec<String> = p.lines()[from..]
+                .iter()
+                .filter_map(|l| l.strip_prefix("event\tconfigresult\t"))
+                .map(String::from)
+                .collect();
+            assert_eq!(results.len(), 1, "call {}: {:?}", call, results);
+            assert!(
+                !results[0].starts_with("0000000000000000"),
+                "call {}: complete",
+                call
+            );
+            messages.push(results[0].split_once('\t').unwrap().1.to_string());
+            assert_eq!(p.state(), State::Ready);
+            continue;
+        }
         assert!(out.writes.is_empty(), "call {}", call);
         let message = out
             .events
@@ -398,9 +421,12 @@ fn what_a_release_does_not_have_is_refused_unsent() {
     assert_eq!(
         messages,
         [
-            format!("sampling rate 102.4 Hz: not sent; {}", memory),
-            format!("configuration: not sent; {}", memory),
-            format!("ExG registers: not sent; {}", memory),
+            "sampling rate 102.4 Hz: 3 setting command(s) written and read back".to_string(),
+            format!(
+                "configuration: not sent; byte(s) 2 have no setting command, and {}",
+                memory
+            ),
+            "ExG registers: 2 setting command(s) written and read back".to_string(),
             format!("calibration: not sent; {}", dump),
             format!("SD logging start: not sent; {}", logging),
             format!("SD logging stop: not sent; {}", logging),
@@ -413,6 +439,7 @@ fn what_a_release_does_not_have_is_refused_unsent() {
                 .to_string(),
         ]
     );
+    let sent = dev.requests.len();
     let out = p.read_battery(now + 10);
     assert!(out.writes.is_empty());
     assert!(matches!(&out.events[..], [Event::Discarded(m)]

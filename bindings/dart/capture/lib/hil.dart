@@ -33,7 +33,12 @@ void main() async {
   final results = <Map<String, Object?>>[];
   String? identity;
   String? unitName;
-  final root = Directory.current.parent.parent.parent.path;
+  final root = _checkoutRoot();
+  if (root == null) {
+    stderr.writeln('Cannot find the checkout (hil/SPEC.md) above ${Directory.current.path} or '
+        '${Platform.resolvedExecutable}: set --dart-define=HIL_ROOT=<the checkout>.');
+    exit(2);
+  }
 
   try {
     if (!await BleScanner.ready()) throw StateError('Bluetooth is not powered on or permission was denied');
@@ -157,7 +162,6 @@ void main() async {
       .replaceFirst('T', '-')
       .substring(0, 15);
   final out = Directory('$root/hil/out/$stamp-dart');
-  await out.create(recursive: true);
   final report = {
     'schema': 'shimmer-logandstream-hil-report/1',
     'kind': 'automated',
@@ -182,9 +186,31 @@ void main() async {
     'results': results,
   };
   final reportFile = File('${out.path}/report.json');
-  await reportFile.writeAsString('${const JsonEncoder.withIndent('  ').convert(report)}\n');
+  try {
+    await out.create(recursive: true);
+    await reportFile.writeAsString('${const JsonEncoder.withIndent('  ').convert(report)}\n');
+  } catch (error) {
+    // An app left running is a bench left busy: say why, and end.
+    stderr.writeln('FAIL the report was not written to ${reportFile.path}: $error');
+    exit(1);
+  }
   stdout.writeln('Report: ${reportFile.path}');
   exit(results.any((r) => r['status'] == 'fail') ? 1 : 0);
+}
+
+/// The checkout the report goes into (`hil/out`): `--dart-define=HIL_ROOT` if given, else the first
+/// folder holding `hil/SPEC.md` above the working directory or above the app's own executable. Run
+/// with `flutter run` the working directory is this package's; opened as an app it is `/`, while the
+/// build stays inside the checkout.
+String? _checkoutRoot() {
+  const given = String.fromEnvironment('HIL_ROOT');
+  if (given.isNotEmpty) return given;
+  for (final start in [Directory.current, File(Platform.resolvedExecutable).parent]) {
+    for (Directory? d = start.absolute; d != null; d = d.parent.path == d.path ? null : d.parent) {
+      if (File('${d.path}/hil/SPEC.md').existsSync()) return d.path;
+    }
+  }
+  return null;
 }
 
 Map<String, Object?> _result(String id, String status, String note) => {

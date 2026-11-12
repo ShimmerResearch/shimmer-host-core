@@ -90,6 +90,17 @@ func replaysIdentically(_ trace: String) throws {
                 "if820unsupported\t\(p.if820Unsupported ?? "none")",
                 p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone",
             ]
+        } else if fields[1] == "crc" {
+            got = [
+                "crc\t\(p.crcMode)\t\(p.crcFailures)",
+                p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone",
+            ]
+        } else if fields[1] == "memoryread" {
+            let line = p.memoryRead.map { r in "memoryread\t\(r.command)\t\(r.offset)\t\(hex(r.bytes))" }
+            got = [line ?? "memoryread\tnone", p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone"]
+        } else if fields[1] == "olderconfig" {
+            let line = p.editOlderConfiguration().map { c in "olderconfig\t\(hex(c.bytes))" }
+            got = [line ?? "olderconfig\tnone", p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone"]
         } else if fields[1] == "sdbackuppath" {
             got = [
                 "sdbackuppath\t\(p.sdBackupPath(args.count > 1 ? args[1] : "", importStamp: args[0]))",
@@ -161,6 +172,17 @@ func call(_ p: LogAndStreamProtocol, _ op: String, _ m: UInt64, _ w: UInt64, _ a
     case "readbtversion": return try p.readBluetoothModuleVersion(monotonicMs: m, wallMs: w)
     case "toggleled": return try p.toggleLed(monotonicMs: m, wallMs: w)
     case "updatesdlogconfig": return try p.updateSdLogConfig(monotonicMs: m, wallMs: w)
+    case "crcmode": return try p.setCrcMode(UInt32(arg)!, monotonicMs: m, wallMs: w)
+    case "updatecalibdump": return try p.updateCalibrationDump(monotonicMs: m, wallMs: w)
+    case "readinfomem":
+        return try p.readConfigurationMemory(offset: UInt32(arg)!, length: UInt32(args[1])!, monotonicMs: m, wallMs: w)
+    case "writeinfomem":
+        return try p.writeConfigurationMemory(offset: UInt32(arg)!, bytes(hex: args[1]), monotonicMs: m, wallMs: w)
+    case "readcardmem":
+        return try p.readExpansionBoardMemory(offset: UInt32(arg)!, length: UInt32(args[1])!, monotonicMs: m, wallMs: w)
+    case "writecardmem":
+        return try p.writeExpansionBoardMemory(offset: UInt32(arg)!, bytes(hex: args[1]), monotonicMs: m, wallMs: w)
+    case "configure": return try p.configure(bytes(hex: arg), monotonicMs: m, wallMs: w)
     case "sdfreespace": return try p.sdFreeSpace(monotonicMs: m, wallMs: w)
     case "sdlist": return try p.sdListDirectory(args[1], start: UInt16(arg)!, monotonicMs: m, wallMs: w)
     case "sdinfo": return try p.sdFileInfo(arg, monotonicMs: m, wallMs: w)
@@ -271,6 +293,8 @@ func dockAnswer(_ d: DockProtocol, _ op: String, _ args: [String]) throws -> [St
         ]
     case "namesunsupported":
         return ["namesunsupported\t\(d.namesUnsupported ?? "none")"]
+    case "clocksettime":
+        return ["clocksettime\t\(d.clockSetTime.map { bits(Double($0)) } ?? "none")"]
     case "readnames":
         let valid = try d.readNames(bytes(hex: args[0]))
         let r = try #require(d.names)
@@ -311,6 +335,10 @@ func dockCall(_ d: DockProtocol, _ op: String, _ m: UInt64, _ w: UInt64, _ args:
         return try d.writeExpansionBoardMemory(offset: UInt32(args[0])!, bytes(hex: args[1]), monotonicMs: m, wallMs: w)
     case "readbtversion": return try d.readBluetoothModuleVersion(monotonicMs: m, wallMs: w)
     case "factorytest": return try d.startFactoryTest(suite: UInt32(args[0])!, monotonicMs: m, wallMs: w)
+    case "readclocksettime": return try d.readClockSetTime(monotonicMs: m, wallMs: w)
+    case "writeboardid":
+        return try d.writeExpansionBoardId(offset: UInt32(args[0])!, bytes(hex: args[1]), monotonicMs: m, wallMs: w)
+    case "enterbootloader": return try d.enterBootloader(seconds: UInt32(args[0])!, monotonicMs: m, wallMs: w)
     default: return nil
     }
 }

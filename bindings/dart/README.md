@@ -6,21 +6,16 @@ library. It is the same implementation every other language uses, called through
 (`include/shimmer_logandstream.h`) with `dart:ffi`. It is a plain Dart package, so a Flutter app
 and a Dart command-line program use it the same way.
 
-Every call through C ABI 19 is here, and every conformance trace and Verisense vector file replays
-identically, but C ABI 20's: the dock protocol (C ABI 17, `DockProtocol`), a multi-slot dock's own
-protocol (C ABI 18, `SmartDockProtocol`, the Base6 and the Base15), and SD sessions (`SdSession`),
+Every call through C ABI 21 is here, and every conformance trace and Verisense vector file replays
+identically: beside the protocol, the dock protocol (C ABI 17, `DockProtocol`), a multi-slot dock's
+own protocol (C ABI 18, `SmartDockProtocol`, the Base6 and the Base15), SD sessions (`SdSession`),
 the factory test report read test by test (`FactoryTestReport`) and streaming and logging together
-(C ABI 19). C ABI 20's calls are to come in this binding: a Verisense's session
-(`verisense_session_*`, `verisense_connect_retry_*`), its firmware update (`verisense_dfu_*`, the
-WRITE_DFU_MODE request and `verisense_usb_dfu_refused`), its calibration blob
-(`verisense_calibration_*`, `verisense_stream_set_calibration`, `verisense_files_set_calibration`)
-and its factory test report (`verisense_factory_test_report_parse`), with `lib/src/native.dart`
-regenerated from the header by `tool/ffigen.dart`, and the replay of their traces
-(`verisense_session_*`, `verisense_dfu_*`, `factory_report_verisense_*`) and Verisense vectors
-(`firmware_update`, `calibration`). Until it is regenerated, `native.dart`'s
-`SHIMMER_LOGANDSTREAM_ABI_VERSION` is 20, set by hand as ffigen sets it from the header, so the
-binding loads the library; the calls it binds are C ABI 19's, which C ABI 20 keeps unchanged. It also has the link and session `bindings/HOST.md` defines: `Link`, `TraceSensor`
-(the recorded sensor) and `ShimmerSession`, whose commands return futures. Beside it:
+(C ABI 19), a Verisense's session, firmware update, calibration blob and factory test report (C ABI
+20), and the link's checksum mode, the calibration dump applied again, memory by address, the dock's
+clock set time, board identity and bootloader entry, and a Shimmer3 before LogAndStream v0.5.4
+configured by its setting commands (C ABI 21). It also has the link and session `bindings/HOST.md`
+defines: `Link`, `TraceSensor` (the recorded sensor) and `ShimmerSession`, whose commands return
+futures. Beside it:
 
 | Path | What it is |
 |---|---|
@@ -106,7 +101,11 @@ if (c != null) {
 SD data files are read with `SdDataFile`, in chunks of any size. A file this library does not read
 throws `SdDataFileException`. A Shimmer3R's Bluetooth module is updated with `If820Update`, and a
 Verisense is spoken to with `VerisenseMessages`, `VerisenseOperationalConfig`,
-`VerisenseDataStream` and `VerisenseDataFile`.
+`VerisenseDataStream` and `VerisenseDataFile`, calibrated with a `VerisenseCalibration` (its
+calibration blob). A Verisense on one link is run by a `VerisenseSession`, with
+`VerisenseConnectRetry` deciding whether to connect again, and updated by a `VerisenseDfu` (Nordic's
+Secure DFU, over USB or BLE, or the buttonless entry), with `VerisenseDfuAttempts` deciding whether
+to try again. Each is fed what the link reports and returns what to write, as the protocol is.
 
 Calls throw a `LogAndStreamException`: `Refused` (a configuration change refused, with the core's
 reason), `InvalidArgument` (an argument it cannot pass on), or `InternalFailure` (the core failing).
@@ -140,7 +139,7 @@ for trying a host with no hardware. The BLE link for Flutter is `ble/`.
 changes; CI fails if the file differs from what it generates. The build hook names its library
 after that file, so the functions find the core without naming it.
 
-The binding is at C ABI 19 (`bindingAbiVersion`), and refuses a library of any other version: each
+The binding is at C ABI 21 (`bindingAbiVersion`), and refuses a library of any other version: each
 class that makes a handle in the core checks it first. Beside `LogAndStreamProtocol`,
 `SdDataFile`, `If820Update` and the Verisense classes, it has:
 
@@ -151,7 +150,14 @@ class that makes a handle in the core checks it first. Beside `LogAndStreamProto
   the slot routed, a slot selected with or without its SD card;
 - `SdSession`, a session's SD files read as one recording, and `FactoryTestReport`, a factory test's
   report read test by test (C ABI 19);
-- `startStreamingAndLogging` and `stopStreamingAndLogging` on `LogAndStreamProtocol` (C ABI 19).
+- `startStreamingAndLogging` and `stopStreamingAndLogging` on `LogAndStreamProtocol` (C ABI 19);
+- `VerisenseSession`, `VerisenseConnectRetry`, `VerisenseDfu`, `VerisenseDfuAttempts` and
+  `VerisenseCalibration`, and `FactoryTestReport.parseVerisense` (C ABI 20);
+- on `LogAndStreamProtocol`, `setCrcMode`, `updateCalibrationDump`, the memory by address
+  (`readConfigurationMemory`, `writeConfigurationMemory`, `readExpansionBoardMemory`,
+  `writeExpansionBoardMemory`, `memoryRead`), and `editOlderConfiguration` and `configure` for a
+  Shimmer3 before LogAndStream v0.5.4; on `DockProtocol`, `readClockSetTime`,
+  `writeExpansionBoardId` and `enterBootloader` (C ABI 21).
 
 There is no USB link or dock session for Dart yet: a host drives `DockProtocol` over a serial port
 of its own.
@@ -160,5 +166,5 @@ of its own.
 
 `test/traces_test.dart` replays every conformance trace (`conformance/`) through the binding, each a
 case of its own, and must reproduce every line. `test/verisense_vectors_test.dart` does the same for
-the Verisense vectors. `test/api_test.dart` and `test/abi_17_to_19_test.dart` check what they
+the Verisense vectors. `test/api_test.dart`, `test/abi_17_to_19_test.dart` and `test/abi_20_and_21_test.dart` check what they
 do not, as the Swift and Python bindings' tests do. CI runs them on Windows, macOS and Linux.

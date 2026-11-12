@@ -103,11 +103,12 @@ files; C ABI 19 an SD session's reader and the factory test report (`sd_session_
 `factory_test_report_*`, Kind::SdSession and Kind::FactoryTestReport) and streaming and logging
 together: 283 functions; C ABI 20 a Verisense's session, firmware update and calibration blob
 (`verisense_session_*`, `verisense_connect_retry_*`, `verisense_dfu_*`, `verisense_calibration_*`,
-five more Kinds) and its factory test report: 354 functions, likewise called on the
-WebAssembly core only, not yet on a device.
+five more Kinds) and its factory test report: 354 functions; C ABI 21 the last small commands, the
+dock's last properties and an older Shimmer3's configuration (no new Kind): 370 functions, likewise
+called on the WebAssembly core only, not yet on a device.
 On the iOS 26.5 Simulator (arm64), at C ABI 17, every file replays identically, every shared test,
 check and Capture step holds, and every one of the 232 functions is called (`npm run replay:ios`,
-2026-11-05); ABI 18's, 19's and 20's functions have not run there yet. It does not run in CI, which is off for now.
+2026-11-05); ABI 18's to 21's functions have not run there yet. It does not run in CI, which is off for now.
 
 ## Building and running the example
 

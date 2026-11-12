@@ -227,6 +227,15 @@ and `imu(sensor, range)`), which `stream.setCalibration(c)`, `lib.readVerisenseF
 `lib.parseVerisenseFactoryTestReport(text)` reads a Verisense's factory test report into the same
 `FactoryTestReport` a Shimmer's is.
 
+**C ABI 21: the last small commands.** On a protocol: `setCrcMode(mode)`, `crcMode` and `crcFailures`
+(the link's checksum mode); `updateCalibrationDump()` (the calibration dump applied again);
+`readConfigurationMemory(offset, length)`, `writeConfigurationMemory(offset, data)`,
+`readExpansionBoardMemory(offset, length)`, `writeExpansionBoardMemory(offset, data)` and
+`memoryRead` (memory by address, a `MemoryRead` of its command, offset and bytes); `configure(bytes)`
+and `editOlderConfiguration()`, for a Shimmer3 before LogAndStream v0.5.4, configured by its
+settings' own commands. On a dock: `readClockSetTime()` and `clockSetTime`,
+`writeExpansionBoardId(offset, data)` and `enterBootloader(seconds)`, with `DockRequest` 8 to 10.
+
 **The dock protocol** (C ABI 17): `lib.dock()` is a `DockProtocol`, what a Shimmer3R speaks over its
 USB-C port and a docked Shimmer3 over its dock's UART, driven as `LogAndStreamProtocol` is. Each
 request ends with a DOCK_RESULT event (`dock`: a `DockRequest` and a `DockOutcome`), the battery, the
