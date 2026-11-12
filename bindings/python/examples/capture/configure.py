@@ -1,11 +1,15 @@
 """Configuring a device (bindings/CAPTURE.md): what the configuration editor and the calibration
 view show beside the library's own settings and calibrations, which are listed with their labels:
 the sensors' names, the same in every app, the Java driver's labels made plain, each calibrated
-sensor's range setting, and where a calibration was read."""
+sensor's range setting, and where a calibration was read; and the editor's Write, with the
+firmware's own checks and the question asked before raw audio is recorded."""
 
 from __future__ import annotations
 
 import re
+from typing import Callable
+
+from shimmer_logandstream import audio_mode_records_speech
 
 # The sensors' names, as bindings/CAPTURE.md gives them.
 SENSOR_NAMES = {
@@ -44,3 +48,34 @@ CALIBRATION_SOURCES = {0: "nowhere", 1: "an SD file's header", 3: "the configura
 def changed_bytes(edited: bytes, device: bytes) -> int:
     """How many bytes ``edited`` changes of ``device``'s."""
     return sum(a != b for a, b in zip(edited, device)) + abs(len(edited) - len(device))
+
+
+# What Write asks before a configuration that keeps raw audio (bindings/CAPTURE.md).
+SPEECH_QUESTION = ("Audio Recording is set to keep raw audio, which records speech: everyone near the sensor "
+                   "needs to know. Write it?")
+
+
+def keeps_raw_audio(c) -> bool:
+    """Whether a configuration's Audio Recording keeps raw audio, as the library says
+    (``audio_mode_records_speech``); False where the configuration has no such setting."""
+    try:
+        return audio_mode_records_speech(c.get("audio_mode"))
+    except ValueError:
+        return False
+
+
+def write_edit(s, c, confirm: Callable[[str], bool], on_loop: Callable = lambda call, *args: call(*args)
+               ) -> tuple[int, bool]:
+    """The editor's Write (bindings/CAPTURE.md, "The configuration"), for a device's session ``s``
+    and its configuration under edit ``c``: the firmware's own checks made on the edit first; then,
+    where the edit's Audio Recording keeps raw audio and the device's own configuration does not
+    already, ``confirm`` is asked, saying so, and nothing is written if it answers no; then the
+    write. Returns how many bytes the checks changed, and whether the edit went to be written.
+    ``on_loop`` makes a session's call where its protocol lives: the window passes its I/O loop's;
+    the check and the tests are on that loop already."""
+    checked = on_loop(s.apply_firmware_rules, c)
+    if on_loop(s.asks_about_speech, c) and not confirm(SPEECH_QUESTION):
+        s.log("WARN configuration: not written: raw audio records speech, and the answer was no")
+        return checked, False
+    on_loop(s.write_configuration, c.bytes)
+    return checked, True

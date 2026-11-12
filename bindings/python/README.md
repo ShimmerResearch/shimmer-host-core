@@ -208,8 +208,8 @@ extension)` and `sd_data_path_for_companion(path)` give the paths either way. `S
 `SdSession` have `button_log_mode` and `audio_mode`, the SD header's bytes 225 and 226 (None before
 the header, and `audio_mode` for a Shimmer3). `Session` has the five calls, each returning its
 result (a status that is not sent raises `SessionError`), `event_channel`, `audio` and
-`apply_firmware_rules(c)`. LogAndStream Capture has no event markers and audio view yet: it is to
-come.
+`apply_firmware_rules(c)`. LogAndStream Capture's Events and audio tab and its editor's Write use
+them (below).
 
 The transport is the host's. Over BLE, the package has one: `BleLink`, through bleak (`pip install
 shimmer-logandstream[ble]`; Windows, macOS, Linux). And `Session` runs the whole host on a link, for
@@ -320,10 +320,34 @@ The **Device** tab acts on the chosen device and shows what it last reported:
   every other command waits, and the app says so. Then the result, and the report with PASS, FAIL
   and WARNING picked out, to copy or save.
 
+The **Events and audio** tab is the event markers and audio view (`examples/capture/events.py`). The
+app asks each device once, as it connects over Bluetooth, whether its firmware records audio
+(`probe_audio`) and has the event markers (`probe_event_channel`), and takes its configuration after
+the two, since they decide which settings it has; the tab and the Device tab say what each answered:
+yes, no, or not asked yet. Where the firmware has them, from READY:
+
+- **Event markers on, off** (`set_event_stream`); they are off after connecting. The result is shown
+  in the library's words.
+- **Each record** is listed as it arrives, the newest first, at most the last 200: its sequence
+  number, its time on the device's clock (its ticks at 32768 a second, as seconds), and what it is.
+  A gap in the sequence numbers (16 bits: after 65535 comes 0) is records the link lost, and their
+  count is shown. **Clear** empties the list and the count.
+- **Read event status** and **Read audio status,** each shown in the library's words, each offered
+  where its probe said yes.
+
+Its settings (Button Mode, What Else Starts Logging, Record TTL Input, Audio Recording, Sound Level)
+are in the Configure tab, listed by the library like every other, where the device has them. The
+Device tab also shows the status's two audio flags, Recording audio and Audio fault, where the
+firmware records audio. None of it over USB: the dock protocol has no event markers and no audio
+recording.
+
 The **Configure** tab edits the chosen device's configuration through the library's
 `Configuration`: every sensor and setting it lists, what a change also changed or why it was
-refused, the problems, and the bytes the edit changes; then Write (the ExG registers first, if they
-changed) or Revert. It is taken afresh after every configuration write.
+refused, the problems, and the bytes the edit changes; then Write or Revert. Write makes the
+firmware's own checks on the edit first (`apply_firmware_rules`), and shows how many bytes they
+changed; where the edit's Audio Recording would keep raw audio, which records speech, and the
+device's own does not already, it asks first and writes nothing on a no; then the ExG registers if
+they changed, then the configuration. It is taken afresh after every configuration write.
 
 The **Calibration** tab shows the chosen device's calibrations as the library reads them
 (`calibrations`): a sensor, under the spec's names, at a range, the range the configuration has in
@@ -376,34 +400,45 @@ It writes these files in the working folder:
 1. connect, read the battery and the status;
 2. stream and record, check the recording (its name, its rows of names and units, every row's cells,
    CRLF), stop;
-3. write the sampling rate;
-4. list the configuration, turn a sensor on, change the gyro's range, and write it;
-5. read the calibrations, and write the gyro's at its range in use, its offset changed;
-6. start logging, stop it, update the SD configuration file;
-7. read the SD card, go down to `data/DefaultTrial_1790927000/Shimmer_2F31-000`, download both its
+3. run the event markers and audio view as the recorded sensor holds it, before any other
+   configuration write: what the two probes said; Button Mode set to record every press, Record TTL
+   Input on and Audio Recording the fingerprint, the firmware's checks made (they change nothing)
+   and the edit written; the markers on, and the inputs' state, a press and a release listed, none
+   lost; both statuses read; the markers off;
+4. write the sampling rate;
+5. list the configuration, turn a sensor on, change the gyro's range, and write it, the firmware's
+   checks first;
+6. read the calibrations, and write the gyro's at its range in use, its offset changed;
+7. start logging, stop it, update the SD configuration file;
+8. read the SD card, go down to `data/DefaultTrial_1790927000/Shimmer_2F31-000`, download both its
    files under `<stamp>/e747aa7d2f31/` in `SD card/` (each as the card holds it, and verified; and a
    file cut short, and one not logged, refused by the verification), then delete them and their
    folders, in that order;
-8. run the data-rate test;
-9. run the factory test's chips suite and save its report;
-10. read the Bluetooth module's version and the MAC address;
-11. read the clock, set it, toggle the red LED twice;
-12. measure the clock drift over 3 readings and save it;
-13. disconnect, connect again.
+9. run the data-rate test;
+10. run the factory test's chips suite and save its report;
+11. read the Bluetooth module's version and the MAC address;
+12. read the clock, set it, toggle the red LED twice;
+13. measure the clock drift over 3 readings and save it;
+14. disconnect, connect again.
 
 On a real unit it leaves out what changes the unit: the sampling-rate write, the configuration's
 write (it only lists the configuration), the calibration's write (it only reads them), SD logging
-and the configuration file, the SD card past its free space and root (on a device without SD
+and the configuration file, the event markers and audio view past its probes' answers and its two
+status reads (each only where its probe said yes), the SD card past its free space and root (on a device without SD
 transfer, the library's refusal passes), the factory test (which writes a file to its SD card),
 setting the clock, and the red LED. It exits 1 if anything failed. A BLE device is named by the
 start of either of its names, its advertised one or its device name (`bindings/HOST.md`; a
 Shimmer3 advertises `S3BLE-XXXX`, its device name `Shimmer3-XXXX`).
 
 The recorded sensor answers all of it from the traces `bindings/CAPTURE.md` lists, read from
-`conformance/traces`. It answers what was recorded and nothing more:
+`conformance/traces`, `events_and_audio_view` first, which makes it a Shimmer3R on LogAndStream
+v1.01.026. It answers what was recorded and nothing more:
 
 - a configuration write reads back the configuration recorded, and a calibration write the
-  calibrations recorded;
+  calibrations recorded; after its first configuration write, every configuration read back has the
+  event markers and audio view's settings in;
+- both probes answer yes; with the markers on it sends the inputs' state, then a press and a
+  release, at the pace recorded;
 - its clock reads the recorded time every time, so its drift is -1,000,000 ppm;
 - its red LED stays off;
 - its status never says it logs;
@@ -424,7 +459,9 @@ sensor only so far.
 CI starts it on Windows, macOS and Linux with no device, off-screen (`python examples/capture
 --self-test`): the window must draw, the spec's check must pass against the recorded sensor, and the
 window's own controls are pressed in turn on the recorded sensor: connect, battery, status, start,
-the plot, record (and the recording checked), stop, the sampling rate, the configuration (a sensor
+the plot, record (and the recording checked), stop, the event markers and audio view (what the
+probes said, its three settings set and written, raw audio asked about and not written on a no, the
+markers on, the three records listed, both statuses, the markers off, Clear), the sampling rate, the configuration (a sensor
 on, the gyro's range, Write), the calibration (the gyro's at its range in use, an offset changed,
 Write, the defaults put in, Revert), start and stop logging, the SD configuration file, the SD card
 (read, down to the recorded session, both files ticked and downloaded, each shown verified, then

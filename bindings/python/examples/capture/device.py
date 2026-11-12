@@ -37,11 +37,13 @@ from shimmer_logandstream import (
     monotonic_ms,
 )
 
-from configure import RANGE_SETTINGS
+from configure import RANGE_SETTINGS, keeps_raw_audio
+from events import EventMarkers, asked
 from links import Target, make_link
 
 TICK_S = 0.02  # how often the protocol's timeouts are checked
 CONNECT_WAIT_S = 30  # for the handshake, once the link is open
+PROBE_WAIT_S = 5  # for the two probes after it: the audio probe waits a second, the other two at most
 STEADY_FROM_MS = 1000  # the data-rate test's steady rate counts from here, past the link's first second
 # The factory test's suites, as the firmware numbers them, and about how long each holds the device.
 FACTORY_SUITES = ("Everything", "LEDs only", "Chips only", "LED operating states")
@@ -65,6 +67,7 @@ NOT_OVER_USB = {
     "toggle_led": "not over USB: the dock protocol has no LED command",
     "write_calibration": "not over USB: the dock protocol reaches no calibration dump",
     "sd_card": "not over USB: the SD card is read over Bluetooth; on USB it is the computer's drive",
+    "event_markers": "not over USB: the dock protocol has no event markers and no audio recording",
 }
 
 
@@ -365,6 +368,18 @@ class DeviceSession:
         self.battery_detail = None  # the last BATTERY event's Battery: volts, percent, charger
         self.status = None  # the last STATUS event's DeviceStatus: its SD logging and red LED flags
         self.status_text: Optional[str] = None
+        # The event markers and audio view (bindings/CAPTURE.md): what the two probes said, each True,
+        # False, or None until asked; the last markers on or off, in the library's words, and whether
+        # the device sends its records now; the records; and each status as last read.
+        self.event_channel: Optional[bool] = None
+        self.audio: Optional[bool] = None
+        self.probed = False  # both probes have ended, or none is made: the configuration can be taken
+        self.event_stream: Optional[str] = None
+        self.event_streaming = False
+        self.markers = EventMarkers()
+        self.event_status: Optional[str] = None
+        self.audio_status: Optional[str] = None
+        self.firmware_checks: Optional[int] = None  # the bytes the firmware's checks last changed of an edit
         self.configuration_result: Optional[str] = None  # the last configuration write's message
         self.configuration_complete: Optional[bool] = None
         self.configuration_writes = 0  # configuration writes ended, the sampling rate's included
@@ -406,6 +421,9 @@ class DeviceSession:
         self._drift_task: Optional[asyncio.Task] = None
         self._sd_waiting: Optional[asyncio.Future] = None  # the SD call awaited: one at a time
         self._sd_on_data: Optional[Callable[[int, bytes], None]] = None  # where a download's bytes go
+        self._probed: Optional[asyncio.Event] = None  # set once both probes have ended
+        self._audio_probed = False  # the audio probe has ended
+        self._probing_events = False  # the next EVENT_STREAM_RESULT is the probe's
         self._run = 0
         self._stream_rate = math.nan
         # On the window's thread only: the end-of-stream report.
@@ -465,10 +483,29 @@ class DeviceSession:
         except asyncio.TimeoutError:
             self._error(f"not ready after {CONNECT_WAIT_S} s")
             await self._shut("the handshake did not finish")
+        if self.ready:
+            await self._probe()
         return self.ready
 
     def _new_protocol(self):
         return LogAndStreamProtocol()
+
+    async def _probe(self) -> None:
+        """Asks once, at READY, whether the firmware records audio, then whether it has the event
+        markers (bindings/CAPTURE.md, "Event markers and audio recording"); neither changes the
+        device. The audio probe sends nothing where the firmware's version answers, and on the one
+        version that cannot say waits a second. They decide which settings the configuration has,
+        so it is taken after them."""
+        self._probed = asyncio.Event()
+        self._probing_events = True
+        self._apply(self._protocol.probe_audio())
+        if self._protocol is not None:
+            self._apply(self._protocol.probe_event_channel())
+        try:
+            await asyncio.wait_for(self._probed.wait(), PROBE_WAIT_S)
+        except asyncio.TimeoutError:
+            self.log(f"WARN the probes for event markers and audio recording did not end in {PROBE_WAIT_S} s")
+        self.probed = True
 
     def start_streaming(self, record_to: Optional[Path] = None) -> int:
         """Starts streaming; with ``record_to``, records it to a CSV file there once it streams.
@@ -569,6 +606,48 @@ class DeviceSession:
             self._apply(self._protocol.write_exg_registers(exg))
         else:
             self._apply(self._protocol.write_configuration(data))
+
+    def apply_firmware_rules(self, c: Configuration) -> int:
+        """Makes on an edit the checks this device's firmware will make when it takes it, so that
+        what is written is what reads back (the library's ``apply_firmware_rules``); how many bytes
+        they changed, which is kept to show."""
+        self.firmware_checks = c.apply_firmware_rules(self._protocol) if self._protocol is not None else 0
+        self.log(f"configuration: the firmware's own checks changed {self.firmware_checks} byte(s) of the edit")
+        return self.firmware_checks
+
+    def asks_about_speech(self, c: Configuration) -> bool:
+        """Whether Write asks first: the edit's Audio Recording keeps raw audio, which records
+        speech, and the device's own configuration does not already."""
+        if not keeps_raw_audio(c):
+            return False
+        own, _ = self.edit_configuration()
+        if own is None:
+            return True
+        with own:
+            return not keeps_raw_audio(own)
+
+    def set_event_stream(self, on: bool) -> None:
+        """Event markers on or off: on, the device sends every button and TTL record on this
+        connection, in any state, the inputs' state first, until they are turned off or the link
+        drops. From READY, and only where the probe said the firmware has them. The result is
+        ``event_stream``; they are off after connecting, the probe being itself a turning off."""
+        if self.idle and self.event_channel:
+            self.log(f"event markers: {'on' if on else 'off'}")
+            self._apply(self._protocol.set_event_stream(on))
+
+    def read_event_status(self) -> None:
+        """Reads the event channel's status, shown in the library's words; where the probe did not
+        say yes, the library refuses it, saying why."""
+        if self.idle:
+            self._apply(self._protocol.read_event_channel_status())
+
+    def read_audio_status(self) -> None:
+        """Reads the audio recorder's status, as ``read_event_status``."""
+        if self.idle:
+            self._apply(self._protocol.read_audio_status())
+
+    def clear_markers(self) -> None:
+        self.markers.clear()
 
     def start_logging(self) -> None:
         """Tells the device to log to its SD card (its clock set first, unless it logs already),
@@ -813,7 +892,28 @@ class DeviceSession:
         elif t is EventType.STATUS:
             self.status, self.status_text = e.status, e.message
             self.log(f"status: {e.message}")
+        elif t is EventType.AUDIO_SUPPORT:
+            self.audio, self._audio_probed = self._protocol.audio, True
+            self.log(e.message)
+            self._probe_ended()
+        elif t is EventType.EVENT_STREAM_RESULT:
+            self._event_stream_result(e)
+        elif t is EventType.EVENT_RECORD:
+            r = e.event_record
+            self.markers.add(r.seq, r.ticks, e.message)
+            self.log(f"event marker {r.seq}: {e.message}")
+        elif t is EventType.EVENT_CHANNEL_STATUS:
+            self.event_status = e.message
+            self.log(f"event status: {e.message}")
+        elif t is EventType.AUDIO_STATUS:
+            self.audio_status = e.message
+            self.log(f"audio status: {e.message}")
         elif t is EventType.DISCARDED:
+            # A status the library did not send says why in its own words: shown where the status is.
+            if e.message.startswith("read_event_channel_status() not sent"):
+                self.event_status = e.message
+            elif e.message.startswith("read_audio_status() not sent"):
+                self.audio_status = e.message
             self.log(f"WARN {e.message}")
         else:
             self.log(e.message or t.name)
@@ -830,6 +930,28 @@ class DeviceSession:
         self.ready = True
         self.log(f"ready: {summary}")
         self._settled.set()
+
+    def _event_stream_result(self, e) -> None:
+        """How the event markers' probe, or their turning on or off, ended."""
+        r = e.event_stream
+        self.event_channel = self._protocol.event_channel
+        if self._probing_events:  # the probe's: it asked with the markers off, changing nothing
+            self._probing_events = False
+            self.log(e.message)
+            self._probe_ended()
+            return
+        self.event_stream = e.message
+        if r.complete:
+            self.event_streaming = r.enabled
+            if r.enabled:
+                self.markers.restart()
+        self.log(f"{'' if r.complete else 'WARN '}{e.message}")
+
+    def _probe_ended(self) -> None:
+        """One of the two probes ended; once both have, the configuration is taken."""
+        if self._probed is not None and self._audio_probed and not self._probing_events:
+            self.log(f"event markers: {asked(self.event_channel)}; audio recording: {asked(self.audio)}")
+            self._probed.set()
 
     def _command_result(self, e) -> None:
         """The Bluetooth module's version, the red LED's toggle or the SD configuration file's update."""
@@ -927,6 +1049,9 @@ class DeviceSession:
         self.ready = False
         if self._settled is not None:
             self._settled.set()
+        if self._probed is not None:
+            self._probed.set()
+        self.event_streaming = False  # the markers last for the link
         self._end_drift(why)
         self._end_sd(_sd_unanswered(f"SD card: {why}"))
         for task in self._tasks:
@@ -1047,6 +1172,27 @@ class DockDeviceSession(DeviceSession):
 
     def toggle_led(self) -> None:
         self._refused("toggle_led")
+
+    async def _probe(self) -> None:
+        """Nothing is asked over USB: the dock protocol has no event markers and no audio recording."""
+        self.probed = True
+
+    def apply_firmware_rules(self, c: Configuration) -> int:
+        """The firmware's checks as the library makes them with no device asked: the TCXO setting
+        cleared, which the firmware always clears."""
+        with LogAndStreamProtocol() as unasked:
+            self.firmware_checks = c.apply_firmware_rules(unasked)
+        self.log(f"configuration: the firmware's own checks changed {self.firmware_checks} byte(s) of the edit")
+        return self.firmware_checks
+
+    def set_event_stream(self, on: bool) -> None:
+        self._refused("event_markers")
+
+    def read_event_status(self) -> None:
+        self._refused("event_markers")
+
+    def read_audio_status(self) -> None:
+        self._refused("event_markers")
 
     def read_calibrations(self) -> tuple[list, dict[str, int]]:
         return [], {}
