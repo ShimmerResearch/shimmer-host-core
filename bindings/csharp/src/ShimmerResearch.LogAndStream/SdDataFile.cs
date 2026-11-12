@@ -86,6 +86,20 @@ namespace ShimmerResearch.LogAndStream
         /// <summary>Records dropped because the firmware never stamped them.</summary>
         public long DroppedRecords => Native.shimmer_logandstream_sd_data_file_dropped_records(Handle);
 
+        /// <summary>
+        /// The header's byte 225 (C ABI 22): configuration byte 232, the event channel's settings, as
+        /// the firmware acted on it for this file, raw; 0xFF from firmware before the field. Null until
+        /// the header is read.
+        /// </summary>
+        public int? ButtonLogMode => HeaderByte(Native.shimmer_logandstream_sd_data_file_button_log_mode(Handle));
+
+        /// <summary>
+        /// A Shimmer3R header's byte 226 (C ABI 22): configuration byte 233, audio recording's
+        /// settings, likewise (<see cref="Configuration.AudioModeRecordsSpeech"/> reads it). Null until
+        /// the header is read, and for a Shimmer3.
+        /// </summary>
+        public int? AudioMode => HeaderByte(Native.shimmer_logandstream_sd_data_file_audio_mode(Handle));
+
         /// <summary>The columns of every sample: known from the Initialised event on. Empty before.</summary>
         public IReadOnlyList<Channel> Channels => _channels;
 
@@ -104,6 +118,9 @@ namespace ShimmerResearch.LogAndStream
                 return _f;
             }
         }
+
+        /// <summary>A header's byte as the core gives it: null where it is -1.</summary>
+        internal static int? HeaderByte(int code) => code < 0 ? (int?)null : code;
 
         private unsafe IReadOnlyList<Event> Drain(SdDataFileHandle f)
         {

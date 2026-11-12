@@ -9,7 +9,8 @@ namespace ShimmerResearch.LogAndStream
     /// <summary>
     /// Named fields, in the order the library gives them: each a number (a double) or text (a
     /// string). A field the report did not print is not there. A flag is 1 or 0; an enum's value is
-    /// text, its name in capitals ("PASS", "SD_CARD").
+    /// text, its name in capitals ("PASS", "SD_CARD"). A record of a file written beside a data file
+    /// (<see cref="FileRecords"/>) is read the same way.
     /// </summary>
     public sealed class ReportFields : IReadOnlyDictionary<string, object>
     {
