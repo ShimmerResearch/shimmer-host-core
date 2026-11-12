@@ -85,6 +85,7 @@ final class Device {
 	private static final int UPD_SDLOG_CFG = 0x9C;
 
 	private final Link link;
+	private final boolean recorded;
 	private final boolean usb;
 	private final Log log;
 	private final Object gate = new Object();
@@ -107,11 +108,25 @@ final class Device {
 
 	Device(String name, Link link, boolean usb, Log log) {
 		this.link = link;
+		this.recorded = link instanceof RecordedSensor;
 		this.usb = usb;
 		this.log = log;
 		f.name = name;
 		f.link = link.description();
 		f.usb = usb;
+	}
+
+	/** What the recorded sensor says of itself when it connects: it is not a unit. */
+	static final String RECORDED_NOTE = "this is the recorded sensor, with no hardware: it replays a real Shimmer3R's recorded session, "
+			+ "answers only what was recorded, and keeps nothing written to it";
+
+	/** What it says after a write: the write was answered, and what it reads back is what was recorded. */
+	static final String RECORDED_WRITE_NOTE = "the recorded sensor keeps no write: it answered, then read back what was recorded, "
+			+ "so the change is not there; write to a unit to see it stay";
+
+	/** Whether this is the recorded sensor (over Bluetooth or on USB) rather than a unit on a port. */
+	boolean recorded() {
+		return recorded;
 	}
 
 	String name() {
@@ -176,6 +191,9 @@ final class Device {
 			f.endReason = null;
 		}
 		say("connecting over " + link.description());
+		if (recorded) {
+			say(RECORDED_NOTE);
+		}
 		try {
 			if (usb) {
 				dock = Session.dock(link, listener);
@@ -772,6 +790,11 @@ final class Device {
 	}
 
 	/** Logs a line as this device's: for what a view does with it. */
+	/** Whether a write's result says something went to the device (not "nothing written"). */
+	private static boolean wroteSomething(String message) {
+		return message == null || !message.contains("nothing written");
+	}
+
 	void note(String line) {
 		say(line);
 	}
@@ -995,6 +1018,9 @@ final class Device {
 				f.rateHz = e.values[1];
 				f.configurationWrites++;
 				lines.add((complete ? "" : "WARN ") + e.message);
+				if (recorded && wroteSomething(e.message)) {
+					lines.add(RECORDED_WRITE_NOTE);
+				}
 				break;
 			}
 			case BATTERY:
@@ -1165,6 +1191,9 @@ final class Device {
 			f.configurationComplete = r.isComplete();
 			f.rateHz = configuredRate();
 			f.configurationWrites++;
+			if (recorded && wroteSomething(r.message)) {
+				lines.add(RECORDED_WRITE_NOTE);
+			}
 			break;
 		case READ_BATTERY:
 		case READ_REAL_TIME_CLOCK:

@@ -238,8 +238,8 @@ public final class ShimmerCapture extends JFrame {
 	private void listDevices() {
 		Object chosen = devices.getSelectedItem();
 		devices.removeAllItems();
-		devices.addItem(new Choice("Recorded sensor (" + RecordedSensor.NAME + ")", null, false));
-		devices.addItem(new Choice("Recorded sensor on USB (" + RecordedSensor.USB_NAME + ")", null, true));
+		devices.addItem(new Choice("Recorded sensor, no hardware (" + RecordedSensor.NAME + ")", null, false));
+		devices.addItem(new Choice("Recorded sensor on USB, no hardware (" + RecordedSensor.USB_NAME + ")", null, true));
 		try {
 			for (SerialLink.Port port : SerialLink.ports()) {
 				devices.addItem(new Choice((port.usb ? "USB, " : "Classic, ") + port, port.name, port.usb));

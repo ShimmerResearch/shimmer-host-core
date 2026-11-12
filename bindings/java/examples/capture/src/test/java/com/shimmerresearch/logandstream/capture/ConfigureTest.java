@@ -88,6 +88,10 @@ public class ConfigureTest {
 		assertEquals(Boolean.TRUE, f.configurationComplete);
 		assertEquals(writes + 1, f.configurationWrites);
 		assertEquals(log.toString(), 0, f.errors);
+		// The recorded sensor says what it is when it connects, and after the write that it kept nothing.
+		assertTrue(device.recorded());
+		assertTrue(log.toString(), log.contains(Device.RECORDED_NOTE));
+		assertTrue(log.toString(), Device.await(() -> log.contains(Device.RECORDED_WRITE_NOTE), 2000));
 	}
 
 	@Test

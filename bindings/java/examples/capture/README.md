@@ -52,7 +52,10 @@ disconnect) is greyed out, its tooltip saying why.
   v1.01.016 and answering as v1.01.022, 51.2 Hz), answered from `conformance/traces`, which
   `runCapture` points it at; on USB it answers the dock protocol from `dock_capture_view`. It
   answers what was recorded: about 12 s of stream after a start, a sampling-rate write that reads
-  back 51.2 Hz, a clock that reads the recorded time every time.
+  back 51.2 Hz, a clock that reads the recorded time every time. It is not a unit and keeps no
+  write: a configuration or calibration written to it is answered, then what was recorded is read
+  back, so the change is not there. The list marks it `no hardware`, the log says so when it
+  connects and after each write, and so does the Configure tab.
 
 Recordings, reports, clock drifts and SD card downloads go to `Shimmer Capture` in Documents.
 

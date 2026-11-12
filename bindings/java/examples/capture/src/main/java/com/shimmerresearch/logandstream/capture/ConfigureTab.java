@@ -164,7 +164,8 @@ final class ConfigureTab extends JPanel {
 			return;
 		}
 		changed = Configure.changedBytes(c.getBytes(), held);
-		heading.setText(device.name() + ": " + (changed > 0 ? changed + " byte(s) changed, not yet written" : "no changes"));
+		heading.setText(device.name() + ": " + (changed > 0 ? changed + " byte(s) changed, not yet written" : "no changes")
+				+ (device.recorded() ? ". The recorded sensor keeps no write: Write is answered, then this shows what was recorded again" : ""));
 		List<String> problems = c.getProblems();
 		said.setText((note.isEmpty() ? "" : note + "\n") + (problems.isEmpty() ? "" : "As it stands: " + String.join("; ", problems)));
 
