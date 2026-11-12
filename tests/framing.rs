@@ -9,10 +9,11 @@
 //! recorded Shimmer3R (checksums on, one byte), or against `Firmware`, a device scripted as its
 //! firmware composes what it sends, for the firmware versions the recordings do not cover.
 //!
-//! Not covered here, because the core has no such thing: a checksum mode the host chooses (the
-//! core always asks for one byte, as the Java driver does, and never two), so neither host-driven
-//! width changes nor SET_INSTREAM_RESPONSE_ACK_PREFIX_STATE (0xA3), which a two-byte checksum
-//! needs on some releases (but a push without the prefix, as a host before this one may have left
+//! Not covered here: a checksum mode the host chooses (the handshake always asks for one byte, as
+//! the Java driver does; a mode set afterwards with `set_crc_mode` is tests/crc_mode.rs's, and is
+//! used here only where a scenario is run in every mode), so neither a width changed mid-stream
+//! nor SET_INSTREAM_RESPONSE_ACK_PREFIX_STATE (0xA3), which a two-byte checksum needs on some
+//! releases (but a push without the prefix, as a host before this one may have left
 //! the firmware, is covered); commands sent mid-stream to set the clock or the sampling rate, or to
 //! toggle the LED; SD file transfer and SD sync; framing by timestamps and the reported rate.
 
@@ -1418,81 +1419,177 @@ fn a_status_push_with_or_without_its_ack_prefix_is_one_status_ready_before_an_ac
     }
 }
 
+/// Sets the link's checksum mode from READY, as a host that wants no checksum, or two bytes, does
+/// once the handshake has left it at one: every event.
+fn set_checksums(p: &mut Traced, fw: &mut Firmware, t: &mut u64, crc_bytes: usize) -> Vec<Event> {
+    let out = p.set_crc_mode(crc_bytes as u8, *t);
+    assert_eq!(out.writes, vec![vec![SET_CRC_COMMAND, crc_bytes as u8]]);
+    let events = run(p, fw, out, t, ready);
+    assert_eq!((p.crc_mode() as usize, fw.crc), (crc_bytes, crc_bytes));
+    events
+}
+
 #[test]
 fn a_stop_cut_mid_packet_on_a_reply_opcode_still_ends_on_its_ack_and_reads_the_push_after() {
-    // A Shimmer3R that records audio (DEV-99) stopped from streaming and logging with a packet
-    // half sent: the rest of that packet, one more, the stop's ACK, then the push the firmware
-    // sends when the log closes, recording off. The cut falls where the packet's bytes read
-    // C1 3D 80 3E 18 0B, an SD directory listing (0xC1) whose entries run 2,840 bytes by its own
-    // header: a host that took the tail as replies waited for those bytes, lost the push and
-    // timed out its next command (seen on a bench unit over classic Bluetooth). The stop goes on
-    // framing packets until its ACK, so every packet is a sample, the push after the ACK is a
-    // status, and the status read after it is answered. Over BLE and a byte stream (3-byte reads).
-    const LOGGING: u8 = STREAMING | 0x0A; // sensing, logging
+    // With the handshake's one checksum byte. Over BLE and a byte stream (3-byte reads).
     for read in [0, 3] {
-        let mut fw = Firmware::shimmer3r(Some((1, 25)));
-        fw.read = read;
-        let what = format!("reads of {}", read);
-        let mut p = Traced::untraced();
-        let mut t = START_MS;
-        let mut events = connect(&mut p, &mut fw, &mut t);
-        let out = p.start_streaming_and_logging(t);
-        events.extend(run(&mut p, &mut fw, out, &mut t, |p| {
-            p.state() == State::Streaming
-        }));
-        let size = p.model().packet_size;
-        let sent = payloads_of(size, 1000, 4, TICKS);
-        t += 20;
-        events.extend(receive(&mut p, fw.stream(&sent[..2]), t).events);
-        let recording = fw.compose(&[ACK, INSTREAM_CMD_RESPONSE, STATUS_RESPONSE, LOGGING, 0x02]);
-        events.extend(receive(&mut p, fw.reads(&recording), t).events);
-        events.extend(receive(&mut p, fw.stream(&sent[2..3]), t).events);
-
-        let mut cut_one = sent[3].clone();
-        cut_one[5..11].copy_from_slice(&[0xC1, 0x3D, 0x80, 0x3E, 0x18, 0x0B]);
-        let cut_wire = fw.packet(&cut_one);
-        events.extend(receive(&mut p, fw.reads(&cut_wire[..6]), t).events);
-        let out = p.stop_streaming_and_logging(t + 5);
-        assert_eq!(out.writes, vec![vec![STOP_SDBT_COMMAND]], "{}", what);
-        let ack = fw.answer(&out.writes[0]);
-        let last = payload(1000 + 4 * TICKS, size);
-        let closed = fw.compose(&[
-            ACK,
-            INSTREAM_CMD_RESPONSE,
-            STATUS_RESPONSE,
-            STREAMING | 0x02,
-            0x00,
-        ]);
-        let tail = [cut_wire[6..].to_vec(), fw.packet(&last), ack, closed].concat();
-        t += 10;
-        events.extend(receive(&mut p, fw.reads(&tail), t).events);
-        assert_eq!(p.state(), State::Ready, "{}: {:?}", what, events);
-
-        t += 10;
-        let out = p.read_status(t);
-        events.extend(run(&mut p, &mut fw, out, &mut t, ready));
-
-        let mut expected = sent[..3].to_vec();
-        expected.extend([cut_one, last]);
-        assert_eq!(samples(&events), expected, "{}", what);
-        // The handshake's read, then the two pushes and the read after the stop.
-        let s = statuses(&events);
-        let tail: Vec<_> = s[s.len() - 3..]
-            .iter()
-            .map(|s| (s.sd_logging, s.audio_recording))
-            .collect();
-        assert_eq!(
-            tail,
-            [
-                (true, Some(true)),
-                (false, Some(false)),
-                (false, Some(false))
-            ],
-            "{}: {:?}",
-            what,
-            events
-        );
-        assert!(errors(&events).is_empty(), "{}: {:?}", what, events);
-        assert!(discarded(&events).is_empty(), "{}: {:?}", what, events);
+        a_stop_cut_mid_packet_on_a_reply_opcode(1, read);
     }
+}
+
+/// The same stop with no checksum on the link, and with the two-byte checksum: with none, only
+/// the byte after a packet says where it ends, and the stop's ACK and the push's ACK prefix are
+/// that byte for the packets in front of them.
+#[test]
+fn a_stop_cut_mid_packet_ends_on_its_ack_with_no_checksum_and_with_two_bytes_too() {
+    for crc_bytes in [0, 2] {
+        for read in [0, 3] {
+            a_stop_cut_mid_packet_on_a_reply_opcode(crc_bytes, read);
+        }
+    }
+}
+
+/// A Shimmer3R that records audio (DEV-99) stopped from streaming and logging with a packet half
+/// sent: the rest of that packet, one more, the stop's ACK, then the push the firmware sends when
+/// the log closes, recording off. The cut falls where the packet's bytes read C1 3D 80 3E 18 0B,
+/// an SD directory listing (0xC1) whose entries run 2,840 bytes by its own header: a host that
+/// took the tail as replies waited for those bytes, lost the push and timed out its next command
+/// (seen on a bench unit over classic Bluetooth). The stop goes on framing packets until its ACK,
+/// so every packet is a sample, the push after the ACK is a status, and the status read after it
+/// is answered. With `crc_bytes` of checksum on the link, in reads of `read` bytes (0: one read
+/// per packet or reply, as over BLE).
+fn a_stop_cut_mid_packet_on_a_reply_opcode(crc_bytes: usize, read: usize) {
+    const LOGGING: u8 = STREAMING | 0x0A; // sensing, logging
+    let mut fw = Firmware::shimmer3r(Some((1, 25)));
+    fw.read = read;
+    let what = format!("{} checksum byte(s), reads of {}", crc_bytes, read);
+    let mut p = Traced::untraced();
+    let mut t = START_MS;
+    let mut events = connect(&mut p, &mut fw, &mut t);
+    if crc_bytes != 1 {
+        events.extend(set_checksums(&mut p, &mut fw, &mut t, crc_bytes));
+    }
+    let out = p.start_streaming_and_logging(t);
+    events.extend(run(&mut p, &mut fw, out, &mut t, |p| {
+        p.state() == State::Streaming
+    }));
+    let size = p.model().packet_size;
+    let sent = payloads_of(size, 1000, 4, TICKS);
+    t += 20;
+    events.extend(receive(&mut p, fw.stream(&sent[..2]), t).events);
+    let recording = fw.compose(&[ACK, INSTREAM_CMD_RESPONSE, STATUS_RESPONSE, LOGGING, 0x02]);
+    events.extend(receive(&mut p, fw.reads(&recording), t).events);
+    events.extend(receive(&mut p, fw.stream(&sent[2..3]), t).events);
+
+    let mut cut_one = sent[3].clone();
+    cut_one[5..11].copy_from_slice(&[0xC1, 0x3D, 0x80, 0x3E, 0x18, 0x0B]);
+    let cut_wire = fw.packet(&cut_one);
+    events.extend(receive(&mut p, fw.reads(&cut_wire[..6]), t).events);
+    let out = p.stop_streaming_and_logging(t + 5);
+    assert_eq!(out.writes, vec![vec![STOP_SDBT_COMMAND]], "{}", what);
+    let ack = fw.answer(&out.writes[0]);
+    let last = payload(1000 + 4 * TICKS, size);
+    let closed = fw.compose(&[
+        ACK,
+        INSTREAM_CMD_RESPONSE,
+        STATUS_RESPONSE,
+        STREAMING | 0x02,
+        0x00,
+    ]);
+    let tail = [cut_wire[6..].to_vec(), fw.packet(&last), ack, closed].concat();
+    t += 10;
+    events.extend(receive(&mut p, fw.reads(&tail), t).events);
+    assert_eq!(p.state(), State::Ready, "{}: {:?}", what, events);
+
+    t += 10;
+    let out = p.read_status(t);
+    events.extend(run(&mut p, &mut fw, out, &mut t, ready));
+
+    let mut expected = sent[..3].to_vec();
+    expected.extend([cut_one, last]);
+    assert_eq!(samples(&events), expected, "{}", what);
+    // The handshake's read, then the two pushes and the read after the stop.
+    let s = statuses(&events);
+    let tail: Vec<_> = s[s.len() - 3..]
+        .iter()
+        .map(|s| (s.sd_logging, s.audio_recording))
+        .collect();
+    assert_eq!(
+        tail,
+        [
+            (true, Some(true)),
+            (false, Some(false)),
+            (false, Some(false))
+        ],
+        "{}: {:?}",
+        what,
+        events
+    );
+    assert!(errors(&events).is_empty(), "{}: {:?}", what, events);
+    assert!(discarded(&events).is_empty(), "{}: {:?}", what, events);
+}
+
+#[test]
+fn over_ble_with_no_checksum_the_stop_ack_at_the_end_of_a_notification_cut_mid_packet_is_taken() {
+    // The shape a bench Shimmer3R sent over BLE with no checksum: each packet split across two
+    // notifications; then, after the stop, the rest of a packet, a whole packet and the stop's
+    // ACK in one notification, and the push that closes the log in one of its own. A
+    // notification is not one whole message, so the stop frames on until its ACK: a host that
+    // ended the stream when it sent the stop left the ACK unseen, took the push for the next
+    // status read's reply, and reported the sensor still streaming.
+    let mut fw = Firmware::shimmer3r(Some((1, 25)));
+    let mut p = Traced::untraced();
+    let mut t = START_MS;
+    let mut events = connect(&mut p, &mut fw, &mut t);
+    events.extend(set_checksums(&mut p, &mut fw, &mut t, 0));
+    let out = p.start_streaming_and_logging(t);
+    events.extend(run(&mut p, &mut fw, out, &mut t, |p| {
+        p.state() == State::Streaming
+    }));
+    let size = p.model().packet_size;
+    let sent = payloads_of(size, 1000, 6, TICKS);
+    t += 20;
+    for payload in &sent[..4] {
+        let packet = fw.packet(payload);
+        events.extend(receive(&mut p, vec![packet[..12].to_vec(), packet[12..].to_vec()], t).events);
+    }
+    let cut = fw.packet(&sent[4]);
+    events.extend(p.receive(&cut[..13], t).events);
+
+    let out = p.stop_streaming_and_logging(t + 5);
+    assert_eq!(out.writes, vec![vec![STOP_SDBT_COMMAND]]);
+    let ack = fw.answer(&out.writes[0]);
+    assert_eq!(ack, [ACK], "no checksum on the stop's ACK");
+    let tail = [cut[13..].to_vec(), fw.packet(&sent[5]), ack].concat();
+    let closed = fw.compose(&[
+        ACK,
+        INSTREAM_CMD_RESPONSE,
+        STATUS_RESPONSE,
+        STREAMING | 0x02,
+        0x00,
+    ]);
+    t += 10;
+    let pushes_before = statuses(&events).len();
+    events.extend(p.receive(&tail, t).events);
+    assert_eq!(p.state(), State::Ready, "{:?}", events);
+    events.extend(p.receive(&closed, t + 5).events);
+
+    // Every packet, the cut one and the one after the stop included, and the one push.
+    assert_eq!(samples(&events), sent);
+    let pushed: Vec<_> = statuses(&events)[pushes_before..]
+        .iter()
+        .map(|s| (s.sd_logging, s.audio_recording))
+        .collect();
+    assert_eq!(pushed, [(false, Some(false))]);
+
+    // And the link is free: the next status read is sent once, and answered as idle.
+    t += 10;
+    let asked = fw.written.len();
+    let out = p.read_status(t);
+    events.extend(run(&mut p, &mut fw, out, &mut t, ready));
+    assert_eq!(fw.written[asked..], [vec![GET_STATUS_COMMAND]]);
+    let last = statuses(&events).pop().unwrap();
+    assert!(!last.sensing && !last.streaming, "{:?}", last);
+    assert!(errors(&events).is_empty(), "{:?}", events);
+    assert!(discarded(&events).is_empty(), "{:?}", events);
 }
