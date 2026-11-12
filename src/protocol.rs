@@ -39,7 +39,8 @@
 //! `Event::CommandResult`.
 //!
 //! On firmware with the event channel (DEV-971), a host can opt the link in to the button's and the
-//! TTL input's records (`probe_event_channel`, `set_event_stream`, `read_event_channel_status`).
+//! TTL input's records (`probe_event_channel`, `set_event_stream`, `read_event_channel_status`),
+//! from READY, or while streaming for the first two.
 //! On a Shimmer3R whose firmware records audio (DEV-99), it can read the recorder's status
 //! (`probe_audio`, `read_audio_status`). These are the library's only, not yet in the C ABI.
 
@@ -2652,9 +2653,9 @@ impl LogAndStreamProtocol {
         self.model.event_channel
     }
 
-    /// Asks the device whether its firmware has the event channel, from READY: an opt-out,
-    /// SET_FEATURE with FEATURE_EVENT_STREAM and 0, which changes nothing, since a link starts
-    /// opted out. Firmware with the event channel acknowledges it, and firmware with SET_FEATURE
+    /// Asks the device whether its firmware has the event channel, from READY or while streaming
+    /// (as `set_event_stream` goes): an opt-out, SET_FEATURE with FEATURE_EVENT_STREAM and 0,
+    /// which changes nothing, since a link starts opted out. Firmware with the event channel acknowledges it, and firmware with SET_FEATURE
     /// but not the event channel NACKs it. Firmware older than SET_FEATURE itself would run its
     /// bytes as commands and acknowledge them, so it is not asked: it has no event channel
     /// (`event_channel::set_feature_unsupported`). No release has the event channel yet, and the
@@ -2665,8 +2666,8 @@ impl LogAndStreamProtocol {
         self.event_stream("probe_event_channel", false, now)
     }
 
-    /// Opts this link in to the event channel's records, or out, from READY (logging included):
-    /// SET_FEATURE with FEATURE_EVENT_STREAM. Once in, each record comes as an
+    /// Opts this link in to the event channel's records, or out, from READY (logging included)
+    /// or while streaming: SET_FEATURE with FEATURE_EVENT_STREAM. Once in, each record comes as an
     /// `Event::EventRecord`, the inputs' state at the opt-in first, then every button and TTL edge
     /// and every loss, whether the device is streaming, logging or neither. It lasts for this link
     /// only: the firmware clears it on connect and on disconnect. It enables no input, which
@@ -2677,6 +2678,14 @@ impl LogAndStreamProtocol {
     /// Frames are looked for from the opt-in until the link ends, idle, among replies, between
     /// data packets and during an SD download. Not during the data-rate test or the factory test:
     /// opt out before either.
+    ///
+    /// While streaming, the firmware takes the command between two packets and sends its ACK
+    /// there (SET_FEATURE is not among ShimBt_isCmdBlockedWhileSensing's), so it is sent at once
+    /// and its ACK, or the NACK of firmware with no event channel, taken from among the packets,
+    /// as TOGGLE_LED's is; every packet of the running stream is kept, and frames are looked for
+    /// between them from the moment it is sent. An answer that does not come within
+    /// `DEFAULT_TIMEOUT_MS` ends the request not complete, the stream carrying on. Not while a
+    /// stream is starting or stopping.
     pub fn set_event_stream(&mut self, enabled: bool, now: Time) -> Output {
         self.event_stream("set_event_stream", enabled, now)
     }
@@ -2686,7 +2695,7 @@ impl LogAndStreamProtocol {
         if self.link_lost {
             return out;
         }
-        if self.state != State::Ready {
+        if !matches!(self.state, State::Ready | State::Streaming) {
             let why = format!("{}() called in state {:?}", call, self.state);
             return self.failed(out, why);
         }
@@ -2704,10 +2713,15 @@ impl LogAndStreamProtocol {
         }
         // From before the command: the firmware sends the inputs' state straight after its ACK.
         self.event_frames |= enabled;
-        self.queue.push_back(Command::ack(
-            "SET_FEATURE",
-            vec![names::SET_FEATURE_COMMAND, FEATURE_EVENT_STREAM, u8::from(enabled)],
-        ));
+        let data = vec![names::SET_FEATURE_COMMAND, FEATURE_EVENT_STREAM, u8::from(enabled)];
+        if self.state == State::Streaming {
+            if let Some(framer) = self.framer.as_mut().filter(|_| enabled) {
+                framer.expect_event_frames();
+            }
+            self.send_while_streaming(data, now, &mut out);
+            return out;
+        }
+        self.queue.push_back(Command::ack("SET_FEATURE", data));
         self.send_next(now, &mut out);
         out
     }

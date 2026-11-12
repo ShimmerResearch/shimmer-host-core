@@ -1297,11 +1297,209 @@ fn a_lost_link_ends_an_opt_in_unfinished_and_never_as_a_reboot_result() {
 }
 
 #[test]
-fn the_calls_are_taken_only_from_ready() {
+fn the_status_is_read_only_from_ready_and_no_call_is_taken_while_a_stream_starts_or_stops() {
     let (mut p, t, _, _) = opted_in();
     p.start_streaming(t);
     p.receive(&ack(), t + 20);
-    let out = p.set_event_stream(false, t + 30);
+    let out = p.read_event_channel_status(t + 30);
     assert!(out.writes.is_empty());
     assert_eq!(p.state(), State::Failed);
+
+    for stopping in [false, true] {
+        let (mut p, t, _) = ready((1, 1, 25), true);
+        p.start_streaming(t);
+        if stopping {
+            p.receive(&ack(), t + 20);
+            p.stop_streaming(t + 30);
+        }
+        let out = p.set_event_stream(true, t + 40);
+        assert!(out.writes.is_empty(), "stopping {}", stopping);
+        assert_eq!(p.state(), State::Failed, "stopping {}", stopping);
+    }
+}
+
+// --- The opt-in while streaming --------------------------------------------------------------
+//
+// The firmware takes SET_FEATURE while it streams (it is not among
+// ShimBt_isCmdBlockedWhileSensing's) and sends its bare ACK between two packets, or a NACK where
+// it has no event channel.
+
+/// The payload of every sample, in order.
+fn sample_packets(events: &[Event]) -> Vec<Vec<u8>> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            Event::Sample(s) => Some(s.packet.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A data packet of the recorded Shimmer3R's 23 bytes after its header, the `n`th, with
+/// `crc_bytes` of the link's checksum.
+fn numbered_packet(n: u8, crc_bytes: usize) -> Vec<u8> {
+    let mut p = vec![0x00, n];
+    p.extend(std::iter::repeat_n(0x5A, 22));
+    let c = crc(&p);
+    p.extend(&c[..crc_bytes]);
+    p
+}
+
+/// What `numbered_packet(n, _)` carries after its header.
+fn numbered_payload(n: u8) -> Vec<u8> {
+    numbered_packet(n, 0)[1..].to_vec()
+}
+
+/// The recorded Shimmer3R on firmware with the event channel, streaming with `crc_bytes` of
+/// checksum on the link, not opted in; and the time.
+fn streaming(crc_bytes: usize, event_channel: bool) -> (Traced, u64, Device) {
+    let (mut p, t, device) = ready((1, 1, 25), event_channel);
+    let reply = |bytes: &[u8]| {
+        let mut r = bytes.to_vec();
+        r.extend(&crc(bytes)[..crc_bytes]);
+        r
+    };
+    if crc_bytes != 1 {
+        // Answered in the new mode.
+        assert_eq!(p.set_crc_mode(crc_bytes as u8, t).writes, [vec![0x8B, crc_bytes as u8]]);
+        p.receive(&reply(&[0xFF]), t + 10);
+        assert_eq!(p.crc_mode() as usize, crc_bytes);
+    }
+    p.start_streaming(t + 20);
+    p.receive(&reply(&[0xFF]), t + 30);
+    assert_eq!(p.state(), State::Streaming);
+    (p, t + 40, device)
+}
+
+#[test]
+fn an_opt_in_while_streaming_keeps_every_packet_of_the_stream_that_was_running() {
+    // Over BLE with no checksum on the link: three packets, the opt-in, its ACK in front of the
+    // next packet, then packets with two frames in front of each but the first, five bytes to a
+    // notification, and two more packets.
+    let (mut p, t, _) = streaming(0, true);
+    let mut sent = 0u8;
+    let mut next = || {
+        sent += 1;
+        numbered_packet(sent, 0)
+    };
+    let mut events = Vec::new();
+    for i in 0..3 {
+        events.extend(p.receive(&next(), t + i).events);
+    }
+    let out = p.set_event_stream(true, t + 10);
+    assert_eq!(out.writes, [vec![0xB7, FEATURE_EVENT_STREAM, 1]]);
+    assert!(out.events.is_empty(), "{:?}", out.events);
+    assert_eq!(p.state(), State::Streaming);
+    let answered = [p.receive(&[0xFF], t + 20).events, p.receive(&next(), t + 21).events].concat();
+    let (enabled, complete, message) = result(&answered);
+    assert!(enabled && complete, "{}", message);
+    assert_eq!(p.event_channel(), Some(true));
+    events.extend(answered);
+
+    let mut bytes = Vec::new();
+    for i in 0..3 {
+        if i > 0 {
+            bytes.extend(press(1, 100, true));
+            bytes.extend(press(2, 200, false));
+        }
+        bytes.extend(next());
+    }
+    for (i, chunk) in bytes.chunks(5).enumerate() {
+        events.extend(p.receive(chunk, t + 30 + i as u64).events);
+    }
+    for i in 0..2 {
+        events.extend(p.receive(&next(), t + 100 + i).events);
+    }
+
+    assert_eq!(seqs(&events), [1, 2, 1, 2]);
+    // Every packet but the last, which waits for the next to show where it ends.
+    let expected: Vec<Vec<u8>> = (1..sent).map(numbered_payload).collect();
+    assert_eq!(sample_packets(&events), expected);
+    assert!(!discarded_or_error(&events), "{:?}", events);
+    assert_eq!(p.state(), State::Streaming);
+}
+
+#[test]
+fn an_opt_in_while_streaming_takes_the_inputs_state_sent_straight_after_its_ack() {
+    // The firmware sends the inputs' state straight after the opt-in's ACK, here between two
+    // packets, in every checksum mode and however the reads cut it.
+    for crc_bytes in 0..=2 {
+        for chunk in [1000, 3] {
+            let what = format!("{} checksum byte(s), reads of {}", crc_bytes, chunk);
+            let (mut p, t, _) = streaming(crc_bytes, true);
+            let mut events = p.receive(&numbered_packet(1, crc_bytes), t).events;
+            p.set_event_stream(true, t + 10);
+            let mut bytes = numbered_packet(2, crc_bytes);
+            bytes.push(0xFF);
+            bytes.extend(&crc(&[0xFF])[..crc_bytes]);
+            bytes.extend(initial_state(1000));
+            bytes.extend(numbered_packet(3, crc_bytes));
+            bytes.extend(press(1, 2000, true));
+            bytes.extend(numbered_packet(4, crc_bytes));
+            bytes.extend(numbered_packet(5, crc_bytes));
+            for (i, c) in bytes.chunks(chunk).enumerate() {
+                events.extend(p.receive(c, t + 20 + i as u64).events);
+            }
+            let (enabled, complete, _) = result(&events);
+            assert!(enabled && complete, "{}", what);
+            let kinds: Vec<u8> = records(&events).iter().map(|r| r.kind).collect();
+            assert_eq!(kinds, [RECORD_INITIAL_STATE, RECORD_EDGE], "{}", what);
+            let framed = 5 - u8::from(crc_bytes == 0);
+            let expected: Vec<Vec<u8>> = (1..=framed).map(numbered_payload).collect();
+            assert_eq!(sample_packets(&events), expected, "{}", what);
+            assert!(!discarded_or_error(&events), "{}: {:?}", what, events);
+        }
+    }
+}
+
+#[test]
+fn firmware_without_the_event_channel_nacks_an_opt_in_while_streaming_and_no_packet_is_lost() {
+    for crc_bytes in 0..=2 {
+        let (mut p, t, _) = streaming(crc_bytes, false);
+        let mut events = p.receive(&numbered_packet(1, crc_bytes), t).events;
+        p.set_event_stream(true, t + 10);
+        let mut bytes = numbered_packet(2, crc_bytes);
+        bytes.push(0xFE);
+        bytes.extend(&crc(&[0xFE])[..crc_bytes]);
+        bytes.extend(numbered_packet(3, crc_bytes));
+        bytes.extend(numbered_packet(4, crc_bytes));
+        events.extend(p.receive(&bytes, t + 20).events);
+        let (enabled, complete, message) = result(&events);
+        assert!(enabled && !complete, "{}", message);
+        assert!(message.contains("NACK") && message.contains("no event channel"), "{}", message);
+        assert_eq!(p.event_channel(), Some(false));
+        assert_eq!(p.state(), State::Streaming);
+        let framed = 4 - u8::from(crc_bytes == 0);
+        let expected: Vec<Vec<u8>> = (1..=framed).map(numbered_payload).collect();
+        assert_eq!(sample_packets(&events), expected, "{} checksum byte(s)", crc_bytes);
+        assert!(!discarded_or_error(&events), "{:?}", events);
+    }
+}
+
+#[test]
+fn an_opt_in_unanswered_while_streaming_ends_not_complete_and_the_stream_goes_on() {
+    let (mut p, t, _) = streaming(1, true);
+    let mut events = p.receive(&numbered_packet(1, 1), t).events;
+    p.set_event_stream(true, t + 10);
+    events.extend(p.receive(&numbered_packet(2, 1), t + 1000).events);
+    events.extend(p.tick(t + 10 + 2000).events);
+    let (enabled, complete, message) = result(&events);
+    assert!(enabled && !complete);
+    assert_eq!(
+        message,
+        "event stream on: no ACK to SET_FEATURE within 2000 ms while streaming; carrying on"
+    );
+    // The device has not said, either way.
+    assert_eq!(p.event_channel(), None);
+    events.extend(p.receive(&numbered_packet(3, 1), t + 2100).events);
+    assert_eq!(p.state(), State::Streaming);
+    assert_eq!(sample_packets(&events).len(), 3);
+    assert!(!events.iter().any(|e| matches!(e, Event::Error(_))), "{:?}", events);
+
+    // And a link lost while one waits ends it unfinished.
+    let (mut p, t, _) = streaming(1, true);
+    p.set_event_stream(true, t + 10);
+    let out = p.link_lost("gone", t + 20);
+    let (enabled, complete, message) = result(&out.events);
+    assert!(enabled && !complete && message.contains("not finished"), "{}", message);
 }

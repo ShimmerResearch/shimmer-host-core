@@ -155,19 +155,19 @@ link stays READY, and each call ends with one LOGGING_RESULT. While streaming, t
 log to the running stream, or takes it away, and sends the command's ACK between two packets: the
 command is sent at once (START_LOGGING_ONLY alone, the clock not set under a running stream), its
 ACK is taken from among the packets on every link and in every checksum mode, the state stays
-STREAMING and no packet is lost. A NACK there ends a start not complete, as does an ACK that has
-not come after 2 s, the stream carrying on. Not while a stream is starting or stopping. The firmware refuses neither command, and acknowledges a
-start it cannot carry out (no SD card, a bad file, docked or on USB) all the same, so the device's
-STATUS says whether it logs. A command left unanswered ends not complete and keeps the link, as the
-driver's ACK timer does. While the device logs, it refuses configuration, ExG and calibration writes,
-and each result says so. A device found logging when the host connects keeps its clock: the
-handshake reads the status (GET_STATUS) and sets the clock only if the device is not logging, as
-the Java driver does (`processInstreamResponse`); if the status does not come, the clock is left as
-it is. Checked against the Java driver on both recorded units: what each call sends, the logging
-state the driver takes after each ACK, after silence and after a status, and whether the
-handshake's status sets the clock (54 cases, `tests/data/java_sd_logging.txt`). Not yet run on a
-device. The driver's setting of the clock when a later status says it is not set (a device that
-stopped logging, say) is left out.
+STREAMING and no packet is lost. A NACK there ends a start not complete, as does an ACK that has not
+come after 2 s, the stream carrying on. Not while a stream is starting or stopping. The firmware
+refuses neither command, and acknowledges a start it cannot carry out (no SD card, a bad file,
+docked or on USB) all the same, so the device's STATUS says whether it logs. A command left
+unanswered ends not complete and keeps the link, as the driver's ACK timer does. While the device
+logs, it refuses configuration, ExG and calibration writes, and each result says so. A device found
+logging when the host connects keeps its clock: the handshake reads the status (GET_STATUS) and sets
+the clock only if the device is not logging, as the Java driver does (`processInstreamResponse`); if
+the status does not come, the clock is left as it is. Checked against the Java driver on both
+recorded units: what each call sends, the logging state the driver takes after each ACK, after
+silence and after a status, and whether the handshake's status sets the clock (54 cases,
+`tests/data/java_sd_logging.txt`). Not yet run on a device. The driver's setting of the clock when a
+later status says it is not set (a device that stopped logging, say) is left out.
 
 Streaming and logging together (C ABI 19, and every binding):
 `start_streaming_and_logging`, from READY, sends START_SDBT, as the Java driver's
@@ -277,14 +277,14 @@ compared), `restore_stock_names`, each ending with one NAMES_RESULT, the record 
 `set_reboot_on_disconnect` (SET_FEATURE), so that the device takes new names at its next Bluetooth
 start, a COMMAND_RESULT. Apart from the device, `name_limit`, `name_problem`, `name_preview` and
 `stock_name` hold a name to what the hardware carries and show the name it makes. Only a Shimmer3R
-on LogAndStream v1.01.009 or later, or a Shimmer3 on v1.01.004 or later, has the record; the
-library refuses its reads and writes unsent on others. The reboot on disconnect is asked of every
-firmware with SET_FEATURE (LogAndStream v1.00.017 on a Shimmer3, v1.00.052 on a Shimmer3R), and
-the device's answer decides: firmware without the feature NACKs it, and a build made before a
-release reports the version of the release before it, so the version alone cannot say. Firmware
-older than SET_FEATURE is not sent it, as it would run the bytes as commands and ACK them. `tests/names.rs` drives it against an EEPROM scripted
-after the firmware, with its replies cut as BLE and RFCOMM cut them; 19 traces carry it to every
-binding. Not yet run on a device.
+on LogAndStream v1.01.009 or later, or a Shimmer3 on v1.01.004 or later, has the record; the library
+refuses its reads and writes unsent on others. The reboot on disconnect is asked of every firmware
+with SET_FEATURE (LogAndStream v1.00.017 on a Shimmer3, v1.00.052 on a Shimmer3R), and the device's
+answer decides: firmware without the feature NACKs it, and a build made before a release reports the
+version of the release before it, so the version alone cannot say. Firmware older than SET_FEATURE
+is not sent it, as it would run the bytes as commands and ACK them. `tests/names.rs` drives it
+against an EEPROM scripted after the firmware, with its replies cut as BLE and RFCOMM cut them; 19
+traces carry it to every binding. Not yet run on a device.
 
 **Memory by address** (DEV-1134; the library only, not yet in the C ABI): from READY,
 `read_configuration_memory` and `read_expansion_board_memory` read a range of the configuration
@@ -358,13 +358,18 @@ the Java driver has none of it: `docs/SHIMMER3_EVENT_CHANNEL.md`,
   in, each record comes as an `Event::EventRecord`, its frame taken once its CRC checks out, whether
   idle, in front of or behind a reply, cut across notifications, between data packets, or among an
   SD download's frames; not during the data-rate test or the factory test, so a host opts out
-  first. A link that has not opted in is read exactly as before.
+  first. A link that has not opted in is read exactly as before. The probe and the opt-in go while
+  streaming too: SET_FEATURE is sent at once, its ACK (or the NACK of firmware without the event
+  channel) is taken from between two packets in every checksum mode, every packet of the running
+  stream is kept, and frames are looked for from the moment it is sent, the inputs' state the
+  firmware sends straight after the ACK included. Unanswered after 2 s it ends not complete and
+  the stream carries on.
 - **Companion files**: the event file is the first file written beside a data file, at its path under
   a root of its own (`events/` for `data/`). `sd_transfer::COMPANION_KINDS` lists the kinds, and
   `companion_path` and `data_path_for_companion` pair them by path, so a further kind is one more
   entry, as it is in the firmware's tables.
 
-`tests/event_channel.rs` (62 tests) holds byte 232 to the firmware's rules for every value, decodes the
+`tests/event_channel.rs` (66 tests) holds byte 232 to the firmware's rules for every value, decodes the
 documents' worked event file and frame byte for byte, CRC included, and drives the protocol against
 a device scripted after the recorded Shimmer3R. Nothing has been run against a device.
 

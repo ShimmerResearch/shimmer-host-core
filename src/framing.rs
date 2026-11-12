@@ -115,6 +115,12 @@ impl DataPacketFramer {
         self
     }
 
+    /// The link opts in to the event channel's record frames while streaming: they are looked
+    /// for from now on, as `with_event_frames` has them looked for from the start.
+    pub fn expect_event_frames(&mut self) {
+        self.event_frames = true;
+    }
+
     /// How many status bytes a status frame, `[ACK][0x8A][0x71][status]`, carries: one on a
     /// Shimmer3, two on a Shimmer3R from LogAndStream v1.00.024. The firmware pushes one when its
     /// state changes unasked (a dock, the button, a low-battery stop), and a GET_STATUS given up
@@ -326,6 +332,20 @@ impl DataPacketFramer {
                 // With checksums on, STOP_STREAMING's ACK is [ACK][0xF4...], so 0x8A after an ACK
                 // is always an in-stream reply.
                 if rest.len() < 3 {
+                    break;
+                }
+                // With them off, an awaited ACK with an event record frame straight after it is
+                // the command's bare ACK: a frame has no ACK of its own, and the firmware sends
+                // the inputs' state straight after an opt-in's.
+                if self.crc_bytes == 0
+                    && self.ack_expected
+                    && self.event_frames
+                    && rest[2] == event_channel::EVENT_RECORD_RESPONSE
+                {
+                    at += 1;
+                    self.ack_expected = false;
+                    self.report_dropped(&mut out);
+                    out.push(Frame::Ack);
                     break;
                 }
                 let Some(length) = self.in_stream_payload_length(rest[2]) else {
