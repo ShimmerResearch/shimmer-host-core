@@ -80,6 +80,8 @@ const char* kindName(Kind kind) {
       return "Verisense firmware update's attempts";
     case Kind::VerisenseCalibration:
       return "Verisense calibration blob";
+    case Kind::FileRecords:
+      return "file's records";
   }
   return "handle";
 }

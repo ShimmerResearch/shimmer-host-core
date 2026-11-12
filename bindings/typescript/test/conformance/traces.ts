@@ -4,7 +4,9 @@
  * for an SD trace through SdDataFile, for a module update's through If820Update, for a dock's
  * through DockProtocol, for a base's through SmartDockProtocol (and a DockProtocol on its Shimmer's
  * UART), for an SD session's through SdSession, for a factory report's through
- * `LogAndStream.parseFactoryTestReport`, for a Verisense session's through VerisenseSession, or for a
+ * `LogAndStream.parseFactoryTestReport`, for a file records trace's through
+ * `LogAndStream.parseEventFile`, `parseAudioWavHeader` and `parseAudioFingerprintFile`, for a
+ * Verisense session's through VerisenseSession, or for a
  * Verisense DFU's through VerisenseDfu, and what it produced written back in the trace's form, must be the trace's
  * lines exactly. Values are compared
  * as their IEEE bits. The Node tests (test/traces.test.ts) run it on the WebAssembly core, and the
@@ -21,6 +23,7 @@ import {
   type Channel,
   type DockProtocol,
   type FactoryTestReport,
+  type FileRecords,
   type SdSession,
   type Event,
   type LogAndStream,
@@ -45,6 +48,7 @@ const DOCK_HEADER = "shimmer-logandstream-dock-trace\t1";
 const SMART_DOCK_HEADER = "shimmer-logandstream-smart-dock-trace\t1";
 const SD_SESSION_HEADER = "shimmer-logandstream-sd-session-trace\t1";
 const FACTORY_REPORT_HEADER = "shimmer-logandstream-factory-report-trace\t1";
+const FILE_RECORDS_HEADER = "shimmer-logandstream-file-records-trace\t1";
 const VERISENSE_SESSION_HEADER = "shimmer-logandstream-verisense-session-trace\t1";
 const VERISENSE_DFU_HEADER = "shimmer-logandstream-verisense-dfu-trace\t1";
 
@@ -53,6 +57,9 @@ function unknownCall(i: number, op: string | undefined): never {
 }
 
 const allBits = (values: Float64Array): string => Array.from(values, bits).join(" ");
+
+/** A flag as the C ABI gives it: 1 or 0, or -1 where the binding has null. */
+const flag = (value: boolean | null): number => (value === null ? -1 : value ? 1 : 0);
 
 /** Events in the trace's form; INITIALISED is followed by the channel list. */
 function eventLines(events: readonly Event[], channels: readonly Channel[]): string[] {
@@ -83,9 +90,25 @@ function eventLines(events: readonly Event[], channels: readonly Channel[]): str
       case EventType.BATTERY:
         lines.push(`event\tbattery\t${allBits(e.values)}\t${e.message}`);
         break;
-      case EventType.STATUS:
-        lines.push(`event\tstatus\t${allBits(e.values)}\t${e.message}`);
+      case EventType.STATUS: {
+        // From the typed status, so that its reading of the eleven values is checked too.
+        const s = e.status;
+        const values = [
+          s.docked,
+          s.sensing,
+          s.rtcSet,
+          s.sdLogging,
+          s.streaming,
+          s.sdPresent,
+          s.sdError,
+          s.redLedOn,
+          s.usbPluggedIn,
+          s.audioRecording,
+          s.audioFault,
+        ];
+        lines.push(`event\tstatus\t${values.map((v) => bits(flag(v))).join(" ")}\t${e.message}`);
         break;
+      }
       case EventType.REAL_TIME_CLOCK:
         lines.push(`event\tclock\t${allBits(e.values)}`);
         break;
@@ -98,6 +121,57 @@ function eventLines(events: readonly Event[], channels: readonly Channel[]): str
       case EventType.COMMAND_RESULT:
         lines.push(`event\tcommandresult\t${allBits(e.values)}\t${e.message}`);
         break;
+      // The event channel's and audio recording's, each from its typed fields.
+      case EventType.EVENT_STREAM_RESULT: {
+        const r = e.eventStream;
+        lines.push(`event\teventstream\t${[flag(r.complete), flag(r.enabled)].map(bits).join(" ")}\t${r.message}`);
+        break;
+      }
+      case EventType.EVENT_RECORD: {
+        const r = e.record;
+        const values = [r.kind, r.flags, r.seq, r.ticks, r.channel, r.state, r.dropped];
+        lines.push(`event\teventrecord\t${values.map(bits).join(" ")}\t${r.message}`);
+        break;
+      }
+      case EventType.EVENT_CHANNEL_STATUS: {
+        const s = e.eventChannelStatus;
+        const values = [
+          s.inputsEnabled,
+          flag(s.streaming),
+          flag(s.fileOpen),
+          flag(s.fileError),
+          flag(s.ttlArmed),
+          flag(s.ttlThrottled),
+          s.state,
+          s.nextSeq,
+          s.sessionDropped,
+          s.linkLost,
+        ];
+        lines.push(`event\teventstatus\t${values.map(bits).join(" ")}\t${s.message}`);
+        break;
+      }
+      case EventType.AUDIO_SUPPORT:
+        lines.push(`event\taudiosupport\t${bits(flag(e.audioSupport.supported))}\t${e.audioSupport.message}`);
+        break;
+      case EventType.AUDIO_STATUS: {
+        const s = e.audioStatus;
+        const values = [
+          s.version,
+          s.mode,
+          s.state,
+          s.fault,
+          s.seconds,
+          s.silenceSamples,
+          s.escapeDrains,
+          s.writeErrors,
+          s.adfErrors,
+          s.adfSaturation,
+          s.fingerprintChunks,
+          s.fingerprintChunksSkipped,
+        ];
+        lines.push(`event\taudiostatus\t${values.map(bits).join(" ")}\t${s.message}`);
+        break;
+      }
       case EventType.SD_RESULT: {
         // From the typed result, so that its reading of the values is checked too.
         const r = e.sd;
@@ -201,6 +275,11 @@ const CALLS: Record<string, Call> = {
   readcardmem: (p, m, w, offset, length = "") => p.readExpansionBoardMemory(Number(offset), Number(length), m, w),
   writecardmem: (p, m, w, offset, data = "") => p.writeExpansionBoardMemory(Number(offset), unhex(data), m, w),
   configure: (p, m, w, data) => p.configure(unhex(data), m, w),
+  probeevents: (p, m, w) => p.probeEventChannel(m, w),
+  eventstream: (p, m, w, enabled) => p.setEventStream(enabled === "1", m, w),
+  readeventstatus: (p, m, w) => p.readEventChannelStatus(m, w),
+  probeaudio: (p, m, w) => p.probeAudio(m, w),
+  readaudiostatus: (p, m, w) => p.readAudioStatus(m, w),
   sdfreespace: (p, m, w) => p.sdFreeSpace(m, w),
   sdlist: (p, m, w, start, path = "") => p.sdListDirectory(path, Number(start), m, w),
   sdinfo: (p, m, w, path) => p.sdFileInfo(path, m, w),
@@ -222,12 +301,36 @@ const CALLS: Record<string, Call> = {
   crc: () => ({ writes: [], events: [] }),
   memoryread: () => ({ writes: [], events: [] }),
   olderconfig: () => ({ writes: [], events: [] }),
+  eventchannel: () => ({ writes: [], events: [] }),
+  audio: () => ({ writes: [], events: [] }),
+  firmwarerules: () => ({ writes: [], events: [] }),
   readbattery: (p, m, w) => p.readBattery(m, w),
   readstatus: (p, m, w) => p.readStatus(m, w),
   linklost: (p, m, w, arg) => p.linkLost(arg, m, w),
 };
 
-function replay(p: LogAndStreamProtocol, lines: string[], equal: Equal): void {
+/** A `firmwarerules` query's answer: a configuration of the trace's bytes for the connected device,
+ * the firmware's checks made on it, and its bytes afterwards; none where the bytes make no
+ * configuration. */
+function firmwareRules(lib: LogAndStream, p: LogAndStreamProtocol, bytes: Uint8Array): string {
+  const device = p.deviceIdentity;
+  if (device === null) return "firmwarerules\tnone";
+  let c;
+  try {
+    c = lib.configuration(bytes, device);
+  } catch (e) {
+    if (!(e instanceof RangeError)) throw e;
+    return "firmwarerules\tnone";
+  }
+  try {
+    const changed = c.applyFirmwareRules(p);
+    return `firmwarerules\t${changed}\t${hex(c.bytes)}`;
+  } finally {
+    c.close();
+  }
+}
+
+function replay(lib: LogAndStream, p: LogAndStreamProtocol, lines: string[], equal: Equal): void {
   equal([lines[0]!], [HEADER], "the header");
   for (let i = 1; i < lines.length; ) {
     const [kind, op, mono, wall, arg = "", ...more] = lines[i]!.split("\t");
@@ -250,6 +353,9 @@ function replay(p: LogAndStreamProtocol, lines: string[], equal: Equal): void {
       got.push(c === null ? "olderconfig\tnone" : `olderconfig\t${hex(c.bytes)}`);
       c?.close();
     }
+    if (op === "eventchannel") got.push(`eventchannel\t${flag(p.eventChannel)}`);
+    if (op === "audio") got.push(`audio\t${flag(p.audio)}`);
+    if (op === "firmwarerules") got.push(firmwareRules(lib, p, unhex(arg)));
     if (op === "names") {
       const r = p.names;
       got.push(r === null ? "names\tnone" : ["names", r.valid ? 1 : 0, r.btClassic, r.ble, r.usbProduct, r.usbManufacturer].join("\t"));
@@ -576,6 +682,39 @@ function replayFactoryReports(lib: LogAndStream, lines: string[], equal: Equal):
   }
 }
 
+/** What a file read holds, in the trace's form: why it does not read, or each record's fields. Text
+ * as the hex of its UTF-8. */
+function fileRecordsLines(r: FileRecords): string[] {
+  if (r.refusal !== null) return [`refused\t${r.refusal}`];
+  const encoder = new TextEncoder();
+  const lines: string[] = [];
+  r.records.forEach((fields, i) => {
+    lines.push(`record\t${i}`);
+    for (const [key, value] of Object.entries(fields)) {
+      lines.push(typeof value === "number" ? `number\t${key}\t${bits(value)}` : `text\t${key}\t${hex(encoder.encode(value))}`);
+    }
+  });
+  return lines;
+}
+
+/** A file records trace: each file's bytes read through `LogAndStream.parseEventFile`,
+ * `parseAudioWavHeader` or `parseAudioFingerprintFile`. A file that does not read has no records. */
+function replayFileRecords(lib: LogAndStream, lines: string[], equal: Equal): void {
+  for (let i = 1; i < lines.length; ) {
+    const [kind, op, ...args] = lines[i]!.split("\t");
+    equal([kind!], ["call"], `line ${i + 1}`);
+    const r =
+      op === "eventfile" ? lib.parseEventFile(unhex(args[0] ?? ""))
+      : op === "audiowav" ? lib.parseAudioWavHeader(unhex(args[1] ?? ""), Number(args[0]))
+      : op === "audiofingerprint" ? lib.parseAudioFingerprintFile(unhex(args[0] ?? ""))
+      : unknownCall(i, op);
+    if (r.refusal !== null) equal([String(r.records.length)], ["0"], `the records of the file refused on line ${i + 1}`);
+    const [expected, end] = expectedAfter(lines, i);
+    equal(fileRecordsLines(r), expected, `the output of the call on line ${i + 1}`);
+    i = end;
+  }
+}
+
 const CAUSES = ["timeout", "linklost", "unexpectedreply", "refused"];
 const SESSION_REQUESTS = ["start_streaming", "stop_streaming", "write_operational_config"];
 
@@ -747,13 +886,14 @@ export function replayTrace(lib: LogAndStream, text: string, equal: Equal): void
   if (lines[0] === SMART_DOCK_HEADER) return replaySmartDock(lib, lines, equal);
   if (lines[0] === SD_SESSION_HEADER) return replaySdSession(lib, lines, equal);
   if (lines[0] === FACTORY_REPORT_HEADER) return replayFactoryReports(lib, lines, equal);
+  if (lines[0] === FILE_RECORDS_HEADER) return replayFileRecords(lib, lines, equal);
   if (lines[0] === VERISENSE_SESSION_HEADER) return replayVerisenseSession(lib, lines, equal);
   if (lines[0] === VERISENSE_DFU_HEADER) return replayVerisenseDfu(lib, lines, equal);
   // One protocol serves the whole trace; for an SD trace, one reader.
   const handle = lines[0] === SD_HEADER ? lib.sdDataFile() : lib.protocol();
   try {
     if (handle instanceof SdDataFile) replaySdDataFile(handle, lines, equal);
-    else replay(handle, lines, equal);
+    else replay(lib, handle, lines, equal);
   } finally {
     handle.close();
   }
