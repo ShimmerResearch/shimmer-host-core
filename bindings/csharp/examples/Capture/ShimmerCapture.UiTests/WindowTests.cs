@@ -11,6 +11,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using ShimmerCapture;
 using Xunit;
 
@@ -116,6 +117,36 @@ namespace ShimmerCapture.UiTests
             }
             var f = device.Figures();
             Assert.True(f.Errors == 0, f.LastError);
+            await device.DisconnectAsync();
+            window.Close();
+        }
+
+        [AvaloniaFact]
+        public async Task TheConfigurationEditorIsBuiltAgainAfterEachChange()
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "capture-ui-" + Guid.NewGuid());
+            var model = new CaptureModel(folder);
+            var window = new MainWindow(model) { Width = 1360, Height = 900 };
+            window.Show();
+            var device = model.Connect(Target.Recorded);
+            Assert.True(await Until(30, () => device.Figures().Ready), "the handshake");
+            var view = new ConfigureWindow(device);
+            view.Show(window);
+            await Run(0.6);
+
+            // Each change builds the editor again, its notes line kept: twice, so that the line is
+            // moved out of a section it was put in by a rebuild as well as by the first build.
+            for (var change = 0; change < 2; change++)
+            {
+                var box = view.GetVisualDescendants().OfType<CheckBox>().First();
+                var was = box.IsChecked == true;
+                box.IsChecked = !was;
+                await Run(0.6);
+                var again = view.GetVisualDescendants().OfType<CheckBox>().First();
+                Assert.NotSame(box, again);
+                Assert.Equal(!was, again.IsChecked == true);
+            }
+            view.Close();
             await device.DisconnectAsync();
             window.Close();
         }
