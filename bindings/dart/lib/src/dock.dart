@@ -25,7 +25,12 @@ enum DockRequest {
   writeConfiguration(SHIMMER_DOCK_REQUEST_WRITE_CONFIGURATION),
   readExpansionBoardMemory(SHIMMER_DOCK_REQUEST_READ_EXPANSION_BOARD_MEMORY),
   writeExpansionBoardMemory(SHIMMER_DOCK_REQUEST_WRITE_EXPANSION_BOARD_MEMORY),
-  readBluetoothModuleVersion(SHIMMER_DOCK_REQUEST_READ_BLUETOOTH_MODULE_VERSION);
+  readBluetoothModuleVersion(SHIMMER_DOCK_REQUEST_READ_BLUETOOTH_MODULE_VERSION),
+
+  /// C ABI 21.
+  readClockSetTime(SHIMMER_DOCK_REQUEST_READ_CLOCK_SET_TIME),
+  writeExpansionBoardId(SHIMMER_DOCK_REQUEST_WRITE_EXPANSION_BOARD_ID),
+  enterBootloader(SHIMMER_DOCK_REQUEST_ENTER_BOOTLOADER);
 
   const DockRequest(this.code);
   final int code;
@@ -218,6 +223,29 @@ final class DockProtocol implements Finalizable {
   Output startFactoryTest(int suite, {int? monotonicMs, int? wallMs}) =>
       _call(monotonicMs, wallMs, (d, m, w) => shimmer_logandstream_dock_start_factory_test(d, suite, m, w));
 
+  /// READ RTC_CFG_TIME, as the Java driver's readRealWorldClockConfigTime: the time the device's
+  /// clock was last set to, the result's message, and [clockSetTime] then (C ABI 21).
+  Output readClockSetTime({int? monotonicMs, int? wallMs}) =>
+      _call(monotonicMs, wallMs, (d, m, w) => shimmer_logandstream_dock_read_clock_set_time(d, m, w));
+
+  /// WRITE CARD_ID, as the Java driver's writeDaughterCardId: bytes into the expansion board's
+  /// 16-byte identity page at [offset], then the page read back and the board it names taken into
+  /// [deviceIdentity] (C ABI 21). A range outside the page fails the protocol.
+  Output writeExpansionBoardId(int offset, List<int> data, {int? monotonicMs, int? wallMs}) => _call(
+    monotonicMs,
+    wallMs,
+    (d, m, w) => using(
+      (a) => shimmer_logandstream_dock_write_expansion_board_id(d, offset, bytesIn(a, data), data.length, m, w),
+    ),
+  );
+
+  /// WRITE ENTER_BOOTLOADER, as the Java driver's writeJumpToBootloaderMode: a Shimmer3R reboots
+  /// into its bootloader [seconds] from now, 0 cancelling one armed before (C ABI 21). A Shimmer3,
+  /// and a Shimmer3R before LogAndStream v1.00.027, are not sent it: [DockOutcome.badCommand] at
+  /// once.
+  Output enterBootloader(int seconds, {int? monotonicMs, int? wallMs}) =>
+      _call(monotonicMs, wallMs, (d, m, w) => shimmer_logandstream_dock_enter_bootloader(d, seconds, m, w));
+
   // Queries
 
   /// DISCONNECTED, CONNECTING, READY, FAILED or FACTORY_TESTING.
@@ -235,6 +263,13 @@ final class DockProtocol implements Finalizable {
 
   /// The MAC the device answered READ MAC with, 12 upper-case hex digits; null before.
   String? get macAddress => string(shimmer_logandstream_dock_mac_address(_handle));
+
+  /// The time the device's clock was last set to, in milliseconds since 1970, as
+  /// [readClockSetTime] last read it; null before.
+  int? get clockSetTime {
+    final ms = shimmer_logandstream_dock_clock_set_time(_handle);
+    return ms.isNaN ? null : ms.toInt();
+  }
 
   /// The configuration bytes the device holds, as last read; empty before.
   Uint8List get configuration => using((a) {

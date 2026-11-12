@@ -112,6 +112,11 @@ external ffi.Pointer<ShimmerConfiguration> shimmer_logandstream_config_new_from_
 @ffi.Native<ffi.Pointer<ShimmerConfiguration> Function(ffi.Pointer<ShimmerDock>)>()
 external ffi.Pointer<ShimmerConfiguration> shimmer_logandstream_config_new_from_dock(ffi.Pointer<ShimmerDock> dock);
 
+@ffi.Native<ffi.Pointer<ShimmerConfiguration> Function(ffi.Pointer<ShimmerLogAndStream>)>()
+external ffi.Pointer<ShimmerConfiguration> shimmer_logandstream_config_new_from_older_device(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+);
+
 @ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerConfiguration>, ffi.Uint32)>()
 external ffi.Pointer<ffi.Char> shimmer_logandstream_config_note(ffi.Pointer<ShimmerConfiguration> config, int i);
 
@@ -203,8 +208,25 @@ external ffi.Pointer<ffi.Uint8> shimmer_logandstream_configuration(
   ffi.Pointer<ffi.Uint32> len,
 );
 
+@ffi.Native<
+  ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Pointer<ffi.Uint8>, ffi.Uint32, ffi.Uint64, ffi.Uint64)
+>()
+external int shimmer_logandstream_configure(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  ffi.Pointer<ffi.Uint8> data,
+  int len,
+  int monotonic_ms,
+  int wall_ms,
+);
+
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64)>()
 external int shimmer_logandstream_connect(ffi.Pointer<ShimmerLogAndStream> protocol, int monotonic_ms, int wall_ms);
+
+@ffi.Native<ffi.Uint64 Function(ffi.Pointer<ShimmerLogAndStream>)>()
+external int shimmer_logandstream_crc_failures(ffi.Pointer<ShimmerLogAndStream> protocol);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>)>()
+external int shimmer_logandstream_crc_mode(ffi.Pointer<ShimmerLogAndStream> protocol);
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Int32)>()
 external int shimmer_logandstream_device(ffi.Pointer<ShimmerLogAndStream> protocol, int item);
@@ -228,6 +250,9 @@ external ffi.Pointer<ffi.Uint8> shimmer_logandstream_dock_build_names(
   ffi.Pointer<ffi.Uint32> len,
 );
 
+@ffi.Native<ffi.Double Function(ffi.Pointer<ShimmerDock>)>()
+external double shimmer_logandstream_dock_clock_set_time(ffi.Pointer<ShimmerDock> dock);
+
 @ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerDock>, ffi.Pointer<ffi.Uint32>)>()
 external ffi.Pointer<ffi.Uint8> shimmer_logandstream_dock_configuration(
   ffi.Pointer<ShimmerDock> dock,
@@ -239,6 +264,14 @@ external int shimmer_logandstream_dock_connect(ffi.Pointer<ShimmerDock> dock, in
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerDock>, ffi.Int32)>()
 external int shimmer_logandstream_dock_device(ffi.Pointer<ShimmerDock> dock, int item);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerDock>, ffi.Uint32, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_logandstream_dock_enter_bootloader(
+  ffi.Pointer<ShimmerDock> dock,
+  int seconds,
+  int monotonic_ms,
+  int wall_ms,
+);
 
 @ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerDock>, ffi.Pointer<ffi.Uint32>)>()
 external ffi.Pointer<ffi.Uint8> shimmer_logandstream_dock_event_bytes(
@@ -324,6 +357,13 @@ external int shimmer_logandstream_dock_read_bluetooth_module_version(
 );
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerDock>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_logandstream_dock_read_clock_set_time(
+  ffi.Pointer<ShimmerDock> dock,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerDock>, ffi.Uint64, ffi.Uint64)>()
 external int shimmer_logandstream_dock_read_configuration(ffi.Pointer<ShimmerDock> dock, int monotonic_ms, int wall_ms);
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerDock>, ffi.Uint32, ffi.Uint32, ffi.Uint64, ffi.Uint64)>()
@@ -381,6 +421,18 @@ external int shimmer_logandstream_dock_tick(ffi.Pointer<ShimmerDock> dock, int m
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerDock>, ffi.Pointer<ffi.Uint8>, ffi.Uint32, ffi.Uint64, ffi.Uint64)>()
 external int shimmer_logandstream_dock_write_configuration(
   ffi.Pointer<ShimmerDock> dock,
+  ffi.Pointer<ffi.Uint8> data,
+  int len,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(ffi.Pointer<ShimmerDock>, ffi.Uint32, ffi.Pointer<ffi.Uint8>, ffi.Uint32, ffi.Uint64, ffi.Uint64)
+>()
+external int shimmer_logandstream_dock_write_expansion_board_id(
+  ffi.Pointer<ShimmerDock> dock,
+  int offset,
   ffi.Pointer<ffi.Uint8> data,
   int len,
   int monotonic_ms,
@@ -573,6 +625,18 @@ external int shimmer_logandstream_link_lost(
 @ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStream>)>()
 external ffi.Pointer<ffi.Char> shimmer_logandstream_mac_address(ffi.Pointer<ShimmerLogAndStream> protocol);
 
+@ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Pointer<ffi.Uint32>)>()
+external ffi.Pointer<ffi.Uint8> shimmer_logandstream_memory_read(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  ffi.Pointer<ffi.Uint32> len,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Double> Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Pointer<ffi.Uint32>)>()
+external ffi.Pointer<ffi.Double> shimmer_logandstream_memory_read_values(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  ffi.Pointer<ffi.Uint32> count,
+);
+
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint32)>()
 external int shimmer_logandstream_name_limit(ffi.Pointer<ShimmerLogAndStream> protocol, int field);
 
@@ -621,6 +685,24 @@ external int shimmer_logandstream_read_battery(
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64)>()
 external int shimmer_logandstream_read_bluetooth_module_version(
   ffi.Pointer<ShimmerLogAndStream> protocol,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint32, ffi.Uint32, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_logandstream_read_configuration_memory(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int offset,
+  int length,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint32, ffi.Uint32, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_logandstream_read_expansion_board_memory(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int offset,
+  int length,
   int monotonic_ms,
   int wall_ms,
 );
@@ -872,6 +954,14 @@ external int shimmer_logandstream_sd_session_start_file(
   ffi.Pointer<ffi.Char> name,
 );
 
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint32, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_logandstream_set_crc_mode(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int mode,
+  int monotonic_ms,
+  int wall_ms,
+);
+
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64)>()
 external int shimmer_logandstream_set_real_time_clock(
   ffi.Pointer<ShimmerLogAndStream> protocol,
@@ -1060,6 +1150,13 @@ external int shimmer_logandstream_tick(ffi.Pointer<ShimmerLogAndStream> protocol
 external int shimmer_logandstream_toggle_led(ffi.Pointer<ShimmerLogAndStream> protocol, int monotonic_ms, int wall_ms);
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_logandstream_update_calibration_dump(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64)>()
 external int shimmer_logandstream_update_sd_log_config(
   ffi.Pointer<ShimmerLogAndStream> protocol,
   int monotonic_ms,
@@ -1117,6 +1214,109 @@ external ffi.Pointer<ffi.Double> shimmer_logandstream_verisense_block_raw(
 @ffi.Native<ffi.Pointer<ffi.Double> Function(ffi.Pointer<ShimmerVerisenseBlock>, ffi.Pointer<ffi.Uint32>)>()
 external ffi.Pointer<ffi.Double> shimmer_logandstream_verisense_block_times(
   ffi.Pointer<ShimmerVerisenseBlock> block,
+  ffi.Pointer<ffi.Uint32> count,
+);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerVerisenseCalibration>)>()
+external int shimmer_logandstream_verisense_calibration_block_count(
+  ffi.Pointer<ShimmerVerisenseCalibration> calibration,
+);
+
+@ffi.Native<
+  ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerVerisenseCalibration>, ffi.Uint32, ffi.Pointer<ffi.Uint32>)
+>()
+external ffi.Pointer<ffi.Uint8> shimmer_logandstream_verisense_calibration_block_data(
+  ffi.Pointer<ShimmerVerisenseCalibration> calibration,
+  int i,
+  ffi.Pointer<ffi.Uint32> len,
+);
+
+@ffi.Native<
+  ffi.Pointer<ffi.Double> Function(ffi.Pointer<ShimmerVerisenseCalibration>, ffi.Uint32, ffi.Pointer<ffi.Uint32>)
+>()
+external ffi.Pointer<ffi.Double> shimmer_logandstream_verisense_calibration_block_values(
+  ffi.Pointer<ShimmerVerisenseCalibration> calibration,
+  int i,
+  ffi.Pointer<ffi.Uint32> count,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerVerisenseCalibration>, ffi.Pointer<ffi.Uint32>)>()
+external ffi.Pointer<ffi.Uint8> shimmer_logandstream_verisense_calibration_bytes(
+  ffi.Pointer<ShimmerVerisenseCalibration> calibration,
+  ffi.Pointer<ffi.Uint32> len,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ffi.Uint8>, ffi.Uint32)>()
+external int shimmer_logandstream_verisense_calibration_crc(ffi.Pointer<ffi.Uint8> data, int len);
+
+@ffi.Native<ffi.Int32 Function(ffi.Uint32, ffi.Uint32, ffi.Uint32)>()
+external int shimmer_logandstream_verisense_calibration_firmware_has_blob(
+  int firmware_major,
+  int firmware_minor,
+  int firmware_internal,
+);
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<ShimmerVerisenseCalibration>)>()
+external void shimmer_logandstream_verisense_calibration_free(ffi.Pointer<ShimmerVerisenseCalibration> calibration);
+
+@ffi.Native<
+  ffi.Pointer<ffi.Double> Function(
+    ffi.Pointer<ShimmerVerisenseCalibration>,
+    ffi.Uint32,
+    ffi.Uint32,
+    ffi.Pointer<ffi.Uint32>,
+  )
+>()
+external ffi.Pointer<ffi.Double> shimmer_logandstream_verisense_calibration_imu(
+  ffi.Pointer<ShimmerVerisenseCalibration> calibration,
+  int sensor_id,
+  int range,
+  ffi.Pointer<ffi.Uint32> count,
+);
+
+@ffi.Native<ffi.Pointer<ShimmerVerisenseCalibration> Function()>()
+external ffi.Pointer<ShimmerVerisenseCalibration> shimmer_logandstream_verisense_calibration_new();
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerVerisenseCalibration>, ffi.Pointer<ffi.Uint8>, ffi.Uint32)>()
+external int shimmer_logandstream_verisense_calibration_parse(
+  ffi.Pointer<ShimmerVerisenseCalibration> calibration,
+  ffi.Pointer<ffi.Uint8> data,
+  int len,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerVerisenseCalibration>)>()
+external ffi.Pointer<ffi.Char> shimmer_logandstream_verisense_calibration_refusal(
+  ffi.Pointer<ShimmerVerisenseCalibration> calibration,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<ShimmerVerisenseCalibration>,
+    ffi.Uint32,
+    ffi.Uint32,
+    ffi.Uint32,
+    ffi.Uint32,
+    ffi.Uint32,
+  )
+>()
+external int shimmer_logandstream_verisense_calibration_seed(
+  ffi.Pointer<ShimmerVerisenseCalibration> calibration,
+  int hardware_major,
+  int hardware_minor,
+  int firmware_major,
+  int firmware_minor,
+  int firmware_internal,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Uint32, ffi.Uint32, ffi.Uint32)>()
+external int shimmer_logandstream_verisense_calibration_sensor(int hardware_major, int hardware_minor, int i);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Uint32, ffi.Uint32)>()
+external int shimmer_logandstream_verisense_calibration_sensor_count(int hardware_major, int hardware_minor);
+
+@ffi.Native<ffi.Pointer<ffi.Double> Function(ffi.Pointer<ShimmerVerisenseCalibration>, ffi.Pointer<ffi.Uint32>)>()
+external ffi.Pointer<ffi.Double> shimmer_logandstream_verisense_calibration_values(
+  ffi.Pointer<ShimmerVerisenseCalibration> calibration,
   ffi.Pointer<ffi.Uint32> count,
 );
 
@@ -1235,8 +1435,149 @@ external int shimmer_logandstream_verisense_config_setting_option_value(
   int j,
 );
 
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerVerisenseConnectRetry>)>()
+external int shimmer_logandstream_verisense_connect_retry_again(ffi.Pointer<ShimmerVerisenseConnectRetry> retry);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerVerisenseConnectRetry>)>()
+external int shimmer_logandstream_verisense_connect_retry_begin(ffi.Pointer<ShimmerVerisenseConnectRetry> retry);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerVerisenseConnectRetry>)>()
+external int shimmer_logandstream_verisense_connect_retry_cancel(ffi.Pointer<ShimmerVerisenseConnectRetry> retry);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerVerisenseConnectRetry>, ffi.Int32)>()
+external int shimmer_logandstream_verisense_connect_retry_failed(
+  ffi.Pointer<ShimmerVerisenseConnectRetry> retry,
+  int cause,
+);
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<ShimmerVerisenseConnectRetry>)>()
+external void shimmer_logandstream_verisense_connect_retry_free(ffi.Pointer<ShimmerVerisenseConnectRetry> retry);
+
+@ffi.Native<ffi.Pointer<ShimmerVerisenseConnectRetry> Function(ffi.Uint32)>()
+external ffi.Pointer<ShimmerVerisenseConnectRetry> shimmer_logandstream_verisense_connect_retry_new(int retries);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerVerisenseConnectRetry>)>()
+external ffi.Pointer<ffi.Char> shimmer_logandstream_verisense_connect_retry_reason(
+  ffi.Pointer<ShimmerVerisenseConnectRetry> retry,
+);
+
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ffi.Uint8>, ffi.Uint32)>()
 external int shimmer_logandstream_verisense_crc_check(ffi.Pointer<ffi.Uint8> data, int len);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerVerisenseDfuAttempts>)>()
+external int shimmer_logandstream_verisense_dfu_attempts_attempt(ffi.Pointer<ShimmerVerisenseDfuAttempts> attempts);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerVerisenseDfuAttempts>, ffi.Uint32, ffi.Uint32, ffi.Uint32)>()
+external int shimmer_logandstream_verisense_dfu_attempts_failed(
+  ffi.Pointer<ShimmerVerisenseDfuAttempts> attempts,
+  int complete,
+  int cancelled,
+  int transient,
+);
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<ShimmerVerisenseDfuAttempts>)>()
+external void shimmer_logandstream_verisense_dfu_attempts_free(ffi.Pointer<ShimmerVerisenseDfuAttempts> attempts);
+
+@ffi.Native<ffi.Pointer<ShimmerVerisenseDfuAttempts> Function(ffi.Int32, ffi.Uint32)>()
+external ffi.Pointer<ShimmerVerisenseDfuAttempts> shimmer_logandstream_verisense_dfu_attempts_new(int stage, int total);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerVerisenseDfuAttempts>)>()
+external ffi.Pointer<ffi.Char> shimmer_logandstream_verisense_dfu_attempts_status(
+  ffi.Pointer<ShimmerVerisenseDfuAttempts> attempts,
+);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerVerisenseDfuAttempts>)>()
+external int shimmer_logandstream_verisense_dfu_attempts_total(ffi.Pointer<ShimmerVerisenseDfuAttempts> attempts);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerVerisenseDfu>, ffi.Uint64)>()
+external int shimmer_logandstream_verisense_dfu_cancel(ffi.Pointer<ShimmerVerisenseDfu> dfu, int monotonic_ms);
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<ShimmerVerisenseDfu>)>()
+external void shimmer_logandstream_verisense_dfu_free(ffi.Pointer<ShimmerVerisenseDfu> dfu);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerVerisenseDfu>, ffi.Uint64)>()
+external int shimmer_logandstream_verisense_dfu_link_lost(ffi.Pointer<ShimmerVerisenseDfu> dfu, int monotonic_ms);
+
+@ffi.Native<
+  ffi.Pointer<ShimmerVerisenseDfu> Function(
+    ffi.Int32,
+    ffi.Uint32,
+    ffi.Uint32,
+    ffi.Pointer<ffi.Uint8>,
+    ffi.Uint32,
+    ffi.Pointer<ffi.Uint8>,
+    ffi.Uint32,
+    ffi.Uint32,
+    ffi.Uint32,
+    ffi.Uint32,
+  )
+>()
+external ffi.Pointer<ShimmerVerisenseDfu> shimmer_logandstream_verisense_dfu_new(
+  int transport,
+  int write_size,
+  int packet_gap_ms,
+  ffi.Pointer<ffi.Uint8> init,
+  int init_len,
+  ffi.Pointer<ffi.Uint8> image,
+  int image_len,
+  int ping_id,
+  int object_attempts,
+  int request_timeout_ms,
+);
+
+@ffi.Native<ffi.Pointer<ShimmerVerisenseDfu> Function()>()
+external ffi.Pointer<ShimmerVerisenseDfu> shimmer_logandstream_verisense_dfu_new_buttonless();
+
+@ffi.Native<ffi.Int64 Function(ffi.Pointer<ShimmerVerisenseDfu>)>()
+external int shimmer_logandstream_verisense_dfu_next_deadline(ffi.Pointer<ShimmerVerisenseDfu> dfu);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerVerisenseDfu>)>()
+external int shimmer_logandstream_verisense_dfu_next_step(ffi.Pointer<ShimmerVerisenseDfu> dfu);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerVerisenseDfu>, ffi.Pointer<ffi.Uint8>, ffi.Uint32, ffi.Uint64)>()
+external int shimmer_logandstream_verisense_dfu_received(
+  ffi.Pointer<ShimmerVerisenseDfu> dfu,
+  ffi.Pointer<ffi.Uint8> data,
+  int len,
+  int monotonic_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerVerisenseDfu>, ffi.Uint64)>()
+external int shimmer_logandstream_verisense_dfu_start(ffi.Pointer<ShimmerVerisenseDfu> dfu, int monotonic_ms);
+
+@ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerVerisenseDfu>, ffi.Pointer<ffi.Uint32>)>()
+external ffi.Pointer<ffi.Uint8> shimmer_logandstream_verisense_dfu_step_bytes(
+  ffi.Pointer<ShimmerVerisenseDfu> dfu,
+  ffi.Pointer<ffi.Uint32> len,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerVerisenseDfu>)>()
+external ffi.Pointer<ffi.Char> shimmer_logandstream_verisense_dfu_step_text(ffi.Pointer<ShimmerVerisenseDfu> dfu);
+
+@ffi.Native<ffi.Pointer<ffi.Double> Function(ffi.Pointer<ShimmerVerisenseDfu>, ffi.Pointer<ffi.Uint32>)>()
+external ffi.Pointer<ffi.Double> shimmer_logandstream_verisense_dfu_step_values(
+  ffi.Pointer<ShimmerVerisenseDfu> dfu,
+  ffi.Pointer<ffi.Uint32> count,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerVerisenseDfu>, ffi.Uint64)>()
+external int shimmer_logandstream_verisense_dfu_tick(ffi.Pointer<ShimmerVerisenseDfu> dfu, int monotonic_ms);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerVerisenseDfu>)>()
+external int shimmer_logandstream_verisense_dfu_write_size(ffi.Pointer<ShimmerVerisenseDfu> dfu);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerVerisenseDfu>, ffi.Uint32, ffi.Uint32, ffi.Uint64)>()
+external int shimmer_logandstream_verisense_dfu_written(
+  ffi.Pointer<ShimmerVerisenseDfu> dfu,
+  int id,
+  int ok,
+  int monotonic_ms,
+);
+
+@ffi.Native<ffi.Pointer<ShimmerFactoryTestReport> Function(ffi.Pointer<ffi.Char>)>()
+external ffi.Pointer<ShimmerFactoryTestReport> shimmer_logandstream_verisense_factory_test_report_parse(
+  ffi.Pointer<ffi.Char> text,
+);
 
 @ffi.Native<
   ffi.Pointer<ShimmerVerisenseBlock> Function(ffi.Pointer<ShimmerVerisenseFiles>, ffi.Uint32, ffi.Uint32, ffi.Uint32)
@@ -1342,6 +1683,12 @@ external int shimmer_logandstream_verisense_files_read(
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerVerisenseFiles>)>()
 external int shimmer_logandstream_verisense_files_recover_rtc(ffi.Pointer<ShimmerVerisenseFiles> files);
 
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerVerisenseFiles>, ffi.Pointer<ShimmerVerisenseCalibration>)>()
+external int shimmer_logandstream_verisense_files_set_calibration(
+  ffi.Pointer<ShimmerVerisenseFiles> files,
+  ffi.Pointer<ShimmerVerisenseCalibration> calibration,
+);
+
 @ffi.Native<ffi.Void Function(ffi.Pointer<ShimmerVerisenseMessages>)>()
 external void shimmer_logandstream_verisense_free(ffi.Pointer<ShimmerVerisenseMessages> messages);
 
@@ -1431,6 +1778,131 @@ external ffi.Pointer<ffi.Uint8> shimmer_logandstream_verisense_request_bytes(
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerVerisenseMessages>)>()
 external int shimmer_logandstream_verisense_reset(ffi.Pointer<ShimmerVerisenseMessages> messages);
 
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerVerisenseSession>, ffi.Uint64)>()
+external int shimmer_logandstream_verisense_session_connect(
+  ffi.Pointer<ShimmerVerisenseSession> session,
+  int monotonic_ms,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerVerisenseSession>, ffi.Pointer<ffi.Uint32>)>()
+external ffi.Pointer<ffi.Uint8> shimmer_logandstream_verisense_session_event_bytes(
+  ffi.Pointer<ShimmerVerisenseSession> session,
+  ffi.Pointer<ffi.Uint32> len,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerVerisenseSession>)>()
+external int shimmer_logandstream_verisense_session_event_state(ffi.Pointer<ShimmerVerisenseSession> session);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerVerisenseSession>)>()
+external ffi.Pointer<ffi.Char> shimmer_logandstream_verisense_session_event_text(
+  ffi.Pointer<ShimmerVerisenseSession> session,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Double> Function(ffi.Pointer<ShimmerVerisenseSession>, ffi.Pointer<ffi.Uint32>)>()
+external ffi.Pointer<ffi.Double> shimmer_logandstream_verisense_session_event_values(
+  ffi.Pointer<ShimmerVerisenseSession> session,
+  ffi.Pointer<ffi.Uint32> count,
+);
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<ShimmerVerisenseSession>)>()
+external void shimmer_logandstream_verisense_session_free(ffi.Pointer<ShimmerVerisenseSession> session);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerVerisenseSession>, ffi.Uint64)>()
+external int shimmer_logandstream_verisense_session_link_lost(
+  ffi.Pointer<ShimmerVerisenseSession> session,
+  int monotonic_ms,
+);
+
+@ffi.Native<ffi.Pointer<ShimmerVerisenseSession> Function()>()
+external ffi.Pointer<ShimmerVerisenseSession> shimmer_logandstream_verisense_session_new();
+
+@ffi.Native<ffi.Int64 Function(ffi.Pointer<ShimmerVerisenseSession>)>()
+external int shimmer_logandstream_verisense_session_next_deadline(ffi.Pointer<ShimmerVerisenseSession> session);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerVerisenseSession>)>()
+external int shimmer_logandstream_verisense_session_next_event(ffi.Pointer<ShimmerVerisenseSession> session);
+
+@ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerVerisenseSession>, ffi.Pointer<ffi.Uint32>)>()
+external ffi.Pointer<ffi.Uint8> shimmer_logandstream_verisense_session_next_write(
+  ffi.Pointer<ShimmerVerisenseSession> session,
+  ffi.Pointer<ffi.Uint32> len,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerVerisenseSession>, ffi.Pointer<ffi.Uint32>)>()
+external ffi.Pointer<ffi.Uint8> shimmer_logandstream_verisense_session_operational(
+  ffi.Pointer<ShimmerVerisenseSession> session,
+  ffi.Pointer<ffi.Uint32> len,
+);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerVerisenseSession>)>()
+external int shimmer_logandstream_verisense_session_production_field_count(
+  ffi.Pointer<ShimmerVerisenseSession> session,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerVerisenseSession>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_logandstream_verisense_session_production_field_key(
+  ffi.Pointer<ShimmerVerisenseSession> session,
+  int i,
+);
+
+@ffi.Native<ffi.Double Function(ffi.Pointer<ShimmerVerisenseSession>, ffi.Uint32)>()
+external double shimmer_logandstream_verisense_session_production_field_number(
+  ffi.Pointer<ShimmerVerisenseSession> session,
+  int i,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerVerisenseSession>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_logandstream_verisense_session_production_field_text(
+  ffi.Pointer<ShimmerVerisenseSession> session,
+  int i,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerVerisenseSession>, ffi.Pointer<ffi.Uint8>, ffi.Uint32, ffi.Uint64)>()
+external int shimmer_logandstream_verisense_session_receive(
+  ffi.Pointer<ShimmerVerisenseSession> session,
+  ffi.Pointer<ffi.Uint8> data,
+  int len,
+  int monotonic_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerVerisenseSession>, ffi.Uint64)>()
+external int shimmer_logandstream_verisense_session_start_streaming(
+  ffi.Pointer<ShimmerVerisenseSession> session,
+  int monotonic_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerVerisenseSession>)>()
+external int shimmer_logandstream_verisense_session_state(ffi.Pointer<ShimmerVerisenseSession> session);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerVerisenseSession>, ffi.Uint64)>()
+external int shimmer_logandstream_verisense_session_stop_streaming(
+  ffi.Pointer<ShimmerVerisenseSession> session,
+  int monotonic_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerVerisenseSession>, ffi.Uint64)>()
+external int shimmer_logandstream_verisense_session_sync(
+  ffi.Pointer<ShimmerVerisenseSession> session,
+  int monotonic_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerVerisenseSession>, ffi.Uint64)>()
+external int shimmer_logandstream_verisense_session_tick(
+  ffi.Pointer<ShimmerVerisenseSession> session,
+  int monotonic_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerVerisenseSession>, ffi.Pointer<ffi.Uint8>, ffi.Uint32, ffi.Uint64)>()
+external int shimmer_logandstream_verisense_session_write_operational_config(
+  ffi.Pointer<ShimmerVerisenseSession> session,
+  ffi.Pointer<ffi.Uint8> data,
+  int len,
+  int monotonic_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerVerisenseSession>)>()
+external int shimmer_logandstream_verisense_session_write_with_response(ffi.Pointer<ShimmerVerisenseSession> session);
+
 @ffi.Native<ffi.Pointer<ShimmerVerisenseBlock> Function(ffi.Pointer<ShimmerVerisenseStream>)>()
 external ffi.Pointer<ShimmerVerisenseBlock> shimmer_logandstream_verisense_stream_block(
   ffi.Pointer<ShimmerVerisenseStream> stream,
@@ -1455,6 +1927,15 @@ external ffi.Pointer<ShimmerVerisenseStream> shimmer_logandstream_verisense_stre
 external ffi.Pointer<ffi.Char> shimmer_logandstream_verisense_stream_refusal(
   ffi.Pointer<ShimmerVerisenseStream> stream,
 );
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerVerisenseStream>, ffi.Pointer<ShimmerVerisenseCalibration>)>()
+external int shimmer_logandstream_verisense_stream_set_calibration(
+  ffi.Pointer<ShimmerVerisenseStream> stream,
+  ffi.Pointer<ShimmerVerisenseCalibration> calibration,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Int32)>()
+external int shimmer_logandstream_verisense_usb_dfu_refused(int header);
 
 @ffi.Native<ffi.Pointer<ffi.Char> Function()>()
 external ffi.Pointer<ffi.Char> shimmer_logandstream_version();
@@ -1494,10 +1975,48 @@ external int shimmer_logandstream_write_configuration(
 );
 
 @ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<ShimmerLogAndStream>,
+    ffi.Uint32,
+    ffi.Pointer<ffi.Uint8>,
+    ffi.Uint32,
+    ffi.Uint64,
+    ffi.Uint64,
+  )
+>()
+external int shimmer_logandstream_write_configuration_memory(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int offset,
+  ffi.Pointer<ffi.Uint8> data,
+  int len,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<
   ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Pointer<ffi.Uint8>, ffi.Uint32, ffi.Uint64, ffi.Uint64)
 >()
 external int shimmer_logandstream_write_exg_registers(
   ffi.Pointer<ShimmerLogAndStream> protocol,
+  ffi.Pointer<ffi.Uint8> data,
+  int len,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<ShimmerLogAndStream>,
+    ffi.Uint32,
+    ffi.Pointer<ffi.Uint8>,
+    ffi.Uint32,
+    ffi.Uint64,
+    ffi.Uint64,
+  )
+>()
+external int shimmer_logandstream_write_expansion_board_memory(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int offset,
   ffi.Pointer<ffi.Uint8> data,
   int len,
   int monotonic_ms,
@@ -1543,16 +2062,26 @@ final class ShimmerSmartDock extends ffi.Opaque {}
 
 final class ShimmerVerisenseBlock extends ffi.Opaque {}
 
+final class ShimmerVerisenseCalibration extends ffi.Opaque {}
+
 final class ShimmerVerisenseConfig extends ffi.Opaque {}
+
+final class ShimmerVerisenseConnectRetry extends ffi.Opaque {}
+
+final class ShimmerVerisenseDfu extends ffi.Opaque {}
+
+final class ShimmerVerisenseDfuAttempts extends ffi.Opaque {}
 
 final class ShimmerVerisenseFiles extends ffi.Opaque {}
 
 final class ShimmerVerisenseMessages extends ffi.Opaque {}
 
+final class ShimmerVerisenseSession extends ffi.Opaque {}
+
 final class ShimmerVerisenseStream extends ffi.Opaque {}
 
 // The header's constants.
-const int SHIMMER_LOGANDSTREAM_ABI_VERSION = 20;
+const int SHIMMER_LOGANDSTREAM_ABI_VERSION = 21;
 const int SHIMMER_OK = 0;
 const int SHIMMER_ERROR_ARGUMENT = -1;
 const int SHIMMER_ERROR_INTERNAL = -2;
@@ -1643,6 +2172,7 @@ const int SHIMMER_VERISENSE_REQUEST_WRITE_ERASE_PRODUCTION_CONFIGURATION = 22;
 const int SHIMMER_VERISENSE_REQUEST_WRITE_ERASE_OPERATIONAL_CONFIGURATION = 23;
 const int SHIMMER_VERISENSE_REQUEST_WRITE_CLEAR_PENDING_EVENTS = 24;
 const int SHIMMER_VERISENSE_REQUEST_WRITE_ERASE_LOGGED_DATA = 25;
+const int SHIMMER_VERISENSE_REQUEST_WRITE_DFU_MODE = 26;
 const int SHIMMER_VERISENSE_RECEIVED_NONE = 0;
 const int SHIMMER_VERISENSE_RECEIVED_MESSAGE = 1;
 const int SHIMMER_VERISENSE_RECEIVED_DROPPED = 2;
@@ -1674,6 +2204,9 @@ const int SHIMMER_DOCK_REQUEST_WRITE_CONFIGURATION = 4;
 const int SHIMMER_DOCK_REQUEST_READ_EXPANSION_BOARD_MEMORY = 5;
 const int SHIMMER_DOCK_REQUEST_WRITE_EXPANSION_BOARD_MEMORY = 6;
 const int SHIMMER_DOCK_REQUEST_READ_BLUETOOTH_MODULE_VERSION = 7;
+const int SHIMMER_DOCK_REQUEST_READ_CLOCK_SET_TIME = 8;
+const int SHIMMER_DOCK_REQUEST_WRITE_EXPANSION_BOARD_ID = 9;
+const int SHIMMER_DOCK_REQUEST_ENTER_BOOTLOADER = 10;
 const int SHIMMER_DOCK_COMPLETE = 0;
 const int SHIMMER_DOCK_BAD_COMMAND = 1;
 const int SHIMMER_DOCK_BAD_ARGUMENT = 2;
@@ -1701,3 +2234,44 @@ const int SHIMMER_BASE_OTHER_SLOT = 4;
 const int SHIMMER_BASE_UNFINISHED = 5;
 const int SHIMMER_SLOT_WITHOUT_SD_CARD = 0;
 const int SHIMMER_SLOT_WITH_SD_CARD = 1;
+const int SHIMMER_EVENT_VERISENSE_READY = 25;
+const int SHIMMER_EVENT_VERISENSE_RESULT = 26;
+const int SHIMMER_EVENT_VERISENSE_STREAM = 27;
+const int SHIMMER_EVENT_VERISENSE_SYNC_DATA = 28;
+const int SHIMMER_EVENT_VERISENSE_SYNC_RESULT = 29;
+const int SHIMMER_VERISENSE_SESSION_START_STREAMING = 0;
+const int SHIMMER_VERISENSE_SESSION_STOP_STREAMING = 1;
+const int SHIMMER_VERISENSE_SESSION_WRITE_OPERATIONAL_CONFIG = 2;
+const int SHIMMER_VERISENSE_CAUSE_TIMEOUT = 0;
+const int SHIMMER_VERISENSE_CAUSE_LINK_LOST = 1;
+const int SHIMMER_VERISENSE_CAUSE_UNEXPECTED_REPLY = 2;
+const int SHIMMER_VERISENSE_CAUSE_REFUSED = 3;
+const int SHIMMER_VERISENSE_RETRY_GIVE_UP = 0;
+const int SHIMMER_VERISENSE_RETRY_AGAIN = 1;
+const int SHIMMER_VERISENSE_RETRY_CANCELLED = 2;
+const int SHIMMER_VERISENSE_CONNECT_RETRIES = 2;
+const int SHIMMER_VERISENSE_DFU_STEP_NONE = 0;
+const int SHIMMER_VERISENSE_DFU_STEP_WRITE = 1;
+const int SHIMMER_VERISENSE_DFU_STEP_PROGRESS = 2;
+const int SHIMMER_VERISENSE_DFU_STEP_STATUS = 3;
+const int SHIMMER_VERISENSE_DFU_STEP_LOG = 4;
+const int SHIMMER_VERISENSE_DFU_STEP_FINISHED = 5;
+const int SHIMMER_VERISENSE_DFU_CHANNEL_SERIAL = 0;
+const int SHIMMER_VERISENSE_DFU_CHANNEL_CONTROL_POINT = 1;
+const int SHIMMER_VERISENSE_DFU_CHANNEL_PACKET = 2;
+const int SHIMMER_VERISENSE_DFU_CHANNEL_BUTTONLESS = 3;
+const int SHIMMER_VERISENSE_DFU_OBJECT_INIT = 0;
+const int SHIMMER_VERISENSE_DFU_OBJECT_FIRMWARE = 1;
+const int SHIMMER_VERISENSE_DFU_SERIAL = 0;
+const int SHIMMER_VERISENSE_DFU_BLE = 1;
+const int SHIMMER_VERISENSE_DFU_BLE_PACKET_GAP_MS = 10;
+const int SHIMMER_VERISENSE_DFU_STAGE_ENTER_DFU_MODE = 0;
+const int SHIMMER_VERISENSE_DFU_STAGE_TRANSFER = 1;
+const int SHIMMER_VERISENSE_DFU_ATTEMPTS = 3;
+const int SHIMMER_VERISENSE_DFU_RETRY_DELAY_MS = 2000;
+const int SHIMMER_VERISENSE_CALIBRATION_LSM6DSV_ACCEL = 37;
+const int SHIMMER_VERISENSE_CALIBRATION_LSM6DSV_GYRO = 38;
+const int SHIMMER_VERISENSE_CALIBRATION_LIS2DW12_ACCEL = 39;
+const int SHIMMER_VERISENSE_CALIBRATION_LSM6DS3_ACCEL = 40;
+const int SHIMMER_VERISENSE_CALIBRATION_LSM6DS3_GYRO = 41;
+const int SHIMMER_VERISENSE_CALIBRATION_LIS2MDL_MAG = 42;

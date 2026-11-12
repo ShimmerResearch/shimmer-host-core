@@ -156,6 +156,20 @@ reads its NACK over USB (bootloader v2: update over BLE). `VerisenseCalibration.
 `FactoryTestReport.parse_verisense(text)` reads a Verisense's factory test report into the same shape
 as a Shimmer's.
 
+**The last small commands, and a Shimmer3 before LogAndStream v0.5.4** (C ABI 21). From READY:
+`set_crc_mode(0, 1 or 2)` sets the link's checksum mode (a COMMAND_RESULT; a mode the firmware does
+not take refused unsent), and `crc_mode` and `crc_failures` say what is in force and how many frames
+failed it; `update_calibration_dump()` has the device apply its calibration dump again and reads the
+configuration back (a CONFIGURATION_RESULT); `read_configuration_memory(offset, length)` and
+`read_expansion_board_memory(offset, length)` read by address (a COMMAND_RESULT, then
+`memory_read`, a `MemoryRead` of its command, offset and data), and
+`write_expansion_board_memory(offset, data)` and `write_configuration_memory(offset, data)` write.
+`DockProtocol` adds `read_clock_set_time()` (then `clock_set_time`), `write_expansion_board_id(offset,
+data)` and `enter_bootloader(seconds)`. A Shimmer3 before LogAndStream v0.5.4, which has no
+configuration memory, is configured by its settings' own commands: `edit_older_configuration()`
+gives its settings to edit, and `configure(c.bytes)` writes each one that changed;
+`set_sampling_rate`, `write_configuration` and `write_exg_registers` write through it there too.
+
 The transport is the host's. Over BLE, the package has one: `BleLink`, through bleak (`pip install
 shimmer-logandstream[ble]`; Windows, macOS, Linux). And `Session` runs the whole host on a link, for
 code that is not asyncio, such as a test station's script:

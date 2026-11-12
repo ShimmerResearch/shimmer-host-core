@@ -206,6 +206,32 @@ export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): Sha
       },
     ],
     [
+      "the last small commands go from READY only, and nothing is read or set before the handshake",
+      () => {
+        type Protocol = ReturnType<LogAndStream["protocol"]>;
+        const calls: [string, (p: Protocol) => ReturnType<Protocol["toggleLed"]>][] = [
+          ["set_crc_mode", (p) => p.setCrcMode(0, 1010, 2010)],
+          ["update_calibration_dump", (p) => p.updateCalibrationDump(1010, 2010)],
+          ["read_configuration_memory", (p) => p.readConfigurationMemory(0, 4, 1010, 2010)],
+          ["write_configuration_memory", (p) => p.writeConfigurationMemory(0, new Uint8Array([1]), 1010, 2010)],
+          ["read_expansion_board_memory", (p) => p.readExpansionBoardMemory(0, 4, 1010, 2010)],
+          ["write_expansion_board_memory", (p) => p.writeExpansionBoardMemory(0, new Uint8Array([1]), 1010, 2010)],
+        ];
+        for (const [name, call] of calls) {
+          const p = lib.protocol();
+          assert.deepEqual([p.crcMode, p.crcFailures, p.memoryRead, p.editOlderConfiguration()], [0, 0, null, null]);
+          p.connect(1000, 2000);
+          const out = call(p);
+          assert.ok(out.events.some((e) => e.type === EventType.ERROR && e.message === `${name}() called in state Connecting`), name);
+          assert.equal(p.state, State.FAILED);
+          p.close();
+        }
+        const d = lib.dock();
+        assert.equal(d.clockSetTime, null);
+        d.close();
+      },
+    ],
+    [
       "a docked device's configuration, as the dock read it, is edited as a connected device's",
       () => {
         const d = lib.dock();

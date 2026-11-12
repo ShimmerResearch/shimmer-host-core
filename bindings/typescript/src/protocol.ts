@@ -20,6 +20,7 @@ import {
   type Channel,
   type DeviceIdentity,
   type Event,
+  type MemoryRead,
   type NameField,
   type NameRecord,
   type Names,
@@ -230,6 +231,92 @@ export class LogAndStreamProtocol {
    * while logging to its SD card). Unanswered, the protocol fails. */
   updateSdLogConfig(...t: Times): Output {
     return this.call((p, m, w) => this.core.updateSdLogConfig(p, m, w), t);
+  }
+
+  // The last small commands (C ABI 21), each from READY; a call in another state fails the
+  // protocol.
+
+  /** Sets the link's checksum mode, as the Java driver's writeBtCommsCrcMode (SET_CRC): 0 off, or 1
+   * or 2 bytes of CRC on every frame from the device, framed for from the command on. It ends with
+   * one COMMAND_RESULT; a mode the firmware does not take ends with one at once, not complete,
+   * saying why, and nothing is sent. */
+  setCrcMode(mode: number, ...t: Times): Output {
+    return this.call((p, m, w) => this.core.setCrcMode(p, mode, m, w), t);
+  }
+
+  /** The link's checksum mode in force: 0 off, or the bytes each frame carries, 1 or 2. */
+  get crcMode(): number {
+    return this.core.crcMode(this.handle());
+  }
+
+  /** How many frames from the device failed their checksum on this link: data packets and
+   * in-stream replies, each dropped, and replies to commands, reported but not enforced; a damaged
+   * frame once. With checksums off nothing is checked, and it does not move. */
+  get crcFailures(): number {
+    return this.core.crcFailures(this.handle());
+  }
+
+  /** Has the device apply its calibration dump again (UPD_CALIB_DUMP), then reads the
+   * configuration back as a configuration write does: one CONFIGURATION_RESULT saying how many
+   * configuration bytes changed. Not complete if the device refuses it (while logging); refused
+   * unsent on a Shimmer3 before LogAndStream v0.6.7. */
+  updateCalibrationDump(...t: Times): Output {
+    return this.call((p, m, w) => this.core.updateCalibrationDump(p, m, w), t);
+  }
+
+  /** Reads `length` bytes of the configuration memory from `offset` (0 its first byte), in chunks
+   * of 128 (GET_INFOMEM), leaving `configuration` as it is: one COMMAND_RESULT, and the bytes are
+   * then `memoryRead`. A range outside the configuration fails the protocol and is not sent. */
+  readConfigurationMemory(offset: number, length: number, ...t: Times): Output {
+    return this.call((p, m, w) => this.core.readConfigurationMemory(p, offset, length, m, w), t);
+  }
+
+  /** Puts `data` into the device's configuration at `offset` and writes it as
+   * `writeConfiguration` writes, ending as it ends. */
+  writeConfigurationMemory(offset: number, data: Uint8Array, ...t: Times): Output {
+    return this.call((p, m, w) => this.core.writeConfigurationMemory(p, offset, data, m, w), t);
+  }
+
+  /** Reads `length` bytes of the expansion board's EEPROM from host `offset` (0 to 2031), in
+   * chunks of 128 (GET_DAUGHTER_CARD_MEM): one COMMAND_RESULT, and the bytes are then `memoryRead`.
+   * A Shimmer3 before LogAndStream v1.00.003 is not sent it. */
+  readExpansionBoardMemory(offset: number, length: number, ...t: Times): Output {
+    return this.call((p, m, w) => this.core.readExpansionBoardMemory(p, offset, length, m, w), t);
+  }
+
+  /** Writes `data` to the expansion board's EEPROM at host `offset`, in chunks of 128
+   * (SET_DAUGHTER_CARD_MEM), each acknowledged before the next: one COMMAND_RESULT, not complete if
+   * a chunk was refused. Nothing is read back. */
+  writeExpansionBoardMemory(offset: number, data: Uint8Array, ...t: Times): Output {
+    return this.call((p, m, w) => this.core.writeExpansionBoardMemory(p, offset, data, m, w), t);
+  }
+
+  /** What the last complete read by address read; null before one. */
+  get memoryRead(): MemoryRead | null {
+    const p = this.handle();
+    const bytes = this.core.memoryRead(p);
+    if (!bytes) return null;
+    const v = this.core.memoryReadValues(p);
+    return { command: v[0]!, offset: v[1]!, bytes };
+  }
+
+  /** Writes configuration bytes the host built, on any LogAndStream release. Where the release has
+   * configuration memory it is `writeConfiguration`. On a Shimmer3 before LogAndStream v0.5.4 the
+   * bytes are the settings `editOlderConfiguration` edits, and each setting that changed goes out
+   * by its own command, as the Java driver's configureFromClone sends them, then an INQUIRY reads
+   * them back. A refusal (NACK) ends the commands there; bytes that change what no command carries
+   * are refused unsent. */
+  configure(data: Uint8Array, ...t: Times): Output {
+    return this.call((p, m, w) => this.core.configure(p, data, m, w), t);
+  }
+
+  /** A Shimmer3 before LogAndStream v0.5.4's settings, as its handshake read them by their own
+   * commands, to edit and write with `configure`: only the settings and sensors a command carries
+   * are offered. Null before the handshake has read them, and on a release with configuration
+   * memory (`editConfiguration` is its). */
+  editOlderConfiguration(): Configuration | null {
+    const c = this.core.configNewFromOlderDevice(this.handle());
+    return c ? new Configuration(this.core, c) : null;
   }
 
   // The SD card over Bluetooth: a Shimmer3R on LogAndStream v1.01.011 or later. Each call is from

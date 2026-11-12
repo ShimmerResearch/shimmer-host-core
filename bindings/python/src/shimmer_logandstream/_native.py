@@ -13,7 +13,7 @@ import sys
 from ctypes import POINTER, c_char_p, c_double, c_int32, c_int64, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 
-ABI_VERSION = 20
+ABI_VERSION = 21
 
 OK = 0
 ERROR_ARGUMENT = -1
@@ -175,6 +175,25 @@ _SIGNATURES = {
     "shimmer_logandstream_toggle_led": (c_int32, [_PROTOCOL, *_TIME]),
     "shimmer_logandstream_update_sd_log_config": (c_int32, [_PROTOCOL, *_TIME]),
     "shimmer_logandstream_mac_address": (c_char_p, [_PROTOCOL]),
+    # The last small commands (ABI 21)
+    "shimmer_logandstream_set_crc_mode": (c_int32, [_PROTOCOL, c_uint32, *_TIME]),
+    "shimmer_logandstream_crc_mode": (c_int32, [_PROTOCOL]),
+    "shimmer_logandstream_crc_failures": (c_uint64, [_PROTOCOL]),
+    "shimmer_logandstream_update_calibration_dump": (c_int32, [_PROTOCOL, *_TIME]),
+    "shimmer_logandstream_read_configuration_memory": (c_int32, [_PROTOCOL, c_uint32, c_uint32, *_TIME]),
+    "shimmer_logandstream_write_configuration_memory": (
+        c_int32,
+        [_PROTOCOL, c_uint32, c_char_p, c_uint32, *_TIME],
+    ),
+    "shimmer_logandstream_read_expansion_board_memory": (c_int32, [_PROTOCOL, c_uint32, c_uint32, *_TIME]),
+    "shimmer_logandstream_write_expansion_board_memory": (
+        c_int32,
+        [_PROTOCOL, c_uint32, c_char_p, c_uint32, *_TIME],
+    ),
+    "shimmer_logandstream_memory_read": (c_void_p, [_PROTOCOL, POINTER(c_uint32)]),
+    "shimmer_logandstream_memory_read_values": (POINTER(c_double), [_PROTOCOL, POINTER(c_uint32)]),
+    "shimmer_logandstream_configure": (c_int32, [_PROTOCOL, c_char_p, c_uint32, *_TIME]),
+    "shimmer_logandstream_config_new_from_older_device": (_CONFIG, [_PROTOCOL]),
     # The SD card over Bluetooth (ABI 14)
     "shimmer_logandstream_sd_free_space": (c_int32, [_PROTOCOL, *_TIME]),
     "shimmer_logandstream_sd_list_directory": (c_int32, [_PROTOCOL, c_char_p, c_uint32, *_TIME]),
@@ -479,6 +498,13 @@ _SIGNATURES = {
     ),
     "shimmer_logandstream_dock_read_bluetooth_module_version": (c_int32, [_DOCK, *_TIME]),
     "shimmer_logandstream_dock_start_factory_test": (c_int32, [_DOCK, c_uint32, *_TIME]),
+    "shimmer_logandstream_dock_read_clock_set_time": (c_int32, [_DOCK, *_TIME]),
+    "shimmer_logandstream_dock_clock_set_time": (c_double, [_DOCK]),
+    "shimmer_logandstream_dock_write_expansion_board_id": (
+        c_int32,
+        [_DOCK, c_uint32, c_char_p, c_uint32, *_TIME],
+    ),
+    "shimmer_logandstream_dock_enter_bootloader": (c_int32, [_DOCK, c_uint32, *_TIME]),
     "shimmer_logandstream_dock_state": (c_int32, [_DOCK]),
     "shimmer_logandstream_dock_next_deadline": (c_int64, [_DOCK]),
     "shimmer_logandstream_dock_mac_address": (c_char_p, [_DOCK]),

@@ -363,6 +363,29 @@ public class LogAndStreamSessionTest {
 	}
 
 	@Test
+	public void theProtocolCanBeAskedWhatTheSessionKeepsNoCopyOf() throws Exception {
+		Recorder recorder = new Recorder();
+		LogAndStreamSession host = start(recorder);
+		waitUntil(() -> !recorder.ofType(Event.Type.INITIALISED).isEmpty());
+
+		assertEquals("Acme-2F31-BT", host.query(p -> p.namePreview(Names.BT_CLASSIC, "Acme")));
+		assertEquals("stamp/e747aa7d2f31/data/a/000", host.query(p -> p.sdBackupPath("data/a/000", "stamp")));
+		assertEquals("LogAndStreamSession-protocol", host.query(p -> Thread.currentThread().getName()));
+		// Asked from the protocol thread itself, it answers at once rather than waiting on itself.
+		assertEquals("Acme", host.query(p -> host.query(q -> "Acme")));
+		try (Configuration c = host.query(LogAndStreamProtocol::editConfiguration)) {
+			assertArrayEquals(host.getConfiguration(), c.getBytes());
+		}
+		host.close();
+		try {
+			host.query(LogAndStreamProtocol::getNames);
+			org.junit.Assert.fail("a closed session answers nothing");
+		} catch (IllegalStateException expected) {
+			assertEquals("the session is closed", expected.getMessage());
+		}
+	}
+
+	@Test
 	public void aLostLinkIsDeliveredAndEndsTheSession() throws Exception {
 		Recorder recorder = new Recorder();
 		LogAndStreamSession host = start(recorder);

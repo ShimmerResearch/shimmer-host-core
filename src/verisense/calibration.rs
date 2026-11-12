@@ -44,6 +44,22 @@ pub fn firmware_has_blob(firmware: FirmwareVersion) -> bool {
     firmware >= FIRMWARE_WITH_BLOB
 }
 
+/// The first firmware a calibration blob can be written to over the link: before it, a 128-byte
+/// chunk (a 133-byte message) overran the firmware's receive buffer, corrupting its RAM and the
+/// blob (verisense-firmware 2a865b02, "Fix buffer overflow issues in BLE/USB data handling",
+/// first in v2.00.006; ASM_definitions.h, `gTxByteBuf.p_rsp_data`). The read is safe from
+/// `FIRMWARE_WITH_BLOB`.
+pub const FIRMWARE_BLOB_WRITABLE: FirmwareVersion = FirmwareVersion {
+    major: 2,
+    minor: 0,
+    internal: 6,
+};
+
+/// Whether the blob can be written to this firmware over the link (`FIRMWARE_BLOB_WRITABLE`).
+pub fn firmware_takes_blob_write(firmware: FirmwareVersion) -> bool {
+    firmware >= FIRMWARE_BLOB_WRITABLE
+}
+
 const HEADER_BYTES: usize = 12;
 const BLOCK_HEADER_BYTES: usize = 12;
 /// `SC_DATA_LEN_IMU`: an inertial sensor's data, 15 float32s.

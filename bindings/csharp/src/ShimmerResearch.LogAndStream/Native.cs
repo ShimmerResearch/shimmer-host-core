@@ -14,7 +14,7 @@ namespace ShimmerResearch.LogAndStream.Interop
     public static class Abi
     {
         /// <summary>The ABI version this binding declares (SHIMMER_LOGANDSTREAM_ABI_VERSION).</summary>
-        public const uint Version = 20;
+        public const uint Version = 21;
 
         public const int Ok = 0;
         public const int ErrorArgument = -1;
@@ -57,6 +57,9 @@ namespace ShimmerResearch.LogAndStream.Interop
         public const int DockRequestReadExpansionBoardMemory = 5;
         public const int DockRequestWriteExpansionBoardMemory = 6;
         public const int DockRequestReadBluetoothModuleVersion = 7;
+        public const int DockRequestReadClockSetTime = 8;
+        public const int DockRequestWriteExpansionBoardId = 9;
+        public const int DockRequestEnterBootloader = 10;
 
         public const int DockComplete = 0;
         public const int DockBadCommand = 1;
@@ -328,6 +331,19 @@ namespace ShimmerResearch.LogAndStream.Interop
         [DllImport(Lib)] public static extern int shimmer_logandstream_read_bluetooth_module_version(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_toggle_led(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_update_sd_log_config(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        // The last small commands, and a Shimmer3 before LogAndStream v0.5.4 (ABI 21)
+        [DllImport(Lib)] public static extern int shimmer_logandstream_set_crc_mode(ProtocolHandle p, uint mode, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_crc_mode(ProtocolHandle p);
+        [DllImport(Lib)] public static extern ulong shimmer_logandstream_crc_failures(ProtocolHandle p);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_update_calibration_dump(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_read_configuration_memory(ProtocolHandle p, uint offset, uint length, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_write_configuration_memory(ProtocolHandle p, uint offset, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_read_expansion_board_memory(ProtocolHandle p, uint offset, uint length, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_write_expansion_board_memory(ProtocolHandle p, uint offset, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern byte* shimmer_logandstream_memory_read(ProtocolHandle p, out uint len);
+        [DllImport(Lib)] public static extern double* shimmer_logandstream_memory_read_values(ProtocolHandle p, out uint count);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_configure(ProtocolHandle p, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern ConfigurationHandle shimmer_logandstream_config_new_from_older_device(ProtocolHandle p);
         [DllImport(Lib)] public static extern int shimmer_logandstream_sd_free_space(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_sd_list_directory(ProtocolHandle p, byte[] path, uint start, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_sd_file_info(ProtocolHandle p, byte[] path, ulong monotonicMs, ulong wallMs);
@@ -650,6 +666,10 @@ namespace ShimmerResearch.LogAndStream.Interop
         [DllImport(Lib)] public static extern int shimmer_logandstream_dock_write_expansion_board_memory(DockHandle d, uint offset, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_dock_read_bluetooth_module_version(DockHandle d, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_dock_start_factory_test(DockHandle d, uint suite, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_dock_read_clock_set_time(DockHandle d, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern double shimmer_logandstream_dock_clock_set_time(DockHandle d);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_dock_write_expansion_board_id(DockHandle d, uint offset, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_dock_enter_bootloader(DockHandle d, uint seconds, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_dock_state(DockHandle d);
         [DllImport(Lib)] public static extern long shimmer_logandstream_dock_next_deadline(DockHandle d);
         [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_dock_mac_address(DockHandle d);

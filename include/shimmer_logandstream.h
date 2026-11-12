@@ -1,6 +1,6 @@
 /*
  * shimmer_logandstream.h: the C interface to shimmer-logandstream, the Shimmer LogAndStream library
- * (ABI version 20).
+ * (ABI version 21).
  *
  * The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) as an
  * I/O-free state machine, with the device model behind it: configuration, calibration and
@@ -26,6 +26,10 @@
  *   start_streaming_and_logging / stop_streaming_and_logging
  *   start_factory_test
  *   read_bluetooth_module_version / toggle_led / update_sd_log_config
+ *   set_crc_mode / update_calibration_dump
+ *   read_configuration_memory / write_configuration_memory
+ *   read_expansion_board_memory / write_expansion_board_memory
+ *   configure
  *   link_lost       if the link goes; the protocol then stays DISCONNECTED
  *
  * A configuration to write is built with a ShimmerConfiguration (see "Editing a configuration").
@@ -203,6 +207,59 @@
  * driver drops the connection; if the link is lost or the protocol fails first, the result comes,
  * not complete, before the LINK_LOST or ERROR.
  *
+ * The last small commands (ABI 21), each from READY, a call in another state failing the protocol:
+ *   set_crc_mode sets the link's checksum mode as the Java driver's writeBtCommsCrcMode: SET_CRC
+ *     (0x8B) with 0 (off), 1 or 2, the bytes of CRC every frame from the device then carries. The
+ *     device answers already in the new mode, so the core frames for it from the command on. It
+ *     ends with a COMMAND_RESULT (0x8B). A mode the firmware does not take (none before version
+ *     code 8, a Shimmer3 before LogAndStream v0.13.7; on not before a Shimmer3R's v1.00.011; 2 bytes
+ *     not on a Shimmer3R from v1.00.024 to v1.00.049; nothing above 2) ends with one at once, not
+ *     complete, saying why, and nothing is sent; a mode that is not a byte is
+ *     SHIMMER_ERROR_ARGUMENT. crc_mode gives the mode in force (the handshake turns 1 byte on where
+ *     the firmware keeps it); crc_failures counts the frames whose checksum failed on this link:
+ *     data packets and in-stream replies, each dropped, and replies to commands, reported but not
+ *     enforced, a damaged frame once. With checksums off nothing is checked, and it stays 0.
+ *   update_calibration_dump has the device apply its calibration dump again (UPD_CALIB_DUMP,
+ *     0x9B), to its configuration bytes and SD header, then reads the configuration back as a
+ *     configuration write does: CONFIGURING, INITIALISED, one CONFIGURATION_RESULT, its text saying
+ *     how many configuration bytes changed, and READY. The device refuses it while it logs (not
+ *     complete; what it holds is still read back). A Shimmer3 before LogAndStream v0.6.7, without
+ *     the calibration dump, is not sent it: a CONFIGURATION_RESULT at once, not complete.
+ *   Memory by address, in chunks of 128 as the Java driver's readMem and writeMem cut them. A range
+ *     outside the memory, or of no bytes, fails the protocol and is not sent (the firmware answers
+ *     one with a bare ACK and nothing more).
+ *     read_configuration_memory reads the configuration memory from offset (0 its first byte;
+ *       GET_INFOMEM at the firmware's addresses) and leaves the configuration the handshake read as
+ *       it is; read_expansion_board_memory reads the expansion board's EEPROM from host offset (0 to
+ *       2031, after its identity page; GET_DAUGHTER_CARD_MEM). Each ends with a COMMAND_RESULT (0x8E
+ *       or 0x69), and then memory_read gives the bytes and memory_read_values the command and the
+ *       offset.
+ *     write_expansion_board_memory writes the EEPROM (SET_DAUGHTER_CARD_MEM), each chunk
+ *       acknowledged before the next; it ends with a COMMAND_RESULT (0x67), not complete if a chunk
+ *       was refused (while logging, or an EEPROM write that failed), the chunks after it not sent.
+ *       Nothing is read back. A write over the name record forgets the names read.
+ *     write_configuration_memory puts bytes into the device's configuration at offset and writes it
+ *       as write_configuration does, ending as it ends.
+ *     The configuration memory's calls are refused on a Shimmer3 before LogAndStream v0.5.4, the
+ *     expansion board's before v1.00.003: a COMMAND_RESULT (a CONFIGURATION_RESULT for
+ *     write_configuration_memory) at once, not complete, saying why.
+ *
+ * A Shimmer3 before LogAndStream v0.5.4 (ABI 21) has no configuration memory: configuration and
+ * config_new_from_device give nothing. Its settings, as the handshake read them by their own
+ * commands, are config_new_from_older_device's, in the configuration's layout, offering only the
+ * settings and sensors a command carries (no names, trial or Bluetooth settings, no derived
+ * channels). configure writes them as the Java driver's configureFromClone writes such a release:
+ * each setting that changed by its own command, in the driver's order (SET_SAMPLING_RATE,
+ * SET_ACCEL_SENSITIVITY, SET_GSR_RANGE, SET_MPU9150_GYRO_RANGE, SET_MAG_GAIN,
+ * SET_BMP180_PRES_RESOLUTION, SET_LSM303DLHC_ACCEL_HRMODE and _LPMODE, SET_ACCEL_SAMPLING_RATE,
+ * SET_MPU9150_SAMPLING_RATE, SET_MAG_SAMPLING_RATE, SET_EXG_REGS per chip,
+ * SET_INTERNAL_EXP_POWER_ENABLE, SET_SENSORS last), each acknowledged and taken into the device,
+ * then an INQUIRY reads them back; it ends as write_configuration ends. A refusal (NACK) ends the
+ * commands there, with a result that is not complete; bytes that change what no command carries end
+ * with a result at once, not complete, saying which, and nothing is sent. On such a release
+ * set_sampling_rate, write_configuration and write_exg_registers write through configure too. On
+ * v0.5.4 and later, configure is write_configuration.
+ *
  * The MAC address (ABI 10). mac_address is the device's Bluetooth MAC from its configuration, as the
  * Java driver gives it: 12 upper-case hex digits, e.g. "E747AA7D2F31". NULL before the handshake
  * has read the configuration, and for a unit not provisioned (all 0xFF).
@@ -360,6 +417,19 @@
  *       dock_read_bluetooth_module_version: READ RADIO_BLUETOOTH BT_FW_VER; complete, event_text is
  *         the module's own text, as read_bluetooth_module_version gives it (empty if the firmware
  *         has none).
+ *       dock_read_clock_set_time (ABI 21): READ RTC_CFG_TIME, the time the device's clock was last
+ *         set to, as the Java driver's readRealWorldClockConfigTime; event_text gives it, and
+ *         dock_clock_set_time then (ms since 1970; NaN before).
+ *       dock_write_expansion_board_id (ABI 21): WRITE CARD_ID, bytes into the expansion board's
+ *         16-byte identity page at offset (0 to 15), as the Java driver's writeDaughterCardId; the
+ *         page is then read back and the board it names taken into the device (dock_device), and
+ *         event_text names it. A range outside the page, or of no bytes, fails the protocol; an
+ *         offset that is not a byte is SHIMMER_ERROR_ARGUMENT.
+ *       dock_enter_bootloader (ABI 21): WRITE ENTER_BOOTLOADER, a Shimmer3R's reboot into its
+ *         bootloader seconds from now (0 cancels one armed before), as the Java driver's
+ *         writeJumpToBootloaderMode; the device goes on until then. A Shimmer3, and a Shimmer3R
+ *         before LogAndStream v1.00.027, are not sent it: SHIMMER_DOCK_BAD_COMMAND at once, saying
+ *         why. Seconds that are not a byte are SHIMMER_ERROR_ARGUMENT.
  *   dock_start_factory_test, from READY, runs the factory self-test's suite, as start_factory_test
  *     does over Bluetooth, with the same report and the same times: FACTORY_TESTING, then exactly
  *     one FACTORY_TEST_RESULT (refused for an error reply, unanswered without an ACK within
@@ -469,7 +539,9 @@
  * sets or carries into another test's bit, and that is taken out) and failed_by_print_order (1
  * where the report printed no numbers, as a Shimmer3's, and its bits were read by the order of its
  * tests); then the report's own values (charging_status, sd_manufacturer, sd_size_gb,
- * sd_manufacture_date, bt_module_version, and a Shimmer3's Bluetooth fault counts). Each record
+ * sd_manufacture_date; where the firmware prints the card's model and CID, sd_model_recognised,
+ * sd_model, sd_cid_available, sd_mid, sd_oid, sd_pnm, sd_prv and sd_psn; bt_module_version, and
+ * a Shimmer3's Bluetooth fault counts). Each record
  * after it is one test, in the order printed: number (S3R_TEST_00nn, where printed), test (MODEL,
  * LSE_CRYSTAL, VREF, VCORE, VBATT_PIN, BATTERY_VOLTAGE, MCU_TEMPERATURE, CHARGER, SD_CARD,
  * BLUETOOTH, ADS7028, LSM6DSV, BMP390, ADXL371, LIS3MDL, LIS2DW12, ADS1292R, LIS2MDL, LSM303,
@@ -729,7 +801,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_LOGANDSTREAM_ABI_VERSION 20
+#define SHIMMER_LOGANDSTREAM_ABI_VERSION 21
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -950,6 +1022,29 @@ int32_t shimmer_logandstream_toggle_led(ShimmerLogAndStream *protocol, uint64_t 
                                         uint64_t wall_ms);
 int32_t shimmer_logandstream_update_sd_log_config(ShimmerLogAndStream *protocol,
                                                   uint64_t monotonic_ms, uint64_t wall_ms);
+/* ABI 21: the last small commands (see above). mode: 0, 1 or 2 */
+int32_t shimmer_logandstream_set_crc_mode(ShimmerLogAndStream *protocol, uint32_t mode,
+                                          uint64_t monotonic_ms, uint64_t wall_ms);
+int32_t shimmer_logandstream_update_calibration_dump(ShimmerLogAndStream *protocol,
+                                                     uint64_t monotonic_ms, uint64_t wall_ms);
+int32_t shimmer_logandstream_read_configuration_memory(ShimmerLogAndStream *protocol,
+                                                       uint32_t offset, uint32_t length,
+                                                       uint64_t monotonic_ms, uint64_t wall_ms);
+int32_t shimmer_logandstream_write_configuration_memory(ShimmerLogAndStream *protocol,
+                                                        uint32_t offset, const uint8_t *data,
+                                                        uint32_t len, uint64_t monotonic_ms,
+                                                        uint64_t wall_ms);
+/* offset: host offsets 0 to 2031 */
+int32_t shimmer_logandstream_read_expansion_board_memory(ShimmerLogAndStream *protocol,
+                                                         uint32_t offset, uint32_t length,
+                                                         uint64_t monotonic_ms, uint64_t wall_ms);
+int32_t shimmer_logandstream_write_expansion_board_memory(ShimmerLogAndStream *protocol,
+                                                          uint32_t offset, const uint8_t *data,
+                                                          uint32_t len, uint64_t monotonic_ms,
+                                                          uint64_t wall_ms);
+/* The settings config_new_from_older_device edits, or on v0.5.4 and later the whole configuration */
+int32_t shimmer_logandstream_configure(ShimmerLogAndStream *protocol, const uint8_t *data,
+                                       uint32_t len, uint64_t monotonic_ms, uint64_t wall_ms);
 /* ABI 14: the SD card (see above). path: UTF-8, NUL-terminated; start: 0 to 65535 */
 int32_t shimmer_logandstream_sd_free_space(ShimmerLogAndStream *protocol, uint64_t monotonic_ms,
                                            uint64_t wall_ms);
@@ -987,6 +1082,17 @@ int64_t shimmer_logandstream_next_deadline(ShimmerLogAndStream *protocol);
 double shimmer_logandstream_sampling_rate(ShimmerLogAndStream *protocol);
 /* 0 before the channel list */
 uint32_t shimmer_logandstream_channel_count(ShimmerLogAndStream *protocol);
+/* ABI 21: the checksum mode in force, 0, 1 or 2 (-1 for a null handle) */
+int32_t shimmer_logandstream_crc_mode(ShimmerLogAndStream *protocol);
+/* ABI 21: the frames whose checksum failed on this link */
+uint64_t shimmer_logandstream_crc_failures(ShimmerLogAndStream *protocol);
+/* ABI 21: the bytes the last complete read by address read; NULL with *len 0 before one. Valid until
+   the next call to this function */
+const uint8_t *shimmer_logandstream_memory_read(ShimmerLogAndStream *protocol, uint32_t *len);
+/* ABI 21: its command (0x8E the configuration memory, 0x69 the expansion board's) and offset, *count
+   2; NULL with *count 0 before one. Valid until the next call to this function */
+const double *shimmer_logandstream_memory_read_values(ShimmerLogAndStream *protocol,
+                                                      uint32_t *count);
 /* NULL, or -1 for the format, if i is out of range */
 const char *shimmer_logandstream_channel_name(ShimmerLogAndStream *protocol, uint32_t i);
 const char *shimmer_logandstream_channel_units(ShimmerLogAndStream *protocol, uint32_t i);
@@ -1059,6 +1165,10 @@ const uint8_t *shimmer_logandstream_event_packet(ShimmerLogAndStream *protocol, 
 /* Editing a configuration (ABI 7) */
 /* NULL before the handshake has read the configuration; independent of the protocol once made */
 ShimmerConfiguration *shimmer_logandstream_config_new_from_device(ShimmerLogAndStream *protocol);
+/* ABI 21: a Shimmer3 before LogAndStream v0.5.4's settings, for configure; NULL before the handshake
+   has read them, and on a release with configuration memory */
+ShimmerConfiguration *shimmer_logandstream_config_new_from_older_device(
+    ShimmerLogAndStream *protocol);
 /* NULL for bytes too short, or hardware or firmware the library does not support */
 ShimmerConfiguration *shimmer_logandstream_config_new(uint32_t hardware, uint32_t firmware_major,
                                                       uint32_t firmware_minor,
@@ -1424,6 +1534,9 @@ typedef struct ShimmerDock ShimmerDock;
 #define SHIMMER_DOCK_REQUEST_READ_EXPANSION_BOARD_MEMORY 5
 #define SHIMMER_DOCK_REQUEST_WRITE_EXPANSION_BOARD_MEMORY 6
 #define SHIMMER_DOCK_REQUEST_READ_BLUETOOTH_MODULE_VERSION 7
+#define SHIMMER_DOCK_REQUEST_READ_CLOCK_SET_TIME 8      /* ABI 21 */
+#define SHIMMER_DOCK_REQUEST_WRITE_EXPANSION_BOARD_ID 9 /* ABI 21 */
+#define SHIMMER_DOCK_REQUEST_ENTER_BOOTLOADER 10        /* ABI 21 */
 /* Its outcome, the second */
 #define SHIMMER_DOCK_COMPLETE 0
 #define SHIMMER_DOCK_BAD_COMMAND 1   /* BAD_CMD: the device does not take that component and property */
@@ -1475,12 +1588,25 @@ int32_t shimmer_logandstream_dock_read_bluetooth_module_version(ShimmerDock *doc
 /* suite 0 to 3 */
 int32_t shimmer_logandstream_dock_start_factory_test(ShimmerDock *dock, uint32_t suite,
                                                      uint64_t monotonic_ms, uint64_t wall_ms);
+/* ABI 21 */
+int32_t shimmer_logandstream_dock_read_clock_set_time(ShimmerDock *dock, uint64_t monotonic_ms,
+                                                      uint64_t wall_ms);
+/* offset: 0 to 15, into the identity page */
+int32_t shimmer_logandstream_dock_write_expansion_board_id(ShimmerDock *dock, uint32_t offset,
+                                                           const uint8_t *data, uint32_t len,
+                                                           uint64_t monotonic_ms,
+                                                           uint64_t wall_ms);
+/* seconds: 0 to 255, 0 cancels */
+int32_t shimmer_logandstream_dock_enter_bootloader(ShimmerDock *dock, uint32_t seconds,
+                                                   uint64_t monotonic_ms, uint64_t wall_ms);
 /* Queries */
 int32_t shimmer_logandstream_dock_state(ShimmerDock *dock);
 /* Monotonic ms, or -1: none */
 int64_t shimmer_logandstream_dock_next_deadline(ShimmerDock *dock);
 /* The MAC READ MAC gave, 12 hex digits; NULL before. Valid until the next call to this function */
 const char *shimmer_logandstream_dock_mac_address(ShimmerDock *dock);
+/* ABI 21: ms since 1970 the clock was last set to, as dock_read_clock_set_time read it; NaN before */
+double shimmer_logandstream_dock_clock_set_time(ShimmerDock *dock);
 /* The configuration bytes as last read; NULL with *len 0 before. Valid until the next call */
 const uint8_t *shimmer_logandstream_dock_configuration(ShimmerDock *dock, uint32_t *len);
 /* A SHIMMER_DEVICE_ item; -1 before the configuration is read, or for an unknown item */

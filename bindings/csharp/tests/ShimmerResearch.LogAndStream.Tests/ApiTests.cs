@@ -516,5 +516,46 @@ namespace ShimmerResearch.LogAndStream.Tests
             output = q.StopStreamingAndLogging(1010, 2010);
             Assert.Contains(output.Events, e => e.Type == EventType.Error && e.Message == "stop_streaming_and_logging() called in state Connecting");
         }
+    
+
+        // --- ABI 21 ------------------------------------------------------------------------------
+
+        [Fact]
+        public void TheLastSmallCommandsFailTheProtocolBeforeTheHandshake()
+        {
+            var calls = new (string Name, Func<LogAndStreamProtocol, Output> Run)[]
+            {
+                ("set_crc_mode", p => p.SetCrcMode(0, 1010, 2010)),
+                ("update_calibration_dump", p => p.UpdateCalibrationDump(1010, 2010)),
+                ("read_configuration_memory", p => p.ReadConfigurationMemory(0, 4, 1010, 2010)),
+                ("write_configuration_memory", p => p.WriteConfigurationMemory(0, new byte[] { 1 }, 1010, 2010)),
+                ("read_expansion_board_memory", p => p.ReadExpansionBoardMemory(0, 4, 1010, 2010)),
+                ("write_expansion_board_memory", p => p.WriteExpansionBoardMemory(0, new byte[] { 1 }, 1010, 2010)),
+            };
+            foreach (var (name, run) in calls)
+            {
+                using var p = new LogAndStreamProtocol();
+                Assert.Equal((0, 0ul), (p.CrcMode, p.CrcFailures));
+                Assert.Null(p.MemoryRead);
+                Assert.Null(p.EditOlderConfiguration());
+                p.Connect(1000, 2000);
+                var output = run(p);
+                Assert.Empty(output.Writes);
+                Assert.Contains(output.Events, e => e.Type == EventType.Error && e.Message == $"{name}() called in state Connecting");
+                Assert.Equal(State.Failed, p.State);
+            }
+            using var q = new LogAndStreamProtocol();
+            Assert.Throws<ShimmerLibraryException>(() => q.SetCrcMode(256, 1000, 0));
+        }
+
+        [Fact]
+        public void TheDocksLastPropertiesRefuseWhatTheirFramesCannotCarry()
+        {
+            using var d = new DockProtocol();
+            Assert.Null(d.ClockSetTime);
+            Assert.Throws<ShimmerLibraryException>(() => d.WriteExpansionBoardId(256, new byte[] { 1 }, 1000, 0));
+            Assert.Throws<ShimmerLibraryException>(() => d.EnterBootloader(256, 1000, 0));
+            Assert.Equal(10, (int)DockRequest.EnterBootloader);
+        }
     }
 }

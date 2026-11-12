@@ -184,6 +184,27 @@ public class TraceReplayTest {
 				case "updatesdlogconfig":
 					out = p.updateSdLogConfig(mono, wall);
 					break;
+				case "crcmode":
+					out = p.setCrcMode(Integer.parseInt(call[4]), mono, wall);
+					break;
+				case "updatecalibdump":
+					out = p.updateCalibrationDump(mono, wall);
+					break;
+				case "readinfomem":
+					out = p.readConfigurationMemory(Integer.parseInt(call[4]), Integer.parseInt(call[5]), mono, wall);
+					break;
+				case "writeinfomem":
+					out = p.writeConfigurationMemory(Integer.parseInt(call[4]), unhex(call[5]), mono, wall);
+					break;
+				case "readcardmem":
+					out = p.readExpansionBoardMemory(Integer.parseInt(call[4]), Integer.parseInt(call[5]), mono, wall);
+					break;
+				case "writecardmem":
+					out = p.writeExpansionBoardMemory(Integer.parseInt(call[4]), unhex(call[5]), mono, wall);
+					break;
+				case "configure":
+					out = p.configure(unhex(call[4]), mono, wall);
+					break;
 				case "sdfreespace":
 					out = p.sdFreeSpace(mono, wall);
 					break;
@@ -220,6 +241,9 @@ public class TraceReplayTest {
 				case "names":
 				case "namecheck":
 				case "if820unsupported":
+				case "crc":
+				case "memoryread":
+				case "olderconfig":
 					// A query: its answer comes first, then the deadline.
 					out = new Output(new ArrayList<byte[]>(), new ArrayList<Event>());
 					break;
@@ -259,6 +283,19 @@ public class TraceReplayTest {
 				if (call[1].equals("if820unsupported")) {
 					String why = p.getIf820Unsupported();
 					got.add("if820unsupported\t" + (why == null ? "none" : why));
+				}
+				if (call[1].equals("crc")) {
+					got.add("crc\t" + p.getCrcMode() + "\t" + p.getCrcFailures());
+				}
+				if (call[1].equals("memoryread")) {
+					MemoryRead r = p.getMemoryRead();
+					got.add(r == null ? "memoryread\tnone"
+							: "memoryread\t" + r.command + "\t" + r.offset + "\t" + hex(r.bytes));
+				}
+				if (call[1].equals("olderconfig")) {
+					try (Configuration c = p.editOlderConfiguration()) {
+						got.add(c == null ? "olderconfig\tnone" : "olderconfig\t" + hex(c.getBytes()));
+					}
 				}
 				if (call[1].equals("sdbackuppath")) {
 					got.add("sdbackuppath\t" + p.sdBackupPath(call[5], call[4]));
@@ -445,6 +482,20 @@ public class TraceReplayTest {
 		case "factorytest":
 			out = d.startFactoryTest(Integer.parseInt(call[4]), mono, wall);
 			break;
+		case "readclocksettime":
+			out = d.readClockSetTime(mono, wall);
+			break;
+		case "writeboardid":
+			out = d.writeExpansionBoardId(Integer.parseInt(call[4]), unhex(call[5]), mono, wall);
+			break;
+		case "enterbootloader":
+			out = d.enterBootloader(Integer.parseInt(call[4]), mono, wall);
+			break;
+		case "clocksettime": {
+			Long ms = d.getClockSetTime();
+			got.add("clocksettime\t" + (ms == null ? "none" : bits(new double[] { ms })));
+			break;
+		}
 		case "identity": {
 			DeviceIdentity id = d.getDeviceIdentity();
 			String mac = d.getMacAddress();

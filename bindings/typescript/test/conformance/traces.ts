@@ -194,6 +194,13 @@ const CALLS: Record<string, Call> = {
   readbtversion: (p, m, w) => p.readBluetoothModuleVersion(m, w),
   toggleled: (p, m, w) => p.toggleLed(m, w),
   updatesdlogconfig: (p, m, w) => p.updateSdLogConfig(m, w),
+  crcmode: (p, m, w, mode) => p.setCrcMode(Number(mode), m, w),
+  updatecalibdump: (p, m, w) => p.updateCalibrationDump(m, w),
+  readinfomem: (p, m, w, offset, length = "") => p.readConfigurationMemory(Number(offset), Number(length), m, w),
+  writeinfomem: (p, m, w, offset, data = "") => p.writeConfigurationMemory(Number(offset), unhex(data), m, w),
+  readcardmem: (p, m, w, offset, length = "") => p.readExpansionBoardMemory(Number(offset), Number(length), m, w),
+  writecardmem: (p, m, w, offset, data = "") => p.writeExpansionBoardMemory(Number(offset), unhex(data), m, w),
+  configure: (p, m, w, data) => p.configure(unhex(data), m, w),
   sdfreespace: (p, m, w) => p.sdFreeSpace(m, w),
   sdlist: (p, m, w, start, path = "") => p.sdListDirectory(path, Number(start), m, w),
   sdinfo: (p, m, w, path) => p.sdFileInfo(path, m, w),
@@ -212,6 +219,9 @@ const CALLS: Record<string, Call> = {
   names: () => ({ writes: [], events: [] }),
   namecheck: () => ({ writes: [], events: [] }),
   if820unsupported: () => ({ writes: [], events: [] }),
+  crc: () => ({ writes: [], events: [] }),
+  memoryread: () => ({ writes: [], events: [] }),
+  olderconfig: () => ({ writes: [], events: [] }),
   readbattery: (p, m, w) => p.readBattery(m, w),
   readstatus: (p, m, w) => p.readStatus(m, w),
   linklost: (p, m, w, arg) => p.linkLost(arg, m, w),
@@ -230,6 +240,16 @@ function replay(p: LogAndStreamProtocol, lines: string[], equal: Equal): void {
     const got = op === "macaddress" ? [`macaddress\t${p.macAddress ?? "none"}`] : [];
     if (op === "sdbackuppath") got.push(`sdbackuppath\t${p.sdBackupPath(more[0] ?? "", arg)}`);
     if (op === "if820unsupported") got.push(`if820unsupported\t${p.if820Unsupported() ?? "none"}`);
+    if (op === "crc") got.push(`crc\t${p.crcMode}\t${p.crcFailures}`);
+    if (op === "memoryread") {
+      const r = p.memoryRead;
+      got.push(r === null ? "memoryread\tnone" : `memoryread\t${r.command}\t${r.offset}\t${hex(r.bytes)}`);
+    }
+    if (op === "olderconfig") {
+      const c = p.editOlderConfiguration();
+      got.push(c === null ? "olderconfig\tnone" : `olderconfig\t${hex(c.bytes)}`);
+      c?.close();
+    }
     if (op === "names") {
       const r = p.names;
       got.push(r === null ? "names\tnone" : ["names", r.valid ? 1 : 0, r.btClassic, r.ble, r.usbProduct, r.usbManufacturer].join("\t"));
@@ -357,6 +377,9 @@ const DOCK_CALLS: Record<string, DockCall> = {
   writememory: (d, m, w, a) => d.writeExpansionBoardMemory(Number(a[0]), unhex(a[1]!), m, w),
   readbtversion: (d, m, w) => d.readBluetoothModuleVersion(m, w),
   factorytest: (d, m, w, a) => d.startFactoryTest(Number(a[0]), m, w),
+  readclocksettime: (d, m, w) => d.readClockSetTime(m, w),
+  writeboardid: (d, m, w, a) => d.writeExpansionBoardId(Number(a[0]), unhex(a[1]!), m, w),
+  enterbootloader: (d, m, w, a) => d.enterBootloader(Number(a[0]), m, w),
 };
 
 /** A dock query's answer, the trace's lines before the deadline. */
@@ -370,6 +393,10 @@ function dockAnswer(d: DockProtocol, op: string, args: string[]): string[] {
     }
     case "namesunsupported":
       return [`namesunsupported\t${d.namesUnsupported() ?? "none"}`];
+    case "clocksettime": {
+      const ms = d.clockSetTime;
+      return [`clocksettime\t${ms === null ? "none" : bits(ms)}`];
+    }
     case "readnames": {
       const valid = d.readNames(unhex(args[0]!));
       const n = d.names!;

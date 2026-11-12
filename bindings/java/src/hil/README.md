@@ -26,8 +26,9 @@ paired with the computer (no PIN on current firmware), and the serial port the o
 made for it: a COM port on Windows (Bluetooth settings, More Bluetooth settings, COM Ports, the
 outgoing one), `/dev/cu.Shimmer3-XXXX` or `/dev/cu.Shimmer3R-XXXX` on macOS. The unit lying still,
 and connected to nothing else: a Shimmer holds one link at a time, so close Consensys and any other
-HIL first. The serial port is jSerialComm's, a dependency of the `hil` configuration only; the
-binding's jar takes none (`checkJar` loads the jar with JNA alone).
+HIL first. The serial port is jSerialComm's, through `SerialLink` in the `serial` source set
+(`src/serial`), which Java Shimmer Capture (`examples/capture`) shares; the binding's jar takes none
+of it (`checkJar` loads the jar with JNA alone).
 
 **What it does.** The items run in turn on one unit, each on its own fresh link, the unit resting
 8 s between links (the Python HIL's `SETTLE_S`). The ids, sequences and limits are the Python

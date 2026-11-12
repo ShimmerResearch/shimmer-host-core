@@ -273,6 +273,130 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 		return drain();
 	}
 
+	// --- The last small commands --------------------------------------------------------------------
+	//
+	// Each from READY; a call in another state fails the protocol.
+
+	/**
+	 * Sets the link's checksum mode, as the Java driver's writeBtCommsCrcMode (SET_CRC): 0 off, or 1
+	 * or 2 bytes of CRC on every frame from the device, framed for from the command on. It ends with
+	 * one {@link Event.Type#COMMAND_RESULT}; a mode the firmware does not take ends with one at once,
+	 * not complete, saying why, and nothing is sent.
+	 */
+	public Output setCrcMode(int mode, long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_set_crc_mode(protocol(), mode, monotonicMs, wallMs));
+		return drain();
+	}
+
+	/** The link's checksum mode in force: 0 off, or the bytes each frame carries, 1 or 2. */
+	public int getCrcMode() {
+		return mLib.shimmer_logandstream_crc_mode(protocol());
+	}
+
+	/**
+	 * How many frames from the device failed their checksum on this link: data packets and in-stream
+	 * replies, each dropped, and replies to commands, reported but not enforced; a damaged frame
+	 * once. With checksums off nothing is checked, and it does not move.
+	 */
+	public long getCrcFailures() {
+		return mLib.shimmer_logandstream_crc_failures(protocol());
+	}
+
+	/**
+	 * Has the device apply its calibration dump again (UPD_CALIB_DUMP), to its configuration bytes
+	 * and SD header, then reads the configuration back as a configuration write does: CONFIGURING,
+	 * INITIALISED, one {@link Event.Type#CONFIGURATION_RESULT} saying how many configuration bytes
+	 * changed, and READY. Not complete if the device refuses it (while logging); refused unsent on a
+	 * Shimmer3 before LogAndStream v0.6.7.
+	 */
+	public Output updateCalibrationDump(long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_update_calibration_dump(protocol(), monotonicMs, wallMs));
+		return drain();
+	}
+
+	/**
+	 * Reads {@code length} bytes of the configuration memory from {@code offset} (0 its first byte),
+	 * in chunks of 128 (GET_INFOMEM), leaving {@link #getConfiguration()} as it is: one
+	 * {@link Event.Type#COMMAND_RESULT}, and the bytes are then {@link #getMemoryRead()}. A range
+	 * outside the configuration fails the protocol and is not sent.
+	 */
+	public Output readConfigurationMemory(int offset, int length, long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_read_configuration_memory(protocol(), offset, length, monotonicMs, wallMs));
+		return drain();
+	}
+
+	/**
+	 * Puts {@code bytes} into the device's configuration at {@code offset} and writes it as
+	 * {@link #writeConfiguration} writes, ending as it ends. A range outside the configuration fails
+	 * the protocol.
+	 */
+	public Output writeConfigurationMemory(int offset, byte[] bytes, long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_write_configuration_memory(protocol(), offset, bytes, bytes.length,
+				monotonicMs, wallMs));
+		return drain();
+	}
+
+	/**
+	 * Reads {@code length} bytes of the expansion board's EEPROM from host {@code offset} (0 to 2031,
+	 * after its identity page), in chunks of 128 (GET_DAUGHTER_CARD_MEM): one
+	 * {@link Event.Type#COMMAND_RESULT}, and the bytes are then {@link #getMemoryRead()}. A range
+	 * outside the memory fails the protocol and is not sent; a Shimmer3 before LogAndStream v1.00.003
+	 * is not sent it.
+	 */
+	public Output readExpansionBoardMemory(int offset, int length, long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_read_expansion_board_memory(protocol(), offset, length, monotonicMs, wallMs));
+		return drain();
+	}
+
+	/**
+	 * Writes {@code bytes} to the expansion board's EEPROM at host {@code offset}, in chunks of 128
+	 * (SET_DAUGHTER_CARD_MEM), each acknowledged before the next: one
+	 * {@link Event.Type#COMMAND_RESULT}, not complete if a chunk was refused (the chunks after it are
+	 * not sent). Nothing is read back.
+	 */
+	public Output writeExpansionBoardMemory(int offset, byte[] bytes, long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_write_expansion_board_memory(protocol(), offset, bytes, bytes.length,
+				monotonicMs, wallMs));
+		return drain();
+	}
+
+	/** What the last complete read by address read; null before one. */
+	public MemoryRead getMemoryRead() {
+		Pointer p = protocol();
+		IntByReference len = new IntByReference();
+		Pointer bytes = mLib.shimmer_logandstream_memory_read(p, len);
+		if (bytes == null) {
+			return null;
+		}
+		byte[] data = bytes.getByteArray(0, len.getValue());
+		double[] values = mLib.shimmer_logandstream_memory_read_values(p, len).getDoubleArray(0, len.getValue());
+		return new MemoryRead((int) values[0], (int) values[1], data);
+	}
+
+	/**
+	 * Writes configuration bytes the host built, on any LogAndStream release. Where the release has
+	 * configuration memory it is {@link #writeConfiguration}. On a Shimmer3 before LogAndStream v0.5.4
+	 * the bytes are the settings {@link #editOlderConfiguration()} edits, and each setting that
+	 * changed goes out by its own command, as the Java driver's configureFromClone sends them, then an
+	 * INQUIRY reads them back; it ends as {@link #writeConfiguration} ends. A refusal (NACK) ends the
+	 * commands there; bytes that change what no command carries are refused unsent.
+	 */
+	public Output configure(byte[] bytes, long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_configure(protocol(), bytes, bytes.length, monotonicMs, wallMs));
+		return drain();
+	}
+
+	/**
+	 * A Shimmer3 before LogAndStream v0.5.4's settings, which has no configuration memory, as its
+	 * handshake read them by their own commands, to edit and write with {@link #configure}: only the
+	 * settings and sensors a command carries are offered. Null before the handshake has read them,
+	 * and on a release with configuration memory ({@link #editConfiguration()} is its).
+	 */
+	public Configuration editOlderConfiguration() {
+		Pointer config = mLib.shimmer_logandstream_config_new_from_older_device(protocol());
+		return config == null ? null : new Configuration(config);
+	}
+
 	// --- The SD card over Bluetooth -----------------------------------------------------------------
 	//
 	// A Shimmer3R on LogAndStream v1.01.011 or later. Each call is from READY and ends with one

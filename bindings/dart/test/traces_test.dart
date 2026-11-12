@@ -2,7 +2,9 @@
 // Dart binding: each call made through LogAndStreamProtocol; for an SD trace through SdDataFile; a
 // module update's through If820Update; a dock's through DockProtocol; a multi-slot base's through
 // SmartDockProtocol (and a DockProtocol on its Shimmer's UART); an SD session's through SdSession;
-// a factory report's through FactoryTestReport. What it produced, written back in the trace's form,
+// a factory report's through FactoryTestReport (a Verisense's with parseVerisense); a Verisense
+// session's through VerisenseSession and VerisenseConnectRetry; a Verisense firmware update's through
+// VerisenseDfu and VerisenseDfuAttempts. What it produced, written back in the trace's form,
 // must be the trace's lines exactly. Values are compared as their IEEE bits.
 
 import 'dart:convert';
@@ -22,23 +24,29 @@ const dockHeader = 'shimmer-logandstream-dock-trace\t1';
 const smartDockHeader = 'shimmer-logandstream-smart-dock-trace\t1';
 const sdSessionHeader = 'shimmer-logandstream-sd-session-trace\t1';
 const factoryReportHeader = 'shimmer-logandstream-factory-report-trace\t1';
+const verisenseSessionHeader = 'shimmer-logandstream-verisense-session-trace\t1';
+const verisenseDfuHeader = 'shimmer-logandstream-verisense-dfu-trace\t1';
 
 void main() {
-  // C ABI 20's traces (a Verisense's sessions, verisense_session_*; its firmware updates,
-  // verisense_dfu_*; and its factory test reports, factory_report_verisense_*) wait for their calls
-  // in this binding, and for lib/src/native.dart regenerated from the header by tool/ffigen.dart.
-  const toCome = ['verisense_session_', 'verisense_dfu_', 'factory_report_verisense_'];
-  final names = traces
-      .listSync()
-      .map((f) => f.uri.pathSegments.last)
-      .where((n) => n.endsWith('.trace') && !toCome.any(n.startsWith))
-      .toList()
+  final names = traces.listSync().map((f) => f.uri.pathSegments.last).where((n) => n.endsWith('.trace')).toList()
     ..sort();
 
   test('there are traces, of every kind', () {
     expect(names.length, greaterThanOrEqualTo(20));
     expect(names.where((n) => n.startsWith('sd_')).length, greaterThanOrEqualTo(7));
-    for (final prefix in ['dock_', 'smart_dock_', 'sd_session_', 'factory_report_', 'streaming_and_logging_']) {
+    for (final prefix in [
+      'dock_',
+      'smart_dock_',
+      'sd_session_',
+      'factory_report_',
+      'streaming_and_logging_',
+      'verisense_session_',
+      'verisense_dfu_',
+      'factory_report_verisense_',
+      'crc_mode_',
+      'memory_',
+      'older_configuration_',
+    ]) {
       expect(names.where((n) => n.startsWith(prefix)), isNotEmpty, reason: prefix);
     }
   });
@@ -55,6 +63,8 @@ void replay(List<String> lines) {
   if (lines.first == smartDockHeader) return replaySmartDock(lines);
   if (lines.first == sdSessionHeader) return replaySdSession(lines);
   if (lines.first == factoryReportHeader) return replayFactoryReports(lines);
+  if (lines.first == verisenseSessionHeader) return replayVerisenseSession(lines);
+  if (lines.first == verisenseDfuHeader) return replayVerisenseDfu(lines);
   expect(lines.first, header);
   final p = LogAndStreamProtocol();
   String deadline() => 'deadline\t${p.nextDeadline ?? 'none'}';
@@ -95,6 +105,15 @@ void replay(List<String> lines) {
             'calibration\t${c.sensorId}\t${c.range}\t${c.sensor}\t${c.rangeLabel}\t${[...c.inForce.values, ...c.defaults.values, c.own ? 1.0 : 0.0, c.source.code.toDouble(), c.calibratedAtMs].map(bits).join(' ')}',
           deadline(),
         ];
+      case 'crc':
+        got = ['crc\t${p.crcMode}\t${p.crcFailures}', deadline()];
+      case 'memoryread':
+        final r = p.memoryRead;
+        got = [r == null ? 'memoryread\tnone' : 'memoryread\t${r.command}\t${r.offset}\t${hex(r.bytes)}', deadline()];
+      case 'olderconfig':
+        final c = p.editOlderConfiguration();
+        got = [c == null ? 'olderconfig\tnone' : 'olderconfig\t${hex(c.bytes)}', deadline()];
+        c?.dispose();
       default:
         final out = call(p, fields[1], int.parse(fields[2]), int.parse(fields[3]), args);
         got = [for (final w in out.writes) 'write\t${hex(w)}', ...eventLines(out.events, p.channels), deadline()];
@@ -155,6 +174,13 @@ Output call(LogAndStreamProtocol p, String op, int m, int w, List<String> args) 
     ),
     'restorestocknames' => p.restoreStockNames(monotonicMs: m, wallMs: w),
     'rebootondisconnect' => p.setRebootOnDisconnect(arg == '1', monotonicMs: m, wallMs: w),
+    'crcmode' => p.setCrcMode(int.parse(arg), monotonicMs: m, wallMs: w),
+    'updatecalibdump' => p.updateCalibrationDump(monotonicMs: m, wallMs: w),
+    'readinfomem' => p.readConfigurationMemory(int.parse(arg), int.parse(args[1]), monotonicMs: m, wallMs: w),
+    'writeinfomem' => p.writeConfigurationMemory(int.parse(arg), bytes(args[1]), monotonicMs: m, wallMs: w),
+    'readcardmem' => p.readExpansionBoardMemory(int.parse(arg), int.parse(args[1]), monotonicMs: m, wallMs: w),
+    'writecardmem' => p.writeExpansionBoardMemory(int.parse(arg), bytes(args[1]), monotonicMs: m, wallMs: w),
+    'configure' => p.configure(bytes(arg), monotonicMs: m, wallMs: w),
     'readbattery' => p.readBattery(monotonicMs: m, wallMs: w),
     'readstatus' => p.readStatus(monotonicMs: m, wallMs: w),
     'linklost' => p.linkLost(arg, monotonicMs: m, wallMs: w),
@@ -207,6 +233,9 @@ List<String> dockAnswer(DockProtocol d, String op, List<String> args) {
         'identity\t${d.macAddress ?? 'none'}\t$device',
         'configuration\t${config.isEmpty ? 'none' : hex(config)}',
       ];
+    case 'clocksettime':
+      final t = d.clockSetTime;
+      return ['clocksettime\t${t == null ? 'none' : bits(t.toDouble())}'];
     case 'namesunsupported':
       return ['namesunsupported\t${d.namesUnsupported ?? 'none'}'];
     case 'readnames':
@@ -247,6 +276,9 @@ Output? dockCall(DockProtocol d, String op, int m, int w, List<String> args) => 
   'writememory' => d.writeExpansionBoardMemory(int.parse(args[0]), bytes(args[1]), monotonicMs: m, wallMs: w),
   'readbtversion' => d.readBluetoothModuleVersion(monotonicMs: m, wallMs: w),
   'factorytest' => d.startFactoryTest(int.parse(args[0]), monotonicMs: m, wallMs: w),
+  'readclocksettime' => d.readClockSetTime(monotonicMs: m, wallMs: w),
+  'writeboardid' => d.writeExpansionBoardId(int.parse(args[0]), bytes(args[1]), monotonicMs: m, wallMs: w),
+  'enterbootloader' => d.enterBootloader(int.parse(args[0]), monotonicMs: m, wallMs: w),
   _ => null,
 };
 
@@ -370,8 +402,9 @@ void replayFactoryReports(List<String> lines) {
   var i = 1;
   while (i < lines.length) {
     final fields = lines[i].split('\t');
-    expect(fields[0] == 'call' && fields[1] == 'parse', isTrue, reason: 'line ${i + 1}');
-    final report = FactoryTestReport.parse(utf8.decode(bytes(fields[2])));
+    expect(fields[0] == 'call' && ['parse', 'verisenseparse'].contains(fields[1]), isTrue, reason: 'line ${i + 1}');
+    final text = utf8.decode(bytes(fields[2]));
+    final report = fields[1] == 'parse' ? FactoryTestReport.parse(text) : FactoryTestReport.parseVerisense(text);
     final got = <String>[];
     final records = [report.fields, for (final t in report.tests) t.fields];
     for (var n = 0; n < records.length; n++) {
@@ -513,6 +546,12 @@ List<String> eventLines(List<Event> events, List<Channel> channels) {
       case EventType.baseResult:
         final r = e.base!;
         lines.add('event\tbaseresult\t${r.values.map(bits).join(' ')}\t${r.message}');
+      case EventType.verisenseReady ||
+          EventType.verisenseResult ||
+          EventType.verisenseStream ||
+          EventType.verisenseSyncData ||
+          EventType.verisenseSyncResult:
+        fail("a Verisense session's event from a LogAndStream protocol: ${e.type}");
     }
   }
   return lines;
@@ -520,3 +559,208 @@ List<String> eventLines(List<Event> events, List<Channel> channels) {
 
 /// A state as the trace names it: `factoryTesting` is FACTORY_TESTING.
 String stateName(State state) => state.name.replaceAllMapped(RegExp('[A-Z]'), (m) => '_${m[0]}').toUpperCase();
+
+// A Verisense on one link, and its firmware update (C ABI 20)
+
+const verisenseCauses = {
+  VerisenseCause.timeout: 'timeout',
+  VerisenseCause.linkLost: 'linklost',
+  VerisenseCause.unexpectedReply: 'unexpectedreply',
+  VerisenseCause.refused: 'refused',
+};
+const verisenseSessionRequests = {
+  VerisenseSessionRequest.startStreaming: 'start_streaming',
+  VerisenseSessionRequest.stopStreaming: 'stop_streaming',
+  VerisenseSessionRequest.writeOperationalConfig: 'write_operational_config',
+};
+
+/// A Verisense session's event in the trace's form; READY's production and operational
+/// configurations read from the session, which holds them until its next call.
+List<String> verisenseEventLines(Event e, VerisenseSession s) {
+  final message = e.message ?? '';
+  switch (e.type) {
+    case EventType.verisenseReady:
+      final production = s.production ?? const VerisenseRecord([]);
+      final operational = s.operational;
+      return [
+        'event\tready',
+        'production\t${production.fields.length}',
+        ...fieldLines(production),
+        'operational\t${operational == null ? 'none' : hex(operational)}',
+      ];
+    case EventType.verisenseResult:
+      final r = e.verisenseResult!;
+      return ['event\tresult\t${verisenseSessionRequests[r.request]}\t${r.complete ? 1 : 0}\t${r.message}'];
+    case EventType.verisenseStream:
+      return ['event\tstream\t${hex(e.packet!)}'];
+    case EventType.verisenseSyncData:
+      return ['event\tsyncdata\t${e.verisenseSyncIndex}\t${hex(e.packet!)}'];
+    case EventType.verisenseSyncResult:
+      final r = e.verisenseSyncResult!;
+      return ['event\tsyncresult\t${r.complete ? 1 : 0}\t${r.payloads}\t${r.message}'];
+    case EventType.stateChanged:
+      return ['event\tstate\t${stateName(e.state!)}'];
+    case EventType.discarded:
+      return ['event\tdiscarded\t$message'];
+    case EventType.error:
+      return ['event\terror\t${verisenseCauses[e.verisenseCause!]}\t$message'];
+    default:
+      return ['event\t${e.type.name}\t$message'];
+  }
+}
+
+/// A Verisense session trace through VerisenseSession, made afresh at each `new`, and a
+/// VerisenseConnectRetry.
+void replayVerisenseSession(List<String> lines) {
+  var s = VerisenseSession();
+  VerisenseConnectRetry? retry;
+  var i = 1;
+  while (i < lines.length) {
+    final f = lines[i].split('\t');
+    expect(f[0], 'call', reason: 'line ${i + 1}');
+    int t() => int.parse(f[2]);
+    VerisenseOutput? out;
+    var got = <String>[];
+    switch (f[1]) {
+      case 'connect':
+        out = s.connect(monotonicMs: t());
+      case 'receive':
+        out = s.receive(bytes(f[3]), monotonicMs: t());
+      case 'tick':
+        out = s.tick(monotonicMs: t());
+      case 'linklost':
+        out = s.linkLost(monotonicMs: t());
+      case 'start':
+        out = s.startStreaming(monotonicMs: t());
+      case 'stop':
+        out = s.stopStreaming(monotonicMs: t());
+      case 'writeconfig':
+        out = s.writeOperationalConfig(bytes(f[3]), monotonicMs: t());
+      case 'sync':
+        out = s.sync(monotonicMs: t());
+      case 'new':
+        s.dispose();
+        s = VerisenseSession();
+      case 'retry':
+        retry?.dispose();
+        retry = VerisenseConnectRetry(retries: int.parse(f[2]));
+      case 'retrybegin':
+        retry!.begin();
+      case 'retrycancel':
+        retry!.cancel();
+      case 'retryfailed':
+        final cause = verisenseCauses.entries.where((c) => c.value == f[2]).firstOrNull?.key;
+        got = [
+          switch (retry!.failed(cause)) {
+            VerisenseRetryAgain(:final retry, :final reason) => 'again\t$retry\t$reason',
+            VerisenseRetryCancelled() => 'cancelled',
+            VerisenseRetryGiveUp() => 'giveup',
+          },
+        ];
+      default:
+        fail('unknown call ${f[1]}');
+    }
+    if (out != null) {
+      got = [
+        for (final w in out.writes) 'write\t${w.withResponse ? 1 : 0}\t${hex(w.bytes)}',
+        for (final e in out.events) ...verisenseEventLines(e, s),
+        'deadline\t${s.nextDeadline ?? 'none'}',
+      ];
+    }
+    final end = nextCall(lines, i);
+    expect(got, lines.sublist(i + 1, end), reason: 'the output of the call on line ${i + 1}');
+    i = end;
+  }
+  retry?.dispose();
+  s.dispose();
+}
+
+const dfuChannels = {
+  VerisenseDfuChannel.serial: 'serial',
+  VerisenseDfuChannel.controlPoint: 'controlpoint',
+  VerisenseDfuChannel.packet: 'packet',
+  VerisenseDfuChannel.buttonless: 'buttonless',
+};
+
+/// A DFU's steps, as trace lines.
+List<String> dfuStepLines(List<VerisenseDfuStep> steps) => [
+  for (final step in steps)
+    switch (step) {
+      VerisenseDfuWrite(:final id, :final channel, :final bytes) =>
+        'step\twrite\t$id\t${dfuChannels[channel]}\t${hex(bytes)}',
+      VerisenseDfuProgress(:final object, :final sent, :final total) =>
+        'step\tprogress\t${object == VerisenseDfuObject.initPacket ? 'init' : 'firmware'}\t$sent\t$total',
+      VerisenseDfuStatus(:final text) => 'step\tstatus\t$text',
+      VerisenseDfuLog(:final text) => 'step\tlog\t$text',
+      VerisenseDfuFinished(outcome: final o) =>
+        'step\tfinished\t${[o.complete ? 1 : 0, o.cancelled ? 1 : 0, o.transient ? 1 : 0, o.result ?? -1, o.extendedError ?? -1, o.firmwareBytes].join('\t')}\t${o.message}',
+    },
+];
+
+/// A Verisense DFU trace through VerisenseDfu, made afresh at each `secure` or `buttonless`, and
+/// VerisenseDfuAttempts.
+void replayVerisenseDfu(List<String> lines) {
+  VerisenseDfu? d;
+  VerisenseDfuAttempts? attempts;
+  var i = 1;
+  while (i < lines.length) {
+    final f = lines[i].split('\t');
+    expect(f[0], 'call', reason: 'line ${i + 1}');
+    int n(int k) => int.parse(f[k + 2]);
+    String attemptLine() => 'attempt\t${attempts!.attempt}\t${attempts.total}';
+    var got = <String>[];
+    List<VerisenseDfuStep>? steps;
+    switch (f[1]) {
+      case 'secure':
+        d?.dispose();
+        d = VerisenseDfu(
+          f[2] == 'serial' ? const VerisenseDfuSerial() : VerisenseDfuBle(n(1), packetGapMs: n(2)),
+          initPacket: bytes(f[8]),
+          image: bytes(f[9]),
+          pingId: n(3),
+          objectAttempts: n(4),
+          requestTimeoutMs: n(5),
+        );
+      case 'buttonless':
+        d?.dispose();
+        d = VerisenseDfu.buttonless();
+      case 'start':
+        steps = d!.start(n(0));
+      case 'received':
+        steps = d!.received(bytes(f[3]), n(0));
+      case 'written':
+        steps = d!.written(n(0), ok: n(1) == 1, monotonicMs: n(2));
+      case 'linklost':
+        steps = d!.linkLost(n(0));
+      case 'cancel':
+        steps = d!.cancel(n(0));
+      case 'tick':
+        steps = d!.tick(n(0));
+      case 'writesize':
+        got = ['writesize\t${d!.writeSize}'];
+      case 'attempts':
+        attempts?.dispose();
+        attempts = VerisenseDfuAttempts(
+          f[2] == 'enterdfumode' ? VerisenseDfuStage.enterDfuMode : VerisenseDfuStage.transfer,
+          total: n(1),
+        );
+        got = [attemptLine()];
+      case 'attemptfailed':
+        final retry = attempts!.failed(
+          VerisenseDfuOutcome(complete: n(0) == 1, cancelled: n(1) == 1, transient: n(2) == 1),
+        );
+        got = [
+          retry == null ? 'retry\tnone' : 'retry\t${retry.attempt}\t${retry.delayMs}\t${retry.status}',
+          attemptLine(),
+        ];
+      default:
+        fail('unknown call ${f[1]}');
+    }
+    if (steps != null) got = [...dfuStepLines(steps), 'deadline\t${d!.nextDeadline ?? 'none'}'];
+    final end = nextCall(lines, i);
+    expect(got, lines.sublist(i + 1, end), reason: 'the output of the call on line ${i + 1}');
+    i = end;
+  }
+  attempts?.dispose();
+  d?.dispose();
+}
