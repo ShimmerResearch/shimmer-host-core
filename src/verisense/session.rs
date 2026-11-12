@@ -409,6 +409,7 @@ impl VerisenseSession {
         if self.state != State::Disconnected {
             return self.misuse("connect", out);
         }
+        self.assembler.reset();
         self.set_state(State::Bootstrapping, &mut out);
         self.ask(message::read_production_config(), Awaiting::Production, now, &mut out);
         out
@@ -439,6 +440,9 @@ impl VerisenseSession {
             return out;
         }
         self.deadline = None;
+        // A reply cut short is given up with its wait: left in, its bytes would be taken as the
+        // start of the next reply.
+        self.assembler.reset();
         if let Some(t) = self.transfer.as_mut() {
             if t.replied {
                 self.refuse("nothing came for 5000 ms", now, &mut out);
@@ -514,6 +518,7 @@ impl VerisenseSession {
             return out;
         }
         let bootstrapping = self.state == State::Bootstrapping;
+        self.assembler.reset();
         self.end_pending("the link was lost", &mut out);
         if bootstrapping {
             self.fail(Cause::LinkLost, "the link was lost during the bootstrap".into(), &mut out);

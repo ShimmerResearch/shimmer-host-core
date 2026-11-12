@@ -319,8 +319,8 @@ pub enum Received {
 ///
 /// A message ends when its length has arrived; the firmware's framing has no timeout. A message
 /// never finished is kept, its bytes taken as its payload, until the host calls `reset`, which it
-/// does as it writes each request: the bytes of a reply it no longer waits for are then dropped,
-/// and the next reply starts clean. The Java instead gives a message up when more than two
+/// does when it gives a reply up (its wait ran out, or the link went) and as the link opens: the
+/// bytes of a reply it no longer waits for are then dropped, and the next reply starts clean. The Java instead gives a message up when more than two
 /// seconds pass between notifications (`VerisenseMessage.isExpired`).
 #[derive(Default)]
 pub struct MessageAssembler {
@@ -332,8 +332,8 @@ impl MessageAssembler {
         MessageAssembler::default()
     }
 
-    /// Drops the bytes of a message not yet finished, if any: called as the host writes a
-    /// request.
+    /// Drops the bytes of a message not yet finished, if any: called when the host gives a reply
+    /// up, and as the link opens.
     pub fn reset(&mut self) {
         self.buffer.clear();
     }

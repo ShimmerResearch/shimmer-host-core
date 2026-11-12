@@ -1394,3 +1394,57 @@ fn the_debug_commands_are_traced() {
     assert!(result(&r.operations).1);
     s.link_lost(r.end + 10);
 }
+
+// A reply cut short is given up with its wait, or with the link: its bytes are not taken as the
+// start of the next reply.
+
+#[test]
+fn a_read_cut_short_then_timed_out_does_not_spoil_the_next_read() {
+    let mut sensor = Sensor::new(hw(68, 9));
+    let (mut s, t) = ready(&mut sensor);
+    s.read_calibration(t);
+    let reply = encode(header(Command::Response, Property::Calibration), &seeded());
+    s.receive(&reply[..200], t + 20);
+    let out = s.tick(t + CALIBRATION_READ_TIMEOUT_MS);
+    assert!(!result(&out.operations).1);
+    let at = t + CALIBRATION_READ_TIMEOUT_MS + 1000;
+    let out = s.read_calibration(at);
+    let r = run(&mut s, &mut sensor, out, at, has_result);
+    let read = r.operations.iter().find_map(|e| match e {
+        OperationEvent::Calibration { bytes, blob } => Some((bytes.clone(), blob.is_some())),
+        _ => None,
+    });
+    assert_eq!(read, Some((seeded(), true)));
+    assert!(result(&r.operations).1);
+}
+
+#[test]
+fn a_read_cut_short_by_the_link_does_not_spoil_the_next_connection() {
+    let mut sensor = Sensor::new(hw(68, 9));
+    let (mut s, t) = ready(&mut sensor);
+    s.read_calibration(t);
+    let reply = encode(header(Command::Response, Property::Calibration), &seeded());
+    s.receive(&reply[..200], t + 20);
+    s.link_lost(t + 30);
+    let out = s.connect(t + 1000);
+    let r = run(&mut s, &mut sensor, out, t + 1000, is_ready);
+    assert!(is_ready(&r));
+    assert_eq!(s.state(), State::Ready);
+}
+
+#[test]
+fn a_lookup_table_reply_of_its_header_alone_does_not_spoil_the_next_command() {
+    // A test build answers with the header and its length, and no table: the command is not
+    // complete, and what it left is not taken as the start of the next reply.
+    let mut sensor = Sensor::new(hw(68, 9));
+    let (mut s, t) = ready(&mut sensor);
+    s.debug_command(DebugCommand::LoadTestLookupTable, t);
+    s.receive(&[0x39, 0x0C, 0x00], t + 20);
+    let out = s.tick(t + REQUEST_TIMEOUT_MS);
+    assert!(!result(&out.operations).1);
+    let at = t + REQUEST_TIMEOUT_MS + 1000;
+    let out = s.max86xxx_led_test(true, at);
+    let r = run(&mut s, &mut sensor, out, at, has_result);
+    assert_eq!(led_failure(&r.operations), None);
+    assert!(result(&r.operations).1);
+}
