@@ -1,5 +1,6 @@
 // The check bindings/CAPTURE.md asks for, against the recorded sensor: every command driven, and
-// failing on any error. And the recorded sensor's traces, which must be the conformance traces.
+// failing on any error, the event markers and audio view before any other configuration write. And
+// the recorded sensor's traces, which must be the conformance traces.
 
 import 'dart:io';
 
@@ -24,8 +25,30 @@ void main() {
   test('every command against the recorded sensor', () async {
     final folder = Directory.systemTemp.createTempSync('shimmer-capture-check');
     final target = Target('recorded', 'Shimmer3R (recorded)', Transport.recorded, () => recordedSensor(loadTrace));
-    final problems = await runCheck(target, folder, say: print);
+    final List<String> lines = [];
+    const void Function(Object? line) show = print;
+    final problems = await runCheck(
+      target,
+      folder,
+      say: (String line) {
+        show(line);
+        lines.add(line);
+      },
+    );
     expect(problems, isEmpty);
+    // The event markers and audio view's step, each part passed, and before the sampling rate's write.
+    int at(String start) => lines.indexWhere((String l) => l.startsWith(start));
+    final List<int> steps = [
+      at('ok   event markers and audio: the firmware has event markers yes, audio recording yes'),
+      at('ok   event markers and audio: Button Mode, Record TTL Input and Audio Recording written (2 bytes'),
+      at('ok   event markers on: '),
+      at('ok   event status: '),
+      at('ok   audio status: '),
+      at('ok   event markers off: '),
+      at('ok   write the sampling rate'),
+    ];
+    expect(steps.every((int i) => i >= 0), isTrue, reason: '$steps');
+    expect(steps, orderedEquals([...steps]..sort()));
     folder.deleteSync(recursive: true);
   }, timeout: const Timeout(Duration(minutes: 3)));
 }

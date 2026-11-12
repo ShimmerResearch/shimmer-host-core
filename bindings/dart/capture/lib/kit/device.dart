@@ -10,6 +10,7 @@ import 'package:shimmer_logandstream/shimmer_logandstream.dart';
 import 'clock.dart';
 import 'event_log.dart';
 import 'figures.dart';
+import 'markers.dart';
 import 'plot.dart';
 import 'recording.dart';
 
@@ -55,6 +56,9 @@ final class Device {
   ReceptionStats _stats = ReceptionStats();
   ReceptionPoint? _lastWindow;
   SampleRing ring = SampleRing(1);
+
+  /// The event markers the device sent, the newest first (bindings/CAPTURE.md).
+  final EventMarkers markers = EventMarkers();
   Recording? _recording;
   Timer? _driftTimer;
   bool _clockBusy = false;
@@ -90,6 +94,7 @@ final class Device {
       f.link = link.description;
       f.macAddress = s.macAddress;
       say(LogLevel.info, 'ready: ${s.identity}');
+      await _probe(s);
     } catch (e) {
       f.ended = true;
       f.lastError = '$e';
@@ -100,6 +105,30 @@ final class Device {
       f.connecting = false;
       onChange();
     }
+  }
+
+  /// Asks once, at READY, whether the firmware records audio, then whether it has the event
+  /// markers (bindings/CAPTURE.md, "Event markers and audio recording"); neither changes the
+  /// device. The audio probe sends nothing where the firmware's version answers, and on the one
+  /// version that cannot say waits a second. They decide which settings the configuration has, so
+  /// a view takes it afresh after them. Every other command waits meanwhile.
+  Future<void> _probe(ShimmerSession s) async {
+    f.busy = 'asking the firmware about event markers and audio';
+    onChange();
+    try {
+      await s.probeAudio();
+      await s.probeEventChannel();
+    } catch (e) {
+      say(LogLevel.warning, 'the probes for event markers and audio recording: $e');
+    } finally {
+      f.busy = null;
+    }
+    if (s.isClosed) return;
+    f
+      ..audio = s.audio
+      ..eventChannel = s.eventChannel
+      ..probes = f.probes + 1;
+    say(LogLevel.info, 'event markers: ${asked(f.eventChannel)}; audio recording: ${asked(f.audio)}');
   }
 
   /// Stops a stream, then closes the session and its link. A module update under way is cancelled.
@@ -115,6 +144,7 @@ final class Device {
     await s.close();
     f
       ..ended = true
+      ..eventStreaming = false
       ..state = State.disconnected;
     say(LogLevel.info, 'disconnected');
     onChange();
@@ -193,6 +223,27 @@ final class Device {
       case EventType.namesResult:
         final r = e.names!;
         say(r.complete ? LogLevel.info : LogLevel.warning, 'names: ${r.message}');
+      case EventType.audioSupport:
+        say(LogLevel.info, e.message ?? '');
+      case EventType.eventStreamResult:
+        final r = e.eventStream!;
+        // Turned on, the link's sequence numbers start again: before its first record, which
+        // comes with the acknowledgement.
+        if (r.complete) {
+          f.eventStreaming = r.enabled;
+          if (r.enabled) markers.restart();
+        }
+        say(r.complete ? LogLevel.info : LogLevel.warning, r.message);
+      case EventType.eventRecord:
+        final r = e.eventRecord!;
+        markers.add(r.seq, r.ticks, r.message);
+        say(LogLevel.info, 'event marker ${r.seq}: ${r.message}');
+      case EventType.eventChannelStatus:
+        f.eventStatus = e.message;
+        say(LogLevel.info, 'event status: ${e.message}');
+      case EventType.audioStatus:
+        f.audioStatus = e.message;
+        say(LogLevel.info, 'audio status: ${e.message}');
       default:
     }
     onChange();
@@ -228,6 +279,7 @@ final class Device {
   void _onEnded(String reason, ShimmerSession s) {
     f
       ..ended = true
+      ..eventStreaming = false
       ..lastError = reason;
     unawaited(_closeRecording('the session ended'));
     _endDrift('the session ended');
@@ -322,6 +374,82 @@ final class Device {
     }
     await s.writeConfiguration(bytes);
   });
+
+  /// Whether Write asks first: the edit's Audio Recording keeps raw audio, which records speech,
+  /// and the device's own configuration does not already.
+  bool asksAboutSpeech(Configuration c) {
+    if (!keepsRawAudio(c)) return false;
+    final Configuration? own = editConfiguration();
+    if (own == null) return true;
+    try {
+      return !keepsRawAudio(own);
+    } finally {
+      own.dispose();
+    }
+  }
+
+  /// The editor's Write (bindings/CAPTURE.md, "The configuration"). The firmware's own checks are
+  /// made on the edit first: what the device would correct when it takes the configuration, so
+  /// that what is written is what reads back; how many bytes they changed is kept to show. Then,
+  /// where the edit keeps raw audio and the device's own configuration does not already, [confirm]
+  /// is asked, saying so, and nothing is written if it answers no. Then the write. Whether the
+  /// edit went to be written.
+  Future<bool> writeEdit(Configuration c, {required Future<bool> Function(String question) confirm}) async {
+    final ShimmerSession? s = session;
+    if (s == null || f.ended) {
+      say(LogLevel.warning, 'configuration: not connected');
+      return false;
+    }
+    final int checked = c.applyFirmwareRules(s.protocol);
+    f.firmwareChecks = checked;
+    say(LogLevel.info, "configuration: the firmware's own checks changed $checked byte(s) of the edit");
+    final List<int> bytes = c.bytes;
+    if (asksAboutSpeech(c)) {
+      final bool yes = await confirm(speechQuestion);
+      if (!yes) {
+        say(LogLevel.warning, 'configuration: not written: raw audio records speech, and the answer was no');
+        onChange();
+        return false;
+      }
+    }
+    await writeConfiguration(bytes);
+    return true;
+  }
+
+  /// Event markers on or off (bindings/CAPTURE.md): on, the device sends every button and TTL
+  /// record on this connection, in any state, the inputs' state first, until they are turned off
+  /// or the link drops. The result is the figures' `eventStream`.
+  Future<void> setEventStream(bool on) => _run('event markers', (s) async {
+    final EventStreamResult r = await s.setEventStream(on);
+    f.eventStream = r.message;
+  });
+
+  /// Reads the event channel's status, shown in the library's words. Where its probe did not say
+  /// yes the library does not send it, and its reason is shown in the status's place.
+  Future<void> readEventStatus() => _run('read event status', (s) async {
+    try {
+      await s.readEventChannelStatus();
+    } on SessionException catch (e) {
+      f.eventStatus = e.message;
+      rethrow;
+    }
+  });
+
+  /// Reads the audio recorder's status, as [readEventStatus].
+  Future<void> readAudioStatus() => _run('read audio status', (s) async {
+    try {
+      await s.readAudioStatus();
+    } on SessionException catch (e) {
+      f.audioStatus = e.message;
+      rethrow;
+    }
+  });
+
+  /// Empties the list of event markers.
+  void clearMarkers() {
+    markers.clear();
+    onChange();
+  }
 
   /// Writes one sensor's calibration at one range, as the Java driver writes one; read back.
   Future<void> writeCalibration(int sensorId, int range, CalibrationValues values) => _run('calibration', (s) {

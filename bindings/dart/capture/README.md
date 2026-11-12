@@ -6,15 +6,20 @@ units over BLE (`../ble`, over universal_ble), several at once, or a recorded se
 hardware. The protocol, the decoding and the calibration are the library's, through
 `ShimmerSession`.
 
-It shows each device's figures and the chosen device's battery, status, MAC, Bluetooth module,
-clock, factory test and clock drift. It also does the following:
+It shows each device's figures and the chosen device's battery, status (with its two audio flags
+where the firmware records audio), whether its firmware has the event markers and audio recording,
+MAC, Bluetooth module, clock, factory test and clock drift. It also does the following:
 
 - streams, plots and records to CSV;
 - reads the battery and the status;
 - writes the sampling rate;
-- edits and writes the whole configuration (Configure...);
+- edits and writes the whole configuration (Configure...), with the firmware's own checks made on
+  it first, and asks before writing an Audio Recording that keeps raw audio, which records speech;
 - shows and writes each sensor's calibration (Calibration...);
 - reads and writes the device's names (Names...) and arms its reboot on disconnect;
+- turns a Shimmer3R's event markers on and off and lists them as they arrive, with the records the
+  link lost, and reads the event channel's and the audio recorder's status (Event markers and
+  audio...), on firmware that has them, as the probes at READY found;
 - browses a Shimmer3R's SD card over Bluetooth and downloads its files (SD card...), verified and in
   the layout Consensys imports, then deletes them from the card if asked;
 - starts and stops SD logging, and updates the SD configuration file;
@@ -38,7 +43,7 @@ recordings go to `Shimmer Capture` in your Documents folder, as the Swift app's 
 to the app's Documents folder, which the Files app shows.
 
 A **recorded sensor** is always in the list. It is a real Shimmer3R's side of a session, answered
-from the conformance traces CAPTURE.md names, and answers as LogAndStream v1.01.022. Its traces are
+from the conformance traces CAPTURE.md names, and answers as LogAndStream v1.01.026. Its traces are
 copies in `assets/traces`, which a test keeps equal to `conformance/traces`.
 
 ## The check
@@ -50,7 +55,9 @@ error. CI runs it:
 cd bindings/dart/capture && flutter test
 ```
 
-`test/check_test.dart` is the check (`lib/kit/check.dart`). `test/ui_test.dart` drives the window
+`test/check_test.dart` is the check (`lib/kit/check.dart`). `test/markers_test.dart` checks the
+event markers and audio view with no window: the list and its count of records lost, the view as
+the recorded sensor holds it, and the question before raw audio. `test/ui_test.dart` drives the window
 itself: it connects, streams, records, and opens each view, failing on any layout error. Set
 `SHIMMER_CAPTURE_SHOTS` to a folder to save a screenshot of each step there.
 
@@ -58,7 +65,7 @@ itself: it connects, streams, records, and opens each view, failing on any layou
 
 | Path | What it is |
 |---|---|
-| `lib/kit` | The devices, figures, files and the check, with no UI: `CaptureModel`, `Device` (one device over a `ShimmerSession`), `SdCard`, `NamesCard`, `figures.dart`, `recording.dart`, `plot.dart`, `clock.dart`, `check.dart` |
+| `lib/kit` | The devices, figures, files and the check, with no UI: `CaptureModel`, `Device` (one device over a `ShimmerSession`), `SdCard`, `NamesCard`, `figures.dart`, `markers.dart` (the event markers), `recording.dart`, `plot.dart`, `clock.dart`, `check.dart` |
 | `lib/ui` | The window: the devices, the device table, the chosen device and its commands, the plot, the Reception chart and the log (`home.dart`, `device_panel.dart`, `charts.dart`, `log_view.dart`), and the views (`views/`) |
 | `assets/traces` | The recorded sensor's traces |
 | `test` | The check, the traces' copies, and the window |
