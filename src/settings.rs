@@ -457,6 +457,10 @@ static TTL_INPUT: Setting = choice("ttl_input", "Record TTL Input", OFF_ON);
 // docs/SHIMMER3_CONFIGURATION_INFOMEM.md §8.5. Modes 2 and 3 record speech: a host asks the user
 // before setting them (`audio::mode_records_speech`).
 static AUDIO_MODE: Setting = choice("audio_mode", "Audio Recording", AUDIO_MODE_OPTIONS);
+// Byte 233's bit 4 (DEV-1413): the sound level, channel 0x38 in the data, whatever the mode. Nominal
+// dB(A): from the microphone's datasheet sensitivity, not checked against a calibrated meter.
+// Firmware without the channel reads it back Off.
+static SOUND_LEVEL: Setting = choice("sound_level", "Sound Level", OFF_ON);
 
 impl Configuration {
     /// The settings this device's configuration has: those its hardware, firmware and expansion
@@ -544,7 +548,7 @@ impl Configuration {
             settings.extend([&BUTTON_MODE, &LOG_TRIGGERS, &TTL_INPUT]);
         }
         if self.audio {
-            settings.push(&AUDIO_MODE);
+            settings.extend([&AUDIO_MODE, &SOUND_LEVEL]);
         }
         settings.extend(exg::settings(self));
         settings
@@ -612,6 +616,14 @@ impl Configuration {
                     0
                 } else {
                     self.bits(AUDIO_MODE_BYTE, 0, audio::MODE_MASK) as i64
+                }
+            }
+            // Byte 233's bit 4, read as the mode is: 0 where the firmware takes the byte for 0.
+            "sound_level" => {
+                if self.bytes[AUDIO_MODE_BYTE] & audio::ZERO_WHEN_ANY_SET != 0 {
+                    0
+                } else {
+                    self.bits(AUDIO_MODE_BYTE, 4, 0x01) as i64
                 }
             }
             _ => return None,
@@ -808,6 +820,13 @@ impl Configuration {
                     self.bytes[AUDIO_MODE_BYTE] = 0;
                 }
                 self.set_field(AUDIO_MODE_BYTE, 0, audio::MODE_MASK, v)
+            }
+            "sound_level" => {
+                // From 0, as the mode is set.
+                if self.bytes[AUDIO_MODE_BYTE] & audio::ZERO_WHEN_ANY_SET != 0 {
+                    self.bytes[AUDIO_MODE_BYTE] = 0;
+                }
+                self.set_field(AUDIO_MODE_BYTE, 4, 0x01, v)
             }
             _ => unreachable!("set_choice({})", key),
         }

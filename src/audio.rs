@@ -21,9 +21,15 @@
 //! (`mode_records_speech`), and everyone near the device needs to know it is recording. The
 //! fingerprint (mode 1) stores no audio.
 //!
-//! No firmware release records audio yet, and the builds that do report the release they were cut
-//! from, v1.01.025, so the version can only rule older firmware out: a host asks the device
+//! LogAndStream_Shimmer3R v1.01.026 is the first firmware release that records audio, and its
+//! version answers on its own (`records_audio`). The builds before it that record audio report
+//! the release they were cut from, v1.01.025, so on that version a host asks the device
 //! (`LogAndStreamProtocol::probe_audio`). Nothing here has been run against a device yet.
+//!
+//! **The sound level** (DEV-1413) is the microphone's other output: not a file beside the data but
+//! a channel in it, ID 0x38, streamed and logged, turned on by byte 233's bit 4 whatever the mode
+//! (`sound_level`, `sound_level_db_a`). From the firmware's specification of the channel in
+//! log-and-stream-common; the Java driver has none of it either.
 
 use crate::model::{LOGANDSTREAM, SHIMMER_3R};
 
@@ -36,6 +42,10 @@ pub const MODE_MASK: u8 = 0x03;
 /// Bits 2-3: the gain preset. Only the calibrated default, 0, is built; 1-3 read as off.
 pub const GAIN_MASK: u8 = 0x0C;
 pub const GAIN_SHIFT: u32 = 2;
+/// Bit 4: the sound level, channel 0x38 in the data (DEV-1413), whatever the mode. Firmware without
+/// the channel clears it when it corrects the byte, so the byte read back says whether a unit has
+/// it (`sound_level_supported_by_readback`).
+pub const SOUND_LEVEL: u8 = 0x10;
 /// Bit 7: must be 0. Set (erased flash, and firmware before the byte, leave 0xFF), the byte reads
 /// as off.
 pub const INVALID: u8 = 0x80;
@@ -68,15 +78,16 @@ pub const AUDIO_MODE_OPTIONS: &[(i64, &str)] = &[
     (3, "Raw audio only (records speech)"),
 ];
 
-/// The byte the firmware acts on, and writes back after a configuration write: `raw` with bits 4-6
-/// cleared when it is valid and its mode is built, and 0 otherwise (`ShimAudioMode_correct`).
+/// The byte the firmware acts on, and writes back after a configuration write: `raw` with bits 5-6
+/// cleared when it is valid and its mode is built, and 0 otherwise (`ShimAudioMode_correct`). Bit 4,
+/// the sound level, is kept; firmware from before the sound-level channel clears it as well.
 pub fn correct(raw: u8) -> u8 {
     let mode = raw & MODE_MASK;
     let gain = (raw & GAIN_MASK) >> GAIN_SHIFT;
     if raw & INVALID != 0 || gain != GAIN_DEFAULT || MODES_BUILT & (1 << mode) == 0 {
         return 0;
     }
-    raw & (MODE_MASK | GAIN_MASK)
+    raw & (MODE_MASK | GAIN_MASK | SOUND_LEVEL)
 }
 
 /// The mode the firmware acts on, `MODE_*`.
@@ -99,10 +110,39 @@ pub fn records_raw_audio(raw: u8) -> bool {
     matches!(mode(raw), MODE_FINGERPRINT_RAW | MODE_RAW)
 }
 
-/// Whether setting this mode (0-3, not the whole byte) records speech, so that a host must ask the
-/// user to confirm first: modes 2 and 3, which keep raw audio.
+/// Whether setting this mode records speech, so that a host must ask the user to confirm first:
+/// modes 2 and 3, which keep raw audio. A whole byte is read by its bits 0-1, so the sound-level bit
+/// never hides a mode that records speech.
 pub fn mode_records_speech(mode: u8) -> bool {
-    matches!(mode, MODE_FINGERPRINT_RAW | MODE_RAW)
+    matches!(mode & MODE_MASK, MODE_FINGERPRINT_RAW | MODE_RAW)
+}
+
+/// Whether the unit samples the sound level into its data, channel 0x38: bit 4 of the byte as the
+/// firmware corrects it. Streamed and logged alike, whatever the mode.
+pub fn sound_level(raw: u8) -> bool {
+    correct(raw) & SOUND_LEVEL != 0
+}
+
+/// The byte with the sound level turned on or off and everything else as the firmware reads it:
+/// corrected first, so a byte the firmware reads as off stays off but for bit 4.
+pub fn with_sound_level(raw: u8, on: bool) -> u8 {
+    let byte = correct(raw) & !SOUND_LEVEL;
+    if on {
+        byte | SOUND_LEVEL
+    } else {
+        byte
+    }
+}
+
+/// What the byte read back says about the sound-level channel, after a host wrote byte 233 with
+/// bit 4 set: Some(true) when the bit came back (the firmware has the channel), Some(false) when
+/// the firmware cleared it (it does not). None when the byte written did not set the bit, which
+/// asks nothing. Compare with what the device reads back, which the firmware has corrected, not
+/// with the bytes written. Only firmware that has byte 233 corrects it: firmware from before audio
+/// recording stores it as written, so there the bit reads back set with no channel behind it. Ask
+/// only where `Configuration::audio` is set, which is where the setting is offered.
+pub fn sound_level_supported_by_readback(written: u8, read_back: u8) -> Option<bool> {
+    sound_level(written).then(|| sound_level(read_back))
 }
 
 /// The byte for a mode at the default gain, corrected as the firmware will correct it, so what a
@@ -143,12 +183,49 @@ pub fn apply_audio_mode_rules(bytes: &mut [u8], microphone: bool) -> Vec<usize> 
     vec![AUDIO_MODE_BYTE]
 }
 
-/// Whether this firmware might record audio, and so is worth asking: a Shimmer3R on LogAndStream
-/// v1.01.025 or later. No release records audio yet, and the builds that do report the release
-/// they were cut from, v1.01.025, so the version can only rule older firmware out. Once a release
-/// carries it, that release's version answers on its own. A Shimmer3 has no microphone.
+/// Whether this firmware might record audio: a Shimmer3R on LogAndStream v1.01.025 or later.
+/// False rules it out without asking. From v1.01.026 the version says yes on its own
+/// (`records_audio`); on v1.01.025, which the builds before that release with audio report, only
+/// the device can say. A Shimmer3 has no microphone.
 pub fn may_record_audio(hardware: u8, firmware_identifier: u16, firmware: (u16, u8, u8)) -> bool {
     hardware == SHIMMER_3R && firmware_identifier == LOGANDSTREAM && firmware >= (1, 1, 25)
+}
+
+/// Whether this firmware records audio by its version alone: a Shimmer3R on LogAndStream v1.01.026,
+/// the first release with audio, or later. Every build from that release on has it, so a host need
+/// not ask. False does not rule audio out on v1.01.025 (`may_record_audio`).
+pub fn records_audio(hardware: u8, firmware_identifier: u16, firmware: (u16, u8, u8)) -> bool {
+    hardware == SHIMMER_3R && firmware_identifier == LOGANDSTREAM && firmware >= (1, 1, 26)
+}
+
+// --- The sound-level channel ---------------------------------------------------------------------
+
+/// The sound level's channel ID, in the inquiry's channel list and a Shimmer3R SD header's. A
+/// Shimmer3 has no microphone and never sends it.
+pub const SOUND_LEVEL_CHANNEL: u8 = 0x38;
+/// Its raw value when there is no level, 0x8000 as a signed 16-bit count: capture is settling (for
+/// about its first 256 ms), stopped, or failed.
+pub const SOUND_LEVEL_NONE: i16 = i16::MIN;
+/// Counts per dB(A).
+pub const SOUND_LEVEL_COUNTS_PER_DB: f64 = 100.0;
+/// Its calibrated units: A-weighted dB SPL, nominal.
+pub const SOUND_LEVEL_UNITS: &str = "dB(A)";
+
+/// A raw sound-level count in dB(A) SPL, or NaN for no level (0x8000), never -327.68 dB; NaN too for
+/// anything that is not a signed 16-bit count.
+///
+/// The channel is the A-weighted level, LAeq over the most recent completed 128 ms block of
+/// microphone audio, in 0.01 dB(A), signed 16-bit little-endian. It is nominal: the firmware adds
+/// the fitted microphone's datasheet sensitivity, and no unit has been checked against a calibrated
+/// sound level meter. A value describes the block that ended 0-128 ms before its packet's timestamp,
+/// and the firmware's main loop can add up to about 0.2 s more while an SD card is slow; nothing
+/// here corrects for it. The firmware places the channel just before the GSR, ADC and battery block,
+/// so the battery stays last; like any channel, the channel list places it.
+pub fn sound_level_db_a(raw: f64) -> f64 {
+    if raw.fract() != 0.0 || raw <= f64::from(SOUND_LEVEL_NONE) || raw > f64::from(i16::MAX) {
+        return f64::NAN;
+    }
+    raw / SOUND_LEVEL_COUNTS_PER_DB
 }
 
 // --- Status --------------------------------------------------------------------------------------

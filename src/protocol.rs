@@ -2661,12 +2661,13 @@ impl LogAndStreamProtocol {
     }
 
     /// Asks the device whether its firmware records audio, from READY (docs/SHIMMER3R_AUDIO.md
-    /// §5). No release records audio yet, and the builds that do report the release they were cut
-    /// from, so:
+    /// §5). LogAndStream_Shimmer3R v1.01.026 is the first release that records audio, and the
+    /// builds before it that do report v1.01.025, the release they were cut from, so:
     /// - firmware the version rules out (`audio::may_record_audio`: not a Shimmer3R, not
     ///   LogAndStream, or older than v1.01.025) is not asked, and has none;
-    /// - otherwise GET_AUDIO_STATUS (0xBC) is sent, and a reply within `AUDIO_PROBE_TIMEOUT_MS`
-    ///   says yes, silence no.
+    /// - v1.01.026 or later (`audio::records_audio`) is not asked either, and has it;
+    /// - on v1.01.025 GET_AUDIO_STATUS (0xBC) is sent, and a reply within
+    ///   `AUDIO_PROBE_TIMEOUT_MS` says yes, silence no.
     ///
     /// The probe is safe on firmware without audio, as SET_FEATURE is not: 0xBC was never a
     /// command before DEV-99 and takes no arguments, so that firmware drops the one byte unanswered
@@ -2690,6 +2691,17 @@ impl LogAndStreamProtocol {
                 self.model.firmware_version_text()
             );
             Self::audio_support_result(Some(false), &how, &mut out);
+            return out;
+        }
+        let m = &self.model;
+        if audio::records_audio(m.hardware_version, m.firmware_identifier, m.firmware_version) {
+            self.model.audio = Some(true);
+            let how = format!(
+                "not asked; {} records audio (LogAndStream v1.01.026, the first release with it, \
+                 or later)",
+                self.model.firmware_version_text()
+            );
+            Self::audio_support_result(Some(true), &how, &mut out);
             return out;
         }
         let mut probe = Command::reply(

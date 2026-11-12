@@ -21,6 +21,7 @@
 //! (`apply_sd_header`, `decode_sd_record`), as the Java ShimmerSDLog does with buildMsg's SD path:
 //! the same channels, with the SD file's clocks in place of the Bluetooth-only ones.
 
+use crate::audio::{sound_level_db_a, SOUND_LEVEL_CHANNEL, SOUND_LEVEL_UNITS};
 use crate::calibration::{GyroOnTheFly, KinematicCalibration, INFOMEM, RADIO_DUMP, SD_HEADER};
 use crate::sensors::{
     adc_millivolts, bmp581, bridge_amp_millivolts, exg_millivolts_per_count, exg_mode, gsr,
@@ -320,7 +321,9 @@ impl Kind {
 }
 
 /// A channel's type by its ID, or None for an ID that takes no bytes on this hardware (the Java
-/// gives Shimmer3 no branch for the Shimmer3R-only high-g accel and alternative mag).
+/// gives Shimmer3 no branch for the Shimmer3R-only high-g accel and alternative mag). The sound level
+/// (0x38, DEV-1413) is the firmware's, which the Java does not have: a signed 16-bit little-endian
+/// count on a Shimmer3R, and nothing on a Shimmer3, which has no microphone and never lists it.
 fn channel_kind(imu: Imu, id: u8) -> Option<Kind> {
     if imu == Imu::Shimmer3R {
         return Some(match id {
@@ -333,6 +336,7 @@ fn channel_kind(imu: Imu, id: u8) -> Option<Kind> {
             0x1D | 0x20 => Kind::U8,         // ExG status
             0x1E | 0x1F | 0x21 | 0x22 => Kind::I24R, // ExG 24-bit
             0x23..=0x26 => Kind::I16R,       // ExG 16-bit
+            SOUND_LEVEL_CHANNEL => Kind::I16, // sound level, 0.01 dB(A)
             _ => Kind::U12,                  // bridge amp, and any unknown ID
         });
     }
@@ -343,6 +347,7 @@ fn channel_kind(imu: Imu, id: u8) -> Option<Kind> {
         0x0A..=0x0C => Kind::I16R, // gyro
         0x0D..=0x13 => Kind::U12, // ADCs
         0x14..=0x19 => return None,
+        SOUND_LEVEL_CHANNEL => return None,
         0x1A => Kind::U16R, // BMP180/BMP280 temperature
         0x1B => Kind::U24R, // and pressure
         0x1C => Kind::U16,
@@ -455,6 +460,8 @@ struct Decoding {
     pressure: Option<(Option<u8>, &'static str, &'static str)>,
     bridge_amp: bool,
     gsr: bool,
+    /// A Shimmer3R's sound level (DEV-1413).
+    sound_level: bool,
     heart_rate: bool,
     ecg_ll_la: Option<ExgDifference>,
 }
@@ -1007,13 +1014,15 @@ pub struct DeviceModel {
     pub source: Source,
     /// Whether the firmware has the event channel and configuration byte 232 (DEV-971), as the
     /// device answered when asked (`LogAndStreamProtocol::probe_event_channel`); None until then.
-    /// The version cannot say: no release has it yet, and the builds that do report the version
-    /// of the release before them.
+    /// LogAndStream_Shimmer3R v1.01.026 is the first Shimmer3R release with it, and no Shimmer3
+    /// release has it yet. The builds before a release report the version of the release before
+    /// them, so the device is asked.
     pub event_channel: Option<bool>,
-    /// Whether the firmware records audio and has configuration byte 233 (DEV-99), as the device
-    /// answered when asked (`LogAndStreamProtocol::probe_audio`); None until then. The version can
-    /// only rule older firmware out: no release has it yet, and the builds that do report the
-    /// release they were cut from (`audio::may_record_audio`).
+    /// Whether the firmware records audio and has configuration byte 233 (DEV-99), as
+    /// `LogAndStreamProtocol::probe_audio` found; None until then. From LogAndStream_Shimmer3R
+    /// v1.01.026, the first release with it, the version says so (`audio::records_audio`); on
+    /// v1.01.025, which the builds before that release report, the device is asked
+    /// (`audio::may_record_audio`).
     pub audio: Option<bool>,
 
     pub accel_range: u8,
@@ -2222,6 +2231,11 @@ impl DeviceModel {
             // with ObjectCluster.addUncalDataToMap, which takes channelGsrMicroSiemens's units.
             both(&mut c, "GSR_Skin_Conductance", "uS", "uS");
         }
+        // The firmware's, after GSR, as the Java has no section for it: nominal dB(A), NaN for no
+        // level.
+        if d.sound_level {
+            both(&mut c, "Sound_Level", SOUND_LEVEL_UNITS, "no_units");
+        }
         // Calibrated only, as the Java adds them.
         let calibrated = |c: &mut Vec<Channel>, name, units| {
             c.push(Channel {
@@ -2506,6 +2520,7 @@ impl DeviceModel {
         }
         d.bridge_amp = BRIDGE_AMP.iter().all(|&id| has(id));
         d.gsr = has(GSR);
+        d.sound_level = has(SOUND_LEVEL_CHANNEL);
         d.heart_rate = has(HEART_RATE);
         d
     }
@@ -2587,6 +2602,10 @@ impl DeviceModel {
                 g.microsiemens,
                 g.code_decoded,
             ]);
+        }
+        if d.sound_level {
+            let u = raw(SOUND_LEVEL_CHANNEL);
+            v.extend([sound_level_db_a(u), u]);
         }
         if d.heart_rate {
             // SensorECGToHRFw.INVALID_HR_SUBSTITUTE for the firmware's "none" (255).

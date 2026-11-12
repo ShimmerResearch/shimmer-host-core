@@ -234,8 +234,9 @@ impl Configuration {
     /// Whether the firmware records audio and has configuration byte 233 (DEV-99), which brings
     /// its setting in: `audio_mode`. A connected device's configuration (`of`) has what the device
     /// answered when asked (`LogAndStreamProtocol::probe_audio`); bytes read some other way have it
-    /// only once the host says so here. Only a Shimmer3R has a microphone. The version cannot say:
-    /// no release has the byte yet, and the builds that do report the release they were cut from.
+    /// only once the host says so here. Only a Shimmer3R has a microphone. LogAndStream_Shimmer3R
+    /// v1.01.026 is the first release with the byte (`audio::records_audio`); the builds before it
+    /// that have it report v1.01.025, the release they were cut from.
     pub fn audio(&self) -> bool {
         self.audio
     }
