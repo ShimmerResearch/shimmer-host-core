@@ -102,9 +102,16 @@ private func wholePackets(_ replies: [Reply], lead: Int, packetBytes: Int?) -> [
 public final class RecordedSensor: Link, @unchecked Sendable {
     /// The traces the spec names, in order, the first that recorded a write answering it. The factory
     /// test's are one suite each; the LED operating states are answered by the first, the LEDs'.
-    /// First, the recorded Shimmer3R's handshake with its firmware version set to v1.01.022, the first
-    /// the module's update is offered on; then the unit as it was recorded.
+    /// First, the event markers and audio view's, whose handshake is the recorded Shimmer3R's with
+    /// its firmware version set to v1.01.026, the first that records the event markers and audio: so
+    /// the recorded sensor answers as v1.01.026. Then the handshake set to v1.01.022, the first the
+    /// module's update is offered on, and the unit as it was recorded.
+    ///
+    /// The view's trace holds the configuration read twice, as the handshake read it and as it read
+    /// back after the view's write, so every configuration read after the handshake's is answered
+    /// with bytes 232 and 233 as the view writes them (0x25 and 0x01).
     public static let traces = [
+        "events_and_audio_view",
         "if820_shimmer3r_v1_01_022", "shimmer3r_session", "status_read_on_demand_while_ready", "config_sampling_rate_written", "data_rate_test",
         "factory_test_leds", "factory_test_chips_pass", "factory_test_everything_fail", "clock_read_and_set",
         "bt_version_read", "red_led_toggled", "logging_started", "logging_stopped", "sd_log_config_updated",
