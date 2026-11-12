@@ -807,15 +807,30 @@ fn logging_calls_outside_ready_fail_the_protocol_and_send_nothing() {
     );
     assert_eq!(p.state(), State::Failed);
 
+    // While streaming they are taken (tests/framing.rs), but not while a stream starts or stops:
+    // its own command is in flight.
+    let (mut p, t, _) = ready("", SHIMMER3R_SESSION);
+    p.start_streaming(t + 10);
+    assert_eq!(p.state(), State::Starting);
+    let out = p.start_logging(t + 20);
+    assert!(out.writes.is_empty());
+    assert_eq!(
+        errors(&out.events),
+        ["start_logging() called in state Starting"]
+    );
+    assert_eq!(p.state(), State::Failed);
+
     let (mut p, t, _) = ready("", SHIMMER3R_SESSION);
     p.start_streaming(t + 10);
     p.receive(&framed(vec![0xFF]), t + 30);
     assert_eq!(p.state(), State::Streaming);
-    let out = p.stop_logging(t + 40);
+    p.stop_streaming(t + 40);
+    assert_eq!(p.state(), State::Stopping);
+    let out = p.stop_logging(t + 50);
     assert!(out.writes.is_empty());
     assert_eq!(
         errors(&out.events),
-        ["stop_logging() called in state Streaming"]
+        ["stop_logging() called in state Stopping"]
     );
     assert_eq!(p.state(), State::Failed);
 }

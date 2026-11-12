@@ -235,7 +235,7 @@ READY within 30 s.
 |---|---|---|
 | Start streaming, stop streaming | STREAMING; READY | |
 | Set the sampling rate, write a configuration, write the ExG registers, write a calibration | The write's result | Complete, the sampling rate afterwards, the message |
-| Start logging, stop logging | The device's answer | Complete, the message |
+| Start logging, stop logging | The device's answer | Complete, the message. While streaming too: the protocol sends the command at once and takes its ACK from between two packets, and the stream goes on |
 | Start streaming and logging, stop streaming and logging | STREAMING; READY, or from READY the device's answer | Stopped from READY, as stop logging: complete, the message. In each binding's protocol (C ABI 19); not yet a command of any session |
 | Data-rate test | Its result | The figures (bytes, KiB/s, packets, missing, dropped, complete) and the message |
 | Factory test, with its suite | Its result | Complete, the outcome, the suite, the verdict, the failure mask, and the report. The device's status is read first (C ABI 19): a device that is sensing is not sent the test, which ends refused. The report is read test by test with `FactoryTestReport` |

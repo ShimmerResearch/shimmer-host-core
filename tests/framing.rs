@@ -15,7 +15,8 @@
 //! nor SET_INSTREAM_RESPONSE_ACK_PREFIX_STATE (0xA3), which a two-byte checksum needs on some
 //! releases (but a push without the prefix, as a host before this one may have left
 //! the firmware, is covered); commands sent mid-stream to set the clock or the sampling rate, or to
-//! toggle the LED; SD file transfer and SD sync; framing by timestamps and the reported rate.
+//! toggle the LED (a logging start and stop sent mid-stream are covered); SD file transfer and SD
+//! sync; framing by timestamps and the reported rate.
 
 mod common;
 
@@ -27,8 +28,9 @@ use shimmer_logandstream::framing::{DataPacketFramer, Frame};
 use shimmer_logandstream::model::{BatteryStatus, DeviceStatus};
 use shimmer_logandstream::protocol::{
     Event, Output, State, GET_STATUS_COMMAND, GET_VBATT_COMMAND, INSTREAM_CMD_RESPONSE,
-    SET_CRC_COMMAND, START_SDBT_COMMAND, START_STREAMING_COMMAND, STATUS_RESPONSE,
-    STOP_SDBT_COMMAND, STOP_STREAMING_COMMAND, VBATT_RESPONSE,
+    SET_CRC_COMMAND, START_LOGGING_ONLY_COMMAND, START_SDBT_COMMAND, START_STREAMING_COMMAND,
+    STATUS_RESPONSE, STOP_LOGGING_ONLY_COMMAND, STOP_SDBT_COMMAND, STOP_STREAMING_COMMAND,
+    VBATT_RESPONSE,
 };
 
 const START_MS: u64 = 1790960000000;
@@ -722,6 +724,39 @@ fn the_stop_ack_after_a_packet_ends_the_stream_however_the_reads_cut_it() {
             assert_eq!(samples(&out.events), sent);
             assert!(discarded(&out.events).is_empty(), "{:?}", out.events);
             assert_eq!(p.state(), State::Ready);
+        }
+    }
+}
+
+#[test]
+fn a_nack_between_packets_is_a_frame_only_where_a_command_may_be_refused() {
+    for crc_bytes in 0..=2 {
+        for split in SPLITS {
+            let case = format!("{} checksum byte(s), reads of {:?}", crc_bytes, split);
+            let sent = payloads(1000, 4, TICKS);
+            let bytes = [
+                on_wire(&sent[..2], crc_bytes),
+                with_crc(&[NACK], crc_bytes),
+                on_wire(&sent[2..], crc_bytes),
+            ]
+            .concat();
+            let mut f = DataPacketFramer::new(SIZE, crc_bytes);
+            f.expect_ack();
+            f.expect_nack();
+            // The framer stops at the NACK, as at an ACK: the caller pushes on.
+            let mut frames = Vec::new();
+            for read in cut(&bytes, split) {
+                frames.extend(f.push(&read));
+                if frames.last() == Some(&Frame::Nack) {
+                    f.stop_expecting_ack();
+                    frames.extend(f.push(&[]));
+                }
+            }
+            let framed = sent.len() - usize::from(crc_bytes == 0);
+            let mut expected = packet_frames(&sent[..2]);
+            expected.push(Frame::Nack);
+            expected.extend(packet_frames(&sent[2..framed]));
+            assert_eq!(frames, expected, "{}", case);
         }
     }
 }
@@ -1592,4 +1627,207 @@ fn over_ble_with_no_checksum_the_stop_ack_at_the_end_of_a_notification_cut_mid_p
     assert!(!last.sensing && !last.streaming, "{:?}", last);
     assert!(errors(&events).is_empty(), "{:?}", events);
     assert!(discarded(&events).is_empty(), "{:?}", events);
+}
+
+// --- SD logging added to and taken from a running stream ---------------------------------------
+//
+// The firmware takes START_LOGGING_ONLY and STOP_LOGGING_ONLY while it streams (neither is among
+// ShimBt_isCmdBlockedWhileSensing's): it adds a log to the running stream, or takes it away, and
+// sends the command's bare ACK between two packets. The Java driver sends both in any state too
+// (startSDLogging, stopSDLogging) and takes the ACK from among the packets (processPacket).
+
+/// Every logging result, in order: whether it is a start's, whether it is complete, its message.
+fn logging_results(events: &[Event]) -> Vec<(bool, bool, String)> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            Event::LoggingResult {
+                start,
+                complete,
+                message,
+            } => Some((*start, *complete, message.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A Shimmer3R streaming with `crc_bytes` of checksum on the link, in reads of `read` bytes (0:
+/// one read per packet or reply, as over BLE): the protocol, the firmware, the time and the
+/// packet size.
+fn streaming_with(crc_bytes: usize, read: usize) -> (Traced, Firmware, u64, usize) {
+    let mut fw = Firmware::shimmer3r(Some((1, 25)));
+    fw.read = read;
+    let mut p = Traced::untraced();
+    let mut t = START_MS;
+    connect(&mut p, &mut fw, &mut t);
+    if crc_bytes != 1 {
+        set_checksums(&mut p, &mut fw, &mut t, crc_bytes);
+    }
+    let out = p.start_streaming(t);
+    run(&mut p, &mut fw, out, &mut t, |p| p.state() == State::Streaming);
+    assert_eq!(p.state(), State::Streaming);
+    let size = p.model().packet_size;
+    (p, fw, t + 20, size)
+}
+
+/// Every link and checksum mode: BLE and a byte stream (3-byte reads), with no checksum, one
+/// byte and two.
+fn every_link_and_checksum_mode() -> Vec<(usize, usize)> {
+    let mut cases = Vec::new();
+    for read in [0, 3] {
+        for crc_bytes in 0..=2 {
+            cases.push((crc_bytes, read));
+        }
+    }
+    cases
+}
+
+#[test]
+fn a_log_started_and_stopped_mid_stream_ends_on_its_ack_between_two_packets_and_the_stream_goes_on()
+{
+    for (crc_bytes, read) in every_link_and_checksum_mode() {
+        let what = format!("{} checksum byte(s), reads of {}", crc_bytes, read);
+        let (mut p, mut fw, t, size) = streaming_with(crc_bytes, read);
+        let sent = payloads_of(size, 1000, 14, TICKS);
+        let mut events = receive(&mut p, fw.stream(&sent[..4]), t).events;
+
+        // A log started mid-stream: the command alone, and its ACK between two packets.
+        let out = p.start_logging(t + 5);
+        assert_eq!(out.writes, vec![vec![START_LOGGING_ONLY_COMMAND]], "{}", what);
+        assert!(out.events.is_empty(), "{}: {:?}", what, out.events);
+        assert_eq!(p.state(), State::Streaming, "{}", what);
+        let between = [fw.packet(&sent[4]), fw.compose(&[ACK]), fw.packet(&sent[5])].concat();
+        let started = receive(&mut p, fw.reads(&between), t + 10).events;
+        let results = logging_results(&started);
+        assert_eq!(results.len(), 1, "{}: {:?}", what, started);
+        assert!(results[0].0 && results[0].1, "{}: {:?}", what, results);
+        assert!(results[0].2.contains("acknowledged"), "{}", results[0].2);
+        assert!(p.sd_logging(), "{}", what);
+        events.extend(started);
+
+        events.extend(receive(&mut p, fw.stream(&sent[6..9]), t + 20).events);
+        let out = p.stop_logging(t + 25);
+        assert_eq!(out.writes, vec![vec![STOP_LOGGING_ONLY_COMMAND]], "{}", what);
+        let between = [fw.packet(&sent[9]), fw.compose(&[ACK]), fw.packet(&sent[10])].concat();
+        let stopped = receive(&mut p, fw.reads(&between), t + 30).events;
+        let results = logging_results(&stopped);
+        assert_eq!(results.len(), 1, "{}: {:?}", what, stopped);
+        assert!(!results[0].0 && results[0].1, "{}: {:?}", what, results);
+        assert!(!p.sd_logging(), "{}", what);
+        events.extend(stopped);
+        events.extend(receive(&mut p, fw.stream(&sent[11..]), t + 40).events);
+
+        // Every packet but the last, which with no checksum waits for the byte after it.
+        assert_eq!(p.state(), State::Streaming, "{}", what);
+        let framed = sent.len() - usize::from(crc_bytes == 0);
+        assert_eq!(samples(&events), sent[..framed], "{}", what);
+        assert!(errors(&events).is_empty(), "{}: {:?}", what, events);
+        assert!(discarded(&events).is_empty(), "{}: {:?}", what, events);
+
+        // And the stream stops as any does, its last packet framed by the stop's ACK.
+        let mut t = t + 50;
+        let out = p.stop_streaming(t);
+        events.extend(run(&mut p, &mut fw, out, &mut t, ready));
+        assert_eq!(samples(&events), sent, "{}", what);
+        assert!(errors(&events).is_empty(), "{}: {:?}", what, events);
+    }
+}
+
+#[test]
+fn a_log_start_refused_mid_stream_ends_on_its_nack_and_costs_no_packet() {
+    // Firmware released so far acknowledges a start it cannot carry out; firmware that refuses it
+    // sends a NACK, between two packets while it streams.
+    for (crc_bytes, read) in every_link_and_checksum_mode() {
+        let what = format!("{} checksum byte(s), reads of {}", crc_bytes, read);
+        let (mut p, fw, t, size) = streaming_with(crc_bytes, read);
+        let sent = payloads_of(size, 1000, 6, TICKS);
+        let mut events = receive(&mut p, fw.stream(&sent[..2]), t).events;
+        let out = p.start_logging(t + 5);
+        assert_eq!(out.writes, vec![vec![START_LOGGING_ONLY_COMMAND]], "{}", what);
+        let between = [fw.packet(&sent[2]), fw.compose(&[NACK]), fw.packet(&sent[3])].concat();
+        events.extend(receive(&mut p, fw.reads(&between), t + 10).events);
+        let results = logging_results(&events);
+        assert_eq!(results.len(), 1, "{}: {:?}", what, events);
+        assert!(results[0].0 && !results[0].1, "{}: {:?}", what, results);
+        assert!(results[0].2.contains("refused (NACK)"), "{}", results[0].2);
+        assert!(!p.sd_logging(), "{}", what);
+
+        // The stream goes on, and no packet was lost to it.
+        events.extend(receive(&mut p, fw.stream(&sent[4..]), t + 20).events);
+        assert_eq!(p.state(), State::Streaming, "{}", what);
+        let framed = sent.len() - usize::from(crc_bytes == 0);
+        assert_eq!(samples(&events), sent[..framed], "{}", what);
+        assert!(errors(&events).is_empty(), "{}: {:?}", what, events);
+        assert!(discarded(&events).is_empty(), "{}: {:?}", what, events);
+    }
+}
+
+#[test]
+fn a_log_start_unanswered_mid_stream_is_given_up_after_2_s_and_the_stream_goes_on() {
+    let (mut p, fw, t, size) = streaming_with(1, 0);
+    let sent = payloads_of(size, 1000, 4, TICKS);
+    let mut events = receive(&mut p, fw.stream(&sent[..2]), t).events;
+    assert!(p.start_logging(t + 5).events.is_empty());
+    assert_eq!(p.next_deadline(), Some(t + 5 + 2000));
+    events.extend(receive(&mut p, fw.stream(&sent[2..3]), t + 1000).events);
+    assert!(logging_results(&events).is_empty());
+    events.extend(p.tick(t + 5 + 2000).events);
+    let results = logging_results(&events);
+    assert_eq!(results.len(), 1, "{:?}", events);
+    // As from READY, and as the Java driver's ACK timer: not complete, and taken to have worked.
+    assert!(results[0].0 && !results[0].1, "{:?}", results);
+    assert_eq!(
+        results[0].2,
+        "SD logging start: no ACK to START_LOGGING_ONLY within 2000 ms while streaming; carrying \
+         on, as the Java driver does"
+    );
+    assert!(p.sd_logging());
+    events.extend(receive(&mut p, fw.stream(&sent[3..]), t + 2100).events);
+    assert_eq!(p.state(), State::Streaming);
+    assert_eq!(samples(&events), sent);
+    assert!(errors(&events).is_empty(), "{:?}", events);
+}
+
+#[test]
+fn a_link_lost_before_a_mid_stream_log_start_is_answered_ends_it_unfinished() {
+    let (mut p, fw, t, size) = streaming_with(1, 0);
+    receive(&mut p, fw.stream(&payloads_of(size, 1000, 2, TICKS)), t);
+    p.start_logging(t + 5);
+    let out = p.link_lost("gone", t + 10);
+    let results = logging_results(&out.events);
+    assert_eq!(results.len(), 1, "{:?}", out.events);
+    assert!(results[0].0 && !results[0].1);
+    assert_eq!(results[0].2, "SD logging start: not finished; the link was lost");
+}
+
+#[test]
+fn the_stop_after_a_mid_stream_log_start_takes_the_second_ack_for_its_own() {
+    // A log's start and the stream's stop sent one after the other, both answered among the last
+    // packets: the first ACK is the start's, as the firmware answers in order, the second the
+    // stop's.
+    for crc_bytes in 0..=2 {
+        let (mut p, mut fw, t, size) = streaming_with(crc_bytes, 0);
+        let sent = payloads_of(size, 1000, 4, TICKS);
+        let mut events = receive(&mut p, fw.stream(&sent[..2]), t).events;
+        p.start_logging(t + 5);
+        let out = p.stop_streaming(t + 6);
+        assert_eq!(out.writes, vec![vec![STOP_STREAMING_COMMAND]]);
+        let stop_ack = fw.answer(&out.writes[0]);
+        let tail = [
+            fw.packet(&sent[2]),
+            fw.compose(&[ACK]),
+            fw.packet(&sent[3]),
+            stop_ack,
+        ]
+        .concat();
+        events.extend(p.receive(&tail[..tail.len() - 1], t + 10).events);
+        events.extend(p.receive(&tail[tail.len() - 1..], t + 11).events);
+        assert_eq!(p.state(), State::Ready, "{} checksum byte(s): {:?}", crc_bytes, events);
+        let results = logging_results(&events);
+        assert_eq!(results.len(), 1, "{:?}", events);
+        assert!(results[0].0 && results[0].1);
+        assert_eq!(samples(&events), sent, "{} checksum byte(s)", crc_bytes);
+        assert!(errors(&events).is_empty(), "{:?}", events);
+        assert!(discarded(&events).is_empty(), "{:?}", events);
+    }
 }

@@ -7,7 +7,8 @@
 //! off, the bytes after a packet must start the next frame (0x00, an ACK, or one of the frames
 //! below that start with 0x8A). A command answered while the device streams arrives between
 //! packets as an in-stream reply, `[ACK][0x8A][opcode][payload][checksum]` (the firmware's
-//! INSTREAM_CMD_RESPONSE). So does a status the firmware pushes unasked,
+//! INSTREAM_CMD_RESPONSE), or, for a command that is only acknowledged, as a bare ACK, or a bare
+//! NACK where the firmware refuses it. So does a status the firmware pushes unasked,
 //! `[ACK][0x8A][0x71][status][checksum]`, or without the ACK once a host has turned that prefix
 //! off (SET_INSTREAM_RESPONSE_ACK_PREFIX_STATE), its checksum then over the rest
 //! (log-and-stream-common `Comms/shimmer_bt_uart.c` `ShimBt_instreamStatusRespSend`). Once the
@@ -25,6 +26,8 @@ use crate::protocol::{
 
 pub const DATA_PACKET: u8 = 0x00;
 pub const ACK: u8 = 0xFF;
+/// The firmware's refusal of a command, NACK_COMMAND_PROCESSED.
+pub const NACK: u8 = 0xFE;
 /// `[0xA5][counter u32 LE]`: the firmware's DATA_RATE_TEST_PACKET_SIZE.
 pub const DATA_RATE_TEST_PACKET_SIZE: usize = 5;
 
@@ -34,6 +37,8 @@ pub enum Frame {
     Packet(Vec<u8>),
     /// The acknowledgement the caller said to expect, such as STOP_STREAMING's.
     Ack,
+    /// The refusal the caller said may come instead of it, to a command sent mid-stream.
+    Nack,
     /// An in-stream reply: the nested response opcode, and its payload without the checksum.
     InStream { opcode: u8, payload: Vec<u8> },
     /// An event channel record, from a frame whose own CRC checked out.
@@ -64,6 +69,8 @@ pub struct DataPacketFramer {
     rx: Vec<u8>,
     dropped: usize,
     ack_expected: bool,
+    /// A command sent mid-stream may be refused: a NACK between packets is its answer, not noise.
+    nack_expected: bool,
     /// The in-stream replies asked for and not yet framed, by their nested opcode.
     in_stream_expected: Vec<u8>,
     /// The status bytes in a status frame, if known.
@@ -83,6 +90,7 @@ impl DataPacketFramer {
             rx: Vec::new(),
             dropped: 0,
             ack_expected: false,
+            nack_expected: false,
             in_stream_expected: Vec::new(),
             status_bytes: None,
             event_frames: false,
@@ -126,11 +134,12 @@ impl DataPacketFramer {
     }
 
     /// Whether `next`, the bytes after a packet or a frame sent with no checksum, start one: a
-    /// packet's header, an ACK, an event record frame, or a status pushed without its ACK prefix.
-    /// None until enough of them have come to say.
+    /// packet's header, an ACK, a NACK where one may come, an event record frame, or a status
+    /// pushed without its ACK prefix. None until enough of them have come to say.
     fn starts_frame(&self, next: &[u8]) -> Option<bool> {
         match *next.first()? {
             DATA_PACKET | ACK => Some(true),
+            NACK if self.nack_expected => Some(true),
             INSTREAM_CMD_RESPONSE => {
                 if self.event_frames {
                     match event_channel::frame_length(next) {
@@ -191,6 +200,19 @@ impl DataPacketFramer {
     /// The ACK expected is no longer awaited (it did not come in time).
     pub fn stop_expecting_ack(&mut self) {
         self.ack_expected = false;
+    }
+
+    /// The command whose ACK is expected may be refused instead (a log's start the device cannot
+    /// carry out, a feature the firmware does not have): a NACK where a frame is due, with its
+    /// checksum when the link has them, is then taken as `Frame::Nack`. Otherwise a 0xFE between
+    /// packets is noise.
+    pub fn expect_nack(&mut self) {
+        self.nack_expected = true;
+    }
+
+    /// No NACK is awaited any more.
+    pub fn stop_expecting_nack(&mut self) {
+        self.nack_expected = false;
     }
 
     /// A command was sent whose reply comes in-stream, with this nested opcode (GET_VBATT's 0x94,
@@ -366,6 +388,23 @@ impl DataPacketFramer {
                 // no longer stream), so stop: the caller continues with `push(&[])` or takes them
                 // back with `take_buffered`.
                 break;
+            } else if rest[0] == NACK && self.nack_expected {
+                // As an ACK: taken only with its own checksum after it, when the link has them.
+                match self.bare_reply_at(rest, 0, NACK) {
+                    BareAck::Incomplete => break,
+                    BareAck::Not => {
+                        at += 1;
+                        self.dropped += 1;
+                        continue;
+                    }
+                    BareAck::Found => {}
+                }
+                at += 1 + self.crc_bytes;
+                self.nack_expected = false;
+                self.report_dropped(&mut out);
+                out.push(Frame::Nack);
+                // The caller says what it expects next, as after an ACK.
+                break;
             } else {
                 at += 1;
                 self.dropped += 1;
@@ -379,13 +418,18 @@ impl DataPacketFramer {
     /// starts that way: an in-stream reply goes on 0x8A, and no response opcode is the checksum's
     /// first byte. Without checksums, any ACK is one.
     fn bare_ack_at(&self, bytes: &[u8], at: usize) -> BareAck {
+        self.bare_reply_at(bytes, at, ACK)
+    }
+
+    /// The same for a one-byte reply, `reply`: an ACK or a NACK.
+    fn bare_reply_at(&self, bytes: &[u8], at: usize, reply: u8) -> BareAck {
         if bytes.len() <= at {
             return BareAck::Incomplete;
         }
-        if bytes[at] != ACK {
+        if bytes[at] != reply {
             return BareAck::Not;
         }
-        let expected = crc(&[ACK]);
+        let expected = crc(&[reply]);
         let received = &bytes[at + 1..bytes.len().min(at + 1 + self.crc_bytes)];
         if received.iter().zip(expected).any(|(b, e)| *b != e) {
             BareAck::Not

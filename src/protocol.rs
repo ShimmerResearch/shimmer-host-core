@@ -25,9 +25,10 @@
 //! in-stream, `[ACK][0x8A][opcode][payload]`, so while streaming they come among the packets.
 //!
 //! A READY device can also be told to start or stop logging to its SD card (`start_logging`,
-//! `stop_logging`); it then logs on its own, and the link stays READY. Or to start streaming and
-//! logging together, and to stop both (`start_streaming_and_logging`,
-//! `stop_streaming_and_logging`).
+//! `stop_logging`); it then logs on its own, and the link stays READY. So can a streaming one,
+//! whose stream goes on: the command's ACK then comes between two packets. Or a READY device can
+//! be told to start streaming and logging together, and to stop both
+//! (`start_streaming_and_logging`, `stop_streaming_and_logging`).
 //!
 //! And it can run the firmware's factory self-test (`start_factory_test`), which prints its report
 //! on the link as plain text (`factory_test`), then hands the link back READY. It reads the
@@ -783,9 +784,9 @@ pub struct LogAndStreamProtocol {
     names_record: Option<NameRecord>,
     /// The record being written, until its read-back.
     names_write: Option<Vec<u8>>,
-    /// When each TOGGLE_LED sent while streaming was sent, oldest first, until its ACK arrives
-    /// among the packets.
-    led_toggles_asked_at: Vec<u64>,
+    /// The commands sent while streaming whose bare ACK comes among the packets, oldest first,
+    /// until it arrives or is given up.
+    stream_commands: Vec<StreamCommand>,
     /// The link has asked for the event channel's record frames, and from then until it ends,
     /// since a frame queued before an opt-out still comes after it. Only then are frames looked
     /// for: the firmware sends none to a link that has not opted in.
@@ -795,6 +796,83 @@ pub struct LogAndStreamProtocol {
     /// The memory a read by address read last.
     memory_read: Option<MemoryRead>,
 }
+
+/// A command sent while streaming, at once, whose answer is a bare ACK between two packets (or a
+/// NACK, where the firmware may refuse it): TOGGLE_LED, a logging start or stop, or SET_FEATURE's
+/// event stream. The firmware answers commands in the order it takes them, so the oldest is
+/// answered first.
+struct StreamCommand {
+    data: Vec<u8>,
+    /// When it was sent, on the monotonic clock.
+    asked_at: u64,
+}
+
+impl StreamCommand {
+    /// Whether the firmware may refuse it (NACK): a log's start it cannot carry out, or the event
+    /// stream on firmware with no event channel.
+    fn refusable(&self) -> bool {
+        matches!(
+            self.data[0],
+            START_LOGGING_ONLY_COMMAND | names::SET_FEATURE_COMMAND
+        )
+    }
+
+    /// What the firmware calls it.
+    fn name(&self) -> &'static str {
+        match self.data[0] {
+            TOGGLE_LED_COMMAND => "TOGGLE_LED",
+            START_LOGGING_ONLY_COMMAND => "START_LOGGING_ONLY",
+            STOP_LOGGING_ONLY_COMMAND => "STOP_LOGGING_ONLY",
+            _ => "SET_FEATURE",
+        }
+    }
+
+    /// For a logging start or stop, which; None for another.
+    fn logging_start(&self) -> Option<bool> {
+        match self.data[0] {
+            START_LOGGING_ONLY_COMMAND => Some(true),
+            STOP_LOGGING_ONLY_COMMAND => Some(false),
+            _ => None,
+        }
+    }
+}
+
+/// How an acknowledged logging start or stop ends, from READY or while streaming.
+fn logging_acknowledged(start: bool) -> &'static str {
+    if start {
+        "acknowledged; the device logs if it can (an SD card in and usable, not docked or on USB), \
+         as its status shows"
+    } else {
+        "acknowledged"
+    }
+}
+
+/// How a refused logging start ends (NACK); `with_stream` for START_SDBT, which then starts
+/// nothing.
+fn log_start_refused_how(with_stream: bool) -> String {
+    format!(
+        "refused (NACK); the device logs only when undocked, off USB, with an SD card in and \
+         usable, and with logging turned on in its configuration{}",
+        if with_stream {
+            ", and started nothing, not even the stream"
+        } else {
+            ""
+        }
+    )
+}
+
+/// How an acknowledged event stream request ends, from READY or while streaming.
+fn event_stream_acknowledged(enabled: bool) -> &'static str {
+    if enabled {
+        "acknowledged; the device sends each record from now until the link drops or the stream \
+         is stopped, the inputs' state first"
+    } else {
+        "acknowledged; the firmware has the event channel"
+    }
+}
+
+/// How a refused event stream request ends (NACK).
+const EVENT_STREAM_REFUSED: &str = "refused (NACK); the firmware has no event channel";
 
 /// A configuration write in progress.
 struct ConfigWrite {
@@ -863,7 +941,7 @@ impl LogAndStreamProtocol {
             sd_session: None,
             names_record: None,
             names_write: None,
-            led_toggles_asked_at: Vec::new(),
+            stream_commands: Vec::new(),
             event_frames: false,
             memory_ops: VecDeque::new(),
             memory_read: None,
@@ -958,10 +1036,10 @@ impl LogAndStreamProtocol {
         };
         let battery_reply = self.battery_asked_at.map(|t| t + DEFAULT_TIMEOUT_MS);
         let status_reply = self.status_asked_at.map(|t| t + DEFAULT_TIMEOUT_MS);
-        let led_toggle_ack = self
-            .led_toggles_asked_at
+        let stream_command_ack = self
+            .stream_commands
             .first()
-            .map(|t| t + DEFAULT_TIMEOUT_MS);
+            .map(|c| c.asked_at + DEFAULT_TIMEOUT_MS);
         let link_free =
             self.in_flight.is_none() && self.queue.is_empty() && self.held_until.is_none();
         let status = match self.state {
@@ -980,7 +1058,7 @@ impl LogAndStreamProtocol {
             battery_reply,
             status,
             status_reply,
-            led_toggle_ack,
+            stream_command_ack,
             self.held_until,
         ]
         .into_iter()
@@ -1630,10 +1708,10 @@ impl LogAndStreamProtocol {
         out
     }
 
-    /// Starts logging to the device's SD card, from READY, as the Java driver's startSDLogging:
-    /// the device's clock set first (SET_RWC, stamped when sent), unless it is known to be logging
-    /// already (`sd_logging`), then START_LOGGING_ONLY. The device then logs on its own, and the
-    /// link stays READY. It ends with one `LoggingResult`.
+    /// Starts logging to the device's SD card, from READY or while streaming, as the Java driver's
+    /// startSDLogging. From READY: the device's clock set first (SET_RWC, stamped when sent),
+    /// unless it is known to be logging already (`sd_logging`), then START_LOGGING_ONLY. The
+    /// device then logs on its own, and the link stays READY. It ends with one `LoggingResult`.
     ///
     /// The firmware does not refuse either command for sensing (neither is among
     /// ShimBt_isCmdBlockedWhileSensing's), and pushes no status after either, since the host
@@ -1641,14 +1719,24 @@ impl LogAndStreamProtocol {
     /// released so far, so the device's status says whether it logs (`read_status`); firmware
     /// that refuses it (NACK) ends the start with a `LoggingResult` that is not complete. If the ACK does not come, the link is
     /// kept and the result is not complete, and the core takes the command to have worked, as the
-    /// driver's ACK timer does (checkForAckOrRespTask). The firmware takes both while streaming
-    /// too, but the core sends them only from READY, where no data packet can hide their ACK.
+    /// driver's ACK timer does (checkForAckOrRespTask).
+    ///
+    /// While streaming, the firmware takes both commands too (ShimBt_processCmd: a log is added
+    /// to the running stream, or taken from it, and the stream goes on), and sends the ACK
+    /// between two packets. So START_LOGGING_ONLY is sent at once and its ACK taken from among
+    /// the packets, as TOGGLE_LED's is (`toggle_led`), on every link and in every checksum mode;
+    /// the state stays STREAMING and every packet is kept. The clock is not set first, where the
+    /// driver sets it in any state: the handshake set it, as for `start_streaming_and_logging`,
+    /// and set again it would step under the running stream. A NACK between the packets ends the
+    /// start not complete, and an ACK that does not come within `DEFAULT_TIMEOUT_MS` is given up
+    /// as from READY, the stream carrying on. Not while a stream is starting or stopping.
     pub fn start_logging(&mut self, now: Time) -> Output {
         self.logging(true, now)
     }
 
-    /// Stops logging to the device's SD card, from READY, as the Java driver's stopSDLogging:
-    /// STOP_LOGGING_ONLY, which ends as `start_logging` ends.
+    /// Stops logging to the device's SD card, from READY or while streaming, as the Java
+    /// driver's stopSDLogging: STOP_LOGGING_ONLY, which ends as `start_logging` ends. While
+    /// streaming, the stream goes on; `stop_streaming_and_logging` ends both.
     pub fn stop_logging(&mut self, now: Time) -> Output {
         self.logging(false, now)
     }
@@ -1658,7 +1746,7 @@ impl LogAndStreamProtocol {
         if self.link_lost {
             return out;
         }
-        if self.state != State::Ready {
+        if !matches!(self.state, State::Ready | State::Streaming) {
             let call = if start {
                 "start_logging"
             } else {
@@ -1670,6 +1758,15 @@ impl LogAndStreamProtocol {
         let mut out = out;
         if let Some(why) = self.model.lacks(Feature::SdLoggingCommands) {
             Self::logging_result(start, false, &format!("not sent; {}", why), &mut out);
+            return out;
+        }
+        if self.state == State::Streaming {
+            let opcode = if start {
+                START_LOGGING_ONLY_COMMAND
+            } else {
+                STOP_LOGGING_ONLY_COMMAND
+            };
+            self.send_while_streaming(vec![opcode], now, &mut out);
             return out;
         }
         let command = if start {
@@ -1777,14 +1874,20 @@ impl LogAndStreamProtocol {
     }
 
     /// Logging starts and stops that cannot finish (the link lost, the protocol failed): their
-    /// results, in the order they were asked for.
+    /// results, in the order they were asked for, those sent while streaming first.
     fn end_logging_unfinished(&mut self, why: &str, out: &mut Output) {
-        let starts: Vec<bool> = self
-            .in_flight
+        let mut starts: Vec<bool> = self
+            .stream_commands
             .iter()
-            .chain(&self.queue)
-            .filter_map(|c| self.logging_start(c.data[0]))
+            .filter_map(StreamCommand::logging_start)
             .collect();
+        self.stream_commands.retain(|c| c.logging_start().is_none());
+        starts.extend(
+            self.in_flight
+                .iter()
+                .chain(&self.queue)
+                .filter_map(|c| self.logging_start(c.data[0])),
+        );
         for start in starts {
             Self::logging_result(start, false, &format!("not finished; {}", why), out);
         }
@@ -1853,17 +1956,76 @@ impl LogAndStreamProtocol {
                     .push_back(Command::ack("TOGGLE_LED", vec![TOGGLE_LED_COMMAND]));
                 self.send_next(now, &mut out);
             }
-            State::Streaming => {
-                if let Some(framer) = self.framer.as_mut() {
-                    framer.expect_ack();
-                }
-                self.led_toggles_asked_at.push(now.monotonic_ms);
-                self.last_traffic_at = now.monotonic_ms;
-                out.writes.push(vec![TOGGLE_LED_COMMAND]);
-            }
+            State::Streaming => self.send_while_streaming(vec![TOGGLE_LED_COMMAND], now, &mut out),
             state => return self.failed(out, format!("toggle_led() called in state {:?}", state)),
         }
         out
+    }
+
+    /// Sends a command while streaming, at once: the firmware takes it between two packets and
+    /// sends its bare ACK there, where the framer is told to expect it (and a NACK, for a command
+    /// the firmware may refuse).
+    fn send_while_streaming(&mut self, data: Vec<u8>, now: Time, out: &mut Output) {
+        self.stream_commands.push(StreamCommand {
+            data: data.clone(),
+            asked_at: now.monotonic_ms,
+        });
+        self.expect_stream_replies();
+        self.last_traffic_at = now.monotonic_ms;
+        out.writes.push(data);
+    }
+
+    /// Tells the framer what to look for between packets on behalf of commands: an ACK while a
+    /// command sent mid-stream, or the stream's stop, awaits one, and a NACK while the oldest of
+    /// those commands may be refused.
+    fn expect_stream_replies(&mut self) {
+        let ack = !self.stream_commands.is_empty() || self.state == State::Stopping;
+        let nack = self
+            .stream_commands
+            .first()
+            .is_some_and(StreamCommand::refusable);
+        if let Some(framer) = self.framer.as_mut() {
+            if ack {
+                framer.expect_ack();
+            } else {
+                framer.stop_expecting_ack();
+            }
+            if nack {
+                framer.expect_nack();
+            } else {
+                framer.stop_expecting_nack();
+            }
+        }
+    }
+
+    /// The oldest command sent while streaming was answered between two packets: acknowledged,
+    /// or refused (NACK). Its result.
+    fn stream_command_answered(&mut self, acknowledged: bool, out: &mut Output) {
+        if self.stream_commands.is_empty() {
+            return;
+        }
+        let command = self.stream_commands.remove(0);
+        if let Some(start) = command.logging_start() {
+            if acknowledged {
+                // As from READY: the ACK taken for the change.
+                self.sd_logging = start;
+                Self::logging_result(start, true, logging_acknowledged(start), out);
+            } else {
+                Self::logging_result(start, false, &log_start_refused_how(false), out);
+            }
+        } else if command.data[0] == TOGGLE_LED_COMMAND {
+            Self::command_result(TOGGLE_LED_COMMAND, true, LED_TOGGLE_ACKNOWLEDGED, out);
+        } else {
+            // SET_FEATURE's event stream.
+            let enabled = command.data[2] != 0;
+            self.model.event_channel = Some(acknowledged);
+            if acknowledged {
+                Self::event_stream_result(enabled, true, event_stream_acknowledged(enabled), out);
+            } else {
+                Self::event_stream_result(enabled, false, EVENT_STREAM_REFUSED, out);
+            }
+        }
+        self.expect_stream_replies();
     }
 
     /// Has the device rewrite the configuration file on its SD card (sdlog.cfg) from its
@@ -2422,16 +2584,7 @@ impl LogAndStreamProtocol {
         if with_stream {
             self.set_state(State::Ready, out);
         }
-        let how = format!(
-            "refused (NACK); the device logs only when undocked, off USB, with an SD card in and \
-             usable, and with logging turned on in its configuration{}",
-            if with_stream {
-                ", and started nothing, not even the stream"
-            } else {
-                ""
-            }
-        );
-        Self::logging_result(true, false, &how, out);
+        Self::logging_result(true, false, &log_start_refused_how(with_stream), out);
         self.send_next(now, out);
         true
     }
@@ -2449,8 +2602,7 @@ impl LogAndStreamProtocol {
         match refused.filter(is_event_stream) {
             Some(cmd) => {
                 self.model.event_channel = Some(false);
-                let how = "refused (NACK); the firmware has no event channel";
-                Self::event_stream_result(cmd.data[2] != 0, false, how, out);
+                Self::event_stream_result(cmd.data[2] != 0, false, EVENT_STREAM_REFUSED, out);
             }
             None => {
                 let how = "refused (NACK); the firmware does not have the feature";
@@ -2607,15 +2759,23 @@ impl LogAndStreamProtocol {
     }
 
     /// Event stream requests that cannot finish (the link lost, the protocol failed): their
-    /// results, in the order they were asked for.
+    /// results, in the order they were asked for, those sent while streaming first.
     fn end_event_stream_unfinished(&mut self, why: &str, out: &mut Output) {
-        let asked: Vec<bool> = self
-            .in_flight
+        let sent_while_streaming = |c: &StreamCommand| c.data[0] == names::SET_FEATURE_COMMAND;
+        let mut asked: Vec<bool> = self
+            .stream_commands
             .iter()
-            .chain(&self.queue)
-            .filter(|c| is_event_stream(c))
+            .filter(|c| sent_while_streaming(c))
             .map(|c| c.data[2] != 0)
             .collect();
+        self.stream_commands.retain(|c| !sent_while_streaming(c));
+        asked.extend(
+            self.in_flight
+                .iter()
+                .chain(&self.queue)
+                .filter(|c| is_event_stream(c))
+                .map(|c| c.data[2] != 0),
+        );
         for enabled in asked {
             Self::event_stream_result(enabled, false, &format!("not finished; {}", why), out);
         }
@@ -3071,10 +3231,10 @@ impl LogAndStreamProtocol {
     /// Commands with a `CommandResult` that cannot finish (the link lost, the protocol failed),
     /// toggles sent while streaming first: their results, in the order they were asked for.
     fn end_commands_unfinished(&mut self, why: &str, out: &mut Output) {
-        let commands: Vec<u8> = self
-            .led_toggles_asked_at
-            .drain(..)
-            .map(|_| TOGGLE_LED_COMMAND)
+        let is_toggle = |c: &StreamCommand| c.data[0] == TOGGLE_LED_COMMAND;
+        let toggles = self.stream_commands.iter().filter(|c| is_toggle(c)).count();
+        self.stream_commands.retain(|c| !is_toggle(c));
+        let commands: Vec<u8> = std::iter::repeat_n(TOGGLE_LED_COMMAND, toggles)
             .chain(
                 self.in_flight
                     .iter()
@@ -3456,13 +3616,7 @@ impl LogAndStreamProtocol {
         } else if let Some(start) = self.logging_start(done.data[0]) {
             // As the Java driver's processAckFromSetCommand: the ACK taken for the change.
             self.sd_logging = start;
-            let how = if start {
-                "acknowledged; the device logs if it can (an SD card in and usable, not docked or \
-                 on USB), as its status shows"
-            } else {
-                "acknowledged"
-            };
-            Self::logging_result(start, true, how, out);
+            Self::logging_result(start, true, logging_acknowledged(start), out);
         } else if done.data[0] == TOGGLE_LED_COMMAND {
             Self::command_result(done.data[0], true, LED_TOGGLE_ACKNOWLEDGED, out);
         } else if done.reply == Reply::RawWrite {
@@ -3480,13 +3634,8 @@ impl LogAndStreamProtocol {
             Self::command_result(done.data[0], true, how, out);
         } else if is_event_stream(&done) {
             self.model.event_channel = Some(true);
-            let how = if done.data[2] != 0 {
-                "acknowledged; the device sends each record from now until the link drops or the \
-                 stream is stopped, the inputs' state first"
-            } else {
-                "acknowledged; the firmware has the event channel"
-            };
-            Self::event_stream_result(done.data[2] != 0, true, how, out);
+            let enabled = done.data[2] != 0;
+            Self::event_stream_result(enabled, true, event_stream_acknowledged(enabled), out);
         } else if self.writing_by_commands() && setting_commands::is_setting_command(done.data[0])
         {
             // As the Java driver's processAckFromSetCommand: the setting taken once acknowledged.
@@ -4185,19 +4334,19 @@ impl LogAndStreamProtocol {
                 // A reply asked for, a late one, or a status pushed unasked.
                 Frame::InStream { opcode, payload } => self.in_stream_reply(opcode, &payload, out),
                 Frame::Event(record) => out.events.push(Event::EventRecord(record)),
-                Frame::Ack if !self.led_toggles_asked_at.is_empty() => {
-                    // TOGGLE_LED's, sent before any STOP_STREAMING awaiting its own. The framer
-                    // stops at an ACK: what it holds after it is still stream, framed next.
-                    self.led_toggles_asked_at.remove(0);
-                    Self::command_result(TOGGLE_LED_COMMAND, true, LED_TOGGLE_ACKNOWLEDGED, out);
+                answer @ (Frame::Ack | Frame::Nack) if !self.stream_commands.is_empty() => {
+                    // That of a command sent mid-stream (TOGGLE_LED, a logging start or stop,
+                    // the event stream), sent before any STOP_STREAMING awaiting its own. The
+                    // framer stops at an ACK or a NACK: what it holds after it is still stream,
+                    // framed next.
+                    self.stream_command_answered(answer == Frame::Ack, out);
                     if let Some(framer) = self.framer.as_mut() {
-                        if !self.led_toggles_asked_at.is_empty() || self.state == State::Stopping {
-                            framer.expect_ack();
-                        }
                         self.rx = framer.take_buffered();
                     }
                     return true;
                 }
+                // A NACK is looked for only for such a command.
+                Frame::Nack => {}
                 Frame::Ack => {
                     // STOP_STREAMING's: complete it, which hands the bytes after it back to rx.
                     self.complete(now, out);
@@ -4693,22 +4842,29 @@ impl LogAndStreamProtocol {
             }
         }
         if self
-            .led_toggles_asked_at
+            .stream_commands
             .first()
-            .is_some_and(|t| now.monotonic_ms >= t + DEFAULT_TIMEOUT_MS)
+            .is_some_and(|c| now.monotonic_ms >= c.asked_at + DEFAULT_TIMEOUT_MS)
         {
-            self.led_toggles_asked_at.remove(0);
+            let command = self.stream_commands.remove(0);
             given_up = true;
-            if let Some(framer) = self.framer.as_mut() {
-                if self.led_toggles_asked_at.is_empty() && self.state != State::Stopping {
-                    framer.stop_expecting_ack();
-                }
-            }
-            let how = format!(
-                "no ACK to TOGGLE_LED within {} ms while streaming; carrying on",
+            self.expect_stream_replies();
+            let why = format!(
+                "no ACK to {} within {} ms while streaming; carrying on",
+                command.name(),
                 DEFAULT_TIMEOUT_MS
             );
-            Self::command_result(TOGGLE_LED_COMMAND, false, &how, out);
+            if let Some(start) = command.logging_start() {
+                // As from READY, and as the Java driver's ACK timer: the command taken to have
+                // worked.
+                self.sd_logging = start;
+                let how = format!("{}, as the Java driver does", why);
+                Self::logging_result(start, false, &how, out);
+            } else if command.data[0] == TOGGLE_LED_COMMAND {
+                Self::command_result(TOGGLE_LED_COMMAND, false, &why, out);
+            } else {
+                Self::event_stream_result(command.data[2] != 0, false, &why, out);
+            }
         }
         if given_up && self.framer.is_some() {
             self.receive_streaming(now, out);

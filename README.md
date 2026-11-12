@@ -147,11 +147,16 @@ value and each ExG sensor's preset at 16 sampling rates (2,171 cases); 132 calib
 the driver generates around them, on 9 devices (`tools/java-reference`, `tests/data/README.md`).
 Not yet run on a device.
 
-**SD logging** (DEV-1339, C ABI 8): `start_logging` and `stop_logging`, from READY, tell the
-device to log to its SD card, or to stop, as the Java driver's `startSDLogging` and `stopSDLogging`
-do: the device's clock set first (SET_RWC) unless it is known to be logging already, then
-START_LOGGING_ONLY; or STOP_LOGGING_ONLY. The device then logs on its own, the link stays READY, and
-each call ends with one LOGGING_RESULT. The firmware refuses neither command, and acknowledges a
+**SD logging** (DEV-1339, C ABI 8): `start_logging` and `stop_logging`, from READY or while
+streaming, tell the device to log to its SD card, or to stop, as the Java driver's `startSDLogging`
+and `stopSDLogging` do. From READY: the device's clock set first (SET_RWC) unless it is known to be
+logging already, then START_LOGGING_ONLY; or STOP_LOGGING_ONLY. The device then logs on its own, the
+link stays READY, and each call ends with one LOGGING_RESULT. While streaming, the firmware adds a
+log to the running stream, or takes it away, and sends the command's ACK between two packets: the
+command is sent at once (START_LOGGING_ONLY alone, the clock not set under a running stream), its
+ACK is taken from among the packets on every link and in every checksum mode, the state stays
+STREAMING and no packet is lost. A NACK there ends a start not complete, as does an ACK that has
+not come after 2 s, the stream carrying on. Not while a stream is starting or stopping. The firmware refuses neither command, and acknowledges a
 start it cannot carry out (no SD card, a bad file, docked or on USB) all the same, so the device's
 STATUS says whether it logs. A command left unanswered ends not complete and keeps the link, as the
 driver's ACK timer does. While the device logs, it refuses configuration, ExG and calibration writes,
