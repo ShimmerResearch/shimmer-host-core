@@ -1082,7 +1082,12 @@ final class Device {
 		}
 		Session<LogAndStreamProtocol> b = bluetooth;
 		f.rateHz = b.read(LogAndStreamProtocol::getSamplingRate, Double.NaN);
+		List<Channel> before = channels;
 		channels = b.read(LogAndStreamProtocol::getChannels, Collections.<Channel>emptyList());
+		if (!sameColumns(before, channels)) {
+			// The plot's points are indexed by channel: those of another channel list cannot be drawn.
+			plot.clear();
+		}
 		timestampIndex = indexOf(channels, "Timestamp");
 		arrivalIndex = indexOf(channels, "System_Timestamp");
 		batteryIndex = indexOf(channels, "Batt_Percentage");
@@ -1256,6 +1261,18 @@ final class Device {
 			throw new IOException("cannot make " + folder);
 		}
 		Files.write(file.toPath(), text.getBytes(StandardCharsets.UTF_8));
+	}
+
+	private static boolean sameColumns(List<Channel> a, List<Channel> b) {
+		if (a == null || a.size() != b.size()) {
+			return false;
+		}
+		for (int i = 0; i < a.size(); i++) {
+			if (!a.get(i).name.equals(b.get(i).name) || a.get(i).format != b.get(i).format) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	private static int indexOf(List<Channel> channels, String name) {

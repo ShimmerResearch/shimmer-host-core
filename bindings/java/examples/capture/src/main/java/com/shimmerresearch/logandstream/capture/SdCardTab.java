@@ -258,17 +258,20 @@ final class SdCardTab extends JPanel {
 		if (c == null || working) {
 			return;
 		}
-		working = true;
-		window.run(d -> {
-			String problem = step.run(c);
-			if (problem != null) {
-				d.note("WARN SD card: " + problem);
+		// The tab is given back whatever the step does, and is not taken when the step was not started.
+		working = window.run(d -> {
+			try {
+				String problem = step.run(c);
+				if (problem != null) {
+					d.note("WARN SD card: " + problem);
+				}
+			} finally {
+				SwingUtilities.invokeLater(() -> {
+					working = false;
+					pathShown = null;
+					showCard();
+				});
 			}
-			SwingUtilities.invokeLater(() -> {
-				working = false;
-				pathShown = null;
-				showCard();
-			});
 		});
 	}
 }

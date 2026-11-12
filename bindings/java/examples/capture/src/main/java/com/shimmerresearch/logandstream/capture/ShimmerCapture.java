@@ -210,11 +210,14 @@ public final class ShimmerCapture extends JFrame {
 		return device;
 	}
 
-	/** A command on the device, off the Swing thread; the others wait until it ends. */
-	void run(DeviceCommand command) {
+	/**
+	 * A command on the device, off the Swing thread; the others wait until it ends. False when it was
+	 * not started: no device, or another command is running.
+	 */
+	boolean run(DeviceCommand command) {
 		Device d = device;
 		if (d == null || running) {
-			return;
+			return false;
 		}
 		running = true;
 		refresh();
@@ -226,6 +229,7 @@ public final class ShimmerCapture extends JFrame {
 				later(this::refresh);
 			}
 		});
+		return true;
 	}
 
 	interface DeviceCommand {
