@@ -46,7 +46,8 @@ const TRIAL_ID: usize = 215;
 const NUMBER_OF_SHIMMERS: usize = 216;
 /// Button start in bit 5, the RTC error LEDs 4, Bluetooth disabled 3, the SD error LEDs 0.
 const EXPERIMENT_0: usize = 217;
-/// Single touch start in bit 7, the TCXO 4, low-power autostop 0.
+/// Single touch start in bit 7 (read, not set), low-power autostop 0. The TCXO, bit 4, is not a
+/// setting.
 const EXPERIMENT_1: usize = 218;
 /// Two bytes each, the most significant first.
 const ESTIMATED_LENGTH: usize = 220;
@@ -61,12 +62,6 @@ pub(crate) const CALIBRATION_WR_ACCEL: usize = 97;
 pub(crate) const CALIBRATION_ALT_ACCEL: usize = 133;
 pub(crate) const CALIBRATION_ALT_MAG: usize = 154;
 const CALIBRATION_BLOCKS: [usize; 6] = [34, 55, 76, 97, 133, 154];
-
-/// The sampling clocks (ShimmerObject.getSamplingClockFreq): the 32.768 kHz crystal, or the TCXO
-/// over 64, at 20 MHz on an SR47-1-1 board and 16.369 MHz on every other.
-const CLOCK_HZ: f64 = 32768.0;
-const TCXO_HZ: f64 = 255765.625;
-const TCXO_20MHZ_HZ: f64 = 312500.0;
 
 /// The trial name the Java driver gives an empty one (ShimmerDevice.DEFAULT_EXPERIMENT_NAME).
 pub const DEFAULT_TRIAL_NAME: &str = "DefaultTrial";
@@ -433,8 +428,18 @@ static BLUETOOTH_DISABLED: Setting = choice(
     OFF_ON,
 );
 static BUTTON_START: Setting = choice("button_start", "User Button", OFF_ON);
-static SINGLE_TOUCH: Setting = choice("single_touch", "Single Touch Start", OFF_ON);
-static TCXO: Setting = choice("tcxo", "TCX0", OFF_ON);
+/// Single touch start, byte 218 bit 7: deprecated. No LogAndStream release is built with it
+/// (`IS_SUPPORTED_SINGLE_TOUCH` is 0, log-and-stream-common `log_and_stream_definitions.h`), and
+/// the firmware clears the bit on every configuration it takes
+/// (`ShimConfig_checkAndCorrectConfig`), so it is read as the bytes hold it and not set. The Java
+/// driver still sets it (setSingleTouch).
+static SINGLE_TOUCH: Setting = Setting {
+    read_only: Some(
+        "deprecated: no LogAndStream firmware is built with single touch, and it clears the \
+         setting on every configuration it takes",
+    ),
+    ..choice("single_touch", "Single Touch Start", OFF_ON)
+};
 static RTC_ERROR_LEDS: Setting = choice("rtc_error_leds", "RTC Error LEDs", OFF_ON);
 static SD_ERROR_LEDS: Setting = choice("sd_error_leds", "SD Error LEDs", OFF_ON);
 static LOW_POWER_AUTOSTOP: Setting = choice("low_power_autostop", "Low-power Autostop", OFF_ON);
@@ -522,8 +527,10 @@ impl Configuration {
                 &BLUETOOTH_DISABLED,
                 &BUTTON_START,
                 &SINGLE_TOUCH,
-                &TCXO,
             ]);
+            // The TCXO, byte 218 bit 4, is not offered, though the Java driver has it (setTCXO):
+            // no LogAndStream build supports one, and the firmware clears the bit on every
+            // configuration it takes (`Configuration::apply_tcxo_rule`).
             // Each from the Shimmer3 release whose configuration first has it.
             for (setting, feature) in [
                 (&RTC_ERROR_LEDS, Feature::RtcErrorLeds),
@@ -579,6 +586,8 @@ impl Configuration {
             "gyro_range" if r3 => field(SETUP_4, 2, 0x01) << 2 | field(SETUP_2, 0, 0x03),
             "gyro_range" => field(SETUP_2, 0, 0x03),
             "imu_rate" => byte(SETUP_1),
+            "single_touch" => field(EXPERIMENT_1, 7, 0x01),
+            // A part's single range, which the bytes do not hold.
             _ if setting.read_only.is_some() => setting.options[0].0,
             "mag_range" | "alt_mag_range" => field(SETUP_2, 5, 0x07),
             "mag_rate" => field(SETUP_2, 2, 0x07),
@@ -593,8 +602,6 @@ impl Configuration {
             "button_start" => field(EXPERIMENT_0, 5, 0x01),
             "rtc_error_leds" => field(EXPERIMENT_0, 4, 0x01),
             "sd_error_leds" => field(EXPERIMENT_0, 0, 0x01),
-            "single_touch" => field(EXPERIMENT_1, 7, 0x01),
-            "tcxo" => field(EXPERIMENT_1, 4, 0x01),
             "low_power_autostop" => field(EXPERIMENT_1, 0, 0x01),
             "estimated_experiment_length" => self.u16_be(ESTIMATED_LENGTH),
             "maximum_experiment_length" => self.u16_be(MAXIMUM_LENGTH),
@@ -806,9 +813,7 @@ impl Configuration {
             "button_start" => self.set_field(EXPERIMENT_0, 5, 0x01, v),
             "rtc_error_leds" => self.set_field(EXPERIMENT_0, 4, 0x01, v),
             "sd_error_leds" => self.set_field(EXPERIMENT_0, 0, 0x01, v),
-            "single_touch" => self.set_field(EXPERIMENT_1, 7, 0x01, v),
             "low_power_autostop" => self.set_field(EXPERIMENT_1, 0, 0x01, v),
-            "tcxo" => self.set_tcxo(v == 1),
             "button_mode" => self.set_button_log_mode_field(0, event_channel::BUTTON_MASK, v),
             "log_triggers" => self.set_button_log_mode_field(TRIGGER_SHIFT, 0x03, v),
             "ttl_input" => self.set_button_log_mode_field(5, 0x01, v),
@@ -912,24 +917,6 @@ impl Configuration {
         self.set_field(SETUP_0, 4, 0x0F, rate);
     }
 
-    /// The TCXO, as setTCXO sets it. The driver keeps the sampling rate it holds and writes the
-    /// divider for the clock the TCXO selects (configBytesGenerate, getSamplingClockFreq), so
-    /// turning the TCXO on or off re-derives the divider, from the rate the driver read from the
-    /// bytes: on the 32.768 kHz clock, which configBytesParse uses before it reads the TCXO bit.
-    fn set_tcxo(&mut self, on: bool) {
-        if self.bits(EXPERIMENT_1, 4, 0x01) == on as u8 {
-            return;
-        }
-        self.set_field(EXPERIMENT_1, 4, 0x01, on as u8);
-        let clock = match (on, self.device.expansion_board) {
-            (false, _) => CLOCK_HZ,
-            (true, [47, 1, 1]) => TCXO_20MHZ_HZ,
-            (true, _) => TCXO_HZ,
-        };
-        let divider = java_round(clock / self.java_sampling_rate()) as u16;
-        self.bytes[0..2].copy_from_slice(&divider.to_le_bytes());
-    }
-
     /// The sampling rate as the Java driver holds it once it has read the bytes: on the 32.768 kHz
     /// clock, corrected (setShimmerAndSensorsSamplingRate). The sensors' rates derive from it.
     pub(crate) fn java_sampling_rate(&self) -> f64 {
@@ -977,11 +964,6 @@ fn in_range(key: &str, value: i64, min: i64, max: i64) -> Result<i64, String> {
     } else {
         Err(format!("{} takes {}-{}, not {}", key, min, max, value))
     }
-}
-
-/// Java's Math.round.
-fn java_round(x: f64) -> f64 {
-    (x + 0.5).floor()
 }
 
 /// The first code whose limit `pass`es, from a ladder of (limit, code); else `top`.

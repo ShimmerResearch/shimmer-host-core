@@ -118,6 +118,10 @@ the Java driver changes them; the host then writes them with `write_configuratio
   respiration settings, each with the Java driver's label and options for the device. A range
   change writes the device's own calibration for the new range into its block, as the driver does:
   the firmware copies the blocks into its calibration dump. SD sync's settings are not offered.
+  Two settings depart from the driver, which sets both, because the firmware clears both on every
+  configuration it takes (`ShimConfig_checkAndCorrectConfig`): the TCXO is not offered, as no
+  firmware build supports one (`apply_tcxo_rule` clears it before a write), and Single Touch Start
+  is read and not set, as deprecated (no release is built with it).
 - **Sensors on and off** (`src/sensor_rules.rs`) with the driver's rules
   (`setSensorEnabledState`): the sensors a change conflicts with turned off, each sensor's defaults
   (an ExG sensor's registers, the ECG, EMG, test-signal, respiration and other presets), the
