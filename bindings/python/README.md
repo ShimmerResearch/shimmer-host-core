@@ -170,6 +170,47 @@ configuration memory, is configured by its settings' own commands: `edit_older_c
 gives its settings to edit, and `configure(c.bytes)` writes each one that changed;
 `set_sampling_rate`, `write_configuration` and `write_exg_registers` write through it there too.
 
+**The event channel, audio recording, and the files written beside a data file** (C ABI 22). From
+READY: `probe_event_channel()` asks whether the firmware has the event channel (an
+EVENT_STREAM_RESULT, `event_stream`: `complete`, `enabled`, `message`), and `event_channel` then
+answers True or False, None until the device has been asked; `set_event_stream(True or False)` opts
+the link in to its records or out, each record then an EVENT_RECORD in any state (`event_record`:
+`kind`, `flags`, `seq`, `ticks`, `channel`, `state`, `dropped`, and `describe`, what it says); and
+`read_event_channel_status()` gives an EVENT_CHANNEL_STATUS (`event_channel_status`: the inputs
+enabled, its five flags, the inputs' state, the next sequence number, and the edges dropped and
+records lost). `probe_audio()` asks whether the firmware records audio (an AUDIO_SUPPORT,
+`audio_support.supported`: True, False, or None for a probe that could not finish), `audio` then
+answers, and `read_audio_status()` gives an AUDIO_STATUS (`audio_status`: the mode, the state, the
+fault, the seconds recorded and the recorder's counts). Each status is sent only once its probe
+has said yes; otherwise a DISCARDED says why. A STATUS's `DeviceStatus` has `audio_recording` and
+`audio_fault` (None where the device does not send them).
+
+```python
+out = p.probe_audio()                          # ends with an AUDIO_SUPPORT
+out = p.probe_event_channel()                  # ends with an EVENT_STREAM_RESULT
+with p.edit_configuration() as c:              # taken afresh after both: they decide its settings
+    c.set("ttl_input", 1)                      # byte 232: button_mode, log_triggers, ttl_input
+    c.set("audio_mode", 1)                     # byte 233: audio_mode, sound_level
+    if audio_mode_records_speech(c.get("audio_mode")):
+        ...                                    # raw audio records speech: ask first
+    changed = c.apply_firmware_rules(p)        # the firmware's own checks, before the write
+    out = p.write_configuration(c.bytes)
+```
+
+A configuration offers byte 232's and byte 233's settings only where the device had said it has
+them when it was taken; bytes read some other way offer them after
+`Configuration.set_event_channel(True)` and `set_audio(True)`. `FileRecords.parse_event_file(data)`,
+`parse_audio_wav_header(data, file_length)` and `parse_audio_fingerprint_file(data)` read the
+files the firmware writes beside a data file into a `header` and `records`, each a dict of numbers
+and text by key, or raise `ValueError` saying why a file does not read. `sd_companion_kinds()` lists
+the kinds (`events`; `audio`, with `.WAV` and `.AFP`), and `sd_companion_path(data_path, kind,
+extension)` and `sd_data_path_for_companion(path)` give the paths either way. `SdDataFile` and
+`SdSession` have `button_log_mode` and `audio_mode`, the SD header's bytes 225 and 226 (None before
+the header, and `audio_mode` for a Shimmer3). `Session` has the five calls, each returning its
+result (a status that is not sent raises `SessionError`), `event_channel`, `audio` and
+`apply_firmware_rules(c)`. LogAndStream Capture has no event markers and audio view yet: it is to
+come.
+
 The transport is the host's. Over BLE, the package has one: `BleLink`, through bleak (`pip install
 shimmer-logandstream[ble]`; Windows, macOS, Linux). And `Session` runs the whole host on a link, for
 code that is not asyncio, such as a test station's script:
@@ -188,8 +229,9 @@ with Session.ble("E8:CB:ED:5A:2F:31") as s:   # the address (macOS: a CoreBlueto
 ```
 
 Each step returns once done (a `ConfigurationResult`, `LoggingResult`, `CommandResult`,
-`DataRateResult`, `FactoryTestResult`, `Battery`, `DeviceStatus`, the device's clock, or the
-Bluetooth module's version), or raises `SessionError`: the link dropped, the protocol
+`DataRateResult`, `FactoryTestResult`, `Battery`, `DeviceStatus`, the device's clock, the
+Bluetooth module's version, or an event channel or audio call's result), or raises `SessionError`:
+the link dropped, the protocol
 failed, or the step took too long. `on_sample` and `on_event` hear every sample and event as it
 comes, on the session's own thread. A `Session` runs any link with `BleLink`'s coroutines (`open`,
 `write`, `close`), so a Bluetooth Classic serial port serves too (see `examples/capture/links.py`).
