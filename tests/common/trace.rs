@@ -260,6 +260,14 @@ fn event_lines(events: &[Event], channels: &[Channel], lines: &mut Vec<String>) 
             Event::EventChannelStatus(st) => {
                 lines.push(format!("event\teventstatus\t{}", st.summary()))
             }
+            // Not in the C ABI yet either: only the untraced runs of tests/audio.rs see these
+            // (DEV-99).
+            Event::AudioSupport { supported, message } => lines.push(format!(
+                "event\taudiosupport\t{}\t{}",
+                supported.map_or(-1, i32::from),
+                message
+            )),
+            Event::AudioStatus(st) => lines.push(format!("event\taudiostatus\t{}", st.summary())),
         }
     }
 }
@@ -698,6 +706,16 @@ impl Traced {
     pub fn read_event_channel_status(&mut self, t: u64) -> Output {
         let out = self.p.read_event_channel_status(time(t));
         self.record(Self::call_line("readeventchannelstatus", time(t)), out)
+    }
+
+    pub fn probe_audio(&mut self, t: u64) -> Output {
+        let out = self.p.probe_audio(time(t));
+        self.record(Self::call_line("probeaudio", time(t)), out)
+    }
+
+    pub fn read_audio_status(&mut self, t: u64) -> Output {
+        let out = self.p.read_audio_status(time(t));
+        self.record(Self::call_line("readaudiostatus", time(t)), out)
     }
 
     pub fn read_bluetooth_module_version(&mut self, t: u64) -> Output {

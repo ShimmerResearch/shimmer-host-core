@@ -27,7 +27,7 @@ use shimmer_logandstream::protocol::{
     rtc_bytes, Event, Output, State, DEFAULT_TIMEOUT_MS, GET_CALIB_DUMP_COMMAND,
     GET_INFOMEM_COMMAND, GET_STATUS_COMMAND, INQUIRY_COMMAND, SET_CALIB_DUMP_COMMAND,
     SET_EXG_REGS_COMMAND, SET_INFOMEM_COMMAND, SET_RWC_COMMAND, START_LOGGING_ONLY_COMMAND,
-    START_STREAMING_COMMAND, STOP_LOGGING_ONLY_COMMAND,
+    START_SDBT_COMMAND, START_STREAMING_COMMAND, STOP_LOGGING_ONLY_COMMAND,
 };
 
 const START_MS: u64 = 1790960000000;
@@ -52,6 +52,8 @@ struct Device {
     logging: bool,
     /// Commands it does not answer.
     silent: HashSet<u8>,
+    /// Refuses a log's start (NACK), as firmware that cannot log then and says so.
+    refuse_log_start: bool,
 }
 
 impl Device {
@@ -77,6 +79,7 @@ impl Device {
             channels: inquiry[settings..inquiry.len() - 1].to_vec(),
             logging: false,
             silent: HashSet::new(),
+            refuse_log_start: false,
         }
     }
 
@@ -131,6 +134,9 @@ impl Device {
                 }
                 f.extend_from_slice(&self.channels);
                 framed(f)
+            }
+            START_LOGGING_ONLY_COMMAND | START_SDBT_COMMAND if self.refuse_log_start => {
+                framed(vec![0xFE])
             }
             START_LOGGING_ONLY_COMMAND => {
                 self.logging = true;
@@ -566,6 +572,81 @@ fn a_start_left_unanswered_ends_not_complete_and_keeps_the_link() {
     assert!(errors(&r.events).is_empty());
     assert_eq!(p.state(), State::Ready);
     assert!(p.sd_logging());
+}
+
+/// A device that cannot log refuses START_LOGGING_ONLY (NACK), as firmware that says so does:
+/// the result is not complete and says why, the device is not taken to be logging, and the link
+/// stays READY with no wait for a timeout.
+#[test]
+fn a_start_the_device_refuses_ends_not_complete_at_once() {
+    let (mut p, t, mut device) = ready("logging_start_refused", SHIMMER3R_SESSION);
+    device.refuse_log_start = true;
+
+    let out = p.start_logging(t + 10);
+    let r = run(&mut p, &mut device, out, t + 10, is_logging_result);
+
+    assert_eq!(
+        opcodes(&r.writes),
+        [SET_RWC_COMMAND, START_LOGGING_ONLY_COMMAND]
+    );
+    let (start, complete, message) = logging_result(&r.events);
+    assert!(start && !complete);
+    assert_eq!(
+        message,
+        "SD logging start: refused (NACK); the device logs only when undocked, off USB, with an \
+         SD card in and usable, and with logging turned on in its configuration"
+    );
+    // SET_RWC answered at +20, the NACK at +40: no timeout waited out.
+    assert_eq!(r.end, t + 50);
+    assert!(errors(&r.events).is_empty(), "{:?}", r.events);
+    assert_eq!(p.state(), State::Ready);
+    assert!(!p.sd_logging());
+
+    let out = p.read_status(r.end + 10);
+    let r = run(&mut p, &mut device, out, r.end + 10, is_status);
+    match &r.events[..] {
+        [Event::Status(s)] => assert!(!s.sd_logging && !s.sensing),
+        other => panic!("{:?}", other),
+    }
+}
+
+/// START_SDBT refused (NACK): nothing starts, not even the stream. STARTING goes back to READY,
+/// one LOGGING_RESULT says why, and the link answers the next command.
+#[test]
+fn a_combined_start_the_device_refuses_goes_back_to_ready() {
+    let (mut p, t, mut device) = ready("logging_sdbt_refused", SHIMMER3R_SESSION);
+    device.refuse_log_start = true;
+
+    let out = p.start_streaming_and_logging(t + 10);
+    assert_eq!(out.writes, [vec![START_SDBT_COMMAND]]);
+    let r = run(&mut p, &mut device, out, t + 10, is_logging_result);
+
+    let states: Vec<State> = r
+        .events
+        .iter()
+        .filter_map(|e| match e {
+            Event::StateChanged(s) => Some(*s),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(states, [State::Starting, State::Ready]);
+    let (start, complete, message) = logging_result(&r.events);
+    assert!(start && !complete);
+    assert!(
+        message.ends_with("and started nothing, not even the stream"),
+        "{}",
+        message
+    );
+    assert!(errors(&r.events).is_empty(), "{:?}", r.events);
+    assert_eq!(p.state(), State::Ready);
+    assert!(!p.sd_logging());
+
+    let out = p.read_status(r.end + 10);
+    let r = run(&mut p, &mut device, out, r.end + 10, is_status);
+    match &r.events[..] {
+        [Event::Status(s)] => assert!(!s.sd_logging && !s.streaming),
+        other => panic!("{:?}", other),
+    }
 }
 
 /// Logging started, then a configuration write: the device refuses its chunk (NACK), what it

@@ -20,9 +20,10 @@
 //! new sampling rate re-derives every sensor's rate, as setShimmerAndSensorsSamplingRate does
 //! (log-and-stream-common docs/SHIMMER3_CONFIGURATION_INFOMEM.md §10.6).
 
+use crate::audio;
 use crate::calibration::KinematicCalibration;
 use crate::event_channel;
-use crate::model::{DeviceModel, Feature, Imu, LOGANDSTREAM};
+use crate::model::{DeviceModel, Feature, Imu, LOGANDSTREAM, SHIMMER_3R};
 
 /// The sampling clock: the rate is 32768 Hz over the stored divider.
 const SAMPLING_CLOCK_HZ: f64 = 32768.0;
@@ -118,6 +119,9 @@ pub struct Configuration {
     /// Whether the firmware has configuration byte 232 (the event channel, DEV-971), as the device
     /// answered: its settings exist only then (`set_event_channel`).
     pub(crate) event_channel: bool,
+    /// Whether the firmware has configuration byte 233 (audio recording, DEV-99), as the device
+    /// answered: its setting exists only then (`set_audio`). A Shimmer3R's only.
+    pub(crate) audio: bool,
 }
 
 impl Configuration {
@@ -137,6 +141,7 @@ impl Configuration {
         }
         let mut configuration = Self::new(device, &model.config, model.calibrations.clone())?;
         configuration.set_event_channel(model.event_channel == Some(true));
+        configuration.set_audio(model.audio == Some(true));
         Some(configuration)
     }
 
@@ -191,6 +196,7 @@ impl Configuration {
             bytes: bytes.to_vec(),
             calibrations,
             event_channel: false,
+            audio: false,
         })
     }
 
@@ -223,6 +229,34 @@ impl Configuration {
             Some(self.device.expansion_board),
         );
         event_channel::apply_button_log_mode_rules(&mut self.bytes, board)
+    }
+
+    /// Whether the firmware records audio and has configuration byte 233 (DEV-99), which brings
+    /// its setting in: `audio_mode`. A connected device's configuration (`of`) has what the device
+    /// answered when asked (`LogAndStreamProtocol::probe_audio`); bytes read some other way have it
+    /// only once the host says so here. Only a Shimmer3R has a microphone. The version cannot say:
+    /// no release has the byte yet, and the builds that do report the release they were cut from.
+    pub fn audio(&self) -> bool {
+        self.audio
+    }
+
+    /// Says whether the firmware records audio (`audio`). Ignored on a Shimmer3, which has no
+    /// microphone and whose firmware holds the byte at 0.
+    pub fn set_audio(&mut self, has: bool) {
+        self.audio = has
+            && self.device.hardware_version == SHIMMER_3R
+            && self.bytes.len() > audio::AUDIO_MODE_BYTE;
+    }
+
+    /// Makes the firmware's own check on byte 233 (`audio::apply_audio_mode_rules`), so that what
+    /// is written is what the device holds after: the byte corrected, and read as off where a
+    /// reserved gain preset or bit 7 is set. A host calls it before writing the bytes. Nothing
+    /// without audio. The offsets of the bytes it changed.
+    pub fn apply_audio_mode_rules(&mut self) -> Vec<usize> {
+        if !self.audio {
+            return Vec::new();
+        }
+        audio::apply_audio_mode_rules(&mut self.bytes, true)
     }
 
     /// Clears the TCXO setting, byte 218 (ExperimentConfig1) bit 4, as the firmware does when it

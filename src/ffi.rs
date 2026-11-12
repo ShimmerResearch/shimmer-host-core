@@ -246,11 +246,15 @@ struct Events {
     channel_strings: Vec<(CString, CString)>,
 }
 
-/// The event channel's events, which the C ABI does not carry yet.
+/// The event channel's events and audio recording's, which the C ABI does not carry yet.
 fn is_event_channel_event(e: &Event) -> bool {
     matches!(
         e,
-        Event::EventStreamResult { .. } | Event::EventRecord(_) | Event::EventChannelStatus(_)
+        Event::EventStreamResult { .. }
+            | Event::EventRecord(_)
+            | Event::EventChannelStatus(_)
+            | Event::AudioSupport { .. }
+            | Event::AudioStatus(_)
     )
 }
 
@@ -259,7 +263,7 @@ impl Events {
         // A configuration write can change the channels without changing how many there are.
         let initialised = events.iter().any(|e| matches!(e, Event::Initialised(_)));
         // The event channel's are not in the C ABI yet (DEV-971); nothing there opts in to it, so
-        // none come.
+        // none come. Nor audio recording's (DEV-99), which nothing there asks for.
         self.queue
             .extend(events.into_iter().filter(|e| !is_event_channel_event(e)));
         if initialised || self.channel_strings.len() != channels.len() {
@@ -357,7 +361,11 @@ impl Events {
             Some(Event::NamesResult { .. }) => SHIMMER_EVENT_NAMES_RESULT,
             // Never queued (`extend`).
             Some(
-                Event::EventStreamResult { .. } | Event::EventRecord(_) | Event::EventChannelStatus(_),
+                Event::EventStreamResult { .. }
+                | Event::EventRecord(_)
+                | Event::EventChannelStatus(_)
+                | Event::AudioSupport { .. }
+                | Event::AudioStatus(_),
             ) => SHIMMER_EVENT_NONE,
         }
     }
@@ -915,7 +923,7 @@ pub extern "C" fn shimmer_logandstream_set_real_time_clock(
 }
 
 /// Starts logging to the device's SD card, from READY, as the Java driver's startSDLogging: a
-/// LOGGING_RESULT when the device has answered (or not).
+/// LOGGING_RESULT when the device has answered (or not), not complete when it refused (NACK).
 #[no_mangle]
 pub extern "C" fn shimmer_logandstream_start_logging(
     p: *mut ShimmerLogAndStream,
@@ -938,6 +946,7 @@ pub extern "C" fn shimmer_logandstream_stop_logging(
 /// Starts streaming and logging to the SD card together, from READY, as the Java driver's
 /// startDataLogAndStreaming (START_SDBT): it goes as start_streaming goes (STARTING, then
 /// STREAMING), and its ACK is taken for logging too. The device's status says whether it logs.
+/// Refused (NACK), it starts nothing: READY again, with one LOGGING_RESULT, not complete.
 #[no_mangle]
 pub extern "C" fn shimmer_logandstream_start_streaming_and_logging(
     p: *mut ShimmerLogAndStream,

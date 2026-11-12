@@ -39,11 +39,13 @@
 //!
 //! On firmware with the event channel (DEV-971), a host can opt the link in to the button's and the
 //! TTL input's records (`probe_event_channel`, `set_event_stream`, `read_event_channel_status`).
-//! These are the library's only, not yet in the C ABI.
+//! On a Shimmer3R whose firmware records audio (DEV-99), it can read the recorder's status
+//! (`probe_audio`, `read_audio_status`). These are the library's only, not yet in the C ABI.
 
 use std::collections::VecDeque;
 use std::ops::Range;
 
+use crate::audio::{self, AudioStatus, AUDIO_STATUS_RESPONSE, GET_AUDIO_STATUS_COMMAND};
 use crate::calibration::{CalibrationDump, Matrix};
 use crate::crc::crc;
 use crate::event_channel::{
@@ -172,6 +174,9 @@ pub const STATUS_READ_PERIOD_MS: u64 = 5000;
 /// and SD configuration file from the new bytes.
 pub const CONFIG_CHUNK_PAUSE_MS: u64 = 500;
 pub const CONFIG_LAST_CHUNK_PAUSE_MS: u64 = 100;
+/// How long `probe_audio` waits for GET_AUDIO_STATUS's reply. Firmware that records audio answers
+/// at once; firmware without it never does, so this is what the probe costs there, once a link.
+pub const AUDIO_PROBE_TIMEOUT_MS: u64 = 1000;
 /// How an acknowledged TOGGLE_LED ends, from READY or while streaming.
 const LED_TOGGLE_ACKNOWLEDGED: &str = "acknowledged; the device's status says whether it is on";
 
@@ -237,7 +242,7 @@ pub enum Event {
     RealTimeClock(i64),
     /// How `start_logging` or `stop_logging` ended (`start` says which), or
     /// `stop_streaming_and_logging` sent from READY, which stops logging alone; each ends with
-    /// exactly one. `complete` if the device acknowledged the command. An acknowledged start does not say
+    /// exactly one. So does `start_streaming_and_logging` when the device refuses it (NACK). `complete` if the device acknowledged the command. An acknowledged start does not say
     /// the device is logging: the firmware starts only if it can (an SD card in and usable, not
     /// docked or on USB) and says nothing more, so its status says whether it did (`read_status`).
     /// The message says what happened, or why not.
@@ -292,6 +297,17 @@ pub enum Event {
     EventRecord(EventRecord),
     /// The event channel's status, from `read_event_channel_status`. Not yet in the C ABI.
     EventChannelStatus(EventChannelStatus),
+    /// How `probe_audio` ended; it ends with exactly one. `supported` says whether the firmware
+    /// records audio (DEV-99): `Some(true)` when the device answered GET_AUDIO_STATUS,
+    /// `Some(false)` when it did not, or when its version rules it out and it was not asked, and
+    /// None when the probe could not finish (the link lost, the protocol failed). The message says
+    /// what happened. Not yet in the C ABI.
+    AudioSupport {
+        supported: Option<bool>,
+        message: String,
+    },
+    /// The audio recorder's status, from `read_audio_status` (DEV-99). Not yet in the C ABI.
+    AudioStatus(AudioStatus),
 }
 
 /// What a data-rate test measured, so far or in the end.
@@ -394,6 +410,9 @@ enum Reply {
     ExgRegisters(u8),
     /// GET_EVENT_CHANNEL_STATUS's: `[0xBA][9 bytes]`.
     EventChannelStatus,
+    /// GET_AUDIO_STATUS's: `[0xBD][32 bytes]`; `probe` for `probe_audio`'s, whose silence is an
+    /// answer rather than a failure.
+    AudioStatus { probe: bool },
     /// A host's read of memory by address (`read_configuration_memory`,
     /// `read_expansion_board_memory`): GET_INFOMEM's `[0x8D][length][bytes]` or
     /// GET_DAUGHTER_CARD_MEM's `[0x68][length][bytes]`, for `memory_read`.
@@ -442,6 +461,14 @@ fn memory_what(command: u8) -> &'static str {
         names::GET_DAUGHTER_CARD_MEM_COMMAND => "expansion board memory read",
         _ => "expansion board memory write",
     }
+}
+
+/// What starts at a byte before a command's ACK: the ACK (or the NACK of a command that may be
+/// refused), an event record frame, or a status the firmware pushed without its ACK prefix.
+enum BeforeAck {
+    Ack,
+    EventFrame(FrameLength),
+    UnprefixedStatus,
 }
 
 #[derive(Debug, Clone)]
@@ -999,6 +1026,7 @@ impl LogAndStreamProtocol {
         self.end_factory_test_unfinished(FactoryTestOutcome::LinkLost, &mut out);
         self.end_commands_unfinished("the link was lost", &mut out);
         self.end_event_stream_unfinished("the link was lost", &mut out);
+        self.end_audio_probe_unfinished("the link was lost", &mut out);
         self.end_sd_unfinished("the link was lost", &mut out);
         self.end_names_unfinished("the link was lost", &mut out);
         self.end_memory_unfinished("the link was lost", &mut out);
@@ -1050,8 +1078,10 @@ impl LogAndStreamProtocol {
     /// the driver's processAckFromSetCommand does (`sd_logging`). The firmware starts each of the
     /// two it can (ShimTask_setStartStreamingAndLoggingIfReady), logging only with an SD card in
     /// and usable and the device not docked, and says nothing more, so the device's status says
-    /// whether it logs (`read_status`, answered while streaming too). It pushes no status after
-    /// the command, since the host caused the change. The device's clock is not set first: the
+    /// whether it logs (`read_status`, answered while streaming too). Firmware that refuses a
+    /// start it cannot log for (NACK) starts nothing: STARTING goes back to READY, with a
+    /// `LoggingResult` that is not complete. It pushes no status after the command, since the
+    /// host caused the change. The device's clock is not set first: the
     /// handshake set it, as it does for `start_streaming`. Unanswered, the protocol fails, as a
     /// stream's start does.
     pub fn start_streaming_and_logging(&mut self, now: Time) -> Output {
@@ -1640,10 +1670,11 @@ impl LogAndStreamProtocol {
     /// already (`sd_logging`), then START_LOGGING_ONLY. The device then logs on its own, and the
     /// link stays READY. It ends with one `LoggingResult`.
     ///
-    /// The firmware refuses neither command, even while it is sensing (neither is among
+    /// The firmware does not refuse either command for sensing (neither is among
     /// ShimBt_isCmdBlockedWhileSensing's), and pushes no status after either, since the host
-    /// caused the change. A start that cannot proceed is acknowledged all the same, so the
-    /// device's status says whether it logs (`read_status`). If the ACK does not come, the link is
+    /// caused the change. A start that cannot proceed is acknowledged all the same by firmware
+    /// released so far, so the device's status says whether it logs (`read_status`); firmware
+    /// that refuses it (NACK) ends the start with a `LoggingResult` that is not complete. If the ACK does not come, the link is
     /// kept and the result is not complete, and the core takes the command to have worked, as the
     /// driver's ACK timer does (checkForAckOrRespTask). The firmware takes both while streaming
     /// too, but the core sends them only from READY, where no data packet can hide their ACK.
@@ -2394,6 +2425,37 @@ impl LogAndStreamProtocol {
         true
     }
 
+    /// START_LOGGING_ONLY or START_SDBT refused (NACK): the device cannot log now (docked, on USB,
+    /// no SD card or a bad one, or logging turned off in its configuration), and starts nothing,
+    /// not even START_SDBT's stream. Firmware released so far acknowledges such a start instead;
+    /// firmware that refuses it ends it here, with a `LoggingResult` that is not complete, and
+    /// START_SDBT's STARTING goes back to READY.
+    fn log_start_refused(&mut self, now: Time, out: &mut Output) -> bool {
+        if self.rx.len() < 1 + self.crc_bytes {
+            return false;
+        }
+        self.rx.drain(..1 + self.crc_bytes);
+        self.report_dropped(out);
+        let refused = self.in_flight.take();
+        self.deadline = None;
+        let with_stream = refused.is_some_and(|c| c.data[0] == START_SDBT_COMMAND);
+        if with_stream {
+            self.set_state(State::Ready, out);
+        }
+        let how = format!(
+            "refused (NACK); the device logs only when undocked, off USB, with an SD card in and \
+             usable, and with logging turned on in its configuration{}",
+            if with_stream {
+                ", and started nothing, not even the stream"
+            } else {
+                ""
+            }
+        );
+        Self::logging_result(true, false, &how, out);
+        self.send_next(now, out);
+        true
+    }
+
     /// SET_FEATURE refused (NACK): the firmware does not have the feature. For the event stream,
     /// that is how firmware without the event channel answers.
     fn set_feature_refused(&mut self, now: Time, out: &mut Output) -> bool {
@@ -2589,6 +2651,121 @@ impl LogAndStreamProtocol {
         }
     }
 
+    // --- Audio recording (DEV-99; not yet in the C ABI) -----------------------------------------
+
+    /// Whether the firmware records audio and has configuration byte 233, as the device answered
+    /// (`probe_audio`); None until then. A connected device's `Configuration` offers the byte's
+    /// setting only where this is true.
+    pub fn audio(&self) -> Option<bool> {
+        self.model.audio
+    }
+
+    /// Asks the device whether its firmware records audio, from READY (docs/SHIMMER3R_AUDIO.md
+    /// §5). No release records audio yet, and the builds that do report the release they were cut
+    /// from, so:
+    /// - firmware the version rules out (`audio::may_record_audio`: not a Shimmer3R, not
+    ///   LogAndStream, or older than v1.01.025) is not asked, and has none;
+    /// - otherwise GET_AUDIO_STATUS (0xBC) is sent, and a reply within `AUDIO_PROBE_TIMEOUT_MS`
+    ///   says yes, silence no.
+    ///
+    /// The probe is safe on firmware without audio, as SET_FEATURE is not: 0xBC was never a
+    /// command before DEV-99 and takes no arguments, so that firmware drops the one byte unanswered
+    /// and there is nothing after it to run as a command. Silence does not fail the protocol. It
+    /// ends with an `AudioSupport`, and `audio` holds the answer.
+    pub fn probe_audio(&mut self, now: Time) -> Output {
+        let mut out = Output::default();
+        if self.link_lost {
+            return out;
+        }
+        if self.state != State::Ready {
+            let why = format!("probe_audio() called in state {:?}", self.state);
+            return self.failed(out, why);
+        }
+        let m = &self.model;
+        if !audio::may_record_audio(m.hardware_version, m.firmware_identifier, m.firmware_version) {
+            self.model.audio = Some(false);
+            let how = format!(
+                "not asked; {} on this hardware does not record audio (a Shimmer3R on \
+                 LogAndStream v1.01.025 or later may)",
+                self.model.firmware_version_text()
+            );
+            Self::audio_support_result(Some(false), &how, &mut out);
+            return out;
+        }
+        let mut probe = Command::reply(
+            "GET_AUDIO_STATUS",
+            vec![GET_AUDIO_STATUS_COMMAND],
+            AUDIO_STATUS_RESPONSE,
+            Reply::AudioStatus { probe: true },
+        );
+        probe.timeout_ms = AUDIO_PROBE_TIMEOUT_MS;
+        self.queue.push_back(probe);
+        self.send_next(now, &mut out);
+        out
+    }
+
+    /// Reads the audio recorder's status, from READY: GET_AUDIO_STATUS, answered with the mode
+    /// configured, the recorder's state and the session's first fault, and this session's counters
+    /// (docs/SHIMMER3R_AUDIO.md §5). It comes as an `Event::AudioStatus`. Firmware without audio
+    /// does not answer it, so it is sent only where the device has said it records audio (`audio`);
+    /// otherwise it is said, and not sent. Unanswered, the protocol fails, as for any read.
+    pub fn read_audio_status(&mut self, now: Time) -> Output {
+        let mut out = Output::default();
+        if self.link_lost {
+            return out;
+        }
+        if self.state != State::Ready {
+            let why = format!("read_audio_status() called in state {:?}", self.state);
+            return self.failed(out, why);
+        }
+        let why = match self.model.audio {
+            Some(true) => None,
+            Some(false) => Some("the firmware does not record audio"),
+            None => Some("the device has not said whether it records audio (probe_audio)"),
+        };
+        if let Some(why) = why {
+            out.events.push(Event::Discarded(format!(
+                "read_audio_status() not sent; {}",
+                why
+            )));
+            return out;
+        }
+        self.queue.push_back(Command::reply(
+            "GET_AUDIO_STATUS",
+            vec![GET_AUDIO_STATUS_COMMAND],
+            AUDIO_STATUS_RESPONSE,
+            Reply::AudioStatus { probe: false },
+        ));
+        self.send_next(now, &mut out);
+        out
+    }
+
+    fn audio_support_result(supported: Option<bool>, how: &str, out: &mut Output) {
+        out.events.push(Event::AudioSupport {
+            supported,
+            message: format!("audio recording: {}", how),
+        });
+    }
+
+    /// Whether a command is `probe_audio`'s.
+    fn is_audio_probe(command: &Command) -> bool {
+        command.reply == Reply::AudioStatus { probe: true }
+    }
+
+    /// Audio probes that cannot finish (the link lost, the protocol failed): their results, the
+    /// answer unknown.
+    fn end_audio_probe_unfinished(&mut self, why: &str, out: &mut Output) {
+        let probes = self
+            .in_flight
+            .iter()
+            .chain(&self.queue)
+            .filter(|c| Self::is_audio_probe(c))
+            .count();
+        for _ in 0..probes {
+            Self::audio_support_result(None, &format!("not finished; {}", why), out);
+        }
+    }
+
     // --- The SD card (C ABI 14) ------------------------------------------------------------------
 
     /// Why this device cannot transfer SD files: only a Shimmer3R on LogAndStream v1.01.011 or
@@ -2696,7 +2873,8 @@ impl LogAndStreamProtocol {
     }
 
     /// Deletes a file or an empty directory inside `data/`, from READY: SD_DELETE, or inside
-    /// `events/` on firmware with the event channel (`sd_transfer::COMPANION_KINDS`). The firmware
+    /// `events/` on firmware with the event channel and `audio/` on firmware that records audio
+    /// (`sd_transfer::COMPANION_KINDS`). The firmware
     /// refuses anything else (bad arguments). It ends with an `SdResult`.
     pub fn sd_delete(&mut self, path: &str, now: Time) -> Output {
         self.sd_command(
@@ -3118,6 +3296,14 @@ impl LogAndStreamProtocol {
                 self.sd_logging = start;
                 let how = format!("{}; carrying on, as the Java driver does", why);
                 Self::logging_result(start, false, &how, &mut out);
+                self.send_next(now, &mut out);
+            } else if self.in_flight.as_ref().is_some_and(Self::is_audio_probe) {
+                // Firmware without audio drops 0xBC unanswered: the answer, not a failure.
+                self.in_flight = None;
+                self.deadline = None;
+                self.model.audio = Some(false);
+                let how = format!("{}; the firmware does not record audio", why);
+                Self::audio_support_result(Some(false), &how, &mut out);
                 self.send_next(now, &mut out);
             } else if optional {
                 out.events
@@ -3622,6 +3808,7 @@ impl LogAndStreamProtocol {
             Reply::RawWrite => Some(0),
             Reply::AllCalibration => Some(4 * 21),
             Reply::EventChannelStatus => Some(event_channel::STATUS_LENGTH),
+            Reply::AudioStatus { .. } => Some(audio::STATUS_LENGTH),
             Reply::LegacyPressureCoefficients => self
                 .model
                 .legacy_pressure_coefficients_command()
@@ -3645,11 +3832,14 @@ impl LogAndStreamProtocol {
         if !self.ack_seen {
             // Only the data-rate test's start, the factory test, UPD_SDLOG_CFG, and a
             // configuration, calibration dump or ExG register write are expected to be refused
-            // (while the device logs to its SD card), so only there is 0xFE a NACK rather than a
-            // stray byte.
+            // (while the device logs to its SD card), and a log's start (where the device cannot
+            // log, by firmware that says so), so only there is 0xFE a NACK rather than a stray
+            // byte.
             let refusable = matches!(
                 cmd.data[0],
-                SET_DATA_RATE_TEST
+                START_LOGGING_ONLY_COMMAND
+                    | START_SDBT_COMMAND
+                    | SET_DATA_RATE_TEST
                     | SET_INFOMEM_COMMAND
                     | SET_CALIB_DUMP_COMMAND
                     | SET_EXG_REGS_COMMAND
@@ -3661,35 +3851,53 @@ impl LogAndStreamProtocol {
             ) || (self.writing_by_commands()
                 && setting_commands::is_setting_command(cmd.data[0]));
             // An event record frame before the ACK is taken first: its own bytes (an initial
-            // state's channel, 0xFF) must not pass for the ACK.
-            let found = (0..self.rx.len()).find_map(|i| match self.rx[i] {
-                ACK => Some((i, None)),
-                NACK_COMMAND_PROCESSED if refusable => Some((i, None)),
-                INSTREAM_CMD_RESPONSE if self.event_frames => {
-                    match event_channel::frame_length(&self.rx[i..]) {
-                        FrameLength::NotAFrame => None,
-                        frame => Some((i, Some(frame))),
+            // state's channel, 0xFF) must not pass for the ACK. So is a status pushed without its
+            // ACK prefix, whose status bytes and checksum may be 0xFF too.
+            let found = (0..self.rx.len()).find_map(|i| {
+                let what = match self.rx[i] {
+                    ACK => BeforeAck::Ack,
+                    NACK_COMMAND_PROCESSED if refusable => BeforeAck::Ack,
+                    INSTREAM_CMD_RESPONSE => {
+                        let event = if self.event_frames {
+                            event_channel::frame_length(&self.rx[i..])
+                        } else {
+                            FrameLength::NotAFrame
+                        };
+                        match (event, self.rx.get(i + 1)) {
+                            (FrameLength::NotAFrame, None | Some(&STATUS_RESPONSE)) => {
+                                BeforeAck::UnprefixedStatus
+                            }
+                            (FrameLength::NotAFrame, _) => return None,
+                            (frame, _) => BeforeAck::EventFrame(frame),
+                        }
                     }
-                }
-                _ => None,
+                    _ => return None,
+                };
+                Some((i, what))
             });
-            let Some((ack, frame)) = found else {
+            let Some((ack, what)) = found else {
                 self.dropped += self.rx.len();
                 self.rx.clear();
                 return false;
             };
             self.dropped += ack;
             self.rx.drain(..ack);
-            match frame {
-                Some(FrameLength::Frame(length)) => {
+            match what {
+                BeforeAck::EventFrame(FrameLength::Frame(length)) => {
                     self.take_event_frame(length, out);
                     return true;
                 }
-                Some(_) => return false,
-                None => {}
+                BeforeAck::EventFrame(_) => return false,
+                BeforeAck::UnprefixedStatus => {
+                    return self.take_unasked_frame(STATUS_RESPONSE, false, out)
+                }
+                BeforeAck::Ack => {}
             }
             if self.rx[0] == NACK_COMMAND_PROCESSED {
                 return match cmd.data[0] {
+                    START_LOGGING_ONLY_COMMAND | START_SDBT_COMMAND => {
+                        self.log_start_refused(now, out)
+                    }
                     SET_DATA_RATE_TEST => self.data_rate_test_refused(now, out),
                     SET_FACTORY_TEST => self.factory_test_refused(out),
                     UPD_SDLOG_CFG_COMMAND => self.sd_log_config_refused(now, out),
@@ -3852,8 +4060,11 @@ impl LogAndStreamProtocol {
 
     /// Bytes while no command is in flight. A battery or status reply sent unasked (a status the
     /// firmware pushes when its state changes, or a late reply to a read given up) is taken in and
-    /// reported; anything else is dropped, up to an `[ACK][0x8A]` that may start such a reply. A
-    /// lone ACK at the end waits for the byte after it.
+    /// reported, and so is a status pushed without its ACK prefix, `[0x8A][0x71]`, once a host has
+    /// turned that prefix off (SET_INSTREAM_RESPONSE_ACK_PREFIX_STATE; this library never does, but
+    /// the firmware keeps it off across a reconnection over a link it never saw drop). Anything
+    /// else is dropped, up to an `[ACK][0x8A]` or a `[0x8A][0x71]` that may start such a reply. A
+    /// lone ACK or 0x8A at the end waits for the byte after it.
     fn receive_unasked(&mut self, out: &mut Output) -> bool {
         if self.event_frames && self.rx[0] == INSTREAM_CMD_RESPONSE {
             match event_channel::frame_length(&self.rx) {
@@ -3878,17 +4089,31 @@ impl LogAndStreamProtocol {
                     Some(&INSTREAM_CMD_RESPONSE),
                     Some(&opcode @ (VBATT_RESPONSE | STATUS_RESPONSE)),
                 ) => {
-                    return self.take_unasked_frame(opcode, out);
+                    return self.take_unasked_frame(opcode, true, out);
                 }
                 _ => {}
             }
         }
-        // Only an ACK with 0x8A after it can start a reply here, or once the link has opted in a
-        // 0x8A an event record frame: any other is noise, and kept it could pass for the next
-        // command's ACK.
+        if self.rx[0] == INSTREAM_CMD_RESPONSE {
+            match self.rx.get(1) {
+                None => {
+                    self.report_dropped(out);
+                    return false;
+                }
+                Some(&STATUS_RESPONSE) => {
+                    return self.take_unasked_frame(STATUS_RESPONSE, false, out)
+                }
+                Some(_) => {}
+            }
+        }
+        // Only an ACK with 0x8A after it, or a 0x8A with a status's opcode after it, can start a
+        // reply here, or once the link has opted in a 0x8A an event record frame: any other is
+        // noise, and kept it could pass for the next command's ACK.
         let skip = (1..self.rx.len())
             .find(|&i| {
                 (self.rx[i] == ACK && self.rx.get(i + 1) == Some(&INSTREAM_CMD_RESPONSE))
+                    || (self.rx[i] == INSTREAM_CMD_RESPONSE
+                        && self.rx.get(i + 1) == Some(&STATUS_RESPONSE))
                     || (self.event_frames && self.rx[i] == INSTREAM_CMD_RESPONSE)
             })
             .unwrap_or(self.rx.len());
@@ -3901,15 +4126,18 @@ impl LogAndStreamProtocol {
         true
     }
 
-    /// A battery or status frame sent unasked, its checksum checked as the streaming framer checks
-    /// it: a frame one byte short would otherwise take the next frame's first byte for its own.
-    /// A frame that fails is dropped a byte at a time until the bytes line up again.
-    fn take_unasked_frame(&mut self, opcode: u8, out: &mut Output) -> bool {
+    /// A battery or status frame sent unasked, at the start of `rx`, with its ACK prefix or (a
+    /// status only) without it; its checksum checked as the streaming framer checks it, over every
+    /// byte from the prefix if there is one: a frame one byte short would otherwise take the next
+    /// frame's first byte for its own. A frame that fails is dropped a byte at a time until the
+    /// bytes line up again.
+    fn take_unasked_frame(&mut self, opcode: u8, prefixed: bool, out: &mut Output) -> bool {
         let payload = match opcode {
             VBATT_RESPONSE => 3,
             _ => self.model.status_byte_count(),
         };
-        let framed = 3 + payload;
+        let at = usize::from(prefixed);
+        let framed = at + 2 + payload;
         if self.rx.len() < framed + self.crc_bytes {
             self.report_dropped(out);
             return false;
@@ -3925,6 +4153,11 @@ impl LogAndStreamProtocol {
             return true;
         }
         self.report_dropped(out);
+        if !prefixed {
+            let frame: Vec<u8> = self.rx.drain(..framed + self.crc_bytes).collect();
+            self.in_stream_reply(opcode, &frame[2..framed], out);
+            return true;
+        }
         self.ack_seen = false;
         self.take_in_stream_frame("no command", out)
     }
@@ -4231,6 +4464,16 @@ impl LogAndStreamProtocol {
             Reply::EventChannelStatus => {
                 if let Some(status) = EventChannelStatus::parse(payload) {
                     out.events.push(Event::EventChannelStatus(status));
+                }
+            }
+            Reply::AudioStatus { probe: true } => {
+                self.model.audio = Some(true);
+                let how = "answered GET_AUDIO_STATUS; the firmware records audio";
+                Self::audio_support_result(Some(true), how, out);
+            }
+            Reply::AudioStatus { probe: false } => {
+                if let Some(status) = AudioStatus::parse(payload) {
+                    out.events.push(Event::AudioStatus(status));
                 }
             }
             Reply::HardwareVersion => {
@@ -4626,6 +4869,7 @@ impl LogAndStreamProtocol {
         self.end_factory_test_unfinished(FactoryTestOutcome::Incomplete, &mut out);
         self.end_commands_unfinished(&why, &mut out);
         self.end_event_stream_unfinished(&why, &mut out);
+        self.end_audio_probe_unfinished(&why, &mut out);
         self.end_sd_unfinished(&why, &mut out);
         self.end_names_unfinished(&why, &mut out);
         self.end_memory_unfinished(&why, &mut out);

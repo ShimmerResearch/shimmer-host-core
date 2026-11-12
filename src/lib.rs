@@ -9,10 +9,12 @@
 //! test); `sd_data_file` reads the files the firmware logs to its SD card; `framing` splits the
 //! streams into packets; `model` is the device behind them (identity, firmware rules,
 //! configuration, calibration, decoding) for Shimmer3 and Shimmer3R; `event_channel` is their
-//! button and TTL records and configuration byte 232; `if820_update` updates a Shimmer3R's
+//! button and TTL records and configuration byte 232; `audio` is a Shimmer3R's audio recording and
+//! configuration byte 233; `if820_update` updates a Shimmer3R's
 //! Bluetooth module over BLE; `verisense` is the Verisense's own protocol and device.
 //! The Java driver is the reference: the tests require identical results.
 
+pub mod audio;
 pub mod calibration;
 pub mod configure;
 pub mod crc;
