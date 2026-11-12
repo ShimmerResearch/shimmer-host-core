@@ -317,6 +317,11 @@ namespace ShimmerCapture.Tests
             Assert.Equal(0, wrapping.Lost);
             wrapping.Add(Record(3));
             Assert.Equal(1, wrapping.Lost);
+            // A gap across the wrap: after 65534, a record 1 says 65535 and 0 never came.
+            var across = new EventMarkers();
+            across.Add(Record(65534));
+            across.Add(Record(1));
+            Assert.Equal(2, across.Lost);
 
             // The last 200 are listed, the newest first.
             var many = new EventMarkers();
