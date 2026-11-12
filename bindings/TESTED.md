@@ -64,6 +64,8 @@ everything those commits changed.
 | | iOS (a device), Android | – | – | n/a | – |
 | | Windows (Node, the package's tests) | passed, 33 of 33, 2026-11-10, at C ABI 21, the regenerated file written with LF ([run](test-runs/2026-11-10-windows11-laptop-c-abi-21.md)). Earlier: **failed**, 32 of 33, at C ABI 20 on 2026-11-06 and 19 on 2026-11-05 ([run](test-runs/2026-11-06-windows11-laptop-c-abi-20.md)): the generated-file check sees the checkout's CRLF line endings; generating from the committed header gives the committed file | n/a | n/a | n/a |
 | Android (the AAR) and LogAndStream Capture | Android (emulator) | CI 2026-11-03 ([run](test-runs/2026-11-03-github-ci-main.md)) | – | – | – |
+| | Windows (the app's JVM tests, the library built for Windows) | Capture's unit tests 70 passed, and its check against the recorded sensor 38 of 38, 2026-11-11 ([run](test-runs/2026-11-11-windows11-laptop-android-capture.md)) | n/a | n/a | n/a |
+| | Android (a phone) | Not run 2026-11-11: the phone refused the install ([run](test-runs/2026-11-11-windows11-laptop-android-capture.md)) | – | – | – |
 
 ### Verisense
 
