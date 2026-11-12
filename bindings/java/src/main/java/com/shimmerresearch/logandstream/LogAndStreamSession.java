@@ -304,6 +304,11 @@ public final class LogAndStreamSession implements AutoCloseable {
 			Thread.currentThread().interrupt();
 			throw new IllegalStateException("interrupted while asking the protocol");
 		} catch (TimeoutException e) {
+			// A question not yet begun is not left to run with nobody to take its answer.
+			answer.cancel(false);
+			if (mClosed) {
+				throw new IllegalStateException("the session is closed");
+			}
 			throw new IllegalStateException("the protocol thread did not answer within 5 s");
 		} catch (java.util.concurrent.ExecutionException e) {
 			Throwable cause = e.getCause();

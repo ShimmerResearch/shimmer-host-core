@@ -100,6 +100,7 @@ final class Device implements LogAndStreamSession.Listener {
 	private int mBusy;
 	private boolean mClockBusy;
 	private boolean mDisconnecting;
+	private boolean mReleased;
 	private long mSteadyBytes = -1;
 	private long mSteadyElapsedMs;
 	private volatile ModuleUpdate mModuleUpdate;
@@ -141,16 +142,38 @@ final class Device implements LogAndStreamSession.Listener {
 			}
 		}
 		if (ready == null) {
-			session.close();
-			link.close();
+			release();
 		}
 		return ready != null;
+	}
+
+	/**
+	 * Closes the session and the link of a session that has ended, once: one that ended on its own
+	 * (the link was lost, or the module's update finished) holds them until this. On the worker.
+	 */
+	void release() {
+		LogAndStreamSession session;
+		synchronized (mLock) {
+			if (mReleased || !mF.ended) {
+				return;
+			}
+			mReleased = true;
+			session = mSession;
+		}
+		if (session != null) {
+			session.close();
+		}
+		link.close();
 	}
 
 	/** Stops a stream, tells the protocol the link is gone, and closes the session and the link. */
 	void disconnect() {
 		LogAndStreamSession session;
 		synchronized (mLock) {
+			if (mReleased) {
+				return;
+			}
+			mReleased = true;
 			mDisconnecting = true;
 			session = mSession;
 		}

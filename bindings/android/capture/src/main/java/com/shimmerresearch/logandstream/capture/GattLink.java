@@ -1,6 +1,7 @@
 package com.shimmerresearch.logandstream.capture;
 
 import java.io.IOException;
+import java.util.Arrays;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
@@ -197,12 +198,22 @@ final class GattLink extends BluetoothGattCallback implements CaptureLink {
 		if (mClosed) {
 			throw new IOException("link closed");
 		}
+		// A write without response longer than the ATT payload is cut short by the stack: the write is
+		// sent in pieces no longer than it, in order, which the firmware reads as one stream.
+		int most = Math.max(1, mMtu - 3);
+		for (int from = 0; from < bytes.length; from += most) {
+			writePiece(Arrays.copyOfRange(bytes, from, Math.min(bytes.length, from + most)));
+		}
+	}
+
+	@SuppressWarnings("deprecation")
+	private void writePiece(byte[] piece) throws Exception {
 		if (!mOperation.tryAcquire(2, TimeUnit.SECONDS)) {
 			throw new IOException("the link was busy for 2 s");
 		}
 		mWritten.clear();
 		mWriteChar.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE);
-		mWriteChar.setValue(bytes);
+		mWriteChar.setValue(piece);
 		if (!mGatt.writeCharacteristic(mWriteChar)) {
 			freeOperation();
 			throw new IOException("write refused");

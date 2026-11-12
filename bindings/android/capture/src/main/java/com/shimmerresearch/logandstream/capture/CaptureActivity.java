@@ -81,6 +81,9 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 	private boolean mScanning;
 
 	private volatile Device mDevice;
+	/** On the main thread: a connection is under way, and the device whose ended session is being closed. */
+	private boolean mConnecting;
+	private Device mReleasing;
 	/** The channels the panel menu was made for, to make it again when they change. */
 	private List<Channel> mPanelsFor;
 	/**
@@ -342,6 +345,10 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 
 	/** Whether a device is connected or connecting: then Connect only says so (bindings/CAPTURE.md, each device once). */
 	private boolean alreadyConnected(String name) {
+		if (mConnecting) {
+			say("Still connecting: " + name + " is not connected until that ends");
+			return true;
+		}
 		Device device = mDevice;
 		if (device == null || device.figures().ended) {
 			return false;
@@ -367,7 +374,7 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 			} catch (Exception e) {
 				link.close();
 				say("Could not connect to " + name + ": " + e.getMessage());
-				runOnUiThread(this::showState);
+				runOnUiThread(this::connected);
 				return;
 			}
 			handshake(new Device(name, link, this));
@@ -386,6 +393,7 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 				traces = recordedTraces(this);
 			} catch (IOException e) {
 				say("The recorded sensor's traces are missing: " + e.getMessage());
+				runOnUiThread(this::connected);
 				return;
 			}
 			handshake(new Device(RecordedSensor.NAME, new RecordedSensor(traces), this));
@@ -393,6 +401,7 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 	}
 
 	private void connecting(String name) {
+		mConnecting = true;
 		mLinkState.setText("Connecting to " + name + "…");
 		mScanButton.setEnabled(false);
 		mDeviceInfo.setText("–");
@@ -402,11 +411,21 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 
 	/** On the worker: the handshake over a link already open. */
 	private void handshake(Device device) {
+		Device before = mDevice;
+		if (before != null) {
+			before.release();
+		}
 		mDevice = device;
 		if (!device.connect()) {
 			say("Could not connect to " + device.name + ": " + device.figures().lastError);
 		}
-		runOnUiThread(this::showState);
+		runOnUiThread(this::connected);
+	}
+
+	/** On the main thread: the connection under way has ended, made or not. */
+	private void connected() {
+		mConnecting = false;
+		showState();
 	}
 
 	private GattLink gattLink() {
@@ -725,6 +744,11 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 		mStopButton.setEnabled(linked && state == State.STREAMING);
 		mRateButton.setEnabled(linked && state == State.READY);
 		mUiViews.enable(f != null && !f.ended ? f : null);
+		if (f != null && f.ended && mReleasing != device) {
+			// A session that ended on its own still holds its link: closed after the command under way.
+			mReleasing = device;
+			mWorker.execute(device::release);
+		}
 		if (f == null) {
 			mLinkState.setText("Not connected");
 		} else {
