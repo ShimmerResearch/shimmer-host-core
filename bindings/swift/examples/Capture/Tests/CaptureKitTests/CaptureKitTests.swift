@@ -345,18 +345,28 @@ final class Received: @unchecked Sendable {
         list.optedIn()
         list.add(record(2))
         #expect(list.lost == 7)
-        // A number below the one expected is the device numbering afresh, which loses none.
-        list.add(record(0))
-        #expect(list.lost == 7)
         // Clear empties the list and its count; the numbering goes on.
         list.clear()
         #expect(list.records.isEmpty && list.lost == 0)
-        list.add(record(1))
+        list.add(record(3))
         #expect(list.lost == 0)
         // At most the last 200.
-        for seq in 2..<300 { list.add(record(seq)) }
+        for seq in 4..<300 { list.add(record(seq)) }
         #expect(list.records.count == 200 && list.lost == 0)
         #expect(list.records.first?.seq == 299 && list.records.last?.seq == 100)
+
+        // A sequence number is 16 bits: after 65535 comes 0, which loses none.
+        var wrapped = EventMarkerList()
+        for seq in [65534, 65535, 0, 1] { wrapped.add(record(seq)) }
+        #expect(wrapped.lost == 0)
+        #expect(wrapped.records.map(\.seq) == [1, 0, 65535, 65534])
+        // A gap across it: 65535, 0 and 1 lost between 65534 and 2.
+        var gap = EventMarkerList()
+        gap.add(record(65534))
+        gap.add(record(2))
+        #expect(gap.lost == 3)
+        gap.add(record(3))
+        #expect(gap.lost == 3)
 
         #expect(eventSeconds(32768 * 3 + 16384) == "3.500")
         #expect(probeText(nil) == "not asked yet" && probeText(true) == "yes" && probeText(false) == "no")

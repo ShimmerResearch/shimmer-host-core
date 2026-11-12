@@ -117,9 +117,10 @@ the app does.
 - **What each device shows:** every figure of `CAPTURE.md`'s table (the link with its MTU, interval
   and PHY, the state, the rate, Rx /s, samples, missing, reception, PRR, delay now and worst, the
   last sample and stalled, battery, link lost, errors, data rate, hardware and firmware), then the
-  battery's volts, percent and charger, the status's flags, the red LED, the MAC, the Bluetooth
-  module's version, the clock with its difference from the phone's, the drift and the last factory
-  test.
+  battery's volts, percent and charger, the status's flags, the red LED, whether the firmware has
+  the event markers and audio recording (yes, no, or not asked yet), the status's two audio flags
+  (Recording audio, Audio fault) where it records audio, the MAC, the Bluetooth module's version,
+  the clock with its difference from the phone's, the drift and the last factory test.
 - **Commands:** start and stop with the plot, read battery and status, the sampling rate, the
   data-rate test (5, 10 or 30 s, with the steady rate), the factory self-test with each suite (its
   report shown with PASS, FAIL and WARNING picked out, saved and shared), read and set the clock,
@@ -129,16 +130,21 @@ the app does.
 - **Record to CSV**, as `CAPTURE.md`'s Files has it, into the app's own storage
   (`Android/data/com.shimmerresearch.logandstream.capture/files/`, which a computer also reaches
   over USB), each file shared from the app.
-- **The configuration editor, calibration, the names and the SD card**, each a section of the
-  screen, as `CAPTURE.md` describes them. The SD card's downloads go under `SD card/` in the app's
-  storage.
+- **The configuration editor, calibration, the event markers and audio, the names and the SD
+  card**, each a section of the screen, as `CAPTURE.md` describes them. Write makes the firmware's
+  own checks on the edit first and shows how many bytes they changed, and asks before writing an
+  Audio Recording that keeps raw audio where the device's does not already. The firmware is asked
+  at READY whether it has the event markers and records audio; where it has them the markers are
+  turned on and off, each record listed the newest first (the last 200, with the count the link
+  lost, and Clear), and the two statuses read. The SD card's downloads go under `SD card/` in the
+  app's storage.
 - **The Bluetooth module's update** over the app's BLE link: `GattLink` reaches the IF820's OTA
   service on the same connection, and `ModuleUpdate` runs the binding's `If820Update` over it. The
   image is picked with the system's file picker; nothing is bundled.
 
 The app's `LogAndStreamSession` calls `query`, which asks the protocol on its own thread what the
 session keeps no copy of: the name record, a name's preview, an SD file's backup path, why the
-module may not be updated, a configuration to edit.
+module may not be updated, a configuration to edit, the firmware's checks made on one.
 
 **Not here yet,** of what `CAPTURE.md` asks:
 
@@ -170,8 +176,9 @@ hardware" lists them, through the app's own `Device`, and fails on any error. It
 ```
 # On a phone or an emulator, with no Bluetooth:
 ./gradlew :capture:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.shimmerresearch.logandstream.capture.CaptureCheckTest
-# On the JVM, with a desktop build of the library (cargo build --release at the repository root; the folder is from capture/):
-./gradlew :capture:testDebugUnitTest -PnativeDir=../../../target/release
+# On the JVM, with a desktop build of the library (cargo build --release at the repository root; the folder is from capture/).
+# -x :cargoNdk leaves the Android libraries unbuilt, which every task here would otherwise build first and this needs none of:
+./gradlew :capture:testDebugUnitTest -PnativeDir=../../../target/release -x :cargoNdk
 ```
 
 Without `-PnativeDir`, the JVM's check and `DeviceJvmTest` are skipped, and the app's other unit

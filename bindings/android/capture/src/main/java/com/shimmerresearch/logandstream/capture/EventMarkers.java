@@ -15,6 +15,8 @@ final class EventMarkers {
 
 	/** The most records listed. */
 	static final int KEEP = 200;
+	/** A record's sequence number is 16 bits: after 65535 comes 0. */
+	static final int SEQUENCE_NUMBERS = 65536;
 	/** The device's clock ticks this many times a second. */
 	static final double TICKS_PER_SECOND = 32768;
 
@@ -52,12 +54,15 @@ final class EventMarkers {
 		mNext = 0;
 	}
 
-	/** A record arrived: listed first, the oldest dropped past 200; a step over sequence numbers counts those stepped over as lost. */
+	/**
+	 * A record arrived: listed first, the oldest dropped past 200; a step over sequence numbers
+	 * counts those stepped over as lost, also across the wrap from 65535 to 0.
+	 */
 	synchronized void add(int seq, long ticks, String text) {
-		if (mNext >= 0 && seq > mNext) {
-			mLost += seq - mNext;
+		if (mNext >= 0) {
+			mLost += Math.floorMod(seq - mNext, SEQUENCE_NUMBERS);
 		}
-		mNext = seq + 1;
+		mNext = (seq + 1) % SEQUENCE_NUMBERS;
 		mListed.addFirst(new Marker(seq, ticks, text == null ? "" : text));
 		while (mListed.size() > KEEP) {
 			mListed.removeLast();

@@ -38,8 +38,9 @@ public struct EventMarkerList: Equatable, Sendable {
     public private(set) var records: [EventRecord] = []
     /// Records the link lost: the sequence numbers passed over.
     public private(set) var lost = 0
-    /// The sequence number the next record should have; nil before any is known.
-    private var expected: Int?
+    /// The sequence number the next record should have; nil before any is known. A sequence number
+    /// is 16 bits: after 65535 comes 0.
+    private var expected: UInt16?
 
     public init() {}
 
@@ -48,13 +49,15 @@ public struct EventMarkerList: Equatable, Sendable {
         expected = 0
     }
 
-    /// A record arrived. A sequence number above the one expected is records lost; one below it is
-    /// the device numbering afresh, which loses none.
+    /// A record arrived. A sequence number other than the one expected is records lost: as many as
+    /// it is past the one expected, counted in 16 bits, so that a gap across 65535 counts as any
+    /// other.
     public mutating func add(_ record: EventRecord) {
-        if let expected, record.seq > expected {
-            lost += record.seq - expected
+        let seq = UInt16(truncatingIfNeeded: record.seq)
+        if let expected {
+            lost += Int(seq &- expected)
         }
-        expected = record.seq + 1
+        expected = seq &+ 1
         records.insert(record, at: 0)
         if records.count > EventMarkerList.limit {
             records.removeLast(records.count - EventMarkerList.limit)

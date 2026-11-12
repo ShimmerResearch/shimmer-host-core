@@ -61,6 +61,39 @@ public class EventMarkersTest {
 	}
 
 	@Test
+	public void theNumbersWrapFrom65535ToNoughtWithNothingLost() {
+		EventMarkers markers = new EventMarkers();
+		markers.turnedOn();
+		markers.add(0, 1000, "Initial state");
+		markers.clear();
+		// Clear keeps the number expected next: 65534 after 0 is 65533 lost, cleared here to count from the wrap.
+		markers.add(65534, 2000, "TTL high");
+		markers.clear();
+		markers.add(65535, 3000, "TTL low");
+		markers.add(0, 4000, "TTL high");
+		markers.add(1, 5000, "TTL low");
+		assertEquals(0, markers.lost());
+		assertEquals(Arrays.asList(1, 0, 65535), numbers(markers));
+	}
+
+	@Test
+	public void aGapAcrossTheWrapCountsTheRecordsLost() {
+		EventMarkers markers = new EventMarkers();
+		markers.turnedOn();
+		markers.add(65533, 1000, "TTL high");
+		markers.clear();
+		// 65534, 65535, 0 and 1 never came.
+		markers.add(2, 2000, "TTL low");
+		assertEquals(4, markers.lost());
+		// 65535 expected after 65534, and 0 came: one lost.
+		markers.clear();
+		markers.add(65534, 3000, "TTL high");
+		markers.clear();
+		markers.add(0, 4000, "TTL low");
+		assertEquals(1, markers.lost());
+	}
+
+	@Test
 	public void atMostTheLast200AreListed() {
 		EventMarkers markers = new EventMarkers();
 		markers.turnedOn();
