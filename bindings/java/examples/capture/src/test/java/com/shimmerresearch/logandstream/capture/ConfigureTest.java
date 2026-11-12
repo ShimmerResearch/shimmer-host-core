@@ -6,6 +6,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
@@ -96,10 +97,13 @@ public class ConfigureTest {
 
 	@Test
 	public void changedExgRegistersAreWrittenFirstByTheirOwnCommand() throws Exception {
+		// The trace that wrote them, with the answer to the event markers' probe asked at READY.
 		RecordedSensor sensor = new RecordedSensor(
-				RecordedSensor.read(RecordingTest.TRACES, Collections.singletonList("exg_registers_written")), "Recorded");
+				RecordedSensor.read(RecordingTest.TRACES, Arrays.asList("exg_registers_written", "events_and_audio_view")),
+				"Recorded");
 		device = new Device(RecordedSensor.NAME, sensor, false, log::add);
 		assertTrue(device.connect());
+		assertTrue(log.toString(), device.figures().ready());
 		byte[] bytes = device.deviceConfiguration();
 		// The two chips' registers the trace wrote (configuration bytes 10-29).
 		byte[] registers = RecordedSensor.unhex("00a81040402d00000203" + "00a01040470000000201");

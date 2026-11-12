@@ -14,6 +14,7 @@ import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
+import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
@@ -32,6 +33,11 @@ import com.shimmerresearch.logandstream.Configuration;
  * among them shown as itself), a number, or text; a read-only one shown, not changed, saying why. A
  * change refused says why and changes nothing. Then what the configuration breaks as it stands, and
  * how many bytes the edit changes.
+ * <p>
+ * Write makes the firmware's own checks on the edit first and shows how many bytes they changed;
+ * where the edit's Audio Recording keeps raw audio and the device's own does not, it asks first
+ * ("Raw audio records speech"), and writes nothing if the answer is no. The settings of the event
+ * markers and of audio recording are listed with the rest, where the device has them.
  */
 final class ConfigureTab extends JPanel {
 
@@ -120,20 +126,36 @@ final class ConfigureTab extends JPanel {
 		if (d != null) {
 			edit = d.editConfiguration();
 			held = d.deviceConfiguration();
-			writesTaken = d.figures().configurationWrites;
+			Figures f = d.figures();
+			writesTaken = f.configurationWrites;
+			if (f.firmwareChecks != null) {
+				note = checksNote(f.firmwareChecks);
+			}
 		}
 		render();
 	}
 
+	private static String checksNote(int corrected) {
+		return "The firmware's checks changed " + corrected + " byte(s) of the last edit checked for a write";
+	}
+
+	/** The firmware's checks made on the edit and shown, the question asked where it keeps raw audio, then the write. */
 	private void write() {
 		Device d = device;
 		Configuration c = edit;
 		if (d == null || c == null) {
 			return;
 		}
-		byte[] bytes = c.getBytes();
+		Device.Checked checked = d.checkEdit(c);
+		note = checked.corrected < 0 ? "" : checksNote(checked.corrected);
+		render();
+		if (checked.question != null && JOptionPane.showConfirmDialog(this, checked.question, "Raw audio records speech",
+				JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.YES_OPTION) {
+			d.declined();
+			return;
+		}
 		d.note("configuration: writing " + changed + " changed byte(s)");
-		window.run(x -> x.writeConfiguration(bytes));
+		window.run(x -> x.writeConfiguration(checked.bytes));
 	}
 
 	/** An edit: what else it changed is shown; one refused says why, and changes nothing. */

@@ -17,7 +17,8 @@ public class PanelsTest {
 				{ "Int_Exp_A12", "ADC" }, { "Ext_Exp_A7", "ADC" }, { "ExG1_CH1_24BIT", "ExG" },
 				{ "ExG2_CH2_16BIT", "ExG" }, { "Test_CHIP1_CH1_24BIT", "ExG" }, { "ECG_LL-RA_24BIT", "ExG" },
 				{ "EMG_CH1_24BIT", "ExG" }, { "GSR_Skin_Resistance", "GSR" }, { "PPG_A13", "PPG" },
-				{ "PPG1_A12", "PPG" }, { "Batt_Percentage", "Other" }, { "Ext_Exp_A", "Other" } };
+				{ "PPG1_A12", "PPG" }, { "Batt_Percentage", "Other" }, { "Ext_Exp_A", "Other" },
+				{ "Sound_Level", "Other" } };
 		for (String[] c : cases) {
 			assertEquals(c[0], c[1], Panels.of(c[0]));
 		}

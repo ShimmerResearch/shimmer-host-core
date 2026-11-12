@@ -96,8 +96,9 @@ against the Java driver's own output (see `tests/data/README.md`). They are rege
 | Dart (`dart:ffi`, for Dart and Flutter) | `bindings/dart/test/traces_test.dart`: the dock's through `DockProtocol`, the bases' through `SmartDockProtocol`, the SD sessions' through `SdSession`, the factory reports' through `FactoryTestReport` (a Verisense's with `parseVerisense`), the Verisense sessions' through `VerisenseSession` and `VerisenseConnectRetry`, and the DFUs' through `VerisenseDfu` and `VerisenseDfuAttempts` | `verisense_vectors_test.dart`, beside it |
 
 The traces C ABI 22 added (`event_channel_*`, `events_and_audio_view`, `audio_*` and `file_records_*`), and the eleven
-values of every trace's status lines, are replayed so far by `tests/abi.rs` and `run_traces.mjs`;
-each binding replays them once it is brought from C ABI 21 to 22.
+values of every trace's status lines, are replayed by every binding above, each at C ABI 22. The
+Swift and Dart replays were written without their toolchains and are still to be run
+(`bindings/TESTED.md`).
 
 For each `call` line: make that call, then collect what it produced in the trace's form, and
 compare it with the lines up to the next `call` line. One protocol object serves the whole trace;

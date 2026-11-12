@@ -50,7 +50,7 @@ public class RecordedSensorRunTest {
 		assertEquals("Recorded", figures.get("Link"));
 		assertEquals("READY", figures.get("State"));
 		assertEquals("51.2", figures.get("Rate Hz"));
-		assertEquals("Shimmer3R GSR+ (SR48-8-1), LogAndStream v1.01.022, 51.2 Hz, packet size 23",
+		assertEquals("Shimmer3R GSR+ (SR48-8-1), LogAndStream v1.01.026, 51.2 Hz, packet size 23",
 				figures.get("Hardware / firmware"));
 
 		assertTrue(device.start());

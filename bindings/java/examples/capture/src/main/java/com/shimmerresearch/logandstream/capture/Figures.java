@@ -66,6 +66,18 @@ final class Figures implements Cloneable {
 	Boolean configurationComplete;
 	/** Configuration writes ended, for a view to take the configuration afresh after each. */
 	int configurationWrites;
+	/** How many bytes the firmware's checks changed of the last edit checked for a write; null before one. */
+	Integer firmwareChecks;
+	/** Whether the firmware has the event markers, and whether it records audio, as the probes found; null until asked. */
+	Boolean eventMarkers;
+	Boolean audio;
+	/** How the last turning on or off of the event markers ended; null before one. */
+	String eventStreamResult;
+	/** Whether the event markers are on: off once the probe is acknowledged; null where the firmware has none. */
+	Boolean eventStream;
+	/** The event channel's status and the audio recorder's, each as last read, in the library's words. */
+	String eventStatus;
+	String audioStatus;
 	/** How the last start and stop of logging, and update of the SD configuration file, ended. */
 	String loggingResult;
 	String sdConfigResult;
@@ -80,8 +92,9 @@ final class Figures implements Cloneable {
 		return state != null && state != State.DISCONNECTED && state != State.FAILED && !ended;
 	}
 
+	/** READY, and connected: the two probes asked at READY are part of connecting. */
 	boolean ready() {
-		return state == State.READY && !ended;
+		return state == State.READY && !ended && !connecting;
 	}
 
 	boolean streaming() {
@@ -128,9 +141,11 @@ final class Figures implements Cloneable {
 	}
 
 	/**
-	 * What the chosen device shows besides its row: its battery and status (each of the nine flags),
-	 * its MAC address and Bluetooth module, its clock and the drift, its last factory test, and how
-	 * the last configuration write, SD logging command and SD configuration file update ended.
+	 * What the chosen device shows besides its row: its battery and status (each of the nine flags,
+	 * and the two audio flags where its firmware records audio), its MAC address and Bluetooth module,
+	 * whether its firmware has the event markers and audio recording, its clock and the drift, its last
+	 * factory test, and how the last configuration write, SD logging command and SD configuration file
+	 * update ended.
 	 */
 	List<String> details() {
 		List<String> lines = new ArrayList<String>();
@@ -142,10 +157,17 @@ final class Figures implements Cloneable {
 					+ yes(status.rtcSet) + ", SD logging " + yes(status.sdLogging) + ", streaming " + yes(status.streaming)
 					+ ", SD card present " + yes(status.sdPresent) + ", SD error " + yes(status.sdError) + ", red LED "
 					+ (status.redLedOn ? "on" : "off") + ", USB plugged in "
-					+ (status.usbPluggedIn == null ? "unknown" : yes(status.usbPluggedIn)));
+					+ (status.usbPluggedIn == null ? "unknown" : yes(status.usbPluggedIn))
+					+ (Boolean.TRUE.equals(audio) && status.audioRecording != null && status.audioFault != null
+							? ", recording audio " + yes(status.audioRecording) + ", audio fault " + yes(status.audioFault)
+							: ""));
 		}
 		lines.add("MAC address: " + (macAddress == null ? "-" : macAddress) + "; Bluetooth module: "
 				+ (bluetoothModule == null ? "not read" : bluetoothModule.isEmpty() ? "not reported" : bluetoothModule));
+		if (!usb) {
+			lines.add("The firmware has the event markers: " + Text.asked(eventMarkers) + "; audio recording: "
+					+ Text.asked(audio));
+		}
 		if (clock != null) {
 			lines.add("Clock: " + Text.localTime(clock.deviceMs) + ", " + Text.difference(clock.offsetMs())
 					+ " from this computer's (round trip " + Text.number(clock.roundTripMs, 0) + " ms)");
@@ -168,6 +190,18 @@ final class Figures implements Cloneable {
 		}
 		if (configurationResult != null) {
 			lines.add("Configuration: " + configurationResult);
+		}
+		if (firmwareChecks != null) {
+			lines.add("The firmware's checks: " + firmwareChecks + " byte(s) changed of the last edit checked");
+		}
+		if (eventStream != null) {
+			lines.add("Event markers: " + (eventStream ? "on" : "off") + (eventStreamResult == null ? "" : "; " + eventStreamResult));
+		}
+		if (eventStatus != null) {
+			lines.add("Event status: " + eventStatus);
+		}
+		if (audioStatus != null) {
+			lines.add("Audio status: " + audioStatus);
 		}
 		if (loggingResult != null) {
 			lines.add("SD logging: " + loggingResult);

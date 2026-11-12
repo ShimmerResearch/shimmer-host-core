@@ -105,6 +105,7 @@ final class Device implements LogAndStreamSession.Listener {
 	private long mSteadyElapsedMs;
 	private volatile ModuleUpdate mModuleUpdate;
 	private volatile Consumer<Event> mTap;
+	private final EventMarkers mMarkers = new EventMarkers();
 
 	Device(String name, CaptureLink link, Listener listener) {
 		this.name = name;
@@ -121,7 +122,10 @@ final class Device implements LogAndStreamSession.Listener {
 
 	// --- Connecting -----------------------------------------------------------------------------
 
-	/** Runs the handshake over the link, already open: whether the device is READY within 30 s. */
+	/**
+	 * Runs the handshake over the link, already open: whether the device is READY within 30 s. Once
+	 * it is, the firmware is asked whether it has the event markers and records audio.
+	 */
 	boolean connect() {
 		LogAndStreamSession session = new LogAndStreamSession(link, this);
 		synchronized (mLock) {
@@ -143,8 +147,26 @@ final class Device implements LogAndStreamSession.Listener {
 		}
 		if (ready == null) {
 			release();
+			return false;
 		}
-		return ready != null;
+		probe();
+		return true;
+	}
+
+	/**
+	 * Asks the firmware, once at READY, whether it records audio and whether it has the event markers
+	 * (bindings/CAPTURE.md, Event markers and audio recording); neither changes the device. What each
+	 * said is in the figures, and a view that holds a configuration takes it afresh, as they decide
+	 * which settings the device has. Over Bluetooth only, which every link of this app is.
+	 */
+	private void probe() {
+		await("ask whether the firmware records audio", e -> e.type == Event.Type.AUDIO_SUPPORT, STEP_MS,
+				LogAndStreamSession::probeAudio);
+		await("ask whether the firmware has the event markers", e -> e.type == Event.Type.EVENT_STREAM_RESULT, STEP_MS,
+				LogAndStreamSession::probeEventChannel);
+		synchronized (mLock) {
+			mF.probes++;
+		}
 	}
 
 	/**
@@ -270,6 +292,161 @@ final class Device implements LogAndStreamSession.Listener {
 		}
 		return complete(await("write the configuration", e -> e.type == Event.Type.CONFIGURATION_RESULT, WRITE_MS,
 				s -> s.writeConfiguration(bytes)));
+	}
+
+	/** What Write found of an edit before writing it: the firmware's checks made, and whether to ask about raw audio. */
+	static final class EditCheck {
+		/** The bytes the firmware's own checks changed in the edit. */
+		final int corrected;
+		/** The edit's bytes after them: what to write. */
+		final byte[] bytes;
+		/** The bytes they change of the device's configuration. */
+		final int changed;
+		/** The edit keeps raw audio, which records speech, and the device's own configuration does not already: ask first. */
+		final boolean speech;
+
+		EditCheck(int corrected, byte[] bytes, int changed, boolean speech) {
+			this.corrected = corrected;
+			this.bytes = bytes;
+			this.changed = changed;
+			this.speech = speech;
+		}
+	}
+
+	/**
+	 * What Write does with an edit before it writes (bindings/CAPTURE.md, The configuration): the
+	 * firmware's own checks made on it ({@code apply_firmware_rules}), so that what is written is
+	 * what reads back, and whether its Audio Recording keeps raw audio where the device's own
+	 * configuration does not already. Null, saying why, if the checks could not be made. The edit is
+	 * not used after this returns.
+	 */
+	EditCheck checkEdit(Configuration edit) {
+		Integer corrected;
+		try {
+			corrected = query(p -> edit.applyFirmwareRules(p));
+		} catch (IllegalArgumentException refused) {
+			say(LogEntry.Level.WARNING, "the firmware's checks: " + refused.getMessage());
+			return null;
+		}
+		if (corrected == null) {
+			say(LogEntry.Level.WARNING, "the firmware's checks: not connected");
+			return null;
+		}
+		byte[] bytes = edit.getBytes();
+		long mode = audioMode(edit);
+		boolean speech = false;
+		if (mode >= 0 && Configuration.audioModeRecordsSpeech((int) mode)) {
+			try (Configuration own = editConfiguration()) {
+				long held = own == null ? -1 : audioMode(own);
+				speech = held < 0 || !Configuration.audioModeRecordsSpeech((int) held);
+			}
+		}
+		int changed = Text.changedBytes(bytes, deviceConfiguration());
+		synchronized (mLock) {
+			mF.firmwareCorrected = corrected;
+		}
+		say(LogEntry.Level.INFO, "the firmware's checks changed " + corrected + " byte(s) of the edit; it changes " + changed
+				+ " of the device's");
+		return new EditCheck(corrected, bytes, changed, speech);
+	}
+
+	/**
+	 * Write, whole: the firmware's checks made on the edit, the question asked where it keeps raw
+	 * audio ({@code speech} answers it, given {@link Text#SPEECH_QUESTION}; nothing is written on a
+	 * no), then the ExG registers and the configuration written. Whether it was written, complete.
+	 */
+	boolean writeEdit(Configuration edit, Predicate<String> speech) {
+		EditCheck check = checkEdit(edit);
+		if (check == null) {
+			return false;
+		}
+		if (check.speech && !speech.test(Text.SPEECH_QUESTION)) {
+			speechDeclined();
+			return false;
+		}
+		return writeConfiguration(check.bytes);
+	}
+
+	/** The answer to the raw-audio question was no: nothing is written, and the result says so. */
+	void speechDeclined() {
+		synchronized (mLock) {
+			mF.configurationResult = "not written: raw audio records speech, and the answer was no";
+			mF.configurationComplete = false;
+		}
+		say(LogEntry.Level.INFO, "the configuration was not written: raw audio records speech, and the answer was no");
+	}
+
+	/** A configuration's Audio Recording, as the library lists it; -1 where the device has no such setting. */
+	private static long audioMode(Configuration c) {
+		for (Configuration.Setting s : c.getSettings()) {
+			if (s.key.equals("audio_mode")) {
+				return c.get(s.key);
+			}
+		}
+		return -1;
+	}
+
+	// --- Event markers and audio recording (bindings/CAPTURE.md) --------------------------------
+
+	/** The event markers the device sent, the newest first. */
+	EventMarkers markers() {
+		return mMarkers;
+	}
+
+	/**
+	 * Turns the event markers on or off for this connection ({@code set_event_stream}), from READY
+	 * and only where the firmware said it has them: once on, the device sends every button and TTL
+	 * record, in any state, the inputs' state first. The result is in the figures, and whether they
+	 * are on: off after connecting, as asking is itself a turning off. Whether the device
+	 * acknowledged it.
+	 */
+	boolean setEventStream(boolean on) {
+		String what = on ? "event markers on" : "event markers off";
+		LogAndStreamSession session = mSession;
+		if (!fromReady(what)) {
+			return false;
+		}
+		if (!Boolean.TRUE.equals(session.getEventChannel())) {
+			say(LogEntry.Level.WARNING, what + ": only where the firmware has said it has the event markers");
+			return false;
+		}
+		Event e = await(what, x -> x.type == Event.Type.EVENT_STREAM_RESULT, STEP_MS, s -> s.setEventStream(on));
+		return e != null && e.eventStream.complete;
+	}
+
+	/** Reads the event channel's status, in the figures in the library's words; the library refuses it, saying why, where the firmware has none. */
+	boolean readEventChannelStatus() {
+		LogAndStreamSession session = mSession;
+		if (!fromReady("read event status")) {
+			return false;
+		}
+		boolean has = Boolean.TRUE.equals(session.getEventChannel());
+		Event e = await("read event status",
+				x -> x.type == Event.Type.EVENT_CHANNEL_STATUS || (!has && x.type == Event.Type.DISCARDED), STEP_MS,
+				LogAndStreamSession::readEventChannelStatus);
+		return e != null && e.type == Event.Type.EVENT_CHANNEL_STATUS;
+	}
+
+	/** Reads the audio recorder's status, in the figures in the library's words; the library refuses it, saying why, where the firmware records none. */
+	boolean readAudioStatus() {
+		LogAndStreamSession session = mSession;
+		if (!fromReady("read audio status")) {
+			return false;
+		}
+		boolean has = Boolean.TRUE.equals(session.getAudio());
+		Event e = await("read audio status", x -> x.type == Event.Type.AUDIO_STATUS || (!has && x.type == Event.Type.DISCARDED),
+				STEP_MS, LogAndStreamSession::readAudioStatus);
+		return e != null && e.type == Event.Type.AUDIO_STATUS;
+	}
+
+	/** These calls are from READY: in another state the library fails the protocol, so they are not made, and it is said so. */
+	private boolean fromReady(String what) {
+		LogAndStreamSession s = mSession;
+		if (s != null && s.getState() == State.READY) {
+			return true;
+		}
+		say(LogEntry.Level.WARNING, what + ": only while the device is READY");
+		return false;
 	}
 
 	/** Writes one sensor's calibration at one range, as the Java driver writes one; read back. Whether it was complete. */
@@ -846,6 +1023,39 @@ final class Device implements LogAndStreamSession.Listener {
 			case NAMES_RESULT:
 				logs.add(new Object[] { e.names.complete ? LogEntry.Level.INFO : LogEntry.Level.WARNING,
 						e.message != null ? e.message : "names" });
+				break;
+			case AUDIO_SUPPORT:
+				if (s != null) {
+					mF.audio = s.getAudio();
+				}
+				logs.add(new Object[] { LogEntry.Level.INFO, e.message != null ? e.message : "audio recording asked" });
+				break;
+			case EVENT_STREAM_RESULT:
+				if (s != null) {
+					mF.eventChannel = s.getEventChannel();
+				}
+				mF.eventStream = e.message;
+				if (e.eventStream.complete) {
+					mF.eventMarkersOn = e.eventStream.enabled;
+					if (e.eventStream.enabled) {
+						mMarkers.turnedOn();
+					}
+				}
+				// The probe's refusal is the firmware's answer, not a fault; a refusal to turn them on is one.
+				logs.add(new Object[] { e.eventStream.complete || !e.eventStream.enabled ? LogEntry.Level.INFO : LogEntry.Level.WARNING,
+						e.message != null ? e.message : "event markers" });
+				break;
+			case EVENT_RECORD:
+				mMarkers.add(e.eventRecord.seq, e.eventRecord.ticks, e.message);
+				logs.add(new Object[] { LogEntry.Level.INFO, "event marker " + e.eventRecord.seq + ": " + e.message });
+				break;
+			case EVENT_CHANNEL_STATUS:
+				mF.eventChannelStatus = e.message;
+				logs.add(new Object[] { LogEntry.Level.INFO, "event status: " + e.message });
+				break;
+			case AUDIO_STATUS:
+				mF.audioStatus = e.message;
+				logs.add(new Object[] { LogEntry.Level.INFO, "audio status: " + e.message });
 				break;
 			default:
 				break;

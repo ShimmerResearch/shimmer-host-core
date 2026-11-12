@@ -36,11 +36,13 @@ final class RecordedSensor implements CaptureLink {
 
 	/**
 	 * The traces bindings/CAPTURE.md has the recorded sensor answer from, in order: a Shimmer3R (GSR+,
-	 * recorded on LogAndStream v1.01.016 and answering as v1.01.022, 51.2 Hz). The app carries them as
-	 * assets, under traces/.
+	 * 51.2 Hz). The event markers and audio view's trace is first, so it answers the handshake as
+	 * LogAndStream v1.01.026, the first release with them, and that view from what it recorded. The
+	 * app carries them as assets, under traces/.
 	 */
-	static final List<String> CAPTURE_TRACES = Collections.unmodifiableList(Arrays.asList("if820_shimmer3r_v1_01_022",
-			"shimmer3r_session", "status_read_on_demand_while_ready", "config_sampling_rate_written", "data_rate_test",
+	static final List<String> CAPTURE_TRACES = Collections.unmodifiableList(Arrays.asList("events_and_audio_view",
+			"if820_shimmer3r_v1_01_022", "shimmer3r_session", "status_read_on_demand_while_ready",
+			"config_sampling_rate_written", "data_rate_test",
 			"factory_test_leds", "factory_test_chips_pass", "factory_test_everything_fail", "clock_read_and_set",
 			"bt_version_read", "red_led_toggled", "logging_started", "logging_stopped", "sd_log_config_updated",
 			"calibration_written", "sd_card_browsed", "names_view"));

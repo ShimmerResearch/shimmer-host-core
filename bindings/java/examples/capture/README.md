@@ -10,9 +10,10 @@ the data-rate test and the factory self-test (whose report it shows and saves), 
 clock and measures its drift, toggles the red LED, reads the Bluetooth module's version, starts and
 stops SD logging and updates the SD configuration file, edits and writes the whole configuration,
 shows and writes each sensor's calibration, reads and writes the device's names and arms its reboot
-on disconnect, and browses a Shimmer3R's SD card, downloads its files (verified, in the layout
-Consensys imports) and deletes what was verified. The protocol, the decoding and the calibration
-are the library's.
+on disconnect, asks whether the firmware has the event markers and audio recording, turns the event
+markers on and lists them, reads the event channel's and the audio recorder's status, and browses a
+Shimmer3R's SD card, downloads its files (verified, in the layout Consensys imports) and deletes
+what was verified. The protocol, the decoding and the calibration are the library's.
 
 It needs nothing beyond the JDK, the binding and jSerialComm. It is compiled for Java 8, as the
 binding is, and has been built and run on Java 11 and 17.
@@ -32,15 +33,28 @@ operating system lists (Refresh lists them again), each marked `Classic` or `USB
 port has a USB vendor. Connect, then the tabs:
 
 - **Stream:** Start, Stop, Record to CSV, and the plot (5, 10 or 30 s, calibrated or raw, Clear).
-- **Device:** the commands, the chosen device's details (its battery, the nine status flags, MAC,
-  Bluetooth module, clock, drift and last factory test) and the factory test's report, PASS, FAIL
-  and WARNING picked out.
-- **Configure**, **Calibration**, **Names**, **SD card:** the views of `CAPTURE.md`.
+- **Device:** the commands, the chosen device's details (its battery, the nine status flags and,
+  where the firmware records audio, Recording audio and Audio fault, MAC, Bluetooth module, whether
+  the firmware has the event markers and audio recording, clock, drift and last factory test) and
+  the factory test's report, PASS, FAIL and WARNING picked out.
+- **Configure**, **Calibration**, **Names**, **SD card:** the views of `CAPTURE.md`. Configure's
+  Write makes the firmware's own checks on the edit first and shows how many bytes they changed;
+  before an Audio Recording that keeps raw audio it asks ("Raw audio records speech"), and writes
+  nothing if the answer is no.
+- **Markers and audio:** the event markers and audio view of `CAPTURE.md`. The app asks the device
+  once, when it connects over Bluetooth, whether its firmware records audio and whether it has the
+  event markers, and the view shows what each said. Their settings (Button Mode, What Else Starts
+  Logging, Record TTL Input, Audio Recording, Sound Level) are in Configure, where the device has
+  them. Event markers on, Event markers off (off after connecting); each record listed as it
+  arrives, the newest first, the last 200, with its sequence number, its time on the device's
+  clock in seconds and what it is; how many records the link lost; Clear, which empties the list
+  and that count; Read event status and Read audio status. Each command from READY, and only where
+  its probe said yes.
 
 The figures (`CAPTURE.md`'s table, Data rate included) are on the left, and the log at the bottom.
 Every command waits for the device's answer, one at a time; what the device cannot do (over USB:
 streaming, the status, logging, the LED, the calibration's write, the SD card, the reboot on
-disconnect) is greyed out, its tooltip saying why.
+disconnect, the event markers and audio) is greyed out, its tooltip saying why.
 
 - **A paired Shimmer:** its serial port, a COM port on Windows (Bluetooth settings, More Bluetooth
   settings, COM Ports, the outgoing one), `/dev/cu.Shimmer3R-XXXX` on macOS, `/dev/rfcomm<n>` on
@@ -49,20 +63,25 @@ disconnect) is greyed out, its tooltip saying why.
 - **A Shimmer on USB:** its USB serial port, opened as `bindings/HOST.md`'s USB link says (115200
   8N1, RTS and DTR asserted).
 - **The recorded sensor:** a real Shimmer3R's side of a session (GSR+, recorded on LogAndStream
-  v1.01.016 and answering as v1.01.022, 51.2 Hz), answered from `conformance/traces`, which
+  v1.01.016 and answering as v1.01.026, 51.2 Hz), answered from `conformance/traces`, which
   `runCapture` points it at; on USB it answers the dock protocol from `dock_capture_view`. It
   answers what was recorded: about 12 s of stream after a start, a sampling-rate write that reads
   back 51.2 Hz, a clock that reads the recorded time every time. It is not a unit and keeps no
   write: a configuration or calibration written to it is answered, then what was recorded is read
   back, so the change is not there. The list marks it `no hardware`, the log says so when it
-  connects and after each write, and so does the Configure tab.
+  connects and after each write, and so does the Configure tab. It has the event markers and
+  records audio: with the markers on it sends the inputs' state, then a button press about 1.5 s
+  later and its release. Its first trace, `events_and_audio_view`, recorded the configuration
+  twice, as the handshake read it and as that view's write left it, and a write made more than
+  once is answered in turn. So from the first configuration write of any kind, it reads back
+  Button Mode recording presses only, Record TTL Input on and Audio Recording the fingerprint.
 
 Recordings, reports, clock drifts and SD card downloads go to `Shimmer Capture` in Documents.
 
 ## The check
 
 The check `CAPTURE.md` asks for ("Checked with no hardware") drives every command and fails on any
-error: 37 steps over Bluetooth against the recorded sensor, then 19 over USB against the recorded
+error: 43 steps over Bluetooth against the recorded sensor, then 19 over USB against the recorded
 sensor on USB.
 
 ```
@@ -73,9 +92,10 @@ cd bindings/java
 ```
 
 On a real unit it leaves out the sampling-rate write, the configuration's and the calibration's
-writes, SD logging and the configuration file, the names past their read, the SD card past its free
-space and root, the factory test, setting the clock and the red LED. Its files go to
-`Shimmer Capture/check`.
+writes, SD logging and the configuration file, the names past their read, the event markers and
+audio view past its probes and its two status reads (each only where its probe said yes), the SD
+card past its free space and root, the factory test, setting the clock and the red LED. Its files
+go to `Shimmer Capture/check`.
 
 ## Tests
 
@@ -84,18 +104,21 @@ port: the channels' panels, row by row as `CAPTURE.md`'s table has them; the fig
 (missing samples from gaps in the device's timestamps, reception, delay, Rx /s, Last sample); the
 recording's numbers, cells, file name and two header rows; the words and file names; each command
 against the recorded sensor; the configuration edited and written (the ExG registers first when
-they changed); the calibration, names and SD card views; and the check.
+they changed); the calibration, names and SD card views; the event markers and audio view (the
+probes, the three settings written as the recorded view writes them, the records listed and those
+lost counted from a gap, both statuses, and the raw-audio question: a no writes nothing, and a mode
+that keeps no raw audio is not asked about); and the check.
 
 ## What is where
 
 | Path | What it is |
 |---|---|
 | `ShimmerCapture` | The Swing window with its Stream tab, `main` and `--check` |
-| `DeviceTab`, `ConfigureTab`, `CalibrationTab`, `NamesTab`, `SdCardTab` | The other tabs |
+| `DeviceTab`, `ConfigureTab`, `CalibrationTab`, `NamesTab`, `MarkersTab`, `SdCardTab` | The other tabs |
 | `Device`, `Figures` | One device: its commands, and what it shows; no Swing |
 | `Session` | A protocol on a link (LogAndStream or the dock's): bytes, ticks, and each command waiting for the event that ends it |
 | `Link`, `SerialPortLink`, `RecordedSensor` | The links: a serial port (over the shared `SerialLink` in `src/serial`), and the recorded sensor |
-| `NamesCard`, `SdCard` | The names and SD card views' state; no Swing |
+| `NamesCard`, `SdCard`, `Markers` | The names and SD card views' state, and the event markers listed; no Swing |
 | `Configure`, `Text`, `ClockDrift`, `ReceptionStats`, `Recording` | Words, numbers, the drift's fit, the figures' arithmetic, the CSV |
 | `Panels`, `PlotView`, `PlotBuffer` | The plot |
 | `CaptureCheck` | The check |
@@ -113,3 +136,5 @@ What `CAPTURE.md` asks for that this app does not do yet:
   its own; it needs a third-party library.
 - **The multi-slot base** (Base6, Base15) view.
 - **The Reception chart,** and the event log's filters, Save and Copy summary.
+- **The firmware's checks over USB:** Write makes them over Bluetooth only, since the binding makes
+  them for a LogAndStream link's device.

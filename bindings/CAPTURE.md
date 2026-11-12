@@ -48,15 +48,17 @@ own.
   serial ports, its command port and the Shimmer's UART, whose selected slot is then a docked
   device. In the TypeScript app; the other apps' are to come.
 - **The recorded sensor:** a device that answers from the conformance traces, for trying the app
-  with nothing on the desk. Its answers are those of `if820_shimmer3r_v1_01_022` (the handshake of
-  `shimmer3r_session` with the firmware version set to v1.01.022, the first the module's update is
-  offered on), then `shimmer3r_session`, then
+  with nothing on the desk. Its answers are those of `events_and_audio_view` (the handshake of
+  `shimmer3r_session` with the firmware version set to v1.01.026, the first with the event markers
+  and audio recording, and what the event markers and audio view does, below), then
+  `if820_shimmer3r_v1_01_022` (the module's update, offered from v1.01.022), then
+  `shimmer3r_session`, then
   `status_read_on_demand_while_ready`, `config_sampling_rate_written`, `data_rate_test`,
   `factory_test_leds`, `factory_test_chips_pass`, `factory_test_everything_fail`,
   `clock_read_and_set`, `bt_version_read`, `red_led_toggled`, `logging_started`, `logging_stopped`,
   `sd_log_config_updated`, `calibration_written`, `sd_card_browsed` and `names_view`, the first
   that recorded a write answering it, and a write made more than once answered as that trace
-  answered it each time, in turn, the last answer again after that: a real Shimmer3R's side of a session (GSR+, recorded on LogAndStream v1.01.016 and answering as v1.01.022, 51.2 Hz), with
+  answered it each time, in turn, the last answer again after that: a real Shimmer3R's side of a session (GSR+, recorded on LogAndStream v1.01.016 and answering as v1.01.026, 51.2 Hz), with
   about 12 s of stream after a start, cut to whole packets so that a Stop after it is acknowledged.
   It answers what was recorded and nothing more: a sampling-rate write completes but reads back
   51.2 Hz; the factory test's chips pass and everything fails, and the LED operating states are
@@ -96,6 +98,10 @@ The chosen device also shows:
 
 - its battery (volts, percent, the charger's state) and its status (each of the nine flags), from
   the last BATTERY and STATUS events; the red LED is the status's flag;
+- where its firmware records audio, the status's two audio flags, Recording audio and Audio fault,
+  which the device pushes whenever either changes; and whether its firmware has the event markers
+  and audio recording at all (yes, no, or not asked yet), from the probes (`Event markers and audio
+  recording`, below);
 - its MAC address (`mac_address`, from its configuration), and its Bluetooth module's version once
   read;
 - its clock once read, in this host's local time, and the difference from this host's clock (the
@@ -124,6 +130,7 @@ The chosen device also shows:
 | Update the SD configuration file | `update_sd_log_config`: the device rewrites the configuration file on its SD card if its configuration changed since it was written (an SD card in, not docked); the result shown | READY |
 | Configure | The configuration editor (below): edits the device's configuration, then Write writes it, or Revert takes it afresh | Edit: connected; Write: READY |
 | Calibration | The calibration view (below): a sensor's calibration at a range, edited, then Write writes it (`write_calibration`), or the defaults put in to write | View: connected; Write: READY |
+| Event markers and audio | The event markers and audio view (below): whether the firmware has each, the event markers sent live and listed, the event channel's status and the audio recorder's status read | READY (the records arrive in any state once turned on) |
 | SD card | The SD card view (below): a Shimmer3R's card over Bluetooth, its folders, a download of the files ticked, and the verified deleted | READY |
 | Names | The names view (below): the names the device advertises, read, edited, written and read back; the stock names restored; the reboot on disconnect armed | READY |
 | Disconnect | Stops a stream, then `link_lost` and closes the link | Connected |
@@ -149,9 +156,16 @@ every configuration write and on Revert. Nothing reaches the device until Write.
 - **What it breaks:** the configuration's problems as it stands (`problems`).
 - **A change refused** (a value the setting does not take) says why and changes nothing.
 - **How much it changes:** the bytes the edit changes of the device's configuration.
-- **Write:** the ExG registers first if they changed (`write_exg_registers`), which the chips take
-  from their own command, then the configuration (`write_configuration`), read back as the
-  handshake reads it; the result shown. The device refuses it while it is logging.
+- **Write:** the firmware's own checks made on the edit first (`apply_firmware_rules`: what the
+  device would correct when it takes the configuration, so that what is written is what reads back;
+  how many bytes they changed is shown), then the ExG registers if they changed
+  (`write_exg_registers`), which the chips take from their own command, then the configuration
+  (`write_configuration`), read back as the handshake reads it; the result shown. The device refuses
+  it while it is logging.
+- **Raw audio records speech.** Where the edit's Audio Recording setting keeps raw audio
+  (`audio_mode_records_speech` of the setting's value, not of the raw byte, which older firmware
+  leaves at 0xFF) and the device's own does not already, Write asks first, saying so, and writes
+  nothing if the answer is no.
 
 The sensors' names:
 
@@ -273,6 +287,58 @@ saying why.
 in this order: read; type `Acme`, `AcmeBLE`, `Acme`, `Acme Health Ltd.` and write; arm the reboot on
 disconnect; restore the stock names. The record is read three times, answered in turn: the stock
 names, the Acme names, the stock names.
+
+## Event markers and audio recording
+
+A Shimmer3R on LogAndStream v1.01.026 or later records two things beside its data while it logs to
+its SD card (the library's event channel and audio calls, C ABI 22): the user button's presses and
+the TTL input's edges, each with its own time (`events/` on the card, and live to a host that asks),
+and the microphone (`audio/`: a fingerprint, raw 16 kHz audio, or both). It can also give the sound
+level as a channel in the data. Over Bluetooth only: the dock protocol has none of it.
+
+- **Asked once, at READY.** `probe_audio`, then `probe_event_channel`. Neither changes the device.
+  The audio probe sends nothing where the firmware's version answers, and on the one version that
+  cannot say (v1.01.025, whose development builds may have it) waits a second for an answer. What
+  each said is shown: yes, no, or not asked yet. The configuration is taken afresh after the two
+  (`edit_configuration`), since they decide which of its settings the device has.
+- **The settings are in the configuration editor,** listed by the library like every other setting,
+  only where the device has them:
+  - Button Mode, What Else Starts Logging and Record TTL Input (configuration byte 232), where it
+    has the event markers;
+  - Audio Recording (off, the fingerprint, the fingerprint and raw audio, raw audio) and Sound
+    Level (configuration byte 233), where it records audio.
+
+  Nothing is hidden or greyed by the app: a combination the firmware does not keep is corrected by
+  the checks Write makes.
+- **The sound level** is the `Sound_Level` channel, in nominal dB(A): in the plot's Other panel and
+  a column of the recording, NaN where the device has no level yet. No command says whether a
+  device has the channel: firmware without it clears the setting, so the configuration read back
+  after Write answers.
+- **Event markers on, off** (`set_event_stream`), from READY and only where the probe said yes:
+  the device then sends every button and TTL record on this connection, in any state, until it is
+  turned off or the link drops; the inputs' state first. The result is shown. They are off after
+  connecting: the probe is itself a turning off.
+- **Each record** is listed as it arrives, the newest first, at most the last 200: its sequence
+  number, its time on the device's clock (`ticks`, at 32768 a second, as seconds), and what it is
+  in the library's words (the event's text). A gap in the sequence numbers is records the link
+  lost, and the count of them is shown; the numbers are 16 bits, so 0 follows 65535 with nothing
+  lost. Clear empties the list and the count.
+- **Read event status** (`read_event_channel_status`) and **Read audio status**
+  (`read_audio_status`): each shown in the library's words (the event's text). From READY, each
+  only where its probe said yes; the library refuses them otherwise, saying why.
+
+Not yet, in any app: the records marked on the plot; the list saved as CSV; an event file, a WAV
+header or a fingerprint file opened from disk (the library reads all three); and the `events/` and
+`audio/` files listed and downloaded with their session in the SD card view.
+
+**The recorded sensor** answers this view from `events_and_audio_view`, which holds what each app
+does with it, in this order: the two probes, both answered yes; the configuration taken afresh,
+with Button Mode set to record presses only, Record TTL Input turned on and Audio Recording set to
+the fingerprint, checked and written; event markers on, the inputs' state and one button press and
+release arriving; the event status and the audio status read; event markers off. Sound Level is
+left as it is: a unit with the channel lists it in its inquiry, which the recorded stream does not
+have. With this trace first in its list, the recorded sensor is a Shimmer3R on LogAndStream
+v1.01.026.
 
 ## The Bluetooth module's update
 
@@ -427,7 +493,10 @@ version on the clipboard, for a bug report.
 
 Each app has a check that drives every command against the recorded sensor and fails on any error:
 connect and handshake, read battery and status, start, record and check the CSV (its names, units
-and rows), stop, write
+and rows), stop, run the event markers and audio view as the recorded sensor holds it (the probes'
+answers, the three settings written, the markers on, the records listed, both statuses read, the
+markers off; before any other configuration write, since the recorded sensor answers every
+read-back after this one with these settings in), write
 the sampling rate, edit the configuration (a sensor turned on, the gyro's range changed) and write
 it, read the calibrations and write one (the gyro's, its offset changed), start logging and stop it,
 update the SD configuration file, read the names, type the Acme names (each previewed with the
@@ -450,7 +519,8 @@ its SD card, its docked device ending first; release every slot, the docked devi
 disconnect the base. CI runs it. On
 a real unit the check leaves out what changes it: the sampling-rate write, the configuration's write
 (it only lists the configuration), the calibration's write (it only reads them), SD logging and the
-configuration file, the names past their read and the SD card past its free space and root (or the
+configuration file, the event markers and audio view past its probes and its two status reads, the
+names past their read and the SD card past its free space and root (or the
 library's refusal, on a device without them), the factory test (which
 writes a file to its SD card), setting the clock, the red LED, and the module's update, which is
 never run on a unit from the check.
@@ -473,6 +543,7 @@ is to come, and whether the library does it yet:
 | Done | **The SD card:** browse it, and download sessions in the layout Consensys imports, deleting what was verified | Yes: the SD file transfer, C ABI 14 |
 | Done | **Device names:** the EEPROM record the advertised names come from; a reboot on the next disconnect | Yes: the name record, C ABI 15 |
 | Done | **USB-C:** configuring, the clock, the names and the self-test over the dock protocol, a different command set | Yes: the dock protocol, C ABI 17; the USB link in the TypeScript and Python apps |
+| In hand | **Event markers and audio recording** (LogAndStream_Shimmer3R v1.01.026): the button and TTL settings, the microphone's and the sound level's; the markers live; the two statuses; the audio flags | Yes: C ABI 22. Not yet in the apps: the markers on the plot and as CSV, the event and audio files opened or downloaded with their session |
 | Done | **The Bluetooth module's update** (the Shimmer3R's IF820, over BLE) | Yes: the update, C ABI 16; each binding's BLE link reaches the module's own service |
 
 Decided 2026-11-03 (`docs/SD_NAMES_AND_DOCK.md`, the design of what is left): the recording is

@@ -71,6 +71,7 @@ final class Device {
 		m.put("write the calibration", "not over USB: the dock protocol reaches no calibration dump");
 		m.put("SD card", "not over USB: the SD card is read over Bluetooth; on USB it is the computer's drive");
 		m.put("reboot on disconnect", "not over USB: the reboot on disconnect is a Bluetooth command");
+		m.put("event markers and audio", "not over USB: the dock protocol has no event markers and no audio status");
 		NOT_OVER_USB = Collections.unmodifiableMap(m);
 	}
 
@@ -91,6 +92,8 @@ final class Device {
 	private final Object gate = new Object();
 	private final Figures f = new Figures();
 	final PlotBuffer plot = new PlotBuffer();
+	/** The event markers the device has sent on this connection, the newest first. */
+	final Markers markers = new Markers();
 	private final ReceptionStats stats = new ReceptionStats(now());
 	private List<Channel> channels = Collections.emptyList();
 	private int timestampIndex = -1;
@@ -103,6 +106,8 @@ final class Device {
 	private volatile Session<LogAndStreamProtocol> bluetooth;
 	private volatile Session<DockProtocol> dock;
 	private volatile boolean disconnecting;
+	/** The two probes are being asked: their results are not a command's. */
+	private volatile boolean probing;
 	private final AtomicInteger busy = new AtomicInteger();
 	private final AtomicBoolean clockBusy = new AtomicBoolean();
 
@@ -201,6 +206,7 @@ final class Device {
 			} else {
 				bluetooth = Session.bluetooth(link, listener);
 				bluetooth.open(HANDSHAKE_MS);
+				probe();
 			}
 		} catch (Session.Failed e) {
 			synchronized (gate) {
@@ -343,6 +349,95 @@ final class Device {
 					"the configuration write");
 			return true;
 		});
+	}
+
+	/** Asks before a write: true to go on. */
+	interface Confirm {
+		boolean ask(String question);
+	}
+
+	/** What Write asks before it writes an Audio Recording that keeps raw audio. */
+	static final String RAW_AUDIO_QUESTION = "Raw audio records speech. This Audio Recording keeps the raw audio the microphone "
+			+ "hears, which is the speech of everyone near the device, and they need to know. Write it?";
+
+	/** An edit ready to write: the firmware's checks made on it, and the question to ask first, if any. */
+	static final class Checked {
+		/** The edit's bytes, after the checks. */
+		final byte[] bytes;
+		/** How many bytes the firmware's checks changed; -1 where they were not made (over USB). */
+		final int corrected;
+		/** {@link #RAW_AUDIO_QUESTION} where the edit keeps raw audio and the device's own configuration does not; else null. */
+		final String question;
+
+		Checked(byte[] bytes, int corrected, String question) {
+			this.bytes = bytes;
+			this.corrected = corrected;
+			this.question = question;
+		}
+	}
+
+	/**
+	 * Makes the firmware's own checks on an edit, as Write does first (bindings/CAPTURE.md, "The
+	 * configuration"): what the device would correct when it takes the configuration is corrected in
+	 * the edit, so that what is written is what reads back, and how many bytes that changed is said.
+	 * Then whether Write must ask first: the edit's Audio Recording keeps raw audio, and the device's
+	 * own configuration does not already. Over USB the dock protocol has no such checks, and no audio.
+	 * Nothing reaches the device.
+	 */
+	Checked checkEdit(Configuration edit) {
+		int corrected = -1;
+		Session<LogAndStreamProtocol> b = bluetooth;
+		if (b != null) {
+			corrected = b.read(p -> edit.applyFirmwareRules(p), -1);
+		}
+		if (corrected >= 0) {
+			synchronized (gate) {
+				f.firmwareChecks = corrected;
+			}
+			say("configuration: the firmware's checks changed " + corrected + " byte(s) of the edit");
+		}
+		boolean already;
+		try (Configuration held = editConfiguration()) {
+			already = held != null && keepsRawAudio(held);
+		}
+		return new Checked(edit.getBytes(), corrected, keepsRawAudio(edit) && !already ? RAW_AUDIO_QUESTION : null);
+	}
+
+	/**
+	 * Whether a configuration's Audio Recording keeps raw audio, by the setting as the library reads
+	 * it: a byte the firmware takes for off (an unprovisioned 0xFF) is off. False where the device has
+	 * no such setting.
+	 */
+	private static boolean keepsRawAudio(Configuration c) {
+		try {
+			return Configuration.audioModeRecordsSpeech((int) c.get("audio_mode"));
+		} catch (IllegalArgumentException none) {
+			return false;
+		}
+	}
+
+	/**
+	 * Write, as the configuration editor has it: the firmware's checks made on the edit
+	 * ({@link #checkEdit}), the question asked where the edit keeps raw audio, then the bytes written
+	 * ({@link #writeConfiguration}). False, with nothing written, if the answer is no.
+	 */
+	boolean writeEdit(Configuration edit, Confirm confirm) {
+		Checked checked = checkEdit(edit);
+		if (checked.question != null && !confirm.ask(checked.question)) {
+			declined();
+			return false;
+		}
+		return writeConfiguration(checked.bytes);
+	}
+
+	/** The answer to {@link #RAW_AUDIO_QUESTION} was no: nothing is written, and the result says so. */
+	void declined() {
+		String result = "not written: the Audio Recording chosen keeps raw audio, which records speech, and the answer was no";
+		synchronized (gate) {
+			f.configurationResult = result;
+			f.configurationComplete = false;
+		}
+		say("configuration: " + result);
 	}
 
 	/** The device's calibrations, each sensor and range, as the library last read them; none over USB. */
@@ -744,6 +839,106 @@ final class Device {
 		return "the device is not identified";
 	}
 
+	// --- Event markers and audio recording (bindings/CAPTURE.md), over Bluetooth only ------------------
+
+	/**
+	 * Asks the device, once it is READY, whether its firmware records audio, then whether it has the
+	 * event markers; neither changes the device. What each said is in the figures, and the
+	 * configuration taken from now on has the settings the device has.
+	 */
+	private void probe() {
+		probing = true;
+		try {
+			boolean asked = run("ask whether the firmware records audio",
+					() -> bt(LogAndStreamProtocol::probeAudio, Event.Type.AUDIO_SUPPORT, STEP_MS, "the audio probe") != null);
+			if (asked) {
+				run("ask whether the firmware has the event markers", () -> bt(LogAndStreamProtocol::probeEventChannel,
+						Event.Type.EVENT_STREAM_RESULT, STEP_MS, "the event markers' probe") != null);
+			}
+		} finally {
+			probing = false;
+		}
+	}
+
+	/** Why the event markers are not turned on or off: the probe did not say the firmware has them. */
+	static final String NO_EVENT_MARKERS = "the firmware has not said it has the event markers";
+
+	/**
+	 * Turns the event markers on or off for this connection, from READY and only where the probe said
+	 * the firmware has them: once on, the device sends every button and TTL record, in any state, the
+	 * inputs' state first ({@link #markers}). The result is in the figures.
+	 */
+	boolean setEventMarkers(boolean on) {
+		if (refusedOverUsb("event markers and audio")) {
+			return false;
+		}
+		boolean has;
+		synchronized (gate) {
+			has = Boolean.TRUE.equals(f.eventMarkers);
+		}
+		if (!has) {
+			say("WARN event markers " + (on ? "on" : "off") + ": " + NO_EVENT_MARKERS);
+			return false;
+		}
+		return run("event markers " + (on ? "on" : "off"), () -> bt((p, m, w) -> p.setEventStream(on, m, w),
+				Event.Type.EVENT_STREAM_RESULT, STEP_MS, "the event markers") != null);
+	}
+
+	/** Reads the event channel's status, shown in the library's words; or the library's refusal, where the device has not said it has the event markers. */
+	boolean readEventStatus() {
+		if (refusedOverUsb("event markers and audio")) {
+			return false;
+		}
+		return run("read the event status", () -> {
+			String refusal = statusRead(LogAndStreamProtocol::readEventChannelStatus, Event.Type.EVENT_CHANNEL_STATUS,
+					"the event status");
+			if (refusal != null) {
+				synchronized (gate) {
+					f.eventStatus = refusal;
+				}
+			}
+			return true;
+		});
+	}
+
+	/** Reads the audio recorder's status, shown in the library's words; or the library's refusal, where the device has not said it records audio. */
+	boolean readAudioStatus() {
+		if (refusedOverUsb("event markers and audio")) {
+			return false;
+		}
+		return run("read the audio status", () -> {
+			String refusal = statusRead(LogAndStreamProtocol::readAudioStatus, Event.Type.AUDIO_STATUS, "the audio status");
+			if (refusal != null) {
+				synchronized (gate) {
+					f.audioStatus = refusal;
+				}
+			}
+			return true;
+		});
+	}
+
+	/**
+	 * A status read the library sends only where its probe said yes. It ends with the status's event
+	 * (null), or with the library's refusal, saying why: the DISCARDED among the call's own events.
+	 */
+	private String statusRead(Session.Call<LogAndStreamProtocol> call, Event.Type type, String what) throws Session.Failed {
+		final String[] refusal = new String[1];
+		final boolean[] called = new boolean[1];
+		Event status = bt(call, (e, p) -> {
+			if (e == null) {
+				// The call's own output has been applied: refused, if it said so there.
+				boolean refused = !called[0] && refusal[0] != null;
+				called[0] = true;
+				return refused;
+			}
+			if (e.type == Event.Type.DISCARDED && !called[0]) {
+				refusal[0] = e.message;
+			}
+			return e.type == type;
+		}, STEP_MS, what);
+		return status == null ? refusal[0] : null;
+	}
+
 	// --- The SD card over Bluetooth (bindings/CAPTURE.md, "The SD card") ------------------------------
 
 	/** An SD call's result, complete or not; Failed if the session could not finish it. */
@@ -1057,6 +1252,42 @@ final class Device {
 				break;
 			case NAMES_RESULT:
 				lines.add((e.names.complete ? "" : "WARN ") + e.message);
+				break;
+			case AUDIO_SUPPORT:
+				f.audio = bluetooth.read(LogAndStreamProtocol::getAudio, null);
+				lines.add(e.message);
+				break;
+			case EVENT_STREAM_RESULT:
+				f.eventMarkers = bluetooth.read(LogAndStreamProtocol::getEventChannel, null);
+				if (probing) {
+					// The probe's: a firmware without the event markers is no warning. Acknowledged, it
+					// is itself a turning off.
+					if (e.eventStream.complete) {
+						f.eventStream = false;
+					}
+					lines.add(e.message);
+					break;
+				}
+				f.eventStreamResult = e.message;
+				if (e.eventStream.complete) {
+					f.eventStream = e.eventStream.enabled;
+					if (e.eventStream.enabled) {
+						markers.optedIn();
+					}
+				}
+				lines.add((e.eventStream.complete ? "" : "WARN ") + e.message);
+				break;
+			case EVENT_RECORD:
+				// Listed in the view, not logged: a TTL input can send many a second.
+				markers.add(e.eventRecord);
+				break;
+			case EVENT_CHANNEL_STATUS:
+				f.eventStatus = e.message;
+				lines.add("event status: " + e.message);
+				break;
+			case AUDIO_STATUS:
+				f.audioStatus = e.message;
+				lines.add("audio status: " + e.message);
 				break;
 			case DOCK_RESULT:
 				dockResult(e.dock, lines);
