@@ -36,12 +36,20 @@
 //! its SD configuration file and set the link's checksum mode (`read_bluetooth_module_version`,
 //! `toggle_led`, `update_sd_log_config`, `set_crc_mode`); each ends with one
 //! `Event::CommandResult`.
+//!
+//! On firmware with the event channel (DEV-971), a host can opt the link in to the button's and the
+//! TTL input's records (`probe_event_channel`, `set_event_stream`, `read_event_channel_status`).
+//! These are the library's only, not yet in the C ABI.
 
 use std::collections::VecDeque;
 use std::ops::Range;
 
 use crate::calibration::{CalibrationDump, Matrix};
 use crate::crc::crc;
+use crate::event_channel::{
+    self, EventChannelStatus, EventRecord, FrameLength, EVENT_RECORD_RESPONSE,
+    FEATURE_EVENT_STREAM, GET_EVENT_CHANNEL_STATUS_COMMAND, EVENT_CHANNEL_STATUS_RESPONSE,
+};
 use crate::dock::EXPANSION_BOARD_MEMORY_SIZE;
 use crate::factory_test::{Due, FactoryTest, FactoryTestOutcome, FactoryTestReport};
 use crate::model::SHIMMER_3R;
@@ -267,6 +275,23 @@ pub enum Event {
         valid: Option<bool>,
         message: String,
     },
+    /// How `set_event_stream` or `probe_event_channel` ended; each ends with exactly one.
+    /// `enabled` is what was asked, and `complete` whether the device acknowledged it. A NACK, or
+    /// firmware older than SET_FEATURE (not asked), says the firmware has no event channel
+    /// (`event_channel`). The message says what happened, or why not. Not yet in the C ABI.
+    EventStreamResult {
+        enabled: bool,
+        complete: bool,
+        message: String,
+    },
+    /// One of the event channel's records, from a frame whose CRC checked out: a button press or
+    /// release, a TTL edge, lost edges, and first each input's state at the opt-in. Only once the
+    /// link has opted in (`set_event_stream`), whether idle, among replies, between data packets or
+    /// during an SD download. A frame can come after packets sampled later than its edge: order by
+    /// `ticks`. Not yet in the C ABI.
+    EventRecord(EventRecord),
+    /// The event channel's status, from `read_event_channel_status`. Not yet in the C ABI.
+    EventChannelStatus(EventChannelStatus),
 }
 
 /// What a data-rate test measured, so far or in the end.
@@ -367,6 +392,8 @@ enum Reply {
     /// GET_EXG_REGS's for a chip, 0 or 1, on firmware without the configuration memory:
     /// `[0x62][length][registers]`.
     ExgRegisters(u8),
+    /// GET_EVENT_CHANNEL_STATUS's: `[0xBA][9 bytes]`.
+    EventChannelStatus,
     /// A host's read of memory by address (`read_configuration_memory`,
     /// `read_expansion_board_memory`): GET_INFOMEM's `[0x8D][length][bytes]` or
     /// GET_DAUGHTER_CARD_MEM's `[0x68][length][bytes]`, for `memory_read`.
@@ -625,6 +652,12 @@ pub fn rtc_bytes(wall_ms: u64) -> [u8; 8] {
     ((wall_ms as f64 * 32.768) as i64).to_le_bytes()
 }
 
+/// Whether a command is SET_FEATURE's event stream (`set_event_stream`), which ends with an
+/// `Event::EventStreamResult` rather than the reboot on disconnect's `CommandResult`.
+fn is_event_stream(command: &Command) -> bool {
+    command.data[0] == names::SET_FEATURE_COMMAND && command.data.get(1) == Some(&FEATURE_EVENT_STREAM)
+}
+
 /// For a command that ends with an `Event::CommandResult`, what its text calls it; None for another.
 fn command_result_name(opcode: u8) -> Option<&'static str> {
     match opcode {
@@ -726,6 +759,10 @@ pub struct LogAndStreamProtocol {
     /// When each TOGGLE_LED sent while streaming was sent, oldest first, until its ACK arrives
     /// among the packets.
     led_toggles_asked_at: Vec<u64>,
+    /// The link has asked for the event channel's record frames, and from then until it ends,
+    /// since a frame queued before an opt-out still comes after it. Only then are frames looked
+    /// for: the firmware sends none to a link that has not opted in.
+    event_frames: bool,
     /// The host's memory reads and writes by address, in the order called, until their results.
     memory_ops: VecDeque<MemoryOp>,
     /// The memory a read by address read last.
@@ -800,6 +837,7 @@ impl LogAndStreamProtocol {
             names_record: None,
             names_write: None,
             led_toggles_asked_at: Vec::new(),
+            event_frames: false,
             memory_ops: VecDeque::new(),
             memory_read: None,
         }
@@ -960,6 +998,7 @@ impl LogAndStreamProtocol {
         self.end_logging_unfinished("the link was lost", &mut out);
         self.end_factory_test_unfinished(FactoryTestOutcome::LinkLost, &mut out);
         self.end_commands_unfinished("the link was lost", &mut out);
+        self.end_event_stream_unfinished("the link was lost", &mut out);
         self.end_sd_unfinished("the link was lost", &mut out);
         self.end_names_unfinished("the link was lost", &mut out);
         self.end_memory_unfinished("the link was lost", &mut out);
@@ -2355,17 +2394,27 @@ impl LogAndStreamProtocol {
         true
     }
 
-    /// SET_FEATURE refused (NACK): the firmware does not have the feature.
-    fn reboot_on_disconnect_refused(&mut self, now: Time, out: &mut Output) -> bool {
+    /// SET_FEATURE refused (NACK): the firmware does not have the feature. For the event stream,
+    /// that is how firmware without the event channel answers.
+    fn set_feature_refused(&mut self, now: Time, out: &mut Output) -> bool {
         if self.rx.len() < 1 + self.crc_bytes {
             return false;
         }
         self.rx.drain(..1 + self.crc_bytes);
         self.report_dropped(out);
-        self.in_flight = None;
+        let refused = self.in_flight.take();
         self.deadline = None;
-        let how = "refused (NACK); the firmware does not have the feature";
-        Self::command_result(names::SET_FEATURE_COMMAND, false, how, out);
+        match refused.filter(is_event_stream) {
+            Some(cmd) => {
+                self.model.event_channel = Some(false);
+                let how = "refused (NACK); the firmware has no event channel";
+                Self::event_stream_result(cmd.data[2] != 0, false, how, out);
+            }
+            None => {
+                let how = "refused (NACK); the firmware does not have the feature";
+                Self::command_result(names::SET_FEATURE_COMMAND, false, how, out);
+            }
+        }
         self.send_next(now, out);
         true
     }
@@ -2397,6 +2446,146 @@ impl LogAndStreamProtocol {
                 let message = format!("names read: not finished; {}", why);
                 Self::names_result(command, false, None, message, out);
             }
+        }
+    }
+
+    // --- The event channel (DEV-971; not yet in the C ABI) ---------------------------------------
+
+    /// Whether the firmware has the event channel and configuration byte 232, as the device
+    /// answered (`probe_event_channel`, or `set_event_stream`); None until then. A connected
+    /// device's `Configuration` offers the byte's settings only where this is true.
+    pub fn event_channel(&self) -> Option<bool> {
+        self.model.event_channel
+    }
+
+    /// Asks the device whether its firmware has the event channel, from READY: an opt-out,
+    /// SET_FEATURE with FEATURE_EVENT_STREAM and 0, which changes nothing, since a link starts
+    /// opted out. Firmware with the event channel acknowledges it, and firmware with SET_FEATURE
+    /// but not the event channel NACKs it. Firmware older than SET_FEATURE itself would run its
+    /// bytes as commands and acknowledge them, so it is not asked: it has no event channel
+    /// (`event_channel::set_feature_unsupported`). No release has the event channel yet, and the
+    /// builds that do report the version of the release before them, so the version alone cannot
+    /// say (log-and-stream-common docs/SHIMMER3_BT_COMMUNICATION_PROTOCOL.md §7.15). It ends with
+    /// an `EventStreamResult`, and `event_channel` holds the answer.
+    pub fn probe_event_channel(&mut self, now: Time) -> Output {
+        self.event_stream("probe_event_channel", false, now)
+    }
+
+    /// Opts this link in to the event channel's records, or out, from READY (logging included):
+    /// SET_FEATURE with FEATURE_EVENT_STREAM. Once in, each record comes as an
+    /// `Event::EventRecord`, the inputs' state at the opt-in first, then every button and TTL edge
+    /// and every loss, whether the device is streaming, logging or neither. It lasts for this link
+    /// only: the firmware clears it on connect and on disconnect. It enables no input, which
+    /// configuration byte 232 does, but it arms an enabled TTL input outside a logging session.
+    /// It ends with an `EventStreamResult`, as `probe_event_channel` does, and is not sent where
+    /// that is not.
+    ///
+    /// Frames are looked for from the opt-in until the link ends, idle, among replies, between
+    /// data packets and during an SD download. Not during the data-rate test or the factory test:
+    /// opt out before either.
+    pub fn set_event_stream(&mut self, enabled: bool, now: Time) -> Output {
+        self.event_stream("set_event_stream", enabled, now)
+    }
+
+    fn event_stream(&mut self, call: &str, enabled: bool, now: Time) -> Output {
+        let mut out = Output::default();
+        if self.link_lost {
+            return out;
+        }
+        if self.state != State::Ready {
+            let why = format!("{}() called in state {:?}", call, self.state);
+            return self.failed(out, why);
+        }
+        let m = &self.model;
+        let unsupported = event_channel::set_feature_unsupported(
+            m.hardware_version,
+            m.firmware_version,
+            &m.firmware_version_text(),
+        );
+        if let Some(why) = unsupported {
+            self.model.event_channel = Some(false);
+            let how = format!("not sent; {}, so has no event channel", why);
+            Self::event_stream_result(enabled, false, &how, &mut out);
+            return out;
+        }
+        // From before the command: the firmware sends the inputs' state straight after its ACK.
+        self.event_frames |= enabled;
+        self.queue.push_back(Command::ack(
+            "SET_FEATURE",
+            vec![names::SET_FEATURE_COMMAND, FEATURE_EVENT_STREAM, u8::from(enabled)],
+        ));
+        self.send_next(now, &mut out);
+        out
+    }
+
+    /// Reads the event channel's status, from READY: GET_EVENT_CHANNEL_STATUS, answered with
+    /// which inputs the configuration enables, whether this link is opted in, whether an event
+    /// file is open or has failed, whether the TTL input is armed or throttled, each input's state
+    /// and the link's counters. It comes as an `Event::EventChannelStatus`. Firmware without the
+    /// event channel does not answer it, so it is sent only where the device has said it has one
+    /// (`event_channel`); otherwise it is said, and not sent. Unanswered, the protocol fails, as
+    /// for any read.
+    pub fn read_event_channel_status(&mut self, now: Time) -> Output {
+        let mut out = Output::default();
+        if self.link_lost {
+            return out;
+        }
+        if self.state != State::Ready {
+            let why = format!("read_event_channel_status() called in state {:?}", self.state);
+            return self.failed(out, why);
+        }
+        let why = match self.model.event_channel {
+            Some(true) => None,
+            Some(false) => Some("the firmware has no event channel"),
+            None => Some("the device has not said whether it has the event channel (probe_event_channel)"),
+        };
+        if let Some(why) = why {
+            out.events.push(Event::Discarded(format!(
+                "read_event_channel_status() not sent; {}",
+                why
+            )));
+            return out;
+        }
+        self.queue.push_back(Command::reply(
+            "GET_EVENT_CHANNEL_STATUS",
+            vec![GET_EVENT_CHANNEL_STATUS_COMMAND],
+            EVENT_CHANNEL_STATUS_RESPONSE,
+            Reply::EventChannelStatus,
+        ));
+        self.send_next(now, &mut out);
+        out
+    }
+
+    fn event_stream_result(enabled: bool, complete: bool, how: &str, out: &mut Output) {
+        out.events.push(Event::EventStreamResult {
+            enabled,
+            complete,
+            message: format!("event stream {}: {}", if enabled { "on" } else { "off" }, how),
+        });
+    }
+
+    /// Event stream requests that cannot finish (the link lost, the protocol failed): their
+    /// results, in the order they were asked for.
+    fn end_event_stream_unfinished(&mut self, why: &str, out: &mut Output) {
+        let asked: Vec<bool> = self
+            .in_flight
+            .iter()
+            .chain(&self.queue)
+            .filter(|c| is_event_stream(c))
+            .map(|c| c.data[2] != 0)
+            .collect();
+        for enabled in asked {
+            Self::event_stream_result(enabled, false, &format!("not finished; {}", why), out);
+        }
+    }
+
+    /// The event record frame of `length` bytes at the start of `rx`, its CRC checked: taken, and
+    /// its record reported.
+    fn take_event_frame(&mut self, length: usize, out: &mut Output) {
+        let frame: Vec<u8> = self.rx.drain(..length).collect();
+        self.report_dropped(out);
+        if let Some(record) = event_channel::parse_frame(&frame) {
+            out.events.push(Event::EventRecord(record));
         }
     }
 
@@ -2506,7 +2695,8 @@ impl LogAndStreamProtocol {
         )
     }
 
-    /// Deletes a file or an empty directory inside `data/`, from READY: SD_DELETE. The firmware
+    /// Deletes a file or an empty directory inside `data/`, from READY: SD_DELETE, or inside
+    /// `events/` on firmware with the event channel (`sd_transfer::COMPANION_KINDS`). The firmware
     /// refuses anything else (bad arguments). It ends with an `SdResult`.
     pub fn sd_delete(&mut self, path: &str, now: Time) -> Output {
         self.sd_command(
@@ -2557,7 +2747,8 @@ impl LogAndStreamProtocol {
             self.crc_bytes,
             self.model.status_byte_count(),
             self.sd_session,
-        );
+        )
+        .with_event_frames(self.event_frames);
         let first = download.start(now.monotonic_ms);
         self.sd_download = Some(download);
         self.set_state(State::Transferring, &mut out);
@@ -2628,6 +2819,7 @@ impl LogAndStreamProtocol {
                 }
                 Step::Write(bytes) => out.writes.push(bytes),
                 Step::Status(bytes) => self.in_stream_reply(STATUS_RESPONSE, &bytes, out),
+                Step::EventRecord(record) => out.events.push(Event::EventRecord(record)),
                 Step::Discarded(why) => out.events.push(Event::Discarded(why)),
                 Step::Finished(result) => {
                     if let Some(download) = self.sd_download.take() {
@@ -2717,6 +2909,7 @@ impl LogAndStreamProtocol {
                 self.in_flight
                     .iter()
                     .chain(&self.queue)
+                    .filter(|c| !is_event_stream(c))
                     .map(|c| c.data[0])
                     .filter(|&c| command_result_name(c).is_some()),
             )
@@ -3048,7 +3241,8 @@ impl LogAndStreamProtocol {
             self.model.streaming_started();
             self.framer = Some(
                 DataPacketFramer::new(self.model.packet_size, self.crc_bytes)
-                    .with_status_bytes(self.model.status_byte_count()),
+                    .with_status_bytes(self.model.status_byte_count())
+                    .with_event_frames(self.event_frames),
             );
             self.set_state(State::Streaming, out);
         } else if done.data[0] == SET_DATA_RATE_TEST {
@@ -3106,6 +3300,15 @@ impl LogAndStreamProtocol {
             let how = "acknowledged; the device rewrites the file if its configuration has \
                        changed since it was written, it has an SD card in and it is not docked";
             Self::command_result(done.data[0], true, how, out);
+        } else if is_event_stream(&done) {
+            self.model.event_channel = Some(true);
+            let how = if done.data[2] != 0 {
+                "acknowledged; the device sends each record from now until the link drops or the \
+                 stream is stopped, the inputs' state first"
+            } else {
+                "acknowledged; the firmware has the event channel"
+            };
+            Self::event_stream_result(done.data[2] != 0, true, how, out);
         } else if self.writing_by_commands() && setting_commands::is_setting_command(done.data[0])
         {
             // As the Java driver's processAckFromSetCommand: the setting taken once acknowledged.
@@ -3418,6 +3621,7 @@ impl LogAndStreamProtocol {
             | Reply::RawMemory => length_prefixed(1),
             Reply::RawWrite => Some(0),
             Reply::AllCalibration => Some(4 * 21),
+            Reply::EventChannelStatus => Some(event_channel::STATUS_LENGTH),
             Reply::LegacyPressureCoefficients => self
                 .model
                 .legacy_pressure_coefficients_command()
@@ -3456,17 +3660,34 @@ impl LogAndStreamProtocol {
                     | names::SET_FEATURE_COMMAND
             ) || (self.writing_by_commands()
                 && setting_commands::is_setting_command(cmd.data[0]));
-            let Some(ack) = self
-                .rx
-                .iter()
-                .position(|&b| b == ACK || (refusable && b == NACK_COMMAND_PROCESSED))
-            else {
+            // An event record frame before the ACK is taken first: its own bytes (an initial
+            // state's channel, 0xFF) must not pass for the ACK.
+            let found = (0..self.rx.len()).find_map(|i| match self.rx[i] {
+                ACK => Some((i, None)),
+                NACK_COMMAND_PROCESSED if refusable => Some((i, None)),
+                INSTREAM_CMD_RESPONSE if self.event_frames => {
+                    match event_channel::frame_length(&self.rx[i..]) {
+                        FrameLength::NotAFrame => None,
+                        frame => Some((i, Some(frame))),
+                    }
+                }
+                _ => None,
+            });
+            let Some((ack, frame)) = found else {
                 self.dropped += self.rx.len();
                 self.rx.clear();
                 return false;
             };
             self.dropped += ack;
             self.rx.drain(..ack);
+            match frame {
+                Some(FrameLength::Frame(length)) => {
+                    self.take_event_frame(length, out);
+                    return true;
+                }
+                Some(_) => return false,
+                None => {}
+            }
             if self.rx[0] == NACK_COMMAND_PROCESSED {
                 return match cmd.data[0] {
                     SET_DATA_RATE_TEST => self.data_rate_test_refused(now, out),
@@ -3474,11 +3695,14 @@ impl LogAndStreamProtocol {
                     UPD_SDLOG_CFG_COMMAND => self.sd_log_config_refused(now, out),
                     _ if cmd.reply == Reply::RawWrite => self.memory_write_refused(now, out),
                     names::SET_DAUGHTER_CARD_MEM_COMMAND => self.names_write_refused(now, out),
-                    names::SET_FEATURE_COMMAND => self.reboot_on_disconnect_refused(now, out),
+                    names::SET_FEATURE_COMMAND => self.set_feature_refused(now, out),
                     _ => self.config_write_refused(now, out),
                 };
             }
-            if self.rx.get(1) == Some(&INSTREAM_CMD_RESPONSE) {
+            // An ACK with an event record frame straight after it is the command's: a frame has no
+            // ACK of its own.
+            let frame_after = self.event_frames && self.rx.get(2) == Some(&EVENT_RECORD_RESPONSE);
+            if self.rx.get(1) == Some(&INSTREAM_CMD_RESPONSE) && !frame_after {
                 match self.foreign_in_stream(&cmd, 1) {
                     Some(true) => return self.take_in_stream_frame(&cmd.name, out),
                     Some(false) => {}
@@ -3503,6 +3727,16 @@ impl LogAndStreamProtocol {
         }
         if self.rx.is_empty() {
             return false;
+        }
+        if self.event_frames && self.rx[0] == INSTREAM_CMD_RESPONSE {
+            match event_channel::frame_length(&self.rx) {
+                FrameLength::NeedMore => return false,
+                FrameLength::Frame(length) => {
+                    self.take_event_frame(length, out);
+                    return true;
+                }
+                FrameLength::NotAFrame => {}
+            }
         }
         if self.rx[0] == INSTREAM_CMD_RESPONSE {
             match self.foreign_in_stream(&cmd, 0) {
@@ -3621,6 +3855,19 @@ impl LogAndStreamProtocol {
     /// reported; anything else is dropped, up to an `[ACK][0x8A]` that may start such a reply. A
     /// lone ACK at the end waits for the byte after it.
     fn receive_unasked(&mut self, out: &mut Output) -> bool {
+        if self.event_frames && self.rx[0] == INSTREAM_CMD_RESPONSE {
+            match event_channel::frame_length(&self.rx) {
+                FrameLength::NeedMore => {
+                    self.report_dropped(out);
+                    return false;
+                }
+                FrameLength::Frame(length) => {
+                    self.take_event_frame(length, out);
+                    return true;
+                }
+                FrameLength::NotAFrame => {}
+            }
+        }
         if self.rx[0] == ACK {
             match (self.rx.get(1), self.rx.get(2)) {
                 (None, _) | (Some(&INSTREAM_CMD_RESPONSE), None) => {
@@ -3636,10 +3883,14 @@ impl LogAndStreamProtocol {
                 _ => {}
             }
         }
-        // Only an ACK with 0x8A after it can start a reply here: any other is noise, and kept it
-        // could pass for the next command's ACK.
+        // Only an ACK with 0x8A after it can start a reply here, or once the link has opted in a
+        // 0x8A an event record frame: any other is noise, and kept it could pass for the next
+        // command's ACK.
         let skip = (1..self.rx.len())
-            .find(|&i| self.rx[i] == ACK && self.rx.get(i + 1) == Some(&INSTREAM_CMD_RESPONSE))
+            .find(|&i| {
+                (self.rx[i] == ACK && self.rx.get(i + 1) == Some(&INSTREAM_CMD_RESPONSE))
+                    || (self.event_frames && self.rx[i] == INSTREAM_CMD_RESPONSE)
+            })
             .unwrap_or(self.rx.len());
         self.dropped += skip;
         self.rx.drain(..skip);
@@ -3717,6 +3968,7 @@ impl LogAndStreamProtocol {
                 ))),
                 // A reply asked for, a late one, or a status pushed unasked.
                 Frame::InStream { opcode, payload } => self.in_stream_reply(opcode, &payload, out),
+                Frame::Event(record) => out.events.push(Event::EventRecord(record)),
                 Frame::Ack if !self.led_toggles_asked_at.is_empty() => {
                     // TOGGLE_LED's, sent before any STOP_STREAMING awaiting its own. The framer
                     // stops at an ACK: what it holds after it is still stream, framed next.
@@ -3976,6 +4228,11 @@ impl LogAndStreamProtocol {
     fn handle_reply(&mut self, reply: Reply, payload: &[u8], _now: Time, out: &mut Output) {
         match reply {
             Reply::Ack => {}
+            Reply::EventChannelStatus => {
+                if let Some(status) = EventChannelStatus::parse(payload) {
+                    out.events.push(Event::EventChannelStatus(status));
+                }
+            }
             Reply::HardwareVersion => {
                 self.model.apply_hardware_version(payload[0]);
                 if !self.model.is_supported_hardware() {
@@ -4368,6 +4625,7 @@ impl LogAndStreamProtocol {
         self.end_logging_unfinished(&why, &mut out);
         self.end_factory_test_unfinished(FactoryTestOutcome::Incomplete, &mut out);
         self.end_commands_unfinished(&why, &mut out);
+        self.end_event_stream_unfinished(&why, &mut out);
         self.end_sd_unfinished(&why, &mut out);
         self.end_names_unfinished(&why, &mut out);
         self.end_memory_unfinished(&why, &mut out);

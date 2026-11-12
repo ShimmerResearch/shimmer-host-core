@@ -44,6 +44,7 @@ is the reference: the core's tests require its results to the last bit (DEV-1134
 | `src/model.rs`, `src/calibration.rs`, `src/sensors.rs` | The device: identity and firmware rules, configuration, packet layout, calibration, decoding |
 | `src/sd_data_file.rs` | The files the firmware logs to its SD card, read as Consensys imports them |
 | `src/sd_session.rs` | A logging session's files, `000`, `001`, ..., read as one recording (C ABI 19) |
+| `src/event_channel.rs` | The Shimmer3's and Shimmer3R's event channel: configuration byte 232's rules, the button's and the TTL input's records, the event file and the Bluetooth frame (DEV-971; not yet in the C ABI) |
 | `src/framing.rs`, `src/crc.rs` | The streams: data packets and the data-rate test's packets, checksums, resynchronising after corruption |
 | `src/verisense/` | Verisense: its BLE messages and their checksum, the payloads a host reads (status, production configuration, time, pending events, the debug reads) and each as named fields, the operational configuration as named settings, the sensors' data blocks decoded into samples, the binary files it logs read into them and calibrated with its calibration blob, its factory test report read line by line, its session on one link, and its firmware update, application-only packages only (C ABI 11, 12 and 20) |
 | `src/ffi.rs`, `include/shimmer_logandstream.h` | The C ABI |
@@ -292,7 +293,8 @@ a device.
 listed, read and deleted without docking it, as log-and-stream-common's
 `docs/SHIMMER3R_SD_FILE_TRANSFER.md` specifies and the firmware implements (the Java driver has
 none). From READY, each ending with one SD_RESULT: `sd_free_space`, `sd_list_directory`
-(16 entries at a time, read with `sd_entry_*`), `sd_file_info`, `sd_delete` (inside `data/` only),
+(16 entries at a time, read with `sd_entry_*`), `sd_file_info`, `sd_delete` (inside `data/`, and
+`events/` on firmware with the event channel),
 and `sd_download` from an offset: TRANSFERRING, the file in windows of 128 KiB, each frame's own
 CRC-16 and sequence checked, each verified run of bytes an SD_DATA, a bad block, a gap or a window
 quiet for 6 s asked for again from the last byte held (three times in a row at most), late frames
@@ -305,6 +307,44 @@ drives it against a card scripted after the firmware's builders (`000`/`001` rea
 one session), and holds the codec to known answers (the firmware's CRC vectors, the read command, a
 listing, its dates, the layout); 24 traces carry it to every binding.
 Not yet run on a device.
+
+**The event channel** (DEV-971; `src/event_channel.rs`, the library only, not yet in the C ABI):
+the user button's and the TTL input's edges, each with its own RTC time, which LogAndStream firmware
+with the event channel writes to an event file beside each SD data file and sends to a Bluetooth host
+that opts in; and configuration byte 232, which sets what the button does, what else may start SD
+logging and whether the TTL input is recorded. From log-and-stream-common's documents and source, as
+the Java driver has none of it: `docs/SHIMMER3_EVENT_CHANNEL.md`,
+`docs/SHIMMER3_BT_COMMUNICATION_PROTOCOL.md` §7.15 and `docs/SHIMMER3_CONFIGURATION_INFOMEM.md` §8.3.
+
+- **Byte 232**: the firmware's rules (`Configuration/shimmer_button_log_mode.c`) for all 256 values,
+  0xFF, which older firmware leaves, reading as "as before"; the settings `button_mode`,
+  `log_triggers` and `ttl_input` on a `Configuration` whose firmware has the byte
+  (`Configuration::event_channel`); and `apply_button_log_mode_rules`, the firmware's own checks on
+  the byte before a write (the byte corrected, single touch cleared, Start Logging On Button Press
+  held at the mode's nearest equivalent, and on SR48-6-0 no press recording or TTL input), so that
+  what is written is what the device holds.
+- **The records**: an event file (`EventFile`, the 64-byte `SEVT` header and 16-byte records, its
+  own lengths honoured), the frame (`[0x8A][0xBB][length][record][CRC-16]`, no ACK, its own CRC
+  whatever the link's mode), the status, and an SD header's byte 225 (`sd_button_log_mode`).
+- **Over Bluetooth**, from READY: no release has the event channel yet, and the builds that do
+  report the version of the release before them, so `probe_event_channel` asks the device (an
+  opt-out, which changes nothing, ACKed by firmware with it and NACKed by firmware without), and
+  `event_channel` holds the answer. `set_event_stream` opts the link in or out, and
+  `read_event_channel_status` reads the status; each ends with its own event. Neither SET_FEATURE
+  call goes to firmware older than SET_FEATURE itself (LogAndStream v1.00.017 on a Shimmer3,
+  v1.00.052 on a Shimmer3R), which would run its bytes as commands and ACK them. Once the link opts
+  in, each record comes as an `Event::EventRecord`, its frame taken once its CRC checks out, whether
+  idle, in front of or behind a reply, cut across notifications, between data packets, or among an
+  SD download's frames; not during the data-rate test or the factory test, so a host opts out
+  first. A link that has not opted in is read exactly as before.
+- **Companion files**: the event file is the first file written beside a data file, at its path under
+  a root of its own (`events/` for `data/`). `sd_transfer::COMPANION_KINDS` lists the kinds, and
+  `companion_path` and `data_path_for_companion` pair them by path, so a further kind is one more
+  entry, as it is in the firmware's tables.
+
+`tests/event_channel.rs` (53 tests) holds byte 232 to the firmware's rules for every value, decodes the
+documents' worked event file and frame byte for byte, CRC included, and drives the protocol against
+a device scripted after the recorded Shimmer3R. Nothing has been run against a device.
 
 **The dock protocol** (DEV-1134, `src/dock.rs`; C ABI 17): what a Shimmer3R speaks over
 its USB-C port and a docked Shimmer3 over its dock's UART, a different protocol from the Bluetooth
@@ -903,3 +943,6 @@ When the core's behaviour changes on purpose, regenerate the traces with
    link and a dock session for Dart.
 6. The Capture apps: a session's files read as one, and the factory test's report shown test by
    test, through `SdSession` and `FactoryTestReport`.
+7. The event channel (DEV-971) through the C ABI and every binding: the probe, the opt-in, the status
+   and the records, byte 232's settings, the event file and the companion paths; and its traces.
+   Once a firmware release has it and a unit has been run against it.

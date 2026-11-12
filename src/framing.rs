@@ -6,11 +6,14 @@
 //! does not match is skipped one byte at a time until the stream lines up again, and with them
 //! off, the byte after a packet must start the next one (0x00 or an ACK). A command answered while
 //! the device streams arrives between packets as an in-stream reply,
-//! `[ACK][0x8A][opcode][payload][checksum]` (the firmware's INSTREAM_CMD_RESPONSE).
+//! `[ACK][0x8A][opcode][payload][checksum]` (the firmware's INSTREAM_CMD_RESPONSE). Once the link
+//! has opted in to the event channel (DEV-971), its record frames, `[0x8A][0xBB][length][record]
+//! [CRC-16]`, come between packets too, with no ACK and their own CRC (`event_channel`).
 //!
 //! `DataRateFramer` does the same for the data-rate test's packets (SET_DATA_RATE_TEST).
 
 use crate::crc::crc;
+use crate::event_channel::{self, EventRecord, FrameLength};
 use crate::protocol::{
     DATA_RATE_TEST_RESPONSE, INSTREAM_CMD_RESPONSE, STATUS_RESPONSE, VBATT_RESPONSE,
 };
@@ -28,6 +31,8 @@ pub enum Frame {
     Ack,
     /// An in-stream reply: the nested response opcode, and its payload without the checksum.
     InStream { opcode: u8, payload: Vec<u8> },
+    /// An event channel record, from a frame whose own CRC checked out.
+    Event(EventRecord),
     /// Bytes dropped to resynchronise, reported before the frame that followed them.
     Dropped(usize),
 }
@@ -49,6 +54,8 @@ pub struct DataPacketFramer {
     in_stream_expected: Vec<u8>,
     /// The status bytes in a status frame, if known.
     status_bytes: Option<usize>,
+    /// Whether event record frames may come: the link has opted in.
+    event_frames: bool,
     /// Frames whose checksum failed where a frame was due, since `take_crc_failures`.
     crc_failures: u64,
 }
@@ -64,6 +71,7 @@ impl DataPacketFramer {
             ack_expected: false,
             in_stream_expected: Vec::new(),
             status_bytes: None,
+            event_frames: false,
             crc_failures: 0,
         }
     }
@@ -74,6 +82,15 @@ impl DataPacketFramer {
     /// damaged frame counts once.
     pub fn take_crc_failures(&mut self) -> u64 {
         std::mem::take(&mut self.crc_failures)
+    }
+
+    /// Whether the link has opted in to the event channel's record frames, which then come
+    /// between packets. Only then are they looked for: each is taken once its own CRC checks out,
+    /// and without checksums on the link a packet followed by one is confirmed by it, as by the
+    /// next packet's header.
+    pub fn with_event_frames(mut self, on: bool) -> Self {
+        self.event_frames = on;
+        self
     }
 
     /// How many status bytes a status frame, `[ACK][0x8A][0x71][status]`, carries: one on a
@@ -125,6 +142,19 @@ impl DataPacketFramer {
         let mut at = 0; // consumed so far; drained once at the end
         while at < self.rx.len() {
             let rest = &self.rx[at..];
+            if self.event_frames && rest[0] == INSTREAM_CMD_RESPONSE {
+                match event_channel::frame_length(rest) {
+                    FrameLength::NeedMore => break,
+                    FrameLength::Frame(length) => {
+                        let record = event_channel::parse_frame(&rest[..length]);
+                        self.report_dropped(&mut out);
+                        out.extend(record.map(Frame::Event));
+                        at += length;
+                        continue;
+                    }
+                    FrameLength::NotAFrame => {}
+                }
+            }
             if rest[0] == DATA_PACKET {
                 let size = self.packet_size;
                 // With no checksum, the next packet's header is what confirms this one's length.
@@ -143,7 +173,18 @@ impl DataPacketFramer {
                     rest[1 + size] == expected[0]
                         && (self.crc_bytes < 2 || rest[2 + size] == expected[1])
                 } else {
-                    rest[1 + size] == DATA_PACKET || rest[1 + size] == ACK
+                    let next = &rest[1 + size..];
+                    match next[0] {
+                        DATA_PACKET | ACK => true,
+                        INSTREAM_CMD_RESPONSE if self.event_frames => {
+                            match event_channel::frame_length(next) {
+                                FrameLength::NeedMore => break,
+                                FrameLength::Frame(_) => true,
+                                FrameLength::NotAFrame => false,
+                            }
+                        }
+                        _ => false,
+                    }
                 };
                 if !valid {
                     if self.crc_bytes > 0 && self.dropped == 0 {
