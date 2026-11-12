@@ -323,7 +323,13 @@ the Java driver has none of it: `docs/SHIMMER3_EVENT_CHANNEL.md`,
   (`Configuration::event_channel`); and `apply_button_log_mode_rules`, the firmware's own checks on
   the byte before a write (the byte corrected, single touch cleared, Start Logging On Button Press
   held at the mode's nearest equivalent, and on SR48-6-0 no press recording or TTL input), so that
-  what is written is what the device holds.
+  what is written is what the device holds. The button mode can also be shown as the two settings
+  it holds, whether presses are recorded and what a press does to logging (as before, nothing, a
+  single press or a double press): `split_button_mode` and `join_button_mode`, with
+  `can_record_presses_with` for the pairs the firmware has a mode for (recording goes with no
+  press or a double press only). `with_press_recording` turns recording on in a byte, moving a
+  single press to a double press and "as before" to what Start Logging On Button Press made of
+  it, as `without_press_recording` takes it out.
 - **The records**: an event file (`EventFile`, the 64-byte `SEVT` header and 16-byte records, its
   own lengths honoured), the frame (`[0x8A][0xBB][length][record][CRC-16]`, no ACK, its own CRC
   whatever the link's mode), the status, and an SD header's byte 225 (`sd_button_log_mode`).
@@ -344,7 +350,7 @@ the Java driver has none of it: `docs/SHIMMER3_EVENT_CHANNEL.md`,
   `companion_path` and `data_path_for_companion` pair them by path, so a further kind is one more
   entry, as it is in the firmware's tables.
 
-`tests/event_channel.rs` (53 tests) holds byte 232 to the firmware's rules for every value, decodes the
+`tests/event_channel.rs` (61 tests) holds byte 232 to the firmware's rules for every value, decodes the
 documents' worked event file and frame byte for byte, CRC included, and drives the protocol against
 a device scripted after the recorded Shimmer3R. Nothing has been run against a device.
 

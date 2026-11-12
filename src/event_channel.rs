@@ -207,6 +207,111 @@ pub fn without_press_recording(raw: u8) -> u8 {
     }
 }
 
+/// What a press does to logging: the other half of the button mode (bits 0-2), beside whether
+/// presses are recorded. The firmware's six modes are these four choices, two of them with press
+/// recording and without (docs/SHIMMER3_CONFIGURATION_INFOMEM.md §8.3), so a host can offer press
+/// recording as an enable of its own, beside the sensors, and this as a setting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ButtonLogging {
+    /// `userButtonEnable` decides, as before the byte existed (mode 0).
+    AsBefore,
+    /// A press never starts or stops logging (modes 1 and 5).
+    None,
+    /// A press starts and stops logging (mode 2).
+    SinglePress,
+    /// A double press starts and stops logging (modes 3 and 4).
+    DoublePress,
+}
+
+/// What a press does to logging, with labels, as a setting offers the choices: as before first.
+pub const BUTTON_LOGGING_OPTIONS: &[(ButtonLogging, &str)] = &[
+    (
+        ButtonLogging::AsBefore,
+        "As before (Start Logging On Button Press decides)",
+    ),
+    (ButtonLogging::None, "No"),
+    (ButtonLogging::SinglePress, "Single press"),
+    (ButtonLogging::DoublePress, "Double press"),
+];
+
+/// The button mode as the two settings a host can show apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ButtonModeParts {
+    /// Every press and release is recorded (modes 4 and 5).
+    pub records_presses: bool,
+    /// What a press does to logging.
+    pub logging: ButtonLogging,
+}
+
+/// The two settings a byte's button mode holds, as the firmware reads the byte (corrected first):
+/// a reserved mode, or a byte with bit 7 set, is as before with no press recorded.
+pub fn split_button_mode(raw: u8) -> ButtonModeParts {
+    let (records_presses, logging) = match button_mode(raw) {
+        BUTTON_MODE_DISABLED => (false, ButtonLogging::None),
+        BUTTON_MODE_SINGLE_PRESS => (false, ButtonLogging::SinglePress),
+        BUTTON_MODE_DOUBLE_PRESS => (false, ButtonLogging::DoublePress),
+        BUTTON_MODE_DOUBLE_RECORDED => (true, ButtonLogging::DoublePress),
+        BUTTON_MODE_RECORDED => (true, ButtonLogging::None),
+        _ => (false, ButtonLogging::AsBefore),
+    };
+    ButtonModeParts {
+        records_presses,
+        logging,
+    }
+}
+
+/// Whether presses can be recorded while the button does `logging`: the firmware has a recording
+/// mode only for no press and for a double press. Not for a single press, where a press meant as
+/// a marker would stop the log, and not as before, where byte 217 decides what a press does.
+pub fn can_record_presses_with(logging: ButtonLogging) -> bool {
+    matches!(logging, ButtonLogging::None | ButtonLogging::DoublePress)
+}
+
+/// The button mode for the two settings, `BUTTON_MODE_*`; None where the firmware has no mode for
+/// them together (`can_record_presses_with`).
+pub fn join_button_mode(parts: ButtonModeParts) -> Option<u8> {
+    Some(match (parts.records_presses, parts.logging) {
+        (true, ButtonLogging::DoublePress) => BUTTON_MODE_DOUBLE_RECORDED,
+        (true, ButtonLogging::None) => BUTTON_MODE_RECORDED,
+        (true, _) => return None,
+        (false, ButtonLogging::AsBefore) => BUTTON_MODE_LEGACY,
+        (false, ButtonLogging::None) => BUTTON_MODE_DISABLED,
+        (false, ButtonLogging::SinglePress) => BUTTON_MODE_SINGLE_PRESS,
+        (false, ButtonLogging::DoublePress) => BUTTON_MODE_DOUBLE_PRESS,
+    })
+}
+
+/// The corrected byte with press recording turned on, the inverse of `without_press_recording`:
+/// what a press does to logging moves to the nearest choice that can go with recording.
+/// - No press, and a double press, stay, now recorded.
+/// - A single press becomes a recorded double press.
+/// - As before becomes what `user_button_enable` (byte 217 bit 5) made of it. On, a press started
+///   logging and leaving the dock did not: a recorded double press, with logging started by a
+///   host command only. Off, a press did nothing and leaving the dock started logging: recording
+///   alone, with the undock start kept.
+///
+/// The TTL input stands, and so do the log triggers of a byte that was not as before. A byte that
+/// already records presses is left as it is.
+pub fn with_press_recording(raw: u8, user_button_enable: bool) -> u8 {
+    let fixed = correct(raw);
+    let (button_mode, log_triggers) = match split_button_mode(fixed).logging {
+        ButtonLogging::None => (BUTTON_MODE_RECORDED, log_triggers(fixed)),
+        ButtonLogging::SinglePress | ButtonLogging::DoublePress => {
+            (BUTTON_MODE_DOUBLE_RECORDED, log_triggers(fixed))
+        }
+        ButtonLogging::AsBefore if user_button_enable => {
+            (BUTTON_MODE_DOUBLE_RECORDED, LOG_TRIGGERS_HOST)
+        }
+        ButtonLogging::AsBefore => (BUTTON_MODE_RECORDED, LOG_TRIGGERS_HOST_UNDOCK),
+    };
+    ButtonLogMode {
+        button_mode,
+        log_triggers,
+        ttl_input: ttl_input(fixed),
+    }
+    .encode()
+}
+
 /// The three settings byte 232 holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ButtonLogMode {

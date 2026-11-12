@@ -155,6 +155,135 @@ fn press_recording_is_taken_out_for_a_board_with_no_button_edges() {
     assert_eq!(without_press_recording(0xFF), 0);
 }
 
+// Press recording and what a press does to logging, apart. The firmware's mode table is the
+// reference (docs/SHIMMER3_CONFIGURATION_INFOMEM.md §8.3): the split shows its six modes as two
+// settings, and joins them back.
+
+/// Each button mode's two settings: whether presses are recorded, and what a press does to
+/// logging.
+const MODE_PARTS: [(u8, bool, ButtonLogging); 6] = [
+    (BUTTON_MODE_LEGACY, false, ButtonLogging::AsBefore),
+    (BUTTON_MODE_DISABLED, false, ButtonLogging::None),
+    (BUTTON_MODE_SINGLE_PRESS, false, ButtonLogging::SinglePress),
+    (BUTTON_MODE_DOUBLE_PRESS, false, ButtonLogging::DoublePress),
+    (BUTTON_MODE_DOUBLE_RECORDED, true, ButtonLogging::DoublePress),
+    (BUTTON_MODE_RECORDED, true, ButtonLogging::None),
+];
+
+#[test]
+fn every_button_mode_splits_in_two_and_joins_back_to_the_same_mode() {
+    for (mode, records_presses, logging) in MODE_PARTS {
+        let parts = split_button_mode(mode);
+        let expected = ButtonModeParts {
+            records_presses,
+            logging,
+        };
+        assert_eq!(parts, expected, "mode {}", mode);
+        assert_eq!(join_button_mode(parts), Some(mode), "mode {}", mode);
+    }
+}
+
+#[test]
+fn all_256_bytes_split_as_the_firmware_reads_them() {
+    for raw in ALL {
+        let parts = split_button_mode(raw);
+        assert_eq!(parts.records_presses, records_presses(raw), "0x{:02X}", raw);
+        assert_eq!(join_button_mode(parts), Some(button_mode(raw)), "0x{:02X}", raw);
+    }
+}
+
+#[test]
+fn presses_are_recorded_only_where_a_single_press_does_not_start_or_stop_logging() {
+    assert!(can_record_presses_with(ButtonLogging::None));
+    assert!(can_record_presses_with(ButtonLogging::DoublePress));
+    assert!(!can_record_presses_with(ButtonLogging::SinglePress));
+    assert!(!can_record_presses_with(ButtonLogging::AsBefore));
+    for logging in [ButtonLogging::SinglePress, ButtonLogging::AsBefore] {
+        let parts = ButtonModeParts {
+            records_presses: true,
+            logging,
+        };
+        assert_eq!(join_button_mode(parts), None, "{:?}", logging);
+    }
+    // The four choices, as before first.
+    let offered: Vec<ButtonLogging> = BUTTON_LOGGING_OPTIONS.iter().map(|o| o.0).collect();
+    assert_eq!(
+        offered,
+        [
+            ButtonLogging::AsBefore,
+            ButtonLogging::None,
+            ButtonLogging::SinglePress,
+            ButtonLogging::DoublePress
+        ]
+    );
+}
+
+/// Byte 232 for a button mode, log triggers and the TTL input.
+fn byte_232(mode: u8, triggers: u8, ttl: bool) -> u8 {
+    mode | triggers << TRIGGER_SHIFT | if ttl { TTL_INPUT } else { 0 }
+}
+
+#[test]
+fn press_recording_moves_a_single_press_to_a_double_press_and_keeps_the_triggers_and_ttl_input() {
+    assert_eq!(
+        with_press_recording(
+            byte_232(BUTTON_MODE_SINGLE_PRESS, LOG_TRIGGERS_HOST_UNDOCK, true),
+            true
+        ),
+        byte_232(BUTTON_MODE_DOUBLE_RECORDED, LOG_TRIGGERS_HOST_UNDOCK, true)
+    );
+}
+
+#[test]
+fn press_recording_goes_with_a_double_press_and_with_no_press_as_they_are() {
+    assert_eq!(
+        with_press_recording(byte_232(BUTTON_MODE_DOUBLE_PRESS, LOG_TRIGGERS_NONE, false), true),
+        byte_232(BUTTON_MODE_DOUBLE_RECORDED, LOG_TRIGGERS_NONE, false)
+    );
+    assert_eq!(
+        with_press_recording(
+            byte_232(BUTTON_MODE_DISABLED, LOG_TRIGGERS_HOST_UNDOCK, false),
+            false
+        ),
+        byte_232(BUTTON_MODE_RECORDED, LOG_TRIGGERS_HOST_UNDOCK, false)
+    );
+}
+
+#[test]
+fn press_recording_turns_as_before_into_what_start_logging_on_button_press_did() {
+    // On: a press started logging and leaving the dock did not.
+    assert_eq!(
+        with_press_recording(byte_232(BUTTON_MODE_LEGACY, 0, true), true),
+        byte_232(BUTTON_MODE_DOUBLE_RECORDED, LOG_TRIGGERS_HOST, true)
+    );
+    // Off: a press did nothing and leaving the dock started logging.
+    assert_eq!(
+        with_press_recording(0xFF, false),
+        byte_232(BUTTON_MODE_RECORDED, LOG_TRIGGERS_HOST_UNDOCK, false)
+    );
+}
+
+#[test]
+fn a_byte_that_records_presses_is_left_as_it_is_and_taking_recording_out_is_undone() {
+    for raw in ALL {
+        let fixed = correct(raw);
+        if records_presses(fixed) {
+            assert_eq!(with_press_recording(fixed, true), fixed, "0x{:02X}", raw);
+            assert_eq!(
+                with_press_recording(without_press_recording(fixed), true),
+                fixed,
+                "0x{:02X}",
+                raw
+            );
+        }
+        assert!(
+            records_presses(with_press_recording(raw, raw % 2 == 0)),
+            "0x{:02X}",
+            raw
+        );
+    }
+}
+
 #[test]
 fn encoding_round_trips_every_value_the_firmware_keeps() {
     for raw in ALL {
