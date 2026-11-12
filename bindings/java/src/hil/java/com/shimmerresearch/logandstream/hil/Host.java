@@ -11,6 +11,7 @@ import com.shimmerresearch.logandstream.Event;
 import com.shimmerresearch.logandstream.LogAndStreamProtocol;
 import com.shimmerresearch.logandstream.LogAndStreamProtocol.State;
 import com.shimmerresearch.logandstream.Output;
+import com.shimmerresearch.logandstream.serial.SerialLink;
 
 /**
  * The host: one Bluetooth Classic link to one unit, and the binding's LogAndStreamProtocol on it,

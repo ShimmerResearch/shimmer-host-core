@@ -49,7 +49,7 @@ is the reference: the core's tests require its results to the last bit (DEV-1134
 | `src/ffi.rs`, `include/shimmer_logandstream.h` | The C ABI |
 | `tests/` | Against the Java driver's output (`tests/data/`), and writing the traces |
 | `conformance/` | The traces and the Verisense vectors, their format, and the WebAssembly interpreter |
-| `bindings/java/` | The Java binding (JNA), Java 8 bytecode, with the native libraries in its jar |
+| `bindings/java/` | The Java binding (JNA), Java 8 bytecode, with the native libraries in its jar; Java Shimmer Capture, a Swing app over it (`examples/capture/`) |
 | `bindings/python/` | The Python binding (ctypes), Python 3.9 on, a wheel per platform; a BLE link over bleak (`BleLink`) and a synchronous host (`Session`); a bleak example, and LogAndStream Capture (BLE and Bluetooth Classic) |
 | `bindings/typescript/` | The TypeScript binding, over the core built as WebAssembly, for browsers and Node; a host over Web Bluetooth (`ShimmerSession`), and Shimmer Capture on it alone (`examples/capture/`); on React Native, over the core as a native module (`react-native/`) |
 | `bindings/android/` | The Java binding as an Android library (AAR), Android 7.0 on, with the library for each ABI; LogAndStream Capture, an example app (`capture/`) |
@@ -336,7 +336,7 @@ is edited with the configuration handle (`config_new_from_dock`), and the names 
 through the memory calls and the library's name record (`dock_read_names`, `dock_build_names`). Every
 binding wraps it as `DockProtocol`, beside its `LogAndStreamProtocol`; 24 dock traces carry it to
 every binding. `bindings/HOST.md` gives the USB link it runs over (115200 8N1, no flow control, as
-Consensys opens a dock's port), and the TypeScript and Python Capture apps connect over USB, greying
+Consensys opens a dock's port), and the TypeScript, Python and Java Capture apps connect over USB, greying
 out what the dock cannot do. Through C ABI 21, in every binding (`SHIMMER_DOCK_REQUEST_READ_CLOCK_SET_TIME` to
 `_ENTER_BOOTLOADER`, 8 to 10): reading when
 the clock was last set (`read_clock_set_time`, READ RTC_CFG_TIME, then `clock_set_time`), writing
@@ -863,6 +863,7 @@ cargo test --release                         # the core, the traces, the C ABI
 cargo build --release                        # the shared library, in target/release
 
 cd bindings/java && ./gradlew test checkJar  # the Java binding, against that library
+./gradlew captureTest                        # Java Shimmer Capture's tests; ./gradlew runCapture starts it
 
 rustup target add wasm32-unknown-unknown
 cargo build --release --target wasm32-unknown-unknown
@@ -883,7 +884,7 @@ When the core's behaviour changes on purpose, regenerate the traces with
 ## Next
 
 1. The USB connection in the Swift app (serial ports on macOS) and the Android app (a USB serial
-   driver), as the TypeScript and Python apps have it (`bindings/CAPTURE.md`).
+   driver), as the TypeScript, Python and Java apps have it (`bindings/CAPTURE.md`).
 2. Android over a real device: the AAR behind ShimmerAndroidAPI's Bluetooth transport, beside its
    ShimmerBluetooth driver, as the desktop capture example does.
 3. More bindings on the same ABI: React Native, through the TypeScript binding, whose native core
