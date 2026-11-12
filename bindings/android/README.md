@@ -71,6 +71,34 @@ commands); and `DockProtocol.readClockSetTime`, `getClockSetTime`, `writeExpansi
 `enterBootloader`, with `DockResult.Request` 8 to 10. The instrumented tests replay their traces with
 the rest.
 
+And C ABI 22's, shared with the Java binding, for the event channel (the user button's and the TTL
+input's edges, each with its own time) and a Shimmer3R's audio recording:
+
+- **The calls:** `LogAndStreamProtocol.probeEventChannel`, `setEventStream` and
+  `readEventChannelStatus`, and `probeAudio` and `readAudioStatus`. `getEventChannel` and `getAudio`
+  say what the device answered, null until it has been asked. `LogAndStreamSession` has the same
+  five calls and keeps the two answers.
+- **Their events:** `EVENT_STREAM_RESULT` (`Event.eventStream`, an `EventStreamResult`),
+  `EVENT_RECORD` (`eventRecord`, an `EventRecord`), `EVENT_CHANNEL_STATUS` (`eventChannelStatus`,
+  an `EventChannelStatus`), `AUDIO_SUPPORT` (`audioSupport`, null if the probe could not finish) and
+  `AUDIO_STATUS` (`audioStatus`, an `AudioStatus`). A STATUS has eleven values, and its
+  `DeviceStatus` has `audioRecording` and `audioFault`, null where the firmware does not say.
+- **Configuration bytes 232 and 233:** a connected device's `editConfiguration()` offers their
+  settings once the device has said it has them, so probe first and take the configuration again.
+  For bytes read some other way, `Configuration.setEventChannel` and `setAudio` say so.
+  `Configuration.applyFirmwareRules(protocol)` makes the firmware's own checks before a write, and
+  returns how many bytes it changed. Raw audio records speech: `Configuration.audioModeRecordsSpeech`
+  says which modes keep it, so that an app asks the user before writing one.
+- **The files written beside a data file:** `FileRecords.parseEventFile`, `parseAudioWavHeader`
+  (with the whole file's length, where it is known) and `parseAudioFingerprintFile` give a file's
+  records with their fields by key, or `getRefusal()` for a file that does not read.
+  `SdCompanionKind.all()` lists the kinds and their extensions, and
+  `LogAndStreamProtocol.sdCompanionPath` and `sdDataPathForCompanion` give the paths either way.
+  `SdDataFile` and `SdSession` have `getButtonLogMode` and `getAudioMode`, the two bytes as the
+  firmware acted on them for a file.
+
+The instrumented tests replay their traces, the file records traces among them, with the rest.
+
 ## LogAndStream Capture, the example app
 
 `capture/` is an app over this library, doing what `bindings/CAPTURE.md` has every Capture app do,

@@ -63,6 +63,8 @@ public final class LogAndStreamSession implements AutoCloseable {
 	private volatile DeviceIdentity mDeviceIdentity = null;
 	private volatile String mMacAddress = null;
 	private volatile List<Calibration> mCalibrations = Collections.emptyList();
+	private volatile Boolean mEventChannel = null;
+	private volatile Boolean mAudio = null;
 	private volatile boolean mClosed = false;
 
 	public LogAndStreamSession(Transport transport, Listener listener) {
@@ -233,6 +235,34 @@ public final class LogAndStreamSession implements AutoCloseable {
 		post(() -> apply(mProtocol.setRebootOnDisconnect(arm, mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
 	}
 
+	/** See {@link LogAndStreamProtocol#probeEventChannel}; its result comes as an EVENT_STREAM_RESULT event. */
+	public void probeEventChannel() {
+		post(() -> apply(mProtocol.probeEventChannel(mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
+	}
+
+	/**
+	 * See {@link LogAndStreamProtocol#setEventStream}; its result comes as an EVENT_STREAM_RESULT
+	 * event, and the records as EVENT_RECORD events.
+	 */
+	public void setEventStream(boolean enabled) {
+		post(() -> apply(mProtocol.setEventStream(enabled, mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
+	}
+
+	/** See {@link LogAndStreamProtocol#readEventChannelStatus}; the status comes as an EVENT_CHANNEL_STATUS event. */
+	public void readEventChannelStatus() {
+		post(() -> apply(mProtocol.readEventChannelStatus(mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
+	}
+
+	/** See {@link LogAndStreamProtocol#probeAudio}; its result comes as an AUDIO_SUPPORT event. */
+	public void probeAudio() {
+		post(() -> apply(mProtocol.probeAudio(mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
+	}
+
+	/** See {@link LogAndStreamProtocol#readAudioStatus}; the status comes as an AUDIO_STATUS event. */
+	public void readAudioStatus() {
+		post(() -> apply(mProtocol.readAudioStatus(mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
+	}
+
 	/** See {@link LogAndStreamProtocol#readBattery}. */
 	public void readBattery() {
 		post(() -> apply(mProtocol.readBattery(mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
@@ -278,7 +308,8 @@ public final class LogAndStreamSession implements AutoCloseable {
 	 * Asks the protocol something the session keeps no copy of, on the protocol thread between its
 	 * other calls, and returns the answer: the name record ({@link LogAndStreamProtocol#getNames}), a
 	 * name's limit, problem and preview, the stock names, an SD file's backup path, why the Bluetooth
-	 * module may not be updated, or a configuration to edit. {@code question} only reads the
+	 * module may not be updated, a configuration to edit, or the firmware's checks made on one
+	 * ({@link Configuration#applyFirmwareRules}). {@code question} only reads the
 	 * protocol: a call that sends something would leave its writes unsent and its events undelivered.
 	 * From the protocol thread itself it runs at once.
 	 *
@@ -352,6 +383,16 @@ public final class LogAndStreamSession implements AutoCloseable {
 		return mCalibrations;
 	}
 
+	/** See {@link LogAndStreamProtocol#getEventChannel()}: null until the device has been asked. */
+	public Boolean getEventChannel() {
+		return mEventChannel;
+	}
+
+	/** See {@link LogAndStreamProtocol#getAudio()}: null until the device has been asked. */
+	public Boolean getAudio() {
+		return mAudio;
+	}
+
 	// --- On the protocol thread ----------------------------------------------------------------
 
 	private void tick() {
@@ -377,6 +418,8 @@ public final class LogAndStreamSession implements AutoCloseable {
 		mConfiguration = mProtocol.getConfiguration();
 		mDeviceIdentity = mProtocol.getDeviceIdentity();
 		mMacAddress = mProtocol.getMacAddress();
+		mEventChannel = mProtocol.getEventChannel();
+		mAudio = mProtocol.getAudio();
 		for (Event e : events) {
 			// Listed again when the handshake or a write has read them, not with every packet.
 			if (e.type == Event.Type.INITIALISED || e.type == Event.Type.CONFIGURATION_RESULT) {
