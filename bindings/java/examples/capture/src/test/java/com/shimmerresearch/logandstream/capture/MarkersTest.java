@@ -90,6 +90,15 @@ public class MarkersTest {
 		assertEquals(0, wrapping.lost());
 		wrapping.add(2, 3, "TTL high");
 		assertEquals(1, wrapping.lost());
+
+		// A gap across the wrap: after 65534, 65535 and 0 never came, and 1 did.
+		Markers across = new Markers();
+		across.add(65533, 0, "TTL high");
+		across.add(65534, 1, "TTL low");
+		across.add(1, 2, "TTL high");
+		assertEquals(2, across.lost());
+		across.add(2, 3, "TTL low");
+		assertEquals(2, across.lost());
 	}
 
 	@Test
