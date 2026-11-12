@@ -600,3 +600,52 @@ pub fn write_erase_logged_data() -> Vec<u8> {
 pub fn write_dfu_mode() -> Vec<u8> {
     request(Command::Write, Property::DfuMode, &[])
 }
+
+/// The test modes a factory test report is run with (hal_factoryTest.h, test_mode_id_t): TEST_EXIT
+/// stops any test under way, a report being printed included; TEST_REPORT prints the report.
+pub const TEST_MODE_EXIT: u8 = 0x00;
+pub const TEST_MODE_REPORT: u8 = 0xFE;
+
+/// A test mode's write (asm_payload_parse.c, CMD_AR_TEST_MODE): the mode, then the board's
+/// hardware version as the firmware reads it, its major, its minor and its internal (u16, LSB
+/// first).
+fn test_mode(mode: u8, hardware: super::HardwareVersion, hardware_internal: u16) -> Vec<u8> {
+    let [i0, i1] = hardware_internal.to_le_bytes();
+    vec![mode, hardware.major, hardware.minor, i0, i1]
+}
+
+/// Starts the factory test report (test mode 0xFE, VERISENSE_COMMUNICATION_PROTOCOL.md 7.9) with
+/// its suite, `factory_test::FACTORY_TEST_MAIN` to `FACTORY_TEST_LED_STATES` (the firmware's
+/// factory_test_t): the device ACKs it, then prints the report as plain text, which
+/// `factory_test_run` takes from the link and `factory_test_report` reads. It NACKs it while any
+/// sensor is recording or streaming.
+///
+/// The firmware takes the board's hardware version from this write, for the report and after it
+/// (main.c sets the production configuration it holds in RAM from it), so the version to give is
+/// the device's own, as its production configuration reports it. Refused unsent: a suite the
+/// firmware has none of, for which it would print the banners alone.
+pub fn write_factory_test_report(
+    hardware: super::HardwareVersion,
+    hardware_internal: u16,
+    suite: u8,
+) -> Result<Vec<u8>, String> {
+    if suite > crate::factory_test::FACTORY_TEST_LED_STATES {
+        return Err(format!(
+            "the firmware has factory test suites 0 to {}; this is {}",
+            crate::factory_test::FACTORY_TEST_LED_STATES,
+            suite
+        ));
+    }
+    let mut payload = test_mode(TEST_MODE_REPORT, hardware, hardware_internal);
+    payload.push(suite);
+    Ok(request(Command::Write, Property::FwTest, &payload))
+}
+
+/// Stops the test under way, a factory test report being printed included (test mode 0x00,
+/// TEST_EXIT). The firmware acts on it as it is received (isReceivedCommandTestModeStop), since
+/// its main loop is blocked while a report runs, and answers nothing. Harmless when no test is
+/// running.
+pub fn write_test_mode_exit(hardware: super::HardwareVersion, hardware_internal: u16) -> Vec<u8> {
+    let payload = test_mode(TEST_MODE_EXIT, hardware, hardware_internal);
+    request(Command::Write, Property::FwTest, &payload)
+}

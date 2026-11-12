@@ -25,12 +25,22 @@
 //!   fails refused; a repeat of the last index taken (its ACK lost) acknowledged again but not
 //!   handed over twice. The device's ACK of DATA ends it. Nothing for `DATA_TIMEOUT_MS` asks again:
 //!   the read, before any reply, else a refusal. Five refusals in a row end it, not complete.
+//! - **The factory test report** (`run_factory_test_report`; `factory_test_run` has its rules):
+//!   test mode 0xFE written, its ACK waited for `REQUEST_TIMEOUT_MS`, then every byte the report's
+//!   text, however the link cuts it, until the end of its `TEST END` line. It is given up when
+//!   the link has been quiet for the quiet period, counted from the last bytes received, never
+//!   from the start; the device is then told to stop (test mode 0x00), and what it still sends is
+//!   swallowed before the result is given. It is an operation: its events are
+//!   `Output::operations`, apart from `events`, and it ends with one `OperationEvent::Result`. It
+//!   runs from READY, nothing else beside it, and leaves the state as it was.
 
 
 use super::message::{self, Command, Message, MessageAssembler, Property, Received};
 use super::operational_config::{bluetooth_enabled, enforce_bluetooth_off_guard, enforce_comms_interlock};
 use super::payloads::{ProductionConfig, VALID_CONFIG_BYTE};
 use super::FirmwareVersion;
+use super::factory_test_run::{Phase, ReportRun};
+use crate::factory_test::FactoryTestOutcome;
 
 /// How long a request waits for its reply.
 pub const REQUEST_TIMEOUT_MS: u64 = 3000;
@@ -110,10 +120,40 @@ pub enum Event {
     Error { cause: Cause, message: String },
 }
 
+/// An operation a host asks for, for its result.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Operation {
+    /// The factory test report run (`run_factory_test_report`).
+    FactoryTestReport,
+}
+
+/// What an operation gave.
+#[derive(Debug, Clone, PartialEq)]
+pub enum OperationEvent {
+    /// Text of the factory test report, as it came: the next part of it, in order, however the
+    /// link cut it.
+    FactoryTestReportText(String),
+    /// The factory test report's end: how it ended, and the report as far as it came, every
+    /// `FactoryTestReportText` joined, for `factory_test_report::FactoryTestReport::parse`.
+    /// Before the run's result, whose message says it in words.
+    FactoryTestReport {
+        outcome: FactoryTestOutcome,
+        text: String,
+    },
+    /// An operation's end.
+    Result {
+        operation: Operation,
+        complete: bool,
+        message: String,
+    },
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Output {
     pub writes: Vec<Write>,
     pub events: Vec<Event>,
+    /// The operations' events (`run_factory_test_report`).
+    pub operations: Vec<OperationEvent>,
 }
 
 /// What a reply is awaited for.
@@ -122,6 +162,8 @@ enum Awaiting {
     Production,
     Operational,
     StreamStart,
+    /// A factory test report, from its start until the link is handed back (`report`).
+    FactoryTestReport,
     /// The production configuration, read for a write that would turn Bluetooth off.
     VersionFor(Vec<u8>, Vec<String>),
     ConfigWrite(Vec<u8>, Vec<String>),
@@ -146,6 +188,7 @@ pub struct VerisenseSession {
     operational: Option<Vec<u8>>,
     awaiting: Option<Awaiting>,
     transfer: Option<Transfer>,
+    report: Option<ReportRun>,
     deadline: Option<u64>,
 }
 
@@ -163,6 +206,7 @@ const PRODUCTION: u8 = header(Command::Response, Property::ConfigProd);
 const OPERATIONAL: u8 = header(Command::Response, Property::ConfigOper);
 const OPERATIONAL_ACK: u8 = header(Command::Ack, Property::ConfigOper);
 const STREAM: u8 = header(Command::Response, Property::Streaming);
+const TEST_ACK: u8 = header(Command::Ack, Property::FwTest);
 const STREAM_ACK: u8 = header(Command::Ack, Property::Streaming);
 
 impl VerisenseSession {
@@ -175,6 +219,7 @@ impl VerisenseSession {
             operational: None,
             awaiting: None,
             transfer: None,
+            report: None,
             deadline: None,
         }
     }
@@ -219,13 +264,27 @@ impl VerisenseSession {
         if matches!(self.state, State::Disconnected | State::Failed) {
             return out;
         }
-        for received in self.assembler.push(bytes) {
-            match received {
-                Received::Message(m) => self.on_message(m, now, &mut out),
-                Received::Dropped(n) => discard(&mut out, format!("{} bytes no message starts with", n)),
+        let mut rest = bytes;
+        while !rest.is_empty() && self.state != State::Failed {
+            // A factory test report past its ACK: the bytes are its text, not messages.
+            if self.report.as_ref().is_some_and(ReportRun::takes_bytes) {
+                let taken = self.on_report_bytes(rest, now, &mut out);
+                rest = &rest[taken..];
+                continue;
             }
-            if self.state == State::Failed {
-                break;
+            // While a report's ACK is awaited, a byte at a time: what follows the ACK in the same
+            // bytes is the report's.
+            let n = if self.report.is_some() { 1 } else { rest.len() };
+            let (messages, after) = rest.split_at(n);
+            rest = after;
+            for received in self.assembler.push(messages) {
+                match received {
+                    Received::Message(m) => self.on_message(m, now, &mut out),
+                    Received::Dropped(n) => discard(&mut out, format!("{} bytes no message starts with", n)),
+                }
+                if self.state == State::Failed {
+                    break;
+                }
             }
         }
         out
@@ -238,6 +297,28 @@ impl VerisenseSession {
             return out;
         }
         self.deadline = None;
+        if let Some(run) = self.report.as_ref() {
+            match run.phase {
+                Phase::Starting => {
+                    // The ACK may be what was lost, and the report running: stopped all the same.
+                    let why = format!(
+                        "no ACK to the factory test report's start within {} ms; the device was \
+                         told to stop",
+                        REQUEST_TIMEOUT_MS
+                    );
+                    self.stop_report(FactoryTestOutcome::Unanswered, why, now, &mut out);
+                }
+                Phase::Reporting => {
+                    let why = format!(
+                        "not finished: no report data for {} ms; the device was told to stop",
+                        run.quiet_ms()
+                    );
+                    self.stop_report(FactoryTestOutcome::Incomplete, why, now, &mut out);
+                }
+                Phase::Draining => self.end_report(None, &mut out),
+            }
+            return out;
+        }
         if let Some(t) = self.transfer.as_mut() {
             if t.replied {
                 self.refuse("nothing came for 5000 ms", now, &mut out);
@@ -250,6 +331,8 @@ impl VerisenseSession {
         }
         match self.awaiting.take() {
             None => {}
+            // A report's deadlines are its own, above.
+            Some(Awaiting::FactoryTestReport) => {}
             Some(Awaiting::StreamStart) => {
                 let why = "no ACK to the stream's start within 3000 ms";
                 self.result(Request::StartStreaming, false, why, &mut out);
@@ -343,6 +426,45 @@ impl VerisenseSession {
         out
     }
 
+    /// Runs the factory test report, from READY: a suite, `factory_test::FACTORY_TEST_MAIN` to
+    /// `FACTORY_TEST_LED_STATES`, for the board whose hardware version is given, the device's own
+    /// as its production configuration reports it (`message::write_factory_test_report` says why).
+    /// The report's text comes as `OperationEvent::FactoryTestReportText` while it runs; an
+    /// `OperationEvent::FactoryTestReport` with all of it, then the result, end it. It is given up
+    /// when nothing has come for `quiet_ms` since the last bytes received
+    /// (`factory_test_run::REPORT_QUIET_MS` is the period to give unless the host has another; at
+    /// least `REPORT_QUIET_MIN_MS`), and the device is then told to stop. Not sent, the result
+    /// saying why, for a suite the firmware has none of.
+    pub fn run_factory_test_report(
+        &mut self,
+        hardware: super::HardwareVersion,
+        hardware_internal: u16,
+        suite: u8,
+        quiet_ms: u64,
+        now: u64,
+    ) -> Output {
+        let mut out = Output::default();
+        if self.state != State::Ready || self.awaiting.is_some() {
+            return self.misuse("run_factory_test_report", out);
+        }
+        match message::write_factory_test_report(hardware, hardware_internal, suite) {
+            Ok(start) => {
+                let stop = message::write_test_mode_exit(hardware, hardware_internal);
+                self.report = Some(ReportRun::new(stop, quiet_ms));
+                self.ask(start, Awaiting::FactoryTestReport, now, &mut out);
+            }
+            Err(why) => {
+                let why = format!("not sent: {}", why);
+                out.operations.push(OperationEvent::Result {
+                    operation: Operation::FactoryTestReport,
+                    complete: false,
+                    message: why,
+                });
+            }
+        }
+        out
+    }
+
     /// Transfers the logged data, from READY: each data response handed over as it passes its CRC.
     pub fn sync(&mut self, now: u64) -> Output {
         let mut out = Output::default();
@@ -380,6 +502,10 @@ impl VerisenseSession {
             } else {
                 discard(out, "a stream payload while not streaming".into());
             }
+            return;
+        }
+        if self.report.is_some() {
+            self.on_report_reply(&m, now, out);
             return;
         }
         let Some(awaiting) = self.awaiting.take() else {
@@ -472,6 +598,70 @@ impl VerisenseSession {
         }
     }
 
+    /// A message while a factory test report's ACK is awaited: the ACK, after which the device's
+    /// bytes are the report's, or a NACK, the firmware's while any sensor is recording or
+    /// streaming.
+    fn on_report_reply(&mut self, m: &Message, now: u64, out: &mut Output) {
+        let Some(run) = self.report.as_mut() else { return };
+        if m.header == TEST_ACK {
+            run.acknowledged(now);
+            self.deadline = run.deadline();
+        } else if m.header == header(Command::NackGeneric, Property::FwTest) {
+            let why = "the device refused the factory test report: the firmware runs none while \
+                       a sensor is recording or streaming";
+            self.end_report(Some((FactoryTestOutcome::Refused, why.into())), out);
+        } else {
+            discard(out, format!("a message not asked for (header 0x{:02X})", m.header));
+        }
+    }
+
+    /// Bytes of a factory test report past its ACK: its text, or what a report given up still
+    /// sends. How many were the report's: all, unless it ended among them.
+    fn on_report_bytes(&mut self, bytes: &[u8], now: u64, out: &mut Output) -> usize {
+        let Some(run) = self.report.as_mut() else { return 0 };
+        let draining = run.phase == Phase::Draining;
+        let taken = run.receive(bytes, now);
+        self.deadline = run.deadline();
+        if !taken.text.is_empty() {
+            out.operations.push(OperationEvent::FactoryTestReportText(taken.text));
+        }
+        let Some(n) = taken.ended else { return bytes.len() };
+        let end = if draining {
+            None
+        } else {
+            Some((FactoryTestOutcome::Complete, "the factory test report complete".to_string()))
+        };
+        self.end_report(end, out);
+        n
+    }
+
+    /// A factory test report given up: the device told to stop (TEST_EXIT, which it does not
+    /// answer), and what it still sends swallowed before the result is given.
+    fn stop_report(&mut self, outcome: FactoryTestOutcome, message: String, now: u64, out: &mut Output) {
+        let Some(run) = self.report.as_mut() else { return };
+        out.writes.push(plain(run.stop.clone()));
+        run.drain(outcome, message, now);
+        self.deadline = run.deadline();
+    }
+
+    /// A factory test report's end: the report as far as it came, then its result, `end`'s or
+    /// the one held since it was given up.
+    fn end_report(&mut self, end: Option<(FactoryTestOutcome, String)>, out: &mut Output) {
+        let Some(mut run) = self.report.take() else { return };
+        self.awaiting = None;
+        self.deadline = None;
+        let Some((outcome, message)) = end.or_else(|| run.held()) else { return };
+        out.operations.push(OperationEvent::FactoryTestReport {
+            outcome,
+            text: run.text(),
+        });
+        out.operations.push(OperationEvent::Result {
+            operation: Operation::FactoryTestReport,
+            complete: outcome == FactoryTestOutcome::Complete,
+            message,
+        });
+    }
+
     /// The guard applied, then the write. `unread`: the version could not be read.
     fn write_config(
         &mut self,
@@ -557,6 +747,10 @@ impl VerisenseSession {
 
     /// A request under way ends, not complete, saying why.
     fn end_pending(&mut self, why: &str, out: &mut Output) {
+        if self.report.is_some() {
+            // No stop: the firmware ends a report itself when its link drops.
+            self.end_report(Some((FactoryTestOutcome::LinkLost, why.to_string())), out);
+        }
         if let Some(t) = self.transfer.take() {
             out.events.push(Event::SyncResult {
                 complete: false,
@@ -584,6 +778,7 @@ impl VerisenseSession {
     fn fail(&mut self, cause: Cause, message: String, out: &mut Output) {
         self.deadline = None;
         self.awaiting = None;
+        self.report = None;
         out.events.push(Event::Error { cause, message });
         self.set_state(State::Failed, out);
     }

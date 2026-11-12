@@ -745,6 +745,33 @@ on one link, as `LogAndStreamProtocol` is a Shimmer3: calls in with the time, wr
   - a repeat after a lost ACK acknowledged but not handed over twice;
   - nothing for 5 s asks again;
   - five refusals in a row end it.
+- **The factory test report run** (`run_factory_test_report`, with `verisense::factory_test_run`;
+  in the library, the C ABI to follow): from READY, test mode 0xFE written with the board's
+  hardware version and the suite (0 everything, 1 the LEDs, 2 the chips, 3 the LED states), the
+  firmware the reference (`asm_payload_parse.c`'s CMD_AR_TEST_MODE, `Test/shimmer_test.c`,
+  `Test/hal_factoryTest.c`, and VERISENSE_COMMUNICATION_PROTOCOL.md 7.9).
+  - The device ACKs it, waited for 3 s, then prints the report as plain text with no framing:
+    every byte after the ACK is the report's, however the link cuts it, the ACK's own bytes
+    included, until the end of its `TEST END` line. What follows that line is messages again.
+  - The text is given as it comes, then whole with how the run ended, then one result, in
+    `Output::operations`; the state stays READY, and nothing else runs beside it. Each byte is a
+    character (the firmware prints its degree sign as 0xB0 alone), without the control bytes
+    that are not TAB, CR or LF. `factory_test_report` reads it.
+  - It is given up when the link has been quiet for the quiet period (120 s unless the host gives
+    another, at least 1 s), counted from the last bytes received and never from the start: a
+    long report that keeps printing is not cut off. The device is then told to stop (test mode
+    0x00, TEST_EXIT, which the firmware acts on as it is received and does not answer), what it
+    still sends (over USB, its closing lines) is swallowed until its `TEST END` line or 3 s of
+    quiet, and only then is the result given, incomplete, with the report as far as it came.
+  - A NACK ends it refused, nothing to stop: the firmware runs no test while a sensor is recording
+    or streaming. A start never ACKed is stopped all the same, the ACK perhaps what was lost.
+    A link lost ends it with what came, and no stop: the firmware ends the report itself.
+  - The hardware version given is the device's own, as its production configuration reports it:
+    the firmware takes it from the write, for the report and after it. A suite the firmware has
+    none of is not sent.
+
+  `tests/verisense_factory_test_run.rs` drives it against the firmware's replies and reports cut
+  at every byte. Not yet run on a device.
 
 `tests/verisense_session.rs` drives it against a Verisense scripted after the firmware's handlers,
 and writes the session traces every binding replays. Not yet run on a device.
@@ -807,8 +834,9 @@ file (`yyMMdd_HHmmss_<source>_00000.csv`), the trial, participant and sensor fol
 duplicate's ` (n)` suffix. The charger's status as text for its chip, and a firmware version as
 `major.minor.internal`. `tests/verisense_utilities.rs` holds them.
 
-Not yet: through the session, the other reads (status, time, pending events), the calibration blob
-read and written over the link, and the factory test report taken from it; the algorithm hub's
+Not yet: through the session, the other reads (status, time, pending events), and the calibration
+blob read and written over the link; the factory test report's run through the C ABI (in the
+library; the C ABI to follow), and a host's own stop of a report under way; the algorithm hub's
 blocks, the MAX86150, payload designs before v8, a file's header configuration as settings, and a
 logged file decoded with the calibration its payloads' tag names.
 
