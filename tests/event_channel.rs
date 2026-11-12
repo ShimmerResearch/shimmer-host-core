@@ -166,7 +166,11 @@ const MODE_PARTS: [(u8, bool, ButtonLogging); 6] = [
     (BUTTON_MODE_DISABLED, false, ButtonLogging::None),
     (BUTTON_MODE_SINGLE_PRESS, false, ButtonLogging::SinglePress),
     (BUTTON_MODE_DOUBLE_PRESS, false, ButtonLogging::DoublePress),
-    (BUTTON_MODE_DOUBLE_RECORDED, true, ButtonLogging::DoublePress),
+    (
+        BUTTON_MODE_DOUBLE_RECORDED,
+        true,
+        ButtonLogging::DoublePress,
+    ),
     (BUTTON_MODE_RECORDED, true, ButtonLogging::None),
 ];
 
@@ -188,7 +192,12 @@ fn all_256_bytes_split_as_the_firmware_reads_them() {
     for raw in ALL {
         let parts = split_button_mode(raw);
         assert_eq!(parts.records_presses, records_presses(raw), "0x{:02X}", raw);
-        assert_eq!(join_button_mode(parts), Some(button_mode(raw)), "0x{:02X}", raw);
+        assert_eq!(
+            join_button_mode(parts),
+            Some(button_mode(raw)),
+            "0x{:02X}",
+            raw
+        );
     }
 }
 
@@ -237,7 +246,10 @@ fn press_recording_moves_a_single_press_to_a_double_press_and_keeps_the_triggers
 #[test]
 fn press_recording_goes_with_a_double_press_and_with_no_press_as_they_are() {
     assert_eq!(
-        with_press_recording(byte_232(BUTTON_MODE_DOUBLE_PRESS, LOG_TRIGGERS_NONE, false), true),
+        with_press_recording(
+            byte_232(BUTTON_MODE_DOUBLE_PRESS, LOG_TRIGGERS_NONE, false),
+            true
+        ),
         byte_232(BUTTON_MODE_DOUBLE_RECORDED, LOG_TRIGGERS_NONE, false)
     );
     assert_eq!(
@@ -485,7 +497,9 @@ fn an_unedited_configuration_keeps_byte_232_as_stored_what_older_firmware_leaves
     // Edited, the byte is the edit's.
     let mut edited = Configuration::for_device(SHIMMER_3R, (1, 1, 25), board, &bytes).unwrap();
     edited.set_event_channel(true);
-    edited.set("button_mode", BUTTON_MODE_DOUBLE_RECORDED as i64).unwrap();
+    edited
+        .set("button_mode", BUTTON_MODE_DOUBLE_RECORDED as i64)
+        .unwrap();
     edited.set("ttl_input", 1).unwrap();
     assert_eq!(edited.bytes()[232], 0x24);
 
@@ -1361,7 +1375,10 @@ fn streaming(crc_bytes: usize, event_channel: bool) -> (Traced, u64, Device) {
     };
     if crc_bytes != 1 {
         // Answered in the new mode.
-        assert_eq!(p.set_crc_mode(crc_bytes as u8, t).writes, [vec![0x8B, crc_bytes as u8]]);
+        assert_eq!(
+            p.set_crc_mode(crc_bytes as u8, t).writes,
+            [vec![0x8B, crc_bytes as u8]]
+        );
         p.receive(&reply(&[0xFF]), t + 10);
         assert_eq!(p.crc_mode() as usize, crc_bytes);
     }
@@ -1390,7 +1407,11 @@ fn an_opt_in_while_streaming_keeps_every_packet_of_the_stream_that_was_running()
     assert_eq!(out.writes, [vec![0xB7, FEATURE_EVENT_STREAM, 1]]);
     assert!(out.events.is_empty(), "{:?}", out.events);
     assert_eq!(p.state(), State::Streaming);
-    let answered = [p.receive(&[0xFF], t + 20).events, p.receive(&next(), t + 21).events].concat();
+    let answered = [
+        p.receive(&[0xFF], t + 20).events,
+        p.receive(&next(), t + 21).events,
+    ]
+    .concat();
     let (enabled, complete, message) = result(&answered);
     assert!(enabled && complete, "{}", message);
     assert_eq!(p.event_channel(), Some(true));
@@ -1466,12 +1487,21 @@ fn firmware_without_the_event_channel_nacks_an_opt_in_while_streaming_and_no_pac
         events.extend(p.receive(&bytes, t + 20).events);
         let (enabled, complete, message) = result(&events);
         assert!(enabled && !complete, "{}", message);
-        assert!(message.contains("NACK") && message.contains("no event channel"), "{}", message);
+        assert!(
+            message.contains("NACK") && message.contains("no event channel"),
+            "{}",
+            message
+        );
         assert_eq!(p.event_channel(), Some(false));
         assert_eq!(p.state(), State::Streaming);
         let framed = 4 - u8::from(crc_bytes == 0);
         let expected: Vec<Vec<u8>> = (1..=framed).map(numbered_payload).collect();
-        assert_eq!(sample_packets(&events), expected, "{} checksum byte(s)", crc_bytes);
+        assert_eq!(
+            sample_packets(&events),
+            expected,
+            "{} checksum byte(s)",
+            crc_bytes
+        );
         assert!(!discarded_or_error(&events), "{:?}", events);
     }
 }
@@ -1494,12 +1524,20 @@ fn an_opt_in_unanswered_while_streaming_ends_not_complete_and_the_stream_goes_on
     events.extend(p.receive(&numbered_packet(3, 1), t + 2100).events);
     assert_eq!(p.state(), State::Streaming);
     assert_eq!(sample_packets(&events).len(), 3);
-    assert!(!events.iter().any(|e| matches!(e, Event::Error(_))), "{:?}", events);
+    assert!(
+        !events.iter().any(|e| matches!(e, Event::Error(_))),
+        "{:?}",
+        events
+    );
 
     // And a link lost while one waits ends it unfinished.
     let (mut p, t, _) = streaming(1, true);
     p.set_event_stream(true, t + 10);
     let out = p.link_lost("gone", t + 20);
     let (enabled, complete, message) = result(&out.events);
-    assert!(enabled && !complete && message.contains("not finished"), "{}", message);
+    assert!(
+        enabled && !complete && message.contains("not finished"),
+        "{}",
+        message
+    );
 }

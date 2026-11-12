@@ -451,7 +451,11 @@ fn the_tcxo_is_not_a_setting_because_no_firmware_build_supports_one() {
             assert_eq!(held.bytes()[218], stored, "left as stored");
             let cleared = held.apply_tcxo_rule();
             assert_eq!(cleared.is_empty(), stored == 0);
-            assert_eq!(held.bytes()[218], 0x00, "cleared before a write, as the firmware does");
+            assert_eq!(
+                held.bytes()[218],
+                0x00,
+                "cleared before a write, as the firmware does"
+            );
         }
     }
 }

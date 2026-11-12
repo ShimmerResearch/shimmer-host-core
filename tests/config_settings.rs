@@ -128,7 +128,11 @@ fn each_setting_writes_what_the_java_driver_writes() {
             // Not the driver's: it sets single touch start, but no LogAndStream release is built
             // with it and the firmware clears the bit, so the library reads it and does not set
             // it.
-            let setting = config.settings().into_iter().find(|s| s.key == key).unwrap();
+            let setting = config
+                .settings()
+                .into_iter()
+                .find(|s| s.key == key)
+                .unwrap();
             assert!(setting.read_only.is_some(), "{}", what);
             assert!(config.set(key, value.parse().unwrap()).is_err(), "{}", what);
             assert_same(&what, config.bytes(), &d.bytes);

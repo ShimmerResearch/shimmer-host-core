@@ -545,8 +545,11 @@ fn a_name_the_device_would_not_take_is_not_sent() {
 /// answers for that itself, so the release before is asked, and refuses it (NACK).
 #[test]
 fn only_firmware_with_the_record_is_asked() {
-    let (mut p, t, mut device) =
-        ready("names_refused_before_v1_01_009", SHIMMER3R_SESSION, Some((1, 1, 8)));
+    let (mut p, t, mut device) = ready(
+        "names_refused_before_v1_01_009",
+        SHIMMER3R_SESSION,
+        Some((1, 1, 8)),
+    );
     let out = p.read_names(t + 10);
     assert!(out.writes.is_empty());
     assert_eq!(
@@ -560,7 +563,10 @@ fn only_firmware_with_the_record_is_asked() {
     let r = run(&mut p, &mut device, out, t + 20, is_command_result);
     let (_, complete, text) = command_result(&r.events);
     assert!(!complete);
-    assert_eq!(text, "reboot on disconnect: refused (NACK); the firmware does not have the feature");
+    assert_eq!(
+        text,
+        "reboot on disconnect: refused (NACK); the firmware does not have the feature"
+    );
     assert_eq!(p.state(), State::Ready);
     drop(p);
 
@@ -648,7 +654,13 @@ fn the_reboot_on_disconnect_is_asked_of_every_firmware_with_set_feature() {
         assert_eq!(out.writes, [vec![0xB7, 2, 1]], "{} {:?}", hardware, first);
         let r = run(&mut p, &mut device, out, t + 10, is_command_result);
         let (command, complete, text) = command_result(&r.events);
-        assert_eq!((command, complete), (SET_FEATURE_COMMAND, true), "{}: {}", hardware, text);
+        assert_eq!(
+            (command, complete),
+            (SET_FEATURE_COMMAND, true),
+            "{}: {}",
+            hardware,
+            text
+        );
         assert!(text.starts_with("reboot on disconnect: armed"), "{}", text);
         assert_eq!(device.reboot_armed, Some(true));
         assert_eq!(p.state(), State::Ready);
@@ -656,7 +668,13 @@ fn the_reboot_on_disconnect_is_asked_of_every_firmware_with_set_feature() {
         let before = (first.0, first.1, first.2 - 1);
         let (mut p, t, _) = ready("", session, Some(before));
         let out = p.set_reboot_on_disconnect(true, t + 10);
-        assert!(out.writes.is_empty(), "{} {:?}: {:?}", hardware, before, out.writes);
+        assert!(
+            out.writes.is_empty(),
+            "{} {:?}: {:?}",
+            hardware,
+            before,
+            out.writes
+        );
         let (command, complete, text) = command_result(&out.events);
         assert_eq!((command, complete), (SET_FEATURE_COMMAND, false));
         assert_eq!(

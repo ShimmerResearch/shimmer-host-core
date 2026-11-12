@@ -1586,7 +1586,8 @@ fn over_ble_with_no_checksum_the_stop_ack_at_the_end_of_a_notification_cut_mid_p
     t += 20;
     for payload in &sent[..4] {
         let packet = fw.packet(payload);
-        events.extend(receive(&mut p, vec![packet[..12].to_vec(), packet[12..].to_vec()], t).events);
+        let halves = vec![packet[..12].to_vec(), packet[12..].to_vec()];
+        events.extend(receive(&mut p, halves, t).events);
     }
     let cut = fw.packet(&sent[4]);
     events.extend(p.receive(&cut[..13], t).events);
@@ -1664,7 +1665,9 @@ fn streaming_with(crc_bytes: usize, read: usize) -> (Traced, Firmware, u64, usiz
         set_checksums(&mut p, &mut fw, &mut t, crc_bytes);
     }
     let out = p.start_streaming(t);
-    run(&mut p, &mut fw, out, &mut t, |p| p.state() == State::Streaming);
+    run(&mut p, &mut fw, out, &mut t, |p| {
+        p.state() == State::Streaming
+    });
     assert_eq!(p.state(), State::Streaming);
     let size = p.model().packet_size;
     (p, fw, t + 20, size)
@@ -1693,7 +1696,12 @@ fn a_log_started_and_stopped_mid_stream_ends_on_its_ack_between_two_packets_and_
 
         // A log started mid-stream: the command alone, and its ACK between two packets.
         let out = p.start_logging(t + 5);
-        assert_eq!(out.writes, vec![vec![START_LOGGING_ONLY_COMMAND]], "{}", what);
+        assert_eq!(
+            out.writes,
+            vec![vec![START_LOGGING_ONLY_COMMAND]],
+            "{}",
+            what
+        );
         assert!(out.events.is_empty(), "{}: {:?}", what, out.events);
         assert_eq!(p.state(), State::Streaming, "{}", what);
         let between = [fw.packet(&sent[4]), fw.compose(&[ACK]), fw.packet(&sent[5])].concat();
@@ -1707,8 +1715,18 @@ fn a_log_started_and_stopped_mid_stream_ends_on_its_ack_between_two_packets_and_
 
         events.extend(receive(&mut p, fw.stream(&sent[6..9]), t + 20).events);
         let out = p.stop_logging(t + 25);
-        assert_eq!(out.writes, vec![vec![STOP_LOGGING_ONLY_COMMAND]], "{}", what);
-        let between = [fw.packet(&sent[9]), fw.compose(&[ACK]), fw.packet(&sent[10])].concat();
+        assert_eq!(
+            out.writes,
+            vec![vec![STOP_LOGGING_ONLY_COMMAND]],
+            "{}",
+            what
+        );
+        let between = [
+            fw.packet(&sent[9]),
+            fw.compose(&[ACK]),
+            fw.packet(&sent[10]),
+        ]
+        .concat();
         let stopped = receive(&mut p, fw.reads(&between), t + 30).events;
         let results = logging_results(&stopped);
         assert_eq!(results.len(), 1, "{}: {:?}", what, stopped);
@@ -1743,8 +1761,18 @@ fn a_log_start_refused_mid_stream_ends_on_its_nack_and_costs_no_packet() {
         let sent = payloads_of(size, 1000, 6, TICKS);
         let mut events = receive(&mut p, fw.stream(&sent[..2]), t).events;
         let out = p.start_logging(t + 5);
-        assert_eq!(out.writes, vec![vec![START_LOGGING_ONLY_COMMAND]], "{}", what);
-        let between = [fw.packet(&sent[2]), fw.compose(&[NACK]), fw.packet(&sent[3])].concat();
+        assert_eq!(
+            out.writes,
+            vec![vec![START_LOGGING_ONLY_COMMAND]],
+            "{}",
+            what
+        );
+        let between = [
+            fw.packet(&sent[2]),
+            fw.compose(&[NACK]),
+            fw.packet(&sent[3]),
+        ]
+        .concat();
         events.extend(receive(&mut p, fw.reads(&between), t + 10).events);
         let results = logging_results(&events);
         assert_eq!(results.len(), 1, "{}: {:?}", what, events);
@@ -1797,7 +1825,10 @@ fn a_link_lost_before_a_mid_stream_log_start_is_answered_ends_it_unfinished() {
     let results = logging_results(&out.events);
     assert_eq!(results.len(), 1, "{:?}", out.events);
     assert!(results[0].0 && !results[0].1);
-    assert_eq!(results[0].2, "SD logging start: not finished; the link was lost");
+    assert_eq!(
+        results[0].2,
+        "SD logging start: not finished; the link was lost"
+    );
 }
 
 #[test]
@@ -1822,7 +1853,13 @@ fn the_stop_after_a_mid_stream_log_start_takes_the_second_ack_for_its_own() {
         .concat();
         events.extend(p.receive(&tail[..tail.len() - 1], t + 10).events);
         events.extend(p.receive(&tail[tail.len() - 1..], t + 11).events);
-        assert_eq!(p.state(), State::Ready, "{} checksum byte(s): {:?}", crc_bytes, events);
+        assert_eq!(
+            p.state(),
+            State::Ready,
+            "{} checksum byte(s): {:?}",
+            crc_bytes,
+            events
+        );
         let results = logging_results(&events);
         assert_eq!(results.len(), 1, "{:?}", events);
         assert!(results[0].0 && results[0].1);
