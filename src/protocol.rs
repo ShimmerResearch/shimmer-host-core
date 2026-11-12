@@ -2309,7 +2309,17 @@ impl LogAndStreamProtocol {
     /// Arms (or disarms) the device's reboot when the link drops, from READY: SET_FEATURE with
     /// FEATURE_REBOOT_ON_DISCONNECT, so that it takes new names without being switched off and on.
     /// One-shot, and skipped if the device is sensing when the link drops. It ends with a
-    /// `CommandResult`; on a firmware without the record it says so at once and nothing is sent.
+    /// `CommandResult`.
+    ///
+    /// It is sent to every firmware with SET_FEATURE (LogAndStream v1.00.017 on a Shimmer3,
+    /// v1.00.052 on a Shimmer3R), and the device's answer decides: the firmware NACKs a feature
+    /// it does not have (`ShimBt_processCmd`), so a release from before the reboot on disconnect
+    /// (it came with the name record, Shimmer3 v1.01.004 and Shimmer3R v1.01.009) refuses it, and
+    /// the result says so. A build made before one of those releases reports the version of the
+    /// release before it, so the version alone cannot say. Firmware older than SET_FEATURE itself
+    /// would run its bytes as commands and acknowledge them
+    /// (`event_channel::set_feature_unsupported`): there the result says so at once and nothing
+    /// is sent.
     pub fn set_reboot_on_disconnect(&mut self, arm: bool, now: Time) -> Output {
         let mut out = Output::default();
         if self.link_lost {
@@ -2320,7 +2330,12 @@ impl LogAndStreamProtocol {
             return self.failed(out, why);
         }
         let m = &self.model;
-        if let Some(why) = names::unsupported(m.hardware_version, m.firmware_version, &m.firmware_version_text()) {
+        let unsupported = event_channel::set_feature_unsupported(
+            m.hardware_version,
+            m.firmware_version,
+            &m.firmware_version_text(),
+        );
+        if let Some(why) = unsupported {
             Self::command_result(names::SET_FEATURE_COMMAND, false, &format!("not sent; {}", why), &mut out);
             return out;
         }

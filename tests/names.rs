@@ -540,11 +540,13 @@ fn a_name_the_device_would_not_take_is_not_sent() {
     );
 }
 
-/// The record and the reboot came with Shimmer3R LogAndStream v1.01.009 and Shimmer3 v1.01.004:
-/// refused unsent before them.
+/// The record came with Shimmer3R LogAndStream v1.01.009 and Shimmer3 v1.01.004: its read and
+/// write are refused unsent before them. The reboot on disconnect came with it, but the firmware
+/// answers for that itself, so the release before is asked, and refuses it (NACK).
 #[test]
 fn only_firmware_with_the_record_is_asked() {
-    let (mut p, t, _) = ready("names_refused_before_v1_01_009", SHIMMER3R_SESSION, Some((1, 1, 8)));
+    let (mut p, t, mut device) =
+        ready("names_refused_before_v1_01_009", SHIMMER3R_SESSION, Some((1, 1, 8)));
     let out = p.read_names(t + 10);
     assert!(out.writes.is_empty());
     assert_eq!(
@@ -552,13 +554,14 @@ fn only_firmware_with_the_record_is_asked() {
         "names read: not sent; LogAndStream v1.01.008 has no name record; it came with LogAndStream \
          v1.01.009 on a Shimmer3R"
     );
+    device.refuses_feature = true;
     let out = p.set_reboot_on_disconnect(true, t + 20);
-    assert!(out.writes.is_empty());
-    assert_eq!(
-        command_result(&out.events).2,
-        "reboot on disconnect: not sent; LogAndStream v1.01.008 has no name record; it came with \
-         LogAndStream v1.01.009 on a Shimmer3R"
-    );
+    assert_eq!(out.writes, [vec![0xB7, 2, 1]]);
+    let r = run(&mut p, &mut device, out, t + 20, is_command_result);
+    let (_, complete, text) = command_result(&r.events);
+    assert!(!complete);
+    assert_eq!(text, "reboot on disconnect: refused (NACK); the firmware does not have the feature");
+    assert_eq!(p.state(), State::Ready);
     drop(p);
 
     let (mut p, t, _) = ready("names_refused_on_shimmer3_v1_01_003", SHIMMER3_SESSION, None);
@@ -626,6 +629,46 @@ fn the_reboot_on_disconnect_is_armed_and_disarmed() {
     assert!(!complete);
     assert_eq!(text, "reboot on disconnect: refused (NACK); the firmware does not have the feature");
     assert_eq!(p.state(), State::Ready);
+}
+
+/// SET_FEATURE came with LogAndStream v1.00.017 on a Shimmer3 and v1.00.052 on a Shimmer3R, and
+/// from then on the firmware answers for each feature itself: an ACK where it has it, a NACK where
+/// it does not (`ShimBt_processCmd`). So the reboot on disconnect is asked of the first firmware
+/// with SET_FEATURE, and of every one after: `B7 02 01`, armed where the device acknowledges it.
+/// The firmware before, which would drop the 0xB7 and run the two bytes after it as commands
+/// (0x02, then INQUIRY_COMMAND, which it acknowledges), is never sent it.
+#[test]
+fn the_reboot_on_disconnect_is_asked_of_every_firmware_with_set_feature() {
+    for (session, first, hardware) in [
+        (SHIMMER3_SESSION, (1, 0, 17), "Shimmer3"),
+        (SHIMMER3R_SESSION, (1, 0, 52), "Shimmer3R"),
+    ] {
+        let (mut p, t, mut device) = ready("", session, Some(first));
+        let out = p.set_reboot_on_disconnect(true, t + 10);
+        assert_eq!(out.writes, [vec![0xB7, 2, 1]], "{} {:?}", hardware, first);
+        let r = run(&mut p, &mut device, out, t + 10, is_command_result);
+        let (command, complete, text) = command_result(&r.events);
+        assert_eq!((command, complete), (SET_FEATURE_COMMAND, true), "{}: {}", hardware, text);
+        assert!(text.starts_with("reboot on disconnect: armed"), "{}", text);
+        assert_eq!(device.reboot_armed, Some(true));
+        assert_eq!(p.state(), State::Ready);
+
+        let before = (first.0, first.1, first.2 - 1);
+        let (mut p, t, _) = ready("", session, Some(before));
+        let out = p.set_reboot_on_disconnect(true, t + 10);
+        assert!(out.writes.is_empty(), "{} {:?}: {:?}", hardware, before, out.writes);
+        let (command, complete, text) = command_result(&out.events);
+        assert_eq!((command, complete), (SET_FEATURE_COMMAND, false));
+        assert_eq!(
+            text,
+            format!(
+                "reboot on disconnect: not sent; LogAndStream v{}.{:02}.{:03} has no SET_FEATURE; it \
+                 came with LogAndStream v{}.{:02}.{:03} on a {}",
+                before.0, before.1, before.2, first.0, first.1, first.2, hardware
+            )
+        );
+        assert_eq!(p.state(), State::Ready);
+    }
 }
 
 // --- What the library says of a name ---------------------------------------------------------------

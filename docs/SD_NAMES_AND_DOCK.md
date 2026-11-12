@@ -123,7 +123,9 @@ the calls before them.
   compared, and its result says so. The firmware NACKs the write while sensing.
 - **The reboot on the next disconnect** (SET_FEATURE, REBOOT_ON_DISCONNECT), which a new name needs:
   armed, as the firmware cannot reboot while the link is up, and skipped by it while it is
-  recording.
+  recording. Asked of every firmware with SET_FEATURE (LogAndStream v1.00.017 on a Shimmer3,
+  v1.00.052 on a Shimmer3R), which NACKs it where it does not have it; never sent to older
+  firmware, which would run the bytes as commands.
 - **Over the dock** (phase 8), through its card-memory property, by the same record.
 - **In the apps:** a names view: the three names and the USB manufacturer, the limits, stock or
   custom, what a write changes before it goes, the write and its check, restore the stock names,
