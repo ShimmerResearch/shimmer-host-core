@@ -134,8 +134,18 @@ final class ShimmerSession {
   String? get macAddress => protocol.macAddress;
   List<Calibration> get calibrations => protocol.calibrations;
 
-  /// The configuration the device holds, to edit; write its bytes with [writeConfiguration].
+  /// The configuration the device holds, to edit; write its bytes with [writeConfiguration]. Take
+  /// it afresh after [probeEventChannel] and [probeAudio], which decide which of its settings the
+  /// device has; `Configuration.applyFirmwareRules(session.protocol)` makes the firmware's own
+  /// checks on it before the write.
   Configuration? editConfiguration() => protocol.editConfiguration();
+
+  /// Whether the firmware has the event channel, as it answered [probeEventChannel]; null until it
+  /// has been asked.
+  bool? get eventChannel => protocol.eventChannel;
+
+  /// Whether the firmware records audio, as [probeAudio] found; null until it has been asked.
+  bool? get audio => protocol.audio;
 
   /// Opens the link, then runs the handshake: completes once the device is READY. Fails if the
   /// link does not open (saying why; the session can then only be closed), if the protocol fails,
@@ -327,6 +337,47 @@ final class ShimmerSession {
   Future<DeviceStatus> readStatus() =>
       _stepOf(() => _waitForEvent(EventType.status, _step, 'the status', (e) => e.status!), protocol.readStatus);
 
+  /// Asks whether the firmware has the event channel, changing nothing (C ABI 22); completes with
+  /// its result, complete if the device acknowledged it, and [eventChannel] then answers.
+  Future<EventStreamResult> probeEventChannel() => _stepOf(
+    () => _waitForEvent(EventType.eventStreamResult, _step, 'the event channel probe', (e) => e.eventStream!),
+    protocol.probeEventChannel,
+  );
+
+  /// Opts this link in to the event channel's records, or out; completes with its result. Once in,
+  /// each record is an EVENT_RECORD to [onEvent] (`Event.eventRecord`), the inputs' state first,
+  /// in any state, until it is opted out or the link drops.
+  Future<EventStreamResult> setEventStream(bool enabled) => _stepOf(
+    () => _waitForEvent(EventType.eventStreamResult, _step, 'the event stream', (e) => e.eventStream!),
+    () => protocol.setEventStream(enabled),
+  );
+
+  /// Reads the event channel's status; completes with it. Fails, with the library's reason, where
+  /// the device has not said it has the event channel ([probeEventChannel]): nothing is sent.
+  Future<EventChannelStatus> readEventChannelStatus() => _readIfOffered(
+    EventType.eventChannelStatus,
+    "the event channel's status",
+    (e) => e.eventChannelStatus!,
+    protocol.readEventChannelStatus,
+  );
+
+  /// Asks whether the firmware records audio (C ABI 22); completes with what the probe found, and
+  /// [audio] then answers. Only LogAndStream v1.01.025 is sent anything, and is given a second to
+  /// answer.
+  Future<AudioSupport> probeAudio() => _stepOf(
+    () => _waitForEvent(EventType.audioSupport, _step, 'the audio probe', (e) => e.audioSupport!),
+    protocol.probeAudio,
+  );
+
+  /// Reads the audio recorder's status; completes with it. Fails, with the library's reason, where
+  /// the device has not said it records audio ([probeAudio]): nothing is sent.
+  Future<AudioStatus> readAudioStatus() => _readIfOffered(
+    EventType.audioStatus,
+    "the audio recorder's status",
+    (e) => e.audioStatus!,
+    protocol.readAudioStatus,
+  );
+
   /// Updates the Bluetooth module of a Shimmer3R on LogAndStream v1.01.022 or later with [image]
   /// (an IF820 OTA image), over the link's update channel: completes with the update's result,
   /// complete or not. Refused before anything is sent unless the session is READY with nothing
@@ -464,6 +515,22 @@ final class ShimmerSession {
 
   Future<NamesResult> _namesCall(Output Function() call, String what) =>
       _stepOf(() => _waitForEvent(EventType.namesResult, _step, what, (e) => e.names!), call);
+
+  /// A read the library sends only where the device has said it has what is read. Where it has
+  /// not, the call writes nothing and its DISCARDED says why: the read fails with that, at once.
+  Future<T> _readIfOffered<T>(EventType type, String what, T Function(Event e) take, Output Function() call) {
+    if (_ended != null) return Future.error(SessionException(_ended!));
+    if (_closed) return Future.error(const SessionException('the session is closed'));
+    if (_updating != null) return Future.error(const SessionException("the Bluetooth module's update is running"));
+    final out = call();
+    final notSent = out.writes.isEmpty ? out.events.where((e) => e.type == EventType.discarded).firstOrNull : null;
+    // Armed before the call's events are handled, as [_stepOf] arms it before the call.
+    final result = notSent == null
+        ? _waitForEvent(type, _step, what, take)
+        : Future<T>.error(SessionException(notSent.message ?? '$what was not sent'));
+    _apply(out);
+    return result;
+  }
 
   /// Waits for a step's result, armed before the call that starts it, so no reply can be missed.
   Future<T> _stepOf<T>(Future<T> Function() waitFor, Output Function() call) {

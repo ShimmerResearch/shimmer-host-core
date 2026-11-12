@@ -8,6 +8,25 @@ import 'dart:ffi' as ffi;
 @ffi.Native<ffi.Uint32 Function()>()
 external int shimmer_logandstream_abi_version();
 
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>)>()
+external int shimmer_logandstream_audio(ffi.Pointer<ShimmerLogAndStream> protocol);
+
+@ffi.Native<ffi.Pointer<ShimmerFileRecords> Function(ffi.Pointer<ffi.Uint8>, ffi.Uint32)>()
+external ffi.Pointer<ShimmerFileRecords> shimmer_logandstream_audio_fingerprint_file_parse(
+  ffi.Pointer<ffi.Uint8> data,
+  int len,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Uint32)>()
+external int shimmer_logandstream_audio_mode_records_speech(int value);
+
+@ffi.Native<ffi.Pointer<ShimmerFileRecords> Function(ffi.Pointer<ffi.Uint8>, ffi.Uint32, ffi.Uint64)>()
+external ffi.Pointer<ShimmerFileRecords> shimmer_logandstream_audio_wav_header_parse(
+  ffi.Pointer<ffi.Uint8> data,
+  int len,
+  int file_length,
+);
+
 @ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Uint32)>()
 external ffi.Pointer<ffi.Uint8> shimmer_logandstream_buffer_alloc(int len);
 
@@ -53,6 +72,12 @@ external ffi.Pointer<ffi.Char> shimmer_logandstream_channel_name(ffi.Pointer<Shi
 
 @ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint32)>()
 external ffi.Pointer<ffi.Char> shimmer_logandstream_channel_units(ffi.Pointer<ShimmerLogAndStream> protocol, int i);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Pointer<ShimmerConfiguration>)>()
+external int shimmer_logandstream_config_apply_firmware_rules(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  ffi.Pointer<ShimmerConfiguration> config,
+);
 
 @ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerConfiguration>, ffi.Pointer<ffi.Uint32>)>()
 external ffi.Pointer<ffi.Uint8> shimmer_logandstream_config_bytes(
@@ -150,6 +175,12 @@ external int shimmer_logandstream_config_set(
   ffi.Pointer<ffi.Char> key,
   int value,
 );
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerConfiguration>, ffi.Uint32)>()
+external int shimmer_logandstream_config_set_audio(ffi.Pointer<ShimmerConfiguration> config, int on);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerConfiguration>, ffi.Uint32)>()
+external int shimmer_logandstream_config_set_event_channel(ffi.Pointer<ShimmerConfiguration> config, int on);
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerConfiguration>, ffi.Double)>()
 external int shimmer_logandstream_config_set_sampling_rate(ffi.Pointer<ShimmerConfiguration> config, double rate_hz);
@@ -451,6 +482,12 @@ external int shimmer_logandstream_dock_write_expansion_board_memory(
   int wall_ms,
 );
 
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>)>()
+external int shimmer_logandstream_event_channel(ffi.Pointer<ShimmerLogAndStream> protocol);
+
+@ffi.Native<ffi.Pointer<ShimmerFileRecords> Function(ffi.Pointer<ffi.Uint8>, ffi.Uint32)>()
+external ffi.Pointer<ShimmerFileRecords> shimmer_logandstream_event_file_parse(ffi.Pointer<ffi.Uint8> data, int len);
+
 @ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Pointer<ffi.Uint32>)>()
 external ffi.Pointer<ffi.Uint8> shimmer_logandstream_event_packet(
   ffi.Pointer<ShimmerLogAndStream> protocol,
@@ -521,6 +558,39 @@ external ffi.Pointer<ShimmerFactoryTestReport> shimmer_logandstream_factory_test
 
 @ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerFactoryTestReport>)>()
 external int shimmer_logandstream_factory_test_report_record_count(ffi.Pointer<ShimmerFactoryTestReport> report);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerFileRecords>, ffi.Uint32)>()
+external int shimmer_logandstream_file_records_field_count(ffi.Pointer<ShimmerFileRecords> records, int record);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerFileRecords>, ffi.Uint32, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_logandstream_file_records_field_key(
+  ffi.Pointer<ShimmerFileRecords> records,
+  int record,
+  int i,
+);
+
+@ffi.Native<ffi.Double Function(ffi.Pointer<ShimmerFileRecords>, ffi.Uint32, ffi.Uint32)>()
+external double shimmer_logandstream_file_records_field_number(
+  ffi.Pointer<ShimmerFileRecords> records,
+  int record,
+  int i,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerFileRecords>, ffi.Uint32, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_logandstream_file_records_field_text(
+  ffi.Pointer<ShimmerFileRecords> records,
+  int record,
+  int i,
+);
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<ShimmerFileRecords>)>()
+external void shimmer_logandstream_file_records_free(ffi.Pointer<ShimmerFileRecords> records);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerFileRecords>)>()
+external int shimmer_logandstream_file_records_record_count(ffi.Pointer<ShimmerFileRecords> records);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerFileRecords>)>()
+external ffi.Pointer<ffi.Char> shimmer_logandstream_file_records_refusal(ffi.Pointer<ShimmerFileRecords> records);
 
 @ffi.Native<ffi.Void Function(ffi.Pointer<ShimmerLogAndStream>)>()
 external void shimmer_logandstream_free(ffi.Pointer<ShimmerLogAndStream> protocol);
@@ -676,6 +746,23 @@ external ffi.Pointer<ffi.Uint8> shimmer_logandstream_next_write(
 );
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_logandstream_probe_audio(ffi.Pointer<ShimmerLogAndStream> protocol, int monotonic_ms, int wall_ms);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_logandstream_probe_event_channel(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_logandstream_read_audio_status(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64)>()
 external int shimmer_logandstream_read_battery(
   ffi.Pointer<ShimmerLogAndStream> protocol,
   int monotonic_ms,
@@ -694,6 +781,13 @@ external int shimmer_logandstream_read_configuration_memory(
   ffi.Pointer<ShimmerLogAndStream> protocol,
   int offset,
   int length,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_logandstream_read_event_channel_status(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
   int monotonic_ms,
   int wall_ms,
 );
@@ -752,6 +846,34 @@ external ffi.Pointer<ffi.Char> shimmer_logandstream_sd_backup_path(
   ffi.Pointer<ffi.Char> card_path,
   ffi.Pointer<ffi.Char> import_stamp,
 );
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Uint32, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_logandstream_sd_companion_extension(int kind, int i);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Uint32)>()
+external int shimmer_logandstream_sd_companion_extension_count(int kind);
+
+@ffi.Native<ffi.Uint32 Function()>()
+external int shimmer_logandstream_sd_companion_kind_count();
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_logandstream_sd_companion_kind_name(int kind);
+
+@ffi.Native<
+  ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Pointer<ffi.Char>, ffi.Uint32, ffi.Int32)
+>()
+external ffi.Pointer<ffi.Char> shimmer_logandstream_sd_companion_path(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  ffi.Pointer<ffi.Char> data_path,
+  int kind,
+  int extension,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerSdDataFile>)>()
+external int shimmer_logandstream_sd_data_file_audio_mode(ffi.Pointer<ShimmerSdDataFile> file);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerSdDataFile>)>()
+external int shimmer_logandstream_sd_data_file_button_log_mode(ffi.Pointer<ShimmerSdDataFile> file);
 
 @ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerSdDataFile>)>()
 external int shimmer_logandstream_sd_data_file_channel_count(ffi.Pointer<ShimmerSdDataFile> file);
@@ -814,6 +936,12 @@ external int shimmer_logandstream_sd_data_file_records(ffi.Pointer<ShimmerSdData
 @ffi.Native<ffi.Double Function(ffi.Pointer<ShimmerSdDataFile>)>()
 external double shimmer_logandstream_sd_data_file_sampling_rate(ffi.Pointer<ShimmerSdDataFile> file);
 
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Pointer<ffi.Char>)>()
+external ffi.Pointer<ffi.Char> shimmer_logandstream_sd_data_path_for_companion(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  ffi.Pointer<ffi.Char> path,
+);
+
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Pointer<ffi.Char>, ffi.Uint64, ffi.Uint64)>()
 external int shimmer_logandstream_sd_delete(
   ffi.Pointer<ShimmerLogAndStream> protocol,
@@ -871,6 +999,12 @@ external int shimmer_logandstream_sd_list_directory(
   int monotonic_ms,
   int wall_ms,
 );
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerSdSession>)>()
+external int shimmer_logandstream_sd_session_audio_mode(ffi.Pointer<ShimmerSdSession> session);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerSdSession>)>()
+external int shimmer_logandstream_sd_session_button_log_mode(ffi.Pointer<ShimmerSdSession> session);
 
 @ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerSdSession>)>()
 external int shimmer_logandstream_sd_session_channel_count(ffi.Pointer<ShimmerSdSession> session);
@@ -958,6 +1092,14 @@ external int shimmer_logandstream_sd_session_start_file(
 external int shimmer_logandstream_set_crc_mode(
   ffi.Pointer<ShimmerLogAndStream> protocol,
   int mode,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint32, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_logandstream_set_event_stream(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int enabled,
   int monotonic_ms,
   int wall_ms,
 );
@@ -2050,6 +2192,8 @@ final class ShimmerDock extends ffi.Opaque {}
 
 final class ShimmerFactoryTestReport extends ffi.Opaque {}
 
+final class ShimmerFileRecords extends ffi.Opaque {}
+
 final class ShimmerIf820Update extends ffi.Opaque {}
 
 final class ShimmerLogAndStream extends ffi.Opaque {}
@@ -2081,7 +2225,7 @@ final class ShimmerVerisenseSession extends ffi.Opaque {}
 final class ShimmerVerisenseStream extends ffi.Opaque {}
 
 // The header's constants.
-const int SHIMMER_LOGANDSTREAM_ABI_VERSION = 21;
+const int SHIMMER_LOGANDSTREAM_ABI_VERSION = 22;
 const int SHIMMER_OK = 0;
 const int SHIMMER_ERROR_ARGUMENT = -1;
 const int SHIMMER_ERROR_INTERNAL = -2;
@@ -2275,3 +2419,9 @@ const int SHIMMER_VERISENSE_CALIBRATION_LIS2DW12_ACCEL = 39;
 const int SHIMMER_VERISENSE_CALIBRATION_LSM6DS3_ACCEL = 40;
 const int SHIMMER_VERISENSE_CALIBRATION_LSM6DS3_GYRO = 41;
 const int SHIMMER_VERISENSE_CALIBRATION_LIS2MDL_MAG = 42;
+const int SHIMMER_EVENT_EVENT_STREAM_RESULT = 30;
+const int SHIMMER_EVENT_EVENT_RECORD = 31;
+const int SHIMMER_EVENT_EVENT_CHANNEL_STATUS = 32;
+const int SHIMMER_EVENT_AUDIO_SUPPORT = 33;
+const int SHIMMER_EVENT_AUDIO_STATUS = 34;
+const int SHIMMER_SD_COMPANION_NO_EXTENSION = -1;

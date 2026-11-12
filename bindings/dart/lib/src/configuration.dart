@@ -7,6 +7,7 @@ import 'core.dart' as core;
 import 'core.dart' show bytesIn, bytesOf, string, stringIn;
 import 'errors.dart';
 import 'native.dart';
+import 'protocol.dart' show LogAndStreamProtocol, protocolHandle;
 import 'types.dart';
 
 final _finalizer = NativeFinalizer(
@@ -60,6 +61,13 @@ final class Setting {
 /// as they stand break. A change that is refused throws [Refused] with the core's reason, and
 /// changes nothing. The settings and their options can change with an edit: list them again after
 /// one.
+///
+/// Configuration byte 232 holds the event channel's settings (`button_mode`, `log_triggers`,
+/// `ttl_input`) and byte 233 a Shimmer3R's `audio_mode` and `sound_level` (C ABI 22). They are
+/// offered only where the firmware has the byte: a connected device's where the device had said so
+/// when the configuration was taken (probe first), and bytes read some other way once the host
+/// says so with [setEventChannel] and [setAudio]. [applyFirmwareRules] makes the firmware's own
+/// checks before a write.
 ///
 /// ```dart
 /// final c = protocol.editConfiguration()!;
@@ -200,6 +208,39 @@ final class Configuration implements Finalizable {
     shimmer_logandstream_config_problem_count(_handle),
     (i) => string(shimmer_logandstream_config_problem(_handle, i)) ?? '',
   );
+
+  /// Says whether the firmware the bytes are for has the event channel (C ABI 22), which brings
+  /// configuration byte 232's settings in or takes them out: list [settings] again after. For
+  /// bytes read some other way; ignored for bytes too short to hold the byte.
+  void setEventChannel(bool on) => _check(shimmer_logandstream_config_set_event_channel(_handle, on ? 1 : 0));
+
+  /// The same for audio recording and configuration byte 233's settings (C ABI 22). Ignored on a
+  /// Shimmer3.
+  void setAudio(bool on) => _check(shimmer_logandstream_config_set_audio(_handle, on ? 1 : 0));
+
+  /// Makes on the configuration the checks the connected device's firmware will make when it takes
+  /// it (C ABI 22), so that what is written is what reads back: the TCXO setting cleared, always;
+  /// where the device has said it has the event channel, byte 232 corrected, single touch cleared
+  /// and Start Logging On Button Press held at the button mode's nearest equivalent; where it has
+  /// said it records audio, byte 233 corrected. Returns how many bytes it changed. Call it before
+  /// `LogAndStreamProtocol.writeConfiguration`, with the protocol the device is connected through.
+  int applyFirmwareRules(LogAndStreamProtocol protocol) {
+    final changed = shimmer_logandstream_config_apply_firmware_rules(protocolHandle(protocol), _handle);
+    _check(changed);
+    return changed;
+  }
+
+  /// Whether a value of configuration byte 233, or of its `audio_mode` setting, keeps raw audio
+  /// (modes 2 and 3; C ABI 22). Raw audio records speech: ask the user before writing such a mode,
+  /// and everyone near the device needs to know. Throws [InvalidArgument] for a value that is not a
+  /// byte.
+  static bool audioModeRecordsSpeech(int value) {
+    core.checkAbi();
+    if (value < 0 || value > 255) throw InvalidArgument('an audio mode is a byte, not $value');
+    final answer = shimmer_logandstream_audio_mode_records_speech(value);
+    core.check(answer);
+    return answer == 1;
+  }
 
   /// A change's outcome: a refusal throws with the core's reason, read at once.
   void _check(int code) {
