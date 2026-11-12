@@ -1200,7 +1200,9 @@ impl LogAndStreamProtocol {
     /// back and the device asked for its channels again, as the handshake does: the state is
     /// CONFIGURING meanwhile. It ends with an INITIALISED and one `ConfigurationResult`, and READY.
     /// The device refuses a configuration while it is logging to its SD card: a result that is not
-    /// complete.
+    /// complete. On a Shimmer3 before LogAndStream v0.5.4, which has no configuration memory, the
+    /// rate is set in its settings (`Configuration::of_older`) and written as `configure` writes
+    /// them, by their own commands.
     pub fn set_sampling_rate(&mut self, rate_hz: f64, now: Time) -> Output {
         let out = Output::default();
         if self.link_lost {
@@ -1215,6 +1217,10 @@ impl LogAndStreamProtocol {
             crate::configure::corrected_sampling_rate(rate_hz)
         );
         let mut out = out;
+        if let Some(mut older) = self.older_configuration() {
+            older.set_sampling_rate(rate_hz);
+            return self.configure_older("set_sampling_rate", older.bytes(), what, now, out);
+        }
         if self.configuration_refused(&what, Feature::ConfigurationMemory, &mut out) {
             return out;
         }
@@ -1229,7 +1235,9 @@ impl LogAndStreamProtocol {
     /// read it), with the host's changes in it, such as a Java device model's configBytesGenerate.
     /// It is written and read back as `set_sampling_rate` writes, and ends the same way: an
     /// INITIALISED, one `ConfigurationResult` and READY. Bytes of another length than the device's
-    /// configuration fail the protocol, as a call in the wrong state does.
+    /// configuration fail the protocol, as a call in the wrong state does. On a Shimmer3 before
+    /// LogAndStream v0.5.4 it is `configure`: the bytes are the settings `Configuration::of_older`
+    /// edits, written by their own commands.
     pub fn write_configuration(&mut self, bytes: &[u8], now: Time) -> Output {
         let out = Output::default();
         if self.link_lost {
@@ -1240,6 +1248,10 @@ impl LogAndStreamProtocol {
             return self.failed(out, why);
         }
         let mut out = out;
+        if self.older_configuration().is_some() {
+            let what = "configuration".to_string();
+            return self.configure_older("write_configuration", bytes, what, now, out);
+        }
         if self.configuration_refused("configuration", Feature::ConfigurationMemory, &mut out) {
             return out;
         }
@@ -1279,19 +1291,32 @@ impl LogAndStreamProtocol {
             let why = format!("configure() called in state {:?}", self.state);
             return self.failed(out, why);
         }
-        let mut out = out;
+        self.configure_older("configure", bytes, "configuration".into(), now, out)
+    }
+
+    /// `configure` on a release without configuration memory, from READY, also for
+    /// `write_configuration`, `set_sampling_rate` and `write_exg_registers` there: `call` names the
+    /// call for a length that fails the protocol, and `what` the write in its result.
+    fn configure_older(
+        &mut self,
+        call: &str,
+        bytes: &[u8],
+        what: String,
+        now: Time,
+        mut out: Output,
+    ) -> Output {
         let Some(held) = self.model.older_config().map(<[u8]>::to_vec) else {
             return self.failed(out, "no configuration to change".into());
         };
         if bytes.len() != held.len() {
             let why = format!(
-                "configure() given {} bytes; the device's settings are {}",
+                "{}() given {} bytes; the device's settings are {}",
+                call,
                 bytes.len(),
                 held.len()
             );
             return self.failed(out, why);
         }
-        let what = "configuration".to_string();
         let commands = match setting_commands::commands(&held, bytes) {
             Ok(commands) => commands,
             Err(uncarried) => {
@@ -1522,7 +1547,10 @@ impl LogAndStreamProtocol {
     /// once the ACK comes. The firmware refuses it while it is sensing, streaming or logging to its
     /// SD card (ShimBt_isCmdBlockedWhileSensing): so it is sent only from READY, and a refusal, from
     /// a device logging to its SD card, ends with a result that is not complete. Registers of
-    /// another length than two chips' fail the protocol, as a call in the wrong state does.
+    /// another length than two chips' fail the protocol, as a call in the wrong state does. On a
+    /// Shimmer3 before LogAndStream v0.5.4 they are put in its settings (`Configuration::of_older`)
+    /// and written as `configure` writes them: SET_EXG_REGS for each chip that changed, then an
+    /// INQUIRY.
     pub fn write_exg_registers(&mut self, registers: &[u8], now: Time) -> Output {
         let out = Output::default();
         if self.link_lost {
@@ -1533,9 +1561,6 @@ impl LogAndStreamProtocol {
             return self.failed(out, why);
         }
         let mut out = out;
-        if self.configuration_refused("ExG registers", Feature::ConfigurationMemory, &mut out) {
-            return out;
-        }
         if registers.len() != 2 * EXG_REGISTERS {
             let why = format!(
                 "write_exg_registers() given {} bytes; two chips' registers are {}",
@@ -1543,6 +1568,16 @@ impl LogAndStreamProtocol {
                 2 * EXG_REGISTERS
             );
             return self.failed(out, why);
+        }
+        if let Some(older) = self.older_configuration() {
+            let mut bytes = older.into_bytes();
+            bytes[EXG_CHIP_1_REGISTERS..EXG_CHIP_1_REGISTERS + 2 * EXG_REGISTERS]
+                .copy_from_slice(registers);
+            let what = "ExG registers".to_string();
+            return self.configure_older("write_exg_registers", &bytes, what, now, out);
+        }
+        if self.configuration_refused("ExG registers", Feature::ConfigurationMemory, &mut out) {
+            return out;
         }
         let mut bytes = self.model.config.clone();
         let mut written = Vec::new();
@@ -3600,6 +3635,15 @@ impl LogAndStreamProtocol {
             INQUIRY_RESPONSE,
             Reply::Inquiry,
         ));
+    }
+
+    /// On a release without configuration memory, its settings to edit
+    /// (`Configuration::of_older`), which `configure_older` writes; None on a release with it.
+    fn older_configuration(&self) -> Option<crate::configure::Configuration> {
+        if self.model.has(Feature::ConfigurationMemory) {
+            return None;
+        }
+        crate::configure::Configuration::of_older(&self.model)
     }
 
     /// A configuration write by setting commands is under way (`configure`).

@@ -16,6 +16,9 @@ namespace ShimmerResearch.LogAndStream
         ReadExpansionBoardMemory = Abi.DockRequestReadExpansionBoardMemory,
         WriteExpansionBoardMemory = Abi.DockRequestWriteExpansionBoardMemory,
         ReadBluetoothModuleVersion = Abi.DockRequestReadBluetoothModuleVersion,
+        ReadClockSetTime = Abi.DockRequestReadClockSetTime,
+        WriteExpansionBoardId = Abi.DockRequestWriteExpansionBoardId,
+        EnterBootloader = Abi.DockRequestEnterBootloader,
     }
 
     /// <summary>How a <see cref="DockProtocol"/> request ended, as the C ABI numbers them (SHIMMER_DOCK_).</summary>
@@ -169,7 +172,45 @@ namespace ShimmerResearch.LogAndStream
         public Output StartFactoryTest(uint suite, long? monotonicMs = null, long? wallMs = null) =>
             Call((d, m, w) => Native.shimmer_logandstream_dock_start_factory_test(d, suite, m, w), monotonicMs, wallMs);
 
+        /// <summary>
+        /// READ RTC_CFG_TIME, as the Java driver's readRealWorldClockConfigTime: the time the device's
+        /// clock was last set to, the result's message, and <see cref="ClockSetTime"/> then.
+        /// </summary>
+        public Output ReadClockSetTime(long? monotonicMs = null, long? wallMs = null) =>
+            Call(Native.shimmer_logandstream_dock_read_clock_set_time, monotonicMs, wallMs);
+
+        /// <summary>
+        /// WRITE CARD_ID, as the Java driver's writeDaughterCardId: bytes into the expansion board's
+        /// 16-byte identity page at <paramref name="offset"/>, then the page read back and the board it
+        /// names taken into the device. A range outside the page fails the protocol.
+        /// </summary>
+        /// <exception cref="ShimmerLibraryException">An offset past 255.</exception>
+        public Output WriteExpansionBoardId(uint offset, byte[] data, long? monotonicMs = null, long? wallMs = null) =>
+            Call((d, m, w) => Native.shimmer_logandstream_dock_write_expansion_board_id(d, offset, data, (uint)data.Length, m, w), monotonicMs, wallMs);
+
+        /// <summary>
+        /// WRITE ENTER_BOOTLOADER, as the Java driver's writeJumpToBootloaderMode: a Shimmer3R reboots
+        /// into its bootloader <paramref name="seconds"/> from now (0 cancels one armed before). A
+        /// Shimmer3, and a Shimmer3R before LogAndStream v1.00.027, are not sent it: BadCommand at once.
+        /// </summary>
+        /// <exception cref="ShimmerLibraryException">Seconds past 255.</exception>
+        public Output EnterBootloader(uint seconds, long? monotonicMs = null, long? wallMs = null) =>
+            Call((d, m, w) => Native.shimmer_logandstream_dock_enter_bootloader(d, seconds, m, w), monotonicMs, wallMs);
+
         // --- Queries ---------------------------------------------------------------------------
+
+        /// <summary>
+        /// The time the device's clock was last set to, in milliseconds since 1970, as
+        /// <see cref="ReadClockSetTime"/> last read it; null before.
+        /// </summary>
+        public long? ClockSetTime
+        {
+            get
+            {
+                var ms = Native.shimmer_logandstream_dock_clock_set_time(Handle);
+                return double.IsNaN(ms) ? (long?)null : (long)ms;
+            }
+        }
 
         /// <summary>DISCONNECTED, CONNECTING, READY, FAILED or FACTORY_TESTING.</summary>
         public State State

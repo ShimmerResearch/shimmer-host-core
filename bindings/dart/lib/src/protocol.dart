@@ -200,6 +200,87 @@ final class LogAndStreamProtocol implements Finalizable {
   Output updateSdLogConfig({int? monotonicMs, int? wallMs}) =>
       _call(monotonicMs, wallMs, (p, m, w) => shimmer_logandstream_update_sd_log_config(p, m, w));
 
+  // The last small commands (C ABI 21). Each from READY; a call in another state fails the
+  // protocol.
+
+  /// Sets the link's checksum mode, as the Java driver's writeBtCommsCrcMode (SET_CRC): 0 off, or
+  /// 1 or 2 bytes of CRC on every frame from the device, framed for from the command on. It ends
+  /// with one COMMAND_RESULT; a mode the firmware does not take ends with one at once, not
+  /// complete, saying why, and nothing is sent.
+  Output setCrcMode(int mode, {int? monotonicMs, int? wallMs}) =>
+      _call(monotonicMs, wallMs, (p, m, w) => shimmer_logandstream_set_crc_mode(p, mode, m, w));
+
+  /// The link's checksum mode in force: 0 off, or the bytes each frame carries, 1 or 2.
+  int get crcMode => shimmer_logandstream_crc_mode(_handle);
+
+  /// How many frames from the device failed their checksum on this link: data packets and
+  /// in-stream replies, each dropped, and replies to commands, reported but not enforced; a
+  /// damaged frame once. With checksums off nothing is checked, and it does not move.
+  int get crcFailures => shimmer_logandstream_crc_failures(_handle);
+
+  /// Has the device apply its calibration dump again (UPD_CALIB_DUMP), then reads the
+  /// configuration back as a configuration write does: one CONFIGURATION_RESULT saying how many
+  /// configuration bytes changed. Not complete if the device refuses it (while logging); refused
+  /// unsent on a Shimmer3 before LogAndStream v0.6.7.
+  Output updateCalibrationDump({int? monotonicMs, int? wallMs}) =>
+      _call(monotonicMs, wallMs, (p, m, w) => shimmer_logandstream_update_calibration_dump(p, m, w));
+
+  /// Reads [length] bytes of the configuration memory from [offset] (0 its first byte), in chunks
+  /// of 128 (GET_INFOMEM), leaving [configuration] as it is: one COMMAND_RESULT, and the bytes are
+  /// then [memoryRead]. A range outside the configuration fails the protocol and is not sent.
+  Output readConfigurationMemory(int offset, int length, {int? monotonicMs, int? wallMs}) =>
+      _call(monotonicMs, wallMs, (p, m, w) => shimmer_logandstream_read_configuration_memory(p, offset, length, m, w));
+
+  /// Puts the bytes into the device's configuration at [offset] and writes it as
+  /// [writeConfiguration] writes, ending as it ends.
+  Output writeConfigurationMemory(int offset, List<int> data, {int? monotonicMs, int? wallMs}) => _call(
+    monotonicMs,
+    wallMs,
+    (p, m, w) =>
+        using((a) => shimmer_logandstream_write_configuration_memory(p, offset, bytesIn(a, data), data.length, m, w)),
+  );
+
+  /// Reads [length] bytes of the expansion board's EEPROM from host [offset] (0 to 2031), in
+  /// chunks of 128 (GET_DAUGHTER_CARD_MEM): one COMMAND_RESULT, and the bytes are then
+  /// [memoryRead]. A Shimmer3 before LogAndStream v1.00.003 is not sent it.
+  Output readExpansionBoardMemory(int offset, int length, {int? monotonicMs, int? wallMs}) => _call(
+    monotonicMs,
+    wallMs,
+    (p, m, w) => shimmer_logandstream_read_expansion_board_memory(p, offset, length, m, w),
+  );
+
+  /// Writes the bytes to the expansion board's EEPROM at host [offset], in chunks of 128
+  /// (SET_DAUGHTER_CARD_MEM), each acknowledged before the next: one COMMAND_RESULT, not complete
+  /// if a chunk was refused. Nothing is read back.
+  Output writeExpansionBoardMemory(int offset, List<int> data, {int? monotonicMs, int? wallMs}) => _call(
+    monotonicMs,
+    wallMs,
+    (p, m, w) =>
+        using((a) => shimmer_logandstream_write_expansion_board_memory(p, offset, bytesIn(a, data), data.length, m, w)),
+  );
+
+  /// What the last complete read by address read; null before one.
+  MemoryRead? get memoryRead => using((a) {
+    final count = a<Uint32>();
+    final bytes = shimmer_logandstream_memory_read(_handle, count);
+    if (bytes == nullptr) return null;
+    final read = bytesOf(bytes, count.value);
+    final v = doublesOf(shimmer_logandstream_memory_read_values(_handle, count), count.value);
+    return MemoryRead(command: v[0].toInt(), offset: v[1].toInt(), bytes: read);
+  });
+
+  /// Writes configuration bytes the host built, on any LogAndStream release. Where the release has
+  /// configuration memory it is [writeConfiguration]. On a Shimmer3 before LogAndStream v0.5.4 the
+  /// bytes are the settings [editOlderConfiguration] edits, and each setting that changed goes out
+  /// by its own command, as the Java driver's configureFromClone sends them, then an INQUIRY reads
+  /// them back. A refusal (NACK) ends the commands there; bytes that change what no command carries
+  /// are refused unsent.
+  Output configure(List<int> data, {int? monotonicMs, int? wallMs}) => _call(
+    monotonicMs,
+    wallMs,
+    (p, m, w) => using((a) => shimmer_logandstream_configure(p, bytesIn(a, data), data.length, m, w)),
+  );
+
   // The SD card over Bluetooth: a Shimmer3R on LogAndStream v1.01.011 or later. Each call is from
   // READY and ends with one SD_RESULT; a device or path that cannot take it is refused at once.
   // Paths are 1 to 96 characters of printable ASCII, "/" for the card's root.
@@ -400,6 +481,15 @@ final class LogAndStreamProtocol implements Finalizable {
 
   /// Where a channel is in [Event.values]; null if there is none.
   int? channelIndex(String name, {Format format = Format.calibrated}) => channelIndexIn(_channels, name, format);
+
+  /// A Shimmer3 before LogAndStream v0.5.4's settings, as its handshake read them by their own
+  /// commands, to edit and write with [configure]: only the settings and sensors a command carries
+  /// are offered. Null before the handshake has read them, and on a release with configuration
+  /// memory ([editConfiguration] is its).
+  Configuration? editOlderConfiguration() {
+    final c = shimmer_logandstream_config_new_from_older_device(_handle);
+    return c == nullptr ? null : Configuration.fromHandle(c);
+  }
 
   // Internals
 

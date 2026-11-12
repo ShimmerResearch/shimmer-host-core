@@ -166,6 +166,109 @@ namespace ShimmerResearch.LogAndStream
         public Output UpdateSdLogConfig(long? monotonicMs = null, long? wallMs = null) =>
             Call(Native.shimmer_logandstream_update_sd_log_config, monotonicMs, wallMs);
 
+        // --- The last small commands ------------------------------------------------------------
+        // Each from READY; a call in another state fails the protocol.
+
+        /// <summary>
+        /// Sets the link's checksum mode, as the Java driver's writeBtCommsCrcMode (SET_CRC): 0 off, or
+        /// 1 or 2 bytes of CRC on every frame from the device, framed for from the command on. One
+        /// CommandResult; a mode the firmware does not take ends with one at once, not complete,
+        /// saying why, and nothing is sent.
+        /// </summary>
+        /// <exception cref="ShimmerLibraryException">A mode past 255.</exception>
+        public Output SetCrcMode(uint mode, long? monotonicMs = null, long? wallMs = null) =>
+            Call((p, m, w) => Native.shimmer_logandstream_set_crc_mode(p, mode, m, w), monotonicMs, wallMs);
+
+        /// <summary>The link's checksum mode in force: 0 off, or the bytes each frame carries, 1 or 2.</summary>
+        public int CrcMode => Native.shimmer_logandstream_crc_mode(Handle);
+
+        /// <summary>
+        /// How many frames from the device failed their checksum on this link: data packets and
+        /// in-stream replies, each dropped, and replies to commands, reported but not enforced; a
+        /// damaged frame once. With checksums off nothing is checked, and it does not move.
+        /// </summary>
+        public ulong CrcFailures => Native.shimmer_logandstream_crc_failures(Handle);
+
+        /// <summary>
+        /// Has the device apply its calibration dump again (UPD_CALIB_DUMP), then reads the
+        /// configuration back as a configuration write does: one ConfigurationResult saying how many
+        /// configuration bytes changed. Not complete if the device refuses it (while logging); refused
+        /// unsent on a Shimmer3 before LogAndStream v0.6.7.
+        /// </summary>
+        public Output UpdateCalibrationDump(long? monotonicMs = null, long? wallMs = null) =>
+            Call(Native.shimmer_logandstream_update_calibration_dump, monotonicMs, wallMs);
+
+        /// <summary>
+        /// Reads <paramref name="length"/> bytes of the configuration memory from
+        /// <paramref name="offset"/> (0 its first byte), in chunks of 128 (GET_INFOMEM): one
+        /// CommandResult, and the bytes are then <see cref="MemoryRead"/>. A range outside the
+        /// configuration fails the protocol and is not sent.
+        /// </summary>
+        public Output ReadConfigurationMemory(uint offset, uint length, long? monotonicMs = null, long? wallMs = null) =>
+            Call((p, m, w) => Native.shimmer_logandstream_read_configuration_memory(p, offset, length, m, w), monotonicMs, wallMs);
+
+        /// <summary>
+        /// Puts the bytes into the device's configuration at <paramref name="offset"/> and writes it
+        /// as <see cref="WriteConfiguration"/> writes, ending as it ends.
+        /// </summary>
+        public Output WriteConfigurationMemory(uint offset, byte[] data, long? monotonicMs = null, long? wallMs = null) =>
+            Call((p, m, w) => Native.shimmer_logandstream_write_configuration_memory(p, offset, data, (uint)data.Length, m, w), monotonicMs, wallMs);
+
+        /// <summary>
+        /// Reads <paramref name="length"/> bytes of the expansion board's EEPROM from host
+        /// <paramref name="offset"/> (0 to 2031), in chunks of 128 (GET_DAUGHTER_CARD_MEM): one
+        /// CommandResult, and the bytes are then <see cref="MemoryRead"/>. A Shimmer3 before
+        /// LogAndStream v1.00.003 is not sent it.
+        /// </summary>
+        public Output ReadExpansionBoardMemory(uint offset, uint length, long? monotonicMs = null, long? wallMs = null) =>
+            Call((p, m, w) => Native.shimmer_logandstream_read_expansion_board_memory(p, offset, length, m, w), monotonicMs, wallMs);
+
+        /// <summary>
+        /// Writes bytes to the expansion board's EEPROM at host <paramref name="offset"/>, in chunks of
+        /// 128 (SET_DAUGHTER_CARD_MEM), each acknowledged before the next: one CommandResult, not
+        /// complete if a chunk was refused. Nothing is read back.
+        /// </summary>
+        public Output WriteExpansionBoardMemory(uint offset, byte[] data, long? monotonicMs = null, long? wallMs = null) =>
+            Call((p, m, w) => Native.shimmer_logandstream_write_expansion_board_memory(p, offset, data, (uint)data.Length, m, w), monotonicMs, wallMs);
+
+        /// <summary>What the last complete read by address read; null before one.</summary>
+        public unsafe MemoryRead? MemoryRead
+        {
+            get
+            {
+                var p = Handle;
+                var ptr = Native.shimmer_logandstream_memory_read(p, out var len);
+                if (ptr == null) return null;
+                var bytes = Utf8.Bytes(ptr, len);
+                var v = Utf8.Doubles(Native.shimmer_logandstream_memory_read_values(p, out var n), n);
+                return new MemoryRead((int)v[0], (int)v[1], bytes);
+            }
+        }
+
+        /// <summary>
+        /// Writes configuration bytes the host built, on any LogAndStream release. Where the release
+        /// has configuration memory it is <see cref="WriteConfiguration"/>. On a Shimmer3 before
+        /// LogAndStream v0.5.4 the bytes are the settings <see cref="EditOlderConfiguration"/> edits,
+        /// and each setting that changed goes out by its own command, as the Java driver's
+        /// configureFromClone sends them, then an INQUIRY reads them back. A refusal (NACK) ends the
+        /// commands there; bytes that change what no command carries are refused unsent.
+        /// </summary>
+        public Output Configure(byte[] data, long? monotonicMs = null, long? wallMs = null) =>
+            Call((p, m, w) => Native.shimmer_logandstream_configure(p, data, (uint)data.Length, m, w), monotonicMs, wallMs);
+
+        /// <summary>
+        /// A Shimmer3 before LogAndStream v0.5.4's settings, as its handshake read them by their own
+        /// commands, to edit and write with <see cref="Configure"/>: only the settings and sensors a
+        /// command carries are offered. Null before the handshake has read them, and on a release with
+        /// configuration memory (<see cref="EditConfiguration"/> is its).
+        /// </summary>
+        public Configuration? EditOlderConfiguration()
+        {
+            var handle = Native.shimmer_logandstream_config_new_from_older_device(Handle);
+            if (handle.IsInvalid) { handle.Dispose(); return null; }
+            return new Configuration(handle);
+        }
+
         // --- The SD card over Bluetooth -----------------------------------------------------
         // A Shimmer3R on LogAndStream v1.01.011 or later. Each call is from READY and ends with one
         // SdResult; paths are 1 to 96 characters of printable ASCII, "/" for the card's root.

@@ -196,3 +196,12 @@ def test_a_reported_path_names_no_user(tmp_path):
     assert record.reported_path(None, checkout) is None
     assert record.reported_path(checkout / "target" / "release" / "x.dll", checkout) == "target/release/x.dll"
     assert record.reported_path(Path.home() / "build" / "x.dll", checkout) == "~/build/x.dll"
+
+
+def test_every_not_run_given_is_written(tmp_path):
+    # --not-run once for each thing not run: every one reaches the file, in order, none replacing another.
+    assert record.main(["--machine", "macmini-m4", "--out-dir", str(tmp_path),
+                        "--not-run", "Python over BLE: no Bluetooth permission",
+                        "--not-run", "Classic: not on macOS", str(SAMPLES / "python.json")]) == 0
+    text = next(tmp_path.glob("*.md")).read_text(encoding="utf-8")
+    assert "Python over BLE: no Bluetooth permission; Classic: not on macOS" in text

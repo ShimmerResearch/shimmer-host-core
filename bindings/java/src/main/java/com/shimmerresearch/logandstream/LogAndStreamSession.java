@@ -9,6 +9,8 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.function.Function;
 import java.util.function.LongSupplier;
 
 /**
@@ -50,6 +52,8 @@ public final class LogAndStreamSession implements AutoCloseable {
 	private final ScheduledExecutorService mProtocolThread;
 	private final ExecutorService mEventThread;
 	private ScheduledFuture<?> mTicker;
+	/** The protocol thread itself, so that {@link #query} from it runs at once. */
+	private volatile Thread mProtocolThreadItself;
 
 	// Copies for other threads, refreshed after every call into the protocol.
 	private volatile LogAndStreamProtocol.State mState = LogAndStreamProtocol.State.DISCONNECTED;
@@ -71,7 +75,12 @@ public final class LogAndStreamSession implements AutoCloseable {
 		mListener = listener;
 		mMonotonicMs = monotonicMs;
 		mWallMs = wallMs;
-		mProtocolThread = Executors.newSingleThreadScheduledExecutor(daemon("LogAndStreamSession-protocol"));
+		ThreadFactory protocolThreads = daemon("LogAndStreamSession-protocol");
+		mProtocolThread = Executors.newSingleThreadScheduledExecutor(r -> {
+			Thread t = protocolThreads.newThread(r);
+			mProtocolThreadItself = t;
+			return t;
+		});
 		mEventThread = Executors.newSingleThreadExecutor(daemon("LogAndStreamSession-events"));
 	}
 
@@ -263,6 +272,51 @@ public final class LogAndStreamSession implements AutoCloseable {
 		// Otherwise (close() called from the protocol thread itself, or a call that never ends) the
 		// protocol is leaked rather than freed while it may still be in use.
 		mEventThread.shutdown();
+	}
+
+	/**
+	 * Asks the protocol something the session keeps no copy of, on the protocol thread between its
+	 * other calls, and returns the answer: the name record ({@link LogAndStreamProtocol#getNames}), a
+	 * name's limit, problem and preview, the stock names, an SD file's backup path, why the Bluetooth
+	 * module may not be updated, or a configuration to edit. {@code question} only reads the
+	 * protocol: a call that sends something would leave its writes unsent and its events undelivered.
+	 * From the protocol thread itself it runs at once.
+	 *
+	 * @throws IllegalStateException if the session is closed, or the protocol thread has not answered
+	 *                               within 5 s
+	 */
+	public <T> T query(Function<LogAndStreamProtocol, T> question) {
+		if (Thread.currentThread() == mProtocolThreadItself) {
+			return question.apply(mProtocol);
+		}
+		if (mClosed) {
+			throw new IllegalStateException("the session is closed");
+		}
+		java.util.concurrent.Future<T> answer;
+		try {
+			answer = mProtocolThread.submit(() -> question.apply(mProtocol));
+		} catch (RejectedExecutionException closed) {
+			throw new IllegalStateException("the session is closed");
+		}
+		try {
+			return answer.get(5, TimeUnit.SECONDS);
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+			throw new IllegalStateException("interrupted while asking the protocol");
+		} catch (TimeoutException e) {
+			// A question not yet begun is not left to run with nobody to take its answer.
+			answer.cancel(false);
+			if (mClosed) {
+				throw new IllegalStateException("the session is closed");
+			}
+			throw new IllegalStateException("the protocol thread did not answer within 5 s");
+		} catch (java.util.concurrent.ExecutionException e) {
+			Throwable cause = e.getCause();
+			if (cause instanceof RuntimeException) {
+				throw (RuntimeException) cause;
+			}
+			throw new IllegalStateException(cause);
+		}
 	}
 
 	public LogAndStreamProtocol.State getState() {

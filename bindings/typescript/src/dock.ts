@@ -127,6 +127,26 @@ export class DockProtocol {
     return this.call((d, m, w) => this.core.dockStartFactoryTest(d, suite, m, w), t);
   }
 
+  /** READ RTC_CFG_TIME, as the Java driver's readRealWorldClockConfigTime: the time the device's
+   * clock was last set to, the result's message, and `clockSetTime` then (C ABI 21). */
+  readClockSetTime(...t: Times): Output {
+    return this.call((d, m, w) => this.core.dockReadClockSetTime(d, m, w), t);
+  }
+
+  /** WRITE CARD_ID, as the Java driver's writeDaughterCardId: bytes into the expansion board's
+   * 16-byte identity page at `offset`, then the page read back and the board it names taken into
+   * `deviceIdentity` (C ABI 21). A range outside the page fails the protocol. */
+  writeExpansionBoardId(offset: number, data: Uint8Array, ...t: Times): Output {
+    return this.call((d, m, w) => this.core.dockWriteExpansionBoardId(d, offset, data, m, w), t);
+  }
+
+  /** WRITE ENTER_BOOTLOADER, as the Java driver's writeJumpToBootloaderMode: a Shimmer3R reboots
+   * into its bootloader `seconds` from now, 0 cancelling one armed before (C ABI 21). A Shimmer3,
+   * and a Shimmer3R before LogAndStream v1.00.027, are not sent it: BAD_COMMAND at once. */
+  enterBootloader(seconds: number, ...t: Times): Output {
+    return this.call((d, m, w) => this.core.dockEnterBootloader(d, seconds, m, w), t);
+  }
+
   // --- Queries -------------------------------------------------------------------------------
 
   /** DISCONNECTED, CONNECTING, READY, FAILED or FACTORY_TESTING. */
@@ -145,6 +165,13 @@ export class DockProtocol {
   /** The MAC the device answered READ MAC with, 12 upper-case hex digits; null before. */
   get macAddress(): string | null {
     return this.core.dockMacAddress(this.handle());
+  }
+
+  /** The time the device's clock was last set to, in milliseconds since 1970, as
+   * `readClockSetTime` last read it; null before. */
+  get clockSetTime(): number | null {
+    const ms = this.core.dockClockSetTime(this.handle());
+    return Number.isNaN(ms) ? null : ms;
   }
 
   /** The configuration bytes the device holds, as last read; empty before. */

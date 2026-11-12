@@ -32,7 +32,12 @@ android {
 
     // The HIL runner's plain-Java parts (its checks, its plan and its report), in src/hil: on the
     // phone for HilTest, and on the JVM for their unit tests, which need no phone. Not in the app.
+    // The conformance traces, which the recorded sensor answers from, are the app's assets under
+    // traces/.
     sourceSets {
+        main {
+            assets.srcDirs += layout.buildDirectory.dir('recordedSensor').get().asFile
+        }
         androidTest {
             java.srcDirs += 'src/hil/java'
         }
@@ -42,10 +47,33 @@ android {
     }
 }
 
+// The recorded sensor's traces, copied from conformance/traces for the app's assets.
+def recordedSensorTraces = tasks.register('recordedSensorTraces', Sync) {
+    from file('../../../conformance/traces')
+    include '*.trace'
+    into layout.buildDirectory.dir('recordedSensor/traces')
+}
+tasks.named('preBuild') {
+    dependsOn recordedSensorTraces
+}
+
 dependencies {
     implementation project(':')
     androidTestImplementation 'androidx.test:runner:1.6.2'
     androidTestImplementation 'androidx.test.ext:junit:1.2.1'
     androidTestImplementation 'junit:junit:4.13.2'
     testImplementation 'junit:junit:4.13.2'
+    // The desktop JNA, with its own native dispatch library, for the check against the recorded
+    // sensor on the JVM (CaptureCheckJvmTest), which runs only when given -PnativeDir.
+    testRuntimeOnly 'net.java.dev.jna:jna:5.17.0'
+}
+
+// -PnativeDir=<the folder of a desktop build of the library>: the check against the recorded sensor
+// runs on the JVM too, with the conformance traces read from the checkout.
+tasks.withType(Test).configureEach {
+    systemProperty 'shimmer.traces', file('../../../conformance/traces').absolutePath
+    if (project.hasProperty('nativeDir')) {
+        systemProperty 'jna.library.path', file(project.property('nativeDir')).absolutePath
+        systemProperty 'shimmer.nativeDir', file(project.property('nativeDir')).absolutePath
+    }
 }

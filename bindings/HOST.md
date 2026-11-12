@@ -201,6 +201,16 @@ without response but where it says with response (a stream's stop); `tick` at it
 `link_lost` when the link goes. Each attempt at a connection is a session of its own, and
 `VerisenseConnectRetry` says whether to make another.
 
+The calibration blob read and written over the link, the MAX86xxx PPG LED test and the debug
+commands are the session's operations in the library (`read_calibration`, `write_calibration`,
+`max86xxx_led_test`, `debug_command`), C ABI in the next C ABI version. A host gets each one's
+events from its output's `operations`: the blob read, the LED test's failure with its reason, a
+debug command's reply and the payload CRC check's failing banks, and one result per operation. The
+system reset is complete on its ACK; the device resets when the host closes the link. The LED test's
+reason is the one to show an operator: `ppg-comms` means the PPG did not answer, not that its LEDs
+are dead, and `unknown` gives no verdict. A calibration write is refused unless the device reports
+firmware v2.00.006 or later.
+
 Its firmware update (`VerisenseDfu`) runs over its own channels, which the library names
 (`verisense::dfu`) and the host only reaches:
 
@@ -217,6 +227,16 @@ Over BLE, after the buttonless entry the unit reboots into its bootloader, which
 control point's notifications on, and starts a `VerisenseDfu` over BLE. Writes go one at a time,
 each reported with `written`. `VerisenseDfuAttempts` says whether to connect again and make another
 attempt, and when.
+
+What a host does around the link is named by the library too, so that every host does it the same
+(the library only, not yet in the C ABI, so not yet in any binding: `verisense::identity` and
+`verisense::file_names`). Finding a unit by its advertised name, `<prefix>-<passkey ID>-<ID>`: the
+name split into its parts and built back, and the MAC ID at its end. Pairing: the PIN a unit with no
+passkey set pairs with, from its ID, and the fixed passkey of passkey ID `01`. Writing what it
+syncs, which stays the host's: the names of a synced binary file, a calibration blob and a parsed
+CSV file, by the time the host passes (the device's clock, to name them by local time), the
+trial, participant and sensor folders they go in, which refuse a path separator, and a duplicate's
+` (n)` suffix.
 
 ## The session
 
@@ -296,7 +316,7 @@ configuration to edit (`Configuration`).
 |---|---|---|
 | TypeScript | `Link` meets it: `BleLink` (Web Bluetooth, with the update channel), `SerialLink` (Web Serial), `UsbSerialLink` (Web Serial, the USB link, and both of a base's ports, `requestBasePort`), `TraceSensor` (with a recorded update channel; on USB, the dock traces; as a base, the smart dock traces) | `ShimmerSession` meets it (opening is `start()`); over USB, `DockSession` runs `DockProtocol` the same way, and `SmartDockSession` a base's `SmartDockProtocol` |
 | Python | `BleLink` meets it (with the update channel), as an informal shape: to be a named `typing.Protocol`. The Classic and USB links and the trace link are in the capture example and the tests: to move into the package | `Session` meets it, as blocking calls; the capture example's `DockDeviceSession` runs `DockProtocol` over USB |
-| Java | The update's handle (`If820Update`) and `DockProtocol`, but no link to run them over. `LogAndStreamSession.Transport` only writes: the application opens the link, passes bytes in (`onBytes`) and reports a loss (`onLinkLost`). To become a link with `open` and `close` | Commands return nothing; results come only as events. To return futures with their results |
+| Java | The update's handle (`If820Update`) and `DockProtocol`, but no link to run them over. `LogAndStreamSession.Transport` only writes: the application opens the link, passes bytes in (`onBytes`) and reports a loss (`onLinkLost`). To become a link with `open` and `close`. Java Shimmer Capture (`examples/capture`) has a `Link` with `open` and `close`: a serial port (Bluetooth Classic, or the USB link) over the shared `SerialLink`, and the recorded sensor (on USB, the dock traces): to move into the binding | Commands return nothing; results come only as events. To return futures with their results. Java Shimmer Capture's own `Session` waits for each command's result, and runs `DockProtocol` the same way over USB: the shape to move into the binding |
 | Android | `GattLink` is in the example app, not the AAR: to move into the AAR as its BLE link | Java's |
 | Swift | `BleLink` meets it (with the update channel), but the `Link` protocol is in the Capture example (`CaptureKit`): to move into the package, with the Classic link (macOS) and the recorded sensor. `DockProtocol` is in the package; the USB link is to come | None in the package; Capture's `DeviceSession` and the HIL's `Host` are two hosts. To be one `Session`, with async/await |
 | C# | `ILink` meets it (with `IUpdateChannel`): `BleLink` (with the update channel) over any GATT, Windows' own through `WinRtBle` (`ShimmerResearch.LogAndStream.Ble`); `SerialLink` (Bluetooth Classic, a serial port; or any stream); `RecordedSensor` (with a recorded update channel). `DockProtocol` is in the package; the USB link is to come | `ShimmerSession` meets it, with async/await (opening is `OpenAsync()`) |

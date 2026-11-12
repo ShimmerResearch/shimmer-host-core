@@ -2624,3 +2624,38 @@ fn the_bootloader_entry_is_not_sent_where_the_firmware_has_none() {
         }
     }
 }
+
+/// Traced: the clock set time read and kept, the board's identity written and read back (the
+/// device then names the new board), and the bootloader armed and cancelled on a Shimmer3R.
+#[test]
+fn the_clock_set_time_the_board_identity_and_the_bootloader_are_traced() {
+    let mut dev = Device::shimmer3r();
+    let (mut p, mut now) = traced(
+        "dock_clock_set_time_board_identity_and_bootloader",
+        &mut dev,
+    );
+    assert_eq!(p.clock_set_time(now), None);
+    let out = p.read_clock_set_time(now);
+    run(&mut p, &mut dev, out, &mut now);
+    assert_eq!(p.clock_set_time(now), Some(1790950000000));
+    let out = p.write_expansion_board_id(0, &[0x30, 0x09, 0x02], now);
+    run(&mut p, &mut dev, out, &mut now);
+    p.identity(now);
+    assert_eq!(p.model().expansion_board, [0x30, 0x09, 0x02]);
+    for seconds in [10, 0] {
+        let out = p.enter_bootloader(seconds, now);
+        run(&mut p, &mut dev, out, &mut now);
+        assert_eq!(dev.bootloader, Some(seconds));
+    }
+}
+
+/// Traced: a Shimmer3 is not sent the bootloader entry, and its result says so with BAD_CMD.
+#[test]
+fn the_bootloader_entry_refused_on_a_shimmer3_is_traced() {
+    let mut dev = Device::shimmer3();
+    let (mut p, now) = traced("dock_bootloader_entry_refused_on_a_shimmer3", &mut dev);
+    let out = p.enter_bootloader(10, now);
+    assert!(out.writes.is_empty());
+    assert_eq!(one_result(&out.events).1, DockOutcome::BadCommand);
+    assert_eq!(p.state(), State::Ready);
+}
