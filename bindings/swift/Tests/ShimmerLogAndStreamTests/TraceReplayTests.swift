@@ -2,9 +2,10 @@
 // Swift binding: each call made through LogAndStreamProtocol, or for an SD trace through
 // SdDataFile, a module update's through If820Update, a dock's through DockProtocol, a base's
 // through SmartDockProtocol (and a DockProtocol on its Shimmer's UART), an SD session's through
-// SdSession, a factory report's through FactoryTestReport, a Verisense session's through
-// VerisenseSession and a Verisense DFU's through VerisenseDfu, and what it produced written back in
-// the trace's form, must be the trace's lines exactly. Values are compared as their IEEE bits.
+// SdSession, a factory report's through FactoryTestReport, a file records trace's through
+// FileRecords, a Verisense session's through VerisenseSession and a Verisense DFU's through
+// VerisenseDfu, and what it produced written back in the trace's form, must be the trace's lines
+// exactly. Values are compared as their IEEE bits.
 
 import Foundation
 import ShimmerLogAndStream
@@ -22,6 +23,7 @@ let dockHeader = "shimmer-logandstream-dock-trace\t1"
 let smartDockHeader = "shimmer-logandstream-smart-dock-trace\t1"
 let sdSessionHeader = "shimmer-logandstream-sd-session-trace\t1"
 let factoryReportHeader = "shimmer-logandstream-factory-report-trace\t1"
+let fileRecordsHeader = "shimmer-logandstream-file-records-trace\t1"
 let verisenseSessionHeader = "shimmer-logandstream-verisense-session-trace\t1"
 let verisenseDfuHeader = "shimmer-logandstream-verisense-dfu-trace\t1"
 
@@ -63,6 +65,10 @@ func replaysIdentically(_ trace: String) throws {
         try replayFactoryReports(lines)
         return
     }
+    if lines[0] == fileRecordsHeader {
+        try replayFileRecords(lines)
+        return
+    }
     if lines[0] == verisenseSessionHeader {
         try replayVerisenseSession(lines)
         return
@@ -101,6 +107,19 @@ func replaysIdentically(_ trace: String) throws {
         } else if fields[1] == "olderconfig" {
             let line = p.editOlderConfiguration().map { c in "olderconfig\t\(hex(c.bytes))" }
             got = [line ?? "olderconfig\tnone", p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone"]
+        } else if fields[1] == "eventchannel" {
+            got = [
+                "eventchannel\t\(probeAnswer(p.eventChannel))",
+                p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone",
+            ]
+        } else if fields[1] == "audio" {
+            got = [
+                "audio\t\(probeAnswer(p.audio))",
+                p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone",
+            ]
+        } else if fields[1] == "firmwarerules" {
+            let line = try firmwareRulesLine(p, bytes(hex: args[0]))
+            got = [line, p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone"]
         } else if fields[1] == "sdbackuppath" {
             got = [
                 "sdbackuppath\t\(p.sdBackupPath(args.count > 1 ? args[1] : "", importStamp: args[0]))",
@@ -140,6 +159,9 @@ func replaysIdentically(_ trace: String) throws {
     #expect(names.filter { $0.hasPrefix("smart_dock_") }.count >= 20)
     #expect(names.filter { $0.hasPrefix("sd_session_") }.count >= 3)
     #expect(names.filter { $0.hasPrefix("factory_report_") }.count >= 11)
+    #expect(names.filter { $0.hasPrefix("event_channel_") }.count >= 14)
+    #expect(names.filter { $0.hasPrefix("audio_") }.count >= 10)
+    #expect(names.filter { $0.hasPrefix("file_records_") }.count >= 3)
     #expect(names.filter { $0.hasPrefix("verisense_session_") }.count >= 8)
     #expect(names.filter { $0.hasPrefix("verisense_dfu_") }.count >= 6)
 }
@@ -183,6 +205,11 @@ func call(_ p: LogAndStreamProtocol, _ op: String, _ m: UInt64, _ w: UInt64, _ a
     case "writecardmem":
         return try p.writeExpansionBoardMemory(offset: UInt32(arg)!, bytes(hex: args[1]), monotonicMs: m, wallMs: w)
     case "configure": return try p.configure(bytes(hex: arg), monotonicMs: m, wallMs: w)
+    case "probeevents": return try p.probeEventChannel(monotonicMs: m, wallMs: w)
+    case "eventstream": return try p.setEventStream(UInt32(arg)! != 0, monotonicMs: m, wallMs: w)
+    case "readeventstatus": return try p.readEventChannelStatus(monotonicMs: m, wallMs: w)
+    case "probeaudio": return try p.probeAudio(monotonicMs: m, wallMs: w)
+    case "readaudiostatus": return try p.readAudioStatus(monotonicMs: m, wallMs: w)
     case "sdfreespace": return try p.sdFreeSpace(monotonicMs: m, wallMs: w)
     case "sdlist": return try p.sdListDirectory(args[1], start: UInt16(arg)!, monotonicMs: m, wallMs: w)
     case "sdinfo": return try p.sdFileInfo(arg, monotonicMs: m, wallMs: w)
@@ -204,6 +231,23 @@ func call(_ p: LogAndStreamProtocol, _ op: String, _ m: UInt64, _ w: UInt64, _ a
 
 enum TraceError: Error {
     case unknownCall(String)
+}
+
+/// A probe's answer as a trace writes it: 1, 0, or -1 while the device has not been asked.
+func probeAnswer(_ answer: Bool?) -> Int {
+    guard let answer else { return -1 }
+    return answer ? 1 : 0
+}
+
+/// A `firmwarerules` call's answer: a configuration of the bytes for the connected device, the
+/// firmware's checks made on it for that device, then how many bytes they changed and the bytes
+/// afterwards; `none` where the bytes make no configuration.
+func firmwareRulesLine(_ p: LogAndStreamProtocol, _ data: Data) throws -> String {
+    guard let device = p.deviceIdentity, let c = try? Configuration(data, device: device) else {
+        return "firmwarerules\tnone"
+    }
+    let changed: Int = try c.applyFirmwareRules(of: p)
+    return "firmwarerules\t\(changed)\t\(hex(c.bytes))"
 }
 
 /// An SD trace through SdDataFile. An ERROR is thrown as SdDataFileError, and written back as the
@@ -406,6 +450,50 @@ func replayFactoryReports(_ lines: [String]) throws {
     }
 }
 
+/// A file records trace: each file's bytes read through FileRecords, and its records written back
+/// as a factory report's are, text as the hex of its UTF-8; or why it does not read, which
+/// FileRecords throws.
+func replayFileRecords(_ lines: [String]) throws {
+    var i = 1
+    while i < lines.count {
+        let fields = lines[i].split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+        try #require(fields[0] == "call", "line \(i + 1)")
+        // A field of the call; empty where the line ends before it.
+        let field = { (k: Int) -> String in k < fields.count ? fields[k] : "" }
+        var got: [String] = []
+        do {
+            let file: FileRecords
+            switch fields[1] {
+            case "eventfile":
+                file = try FileRecords.parseEventFile(bytes(hex: field(2)))
+            case "audiowav":
+                // The file's length, 0 where the host does not know it, then the bytes.
+                let length = try #require(UInt64(field(2)), "line \(i + 1)")
+                let fileLength: UInt64? = length == 0 ? nil : length
+                file = try FileRecords.parseAudioWavHeader(bytes(hex: field(3)), fileLength: fileLength)
+            case "audiofingerprint":
+                file = try FileRecords.parseAudioFingerprintFile(bytes(hex: field(2)))
+            default:
+                throw TraceError.unknownCall(fields[1])
+            }
+            for (n, record) in file.records.enumerated() {
+                got.append("record\t\(n)")
+                for f in record.fields {
+                    switch f.value {
+                    case .number(let v): got.append("number\t\(f.key)\t\(bits(v))")
+                    case .text(let t): got.append("text\t\(f.key)\t\(hex(Data(t.utf8)))")
+                    }
+                }
+            }
+        } catch LogAndStreamError.refused(let why) {
+            got = ["refused\t\(why)"]
+        }
+        let end = nextCall(lines, after: i)
+        try #require(got == Array(lines[i + 1..<end]), "the output of the call on line \(i + 1)")
+        i = end
+    }
+}
+
 /// A dock trace through one DockProtocol.
 func replayDock(_ lines: [String]) throws {
     let d = DockProtocol()
@@ -513,6 +601,11 @@ func eventLines(_ events: [Event], _ channels: [Channel]) -> [String] {
         case .loggingResult: lines.append("event\tloggingresult\t\(values)\t\(message)")
         case .factoryTestResult: lines.append("event\tfactorytest\t\(values)\t\(hex(Data(message.utf8)))")
         case .commandResult: lines.append("event\tcommandresult\t\(values)\t\(message)")
+        case .eventStreamResult: lines.append("event\teventstream\t\(values)\t\(message)")
+        case .eventRecord: lines.append("event\teventrecord\t\(values)\t\(message)")
+        case .eventChannelStatus: lines.append("event\teventstatus\t\(values)\t\(message)")
+        case .audioSupport: lines.append("event\taudiosupport\t\(values)\t\(message)")
+        case .audioStatus: lines.append("event\taudiostatus\t\(values)\t\(message)")
         case .sdResult:
             // From the typed result, so that its reading of the values is checked too.
             let r = e.sd!

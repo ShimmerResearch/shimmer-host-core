@@ -175,6 +175,52 @@ public final class Configuration {
         }
     }
 
+    // MARK: Configuration bytes 232 and 233 (C ABI 22)
+    //
+    // Byte 232 holds the event channel's settings: button_mode (what a press does, and whether
+    // presses are recorded), log_triggers (what else starts SD logging) and ttl_input (whether the
+    // TTL input is recorded). Byte 233 holds a Shimmer3R's audio_mode and sound_level (the
+    // microphone's A-weighted level, a channel in the data). A configuration offers a byte's
+    // settings only where the firmware has the byte.
+
+    /// Says whether the firmware these bytes are for has the event channel, which brings byte
+    /// 232's settings in or takes them out: list `settings` again afterwards. For bytes read some
+    /// other way (`init(_:device:)`, a dock's); a connected device's
+    /// (`LogAndStreamProtocol.editConfiguration()`) has them where the device had said so when it
+    /// was taken. Ignored for bytes too short to hold the byte.
+    public func setEventChannel(_ on: Bool) throws {
+        try check(shimmer_logandstream_config_set_event_channel(c, on ? 1 : 0))
+    }
+
+    /// Says whether the firmware these bytes are for records audio, which brings byte 233's
+    /// settings in or takes them out, as `setEventChannel(_:)` does byte 232's. Ignored on a
+    /// Shimmer3, which has no microphone.
+    public func setAudio(_ on: Bool) throws {
+        try check(shimmer_logandstream_config_set_audio(c, on ? 1 : 0))
+    }
+
+    /// Makes on these bytes the checks the connected device's firmware will make when it takes
+    /// them, so that what is written is what reads back: the TCXO setting cleared, always; where
+    /// the device has said it has the event channel (`LogAndStreamProtocol.eventChannel`), byte
+    /// 232 corrected, single touch cleared and Start Logging On Button Press held at the button
+    /// mode's nearest equivalent (and on an SR48-6-0 board no press recording and no TTL input);
+    /// where it has said it records audio (`LogAndStreamProtocol.audio`), byte 233 corrected. How
+    /// many bytes it changed, 0 for none. Call it before `LogAndStreamProtocol.writeConfiguration(_:)`.
+    @discardableResult
+    public func applyFirmwareRules(of device: LogAndStreamProtocol) throws -> Int {
+        let changed = shimmer_logandstream_config_apply_firmware_rules(device.handle, c)
+        try check(changed)
+        return Int(changed)
+    }
+
+    /// Whether a value of configuration byte 233, or of its audio_mode setting, keeps raw audio,
+    /// which records speech: modes 2 and 3, by the value's bits 0-1. Ask the user before writing
+    /// such a mode, and everyone near the device needs to know. False for a value that is not a
+    /// byte.
+    public static func audioModeRecordsSpeech(_ value: Int) -> Bool {
+        shimmer_logandstream_audio_mode_records_speech(UInt32(clamping: value)) == 1
+    }
+
     // MARK: Internals
 
     /// A change's outcome: a refusal throws with the core's reason, read at once.

@@ -120,6 +120,36 @@ before LogAndStream v0.5.4, configured by its settings' own commands; and the do
 `enterBootloader(seconds:)`, with `DockRequest` 8 to 10 (`.readClockSetTime`,
 `.writeExpansionBoardId`, `.enterBootloader`).
 
+C ABI 22's event channel and audio recording. No version says whether a firmware has the event
+channel, so a host asks: `probeEventChannel()`, then `eventChannel` (nil until the device has been
+asked); `setEventStream(_:)` opts the link in to its records or out, and `readEventChannelStatus()`
+reads its status. `probeAudio()` asks whether the firmware records audio, then `audio` (nil
+likewise), and `readAudioStatus()` reads the recorder's status. Their events are
+`.eventStreamResult` (`Event.eventStream`, an `EventStreamResult`: `complete`, `enabled`),
+`.eventRecord` (`Event.eventRecord`, an `EventRecord`: `kind`, `flags`, `seq`, `ticks`, `channel`,
+`state`, `dropped`), `.eventChannelStatus` (`Event.eventChannelStatus`), `.audioSupport`
+(`Event.audioSupport`, its `supported` nil where the probe could not finish) and `.audioStatus`
+(`Event.audioStatus`), each with its `message`; and a STATUS now carries the recorder,
+`DeviceStatus.audioRecording` and `audioFault` (nil where the firmware does not say).
+
+`editConfiguration()` offers configuration byte 232's settings (`button_mode`, `log_triggers`,
+`ttl_input`) where the device had said it has the event channel, and byte 233's (`audio_mode`,
+`sound_level`) where it had said it records audio: probe first, then take the configuration again.
+Bytes read some other way get them with `Configuration.setEventChannel(_:)` and `setAudio(_:)`.
+`applyFirmwareRules(of:)` makes on a configuration the checks the connected device's firmware will
+make, so that what is written is what reads back: call it before `writeConfiguration(_:)`.
+`Configuration.audioModeRecordsSpeech(_:)` says whether an `audio_mode` keeps raw audio, which
+records speech: ask the user before writing one.
+
+The files the firmware writes beside a data file: `SdCompanionKind.all` lists their kinds (`events`,
+and `audio` with `.WAV` and `.AFP`), and `sdCompanionPath(_:kind:fileExtension:)` and
+`sdDataPath(forCompanion:)` give the paths either way. `FileRecords.parseEventFile(_:)`,
+`parseAudioWavHeader(_:fileLength:)` and `parseAudioFingerprintFile(_:)` read each into records of
+named fields, its `header` first (a file that does not read throws `LogAndStreamError.refused` with
+why). `SdDataFile` and `SdSession` have `buttonLogMode` and `audioMode`, configuration bytes 232 and
+233 as the firmware acted on them for the file (nil until the header is read, and `audioMode` for a
+Shimmer3).
+
 Calls throw `LogAndStreamError`: a configuration change refused (with the core's reason), an
 argument it cannot pass on, or the core failing internally. A protocol failure (a timeout, an
 unsupported device) is not thrown: it is an ERROR event and the FAILED state, as in every binding.
@@ -178,6 +208,7 @@ view yet.
 ## Tests
 
 `Tests/ShimmerLogAndStreamTests/TraceReplayTests.swift` replays every conformance trace
-(`conformance/`) through the binding, each a case of its own, and must reproduce every line;
+(`conformance/`) through the binding, each a case of its own, the file records traces through
+`FileRecords`, and must reproduce every line;
 `APITests.swift` checks what the traces do not, as the Python binding's tests do. CI runs them on
 macOS, and compiles the package for iOS and its tests for the iOS Simulator, linked against the core.
