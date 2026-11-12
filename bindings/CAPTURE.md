@@ -16,6 +16,7 @@ something yet, its README says so. Which has run where, on which units and at wh
 | React Native | `typescript/react-native/example` (Shimmer Capture) | Android 7.0 on, iOS, and Macs with Apple silicon as "Designed for iPad": react-native-ble-plx. No Bluetooth Classic, and USB only to the recorded sensor (its README) |
 | C# | `csharp/examples/Capture` (Shimmer Capture, Avalonia) | Windows: WinRT BLE and the serial ports; macOS and Linux: the serial ports (USB is to come) |
 | Dart | `dart/capture` (Shimmer Capture, Flutter) | macOS, Windows, Linux, iOS, Android: BLE over universal_ble; no Bluetooth Classic or USB yet |
+| Java | `java/examples/capture` (Java Shimmer Capture, Swing) | Windows, macOS, Linux: the serial ports, through jSerialComm (Bluetooth Classic, and USB through the dock protocol); one device at a time; no BLE, multi-slot base or module update yet (its README) |
 
 The protocol, the decoding and the calibration are the library's in every app. An app moves bytes
 between a link and the library, and shows what the library reports. It has no Shimmer code of its
@@ -40,8 +41,9 @@ own.
   Web Serial port in Chrome). iOS has none.
 - **USB,** where the platform has it: a Shimmer3R's USB-C port or a Shimmer3's dock, a serial port
   that speaks the dock protocol (`HOST.md`, the USB link; a docked device, below): in Chrome a Web
-  Serial port, in the Python app the operating system's USB serial ports. The Swift app's (serial
-  ports on macOS; none on iOS) and the Android app's (it needs a USB serial driver) are to come.
+  Serial port, in the Python and Java apps the operating system's USB serial ports. The Swift app's
+  (serial ports on macOS; none on iOS) and the Android app's (it needs a USB serial driver) are to
+  come.
 - **A multi-slot base,** a Base6 or a Base15 (`HOST.md`, the base's link; below): two of its USB
   serial ports, its command port and the Shimmer's UART, whose selected slot is then a docked
   device. In the TypeScript app; the other apps' are to come.
