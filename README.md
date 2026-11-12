@@ -320,7 +320,8 @@ the Java driver has none of it: `docs/SHIMMER3_EVENT_CHANNEL.md`,
 - **Byte 232**: the firmware's rules (`Configuration/shimmer_button_log_mode.c`) for all 256 values,
   0xFF, which older firmware leaves, reading as "as before"; the settings `button_mode`,
   `log_triggers` and `ttl_input` on a `Configuration` whose firmware has the byte
-  (`Configuration::event_channel`); and `apply_button_log_mode_rules`, the firmware's own checks on
+  (`Configuration::event_channel`), which leaves the byte as stored, 0xFF included, until one of
+  them is set; and `apply_button_log_mode_rules`, the firmware's own checks on
   the byte before a write (the byte corrected, single touch cleared, Start Logging On Button Press
   held at the mode's nearest equivalent, and on SR48-6-0 no press recording or TTL input), so that
   what is written is what the device holds. The button mode can also be shown as the two settings
@@ -350,7 +351,7 @@ the Java driver has none of it: `docs/SHIMMER3_EVENT_CHANNEL.md`,
   `companion_path` and `data_path_for_companion` pair them by path, so a further kind is one more
   entry, as it is in the firmware's tables.
 
-`tests/event_channel.rs` (61 tests) holds byte 232 to the firmware's rules for every value, decodes the
+`tests/event_channel.rs` (62 tests) holds byte 232 to the firmware's rules for every value, decodes the
 documents' worked event file and frame byte for byte, CRC included, and drives the protocol against
 a device scripted after the recorded Shimmer3R. Nothing has been run against a device.
 

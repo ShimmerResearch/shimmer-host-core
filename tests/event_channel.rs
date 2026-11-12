@@ -467,6 +467,38 @@ fn a_byte_with_bit_7_set_reads_0_and_is_written_from_0() {
 }
 
 #[test]
+fn an_unedited_configuration_keeps_byte_232_as_stored_what_older_firmware_leaves_included() {
+    // The settings read 0xFF as 0, as the firmware acts on it, but the byte itself stands until
+    // a setting of its own is set: editing another setting, or none, writes back what was read.
+    let c = configuration(true);
+    let mut bytes = c.bytes().to_vec();
+    bytes[232] = 0xFF;
+    let board = c.device().expansion_board;
+    let mut held = Configuration::for_device(SHIMMER_3R, (1, 1, 25), board, &bytes).unwrap();
+    held.set_event_channel(true);
+    assert_eq!(held.bytes()[232], 0xFF);
+    assert_eq!(held.get("button_mode"), Some(0));
+    held.set("trial_id", 7).unwrap();
+    assert_eq!(held.bytes()[232], 0xFF, "another setting leaves it alone");
+    assert_eq!(held.into_bytes()[232], 0xFF);
+
+    // Edited, the byte is the edit's.
+    let mut edited = Configuration::for_device(SHIMMER_3R, (1, 1, 25), board, &bytes).unwrap();
+    edited.set_event_channel(true);
+    edited.set("button_mode", BUTTON_MODE_DOUBLE_RECORDED as i64).unwrap();
+    edited.set("ttl_input", 1).unwrap();
+    assert_eq!(edited.bytes()[232], 0x24);
+
+    // Without the event channel the byte is not the library's to touch, whatever it holds.
+    bytes[232] = 0x5A;
+    let mut without = Configuration::for_device(SHIMMER_3R, (1, 1, 25), board, &bytes).unwrap();
+    assert_eq!(without.get("button_mode"), None);
+    without.set("trial_id", 7).unwrap();
+    assert!(without.apply_button_log_mode_rules().is_empty());
+    assert_eq!(without.bytes()[232], 0x5A);
+}
+
+#[test]
 fn a_value_that_is_not_an_option_is_refused() {
     let mut c = configuration(true);
     assert!(c.set("button_mode", 6).is_err());
