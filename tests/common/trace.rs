@@ -2023,6 +2023,15 @@ pub fn verisense_output_lines(out: &VOutput, s: &VerisenseSession) -> Vec<String
             VOperationEvent::DebugReply { command, payload } => {
                 lines.push(format!("event\tdebugreply\t{}\t{}", command.name(), hex(payload)));
             }
+            // The report's text as its UTF-8 bytes, in hex: it holds tabs and line ends.
+            VOperationEvent::FactoryTestReportText(text) => {
+                lines.push(format!("event	factorytestreporttext	{}", hex(text.as_bytes())));
+            }
+            VOperationEvent::FactoryTestReport { outcome, text } => lines.push(format!(
+                "event	factorytestreport	{}	{}",
+                *outcome as u8,
+                hex(text.as_bytes())
+            )),
             VOperationEvent::PayloadCrcErrors { bank_indexes } => {
                 let list: Vec<String> = bank_indexes.iter().map(u16::to_string).collect();
                 lines.push(format!("event\tpayloadcrcerrors\t{}\t{}", list.len(), list.join(",")));
@@ -2038,6 +2047,7 @@ pub fn verisense_output_lines(out: &VOutput, s: &VerisenseSession) -> Vec<String
                     VOperation::StartPpgLedTest => "start_ppg_led_test",
                     VOperation::StopPpgLedTest => "stop_ppg_led_test",
                     VOperation::Debug(command) => command.name(),
+                    VOperation::FactoryTestReport => "factory_test_report",
                 };
                 lines.push(format!(
                     "event\toperation\t{}\t{}\t{}",

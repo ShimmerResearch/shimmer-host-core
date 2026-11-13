@@ -851,6 +851,42 @@ fn a_refusal_on_a_board_with_a_max86xxx_is_a_ppg_fault() {
     );
 }
 
+/// NACK_BAD_HEADER_PROPERTY and NACK_GENERIC on the debug property are each the LED test's
+/// refusal. A NACK on another property answers another request, so it gives no verdict and the
+/// test still waits. NACK_BAD_HEADER_COMMAND is sent with no property (asm_payload_parse.c,
+/// sendNackBadHeaderCmd), so one with the debug property is not the device's, and is dropped.
+#[test]
+fn a_nack_on_the_debug_property_is_the_led_tests_refusal_and_one_elsewhere_is_not() {
+    for command in [Command::NackBadHeaderProperty, Command::NackGeneric] {
+        let mut sensor = Sensor::new(hw(68, 9));
+        let (mut s, t) = ready(&mut sensor);
+        s.max86xxx_led_test(true, t + 10);
+
+        let other = encode(header(command, Property::Calibration), &[]);
+        let out = s.receive(&other, t + 20);
+        assert!(out.operations.is_empty(), "{:?}: {:?}", command, out.operations);
+        assert_eq!(s.next_deadline(), Some(t + 10 + REQUEST_TIMEOUT_MS), "{:?}", command);
+
+        let nack = encode(header(command, Property::FwDebug), &[]);
+        let out = s.receive(&nack, t + 30);
+        assert_eq!(
+            led_failure(&out.operations),
+            Some((PpgLedTestFailure::PpgComms, Some(true))),
+            "{:?}",
+            command
+        );
+        assert_eq!(result(&out.operations).0, Operation::StartPpgLedTest, "{:?}", command);
+    }
+
+    let mut sensor = Sensor::new(hw(68, 9));
+    let (mut s, t) = ready(&mut sensor);
+    s.max86xxx_led_test(true, t + 10);
+    let not_sent = encode(header(Command::NackBadHeaderCommand, Property::FwDebug), &[]);
+    let out = s.receive(&not_sent, t + 20);
+    assert!(out.operations.is_empty(), "{:?}", out.operations);
+    assert_eq!(s.next_deadline(), Some(t + 10 + REQUEST_TIMEOUT_MS));
+}
+
 /// A NACK on an IMU board, which has no MAX86xxx: not supported.
 #[test]
 fn a_refusal_on_a_board_without_a_max86xxx_is_not_supported() {

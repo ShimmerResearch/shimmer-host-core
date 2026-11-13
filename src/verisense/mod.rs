@@ -21,13 +21,15 @@
 //! the MAX86xxx PPG LED test, whose verdict `ppg_led_test` gives. `dfu` updates its firmware, with
 //! application-only packages and nothing else. `identity` derives a device's pairing PIN and
 //! passkey and splits and builds its advertised name; `file_names` names the files and folders a
-//! host writes what it syncs from one into.
+//! host writes what it syncs from one into. `factory_test_run` takes a factory test report from the link
+//! (the session's `run_factory_test_report`), for `factory_test_report` to read.
 
 pub mod calibration;
 pub mod data_block;
 pub mod data_file;
 pub mod dfu;
 pub mod factory_test_report;
+pub mod factory_test_run;
 pub mod fields;
 pub mod file_names;
 pub mod identity;
