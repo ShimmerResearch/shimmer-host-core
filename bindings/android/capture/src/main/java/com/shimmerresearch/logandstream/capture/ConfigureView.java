@@ -21,8 +21,10 @@ import android.widget.TextView;
  * The configuration editor (bindings/CAPTURE.md, The configuration), a section of the screen: the
  * device's configuration through the library's {@link Configuration}, taken from what the device
  * holds, edited (each sensor on or off with the library's rules, every setting), then written, or
- * taken afresh. Nothing reaches the device until Write. On the main thread; the write runs on the
- * app's worker.
+ * taken afresh. Nothing reaches the device until Write. On the main thread; Write runs on the
+ * app's worker: the firmware's own checks made on the edit, the question asked first where its
+ * Audio Recording keeps raw audio and the device's does not already, then the write. The edit is
+ * the worker's alone meanwhile: the editor shows nothing to change until it ends.
  */
 final class ConfigureView {
 
@@ -35,6 +37,9 @@ final class ConfigureView {
 	private Configuration mEdit;
 	private Device mEditing;
 	private int mWritesSeen;
+	private int mProbesSeen;
+	/** Write is under way: the worker has the edit, and nothing else touches it. */
+	private boolean mWriting;
 	private String mSaid = "";
 
 	ConfigureView(Activity activity, Ui ui, Executor worker, Supplier<Device> device, LinearLayout into) {
@@ -53,9 +58,13 @@ final class ConfigureView {
 		into.addView(mBody);
 	}
 
-	/** Each refresh: a configuration write ended, so the configuration is taken afresh; a device gone, the editor closes. */
+	/**
+	 * Each refresh: a configuration write ended, or the firmware said whether it has the event
+	 * markers and audio recording (which decide the settings it has), so the configuration is taken
+	 * afresh; a device gone, the editor closes.
+	 */
 	void refresh(Device device, DeviceFigures f) {
-		if (mEditing == null) {
+		if (mEditing == null || mWriting) {
 			return;
 		}
 		if (device != mEditing || f.ended) {
@@ -67,10 +76,16 @@ final class ConfigureView {
 			mWritesSeen = f.configurationWrites;
 			mSaid = f.configurationResult == null ? "" : "Written: " + f.configurationResult;
 			take("taken afresh after the write");
+		} else if (f.probes != mProbesSeen) {
+			mSaid = "";
+			take("taken afresh: the device said whether it has the event markers and audio recording");
 		}
 	}
 
 	private void take(String why) {
+		if (mWriting) {
+			return;
+		}
 		Device device = mDevice.get();
 		close();
 		if (device == null) {
@@ -82,7 +97,9 @@ final class ConfigureView {
 			return;
 		}
 		mEditing = device;
-		mWritesSeen = device.figures().configurationWrites;
+		DeviceFigures f = device.figures();
+		mWritesSeen = f.configurationWrites;
+		mProbesSeen = f.probes;
 		show("The configuration, " + why);
 	}
 
@@ -95,22 +112,78 @@ final class ConfigureView {
 		mBody.removeAllViews();
 	}
 
+	/**
+	 * Write (bindings/CAPTURE.md, The configuration), on the worker: the firmware's own checks made
+	 * on the edit, and how many bytes they changed shown; where the edit keeps raw audio and the
+	 * device's configuration does not already, the question asked first, as the module's update asks,
+	 * and nothing written on a no; then the ExG registers if they changed, and the configuration.
+	 */
 	private void write() {
 		Device device = mEditing;
-		if (device == null || mEdit == null) {
+		Configuration edit = mEdit;
+		if (device == null || edit == null) {
 			mStatus.setText("Edit the configuration first");
 			return;
 		}
-		byte[] bytes = mEdit.getBytes();
-		mStatus.setText("Writing: the ExG registers first if they changed, then the configuration…");
+		if (mWriting) {
+			return;
+		}
+		mWriting = true;
+		mBody.removeAllViews();
+		mStatus.setText("Writing: the firmware's checks first, then the ExG registers if they changed, then the configuration…");
 		mWorker.execute(() -> {
-			boolean ok = device.writeConfiguration(bytes);
-			String result = device.figures().configurationResult;
+			Device.EditCheck check = device.checkEdit(edit);
+			if (check != null && !check.speech) {
+				written(device, check, device.writeConfiguration(check.bytes));
+				return;
+			}
 			mActivity.runOnUiThread(() -> {
-				mSaid = (ok ? "Written: " : "Not written: ") + result;
-				mStatus.setText(mSaid);
+				if (check == null) {
+					ended(device, "Not written: the firmware's checks could not be made");
+					return;
+				}
+				new android.app.AlertDialog.Builder(mActivity).setTitle("Raw audio records speech").setMessage(Text.SPEECH_QUESTION)
+						.setPositiveButton("Write",
+								(d, w) -> mWorker.execute(() -> written(device, check, device.writeConfiguration(check.bytes))))
+						.setNegativeButton("Do not write", (d, w) -> declined(device, check))
+						.setOnCancelListener(d -> declined(device, check)).show();
 			});
 		});
+	}
+
+	/** On the main thread: the answer was no, so nothing is written. */
+	private void declined(Device device, Device.EditCheck check) {
+		device.speechDeclined();
+		ended(device, "Not written: raw audio records speech, and the answer was no. " + corrected(check));
+	}
+
+	/** On the worker: the write ended. */
+	private void written(Device device, Device.EditCheck check, boolean ok) {
+		String result = device.figures().configurationResult;
+		mActivity.runOnUiThread(() -> ended(device, (ok ? "Written: " : "Not written: ") + result + ". " + corrected(check)));
+	}
+
+	private static String corrected(Device.EditCheck check) {
+		return "The firmware's checks changed " + check.corrected + " byte(s) of the edit";
+	}
+
+	/** On the main thread: Write is over. After a write the configuration is taken afresh; otherwise the edit is shown again, as the checks left it. */
+	private void ended(Device device, String said) {
+		mWriting = false;
+		mSaid = said;
+		if (mEditing != device) {
+			mStatus.setText(said);
+			return;
+		}
+		DeviceFigures f = device.figures();
+		if (f.ended) {
+			close();
+			mStatus.setText(said + "\nThe device is gone: edit again once one is connected");
+		} else if (f.configurationWrites != mWritesSeen) {
+			take("taken afresh after the write");
+		} else {
+			show("The configuration, as edited");
+		}
 	}
 
 	/** Lists the sensors, the settings, the problems and the bytes changed, as the configuration stands. */
@@ -118,7 +191,7 @@ final class ConfigureView {
 		mBody.removeAllViews();
 		Configuration c = mEdit;
 		Device device = mEditing;
-		if (c == null || device == null) {
+		if (c == null || device == null || mWriting) {
 			return;
 		}
 		int changed = Text.changedBytes(c.getBytes(), device.deviceConfiguration());
@@ -218,6 +291,9 @@ final class ConfigureView {
 
 	/** A change: what it did, or the library's refusal, which changes nothing; then the lists again, as a change can change them. */
 	private void change(Supplier<String> edit) {
+		if (mWriting) {
+			return;
+		}
 		try {
 			mSaid = edit.get();
 		} catch (IllegalArgumentException refused) {

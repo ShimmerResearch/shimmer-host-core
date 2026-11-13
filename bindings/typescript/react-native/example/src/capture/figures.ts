@@ -134,6 +134,8 @@ export interface DeviceFigures {
   /** Configuration writes ended, for a view to take the configuration afresh after each. */
   configurationWrites: number;
   configurationComplete: boolean | null;
+  /** How many bytes of the edit the firmware's checks changed, at the last Write; null before one. */
+  firmwareChecks: number | null;
   /** The recording under way: its file's name; null for none. */
   recording: string | null;
   recordedRows: number;
@@ -183,6 +185,7 @@ export function newFigures(name: string, link: string): DeviceFigures {
     configurationResult: null,
     configurationWrites: 0,
     configurationComplete: null,
+    firmwareChecks: null,
     recording: null,
     recordedRows: 0,
     connecting: false,
@@ -211,6 +214,13 @@ export const STATUS_FLAGS: readonly [keyof DeviceStatus, string][] = [
   ['rtcSet', 'clock set'],
   ['redLedOn', 'red LED'],
   ['usbPluggedIn', 'USB'],
+];
+
+/** The status's two audio flags, shown where the firmware records audio: one that does not sends
+ * them clear. */
+export const AUDIO_FLAGS: readonly [keyof DeviceStatus, string][] = [
+  ['audioRecording', 'recording audio'],
+  ['audioFault', 'audio fault'],
 ];
 
 /** The charger's status byte in words: 0xC0 suspended, 0x40 fully charged, 0x80 charging, 0x00 a

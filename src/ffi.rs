@@ -42,6 +42,16 @@
 //! properties, and a Shimmer3 before LogAndStream v0.5.4 configured by its single-setting commands
 //! (`configure`, `config_new_from_older_device`).
 //!
+//! And one more in ABI 22: a file read off the card beside a data file, an event file, an audio
+//! WAV's header or an audio fingerprint file, read once from its bytes into records of named
+//! fields as a factory test report is (`event_file_parse`, `audio_wav_header_parse`,
+//! `audio_fingerprint_file_parse`, `file_records_*`). With it, on a protocol: the event channel
+//! and a Shimmer3R's audio recorder (`probe_event_channel`, `set_event_stream`,
+//! `read_event_channel_status`, `probe_audio`, `read_audio_status`, and their five events), the
+//! firmware's own checks on a configuration about to be written
+//! (`config_apply_firmware_rules`), and the paths of the files written beside a data file
+//! (`sd_companion_*`).
+//!
 //! Lengths, counts and indices are u32 (uint32_t), the same width on every platform.
 //!
 //! Pointers returned to the host stay valid until the next call that replaces them (the next
@@ -53,10 +63,13 @@ use std::collections::{HashMap, VecDeque};
 use std::ffi::{c_char, CStr, CString};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::ptr;
+use std::sync::OnceLock;
 
+use crate::audio::{self, AudioFingerprintFile, AudioWavHeader};
 use crate::calibration::CalibrationView;
 use crate::configure::Configuration;
 use crate::dock::{DockEvent, DockOutcome, DockOutput, DockProtocol, DockRequest};
+use crate::event_channel::EventFile;
 use crate::factory_test_report::FactoryTestReport;
 use crate::model::{Channel, Format};
 use crate::if820_update::{self, If820Update, Service, Step as UpdateStep, UpdateResult};
@@ -64,6 +77,7 @@ use crate::names::{self, NameField, NameRecord, Names};
 use crate::protocol::{Event, LogAndStreamProtocol, Output, State, Time};
 use crate::sd_data_file::SdDataFile;
 use crate::sd_session::{self, SdSession};
+use crate::sd_transfer::{self, COMPANION_KINDS};
 use crate::smart_dock::{
     BaseOutcome, BaseRequest, SlotAccess, SmartDockEvent, SmartDockOutput, SmartDockProtocol,
 };
@@ -120,8 +134,17 @@ use crate::verisense::{FirmwareVersion, HardwareVersion};
 /// dock_enter_bootloader, SHIMMER_DOCK_REQUEST_READ_CLOCK_SET_TIME to _ENTER_BOOTLOADER), and a
 /// Shimmer3 before LogAndStream v0.5.4 configured by its single-setting commands (configure,
 /// config_new_from_older_device), which set_sampling_rate, write_configuration and
-/// write_exg_registers then use on it.
-pub const ABI_VERSION: u32 = 21;
+/// write_exg_registers then use on it. 22: the event channel (probe_event_channel,
+/// set_event_stream, read_event_channel_status, event_channel, EVENT_STREAM_RESULT, EVENT_RECORD,
+/// EVENT_CHANNEL_STATUS) and a Shimmer3R's audio recording (probe_audio, read_audio_status, audio,
+/// AUDIO_SUPPORT, AUDIO_STATUS), the status's values now eleven with audio recording and audio
+/// fault, configuration bytes 232 and 233 (config_set_event_channel, config_set_audio,
+/// config_apply_firmware_rules, audio_mode_records_speech), the files written beside a data file
+/// read into records of named fields (event_file_parse, audio_wav_header_parse,
+/// audio_fingerprint_file_parse, file_records_*), their paths (sd_companion_*,
+/// sd_data_path_for_companion), and an SD header's two bytes (sd_data_file_button_log_mode,
+/// sd_data_file_audio_mode, sd_session_button_log_mode, sd_session_audio_mode).
+pub const ABI_VERSION: u32 = 22;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null handle or pointer.
@@ -228,7 +251,7 @@ struct Events {
     /// A battery event's, as `BatteryStatus::values`.
     current_battery: [f64; 3],
     /// A status event's, as `DeviceStatus::values`.
-    current_status: [f64; 9],
+    current_status: [f64; 11],
     /// A clock event's: milliseconds since 1970.
     current_clock: [f64; 1],
     /// A logging result's: 1 if complete, else 0; 1 for a start, 0 for a stop.
@@ -243,29 +266,19 @@ struct Events {
     current_sd: Vec<f64>,
     current_sd_names: Vec<CString>,
     current_sd_entries: Vec<[f64; 4]>,
+    /// An event channel or audio event's (ABI 22): an event stream result's, complete and
+    /// enabled, each 1 or 0; a record's, as `EventRecord::values`; the event channel's status's,
+    /// as `EventChannelStatus::values`; an audio support result's, 1, 0, or -1 for not known; the
+    /// audio recorder's status's, as `AudioStatus::values`.
+    current_event_channel: Vec<f64>,
     channel_strings: Vec<(CString, CString)>,
-}
-
-/// The event channel's events and audio recording's, which the C ABI does not carry yet.
-fn is_event_channel_event(e: &Event) -> bool {
-    matches!(
-        e,
-        Event::EventStreamResult { .. }
-            | Event::EventRecord(_)
-            | Event::EventChannelStatus(_)
-            | Event::AudioSupport { .. }
-            | Event::AudioStatus(_)
-    )
 }
 
 impl Events {
     fn extend(&mut self, events: Vec<Event>, channels: &[Channel]) {
         // A configuration write can change the channels without changing how many there are.
         let initialised = events.iter().any(|e| matches!(e, Event::Initialised(_)));
-        // The event channel's are not in the C ABI yet (DEV-971); nothing there opts in to it, so
-        // none come. Nor audio recording's (DEV-99), which nothing there asks for.
-        self.queue
-            .extend(events.into_iter().filter(|e| !is_event_channel_event(e)));
+        self.queue.extend(events);
         if initialised || self.channel_strings.len() != channels.len() {
             self.channel_strings = channels
                 .iter()
@@ -287,12 +300,17 @@ impl Events {
                 | Event::ConfigurationResult { message: t, .. }
                 | Event::LoggingResult { message: t, .. }
                 | Event::CommandResult { text: t, .. }
-                | Event::NamesResult { message: t, .. },
+                | Event::NamesResult { message: t, .. }
+                | Event::EventStreamResult { message: t, .. }
+                | Event::AudioSupport { message: t, .. },
             ) => Some(c_string(t)),
             Some(Event::SdResult(r)) => Some(c_string(&r.message)),
             Some(Event::Battery(b)) => Some(c_string(&b.summary())),
             Some(Event::Status(s)) => Some(c_string(&s.summary())),
             Some(Event::FactoryTestResult(r)) => Some(c_string(&r.text)),
+            Some(Event::EventRecord(r)) => Some(c_string(&r.describe())),
+            Some(Event::EventChannelStatus(s)) => Some(c_string(&s.summary())),
+            Some(Event::AudioStatus(s)) => Some(c_string(&s.summary())),
             _ => None,
         };
         match &self.current {
@@ -333,6 +351,18 @@ impl Events {
                     valid.map_or(-1.0, |v| u8::from(v) as f64),
                 ]
             }
+            Some(Event::EventStreamResult {
+                enabled, complete, ..
+            }) => {
+                self.current_event_channel =
+                    vec![u8::from(*complete) as f64, u8::from(*enabled) as f64]
+            }
+            Some(Event::EventRecord(r)) => self.current_event_channel = r.values().to_vec(),
+            Some(Event::EventChannelStatus(s)) => self.current_event_channel = s.values().to_vec(),
+            Some(Event::AudioSupport { supported, .. }) => {
+                self.current_event_channel = vec![supported.map_or(-1.0, |s| u8::from(s) as f64)]
+            }
+            Some(Event::AudioStatus(s)) => self.current_event_channel = s.values().to_vec(),
             _ => {}
         }
         if !matches!(self.current, Some(Event::SdResult(_))) {
@@ -359,14 +389,11 @@ impl Events {
             Some(Event::SdResult(_)) => SHIMMER_EVENT_SD_RESULT,
             Some(Event::SdData { .. }) => SHIMMER_EVENT_SD_DATA,
             Some(Event::NamesResult { .. }) => SHIMMER_EVENT_NAMES_RESULT,
-            // Never queued (`extend`).
-            Some(
-                Event::EventStreamResult { .. }
-                | Event::EventRecord(_)
-                | Event::EventChannelStatus(_)
-                | Event::AudioSupport { .. }
-                | Event::AudioStatus(_),
-            ) => SHIMMER_EVENT_NONE,
+            Some(Event::EventStreamResult { .. }) => SHIMMER_EVENT_EVENT_STREAM_RESULT,
+            Some(Event::EventRecord(_)) => SHIMMER_EVENT_EVENT_RECORD,
+            Some(Event::EventChannelStatus(_)) => SHIMMER_EVENT_EVENT_CHANNEL_STATUS,
+            Some(Event::AudioSupport { .. }) => SHIMMER_EVENT_AUDIO_SUPPORT,
+            Some(Event::AudioStatus(_)) => SHIMMER_EVENT_AUDIO_STATUS,
         }
     }
 
@@ -422,6 +449,16 @@ impl Events {
                 *count = self.current_names.len() as u32;
                 self.current_names.as_ptr()
             }
+            Some(
+                Event::EventStreamResult { .. }
+                | Event::EventRecord(_)
+                | Event::EventChannelStatus(_)
+                | Event::AudioSupport { .. }
+                | Event::AudioStatus(_),
+            ) => {
+                *count = self.current_event_channel.len() as u32;
+                self.current_event_channel.as_ptr()
+            }
             _ => ptr::null(),
         }
     }
@@ -474,6 +511,9 @@ pub struct ShimmerLogAndStream {
     current_calibration_text: CString,
     current_calibration_values: Vec<f64>,
     current_backup_path: CString,
+    /// The companion path and the data path last asked for (ABI 22).
+    current_companion_path: CString,
+    current_data_path: CString,
     /// The names of the record last read, and the text last asked of a name.
     current_names: [CString; 4],
     current_name_text: CString,
@@ -705,6 +745,8 @@ pub extern "C" fn shimmer_logandstream_new() -> *mut ShimmerLogAndStream {
         current_calibration_text: CString::default(),
         current_calibration_values: Vec::new(),
         current_backup_path: CString::default(),
+        current_companion_path: CString::default(),
+        current_data_path: CString::default(),
         current_names: Default::default(),
         current_name_text: CString::default(),
         current_if820_text: CString::default(),
@@ -1905,9 +1947,11 @@ pub extern "C" fn shimmer_logandstream_event_text(p: *mut ShimmerLogAndStream) -
 /// channel, in channel order. DATA_RATE_PROGRESS's and DATA_RATE_RESULT's are seven: bytes, elapsed
 /// ms, KiB/s, packets, missing packets, dropped bytes, and complete (1 or 0; always 0 in progress).
 /// CONFIGURATION_RESULT's are two: complete (1 or 0) and the sampling rate afterwards. BATTERY's
-/// are three: volts, percent (-1 if not known) and the charger's status byte. STATUS's are nine,
-/// each 1 or 0: docked, sensing, RTC set, SD logging, streaming, SD card present, SD error, red
-/// LED on, and USB plugged in (-1 if the firmware does not say).
+/// are three: volts, percent (-1 if not known) and the charger's status byte. STATUS's are eleven
+/// (nine before ABI 22), each 1 or 0: docked, sensing, RTC set, SD logging, streaming, SD card
+/// present, SD error, red LED on, USB plugged in, audio recording and audio fault (the last three
+/// each -1 if the firmware does not say). The event channel's and audio recording's events (ABI
+/// 22) say theirs where each is defined.
 ///
 /// # Safety
 /// `count` must be a valid pointer.
@@ -7519,4 +7563,523 @@ pub unsafe extern "C" fn shimmer_logandstream_verisense_factory_test_report_pars
         }))
     })
     .unwrap_or(ptr::null_mut())
+}
+
+// --- The event channel and audio recording (ABI 22) ----------------------------------------------
+//
+// The button's and the TTL input's records, which firmware with the event channel sends to a host
+// that opts in and writes to an event file beside each SD data file (`event_channel`); and a
+// Shimmer3R's audio recording, its recorder's status over the link and the WAV and fingerprint
+// files it writes beside each data file (`audio`). Whether a device's firmware has either is asked
+// of the device, since its version does not always say; configuration bytes 232 and 233 hold their
+// settings, which a configuration offers only where the device has said yes.
+
+/// ABI 22: how `probe_event_channel` or `set_event_stream` ended; each ends with exactly one.
+/// `event_values`, two: complete (1 if the device acknowledged it, else 0) and enabled (1 for an
+/// opt-in, 0 for an opt-out and for the probe). `event_text` says what happened, or why not.
+pub const SHIMMER_EVENT_EVENT_STREAM_RESULT: i32 = 30;
+/// ABI 22: one of the event channel's records, once the link has opted in. `event_values`, seven,
+/// as `EventRecord::values`: the type, the flags, the sequence number, the ticks, the channel, the
+/// state and the dropped count. `event_text` says what the record is ("Button pressed").
+pub const SHIMMER_EVENT_EVENT_RECORD: i32 = 31;
+/// ABI 22: the event channel's status, from `read_event_channel_status`. `event_values`, ten, as
+/// `EventChannelStatus::values`: the inputs enabled, streaming, file open, file error, TTL armed,
+/// TTL throttled, the inputs' state, the next sequence number, the edges dropped this session and
+/// the records lost on the link. `event_text` is its summary.
+pub const SHIMMER_EVENT_EVENT_CHANNEL_STATUS: i32 = 32;
+/// ABI 22: how `probe_audio` ended; it ends with exactly one. `event_values`, one: 1 if the
+/// firmware records audio, 0 if not, -1 if the probe could not finish. `event_text` says what
+/// happened.
+pub const SHIMMER_EVENT_AUDIO_SUPPORT: i32 = 33;
+/// ABI 22: the audio recorder's status, from `read_audio_status`. `event_values`, twelve, as
+/// `AudioStatus::values`: the version, the mode, the state, the fault, the seconds recorded, the
+/// silence samples, the escape drains, the write errors, the ADF errors, those that were
+/// saturation, the fingerprint chunks and those skipped. `event_text` is its summary.
+pub const SHIMMER_EVENT_AUDIO_STATUS: i32 = 34;
+
+/// `sd_companion_path`'s `extension` for none: a folder's companion folder, or the file of a kind
+/// whose files have no extension.
+pub const SHIMMER_SD_COMPANION_NO_EXTENSION: i32 = -1;
+
+/// Asks the device whether its firmware has the event channel, from READY (probe_event_channel):
+/// an opt-out, which changes nothing. An EVENT_STREAM_RESULT; `event_channel` then holds the
+/// answer. Firmware older than SET_FEATURE is not asked, and has none.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_probe_event_channel(
+    p: *mut ShimmerLogAndStream,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    input(p, |p| {
+        p.probe_event_channel(Time::new(monotonic_ms, wall_ms))
+    })
+}
+
+/// Opts this link in to the event channel's records (`enabled` non-zero) or out, from READY
+/// (set_event_stream): an EVENT_STREAM_RESULT, and once in, an EVENT_RECORD for each record, the
+/// inputs' state at the opt-in first, in any state but the data-rate test and the factory test.
+/// It lasts for this link only.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_set_event_stream(
+    p: *mut ShimmerLogAndStream,
+    enabled: u32,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    input(p, |p| {
+        p.set_event_stream(enabled != 0, Time::new(monotonic_ms, wall_ms))
+    })
+}
+
+/// Reads the event channel's status, from READY (read_event_channel_status): an
+/// EVENT_CHANNEL_STATUS. Sent only once the device has said it has the event channel; otherwise a
+/// DISCARDED says so, and nothing is sent.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_read_event_channel_status(
+    p: *mut ShimmerLogAndStream,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    input(p, |p| {
+        p.read_event_channel_status(Time::new(monotonic_ms, wall_ms))
+    })
+}
+
+/// Asks the device whether its firmware records audio, from READY (probe_audio): an
+/// AUDIO_SUPPORT; `audio` then holds the answer. Only a Shimmer3R on LogAndStream v1.01.025 is
+/// sent anything (GET_AUDIO_STATUS, silence for a second meaning no, and not failing the
+/// protocol): the version answers for every other.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_probe_audio(
+    p: *mut ShimmerLogAndStream,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    input(p, |p| p.probe_audio(Time::new(monotonic_ms, wall_ms)))
+}
+
+/// Reads the audio recorder's status, from READY (read_audio_status): an AUDIO_STATUS. Sent only
+/// once the device has said it records audio; otherwise a DISCARDED says so, and nothing is sent.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_read_audio_status(
+    p: *mut ShimmerLogAndStream,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    input(p, |p| p.read_audio_status(Time::new(monotonic_ms, wall_ms)))
+}
+
+/// Whether the firmware has the event channel and configuration byte 232, as the device answered
+/// `probe_event_channel` or `set_event_stream`: 1 yes, 0 no, -1 not known yet (and for a null
+/// handle).
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_event_channel(p: *mut ShimmerLogAndStream) -> i32 {
+    with(p, -1, |p| p.protocol.event_channel().map_or(-1, i32::from))
+}
+
+/// Whether the firmware records audio and has configuration byte 233, as `probe_audio` found: 1
+/// yes, 0 no, -1 not known yet (and for a null handle).
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_audio(p: *mut ShimmerLogAndStream) -> i32 {
+    with(p, -1, |p| p.protocol.audio().map_or(-1, i32::from))
+}
+
+// --- Configuration bytes 232 and 233 (ABI 22) ----------------------------------------------------
+//
+// A connected device's configuration (`config_new_from_device`) has byte 232's settings
+// (`button_mode`, `log_triggers`, `ttl_input`) exactly where the device has said it has the event
+// channel, and byte 233's (`audio_mode`, `sound_level`) exactly where it has said it records
+// audio, as they stood when the handle was made: probe first. Bytes read some other way
+// (`config_new`, `config_new_from_dock`) have neither until the host says so here.
+
+/// Says whether the firmware the configuration's bytes are for has the event channel (`on`
+/// non-zero), which brings byte 232's settings in or takes them out: list the settings again
+/// afterwards. Ignored for bytes too short to hold byte 232.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_config_set_event_channel(
+    c: *mut ShimmerConfiguration,
+    on: u32,
+) -> i32 {
+    if c.is_null() {
+        return SHIMMER_ERROR_ARGUMENT;
+    }
+    with(c, SHIMMER_ERROR_INTERNAL, |c| {
+        c.config.set_event_channel(on != 0);
+        SHIMMER_OK
+    })
+}
+
+/// Says whether the firmware the configuration's bytes are for records audio (`on` non-zero),
+/// which brings byte 233's settings in or takes them out: list the settings again afterwards.
+/// Ignored on a Shimmer3, which has no microphone, and for bytes too short to hold byte 233.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_config_set_audio(
+    c: *mut ShimmerConfiguration,
+    on: u32,
+) -> i32 {
+    if c.is_null() {
+        return SHIMMER_ERROR_ARGUMENT;
+    }
+    with(c, SHIMMER_ERROR_INTERNAL, |c| {
+        c.config.set_audio(on != 0);
+        SHIMMER_OK
+    })
+}
+
+/// Makes on a configuration the checks the connected device's firmware will make when it takes
+/// it, so that what is written is what reads back (`Configuration::apply_firmware_rules`): the
+/// TCXO setting cleared, always; byte 232's rules, for the connected device's board, where it has
+/// said it has the event channel; byte 233's rule where it has said it records audio. Call it
+/// before `write_configuration`. How many bytes it changed, 0 for none; SHIMMER_ERROR_ARGUMENT for
+/// a null handle.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_config_apply_firmware_rules(
+    p: *mut ShimmerLogAndStream,
+    c: *mut ShimmerConfiguration,
+) -> i32 {
+    if p.is_null() || c.is_null() {
+        return SHIMMER_ERROR_ARGUMENT;
+    }
+    with(p, SHIMMER_ERROR_INTERNAL, |p| {
+        let device = p.protocol.model();
+        with(c, SHIMMER_ERROR_INTERNAL, |c| {
+            c.config.apply_firmware_rules(device).len() as i32
+        })
+    })
+}
+
+/// Whether a value of configuration byte 233, or of its `audio_mode` setting, keeps raw audio,
+/// which records speech: 1 for modes 2 and 3, which a host asks the user to confirm before it
+/// writes, else 0. A whole byte is read by its bits 0-1. SHIMMER_ERROR_ARGUMENT for a value that
+/// is not a byte.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_audio_mode_records_speech(value: u32) -> i32 {
+    match u8::try_from(value) {
+        Ok(value) => i32::from(audio::mode_records_speech(value)),
+        Err(_) => SHIMMER_ERROR_ARGUMENT,
+    }
+}
+
+// --- The files written beside a data file (ABI 22) -----------------------------------------------
+//
+// An event file, an audio WAV's header or an audio fingerprint file, read once from its bytes
+// into records of named fields, as a factory test report is: record 0 the header's
+// (`EventFile::fields`, `AudioWavHeader::fields`, `AudioFingerprintFile::fields`), then one per
+// record of the file, in its order. A file that does not read gives a handle with no records,
+// whose refusal says why.
+
+/// One file, read: its records' fields (key, number, text), or why it does not read.
+pub struct ShimmerFileRecords {
+    records: Vec<CRecord>,
+    refusal: Option<CString>,
+    poisoned: bool,
+}
+
+impl Handle for ShimmerFileRecords {
+    fn poisoned(&mut self) -> &mut bool {
+        &mut self.poisoned
+    }
+}
+
+/// A handle of what `read` read, or of why it did not; null if it panicked.
+fn file_records(read: impl FnOnce() -> Result<Vec<Record>, String>) -> *mut ShimmerFileRecords {
+    catch_unwind(AssertUnwindSafe(|| {
+        let (records, refusal) = match read() {
+            Ok(records) => (records.iter().map(c_record).collect(), None),
+            Err(why) => (Vec::new(), Some(c_string(&why))),
+        };
+        Box::into_raw(Box::new(ShimmerFileRecords {
+            records,
+            refusal,
+            poisoned: false,
+        }))
+    }))
+    .unwrap_or(ptr::null_mut())
+}
+
+/// Reads an event file, the companion of a data file under `events/`, whole (`EventFile::parse`).
+/// Record 0 is its header, then one record per event record. Null only for a null pointer with a
+/// length. Free it with `file_records_free`.
+///
+/// # Safety
+/// `data` must point at `len` readable bytes (it may be null if `len` is 0).
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_event_file_parse(
+    data: *const u8,
+    len: u32,
+) -> *mut ShimmerFileRecords {
+    let Some(bytes) = bytes(data, len) else {
+        return ptr::null_mut();
+    };
+    file_records(|| EventFile::parse(bytes).map(|f| f.fields()))
+}
+
+/// Reads an audio WAV's header, from the file's first 512 bytes or more of it. `file_length` is
+/// the whole file's length in bytes, from which a file cut short has its sample count; 0 where it
+/// is not known, and then the count is from `len` where more than the header was given
+/// (`AudioWavHeader::parse`, `parse_of_length`). One record. Null only for a null pointer with a
+/// length. Free it with `file_records_free`.
+///
+/// # Safety
+/// `data` must point at `len` readable bytes (it may be null if `len` is 0).
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_audio_wav_header_parse(
+    data: *const u8,
+    len: u32,
+    file_length: u64,
+) -> *mut ShimmerFileRecords {
+    let Some(bytes) = bytes(data, len) else {
+        return ptr::null_mut();
+    };
+    file_records(|| {
+        let header = if file_length == 0 {
+            AudioWavHeader::parse(bytes)
+        } else {
+            AudioWavHeader::parse_of_length(bytes, file_length)
+        };
+        header.map(|h| vec![h.fields()])
+    })
+}
+
+/// Reads an audio fingerprint file, whole (`AudioFingerprintFile::parse`). Record 0 is its
+/// header; then, in the file's order, a record per chunk (`kind` CHUNK) and per landmark of it
+/// (`kind` LANDMARK). Null only for a null pointer with a length. Free it with
+/// `file_records_free`.
+///
+/// # Safety
+/// `data` must point at `len` readable bytes (it may be null if `len` is 0).
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_audio_fingerprint_file_parse(
+    data: *const u8,
+    len: u32,
+) -> *mut ShimmerFileRecords {
+    let Some(bytes) = bytes(data, len) else {
+        return ptr::null_mut();
+    };
+    file_records(|| AudioFingerprintFile::parse(bytes).map(|f| f.fields()))
+}
+
+/// # Safety
+/// `r` must come from `shimmer_logandstream_event_file_parse`, `_audio_wav_header_parse` or
+/// `_audio_fingerprint_file_parse` and not be used afterwards. Null is ignored.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_file_records_free(r: *mut ShimmerFileRecords) {
+    if !r.is_null() {
+        drop(Box::from_raw(r));
+    }
+}
+
+/// Why the file does not read; null for one that does (and for a null handle).
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_file_records_refusal(
+    r: *mut ShimmerFileRecords,
+) -> *const c_char {
+    with(r, ptr::null(), |r| {
+        r.refusal.as_ref().map_or(ptr::null(), |why| why.as_ptr())
+    })
+}
+
+/// How many records the file has: its header's and one for each record read; 0 for a file that
+/// does not read.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_file_records_record_count(
+    r: *mut ShimmerFileRecords,
+) -> u32 {
+    with(r, 0, |r| r.records.len() as u32)
+}
+
+/// How many fields record `record` has; 0 if out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_file_records_field_count(
+    r: *mut ShimmerFileRecords,
+    record: u32,
+) -> u32 {
+    with(r, 0, |r| {
+        r.records.get(record as usize).map_or(0, |f| f.len() as u32)
+    })
+}
+
+/// Field `i` of record `record`: its name (e.g. "file_open_ticks", "describe"), the same in every
+/// release and binding; null if out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_file_records_field_key(
+    r: *mut ShimmerFileRecords,
+    record: u32,
+    i: u32,
+) -> *const c_char {
+    with(r, ptr::null(), |r| {
+        field_key(r.records.get(record as usize), i)
+    })
+}
+
+/// Field `i` of record `record`, a number: its value; NaN for a text field, or out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_file_records_field_number(
+    r: *mut ShimmerFileRecords,
+    record: u32,
+    i: u32,
+) -> f64 {
+    with(r, f64::NAN, |r| {
+        field_number(r.records.get(record as usize), i)
+    })
+}
+
+/// Field `i` of record `record`, text, UTF-8; null for a number field, or out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_file_records_field_text(
+    r: *mut ShimmerFileRecords,
+    record: u32,
+    i: u32,
+) -> *const c_char {
+    with(r, ptr::null(), |r| {
+        field_text(r.records.get(record as usize), i)
+    })
+}
+
+// --- The files' paths on the card, and an SD header's two bytes (ABI 22) -------------------------
+//
+// Each kind of file written beside a data file has a root of its own on the card
+// (`sd_transfer::COMPANION_KINDS`): `events` for the event file, which has the data file's name,
+// and `audio` for the WAV and the fingerprint file, which add an extension to it.
+
+/// Each kind's root and extensions, NUL-terminated, made once.
+fn companion_names() -> &'static [(CString, Vec<CString>)] {
+    static NAMES: OnceLock<Vec<(CString, Vec<CString>)>> = OnceLock::new();
+    NAMES.get_or_init(|| {
+        COMPANION_KINDS
+            .iter()
+            .map(|k| {
+                let extensions = k.extensions.iter().map(|e| c_string(e)).collect();
+                (c_string(k.root), extensions)
+            })
+            .collect()
+    })
+}
+
+/// How many kinds of file the firmware writes beside a data file.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_sd_companion_kind_count() -> u32 {
+    COMPANION_KINDS.len() as u32
+}
+
+/// Kind `kind`'s name, the root of its tree on the card ("events", "audio"), where `data` is the
+/// data files'; null if out of range. It lasts as long as the library.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_sd_companion_kind_name(kind: u32) -> *const c_char {
+    companion_names()
+        .get(kind as usize)
+        .map_or(ptr::null(), |(root, _)| root.as_ptr())
+}
+
+/// How many extensions kind `kind`'s files have, one file for each beside a data file: 0 for a
+/// kind whose one file has the data file's own name (the event file), and if out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_sd_companion_extension_count(kind: u32) -> u32 {
+    COMPANION_KINDS
+        .get(kind as usize)
+        .map_or(0, |k| k.extensions.len() as u32)
+}
+
+/// Extension `i` of kind `kind`, with its dot, as the firmware writes it (".WAV"); null if out
+/// of range. It lasts as long as the library.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_sd_companion_extension(kind: u32, i: u32) -> *const c_char {
+    companion_names()
+        .get(kind as usize)
+        .and_then(|(_, extensions)| extensions.get(i as usize))
+        .map_or(ptr::null(), |e| e.as_ptr())
+}
+
+/// The path of kind `kind`'s companion to a data path (`sd_transfer::companion_path`): a folder's
+/// companion folder (`data/T_1/S-000` is `events/T_1/S-000`), or a data file's companion file,
+/// with the kind's extension `extension` where its files have one (`data/T_1/S-000/001` is
+/// `audio/T_1/S-000/001.WAV`); SHIMMER_SD_COMPANION_NO_EXTENSION (-1) for a folder, and for a
+/// kind without extensions. Null when `data_path` is not under `data/`, for a kind or an
+/// extension out of range, and for a null string. Valid until the next call to this function.
+///
+/// # Safety
+/// `data_path` must be null or a NUL-terminated string.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_sd_companion_path(
+    p: *mut ShimmerLogAndStream,
+    data_path: *const c_char,
+    kind: u32,
+    extension: i32,
+) -> *const c_char {
+    let Some(data_path) = host_str(data_path) else {
+        return ptr::null();
+    };
+    with(p, None, |p| {
+        let kind = COMPANION_KINDS.get(kind as usize)?;
+        let extension = match extension {
+            SHIMMER_SD_COMPANION_NO_EXTENSION => "",
+            i => *kind.extensions.get(usize::try_from(i).ok()?)?,
+        };
+        let path = sd_transfer::companion_path(data_path, kind, extension)?;
+        p.current_companion_path = c_string(&path);
+        Some(p.current_companion_path.as_ptr())
+    })
+    .unwrap_or(ptr::null())
+}
+
+/// The data path a companion path belongs with, the inverse of `sd_companion_path`
+/// (`sd_transfer::data_path_for_companion`): `audio/T_1/S-000/001.AFP` is `data/T_1/S-000/001`.
+/// Null when `path` is under no kind's root, and for a null string. Valid until the next call to
+/// this function.
+///
+/// # Safety
+/// `path` must be null or a NUL-terminated string.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_sd_data_path_for_companion(
+    p: *mut ShimmerLogAndStream,
+    path: *const c_char,
+) -> *const c_char {
+    let Some(path) = host_str(path) else {
+        return ptr::null();
+    };
+    with(p, None, |p| {
+        let data = sd_transfer::data_path_for_companion(path, COMPANION_KINDS)?;
+        p.current_data_path = c_string(&data);
+        Some(p.current_data_path.as_ptr())
+    })
+    .unwrap_or(ptr::null())
+}
+
+/// An SD header's byte 225, configuration byte 232 as the firmware acted on it for this file,
+/// raw (firmware before the field leaves 0xFF); -1 until the header is read.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_sd_data_file_button_log_mode(
+    f: *mut ShimmerSdDataFile,
+) -> i32 {
+    with(f, -1, |f| {
+        f.file.model().sd_button_log_mode().map_or(-1, i32::from)
+    })
+}
+
+/// A Shimmer3R SD header's byte 226, configuration byte 233 as the firmware acted on it for this
+/// file, raw (firmware before the field leaves 0xFF); -1 until the header is read, and for a
+/// Shimmer3, whose header has none.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_sd_data_file_audio_mode(f: *mut ShimmerSdDataFile) -> i32 {
+    with(f, -1, |f| {
+        f.file.model().sd_audio_mode().map_or(-1, i32::from)
+    })
+}
+
+/// `sd_data_file_button_log_mode`, of the session's last file whose header was accepted; -1
+/// before one is.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_sd_session_button_log_mode(s: *mut ShimmerSdSession) -> i32 {
+    with(s, -1, |s| {
+        s.session.model().sd_button_log_mode().map_or(-1, i32::from)
+    })
+}
+
+/// `sd_data_file_audio_mode`, of the session's last file whose header was accepted; -1 before
+/// one is, and for a Shimmer3.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_sd_session_audio_mode(s: *mut ShimmerSdSession) -> i32 {
+    with(s, -1, |s| {
+        s.session.model().sd_audio_mode().map_or(-1, i32::from)
+    })
 }

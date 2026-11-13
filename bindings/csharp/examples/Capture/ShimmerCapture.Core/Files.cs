@@ -189,6 +189,21 @@ namespace ShimmerCapture
             _ => "nowhere",
         };
 
+        /// <summary>
+        /// Whether a configuration's Audio Recording keeps raw audio, which records speech: the library
+        /// says, of the setting as it reads it (a byte the firmware does not take reads as off). False
+        /// where the device has no such setting.
+        /// </summary>
+        public static bool KeepsRawAudio(Configuration configuration)
+        {
+            try { return Configuration.AudioModeRecordsSpeech(configuration.Get("audio_mode")); }
+            catch (ShimmerRefusedException) { return false; }
+        }
+
+        /// <summary>What Write asks before it writes an Audio Recording that keeps raw audio to a device whose own does not.</summary>
+        public const string SpeechQuestion =
+            "This configuration's Audio Recording keeps raw audio, which records speech. Everyone near the device needs to know. Write it?";
+
         /// <summary>How many bytes <paramref name="edited"/> changes of <paramref name="device"/>'s.</summary>
         public static int ChangedBytes(byte[] edited, byte[] device) =>
             edited.Zip(device, (a, b) => a != b).Count(d => d) + Math.Abs(edited.Length - device.Length);

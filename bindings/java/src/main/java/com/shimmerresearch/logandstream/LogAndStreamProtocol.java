@@ -397,6 +397,92 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 		return config == null ? null : new Configuration(config);
 	}
 
+	// --- The event channel and audio recording (C ABI 22) -------------------------------------------
+	//
+	// Each from READY; a call in another state fails the protocol. No version says whether a firmware
+	// has the event channel, and one release cannot say whether it records audio, so a host asks.
+
+	/**
+	 * Asks whether the firmware has the event channel, without changing anything (SET_FEATURE with
+	 * the event stream off, as a link starts): it records the user button's and the TTL input's
+	 * edges, each with its own RTC time, in an event file beside every SD data file, and sends them
+	 * to a host that opts in ({@link #setEventStream}). It ends with one
+	 * {@link Event.Type#EVENT_STREAM_RESULT}, complete if the device acknowledged it; a NACK says the
+	 * firmware has none, and firmware older than SET_FEATURE is not sent it and has none.
+	 * {@link #getEventChannel()} then answers. If the link is lost or the protocol fails first, the
+	 * result comes, not complete, before the LINK_LOST or ERROR.
+	 */
+	public Output probeEventChannel(long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_probe_event_channel(protocol(), monotonicMs, wallMs));
+		return drain();
+	}
+
+	/**
+	 * Opts this link in to the event channel's records, or out: one
+	 * {@link Event.Type#EVENT_STREAM_RESULT}, complete and enabled as asked. Once in, each record
+	 * comes as an {@link Event.Type#EVENT_RECORD}, the inputs' state at the opt-in first, then every
+	 * button and TTL edge and every loss, whether the device is idle, streaming, logging or sending a
+	 * file from its card; not during the data-rate test or the factory test, so opt out before
+	 * either. It lasts for this link only.
+	 */
+	public Output setEventStream(boolean enabled, long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_set_event_stream(protocol(), enabled ? 1 : 0, monotonicMs, wallMs));
+		return drain();
+	}
+
+	/**
+	 * Reads the event channel's status (GET_EVENT_CHANNEL_STATUS): an
+	 * {@link Event.Type#EVENT_CHANNEL_STATUS}. It is sent only once the device has said it has the
+	 * event channel ({@link #probeEventChannel}); otherwise a {@link Event.Type#DISCARDED} says so.
+	 */
+	public Output readEventChannelStatus(long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_read_event_channel_status(protocol(), monotonicMs, wallMs));
+		return drain();
+	}
+
+	/**
+	 * Asks whether the firmware records audio: a Shimmer3R whose firmware does captures its
+	 * microphone while it logs to its SD card, into files beside each data file. It ends with one
+	 * {@link Event.Type#AUDIO_SUPPORT}. LogAndStream v1.01.026 is the first release with it and is not
+	 * asked: its version says yes, as every earlier release's and every Shimmer3's says no. Only
+	 * v1.01.025 is sent GET_AUDIO_STATUS: a reply within a second says yes, silence no, and does not
+	 * fail the protocol. {@link #getAudio()} then answers.
+	 */
+	public Output probeAudio(long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_probe_audio(protocol(), monotonicMs, wallMs));
+		return drain();
+	}
+
+	/**
+	 * Reads the audio recorder's status (GET_AUDIO_STATUS): an {@link Event.Type#AUDIO_STATUS}. It is
+	 * sent only once the device has said it records audio ({@link #probeAudio}); otherwise a
+	 * {@link Event.Type#DISCARDED} says so. A {@link Event.Type#STATUS} carries the recorder too
+	 * ({@link DeviceStatus#audioRecording} and {@link DeviceStatus#audioFault}), which a device
+	 * pushes whenever either changes.
+	 */
+	public Output readAudioStatus(long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_read_audio_status(protocol(), monotonicMs, wallMs));
+		return drain();
+	}
+
+	/**
+	 * Whether the firmware has the event channel and configuration byte 232, as the device answered
+	 * {@link #probeEventChannel}; null until it has been asked.
+	 */
+	public Boolean getEventChannel() {
+		int has = mLib.shimmer_logandstream_event_channel(protocol());
+		return has < 0 ? null : Boolean.valueOf(has == 1);
+	}
+
+	/**
+	 * Whether the firmware records audio and has configuration byte 233, as {@link #probeAudio}
+	 * found; null until the device has been asked.
+	 */
+	public Boolean getAudio() {
+		int has = mLib.shimmer_logandstream_audio(protocol());
+		return has < 0 ? null : Boolean.valueOf(has == 1);
+	}
+
 	// --- The SD card over Bluetooth -----------------------------------------------------------------
 	//
 	// A Shimmer3R on LogAndStream v1.01.011 or later. Each call is from READY and ends with one
@@ -463,6 +549,27 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	public String sdBackupPath(String cardPath, String importStamp) {
 		String path = text(mLib.shimmer_logandstream_sd_backup_path(protocol(), cardPath, importStamp));
 		return path == null ? "" : path;
+	}
+
+	/**
+	 * A data path's companion of a kind (C ABI 22): the file or folder the firmware writes beside it,
+	 * under the kind's own root on the card. {@code kind} is a {@link SdCompanionKind#index};
+	 * {@code extension} is an index into the kind's {@link SdCompanionKind#extensions} for a file's
+	 * companion file, or {@link SdCompanionKind#NO_EXTENSION} for a folder's folder, or a kind whose
+	 * files have none ("data/T_1/S-000/001" gives "events/T_1/S-000/001", and
+	 * "audio/T_1/S-000/001.WAV"). Null when {@code dataPath} is not under data/, and for a kind or an
+	 * extension out of range.
+	 */
+	public String sdCompanionPath(String dataPath, int kind, int extension) {
+		return text(mLib.shimmer_logandstream_sd_companion_path(protocol(), dataPath, kind, extension));
+	}
+
+	/**
+	 * The data path a companion path belongs with (C ABI 22): "audio/T_1/S-000/001.AFP" gives
+	 * "data/T_1/S-000/001". Null when {@code path} is under no kind's root.
+	 */
+	public String sdDataPathForCompanion(String path) {
+		return text(mLib.shimmer_logandstream_sd_data_path_for_companion(protocol(), path));
 	}
 
 	// --- The device's names -------------------------------------------------------------------------
@@ -671,6 +778,11 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * The configuration the device holds ({@link #getConfiguration()}), to edit as the Java driver
 	 * changes it; null before the handshake has read it. It does not depend on this protocol
 	 * afterwards; write its bytes with {@link #writeConfiguration}, and close it when done.
+	 * <p>
+	 * It offers configuration byte 232's settings (button_mode, log_triggers, ttl_input) only where
+	 * the device had said it has the event channel when this was called, and byte 233's (audio_mode,
+	 * sound_level) only where it had said it records audio: probe first ({@link #probeEventChannel},
+	 * {@link #probeAudio}), and take the configuration again after.
 	 */
 	public Configuration editConfiguration() {
 		Pointer config = mLib.shimmer_logandstream_config_new_from_device(protocol());
@@ -698,6 +810,11 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	}
 
 	// --- Internals ---------------------------------------------------------------------------------
+
+	/** The core's protocol, for {@link Configuration#applyFirmwareRules}. */
+	Pointer handle() {
+		return protocol();
+	}
 
 	private Pointer protocol() {
 		if (mProtocol == null) {
@@ -803,6 +920,21 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 			Pointer bytes = mLib.shimmer_logandstream_event_packet(p, len);
 			return new Event(Event.Type.SD_DATA, null, null, offset, bytes.getByteArray(0, len.getValue()));
 		}
+		case NativeLibrary.EVENT_EVENT_STREAM_RESULT:
+			return new Event(Event.Type.EVENT_STREAM_RESULT, null, text(mLib.shimmer_logandstream_event_text(p)),
+					mLib.shimmer_logandstream_event_values(p, len).getDoubleArray(0, len.getValue()), null);
+		case NativeLibrary.EVENT_EVENT_RECORD:
+			return new Event(Event.Type.EVENT_RECORD, null, text(mLib.shimmer_logandstream_event_text(p)),
+					mLib.shimmer_logandstream_event_values(p, len).getDoubleArray(0, len.getValue()), null);
+		case NativeLibrary.EVENT_EVENT_CHANNEL_STATUS:
+			return new Event(Event.Type.EVENT_CHANNEL_STATUS, null, text(mLib.shimmer_logandstream_event_text(p)),
+					mLib.shimmer_logandstream_event_values(p, len).getDoubleArray(0, len.getValue()), null);
+		case NativeLibrary.EVENT_AUDIO_SUPPORT:
+			return new Event(Event.Type.AUDIO_SUPPORT, null, text(mLib.shimmer_logandstream_event_text(p)),
+					mLib.shimmer_logandstream_event_values(p, len).getDoubleArray(0, len.getValue()), null);
+		case NativeLibrary.EVENT_AUDIO_STATUS:
+			return new Event(Event.Type.AUDIO_STATUS, null, text(mLib.shimmer_logandstream_event_text(p)),
+					mLib.shimmer_logandstream_event_values(p, len).getDoubleArray(0, len.getValue()), null);
 		default:
 			throw new IllegalStateException("unknown event kind " + kind + " from the shimmer-logandstream library");
 		}

@@ -236,6 +236,50 @@ and `editOlderConfiguration()`, for a Shimmer3 before LogAndStream v0.5.4, confi
 settings' own commands. On a dock: `readClockSetTime()` and `clockSetTime`,
 `writeExpansionBoardId(offset, data)` and `enterBootloader(seconds)`, with `DockRequest` 8 to 10.
 
+**C ABI 22: the event channel and audio recording.** A Shimmer3R from LogAndStream v1.01.026 records
+the button's and the TTL input's edges and its microphone beside its data, and no version says
+whether a firmware does, so a host asks. On a protocol, each from READY: `probeEventChannel()` (an
+EVENT_STREAM_RESULT, `eventStream`: complete and enabled) and `probeAudio()` (an AUDIO_SUPPORT,
+`audioSupport`: supported, or null if the probe could not finish), after which `eventChannel` and
+`audio` answer true or false (null until asked); `setEventStream(enabled)` opts the link in or out
+(an EVENT_STREAM_RESULT), each record then an EVENT_RECORD (`record`: kind, flags, seq, ticks,
+channel, state, dropped and its message); `readEventChannelStatus()` (an EVENT_CHANNEL_STATUS,
+`eventChannelStatus`: inputsEnabled, streaming, fileOpen, fileError, ttlArmed, ttlThrottled, state,
+nextSeq, sessionDropped, linkLost) and `readAudioStatus()` (an AUDIO_STATUS, `audioStatus`: version,
+mode, state, fault, seconds, silenceSamples, escapeDrains, writeErrors, adfErrors, adfSaturation,
+fingerprintChunks, fingerprintChunksSkipped), each sent only once its probe said yes, a DISCARDED
+saying so otherwise. A STATUS's `status` has `audioRecording` and `audioFault` too (null where the
+firmware does not send them). `ShimmerSession` has the five calls as promises, a status read the
+library does not send rejecting with its reason, and `eventChannel` and `audio`; the records come to
+its `onEvent`.
+
+The settings are the configuration's (bytes 232 and 233: `button_mode`, `log_triggers`, `ttl_input`,
+`audio_mode`, `sound_level`), offered only where the firmware has them: take the configuration
+afresh after the probes (`editConfiguration()`), or say so for bytes read some other way
+(`c.setEventChannel(on)`, `c.setAudio(on)`). `c.applyFirmwareRules(p)` makes the checks the
+connected device's firmware will make, and returns how many bytes it changed: call it before
+`writeConfiguration`. `lib.audioModeRecordsSpeech(value)` says whether an audio mode keeps raw audio,
+which records speech: ask before writing one.
+
+```ts
+await session.probeAudio();
+await session.probeEventChannel();
+const c = session.editConfiguration()!;             // afresh: the probes decide its settings
+c.set("ttl_input", 1);
+c.applyFirmwareRules(session.protocol);             // what the firmware would correct
+await session.writeConfiguration(c.bytes);
+c.close();
+await session.setEventStream(true);                 // EVENT_RECORDs to onEvent from now on
+```
+
+The files written beside a data file: `lib.sdCompanionKinds` (events, and audio with .WAV and .AFP),
+`p.sdCompanionPath(dataPath, kind, extension)` and `p.sdDataPathForCompanion(path)` pair them by
+path; `lib.parseEventFile(bytes)`, `lib.parseAudioWavHeader(bytes, fileLength)` and
+`lib.parseAudioFingerprintFile(bytes)` read each into a `FileRecords`, its `refusal` or its
+`records`, each an object of the fields by name. An `SdDataFile` and an `SdSession` have
+`buttonLogMode` and `audioMode`, the header's bytes 225 and 226 (null until read, and `audioMode`
+for a Shimmer3).
+
 **The dock protocol** (C ABI 17): `lib.dock()` is a `DockProtocol`, what a Shimmer3R speaks over its
 USB-C port and a docked Shimmer3 over its dock's UART, driven as `LogAndStreamProtocol` is. Each
 request ends with a DOCK_RESULT event (`dock`: a `DockRequest` and a `DockOutcome`), the battery, the

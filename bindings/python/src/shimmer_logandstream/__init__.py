@@ -28,6 +28,10 @@ recording.
 The report a factory test printed (``FactoryTestResult.report``) is read test by test by
 ``FactoryTestReport.parse``, and a Verisense's by ``FactoryTestReport.parse_verisense``.
 
+The files the firmware writes beside a data file (an event file, an audio WAV's header, an audio
+fingerprint file) are read by ``FileRecords``, and found by ``sd_companion_kinds`` and
+``LogAndStreamProtocol.sd_companion_path``.
+
 A Verisense on one link is driven by ``VerisenseSession`` (its bootstrap, streaming, the operational
 configuration's write and the logged data's transfer), its connection retried by
 ``VerisenseConnectRetry``; its firmware updated by ``VerisenseDfu`` (and its bootloader entered by
@@ -51,9 +55,11 @@ the files ``VerisenseDataFile`` reads.
 """
 
 from .ble import SHIMMER3_GATT, SHIMMER3R_GATT, SHIMMER_NAME_PREFIXES, BleLink, GattProfile, is_shimmer, matches_name, shown_name
-from .configuration import Configuration, Setting, SettingOption
+from .configuration import Configuration, Setting, SettingOption, audio_mode_records_speech
 from .protocol import (
     ActiveSlot,
+    AudioStatus,
+    AudioSupport,
     BaseOutcome,
     BaseRequest,
     BaseResult,
@@ -67,6 +73,9 @@ from .protocol import (
     DockRequest,
     DockResult,
     Event,
+    EventChannelStatus,
+    EventRecord,
+    EventStreamResult,
     EventType,
     FactoryTestOutcome,
     Calibration,
@@ -83,17 +92,20 @@ from .protocol import (
     NamesResult,
     Output,
     SdCommand,
+    SdCompanionKind,
     SdEntry,
     SdResult,
     SlotAccess,
     State,
     library_version,
     monotonic_ms,
+    sd_companion_kinds,
     wall_ms,
 )
 from .dock import DockProtocol
 from .smart_dock import SmartDockProtocol
 from .factory_test_report import FactoryTestReport, FailedTest, TestResult
+from .file_records import FileRecords
 from .if820_update import If820Update, ModuleUpdateResult, UpdateStep, update_available
 from .sd_data_file import SdDataFile, SdDataFileError
 from .sd_session import SdSession
@@ -142,6 +154,8 @@ from .verisense_session import (
 
 __all__ = [
     "ActiveSlot",
+    "AudioStatus",
+    "AudioSupport",
     "BaseOutcome",
     "BaseRequest",
     "BaseResult",
@@ -167,6 +181,9 @@ __all__ = [
     "DockRequest",
     "DockResult",
     "Event",
+    "EventChannelStatus",
+    "EventRecord",
+    "EventStreamResult",
     "EventType",
     "FactoryTestOutcome",
     "FactoryTestReport",
@@ -176,6 +193,7 @@ __all__ = [
     "FactoryTestResult",
     "FactoryTestVerdict",
     "FailedTest",
+    "FileRecords",
     "Format",
     "GattProfile",
     "If820Update",
@@ -189,6 +207,7 @@ __all__ = [
     "NamesResult",
     "Output",
     "SdCommand",
+    "SdCompanionKind",
     "SdDataFile",
     "SdDataFileError",
     "SdEntry",
@@ -231,8 +250,10 @@ __all__ = [
     "VerisenseSessionOutput",
     "VerisenseSessionRequest",
     "VerisenseWrite",
+    "audio_mode_records_speech",
     "library_version",
     "monotonic_ms",
+    "sd_companion_kinds",
     "wall_ms",
     "update_available",
 ]

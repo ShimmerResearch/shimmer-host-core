@@ -27,6 +27,9 @@ final class CaptureCheck {
 
 	/**
 	 * Connect and handshake, read the battery and the status, start, record and check the CSV, stop,
+	 * run the event markers and audio view as the recorded sensor holds it (what the firmware said
+	 * at READY, the three settings written, the markers on, the records listed, both statuses read,
+	 * the markers off; a real unit is only asked its two statuses, each where it said it has it),
 	 * write the sampling rate, edit the configuration (a sensor turned on, the gyro's range changed)
 	 * and write it, read the calibrations and write one, start and stop logging and update the SD
 	 * configuration file, read the names, write, preview and restore them and arm the reboot on
@@ -88,6 +91,76 @@ final class CaptureCheck {
 		step.check("record: " + rows + " rows in " + (file == null ? "no file" : file.getName()),
 				file != null && CsvFiles.isWhole(file, rows));
 		step.check("stop", device.stopStreaming());
+
+		// The event markers and audio view: what the firmware said when asked at READY. Against the
+		// recorded sensor, the view as its trace holds it: Button Mode set to record presses only,
+		// Record TTL Input turned on and Audio Recording set to the fingerprint, checked as the firmware
+		// will and written; the markers on, the inputs' state, a press and a release arriving; both
+		// statuses read; the markers off. A real unit is left as it is: only its statuses are read.
+		// Before any other configuration write: the recorded sensor answers every read-back after this
+		// one with these settings in, so later the edit would change nothing and nothing would be written.
+		f = device.figures();
+		boolean markersHad = Boolean.TRUE.equals(f.eventChannel);
+		boolean audioHad = Boolean.TRUE.equals(f.audio);
+		step.check("event markers and audio: the firmware has the event markers " + FiguresText.asked(f.eventChannel)
+				+ ", records audio " + FiguresText.asked(f.audio),
+				f.eventChannel != null && f.audio != null && (!recorded || (markersHad && audioHad)));
+		if (recorded) {
+			try (Configuration c = device.editConfiguration()) {
+				if (c == null) {
+					step.check("event markers and audio: no configuration to edit", false);
+				} else {
+					String refused = null;
+					try {
+						c.set("button_mode", 5);
+						c.set("ttl_input", 1);
+						c.set("audio_mode", 1);
+					} catch (IllegalArgumentException e) {
+						refused = e.getMessage();
+					}
+					int changed = Text.changedBytes(c.getBytes(), device.deviceConfiguration());
+					// The fingerprint keeps no raw audio, so Write has nothing to ask: an answer of no would show it had.
+					boolean[] asked = { false };
+					boolean ok = refused == null && device.writeEdit(c, question -> {
+						asked[0] = true;
+						return false;
+					});
+					f = device.figures();
+					step.check("event markers and audio: Button Mode, Record TTL Input and Audio Recording written (" + changed
+							+ " bytes; the firmware's checks changed " + f.firmwareCorrected + "): "
+							+ (refused != null ? refused : f.configurationResult),
+							ok && changed > 0 && f.firmwareCorrected == 0 && !asked[0] && Boolean.TRUE.equals(f.configurationComplete));
+				}
+			}
+			EventMarkers markers = device.markers();
+			markers.clear();
+			boolean on = device.setEventStream(true);
+			step.check("event markers on: " + device.figures().eventStream, on && device.figures().eventMarkersOn);
+			long until = System.currentTimeMillis() + 5000;
+			while (markers.listed().size() < 3 && System.currentTimeMillis() < until) {
+				Thread.sleep(20);
+			}
+			List<String> lines = new ArrayList<String>();
+			List<Integer> numbers = new ArrayList<Integer>();
+			for (EventMarkers.Marker m : markers.listed()) {
+				lines.add(m.line());
+				numbers.add(m.seq);
+			}
+			step.check("event markers: listed the newest first " + lines + ", " + markers.lost() + " lost by the link",
+					numbers.equals(Arrays.asList(2, 1, 0)) && markers.lost() == 0);
+		}
+		if (markersHad) {
+			boolean status = device.readEventChannelStatus();
+			step.check("read event status: " + device.figures().eventChannelStatus, status && device.figures().eventChannelStatus != null);
+		}
+		if (audioHad) {
+			boolean status = device.readAudioStatus();
+			step.check("read audio status: " + device.figures().audioStatus, status && device.figures().audioStatus != null);
+		}
+		if (recorded) {
+			boolean off = device.setEventStream(false);
+			step.check("event markers off: " + device.figures().eventStream, off && !device.figures().eventMarkersOn);
+		}
 
 		double rate = device.figures().rateHz;
 		boolean written = device.setSamplingRate(rate == 256 ? 51.2 : 256);

@@ -39,7 +39,11 @@ final class FiguresText {
 		return s.toString().trim();
 	}
 
-	/** What the chosen device shows besides: battery, status, MAC, module, clock, drift, factory test. */
+	/**
+	 * What the chosen device shows besides: battery, status, whether the firmware has the event
+	 * markers and audio recording, the status's audio flags where it records audio, MAC, module,
+	 * clock, drift, factory test.
+	 */
 	static String chosen(DeviceFigures f) {
 		StringBuilder s = new StringBuilder();
 		line(s, "Battery", f.batteryDetail == null ? "-"
@@ -47,6 +51,13 @@ final class FiguresText {
 						+ charger(f.batteryDetail.chargerStatus));
 		line(s, "Status", f.status == null ? "-" : status(f.status));
 		line(s, "Red LED", f.status == null ? "-" : f.status.redLedOn ? "on" : "off");
+		line(s, "Event markers", asked(f.eventChannel));
+		line(s, "Audio recording", asked(f.audio));
+		if (Boolean.TRUE.equals(f.audio)) {
+			// The status's two audio flags, where the firmware records audio.
+			line(s, "Recording audio", f.status == null || f.status.audioRecording == null ? "-" : f.status.audioRecording ? "yes" : "no");
+			line(s, "Audio fault", f.status == null || f.status.audioFault == null ? "-" : f.status.audioFault ? "yes" : "no");
+		}
 		line(s, "MAC", f.macAddress == null ? "-" : f.macAddress);
 		line(s, "Bluetooth module", f.bluetoothModule == null ? "not read" : f.bluetoothModule.isEmpty() ? "not reported" : f.bluetoothModule);
 		line(s, "Clock", f.clock == null ? "not read" : clock(f.clock));
@@ -92,6 +103,11 @@ final class FiguresText {
 		default:
 			return String.format(Locale.ROOT, "0x%02X", status);
 		}
+	}
+
+	/** What the firmware answered when asked whether it has something: yes, no, or not asked yet. */
+	static String asked(Boolean answer) {
+		return answer == null ? "not asked yet" : answer ? "yes" : "no";
 	}
 
 	private static void flag(StringBuilder s, boolean set, String name) {

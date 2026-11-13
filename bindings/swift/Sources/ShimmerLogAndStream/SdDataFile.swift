@@ -76,6 +76,23 @@ public final class SdDataFile {
         Int(shimmer_logandstream_sd_data_file_dropped_records(f))
     }
 
+    /// The header's byte 225 (C ABI 22): configuration byte 232, the event channel's settings, as
+    /// the firmware acted on it for this file, raw (0xFF from firmware before the field). Nil until
+    /// the header is read.
+    public var buttonLogMode: Int? {
+        let mode = shimmer_logandstream_sd_data_file_button_log_mode(f)
+        return mode < 0 ? nil : Int(mode)
+    }
+
+    /// A Shimmer3R header's byte 226 (C ABI 22): configuration byte 233, the audio settings, as the
+    /// firmware acted on it for this file, raw (0xFF from firmware before the field;
+    /// `Configuration.audioModeRecordsSpeech(_:)` reads it). Nil until the header is read, and for
+    /// a Shimmer3.
+    public var audioMode: Int? {
+        let mode = shimmer_logandstream_sd_data_file_audio_mode(f)
+        return mode < 0 ? nil : Int(mode)
+    }
+
     /// Where a channel is in `Event.values`; nil if there is none.
     public func channelIndex(_ name: String, format: Format = .calibrated) -> Int? {
         channels.index(of: name, format)

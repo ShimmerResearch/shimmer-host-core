@@ -71,6 +71,25 @@ public final class SdDataFile implements AutoCloseable {
 	}
 
 	/**
+	 * The header's byte 225 (C ABI 22): configuration byte 232, the event channel's settings, as the
+	 * firmware acted on it for this file, raw (0xFF from firmware before the field). Null until the
+	 * header is read.
+	 */
+	public Integer getButtonLogMode() {
+		int mode = mLib.shimmer_logandstream_sd_data_file_button_log_mode(file());
+		return mode < 0 ? null : Integer.valueOf(mode);
+	}
+
+	/**
+	 * A Shimmer3R header's byte 226 (C ABI 22): configuration byte 233, the audio mode, as the
+	 * firmware acted on it for this file, raw. Null until the header is read, and for a Shimmer3.
+	 */
+	public Integer getAudioMode() {
+		int mode = mLib.shimmer_logandstream_sd_data_file_audio_mode(file());
+		return mode < 0 ? null : Integer.valueOf(mode);
+	}
+
+	/**
 	 * The columns of every sample, in the order of {@link Event#values}; known from the
 	 * INITIALISED event on. Empty before.
 	 */

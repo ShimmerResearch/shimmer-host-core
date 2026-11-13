@@ -6,7 +6,12 @@ every binding's Capture app does, in SwiftUI. It connects Shimmer3 and Shimmer3R
 paired devices, or a recorded sensor with no hardware. It shows each device's figures, streams and
 plots, records to CSV, starts and stops logging to the SD card, reads the battery and the status,
 writes the sampling rate, edits and writes the whole configuration (Configure...: every sensor and
-setting the library lists), shows and writes each sensor's calibration (Calibration...), reads and
+setting the library lists; Write makes the firmware's own checks on the edit first, and asks before
+writing an Audio Recording setting that keeps raw audio, which records speech), shows and writes
+each sensor's calibration (Calibration...), asks each device at READY whether its firmware has the
+event markers and records audio, turns the event markers on and off and lists each button and TTL
+record as it arrives, and reads the event channel's and the audio recorder's status (Events and
+audio...), reads and
 sets the device's clock, toggles the red LED, reads the Bluetooth module's version, reads and writes
 the device's names (Names...: each previewed as the device will show it) and arms its reboot on
 disconnect, browses a
@@ -36,7 +41,8 @@ Bluetooth Classic. Recordings go to the app's Documents folder, which the Files 
 
 Recordings go to `Shimmer Capture` in Documents. A **recorded sensor** is always in the list: a real
 Shimmer3R's side of a session, answered from the conformance traces (`Sources/CaptureKit/Traces`,
-copies a test keeps equal to `conformance/traces`), answering as LogAndStream v1.01.022. **Module...**
+copies a test keeps equal to `conformance/traces`), answering as LogAndStream v1.01.026, the first
+release with the event markers and audio recording. **Module...**
 updates a Shimmer3R's Bluetooth module with an image you choose (over BLE, on v1.01.022 or later);
 the recorded sensor takes any image as a healthy module would, and restarts after it.
 
@@ -51,7 +57,8 @@ cd bindings/swift/examples/Capture && swift test
 
 The app runs it on real units with `--check`, opening no window, and leaves out what changes the
 unit: the sampling-rate write, the configuration's and calibration's writes, SD logging, the names
-past their read, the SD card past its free space and root, the factory test (which writes a file to its SD card), setting the
+past their read, the event markers and audio view past its probes and its two status reads, the SD
+card past its free space and root, the factory test (which writes a file to its SD card), setting the
 clock and the red LED:
 
 ```
@@ -62,10 +69,10 @@ bindings/swift/examples/Capture/build-app.sh --check recorded Shimmer3R-86F8-BLE
 
 | Path | What it is |
 |---|---|
-| `Sources/CaptureKit` | The devices, links, figures, files and the check, with no UI: `CaptureModel`, `DeviceSession`, `Links.swift` (BLE, Classic, `RecordedSensor`), `Figures.swift`, `Recording.swift`, `Plot.swift`, `CaptureCheck.swift` |
+| `Sources/CaptureKit` | The devices, links, figures, files and the check, with no UI: `CaptureModel`, `DeviceSession`, `Links.swift` (BLE, Classic, `RecordedSensor`), `Figures.swift`, `Recording.swift`, `Plot.swift`, `EventsCard.swift` (the event markers and audio view), `CaptureCheck.swift` |
 | `Sources/CaptureUI` | The SwiftUI window: the devices, the chosen device and its commands (chosen in the list or by its row), the device table, the plot, the Reception chart and the log |
 | `App` | The app: the window, or `--check` |
-| `Tests/CaptureKitTests` | The check against the recorded sensor; the figures, files and panels as the spec defines them |
+| `Tests/CaptureKitTests` | The check against the recorded sensor; the event markers and audio view and the editor's Write against it; the figures, files and panels as the spec defines them |
 | `ShimmerCapture.xcodeproj` | The app for iOS and macOS, from Xcode |
 
 ## Not here yet
@@ -78,5 +85,8 @@ bindings/swift/examples/Capture/build-app.sh --check recorded Shimmer3R-86F8-BLE
 - A base: the spec's base view (a Base6's or a Base15's slots, each slot's Shimmer as a docked
   device) is in the TypeScript app, not yet here; it comes with the USB connection. The binding has
   `SmartDockProtocol`.
+- The event markers on the plot or saved as CSV, an event file, a WAV header or a fingerprint file
+  opened from disk, and the `events/` and `audio/` files in the SD card view: in no app yet (the
+  spec's "Event markers and audio recording").
 - What shimmer-capture-web does that no Capture app does yet: see "Toward retiring
   shimmer-capture-web" in the spec.

@@ -11,9 +11,9 @@ use std::ffi::{CStr, CString};
 use std::fs;
 
 use common::{
-    bits, hex, DOCK_TRACE_HEADER, FACTORY_REPORT_TRACE_HEADER, IF820_TRACE_HEADER,
-    SD_SESSION_TRACE_HEADER, SD_TRACE_HEADER, SMART_DOCK_TRACE_HEADER, TRACE_HEADER,
-    VERISENSE_DFU_TRACE_HEADER, VERISENSE_SESSION_TRACE_HEADER,
+    bits, hex, DOCK_TRACE_HEADER, FACTORY_REPORT_TRACE_HEADER, FILE_RECORDS_TRACE_HEADER,
+    IF820_TRACE_HEADER, SD_SESSION_TRACE_HEADER, SD_TRACE_HEADER, SMART_DOCK_TRACE_HEADER,
+    TRACE_HEADER, VERISENSE_DFU_TRACE_HEADER, VERISENSE_SESSION_TRACE_HEADER,
 };
 use shimmer_logandstream::configure::Configuration;
 use shimmer_logandstream::ffi::*;
@@ -185,6 +185,26 @@ fn drain(p: *mut ShimmerLogAndStream) -> Vec<String> {
                 SHIMMER_EVENT_COMMAND_RESULT => {
                     lines.push(format!(
                         "event\tcommandresult\t{}\t{}",
+                        bits(&values(p)),
+                        text(shimmer_logandstream_event_text(p))
+                    ));
+                }
+                // The event channel's and audio recording's (ABI 22): values, then text.
+                kind @ (SHIMMER_EVENT_EVENT_STREAM_RESULT
+                | SHIMMER_EVENT_EVENT_RECORD
+                | SHIMMER_EVENT_EVENT_CHANNEL_STATUS
+                | SHIMMER_EVENT_AUDIO_SUPPORT
+                | SHIMMER_EVENT_AUDIO_STATUS) => {
+                    let name = match kind {
+                        SHIMMER_EVENT_EVENT_STREAM_RESULT => "eventstream",
+                        SHIMMER_EVENT_EVENT_RECORD => "eventrecord",
+                        SHIMMER_EVENT_EVENT_CHANNEL_STATUS => "eventstatus",
+                        SHIMMER_EVENT_AUDIO_SUPPORT => "audiosupport",
+                        _ => "audiostatus",
+                    };
+                    lines.push(format!(
+                        "event\t{}\t{}\t{}",
+                        name,
                         bits(&values(p)),
                         text(shimmer_logandstream_event_text(p))
                     ));
@@ -361,9 +381,17 @@ fn make_call(p: *mut ShimmerLogAndStream, call: &[&str]) -> i32 {
             "rebootondisconnect" => {
                 shimmer_logandstream_set_reboot_on_disconnect(p, call[4].parse().unwrap(), mono, wall)
             }
+            "probeevents" => shimmer_logandstream_probe_event_channel(p, mono, wall),
+            "eventstream" => {
+                shimmer_logandstream_set_event_stream(p, call[4].parse().unwrap(), mono, wall)
+            }
+            "readeventstatus" => shimmer_logandstream_read_event_channel_status(p, mono, wall),
+            "probeaudio" => shimmer_logandstream_probe_audio(p, mono, wall),
+            "readaudiostatus" => shimmer_logandstream_read_audio_status(p, mono, wall),
             // A query: its answer is the line `replay` reads first.
             "macaddress" | "calibrations" | "sdbackuppath" | "names" | "namecheck"
-            | "if820unsupported" | "crc" | "memoryread" | "olderconfig" => SHIMMER_OK,
+            | "if820unsupported" | "crc" | "memoryread" | "olderconfig" | "eventchannel"
+            | "audio" | "firmwarerules" => SHIMMER_OK,
             "readbattery" => shimmer_logandstream_read_battery(p, mono, wall),
             "readstatus" => shimmer_logandstream_read_status(p, mono, wall),
             "linklost" => {
@@ -451,6 +479,45 @@ fn replay(name: &str, trace: &str) {
                 let bytes = unsafe { shimmer_logandstream_config_bytes(c, &mut len) };
                 let bytes = unsafe { std::slice::from_raw_parts(bytes, len as usize) };
                 let line = format!("olderconfig\t{}", hex(bytes));
+                unsafe { shimmer_logandstream_config_free(c) };
+                line
+            });
+        }
+        if call[1] == "eventchannel" {
+            got.push(format!(
+                "eventchannel\t{}",
+                shimmer_logandstream_event_channel(p)
+            ));
+        }
+        if call[1] == "audio" {
+            got.push(format!("audio\t{}", shimmer_logandstream_audio(p)));
+        }
+        if call[1] == "firmwarerules" {
+            // A configuration of the trace's bytes for the connected device, as `device` gives
+            // it, then the firmware's checks made on it for that device.
+            let bytes = unhex(call[4]);
+            let device = |item| shimmer_logandstream_device(p, item) as u32;
+            let c = unsafe {
+                shimmer_logandstream_config_new(
+                    device(SHIMMER_DEVICE_HARDWARE_VERSION),
+                    device(SHIMMER_DEVICE_FIRMWARE_MAJOR),
+                    device(SHIMMER_DEVICE_FIRMWARE_MINOR),
+                    device(SHIMMER_DEVICE_FIRMWARE_INTERNAL),
+                    device(SHIMMER_DEVICE_EXPANSION_BOARD_ID),
+                    device(SHIMMER_DEVICE_EXPANSION_BOARD_REVISION),
+                    device(SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL),
+                    bytes.as_ptr(),
+                    bytes.len() as u32,
+                )
+            };
+            got.push(if c.is_null() {
+                "firmwarerules\tnone".to_string()
+            } else {
+                let changed = shimmer_logandstream_config_apply_firmware_rules(p, c);
+                let mut len = 0;
+                let after = unsafe { shimmer_logandstream_config_bytes(c, &mut len) };
+                let after = unsafe { std::slice::from_raw_parts(after, len as usize) };
+                let line = format!("firmwarerules\t{}\t{}", changed, hex(after));
                 unsafe { shimmer_logandstream_config_free(c) };
                 line
             });
@@ -707,6 +774,7 @@ fn every_trace_replays_identically_through_the_c_abi() {
     let (mut protocol, mut sd, mut if820, mut docks, mut bases) = (0, 0, 0, 0, 0);
     let (mut sessions, mut reports) = (0, 0);
     let (mut verisense_sessions, mut dfus) = (0, 0);
+    let (mut files, mut events, mut audio) = (0, 0, 0);
     for entry in fs::read_dir(&dir).unwrap() {
         let path = entry.unwrap().path();
         if path.extension().is_some_and(|e| e == "trace") {
@@ -736,9 +804,14 @@ fn every_trace_replays_identically_through_the_c_abi() {
             } else if trace.starts_with(VERISENSE_DFU_TRACE_HEADER) {
                 verisense_dfu_replay(name, &trace);
                 dfus += 1;
+            } else if trace.starts_with(FILE_RECORDS_TRACE_HEADER) {
+                file_records_replay(name, &trace);
+                files += 1;
             } else {
                 replay(name, &trace);
                 protocol += 1;
+                events += usize::from(name.starts_with("event_channel_"));
+                audio += usize::from(name.starts_with("audio_"));
             }
         }
     }
@@ -751,11 +824,14 @@ fn every_trace_replays_identically_through_the_c_abi() {
     assert!(reports >= 11, "only {} factory report traces", reports);
     assert!(verisense_sessions >= 8, "only {} Verisense session traces", verisense_sessions);
     assert!(dfus >= 6, "only {} Verisense DFU traces", dfus);
+    assert!(files >= 3, "only {} file records traces", files);
+    assert!(events >= 12, "only {} event channel traces", events);
+    assert!(audio >= 9, "only {} audio traces", audio);
 }
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_logandstream_abi_version(), 21);
+    assert_eq!(shimmer_logandstream_abi_version(), 22);
     assert_eq!(
         text(shimmer_logandstream_version()),
         env!("CARGO_PKG_VERSION")
@@ -5182,4 +5258,656 @@ fn the_header_gives_the_verisense_codes_the_library_uses() {
     for (name, code) in codes {
         assert_eq!(defined(name), code, "{}", name);
     }
+}
+
+// --- The event channel, audio recording and the files beside a data file (ABI 22) ----------------
+
+/// What a file read through the ABI holds, in the trace's form: why it does not read, or each
+/// record's fields.
+unsafe fn file_records_lines(r: *mut ShimmerFileRecords) -> Vec<String> {
+    let refusal = shimmer_logandstream_file_records_refusal(r);
+    if !refusal.is_null() {
+        assert_eq!(shimmer_logandstream_file_records_record_count(r), 0);
+        return vec![format!("refused\t{}", text(refusal))];
+    }
+    let mut lines = Vec::new();
+    for record in 0..shimmer_logandstream_file_records_record_count(r) {
+        lines.push(format!("record\t{}", record));
+        for i in 0..shimmer_logandstream_file_records_field_count(r, record) {
+            let key = text(shimmer_logandstream_file_records_field_key(r, record, i));
+            let t = shimmer_logandstream_file_records_field_text(r, record, i);
+            let number = shimmer_logandstream_file_records_field_number(r, record, i);
+            lines.push(if t.is_null() {
+                format!("number\t{}\t{}", key, bits(&[number]))
+            } else {
+                assert!(number.is_nan(), "{}: text and a number", key);
+                format!("text\t{}\t{}", key, hex(CStr::from_ptr(t).to_bytes()))
+            });
+        }
+    }
+    lines
+}
+
+/// Replays one file records trace: each file read through a handle of its own.
+fn file_records_replay(name: &str, trace: &str) {
+    let lines: Vec<&str> = trace.lines().collect();
+    assert_eq!(lines[0], FILE_RECORDS_TRACE_HEADER, "{}", name);
+    let mut i = 1;
+    while i < lines.len() {
+        let call: Vec<&str> = lines[i].split('\t').collect();
+        assert_eq!(call[0], "call", "{} line {}", name, i + 1);
+        let got = unsafe {
+            let r = match call[1] {
+                "eventfile" => {
+                    let bytes = unhex(call[2]);
+                    shimmer_logandstream_event_file_parse(bytes.as_ptr(), bytes.len() as u32)
+                }
+                "audiowav" => {
+                    let bytes = unhex(call[3]);
+                    shimmer_logandstream_audio_wav_header_parse(
+                        bytes.as_ptr(),
+                        bytes.len() as u32,
+                        call[2].parse().unwrap(),
+                    )
+                }
+                "audiofingerprint" => {
+                    let bytes = unhex(call[2]);
+                    shimmer_logandstream_audio_fingerprint_file_parse(
+                        bytes.as_ptr(),
+                        bytes.len() as u32,
+                    )
+                }
+                other => panic!("{} line {}: unknown call {}", name, i + 1, other),
+            };
+            assert!(!r.is_null(), "{} line {}", name, i + 1);
+            let got = file_records_lines(r);
+            shimmer_logandstream_file_records_free(r);
+            got
+        };
+        let end = (i + 1..lines.len())
+            .find(|&j| lines[j].starts_with("call\t"))
+            .unwrap_or(lines.len());
+        let expected: Vec<String> = lines[i + 1..end].iter().map(|l| l.to_string()).collect();
+        assert_eq!(
+            got,
+            expected,
+            "{}: the output of the call on line {}",
+            name,
+            i + 1
+        );
+        i = end;
+    }
+}
+
+/// A protocol that has made every call of a protocol trace, what each produced drained.
+fn after_trace(name: &str) -> *mut ShimmerLogAndStream {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("conformance/traces");
+    let trace = fs::read_to_string(dir.join(name)).unwrap();
+    let p = shimmer_logandstream_new();
+    for line in trace.lines().filter(|l| l.starts_with("call\t")) {
+        let call: Vec<&str> = line.split('\t').collect();
+        assert_eq!(make_call(p, &call), SHIMMER_OK);
+        drain(p);
+    }
+    p
+}
+
+/// The keys of a configuration's settings, in order.
+fn setting_keys(c: *mut ShimmerConfiguration) -> Vec<String> {
+    (0..shimmer_logandstream_config_setting_count(c))
+        .map(|i| text(shimmer_logandstream_config_setting_key(c, i)))
+        .collect()
+}
+
+/// The codes a binding takes from the header are the library's: the five events and the
+/// extension that is none.
+#[test]
+fn the_header_gives_the_event_channel_and_audio_codes_the_library_uses() {
+    let header = fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("include/shimmer_logandstream.h"),
+    )
+    .unwrap();
+    let defined = |name: &str| -> i32 {
+        let line = header
+            .lines()
+            .find(|l| l.split_whitespace().nth(1) == Some(name) && l.starts_with("#define"))
+            .unwrap_or_else(|| panic!("the header does not define {}", name));
+        let value = line.split_whitespace().nth(2).unwrap();
+        value
+            .trim_matches(|c| c == '(' || c == ')')
+            .parse()
+            .unwrap()
+    };
+    let codes = [
+        (
+            "SHIMMER_EVENT_EVENT_STREAM_RESULT",
+            SHIMMER_EVENT_EVENT_STREAM_RESULT,
+        ),
+        ("SHIMMER_EVENT_EVENT_RECORD", SHIMMER_EVENT_EVENT_RECORD),
+        (
+            "SHIMMER_EVENT_EVENT_CHANNEL_STATUS",
+            SHIMMER_EVENT_EVENT_CHANNEL_STATUS,
+        ),
+        ("SHIMMER_EVENT_AUDIO_SUPPORT", SHIMMER_EVENT_AUDIO_SUPPORT),
+        ("SHIMMER_EVENT_AUDIO_STATUS", SHIMMER_EVENT_AUDIO_STATUS),
+        (
+            "SHIMMER_SD_COMPANION_NO_EXTENSION",
+            SHIMMER_SD_COMPANION_NO_EXTENSION,
+        ),
+        ("SHIMMER_LOGANDSTREAM_ABI_VERSION", ABI_VERSION as i32),
+    ];
+    for (name, code) in codes {
+        assert_eq!(defined(name), code, "{}", name);
+    }
+    assert_eq!(
+        [
+            SHIMMER_EVENT_EVENT_STREAM_RESULT,
+            SHIMMER_EVENT_EVENT_RECORD,
+            SHIMMER_EVENT_EVENT_CHANNEL_STATUS,
+            SHIMMER_EVENT_AUDIO_SUPPORT,
+            SHIMMER_EVENT_AUDIO_STATUS
+        ],
+        [30, 31, 32, 33, 34]
+    );
+}
+
+/// A connected device's configuration has byte 232's settings exactly where the device has said
+/// it has the event channel, and byte 233's exactly where it has said it records audio; bytes
+/// read some other way have them once the host says so.
+#[test]
+fn a_configuration_has_bytes_232_and_233s_settings_where_the_device_has_them() {
+    let has = |keys: &[String], wanted: &[&str]| -> Vec<bool> {
+        wanted.iter().map(|w| keys.iter().any(|k| k == w)).collect()
+    };
+    let wanted = [
+        "button_mode",
+        "log_triggers",
+        "ttl_input",
+        "audio_mode",
+        "sound_level",
+    ];
+    let cases = [
+        // The event channel found, audio never asked about.
+        (
+            "event_channel_probe_answered.trace",
+            [1, -1],
+            [true, true, true, false, false],
+        ),
+        ("event_channel_probe_refused.trace", [0, -1], [false; 5]),
+        (
+            "event_channel_not_asked_v1_00_051.trace",
+            [0, -1],
+            [false; 5],
+        ),
+        // Audio found, the event channel never asked about.
+        (
+            "audio_probe_answered.trace",
+            [-1, 1],
+            [false, false, false, true, true],
+        ),
+        (
+            "audio_not_asked_v1_01_026.trace",
+            [-1, 1],
+            [false, false, false, true, true],
+        ),
+        ("audio_probe_unanswered.trace", [-1, 0], [false; 5]),
+        ("audio_not_asked_v1_01_024.trace", [-1, 0], [false; 5]),
+    ];
+    for (trace, answers, settings) in cases {
+        let p = after_trace(trace);
+        assert_eq!(
+            [
+                shimmer_logandstream_event_channel(p),
+                shimmer_logandstream_audio(p)
+            ],
+            answers,
+            "{}",
+            trace
+        );
+        let c = shimmer_logandstream_config_new_from_device(p);
+        assert!(!c.is_null(), "{}", trace);
+        let keys = setting_keys(c);
+        assert_eq!(has(&keys, &wanted), settings, "{}", trace);
+
+        // The same bytes read some other way: neither byte's settings until the host says so,
+        // and then the rest as they were.
+        let (mut len, device) = (0, |item| shimmer_logandstream_device(p, item) as u32);
+        let other = unsafe {
+            let bytes = shimmer_logandstream_config_bytes(c, &mut len);
+            shimmer_logandstream_config_new(
+                device(SHIMMER_DEVICE_HARDWARE_VERSION),
+                device(SHIMMER_DEVICE_FIRMWARE_MAJOR),
+                device(SHIMMER_DEVICE_FIRMWARE_MINOR),
+                device(SHIMMER_DEVICE_FIRMWARE_INTERNAL),
+                device(SHIMMER_DEVICE_EXPANSION_BOARD_ID),
+                device(SHIMMER_DEVICE_EXPANSION_BOARD_REVISION),
+                device(SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL),
+                bytes,
+                len,
+            )
+        };
+        assert!(!other.is_null(), "{}", trace);
+        let plain = setting_keys(other);
+        assert_eq!(has(&plain, &wanted), [false; 5], "{}", trace);
+        assert_eq!(
+            shimmer_logandstream_config_set_event_channel(other, 1),
+            SHIMMER_OK
+        );
+        assert_eq!(
+            has(&setting_keys(other), &wanted),
+            [true, true, true, false, false]
+        );
+        assert_eq!(shimmer_logandstream_config_set_audio(other, 7), SHIMMER_OK);
+        let all = setting_keys(other);
+        assert_eq!(has(&all, &wanted), [true; 5]);
+        assert_eq!(all.len(), plain.len() + 5, "and nothing else changed");
+        assert_eq!(
+            shimmer_logandstream_config_set_event_channel(other, 0),
+            SHIMMER_OK
+        );
+        assert_eq!(shimmer_logandstream_config_set_audio(other, 0), SHIMMER_OK);
+        assert_eq!(setting_keys(other), plain);
+        unsafe {
+            shimmer_logandstream_config_free(other);
+            shimmer_logandstream_config_free(c);
+            shimmer_logandstream_free(p);
+        }
+    }
+
+    // A Shimmer3 has no microphone: saying it records audio brings nothing in.
+    let p = after_trace("status_read_shimmer3.trace");
+    assert_eq!(
+        shimmer_logandstream_device(p, SHIMMER_DEVICE_HARDWARE_VERSION),
+        3
+    );
+    let c = shimmer_logandstream_config_new_from_device(p);
+    let before = setting_keys(c);
+    assert_eq!(shimmer_logandstream_config_set_audio(c, 1), SHIMMER_OK);
+    assert_eq!(setting_keys(c), before);
+    unsafe {
+        shimmer_logandstream_config_free(c);
+        shimmer_logandstream_free(p);
+    }
+
+    let null = std::ptr::null_mut();
+    assert_eq!(
+        shimmer_logandstream_config_set_event_channel(null, 1),
+        SHIMMER_ERROR_ARGUMENT
+    );
+    assert_eq!(
+        shimmer_logandstream_config_set_audio(null, 1),
+        SHIMMER_ERROR_ARGUMENT
+    );
+}
+
+/// The firmware's checks are made through the ABI as the library makes them, for the connected
+/// device; a null handle is an argument error, and before the handshake only the TCXO goes.
+#[test]
+fn a_host_makes_the_firmwares_checks_on_a_configuration() {
+    let p = after_trace("event_channel_probe_answered.trace");
+    let c = shimmer_logandstream_config_new_from_device(p);
+    let null_p: *mut ShimmerLogAndStream = std::ptr::null_mut();
+    let null_c: *mut ShimmerConfiguration = std::ptr::null_mut();
+    assert_eq!(
+        shimmer_logandstream_config_apply_firmware_rules(null_p, c),
+        SHIMMER_ERROR_ARGUMENT
+    );
+    assert_eq!(
+        shimmer_logandstream_config_apply_firmware_rules(p, null_c),
+        SHIMMER_ERROR_ARGUMENT
+    );
+    let key = |k: &str| CString::new(k).unwrap();
+    let get = |c: *mut ShimmerConfiguration, k: &str| {
+        let mut value = 0;
+        let rc = unsafe { shimmer_logandstream_config_get(c, key(k).as_ptr(), &mut value) };
+        assert_eq!(rc, SHIMMER_OK, "{}", k);
+        value
+    };
+    unsafe {
+        // The device's own configuration needs no correcting twice.
+        shimmer_logandstream_config_apply_firmware_rules(p, c);
+        assert_eq!(shimmer_logandstream_config_apply_firmware_rules(p, c), 0);
+        // Every press recorded and an undock start: a press cannot start logging, so the
+        // firmware holds Start Logging On Button Press off, and the check does it first.
+        for (k, v) in [("button_mode", 5), ("log_triggers", 1), ("button_start", 1)] {
+            assert_eq!(
+                shimmer_logandstream_config_set(c, key(k).as_ptr(), v),
+                SHIMMER_OK,
+                "{}",
+                k
+            );
+        }
+        assert_eq!(shimmer_logandstream_config_apply_firmware_rules(p, c), 1);
+        assert_eq!(get(c, "button_start"), 0);
+        assert_eq!(get(c, "button_mode"), 5);
+        assert_eq!(shimmer_logandstream_config_apply_firmware_rules(p, c), 0);
+
+        // A protocol that has read no device: only the TCXO rule, whatever the bytes hold.
+        let mut len = 0;
+        let bytes = shimmer_logandstream_config_bytes(c, &mut len);
+        let mut bytes = std::slice::from_raw_parts(bytes, len as usize).to_vec();
+        bytes[218] |= 0x10;
+        bytes[232] = 0xFF;
+        bytes[233] = 0xFF;
+        let other = shimmer_logandstream_config_new(10, 1, 1, 25, 48, 8, 1, bytes.as_ptr(), len);
+        let fresh = shimmer_logandstream_new();
+        assert_eq!(
+            shimmer_logandstream_config_apply_firmware_rules(fresh, other),
+            1
+        );
+        let after = shimmer_logandstream_config_bytes(other, &mut len);
+        let after = std::slice::from_raw_parts(after, len as usize);
+        assert_eq!((after[218] & 0x10, after[232], after[233]), (0, 0xFF, 0xFF));
+        shimmer_logandstream_free(fresh);
+        shimmer_logandstream_config_free(other);
+        shimmer_logandstream_config_free(c);
+        shimmer_logandstream_free(p);
+    }
+}
+
+/// Modes 2 and 3 keep raw audio, whatever else the byte holds; a value that is not a byte is an
+/// argument error.
+#[test]
+fn the_modes_that_record_speech_are_told_through_the_abi() {
+    for value in 0..=255u32 {
+        assert_eq!(
+            shimmer_logandstream_audio_mode_records_speech(value),
+            i32::from((value & 3) >= 2),
+            "0x{:02X}",
+            value
+        );
+    }
+    assert_eq!(
+        shimmer_logandstream_audio_mode_records_speech(256),
+        SHIMMER_ERROR_ARGUMENT
+    );
+}
+
+/// The kinds of file written beside a data file, their extensions, and the paths either way, as
+/// `sd_transfer` gives them.
+#[test]
+fn a_host_pairs_the_files_written_beside_a_data_file() {
+    use shimmer_logandstream::sd_transfer::{
+        companion_path, data_path_for_companion, COMPANION_KINDS,
+    };
+    assert_eq!(
+        shimmer_logandstream_sd_companion_kind_count(),
+        COMPANION_KINDS.len() as u32
+    );
+    let mut listed = Vec::new();
+    for kind in 0..shimmer_logandstream_sd_companion_kind_count() {
+        let extensions: Vec<String> = (0..shimmer_logandstream_sd_companion_extension_count(kind))
+            .map(|i| text(shimmer_logandstream_sd_companion_extension(kind, i)))
+            .collect();
+        listed.push((
+            text(shimmer_logandstream_sd_companion_kind_name(kind)),
+            extensions,
+        ));
+    }
+    assert_eq!(
+        listed,
+        [
+            ("events".to_string(), vec![]),
+            (
+                "audio".to_string(),
+                vec![".WAV".to_string(), ".AFP".to_string()]
+            )
+        ]
+    );
+    assert!(shimmer_logandstream_sd_companion_kind_name(2).is_null());
+    assert_eq!(shimmer_logandstream_sd_companion_extension_count(2), 0);
+    assert!(shimmer_logandstream_sd_companion_extension(0, 0).is_null());
+    assert!(shimmer_logandstream_sd_companion_extension(1, 2).is_null());
+    assert!(shimmer_logandstream_sd_companion_extension(2, 0).is_null());
+
+    let p = shimmer_logandstream_new();
+    let companion = |data: &str, kind: u32, extension: i32| -> Option<String> {
+        let data = CString::new(data).unwrap();
+        let path =
+            unsafe { shimmer_logandstream_sd_companion_path(p, data.as_ptr(), kind, extension) };
+        (!path.is_null()).then(|| text(path))
+    };
+    let back = |path: &str| -> Option<String> {
+        let path = CString::new(path).unwrap();
+        let data = unsafe { shimmer_logandstream_sd_data_path_for_companion(p, path.as_ptr()) };
+        (!data.is_null()).then(|| text(data))
+    };
+    let none = SHIMMER_SD_COMPANION_NO_EXTENSION;
+    for data in [
+        "data/T_1/S-000/001",
+        "data/T_1/S-000",
+        "data",
+        "/DATA/T_1",
+        "other/T_1",
+        "",
+    ] {
+        for (k, kind) in COMPANION_KINDS.iter().enumerate() {
+            assert_eq!(
+                companion(data, k as u32, none),
+                companion_path(data, kind, ""),
+                "{} {}",
+                data,
+                kind.root
+            );
+            for (e, extension) in kind.extensions.iter().enumerate() {
+                assert_eq!(
+                    companion(data, k as u32, e as i32),
+                    companion_path(data, kind, extension),
+                    "{} {}",
+                    data,
+                    extension
+                );
+            }
+        }
+    }
+    assert_eq!(
+        companion("data/T_1/S-000/001", 0, none).as_deref(),
+        Some("events/T_1/S-000/001")
+    );
+    assert_eq!(
+        companion("data/T_1/S-000/001", 1, 0).as_deref(),
+        Some("audio/T_1/S-000/001.WAV")
+    );
+    assert_eq!(
+        companion("data/T_1/S-000/001", 1, 1).as_deref(),
+        Some("audio/T_1/S-000/001.AFP")
+    );
+    assert_eq!(
+        companion("data/T_1/S-000", 1, none).as_deref(),
+        Some("audio/T_1/S-000")
+    );
+    // An extension the kind has not, a kind there is not, a path outside `data`.
+    assert_eq!(companion("data/T_1/S-000/001", 0, 0), None);
+    assert_eq!(companion("data/T_1/S-000/001", 1, 2), None);
+    assert_eq!(companion("data/T_1/S-000/001", 1, -2), None);
+    assert_eq!(companion("data/T_1/S-000/001", 2, none), None);
+    assert_eq!(companion("events/T_1/S-000/001", 0, none), None);
+
+    for path in [
+        "events/T_1/S-000/001",
+        "audio/T_1/S-000/001.WAV",
+        "AUDIO/T_1/S-000/001.afp",
+        "audio/T_1/S-000",
+        "data/T_1/S-000/001",
+        "audiox/T_1",
+        "",
+    ] {
+        assert_eq!(
+            back(path),
+            data_path_for_companion(path, COMPANION_KINDS),
+            "{}",
+            path
+        );
+    }
+    assert_eq!(
+        back("audio/T_1/S-000/001.AFP").as_deref(),
+        Some("data/T_1/S-000/001")
+    );
+    assert_eq!(back("data/T_1/S-000/001"), None);
+
+    unsafe {
+        let data = CString::new("data/T_1").unwrap();
+        let null = std::ptr::null_mut();
+        assert!(shimmer_logandstream_sd_companion_path(p, std::ptr::null(), 0, none).is_null());
+        assert!(shimmer_logandstream_sd_companion_path(null, data.as_ptr(), 0, none).is_null());
+        assert!(shimmer_logandstream_sd_data_path_for_companion(p, std::ptr::null()).is_null());
+        assert!(shimmer_logandstream_sd_data_path_for_companion(null, data.as_ptr()).is_null());
+        shimmer_logandstream_free(p);
+    }
+}
+
+/// An SD header's bytes 225 and 226, from a file's reader and from a session's: -1 before the
+/// header is read, and byte 226 only from a Shimmer3R.
+#[test]
+fn a_host_reads_an_sd_headers_button_log_mode_and_audio_mode() {
+    let read = |path: &str| fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(path));
+    for (path, shimmer3r) in [
+        ("tests/data/sd/shimmer3r_bmp390_gsr.bin", true),
+        ("tests/data/sd/shimmer3_gsr_ppg.bin", false),
+    ] {
+        let bytes = read(path).unwrap();
+        let audio = if shimmer3r { i32::from(bytes[226]) } else { -1 };
+        let f = shimmer_logandstream_sd_data_file_new();
+        assert_eq!(shimmer_logandstream_sd_data_file_button_log_mode(f), -1);
+        assert_eq!(shimmer_logandstream_sd_data_file_audio_mode(f), -1);
+        let s = shimmer_logandstream_sd_session_new();
+        assert_eq!(shimmer_logandstream_sd_session_button_log_mode(s), -1);
+        assert_eq!(shimmer_logandstream_sd_session_audio_mode(s), -1);
+        let name = CString::new("000").unwrap();
+        unsafe {
+            shimmer_logandstream_sd_data_file_receive(f, bytes.as_ptr(), bytes.len() as u32);
+            shimmer_logandstream_sd_session_start_file(s, name.as_ptr());
+            shimmer_logandstream_sd_session_receive(s, bytes.as_ptr(), bytes.len() as u32);
+        }
+        assert_eq!(
+            shimmer_logandstream_sd_data_file_button_log_mode(f),
+            i32::from(bytes[225]),
+            "{}",
+            path
+        );
+        assert_eq!(
+            shimmer_logandstream_sd_data_file_audio_mode(f),
+            audio,
+            "{}",
+            path
+        );
+        assert_eq!(
+            shimmer_logandstream_sd_session_button_log_mode(s),
+            i32::from(bytes[225]),
+            "{}",
+            path
+        );
+        assert_eq!(
+            shimmer_logandstream_sd_session_audio_mode(s),
+            audio,
+            "{}",
+            path
+        );
+        unsafe {
+            shimmer_logandstream_sd_data_file_free(f);
+            shimmer_logandstream_sd_session_free(s);
+        }
+    }
+    let (file, session) = (std::ptr::null_mut(), std::ptr::null_mut());
+    assert_eq!(shimmer_logandstream_sd_data_file_button_log_mode(file), -1);
+    assert_eq!(shimmer_logandstream_sd_data_file_audio_mode(file), -1);
+    assert_eq!(shimmer_logandstream_sd_session_button_log_mode(session), -1);
+    assert_eq!(shimmer_logandstream_sd_session_audio_mode(session), -1);
+}
+
+/// What is out of range is null, NaN or 0; a null pointer with a length reads no file; a file
+/// that does not read has no records and says why; and null handles are refused.
+#[test]
+fn the_files_beside_a_data_file_refuse_what_they_cannot_read() {
+    unsafe {
+        assert!(shimmer_logandstream_event_file_parse(std::ptr::null(), 4).is_null());
+        assert!(shimmer_logandstream_audio_wav_header_parse(std::ptr::null(), 4, 0).is_null());
+        assert!(shimmer_logandstream_audio_fingerprint_file_parse(std::ptr::null(), 4).is_null());
+
+        let r = shimmer_logandstream_event_file_parse(std::ptr::null(), 0);
+        assert!(!r.is_null(), "no bytes are a file that does not read");
+        assert_eq!(
+            text(shimmer_logandstream_file_records_refusal(r)),
+            "too short to be an event file"
+        );
+        assert_eq!(shimmer_logandstream_file_records_record_count(r), 0);
+        assert_eq!(shimmer_logandstream_file_records_field_count(r, 0), 0);
+        assert!(shimmer_logandstream_file_records_field_key(r, 0, 0).is_null());
+        assert!(shimmer_logandstream_file_records_field_number(r, 0, 0).is_nan());
+        assert!(shimmer_logandstream_file_records_field_text(r, 0, 0).is_null());
+        shimmer_logandstream_file_records_free(r);
+
+        // A header and one record: record 0 and record 1, and nothing beyond either.
+        let mut file = vec![0u8; 64 + 16];
+        file[..8].copy_from_slice(b"SEVT\x01\x40\x10\x0A");
+        file[64] = 3;
+        file[65] = 0x80;
+        file[76] = 0xFF;
+        let r = shimmer_logandstream_event_file_parse(file.as_ptr(), file.len() as u32);
+        assert!(shimmer_logandstream_file_records_refusal(r).is_null());
+        assert_eq!(shimmer_logandstream_file_records_record_count(r), 2);
+        let fields = shimmer_logandstream_file_records_field_count(r, 1);
+        assert_eq!(fields, 8);
+        assert_eq!(
+            text(shimmer_logandstream_file_records_field_key(r, 1, 7)),
+            "describe"
+        );
+        assert_eq!(
+            text(shimmer_logandstream_file_records_field_text(r, 1, 7)),
+            "End of file"
+        );
+        assert!(shimmer_logandstream_file_records_field_number(r, 1, 7).is_nan());
+        assert_eq!(shimmer_logandstream_file_records_field_number(r, 1, 0), 3.0);
+        assert!(shimmer_logandstream_file_records_field_text(r, 1, 0).is_null());
+        assert!(shimmer_logandstream_file_records_field_key(r, 1, fields).is_null());
+        assert_eq!(shimmer_logandstream_file_records_field_count(r, 2), 0);
+        assert!(shimmer_logandstream_file_records_field_key(r, 2, 0).is_null());
+        shimmer_logandstream_file_records_free(r);
+
+        let null = std::ptr::null_mut();
+        assert!(shimmer_logandstream_file_records_refusal(null).is_null());
+        assert_eq!(shimmer_logandstream_file_records_record_count(null), 0);
+        assert_eq!(shimmer_logandstream_file_records_field_count(null, 0), 0);
+        assert!(shimmer_logandstream_file_records_field_key(null, 0, 0).is_null());
+        assert!(shimmer_logandstream_file_records_field_number(null, 0, 0).is_nan());
+        assert!(shimmer_logandstream_file_records_field_text(null, 0, 0).is_null());
+        shimmer_logandstream_file_records_free(null);
+    }
+}
+
+/// The five calls refuse a null handle, and the two queries answer -1 for one; a call out of
+/// place fails the protocol as the library does, with no error code.
+#[test]
+fn the_event_channel_and_audio_calls_refuse_a_null_handle() {
+    let null = std::ptr::null_mut();
+    assert_eq!(
+        shimmer_logandstream_probe_event_channel(null, 1, 2),
+        SHIMMER_ERROR_ARGUMENT
+    );
+    assert_eq!(
+        shimmer_logandstream_set_event_stream(null, 1, 1, 2),
+        SHIMMER_ERROR_ARGUMENT
+    );
+    assert_eq!(
+        shimmer_logandstream_read_event_channel_status(null, 1, 2),
+        SHIMMER_ERROR_ARGUMENT
+    );
+    assert_eq!(
+        shimmer_logandstream_probe_audio(null, 1, 2),
+        SHIMMER_ERROR_ARGUMENT
+    );
+    assert_eq!(
+        shimmer_logandstream_read_audio_status(null, 1, 2),
+        SHIMMER_ERROR_ARGUMENT
+    );
+    assert_eq!(shimmer_logandstream_event_channel(null), -1);
+    assert_eq!(shimmer_logandstream_audio(null), -1);
+
+    // Before the link is open: not known, and a probe fails the protocol.
+    let p = shimmer_logandstream_new();
+    assert_eq!(shimmer_logandstream_event_channel(p), -1);
+    assert_eq!(shimmer_logandstream_audio(p), -1);
+    assert_eq!(shimmer_logandstream_probe_audio(p, 1, 2), SHIMMER_OK);
+    assert_eq!(shimmer_logandstream_state(p), 6, "FAILED");
+    unsafe { shimmer_logandstream_free(p) };
 }

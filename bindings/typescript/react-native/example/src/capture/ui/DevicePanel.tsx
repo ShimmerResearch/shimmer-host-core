@@ -1,17 +1,17 @@
 /**
  * The chosen device (bindings/CAPTURE.md): what it shows beyond its row (its battery and status,
- * MAC, Bluetooth module, clock, factory test and clock drift), and its commands, each greyed out
- * with why when it cannot run now.
+ * whether its firmware has the event markers and records audio, its MAC, Bluetooth module, clock,
+ * factory test and clock drift), and its commands, each greyed out with why when it cannot run now.
  */
 
 import { useState } from 'react';
 import { Alert, StyleSheet, Text, View } from 'react-native';
 
-import { FACTORY_SUITES, factoryVerdict, fmtDuration } from '@shimmerresearch/logandstream/capture';
+import { FACTORY_SUITES, askedText, factoryVerdict, fmtDuration } from '@shimmerresearch/logandstream/capture';
 
 import { clockDifference, localTime } from '../clock';
 import type { Device } from '../device';
-import { chargerText, formatted, STATUS_FLAGS } from '../figures';
+import { AUDIO_FLAGS, chargerText, formatted, STATUS_FLAGS } from '../figures';
 import { DATA_RATE_SECONDS, DRIFT_SECONDS, SAMPLING_RATES } from '../model';
 import { Button, Buttons, Choice, Muted, Pill, Row, Section } from './controls';
 import { copyText, shareFile } from './share';
@@ -69,7 +69,7 @@ export function DevicePanel(props: { device: Device }) {
         <Row label="SD logging" value={f.status ? (f.status.sdLogging ? 'logging' : 'not logging') : null} tone={f.status?.sdLogging ? 'on' : ''} />
         {f.status ? (
           <View style={styles.flags}>
-            {STATUS_FLAGS.filter(([k]) => f.status![k] !== null).map(([k, label]) => (
+            {[...STATUS_FLAGS, ...(d.markers.audio === true ? AUDIO_FLAGS : [])].filter(([k]) => f.status![k] !== null).map(([k, label]) => (
               <Text key={k} style={{ color: f.status![k] ? t.ok : t.muted, fontSize: 12 }}>
                 {f.status![k] ? '✓' : '✗'} {label}
               </Text>
@@ -78,6 +78,8 @@ export function DevicePanel(props: { device: Device }) {
         ) : (
           <Row label="Status" value={d.overUsb ? 'not over USB' : 'not read'} />
         )}
+        <Row label="Event markers" value={d.overUsb ? 'not over USB' : askedText(d.markers.eventChannel)} />
+        <Row label="Audio recording" value={d.overUsb ? 'not over USB' : askedText(d.markers.audio)} />
         {f.lastError ? <Row label="Last error" value={f.lastError} tone="err" /> : null}
       </Section>
 

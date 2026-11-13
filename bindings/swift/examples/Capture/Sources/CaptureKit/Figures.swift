@@ -115,6 +115,12 @@ public struct DeviceFigures: Sendable {
     public var batteryDetail: Battery?
     public var status: DeviceStatus?
     public var statusText: String?
+    /// Whether the firmware has the event markers, and whether it records audio, as the probes at
+    /// READY found: nil until asked.
+    public var eventChannel: Bool?
+    public var audio: Bool?
+    /// Whether the event markers are on, by the last on or off the device acknowledged.
+    public var eventMarkersOn = false
     public var configurationResult: String?
     /// Configuration writes ended (the sampling rate, the ExG registers, the configuration), for a
     /// window to take the configuration afresh after each.

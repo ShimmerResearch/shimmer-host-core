@@ -15,6 +15,8 @@ namespace ShimmerCapture
     {
         /// <summary>
         /// Connect and handshake, read the battery and the status, start, record and check the CSV, stop,
+        /// run the event markers and audio view as the recorded sensor holds it (the probes, the three
+        /// settings written, the markers on, the records listed, both statuses read, the markers off),
         /// write the sampling rate, edit the configuration (a sensor turned on, the gyro's range changed)
         /// and write it, read the calibrations and write one, start and stop logging and update the SD
         /// configuration file, read the names, write, preview and restore them and arm the reboot on
@@ -26,8 +28,9 @@ namespace ShimmerCapture
         /// </summary>
         /// <param name="changes">Without it, what changes a unit is left out: the sampling rate, the
         /// configuration's write (it is only listed), the calibration's write (they are only read), SD
-        /// logging, the names past their read, the SD card past its free space and root, the factory test,
-        /// the clock's setting and the LED.</param>
+        /// logging, the names past their read, the event markers and audio view past its probes and its
+        /// two status reads, the SD card past its free space and root, the factory test, the clock's
+        /// setting and the LED.</param>
         /// <returns>What failed, in words; empty if nothing did.</returns>
         public static async Task<List<string>> RunAsync(Target target, string folder, double streamSeconds = 3, bool changes = true,
             Action<string>? say = null)
@@ -40,6 +43,13 @@ namespace ShimmerCapture
             {
                 say((ok ? "ok   " : "FAIL ") + what);
                 if (!ok) problems.Add(what);
+            }
+            // The check writes no Audio Recording that keeps raw audio: were it asked, the answer is no.
+            var asked = false;
+            Task<bool> NoRawAudio(string question)
+            {
+                asked = true;
+                return Task.FromResult(false);
             }
 
             try
@@ -75,6 +85,73 @@ namespace ShimmerCapture
             Step($"record: {rows} rows in {(file == null ? "no file" : Path.GetFileName(file))}", file != null && Files.CsvIsWhole(file, rows));
             Step("stop", await device.StopStreamingAsync().ConfigureAwait(false));
 
+            // Event markers and audio recording: the two probes, asked once at READY, when it connected.
+            // With changes, the view as the recorded sensor holds it: the configuration taken after the
+            // probes, with every press recorded, the TTL input recorded and the audio fingerprint,
+            // checked and written; the markers on, the inputs' state and a press and its release
+            // arriving; both statuses read; the markers off. On a unit, the probes, and each status its
+            // probe said yes to. It comes before any other configuration write: the recorded sensor
+            // answers every configuration read-back after the first write with the view's settings in,
+            // and its Write would then find nothing to write.
+            f = device.Figures();
+            Step($"event markers and audio: the firmware has the event markers {Text.Asked(f.EventChannel)}, audio recording {Text.Asked(f.Audio)}",
+                changes ? f.EventChannel == true && f.Audio == true : f.EventChannel != null && f.Audio != null);
+            if (changes)
+            {
+                var edits = new (string Key, long Value)[] { ("button_mode", 5), ("ttl_input", 1), ("audio_mode", 1) };
+                using (var c = device.EditConfiguration())
+                {
+                    string? refused = c == null ? "no configuration to edit" : null;
+                    try
+                    {
+                        foreach (var (key, value) in edits) c?.Set(key, value);
+                    }
+                    catch (ShimmerRefusedException e)
+                    {
+                        refused = e.Message;
+                    }
+                    asked = false;
+                    var changed = c == null ? 0 : Configure.ChangedBytes(c.Bytes, device.DeviceConfiguration());
+                    var writes = f.ConfigurationWrites;
+                    var written = c != null && refused == null && await device.WriteConfigurationAsync(c, NoRawAudio).ConfigureAwait(false);
+                    f = device.Figures();
+                    var kept = false;
+                    using (var back = device.EditConfiguration())
+                    {
+                        try { kept = back != null && edits.All(e => back.Get(e.Key) == e.Value); }
+                        catch (ShimmerRefusedException) { }
+                    }
+                    Step($"event markers and audio: every press recorded, the TTL input recorded and the audio fingerprint ({changed} bytes), checked " +
+                        $"(the firmware's checks changed {f.FirmwareChecksChanged?.ToString() ?? "-"} byte(s)), written and read back: {refused ?? f.ConfigurationResult ?? "no result"}",
+                        written && !asked && changed == 2 && f.FirmwareChecksChanged == 0 && f.ConfigurationWrites == writes + 1 && f.ConfigurationComplete == true && kept);
+                }
+
+                device.ClearMarkers();
+                var on = await device.SetEventStreamAsync(true).ConfigureAwait(false);
+                await device.WaitAsync(5, x => x.Markers >= 3).ConfigureAwait(false);
+                var markers = device.Markers().Reverse().ToList();
+                f = device.Figures();
+                Step($"event markers on: {f.EventStreamResult ?? "no result"}; [{string.Join(", ", markers.Select(m => $"{m.Sequence} {m.What}"))}], {f.MarkersLost} lost on the link",
+                    on && f.EventStream == true && f.MarkersLost == 0
+                    && markers.Select(m => $"{m.Sequence} {m.What}").SequenceEqual(new[] { "0 Initial state", "1 Button pressed", "2 Button released" }));
+            }
+            if (f.EventChannel == true)
+            {
+                var answered = await device.ReadEventStatusAsync().ConfigureAwait(false);
+                Step($"event status: {device.Figures().EventStatus ?? "no answer"}", answered && device.Figures().EventStatus != null);
+            }
+            if (f.Audio == true)
+            {
+                var answered = await device.ReadAudioStatusAsync().ConfigureAwait(false);
+                Step($"audio status: {device.Figures().AudioStatus ?? "no answer"}", answered && device.Figures().AudioStatus != null);
+            }
+            if (changes)
+            {
+                var off = await device.SetEventStreamAsync(false).ConfigureAwait(false);
+                f = device.Figures();
+                Step($"event markers off: {f.EventStreamResult ?? "no result"}", off && f.EventStream == false);
+            }
+
             if (changes)
             {
                 var rate = device.Figures().RateHz;
@@ -106,10 +183,11 @@ namespace ShimmerCapture
                             if (other != null) c.Set(range.Key, other.Value);
                         }
                         var changed = Configure.ChangedBytes(c.Bytes, device.DeviceConfiguration());
-                        var written = await device.WriteConfigurationAsync(c.Bytes).ConfigureAwait(false);
+                        var written = await device.WriteConfigurationAsync(c, NoRawAudio).ConfigureAwait(false);
                         f = device.Figures();
                         Step($"write the configuration ({(off == null ? "no sensor" : Configure.SensorName(off))} on" +
-                            (noted.Count == 0 ? "" : $", {string.Join("; ", noted)}") + $", the gyro's range; {changed} bytes): {f.ConfigurationResult ?? "no result"}",
+                            (noted.Count == 0 ? "" : $", {string.Join("; ", noted)}") + $", the gyro's range; {changed} bytes; " +
+                            $"the firmware's checks changed {f.FirmwareChecksChanged?.ToString() ?? "-"}): {f.ConfigurationResult ?? "no result"}",
                             written && changed > 0 && f.ConfigurationComplete == true);
                     }
                 }

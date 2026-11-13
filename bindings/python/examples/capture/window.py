@@ -2,7 +2,7 @@
 Bluetooth Classic or the recorded sensor, with the figures that matter when testing a link, the
 chosen device's commands, a plot in panels by channel name, the firmware's data-rate test and
 factory self-test, the device's clock and its drift, SD logging, the configuration editor, the
-calibration view and the SD card view."""
+calibration view, the event markers and audio view and the SD card view."""
 
 from __future__ import annotations
 
@@ -54,7 +54,7 @@ from PySide6.QtWidgets import (
 
 from shimmer_logandstream import CalibrationValues, Configuration, Format, library_version
 
-from configure import CALIBRATION_SOURCES, changed_bytes, plain_label, sensor_name
+from configure import CALIBRATION_SOURCES, changed_bytes, plain_label, sensor_name, write_edit
 from device import (
     FACTORY_SECONDS,
     FACTORY_SUITES,
@@ -69,6 +69,7 @@ from device import (
     factory_test_summary,
     make_session,
 )
+from events import asked, audio_flags, view_lines
 import links
 from links import (CLASSIC, RECORDED, RECORDED_TARGET, RECORDED_USB, RECORDED_USB_TARGET, USB, Target,
                    list_classic_ports, list_usb_ports, scan_ble)
@@ -178,6 +179,7 @@ class CaptureWindow(QMainWindow):
         self._cal_session: Optional[DeviceSession] = None
         self._cal_key: Optional[tuple] = None
         self._cal_writing: Optional[int] = None  # the configuration writes before it
+        self._events_shown: Optional[tuple] = None  # the event markers listed: the device, and its list's changes
         # The SD card view's: each device's card, by its target, kept across its reconnections to resume
         # a download; the one shown, what of it the listing shows, and the entries ticked in its folder.
         self._sd_cards: dict[str, SdCard] = {}
@@ -304,6 +306,7 @@ class CaptureWindow(QMainWindow):
         self.tabs.addTab(self._build_device_tab(), "Device")
         self.tabs.addTab(self._build_configure_tab(), "Configure")
         self.tabs.addTab(self._build_calibration_tab(), "Calibration")
+        self.tabs.addTab(self._build_events_tab(), "Events and audio")
         self.tabs.addTab(self._build_sd_tab(), "SD card")
         self.tabs.addTab(self.log_view, "Log")
 
@@ -396,8 +399,11 @@ class CaptureWindow(QMainWindow):
         self.lbl_cfg = QLabel("Choose a connected device in the table to edit its configuration.")
         self.btn_cfg_write = QPushButton("Write")
         self.btn_cfg_revert = QPushButton("Revert")
-        self.btn_cfg_write.setToolTip("The ExG registers first if they changed, then the configuration, read back "
-                                      "as the handshake reads it. The device refuses it while it is logging")
+        self.btn_cfg_write.setToolTip("The firmware's own checks made on the edit first, so that what is written "
+                                      "is what reads back; then the ExG registers if they changed, then the "
+                                      "configuration, read back as the handshake reads it. Asks first where Audio "
+                                      "Recording would keep raw audio, which records speech. The device refuses "
+                                      "it while it is logging")
         self.btn_cfg_revert.setToolTip("Takes the configuration afresh from the device")
         self.lbl_cfg_said = QLabel("")
         self.lbl_cfg_said.setWordWrap(True)
@@ -464,6 +470,67 @@ class CaptureWindow(QMainWindow):
         layout.addLayout(buttons)
         layout.addWidget(hint)
         layout.addStretch(1)
+        return tab
+
+    def _build_events_tab(self) -> QWidget:
+        """The event markers and audio view (bindings/CAPTURE.md, "Event markers and audio
+        recording"): whether the chosen device's firmware has each, as the probes said; the event
+        markers turned on and off, and each record listed as it arrives, the newest first; the
+        event channel's status and the audio recorder's status read. Its settings are in the
+        Configure tab, listed by the library like every other."""
+        self.lbl_ev_probes = QLabel("Choose a connected device in the table.")
+        self.lbl_ev_probes.setWordWrap(True)
+        self.btn_ev_on = QPushButton("Event markers on")
+        self.btn_ev_off = QPushButton("Event markers off")
+        self.btn_ev_clear = QPushButton("Clear")
+        self.btn_ev_status = QPushButton("Read event status")
+        self.btn_audio_status = QPushButton("Read audio status")
+        self.lbl_ev_result = QLabel("")
+        self.lbl_ev_count = QLabel("")
+        self.lbl_ev_status = QLabel("")
+        self.lbl_audio_status = QLabel("")
+        for label in (self.lbl_ev_result, self.lbl_ev_count, self.lbl_ev_status, self.lbl_audio_status):
+            label.setWordWrap(True)
+            label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.ev_table = QTableWidget(0, 3)
+        self.ev_table.setHorizontalHeaderLabels(["Sequence", "Device clock (s)", "Record"])
+        for i, width in enumerate((80, 150)):
+            self.ev_table.setColumnWidth(i, width)
+        self.ev_table.horizontalHeader().setStretchLastSection(True)
+        self.ev_table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        self.ev_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.ev_table.verticalHeader().setVisible(False)
+        self.btn_ev_on.setToolTip("The device then sends every button and TTL record on this connection, in any "
+                                  "state, the inputs' state first, until they are turned off or the link drops")
+        self.btn_ev_clear.setToolTip("Empties the list, and its count of records lost")
+        self.btn_ev_off.setToolTip("They are off after connecting. On and off are offered once the device is ready, "
+                                   "where its firmware said it has the event markers")
+        self.btn_ev_status.setToolTip("The event channel's status, in the library's words; offered where the "
+                                      "firmware said it has the event markers")
+        self.btn_audio_status.setToolTip("The audio recorder's status, in the library's words; offered where the "
+                                         "firmware said it records audio")
+        hint = QLabel("A Shimmer3R on LogAndStream v1.01.026 or later records the button's presses and the TTL "
+                      "input's edges, and its microphone, beside its data while it logs to its SD card. Whether "
+                      "this device does is asked once, when it connects. Button Mode, What Else Starts Logging, "
+                      "Record TTL Input, Audio Recording and Sound Level are in the Configure tab, where the device "
+                      "has them. Each record's time is the device's clock, its ticks at 32768 a second; a gap in the "
+                      "sequence numbers is records the link lost.")
+        hint.setWordWrap(True)
+
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        layout.addWidget(self.lbl_ev_probes)
+        buttons = QHBoxLayout()
+        for widget in (self.btn_ev_on, self.btn_ev_off, self.btn_ev_status, self.btn_audio_status, self.btn_ev_clear):
+            buttons.addWidget(widget)
+        buttons.addStretch(1)
+        layout.addLayout(buttons)
+        layout.addWidget(self.lbl_ev_result)
+        layout.addWidget(self.lbl_ev_status)
+        layout.addWidget(self.lbl_audio_status)
+        layout.addWidget(self.lbl_ev_count)
+        layout.addWidget(self.ev_table, 1)
+        layout.addWidget(hint)
         return tab
 
     def _build_sd_tab(self) -> QWidget:
@@ -584,6 +651,11 @@ class CaptureWindow(QMainWindow):
         self.btn_cal_write.clicked.connect(self._write_calibration)
         self.btn_cal_defaults.clicked.connect(lambda: self._fill_calibration("defaults"))
         self.btn_cal_revert.clicked.connect(self._render_calibration)
+        self.btn_ev_on.clicked.connect(lambda: self._command("set_event_stream", True))
+        self.btn_ev_off.clicked.connect(lambda: self._command("set_event_stream", False))
+        self.btn_ev_status.clicked.connect(lambda: self._command("read_event_status"))
+        self.btn_audio_status.clicked.connect(lambda: self._command("read_audio_status"))
+        self.btn_ev_clear.clicked.connect(lambda: self._command("clear_markers"))
         self.btn_sd_read.clicked.connect(lambda: self._sd_step(lambda card: card.open()))
         self.btn_sd_download.clicked.connect(self._sd_download)
         self.btn_sd_resume.clicked.connect(lambda: self._sd_step(lambda card: card.resume()))
@@ -591,7 +663,8 @@ class CaptureWindow(QMainWindow):
         self.btn_sd_delete.clicked.connect(self._sd_delete)
 
     def _timers(self) -> None:
-        for interval, slot in ((1000, self._tick), (200, self._flush_log), (100, self._replot)):
+        for interval, slot in ((1000, self._tick), (200, self._flush_log), (200, self._show_events),
+                               (100, self._replot)):
             timer = QTimer(self)
             timer.timeout.connect(slot)
             timer.start(interval)
@@ -820,9 +893,11 @@ class CaptureWindow(QMainWindow):
 
     def _follow_editor(self) -> None:
         """Takes the chosen device's configuration to edit when another device is chosen, and afresh
-        after each configuration write it ends (the sampling rate's too)."""
+        after each configuration write it ends (the sampling rate's too). It is first taken once the
+        device has been asked whether it has the event markers and records audio, which decide the
+        settings it has."""
         s = self._chosen()
-        s = s if s is not None and s.active and s.ready else None
+        s = s if s is not None and s.active and s.ready and s.probed else None
         if (id(s), s.configuration_writes if s else 0) != self._edit_key:
             self._take_edit(s)
 
@@ -916,10 +991,17 @@ class CaptureWindow(QMainWindow):
         QTimer.singleShot(0, self._render_config)
 
     def _write_configuration(self) -> None:
+        """Write (configure.py's write_edit): the firmware's own checks made on the edit first, and
+        how many bytes they changed shown; a question first where the edit would record speech,
+        nothing written on a no; then the write."""
         s, c = self._edit_session, self._edit
         if s is not None and c is not None and s.idle:
-            self.log(s, f"configuration: writing {self._edit_changed} changed byte(s)")
-            self.io.call(s.write_configuration, c.bytes)
+            checked, written = write_edit(s, c, self._confirm, self.io.run)
+            self._edit_said = (f"The firmware's own checks changed {checked} byte(s) of the edit"
+                               + ("" if written else "; not written: raw audio records speech, and the answer was no"))
+            if written:
+                self.log(s, f"configuration: writing {changed_bytes(c.bytes, self._edit_device)} changed byte(s)")
+            self._render_config()
 
     def _revert_configuration(self) -> None:
         if self._edit_session is not None:
@@ -1024,6 +1106,35 @@ class CaptureWindow(QMainWindow):
         self._cal_writing = s.configuration_writes
         self.lbl_cal_result.setText("writing...")
         self.io.call(s.write_calibration, c.sensor_id, c.range, values)
+
+    # --- The event markers and audio view ------------------------------------------------------------
+
+    def _show_events(self) -> None:
+        """The event markers and audio view as the chosen device stands, five times a second, so
+        that a record is listed as it arrives: what the probes said, how the markers' last turning
+        on or off ended, each status as last read, and the records, drawn afresh when they
+        changed."""
+        s = self._chosen()
+        if s is None:
+            lines = ("Choose a connected device in the table.", "", "", "")
+        elif s.over_usb:
+            lines = (f"{s.name}: {NOT_OVER_USB['event_markers']}", "", "", "")
+        else:
+            lines = view_lines(s)
+        for label, text in zip((self.lbl_ev_probes, self.lbl_ev_result, self.lbl_ev_status, self.lbl_audio_status),
+                               lines):
+            if label.text() != text:
+                label.setText(text)
+        shown = (id(s), s.markers.changes) if s is not None else None
+        if shown == self._events_shown:
+            return
+        self._events_shown = shown
+        records = s.markers.records if s is not None else ()
+        self.lbl_ev_count.setText(s.markers.summary if s is not None and not s.over_usb else "")
+        self.ev_table.setRowCount(len(records))
+        for row, marker in enumerate(records):
+            for column, text in enumerate(marker.cells):
+                self.ev_table.setItem(row, column, QTableWidgetItem(text))
 
     # --- The SD card view ----------------------------------------------------------------------------
 
@@ -1217,6 +1328,8 @@ class CaptureWindow(QMainWindow):
             lines.append(f"Status: {s.status_text}")
         if s.configuration_result:  # the library's words: "sampling rate 256 Hz: ...", "configuration: ..."
             lines.append(f"Written: {s.configuration_result}")
+        if s.firmware_checks is not None:
+            lines.append(f"The firmware's own checks changed {s.firmware_checks} byte(s) of the last edit")
         if s.data_rate_text:
             steady = f" (steady {s.data_rate_steady:.2f} KiB/s from 1 s)" if s.data_rate_steady else ""
             lines.append(f"Data-rate test: {s.data_rate_text}{steady}")
@@ -1250,6 +1363,12 @@ class CaptureWindow(QMainWindow):
         if s.status is not None:
             lines.append(f"SD logging: {'logging' if s.status.sd_logging else 'not logging'}; red LED "
                          f"{'on' if s.status.red_led_on else 'off'} (the last status)")
+        if not s.over_usb:
+            lines.append(f"Event markers: {asked(s.event_channel)}; audio recording: {asked(s.audio)} "
+                         "(whether the firmware has each, as it answered)")
+        flags = audio_flags(s.status, s.audio)
+        if flags is not None:
+            lines.append(f"{flags} (the last status)")
         for name in (RESULT_LOGGING_START, RESULT_LOGGING_STOP, RESULT_SD_CONFIG):
             if name in s.results:  # the library's words, which name the command
                 lines.append(s.results[name][1])
@@ -1340,6 +1459,13 @@ class CaptureWindow(QMainWindow):
         self.btn_cal_write.setEnabled(shown and ready and self._cal_writing is None)
         self.btn_cal_defaults.setEnabled(shown)
         self.btn_cal_revert.setEnabled(shown)
+        # The event markers and audio view: each from READY, and only where its probe said yes; Clear
+        # whenever there is a list or a count.
+        markers = ready and bool(c.event_channel)
+        for button in (self.btn_ev_on, self.btn_ev_off, self.btn_ev_status):
+            button.setEnabled(markers)
+        self.btn_audio_status.setEnabled(ready and bool(c.audio))
+        self.btn_ev_clear.setEnabled(c is not None and bool(c.markers.records or c.markers.lost))
         # The SD card view: one step at a time, each from READY; Abort while a download runs.
         card = self._sd_card
         sd_idle = card is not None and not card.busy
@@ -1369,6 +1495,10 @@ class CaptureWindow(QMainWindow):
             (self.btn_led, "toggle_led", c is not None and (c.idle or c.streaming) and not usb),
             (self.btn_cal_write, "write_calibration", self.btn_cal_write.isEnabled() and not usb),
             (self.btn_sd_read, "sd_card", self.btn_sd_read.isEnabled() and not usb),
+            (self.btn_ev_on, "event_markers", markers and not usb),
+            (self.btn_ev_off, "event_markers", markers and not usb),
+            (self.btn_ev_status, "event_markers", markers and not usb),
+            (self.btn_audio_status, "event_markers", self.btn_audio_status.isEnabled() and not usb),
         ):
             button.setEnabled(enabled)
             only_usb = (bool(sel) and not bluetooth) if button in (self.btn_start, self.btn_stop, self.btn_status,

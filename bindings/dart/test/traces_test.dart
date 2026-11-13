@@ -4,8 +4,9 @@
 // SmartDockProtocol (and a DockProtocol on its Shimmer's UART); an SD session's through SdSession;
 // a factory report's through FactoryTestReport (a Verisense's with parseVerisense); a Verisense
 // session's through VerisenseSession and VerisenseConnectRetry; a Verisense firmware update's through
-// VerisenseDfu and VerisenseDfuAttempts. What it produced, written back in the trace's form,
-// must be the trace's lines exactly. Values are compared as their IEEE bits.
+// VerisenseDfu and VerisenseDfuAttempts; a file records trace's through FileRecords. What it
+// produced, written back in the trace's form, must be the trace's lines exactly. Values are
+// compared as their IEEE bits.
 
 import 'dart:convert';
 import 'dart:io';
@@ -26,6 +27,7 @@ const sdSessionHeader = 'shimmer-logandstream-sd-session-trace\t1';
 const factoryReportHeader = 'shimmer-logandstream-factory-report-trace\t1';
 const verisenseSessionHeader = 'shimmer-logandstream-verisense-session-trace\t1';
 const verisenseDfuHeader = 'shimmer-logandstream-verisense-dfu-trace\t1';
+const fileRecordsHeader = 'shimmer-logandstream-file-records-trace\t1';
 
 void main() {
   final names = traces.listSync().map((f) => f.uri.pathSegments.last).where((n) => n.endsWith('.trace')).toList()
@@ -46,6 +48,9 @@ void main() {
       'crc_mode_',
       'memory_',
       'older_configuration_',
+      'event_channel_',
+      'audio_',
+      'file_records_',
     ]) {
       expect(names.where((n) => n.startsWith(prefix)), isNotEmpty, reason: prefix);
     }
@@ -65,6 +70,7 @@ void replay(List<String> lines) {
   if (lines.first == factoryReportHeader) return replayFactoryReports(lines);
   if (lines.first == verisenseSessionHeader) return replayVerisenseSession(lines);
   if (lines.first == verisenseDfuHeader) return replayVerisenseDfu(lines);
+  if (lines.first == fileRecordsHeader) return replayFileRecords(lines);
   expect(lines.first, header);
   final p = LogAndStreamProtocol();
   String deadline() => 'deadline\t${p.nextDeadline ?? 'none'}';
@@ -114,6 +120,25 @@ void replay(List<String> lines) {
         final c = p.editOlderConfiguration();
         got = [c == null ? 'olderconfig\tnone' : 'olderconfig\t${hex(c.bytes)}', deadline()];
         c?.dispose();
+      case 'eventchannel':
+        got = ['eventchannel\t${answer(p.eventChannel)}', deadline()];
+      case 'audio':
+        got = ['audio\t${answer(p.audio)}', deadline()];
+      case 'firmwarerules':
+        // The argument's bytes as a configuration of the connected device, then the firmware's
+        // checks made on it; none where the bytes make no configuration.
+        final device = p.deviceIdentity;
+        Configuration? c;
+        try {
+          c = device == null ? null : Configuration(bytes(args[0]), device);
+        } on InvalidArgument {
+          c = null;
+        }
+        got = [
+          c == null ? 'firmwarerules\tnone' : 'firmwarerules\t${c.applyFirmwareRules(p)}\t${hex(c.bytes)}',
+          deadline(),
+        ];
+        c?.dispose();
       default:
         final out = call(p, fields[1], int.parse(fields[2]), int.parse(fields[3]), args);
         got = [for (final w in out.writes) 'write\t${hex(w)}', ...eventLines(out.events, p.channels), deadline()];
@@ -124,6 +149,9 @@ void replay(List<String> lines) {
   }
   p.dispose();
 }
+
+/// A probe's answer as the trace writes it: 1, 0, or -1 for not known.
+int answer(bool? known) => known == null ? -1 : (known ? 1 : 0);
 
 Output call(LogAndStreamProtocol p, String op, int m, int w, List<String> args) {
   final arg = args[0];
@@ -181,6 +209,11 @@ Output call(LogAndStreamProtocol p, String op, int m, int w, List<String> args) 
     'readcardmem' => p.readExpansionBoardMemory(int.parse(arg), int.parse(args[1]), monotonicMs: m, wallMs: w),
     'writecardmem' => p.writeExpansionBoardMemory(int.parse(arg), bytes(args[1]), monotonicMs: m, wallMs: w),
     'configure' => p.configure(bytes(arg), monotonicMs: m, wallMs: w),
+    'probeevents' => p.probeEventChannel(monotonicMs: m, wallMs: w),
+    'eventstream' => p.setEventStream(arg == '1', monotonicMs: m, wallMs: w),
+    'readeventstatus' => p.readEventChannelStatus(monotonicMs: m, wallMs: w),
+    'probeaudio' => p.probeAudio(monotonicMs: m, wallMs: w),
+    'readaudiostatus' => p.readAudioStatus(monotonicMs: m, wallMs: w),
     'readbattery' => p.readBattery(monotonicMs: m, wallMs: w),
     'readstatus' => p.readStatus(monotonicMs: m, wallMs: w),
     'linklost' => p.linkLost(arg, monotonicMs: m, wallMs: w),
@@ -428,6 +461,40 @@ void replayFactoryReports(List<String> lines) {
   }
 }
 
+/// A file records trace: each file's bytes read through FileRecords, its records written back, text
+/// as the hex of its UTF-8; for a file that does not read, the refusal it throws.
+void replayFileRecords(List<String> lines) {
+  var i = 1;
+  while (i < lines.length) {
+    final fields = lines[i].split('\t');
+    expect(fields[0], 'call', reason: 'line ${i + 1}');
+    // The bytes are the last field, and may be none.
+    List<int> data(int k) => bytes(fields.length > k ? fields[k] : '');
+    var got = <String>[];
+    try {
+      final file = switch (fields[1]) {
+        'eventfile' => FileRecords.parseEventFile(data(2)),
+        'audiowav' => FileRecords.parseAudioWavHeader(data(3), fileLength: int.parse(fields[2])),
+        'audiofingerprint' => FileRecords.parseAudioFingerprintFile(data(2)),
+        _ => throw ArgumentError('unknown call ${fields[1]}'),
+      };
+      for (final (n, record) in file.records.indexed) {
+        got.add('record\t$n');
+        for (final f in record.fields) {
+          got.add(
+            f.text != null ? 'text\t${f.key}\t${hex(utf8.encode(f.text!))}' : 'number\t${f.key}\t${bits(f.number!)}',
+          );
+        }
+      }
+    } on Refused catch (e) {
+      got = ['refused\t${e.reason}'];
+    }
+    final end = nextCall(lines, i);
+    expect(got, lines.sublist(i + 1, end), reason: 'the output of the call on line ${i + 1}');
+    i = end;
+  }
+}
+
 /// A module update's trace through If820Update.
 void replayIf820Update(List<String> lines) {
   final created = lines[1].split('\t');
@@ -501,6 +568,9 @@ List<String> eventLines(List<Event> events, List<Channel> channels) {
         lines.add('event\tbattery\t$values\t$message');
       case EventType.status:
         lines.add('event\tstatus\t$values\t$message');
+        // Its last two values are the typed status's audio flags (C ABI 22): null where -1.
+        final s = e.status!;
+        expect([answer(s.audioRecording), answer(s.audioFault)], e.values.sublist(9, 11));
       case EventType.realTimeClock:
         lines.add('event\tclock\t$values');
       case EventType.loggingResult:
@@ -546,6 +616,50 @@ List<String> eventLines(List<Event> events, List<Channel> channels) {
       case EventType.baseResult:
         final r = e.base!;
         lines.add('event\tbaseresult\t${r.values.map(bits).join(' ')}\t${r.message}');
+      // The event channel's and the audio recorder's (C ABI 22), each from its typed result, so
+      // that its reading of the values is checked too.
+      case EventType.eventStreamResult:
+        final r = e.eventStream!;
+        lines.add('event\teventstream\t${typed([r.complete ? 1 : 0, r.enabled ? 1 : 0])}\t${r.message}');
+      case EventType.eventRecord:
+        final r = e.eventRecord!;
+        final v = [r.kind, r.flags, r.seq, r.ticks, r.channel, r.state, r.dropped];
+        lines.add('event\teventrecord\t${typed(v)}\t${r.message}');
+      case EventType.eventChannelStatus:
+        final s = e.eventChannelStatus!;
+        final v = [
+          s.inputsEnabled,
+          s.streaming ? 1 : 0,
+          s.fileOpen ? 1 : 0,
+          s.fileError ? 1 : 0,
+          s.ttlArmed ? 1 : 0,
+          s.ttlThrottled ? 1 : 0,
+          s.state,
+          s.nextSeq,
+          s.sessionDropped,
+          s.linkLost,
+        ];
+        lines.add('event\teventstatus\t${typed(v)}\t${s.message}');
+      case EventType.audioSupport:
+        final r = e.audioSupport!;
+        lines.add('event\taudiosupport\t${typed([answer(r.supported)])}\t${r.message}');
+      case EventType.audioStatus:
+        final s = e.audioStatus!;
+        final v = [
+          s.version,
+          s.mode,
+          s.state,
+          s.fault,
+          s.seconds,
+          s.silenceSamples,
+          s.escapeDrains,
+          s.writeErrors,
+          s.adfErrors,
+          s.adfSaturation,
+          s.fingerprintChunks,
+          s.fingerprintChunksSkipped,
+        ];
+        lines.add('event\taudiostatus\t${typed(v)}\t${s.message}');
       case EventType.verisenseReady ||
           EventType.verisenseResult ||
           EventType.verisenseStream ||
@@ -556,6 +670,9 @@ List<String> eventLines(List<Event> events, List<Channel> channels) {
   }
   return lines;
 }
+
+/// A typed result's whole numbers, as a sample's values are written.
+String typed(List<int> values) => values.map((v) => bits(v.toDouble())).join(' ');
 
 /// A state as the trace names it: `factoryTesting` is FACTORY_TESTING.
 String stateName(State state) => state.name.replaceAllMapped(RegExp('[A-Z]'), (m) => '_${m[0]}').toUpperCase();

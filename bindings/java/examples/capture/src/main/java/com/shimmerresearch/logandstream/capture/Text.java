@@ -20,6 +20,11 @@ final class Text {
 		return Double.isNaN(value) ? "-" : String.format(Locale.ROOT, "%." + decimals + "f", value);
 	}
 
+	/** What a probe said of the firmware: yes, no, or not asked yet. */
+	static String asked(Boolean answer) {
+		return answer == null ? "not asked yet" : answer ? "yes" : "no";
+	}
+
 	/** Bytes as the app shows them: 512 B, 2.9 KB, 1.4 MB, 14.84 GB. */
 	static String bytes(long n) {
 		double d = n;

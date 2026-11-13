@@ -13,7 +13,7 @@ import sys
 from ctypes import POINTER, c_char_p, c_double, c_int32, c_int64, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 
-ABI_VERSION = 21
+ABI_VERSION = 22
 
 OK = 0
 ERROR_ARGUMENT = -1
@@ -50,6 +50,11 @@ EVENT_VERISENSE_RESULT = 26
 EVENT_VERISENSE_STREAM = 27
 EVENT_VERISENSE_SYNC_DATA = 28
 EVENT_VERISENSE_SYNC_RESULT = 29
+EVENT_EVENT_STREAM_RESULT = 30  # the event channel's and audio recording's (ABI 22)
+EVENT_EVENT_RECORD = 31
+EVENT_EVENT_CHANNEL_STATUS = 32
+EVENT_AUDIO_SUPPORT = 33
+EVENT_AUDIO_STATUS = 34
 
 # What shimmer_logandstream_device returns (ABI 6).
 DEVICE_HARDWARE_VERSION = 1
@@ -94,6 +99,10 @@ VERISENSE_DFU_STAGE_TRANSFER = 1
 VERISENSE_DFU_ATTEMPTS = 3
 VERISENSE_DFU_RETRY_DELAY_MS = 2000
 
+# shimmer_logandstream_sd_companion_path's extension for none: a folder, or a kind whose files have
+# none (ABI 22).
+SD_COMPANION_NO_EXTENSION = -1
+
 if sys.platform == "win32":
     LIBRARY = "shimmer_logandstream.dll"
 elif sys.platform == "darwin":
@@ -119,6 +128,7 @@ _VRETRY = c_void_p  # a Verisense connection's retries
 _DFU = c_void_p  # a Verisense's firmware update, or its buttonless entry
 _ATTEMPTS = c_void_p  # the attempts at a Verisense's firmware update
 _CALIBRATION = c_void_p  # a Verisense's calibration blob
+_RECORDS = c_void_p  # a file written beside a data file, read
 _TIME = [c_uint64, c_uint64]  # monotonic_ms, wall_ms
 
 # name: (restype, argtypes)
@@ -194,6 +204,14 @@ _SIGNATURES = {
     "shimmer_logandstream_memory_read_values": (POINTER(c_double), [_PROTOCOL, POINTER(c_uint32)]),
     "shimmer_logandstream_configure": (c_int32, [_PROTOCOL, c_char_p, c_uint32, *_TIME]),
     "shimmer_logandstream_config_new_from_older_device": (_CONFIG, [_PROTOCOL]),
+    # The event channel and audio recording (ABI 22)
+    "shimmer_logandstream_probe_event_channel": (c_int32, [_PROTOCOL, *_TIME]),
+    "shimmer_logandstream_set_event_stream": (c_int32, [_PROTOCOL, c_uint32, *_TIME]),
+    "shimmer_logandstream_read_event_channel_status": (c_int32, [_PROTOCOL, *_TIME]),
+    "shimmer_logandstream_probe_audio": (c_int32, [_PROTOCOL, *_TIME]),
+    "shimmer_logandstream_read_audio_status": (c_int32, [_PROTOCOL, *_TIME]),
+    "shimmer_logandstream_event_channel": (c_int32, [_PROTOCOL]),
+    "shimmer_logandstream_audio": (c_int32, [_PROTOCOL]),
     # The SD card over Bluetooth (ABI 14)
     "shimmer_logandstream_sd_free_space": (c_int32, [_PROTOCOL, *_TIME]),
     "shimmer_logandstream_sd_list_directory": (c_int32, [_PROTOCOL, c_char_p, c_uint32, *_TIME]),
@@ -205,6 +223,13 @@ _SIGNATURES = {
     "shimmer_logandstream_sd_entry_name": (c_char_p, [_PROTOCOL, c_uint32]),
     "shimmer_logandstream_sd_entry_values": (POINTER(c_double), [_PROTOCOL, c_uint32, POINTER(c_uint32)]),
     "shimmer_logandstream_sd_backup_path": (c_char_p, [_PROTOCOL, c_char_p, c_char_p]),
+    # The files written beside a data file, by their paths (ABI 22)
+    "shimmer_logandstream_sd_companion_kind_count": (c_uint32, []),
+    "shimmer_logandstream_sd_companion_kind_name": (c_char_p, [c_uint32]),
+    "shimmer_logandstream_sd_companion_extension_count": (c_uint32, [c_uint32]),
+    "shimmer_logandstream_sd_companion_extension": (c_char_p, [c_uint32, c_uint32]),
+    "shimmer_logandstream_sd_companion_path": (c_char_p, [_PROTOCOL, c_char_p, c_uint32, c_int32]),
+    "shimmer_logandstream_sd_data_path_for_companion": (c_char_p, [_PROTOCOL, c_char_p]),
     # The device's names (ABI 15)
     "shimmer_logandstream_read_names": (c_int32, [_PROTOCOL, *_TIME]),
     "shimmer_logandstream_write_names": (c_int32, [_PROTOCOL, c_char_p, c_char_p, c_char_p, c_char_p, *_TIME]),
@@ -251,6 +276,11 @@ _SIGNATURES = {
     "shimmer_logandstream_config_problem_count": (c_uint32, [_CONFIG]),
     "shimmer_logandstream_config_problem": (c_char_p, [_CONFIG, c_uint32]),
     "shimmer_logandstream_config_message": (c_char_p, [_CONFIG]),
+    # Configuration bytes 232 and 233, and the firmware's checks (ABI 22)
+    "shimmer_logandstream_config_set_event_channel": (c_int32, [_CONFIG, c_uint32]),
+    "shimmer_logandstream_config_set_audio": (c_int32, [_CONFIG, c_uint32]),
+    "shimmer_logandstream_config_apply_firmware_rules": (c_int32, [_PROTOCOL, _CONFIG]),
+    "shimmer_logandstream_audio_mode_records_speech": (c_int32, [c_uint32]),
     # A Verisense's messages (ABI 11)
     "shimmer_logandstream_verisense_new": (_VERISENSE, []),
     "shimmer_logandstream_verisense_free": (None, [_VERISENSE]),
@@ -342,6 +372,8 @@ _SIGNATURES = {
     "shimmer_logandstream_sd_data_file_event_text": (c_char_p, [_FILE]),
     "shimmer_logandstream_sd_data_file_event_values": (POINTER(c_double), [_FILE, POINTER(c_uint32)]),
     "shimmer_logandstream_sd_data_file_event_packet": (c_void_p, [_FILE, POINTER(c_uint32)]),
+    "shimmer_logandstream_sd_data_file_button_log_mode": (c_int32, [_FILE]),  # ABI 22
+    "shimmer_logandstream_sd_data_file_audio_mode": (c_int32, [_FILE]),
     # SD sessions (ABI 19)
     "shimmer_logandstream_sd_session_new": (_SESSION, []),
     "shimmer_logandstream_sd_session_free": (None, [_SESSION]),
@@ -363,6 +395,8 @@ _SIGNATURES = {
     "shimmer_logandstream_sd_session_event_text": (c_char_p, [_SESSION]),
     "shimmer_logandstream_sd_session_event_values": (POINTER(c_double), [_SESSION, POINTER(c_uint32)]),
     "shimmer_logandstream_sd_session_event_packet": (c_void_p, [_SESSION, POINTER(c_uint32)]),
+    "shimmer_logandstream_sd_session_button_log_mode": (c_int32, [_SESSION]),  # ABI 22
+    "shimmer_logandstream_sd_session_audio_mode": (c_int32, [_SESSION]),
     # The factory test report (ABI 19)
     "shimmer_logandstream_factory_test_report_parse": (_REPORT, [c_char_p]),
     "shimmer_logandstream_factory_test_report_free": (None, [_REPORT]),
@@ -374,6 +408,17 @@ _SIGNATURES = {
     "shimmer_logandstream_factory_test_report_failed_count": (c_uint32, [_REPORT]),
     "shimmer_logandstream_factory_test_report_failed_number": (c_int32, [_REPORT, c_uint32]),
     "shimmer_logandstream_factory_test_report_failed_test": (c_char_p, [_REPORT, c_uint32]),
+    # The files written beside a data file, read (ABI 22)
+    "shimmer_logandstream_event_file_parse": (_RECORDS, [c_char_p, c_uint32]),
+    "shimmer_logandstream_audio_wav_header_parse": (_RECORDS, [c_char_p, c_uint32, c_uint64]),
+    "shimmer_logandstream_audio_fingerprint_file_parse": (_RECORDS, [c_char_p, c_uint32]),
+    "shimmer_logandstream_file_records_free": (None, [_RECORDS]),
+    "shimmer_logandstream_file_records_refusal": (c_char_p, [_RECORDS]),
+    "shimmer_logandstream_file_records_record_count": (c_uint32, [_RECORDS]),
+    "shimmer_logandstream_file_records_field_count": (c_uint32, [_RECORDS, c_uint32]),
+    "shimmer_logandstream_file_records_field_key": (c_char_p, [_RECORDS, c_uint32, c_uint32]),
+    "shimmer_logandstream_file_records_field_number": (c_double, [_RECORDS, c_uint32, c_uint32]),
+    "shimmer_logandstream_file_records_field_text": (c_char_p, [_RECORDS, c_uint32, c_uint32]),
     # A Verisense on one link (ABI 20)
     "shimmer_logandstream_verisense_session_new": (_VSESSION, []),
     "shimmer_logandstream_verisense_session_free": (None, [_VSESSION]),

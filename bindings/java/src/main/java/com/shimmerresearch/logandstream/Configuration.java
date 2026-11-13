@@ -29,6 +29,15 @@ import com.sun.jna.ptr.LongByReference;
  * options can change with an edit (a rate's options follow its low-power mode): list them again
  * after one.
  * <p>
+ * Configuration byte 232 holds the event channel's settings (button_mode, log_triggers, ttl_input)
+ * and byte 233 a Shimmer3R's audio_mode and sound_level (C ABI 22). A configuration offers a byte's
+ * settings only where the firmware has the byte: a connected device's where the device had said so
+ * when it was taken (probe first), and bytes read some other way once the host says so
+ * ({@link #setEventChannel}, {@link #setAudio}). Raw audio records speech: ask the user before
+ * writing an audio_mode that keeps it ({@link #audioModeRecordsSpeech}). {@link #applyFirmwareRules}
+ * makes the checks the connected device's firmware will make, so that what is written is what reads
+ * back.
+ * <p>
  * Not thread-safe: one thread at a time. {@link #close()} it when done.
  */
 public final class Configuration implements AutoCloseable {
@@ -238,6 +247,56 @@ public final class Configuration implements AutoCloseable {
 			problems.add(text(mLib.shimmer_logandstream_config_problem(c, i)));
 		}
 		return Collections.unmodifiableList(problems);
+	}
+
+	/**
+	 * Says whether the firmware these bytes are for has the event channel (C ABI 22), which brings
+	 * configuration byte 232's settings in or takes them out: for bytes read some other way. List the
+	 * settings again after. Ignored for bytes too short to hold the byte.
+	 */
+	public void setEventChannel(boolean on) {
+		check(mLib.shimmer_logandstream_config_set_event_channel(config(), on ? 1 : 0));
+	}
+
+	/**
+	 * Says whether the firmware these bytes are for records audio (C ABI 22), which brings
+	 * configuration byte 233's settings in or takes them out, as {@link #setEventChannel} does byte
+	 * 232's. Ignored on a Shimmer3, which has no microphone.
+	 */
+	public void setAudio(boolean on) {
+		check(mLib.shimmer_logandstream_config_set_audio(config(), on ? 1 : 0));
+	}
+
+	/**
+	 * Makes on this configuration the checks the connected device's firmware will make when it takes
+	 * it (C ABI 22), so that what is written is what reads back: the TCXO setting cleared, always;
+	 * where the device has said it has the event channel
+	 * ({@link LogAndStreamProtocol#getEventChannel()}), byte 232 corrected, single touch cleared and
+	 * Start Logging On Button Press held at the button mode's nearest equivalent; where it has said
+	 * it records audio ({@link LogAndStreamProtocol#getAudio()}), byte 233 corrected. Call it before
+	 * {@link LogAndStreamProtocol#writeConfiguration}.
+	 *
+	 * @return how many bytes it changed, 0 for none
+	 */
+	public int applyFirmwareRules(LogAndStreamProtocol protocol) {
+		int changed = mLib.shimmer_logandstream_config_apply_firmware_rules(protocol.handle(), config());
+		check(changed);
+		return changed;
+	}
+
+	/**
+	 * Whether a value of configuration byte 233, or of its audio_mode setting, keeps raw audio, which
+	 * records speech (C ABI 22): modes 2 and 3, by its bits 0-1. Ask the user before writing one, and
+	 * everyone near the device needs to know.
+	 *
+	 * @throws IllegalArgumentException for a value that is not a byte
+	 */
+	public static boolean audioModeRecordsSpeech(int value) {
+		int records = NativeLibrary.Holder.LIB.shimmer_logandstream_audio_mode_records_speech(value);
+		if (records < 0) {
+			throw new IllegalArgumentException("an audio mode is a byte, not " + value);
+		}
+		return records == 1;
 	}
 
 	/** Frees the core's configuration. Further calls throw IllegalStateException; closing again does nothing. */

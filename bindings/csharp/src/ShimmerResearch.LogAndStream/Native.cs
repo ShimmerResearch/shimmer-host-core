@@ -14,7 +14,7 @@ namespace ShimmerResearch.LogAndStream.Interop
     public static class Abi
     {
         /// <summary>The ABI version this binding declares (SHIMMER_LOGANDSTREAM_ABI_VERSION).</summary>
-        public const uint Version = 21;
+        public const uint Version = 22;
 
         public const int Ok = 0;
         public const int ErrorArgument = -1;
@@ -46,6 +46,11 @@ namespace ShimmerResearch.LogAndStream.Interop
         public const int EventActiveSlot = 22;
         public const int EventBaseRestarted = 23;
         public const int EventBaseResult = 24;
+        public const int EventEventStreamResult = 30;
+        public const int EventEventRecord = 31;
+        public const int EventEventChannelStatus = 32;
+        public const int EventAudioSupport = 33;
+        public const int EventAudioStatus = 34;
 
         public const int DeviceHardwareVersion = 1;
 
@@ -154,6 +159,9 @@ namespace ShimmerResearch.LogAndStream.Interop
         public const int VerisenseReceivedNone = 0;
         public const int VerisenseReceivedMessage = 1;
         public const int VerisenseReceivedDropped = 2;
+
+        /// <summary>sd_companion_path's extension for none: a folder, or a kind whose files have none.</summary>
+        public const int SdCompanionNoExtension = -1;
     }
 
     /// <summary>A protocol (ShimmerLogAndStream *), freed with shimmer_logandstream_free.</summary>
@@ -186,6 +194,14 @@ namespace ShimmerResearch.LogAndStream.Interop
         public FactoryTestReportHandle() : base(IntPtr.Zero, true) { }
         public override bool IsInvalid => handle == IntPtr.Zero;
         protected override bool ReleaseHandle() { Native.shimmer_logandstream_factory_test_report_free(handle); return true; }
+    }
+
+    /// <summary>A file written beside a data file, read (ShimmerFileRecords *).</summary>
+    public sealed class FileRecordsHandle : SafeHandle
+    {
+        public FileRecordsHandle() : base(IntPtr.Zero, true) { }
+        public override bool IsInvalid => handle == IntPtr.Zero;
+        protected override bool ReleaseHandle() { Native.shimmer_logandstream_file_records_free(handle); return true; }
     }
 
     /// <summary>A Verisense on one link (ShimmerVerisenseSession *).</summary>
@@ -712,5 +728,42 @@ namespace ShimmerResearch.LogAndStream.Interop
         [DllImport(Lib)] public static extern int shimmer_logandstream_smart_dock_event_state(SmartDockHandle b);
         [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_smart_dock_event_text(SmartDockHandle b);
         [DllImport(Lib)] public static extern double* shimmer_logandstream_smart_dock_event_values(SmartDockHandle b, out uint count);
+
+        // The event channel and audio recording (ABI 22)
+        [DllImport(Lib)] public static extern int shimmer_logandstream_probe_event_channel(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_set_event_stream(ProtocolHandle p, uint enabled, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_read_event_channel_status(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_probe_audio(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_read_audio_status(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_event_channel(ProtocolHandle p);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_audio(ProtocolHandle p);
+
+        // Configuration bytes 232 and 233 (ABI 22)
+        [DllImport(Lib)] public static extern int shimmer_logandstream_config_set_event_channel(ConfigurationHandle c, uint on);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_config_set_audio(ConfigurationHandle c, uint on);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_config_apply_firmware_rules(ProtocolHandle p, ConfigurationHandle c);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_audio_mode_records_speech(uint value);
+
+        // The files written beside a data file (ABI 22)
+        [DllImport(Lib)] public static extern FileRecordsHandle shimmer_logandstream_event_file_parse(byte[] data, uint len);
+        [DllImport(Lib)] public static extern FileRecordsHandle shimmer_logandstream_audio_wav_header_parse(byte[] data, uint len, ulong fileLength);
+        [DllImport(Lib)] public static extern FileRecordsHandle shimmer_logandstream_audio_fingerprint_file_parse(byte[] data, uint len);
+        [DllImport(Lib)] public static extern void shimmer_logandstream_file_records_free(IntPtr records);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_file_records_refusal(FileRecordsHandle r);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_file_records_record_count(FileRecordsHandle r);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_file_records_field_count(FileRecordsHandle r, uint record);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_file_records_field_key(FileRecordsHandle r, uint record, uint i);
+        [DllImport(Lib)] public static extern double shimmer_logandstream_file_records_field_number(FileRecordsHandle r, uint record, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_file_records_field_text(FileRecordsHandle r, uint record, uint i);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_sd_companion_kind_count();
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_sd_companion_kind_name(uint kind);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_sd_companion_extension_count(uint kind);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_sd_companion_extension(uint kind, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_sd_companion_path(ProtocolHandle p, byte[] dataPath, uint kind, int extension);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_sd_data_path_for_companion(ProtocolHandle p, byte[] path);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_sd_data_file_button_log_mode(SdDataFileHandle f);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_sd_data_file_audio_mode(SdDataFileHandle f);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_sd_session_button_log_mode(SdSessionHandle s);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_sd_session_audio_mode(SdSessionHandle s);
     }
 }

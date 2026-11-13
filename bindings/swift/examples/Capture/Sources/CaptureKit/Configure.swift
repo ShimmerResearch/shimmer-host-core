@@ -44,6 +44,28 @@ public func calibrationSource(_ source: CalibrationSource) -> String {
     }
 }
 
+/// Whether a configuration's Audio Recording keeps raw audio, which records speech (the library's
+/// `audioModeRecordsSpeech`, of its `audio_mode` setting); false where it has no such setting.
+public func recordsSpeech(_ configuration: Configuration) -> Bool {
+    guard let mode = try? configuration.get("audio_mode") else { return false }
+    return Configuration.audioModeRecordsSpeech(Int(mode))
+}
+
+/// What the configuration editor asks before a Write that would keep raw audio.
+public let speechQuestion = "Raw audio records speech. This Audio Recording setting keeps the microphone's raw audio "
+    + "on the SD card while the device logs, and everyone near the device needs to know. Write it?"
+
+/// How the configuration editor's Write went (`DeviceSession.writeEdit`).
+public enum ConfigurationWrite: Equatable, Sendable {
+    /// Sent to the device, after the firmware's own checks changed this many bytes of the edit; the
+    /// result comes as every configuration write's does.
+    case written(corrected: Int)
+    /// Raw audio records speech, and the answer was no: nothing was written.
+    case declined
+    /// No device to write to: nothing was written.
+    case notConnected
+}
+
 /// How many bytes `edited` changes of `device`'s.
 public func changedBytes(_ edited: Data, from device: Data) -> Int {
     zip(edited, device).filter { $0 != $1 }.count + abs(edited.count - device.count)

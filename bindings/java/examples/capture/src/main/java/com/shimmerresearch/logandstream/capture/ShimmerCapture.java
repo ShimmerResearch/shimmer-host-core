@@ -91,6 +91,7 @@ public final class ShimmerCapture extends JFrame {
 	private final ConfigureTab configureTab;
 	private final CalibrationTab calibrationTab;
 	private final NamesTab namesTab;
+	private final MarkersTab markersTab;
 	private final SdCardTab sdCardTab;
 	private final JTextArea log = new JTextArea(7, 80);
 	private volatile Device device;
@@ -162,6 +163,7 @@ public final class ShimmerCapture extends JFrame {
 		configureTab = new ConfigureTab(this);
 		calibrationTab = new CalibrationTab(this);
 		namesTab = new NamesTab(this);
+		markersTab = new MarkersTab(this);
 		sdCardTab = new SdCardTab(this);
 		JTabbedPane tabs = new JTabbedPane();
 		tabs.addTab("Stream", streamTab);
@@ -169,6 +171,7 @@ public final class ShimmerCapture extends JFrame {
 		tabs.addTab("Configure", configureTab);
 		tabs.addTab("Calibration", calibrationTab);
 		tabs.addTab("Names", namesTab);
+		tabs.addTab("Markers and audio", markersTab);
 		tabs.addTab("SD card", sdCardTab);
 
 		JTable table = new JTable(figures);
@@ -198,7 +201,10 @@ public final class ShimmerCapture extends JFrame {
 			}
 			refresh();
 		}).start();
-		new Timer(100, e -> plot.repaint()).start();
+		new Timer(100, e -> {
+			plot.repaint();
+			markersTab.list(device);
+		}).start();
 	}
 
 	/** Where recordings, reports and downloads go. */
@@ -344,6 +350,7 @@ public final class ShimmerCapture extends JFrame {
 		configureTab.refresh(d, connected ? f : null, running);
 		calibrationTab.refresh(d, connected ? f : null, running);
 		namesTab.refresh(d, connected ? f : null, running);
+		markersTab.refresh(d, connected ? f : null, running);
 		sdCardTab.refresh(d, connected ? f : null, running);
 	}
 

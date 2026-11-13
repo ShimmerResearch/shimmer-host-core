@@ -557,5 +557,290 @@ namespace ShimmerResearch.LogAndStream.Tests
             Assert.Throws<ShimmerLibraryException>(() => d.EnterBootloader(256, 1000, 0));
             Assert.Equal(10, (int)DockRequest.EnterBootloader);
         }
+
+        // --- ABI 22 ------------------------------------------------------------------------------
+
+        /// <summary>A protocol that has made every call of a protocol trace, and the events they produced.</summary>
+        private static LogAndStreamProtocol AfterTrace(string name, List<Event>? events = null)
+        {
+            var p = new LogAndStreamProtocol();
+            foreach (var line in File.ReadLines(Trace(name)))
+            {
+                var f = line.Split('\t');
+                if (f[0] != "call") continue;
+                var output = TraceReplayTests.Call(p, f[1], long.Parse(f[2]), long.Parse(f[3]), f.Skip(4).ToArray());
+                if (output != null) events?.AddRange(output.Events);
+            }
+            return p;
+        }
+
+        private static List<Event> EventsOf(string trace)
+        {
+            var events = new List<Event>();
+            AfterTrace(trace, events).Dispose();
+            return events;
+        }
+
+        [Fact]
+        public void TheEventChannelAndAudioCallsFailTheProtocolBeforeTheHandshake()
+        {
+            var calls = new (string Name, Func<LogAndStreamProtocol, Output> Run)[]
+            {
+                ("probe_event_channel", p => p.ProbeEventChannel(1010, 2010)),
+                ("set_event_stream", p => p.SetEventStream(true, 1010, 2010)),
+                ("read_event_channel_status", p => p.ReadEventChannelStatus(1010, 2010)),
+                ("probe_audio", p => p.ProbeAudio(1010, 2010)),
+                ("read_audio_status", p => p.ReadAudioStatus(1010, 2010)),
+            };
+            foreach (var (name, run) in calls)
+            {
+                using var p = new LogAndStreamProtocol();
+                Assert.Equal(((bool?)null, (bool?)null), (p.EventChannel, p.Audio));
+                p.Connect(1000, 2000);
+                var output = run(p);
+                Assert.Empty(output.Writes);
+                Assert.Contains(output.Events, e => e.Type == EventType.Error && e.Message == $"{name}() called in state Connecting");
+                Assert.Equal(State.Failed, p.State);
+            }
+        }
+
+        [Fact]
+        public void TheEventChannelsAndTheRecordersEventsAreReadByName()
+        {
+            var events = EventsOf("event_channel_opted_in_and_out");
+            var optIn = events.First(e => e.Type == EventType.EventStreamResult);
+            Assert.Equal((true, true), (optIn.EventStream!.Complete, optIn.EventStream.Enabled));
+            Assert.StartsWith("event stream on: acknowledged", optIn.EventStream.Message);
+            Assert.Equal(optIn.Message, optIn.EventStream.Message);
+            var optOut = events.Last(e => e.Type == EventType.EventStreamResult).EventStream!;
+            Assert.Equal((true, false), (optOut.Complete, optOut.Enabled));
+            var record = events.First(e => e.Type == EventType.EventRecord).EventRecord!;
+            Assert.Equal(new EventRecord(EventRecord.KindInputsState, 0, 0, 1000, EventRecord.ChannelNone, 0, 0, "Initial state"), record);
+            Assert.Equal((false, false), (record.ButtonHeld, record.TtlHigh));
+            Assert.True((record with { State = 3 }).ButtonHeld && (record with { State = 2 }).TtlHigh);
+
+            var status = EventsOf("event_channel_status_read").Single(e => e.Type == EventType.EventChannelStatus).EventChannelStatus!;
+            Assert.Equal(
+                new EventChannelStatus(3, true, false, false, true, false, 1, 4, 0, 2,
+                    "inputs 0x03, streaming, TTL armed, state 0x01, next seq 4, 0 dropped this session, 2 lost on the link"),
+                status);
+
+            var audio = EventsOf("audio_status_read");
+            Assert.Equal(new AudioSupport(true, "audio recording: answered GET_AUDIO_STATUS; the firmware records audio"),
+                audio.Single(e => e.Type == EventType.AudioSupport).AudioSupport);
+            var recorder = audio.Single(e => e.Type == EventType.AudioStatus).AudioStatus!;
+            Assert.Equal((1, 2, 2, 4), (recorder.Version, recorder.Mode, recorder.State, recorder.Fault));
+            Assert.Equal((240L, 65536L, 140L, 0L), (recorder.Seconds, recorder.SilenceSamples, recorder.EscapeDrains, recorder.WriteErrors));
+            Assert.Equal((270L, 266L, 59L, 3L), (recorder.AdfErrors, recorder.AdfSaturation, recorder.FingerprintChunks, recorder.FingerprintChunksSkipped));
+            Assert.StartsWith("mode 2, Recording, fault: The card fell behind; silence was written, 240 s", recorder.Summary);
+
+            // A probe the link's loss cut short found nothing either way.
+            Assert.Equal(new AudioSupport(null, "audio recording: not finished; the link was lost"),
+                EventsOf("audio_probe_link_lost").Single(e => e.Type == EventType.AudioSupport).AudioSupport);
+        }
+
+        [Fact]
+        public void TheStatusCarriesTheRecordersTwoFlagsWhereTheFirmwareSendsThem()
+        {
+            var pushed = EventsOf("audio_status_pushed_with_its_bits").Where(e => e.Type == EventType.Status).Select(e => e.Status!).ToList();
+            Assert.Equal(
+                new (bool?, bool?, bool?)[] { (false, false, false), (false, true, false), (true, false, true), (false, false, false) },
+                pushed.Select(s => (s.UsbPluggedIn, s.AudioRecording, s.AudioFault)));
+            // A Shimmer3 sends one status byte, which holds none of the three.
+            var shimmer3 = EventsOf("status_read_shimmer3").Where(e => e.Type == EventType.Status).Select(e => e.Status!).ToList();
+            Assert.NotEmpty(shimmer3);
+            Assert.All(shimmer3, s => Assert.Equal(((bool?)null, (bool?)null, (bool?)null), (s.UsbPluggedIn, s.AudioRecording, s.AudioFault)));
+        }
+
+        [Fact]
+        public void AConfigurationHasBytes232And233sSettingsWhereTheDeviceHasThem()
+        {
+            var wanted = new[] { "button_mode", "log_triggers", "ttl_input", "audio_mode", "sound_level" };
+            static List<string> Keys(Configuration c) => c.Settings.Select(s => s.Key).ToList();
+            bool[] Has(Configuration c) { var keys = Keys(c); return wanted.Select(keys.Contains).ToArray(); }
+            var none = new bool[5];
+            var eventChannels = new[] { true, true, true, false, false };
+            var audios = new[] { false, false, false, true, true };
+            var cases = new (string Trace, bool? EventChannel, bool? Audio, bool[] Settings)[]
+            {
+                // The event channel found, audio never asked about.
+                ("event_channel_probe_answered", true, null, eventChannels),
+                ("event_channel_probe_refused", false, null, none),
+                ("event_channel_not_asked_v1_00_051", false, null, none),
+                // Audio found, the event channel never asked about.
+                ("audio_probe_answered", null, true, audios),
+                ("audio_not_asked_v1_01_026", null, true, audios),
+                ("audio_probe_unanswered", null, false, none),
+                ("audio_not_asked_v1_01_024", null, false, none),
+            };
+            foreach (var (trace, eventChannel, audio, settings) in cases)
+            {
+                using var p = AfterTrace(trace);
+                Assert.Equal((eventChannel, audio), (p.EventChannel, p.Audio));
+                using var c = p.EditConfiguration()!;
+                Assert.Equal(settings, Has(c));
+
+                // The same bytes read some other way: neither byte's settings until the host says so,
+                // and then the rest as they were.
+                using var other = new Configuration(c.Bytes, p.DeviceIdentity!);
+                var plain = Keys(other);
+                Assert.Equal(none, Has(other));
+                other.SetEventChannel(true);
+                Assert.Equal(eventChannels, Has(other));
+                other.SetAudio(true);
+                Assert.Equal(new[] { true, true, true, true, true }, Has(other));
+                Assert.Equal(plain.Count + 5, Keys(other).Count);
+                other.SetEventChannel(false);
+                other.SetAudio(false);
+                Assert.Equal(plain, Keys(other));
+            }
+
+            // A Shimmer3 has no microphone: saying it records audio brings nothing in.
+            using var shimmer3 = AfterTrace("status_read_shimmer3");
+            Assert.Equal(3, shimmer3.DeviceIdentity!.HardwareVersion);
+            using var s3 = shimmer3.EditConfiguration()!;
+            var before = Keys(s3);
+            s3.SetAudio(true);
+            Assert.Equal(before, Keys(s3));
+        }
+
+        [Fact]
+        public void AHostMakesTheFirmwaresChecksOnAConfiguration()
+        {
+            using var p = AfterTrace("event_channel_probe_answered");
+            using var c = p.EditConfiguration()!;
+            Assert.Throws<ArgumentNullException>(() => c.ApplyFirmwareRules(null!));
+            // The device's own configuration needs no correcting twice.
+            c.ApplyFirmwareRules(p);
+            Assert.Equal(0, c.ApplyFirmwareRules(p));
+            // Every press recorded and an undock start: a press cannot start logging, so the firmware
+            // holds Start Logging On Button Press off, and the check does it first.
+            c.Set("button_mode", 5);
+            c.Set("log_triggers", 1);
+            c.Set("button_start", 1);
+            Assert.Equal(1, c.ApplyFirmwareRules(p));
+            Assert.Equal((0L, 5L), (c.Get("button_start"), c.Get("button_mode")));
+            Assert.Equal(0, c.ApplyFirmwareRules(p));
+
+            // A protocol that has read no device: only the TCXO rule, whatever the bytes hold.
+            var bytes = c.Bytes;
+            bytes[218] |= 0x10;
+            bytes[232] = 0xFF;
+            bytes[233] = 0xFF;
+            using var other = new Configuration(bytes, 10, 1, 1, 25, 48, 8, 1);
+            var fresh = new LogAndStreamProtocol();
+            Assert.Equal(1, other.ApplyFirmwareRules(fresh));
+            var after = other.Bytes;
+            Assert.Equal((0, 0xFF, 0xFF), (after[218] & 0x10, (int)after[232], (int)after[233]));
+            fresh.Dispose();
+            Assert.Throws<ObjectDisposedException>(() => other.ApplyFirmwareRules(fresh));
+        }
+
+        [Fact]
+        public void TheModesThatRecordSpeechAreTold()
+        {
+            // Modes 2 and 3 keep raw audio, whatever else the byte holds.
+            for (var value = 0; value <= 255; value++)
+                Assert.Equal((value & 3) >= 2, Configuration.AudioModeRecordsSpeech(value));
+            Assert.Throws<ShimmerLibraryException>(() => Configuration.AudioModeRecordsSpeech(256));
+            Assert.Throws<ShimmerLibraryException>(() => Configuration.AudioModeRecordsSpeech(-1));
+        }
+
+        [Fact]
+        public void AHostPairsTheFilesWrittenBesideADataFile()
+        {
+            Assert.Equal(
+                new[] { (0, "events", ""), (1, "audio", ".WAV .AFP") },
+                SdCompanionKind.All.Select(k => (k.Index, k.Name, string.Join(" ", k.Extensions))));
+            using var p = new LogAndStreamProtocol();
+            Assert.Equal("events/T_1/S-000/001", p.SdCompanionPath("data/T_1/S-000/001", 0));
+            Assert.Equal("audio/T_1/S-000/001.WAV", p.SdCompanionPath("data/T_1/S-000/001", 1, 0));
+            Assert.Equal("audio/T_1/S-000/001.AFP", p.SdCompanionPath("data/T_1/S-000/001", 1, 1));
+            Assert.Equal("audio/T_1/S-000", p.SdCompanionPath("data/T_1/S-000", 1));
+            // An extension the kind has not, a kind there is not, a path outside data.
+            Assert.Null(p.SdCompanionPath("data/T_1/S-000/001", 0, 0));
+            Assert.Null(p.SdCompanionPath("data/T_1/S-000/001", 1, 2));
+            Assert.Null(p.SdCompanionPath("data/T_1/S-000/001", 1, -2));
+            Assert.Null(p.SdCompanionPath("data/T_1/S-000/001", 2));
+            Assert.Null(p.SdCompanionPath("data/T_1/S-000/001", -1));
+            Assert.Null(p.SdCompanionPath("events/T_1/S-000/001", 0));
+
+            Assert.Equal("data/T_1/S-000/001", p.SdDataPathForCompanion("events/T_1/S-000/001"));
+            Assert.Equal("data/T_1/S-000/001", p.SdDataPathForCompanion("audio/T_1/S-000/001.AFP"));
+            Assert.Equal("data/T_1/S-000", p.SdDataPathForCompanion("audio/T_1/S-000"));
+            Assert.Null(p.SdDataPathForCompanion("data/T_1/S-000/001"));
+            Assert.Null(p.SdDataPathForCompanion("audiox/T_1"));
+        }
+
+        [Fact]
+        public void AnSdHeadersButtonLogModeAndAudioModeAreReadFromAFileAndFromASession()
+        {
+            foreach (var (name, shimmer3r) in new[] { ("shimmer3r_bmp390_gsr.bin", true), ("shimmer3_gsr_ppg.bin", false) })
+            {
+                var bytes = File.ReadAllBytes(Sd(name));
+                // Byte 226 only from a Shimmer3R.
+                int? audio = shimmer3r ? bytes[226] : null;
+                using var f = new SdDataFile();
+                using var s = new SdSession();
+                Assert.Equal(((int?)null, (int?)null), (f.ButtonLogMode, f.AudioMode));
+                Assert.Equal(((int?)null, (int?)null), (s.ButtonLogMode, s.AudioMode));
+                f.Receive(bytes);
+                s.StartFile("000");
+                s.Receive(bytes);
+                Assert.Equal(((int?)bytes[225], audio), (f.ButtonLogMode, f.AudioMode));
+                Assert.Equal(((int?)bytes[225], audio), (s.ButtonLogMode, s.AudioMode));
+            }
+        }
+
+        [Fact]
+        public void TheFilesBesideADataFileAreReadByKeyAndRefuseWhatTheyCannotRead()
+        {
+            // An event file of a header and one record, its last.
+            var file = new byte[64 + 16];
+            new byte[] { (byte)'S', (byte)'E', (byte)'V', (byte)'T', 0x01, 0x40, 0x10, 0x0A }.CopyTo(file, 0);
+            file[64] = 3;
+            file[65] = 0x80;
+            file[76] = 0xFF;
+            var events = FileRecords.ParseEventFile(file);
+            Assert.Equal((1.0, 64.0, 16.0, 10.0),
+                (events.Header.Number("version"), events.Header.Number("header_length"), events.Header.Number("record_length"), events.Header.Number("hardware_version")));
+            Assert.Equal((0.0, 1.0), (events.Header.Number("trailing_bytes"), events.Header.Number("complete")));
+            var record = Assert.Single(events.Records);
+            Assert.Equal(new[] { "kind", "flags", "seq", "ticks", "channel", "state", "dropped", "describe" }, record.Keys);
+            Assert.Equal((3.0, 128.0, 255.0, "End of file"), (record.Number("kind"), record.Number("flags"), record.Number("channel"), record.Text("describe")));
+            Assert.Throws<InvalidCastException>(() => record.Text("kind"));
+            Assert.Throws<KeyNotFoundException>(() => record.Number("no_such_field"));
+
+            // An audio WAV cut short has its sample count only where the host gives the file's length.
+            var wav = File.ReadLines(Trace("file_records_audio_wav_headers"))
+                .Select(l => l.Split('\t'))
+                .First(f => f[0] == "call" && f[2] == "2513");
+            var header = Convert.FromHexString(wav[3]);
+            var alone = FileRecords.ParseAudioWavHeader(header);
+            Assert.Empty(alone.Records);
+            Assert.Equal((0.0, "CF9B9E3615BC"), (alone.Header.Number("closed"), alone.Header.Text("mac")));
+            Assert.False(alone.Header.ContainsKey("samples"));
+            Assert.Equal(1000.0, FileRecords.ParseAudioWavHeader(header, 2513).Header.Number("samples"));
+
+            // A fingerprint file's records are its chunks, each followed by its landmarks.
+            var fingerprint = File.ReadLines(Trace("file_records_audio_fingerprint_files"))
+                .Select(l => l.Split('\t'))
+                .First(f => f[0] == "call");
+            var landmarks = FileRecords.ParseAudioFingerprintFile(Convert.FromHexString(fingerprint[2]));
+            Assert.Equal((2.0, 3.0), (landmarks.Header.Number("chunks"), landmarks.Header.Number("records")));
+            Assert.Equal(new[] { "CHUNK", "LANDMARK", "LANDMARK", "CHUNK", "LANDMARK" }, landmarks.Records.Select(r => r.Text("kind")));
+
+            // A file that does not read says why, in the library's words.
+            Assert.Equal("too short to be an event file",
+                Assert.Throws<ShimmerRefusedException>(() => FileRecords.ParseEventFile(Array.Empty<byte>())).Message);
+            Assert.Equal("an audio WAV's header is 512 bytes; got 0",
+                Assert.Throws<ShimmerRefusedException>(() => FileRecords.ParseAudioWavHeader(Array.Empty<byte>())).Message);
+            Assert.Equal("too short to be a fingerprint file",
+                Assert.Throws<ShimmerRefusedException>(() => FileRecords.ParseAudioFingerprintFile(Array.Empty<byte>())).Message);
+            Assert.Throws<ArgumentNullException>(() => FileRecords.ParseEventFile(null!));
+            Assert.Throws<ArgumentNullException>(() => FileRecords.ParseAudioWavHeader(null!));
+            Assert.Throws<ArgumentNullException>(() => FileRecords.ParseAudioFingerprintFile(null!));
+            Assert.Throws<ArgumentOutOfRangeException>(() => FileRecords.ParseAudioWavHeader(header, -1));
+        }
     }
 }

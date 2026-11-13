@@ -58,8 +58,33 @@ public class RecordedSensorTest {
 		s.write(RecordedSensor.unhex("3f"));
 		assertEquals("ff250a", reply());
 		s.write(RecordedSensor.unhex("2e"));
-		// The firmware version as the module's update trace has it: v1.01.022.
-		assertEquals("ff2f030001000116", reply());
+		// The firmware version as the event markers and audio view's trace has it: v1.01.026.
+		assertEquals("ff2f03000100011a", reply());
+	}
+
+	@Test
+	public void theEventMarkersArriveAtThePaceRecordedOnceTurnedOn() throws Exception {
+		RecordedSensor s = sensor();
+		// The probe: the stream off, acknowledged.
+		s.write(RecordedSensor.unhex("b70300"));
+		assertEquals("fff4", reply());
+		// On: the ACK with the inputs' state, then the press about 1.5 s later and its release 250 ms after that.
+		long sent = System.nanoTime();
+		s.write(RecordedSensor.unhex("b70301"));
+		assertEquals("fff48abb1002000000e5c0c1f05f350000ff00000097ec", reply());
+		assertEquals("8abb1001000100567ec2f05f35000000010000b285", reply());
+		long pressMs = (System.nanoTime() - sent) / 1000000;
+		assertEquals("8abb1001000200569ec2f05f350000000000006209", reply());
+		long releaseMs = (System.nanoTime() - sent) / 1000000;
+		assertTrue("the press after " + pressMs + " ms", pressMs >= 1400);
+		assertTrue("the release after " + releaseMs + " ms", releaseMs >= 1700);
+		// Both statuses, then off.
+		s.write(RecordedSensor.unhex("b9"));
+		assertEquals("ffba030900030000000000a0", reply());
+		s.write(RecordedSensor.unhex("bc"));
+		assertTrue(reply().startsWith("ffbd01"));
+		s.write(RecordedSensor.unhex("b70300"));
+		assertEquals("fff4", reply());
 	}
 
 	@Test

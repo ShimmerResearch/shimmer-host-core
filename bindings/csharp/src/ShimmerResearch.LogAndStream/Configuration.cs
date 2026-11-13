@@ -27,6 +27,8 @@ namespace ShimmerResearch.LogAndStream
     /// <see cref="LogAndStreamProtocol.WriteConfiguration"/>.</para>
     /// <para>Settings are numbers or text, by name ("gyro_range", "gsr_range", "device_name", ...). A
     /// range change also writes the device's calibration for the new range, as the driver does.
+    /// Configuration bytes 232 and 233 (the event channel's settings, and audio recording's) are
+    /// offered only where the firmware has them: see <see cref="SetEventChannel"/>.
     /// Sensors are turned on and off by name ("gyro", "gsr", ...) with the driver's rules. A change
     /// that is refused throws <see cref="ShimmerRefusedException"/> with the core's reason, and
     /// changes nothing. The settings and their options can change with an edit: list them again after
@@ -180,6 +182,54 @@ namespace ShimmerResearch.LogAndStream
                 for (uint i = 0; i < count; i++) problems[i] = Utf8.Read(Native.shimmer_logandstream_config_problem(c, i)) ?? "";
                 return problems;
             }
+        }
+
+        /// <summary>
+        /// Says whether the firmware the bytes are for has the event channel (C ABI 22), which brings
+        /// configuration byte 232's settings in (button_mode, log_triggers, ttl_input) or takes them
+        /// out. It is for bytes read some other way: a connected device's configuration
+        /// (<see cref="LogAndStreamProtocol.EditConfiguration"/>) has them where the device had said
+        /// so. List the settings again after it.
+        /// </summary>
+        public void SetEventChannel(bool on) => Check(Native.shimmer_logandstream_config_set_event_channel(Handle, on ? 1u : 0u));
+
+        /// <summary>
+        /// The same for audio recording and configuration byte 233's settings (audio_mode,
+        /// sound_level); ignored on a Shimmer3, which has no microphone.
+        /// </summary>
+        public void SetAudio(bool on) => Check(Native.shimmer_logandstream_config_set_audio(Handle, on ? 1u : 0u));
+
+        /// <summary>
+        /// Makes on these bytes the checks the connected device's firmware will make when it takes
+        /// them (C ABI 22), so that what is written is what reads back: the TCXO setting cleared,
+        /// always; where the device has said it has the event channel, byte 232 corrected, single
+        /// touch cleared and Start Logging On Button Press held at the button mode's nearest
+        /// equivalent (and on an SR48-6-0 board no press recording and no TTL input); where it has
+        /// said it records audio, byte 233 corrected. Call it before
+        /// <see cref="LogAndStreamProtocol.WriteConfiguration"/>.
+        /// </summary>
+        /// <param name="protocol">The connected device's protocol.</param>
+        /// <returns>How many bytes it changed; 0 for none.</returns>
+        public int ApplyFirmwareRules(LogAndStreamProtocol protocol)
+        {
+            if (protocol == null) throw new ArgumentNullException(nameof(protocol));
+            var changed = Native.shimmer_logandstream_config_apply_firmware_rules(protocol.NativeHandle, Handle);
+            Library.Check(changed < 0 ? changed : Abi.Ok, "configuration");
+            return changed;
+        }
+
+        /// <summary>
+        /// Whether a value of configuration byte 233, or of its audio_mode setting, keeps raw audio
+        /// (C ABI 22): modes 2 and 3, by its bits 0 and 1. Raw audio records speech: ask the user
+        /// before writing such a mode, and everyone near the device needs to know.
+        /// </summary>
+        /// <exception cref="ShimmerLibraryException">A value that is not a byte.</exception>
+        public static bool AudioModeRecordsSpeech(long value)
+        {
+            Library.EnsureLoaded();
+            var code = Native.shimmer_logandstream_audio_mode_records_speech(value < 0 || value > 255 ? 256u : (uint)value);
+            Library.Check(code, "value");
+            return code == 1;
         }
 
         /// <summary>Frees the core's configuration. Further calls throw ObjectDisposedException.</summary>

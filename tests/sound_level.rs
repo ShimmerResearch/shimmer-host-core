@@ -250,7 +250,8 @@ fn a_stream_from_a_shimmer3r_decodes_its_levels_and_every_channel_after_them() {
     entries[at].data = reply;
     entries.remove(at + 1);
 
-    let mut p = Traced::untraced();
+    // The run is a conformance trace, which the C ABI and every binding replay.
+    let mut p = Traced::new("audio_sound_level_stream");
     let mut t = handshake_with(&mut p, entries, START_MS);
     // It was captured with the checksum off.
     p.set_crc_mode(0, t + 50);

@@ -27,7 +27,7 @@ public class FiguresTextTest {
 		f.stalled = true;
 		f.errors = 1;
 		f.lastError = "read status: no answer within 10 s";
-		f.hardware = "Shimmer3R GSR+ (SR48-8-1), LogAndStream v1.01.022, 51.2 Hz, packet size 23";
+		f.hardware = "Shimmer3R GSR+ (SR48-8-1), LogAndStream v1.01.026, 51.2 Hz, packet size 23";
 		String[] lines = FiguresText.figures(f).split("\\R");
 		String[] names = { "Device", "Link", "State", "Rate Hz", "Rx /s", "Samples", "Missing", "Reception", "PRR", "Delay ms",
 				"Last sample", "Battery", "Link lost", "Errors", "Data rate", "Hardware / firmware" };
@@ -49,6 +49,25 @@ public class FiguresTextTest {
 		String chosen = FiguresText.chosen(new DeviceFigures());
 		assertTrue(chosen, chosen.contains("Bluetooth module    not read"));
 		assertTrue(chosen, chosen.contains("Clock               not read"));
+	}
+
+	@Test
+	public void whetherTheFirmwareHasTheEventMarkersAndAudioRecordingIsYesNoOrNotAskedYet() {
+		DeviceFigures f = new DeviceFigures();
+		String chosen = FiguresText.chosen(f);
+		assertTrue(chosen, chosen.contains("Event markers       not asked yet"));
+		assertTrue(chosen, chosen.contains("Audio recording     not asked yet"));
+		f.eventChannel = Boolean.TRUE;
+		f.audio = Boolean.FALSE;
+		chosen = FiguresText.chosen(f);
+		assertTrue(chosen, chosen.contains("Event markers       yes"));
+		assertTrue(chosen, chosen.contains("Audio recording     no"));
+		// The status's two audio flags are shown only where the firmware records audio.
+		assertTrue(chosen, !chosen.contains("Recording audio") && !chosen.contains("Audio fault"));
+		f.audio = Boolean.TRUE;
+		chosen = FiguresText.chosen(f);
+		assertTrue(chosen, chosen.contains("Recording audio     -"));
+		assertTrue(chosen, chosen.contains("Audio fault         -"));
 	}
 
 	@Test

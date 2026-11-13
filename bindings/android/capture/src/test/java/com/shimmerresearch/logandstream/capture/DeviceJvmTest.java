@@ -24,7 +24,8 @@ import com.shimmerresearch.logandstream.SdEntry;
 
 /**
  * The app's {@link Device} against the recorded sensor on the JVM, with a desktop build of the
- * library: what the configuration editor does. Runs only when given one ({@code -PnativeDir}).
+ * library: what the configuration editor and the other views do. Runs only when given one
+ * ({@code -PnativeDir}).
  */
 public class DeviceJvmTest {
 
@@ -79,6 +80,163 @@ public class DeviceJvmTest {
 		assertEquals(Boolean.TRUE, mDevice.figures().configurationComplete);
 		assertEquals(writes + 1, mDevice.figures().configurationWrites);
 		assertTrue(notes.toString(), notes.size() > 0);
+	}
+
+	@Test
+	public void theFirmwareIsAskedAtReadyWhetherItHasTheEventMarkersAndRecordsAudio() {
+		DeviceFigures f = mDevice.figures();
+		assertEquals("Shimmer3R GSR+ (SR48-8-1), LogAndStream v1.01.026, 51.2 Hz, packet size 23", f.hardware);
+		assertEquals(Boolean.TRUE, f.eventChannel);
+		assertEquals(Boolean.TRUE, f.audio);
+		assertEquals(1, f.probes);
+		assertEquals(0, f.errors);
+		// The markers are off after connecting: asking is itself a turning off.
+		assertEquals(false, f.eventMarkersOn);
+		// The audio probe sends nothing on this version; the event markers' is one SET_FEATURE, the stream off.
+		List<String> sent = new ArrayList<String>();
+		for (byte[] w : mSensor.writes()) {
+			sent.add(RecordedSensor.hex(w));
+		}
+		assertEquals(1, Collections.frequency(sent, "b70300"));
+		assertEquals(0, Collections.frequency(sent, "bc"));
+		// The configuration taken after the two has both bytes' settings, listed like every other.
+		List<String> keys = new ArrayList<String>();
+		try (Configuration c = mDevice.editConfiguration()) {
+			for (Configuration.Setting s : c.getSettings()) {
+				keys.add(s.key);
+			}
+		}
+		assertTrue(keys.toString(),
+				keys.containsAll(java.util.Arrays.asList("button_mode", "log_triggers", "ttl_input", "audio_mode", "sound_level")));
+		String chosen = FiguresText.chosen(f);
+		assertTrue(chosen, chosen.contains("Event markers       yes"));
+		assertTrue(chosen, chosen.contains("Audio recording     yes"));
+	}
+
+	@Test
+	public void theEventMarkersAndAudioViewRunsAsTheRecordedSensorHoldsIt() throws Exception {
+		// The three settings, checked as the firmware will and written: one configuration write, the trace's own.
+		int before = mSensor.writes().size();
+		boolean[] asked = { false };
+		boolean written;
+		try (Configuration c = mDevice.editConfiguration()) {
+			c.set("button_mode", 5);
+			c.set("ttl_input", 1);
+			c.set("audio_mode", 1);
+			written = mDevice.writeEdit(c, question -> {
+				asked[0] = true;
+				return false;
+			});
+		}
+		assertTrue(String.join("\n", mLog), written);
+		assertEquals(false, asked[0]);
+		assertEquals(0, mDevice.figures().firmwareCorrected);
+		assertEquals(Boolean.TRUE, mDevice.figures().configurationComplete);
+		List<String> configurationWrites = new ArrayList<String>();
+		List<byte[]> writes = mSensor.writes();
+		for (byte[] w : writes.subList(before, writes.size())) {
+			if ((w[0] & 0xFF) == 0x8C) { // SET_INFOMEM
+				configurationWrites.add(RecordedSensor.hex(w));
+			}
+		}
+		assertEquals(Collections.singletonList(recordedConfigurationWrite()), configurationWrites);
+
+		// The markers on: the inputs' state, then a press and its release, at the pace recorded.
+		EventMarkers markers = mDevice.markers();
+		assertTrue(String.join("\n", mLog), mDevice.setEventStream(true));
+		String on = mDevice.figures().eventStream;
+		assertTrue(on, on.startsWith("event stream on: acknowledged"));
+		assertEquals(true, mDevice.figures().eventMarkersOn);
+		long until = System.currentTimeMillis() + 5000;
+		while (markers.listed().size() < 3 && System.currentTimeMillis() < until) {
+			Thread.sleep(20);
+		}
+		List<EventMarkers.Marker> listed = markers.listed();
+		assertEquals(3, listed.size());
+		assertEquals("Button released", listed.get(0).text);
+		assertEquals("Button pressed", listed.get(1).text);
+		assertEquals("Initial state", listed.get(2).text);
+		assertEquals(2, listed.get(0).seq);
+		assertEquals(1, listed.get(1).seq);
+		assertEquals(0, listed.get(2).seq);
+		assertEquals(0, markers.lost());
+		// The press about 1.5 s after the inputs' state, the release 250 ms after it, on the device's clock.
+		assertEquals(1.48, listed.get(1).seconds() - listed.get(2).seconds(), 0.01);
+		assertEquals(0.25, listed.get(0).seconds() - listed.get(1).seconds(), 0.0001);
+		assertTrue(markers.describe(), markers.describe().startsWith("3 records, 0 lost by the link\n#2  "));
+
+		// Both statuses, in the library's words; then the markers off.
+		assertTrue(String.join("\n", mLog), mDevice.readEventChannelStatus());
+		assertTrue(String.join("\n", mLog), mDevice.readAudioStatus());
+		DeviceFigures f = mDevice.figures();
+		assertNotNull(f.eventChannelStatus);
+		assertTrue(f.eventChannelStatus, f.eventChannelStatus.length() > 0);
+		assertNotNull(f.audioStatus);
+		assertTrue(f.audioStatus, f.audioStatus.length() > 0);
+		assertTrue(String.join("\n", mLog), mDevice.setEventStream(false));
+		f = mDevice.figures();
+		assertTrue(f.eventStream, f.eventStream.startsWith("event stream off: acknowledged"));
+		assertEquals(false, f.eventMarkersOn);
+		assertEquals(0, f.errors);
+		// Clear empties the list.
+		markers.clear();
+		assertEquals(0, markers.listed().size());
+	}
+
+	@Test
+	public void rawAudioIsAskedAboutFirstAndANoWritesNothing() {
+		int before = mSensor.writes().size();
+		int writes = mDevice.figures().configurationWrites;
+		List<String> questions = new ArrayList<String>();
+		try (Configuration c = mDevice.editConfiguration()) {
+			c.set("audio_mode", 3);
+			assertEquals(false, mDevice.writeEdit(c, question -> {
+				questions.add(question);
+				return false;
+			}));
+		}
+		assertEquals(Collections.singletonList(Text.SPEECH_QUESTION), questions);
+		assertEquals("nothing was sent", before, mSensor.writes().size());
+		DeviceFigures f = mDevice.figures();
+		assertEquals(writes, f.configurationWrites);
+		assertTrue(f.configurationResult, f.configurationResult.startsWith("not written: raw audio records speech"));
+		assertEquals(0, f.errors);
+		// The fingerprint with raw audio records speech too, and a yes writes it.
+		try (Configuration c = mDevice.editConfiguration()) {
+			c.set("audio_mode", 2);
+			assertTrue(String.join("\n", mLog), mDevice.writeEdit(c, question -> {
+				questions.add(question);
+				return true;
+			}));
+		}
+		assertEquals(2, questions.size());
+		assertEquals(writes + 1, mDevice.figures().configurationWrites);
+		assertTrue("the configuration was sent", mSensor.writes().size() > before);
+	}
+
+	@Test
+	public void anAudioModeThatKeepsNoRawAudioIsNotAskedAbout() {
+		int writes = mDevice.figures().configurationWrites;
+		for (int mode : new int[] { 1, 0 }) {
+			try (Configuration c = mDevice.editConfiguration()) {
+				c.set("audio_mode", mode);
+				assertTrue(String.join("\n", mLog), mDevice.writeEdit(c, question -> {
+					throw new AssertionError("asked about audio mode " + mode + ": " + question);
+				}));
+			}
+		}
+		assertEquals(writes + 2, mDevice.figures().configurationWrites);
+	}
+
+	/** The configuration write the event markers and audio view's trace recorded, as hex. */
+	private static String recordedConfigurationWrite() throws Exception {
+		File trace = new File(System.getProperty("shimmer.traces"), "events_and_audio_view.trace");
+		for (String line : new String(CsvFiles.readAll(trace), StandardCharsets.UTF_8).split("\n")) {
+			if (line.startsWith("write\t8c")) {
+				return line.substring("write\t".length()).trim();
+			}
+		}
+		throw new AssertionError("the trace has no configuration write");
 	}
 
 	@Test

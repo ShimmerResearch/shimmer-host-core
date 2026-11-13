@@ -38,6 +38,8 @@ public class PanelsTest {
 		assertEquals("Other", Panels.of("Accel_HighG_X"));
 		assertEquals("Other", Panels.of("Int_Exp_A12_Extra"));
 		assertEquals("Other", Panels.of("Event_Marker"));
+		// The sound level, where a Shimmer3R samples it.
+		assertEquals("Other", Panels.of("Sound_Level"));
 	}
 
 	@Test

@@ -39,6 +39,7 @@ enum class Kind : uint8_t {
   VerisenseDfu,
   VerisenseDfuAttempts,
   VerisenseCalibration,
+  FileRecords,
 };
 
 const char* kindName(Kind kind);

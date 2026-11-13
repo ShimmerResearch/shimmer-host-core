@@ -2,8 +2,9 @@
 failing on any error. CI runs it against the recorded sensor (``--self-test``, and
 tests/test_capture.py); ``--check`` runs it on real units, leaving out what changes a unit: the
 sampling-rate write, the configuration's write (it only lists the configuration), the calibration's
-write (it only reads them), SD logging and the configuration file, the SD card past its free space
-and root, the factory test (which writes a file to its SD card), setting the clock, and the red LED.
+write (it only reads them), SD logging and the configuration file, the event markers and audio view
+past its probes and its two status reads, the SD card past its free space and root, the factory
+test (which writes a file to its SD card), setting the clock, and the red LED.
 
 It drives the app's own DeviceSession, on an asyncio loop, as the window does.
 """
@@ -24,9 +25,10 @@ from typing import Callable, Optional
 from shimmer_logandstream import CalibrationValues, FactoryTestOutcome, Format
 from shimmer_logandstream import ble as shimmer_ble
 
-from configure import changed_bytes, sensor_name
+from configure import changed_bytes, sensor_name, write_edit
 from device import (RESULT_LED, RESULT_LOGGING_START, RESULT_LOGGING_STOP, RESULT_SD_CONFIG, DeviceSession,
                     clock_difference, factory_test_summary, make_session)
+from events import asked
 from links import BLE, CLASSIC, RECORDED, RECORDED_TARGET, RECORDED_USB, RECORDED_USB_TARGET, USB, Target, scan_ble, scanned_names
 from sdcard import SD_FOLDER, SdCard, byte_count, child, unverified
 
@@ -38,6 +40,11 @@ SD_SESSION = f"{SD_TRIAL}/Shimmer_2F31-000"
 SD_FILES = {"000": (3000, "a5b7f905311295228ae436f39bc72694efb0c6355cb4ffe4337391578530dda1"),
             "001": (2500, "dc585c9754c25cfa416b7b94f005f4042d4302336c2d5e788b9a721bff1caf43")}
 SD_MAC = "e747aa7d2f31"
+# The recorded sensor's event markers and audio view (events_and_audio_view): the settings it holds
+# written, by the library's keys, in its order: Button Mode recording every press and leaving logging
+# alone, Record TTL Input on, Audio Recording the fingerprint. Then the records it sends.
+EVENTS_EDIT = (("button_mode", 5), ("ttl_input", 1), ("audio_mode", 1))
+EVENTS_RECORDS = ["Initial state", "Button pressed", "Button released"]
 # A number as JavaScript writes one: no trailing zeros, no exponent's leading zero.
 JS_NUMBER = re.compile(r"NaN|-?Infinity|-?(0|[1-9]\d*)(\.\d*[1-9])?(e[+-][1-9]\d*)?")
 
@@ -68,7 +75,9 @@ async def eventually(seconds: float, condition: Callable[[], bool]) -> bool:
 async def run(target: Target, folder: Path, stream_s: float = 3, changes: bool = True,
               say: Callable[[str], None] = print) -> list[str]:
     """Connect and handshake, read the battery and the status, start, record and check the CSV (its
-    names, units and rows), stop, write the sampling rate, edit the configuration (a sensor turned
+    names, units and rows), stop, run the event markers and audio view (the probes' answers, its
+    three settings written, the markers on, the records listed, both statuses read, the markers
+    off), write the sampling rate, edit the configuration (a sensor turned
     on, the gyro's range changed) and write it, read the calibrations and write one (the gyro's, its
     offset changed), start logging and stop it, update the SD configuration file, read the SD card,
     go down to a session, download both its files (verified) and delete them and their folders, run
@@ -77,7 +86,8 @@ async def run(target: Target, folder: Path, stream_s: float = 3, changes: bool =
     the clock drift over 3 samples and save it, disconnect, connect again (bindings/CAPTURE.md,
     "Checked with no hardware"). Without ``changes``, what changes a unit is left out: the sampling
     rate, the configuration's write (it is only listed), the calibration's write (they are only
-    read), SD logging and the configuration file, the SD card past its free space and root, the
+    read), SD logging and the configuration file, the event markers and audio view past its probes
+    and its two status reads, the SD card past its free space and root, the
     factory test, the clock's setting and the LED. What failed, in words; empty if nothing did."""
     problems: list[str] = []
 
@@ -117,6 +127,10 @@ async def run(target: Target, folder: Path, stream_s: float = 3, changes: bool =
 
     s.stop_streaming()
     step("stop", await eventually(5, lambda: s.idle))
+
+    # Before any other configuration write: the recorded sensor reads back the view's settings after
+    # its first one, so later the view's Write would find nothing to write.
+    await events_and_audio(s, changes, step)
 
     if changes:
         results = s.events["CONFIGURATION_RESULT"]
@@ -291,14 +305,15 @@ async def configure(s: DeviceSession, write: bool, step: Callable[[str, bool], N
         if gyro is not None:
             now = c.get(gyro.key)
             c.set(gyro.key, next(o.value for o in gyro.options if o.value != now))
-        data = c.bytes
-    changed = changed_bytes(data, device)
-    writes = s.configuration_writes
-    s.write_configuration(data)
-    written = await eventually(25, lambda: s.configuration_writes > writes and s.idle)
+        changed = changed_bytes(c.bytes, device)
+        writes = s.configuration_writes
+        # Write, as the editor writes: the firmware's own checks first. Neither change records speech.
+        checked, sent = write_edit(s, c, lambda question: False)
+    written = sent and await eventually(25, lambda: s.configuration_writes > writes and s.idle)
     step(f"write the configuration ({sensor_name(off) if off else 'no sensor'} on"
-         + (f", {'; '.join(notes)}" if notes else "") + f", the gyro's range; {changed} bytes): "
-         + f"{s.configuration_result}", written and changed > 0 and s.configuration_complete is True)
+         + (f", {'; '.join(notes)}" if notes else "") + f", the gyro's range; {changed} bytes; the firmware's "
+         + f"checks changed {checked}): {s.configuration_result}",
+         written and changed > 0 and s.configuration_complete is True)
 
 
 async def calibrate(s: DeviceSession, write: bool, step: Callable[[str, bool], None]) -> None:
@@ -321,6 +336,80 @@ async def calibrate(s: DeviceSession, write: bool, step: Callable[[str, bool], N
     written = await eventually(25, lambda: s.configuration_writes > writes and s.idle)
     step(f"write the calibration ({sensor_name(c.sensor)}, {c.range_label}, offset {values.offset}): "
          f"{s.configuration_result}", written and s.configuration_complete is True)
+
+
+async def events_and_audio(s: DeviceSession, changes: bool, step: Callable[[str, bool], None]) -> None:
+    """The event markers and audio view (bindings/CAPTURE.md, "Event markers and audio recording"):
+    what the two probes said when the device connected, then each status read where its probe said
+    yes. With ``changes`` (the recorded sensor, which answers yes to both), as it holds the view:
+    Button Mode, Record TTL Input and Audio Recording set on the configuration taken after the
+    probes, the firmware's checks made (they change nothing) and the edit written; the markers
+    turned on, and the inputs' state, a press and a release listed, none lost; both statuses read;
+    the markers turned off. None of the three settings keeps raw audio, so Write does not ask. The
+    check runs it before any other configuration write, where the edit is the recorded one, byte
+    for byte."""
+    step(f"the probes: event markers {asked(s.event_channel)}, audio recording {asked(s.audio)}",
+         s.event_channel is not None and s.audio is not None and (not changes or (s.event_channel and s.audio)))
+    if changes:
+        c, device = s.edit_configuration()
+        if c is None:
+            step("the event markers' and audio settings: no configuration to edit", False)
+            return
+        questions: list[str] = []
+        with c:
+            try:
+                for key, value in EVENTS_EDIT:
+                    c.set(key, value)
+            except ValueError as e:
+                step(f"the event markers' and audio settings: {e}", False)
+                return
+            changed = changed_bytes(c.bytes, device)
+            writes = s.configuration_writes
+            checked, sent = write_edit(s, c, lambda question: bool(questions.append(question)))
+        written = sent and await eventually(25, lambda: s.configuration_writes > writes and s.idle)
+        held = settings_held(s, EVENTS_EDIT)
+        step(f"write Button Mode, Record TTL Input and Audio Recording ({changed} byte(s) of the device's; the "
+             f"firmware's checks changed {checked}; not asked about speech): {s.configuration_result}",
+             written and checked == 0 and not questions and s.configuration_complete is True and held)
+
+        s.clear_markers()
+        results = s.events["EVENT_STREAM_RESULT"]
+        s.set_event_stream(True)
+        on = await eventually(5, lambda: s.events["EVENT_STREAM_RESULT"] > results and s.event_streaming)
+        step(f"event markers on: {s.event_stream}", on)
+        arrived = await eventually(10, lambda: len(s.markers.records) >= len(EVENTS_RECORDS))
+        records = s.markers.records[::-1]  # listed the newest first
+        step(f"the records listed: {', '.join(' '.join(m.cells) for m in records) or 'none'}; {s.markers.lost} lost",
+             arrived and [m.text for m in records] == EVENTS_RECORDS and [m.seq for m in records] == [0, 1, 2]
+             and s.markers.lost == 0)
+
+    for has, what, read, key, said in (
+            (s.event_channel, "read event status", s.read_event_status, "EVENT_CHANNEL_STATUS", lambda: s.event_status),
+            (s.audio, "read audio status", s.read_audio_status, "AUDIO_STATUS", lambda: s.audio_status)):
+        if has:  # each only where its probe said yes: the library refuses it otherwise
+            statuses = s.events[key]
+            read()
+            answered = await eventually(5, lambda: s.events[key] > statuses and s.idle)
+            step(f"{what}: {said() or 'no answer'}", answered)
+
+    if changes:
+        results = s.events["EVENT_STREAM_RESULT"]
+        s.set_event_stream(False)
+        off = await eventually(5, lambda: s.events["EVENT_STREAM_RESULT"] > results and not s.event_streaming)
+        step(f"event markers off: {s.event_stream}", off)
+    await eventually(5, lambda: s.idle)
+
+
+def settings_held(s: DeviceSession, settings) -> bool:
+    """Whether the device's configuration, as last read back, holds each of these settings' values."""
+    c, _ = s.edit_configuration()
+    if c is None:
+        return False
+    with c:
+        try:
+            return all(c.get(key) == value for key, value in settings)
+        except ValueError:
+            return False
 
 
 async def sd_card(s: DeviceSession, folder: Path, changes: bool, step: Callable[[str, bool], None]) -> None:

@@ -99,7 +99,9 @@ fn a_shimmer3r_sends_two_status_bytes_from_logandstream_v1_00_024() {
 #[test]
 fn the_status_bits_read_as_the_java_driver_reads_them() {
     let s = DeviceStatus::from_bytes(&[0xFF, 0x01]);
-    assert_eq!(s.values(), [1.0; 9]);
+    // The nine the Java driver reads, then audio recording and audio fault, which it does not.
+    assert_eq!(s.values()[..9], [1.0; 9]);
+    assert_eq!(s.values()[9..], [0.0, 0.0]);
     assert_eq!(
         s.summary(),
         "docked, sensing, RTC set, SD logging, streaming, SD card present, SD error, red LED on, \

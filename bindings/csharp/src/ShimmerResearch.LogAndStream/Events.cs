@@ -78,6 +78,16 @@ namespace ShimmerResearch.LogAndStream
         BaseRestarted = Abi.EventBaseRestarted,
         /// <summary>How a base's request ended; see <see cref="Event.Base"/>.</summary>
         BaseResult = Abi.EventBaseResult,
+        /// <summary>How an event channel probe, opt-in or opt-out ended; see <see cref="Event.EventStream"/>.</summary>
+        EventStreamResult = Abi.EventEventStreamResult,
+        /// <summary>One event channel record, a button or TTL edge among them; see <see cref="Event.EventRecord"/>.</summary>
+        EventRecord = Abi.EventEventRecord,
+        /// <summary>The event channel's status; see <see cref="Event.EventChannelStatus"/>.</summary>
+        EventChannelStatus = Abi.EventEventChannelStatus,
+        /// <summary>Whether the firmware records audio; see <see cref="Event.AudioSupport"/>.</summary>
+        AudioSupport = Abi.EventAudioSupport,
+        /// <summary>The audio recorder's status; see <see cref="Event.AudioStatus"/>.</summary>
+        AudioStatus = Abi.EventAudioStatus,
     }
 
     /// <summary>A channel's format.</summary>
@@ -119,11 +129,114 @@ namespace ShimmerResearch.LogAndStream
 
     /// <summary>The device's status bytes, as the Java driver's parseStatusByte reads them.</summary>
     /// <param name="UsbPluggedIn">Null when the firmware does not say: only a Shimmer3R from LogAndStream v1.00.024 does.</param>
-    public sealed record DeviceStatus(bool Docked, bool Sensing, bool RtcSet, bool SdLogging, bool Streaming, bool SdPresent, bool SdError, bool RedLedOn, bool? UsbPluggedIn)
+    /// <param name="AudioRecording">The audio recorder is recording (C ABI 22). Null as <paramref name="UsbPluggedIn"/> is. Firmware that
+    /// does not record audio sends false, so false is the device's word only where <see cref="LogAndStreamProtocol.Audio"/> is true.</param>
+    /// <param name="AudioFault">The audio recorder has had a fault (C ABI 22); it stays set after logging stops, until the next
+    /// session starts. Null, and false, as <paramref name="AudioRecording"/> is.</param>
+    public sealed record DeviceStatus(bool Docked, bool Sensing, bool RtcSet, bool SdLogging, bool Streaming, bool SdPresent, bool SdError, bool RedLedOn, bool? UsbPluggedIn,
+        bool? AudioRecording, bool? AudioFault)
     {
         internal static DeviceStatus FromValues(double[] v) =>
             new DeviceStatus(v[0] != 0, v[1] != 0, v[2] != 0, v[3] != 0, v[4] != 0, v[5] != 0, v[6] != 0, v[7] != 0,
-                v[8] < 0 ? (bool?)null : v[8] != 0);
+                Flag(v, 8), Flag(v, 9), Flag(v, 10));
+
+        /// <summary>A flag the firmware may not send: null where it is -1.</summary>
+        private static bool? Flag(double[] v, int i) => i >= v.Length || v[i] < 0 ? (bool?)null : v[i] != 0;
+    }
+
+    /// <summary>How an event channel probe, opt-in or opt-out ended (C ABI 22).</summary>
+    /// <param name="Complete">The device acknowledged it. A probe that is not complete says the firmware has no event channel.</param>
+    /// <param name="Enabled">What was asked: true for an opt-in, false for an opt-out or the probe.</param>
+    public sealed record EventStreamResult(bool Complete, bool Enabled, string Message)
+    {
+        internal static EventStreamResult FromValues(double[] v, string message) => new EventStreamResult(v[0] != 0, v[1] != 0, message);
+    }
+
+    /// <summary>
+    /// One event channel record (C ABI 22): a button or TTL edge, the inputs' state, a heartbeat or a
+    /// loss, with its own time on the device's clock. A record can come after packets sampled later
+    /// than its edge: order by <paramref name="Ticks"/>.
+    /// </summary>
+    /// <param name="Kind">What it is: <see cref="KindEdge"/>, <see cref="KindInputsState"/>, <see cref="KindHeartbeat"/> or <see cref="KindEdgesLost"/>.</param>
+    /// <param name="Flags">Bit 0 a time latched by hardware, bit 1 an edge put back by the debounce, bit 2 read late, bit 7 the last record of a file.</param>
+    /// <param name="Sequence">The link's own sequence number, from 0 at the opt-in: a gap is records the link lost.</param>
+    /// <param name="Ticks">Its time on the device's clock, <see cref="TicksPerSecond"/> ticks a second.</param>
+    /// <param name="Channel"><see cref="ChannelButton"/>, <see cref="ChannelTtl"/> or <see cref="ChannelNone"/>.</param>
+    /// <param name="State">Every input's state after it: bit 0 the button held, bit 1 the TTL input high.</param>
+    /// <param name="Dropped">The edges dropped since the opt-in.</param>
+    /// <param name="Description">What it is, in the library's words: "Button pressed", "TTL low", "Initial state".</param>
+    public sealed record EventRecord(int Kind, int Flags, int Sequence, long Ticks, int Channel, int State, int Dropped, string Description)
+    {
+        /// <summary>A button or TTL edge.</summary>
+        public const int KindEdge = 1;
+        /// <summary>The inputs' state, as the opt-in's first record gives it.</summary>
+        public const int KindInputsState = 2;
+        public const int KindHeartbeat = 3;
+        /// <summary>Edges were lost.</summary>
+        public const int KindEdgesLost = 4;
+
+        /// <summary>The user button.</summary>
+        public const int ChannelButton = 0;
+        /// <summary>The TTL input.</summary>
+        public const int ChannelTtl = 1;
+        public const int ChannelNone = 255;
+
+        /// <summary>The device's clock's ticks in a second.</summary>
+        public const int TicksPerSecond = 32768;
+
+        /// <summary>The button is held after this record.</summary>
+        public bool ButtonHeld => (State & 1) != 0;
+
+        /// <summary>The TTL input is high after this record.</summary>
+        public bool TtlHigh => (State & 2) != 0;
+
+        internal static EventRecord FromValues(double[] v, string description) =>
+            new EventRecord((int)v[0], (int)v[1], (int)v[2], (long)v[3], (int)v[4], (int)v[5], (int)v[6], description);
+    }
+
+    /// <summary>The event channel's status (C ABI 22).</summary>
+    /// <param name="InputsEnabled">The inputs the configuration enables: bit 0 the button, bit 1 the TTL input.</param>
+    /// <param name="Streaming">Records are sent to this link.</param>
+    /// <param name="FileOpen">An event file is open.</param>
+    /// <param name="FileError">The event file was stopped by an error.</param>
+    /// <param name="TtlArmed">The TTL input is armed.</param>
+    /// <param name="TtlThrottled">The TTL input was switched off after a flood.</param>
+    /// <param name="State">Each input's state now: bit 0 the button held, bit 1 the TTL input high.</param>
+    /// <param name="NextSequence">The link's next sequence number.</param>
+    /// <param name="SessionDropped">The edges dropped this session.</param>
+    /// <param name="LinkLost">The records the link lost.</param>
+    /// <param name="Summary">The status in the library's words.</param>
+    public sealed record EventChannelStatus(int InputsEnabled, bool Streaming, bool FileOpen, bool FileError, bool TtlArmed, bool TtlThrottled,
+        int State, int NextSequence, int SessionDropped, int LinkLost, string Summary)
+    {
+        internal static EventChannelStatus FromValues(double[] v, string summary) =>
+            new EventChannelStatus((int)v[0], v[1] != 0, v[2] != 0, v[3] != 0, v[4] != 0, v[5] != 0, (int)v[6], (int)v[7], (int)v[8], (int)v[9], summary);
+    }
+
+    /// <summary>What an audio probe found (C ABI 22).</summary>
+    /// <param name="Supported">Whether the firmware records audio; null if the probe could not finish (the link lost, the protocol failed).</param>
+    public sealed record AudioSupport(bool? Supported, string Message)
+    {
+        internal static AudioSupport FromValues(double[] v, string message) => new AudioSupport(v[0] < 0 ? (bool?)null : v[0] != 0, message);
+    }
+
+    /// <summary>The audio recorder's status (C ABI 22).</summary>
+    /// <param name="Version">The payload's version (1).</param>
+    /// <param name="Mode">The mode configured: 0 off, 1 the fingerprint, 2 the fingerprint and raw audio, 3 raw audio.</param>
+    /// <param name="State">0 off, 1 starting, 2 recording, 3 stopped, 4 stopped by a fault.</param>
+    /// <param name="Fault">The session's first fault: 0 none, 1 a file could not be made, 2 the microphone would not start, 3 a write
+    /// failed, 4 the card fell behind and silence was written, 5 the fingerprint fell behind and skipped chunks.</param>
+    /// <param name="Seconds">The seconds recorded.</param>
+    /// <param name="SilenceSamples">The samples written as silence.</param>
+    /// <param name="AdfSaturation">Those of the ADF errors that were saturation.</param>
+    /// <param name="FingerprintChunksSkipped">Those of the fingerprint chunks that were skipped.</param>
+    /// <param name="Summary">The status in the library's words.</param>
+    public sealed record AudioStatus(int Version, int Mode, int State, int Fault, long Seconds, long SilenceSamples, long EscapeDrains, long WriteErrors,
+        long AdfErrors, long AdfSaturation, long FingerprintChunks, long FingerprintChunksSkipped, string Summary)
+    {
+        internal static AudioStatus FromValues(double[] v, string summary) =>
+            new AudioStatus((int)v[0], (int)v[1], (int)v[2], (int)v[3], (long)v[4], (long)v[5], (long)v[6], (long)v[7], (long)v[8], (long)v[9], (long)v[10],
+                (long)v[11], summary);
     }
 
     /// <summary>How a factory test ended.</summary>
@@ -299,8 +412,9 @@ namespace ShimmerResearch.LogAndStream
 
         /// <summary>
         /// The text of Initialised, Error, Discarded, LinkLost, DataRateResult, ConfigurationResult,
-        /// LoggingResult, CommandResult, SdResult, NamesResult, DockResult and BaseResult; Battery's and Status's
-        /// summary; FactoryTestResult's report.
+        /// LoggingResult, CommandResult, SdResult, NamesResult, DockResult, BaseResult, EventStreamResult and
+        /// AudioSupport; Battery's, Status's, EventChannelStatus's and AudioStatus's summary; what an
+        /// EventRecord is, in words; FactoryTestResult's report.
         /// </summary>
         public string? Message { get; internal set; }
 
@@ -340,6 +454,14 @@ namespace ShimmerResearch.LogAndStream
         public ActiveSlot? ActiveSlot { get; internal set; }
 
         public BaseResult? Base { get; internal set; }
+
+        /// <summary>EventStreamResult's: how an event channel probe, opt-in or opt-out ended.</summary>
+        public EventStreamResult? EventStream { get; internal set; }
+
+        public EventRecord? EventRecord { get; internal set; }
+        public EventChannelStatus? EventChannelStatus { get; internal set; }
+        public AudioSupport? AudioSupport { get; internal set; }
+        public AudioStatus? AudioStatus { get; internal set; }
 
         public override string ToString() => Message == null ? Type.ToString() : $"{Type}: {Message}";
     }

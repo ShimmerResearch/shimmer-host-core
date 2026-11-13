@@ -114,6 +114,24 @@ public final class SdSession implements AutoCloseable {
 	}
 
 	/**
+	 * {@link SdDataFile#getButtonLogMode()} of the session's last file whose header was accepted (C
+	 * ABI 22); null before one.
+	 */
+	public Integer getButtonLogMode() {
+		int mode = mLib.shimmer_logandstream_sd_session_button_log_mode(session());
+		return mode < 0 ? null : Integer.valueOf(mode);
+	}
+
+	/**
+	 * {@link SdDataFile#getAudioMode()} of the session's last file whose header was accepted (C ABI
+	 * 22); null before one, and for a Shimmer3.
+	 */
+	public Integer getAudioMode() {
+		int mode = mLib.shimmer_logandstream_sd_session_audio_mode(session());
+		return mode < 0 ? null : Integer.valueOf(mode);
+	}
+
+	/**
 	 * The columns of every sample, the same in every file, in the order of {@link Event#values}; known
 	 * from the INITIALISED event on. Empty before.
 	 */

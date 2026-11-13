@@ -44,6 +44,8 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
     private var sdOnData: ((UInt64, Data) -> Void)?
     /// A call awaited to the first event `match` takes: a names call's result, a command's.
     private var eventWaiter: (match: (Event) -> Bool, c: CheckedContinuation<Event?, Never>)?
+    /// The event markers the device sent on this connection, the newest first.
+    private var markers = EventMarkerList()
     private let epoch: Double
 
     public init(target: Target, epoch: Double = monotonicSeconds()) {
@@ -95,6 +97,32 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
             let why = queue.sync { f.lastError } ?? "no handshake within 30 s"
             await disconnect()
             throw LinkError(why)
+        }
+        await probe()
+    }
+
+    /// Asked once, at READY (bindings/CAPTURE.md): whether the firmware records audio, then whether
+    /// it has the event markers. Neither changes the device. What each said is in the figures, and
+    /// decides which settings a configuration taken after them has.
+    private func probe() async {
+        await ask({ try $0.probeAudio() }) { $0.type == .audioSupport }
+        await ask({ try $0.probeEventChannel() }) { $0.type == .eventStreamResult }
+    }
+
+    /// A probe made and awaited to the event `until` takes, as `await(_:until:)` awaits a call; not
+    /// made on a session that has ended or is no longer READY, since the library fails the protocol
+    /// on a call out of place.
+    private func ask(
+        _ body: @escaping (LogAndStreamProtocol) throws -> Output, until: @escaping (Event) -> Bool
+    ) async {
+        _ = await withCheckedContinuation { (c: CheckedContinuation<Event?, Never>) in
+            queue.async {
+                guard self.p != nil, self.eventWaiter == nil, self.f.state == .ready, !self.f.ended else {
+                    return c.resume(returning: nil)
+                }
+                self.eventWaiter = (until, c)
+                self.call(body)
+            }
         }
     }
 
@@ -160,6 +188,48 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
                 self.call { try $0.writeConfiguration(bytes) }
             }
         }
+    }
+
+    /// The first part of the editor's Write, before anything is sent: the firmware's own checks made
+    /// on the edit (`applyFirmwareRules`: what the device would correct when it takes it, so that
+    /// what is written is what reads back), and whether Write must ask first, since raw audio
+    /// records speech: where the edit's Audio Recording keeps raw audio and the device's own
+    /// configuration does not already. How many bytes the checks changed; nil if not connected.
+    public func checkEdit(_ edit: Configuration) -> (corrected: Int, asksSpeech: Bool)? {
+        let checked: (corrected: Int, asksSpeech: Bool)? = queue.sync { () -> (corrected: Int, asksSpeech: Bool)? in
+            guard let p = self.p, let corrected = try? edit.applyFirmwareRules(of: p) else { return nil }
+            var already = false
+            if let own = p.editConfiguration() { already = recordsSpeech(own) }
+            return (corrected: corrected, asksSpeech: recordsSpeech(edit) && !already)
+        }
+        if let checked {
+            say(.info, "configuration: the firmware's checks changed \(checked.corrected) byte(s) of the edit")
+        }
+        return checked
+    }
+
+    /// The editor's Write (bindings/CAPTURE.md): the firmware's checks made on the edit, the
+    /// question asked where raw audio records speech (`confirmSpeech`: nothing is written if it
+    /// answers no), then the edit written (`writeConfiguration`).
+    public func writeEdit(_ edit: Configuration, confirmSpeech: () -> Bool) -> ConfigurationWrite {
+        guard let checked = checkEdit(edit) else { return .notConnected }
+        if checked.asksSpeech && !confirmSpeech() {
+            say(.info, "configuration: not written; raw audio records speech, and the answer was no")
+            return .declined
+        }
+        writeConfiguration(edit.bytes)
+        return .written(corrected: checked.corrected)
+    }
+
+    /// The event markers the device sent on this connection, the newest first, and how many the link
+    /// lost.
+    public func eventMarkers() -> EventMarkerList {
+        queue.sync { markers }
+    }
+
+    /// Empties the list of event markers.
+    public func clearEventMarkers() {
+        queue.sync { markers.clear() }
     }
 
     public func startDataRateTest(seconds: Int) {
@@ -778,6 +848,26 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
         case .verisenseReady, .verisenseResult, .verisenseStream, .verisenseSyncData, .verisenseSyncResult:
             // A Verisense session's own; a Shimmer's protocol makes none.
             break
+        case .eventStreamResult:
+            // A probe's answer, or the event markers turned on or off.
+            guard let r = e.eventStream else { break }
+            f.eventChannel = p.eventChannel
+            if r.complete {
+                f.eventMarkersOn = r.enabled
+                if r.enabled { markers.optedIn() }
+            }
+            say(r.enabled && !r.complete ? .warning : .info, r.message)
+        case .eventRecord:
+            guard let r = e.eventRecord else { break }
+            markers.add(r)
+            say(.info, "event marker \(r.seq) at \(eventSeconds(r.ticks)) s: \(r.message)")
+        case .eventChannelStatus:
+            say(.info, "event status: \(e.message ?? "")")
+        case .audioSupport:
+            f.audio = p.audio
+            say(.info, e.message ?? "audio recording")
+        case .audioStatus:
+            say(.info, "audio status: \(e.message ?? "")")
         }
     }
 

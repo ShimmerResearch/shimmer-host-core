@@ -93,6 +93,22 @@ export const EventType = {
   BASE_RESTARTED: 23,
   /** How a `SmartDockProtocol` request ended; see `base`. */
   BASE_RESULT: 24,
+  /** How `LogAndStreamProtocol.probeEventChannel` or `setEventStream` ended; each ends with exactly
+   * one. See `eventStream`, and `message` for what happened. */
+  EVENT_STREAM_RESULT: 30,
+  /** One record of the event channel, from a device this link opted in to
+   * (`LogAndStreamProtocol.setEventStream`): the inputs' state, a button or TTL edge, or a loss. See
+   * `record`, and `message` for what it says. */
+  EVENT_RECORD: 31,
+  /** The event channel's status, from the reply to `LogAndStreamProtocol.readEventChannelStatus`;
+   * see `eventChannelStatus`, and `message` for a summary. */
+  EVENT_CHANNEL_STATUS: 32,
+  /** Whether the firmware records audio, from `LogAndStreamProtocol.probeAudio`; each probe ends
+   * with exactly one. See `audioSupport`, and `message` for what happened. */
+  AUDIO_SUPPORT: 33,
+  /** The audio recorder's status, from the reply to `LogAndStreamProtocol.readAudioStatus`; see
+   * `audioStatus`, and `message` for a summary. */
+  AUDIO_STATUS: 34,
 } as const;
 export type EventType = (typeof EventType)[keyof typeof EventType];
 
@@ -515,6 +531,119 @@ export interface DeviceStatus {
   readonly redLedOn: boolean;
   /** null when the firmware does not say: only a Shimmer3R from LogAndStream v1.00.024 does. */
   readonly usbPluggedIn: boolean | null;
+  /** The device is recording audio (C ABI 22); null when the firmware does not send the status
+   * byte that holds it, as `usbPluggedIn`. Firmware that does not record audio sends false, so
+   * false is the device's word only where `LogAndStreamProtocol.audio` is true. */
+  readonly audioRecording: boolean | null;
+  /** The audio recorder faulted this session (C ABI 22): it stays set after logging stops, until
+   * the next session starts. null and false as `audioRecording`. */
+  readonly audioFault: boolean | null;
+}
+
+/** How an event channel probe, opt-in or opt-out ended (C ABI 22): EVENT_STREAM_RESULT's
+ * `eventStream`. */
+export interface EventStreamResult {
+  /** The device acknowledged it. */
+  readonly complete: boolean;
+  /** What was asked: true for an opt-in, false for an opt-out or the probe. */
+  readonly enabled: boolean;
+  /** What happened. */
+  readonly message: string;
+}
+
+/** One record of the event channel (C ABI 22): EVENT_RECORD's `record`. A record can come after
+ * packets sampled later than its edge: order by its `ticks`. */
+export interface EventRecord {
+  /** 1 an edge, 2 the inputs' state, 3 a heartbeat, 4 edges lost. */
+  readonly kind: number;
+  /** Bit 0 a time latched by hardware, bit 1 an edge put back by the debounce, bit 2 read late,
+   * bit 7 the last record of a file. */
+  readonly flags: number;
+  /** The link's own sequence number, from 0 at the opt-in: a gap is records the link lost. */
+  readonly seq: number;
+  /** When, on the device's clock, 32768 ticks a second. */
+  readonly ticks: number;
+  /** 0 the button, 1 the TTL input, 255 none. */
+  readonly channel: number;
+  /** Every input's state after it: bit 0 the button held, bit 1 the TTL input high. */
+  readonly state: number;
+  /** The edges dropped since the opt-in. */
+  readonly dropped: number;
+  /** What it is: "Button pressed", "TTL low", "Initial state". */
+  readonly message: string;
+}
+
+/** The event channel's status (C ABI 22): EVENT_CHANNEL_STATUS's `eventChannelStatus`. */
+export interface EventChannelStatus {
+  /** The inputs the configuration enables: bit 0 the button, bit 1 the TTL input. */
+  readonly inputsEnabled: number;
+  /** Records are sent to this link. */
+  readonly streaming: boolean;
+  /** An event file is open. */
+  readonly fileOpen: boolean;
+  /** The event file was stopped by an error. */
+  readonly fileError: boolean;
+  /** The TTL input is armed. */
+  readonly ttlArmed: boolean;
+  /** The TTL input was switched off after a flood. */
+  readonly ttlThrottled: boolean;
+  /** Each input's state now: bit 0 the button held, bit 1 the TTL input high. */
+  readonly state: number;
+  /** The link's next sequence number. */
+  readonly nextSeq: number;
+  /** The edges dropped this session. */
+  readonly sessionDropped: number;
+  /** The records the link lost. */
+  readonly linkLost: number;
+  /** A summary. */
+  readonly message: string;
+}
+
+/** Whether the firmware records audio (C ABI 22): AUDIO_SUPPORT's `audioSupport`. */
+export interface AudioSupport {
+  /** true if it does, false if not; null if the probe could not finish (the link lost, the protocol
+   * failed). */
+  readonly supported: boolean | null;
+  /** What happened. */
+  readonly message: string;
+}
+
+/** The audio recorder's status (C ABI 22): AUDIO_STATUS's `audioStatus`. */
+export interface AudioStatus {
+  /** The payload's version (1). */
+  readonly version: number;
+  /** The mode configured: 0 off, 1 the fingerprint, 2 the fingerprint and raw audio, 3 raw audio. */
+  readonly mode: number;
+  /** 0 off, 1 starting, 2 recording, 3 stopped, 4 stopped by a fault. */
+  readonly state: number;
+  /** The session's first fault: 0 none, 1 a file could not be made, 2 the microphone would not
+   * start, 3 a write failed, 4 the card fell behind and silence was written, 5 the fingerprint
+   * fell behind and skipped chunks. */
+  readonly fault: number;
+  /** The seconds recorded. */
+  readonly seconds: number;
+  /** The samples written as silence. */
+  readonly silenceSamples: number;
+  readonly escapeDrains: number;
+  readonly writeErrors: number;
+  readonly adfErrors: number;
+  /** Those of the ADF errors that were saturation. */
+  readonly adfSaturation: number;
+  readonly fingerprintChunks: number;
+  /** Those of the fingerprint chunks that were skipped. */
+  readonly fingerprintChunksSkipped: number;
+  /** A summary. */
+  readonly message: string;
+}
+
+/** A kind of file the firmware writes beside a data file (C ABI 22): one of
+ * `LogAndStream.sdCompanionKinds`. */
+export interface SdCompanionKind {
+  /** The root of its tree on the card, with the data file's path under it: "events", "audio". */
+  readonly name: string;
+  /** What its files add to the data file's name, with the dot, one file each (".WAV", ".AFP");
+   * none where its file has the data file's own name. */
+  readonly extensions: readonly string[];
 }
 
 /** One event, by its `type`. */
@@ -639,6 +768,41 @@ export type Event =
       readonly message: string;
     }
   | {
+      readonly type: typeof EventType.EVENT_STREAM_RESULT;
+      /** Complete and enabled, as the C ABI gives them. */
+      readonly values: Float64Array;
+      readonly eventStream: EventStreamResult;
+      readonly message: string;
+    }
+  | {
+      readonly type: typeof EventType.EVENT_RECORD;
+      /** The record's seven values, in the C ABI's order (see `record`). */
+      readonly values: Float64Array;
+      readonly record: EventRecord;
+      readonly message: string;
+    }
+  | {
+      readonly type: typeof EventType.EVENT_CHANNEL_STATUS;
+      /** The status's ten values, in the C ABI's order (see `eventChannelStatus`). */
+      readonly values: Float64Array;
+      readonly eventChannelStatus: EventChannelStatus;
+      readonly message: string;
+    }
+  | {
+      readonly type: typeof EventType.AUDIO_SUPPORT;
+      /** 1 yes, 0 no, -1 not finished, as the C ABI gives it. */
+      readonly values: Float64Array;
+      readonly audioSupport: AudioSupport;
+      readonly message: string;
+    }
+  | {
+      readonly type: typeof EventType.AUDIO_STATUS;
+      /** The status's twelve values, in the C ABI's order (see `audioStatus`). */
+      readonly values: Float64Array;
+      readonly audioStatus: AudioStatus;
+      readonly message: string;
+    }
+  | {
       readonly type:
         | typeof EventType.INITIALISED
         | typeof EventType.ERROR
@@ -686,7 +850,7 @@ export function batteryFrom(v: ArrayLike<number>): Battery {
   return { volts: v[0]!, percent: v[1]!, chargerStatus: v[2]! };
 }
 
-/** From STATUS's nine values, in the C ABI's order. */
+/** From STATUS's eleven values, in the C ABI's order. */
 export function deviceStatusFrom(v: ArrayLike<number>): DeviceStatus {
   return {
     docked: v[0] !== 0,
@@ -698,6 +862,59 @@ export function deviceStatusFrom(v: ArrayLike<number>): DeviceStatus {
     sdError: v[6] !== 0,
     redLedOn: v[7] !== 0,
     usbPluggedIn: v[8]! < 0 ? null : v[8] !== 0,
+    audioRecording: v[9]! < 0 ? null : v[9] !== 0,
+    audioFault: v[10]! < 0 ? null : v[10] !== 0,
+  };
+}
+
+/** From EVENT_STREAM_RESULT's two values, in the C ABI's order, and its text. */
+export function eventStreamResultFrom(v: ArrayLike<number>, message: string): EventStreamResult {
+  return { complete: v[0] !== 0, enabled: v[1] !== 0, message };
+}
+
+/** From EVENT_RECORD's seven values, in the C ABI's order, and its text. */
+export function eventRecordFrom(v: ArrayLike<number>, message: string): EventRecord {
+  return { kind: v[0]!, flags: v[1]!, seq: v[2]!, ticks: v[3]!, channel: v[4]!, state: v[5]!, dropped: v[6]!, message };
+}
+
+/** From EVENT_CHANNEL_STATUS's ten values, in the C ABI's order, and its text. */
+export function eventChannelStatusFrom(v: ArrayLike<number>, message: string): EventChannelStatus {
+  return {
+    inputsEnabled: v[0]!,
+    streaming: v[1] !== 0,
+    fileOpen: v[2] !== 0,
+    fileError: v[3] !== 0,
+    ttlArmed: v[4] !== 0,
+    ttlThrottled: v[5] !== 0,
+    state: v[6]!,
+    nextSeq: v[7]!,
+    sessionDropped: v[8]!,
+    linkLost: v[9]!,
+    message,
+  };
+}
+
+/** From AUDIO_SUPPORT's one value and its text. */
+export function audioSupportFrom(v: ArrayLike<number>, message: string): AudioSupport {
+  return { supported: v[0]! < 0 ? null : v[0] !== 0, message };
+}
+
+/** From AUDIO_STATUS's twelve values, in the C ABI's order, and its text. */
+export function audioStatusFrom(v: ArrayLike<number>, message: string): AudioStatus {
+  return {
+    version: v[0]!,
+    mode: v[1]!,
+    state: v[2]!,
+    fault: v[3]!,
+    seconds: v[4]!,
+    silenceSamples: v[5]!,
+    escapeDrains: v[6]!,
+    writeErrors: v[7]!,
+    adfErrors: v[8]!,
+    adfSaturation: v[9]!,
+    fingerprintChunks: v[10]!,
+    fingerprintChunksSkipped: v[11]!,
+    message,
   };
 }
 

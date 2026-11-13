@@ -127,7 +127,23 @@ enum EventType {
   verisenseSyncData(28),
 
   /// How the logged data's transfer ended; see [Event.verisenseSyncResult].
-  verisenseSyncResult(29);
+  verisenseSyncResult(29),
+
+  /// How an event channel probe, opt-in or opt-out ended (C ABI 22); see [Event.eventStream].
+  eventStreamResult(30),
+
+  /// One record of the event channel: the inputs' state, a button or TTL edge, a heartbeat or a
+  /// loss; see [Event.eventRecord].
+  eventRecord(31),
+
+  /// The event channel's status; see [Event.eventChannelStatus].
+  eventChannelStatus(32),
+
+  /// Whether the firmware records audio, as a probe found (C ABI 22); see [Event.audioSupport].
+  audioSupport(33),
+
+  /// The audio recorder's status; see [Event.audioStatus].
+  audioStatus(34);
 
   const EventType(this.code);
   final int code;
@@ -224,7 +240,9 @@ final class DeviceStatus {
       sdPresent = v[5] != 0,
       sdError = v[6] != 0,
       redLedOn = v[7] != 0,
-      usbPluggedIn = v[8] < 0 ? null : v[8] != 0;
+      usbPluggedIn = v[8] < 0 ? null : v[8] != 0,
+      audioRecording = v.length > 9 && v[9] >= 0 ? v[9] != 0 : null,
+      audioFault = v.length > 10 && v[10] >= 0 ? v[10] != 0 : null;
 
   final bool docked;
   final bool sensing;
@@ -237,6 +255,173 @@ final class DeviceStatus {
 
   /// Null when the firmware does not say: only a Shimmer3R from LogAndStream v1.00.024 does.
   final bool? usbPluggedIn;
+
+  /// Whether the device is recording audio (C ABI 22); null when the firmware does not send the
+  /// status byte that holds it, as [usbPluggedIn]. Firmware that does not record audio sends false,
+  /// so false is the device's word only where `LogAndStreamProtocol.audio` is true.
+  final bool? audioRecording;
+
+  /// Whether the audio recorder has had a fault (C ABI 22); null as [audioRecording]. It stays set
+  /// after logging stops, until the next session starts.
+  final bool? audioFault;
+}
+
+/// How an event channel probe, opt-in or opt-out ended (C ABI 22): an EVENT_STREAM_RESULT.
+final class EventStreamResult {
+  EventStreamResult._(List<double> v, this.message) : complete = v[0] != 0, enabled = v[1] != 0;
+
+  /// The device acknowledged it. Not complete for a NACK (the firmware has no event channel), for
+  /// firmware that is not sent it, and where the link was lost or the protocol failed first.
+  final bool complete;
+
+  /// What was asked: true for an opt-in, false for an opt-out or the probe.
+  final bool enabled;
+  final String message;
+}
+
+/// One record of the event channel (C ABI 22): an EVENT_RECORD.
+final class EventRecord {
+  EventRecord._(List<double> v, this.message)
+    : kind = _integer(v[0]),
+      flags = _integer(v[1]),
+      seq = _integer(v[2]),
+      ticks = _integer(v[3]),
+      channel = _integer(v[4]),
+      state = _integer(v[5]),
+      dropped = _integer(v[6]);
+
+  /// 1 an edge, 2 the inputs' state, 3 a heartbeat, 4 edges lost.
+  final int kind;
+
+  /// Bit 0 a time latched by hardware, bit 1 an edge put back by the debounce, bit 2 read late,
+  /// bit 7 the last record of a file.
+  final int flags;
+
+  /// The link's own sequence number, from 0 at the opt-in: a gap is records the link lost.
+  final int seq;
+
+  /// Its time on the device's clock, 32768 ticks a second. A record can come after packets sampled
+  /// later than its edge: order by this.
+  final int ticks;
+
+  /// 0 the button, 1 the TTL input, 255 none.
+  final int channel;
+
+  /// Every input's state after it: bit 0 the button held, bit 1 the TTL input high.
+  final int state;
+
+  /// The edges dropped since the opt-in.
+  final int dropped;
+
+  /// What it is, in the library's words ("Button pressed", "TTL low", "Initial state").
+  final String message;
+}
+
+/// The event channel's status (C ABI 22): an EVENT_CHANNEL_STATUS.
+final class EventChannelStatus {
+  EventChannelStatus._(List<double> v, this.message)
+    : inputsEnabled = _integer(v[0]),
+      streaming = v[1] != 0,
+      fileOpen = v[2] != 0,
+      fileError = v[3] != 0,
+      ttlArmed = v[4] != 0,
+      ttlThrottled = v[5] != 0,
+      state = _integer(v[6]),
+      nextSeq = _integer(v[7]),
+      sessionDropped = _integer(v[8]),
+      linkLost = _integer(v[9]);
+
+  /// The inputs the configuration enables: bit 0 the button, bit 1 the TTL input.
+  final int inputsEnabled;
+
+  /// The records are being sent to this link.
+  final bool streaming;
+
+  /// An event file is open.
+  final bool fileOpen;
+
+  /// The event file was stopped by an error.
+  final bool fileError;
+
+  /// The TTL input is armed.
+  final bool ttlArmed;
+
+  /// The TTL input was switched off after a flood.
+  final bool ttlThrottled;
+
+  /// Each input's state now: bit 0 the button held, bit 1 the TTL input high.
+  final int state;
+
+  /// The link's next sequence number.
+  final int nextSeq;
+
+  /// The edges dropped this session.
+  final int sessionDropped;
+
+  /// The records the link lost.
+  final int linkLost;
+
+  /// The status in the library's words.
+  final String message;
+}
+
+/// Whether the firmware records audio, as a probe found (C ABI 22): an AUDIO_SUPPORT.
+final class AudioSupport {
+  AudioSupport._(List<double> v, this.message) : supported = v[0] < 0 ? null : v[0] != 0;
+
+  /// Null if the probe could not finish: the link was lost, or the protocol failed.
+  final bool? supported;
+  final String message;
+}
+
+/// The audio recorder's status (C ABI 22): an AUDIO_STATUS.
+final class AudioStatus {
+  AudioStatus._(List<double> v, this.message)
+    : version = _integer(v[0]),
+      mode = _integer(v[1]),
+      state = _integer(v[2]),
+      fault = _integer(v[3]),
+      seconds = _integer(v[4]),
+      silenceSamples = _integer(v[5]),
+      escapeDrains = _integer(v[6]),
+      writeErrors = _integer(v[7]),
+      adfErrors = _integer(v[8]),
+      adfSaturation = _integer(v[9]),
+      fingerprintChunks = _integer(v[10]),
+      fingerprintChunksSkipped = _integer(v[11]);
+
+  /// The payload's version (1).
+  final int version;
+
+  /// The mode configured: 0 off, 1 the fingerprint, 2 the fingerprint and raw audio, 3 raw audio.
+  final int mode;
+
+  /// 0 off, 1 starting, 2 recording, 3 stopped, 4 stopped by a fault.
+  final int state;
+
+  /// The session's first fault: 0 none, 1 a file could not be made, 2 the microphone would not
+  /// start, 3 a write failed, 4 the card fell behind and silence was written, 5 the fingerprint fell
+  /// behind and skipped chunks.
+  final int fault;
+
+  /// The seconds recorded.
+  final int seconds;
+
+  /// The samples written as silence.
+  final int silenceSamples;
+  final int escapeDrains;
+  final int writeErrors;
+
+  /// The ADF errors, and those of them that were saturation.
+  final int adfErrors;
+  final int adfSaturation;
+
+  /// The fingerprint chunks, and those skipped.
+  final int fingerprintChunks;
+  final int fingerprintChunksSkipped;
+
+  /// The status in the library's words.
+  final String message;
 }
 
 /// What the handshake read of the device: its hardware, firmware and expansion board.
@@ -524,6 +709,26 @@ final class Event {
 
   NamesResult? get names =>
       type == EventType.namesResult && values.length >= 3 ? NamesResult._(values, message ?? '') : null;
+
+  /// EVENT_STREAM_RESULT's.
+  EventStreamResult? get eventStream =>
+      type == EventType.eventStreamResult && values.length >= 2 ? EventStreamResult._(values, message ?? '') : null;
+
+  /// EVENT_RECORD's.
+  EventRecord? get eventRecord =>
+      type == EventType.eventRecord && values.length >= 7 ? EventRecord._(values, message ?? '') : null;
+
+  /// EVENT_CHANNEL_STATUS's.
+  EventChannelStatus? get eventChannelStatus =>
+      type == EventType.eventChannelStatus && values.length >= 10 ? EventChannelStatus._(values, message ?? '') : null;
+
+  /// AUDIO_SUPPORT's.
+  AudioSupport? get audioSupport =>
+      type == EventType.audioSupport && values.isNotEmpty ? AudioSupport._(values, message ?? '') : null;
+
+  /// AUDIO_STATUS's.
+  AudioStatus? get audioStatus =>
+      type == EventType.audioStatus && values.length >= 12 ? AudioStatus._(values, message ?? '') : null;
 
   /// EXPANSION_BOARD_MEMORY's host offset, where its bytes ([packet]) were read from.
   int? get memoryOffset => type == EventType.expansionBoardMemory && values.isNotEmpty ? _integer(values.first) : null;
