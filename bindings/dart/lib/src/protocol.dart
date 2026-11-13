@@ -176,13 +176,15 @@ final class LogAndStreamProtocol implements Finalizable {
   Output setRealTimeClock({int? monotonicMs, int? wallMs}) =>
       _call(monotonicMs, wallMs, (p, m, w) => shimmer_logandstream_set_real_time_clock(p, m, w));
 
-  /// Starts logging to the device's SD card, from READY, as the Java driver's startSDLogging. It
-  /// ends with one LOGGING_RESULT; an acknowledged start does not say the device logs, so read its
-  /// status ([readStatus]).
+  /// Starts logging to the device's SD card, from READY or while streaming (its ACK taken from
+  /// between two packets, the stream going on), as the Java driver's startSDLogging. It ends with
+  /// one LOGGING_RESULT; an acknowledged start does not say the device logs, so read its status
+  /// ([readStatus]).
   Output startLogging({int? monotonicMs, int? wallMs}) =>
       _call(monotonicMs, wallMs, (p, m, w) => shimmer_logandstream_start_logging(p, m, w));
 
-  /// Stops logging to the device's SD card, from READY; it ends as [startLogging] ends.
+  /// Stops logging to the device's SD card, from READY or while streaming; it ends as
+  /// [startLogging] ends.
   Output stopLogging({int? monotonicMs, int? wallMs}) =>
       _call(monotonicMs, wallMs, (p, m, w) => shimmer_logandstream_stop_logging(p, m, w));
 

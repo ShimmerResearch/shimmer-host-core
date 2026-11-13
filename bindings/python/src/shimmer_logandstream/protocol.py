@@ -1012,19 +1012,20 @@ class LogAndStreamProtocol:
     def start_logging(
         self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
     ) -> Output:
-        """Starts logging to the device's SD card, from READY, as the Java driver's startSDLogging:
-        the device's clock set first, unless the device is known to be logging, then
-        START_LOGGING_ONLY. The device then logs on its own, and the state stays READY. It ends with
-        one LOGGING_RESULT; an acknowledged start does not say the device logs (it does only if it
-        can: an SD card in and usable, not docked), so read its status (``read_status``). A start the
-        device does not acknowledge ends not complete, and the link is kept."""
+        """Starts logging to the device's SD card, from READY or while streaming, as the Java driver's
+        startSDLogging: from READY, the device's clock set first, unless the device is known to be
+        logging, then START_LOGGING_ONLY; while streaming, START_LOGGING_ONLY alone, its ACK taken
+        from between two packets. The device then logs on its own, and the state stays as it was. It
+        ends with one LOGGING_RESULT; an acknowledged start does not say the device logs (it does
+        only if it can: an SD card in and usable, not docked), so read its status (``read_status``).
+        A start the device does not acknowledge ends not complete, and the link is kept."""
         return self._call(self._lib.shimmer_logandstream_start_logging, monotonic_ms, wall_ms)
 
     def stop_logging(
         self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
     ) -> Output:
-        """Stops logging to the device's SD card, from READY, as the Java driver's stopSDLogging
-        (STOP_LOGGING_ONLY); it ends as ``start_logging`` ends."""
+        """Stops logging to the device's SD card, from READY or while streaming, as the Java driver's
+        stopSDLogging (STOP_LOGGING_ONLY); it ends as ``start_logging`` ends."""
         return self._call(self._lib.shimmer_logandstream_stop_logging, monotonic_ms, wall_ms)
 
     def start_streaming_and_logging(

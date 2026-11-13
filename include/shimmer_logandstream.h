@@ -142,11 +142,16 @@
  * in milliseconds since the Unix epoch as the Java driver reads it. set_real_time_clock, from READY,
  * sets the clock to wall_ms (SET_RWC), as the handshake does for a device not logging.
  *
- * SD logging (ABI 8). start_logging, from READY, tells the device to log to its SD card, as the
- * Java driver's startSDLogging: the device's clock set to wall_ms first (SET_RWC), unless the core
- * knows the device is logging already, then START_LOGGING_ONLY (0x92). stop_logging, from READY,
- * tells it to stop (STOP_LOGGING_ONLY, 0x93). The device then logs, or stops, on its own: the state
- * stays READY, and the host can stream, disconnect, or come back later to stop it. Each call ends
+ * SD logging (ABI 8). start_logging, from READY or while streaming, tells the device to log to its
+ * SD card, as the Java driver's startSDLogging: from READY, the device's clock set to wall_ms first
+ * (SET_RWC), unless the core knows the device is logging already, then START_LOGGING_ONLY (0x92).
+ * stop_logging, from READY or while streaming, tells it to stop (STOP_LOGGING_ONLY, 0x93). The
+ * device then logs, or stops, on its own: the state stays as it was (READY, or STREAMING with the
+ * stream going on), and the host can stream, disconnect, or come back later to stop it. While
+ * streaming, the command is sent at once and its ACK taken from between two packets, as
+ * toggle_led's is; the clock is not set first (the handshake set it, and set again it would step
+ * under the running stream), and a NACK there ends the call not complete. Neither is taken while a
+ * stream is starting or stopping: the protocol fails, as for any call in the wrong state. Each call ends
  * with exactly one LOGGING_RESULT: its event_values are two doubles, complete (1 if the device
  * acknowledged the command, else 0) and start (1 for start_logging's, 0 for stop_logging's), and
  * its event_text says what happened. The firmware refuses neither command, and an acknowledged
@@ -2078,7 +2083,8 @@ ShimmerFactoryTestReport *shimmer_logandstream_verisense_factory_test_report_par
 #define SHIMMER_EVENT_AUDIO_SUPPORT 33 /* event_values [1 yes, 0 no, -1 not finished], event_text */
 #define SHIMMER_EVENT_AUDIO_STATUS 34 /* event_values [version, mode, state, fault, seconds, silence samples, escape drains, write errors, ADF errors, ADF saturation, fingerprint chunks, chunks skipped], event_text */
 
-/* ABI 22: each from READY, ending with an EVENT_STREAM_RESULT */
+/* ABI 22: each from READY or while streaming (its ACK taken from between two packets; not while a
+   stream starts or stops), ending with an EVENT_STREAM_RESULT */
 int32_t shimmer_logandstream_probe_event_channel(ShimmerLogAndStream *protocol,
                                                  uint64_t monotonic_ms, uint64_t wall_ms);
 /* ABI 22. enabled: non-zero to opt in, 0 to opt out */

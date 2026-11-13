@@ -171,7 +171,7 @@ gives its settings to edit, and `configure(c.bytes)` writes each one that change
 `set_sampling_rate`, `write_configuration` and `write_exg_registers` write through it there too.
 
 **The event channel, audio recording, and the files written beside a data file** (C ABI 22). From
-READY: `probe_event_channel()` asks whether the firmware has the event channel (an
+READY (the event channel's probe and opt-in while streaming too): `probe_event_channel()` asks whether the firmware has the event channel (an
 EVENT_STREAM_RESULT, `event_stream`: `complete`, `enabled`, `message`), and `event_channel` then
 answers True or False, None until the device has been asked; `set_event_stream(True or False)` opts
 the link in to its records or out, each record then an EVENT_RECORD in any state (`event_record`:
