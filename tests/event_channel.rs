@@ -162,6 +162,147 @@ fn press_recording_is_taken_out_for_a_board_with_no_button_edges() {
     assert_eq!(without_press_recording(0xFF), 0);
 }
 
+// Press recording and what a press does to logging, apart. The firmware's mode table is the
+// reference (docs/SHIMMER3_CONFIGURATION_INFOMEM.md §8.3): the split shows its six modes as two
+// settings, and joins them back.
+
+/// Each button mode's two settings: whether presses are recorded, and what a press does to
+/// logging.
+const MODE_PARTS: [(u8, bool, ButtonLogging); 6] = [
+    (BUTTON_MODE_LEGACY, false, ButtonLogging::AsBefore),
+    (BUTTON_MODE_DISABLED, false, ButtonLogging::None),
+    (BUTTON_MODE_SINGLE_PRESS, false, ButtonLogging::SinglePress),
+    (BUTTON_MODE_DOUBLE_PRESS, false, ButtonLogging::DoublePress),
+    (
+        BUTTON_MODE_DOUBLE_RECORDED,
+        true,
+        ButtonLogging::DoublePress,
+    ),
+    (BUTTON_MODE_RECORDED, true, ButtonLogging::None),
+];
+
+#[test]
+fn every_button_mode_splits_in_two_and_joins_back_to_the_same_mode() {
+    for (mode, records_presses, logging) in MODE_PARTS {
+        let parts = split_button_mode(mode);
+        let expected = ButtonModeParts {
+            records_presses,
+            logging,
+        };
+        assert_eq!(parts, expected, "mode {}", mode);
+        assert_eq!(join_button_mode(parts), Some(mode), "mode {}", mode);
+    }
+}
+
+#[test]
+fn all_256_bytes_split_as_the_firmware_reads_them() {
+    for raw in ALL {
+        let parts = split_button_mode(raw);
+        assert_eq!(parts.records_presses, records_presses(raw), "0x{:02X}", raw);
+        assert_eq!(
+            join_button_mode(parts),
+            Some(button_mode(raw)),
+            "0x{:02X}",
+            raw
+        );
+    }
+}
+
+#[test]
+fn presses_are_recorded_only_where_a_single_press_does_not_start_or_stop_logging() {
+    assert!(can_record_presses_with(ButtonLogging::None));
+    assert!(can_record_presses_with(ButtonLogging::DoublePress));
+    assert!(!can_record_presses_with(ButtonLogging::SinglePress));
+    assert!(!can_record_presses_with(ButtonLogging::AsBefore));
+    for logging in [ButtonLogging::SinglePress, ButtonLogging::AsBefore] {
+        let parts = ButtonModeParts {
+            records_presses: true,
+            logging,
+        };
+        assert_eq!(join_button_mode(parts), None, "{:?}", logging);
+    }
+    // The four choices, as before first.
+    let offered: Vec<ButtonLogging> = BUTTON_LOGGING_OPTIONS.iter().map(|o| o.0).collect();
+    assert_eq!(
+        offered,
+        [
+            ButtonLogging::AsBefore,
+            ButtonLogging::None,
+            ButtonLogging::SinglePress,
+            ButtonLogging::DoublePress
+        ]
+    );
+}
+
+/// Byte 232 for a button mode, log triggers and the TTL input.
+fn byte_232(mode: u8, triggers: u8, ttl: bool) -> u8 {
+    mode | triggers << TRIGGER_SHIFT | if ttl { TTL_INPUT } else { 0 }
+}
+
+#[test]
+fn press_recording_moves_a_single_press_to_a_double_press_and_keeps_the_triggers_and_ttl_input() {
+    assert_eq!(
+        with_press_recording(
+            byte_232(BUTTON_MODE_SINGLE_PRESS, LOG_TRIGGERS_HOST_UNDOCK, true),
+            true
+        ),
+        byte_232(BUTTON_MODE_DOUBLE_RECORDED, LOG_TRIGGERS_HOST_UNDOCK, true)
+    );
+}
+
+#[test]
+fn press_recording_goes_with_a_double_press_and_with_no_press_as_they_are() {
+    assert_eq!(
+        with_press_recording(
+            byte_232(BUTTON_MODE_DOUBLE_PRESS, LOG_TRIGGERS_NONE, false),
+            true
+        ),
+        byte_232(BUTTON_MODE_DOUBLE_RECORDED, LOG_TRIGGERS_NONE, false)
+    );
+    assert_eq!(
+        with_press_recording(
+            byte_232(BUTTON_MODE_DISABLED, LOG_TRIGGERS_HOST_UNDOCK, false),
+            false
+        ),
+        byte_232(BUTTON_MODE_RECORDED, LOG_TRIGGERS_HOST_UNDOCK, false)
+    );
+}
+
+#[test]
+fn press_recording_turns_as_before_into_what_start_logging_on_button_press_did() {
+    // On: a press started logging and leaving the dock did not.
+    assert_eq!(
+        with_press_recording(byte_232(BUTTON_MODE_LEGACY, 0, true), true),
+        byte_232(BUTTON_MODE_DOUBLE_RECORDED, LOG_TRIGGERS_HOST, true)
+    );
+    // Off: a press did nothing and leaving the dock started logging.
+    assert_eq!(
+        with_press_recording(0xFF, false),
+        byte_232(BUTTON_MODE_RECORDED, LOG_TRIGGERS_HOST_UNDOCK, false)
+    );
+}
+
+#[test]
+fn a_byte_that_records_presses_is_left_as_it_is_and_taking_recording_out_is_undone() {
+    for raw in ALL {
+        let fixed = correct(raw);
+        if records_presses(fixed) {
+            assert_eq!(with_press_recording(fixed, true), fixed, "0x{:02X}", raw);
+            assert_eq!(
+                with_press_recording(without_press_recording(fixed), true),
+                fixed,
+                "0x{:02X}",
+                raw
+            );
+        }
+        assert!(
+            records_presses(with_press_recording(raw, raw % 2 == 0)),
+            "0x{:02X}",
+            raw
+        );
+    }
+}
+
 #[test]
 fn encoding_round_trips_every_value_the_firmware_keeps() {
     for raw in ALL {
@@ -342,6 +483,40 @@ fn a_byte_with_bit_7_set_reads_0_and_is_written_from_0() {
     c3.set("log_triggers", LOG_TRIGGERS_NONE as i64).unwrap();
     c3.set("button_mode", BUTTON_MODE_DISABLED as i64).unwrap();
     assert_eq!(c3.bytes()[232], 0x11);
+}
+
+#[test]
+fn an_unedited_configuration_keeps_byte_232_as_stored_what_older_firmware_leaves_included() {
+    // The settings read 0xFF as 0, as the firmware acts on it, but the byte itself stands until
+    // a setting of its own is set: editing another setting, or none, writes back what was read.
+    let c = configuration(true);
+    let mut bytes = c.bytes().to_vec();
+    bytes[232] = 0xFF;
+    let board = c.device().expansion_board;
+    let mut held = Configuration::for_device(SHIMMER_3R, (1, 1, 25), board, &bytes).unwrap();
+    held.set_event_channel(true);
+    assert_eq!(held.bytes()[232], 0xFF);
+    assert_eq!(held.get("button_mode"), Some(0));
+    held.set("trial_id", 7).unwrap();
+    assert_eq!(held.bytes()[232], 0xFF, "another setting leaves it alone");
+    assert_eq!(held.into_bytes()[232], 0xFF);
+
+    // Edited, the byte is the edit's.
+    let mut edited = Configuration::for_device(SHIMMER_3R, (1, 1, 25), board, &bytes).unwrap();
+    edited.set_event_channel(true);
+    edited
+        .set("button_mode", BUTTON_MODE_DOUBLE_RECORDED as i64)
+        .unwrap();
+    edited.set("ttl_input", 1).unwrap();
+    assert_eq!(edited.bytes()[232], 0x24);
+
+    // Without the event channel the byte is not the library's to touch, whatever it holds.
+    bytes[232] = 0x5A;
+    let mut without = Configuration::for_device(SHIMMER_3R, (1, 1, 25), board, &bytes).unwrap();
+    assert_eq!(without.get("button_mode"), None);
+    without.set("trial_id", 7).unwrap();
+    assert!(without.apply_button_log_mode_rules().is_empty());
+    assert_eq!(without.bytes()[232], 0x5A);
 }
 
 #[test]
@@ -1288,13 +1463,235 @@ fn a_lost_link_ends_an_opt_in_unfinished_and_never_as_a_reboot_result() {
 }
 
 #[test]
-fn the_calls_are_taken_only_from_ready() {
+fn the_status_is_read_only_from_ready_and_no_call_is_taken_while_a_stream_starts_or_stops() {
     let (mut p, t, _, _) = opted_in("event_channel_call_out_of_place");
     p.start_streaming(t);
     p.receive(&ack(), t + 20);
-    let out = p.set_event_stream(false, t + 30);
+    let out = p.read_event_channel_status(t + 30);
     assert!(out.writes.is_empty());
     assert_eq!(p.state(), State::Failed);
+
+    for stopping in [false, true] {
+        let (mut p, t, _) = ready("", (1, 1, 25), true);
+        p.start_streaming(t);
+        if stopping {
+            p.receive(&ack(), t + 20);
+            p.stop_streaming(t + 30);
+        }
+        let out = p.set_event_stream(true, t + 40);
+        assert!(out.writes.is_empty(), "stopping {}", stopping);
+        assert_eq!(p.state(), State::Failed, "stopping {}", stopping);
+    }
+}
+
+// --- The opt-in while streaming --------------------------------------------------------------
+//
+// The firmware takes SET_FEATURE while it streams (it is not among
+// ShimBt_isCmdBlockedWhileSensing's) and sends its bare ACK between two packets, or a NACK where
+// it has no event channel.
+
+/// The payload of every sample, in order.
+fn sample_packets(events: &[Event]) -> Vec<Vec<u8>> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            Event::Sample(s) => Some(s.packet.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A data packet of the recorded Shimmer3R's 23 bytes after its header, the `n`th, with
+/// `crc_bytes` of the link's checksum.
+fn numbered_packet(n: u8, crc_bytes: usize) -> Vec<u8> {
+    let mut p = vec![0x00, n];
+    p.extend(std::iter::repeat_n(0x5A, 22));
+    let c = crc(&p);
+    p.extend(&c[..crc_bytes]);
+    p
+}
+
+/// What `numbered_packet(n, _)` carries after its header.
+fn numbered_payload(n: u8) -> Vec<u8> {
+    numbered_packet(n, 0)[1..].to_vec()
+}
+
+/// The recorded Shimmer3R on firmware with the event channel, streaming with `crc_bytes` of
+/// checksum on the link, not opted in; and the time.
+fn streaming(crc_bytes: usize, event_channel: bool) -> (Traced, u64, Device) {
+    let (mut p, t, device) = ready("", (1, 1, 25), event_channel);
+    let reply = |bytes: &[u8]| {
+        let mut r = bytes.to_vec();
+        r.extend(&crc(bytes)[..crc_bytes]);
+        r
+    };
+    if crc_bytes != 1 {
+        // Answered in the new mode.
+        assert_eq!(
+            p.set_crc_mode(crc_bytes as u8, t).writes,
+            [vec![0x8B, crc_bytes as u8]]
+        );
+        p.receive(&reply(&[0xFF]), t + 10);
+        assert_eq!(p.crc_mode() as usize, crc_bytes);
+    }
+    p.start_streaming(t + 20);
+    p.receive(&reply(&[0xFF]), t + 30);
+    assert_eq!(p.state(), State::Streaming);
+    (p, t + 40, device)
+}
+
+#[test]
+fn an_opt_in_while_streaming_keeps_every_packet_of_the_stream_that_was_running() {
+    // Over BLE with no checksum on the link: three packets, the opt-in, its ACK in front of the
+    // next packet, then packets with two frames in front of each but the first, five bytes to a
+    // notification, and two more packets.
+    let (mut p, t, _) = streaming(0, true);
+    let mut sent = 0u8;
+    let mut next = || {
+        sent += 1;
+        numbered_packet(sent, 0)
+    };
+    let mut events = Vec::new();
+    for i in 0..3 {
+        events.extend(p.receive(&next(), t + i).events);
+    }
+    let out = p.set_event_stream(true, t + 10);
+    assert_eq!(out.writes, [vec![0xB7, FEATURE_EVENT_STREAM, 1]]);
+    assert!(out.events.is_empty(), "{:?}", out.events);
+    assert_eq!(p.state(), State::Streaming);
+    let answered = [
+        p.receive(&[0xFF], t + 20).events,
+        p.receive(&next(), t + 21).events,
+    ]
+    .concat();
+    let (enabled, complete, message) = result(&answered);
+    assert!(enabled && complete, "{}", message);
+    assert_eq!(p.event_channel(), Some(true));
+    events.extend(answered);
+
+    let mut bytes = Vec::new();
+    for i in 0..3 {
+        if i > 0 {
+            bytes.extend(press(1, 100, true));
+            bytes.extend(press(2, 200, false));
+        }
+        bytes.extend(next());
+    }
+    for (i, chunk) in bytes.chunks(5).enumerate() {
+        events.extend(p.receive(chunk, t + 30 + i as u64).events);
+    }
+    for i in 0..2 {
+        events.extend(p.receive(&next(), t + 100 + i).events);
+    }
+
+    assert_eq!(seqs(&events), [1, 2, 1, 2]);
+    // Every packet but the last, which waits for the next to show where it ends.
+    let expected: Vec<Vec<u8>> = (1..sent).map(numbered_payload).collect();
+    assert_eq!(sample_packets(&events), expected);
+    assert!(!discarded_or_error(&events), "{:?}", events);
+    assert_eq!(p.state(), State::Streaming);
+}
+
+#[test]
+fn an_opt_in_while_streaming_takes_the_inputs_state_sent_straight_after_its_ack() {
+    // The firmware sends the inputs' state straight after the opt-in's ACK, here between two
+    // packets, in every checksum mode and however the reads cut it.
+    for crc_bytes in 0..=2 {
+        for chunk in [1000, 3] {
+            let what = format!("{} checksum byte(s), reads of {}", crc_bytes, chunk);
+            let (mut p, t, _) = streaming(crc_bytes, true);
+            let mut events = p.receive(&numbered_packet(1, crc_bytes), t).events;
+            p.set_event_stream(true, t + 10);
+            let mut bytes = numbered_packet(2, crc_bytes);
+            bytes.push(0xFF);
+            bytes.extend(&crc(&[0xFF])[..crc_bytes]);
+            bytes.extend(initial_state(1000));
+            bytes.extend(numbered_packet(3, crc_bytes));
+            bytes.extend(press(1, 2000, true));
+            bytes.extend(numbered_packet(4, crc_bytes));
+            bytes.extend(numbered_packet(5, crc_bytes));
+            for (i, c) in bytes.chunks(chunk).enumerate() {
+                events.extend(p.receive(c, t + 20 + i as u64).events);
+            }
+            let (enabled, complete, _) = result(&events);
+            assert!(enabled && complete, "{}", what);
+            let kinds: Vec<u8> = records(&events).iter().map(|r| r.kind).collect();
+            assert_eq!(kinds, [RECORD_INITIAL_STATE, RECORD_EDGE], "{}", what);
+            let framed = 5 - u8::from(crc_bytes == 0);
+            let expected: Vec<Vec<u8>> = (1..=framed).map(numbered_payload).collect();
+            assert_eq!(sample_packets(&events), expected, "{}", what);
+            assert!(!discarded_or_error(&events), "{}: {:?}", what, events);
+        }
+    }
+}
+
+#[test]
+fn firmware_without_the_event_channel_nacks_an_opt_in_while_streaming_and_no_packet_is_lost() {
+    for crc_bytes in 0..=2 {
+        let (mut p, t, _) = streaming(crc_bytes, false);
+        let mut events = p.receive(&numbered_packet(1, crc_bytes), t).events;
+        p.set_event_stream(true, t + 10);
+        let mut bytes = numbered_packet(2, crc_bytes);
+        bytes.push(0xFE);
+        bytes.extend(&crc(&[0xFE])[..crc_bytes]);
+        bytes.extend(numbered_packet(3, crc_bytes));
+        bytes.extend(numbered_packet(4, crc_bytes));
+        events.extend(p.receive(&bytes, t + 20).events);
+        let (enabled, complete, message) = result(&events);
+        assert!(enabled && !complete, "{}", message);
+        assert!(
+            message.contains("NACK") && message.contains("no event channel"),
+            "{}",
+            message
+        );
+        assert_eq!(p.event_channel(), Some(false));
+        assert_eq!(p.state(), State::Streaming);
+        let framed = 4 - u8::from(crc_bytes == 0);
+        let expected: Vec<Vec<u8>> = (1..=framed).map(numbered_payload).collect();
+        assert_eq!(
+            sample_packets(&events),
+            expected,
+            "{} checksum byte(s)",
+            crc_bytes
+        );
+        assert!(!discarded_or_error(&events), "{:?}", events);
+    }
+}
+
+#[test]
+fn an_opt_in_unanswered_while_streaming_ends_not_complete_and_the_stream_goes_on() {
+    let (mut p, t, _) = streaming(1, true);
+    let mut events = p.receive(&numbered_packet(1, 1), t).events;
+    p.set_event_stream(true, t + 10);
+    events.extend(p.receive(&numbered_packet(2, 1), t + 1000).events);
+    events.extend(p.tick(t + 10 + 2000).events);
+    let (enabled, complete, message) = result(&events);
+    assert!(enabled && !complete);
+    assert_eq!(
+        message,
+        "event stream on: no ACK to SET_FEATURE within 2000 ms while streaming; carrying on"
+    );
+    // The device has not said, either way.
+    assert_eq!(p.event_channel(), None);
+    events.extend(p.receive(&numbered_packet(3, 1), t + 2100).events);
+    assert_eq!(p.state(), State::Streaming);
+    assert_eq!(sample_packets(&events).len(), 3);
+    assert!(
+        !events.iter().any(|e| matches!(e, Event::Error(_))),
+        "{:?}",
+        events
+    );
+
+    // And a link lost while one waits ends it unfinished.
+    let (mut p, t, _) = streaming(1, true);
+    p.set_event_stream(true, t + 10);
+    let out = p.link_lost("gone", t + 20);
+    let (enabled, complete, message) = result(&out.events);
+    assert!(
+        enabled && !complete && message.contains("not finished"),
+        "{}",
+        message
+    );
 }
 
 // --- The Capture apps' event markers and audio view ----------------------------------------------

@@ -270,8 +270,8 @@ def test_a_link_lost_mid_stream_fails_the_step_waiting_and_every_call_after() ->
 def test_a_call_in_the_wrong_state_raises_why() -> None:
     with Session(TraceLink("shimmer3r_session", pace=FAST)) as s:
         s.start_streaming()
-        with pytest.raises(SessionError, match="start_logging"):
-            s.start_logging()
+        with pytest.raises(SessionError, match="read_event_channel_status"):
+            s.read_event_channel_status()
 
 
 def test_a_callback_that_raises_ends_the_session() -> None:

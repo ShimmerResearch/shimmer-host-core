@@ -149,18 +149,19 @@ public final class LogAndStreamProtocol {
         try call(monotonicMs, wallMs) { shimmer_logandstream_set_real_time_clock($0, $1, $2) }
     }
 
-    /// Starts logging to the device's SD card, from READY, as the Java driver's startSDLogging: the
-    /// device's clock set first, unless the device is known to be logging, then START_LOGGING_ONLY.
-    /// The device then logs on its own, and the state stays READY. It ends with one LOGGING_RESULT;
-    /// an acknowledged start does not say the device logs (it does only if it can: an SD card in
-    /// and usable, not docked), so read its status (`readStatus()`). A start the device does not
-    /// acknowledge ends not complete, and the link is kept.
+    /// Starts logging to the device's SD card, from READY or while streaming, as the Java driver's
+    /// startSDLogging: from READY, the device's clock set first, unless the device is known to be
+    /// logging, then START_LOGGING_ONLY; while streaming, START_LOGGING_ONLY alone, its ACK taken
+    /// from between two packets. The device then logs on its own, and the state stays as it was. It
+    /// ends with one LOGGING_RESULT; an acknowledged start does not say the device logs (it does
+    /// only if it can: an SD card in and usable, not docked), so read its status (`readStatus()`).
+    /// A start the device does not acknowledge ends not complete, and the link is kept.
     public func startLogging(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
         try call(monotonicMs, wallMs) { shimmer_logandstream_start_logging($0, $1, $2) }
     }
 
-    /// Stops logging to the device's SD card, from READY, as the Java driver's stopSDLogging
-    /// (STOP_LOGGING_ONLY); it ends as `startLogging()` ends.
+    /// Stops logging to the device's SD card, from READY or while streaming, as the Java driver's
+    /// stopSDLogging (STOP_LOGGING_ONLY); it ends as `startLogging()` ends.
     public func stopLogging(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
         try call(monotonicMs, wallMs) { shimmer_logandstream_stop_logging($0, $1, $2) }
     }

@@ -115,14 +115,18 @@ namespace ShimmerResearch.LogAndStream
             Call(Native.shimmer_logandstream_set_real_time_clock, monotonicMs, wallMs);
 
         /// <summary>
-        /// Starts logging to the device's SD card, from READY, as the Java driver's startSDLogging. It
-        /// ends with one LoggingResult; an acknowledged start does not say the device logs, so read its
+        /// Starts logging to the device's SD card, from READY or while streaming (its ACK taken from
+        /// between two packets, the stream going on), as the Java driver's startSDLogging. It ends
+        /// with one LoggingResult; an acknowledged start does not say the device logs, so read its
         /// status (<see cref="ReadStatus"/>).
         /// </summary>
         public Output StartLogging(long? monotonicMs = null, long? wallMs = null) =>
             Call(Native.shimmer_logandstream_start_logging, monotonicMs, wallMs);
 
-        /// <summary>Stops logging to the device's SD card, from READY; it ends as <see cref="StartLogging"/> ends.</summary>
+        /// <summary>
+        /// Stops logging to the device's SD card, from READY or while streaming; it ends as
+        /// <see cref="StartLogging"/> ends.
+        /// </summary>
         public Output StopLogging(long? monotonicMs = null, long? wallMs = null) =>
             Call(Native.shimmer_logandstream_stop_logging, monotonicMs, wallMs);
 

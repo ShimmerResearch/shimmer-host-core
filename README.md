@@ -118,6 +118,10 @@ the Java driver changes them; the host then writes them with `write_configuratio
   respiration settings, each with the Java driver's label and options for the device. A range
   change writes the device's own calibration for the new range into its block, as the driver does:
   the firmware copies the blocks into its calibration dump. SD sync's settings are not offered.
+  Two settings depart from the driver, which sets both, because the firmware clears both on every
+  configuration it takes (`ShimConfig_checkAndCorrectConfig`): the TCXO is not offered, as no
+  firmware build supports one (`apply_tcxo_rule` clears it before a write), and Single Touch Start
+  is read and not set, as deprecated (no release is built with it).
 - **Sensors on and off** (`src/sensor_rules.rs`) with the driver's rules
   (`setSensorEnabledState`): the sensors a change conflicts with turned off, each sensor's defaults
   (an ExG sensor's registers, the ECG, EMG, test-signal, respiration and other presets), the
@@ -143,22 +147,27 @@ value and each ExG sensor's preset at 16 sampling rates (2,171 cases); 132 calib
 the driver generates around them, on 9 devices (`tools/java-reference`, `tests/data/README.md`).
 Not yet run on a device.
 
-**SD logging** (DEV-1339, C ABI 8): `start_logging` and `stop_logging`, from READY, tell the
-device to log to its SD card, or to stop, as the Java driver's `startSDLogging` and `stopSDLogging`
-do: the device's clock set first (SET_RWC) unless it is known to be logging already, then
-START_LOGGING_ONLY; or STOP_LOGGING_ONLY. The device then logs on its own, the link stays READY, and
-each call ends with one LOGGING_RESULT. The firmware refuses neither command, and acknowledges a
-start it cannot carry out (no SD card, a bad file, docked or on USB) all the same, so the device's
-STATUS says whether it logs. A command left unanswered ends not complete and keeps the link, as the
-driver's ACK timer does. While the device logs, it refuses configuration, ExG and calibration writes,
-and each result says so. A device found logging when the host connects keeps its clock: the
-handshake reads the status (GET_STATUS) and sets the clock only if the device is not logging, as
-the Java driver does (`processInstreamResponse`); if the status does not come, the clock is left as
-it is. Checked against the Java driver on both recorded units: what each call sends, the logging
-state the driver takes after each ACK, after silence and after a status, and whether the
-handshake's status sets the clock (54 cases, `tests/data/java_sd_logging.txt`). Not yet run on a
-device. The driver's setting of the clock when a later status says it is not set (a device that
-stopped logging, say) is left out.
+**SD logging** (DEV-1339, C ABI 8): `start_logging` and `stop_logging`, from READY or while
+streaming, tell the device to log to its SD card, or to stop, as the Java driver's `startSDLogging`
+and `stopSDLogging` do. From READY: the device's clock set first (SET_RWC) unless it is known to be
+logging already, then START_LOGGING_ONLY; or STOP_LOGGING_ONLY. The device then logs on its own, the
+link stays READY, and each call ends with one LOGGING_RESULT. While streaming, the firmware adds a
+log to the running stream, or takes it away, and sends the command's ACK between two packets: the
+command is sent at once (START_LOGGING_ONLY alone, the clock not set under a running stream), its
+ACK is taken from among the packets on every link and in every checksum mode, the state stays
+STREAMING and no packet is lost. A NACK there ends a start not complete, as does an ACK that has not
+come after 2 s, the stream carrying on. Not while a stream is starting or stopping. The firmware
+refuses neither command, and acknowledges a start it cannot carry out (no SD card, a bad file,
+docked or on USB) all the same, so the device's STATUS says whether it logs. A command left
+unanswered ends not complete and keeps the link, as the driver's ACK timer does. While the device
+logs, it refuses configuration, ExG and calibration writes, and each result says so. A device found
+logging when the host connects keeps its clock: the handshake reads the status (GET_STATUS) and sets
+the clock only if the device is not logging, as the Java driver does (`processInstreamResponse`); if
+the status does not come, the clock is left as it is. Checked against the Java driver on both
+recorded units: what each call sends, the logging state the driver takes after each ACK, after
+silence and after a status, and whether the handshake's status sets the clock (54 cases,
+`tests/data/java_sd_logging.txt`). Not yet run on a device. The driver's setting of the clock when a
+later status says it is not set (a device that stopped logging, say) is left out.
 
 Streaming and logging together (C ABI 19, and every binding):
 `start_streaming_and_logging`, from READY, sends START_SDBT, as the Java driver's
@@ -321,10 +330,17 @@ the Java driver has none of it: `docs/SHIMMER3_EVENT_CHANNEL.md`,
 - **Byte 232**: the firmware's rules (`Configuration/shimmer_button_log_mode.c`) for all 256 values,
   0xFF, which older firmware leaves, reading as "as before"; the settings `button_mode`,
   `log_triggers` and `ttl_input` on a `Configuration` whose firmware has the byte
-  (`Configuration::event_channel`); and `apply_button_log_mode_rules`, the firmware's own checks on
+  (`Configuration::event_channel`), which leaves the byte as stored, 0xFF included, until one of
+  them is set; and `apply_button_log_mode_rules`, the firmware's own checks on
   the byte before a write (the byte corrected, single touch cleared, Start Logging On Button Press
   held at the mode's nearest equivalent, and on SR48-6-0 no press recording or TTL input), so that
-  what is written is what the device holds.
+  what is written is what the device holds. The button mode can also be shown as the two settings
+  it holds, whether presses are recorded and what a press does to logging (as before, nothing, a
+  single press or a double press): `split_button_mode` and `join_button_mode`, with
+  `can_record_presses_with` for the pairs the firmware has a mode for (recording goes with no
+  press or a double press only). `with_press_recording` turns recording on in a byte, moving a
+  single press to a double press and "as before" to what Start Logging On Button Press made of
+  it, as `without_press_recording` takes it out.
 - **The records**: an event file (`EventFile`, the 64-byte `SEVT` header and 16-byte records, its
   own lengths honoured), the frame (`[0x8A][0xBB][length][record][CRC-16]`, no ACK, its own CRC
   whatever the link's mode), the status, and an SD header's byte 225 (`sd_button_log_mode`).
@@ -339,7 +355,12 @@ the Java driver has none of it: `docs/SHIMMER3_EVENT_CHANNEL.md`,
   in, each record comes as an `Event::EventRecord`, its frame taken once its CRC checks out, whether
   idle, in front of or behind a reply, cut across notifications, between data packets, or among an
   SD download's frames; not during the data-rate test or the factory test, so a host opts out
-  first. A link that has not opted in is read exactly as before.
+  first. A link that has not opted in is read exactly as before. The probe and the opt-in go while
+  streaming too: SET_FEATURE is sent at once, its ACK (or the NACK of firmware without the event
+  channel) is taken from between two packets in every checksum mode, every packet of the running
+  stream is kept, and frames are looked for from the moment it is sent, the inputs' state the
+  firmware sends straight after the ACK included. Unanswered after 2 s it ends not complete and
+  the stream carries on.
 - **Companion files**: the event file is the first file written beside a data file, at its path under
   a root of its own (`events/` for `data/`). `sd_transfer::COMPANION_KINDS` lists the kinds, and
   `companion_path` and `data_path_for_companion` pair them by path, so a further kind is one more
@@ -360,7 +381,7 @@ the Java driver has none of it: `docs/SHIMMER3_EVENT_CHANNEL.md`,
   `sd_data_path_for_companion` list the kinds of companion file and pair their paths, and
   `sd_data_file_button_log_mode` and `sd_session_button_log_mode` give an SD header's byte 225.
 
-`tests/event_channel.rs` (57 tests) holds byte 232 to the firmware's rules for every value, decodes the
+`tests/event_channel.rs` (69 tests) holds byte 232 to the firmware's rules for every value, decodes the
 documents' worked event file and frame byte for byte, CRC included, and drives the protocol against
 a device scripted after the recorded Shimmer3R. Its protocol runs are 14 conformance traces
 (`event_channel_*`), with a fifteenth, `events_and_audio_view`, that holds what the Capture apps do

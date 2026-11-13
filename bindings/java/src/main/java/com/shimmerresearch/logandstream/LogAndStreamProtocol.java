@@ -176,12 +176,14 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	}
 
 	/**
-	 * Starts logging to the device's SD card, from {@link State#READY}, as the Java driver's
-	 * startSDLogging: the device's clock set first, unless the device is known to be logging, then
-	 * START_LOGGING_ONLY. The device then logs on its own, and the state stays READY. It ends with one
-	 * {@link Event.Type#LOGGING_RESULT}; an acknowledged start does not say the device logs (it does
-	 * only if it can: an SD card in and usable, not docked), so read its status ({@link #readStatus}).
-	 * A start the device does not acknowledge ends not complete, and the link is kept.
+	 * Starts logging to the device's SD card, from {@link State#READY} or while streaming, as the
+	 * Java driver's startSDLogging: from READY, the device's clock set first, unless the device is
+	 * known to be logging, then START_LOGGING_ONLY; while streaming, START_LOGGING_ONLY alone, its
+	 * ACK taken from between two packets. The device then logs on its own, and the state stays as
+	 * it was. It ends with one {@link Event.Type#LOGGING_RESULT}; an acknowledged start does not
+	 * say the device logs (it does only if it can: an SD card in and usable, not docked), so read
+	 * its status ({@link #readStatus}). A start the device does not acknowledge ends not complete,
+	 * and the link is kept.
 	 */
 	public Output startLogging(long monotonicMs, long wallMs) {
 		check(mLib.shimmer_logandstream_start_logging(protocol(), monotonicMs, wallMs));
@@ -189,8 +191,8 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	}
 
 	/**
-	 * Stops logging to the device's SD card, from {@link State#READY}, as the Java driver's
-	 * stopSDLogging (STOP_LOGGING_ONLY); it ends as {@link #startLogging} ends.
+	 * Stops logging to the device's SD card, from {@link State#READY} or while streaming, as the Java
+	 * driver's stopSDLogging (STOP_LOGGING_ONLY); it ends as {@link #startLogging} ends.
 	 */
 	public Output stopLogging(long monotonicMs, long wallMs) {
 		check(mLib.shimmer_logandstream_stop_logging(protocol(), monotonicMs, wallMs));

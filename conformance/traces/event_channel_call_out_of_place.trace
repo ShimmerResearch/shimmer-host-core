@@ -119,7 +119,7 @@ deadline	5507
 call	receive	3527	1790960002527	fff4
 event	state	STREAMING
 deadline	63487
-call	eventstream	3537	1790960002537	0
-event	error	set_event_stream() called in state Streaming
+call	readeventstatus	3537	1790960002537
+event	error	read_event_channel_status() called in state Streaming
 event	state	FAILED
 deadline	none
