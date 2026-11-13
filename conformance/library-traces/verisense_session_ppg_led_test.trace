@@ -1,0 +1,54 @@
+shimmer-logandstream-verisense-session-trace	1
+call	connect	1000
+write	0	130000
+event	state	CONNECTING
+deadline	4000
+call	receive	1020	3338005a312f674523e14409020103000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01
+write	0	140000
+deadline	4020
+call	receive	1040	3448005a1b0000000020007f00000000000000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001
+event	state	READY
+event	ready
+production	14
+text	verisense_id	E12345672F31
+text	manufacturing_order_number	E1234567
+text	mac_id_short	2F31
+number	hardware_major	4051000000000000
+number	hardware_minor	4022000000000000
+number	firmware_major	4000000000000000
+number	firmware_minor	3ff0000000000000
+number	firmware_internal	4008000000000000
+number	hardware_internal	0000000000000000
+number	dfu_enabled	3ff0000000000000
+text	advertised_name	Verisense-E12345672F31
+text	clinical_trial_passkey	135049
+text	charger_chip	XC6803
+number	lipo_present	3ff0000000000000
+operational	5a1b0000000020007f00000000000000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001
+deadline	none
+call	ppgledtest	1050	1
+write	0	2902000e01
+deadline	4050
+call	receive	1070	490000
+event	operation	start_ppg_led_test	1	the PPG LED test started: its LEDs lit
+deadline	none
+call	ppgledtest	1080	0
+write	0	2902000e00
+deadline	4080
+call	receive	1100	490000
+event	operation	stop_ppg_led_test	1	the PPG LED test stopped: its LEDs off
+deadline	none
+call	ppgledtest	1110	1
+write	0	2902000e01
+deadline	4110
+call	receive	1130	790000
+event	ppgledtestfailed	ppg-comms	1
+event	operation	start_ppg_led_test	0	the PPG LED test failed: the device refused it, so the MAX86xxx did not answer (a PPG bus fault); its LEDs are not known to be dead, so the board is not to be failed for them
+deadline	none
+call	ppgledtest	1140	1
+write	0	2902000e01
+deadline	4140
+call	tick	4140
+event	ppgledtestfailed	no-response	1
+event	operation	start_ppg_led_test	0	the PPG LED test is inconclusive: no reply within 3000 ms; a link problem, not a verdict on the PPG LEDs
+deadline	none

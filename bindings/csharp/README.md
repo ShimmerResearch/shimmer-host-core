@@ -3,7 +3,7 @@
 The Shimmer LogAndStream protocol and device model, the dock protocol, a multi-slot dock's own
 protocol, SD data files and sessions, the factory test's report and the Shimmer3R's Bluetooth
 module update, and a Verisense's session, firmware update, calibration blob and factory test report,
-from the shimmer-logandstream core through its C ABI (`include/shimmer_logandstream.h`, ABI 20), by
+from the shimmer-logandstream core through its C ABI (`include/shimmer_logandstream.h`, ABI 21), by
 P/Invoke. It is the way for .NET hosts, such as Consensys's C# tooling,
 `Shimmer-C-API`'s users, and the LabVIEW wrapper that is moving onto the C# API, to move off
 `Shimmer-C-API`'s own parser and onto the one core every binding shares.
@@ -35,7 +35,7 @@ P/Invoke. It is the way for .NET hosts, such as Consensys's C# tooling,
 | `BleLink`, `BleUpdateChannel` (`ShimmerResearch.LogAndStream.Ble`) | BLE: the device's serial service found among those it offers (the Shimmer3R's CYSPP, the Shimmer3's RN4678 UART), writes cut to the MTU, and the Shimmer3R's module update channel; over any GATT (`IBleCentral`) |
 | `WinRtBle` (the same package, built for `net8.0-windows10.0.22621.0`) | Windows' own Bluetooth stack (Windows 10 2004 on): a scan for the Shimmers advertising, and connections, asking Windows 11 for a short connection interval |
 | `RecordedSensor` | The recorded sensor: answers from the conformance traces, with a healthy IF820's update channel; `ForCapture` gives Shimmer Capture's (`bindings/CAPTURE.md`) |
-| `Interop.Native` | Every function of ABI 20 declared, Verisense's included, for anything the classes do not cover yet |
+| `Interop.Native` | Every function of ABI 21 declared, Verisense's included, for anything the classes do not cover yet |
 
 Shimmer Capture, the app every binding ships (`bindings/CAPTURE.md`), is in `examples/Capture`, on
 Avalonia: see its README.
@@ -68,6 +68,14 @@ session's own. A command that cannot finish throws `ShimmerSessionException`, sa
 link is lost or the protocol has failed every command throws, and `Ended` has said why. A session is
 safe to call from any thread; its events are raised inside it, on the link's thread, so handle them
 quickly. Closing it stops a stream first, then closes the link.
+
+C ABI 21 adds the protocol's last small commands: `SetCrcMode`, `CrcMode` and `CrcFailures` (the
+link's checksum mode), `UpdateCalibrationDump` (the calibration dump applied again),
+`ReadConfigurationMemory`, `WriteConfigurationMemory`, `ReadExpansionBoardMemory`,
+`WriteExpansionBoardMemory` and `MemoryRead` (memory by address); `Configure` and
+`EditOlderConfiguration`, for a Shimmer3 before LogAndStream v0.5.4, configured by its settings' own
+commands; and the dock's `ReadClockSetTime`, `ClockSetTime`, `WriteExpansionBoardId` and
+`EnterBootloader`, with `DockRequest` 8 to 10.
 
 ### The protocol on its own
 

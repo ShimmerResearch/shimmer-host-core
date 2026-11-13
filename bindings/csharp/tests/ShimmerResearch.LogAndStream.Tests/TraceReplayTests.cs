@@ -215,6 +215,13 @@ namespace ShimmerResearch.LogAndStream.Tests
                 case "readbtversion": return p.ReadBluetoothModuleVersion(m, w);
                 case "toggleled": return p.ToggleLed(m, w);
                 case "updatesdlogconfig": return p.UpdateSdLogConfig(m, w);
+                case "crcmode": return p.SetCrcMode(uint.Parse(Arg(0)), m, w);
+                case "updatecalibdump": return p.UpdateCalibrationDump(m, w);
+                case "readinfomem": return p.ReadConfigurationMemory(uint.Parse(Arg(0)), uint.Parse(Arg(1)), m, w);
+                case "writeinfomem": return p.WriteConfigurationMemory(uint.Parse(Arg(0)), FromHex(Arg(1)), m, w);
+                case "readcardmem": return p.ReadExpansionBoardMemory(uint.Parse(Arg(0)), uint.Parse(Arg(1)), m, w);
+                case "writecardmem": return p.WriteExpansionBoardMemory(uint.Parse(Arg(0)), FromHex(Arg(1)), m, w);
+                case "configure": return p.Configure(FromHex(Arg(0)), m, w);
                 case "sdfreespace": return p.SdFreeSpace(m, w);
                 case "sdlist": return p.SdListDirectory(Arg(1), uint.Parse(Arg(0)), m, w);
                 case "sdinfo": return p.SdFileInfo(Arg(0), m, w);
@@ -233,6 +240,9 @@ namespace ShimmerResearch.LogAndStream.Tests
                 case "names":
                 case "namecheck":
                 case "if820unsupported":
+                case "crc":
+                case "memoryread":
+                case "olderconfig":
                     return null!;
                 default: throw new InvalidOperationException($"unknown call {op}");
             }
@@ -264,6 +274,21 @@ namespace ShimmerResearch.LogAndStream.Tests
                 case "if820unsupported":
                     got.Add($"if820unsupported\t{p.If820Unsupported ?? "none"}");
                     break;
+                case "crc":
+                    got.Add($"crc\t{p.CrcMode}\t{p.CrcFailures}");
+                    break;
+                case "memoryread":
+                {
+                    var r = p.MemoryRead;
+                    got.Add(r == null ? "memoryread\tnone" : $"memoryread\t{r.Command}\t{r.Offset}\t{Hex(r.Bytes)}");
+                    break;
+                }
+                case "olderconfig":
+                {
+                    using var c = p.EditOlderConfiguration();
+                    got.Add(c == null ? "olderconfig\tnone" : $"olderconfig\t{Hex(c.Bytes)}");
+                    break;
+                }
                 case "sdbackuppath":
                     got.Add($"sdbackuppath\t{p.SdBackupPath(a.Length > 1 ? a[1] : "", a[0])}");
                     break;
@@ -477,7 +502,11 @@ namespace ShimmerResearch.LogAndStream.Tests
                 case "writememory": return d.WriteExpansionBoardMemory(uint.Parse(a[0]), FromHex(a[1]), m, w);
                 case "readbtversion": return d.ReadBluetoothModuleVersion(m, w);
                 case "factorytest": return d.StartFactoryTest(uint.Parse(a[0]), m, w);
+                case "readclocksettime": return d.ReadClockSetTime(m, w);
+                case "writeboardid": return d.WriteExpansionBoardId(uint.Parse(a[0]), FromHex(a[1]), m, w);
+                case "enterbootloader": return d.EnterBootloader(uint.Parse(a[0]), m, w);
                 // Queries: their answers come first, below.
+                case "clocksettime":
                 case "identity":
                 case "namesunsupported":
                 case "readnames":
@@ -508,6 +537,9 @@ namespace ShimmerResearch.LogAndStream.Tests
                 }
                 case "namesunsupported":
                     got.Add($"namesunsupported\t{d.NamesUnsupported ?? "none"}");
+                    break;
+                case "clocksettime":
+                    got.Add($"clocksettime\t{(d.ClockSetTime is long ms ? Bits((double)ms) : "none")}");
                     break;
                 case "readnames":
                 {

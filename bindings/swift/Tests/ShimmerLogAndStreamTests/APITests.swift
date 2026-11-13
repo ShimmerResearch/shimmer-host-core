@@ -31,7 +31,7 @@ func handshake(_ p: LogAndStreamProtocol, from trace: String, until stop: String
     @Test func theLibraryIsTheVersionThisBindingWasBuiltFor() {
         #expect(libraryVersion() == "0.1.0")
         // The ABI this binding covers: a new one needs the binding brought up to it.
-        #expect(libraryAbiVersion() == 20)
+        #expect(libraryAbiVersion() == 21)
     }
 
     @Test func aNewProtocolIsDisconnectedWithNothingPending() throws {
@@ -127,6 +127,29 @@ func handshake(_ p: LogAndStreamProtocol, from trace: String, until stop: String
         #expect(out.writes.isEmpty)
         #expect(out.events.first?.message == "read_bluetooth_module_version() called in state Connecting")
         #expect(try p.state == .failed)
+    }
+
+    @Test func theLastSmallCommandsAreFromReadyOnly() throws {
+        let calls: [(String, (LogAndStreamProtocol) throws -> Output)] = [
+            ("set_crc_mode", { try $0.setCrcMode(0, monotonicMs: 1010, wallMs: 2010) }),
+            ("update_calibration_dump", { try $0.updateCalibrationDump(monotonicMs: 1010, wallMs: 2010) }),
+            ("read_configuration_memory", { try $0.readConfigurationMemory(offset: 0, length: 4, monotonicMs: 1010, wallMs: 2010) }),
+            ("write_configuration_memory", { try $0.writeConfigurationMemory(offset: 0, Data([1]), monotonicMs: 1010, wallMs: 2010) }),
+            ("read_expansion_board_memory", { try $0.readExpansionBoardMemory(offset: 0, length: 4, monotonicMs: 1010, wallMs: 2010) }),
+            ("write_expansion_board_memory", { try $0.writeExpansionBoardMemory(offset: 0, Data([1]), monotonicMs: 1010, wallMs: 2010) }),
+        ]
+        for (name, call) in calls {
+            let p = LogAndStreamProtocol()
+            #expect(p.crcMode == 0 && p.crcFailures == 0 && p.memoryRead == nil)
+            #expect(p.editOlderConfiguration() == nil)
+            _ = try p.connect(monotonicMs: 1000, wallMs: 2000)
+            let out = try call(p)
+            #expect(out.writes.isEmpty)
+            #expect(out.events.first?.message == "\(name)() called in state Connecting")
+            #expect(try p.state == .failed)
+        }
+        #expect(DockProtocol().clockSetTime == nil)
+        #expect(DockRequest.enterBootloader.rawValue == 10)
     }
 
     @Test func aHostReadsTheMacAddressAfterTheHandshake() throws {

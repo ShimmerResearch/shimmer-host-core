@@ -61,37 +61,110 @@ channel	CAL	ms	System_Timestamp_Plot
 channel	CAL	ms	System_Timestamp_Plot_Zeroed
 deadline	6350
 call	samplingrate	1360	1790960000360	405999999999999a
-event	configresult	0000000000000000 404999999999999a	sampling rate 102.4 Hz: not sent; LogAndStream v0.05.003 has no configuration memory (GET_INFOMEM, SET_INFOMEM); it came with v0.05.004
-deadline	6350
-call	writeconfig	1370	1790960000370	000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
-event	configresult	0000000000000000 404999999999999a	configuration: not sent; LogAndStream v0.05.003 has no configuration memory (GET_INFOMEM, SET_INFOMEM); it came with v0.05.004
-deadline	6350
-call	writeexg	1380	1790960000380	0000000000000000000000000000000000000000
-event	configresult	0000000000000000 404999999999999a	ExG registers: not sent; LogAndStream v0.05.003 has no configuration memory (GET_INFOMEM, SET_INFOMEM); it came with v0.05.004
-deadline	6350
-call	writecalibration	1390	1790960000390	30	1	0000000000000000 0000000000000000 0000000000000000 4050600000000000 4050600000000000 4050600000000000 0000000000000000 bff0000000000000 0000000000000000 bff0000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000 bff0000000000000
-event	configresult	0000000000000000 404999999999999a	calibration: not sent; LogAndStream v0.05.003 has no calibration dump; it came with v0.06.007
-deadline	6350
-call	startlogging	1400	1790960000400
+write	054001
+event	state	CONFIGURING
+deadline	3360
+call	receive	1365	1790960000365	ff
+write	4601
+deadline	3365
+call	receive	1370	1790960000370	ff
+write	4cff
+deadline	3370
+call	receive	1375	1790960000375	ff
+write	01
+deadline	3375
+call	receive	1380	1790960000380	ff02400101ff010004010001021c
+event	state	READY
+event	initialised	Shimmer3 GSR+ (SR48-2-0), LogAndStream v0.05.003, 102.4 Hz, packet size 10
+channel	CAL	Ticks	Clock 3_LSB
+channel	UNCAL	Ticks	Clock 3_LSB
+channel	CAL	ms	Timestamp
+channel	UNCAL	Ticks	Timestamp
+channel	CAL	m/(s^2)	Accel_LN_X
+channel	UNCAL	no_units	Accel_LN_X
+channel	CAL	m/(s^2)	Accel_LN_Y
+channel	UNCAL	no_units	Accel_LN_Y
+channel	CAL	m/(s^2)	Accel_LN_Z
+channel	UNCAL	no_units	Accel_LN_Z
+channel	CAL	no_units	GSR_Range
+channel	UNCAL	no_units	GSR_Range
+channel	CAL	kOhms	GSR_Skin_Resistance
+channel	UNCAL	no_units	GSR_Skin_Resistance
+channel	CAL	uS	GSR_Skin_Conductance
+channel	UNCAL	uS	GSR_Skin_Conductance
+channel	CAL	%	Batt_Percentage
+channel	CAL	%	Packet_Reception_Rate_Current
+channel	CAL	%	Packet_Reception_Rate_Trial
+channel	CAL	ms	System_Timestamp
+channel	CAL	no_units	Event_Marker
+channel	CAL	ms	System_Timestamp_Plot
+channel	CAL	ms	System_Timestamp_Plot_Zeroed
+event	configresult	3ff0000000000000 405999999999999a	sampling rate 102.4 Hz: 3 setting command(s) written and read back
+deadline	6380
+call	writeconfig	1390	1790960000390	000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+event	configresult	0000000000000000 405999999999999a	configuration: not sent; byte(s) 2 have no setting command, and LogAndStream v0.05.003 has no configuration memory (GET_INFOMEM, SET_INFOMEM); it came with v0.05.004
+deadline	6380
+call	writeexg	1400	1790960000400	0000000000000000000000000000000000000000
+write	6100000a00000000000000000000
+event	state	CONFIGURING
+deadline	3400
+call	receive	1405	1790960000405	ff
+write	6101000a00000000000000000000
+deadline	3405
+call	receive	1410	1790960000410	ff
+write	01
+deadline	3410
+call	receive	1415	1790960000415	ff02400101ff010004010001021c
+event	state	READY
+event	initialised	Shimmer3 GSR+ (SR48-2-0), LogAndStream v0.05.003, 102.4 Hz, packet size 10
+channel	CAL	Ticks	Clock 3_LSB
+channel	UNCAL	Ticks	Clock 3_LSB
+channel	CAL	ms	Timestamp
+channel	UNCAL	Ticks	Timestamp
+channel	CAL	m/(s^2)	Accel_LN_X
+channel	UNCAL	no_units	Accel_LN_X
+channel	CAL	m/(s^2)	Accel_LN_Y
+channel	UNCAL	no_units	Accel_LN_Y
+channel	CAL	m/(s^2)	Accel_LN_Z
+channel	UNCAL	no_units	Accel_LN_Z
+channel	CAL	no_units	GSR_Range
+channel	UNCAL	no_units	GSR_Range
+channel	CAL	kOhms	GSR_Skin_Resistance
+channel	UNCAL	no_units	GSR_Skin_Resistance
+channel	CAL	uS	GSR_Skin_Conductance
+channel	UNCAL	uS	GSR_Skin_Conductance
+channel	CAL	%	Batt_Percentage
+channel	CAL	%	Packet_Reception_Rate_Current
+channel	CAL	%	Packet_Reception_Rate_Trial
+channel	CAL	ms	System_Timestamp
+channel	CAL	no_units	Event_Marker
+channel	CAL	ms	System_Timestamp_Plot
+channel	CAL	ms	System_Timestamp_Plot_Zeroed
+event	configresult	3ff0000000000000 405999999999999a	ExG registers: 2 setting command(s) written and read back
+deadline	6415
+call	writecalibration	1425	1790960000425	30	1	0000000000000000 0000000000000000 0000000000000000 4050600000000000 4050600000000000 4050600000000000 0000000000000000 bff0000000000000 0000000000000000 bff0000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000 bff0000000000000
+event	configresult	0000000000000000 405999999999999a	calibration: not sent; LogAndStream v0.05.003 has no calibration dump; it came with v0.06.007
+deadline	6415
+call	startlogging	1435	1790960000435
 event	loggingresult	0000000000000000 3ff0000000000000	SD logging start: not sent; LogAndStream v0.05.003 has no SD logging commands; it came with v0.05.004
-deadline	6350
-call	stoplogging	1410	1790960000410
+deadline	6415
+call	stoplogging	1445	1790960000445
 event	loggingresult	0000000000000000 0000000000000000	SD logging stop: not sent; LogAndStream v0.05.003 has no SD logging commands; it came with v0.05.004
-deadline	6350
-call	updatesdlogconfig	1420	1790960000420
+deadline	6415
+call	updatesdlogconfig	1455	1790960000455
 event	commandresult	0000000000000000 4063800000000000	SD configuration file update: not sent; LogAndStream v0.05.003 has no SD logging commands; it came with v0.05.004
-deadline	6350
-call	readbtversion	1430	1790960000430
+deadline	6415
+call	readbtversion	1465	1790960000465
 event	commandresult	0000000000000000 4064200000000000	Bluetooth module version: not sent; LogAndStream v0.05.003 has no Bluetooth module version read; it came with v0.13.007
-deadline	6350
-call	ratetest	1440	1790960000440	1000
+deadline	6415
+call	ratetest	1475	1790960000475	1000
 event	rateresult	0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000	data-rate test: not sent; LogAndStream v0.05.003 has no data-rate test; it came with v0.16.004
-deadline	6350
-call	readbattery	1450	1790960000450
+deadline	6415
+call	readbattery	1485	1790960000485
 event	discarded	read_battery() not sent; LogAndStream v0.05.003 has no battery read; it came with v0.05.009
-deadline	6350
-call	setclock	1460	1790960000460
-write	8fe13ac0f05f350000
-deadline	3460
-call	receive	1465	1790960000465	ff
-deadline	6465
+deadline	6415
+call	setclock	1495	1790960000495
+write	8f5c3fc0f05f350000
+deadline	3495
+call	receive	1500	1790960000500	ff
+deadline	6500

@@ -163,7 +163,7 @@ function emitFunction(f) {
     body.push(`  const double* out = ${cCall};`, "  return doubles(rt, out, outLen);");
   } else if (outValue) {
     body.push(`  ${f.ret} code = ${cCall};`, "  return pair(rt, code, outValue);");
-  } else if (["int32_t", "uint32_t", "int64_t", "double"].includes(f.ret)) {
+  } else if (["int32_t", "uint32_t", "int64_t", "uint64_t", "double"].includes(f.ret)) {
     body.push(`  return number(${cCall});`);
   } else {
     throw new Error(`${f.name}: no conversion for the return type "${f.ret}"`);

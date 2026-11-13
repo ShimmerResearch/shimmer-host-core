@@ -13,6 +13,7 @@ import 'core.dart' as core;
 import 'core.dart' show afterAbiCheck, bytesIn, bytesOf, doublesOf, string, stringIn;
 import 'errors.dart';
 import 'native.dart';
+import 'verisense_session.dart' show VerisenseDfu;
 
 /// A request to a Verisense (SHIMMER_VERISENSE_REQUEST_*).
 enum VerisenseRequest {
@@ -54,7 +55,11 @@ enum VerisenseRequest {
   writeClearPendingEvents(24),
 
   /// And the flash lookup table.
-  writeEraseLoggedData(25);
+  writeEraseLoggedData(25),
+
+  /// Into the bootloader for a firmware update (C ABI 20): a unit on bootloader v2 NACKs it over USB
+  /// ([VerisenseDfu.usbDfuRefused]).
+  writeDfuMode(26);
 
   const VerisenseRequest(this.code);
   final int code;
@@ -239,7 +244,7 @@ final class VerisenseMessages implements Finalizable {
     );
     final records = List.generate(
       shimmer_logandstream_verisense_payload_record_count(m),
-      (r) => _record(
+      (r) => verisenseRecordOf(
         shimmer_logandstream_verisense_payload_field_count(m, r),
         (i) => shimmer_logandstream_verisense_payload_field_key(m, r, i),
         (i) => shimmer_logandstream_verisense_payload_field_number(m, r, i),
@@ -450,7 +455,8 @@ final class VerisenseDataBlock {
   }
 }
 
-VerisenseRecord _record(
+/// A record of the core's fields, read with its accessors.
+VerisenseRecord verisenseRecordOf(
   int count,
   Pointer<Char> Function(int) key,
   double Function(int) number,
@@ -464,7 +470,7 @@ VerisenseRecord _record(
 );
 
 VerisenseDataBlock _block(Pointer<ShimmerVerisenseBlock> b) => using((a) {
-  final fields = _record(
+  final fields = verisenseRecordOf(
     shimmer_logandstream_verisense_block_field_count(b),
     (i) => shimmer_logandstream_verisense_block_field_key(b, i),
     (i) => shimmer_logandstream_verisense_block_field_number(b, i),
@@ -513,6 +519,13 @@ final class VerisenseDataStream implements Finalizable {
     _s = nullptr;
   }
 
+  /// Calibrates the inertial sensors' samples from now on with this calibration blob, each sensor's
+  /// default where it has no block at the sensor's range; null for the defaults again (C ABI 20).
+  void setCalibration(VerisenseCalibration? calibration) {
+    final s = _s == nullptr ? throw StateError('this stream has been disposed of') : _s;
+    core.check(shimmer_logandstream_verisense_stream_set_calibration(s, calibration?._handle ?? nullptr));
+  }
+
   /// A STREAMING message's payload, decoded. Throws [Refused] with why for one the core cannot
   /// decode.
   VerisenseDataBlock decode(List<int> payload) {
@@ -535,11 +548,15 @@ final class VerisenseDataFile {
   /// Each a record of fields, its kind first.
   final List<VerisenseRecord> problems;
 
-  /// One file read alone.
-  static VerisenseDataFile read(List<int> file) => _files([file], recover: false).first;
+  /// One file read alone; its inertial sensors calibrated with [calibration] where one is given
+  /// (which blob the file was recorded against, its payloads' calibration CRC, is the host's to
+  /// check), else each sensor's default.
+  static VerisenseDataFile read(List<int> file, {VerisenseCalibration? calibration}) =>
+      _files([file], recover: false, calibration: calibration).first;
 
   /// One device's files, in order, read together with ASM_PC's RTC recovery.
-  static List<VerisenseDataFile> recoverRtc(List<List<int>> files) => _files(files, recover: true);
+  static List<VerisenseDataFile> recoverRtc(List<List<int>> files, {VerisenseCalibration? calibration}) =>
+      _files(files, recover: true, calibration: calibration);
 }
 
 final class VerisenseDataFilePayload {
@@ -548,10 +565,11 @@ final class VerisenseDataFilePayload {
   final List<VerisenseDataBlock> blocks;
 }
 
-List<VerisenseDataFile> _files(List<List<int>> files, {required bool recover}) {
+List<VerisenseDataFile> _files(List<List<int>> files, {required bool recover, VerisenseCalibration? calibration}) {
   final f = afterAbiCheck(shimmer_logandstream_verisense_files_new);
   if (f == nullptr) throw StateError('the shimmer-logandstream library could not make a files handle');
   try {
+    if (calibration != null) core.check(shimmer_logandstream_verisense_files_set_calibration(f, calibration._handle));
     for (final file in files) {
       using((a) => shimmer_logandstream_verisense_files_read(f, bytesIn(a, file), file.length));
     }
@@ -560,7 +578,7 @@ List<VerisenseDataFile> _files(List<List<int>> files, {required bool recover}) {
       final payloads = List.generate(
         shimmer_logandstream_verisense_files_payload_count(f, i),
         (p) => VerisenseDataFilePayload(
-          _record(
+          verisenseRecordOf(
             shimmer_logandstream_verisense_files_payload_field_count(f, i, p),
             (k) => shimmer_logandstream_verisense_files_payload_field_key(f, i, p, k),
             (k) => shimmer_logandstream_verisense_files_payload_field_number(f, i, p, k),
@@ -574,7 +592,7 @@ List<VerisenseDataFile> _files(List<List<int>> files, {required bool recover}) {
       );
       final problems = List.generate(
         shimmer_logandstream_verisense_files_problem_count(f, i),
-        (k) => _record(
+        (k) => verisenseRecordOf(
           shimmer_logandstream_verisense_files_problem_field_count(f, i, k),
           (j) => shimmer_logandstream_verisense_files_problem_field_key(f, i, k, j),
           (j) => shimmer_logandstream_verisense_files_problem_field_number(f, i, k, j),
@@ -586,4 +604,196 @@ List<VerisenseDataFile> _files(List<List<int>> files, {required bool recover}) {
   } finally {
     shimmer_logandstream_verisense_files_free(f);
   }
+}
+
+final _calibrationFinalizer = NativeFinalizer(
+  Native.addressOf<NativeFunction<Void Function(Pointer<ShimmerVerisenseCalibration>)>>(
+    shimmer_logandstream_verisense_calibration_free,
+  ).cast(),
+);
+
+/// A Verisense's calibration blob (C ABI 20): each inertial sensor's calibration at each of its
+/// ranges, as the device holds it and gives it to a host (from firmware v2.00.004:
+/// [firmwareHasBlob]). Read from the device's bytes ([VerisenseCalibration.new]), or the one the
+/// firmware seeds for a board and firmware ([VerisenseCalibration.seed]). [bytes] are the same
+/// bytes it was read from, to write back. Set on a [VerisenseDataStream]
+/// ([VerisenseDataStream.setCalibration]) or given to [VerisenseDataFile.read], it calibrates their
+/// inertial sensors' samples with the device's own calibration, each sensor's default where it has
+/// no block at the sensor's range.
+///
+/// Its native memory is freed by [dispose], or when it is garbage collected.
+final class VerisenseCalibration implements Finalizable {
+  VerisenseCalibration._() : _c = afterAbiCheck(shimmer_logandstream_verisense_calibration_new) {
+    if (_c == nullptr) throw StateError('the shimmer-logandstream library could not make a calibration');
+    _calibrationFinalizer.attach(this, _c.cast(), detach: this);
+  }
+
+  /// Reads a blob as the device gave it. Throws [Refused] with why where its lengths do not add up.
+  factory VerisenseCalibration(List<int> blob) {
+    final c = VerisenseCalibration._();
+    final code = using((a) => shimmer_logandstream_verisense_calibration_parse(c._c, bytesIn(a, blob), blob.length));
+    if (code == SHIMMER_ERROR_REFUSED) {
+      final reason = string(shimmer_logandstream_verisense_calibration_refusal(c._c)) ?? '';
+      c.dispose();
+      throw Refused(reason);
+    }
+    core.check(code);
+    return c;
+  }
+
+  /// The blob the firmware seeds for this board and firmware where its EEPROM holds none. Throws
+  /// [RefusedCall] for numbers past their fields.
+  factory VerisenseCalibration.seed(VerisenseBoard board) {
+    final c = VerisenseCalibration._();
+    core.check(
+      shimmer_logandstream_verisense_calibration_seed(
+        c._c,
+        board.hardwareMajor,
+        board.hardwareMinor,
+        board.firmwareMajor,
+        board.firmwareMinor,
+        board.firmwareInternal,
+      ),
+    );
+    return c;
+  }
+
+  /// The calibration sensors' IDs (SHIMMER_VERISENSE_CALIBRATION_*).
+  static const lsm6dsvAccel = SHIMMER_VERISENSE_CALIBRATION_LSM6DSV_ACCEL;
+  static const lsm6dsvGyro = SHIMMER_VERISENSE_CALIBRATION_LSM6DSV_GYRO;
+  static const lis2dw12Accel = SHIMMER_VERISENSE_CALIBRATION_LIS2DW12_ACCEL;
+  static const lsm6ds3Accel = SHIMMER_VERISENSE_CALIBRATION_LSM6DS3_ACCEL;
+  static const lsm6ds3Gyro = SHIMMER_VERISENSE_CALIBRATION_LSM6DS3_GYRO;
+  static const lis2mdlMag = SHIMMER_VERISENSE_CALIBRATION_LIS2MDL_MAG;
+
+  Pointer<ShimmerVerisenseCalibration> _c;
+
+  Pointer<ShimmerVerisenseCalibration> get _handle =>
+      _c == nullptr ? throw StateError('this calibration has been disposed of') : _c;
+
+  /// Frees the core's calibration now. The object cannot be used afterwards.
+  void dispose() {
+    if (_c == nullptr) return;
+    _calibrationFinalizer.detach(this);
+    shimmer_logandstream_verisense_calibration_free(_c);
+    _c = nullptr;
+  }
+
+  /// The blob's bytes, as the device holds them and takes them back.
+  Uint8List get bytes => using((a) {
+    final count = a<Uint32>();
+    final b = shimmer_logandstream_verisense_calibration_bytes(_handle, count);
+    return bytesOf(b, count.value);
+  });
+
+  VerisenseCalibrationHeader get header => using((a) {
+    final count = a<Uint32>();
+    final v = doublesOf(shimmer_logandstream_verisense_calibration_values(_handle, count), count.value);
+    int at(int i) => i < v.length ? v[i].toInt() : 0;
+    return VerisenseCalibrationHeader(
+      formatVersion: at(0),
+      board: VerisenseBoard(
+        hardwareMajor: at(1),
+        hardwareMinor: at(2),
+        firmwareMajor: at(3),
+        firmwareMinor: at(4),
+        firmwareInternal: at(5),
+      ),
+      reserved: at(6),
+    );
+  });
+
+  List<VerisenseCalibrationBlock> get blocks => using((a) {
+    final c = _handle;
+    final count = a<Uint32>();
+    return List.generate(shimmer_logandstream_verisense_calibration_block_count(c), (i) {
+      final v = doublesOf(shimmer_logandstream_verisense_calibration_block_values(c, i, count), count.value);
+      final data = bytesOf(shimmer_logandstream_verisense_calibration_block_data(c, i, count), count.value);
+      return VerisenseCalibrationBlock(
+        sensorId: v[0].toInt(),
+        range: v[1].toInt(),
+        quality: v[2].toInt(),
+        timeS: v[3].toInt(),
+        data: data,
+      );
+    });
+  });
+
+  /// A calibration sensor's calibration at a range, as the firmware finds it; null where the blob
+  /// has none.
+  VerisenseImuCalibration? imu(int sensorId, int range) {
+    if (range < 0) return null;
+    return using((a) {
+      final count = a<Uint32>();
+      final values = shimmer_logandstream_verisense_calibration_imu(_handle, sensorId, range, count);
+      if (values == nullptr) return null;
+      final v = doublesOf(values, count.value);
+      return VerisenseImuCalibration(v.sublist(0, 3), v.sublist(3, 6), v.sublist(6, 15));
+    });
+  }
+
+  /// A blob's CRC-16/CCITT, all of its bytes: the calibration's version, which each payload the
+  /// device logs carries.
+  static int crc(List<int> blob) {
+    core.checkAbi();
+    return using((a) => shimmer_logandstream_verisense_calibration_crc(bytesIn(a, blob), blob.length)) & 0xFFFF;
+  }
+
+  /// The calibration sensors a board's blob holds, in the blob's order.
+  static List<int> sensors(int hardwareMajor, int hardwareMinor) {
+    core.checkAbi();
+    return List.generate(
+      shimmer_logandstream_verisense_calibration_sensor_count(hardwareMajor, hardwareMinor),
+      (i) => shimmer_logandstream_verisense_calibration_sensor(hardwareMajor, hardwareMinor, i),
+    );
+  }
+
+  /// Whether this firmware has the blob (from v2.00.004).
+  static bool firmwareHasBlob(int major, int minor, int internal) {
+    core.checkAbi();
+    return shimmer_logandstream_verisense_calibration_firmware_has_blob(major, minor, internal) == 1;
+  }
+}
+
+/// A calibration blob's header.
+final class VerisenseCalibrationHeader {
+  const VerisenseCalibrationHeader({required this.formatVersion, required this.board, required this.reserved});
+  final int formatVersion;
+
+  /// The board and firmware that wrote it.
+  final VerisenseBoard board;
+  final int reserved;
+}
+
+/// A calibration sensor's calibration at one range.
+final class VerisenseCalibrationBlock {
+  const VerisenseCalibrationBlock({
+    required this.sensorId,
+    required this.range,
+    required this.quality,
+    required this.timeS,
+    required this.data,
+  });
+
+  final int sensorId;
+  final int range;
+
+  /// 0 unknown, 1 poor, 2 ok, 3 good.
+  final int quality;
+
+  /// When it was calibrated, seconds since 1970; 0 for a default the firmware seeded.
+  final int timeS;
+
+  /// An inertial sensor's 60 bytes, or any other kept as it is.
+  final Uint8List data;
+}
+
+/// An inertial sensor's calibration at one range, each value the float32 the blob holds.
+final class VerisenseImuCalibration {
+  const VerisenseImuCalibration(this.bias, this.sensitivity, this.alignment);
+  final List<double> bias;
+  final List<double> sensitivity;
+
+  /// Row by row: 9 values.
+  final List<double> alignment;
 }

@@ -1356,7 +1356,7 @@ fn a_range_change_writes_the_connected_device_s_own_calibration_for_the_new_rang
     let mut from_the_dump = 0;
     for session in [SHIMMER3R_SESSION, SHIMMER3_SESSION] {
         let mut p = Traced::untraced();
-        handshake(&mut p, session, 1000);
+        handshake(&mut p, session, START_MS);
         let model = p.model();
         let r3 = model.hardware_version == 10;
         let ranges: &[(&str, u16, usize)] = if r3 {

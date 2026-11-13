@@ -110,6 +110,8 @@ namespace ShimmerCapture
         private void Rebuild()
         {
             _body.Children.Clear();
+            // The notes line is kept between rebuilds: out of the section it was in, to go in the new one.
+            (_notes.Parent as Panel)?.Children.Remove(_notes);
             var c = _config;
             if (c == null)
             {

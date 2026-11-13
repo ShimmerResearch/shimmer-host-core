@@ -25,6 +25,11 @@ public enum VerisenseCause: Int32, CaseIterable, Sendable {
 public struct VerisenseWrite: Equatable, Sendable {
     public var bytes: Data
     public var withResponse: Bool
+
+    public init(bytes: Data, withResponse: Bool) {
+        self.bytes = bytes
+        self.withResponse = withResponse
+    }
 }
 
 /// How a `VerisenseSession` request ended: VERISENSE_RESULT's.
@@ -677,6 +682,6 @@ public final class VerisenseCalibration {
     /// Whether this firmware has the blob (from v2.00.004).
     public static func firmwareHasBlob(major: Int, minor: Int, internal: Int) -> Bool {
         shimmer_logandstream_verisense_calibration_firmware_has_blob(
-            UInt32(clamping: major), UInt32(clamping: minor), UInt32(clamping: internal)) == 1
+            UInt32(clamping: major), UInt32(clamping: minor), UInt32(clamping: `internal`)) == 1
     }
 }
