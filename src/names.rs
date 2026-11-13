@@ -292,10 +292,8 @@ pub fn build_record(names: &Names, platform: u8) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-/// Why this firmware has no name record: it came with Shimmer3R LogAndStream v1.01.009 and
-/// Shimmer3 v1.01.004 (DEV-949). None if it has. The reboot on disconnect came with it, but is
-/// asked of any firmware with SET_FEATURE, which answers for itself
-/// (`LogAndStreamProtocol::set_reboot_on_disconnect`).
+/// Why this firmware has no name record (and no reboot on disconnect): they came with Shimmer3R
+/// LogAndStream v1.01.009 and Shimmer3 v1.01.004 (DEV-949). None if it has.
 pub fn unsupported(hardware: u8, firmware: (u16, u8, u8), firmware_text: &str) -> Option<String> {
     let first = if hardware == SHIMMER_3R { (1, 1, 9) } else { (1, 1, 4) };
     (firmware < first).then(|| {

@@ -118,5 +118,5 @@ call	eventchannel	3487	1790960002487
 eventchannel	0
 deadline	8487
 call	rebootondisconnect	3487	1790960002487	1
-event	commandresult	0000000000000000 4066e00000000000	reboot on disconnect: not sent; LogAndStream v1.00.051 has no SET_FEATURE; it came with LogAndStream v1.00.052 on a Shimmer3R
+event	commandresult	0000000000000000 4066e00000000000	reboot on disconnect: not sent; LogAndStream v1.00.051 has no name record; it came with LogAndStream v1.01.009 on a Shimmer3R
 deadline	8487

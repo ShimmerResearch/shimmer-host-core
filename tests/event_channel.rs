@@ -1282,7 +1282,7 @@ fn firmware_older_than_set_feature_is_never_sent_it() {
             assert!(!complete && message.contains("no SET_FEATURE"), "{}", message);
         }
         assert_eq!(p.event_channel_query(t), Some(false));
-        // Nor the reboot on disconnect, SET_FEATURE's too.
+        // Nor the reboot on disconnect, which needs a later release still.
         assert!(p.set_reboot_on_disconnect(true, t).writes.is_empty());
     }
 }

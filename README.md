@@ -278,14 +278,10 @@ compared), `restore_stock_names`, each ending with one NAMES_RESULT, the record 
 `set_reboot_on_disconnect` (SET_FEATURE), so that the device takes new names at its next Bluetooth
 start, a COMMAND_RESULT. Apart from the device, `name_limit`, `name_problem`, `name_preview` and
 `stock_name` hold a name to what the hardware carries and show the name it makes. Only a Shimmer3R
-on LogAndStream v1.01.009 or later, or a Shimmer3 on v1.01.004 or later, has the record; the library
-refuses its reads and writes unsent on others. The reboot on disconnect is asked of every firmware
-with SET_FEATURE (LogAndStream v1.00.017 on a Shimmer3, v1.00.052 on a Shimmer3R), and the device's
-answer decides: firmware without the feature NACKs it, and a build made before a release reports the
-version of the release before it, so the version alone cannot say. Firmware older than SET_FEATURE
-is not sent it, as it would run the bytes as commands and ACK them. `tests/names.rs` drives it
-against an EEPROM scripted after the firmware, with its replies cut as BLE and RFCOMM cut them; 19
-traces carry it to every binding. Not yet run on a device.
+on LogAndStream v1.01.009 or later, or a Shimmer3 on v1.01.004 or later, has the record; the
+library refuses the calls unsent on others. `tests/names.rs` drives it against an EEPROM scripted
+after the firmware, with its replies cut as BLE and RFCOMM cut them; 19 traces carry it to every
+binding. Not yet run on a device.
 
 **Memory by address** (DEV-1134; C ABI 21, in every binding): from READY,
 `read_configuration_memory` and `read_expansion_board_memory` read a range of the configuration

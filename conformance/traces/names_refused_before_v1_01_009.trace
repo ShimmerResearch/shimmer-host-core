@@ -109,8 +109,5 @@ call	readnames	3497	1790960002497
 event	namesresult	0000000000000000 405a400000000000 bff0000000000000	names read: not sent; LogAndStream v1.01.008 has no name record; it came with LogAndStream v1.01.009 on a Shimmer3R
 deadline	8487
 call	rebootondisconnect	3507	1790960002507	1
-write	b70201
-deadline	5507
-call	receive	3527	1790960002527	fec5
-event	commandresult	0000000000000000 4066e00000000000	reboot on disconnect: refused (NACK); the firmware does not have the feature
-deadline	8527
+event	commandresult	0000000000000000 4066e00000000000	reboot on disconnect: not sent; LogAndStream v1.01.008 has no name record; it came with LogAndStream v1.01.009 on a Shimmer3R
+deadline	8487
