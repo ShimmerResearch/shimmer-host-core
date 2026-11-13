@@ -238,6 +238,16 @@ CSV file, by the time the host passes (the device's clock, to name them by local
 trial, participant and sensor folders they go in, which refuse a path separator, and a duplicate's
 ` (n)` suffix.
 
+Its factory test report is run by the session (`run_factory_test_report`; the library only, not yet
+in the C ABI, so not yet in any binding). A host gives it the device's own hardware version, as the
+production configuration reports it, since the firmware takes the board from the request, and the
+quiet period, 120 s unless it has a reason for another. The quiet period is counted from the last
+bytes received, so a host sets no limit of its own on the whole report: a long one that keeps
+printing runs to its end. The text comes as the device prints it, for a host to show as it goes,
+then whole with the result, to read with `FactoryTestReport`, as a Verisense's. A report given up
+has had the device told to stop before its result comes, and the session takes the next request
+only after that result.
+
 ## The session
 
 One device on one link. It drives the protocol as every host does: each chunk from the link to
