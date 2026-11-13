@@ -4,7 +4,9 @@
 //!
 //! Four one-shot commands are answered `[ACK][response][status][...]` with the link's checksum, as
 //! any reply is: the free space, a directory's entries (16 at a time), a file's size and date, and
-//! a delete (inside `data/` only). A file is read in windows: SD_FILE_READ asks for a byte range,
+//! a delete (inside `data/`, `events/` on firmware with the event channel, and `audio/` on
+//! firmware that records audio). A file is read in
+//! windows: SD_FILE_READ asks for a byte range,
 //! acknowledged; the device then sends it as data frames, `[0x8A][0xC5][session][seq u16][len
 //! u16][payload][CRC-16]`, and ends the window with one status frame, `[0x8A][0xC6][session]
 //! [status][next offset u32][CRC-16]`, both carrying their own CRC whatever the link's checksum
@@ -16,6 +18,7 @@
 //! and corrupt every block, and a Shimmer3 compiles the commands out and ignores them.
 
 use crate::crc::crc;
+use crate::event_channel::{self, EventRecord, FrameLength, EVENT_RECORD_RESPONSE};
 
 pub const SD_LIST_DIR_COMMAND: u8 = 0xCC;
 pub const SD_LIST_DIR_RESPONSE: u8 = 0xC1;
@@ -430,6 +433,97 @@ pub fn one_shot_result(command: &[u8], payload: &[u8]) -> SdResult {
     r
 }
 
+/// The root the data files are under: `data/<trial>_<config time>/<name>-<NNN>/<NNN>`.
+pub const DATA_ROOT: &str = "data";
+
+/// A kind of companion file: a file the firmware writes beside a data file, at the data file's path
+/// under a root of its own (log-and-stream-common docs/SHIMMER3_EVENT_CHANNEL.md §4.1):
+/// `<root>/<trial>_<config time>/<name>-<NNN>/<NNN>[<extension>]`. It splits when its data file
+/// does, and names the data file it belongs with in its header, not its name. One kind may keep
+/// several files per data file, told apart by extension.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CompanionKind {
+    /// Its root on the card, in lower case.
+    pub root: &'static str,
+    /// What one of its files is called, for display: "event file".
+    pub label: &'static str,
+    /// The extensions its files add to the data file's name, each with its dot; none for a kind
+    /// whose one file has the data file's bare name.
+    pub extensions: &'static [&'static str],
+}
+
+/// Every kind of companion file the firmware writes, in the order a host lists them: the event
+/// file (`event_channel::EventFile`, DEV-971) is the first, and a Shimmer3R's audio files the
+/// second (DEV-99): `audio/.../<NNN>.WAV`, the raw audio (`audio::AudioWavHeader`), and
+/// `audio/.../<NNN>.AFP`, its fingerprint (`audio::AudioFingerprintFile`), log-and-stream-common
+/// docs/SHIMMER3R_AUDIO.md §2. A new kind is one more entry, as it is one more in the firmware's
+/// roots a host may delete under (`sdFtDeletableRoots`) and its session numbers are counted under
+/// (`sdCompanionRoots`).
+pub const COMPANION_KINDS: &[CompanionKind] = &[
+    CompanionKind {
+        root: "events",
+        label: "event file",
+        extensions: &[],
+    },
+    CompanionKind {
+        root: "audio",
+        label: "audio file",
+        extensions: &[".WAV", ".AFP"],
+    },
+];
+
+/// What follows `root` in `path`: "" for the root itself, else from its '/'; None if `path` is not
+/// in that tree. The root's case is ignored, as FAT and the firmware ignore it; a leading '/' is
+/// allowed.
+fn under_root<'a>(path: &'a str, root: &str) -> Option<&'a str> {
+    let p = path.trim_start_matches('/');
+    let head = p.get(..root.len())?;
+    let rest = &p[root.len()..];
+    (head.eq_ignore_ascii_case(root) && (rest.is_empty() || rest.starts_with('/'))).then_some(rest)
+}
+
+/// The kind of companion file whose tree `path` is in, among `kinds` (`COMPANION_KINDS`, or a
+/// host's own); None for any other path.
+pub fn companion_kind_of<'k>(path: &str, kinds: &'k [CompanionKind]) -> Option<&'k CompanionKind> {
+    kinds.iter().find(|k| under_root(path, k.root).is_some())
+}
+
+/// The path of `kind`'s companion to a data path: a folder's companion folder (`data/T_1/S-000`
+/// is `events/T_1/S-000`, and `data` is `events`), or a data file's companion file
+/// (`data/T_1/S-000/001` is `events/T_1/S-000/001`). For a kind with extensions, `extension` is
+/// the one wanted for a file, in any case, and it is written as the kind writes it; "" for a
+/// folder. None when `data_path` is not under `data/`, or `extension` is not one of the kind's.
+pub fn companion_path(data_path: &str, kind: &CompanionKind, extension: &str) -> Option<String> {
+    let rest = under_root(data_path, DATA_ROOT)?;
+    if extension.is_empty() {
+        return Some(format!("{}{}", kind.root, rest));
+    }
+    let known = kind
+        .extensions
+        .iter()
+        .find(|e| e.eq_ignore_ascii_case(extension))?;
+    Some(format!("{}{}{}", kind.root, rest, known))
+}
+
+/// The data path a companion path belongs with, the inverse of `companion_path`:
+/// `events/T_1/S-000/001` is `data/T_1/S-000/001`, any of the kind's extensions dropped from a
+/// file's name. None when `path` is not under one of `kinds`' roots. Pairing by path is only a
+/// first guess: a copied or renamed file is paired by its header, whose data file initial
+/// timestamp (an event file's `file_open_ticks`) is the data file's own.
+pub fn data_path_for_companion(path: &str, kinds: &[CompanionKind]) -> Option<String> {
+    let kind = companion_kind_of(path, kinds)?;
+    let mut rest = under_root(path, kind.root)?;
+    let lower = rest.to_ascii_lowercase();
+    if let Some(extension) = kind
+        .extensions
+        .iter()
+        .find(|e| lower.ends_with(&e.to_ascii_lowercase()))
+    {
+        rest = &rest[..rest.len() - extension.len()];
+    }
+    Some(format!("{}{}", DATA_ROOT, rest))
+}
+
 /// Where a file downloaded from the card goes for Consensys to import it ("Import Data From Backup
 /// Directory"), laid out as Consensys imports it:
 /// `<import stamp>/<MAC>/<the card's path>`, the MAC as twelve lower-case hex digits, never the
@@ -468,6 +562,8 @@ pub enum Step {
     Write(Vec<u8>),
     /// A status the device pushed meanwhile: its status bytes.
     Status(Vec<u8>),
+    /// An event channel record sent meanwhile, to a link that opted in.
+    EventRecord(EventRecord),
     /// Bytes dropped, or a frame that failed its check; for information.
     Discarded(String),
     /// The download is over.
@@ -504,6 +600,8 @@ pub struct SdDownload {
     rereads: u32,
     in_a_row: u32,
     dropped: usize,
+    /// Whether event record frames may come among the window's: the link has opted in.
+    event_frames: bool,
 }
 
 impl SdDownload {
@@ -532,7 +630,15 @@ impl SdDownload {
             rereads: 0,
             in_a_row: 0,
             dropped: 0,
+            event_frames: false,
         }
+    }
+
+    /// Whether the link has opted in to the event channel's record frames, which then come among
+    /// the window's frames and are taken once their own CRC checks out.
+    pub fn with_event_frames(mut self, on: bool) -> Self {
+        self.event_frames = on;
+        self
     }
 
     /// The last session the link saw, for the next download.
@@ -765,6 +871,16 @@ impl SdDownload {
                             if let Some(done) = self.window_ended(status, next, now, &mut steps) {
                                 steps.push(Step::Finished(done));
                                 return steps;
+                            }
+                        }
+                        EVENT_RECORD_RESPONSE if self.event_frames => {
+                            match event_channel::frame_length(rx) {
+                                FrameLength::NeedMore => break,
+                                FrameLength::Frame(length) => {
+                                    let frame: Vec<u8> = rx.drain(..length).collect();
+                                    steps.extend(event_channel::parse_frame(&frame).map(Step::EventRecord));
+                                }
+                                FrameLength::NotAFrame => self.drop(rx, 1),
                             }
                         }
                         STATUS_RESPONSE => {

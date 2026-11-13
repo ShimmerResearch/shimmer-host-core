@@ -6,9 +6,15 @@
 //! A setting exists where the device's configuration carries it: a sensor's settings where its
 //! part is fitted and the Java driver offers them for this hardware and expansion board (its
 //! configuration options), the SD logging, trial and Bluetooth settings on every supported
-//! device.
+//! device, configuration byte 232's where the firmware has the event channel
+//! (`Configuration::event_channel`), and byte 233's where a Shimmer3R's firmware records audio
+//! (`Configuration::audio`), neither of which the Java driver has yet.
 
 use crate::configure::{self, corrected_sampling_rate, set_bits, Configuration, Setting};
+use crate::event_channel::{
+    self, BUTTON_LOG_MODE_BYTE, BUTTON_MODE_OPTIONS, LOG_TRIGGER_OPTIONS, TRIGGER_SHIFT,
+};
+use crate::audio::{self, AUDIO_MODE_BYTE, AUDIO_MODE_OPTIONS};
 use crate::exg;
 use crate::model::{
     Feature, Imu, PRESSURE_SENSOR_BMP180, PRESSURE_SENSOR_BMP280, PRESSURE_SENSOR_BMP581,
@@ -442,6 +448,19 @@ static NUMBER_OF_SHIMMERS_SETTING: Setting =
 static CONFIGURATION_TIME: Setting = choice("configuration_time", "Config Time", &[]);
 static DEVICE_NAME_SETTING: Setting = text("device_name", "Shimmer Name");
 static TRIAL_NAME_SETTING: Setting = text("trial_name", "Trial Name");
+// Configuration byte 232 (DEV-971), from log-and-stream-common
+// docs/SHIMMER3_CONFIGURATION_INFOMEM.md §8.3: the Java driver has no such settings yet.
+static BUTTON_MODE: Setting = choice("button_mode", "Button Mode", BUTTON_MODE_OPTIONS);
+static LOG_TRIGGERS: Setting = choice("log_triggers", "What Else Starts Logging", LOG_TRIGGER_OPTIONS);
+static TTL_INPUT: Setting = choice("ttl_input", "Record TTL Input", OFF_ON);
+// Configuration byte 233 (DEV-99), from log-and-stream-common
+// docs/SHIMMER3_CONFIGURATION_INFOMEM.md §8.5. Modes 2 and 3 record speech: a host asks the user
+// before setting them (`audio::mode_records_speech`).
+static AUDIO_MODE: Setting = choice("audio_mode", "Audio Recording", AUDIO_MODE_OPTIONS);
+// Byte 233's bit 4 (DEV-1413): the sound level, channel 0x38 in the data, whatever the mode. Nominal
+// dB(A): from the microphone's datasheet sensitivity, not checked against a calibrated meter.
+// Firmware without the channel reads it back Off.
+static SOUND_LEVEL: Setting = choice("sound_level", "Sound Level", OFF_ON);
 
 impl Configuration {
     /// The settings this device's configuration has: those its hardware, firmware and expansion
@@ -525,6 +544,12 @@ impl Configuration {
                 &TRIAL_NAME_SETTING,
             ]);
         }
+        if self.event_channel {
+            settings.extend([&BUTTON_MODE, &LOG_TRIGGERS, &TTL_INPUT]);
+        }
+        if self.audio {
+            settings.extend([&AUDIO_MODE, &SOUND_LEVEL]);
+        }
         settings.extend(exg::settings(self));
         settings
     }
@@ -578,6 +603,28 @@ impl Configuration {
             "configuration_time" => {
                 let t = &self.bytes[CONFIG_TIME..CONFIG_TIME + 4];
                 u32::from_be_bytes([t[0], t[1], t[2], t[3]]) as i64
+            }
+            // Byte 232's fields as stored, but a byte with bit 7 set reads as 0, as the firmware
+            // acts on it: erased memory, and firmware before the byte, leave 0xFF.
+            "button_mode" => self.button_log_mode_field(0, event_channel::BUTTON_MASK),
+            "log_triggers" => self.button_log_mode_field(TRIGGER_SHIFT, 0x03),
+            "ttl_input" => self.button_log_mode_field(5, 0x01),
+            // Byte 233's mode as stored, but 0 where bit 7 or a reserved gain preset is set, with
+            // either of which the firmware takes the whole byte for 0.
+            "audio_mode" => {
+                if self.bytes[AUDIO_MODE_BYTE] & audio::ZERO_WHEN_ANY_SET != 0 {
+                    0
+                } else {
+                    self.bits(AUDIO_MODE_BYTE, 0, audio::MODE_MASK) as i64
+                }
+            }
+            // Byte 233's bit 4, read as the mode is: 0 where the firmware takes the byte for 0.
+            "sound_level" => {
+                if self.bytes[AUDIO_MODE_BYTE] & audio::ZERO_WHEN_ANY_SET != 0 {
+                    0
+                } else {
+                    self.bits(AUDIO_MODE_BYTE, 4, 0x01) as i64
+                }
             }
             _ => return None,
         })
@@ -762,6 +809,25 @@ impl Configuration {
             "single_touch" => self.set_field(EXPERIMENT_1, 7, 0x01, v),
             "low_power_autostop" => self.set_field(EXPERIMENT_1, 0, 0x01, v),
             "tcxo" => self.set_tcxo(v == 1),
+            "button_mode" => self.set_button_log_mode_field(0, event_channel::BUTTON_MASK, v),
+            "log_triggers" => self.set_button_log_mode_field(TRIGGER_SHIFT, 0x03, v),
+            "ttl_input" => self.set_button_log_mode_field(5, 0x01, v),
+            "audio_mode" => {
+                // From 0 where the firmware would take the byte for 0, so that setting the mode of
+                // a 0xFF byte does not leave it off. Not corrected: `apply_audio_mode_rules` makes
+                // the firmware's check before a write.
+                if self.bytes[AUDIO_MODE_BYTE] & audio::ZERO_WHEN_ANY_SET != 0 {
+                    self.bytes[AUDIO_MODE_BYTE] = 0;
+                }
+                self.set_field(AUDIO_MODE_BYTE, 0, audio::MODE_MASK, v)
+            }
+            "sound_level" => {
+                // From 0, as the mode is set.
+                if self.bytes[AUDIO_MODE_BYTE] & audio::ZERO_WHEN_ANY_SET != 0 {
+                    self.bytes[AUDIO_MODE_BYTE] = 0;
+                }
+                self.set_field(AUDIO_MODE_BYTE, 4, 0x01, v)
+            }
             _ => unreachable!("set_choice({})", key),
         }
     }
@@ -876,6 +942,24 @@ impl Configuration {
 
     pub(crate) fn set_field(&mut self, index: usize, shift: u32, mask: u8, value: u8) {
         set_bits(&mut self.bytes, index, mask, shift, value);
+    }
+
+    /// A field of byte 232, or 0 where bit 7 is set and the firmware takes the byte for 0.
+    fn button_log_mode_field(&self, shift: u32, mask: u8) -> i64 {
+        if self.bytes[BUTTON_LOG_MODE_BYTE] & event_channel::INVALID != 0 {
+            return 0;
+        }
+        self.bits(BUTTON_LOG_MODE_BYTE, shift, mask) as i64
+    }
+
+    /// Sets a field of byte 232, starting from 0 where bit 7 is set, so that setting one field of
+    /// a 0xFF byte does not leave the others reading 7. The byte is not corrected:
+    /// `apply_button_log_mode_rules` makes the firmware's checks before a write.
+    fn set_button_log_mode_field(&mut self, shift: u32, mask: u8, value: u8) {
+        if self.bytes[BUTTON_LOG_MODE_BYTE] & event_channel::INVALID != 0 {
+            self.bytes[BUTTON_LOG_MODE_BYTE] = 0;
+        }
+        self.set_field(BUTTON_LOG_MODE_BYTE, shift, mask, value);
     }
 
     fn u16_be(&self, at: usize) -> i64 {
