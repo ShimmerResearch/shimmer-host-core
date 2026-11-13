@@ -122,6 +122,7 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 	private ConfigureView mConfigure;
 	private CalibrationView mCalibration;
 	private SdCardView mSdCard;
+	private EventsView mEvents;
 	private static final int CHOOSE_IMAGE = 2;
 	private volatile byte[] mImage;
 	private volatile String mImageName;
@@ -172,6 +173,7 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 		LinearLayout views = findViewById(R.id.views);
 		mConfigure = new ConfigureView(this, mUiViews, mWorker, () -> mDevice, views);
 		mCalibration = new CalibrationView(this, mUiViews, mWorker, () -> mDevice, views);
+		mEvents = new EventsView(this, mUiViews, mWorker, () -> mDevice, views);
 		new NamesView(this, mUiViews, mWorker, () -> mDevice, views);
 		mSdCard = new SdCardView(this, mUiViews, mWorker, () -> mDevice, views);
 		makeModuleUpdate(views);
@@ -792,6 +794,7 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 		showState();
 		mConfigure.refresh(mDevice, f);
 		mCalibration.refresh(mDevice, f);
+		mEvents.refresh(mDevice, f);
 		mSdCard.refresh();
 		mModuleText.setText(f.updatingModule
 				? "Updating: " + f.moduleSent + " of " + f.moduleTotal + " bytes taken" + (f.moduleStatus == null ? "" : ", " + f.moduleStatus)

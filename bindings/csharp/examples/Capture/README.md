@@ -5,8 +5,13 @@ Capture app does, for Windows, macOS and Linux. It connects Shimmer3 and Shimmer
 Windows (Windows' own Bluetooth stack: Scan BLE), and over Bluetooth Classic (the serial port the
 operating system makes for a paired device), several at once, or the recorded sensor with no hardware. It shows each device's figures, streams and plots, records
 to CSV, starts and stops logging to the SD card, reads the battery and the status, writes the sampling
-rate, edits and writes the whole configuration (Configure...), shows and writes each sensor's
-calibration (Calibration...), reads and sets the device's clock, toggles the red LED, reads the
+rate, edits and writes the whole configuration (Configure...: Write makes the firmware's own checks
+on the edit first, and asks before writing an Audio Recording that keeps raw audio, which records
+speech), shows and writes each sensor's
+calibration (Calibration...), asks once at READY whether the firmware has the event markers and
+records audio, turns the event markers on and off, lists each button and TTL record as it arrives
+and reads the event channel's and the audio recorder's status (Event markers and audio...), reads
+and sets the device's clock, toggles the red LED, reads the
 Bluetooth module's version, reads and writes the device's names (Names...) and arms its reboot on
 disconnect, browses a Shimmer3R's SD card and downloads its files (SD card...: verified, in the layout
 Consensys imports, then deleted from the card if asked), runs the data-rate test, the factory
@@ -26,7 +31,10 @@ dotnet run --project bindings/csharp/examples/Capture/ShimmerCapture
 Recordings, reports and downloads go to `Shimmer Capture` in Documents (Change... picks another
 folder). The recorded sensor is always in the list: a real Shimmer3R's side of a session, answered from
 the conformance traces, which the build copies beside the app from `conformance/traces`, answering as
-LogAndStream v1.01.022. Double-click a device to connect it.
+LogAndStream v1.01.026: the event markers and audio view's trace (`events_and_audio_view`) is the
+first it answers from, then the binding's list (`RecordedSensor.CaptureTraces`). It answers what was
+recorded: after any configuration write it reads back that view's edit (every press recorded, the
+TTL input recorded, the audio fingerprint). Double-click a device to connect it.
 
 ## The check
 
@@ -39,7 +47,8 @@ cd bindings/csharp && dotnet test examples/Capture/ShimmerCapture.Tests
 
 The app runs it too, without a window, on the recorded sensor or on real units over Bluetooth Classic,
 where it leaves out what changes the unit (the sampling-rate write, the configuration's and
-calibration's writes, SD logging, the names past their read, the SD card past its free space and root,
+calibration's writes, SD logging, the names past their read, the event markers and audio view past its
+probes and its two status reads, the SD card past its free space and root,
 the factory test, setting the clock and the red LED). A device is `recorded`, a serial port, or on
 Windows a BLE address. Its files go to `Shimmer Capture/check`:
 
@@ -54,7 +63,7 @@ against the recorded sensor, and saves each view as a picture in its output's `V
 
 | Path | What it is |
 |---|---|
-| `ShimmerCapture.Core` | The devices, figures, files and the check, with no UI: `CaptureModel`, `Device` (over the binding's `ShimmerSession`), `Figures.cs`, `Files.cs` (the CSV, the file names, the configuration's words), `PlotAndClock.cs`, `Cards.cs` (the SD card, the names), `CaptureCheck` |
+| `ShimmerCapture.Core` | The devices, figures, files and the check, with no UI: `CaptureModel`, `Device` (over the binding's `ShimmerSession`), `Figures.cs`, `Files.cs` (the CSV, the file names, the configuration's words), `PlotAndClock.cs`, `Cards.cs` (the SD card, the names, the event markers), `CaptureCheck` |
 | `ShimmerCapture` | The Avalonia app, its windows built in code: `MainWindow` (the devices, the table, the chosen device's commands, the plot, the Reception chart, the log), `Dialogs.cs`, `Charts.cs`; and `--check` |
 | `ShimmerCapture.Tests` | The check against the recorded sensor; the figures, files and panels as the spec defines them |
 | `ShimmerCapture.UiTests` | The window, headless, against the recorded sensor |
@@ -67,6 +76,8 @@ against the recorded sensor, and saves each view as a picture in its output's `V
   for a Shimmer's GATT server, but has not yet met a unit.
 - Link options: the connection interval is asked short on Windows 11 and shown; there is no choice of
   it in the window.
+- The event markers on the plot or saved as CSV, an event file, a WAV header or a fingerprint file
+  opened from disk, and the `events/` and `audio/` files in the SD card view: in no Capture app yet.
 - A multi-slot dock (a Base6 or a Base15): the binding has `SmartDockProtocol` (C ABI 18), but the app
   has no base view yet.
 - What shimmer-capture-web does that no Capture app does yet: see "Toward retiring

@@ -6,7 +6,7 @@
  */
 
 /** The ABI version this binding is written for: SHIMMER_LOGANDSTREAM_ABI_VERSION. */
-export const ABI_VERSION = 21;
+export const ABI_VERSION = 22;
 
 /** What `device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL,
  * 1 to 8 in this order. */
@@ -20,6 +20,10 @@ export const ERROR_INTERNAL = -2;
  * payload (`verisenseStreamRefusal`). */
 export const ERROR_REFUSED = -3;
 
+/** `sdCompanionPath`'s extension for none: a folder, or a kind whose files have none
+ * (SHIMMER_SD_COMPANION_NO_EXTENSION). */
+export const SD_COMPANION_NO_EXTENSION = -1;
+
 /** What `verisenseNextReceived` returns: SHIMMER_VERISENSE_RECEIVED_. */
 export const VERISENSE_RECEIVED_NONE = 0;
 export const VERISENSE_RECEIVED_MESSAGE = 1;
@@ -27,7 +31,7 @@ export const VERISENSE_RECEIVED_DROPPED = 2;
 
 /** A protocol, a configuration, an SD data file reader, a Verisense's messages, its operational
  * configuration, its data stream, its files, a data block of either, a module update, a dock, a base,
- * an SD session's reader or a factory test report in the core; 0 is none. */
+ * an SD session's reader, a factory test report or a file's records in the core; 0 is none. */
 export type Handle = number;
 
 /**
@@ -36,7 +40,8 @@ export type Handle = number;
  * data file reader's `sd_data_file_*` are `sdDataFile*`, a Verisense's `verisense_*` are
  * `verisense*`, the Bluetooth module's update's `if820_update_*` are `if820Update*`, a dock's
  * `dock_*` are `dock*`, a base's `smart_dock_*` are `smartDock*`, an SD session's `sd_session_*`
- * are `sdSession*`, a factory test report's `factory_test_report_*` are `factoryTestReport*`), and
+ * are `sdSession*`, a factory test report's `factory_test_report_*` are `factoryTestReport*`, a
+ * file's records' `file_records_*` are `fileRecords*`), and
  * returning what the C function does:
  * a return code, a handle or a number. Where C fills a buffer or an out-parameter, this returns the
  * value: bytes and doubles as copies, strings decoded, and null for C's NULL.
@@ -100,6 +105,15 @@ export interface Core {
   /** Its command and offset; empty before one. */
   memoryReadValues(p: Handle): Float64Array;
   configure(p: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number;
+  /** ABI 22: the event channel and audio recording. */
+  probeEventChannel(p: Handle, monotonicMs: number, wallMs: number): number;
+  setEventStream(p: Handle, enabled: boolean, monotonicMs: number, wallMs: number): number;
+  readEventChannelStatus(p: Handle, monotonicMs: number, wallMs: number): number;
+  probeAudio(p: Handle, monotonicMs: number, wallMs: number): number;
+  readAudioStatus(p: Handle, monotonicMs: number, wallMs: number): number;
+  /** 1 yes, 0 no, -1 not known yet. */
+  eventChannel(p: Handle): number;
+  audio(p: Handle): number;
   sdFreeSpace(p: Handle, monotonicMs: number, wallMs: number): number;
   sdListDirectory(p: Handle, path: string, start: number, monotonicMs: number, wallMs: number): number;
   sdFileInfo(p: Handle, path: string, monotonicMs: number, wallMs: number): number;
@@ -147,6 +161,15 @@ export interface Core {
   /** Its 4 values; empty out of range. */
   sdEntryValues(p: Handle, i: number): Float64Array;
   sdBackupPath(p: Handle, cardPath: string, importStamp: string): string | null;
+  /** ABI 22: the files written beside a data file. The kinds and their extensions; null or 0 out
+   * of range. */
+  sdCompanionKindCount(): number;
+  sdCompanionKindName(kind: number): string | null;
+  sdCompanionExtensionCount(kind: number): number;
+  sdCompanionExtension(kind: number, i: number): string | null;
+  /** `extension`: an index into the kind's, or SD_COMPANION_NO_EXTENSION. Null where there is none. */
+  sdCompanionPath(p: Handle, dataPath: string, kind: number, extension: number): string | null;
+  sdDataPathForCompanion(p: Handle, path: string): string | null;
   /** A name of the record last read; null before one is read. */
   names(p: Handle, field: number): string | null;
   /** 1 valid, 0 not, -1 none read. */
@@ -203,6 +226,13 @@ export interface Core {
   configProblemCount(c: Handle): number;
   configProblem(c: Handle, i: number): string | null;
   configMessage(c: Handle): string | null;
+  /** ABI 22: configuration bytes 232 and 233. */
+  configSetEventChannel(c: Handle, on: boolean): number;
+  configSetAudio(c: Handle, on: boolean): number;
+  /** How many bytes the connected device's firmware's checks changed. */
+  configApplyFirmwareRules(p: Handle, c: Handle): number;
+  /** 1 if the value of byte 233 keeps raw audio, else 0. */
+  audioModeRecordsSpeech(value: number): number;
 
   verisenseNew(): Handle;
   verisenseFree(m: Handle): void;
@@ -303,6 +333,9 @@ export interface Core {
   sdDataFileEventText(f: Handle): string | null;
   sdDataFileEventValues(f: Handle): Float64Array;
   sdDataFileEventPacket(f: Handle): Uint8Array<ArrayBuffer> | null;
+  /** ABI 22: the header's bytes 225 and 226, raw; -1 until the header is read. */
+  sdDataFileButtonLogMode(f: Handle): number;
+  sdDataFileAudioMode(f: Handle): number;
 
   /** The Bluetooth module's update (ABI 16): 0 for a null image, which a Uint8Array never is. */
   if820UpdateNew(image: Uint8Array, firstChunk: number): Handle;
@@ -427,6 +460,9 @@ export interface Core {
   sdSessionEventText(s: Handle): string | null;
   sdSessionEventValues(s: Handle): Float64Array;
   sdSessionEventPacket(s: Handle): Uint8Array<ArrayBuffer> | null;
+  /** ABI 22: as an SD data file's, of the session's last file whose header was accepted. */
+  sdSessionButtonLogMode(s: Handle): number;
+  sdSessionAudioMode(s: Handle): number;
 
   /** A factory test report (ABI 19), read from its text; 0 for none. Its records' fields are read
    * as a Verisense payload's are: record 0 the report, then a record per test. */
@@ -543,6 +579,22 @@ export interface Core {
 
   /** A Verisense's factory test report (ABI 20), read into a factory test report's handle. */
   verisenseFactoryTestReportParse(text: string): Handle;
+
+  /** The files written beside a data file (ABI 22): an event file, an audio WAV's header (with the
+   * whole file's length, a whole number, or 0 where it is not known) or an audio fingerprint file,
+   * read from its bytes into records of fields, read as a factory test report's are. A file that
+   * does not read has no records, and a refusal. */
+  eventFileParse(data: Uint8Array): Handle;
+  audioWavHeaderParse(data: Uint8Array, fileLength: number): Handle;
+  audioFingerprintFileParse(data: Uint8Array): Handle;
+  fileRecordsFree(r: Handle): void;
+  /** Null for a file that reads. */
+  fileRecordsRefusal(r: Handle): string | null;
+  fileRecordsRecordCount(r: Handle): number;
+  fileRecordsFieldCount(r: Handle, record: number): number;
+  fileRecordsFieldKey(r: Handle, record: number, i: number): string | null;
+  fileRecordsFieldNumber(r: Handle, record: number, i: number): number;
+  fileRecordsFieldText(r: Handle, record: number, i: number): string | null;
 }
 
 /** Throws for a negative return code. */

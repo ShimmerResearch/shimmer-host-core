@@ -19,13 +19,14 @@ import { Button, Buttons, Muted, Section } from './controls';
 import { DevicePanel } from './DevicePanel';
 import { DeviceTable } from './DeviceTable';
 import { LogView } from './LogView';
+import { MarkersView } from './MarkersView';
 import { ModuleView } from './ModuleView';
 import { NamesView } from './NamesView';
 import { PlotView } from './PlotView';
 import { SdCardView } from './SdCardView';
 import { ThemeContext, THEMES } from './theme';
 
-const TABS = ['Device', 'Plot', 'Configure', 'Calibration', 'SD card', 'Names', 'Module', 'Log'] as const;
+const TABS = ['Device', 'Plot', 'Configure', 'Calibration', 'Markers', 'SD card', 'Names', 'Module', 'Log'] as const;
 type Tab = (typeof TABS)[number];
 
 /** Android 12 on asks for scan and connect; before it, the location a scan needs. */
@@ -124,6 +125,7 @@ export default function Capture({ lib }: { lib: LogAndStream }) {
         {tab === 'Plot' ? <PlotView device={d} devices={model.devices} reception={model.reception} /> : null}
         {tab === 'Configure' ? <ConfigureView device={d} /> : null}
         {tab === 'Calibration' ? <CalibrationView device={d} /> : null}
+        {tab === 'Markers' ? <MarkersView device={d} /> : null}
         {tab === 'SD card' ? <SdCardView device={d} card={d ? model.sdCard(d) : null} /> : null}
         {tab === 'Names' ? <NamesView device={d} card={d ? model.namesCard(d) : null} /> : null}
         {tab === 'Module' ? <ModuleView device={d} /> : null}

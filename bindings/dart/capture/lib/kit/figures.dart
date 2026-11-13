@@ -140,9 +140,31 @@ final class DeviceFigures {
   String? moduleStatus;
   ModuleUpdateResult? moduleResult;
 
-  /// A command under way that holds the device (the factory test, a download), for the commands to
-  /// wait on; null for none.
+  /// A command under way that holds the device (the factory test, a download, the probes at
+  /// READY), for the commands to wait on; null for none.
   String? busy;
+
+  /// Whether the firmware has the event markers, and whether it records audio, as the two probes
+  /// answered; each null until asked.
+  bool? eventChannel;
+  bool? audio;
+
+  /// How many times the probes have ended, for a view to take the configuration afresh after
+  /// them: they decide which settings it has.
+  int probes = 0;
+
+  /// How the event markers were last turned on or off, in the library's words, and whether the
+  /// device sends its records now.
+  String? eventStream;
+  bool eventStreaming = false;
+
+  /// The event channel's status and the audio recorder's, each as last read, in the library's
+  /// words; or why the library did not send the read.
+  String? eventStatus;
+  String? audioStatus;
+
+  /// The bytes the firmware's own checks changed of the edit last written; null before one.
+  int? firmwareChecks;
 
   bool get connected => state != null && state != State.disconnected && state != State.failed && !ended;
   bool get streaming => state == State.streaming;

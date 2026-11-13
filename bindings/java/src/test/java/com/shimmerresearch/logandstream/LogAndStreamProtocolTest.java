@@ -221,6 +221,55 @@ public class LogAndStreamProtocolTest {
 		}
 	}
 
+	/**
+	 * Before the handshake nothing is known of the event channel or of audio recording, and each of C
+	 * ABI 22's calls fails the protocol, as any call from the wrong state does.
+	 */
+	@Test
+	public void theEventChannelAndAudioCallsBeforeTheHandshake() {
+		String[] calls = { "probe_event_channel", "set_event_stream", "read_event_channel_status", "probe_audio",
+				"read_audio_status" };
+		for (int i = 0; i < calls.length; i++) {
+			try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
+				assertNull(p.getEventChannel());
+				assertNull(p.getAudio());
+				p.connect(MONO, WALL);
+				long m = MONO + 10, w = WALL + 10;
+				Output out;
+				switch (i) {
+				case 0: out = p.probeEventChannel(m, w); break;
+				case 1: out = p.setEventStream(true, m, w); break;
+				case 2: out = p.readEventChannelStatus(m, w); break;
+				case 3: out = p.probeAudio(m, w); break;
+				default: out = p.readAudioStatus(m, w); break;
+				}
+				assertTrue(out.getWrites().isEmpty());
+				assertEquals(calls[i] + "() called in state Connecting", out.getEvents().get(0).message);
+				assertEquals(LogAndStreamProtocol.State.FAILED, p.getState());
+				assertNull(p.getEventChannel());
+				assertNull(p.getAudio());
+			}
+		}
+	}
+
+	/** The events C ABI 22 added are the header's codes, and the binding needs the header's ABI version. */
+	@Test
+	public void theEventChannelAndAudioEventsAreTheHeaderCodes() throws Exception {
+		String header = new String(Files.readAllBytes(new File("../../include/shimmer_logandstream.h").toPath()),
+				StandardCharsets.UTF_8);
+		assertTrue(header.contains("#define SHIMMER_LOGANDSTREAM_ABI_VERSION " + NativeLibrary.ABI_VERSION));
+		assertEquals(22, NativeLibrary.ABI_VERSION);
+		String[] names = { "EVENT_STREAM_RESULT", "EVENT_RECORD", "EVENT_CHANNEL_STATUS", "AUDIO_SUPPORT", "AUDIO_STATUS" };
+		int[] codes = { NativeLibrary.EVENT_EVENT_STREAM_RESULT, NativeLibrary.EVENT_EVENT_RECORD,
+				NativeLibrary.EVENT_EVENT_CHANNEL_STATUS, NativeLibrary.EVENT_AUDIO_SUPPORT, NativeLibrary.EVENT_AUDIO_STATUS };
+		for (int i = 0; i < names.length; i++) {
+			assertTrue(names[i], header.contains("#define SHIMMER_EVENT_" + names[i] + " " + codes[i] + " "));
+			// And each is an event type of the binding, by the header's name.
+			Event.Type.valueOf(names[i]);
+		}
+		assertTrue(header.contains("#define SHIMMER_SD_COMPANION_NO_EXTENSION (" + SdCompanionKind.NO_EXTENSION + ")"));
+	}
+
 	/** The dock's requests are the header's codes, the three of C ABI 21 among them. */
 	@Test
 	public void theDockRequestsAreTheHeaderCodes() throws Exception {

@@ -81,6 +81,10 @@ export const GREYED_OVER_USB = [
   "btnSdDownload",
   "btnLed",
   "btnNamesReboot",
+  "btnMarkersOn",
+  "btnMarkersOff",
+  "btnEventStatus",
+  "btnAudioStatus",
   "btnModuleUpdate",
 ];
 

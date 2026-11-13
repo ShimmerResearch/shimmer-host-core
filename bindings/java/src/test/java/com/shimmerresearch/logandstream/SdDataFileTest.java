@@ -1,6 +1,7 @@
 package com.shimmerresearch.logandstream;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -54,6 +55,25 @@ public class SdDataFileTest {
 			// The first record on its own counter time (DEV-1095): the header's 427338065899 ticks,
 			// and its 1414-tick lead.
 			assertEquals(427338065899.0 + 1414, first, 0);
+		}
+	}
+
+	/**
+	 * An SD header's bytes 225 and 226 (C ABI 22), configuration bytes 232 and 233 as the firmware
+	 * acted on them for the file: null before the header is read, and byte 226 only from a Shimmer3R.
+	 */
+	@Test
+	public void theHeadersButtonLogModeAndAudioModeAreRead() throws IOException {
+		for (String name : new String[] { "shimmer3r_bmp390_gsr", "shimmer3_gsr_ppg" }) {
+			byte[] bytes = Files.readAllBytes(recording(name).toPath());
+			try (SdDataFile f = new SdDataFile()) {
+				assertNull(f.getButtonLogMode());
+				assertNull(f.getAudioMode());
+				f.receive(bytes);
+				assertEquals(name, Integer.valueOf(bytes[225] & 0xFF), f.getButtonLogMode());
+				assertEquals(name, name.startsWith("shimmer3r") ? Integer.valueOf(bytes[226] & 0xFF) : null,
+						f.getAudioMode());
+			}
 		}
 	}
 

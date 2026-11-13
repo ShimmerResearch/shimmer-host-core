@@ -278,6 +278,40 @@ impl Configuration {
         }
     }
 
+    /// Makes on these bytes the checks the firmware of the connected device `device` will make
+    /// when it takes them (`ShimConfig_checkAndCorrectConfig`), so that what is written is what
+    /// reads back: the TCXO rule always (`apply_tcxo_rule`); byte 232's rules, for that device's
+    /// board, where it has said it has the event channel
+    /// (`event_channel::apply_button_log_mode_rules`); and byte 233's rule where it has said it
+    /// records audio (`audio::apply_audio_mode_rules`). It goes by the device the bytes are about
+    /// to be written to, not by what this configuration was told of the device it came from
+    /// (`set_event_channel`, `set_audio`), which decide only the settings it offers. A host calls
+    /// it before writing the bytes. The offsets of the bytes it changed, each once.
+    pub fn apply_firmware_rules(&mut self, device: &DeviceModel) -> Vec<usize> {
+        let mut changed = self.apply_tcxo_rule();
+        let mut add = |more: Vec<usize>| {
+            for at in more {
+                if !changed.contains(&at) {
+                    changed.push(at);
+                }
+            }
+        };
+        if device.event_channel == Some(true) {
+            let board = event_channel::BoardSupport::of(
+                device.hardware_version,
+                Some(device.expansion_board),
+            );
+            add(event_channel::apply_button_log_mode_rules(
+                &mut self.bytes,
+                board,
+            ));
+        }
+        if device.audio == Some(true) {
+            add(audio::apply_audio_mode_rules(&mut self.bytes, true));
+        }
+        changed
+    }
+
     /// The bytes as edited so far, to write to the device.
     pub fn bytes(&self) -> &[u8] {
         &self.bytes

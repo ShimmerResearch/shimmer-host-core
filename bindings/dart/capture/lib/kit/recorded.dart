@@ -4,8 +4,12 @@
 
 import 'package:shimmer_logandstream/shimmer_logandstream.dart';
 
-/// The traces it answers from, in the spec's order: the first that recorded a write answers it.
+/// The traces it answers from, in order: the first that recorded a write answers it. The event
+/// markers and audio view's is first: its handshake makes the recorded sensor a Shimmer3R on
+/// LogAndStream v1.01.026, and after its configuration write every configuration read-back has
+/// that view's settings in.
 const recordedTraces = [
+  'events_and_audio_view',
   'if820_shimmer3r_v1_01_022',
   'shimmer3r_session',
   'status_read_on_demand_while_ready',

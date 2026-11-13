@@ -7,7 +7,9 @@ records to CSV, starts and stops logging to the SD card, writes the sampling rat
 the whole configuration (every sensor and setting the library lists, with its rules), shows and
 writes each sensor's calibration at each range, reads and sets the device's clock, toggles the red
 LED, reads the Bluetooth module's version, reads and writes the device's names (each previewed as
-the device will show it) and arms its reboot on disconnect, browses a Shimmer3R's SD card and
+the device will show it) and arms its reboot on disconnect, says whether the firmware has the event
+markers and records audio, turns the event markers on and lists them as they arrive, reads the event
+channel's and the audio recorder's status, browses a Shimmer3R's SD card and
 downloads its files
 (verified, in the layout Consensys imports, then deleted from the card if asked), and runs the
 data-rate (throughput) test, the factory self-test and a clock-drift measurement. The protocol, the decoding and the calibration are the
@@ -22,7 +24,8 @@ the expansion board), the battery, the clock (read, set, the drift), the configu
 written), the names (read and written through the expansion board's memory), the factory self-test
 and the Bluetooth module's version. What it cannot do (streaming and recording, the status, the
 sampling-rate shortcut, the data-rate test, SD logging and the card, the calibration, the red LED,
-the reboot on disconnect, the module's update) is greyed out, its tooltip saying why.
+the reboot on disconnect, the event markers and the two statuses beside them, the module's update)
+is greyed out, its tooltip saying why.
 
 It is here to prove the library behind a real UI, and to replace the JavaScript pages (webBLEDemos,
 and shimmer-capture-web, the Shimmer Capture in use today), which are not replaced yet.
@@ -55,9 +58,13 @@ Open http://localhost:8129/ in Chrome or Edge, and connect a sensor:
 
 `?mock=1` adds **Connect (recorded)**, a sensor that answers from the conformance traces
 (`TraceSensor`): a real Shimmer3R's side of a session (GSR+, recorded on LogAndStream v1.01.016 and
-answering as v1.01.022, on which the Bluetooth module's update is offered; 51.2 Hz),
-for trying the page with no hardware. It answers what was recorded, nothing more. A
-sampling-rate write therefore completes but reads back the recording's 51.2 Hz, and a stream
+answering as v1.01.026, which has the event markers and audio recording, and on which the Bluetooth
+module's update is offered; 51.2 Hz),
+for trying the page with no hardware. Its first trace is `events_and_audio_view`, what the event
+markers and audio view does. It answers what was recorded, nothing more. A
+sampling-rate write therefore completes but reads back the recording's 51.2 Hz, every
+configuration read back after the first write holds that view's settings (every press recorded,
+the TTL input recorded, the audio fingerprint), and a stream
 runs for the 12 s or so that were recorded. It also adds **Connect (recorded, USB)**, the same
 sensor on USB, answering the dock protocol from `dock_capture_view`; and **Connect base
 (recorded)**, a recorded Base6 answering its command port from `smart_dock_capture_view`, with that
@@ -88,6 +95,8 @@ driver's (`Accel_LN_X`), and the CSV keeps those names with their formats and un
 - **What shimmer-capture-web does besides:** see "Toward retiring shimmer-capture-web" in
   `bindings/CAPTURE.md`.
 - **Device names.**
+- **The event markers** on the plot, or saved as CSV; and the event and audio files a sensor writes
+  beside its data, opened from disk or downloaded with their session. The library reads all three.
 - **The SD card's files.** The library reads them (`SdDataFile`), but the page has no import yet.
 - **A Shimmer3R's high-g accelerometer and second magnetometer**, which the library does not
   decode yet. Its ExG channels land on the plot's "other" panel.
@@ -95,8 +104,13 @@ driver's (`Accel_LN_X`), and the CSV keeps those names with their formats and un
 ## Verified
 
 - **`verify.mjs`** drives every control against the recorded sensor, and CI runs it against this
-  checkout's build. The controls are: connect and handshake, battery and status, stream and plot,
-  record a CSV and check its rows, stop, write the rate, run the data-rate test, run the factory
+  checkout's build. The controls are: connect and handshake (the firmware asked whether it has the
+  event markers and records audio: yes to both), battery and status with its two audio flags, stream
+  and plot, record a CSV and check its rows, stop, the event markers and audio view (Button Mode,
+  Record TTL Input and Audio Recording set, the firmware's checks changing nothing, written and read
+  back; a write that keeps raw audio asked about and declined, nothing written; the markers on, the
+  inputs' state and a press and its release listed, none lost; both statuses read; the markers off),
+  write the rate, run the data-rate test, run the factory
   test (the chips pass, everything fails), configure (turn a sensor on, change a range, write,
   revert), show and write a calibration, start and stop SD logging and update the card's
   configuration file, read the names, write them (each previewed) and restore the stock ones, arm
@@ -314,7 +328,7 @@ does.
 |---|---|---|
 | `usb.connect` | **Connect USB**: the dock protocol identifies the sensor | Not READY within 30 s; no identity, no MAC, or hardware that is not a Shimmer3 or Shimmer3R |
 | `usb.reads` | Read battery, Read clock, Read the Bluetooth module's version; the configuration as the connect read it | A read does not finish within 10 s; the battery is outside 3.0-4.5 V; no module version; no configuration |
-| `usb.greyed_out` | Every control the dock protocol cannot serve (streaming, status, the data-rate test, SD, calibration, the LED, the reboot, the module's update) | One is enabled, or disabled without a title saying why |
+| `usb.greyed_out` | Every control the dock protocol cannot serve (streaming, status, the data-rate test, SD, calibration, the LED, the reboot, the event markers and the two statuses, the module's update) | One is enabled, or disabled without a title saying why |
 | `usb.config_write` | **Opt-in (`--write`):** toggles `rtc_error_leds` in Configure and writes it, reads it back, writes the original back, then checks it on a fresh link after an 8 s rest, as the Python, C#, Swift and Java USB HILs do | A write does not finish; the setting toggles more than one byte; what is read back, after the write, the restore or on the fresh link, is not what was written |
 | `base.connect` | **Connect base**: its version, its slot count and which slots hold a Shimmer | Not READY within 15 s; no identity; the occupancy is not one per slot; the page shows another number of slots |
 | `base.select` | A held slot's **Select** (without its SD card): the base routes it, it settles, its Shimmer is connected as a docked device, and its battery is read | Not docked and READY within 30 s; the slot routed is not the one asked for; docked sooner than the 1.5 s settle; the battery is outside 3.0-4.5 V |

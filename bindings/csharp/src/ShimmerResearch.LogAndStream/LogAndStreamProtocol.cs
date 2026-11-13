@@ -269,6 +269,67 @@ namespace ShimmerResearch.LogAndStream
             return new Configuration(handle);
         }
 
+        // --- The event channel and audio recording ----------------------------------------------
+        // C ABI 22. Each from READY; a call in another state fails the protocol.
+
+        /// <summary>
+        /// Asks whether the firmware has the event channel, without changing anything (SET_FEATURE
+        /// with the event stream off, as a link starts): one EventStreamResult, complete if the device
+        /// acknowledged it. A NACK says the firmware has none; firmware older than SET_FEATURE (a
+        /// Shimmer3 before LogAndStream v1.00.017, a Shimmer3R before v1.00.052) is not sent it, and
+        /// has none. <see cref="EventChannel"/> then answers.
+        /// </summary>
+        public Output ProbeEventChannel(long? monotonicMs = null, long? wallMs = null) =>
+            Call(Native.shimmer_logandstream_probe_event_channel, monotonicMs, wallMs);
+
+        /// <summary>
+        /// Opts this link in to the event channel's records, or out: one EventStreamResult. Once in,
+        /// each record comes as an EventRecord, the inputs' state at the opt-in first, then every
+        /// button and TTL edge and every loss, whether the device is idle, streaming, logging or
+        /// sending a file from its card; not during the data-rate test or the factory test, so opt
+        /// out before either. It lasts for this link only.
+        /// </summary>
+        public Output SetEventStream(bool enabled, long? monotonicMs = null, long? wallMs = null) =>
+            Call((p, m, w) => Native.shimmer_logandstream_set_event_stream(p, enabled ? 1u : 0u, m, w), monotonicMs, wallMs);
+
+        /// <summary>
+        /// Reads the event channel's status (GET_EVENT_CHANNEL_STATUS): one EventChannelStatus. It is
+        /// sent only once the device has said it has the event channel (<see cref="ProbeEventChannel"/>);
+        /// otherwise a Discarded says so.
+        /// </summary>
+        public Output ReadEventChannelStatus(long? monotonicMs = null, long? wallMs = null) =>
+            Call(Native.shimmer_logandstream_read_event_channel_status, monotonicMs, wallMs);
+
+        /// <summary>
+        /// Asks whether the firmware records audio: one AudioSupport. LogAndStream v1.01.026 is the
+        /// first release with it and is not asked: its version says yes, as every earlier release's
+        /// and every Shimmer3's says no. Only v1.01.025, which the builds before that release report,
+        /// is sent GET_AUDIO_STATUS: a reply within a second says yes, silence no, and does not fail
+        /// the protocol. <see cref="Audio"/> then answers.
+        /// </summary>
+        public Output ProbeAudio(long? monotonicMs = null, long? wallMs = null) =>
+            Call(Native.shimmer_logandstream_probe_audio, monotonicMs, wallMs);
+
+        /// <summary>
+        /// Reads the audio recorder's status (GET_AUDIO_STATUS): one AudioStatus. It is sent only once
+        /// the device has said it records audio (<see cref="ProbeAudio"/>); otherwise a Discarded
+        /// says so.
+        /// </summary>
+        public Output ReadAudioStatus(long? monotonicMs = null, long? wallMs = null) =>
+            Call(Native.shimmer_logandstream_read_audio_status, monotonicMs, wallMs);
+
+        /// <summary>
+        /// Whether the firmware has the event channel and configuration byte 232, as the device
+        /// answered (<see cref="ProbeEventChannel"/>); null until it has been asked.
+        /// </summary>
+        public bool? EventChannel => Answer(Native.shimmer_logandstream_event_channel(Handle));
+
+        /// <summary>
+        /// Whether the firmware records audio and has configuration byte 233, as
+        /// <see cref="ProbeAudio"/> found; null until the device has been asked.
+        /// </summary>
+        public bool? Audio => Answer(Native.shimmer_logandstream_audio(Handle));
+
         // --- The SD card over Bluetooth -----------------------------------------------------
         // A Shimmer3R on LogAndStream v1.01.011 or later. Each call is from READY and ends with one
         // SdResult; paths are 1 to 96 characters of printable ASCII, "/" for the card's root.
@@ -319,6 +380,22 @@ namespace ShimmerResearch.LogAndStream
         /// </summary>
         public string SdBackupPath(string cardPath, string importStamp) =>
             Utf8.Read(Native.shimmer_logandstream_sd_backup_path(Handle, Utf8.Z(cardPath), Utf8.Z(importStamp))) ?? "";
+
+        /// <summary>
+        /// A data path's companion of a kind (C ABI 22): where the firmware writes the event file or
+        /// the audio files beside a data file. <paramref name="kind"/> is a
+        /// <see cref="SdCompanionKind"/>'s index. With no <paramref name="extension"/> it is a folder's
+        /// folder (and an event file, which has the data file's own name); with one, an index into the
+        /// kind's extensions, a data file's file. Null when <paramref name="dataPath"/> is not under
+        /// data/, and for a kind or an extension out of range. Pairing by path is a first guess: a
+        /// copied file is paired by its header.
+        /// </summary>
+        public string? SdCompanionPath(string dataPath, int kind, int? extension = null) =>
+            Utf8.Read(Native.shimmer_logandstream_sd_companion_path(Handle, Utf8.Z(dataPath), (uint)kind, extension ?? Abi.SdCompanionNoExtension));
+
+        /// <summary>The data path a companion path belongs with (C ABI 22); null when <paramref name="path"/> is under no kind's root.</summary>
+        public string? SdDataPathForCompanion(string path) =>
+            Utf8.Read(Native.shimmer_logandstream_sd_data_path_for_companion(Handle, Utf8.Z(path)));
 
         // --- The device's names -------------------------------------------------------------
         // The brand record in the expansion board's EEPROM: a Shimmer3R on LogAndStream v1.01.009 or
@@ -496,7 +573,10 @@ namespace ShimmerResearch.LogAndStream
         /// <summary>
         /// The configuration the device holds, to edit as the Java driver changes it; null before the
         /// handshake has read it. It does not depend on this protocol afterwards; write its bytes with
-        /// <see cref="WriteConfiguration"/>, and dispose of it when done.
+        /// <see cref="WriteConfiguration"/>, and dispose of it when done. It offers configuration byte
+        /// 232's settings (the event channel's) and byte 233's (audio recording's) only where the
+        /// device had said it has them when this was called: probe first (<see cref="ProbeEventChannel"/>,
+        /// <see cref="ProbeAudio"/>), and take it afresh after.
         /// </summary>
         public Configuration? EditConfiguration()
         {
@@ -518,6 +598,12 @@ namespace ShimmerResearch.LogAndStream
                 return _p;
             }
         }
+
+        /// <summary>The core's protocol, for a configuration's firmware rules.</summary>
+        internal ProtocolHandle NativeHandle => Handle;
+
+        /// <summary>A query's 1, 0 or -1: yes, no, or not known yet.</summary>
+        private static bool? Answer(int code) => code < 0 ? (bool?)null : code != 0;
 
         internal static int IndexOf(IReadOnlyList<Channel> channels, string name, Format format)
         {
@@ -639,6 +725,31 @@ namespace ShimmerResearch.LogAndStream
                     e.Values = Values();
                     e.Message = Text();
                     e.Names = NamesResult.FromValues((double[])e.Values, e.Message);
+                    break;
+                case EventType.EventStreamResult:
+                    e.Values = Values();
+                    e.Message = Text();
+                    e.EventStream = EventStreamResult.FromValues((double[])e.Values, e.Message);
+                    break;
+                case EventType.EventRecord:
+                    e.Values = Values();
+                    e.Message = Text();
+                    e.EventRecord = EventRecord.FromValues((double[])e.Values, e.Message);
+                    break;
+                case EventType.EventChannelStatus:
+                    e.Values = Values();
+                    e.Message = Text();
+                    e.EventChannelStatus = EventChannelStatus.FromValues((double[])e.Values, e.Message);
+                    break;
+                case EventType.AudioSupport:
+                    e.Values = Values();
+                    e.Message = Text();
+                    e.AudioSupport = AudioSupport.FromValues((double[])e.Values, e.Message);
+                    break;
+                case EventType.AudioStatus:
+                    e.Values = Values();
+                    e.Message = Text();
+                    e.AudioStatus = AudioStatus.FromValues((double[])e.Values, e.Message);
                     break;
                 case EventType.Initialised:
                     _channels = ReadChannels(p);

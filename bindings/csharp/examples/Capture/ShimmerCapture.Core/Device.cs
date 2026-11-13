@@ -32,9 +32,21 @@ namespace ShimmerCapture
         /// <summary>Where the recorded sensor's traces are: beside the app.</summary>
         public static string TracesDirectory { get; set; } = Path.Combine(AppContext.BaseDirectory, "Traces");
 
+        /// <summary>
+        /// The traces bindings/CAPTURE.md has the recorded sensor answer from, in order: the event markers
+        /// and audio view's first, which makes it a Shimmer3R on LogAndStream v1.01.026, then the
+        /// binding's list.
+        /// </summary>
+        public static readonly IReadOnlyList<string> RecordedTraces =
+            new[] { "events_and_audio_view" }.Concat(RecordedSensor.CaptureTraces).ToList();
+
+        /// <summary>The recorded sensor, answering from <see cref="RecordedTraces"/>.</summary>
+        public static RecordedSensor CreateRecorded(string name = "Shimmer3R (recorded)") =>
+            new RecordedSensor(RecordedTraces.Select(t => File.ReadAllText(Path.Combine(TracesDirectory, t + ".trace"))), name);
+
         public ILink CreateLink() => Transport switch
         {
-            Transport.Recorded => RecordedSensor.ForCapture(TracesDirectory, Name),
+            Transport.Recorded => CreateRecorded(Name),
             Transport.Classic => new SerialLink(Address, Name),
             _ => Ble == null
                 ? throw new NotSupportedException("BLE is in the C# binding on Windows only: use Bluetooth Classic, or the recorded sensor")
@@ -51,6 +63,7 @@ namespace ShimmerCapture
 
         private readonly object _gate = new object();
         private readonly DeviceFigures _f = new DeviceFigures();
+        private readonly EventMarkers _markers = new EventMarkers();
         private ShimmerSession? _session;
         private ReceptionStats _stats = new ReceptionStats();
         private IReadOnlyList<Channel> _channels = Array.Empty<Channel>();
@@ -118,6 +131,40 @@ namespace ShimmerCapture
                 throw;
             }
             lock (_gate) _f.Connecting = false;
+            await ProbeAsync(session).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Asks once, at READY, whether the firmware records audio, then whether it has the event markers
+        /// (bindings/CAPTURE.md): neither changes the device. The configuration taken afterwards has each
+        /// one's settings where the device said yes.
+        /// </summary>
+        private async Task ProbeAsync(ShimmerSession session)
+        {
+            Interlocked.Increment(ref _busy);
+            try
+            {
+                await session.ProbeAudioAsync().ConfigureAwait(false);
+                await session.ProbeEventChannelAsync().ConfigureAwait(false);
+            }
+            catch (ShimmerSessionException e)
+            {
+                bool closing;
+                lock (_gate)
+                {
+                    closing = _disconnecting;
+                    if (!closing)
+                    {
+                        _f.Errors++;
+                        _f.LastError = e.Message;
+                    }
+                }
+                if (!closing) Say(LogLevel.Error, $"event markers and audio: {e.Message}");
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _busy);
+            }
         }
 
         /// <summary>Stops a stream, then closes the session and its link. A module update under way is cancelled first.</summary>
@@ -177,11 +224,53 @@ namespace ShimmerCapture
         /// <summary>The configuration the device holds.</summary>
         public byte[] DeviceConfiguration() => Session?.ConfigurationBytes ?? Array.Empty<byte>();
 
-        /// <summary>Writes configuration bytes (an edit's): the ExG registers first if they changed, which the chips take from their own command, then the configuration, read back.</summary>
-        public Task<bool> WriteConfigurationAsync(byte[] bytes)
+        /// <summary>
+        /// Writes an edit of the device's configuration: the firmware's own checks made on it first (what
+        /// the device would correct when it takes it, so that what is written is what reads back), then
+        /// the ExG registers if they changed, which the chips take from their own command, then the
+        /// configuration, read back. Where the edit's Audio Recording keeps raw audio and the device's own
+        /// configuration does not already, <paramref name="confirmSpeech"/> is asked first, with the
+        /// question to put, and nothing is written on a no.
+        /// </summary>
+        /// <returns>False if nothing was written: the answer was no, or the write could not finish.</returns>
+        public async Task<bool> WriteConfigurationAsync(Configuration edit, Func<string, Task<bool>> confirmSpeech)
         {
+            var session = Session;
+            if (session == null)
+            {
+                Say(LogLevel.Warning, "write the configuration: not connected");
+                return false;
+            }
+            int corrected;
+            byte[] bytes;
+            bool asks;
+            try
+            {
+                corrected = session.ApplyFirmwareRules(edit);
+                bytes = edit.Bytes;
+                using var own = session.EditConfiguration();
+                asks = Configure.KeepsRawAudio(edit) && (own == null || !Configure.KeepsRawAudio(own));
+            }
+            catch (Exception e) when (e is ShimmerLibraryException || e is ObjectDisposedException)
+            {
+                lock (_gate)
+                {
+                    _f.Errors++;
+                    _f.LastError = e.Message;
+                }
+                Say(LogLevel.Error, $"write the configuration: {e.Message}");
+                return false;
+            }
+            lock (_gate) _f.FirmwareChecksChanged = corrected;
+            Say(LogLevel.Info, $"the firmware's checks changed {corrected} byte(s) of the edit");
+            if (asks && !await confirmSpeech(Configure.SpeechQuestion))
+            {
+                lock (_gate) _f.ConfigurationResult = "not written: its Audio Recording keeps raw audio, and the answer was no";
+                Say(LogLevel.Info, "the configuration was not written: its Audio Recording keeps raw audio, and the answer was no");
+                return false;
+            }
             lock (_gate) _f.ConfigurationResult = "writing the configuration";
-            return Run("write the configuration", async s =>
+            return await Run("write the configuration", async s =>
             {
                 var held = s.ConfigurationBytes;
                 if (bytes.Length >= 30 && held.Length >= 30 && !bytes.Skip(10).Take(20).SequenceEqual(held.Skip(10).Take(20)))
@@ -190,7 +279,7 @@ namespace ShimmerCapture
                     if (!exg.Complete) return exg;
                 }
                 return await s.WriteConfigurationAsync(bytes).ConfigureAwait(false);
-            });
+            }).ConfigureAwait(false);
         }
 
         /// <summary>Writes one sensor's calibration at one range, as the Java driver writes one; read back.</summary>
@@ -262,6 +351,26 @@ namespace ShimmerCapture
 
         /// <summary>Reads the Bluetooth module's own version text (in the figures).</summary>
         public Task<bool> ReadBluetoothModuleAsync() => Run("read the Bluetooth module", s => s.ReadBluetoothModuleVersionAsync());
+
+        // --- Event markers and audio recording (bindings/CAPTURE.md) -----------------------------------
+
+        /// <summary>
+        /// Turns the event markers on or off on this connection. On, the device sends every button and TTL
+        /// record, in any state, the inputs' state first, until they are turned off or the link drops.
+        /// </summary>
+        public Task<bool> SetEventStreamAsync(bool on) => Run(on ? "event markers on" : "event markers off", s => s.SetEventStreamAsync(on));
+
+        /// <summary>Reads the event channel's status (in the figures, in the library's words).</summary>
+        public Task<bool> ReadEventStatusAsync() => Run("read event status", s => s.ReadEventChannelStatusAsync());
+
+        /// <summary>Reads the audio recorder's status (in the figures, in the library's words).</summary>
+        public Task<bool> ReadAudioStatusAsync() => Run("read audio status", s => s.ReadAudioStatusAsync());
+
+        /// <summary>The event markers listed, the newest first: at most the last <see cref="EventMarkers.Limit"/>.</summary>
+        public IReadOnlyList<Marker> Markers() { lock (_gate) return _markers.NewestFirst(); }
+
+        /// <summary>Empties the list of event markers, and the count of records the link lost.</summary>
+        public void ClearMarkers() { lock (_gate) _markers.Clear(); }
 
         /// <summary>Reads the device's clock every <paramref name="seconds"/> while it is READY and nothing else runs, and fits its drift; a new measurement each time.</summary>
         public void StartDrift(double seconds)
@@ -402,6 +511,8 @@ namespace ShimmerCapture
                 o.RecordingNow = _recording != null;
                 o.Drift = _f.Drift?.Copy();
                 o.Busy = _busy > 0;
+                o.Markers = _markers.Count;
+                o.MarkersLost = _markers.Lost;
                 return o;
             }
         }
@@ -681,6 +792,43 @@ namespace ShimmerCapture
                     }
                     case EventType.NamesResult:
                         logs.Add((e.Names!.Complete ? LogLevel.Info : LogLevel.Warning, e.Message ?? "names"));
+                        break;
+                    case EventType.AudioSupport:
+                    {
+                        var supported = e.AudioSupport!.Supported;
+                        // What the device has decides its settings: a window takes the configuration afresh.
+                        if (supported != _f.Audio) _f.Probes++;
+                        _f.Audio = supported;
+                        logs.Add((LogLevel.Info, e.Message ?? "audio recording"));
+                        break;
+                    }
+                    case EventType.EventStreamResult:
+                    {
+                        var r = e.EventStream!;
+                        var has = s?.EventChannel;
+                        if (has != _f.EventChannel) _f.Probes++;
+                        _f.EventChannel = has;
+                        _f.EventStreamResult = r.Message;
+                        if (r.Complete)
+                        {
+                            _f.EventStream = r.Enabled;
+                            // The link's sequence numbers start again at each opt-in.
+                            if (r.Enabled) _markers.Opened();
+                        }
+                        logs.Add((r.Complete ? LogLevel.Info : LogLevel.Warning, r.Message));
+                        break;
+                    }
+                    case EventType.EventRecord:
+                        // Listed in the view, not logged: a TTL input can send many.
+                        _markers.Add(e.EventRecord!);
+                        break;
+                    case EventType.EventChannelStatus:
+                        _f.EventStatus = e.EventChannelStatus!.Summary;
+                        logs.Add((LogLevel.Info, $"event status: {e.EventChannelStatus.Summary}"));
+                        break;
+                    case EventType.AudioStatus:
+                        _f.AudioStatus = e.AudioStatus!.Summary;
+                        logs.Add((LogLevel.Info, $"audio status: {e.AudioStatus.Summary}"));
                         break;
                 }
             }

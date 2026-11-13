@@ -24,12 +24,16 @@ import {
   State,
   monotonicMs,
   nameOf,
+  type AudioStatus,
+  type AudioSupport,
   type Battery,
   type Channel,
   type DataRate,
   type DeviceIdentity,
   type DeviceStatus,
   type Event,
+  type EventChannelStatus,
+  type EventStreamResult,
   type Calibration,
   type FactoryTestResult,
   type Names,
@@ -42,7 +46,8 @@ import {
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 export interface SessionHandlers {
-  /** Every event, as it happens, before the session acts on it. */
+  /** Every event, as it happens, before the session acts on it: the event channel's records among
+   * them (EVENT_RECORD), once `setEventStream` has opted in. */
   onEvent?: (event: Event, session: ShimmerSession) => void;
   /** Each sample: one value per channel, in the order of `session.channels`. */
   onSample?: (values: Float64Array, session: ShimmerSession) => void;
@@ -110,7 +115,8 @@ interface Waiter {
 
 /**
  * One device on one link, through the protocol: the handshake, streaming, configuration, the
- * data-rate test, the factory test, battery, status and the device's clock, each a promise. It drives the protocol
+ * data-rate test, the factory test, battery, status, the device's clock, the event channel and audio
+ * recording, each a promise. It drives the protocol
  * from the link: each chunk goes to `receive()` as it arrives, each call's writes go out one at a
  * time in order, and `tick()` runs when the protocol's next deadline is due.
  */
@@ -254,7 +260,10 @@ export class ShimmerSession {
   }
 
   /** The configuration the device holds, to edit (`LogAndStreamProtocol.editConfiguration`); write
-   * its bytes with `writeConfiguration`, and close it when done. */
+   * its bytes with `writeConfiguration`, and close it when done. Take it afresh after
+   * `probeEventChannel` and `probeAudio`, which decide which of its settings the device has, and
+   * make the firmware's checks on it before writing (`Configuration.applyFirmwareRules`, with this
+   * session's `protocol`). */
   editConfiguration(): Configuration | null {
     return this.protocol.editConfiguration();
   }
@@ -446,6 +455,71 @@ export class ShimmerSession {
     );
   }
 
+  /** Whether the firmware has the event channel (`LogAndStreamProtocol.eventChannel`); null until
+   * `probeEventChannel` has asked. */
+  get eventChannel(): boolean | null {
+    return this.protocol.eventChannel;
+  }
+
+  /** Whether the firmware records audio (`LogAndStreamProtocol.audio`); null until `probeAudio` has
+   * asked. */
+  get audio(): boolean | null {
+    return this.protocol.audio;
+  }
+
+  /** Asks whether the firmware has the event channel, changing nothing
+   * (`LogAndStreamProtocol.probeEventChannel`); resolves with its result, and `eventChannel` then
+   * answers. */
+  probeEventChannel(): Promise<EventStreamResult> {
+    return this.step(
+      () => this.waitForEvent(EventType.EVENT_STREAM_RESULT, STEP_MS, "the event channel probe", (e) => e.eventStream),
+      () => this.protocol.probeEventChannel(),
+    );
+  }
+
+  /** Opts this link in to the event channel's records, or out
+   * (`LogAndStreamProtocol.setEventStream`); resolves with its result. Each record then comes to
+   * `onEvent` as an EVENT_RECORD, whatever the device is doing, until the opt-out or the end of the
+   * link. */
+  setEventStream(enabled: boolean): Promise<EventStreamResult> {
+    return this.step(
+      () => this.waitForEvent(EventType.EVENT_STREAM_RESULT, STEP_MS, "the event stream", (e) => e.eventStream),
+      () => this.protocol.setEventStream(enabled),
+    );
+  }
+
+  /** Reads the event channel's status (`LogAndStreamProtocol.readEventChannelStatus`). Rejects,
+   * with the library's reason, where the device has not said it has the event channel: nothing is
+   * sent. */
+  readEventChannelStatus(): Promise<EventChannelStatus> {
+    return this.statusRead(
+      EventType.EVENT_CHANNEL_STATUS,
+      "the event channel's status",
+      () => this.protocol.readEventChannelStatus(),
+      (e) => e.eventChannelStatus,
+    );
+  }
+
+  /** Asks whether the firmware records audio (`LogAndStreamProtocol.probeAudio`); resolves with
+   * what it found, and `audio` then answers. */
+  probeAudio(): Promise<AudioSupport> {
+    return this.step(
+      () => this.waitForEvent(EventType.AUDIO_SUPPORT, STEP_MS, "the audio probe", (e) => e.audioSupport),
+      () => this.protocol.probeAudio(),
+    );
+  }
+
+  /** Reads the audio recorder's status (`LogAndStreamProtocol.readAudioStatus`). Rejects, with the
+   * library's reason, where the device has not said it records audio: nothing is sent. */
+  readAudioStatus(): Promise<AudioStatus> {
+    return this.statusRead(
+      EventType.AUDIO_STATUS,
+      "the audio recorder's status",
+      () => this.protocol.readAudioStatus(),
+      (e) => e.audioStatus,
+    );
+  }
+
   /**
    * Updates the Bluetooth module of a Shimmer3R on LogAndStream v1.01.022 or later with `image` (an
    * IF820 OTA image), over the link's update channel, as bindings/HOST.md describes: resolves with
@@ -598,6 +672,34 @@ export class ShimmerSession {
     );
   }
 
+  /** A status the library reads only once the device has said it has what is read: where it has
+   * not, the call sends nothing and its own DISCARDED says why, which the promise rejects with. */
+  private statusRead<K extends Event["type"], T>(
+    type: K,
+    what: string,
+    call: () => Output,
+    take: (event: Extract<Event, { type: K }>) => T,
+  ): Promise<T> {
+    let refusal: Event | undefined;
+    return this.step(
+      () =>
+        this.wait<T>(STEP_MS, what, (event, resolve, reject) => {
+          if (event?.type === EventType.DISCARDED && event === refusal) {
+            reject(new Error(event.message));
+            return true;
+          }
+          if (event?.type !== type) return false;
+          resolve(take(event as Extract<Event, { type: K }>));
+          return true;
+        }),
+      () => {
+        const out = call();
+        if (out.writes.length === 0) refusal = out.events.find((e) => e.type === EventType.DISCARDED);
+        return out;
+      },
+    );
+  }
+
   /** Waits for a step's result, armed before the call that starts it, so no reply can be missed. */
   private step<T>(waitFor: () => Promise<T>, call: () => Output): Promise<T> {
     if (this.ended !== null) return Promise.reject(new Error(this.ended));
@@ -696,7 +798,7 @@ export class ShimmerSession {
   private wait<T>(
     ms: number | null,
     what: string,
-    settle: (event: Event | null, resolve: (value: T) => void) => boolean,
+    settle: (event: Event | null, resolve: (value: T) => void, reject: (error: Error) => void) => boolean,
   ): Promise<T> {
     if (this.ended !== null) return Promise.reject(new Error(this.ended));
     if (this.closed) return Promise.reject(new Error("the session is closed"));
@@ -708,16 +810,21 @@ export class ShimmerSession {
               this.waiters.delete(waiter);
               reject(new Error(`${what} did not finish within ${ms / 1000} s (the protocol is ${nameOf(State, this.protocol.state)})`));
             }, ms);
+      const fail = (error: Error): void => {
+        clearTimeout(timeout);
+        reject(error);
+      };
       const waiter: Waiter = {
         check: (event) =>
-          settle(event, (value) => {
-            clearTimeout(timeout);
-            resolve(value);
-          }),
-        fail: (error) => {
-          clearTimeout(timeout);
-          reject(error);
-        },
+          settle(
+            event,
+            (value) => {
+              clearTimeout(timeout);
+              resolve(value);
+            },
+            fail,
+          ),
+        fail,
       };
       this.waiters.add(waiter);
     });

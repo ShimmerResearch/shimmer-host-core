@@ -8,7 +8,10 @@ import ShimmerLogAndStream
 
 public enum CaptureCheck {
     /// Connect and handshake, read the battery and the status, start, record and check the CSV's
-    /// rows (shimmer-capture-web's file), stop, write the sampling rate, edit the configuration (a sensor turned on, a range
+    /// rows (shimmer-capture-web's file), stop, run the event markers and audio view as the recorded
+    /// sensor holds it (the probes' answers, the three settings written, the markers on, the records
+    /// listed, both statuses read, the markers off; before any other configuration write), write the
+    /// sampling rate, edit the configuration (a sensor turned on, a range
     /// changed) and write it, read the calibrations and write one, start and stop logging to the SD
     /// card and update its configuration file, read the names, write, preview and restore them and
     /// arm the reboot on disconnect, read the SD card and go down to a session, download its files
@@ -18,7 +21,8 @@ public enum CaptureCheck {
     /// (the recorded sensor only), disconnect, connect again.
     /// Without `changes`, what changes a unit is left out: the sampling rate, the configuration's
     /// write (it is only listed), the calibration's write (they are only read), SD logging, the
-    /// names past their read, the SD card past its free space and root, the factory test, the clock's setting and the LED. What failed, in words; empty if nothing did.
+    /// names past their read, the event markers and audio view past its probes and its two status
+    /// reads, the SD card past its free space and root, the factory test, the clock's setting and the LED. What failed, in words; empty if nothing did.
     public static func run(
         _ target: Target, folder: URL, streamSeconds: Double = 3, changes: Bool = true,
         link: Link? = nil, say: @escaping @Sendable (String) -> Void = { _ in }
@@ -72,6 +76,96 @@ public enum CaptureCheck {
         session.stopStreaming()
         step("stop", await session.wait(seconds: 5) { $0.ready })
 
+        // The event markers and audio recording: what the probes at READY said; with changes, the
+        // view as the recorded sensor holds it: Button Mode set to record presses only, Record TTL
+        // Input turned on and Audio Recording set to the fingerprint, checked and written, the
+        // markers on and their three records listed, both statuses read, the markers off. On a
+        // unit, the probes and the two status reads only, each where its probe said yes. Before
+        // any other configuration write: the recorded sensor answers every configuration read
+        // after this write with these settings in, and a Write of them then finds nothing to write.
+        let events = await EventsCard(session: session)
+        await MainActor.run { events.refresh() }
+        let hasEvents = await events.eventChannel
+        let hasAudio = await events.audio
+        step("event markers and audio: the firmware has the event markers: \(probeText(hasEvents)); "
+            + "it records audio: \(probeText(hasAudio))",
+            changes ? hasEvents == true && hasAudio == true : hasEvents != nil && hasAudio != nil)
+        if changes {
+            if let c = session.editConfiguration() {
+                var refused: String?
+                do {
+                    try c.set("button_mode", to: 5)
+                    try c.set("ttl_input", to: 1)
+                    try c.set("audio_mode", to: 1)
+                } catch {
+                    refused = "\(error)"
+                }
+                // The edit changes configuration bytes 232 and 233 of the device's, and no other.
+                let changed = changedBytes(c.bytes, from: session.deviceConfiguration())
+                var asked = false
+                let writes = session.figures().configurationWrites
+                let outcome = session.writeEdit(c, confirmSpeech: {
+                    asked = true
+                    return true
+                })
+                let written = await session.wait(seconds: 25) { $0.configurationWrites > writes && $0.ready }
+                f = session.figures()
+                // What the device holds afterwards is the edit: bytes 232 and 233 as written.
+                let differs = changedBytes(c.bytes, from: session.deviceConfiguration())
+                // Nothing for the firmware's checks to correct, and no raw audio to ask about.
+                let unasked = refused == nil && outcome == .written(corrected: 0) && !asked
+                step("event markers and audio: Button Mode, Record TTL Input and Audio Recording written "
+                    + "(\(changed) bytes)\(refused.map { "; refused: \($0)" } ?? ""): \(f.configurationResult ?? "no result")",
+                    unasked && changed == 2 && written && f.configurationComplete == true && differs == 0)
+            } else {
+                step("event markers and audio: no configuration to edit", false)
+            }
+
+            let on = await events.setMarkers(true)
+            let listed = await eventually(10) { session.eventMarkers().records.count >= 3 }
+            let list = session.eventMarkers()
+            let texts: [String] = list.records.map { "\($0.seq) \($0.message)" }
+            // The newest first: the release, the press, the inputs' state. On the device's clock the
+            // press is about 1.5 s after the state, and the release 250 ms after the press.
+            let seconds: [Double] = list.records.map { Double($0.ticks) / 32768 }
+            var paced = false
+            if seconds.count == 3 {
+                let pressAfter: Double = seconds[1] - seconds[2]
+                let releaseAfter: Double = seconds[0] - seconds[1]
+                paced = pressAfter > 1 && pressAfter < 2 && abs(releaseAfter - 0.25) < 0.001
+            }
+            let expected: [String] = ["2 Button released", "1 Button pressed", "0 Initial state"]
+            let asRecorded = texts == expected && list.lost == 0 && paced
+            step("event markers and audio: the markers on\(on.map { ": \($0)" } ?? ""); \(texts), \(list.lost) lost",
+                 on == nil && listed && asRecorded)
+
+            let eventProblem = await events.readEventStatus()
+            let eventStatus = await events.eventStatus
+            step("event markers and audio: the event status: \(eventStatus ?? "-")",
+                 eventProblem == nil && eventStatus?.contains("next seq 3") == true)
+            let audioProblem = await events.readAudioStatus()
+            let audioStatus = await events.audioStatus
+            step("event markers and audio: the audio status: \(audioStatus ?? "-")",
+                 audioProblem == nil && audioStatus?.hasPrefix("mode 1") == true)
+
+            let off = await events.setMarkers(false)
+            let result = await events.streamResult
+            step("event markers and audio: the markers off: \(result?.message ?? "-")",
+                 off == nil && result?.complete == true && !session.figures().eventMarkersOn)
+        } else {
+            if hasEvents == true {
+                let problem = await events.readEventStatus()
+                let status = await events.eventStatus
+                step("event markers and audio: the event status: \(status ?? "-")", problem == nil)
+            }
+            if hasAudio == true {
+                let problem = await events.readAudioStatus()
+                let status = await events.audioStatus
+                step("event markers and audio: the audio status: \(status ?? "-")", problem == nil)
+            }
+        }
+        _ = await session.wait(seconds: 5) { $0.ready }
+
         if changes {
             let configured = logged.count("sampling rate")
             let rate = session.figures().rateHz
@@ -95,12 +189,15 @@ public enum CaptureCheck {
                 }
                 let changed = changedBytes(c.bytes, from: session.deviceConfiguration())
                 let writes = session.figures().configurationWrites
-                session.writeConfiguration(c.bytes)
+                // As the editor's Write: the firmware's checks made on the edit, then the edit written.
+                var corrected = -1
+                if case .written(let n) = session.writeEdit(c, confirmSpeech: { true }) { corrected = n }
                 let written = await session.wait(seconds: 25) { $0.configurationWrites > writes && $0.ready }
                 f = session.figures()
                 step("write the configuration (\(off.map(sensorName) ?? "no sensor") on\(noted.isEmpty ? "" : ", \(noted)"), "
-                    + "the gyro's range; \(changed) bytes): \(f.configurationResult ?? "no result")",
-                    written && changed > 0 && f.configurationComplete == true)
+                    + "the gyro's range; \(changed) bytes; the firmware's checks changed \(corrected)): "
+                    + "\(f.configurationResult ?? "no result")",
+                    written && changed > 0 && corrected >= 0 && f.configurationComplete == true)
             }
         } else {
             step("the configuration: none to edit", false)

@@ -15,6 +15,10 @@ import com.shimmerresearch.logandstream.Event;
  */
 final class Text {
 
+	/** What Write asks before it writes an Audio Recording that keeps raw audio (bindings/CAPTURE.md, The configuration). */
+	static final String SPEECH_QUESTION = "Audio Recording is set to keep raw audio, and raw audio records speech: everyone near the "
+			+ "device needs to know. Write this configuration?";
+
 	/** The factory test's suites, as the firmware numbers them. */
 	static final String[] FACTORY_TEST_SUITES = { "Everything", "LEDs only", "Chips only", "LED operating states" };
 

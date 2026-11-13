@@ -1,13 +1,26 @@
 /**
  * What Shimmer Capture computes and writes, apart from how it shows it (bindings/CAPTURE.md): a
  * stream's figures, the recording's file name, columns and rows, the data-rate test's steady rate,
- * the factory test's verdict, the clock-drift fit, and the SD download's import stamp and check. The
+ * the factory test's verdict, the clock-drift fit, the SD download's import stamp and check, the
+ * event markers and audio view's state, and what Write does before a configuration goes out. The
  * package's `/capture`, with no platform in it, so that the web's Capture page and React Native's
  * compute and write the same.
  */
 
+import type { Configuration } from "./configuration.ts";
 import type { LogAndStream } from "./library.ts";
-import { FactoryTestOutcome, FactoryTestVerdict, Format, type Channel, type DataRate, type FactoryTestResult } from "./types.ts";
+import type { ConfigurationResult, ShimmerSession } from "./session.ts";
+import {
+  EventType,
+  FactoryTestOutcome,
+  FactoryTestVerdict,
+  Format,
+  type Channel,
+  type DataRate,
+  type Event,
+  type EventRecord,
+  type FactoryTestResult,
+} from "./types.ts";
 
 // --- Formatting ---------------------------------------------------------------------------------
 
@@ -267,6 +280,188 @@ export function changedBytes(now: ArrayLike<number>, next: ArrayLike<number>): n
 
 export const sdChild = (dir: string, name: string): string => (dir === "/" ? name : `${dir}/${name}`);
 export const sdParent = (path: string): string => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "/");
+
+/** What Write asks before a configuration whose Audio Recording keeps raw audio goes out. */
+export const SPEECH_QUESTION =
+  "This Audio Recording keeps raw audio, which records speech. Everyone near the sensor needs to know. Write it?";
+
+/** Whether a configuration's Audio Recording keeps raw audio; false where it has no such setting
+ * (the firmware does not record audio, or has not been asked). */
+export function keepsRawAudio(lib: LogAndStream, c: Configuration): boolean {
+  return c.settings.some((s) => s.key === "audio_mode") && lib.audioModeRecordsSpeech(c.get("audio_mode"));
+}
+
+/** What a checked write did. */
+export interface CheckedWrite {
+  /** How many bytes of the edit the firmware's checks changed. */
+  readonly corrected: number;
+  /** The question about raw audio was put. */
+  readonly asked: boolean;
+  /** The ExG registers' own write, where they changed; null where they did not. */
+  readonly exg: ConfigurationResult | null;
+  /** The configuration write's result; null where nothing was written: the answer was no. */
+  readonly result: ConfigurationResult | null;
+}
+
+/**
+ * Write, over Bluetooth, as bindings/CAPTURE.md has it. The firmware's own checks are made on the
+ * edit first (what the device would correct when it takes it, so that what is written is what reads
+ * back); `onChecked` hears how many bytes they changed. Where the edit's Audio Recording then keeps
+ * raw audio and the device's own configuration does not already, `confirmSpeech` is asked
+ * `SPEECH_QUESTION`, and nothing is written on a no. Then the ExG registers if they changed, which
+ * the chips take from their own command, then the configuration, read back. A register write that is
+ * not complete throws its message.
+ */
+export async function writeChecked(
+  lib: LogAndStream,
+  session: ShimmerSession,
+  edit: Configuration,
+  confirmSpeech: (question: string) => boolean | Promise<boolean>,
+  onChecked?: (corrected: number) => void,
+): Promise<CheckedWrite> {
+  const corrected = edit.applyFirmwareRules(session.protocol);
+  onChecked?.(corrected);
+  let asked = false;
+  if (keepsRawAudio(lib, edit)) {
+    const own = session.editConfiguration();
+    const already = own !== null && keepsRawAudio(lib, own);
+    own?.close();
+    if (!already) {
+      asked = true;
+      if (!(await confirmSpeech(SPEECH_QUESTION))) return { corrected, asked, exg: null, result: null };
+    }
+  }
+  const held = session.configuration;
+  const bytes = edit.bytes;
+  let exg: ConfigurationResult | null = null;
+  if (bytes.length >= 30 && held.length >= 30 && bytes.subarray(10, 30).some((b, i) => b !== held[10 + i])) {
+    exg = await session.writeExgRegisters(bytes.slice(10, 30));
+    if (!exg.complete) throw new Error(exg.message);
+  }
+  return { corrected, asked, exg, result: await session.writeConfiguration(bytes) };
+}
+
+// --- Event markers and audio recording -------------------------------------------------------------
+
+/** What a probe said of the firmware, as a device shows it: yes, no, or not asked yet. */
+export const askedText = (has: boolean | null | undefined): string => (has == null ? "not asked yet" : has ? "yes" : "no");
+
+/** The device's clock ticks this many times a second: an event record's `ticks`. */
+export const TICKS_PER_SECOND = 32768;
+
+/** One event marker as it is listed: its sequence number, its time on the device's clock in
+ * seconds, and what it is, in the library's words. */
+export interface Marker {
+  readonly seq: number;
+  readonly seconds: number;
+  readonly text: string;
+}
+
+/** A record's sequence number is 16 bits: 0 follows 65535. */
+export const SEQUENCE_NUMBERS = 65536;
+
+/** The event markers a device sends once they are turned on, as the view lists them: the newest
+ * first, at most the last 200, and how many records the link lost, by the gaps in their sequence
+ * numbers, which are 16 bits: 0 follows 65535 with nothing lost. */
+export class EventMarkers {
+  static readonly KEPT = 200;
+  /** The markers kept, the newest first. */
+  readonly list: Marker[] = [];
+  /** Records the link lost, since the markers were last turned on or the list was last cleared. */
+  lost = 0;
+  /** The sequence number the next record has if none is lost; null before it is known. */
+  private next: number | null = null;
+
+  /** The markers were turned on: the link numbers its records from 0 again. */
+  opened(): void {
+    this.next = 0;
+    this.lost = 0;
+  }
+
+  /** A record, as it arrives. */
+  add(record: EventRecord): void {
+    if (this.next !== null) this.lost += (((record.seq - this.next) % SEQUENCE_NUMBERS) + SEQUENCE_NUMBERS) % SEQUENCE_NUMBERS;
+    this.next = (record.seq + 1) % SEQUENCE_NUMBERS;
+    this.list.unshift({ seq: record.seq, seconds: record.ticks / TICKS_PER_SECOND, text: record.message });
+    if (this.list.length > EventMarkers.KEPT) this.list.length = EventMarkers.KEPT;
+  }
+
+  /** Empties the list, and the count of records lost. */
+  clear(): void {
+    this.list.length = 0;
+    this.lost = 0;
+  }
+}
+
+/**
+ * The event markers and audio view's state for one device (bindings/CAPTURE.md): what the two probes
+ * said, the markers' result and list, and the two statuses, each in the library's words. It hears
+ * the session's events; the commands are the session's own (`setEventStream`,
+ * `readEventChannelStatus`, `readAudioStatus`), each from READY and only where its probe said yes
+ * (`eventsBlocked`, `audioBlocked`).
+ */
+export class MarkersView {
+  /** Whether the firmware has the event markers: true, false, or null, not asked yet. */
+  eventChannel: boolean | null = null;
+  /** Whether the firmware records audio: true, false, or null, not asked yet. */
+  audio: boolean | null = null;
+  /** Whether the markers are on, as the last result the device acknowledged said; null before one. */
+  streaming: boolean | null = null;
+  /** The last event stream result. */
+  streamResult: string | null = null;
+  /** The event channel's status, as last read. */
+  eventStatus: string | null = null;
+  /** The audio recorder's status, as last read. */
+  audioStatus: string | null = null;
+  readonly markers = new EventMarkers();
+
+  /** Why the event markers cannot be turned on or off, nor the event status read; null where the
+   * firmware said it has them. */
+  get eventsBlocked(): string | null {
+    return this.eventChannel === true ? null : this.eventChannel === false ? "this firmware has no event markers" : "the firmware has not been asked whether it has event markers";
+  }
+
+  /** Why the audio status cannot be read; null where the firmware said it records audio. */
+  get audioBlocked(): string | null {
+    return this.audio === true ? null : this.audio === false ? "this firmware does not record audio" : "the firmware has not been asked whether it records audio";
+  }
+
+  /** One of the session's events; true if it was one of the view's, which then shows something new. */
+  onEvent(e: Event, session: Pick<ShimmerSession, "eventChannel">): boolean {
+    switch (e.type) {
+      case EventType.AUDIO_SUPPORT:
+        this.audio = e.audioSupport.supported;
+        return true;
+      case EventType.EVENT_STREAM_RESULT:
+        this.eventChannel = session.eventChannel;
+        this.streamResult = e.message;
+        if (e.eventStream.complete) {
+          this.streaming = e.eventStream.enabled;
+          if (e.eventStream.enabled) this.markers.opened();
+        }
+        return true;
+      case EventType.EVENT_RECORD:
+        this.markers.add(e.record);
+        return true;
+      case EventType.EVENT_CHANNEL_STATUS:
+        this.eventStatus = e.message;
+        return true;
+      case EventType.AUDIO_STATUS:
+        this.audioStatus = e.message;
+        return true;
+      default:
+        return false;
+    }
+  }
+}
+
+/** The two probes, asked once at READY: whether the firmware records audio, then whether it has the
+ * event markers. Neither changes the device. They decide which settings its configuration has, so
+ * the configuration is taken afresh after them. */
+export async function probeMarkersAndAudio(session: ShimmerSession): Promise<void> {
+  await session.probeAudio();
+  await session.probeEventChannel();
+}
 
 /** Why a downloaded file is not the card's, or null: its size, and whether the library reads it. */
 export function sdUnverified(lib: LogAndStream, bytes: Uint8Array, size: number): string | null {

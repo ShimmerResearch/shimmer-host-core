@@ -1,9 +1,10 @@
 # The C# binding
 
 The Shimmer LogAndStream protocol and device model, the dock protocol, a multi-slot dock's own
-protocol, SD data files and sessions, the factory test's report and the Shimmer3R's Bluetooth
+protocol, SD data files and sessions, the files written beside a data file (the event file and the
+audio files), the factory test's report and the Shimmer3R's Bluetooth
 module update, and a Verisense's session, firmware update, calibration blob and factory test report,
-from the shimmer-logandstream core through its C ABI (`include/shimmer_logandstream.h`, ABI 21), by
+from the shimmer-logandstream core through its C ABI (`include/shimmer_logandstream.h`, ABI 22), by
 P/Invoke. It is the way for .NET hosts, such as Consensys's C# tooling,
 `Shimmer-C-API`'s users, and the LabVIEW wrapper that is moving onto the C# API, to move off
 `Shimmer-C-API`'s own parser and onto the one core every binding shares.
@@ -18,12 +19,13 @@ P/Invoke. It is the way for .NET hosts, such as Consensys's C# tooling,
 
 | Class | The C ABI's |
 |---|---|
-| `LogAndStreamProtocol` | The protocol: every input call, the queries (state, deadline, channels, configuration bytes, identity, MAC, calibrations, names, the module's update support), each call's writes and events as an `Output` |
+| `LogAndStreamProtocol` | The protocol: every input call, the queries (state, deadline, channels, configuration bytes, identity, MAC, calibrations, names, the module's update support, whether the firmware has the event channel and records audio), each call's writes and events as an `Output` |
 | `DockProtocol` | The dock protocol, over a Shimmer3R's USB-C port or a Shimmer3's dock: identity, configuration (to edit with `Configuration`), battery, clock, the expansion board's memory and the names in it, the Bluetooth module's version, the factory self-test; each request's `DockResult` as an event |
 | `SmartDockProtocol` | A multi-slot dock's own protocol, over a Base6's or a Base15's command port: the base's version and slots, which slots hold a Shimmer, the slot routed to the Shimmer's UART, a slot selected with or without its SD card, and every slot released; each request's `BaseResult` as an event |
-| `Configuration` | A configuration under edit: settings by name with their options, sensors with the driver's rules, problems; a refusal is a `ShimmerRefusedException` with the core's reason |
+| `Configuration` | A configuration under edit: settings by name with their options, sensors with the driver's rules, problems, the connected device's firmware's own checks; a refusal is a `ShimmerRefusedException` with the core's reason |
 | `SdDataFile` | A file logged to the SD card, read as Consensys imports it; a file it does not read is an `SdDataFileException` |
 | `SdSession` | A logging session's files (000, 001, ...) read as one recording: `ChooseFiles` puts its folder's names in order, and a file refused is an `Error` event, the session going on |
+| `FileRecords`, `SdCompanionKind` | A file written beside a data file, read from its bytes as records of named fields: an event file (`ParseEventFile`), an audio WAV's header (`ParseAudioWavHeader`) and an audio fingerprint file (`ParseAudioFingerprintFile`); one that does not read is a `ShimmerRefusedException` saying why. And the kinds of such files, with their roots on the card and their extensions |
 | `FactoryTestReport` | The factory test's report read test by test (`Parse`, and a Verisense's with `ParseVerisense`): the report's fields, each test's number, test, verdict, detail and values, and the tests the firmware meant to fail |
 | `VerisenseSession`, `VerisenseConnectRetry` | A Verisense on one link: its bootstrap, streaming, the operational configuration's write and the logged data's transfer, each write marked with or without response; and whether to try a connection again |
 | `VerisenseDfu`, `VerisenseDfuAttempts` | A Verisense's firmware update (Secure DFU over USB or BLE, application-only packages only) and the buttonless entry into its bootloader, as steps for the link to take; and whether to make another attempt |
@@ -35,7 +37,7 @@ P/Invoke. It is the way for .NET hosts, such as Consensys's C# tooling,
 | `BleLink`, `BleUpdateChannel` (`ShimmerResearch.LogAndStream.Ble`) | BLE: the device's serial service found among those it offers (the Shimmer3R's CYSPP, the Shimmer3's RN4678 UART), writes cut to the MTU, and the Shimmer3R's module update channel; over any GATT (`IBleCentral`) |
 | `WinRtBle` (the same package, built for `net8.0-windows10.0.22621.0`) | Windows' own Bluetooth stack (Windows 10 2004 on): a scan for the Shimmers advertising, and connections, asking Windows 11 for a short connection interval |
 | `RecordedSensor` | The recorded sensor: answers from the conformance traces, with a healthy IF820's update channel; `ForCapture` gives Shimmer Capture's (`bindings/CAPTURE.md`) |
-| `Interop.Native` | Every function of ABI 21 declared, Verisense's included, for anything the classes do not cover yet |
+| `Interop.Native` | Every function of ABI 22 declared, Verisense's included, for anything the classes do not cover yet |
 
 Shimmer Capture, the app every binding ships (`bindings/CAPTURE.md`), is in `examples/Capture`, on
 Avalonia: see its README.
@@ -76,6 +78,38 @@ link's checksum mode), `UpdateCalibrationDump` (the calibration dump applied aga
 `EditOlderConfiguration`, for a Shimmer3 before LogAndStream v0.5.4, configured by its settings' own
 commands; and the dock's `ReadClockSetTime`, `ClockSetTime`, `WriteExpansionBoardId` and
 `EnterBootloader`, with `DockRequest` 8 to 10.
+
+C ABI 22 adds the event channel and audio recording:
+
+- **The protocol's calls,** each from READY: `ProbeEventChannel`, `SetEventStream` and
+  `ReadEventChannelStatus`; `ProbeAudio` and `ReadAudioStatus`. `EventChannel` and `Audio` say what
+  the device answered: true, false, or null until it has been asked.
+- **Their events,** each read by name: `EventStreamResult` (`Event.EventStream`: complete, enabled,
+  the message), `EventRecord` (`Event.EventRecord`: kind, flags, sequence, ticks, channel, state,
+  dropped, and what it is in words), `EventChannelStatus` (`Event.EventChannelStatus`),
+  `AudioSupport` (`Event.AudioSupport`: supported, or null where the probe could not finish) and
+  `AudioStatus` (`Event.AudioStatus`). A read the library does not send, to a device that has not
+  said it has what is read, gives a `Discarded` saying so.
+- **The status** (`DeviceStatus`) has `AudioRecording` and `AudioFault`, null where the firmware
+  does not send them.
+- **The configuration:** `EditConfiguration` offers configuration byte 232's settings (the event
+  channel's) and byte 233's (audio recording's) where the device had said it has them, so probe
+  first and take it afresh after; `SetEventChannel` and `SetAudio` say so for bytes read some other
+  way. `ApplyFirmwareRules(protocol)` makes the connected device's firmware's own checks before a
+  write, and returns how many bytes they changed. `Configuration.AudioModeRecordsSpeech` says
+  whether an audio mode keeps raw audio: ask the user before writing one that does.
+- **The files beside a data file:** `FileRecords` reads an event file, an audio WAV's header (with
+  the file's length, where the host knows it) and an audio fingerprint file. `SdCompanionKind.All`
+  lists the kinds; the protocol's `SdCompanionPath` and `SdDataPathForCompanion` give a data path's
+  companion and a companion's data path.
+- **An SD header's bytes:** `SdDataFile` and `SdSession` have `ButtonLogMode` and `AudioMode`, the
+  two configuration bytes as the firmware acted on them for the file; null until the header is
+  read, and `AudioMode` for a Shimmer3.
+- **The session** (`ShimmerSession`): `ProbeEventChannelAsync`, `SetEventStreamAsync`,
+  `ReadEventChannelStatusAsync`, `ProbeAudioAsync` and `ReadAudioStatusAsync`, each completing with
+  its result; `EventChannel` and `Audio`; `EventRecordReceived`, raised for each record;
+  `ApplyFirmwareRules(configuration)`; `SdCompanionPath` and `SdDataPathForCompanion`. A status
+  read the library does not send fails with the library's reason.
 
 ### The protocol on its own
 
@@ -141,7 +175,7 @@ with `cargo build --release` at the repository's root. The binding looks for it:
    is how the tests find it.
 
 The first and third need .NET (Core) 3.0 or later; on .NET Framework, put the library beside the
-application. On first use it checks that the library has ABI version 20.
+application. On first use it checks that the library has ABI version 22.
 
 ## Build and test
 

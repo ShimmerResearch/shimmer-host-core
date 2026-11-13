@@ -34,7 +34,37 @@ public class CaptureCheckTest {
 		}, folder.getRoot(), 1, true, true, said::add);
 		assertEquals(String.join("\n", said), Collections.emptyList(), problems);
 		// Every step CAPTURE.md lists over Bluetooth, the module's update aside (BLE only).
-		assertEquals(String.join("\n", said), 37, steps());
+		assertEquals(String.join("\n", said), 43, steps());
+		// The event markers and audio view's six, as the recorded sensor holds it.
+		assertTrue(String.join("\n", said),
+				said.contains("ok   event markers and audio: the firmware has the event markers yes, audio recording yes"));
+		assertEquals(String.join("\n", said), 1, saidStarting("ok   event markers and audio: presses recorded, the TTL input "
+				+ "recorded and the audio fingerprint written and read back ("));
+		String on = null;
+		synchronized (said) {
+			for (String line : said) {
+				if (line.startsWith("ok   event markers on: ")) {
+					on = line;
+				}
+			}
+		}
+		assertTrue(String.join("\n", said), on != null
+				&& on.endsWith("; [0 Initial state, 1 Button pressed, 2 Button released], 0 lost on the link"));
+		assertEquals(String.join("\n", said), 1, saidStarting("ok   event status: inputs 0x03"));
+		assertEquals(String.join("\n", said), 1, saidStarting("ok   audio status: mode 1"));
+		assertEquals(String.join("\n", said), 1, saidStarting("ok   event markers off: event stream off: acknowledged"));
+	}
+
+	private int saidStarting(String start) {
+		int n = 0;
+		synchronized (said) {
+			for (String line : said) {
+				if (line.startsWith(start)) {
+					n++;
+				}
+			}
+		}
+		return n;
 	}
 
 	@Test

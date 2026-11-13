@@ -71,6 +71,34 @@ commands); and `DockProtocol.readClockSetTime`, `getClockSetTime`, `writeExpansi
 `enterBootloader`, with `DockResult.Request` 8 to 10. The instrumented tests replay their traces with
 the rest.
 
+And C ABI 22's, shared with the Java binding, for the event channel (the user button's and the TTL
+input's edges, each with its own time) and a Shimmer3R's audio recording:
+
+- **The calls:** `LogAndStreamProtocol.probeEventChannel`, `setEventStream` and
+  `readEventChannelStatus`, and `probeAudio` and `readAudioStatus`. `getEventChannel` and `getAudio`
+  say what the device answered, null until it has been asked. `LogAndStreamSession` has the same
+  five calls and keeps the two answers.
+- **Their events:** `EVENT_STREAM_RESULT` (`Event.eventStream`, an `EventStreamResult`),
+  `EVENT_RECORD` (`eventRecord`, an `EventRecord`), `EVENT_CHANNEL_STATUS` (`eventChannelStatus`,
+  an `EventChannelStatus`), `AUDIO_SUPPORT` (`audioSupport`, null if the probe could not finish) and
+  `AUDIO_STATUS` (`audioStatus`, an `AudioStatus`). A STATUS has eleven values, and its
+  `DeviceStatus` has `audioRecording` and `audioFault`, null where the firmware does not say.
+- **Configuration bytes 232 and 233:** a connected device's `editConfiguration()` offers their
+  settings once the device has said it has them, so probe first and take the configuration again.
+  For bytes read some other way, `Configuration.setEventChannel` and `setAudio` say so.
+  `Configuration.applyFirmwareRules(protocol)` makes the firmware's own checks before a write, and
+  returns how many bytes it changed. Raw audio records speech: `Configuration.audioModeRecordsSpeech`
+  says which modes keep it, so that an app asks the user before writing one.
+- **The files written beside a data file:** `FileRecords.parseEventFile`, `parseAudioWavHeader`
+  (with the whole file's length, where it is known) and `parseAudioFingerprintFile` give a file's
+  records with their fields by key, or `getRefusal()` for a file that does not read.
+  `SdCompanionKind.all()` lists the kinds and their extensions, and
+  `LogAndStreamProtocol.sdCompanionPath` and `sdDataPathForCompanion` give the paths either way.
+  `SdDataFile` and `SdSession` have `getButtonLogMode` and `getAudioMode`, the two bytes as the
+  firmware acted on them for a file.
+
+The instrumented tests replay their traces, the file records traces among them, with the rest.
+
 ## LogAndStream Capture, the example app
 
 `capture/` is an app over this library, doing what `bindings/CAPTURE.md` has every Capture app do,
@@ -89,9 +117,10 @@ the app does.
 - **What each device shows:** every figure of `CAPTURE.md`'s table (the link with its MTU, interval
   and PHY, the state, the rate, Rx /s, samples, missing, reception, PRR, delay now and worst, the
   last sample and stalled, battery, link lost, errors, data rate, hardware and firmware), then the
-  battery's volts, percent and charger, the status's flags, the red LED, the MAC, the Bluetooth
-  module's version, the clock with its difference from the phone's, the drift and the last factory
-  test.
+  battery's volts, percent and charger, the status's flags, the red LED, whether the firmware has
+  the event markers and audio recording (yes, no, or not asked yet), the status's two audio flags
+  (Recording audio, Audio fault) where it records audio, the MAC, the Bluetooth module's version,
+  the clock with its difference from the phone's, the drift and the last factory test.
 - **Commands:** start and stop with the plot, read battery and status, the sampling rate, the
   data-rate test (5, 10 or 30 s, with the steady rate), the factory self-test with each suite (its
   report shown with PASS, FAIL and WARNING picked out, saved and shared), read and set the clock,
@@ -101,16 +130,21 @@ the app does.
 - **Record to CSV**, as `CAPTURE.md`'s Files has it, into the app's own storage
   (`Android/data/com.shimmerresearch.logandstream.capture/files/`, which a computer also reaches
   over USB), each file shared from the app.
-- **The configuration editor, calibration, the names and the SD card**, each a section of the
-  screen, as `CAPTURE.md` describes them. The SD card's downloads go under `SD card/` in the app's
-  storage.
+- **The configuration editor, calibration, the event markers and audio, the names and the SD
+  card**, each a section of the screen, as `CAPTURE.md` describes them. Write makes the firmware's
+  own checks on the edit first and shows how many bytes they changed, and asks before writing an
+  Audio Recording that keeps raw audio where the device's does not already. The firmware is asked
+  at READY whether it has the event markers and records audio; where it has them the markers are
+  turned on and off, each record listed the newest first (the last 200, with the count the link
+  lost, and Clear), and the two statuses read. The SD card's downloads go under `SD card/` in the
+  app's storage.
 - **The Bluetooth module's update** over the app's BLE link: `GattLink` reaches the IF820's OTA
   service on the same connection, and `ModuleUpdate` runs the binding's `If820Update` over it. The
   image is picked with the system's file picker; nothing is bundled.
 
 The app's `LogAndStreamSession` calls `query`, which asks the protocol on its own thread what the
 session keeps no copy of: the name record, a name's preview, an SD file's backup path, why the
-module may not be updated, a configuration to edit.
+module may not be updated, a configuration to edit, the firmware's checks made on one.
 
 **Not here yet,** of what `CAPTURE.md` asks:
 
@@ -142,8 +176,9 @@ hardware" lists them, through the app's own `Device`, and fails on any error. It
 ```
 # On a phone or an emulator, with no Bluetooth:
 ./gradlew :capture:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.shimmerresearch.logandstream.capture.CaptureCheckTest
-# On the JVM, with a desktop build of the library (cargo build --release at the repository root; the folder is from capture/):
-./gradlew :capture:testDebugUnitTest -PnativeDir=../../../target/release
+# On the JVM, with a desktop build of the library (cargo build --release at the repository root; the folder is from capture/).
+# -x :cargoNdk leaves the Android libraries unbuilt, which every task here would otherwise build first and this needs none of:
+./gradlew :capture:testDebugUnitTest -PnativeDir=../../../target/release -x :cargoNdk
 ```
 
 Without `-PnativeDir`, the JVM's check and `DeviceJvmTest` are skipped, and the app's other unit

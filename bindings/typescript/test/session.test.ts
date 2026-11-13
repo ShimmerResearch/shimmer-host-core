@@ -2,7 +2,9 @@
  * ShimmerSession, the host over a link, against TraceSensor answering from the recorded Shimmer3R
  * session (conformance/traces/shimmer3r_session.trace): the handshake, a stream, a stop, the
  * battery and status, the device's clock, a dropped link, a link that does not open, and bytes a
- * byte at a time; and BleLink over a stand-in for Web Bluetooth, to bindings/HOST.md's rules.
+ * byte at a time; the event markers and audio view against the recorded v1.01.026
+ * (events_and_audio_view.trace); and BleLink over a stand-in for Web Bluetooth, to
+ * bindings/HOST.md's rules.
  */
 
 import assert from "node:assert/strict";
@@ -60,6 +62,85 @@ test("reads the battery and the status on request", async () => {
     const status = await s.readStatus();
     assert.equal(typeof status.docked, "boolean");
     assert.equal(s.status, status);
+  } finally {
+    await s.close();
+  }
+});
+
+test("the event markers and audio view against the recorded v1.01.026: the probes, the settings checked and written, the records, both statuses", async () => {
+  const view = await trace("events_and_audio_view");
+  const records: string[] = [];
+  const s = new ShimmerSession(lib, new TraceSensor([view]), {
+    onEvent: (e) => {
+      if (e.type === EventType.EVENT_RECORD) records.push(`${e.record.seq} ${e.record.message}`);
+    },
+  });
+  try {
+    await s.start();
+    assert.deepEqual([s.eventChannel, s.audio], [null, null], "not asked yet");
+    // LogAndStream v1.01.026 records audio by its version: nothing is sent.
+    const audio = await s.probeAudio();
+    assert.equal(audio.supported, true);
+    assert.match(audio.message, /^audio recording: not asked; /);
+    const events = await s.probeEventChannel();
+    assert.deepEqual([events.complete, events.enabled], [true, false]);
+    assert.deepEqual([s.eventChannel, s.audio], [true, true]);
+
+    // The configuration taken afresh has both bytes' settings; the recorded edit, checked, is what
+    // the recording wrote.
+    const c = s.editConfiguration()!;
+    const keys = c.settings.map((setting) => setting.key);
+    for (const key of ["button_mode", "log_triggers", "ttl_input", "audio_mode", "sound_level"]) {
+      assert.ok(keys.includes(key), key);
+    }
+    c.set("button_mode", 5);
+    c.set("ttl_input", 1);
+    c.set("audio_mode", 1);
+    assert.equal(lib.audioModeRecordsSpeech(c.get("audio_mode")), false, "the fingerprint keeps no audio");
+    c.applyFirmwareRules(s.protocol);
+    assert.equal(c.applyFirmwareRules(s.protocol), 0, "nothing left to correct");
+    const written = view.split("\n").find((line) => line.startsWith("call\twriteconfig\t"))!.split("\t")[4]!;
+    assert.equal(Buffer.from(c.bytes).toString("hex"), written);
+    const result = await s.writeConfiguration(c.bytes);
+    c.close();
+    assert.equal(result.complete, true, result.message);
+
+    // The markers on: the inputs' state first, then the recorded press and release.
+    const on = await s.setEventStream(true);
+    assert.deepEqual([on.complete, on.enabled], [true, true]);
+    await sleep(2000);
+    assert.deepEqual(records, ["0 Initial state", "1 Button pressed", "2 Button released"]);
+    const status = await s.readEventChannelStatus();
+    assert.deepEqual(
+      [status.inputsEnabled, status.streaming, status.ttlArmed, status.nextSeq, status.linkLost],
+      [3, true, true, 3, 0],
+    );
+    assert.match(status.message, /^inputs 0x03, streaming, TTL armed/);
+    const recorder = await s.readAudioStatus();
+    assert.deepEqual([recorder.version, recorder.mode, recorder.state, recorder.fault], [1, 1, 0, 0]);
+    const off = await s.setEventStream(false);
+    assert.deepEqual([off.complete, off.enabled], [true, false]);
+    assert.equal(s.state, State.READY);
+  } finally {
+    await s.close();
+  }
+});
+
+test("a status read the device has not said it has is refused in the library's words, and nothing is sent", async () => {
+  const link = await sensor();
+  const s = new ShimmerSession(lib, link);
+  try {
+    await s.start();
+    const sent = link.writes.length;
+    await assert.rejects(s.readEventChannelStatus(), /^Error: read_event_channel_status\(\) not sent; the device has not said whether it has the event channel/);
+    // LogAndStream v1.01.016 is older than audio recording: its version answers, no.
+    const audio = await s.probeAudio();
+    assert.equal(audio.supported, false);
+    assert.equal(s.audio, false);
+    await assert.rejects(s.readAudioStatus(), /^Error: read_audio_status\(\) not sent; /);
+    assert.equal(link.writes.length, sent, "nothing went to the device");
+    assert.equal(s.state, State.READY);
+    assert.equal((await s.readStatus()).audioFault, false, "the session goes on");
   } finally {
     await s.close();
   }

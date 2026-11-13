@@ -32,6 +32,7 @@
 //! log-and-stream-common; the Java driver has none of it either.
 
 use crate::model::{LOGANDSTREAM, SHIMMER_3R};
+use crate::verisense::fields::{Record, Value};
 
 // --- Configuration byte 233 ----------------------------------------------------------------------
 
@@ -370,6 +371,26 @@ impl AudioStatus {
             self.fingerprint_chunks_skipped
         )
     }
+
+    /// As the C ABI gives them, in this order: the version, the mode, the state, the fault, the
+    /// seconds recorded, the silence samples, the escape drains, the write errors, the ADF errors,
+    /// those of them that were saturation, the fingerprint chunks and those skipped.
+    pub fn values(&self) -> [f64; 12] {
+        [
+            f64::from(self.version),
+            f64::from(self.mode),
+            f64::from(self.state),
+            f64::from(self.fault),
+            f64::from(self.seconds),
+            f64::from(self.silence_samples),
+            f64::from(self.escape_drains),
+            f64::from(self.write_errors),
+            f64::from(self.adf_errors),
+            f64::from(self.adf_saturation),
+            f64::from(self.fingerprint_chunks),
+            f64::from(self.fingerprint_chunks_skipped),
+        ]
+    }
 }
 
 // --- The files -----------------------------------------------------------------------------------
@@ -493,6 +514,41 @@ impl AudioFileIdentity {
             adf_overflow: u32_at(b, 128),
         })
     }
+
+    /// The identity as the C ABI gives it, each field under its own name, the firmware version as
+    /// `firmware_major`, `firmware_minor` and `firmware_internal`, `mac` text and `closed` 1 or 0.
+    pub fn fields(&self) -> Record {
+        let number = |v: f64| Value::Number(v);
+        vec![
+            ("format_version", number(f64::from(self.format_version))),
+            ("hardware_version", number(f64::from(self.hardware_version))),
+            ("mode", number(f64::from(self.mode))),
+            ("opened_for", number(f64::from(self.opened_for))),
+            ("file_number", number(f64::from(self.file_number))),
+            ("data_file_ticks", number(self.data_file_ticks as f64)),
+            ("config_time", number(f64::from(self.config_time))),
+            (
+                "firmware_identifier",
+                number(f64::from(self.firmware_identifier)),
+            ),
+            ("firmware_major", number(f64::from(self.firmware_version.0))),
+            ("firmware_minor", number(f64::from(self.firmware_version.1))),
+            (
+                "firmware_internal",
+                number(f64::from(self.firmware_version.2)),
+            ),
+            ("mac", Value::Text(self.mac.clone())),
+            ("decimation", number(f64::from(self.decimation))),
+            ("gain", number(f64::from(self.gain))),
+            ("closed", number(f64::from(u8::from(self.closed)))),
+            ("fault", number(f64::from(self.fault))),
+            ("escape_drains", number(f64::from(self.escape_drains))),
+            ("write_errors", number(f64::from(self.write_errors))),
+            ("adf_errors", number(f64::from(self.adf_errors))),
+            ("adf_saturation", number(f64::from(self.adf_saturation))),
+            ("adf_overflow", number(f64::from(self.adf_overflow))),
+        ]
+    }
 }
 
 /// A WAV's header, decoded: `audio/<experiment>/<session>/<NNN>.WAV`, a standard 16 kHz, mono,
@@ -524,6 +580,19 @@ impl AudioWavHeader {
     /// file, a file cut short has its sample count from its length. Err, saying why, for bytes that
     /// are not a Shimmer audio WAV.
     pub fn parse(bytes: &[u8]) -> Result<Self, String> {
+        // Only a whole file says how long it is; a header alone could be either.
+        let file_length = (bytes.len() > FILE_HEADER_LENGTH).then_some(bytes.len() as u64);
+        Self::parse_with_length(bytes, file_length)
+    }
+
+    /// The header of a WAV from its first 512 bytes (more are ignored) and the whole file's
+    /// length in bytes, as a host has them that reads a large file's header alone: a file cut
+    /// short has its sample count from that length, (length - 512) / 2. Err as `parse`.
+    pub fn parse_of_length(bytes: &[u8], file_length: u64) -> Result<Self, String> {
+        Self::parse_with_length(bytes, Some(file_length))
+    }
+
+    fn parse_with_length(bytes: &[u8], file_length: Option<u64>) -> Result<Self, String> {
         if bytes.len() < FILE_HEADER_LENGTH {
             return Err(format!(
                 "an audio WAV's header is {} bytes; got {}",
@@ -539,9 +608,10 @@ impl AudioWavHeader {
         }
         let identity = AudioFileIdentity::parse(bytes)?;
         let samples_in_header = u32_at(bytes, 100);
-        // Only a whole file says how long it is; a header alone could be either.
-        let from_length = (bytes.len() > FILE_HEADER_LENGTH)
-            .then(|| ((bytes.len() - FILE_HEADER_LENGTH) / 2) as u32);
+        let from_length = file_length.map(|length| {
+            let samples = length.saturating_sub(FILE_HEADER_LENGTH as u64) / 2;
+            u32::try_from(samples).unwrap_or(u32::MAX)
+        });
         Ok(AudioWavHeader {
             samples: if identity.closed {
                 Some(samples_in_header)
@@ -566,6 +636,31 @@ impl AudioWavHeader {
     /// file cut short) or fewer than two samples.
     pub fn sample_ticks(&self, n: u32, count: u32) -> Option<f64> {
         sample_ticks(self.first_sample_ticks, self.last_sample_ticks, n, count)
+    }
+
+    /// The header as the C ABI gives it, one record of named fields: the identity's
+    /// (`AudioFileIdentity::fields`), then `data_offset`, `samples_in_header`,
+    /// `data_bytes_in_header`, `samples` (left out where the count is not known),
+    /// `first_sample_ticks`, `last_sample_ticks` and `silence_samples`.
+    pub fn fields(&self) -> Record {
+        let number = |v: f64| Value::Number(v);
+        let mut fields = self.identity.fields();
+        fields.push(("data_offset", number(self.data_offset as f64)));
+        fields.push((
+            "samples_in_header",
+            number(f64::from(self.samples_in_header)),
+        ));
+        fields.push((
+            "data_bytes_in_header",
+            number(f64::from(self.data_bytes_in_header)),
+        ));
+        if let Some(samples) = self.samples {
+            fields.push(("samples", number(f64::from(samples))));
+        }
+        fields.push(("first_sample_ticks", number(self.first_sample_ticks as f64)));
+        fields.push(("last_sample_ticks", number(self.last_sample_ticks as f64)));
+        fields.push(("silence_samples", number(f64::from(self.silence_samples))));
+        fields
     }
 }
 
@@ -776,5 +871,66 @@ impl AudioFingerprintFile {
             last_chunk_truncated,
             trailing_bytes: bytes.len() - at,
         })
+    }
+
+    /// The file as the C ABI gives it, records of named fields. Record 0 is the header's: the
+    /// identity's (`AudioFileIdentity::fields`), then `layout_version`, `header_length`,
+    /// `sample_rate_hz`, `frame_hop_samples`, `chunk_header_length`, `record_length`,
+    /// `chunk_samples`, `chunk_hop_samples`, `first_chunk_ticks`, `chunks`, `last_chunk_ticks`,
+    /// `records` and `chunks_skipped`, then the file's `last_chunk_truncated` (1 or 0) and
+    /// `trailing_bytes`. Then, in the file's order, a record per chunk, `kind` the text `CHUNK`,
+    /// with `index`, `start_ticks`, `declared_records` and `records` (those the file holds), each
+    /// followed by a record per landmark of it, `kind` the text `LANDMARK`, with `raw`, `t1`, `dt`,
+    /// `df`, `f1`, `hash` and `record_ticks` (`FingerprintChunk::record_ticks`).
+    pub fn fields(&self) -> Vec<Record> {
+        let number = |v: f64| Value::Number(v);
+        let h = &self.header;
+        let mut header = h.identity.fields();
+        header.extend([
+            ("layout_version", number(f64::from(h.layout_version))),
+            ("header_length", number(h.header_length as f64)),
+            ("sample_rate_hz", number(f64::from(h.sample_rate_hz))),
+            ("frame_hop_samples", number(f64::from(h.frame_hop_samples))),
+            ("chunk_header_length", number(h.chunk_header_length as f64)),
+            ("record_length", number(h.record_length as f64)),
+            ("chunk_samples", number(f64::from(h.chunk_samples))),
+            ("chunk_hop_samples", number(f64::from(h.chunk_hop_samples))),
+            ("first_chunk_ticks", number(h.first_chunk_ticks as f64)),
+            ("chunks", number(f64::from(h.chunks))),
+            ("last_chunk_ticks", number(h.last_chunk_ticks as f64)),
+            ("records", number(f64::from(h.records))),
+            ("chunks_skipped", number(f64::from(h.chunks_skipped))),
+            (
+                "last_chunk_truncated",
+                number(f64::from(u8::from(self.last_chunk_truncated))),
+            ),
+            ("trailing_bytes", number(self.trailing_bytes as f64)),
+        ]);
+        let mut records = vec![header];
+        for chunk in &self.chunks {
+            records.push(vec![
+                ("kind", Value::Text("CHUNK".into())),
+                ("index", number(f64::from(chunk.index))),
+                ("start_ticks", number(chunk.start_ticks as f64)),
+                (
+                    "declared_records",
+                    number(f64::from(chunk.declared_records)),
+                ),
+                ("records", number(chunk.records.len() as f64)),
+            ]);
+            for record in &chunk.records {
+                records.push(vec![
+                    ("kind", Value::Text("LANDMARK".into())),
+                    ("raw", number(f64::from(record.raw))),
+                    ("t1", number(f64::from(record.t1))),
+                    ("dt", number(f64::from(record.dt))),
+                    ("df", number(f64::from(record.df))),
+                    ("f1", number(f64::from(record.f1))),
+                    ("hash", number(f64::from(record.hash))),
+                    ("record_ticks", number(chunk.record_ticks(record))),
+                ]);
+            }
+        }
+        records
     }
 }

@@ -1,6 +1,7 @@
 package com.shimmerresearch.logandstream;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -39,6 +40,28 @@ public class SdSessionTest {
 			}
 		}
 		return files;
+	}
+
+	/**
+	 * The session gives the SD header's bytes 225 and 226 (C ABI 22) of its last file whose header
+	 * was accepted, as {@link SdDataFile} gives a file's: null before one, and byte 226 only from a
+	 * Shimmer3R.
+	 */
+	@Test
+	public void theHeadersButtonLogModeAndAudioModeAreTheSessions() throws IOException {
+		File dir = new File(System.getProperty("shimmer.sd", "../../tests/data/sd"));
+		for (String name : new String[] { "shimmer3r_bmp390_gsr", "shimmer3_gsr_ppg" }) {
+			byte[] bytes = Files.readAllBytes(new File(dir, name + ".bin").toPath());
+			try (SdSession s = new SdSession()) {
+				assertNull(s.getButtonLogMode());
+				assertNull(s.getAudioMode());
+				s.startFile("000");
+				s.receive(bytes);
+				assertEquals(name, Integer.valueOf(bytes[225] & 0xFF), s.getButtonLogMode());
+				assertEquals(name, name.startsWith("shimmer3r") ? Integer.valueOf(bytes[226] & 0xFF) : null,
+						s.getAudioMode());
+			}
+		}
 	}
 
 	@Test

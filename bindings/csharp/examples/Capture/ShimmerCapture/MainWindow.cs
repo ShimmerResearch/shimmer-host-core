@@ -185,6 +185,7 @@ namespace ShimmerCapture
             var header = Ui.Column(4, _title, _subtitle, Ui.Row(_connect,
                 Command("Configure...", ReadyOrStreaming, d => Open(new ConfigureWindow(d))),
                 Command("Calibration...", ReadyOrStreaming, d => Open(new CalibrationWindow(d))),
+                Command("Event markers and audio...", ReadyOrStreaming, d => Open(new MarkersWindow(d))),
                 Command("SD card...", f => f.Ready, d => Open(new SdCardWindow(_m, d))),
                 Command("Names...", f => f.Ready, d => Open(new NamesWindow(d))),
                 Command("Module...", f => f.Ready || f.UpdatingModule, d => Open(new ModuleWindow(d)))), _details);
@@ -404,7 +405,11 @@ namespace ShimmerCapture
                 b == null ? $"Battery {Text.Number(f.Battery, 0)} %" : $"Battery {Text.Number(b.Volts, 2)} V, {Text.Number(b.Percent, 0)} %, charger 0x{b.ChargerStatus:X2} ({Charger(b.ChargerStatus)})",
                 s == null ? $"Status: {f.StatusText ?? "-"}" :
                     $"Status: docked {On(s.Docked)}, sensing {On(s.Sensing)}, RTC set {On(s.RtcSet)}, SD logging {On(s.SdLogging)}, streaming {On(s.Streaming)}, " +
-                    $"SD card {On(s.SdPresent)}, SD error {On(s.SdError)}, red LED {On(s.RedLedOn)}, USB {(s.UsbPluggedIn == null ? "-" : On(s.UsbPluggedIn.Value))}",
+                    $"SD card {On(s.SdPresent)}, SD error {On(s.SdError)}, red LED {On(s.RedLedOn)}, USB {(s.UsbPluggedIn == null ? "-" : On(s.UsbPluggedIn.Value))}" +
+                    // The recorder's two flags, where the firmware records audio.
+                    (f.Audio == true ? $", recording audio {Text.Flag(s.AudioRecording)}, audio fault {Text.Flag(s.AudioFault)}" : ""),
+                $"Event markers: {Text.Asked(f.EventChannel)} · audio recording: {Text.Asked(f.Audio)}" +
+                    (f.EventStream == true ? $" · event markers on, {f.Markers} listed" : ""),
                 f.LastError == null ? "" : $"Last error: {f.LastError}",
             }.Where(l => l.Length > 0));
 

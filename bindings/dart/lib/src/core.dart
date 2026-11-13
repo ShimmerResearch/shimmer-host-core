@@ -54,6 +54,12 @@ int wallMs() => DateTime.now().millisecondsSinceEpoch;
 /// A string the core returned; null for NULL.
 String? string(Pointer<Char> text) => text == nullptr ? null : text.cast<Utf8>().toDartString();
 
+/// A yes or no the core returned as 1 or 0; null for -1, not known.
+bool? answerOf(int value) => value < 0 ? null : value != 0;
+
+/// A byte the core returned; null for -1, none.
+int? byteOf(int value) => value < 0 ? null : value;
+
 /// A copy of the bytes the core returned, which last only until its next call.
 Uint8List bytesOf(Pointer<Uint8> bytes, int count) =>
     bytes == nullptr ? Uint8List(0) : Uint8List.fromList(bytes.asTypedList(count));

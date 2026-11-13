@@ -54,6 +54,19 @@ final class DeviceFigures implements Cloneable {
 	Boolean configurationComplete;
 	/** Configuration writes ended, so that a view takes the configuration afresh after each. */
 	int configurationWrites;
+	/** The bytes the firmware's own checks changed in the edit last checked for a write; -1 before any. */
+	int firmwareCorrected = -1;
+	/** Whether the firmware has the event markers, and whether it records audio, as it answered; null while not asked yet. */
+	Boolean eventChannel;
+	Boolean audio;
+	/** Times the two were asked, so that a view takes the configuration afresh after: they decide its settings. */
+	int probes;
+	/** Whether the event markers are on for this connection: off after connecting, until they are turned on. */
+	boolean eventMarkersOn;
+	/** The last event-marker result, and the event channel's and the audio recorder's status as last read, in the library's words. */
+	String eventStream;
+	String eventChannelStatus;
+	String audioStatus;
 	/** The last recording's file, whether one is being written now, and its rows. */
 	String recording;
 	boolean recordingNow;

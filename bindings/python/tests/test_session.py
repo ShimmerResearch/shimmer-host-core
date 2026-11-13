@@ -11,10 +11,13 @@ import pytest
 from trace_link import START_STREAMING, STOP_STREAMING, TraceLink
 
 from shimmer_logandstream import (
+    AudioSupport,
     Battery,
     CommandResult,
     ConfigurationResult,
     DeviceStatus,
+    EventChannelStatus,
+    EventStreamResult,
     EventType,
     FactoryTestOutcome,
     FactoryTestVerdict,
@@ -158,6 +161,65 @@ def test_the_battery_and_the_clock_are_read_and_the_clock_set() -> None:
         assert s.battery == battery
         assert s.read_real_time_clock() == 1_790_942_400_000
         s.set_real_time_clock()
+        assert s.state is State.READY
+
+
+def test_the_event_channel_is_probed_its_status_read_and_its_records_heard() -> None:
+    """Over the event channel's traces (a Shimmer3R on v1.01.025): the status is not sent before the
+    probe, which the session raises and survives; then the probe, the status, and an opt-in whose
+    records ``on_event`` hears."""
+    link = TraceLink("event_channel_status_read", "event_channel_records_while_idle", pace=FAST)
+    heard = []
+    with Session(link, on_event=heard.append) as s:
+        assert s.event_channel is None
+        with pytest.raises(SessionError, match=r"read_event_channel_status\(\) not sent; the device has not said"):
+            s.read_event_channel_status()
+        assert s.probe_event_channel() == EventStreamResult(
+            True, False, "event stream off: acknowledged; the firmware has the event channel"
+        )
+        assert s.event_channel is True
+        status = s.read_event_channel_status()
+        assert isinstance(status, EventChannelStatus)
+        assert (status.inputs_enabled, status.streaming, status.ttl_armed, status.next_seq, status.link_lost) == (3, True, True, 4, 2)
+        with s.edit_configuration() as c:
+            assert "button_mode" in [x.key for x in c.settings]
+            c.set("button_mode", 5)
+            c.set("log_triggers", 1)
+            c.set("button_start", 1)
+            assert s.apply_firmware_rules(c) == 1
+            assert c.get("button_start") == 0
+        result = s.set_event_stream(True)
+        assert result.complete and result.enabled
+        deadline = time.monotonic() + 5
+        records = lambda: [e.event_record for e in heard if e.type is EventType.EVENT_RECORD]
+        while len(records()) < 4 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert [(r.seq, r.describe) for r in records()] == [
+            (0, "Initial state"),
+            (1, "Button pressed"),
+            (2, "Button released"),
+            (3, "Button pressed"),
+        ]
+        assert s.state is State.READY
+    assert [w.hex() for w in link.writes if w[0] in (0xB7, 0xB9)] == ["b70300", "b9", "b70301"]
+
+
+def test_the_audio_recorder_is_probed_and_its_status_read() -> None:
+    """Over the audio_status_read trace: the status is not sent before the probe; the probe is
+    answered, and the status then read."""
+    with Session(TraceLink("audio_status_read", pace=FAST)) as s:
+        assert s.audio is None
+        with pytest.raises(SessionError, match=r"read_audio_status\(\) not sent"):
+            s.read_audio_status()
+        assert s.probe_audio() == AudioSupport(
+            True, "audio recording: answered GET_AUDIO_STATUS; the firmware records audio"
+        )
+        assert s.audio is True
+        status = s.read_audio_status()
+        assert (status.mode, status.state, status.fault, status.seconds) == (2, 2, 4, 240)
+        with s.edit_configuration() as c:
+            assert "audio_mode" in [x.key for x in c.settings]
+        assert s.status is not None and s.status.audio_recording is False
         assert s.state is State.READY
 
 

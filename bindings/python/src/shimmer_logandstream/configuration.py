@@ -4,9 +4,23 @@ from __future__ import annotations
 
 import ctypes
 from dataclasses import dataclass
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 from . import _native
+
+if TYPE_CHECKING:
+    from .protocol import LogAndStreamProtocol
+
+
+def audio_mode_records_speech(value: int) -> bool:
+    """Whether a value of configuration byte 233, or of its ``audio_mode`` setting, keeps raw audio
+    (modes 2 and 3, by its bits 0-1). Raw audio records speech: ask the user before writing a mode
+    that keeps it, and everyone near the device needs to know. Raises ValueError for a value that
+    is not a byte."""
+    keeps = _native.lib().shimmer_logandstream_audio_mode_records_speech(value)
+    if keeps < 0:
+        raise ValueError(f"an audio mode is a byte, not {value}")
+    return keeps == 1
 
 
 @dataclass(frozen=True)
@@ -45,6 +59,12 @@ class Configuration:
     ``settings`` lists those this device has, with the Java driver's labels, their options and why
     one is read-only, and ``get``, ``set``, ``get_text`` and ``set_text`` read and change them. A
     range change also writes the device's calibration for the new range, as the driver does.
+    The settings of configuration bytes 232 (the event channel's: "button_mode", "log_triggers",
+    "ttl_input") and 233 (a Shimmer3R's "audio_mode" and "sound_level") are offered only where the
+    firmware has the byte: a connected device's where the device had said so when the
+    configuration was taken (``LogAndStreamProtocol.probe_event_channel`` and ``probe_audio``
+    first), and bytes read some other way once the host says so (``set_event_channel``,
+    ``set_audio``).
     Sensors are turned on and off by name ("gyro", "gsr", ...) with the driver's rules:
     ``set_sensor_enabled`` turns off the sensors a change conflicts with, applies each sensor's
     defaults and the expansion power, and returns what else it changed. ``problems`` says what the
@@ -211,6 +231,33 @@ class Configuration:
             lib.shimmer_logandstream_config_problem(c, i).decode("utf-8")
             for i in range(lib.shimmer_logandstream_config_problem_count(c))
         )
+
+    def set_event_channel(self, on: bool) -> None:
+        """Says whether the firmware these bytes are for has the event channel, which brings
+        configuration byte 232's settings in ("button_mode", "log_triggers", "ttl_input") or takes
+        them out: list ``settings`` again after it. For bytes read some other way (this
+        constructor, ``DockProtocol.edit_configuration``); a connected device's have them where the
+        device had said so. Ignored for bytes too short to hold the byte."""
+        self._check(self._lib.shimmer_logandstream_config_set_event_channel(self._config(), 1 if on else 0))
+
+    def set_audio(self, on: bool) -> None:
+        """Says whether the firmware these bytes are for records audio, which brings configuration
+        byte 233's settings in ("audio_mode", "sound_level") or takes them out: list ``settings``
+        again after it. As ``set_event_channel``. Ignored on a Shimmer3, which has no
+        microphone."""
+        self._check(self._lib.shimmer_logandstream_config_set_audio(self._config(), 1 if on else 0))
+
+    def apply_firmware_rules(self, protocol: "LogAndStreamProtocol") -> int:
+        """Makes on these bytes the checks the device ``protocol`` is connected to will make when
+        it takes them, so that what is written is what reads back; returns how many bytes that
+        changed, 0 for none. The TCXO setting is cleared, always; where the device has said it has
+        the event channel, byte 232 is corrected, single touch cleared and Start Logging On Button
+        Press held at the button mode's nearest equivalent (and on an SR48-6-0 board no press
+        recording and no TTL input); where it has said it records audio, byte 233 is corrected.
+        Call it before ``LogAndStreamProtocol.write_configuration``."""
+        changed = self._lib.shimmer_logandstream_config_apply_firmware_rules(protocol._protocol(), self._config())
+        self._check(changed)
+        return changed
 
     def close(self) -> None:
         """Frees the core's configuration. Further calls raise; closing again does nothing."""

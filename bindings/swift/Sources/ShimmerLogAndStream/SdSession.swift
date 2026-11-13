@@ -100,6 +100,20 @@ public final class SdSession {
         Int(shimmer_logandstream_sd_session_dropped_records(s))
     }
 
+    /// The header's byte 225 (C ABI 22), as `SdDataFile.buttonLogMode`, of the session's last file
+    /// whose header was accepted. Nil before one is.
+    public var buttonLogMode: Int? {
+        let mode = shimmer_logandstream_sd_session_button_log_mode(s)
+        return mode < 0 ? nil : Int(mode)
+    }
+
+    /// A Shimmer3R header's byte 226 (C ABI 22), as `SdDataFile.audioMode`, of the session's last
+    /// file whose header was accepted. Nil before one is, and for a Shimmer3.
+    public var audioMode: Int? {
+        let mode = shimmer_logandstream_sd_session_audio_mode(s)
+        return mode < 0 ? nil : Int(mode)
+    }
+
     /// Where a channel is in `Event.values`; nil if there is none.
     public func channelIndex(_ name: String, format: Format = .calibrated) -> Int? {
         channels.index(of: name, format)

@@ -1,6 +1,8 @@
 // The configuration editor (bindings/CAPTURE.md): the device's configuration edited as the Java
 // driver edits it, through the library's Configuration, taken from what the handshake read and
-// afresh after every configuration write and on Revert. Nothing reaches the device until Write.
+// afresh after every configuration write, after the probes at READY and on Revert. Nothing reaches
+// the device until Write, which makes the firmware's own checks on the edit first, and asks before
+// raw audio is recorded.
 
 import 'dart:async';
 
@@ -23,6 +25,7 @@ class ConfigureView extends StatefulWidget {
 class _ConfigureViewState extends State<ConfigureView> {
   Configuration? c;
   int _writes = -1;
+  int _probes = -1;
   List<String> notes = const [];
   String? refused;
 
@@ -32,6 +35,7 @@ class _ConfigureViewState extends State<ConfigureView> {
     c?.dispose();
     c = d.editConfiguration();
     _writes = d.f.configurationWrites;
+    _probes = d.f.probes;
     notes = const [];
     refused = null;
   }
@@ -57,12 +61,36 @@ class _ConfigureViewState extends State<ConfigureView> {
     });
   }
 
+  /// Write: the firmware's own checks on the edit, the question where it would record raw audio,
+  /// then the write.
+  Future<void> _write(Configuration config) async {
+    await d.writeEdit(config, confirm: _confirm);
+    if (mounted) setState(() {});
+  }
+
+  /// Asks before raw audio is recorded; no unless the answer is Write.
+  Future<bool> _confirm(String question) async {
+    final bool? ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Record raw audio?'),
+        content: Text(question),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Write')),
+        ],
+      ),
+    );
+    return ok == true;
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.model,
     builder: (context, _) {
-      // Taken afresh after every configuration write.
-      if (c == null || d.f.configurationWrites != _writes) _take();
+      // Taken afresh after every configuration write, and after the probes at READY, which decide
+      // which settings it has.
+      if (c == null || d.f.configurationWrites != _writes || d.f.probes != _probes) _take();
       final config = c;
       final theme = Theme.of(context);
       if (config == null) return const Center(child: Text('The handshake has not read a configuration yet.'));
@@ -78,7 +106,7 @@ class _ConfigureViewState extends State<ConfigureView> {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               FilledButton(
-                onPressed: f.ready && changed > 0 ? () => unawaited(d.writeConfiguration(config.bytes)) : null,
+                onPressed: f.ready && changed > 0 ? () => unawaited(_write(config)) : null,
                 child: const Text('Write'),
               ),
               OutlinedButton(onPressed: () => setState(_take), child: const Text('Revert')),
@@ -91,6 +119,13 @@ class _ConfigureViewState extends State<ConfigureView> {
           if (f.configurationResult != null) ...[
             const SizedBox(height: 6),
             Text(f.configurationResult!, style: theme.textTheme.bodySmall),
+          ],
+          if (f.firmwareChecks != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              "The firmware's own checks changed ${f.firmwareChecks} byte(s) of the edit last written.",
+              style: theme.textTheme.bodySmall,
+            ),
           ],
           if (refused != null) ...[
             const SizedBox(height: 6),

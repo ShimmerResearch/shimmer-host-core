@@ -44,10 +44,14 @@ final class CaptureCheck {
 
 	/**
 	 * Over Bluetooth: connect and handshake, read the battery and the status, start, record and check
-	 * the CSV, stop, write the sampling rate, edit the configuration (a sensor turned on, the gyro's
-	 * range changed) and write it, read the calibrations and write one (the gyro's, its offset
-	 * changed), start and stop logging and update the SD configuration file, read the names, type the
-	 * Acme names (each previewed), write them, arm the reboot on disconnect and restore the stock names,
+	 * the CSV, stop, run the event markers and audio view as the recorded sensor holds it (the probes'
+	 * answers, the three settings written, the markers on, the records listed, both statuses read,
+	 * the markers off; before any other configuration write, since the recorded sensor answers every
+	 * read-back after this one with these settings in), write the sampling rate, edit the
+	 * configuration (a sensor turned on, the gyro's range changed) and write it, read the calibrations
+	 * and write one (the gyro's, its offset changed), start and stop logging and update the SD
+	 * configuration file, read the names, type the Acme names (each previewed), write them, arm the
+	 * reboot on disconnect and restore the stock names,
 	 * read the SD card, go down to a session, download its files (verified, in Consensys' layout) and
 	 * delete them and their folders, run the data-rate test, run the factory test's chips suite and save
 	 * its report, read the Bluetooth module's version and the MAC, read the clock, set it, toggle the
@@ -56,7 +60,8 @@ final class CaptureCheck {
 	 * @param connect  makes the device afresh, not yet connected (it is connected twice)
 	 * @param changes  without it, what changes a unit is left out: the sampling rate, the configuration's
 	 *                 write (it is only listed), the calibration's write (they are only read), SD
-	 *                 logging and the configuration file, the names past their read, the SD card past
+	 *                 logging and the configuration file, the names past their read, the event
+	 *                 markers and audio view past its probes and its two status reads, the SD card past
 	 *                 its free space and root, the factory test, the clock's setting and the LED
 	 * @param recorded the recorded sensor: the SD card's session and its files are known
 	 * @return what failed, in words; empty if nothing did
@@ -91,6 +96,7 @@ final class CaptureCheck {
 		check.step("record: " + rows + " rows in " + (file == null ? "no file" : file.getName()) + (csv == null ? "" : ": " + csv),
 				csv == null);
 		check.step("stop", device.stop());
+		check.markersAndAudio(device, changes);
 
 		if (changes) {
 			double rate = device.figures().rateHz;
@@ -181,6 +187,7 @@ final class CaptureCheck {
 				device.channels().isEmpty() && !Double.isNaN(f.rateHz));
 		boolean refused = !device.start() && !device.readStatus() && !device.setSamplingRate(256) && !device.dataRateTest(5)
 				&& !device.startLogging() && !device.stopLogging() && !device.updateSdLogConfig() && !device.toggleLed()
+				&& !device.setEventMarkers(true) && !device.readEventStatus() && !device.readAudioStatus()
 				&& device.armRebootOnDisconnect() != null && device.figures().errors == 0;
 		try {
 			device.startRecording(folder);
@@ -241,11 +248,102 @@ final class CaptureCheck {
 				}
 			}
 			int changed = Configure.changedBytes(c.getBytes(), device.deviceConfiguration());
-			boolean written = device.writeConfiguration(c.getBytes());
+			boolean written = device.writeEdit(c, NO_RAW_AUDIO);
 			Figures f = device.figures();
 			step("write the configuration (" + (off == null ? "no sensor" : Configure.sensorName(off)) + " on"
-					+ (noted.isEmpty() ? "" : ", " + String.join("; ", noted)) + ", the gyro's range; " + changed + " bytes): "
-					+ f.configurationResult, written && changed > 0 && Boolean.TRUE.equals(f.configurationComplete));
+					+ (noted.isEmpty() ? "" : ", " + String.join("; ", noted)) + ", the gyro's range; " + changed + " bytes"
+					+ checks(f) + "): " + f.configurationResult,
+					written && changed > 0 && Boolean.TRUE.equals(f.configurationComplete));
+		}
+	}
+
+	/** The check writes no Audio Recording that keeps raw audio: were it asked, the answer is no. */
+	private static final Device.Confirm NO_RAW_AUDIO = question -> false;
+
+	/** How many bytes the firmware's checks changed of the edit just written; nothing over USB, which has none. */
+	private static String checks(Figures f) {
+		return f.usb || f.firmwareChecks == null ? "" : "; the firmware's checks changed " + f.firmwareChecks;
+	}
+
+	/** The settings the recorded sensor's view sets, in its order: presses recorded only, the TTL input recorded, the audio fingerprint. */
+	private static final String[] VIEW_KEYS = { "button_mode", "ttl_input", "audio_mode" };
+	private static final long[] VIEW_VALUES = { 5, 1, 1 };
+
+	/**
+	 * Event markers and audio recording: what the two probes, asked when it connected, said. With
+	 * changes, the view as the recorded sensor holds it: the three settings set on the configuration
+	 * taken after the probes, the firmware's checks made (they change nothing) and the edit written
+	 * and read back; the markers on, the inputs' state and a press and its release arriving; both
+	 * statuses read; the markers off. On a unit, the probes, and each status its probe said yes to.
+	 */
+	private void markersAndAudio(Device device, boolean changes) {
+		Figures f = device.figures();
+		boolean markers = Boolean.TRUE.equals(f.eventMarkers);
+		boolean audio = Boolean.TRUE.equals(f.audio);
+		step("event markers and audio: the firmware has the event markers " + Text.asked(f.eventMarkers)
+				+ ", audio recording " + Text.asked(f.audio), changes ? markers && audio : f.eventMarkers != null && f.audio != null);
+		if (changes) {
+			try (Configuration c = device.editConfiguration()) {
+				String refused = c == null ? "no configuration to edit" : null;
+				int changed = 0;
+				boolean written = false;
+				boolean[] asked = new boolean[1];
+				if (c != null) {
+					try {
+						for (int i = 0; i < VIEW_KEYS.length; i++) {
+							c.set(VIEW_KEYS[i], VIEW_VALUES[i]);
+						}
+						changed = Configure.changedBytes(c.getBytes(), device.deviceConfiguration());
+						written = device.writeEdit(c, question -> {
+							asked[0] = true;
+							return false;
+						});
+					} catch (IllegalArgumentException e) {
+						refused = e.getMessage();
+					}
+				}
+				f = device.figures();
+				boolean kept = false;
+				try (Configuration back = device.editConfiguration()) {
+					kept = back != null;
+					for (int i = 0; kept && i < VIEW_KEYS.length; i++) {
+						kept = back.get(VIEW_KEYS[i]) == VIEW_VALUES[i];
+					}
+				} catch (IllegalArgumentException e) {
+					kept = false;
+				}
+				step("event markers and audio: presses recorded, the TTL input recorded and the audio fingerprint written and read back ("
+						+ changed + " bytes" + checks(f) + "): " + (refused != null ? refused : f.configurationResult),
+						written && changed > 0 && !asked[0] && Integer.valueOf(0).equals(f.firmwareChecks)
+								&& Boolean.TRUE.equals(f.configurationComplete) && kept);
+			}
+
+			device.markers.clear();
+			boolean on = device.setEventMarkers(true);
+			Device.await(() -> device.markers.size() >= 3, 5000);
+			List<String> listed = new ArrayList<String>();
+			for (Markers.Row row : device.markers.rows()) {
+				listed.add(0, row.toString());
+			}
+			f = device.figures();
+			step("event markers on: " + f.eventStreamResult + "; " + listed + ", " + device.markers.lost() + " lost on the link",
+					on && Boolean.TRUE.equals(f.eventStream) && device.markers.lost() == 0
+							&& listed.equals(Arrays.asList("0 Initial state", "1 Button pressed", "2 Button released")));
+		}
+		if (markers) {
+			boolean read = device.readEventStatus();
+			String status = device.figures().eventStatus;
+			step("event status: " + (status == null ? "no answer" : status), read && status != null);
+		}
+		if (audio) {
+			boolean read = device.readAudioStatus();
+			String status = device.figures().audioStatus;
+			step("audio status: " + (status == null ? "no answer" : status), read && status != null);
+		}
+		if (changes) {
+			boolean off = device.setEventMarkers(false);
+			f = device.figures();
+			step("event markers off: " + f.eventStreamResult, off && Boolean.FALSE.equals(f.eventStream));
 		}
 	}
 

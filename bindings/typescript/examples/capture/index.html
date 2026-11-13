@@ -158,6 +158,23 @@
         border-color: var(--accent);
         box-shadow: inset 3px 0 0 var(--accent);
       }
+      .markers {
+        font-family: var(--font-mono);
+        font-size: 12.5px;
+        line-height: 1.7;
+        max-height: 260px;
+        overflow: auto;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: var(--surface-2);
+        padding: 8px 10px;
+        margin-top: 8px;
+      }
+      .markers .marker {
+        display: grid;
+        grid-template-columns: 6ch 18ch minmax(0, 1fr);
+        gap: 12px;
+      }
     </style>
   </head>
   <body>
@@ -224,6 +241,10 @@
             <div id="idBatt">–</div>
             <div class="muted">Status</div>
             <div id="idStatus" class="flags">–</div>
+            <div class="muted">Event markers</div>
+            <div id="idEvents">–</div>
+            <div class="muted">Audio recording</div>
+            <div id="idAudio">–</div>
           </div>
           <div class="row" style="margin-top: 8px">
             <button id="btnBattery" type="button" data-requires="connected">Read battery</button>
@@ -456,6 +477,50 @@
             disconnect has it restart when you disconnect, unless it is logging then.
           </div>
         </div>
+
+        <div class="card">
+          <div class="card-title">Event markers and audio</div>
+          <div class="kv">
+            <div class="muted">The firmware has event markers</div>
+            <div id="markersHas">–</div>
+            <div class="muted">The firmware records audio</div>
+            <div id="audioHas">–</div>
+          </div>
+          <div class="row" style="margin-top: 8px">
+            <button id="btnMarkersOn" class="primary" type="button" data-requires="idle">Event markers on</button>
+            <button id="btnMarkersOff" type="button" data-requires="idle">Event markers off</button>
+            <span class="pill" id="markersPill">–</span>
+          </div>
+          <div class="muted" id="markersResult"></div>
+          <div class="row" style="margin-top: 8px">
+            <span id="markersCount">no records</span>
+            <span id="markersLost">0 lost on the link</span>
+            <button id="btnMarkersClear" type="button">Clear</button>
+          </div>
+          <div class="markers" id="markersList"><div class="muted">Turn the event markers on to list them.</div></div>
+          <div class="row" style="margin-top: 8px">
+            <button id="btnEventStatus" type="button" data-requires="idle">Read event status</button>
+            <span id="eventStatus" class="muted">not read</span>
+          </div>
+          <div class="row" style="margin-top: 8px">
+            <button id="btnAudioStatus" type="button" data-requires="idle">Read audio status</button>
+            <span id="audioStatus" class="muted">not read</span>
+          </div>
+          <div class="field-hint">
+            A Shimmer3R on LogAndStream v1.01.026 or later records the button's presses and the TTL
+            input's edges, each with its own time, and its microphone (a fingerprint, raw audio, or
+            both), beside the data it logs to its SD card. The page asks once, when the sensor
+            connects, whether its firmware has each; where it does, their settings are in Configure
+            (Button Mode, What Else Starts Logging, Record TTL Input; Audio Recording, Sound Level).
+            Event markers on has the sensor send every record on this connection, whatever it is
+            doing, the inputs' state first, until they are turned off or the link drops; they are
+            off when it connects. Each is listed, the newest first, the last 200: its sequence
+            number, its time on the sensor's clock in seconds, and what it is. A gap in the
+            sequence numbers is records the link lost; Clear empties the list and that count. The
+            markers and each status are offered only where the firmware has what they need. Over
+            Bluetooth only.
+          </div>
+        </div>
       </section>
 
       <section class="tab" id="tabConfig">
@@ -489,6 +554,7 @@
             <button id="btnCfgWrite" class="primary" type="button" data-requires="idle">Write</button>
             <button id="btnCfgRevert" type="button" data-requires="connected">Revert</button>
             <span class="pill" id="cfgChanges">–</span>
+            <span class="pill" id="cfgChecks">not checked</span>
             <span class="pill" id="cfgResult">not written</span>
           </div>
           <div class="field-hint">
@@ -496,8 +562,13 @@
             turn on, edited as the Java driver edits them: turning a sensor on turns
             off what it conflicts with and applies its defaults (an ExG sensor's
             registers), and the notes say what else changed. Nothing reaches the
-            sensor until Write, which writes the ExG registers if they changed, then
-            the configuration, and reads it back. Revert takes the sensor's
+            sensor until Write. Over Bluetooth, Write first makes the firmware's own
+            checks on the edit (what the sensor would correct when it takes it, so
+            that what is written is what reads back), and says how many bytes they
+            changed; it then writes the ExG registers if they changed, then the
+            configuration, and reads it back. An Audio Recording that keeps raw audio
+            records speech: Write asks first, unless the sensor keeps raw audio
+            already, and writes nothing on a no. Revert takes the sensor's
             configuration afresh. The sensor refuses a write while it is logging.
           </div>
           <div id="cfgEmpty" class="muted">Connect a sensor to configure it.</div>

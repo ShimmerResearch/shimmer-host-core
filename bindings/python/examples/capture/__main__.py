@@ -12,7 +12,10 @@ The recorded sensor answers from the conformance traces, for trying the app with
 device's row shows how its samples are arriving; the Reception tab charts it each second. The
 Device tab has the chosen device's clock and its drift, the red LED, the Bluetooth module, SD
 logging and the factory self-test; the Configure tab edits its configuration, and the Calibration
-tab its calibrations. The SD card tab reads a Shimmer3R's card over Bluetooth, downloads the files
+tab its calibrations. The Events and audio tab says whether the firmware has the event markers and
+records audio (asked once, as the device connects), turns the event markers on and off, lists each
+record as it arrives, and reads the event channel's and the audio recorder's status (events.py).
+The SD card tab reads a Shimmer3R's card over Bluetooth, downloads the files
 ticked into the SD card folder in the working folder (sdcard.py), and deletes the verified.
 
 A USB serial port (a Shimmer3R's USB-C port, or a Shimmer3's dock) speaks the dock protocol, which
@@ -22,7 +25,8 @@ module there, and greys out the rest, saying why.
 With --check and devices' names (BLE names or addresses, serial ports, `usb:<port>` for a USB one,
 `recorded` or `recorded-usb`), it opens no window: it runs the spec's check on each device in turn (check.py), and exits 1 if anything failed.
 On a real unit the check leaves out what changes the unit: the sampling-rate write, the
-configuration's write, the calibration's write, SD logging and the configuration file, the SD card
+configuration's write, the calibration's write, SD logging and the configuration file, the event
+markers and audio view past its probes and its two status reads, the SD card
 past its free space and root, the factory test, setting the clock and the red LED.
 
 With --self-test it checks, with no device and no Bluetooth, that the window builds and draws, that
@@ -157,6 +161,66 @@ def drive_window(window, folder: Path) -> list:
         wait(f"the recording as shimmer-capture-web writes one{f': {wrong}' if wrong else ''}", lambda: wrong is None, 1)
         press(window.btn_stop)
         wait("Stop", lambda: s.idle)
+
+        # The event markers and audio view, before any other configuration write (the recorded sensor
+        # reads its settings back after the first one): what the probes said; its three settings in
+        # the editor, set and written, the firmware's checks first; raw audio asked about, and
+        # nothing written on a no; then the markers on, the three records listed, both statuses
+        # read, the markers off, the list cleared.
+        wait("what the probes said", lambda: "event markers yes; audio recording yes" in window.lbl_ev_probes.text()
+             and "Event markers: yes; audio recording: yes" in window.lbl_general.text(), 5)
+        wait("the event markers' and the audio settings in the editor", lambda: window._edit is not None
+             and window._edit_key == (id(s), s.configuration_writes)
+             and all(key in window.cfg_controls for key, _ in check.EVENTS_EDIT))
+        for key, value in check.EVENTS_EDIT:
+            control = window.cfg_controls.get(key)
+            if control is not None:
+                control.setCurrentIndex(control.findData(value))
+            wait(f"{key} set to {value}", lambda: window._edit is not None and window._edit.get(key) == value, 5)
+        if window._edit_changed:
+            writes = s.configuration_writes
+            press(window.btn_cfg_write)
+            wait("Write the event markers' and the audio settings", lambda: s.configuration_writes > writes and s.idle
+                 and s.configuration_complete is True, 25)
+            window._tick()
+        wait("the settings as the device holds them", lambda: window._edit_changed == 0
+             and window._edit_key == (id(s), s.configuration_writes)
+             and all(key in window.cfg_controls for key, _ in check.EVENTS_EDIT))
+        questions = []
+        window._confirm = lambda question: bool(questions.append(question))  # asked, and answered no
+        audio = window.cfg_controls.get("audio_mode")
+        if audio is None:
+            problems.append("no Audio Recording to change")
+        else:
+            audio.setCurrentIndex(audio.findData(3))  # raw audio only: it records speech
+            wait("Audio Recording set to raw audio", lambda: window._edit.get("audio_mode") == 3
+                 and window._edit_changed > 0)
+            writes = s.configuration_writes
+            press(window.btn_cfg_write)
+            wait("raw audio asked about, and nothing written on a no", lambda: len(questions) == 1
+                 and "records speech" in questions[0] and s.configuration_writes == writes
+                 and "not written" in window.lbl_cfg_said.text(), 5)
+            press(window.btn_cfg_revert)
+            wait("Revert", lambda: window._edit_changed == 0)
+
+        def listed() -> list:
+            items = [window.ev_table.item(row, 2) for row in range(window.ev_table.rowCount())]
+            return [item.text() if item is not None else None for item in items]
+
+        press(window.btn_ev_on)
+        wait("Event markers on", lambda: s.event_streaming and "event stream on" in window.lbl_ev_result.text(), 5)
+        wait("the three records listed, the newest first", lambda: listed() == check.EVENTS_RECORDS[::-1], 10)
+        wait("none lost", lambda: "; 0 lost" in window.lbl_ev_count.text(), 2)
+        press(window.btn_ev_status)
+        wait("Read event status", lambda: s.event_status is not None and s.event_status in window.lbl_ev_status.text())
+        press(window.btn_audio_status)
+        wait("Read audio status", lambda: s.audio_status is not None
+             and s.audio_status in window.lbl_audio_status.text())
+        press(window.btn_ev_off)
+        wait("Event markers off", lambda: not s.event_streaming and "event stream off" in window.lbl_ev_result.text())
+        press(window.btn_ev_clear)
+        wait("Clear", lambda: window.ev_table.rowCount() == 0 and not s.markers.records)
+
         window.combo_rate.setCurrentIndex(4)  # 256 Hz
         results = s.events["CONFIGURATION_RESULT"]
         press(window.btn_write_rate)

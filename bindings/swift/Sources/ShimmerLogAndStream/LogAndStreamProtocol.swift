@@ -32,6 +32,10 @@ public final class LogAndStreamProtocol {
         shimmer_logandstream_free(p)
     }
 
+    /// The core's protocol, for a call on another object that takes this one
+    /// (`Configuration.applyFirmwareRules(of:)`).
+    var handle: OpaquePointer { p }
+
     // MARK: Calls from the host
 
     /// Call once the link is open. The handshake starts from `tick()` once it is quiet.
@@ -305,6 +309,73 @@ public final class LogAndStreamProtocol {
         }
     }
 
+    // MARK: The event channel and audio recording (C ABI 22)
+    //
+    // Each from READY; a call in another state fails the protocol. No version says whether a
+    // firmware has the event channel, and one release has to be asked whether it records audio, so
+    // a host asks: the two probes. `editConfiguration()` offers configuration byte 232's settings
+    // (button_mode, log_triggers, ttl_input) only once the device has said it has the event
+    // channel, and byte 233's (audio_mode, sound_level) only once it has said it records audio:
+    // probe first, then take the configuration to edit.
+
+    /// Asks whether the firmware has the event channel, without changing anything (SET_FEATURE with
+    /// the event stream off, as a link starts): one EVENT_STREAM_RESULT (`Event.eventStream`),
+    /// complete if the device acknowledged it, and `eventChannel` answers from then on. A NACK says
+    /// the firmware has none; firmware older than SET_FEATURE (a Shimmer3 before LogAndStream
+    /// v1.00.017, a Shimmer3R before v1.00.052) is not sent it, and has none.
+    public func probeEventChannel(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs, wallMs) { shimmer_logandstream_probe_event_channel($0, $1, $2) }
+    }
+
+    /// Opts this link in to the event channel's records (`enabled` true) or out: one
+    /// EVENT_STREAM_RESULT (`Event.eventStream`), complete if the device acknowledged it, enabled as
+    /// asked. Once in, each record comes as an EVENT_RECORD (`Event.eventRecord`): the inputs' state
+    /// at the opt-in first, then every button and TTL edge and every loss, whether the device is
+    /// idle, streaming, logging or sending a file from its card; not during the data-rate test or
+    /// the factory test, so opt out before either. It lasts for this link only. A record can come
+    /// after packets sampled later than its edge: order by its ticks.
+    public func setEventStream(_ enabled: Bool, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs, wallMs) { shimmer_logandstream_set_event_stream($0, enabled ? 1 : 0, $1, $2) }
+    }
+
+    /// Reads the event channel's status (GET_EVENT_CHANNEL_STATUS): an EVENT_CHANNEL_STATUS
+    /// (`Event.eventChannelStatus`). It is sent only once the device has said it has the event
+    /// channel (`probeEventChannel()`); otherwise a DISCARDED says so.
+    public func readEventChannelStatus(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs, wallMs) { shimmer_logandstream_read_event_channel_status($0, $1, $2) }
+    }
+
+    /// Asks whether the firmware records audio: one AUDIO_SUPPORT (`Event.audioSupport`), and
+    /// `audio` answers from then on. LogAndStream v1.01.026 is the first release with it and is not
+    /// asked: its version says yes, as every earlier release's and every Shimmer3's says no. Only
+    /// v1.01.025 is sent GET_AUDIO_STATUS: a reply within a second says yes, silence no, and does
+    /// not fail the protocol. Raw audio records speech: see `Configuration.audioModeRecordsSpeech(_:)`.
+    public func probeAudio(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs, wallMs) { shimmer_logandstream_probe_audio($0, $1, $2) }
+    }
+
+    /// Reads the audio recorder's status (GET_AUDIO_STATUS): an AUDIO_STATUS (`Event.audioStatus`).
+    /// It is sent only once the device has said it records audio (`probeAudio()`); otherwise a
+    /// DISCARDED says so. The STATUS event carries the recorder too (`DeviceStatus.audioRecording`
+    /// and `audioFault`), which a device pushes whenever either changes.
+    public func readAudioStatus(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs, wallMs) { shimmer_logandstream_read_audio_status($0, $1, $2) }
+    }
+
+    /// Whether the firmware has the event channel and configuration byte 232, as the device
+    /// answered `probeEventChannel()`; nil until it has been asked.
+    public var eventChannel: Bool? {
+        let answer = shimmer_logandstream_event_channel(p)
+        return answer < 0 ? nil : answer == 1
+    }
+
+    /// Whether the firmware records audio and has configuration byte 233, as `probeAudio()` found;
+    /// nil until the device has been asked.
+    public var audio: Bool? {
+        let answer = shimmer_logandstream_audio(p)
+        return answer < 0 ? nil : answer == 1
+    }
+
     // MARK: The SD card over Bluetooth
     //
     // A Shimmer3R on LogAndStream v1.01.011 or later. Each call is from READY and ends with one
@@ -372,6 +443,31 @@ public final class LogAndStreamProtocol {
         cardPath.withCString { card in
             importStamp.withCString { string(shimmer_logandstream_sd_backup_path(p, card, $0)) }
         } ?? ""
+    }
+
+    /// The path of a data path's companion of a kind (C ABI 22): the event file, the audio WAV or
+    /// the audio fingerprint file the firmware writes beside a data file, each kind under a root of
+    /// its own on the card. `kind` is a kind's `index` (`SdCompanionKind.all` lists them). A
+    /// folder's companion is a folder (`data/T_1/S-000` is `events/T_1/S-000`); a data file's is a
+    /// file, with the kind's extension `fileExtension`, an index into the kind's `extensions`,
+    /// where its files have one (`data/T_1/S-000/001` is `audio/T_1/S-000/001.WAV`); nil for a
+    /// folder, and for a kind whose files have none. Nil when `dataPath` is not under data/, and
+    /// for a kind or an extension out of range. Pairing by path is a first guess: a copied file is
+    /// paired by its header, whose `file_open_ticks` or `data_file_ticks` is the data file's own
+    /// initial timestamp (`FileRecords`).
+    public func sdCompanionPath(_ dataPath: String, kind: Int, fileExtension: Int? = nil) -> String? {
+        guard let kindIndex = UInt32(exactly: kind) else { return nil }
+        let extensionIndex: Int32 = fileExtension.map { Int32(clamping: $0) } ?? SHIMMER_SD_COMPANION_NO_EXTENSION
+        return dataPath.withCString {
+            string(shimmer_logandstream_sd_companion_path(p, $0, kindIndex, extensionIndex))
+        }
+    }
+
+    /// The data path a companion path belongs with (C ABI 22), the other way from
+    /// `sdCompanionPath(_:kind:fileExtension:)`: `audio/T_1/S-000/001.AFP` is `data/T_1/S-000/001`.
+    /// Nil when `path` is under no kind's root.
+    public func sdDataPath(forCompanion path: String) -> String? {
+        path.withCString { string(shimmer_logandstream_sd_data_path_for_companion(p, $0)) }
     }
 
     // MARK: The device's names
@@ -543,7 +639,9 @@ public final class LogAndStreamProtocol {
 
     /// The configuration the device holds (`configuration`), to edit as the Java driver changes
     /// it; nil before the handshake has read it. It does not depend on this protocol afterwards;
-    /// write its bytes with `writeConfiguration(_:)`.
+    /// write its bytes with `writeConfiguration(_:)`. It offers configuration byte 232's settings
+    /// where the device had said it has the event channel (`eventChannel`) when this was called,
+    /// and byte 233's where it had said it records audio (`audio`): take it again after a probe.
     public func editConfiguration() -> Configuration? {
         shimmer_logandstream_config_new_from_device(p).map(Configuration.init(handle:))
     }

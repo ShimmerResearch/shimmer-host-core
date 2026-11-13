@@ -21,7 +21,7 @@ import {
   type Link,
   type ModuleUpdateResult,
 } from '@shimmerresearch/logandstream';
-import { factoryVerdict, FACTORY_SUITES } from '@shimmerresearch/logandstream/capture';
+import { factoryVerdict, FACTORY_SUITES, MarkersView, probeMarkersAndAudio, writeChecked } from '@shimmerresearch/logandstream/capture';
 
 import { ClockDrift, clockDifference, clockReading } from './clock';
 import { deviceFileName, join, writeText } from './files';
@@ -56,6 +56,7 @@ export const NOT_OVER_USB = {
   led: 'not over USB: the dock protocol has no LED command',
   reboot:
     'not over USB: the reboot on disconnect is a Bluetooth command; the sensor takes new names at its next Bluetooth start',
+  markers: 'not over USB: the event markers and audio recording are reached over Bluetooth; the dock protocol has none of it',
   module: 'only over BLE',
 } as const;
 export type BluetoothOnly = keyof typeof NOT_OVER_USB;
@@ -73,6 +74,8 @@ export class Device {
   readonly f: DeviceFigures;
   session: Session | null = null;
   ring = new SampleRing(1);
+  /** The event markers and audio view: what the probes said, the markers and the two statuses. */
+  readonly markers = new MarkersView();
   private readonly lib: LogAndStream;
   private readonly onChange: () => void;
   private readonly onLog: (entry: LogEntry) => void;
@@ -141,8 +144,19 @@ export class Device {
       this.f.macAddress = s.macAddress;
       this.f.rateHz = s.samplingRate;
       this.f.hardware = s.identity;
-      if (s instanceof ShimmerSession) this.f.batteryDetail = s.battery;
       this.say(LogLevel.INFO, `ready: ${s.identity ?? 'identified'}`);
+      if (s instanceof ShimmerSession) {
+        this.f.batteryDetail = s.battery;
+        // Asked once, at READY, over Bluetooth: whether the firmware records audio and has the
+        // event markers. Neither changes the device, and they decide which settings its
+        // configuration has, so a view takes the configuration once this has connected.
+        try {
+          await probeMarkersAndAudio(s);
+        } catch (e) {
+          if (s.state !== State.READY) throw e;
+          this.say(LogLevel.WARNING, `event markers and audio: ${errorText(e)}`);
+        }
+      }
     } catch (e) {
       this.f.ended = true;
       this.f.lastError = errorText(e);
@@ -178,6 +192,8 @@ export class Device {
     // Every sample comes here before onSample, and every SD chunk before its download's onData:
     // neither changes what the screen shows by itself, which the model's tick redraws.
     if (!s || e.type === EventType.SAMPLE || e.type === EventType.SD_DATA) return;
+    // A record is listed in the view, not logged: a TTL input can send many.
+    if (s instanceof ShimmerSession) this.markers.onEvent(e, s);
     switch (e.type) {
       case EventType.STATE_CHANGED:
         this.f.state = nameOf(State, e.state) ?? String(e.state);
@@ -247,6 +263,18 @@ export class Device {
         break;
       case EventType.DOCK_RESULT:
         if (!e.dock.complete) this.say(LogLevel.WARNING, `dock: ${e.message}`);
+        break;
+      case EventType.AUDIO_SUPPORT:
+        this.say(LogLevel.INFO, e.message);
+        break;
+      case EventType.EVENT_STREAM_RESULT:
+        this.say(e.eventStream.complete ? LogLevel.INFO : LogLevel.WARNING, e.message);
+        break;
+      case EventType.EVENT_CHANNEL_STATUS:
+        this.say(LogLevel.INFO, `event status: ${e.message}`);
+        break;
+      case EventType.AUDIO_STATUS:
+        this.say(LogLevel.INFO, `audio status: ${e.message}`);
         break;
       default:
         break;
@@ -428,20 +456,28 @@ export class Device {
     return !this.f.ended && s instanceof ShimmerSession && this.f.hardware ? s.calibrations : [];
   }
 
-  /** Writes configuration bytes (an edit's): over Bluetooth the ExG registers first if they changed,
-   * which the chips take from their own command, then the configuration, read back. Over USB the
-   * registers go as configuration bytes, the changed 128-byte chunks written and read back. */
-  writeConfiguration(bytes: Uint8Array): Promise<unknown> {
+  /** Writes an edit of the device's configuration. Over Bluetooth the firmware's own checks are made
+   * on it first (what the device would correct when it takes it, so that what is written is what
+   * reads back; how many bytes they changed is in the figures); where its Audio Recording then
+   * keeps raw audio and the device's own configuration does not already, `confirmSpeech` is asked,
+   * and nothing is written on a no; then the ExG registers if they changed, which the chips take
+   * from their own command, then the configuration, read back. Over USB there are no such checks:
+   * the registers go as configuration bytes, the changed 128-byte chunks written and read back. */
+  writeConfiguration(edit: Configuration, confirmSpeech: (question: string) => boolean | Promise<boolean> = () => false): Promise<unknown> {
     return this.run('configuration', async (s) => {
       this.f.configurationResult = 'writing the configuration';
       if (s instanceof ShimmerSession) {
-        const held = s.configuration;
-        if (bytes.length >= 30 && held.length >= 30 && bytes.subarray(10, 30).some((b, i) => b !== held[10 + i])) {
-          const r = await s.writeExgRegisters(bytes.slice(10, 30));
-          if (!r.complete) throw new Error(r.message);
+        const w = await writeChecked(this.lib, s, edit, confirmSpeech, (corrected) => {
+          this.f.firmwareChecks = corrected;
+          this.say(LogLevel.INFO, `the firmware's checks changed ${corrected} byte(s) of the edit`);
+        });
+        if (w.result === null) {
+          this.f.configurationResult = 'not written: its Audio Recording keeps raw audio, and the answer was no';
+          this.say(LogLevel.INFO, `the configuration was ${this.f.configurationResult}`);
         }
+        return w.result;
       }
-      const r = await s.writeConfiguration(bytes);
+      const r = await s.writeConfiguration(edit.bytes);
       if (s instanceof DockSession) {
         // Over USB the result is the call's: counted here as the event counts it over Bluetooth.
         Object.assign(this.f, {
@@ -454,6 +490,43 @@ export class Device {
       }
       return r;
     });
+  }
+
+  // --- Event markers and audio recording --------------------------------------------------------------
+
+  /** Turns the event markers on or off on this connection, from READY and where the firmware said
+   * it has them. On, the device sends every button and TTL record, whatever it is doing, the
+   * inputs' state first, until they are turned off or the link drops. */
+  setEventStream(on: boolean): Promise<unknown> {
+    return this.bt(on ? 'event markers on' : 'event markers off', 'markers', (s) => {
+      const why = this.markers.eventsBlocked;
+      if (why !== null) throw new Error(why);
+      return s.setEventStream(on);
+    });
+  }
+
+  /** Reads the event channel's status, shown in the library's words. */
+  readEventStatus(): Promise<unknown> {
+    return this.bt('read event status', 'markers', (s) => {
+      const why = this.markers.eventsBlocked;
+      if (why !== null) throw new Error(why);
+      return s.readEventChannelStatus();
+    });
+  }
+
+  /** Reads the audio recorder's status, shown in the library's words. */
+  readAudioStatus(): Promise<unknown> {
+    return this.bt('read audio status', 'markers', (s) => {
+      const why = this.markers.audioBlocked;
+      if (why !== null) throw new Error(why);
+      return s.readAudioStatus();
+    });
+  }
+
+  /** Empties the list of event markers, and the count of those the link lost. */
+  clearMarkers(): void {
+    this.markers.markers.clear();
+    this.onChange();
   }
 
   /** Writes one sensor's calibration at one range, as the Java driver writes one; read back. */

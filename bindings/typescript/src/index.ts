@@ -18,7 +18,9 @@
  * session. The files the same firmware logs to its SD card are read by `SdDataFile`, as Consensys
  * imports them; a file it does not read (one logged with SD sync, for one) throws `SdDataFileError`.
  * A logging session's files are read as one recording by `SdSession`. The factory test's report is
- * read test by test by `LogAndStream.parseFactoryTestReport`.
+ * read test by test by `LogAndStream.parseFactoryTestReport`. The files the firmware writes beside
+ * a data file (the event file, the audio WAV and fingerprint) are read by
+ * `LogAndStream.parseEventFile`, `parseAudioWavHeader` and `parseAudioFingerprintFile`.
  * A device's configuration is edited with `Configuration`, as the Java driver changes it: a
  * connected device's from `LogAndStreamProtocol.editConfiguration()`, then written with
  * `writeConfiguration`.
@@ -51,6 +53,7 @@ export {
   type FactoryTestReportFailure,
   type FactoryTestReportTest,
 } from "./factoryTestReport.ts";
+export { type FileRecord, type FileRecords } from "./fileRecords.ts";
 export { If820Update, type ModuleUpdateResult, type UpdateService, type UpdateStep } from "./if820Update.ts";
 export {
   IF820_UPDATE_GATT,
@@ -147,6 +150,8 @@ export {
   nameOf,
   wallMs,
   type ActiveSlot,
+  type AudioStatus,
+  type AudioSupport,
   type BaseResult,
   type BaseVersion,
   type Battery,
@@ -159,11 +164,15 @@ export {
   type DeviceStatus,
   type DockResult,
   type Event,
+  type EventChannelStatus,
+  type EventRecord,
+  type EventStreamResult,
   type FactoryTestResult,
   type NameRecord,
   type Names,
   type NamesResult,
   type Output,
+  type SdCompanionKind,
   type SdEntry,
   type SdResult,
   type Setting,

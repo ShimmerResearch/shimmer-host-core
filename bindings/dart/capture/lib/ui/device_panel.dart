@@ -1,5 +1,6 @@
-// The chosen device: what it shows besides its row (battery, status, MAC, Bluetooth module, clock,
-// factory test, clock drift) and every command, enabled where bindings/CAPTURE.md says.
+// The chosen device: what it shows besides its row (battery, status, what its firmware has, MAC,
+// Bluetooth module, clock, factory test, clock drift) and every command, enabled where
+// bindings/CAPTURE.md says.
 
 import 'dart:async';
 
@@ -11,9 +12,11 @@ import '../kit/capture_model.dart';
 import '../kit/clock.dart';
 import '../kit/device.dart';
 import '../kit/figures.dart';
+import '../kit/markers.dart';
 import 'home.dart';
 import 'views/calibration_view.dart';
 import 'views/configure_view.dart';
+import 'views/markers_view.dart';
 import 'views/module_view.dart';
 import 'views/names_view.dart';
 import 'views/sd_card_view.dart';
@@ -169,6 +172,12 @@ class _Commands extends StatelessWidget {
               button('Stop logging', ready ? () => run(d.stopLogging) : null),
               button('Update SD config file', ready ? () => run(d.updateSdLogConfig) : null),
               button(
+                'Event markers and audio...',
+                connected
+                    ? () => openView(context, (_) => MarkersView(model, d), title: 'Event markers and audio')
+                    : null,
+              ),
+              button(
                 'SD card...',
                 connected ? () => openView(context, (_) => SdCardView(model, d), title: 'SD card') : null,
               ),
@@ -308,6 +317,10 @@ class _Details extends StatelessWidget {
       ].where((x) => x.isNotEmpty).join(', ');
       rows.add(('Status', on.isEmpty ? 'nothing set' : on));
     }
+    // The status's two audio flags, where the firmware records audio; and what the probes said.
+    final String? audio = audioFlags(s, f.audio);
+    if (audio != null) rows.add(('Audio', audio));
+    rows.add(('Firmware has', 'event markers: ${asked(f.eventChannel)}; audio recording: ${asked(f.audio)}'));
     rows.add(('MAC address', f.macAddress ?? '-'));
     if (f.bluetoothModule != null) rows.add(('Bluetooth module', f.bluetoothModule!.trim()));
     final c = f.clock;

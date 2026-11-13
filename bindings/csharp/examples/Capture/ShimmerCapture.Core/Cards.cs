@@ -3,7 +3,8 @@
 // card lays them out, with progress, abort and resume; each verified, and the verified deleted from
 // the card with the folders they leave empty. The names: the record read, the four names edited
 // (each previewed as the device will show it), written and read back, the stock names restored, the
-// reboot on disconnect armed. The library does the work; these hold the views' state.
+// reboot on disconnect armed. The event markers: each record the device sends listed, the newest
+// first, and the records the link lost counted. The library does the work; these hold the views' state.
 
 using System;
 using System.Collections.Generic;
@@ -361,6 +362,53 @@ namespace ShimmerCapture
             Busy = true;
             try { return await body().ConfigureAwait(false); }
             finally { Busy = false; }
+        }
+    }
+
+    /// <summary>One event marker as the view lists it: its sequence number, its time on the device's clock in seconds, and what it is in the library's words.</summary>
+    public sealed record Marker(int Sequence, double Seconds, string What)
+    {
+        public string Line => $"{Sequence,5}  {Text.Number(Seconds, 3),14} s  {What}";
+    }
+
+    /// <summary>
+    /// The event markers a device has sent on this connection (bindings/CAPTURE.md): the newest first,
+    /// at most the last <see cref="Limit"/>; and the records the link lost, which are the gaps in their
+    /// sequence numbers. Not thread-safe: the device keeps it behind its lock.
+    /// </summary>
+    public sealed class EventMarkers
+    {
+        public const int Limit = 200;
+        /// <summary>The sequence numbers are 16 bits: they go round after 65535.</summary>
+        private const int Sequences = 65536;
+
+        private readonly List<Marker> _newestFirst = new List<Marker>();
+        private int? _next;
+
+        public int Count => _newestFirst.Count;
+
+        /// <summary>The records the link lost, since the list was last emptied.</summary>
+        public int Lost { get; private set; }
+
+        public IReadOnlyList<Marker> NewestFirst() => _newestFirst.ToList();
+
+        /// <summary>The event markers were turned on: the link's sequence numbers start again at 0.</summary>
+        public void Opened() => _next = 0;
+
+        /// <summary>One record, as it arrives.</summary>
+        public void Add(EventRecord record)
+        {
+            if (_next != null) Lost += ((record.Sequence - _next.Value) % Sequences + Sequences) % Sequences;
+            _next = (record.Sequence + 1) % Sequences;
+            _newestFirst.Insert(0, new Marker(record.Sequence, record.Ticks / (double)EventRecord.TicksPerSecond, record.Description));
+            if (_newestFirst.Count > Limit) _newestFirst.RemoveRange(Limit, _newestFirst.Count - Limit);
+        }
+
+        /// <summary>Empties the list and the count of records lost.</summary>
+        public void Clear()
+        {
+            _newestFirst.Clear();
+            Lost = 0;
         }
     }
 

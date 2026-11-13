@@ -42,7 +42,7 @@
 //! TTL input's records (`probe_event_channel`, `set_event_stream`, `read_event_channel_status`),
 //! from READY, or while streaming for the first two.
 //! On a Shimmer3R whose firmware records audio (DEV-99), it can read the recorder's status
-//! (`probe_audio`, `read_audio_status`). These are the library's only, not yet in the C ABI.
+//! (`probe_audio`, `read_audio_status`). Both are in the C ABI from version 22.
 
 use std::collections::VecDeque;
 use std::ops::Range;
@@ -285,7 +285,7 @@ pub enum Event {
     /// How `set_event_stream` or `probe_event_channel` ended; each ends with exactly one.
     /// `enabled` is what was asked, and `complete` whether the device acknowledged it. A NACK, or
     /// firmware older than SET_FEATURE (not asked), says the firmware has no event channel
-    /// (`event_channel`). The message says what happened, or why not. Not yet in the C ABI.
+    /// (`event_channel`). The message says what happened, or why not.
     EventStreamResult {
         enabled: bool,
         complete: bool,
@@ -295,20 +295,20 @@ pub enum Event {
     /// release, a TTL edge, lost edges, and first each input's state at the opt-in. Only once the
     /// link has opted in (`set_event_stream`), whether idle, among replies, between data packets or
     /// during an SD download. A frame can come after packets sampled later than its edge: order by
-    /// `ticks`. Not yet in the C ABI.
+    /// `ticks`.
     EventRecord(EventRecord),
-    /// The event channel's status, from `read_event_channel_status`. Not yet in the C ABI.
+    /// The event channel's status, from `read_event_channel_status`.
     EventChannelStatus(EventChannelStatus),
     /// How `probe_audio` ended; it ends with exactly one. `supported` says whether the firmware
     /// records audio (DEV-99): `Some(true)` when the device answered GET_AUDIO_STATUS,
     /// `Some(false)` when it did not, or when its version rules it out and it was not asked, and
     /// None when the probe could not finish (the link lost, the protocol failed). The message says
-    /// what happened. Not yet in the C ABI.
+    /// what happened.
     AudioSupport {
         supported: Option<bool>,
         message: String,
     },
-    /// The audio recorder's status, from `read_audio_status` (DEV-99). Not yet in the C ABI.
+    /// The audio recorder's status, from `read_audio_status` (DEV-99).
     AudioStatus(AudioStatus),
 }
 
@@ -2679,7 +2679,7 @@ impl LogAndStreamProtocol {
         }
     }
 
-    // --- The event channel (DEV-971; not yet in the C ABI) ---------------------------------------
+    // --- The event channel (DEV-971; C ABI 22) ---------------------------------------------------
 
     /// Whether the firmware has the event channel and configuration byte 232, as the device
     /// answered (`probe_event_channel`, or `set_event_stream`); None until then. A connected
@@ -2845,7 +2845,7 @@ impl LogAndStreamProtocol {
         }
     }
 
-    // --- Audio recording (DEV-99; not yet in the C ABI) -----------------------------------------
+    // --- Audio recording (DEV-99; C ABI 22) ------------------------------------------------------
 
     /// Whether the firmware records audio and has configuration byte 233, as the device answered
     /// (`probe_audio`); None until then. A connected device's `Configuration` offers the byte's

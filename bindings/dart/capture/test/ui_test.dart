@@ -1,5 +1,6 @@
-// The window against the recorded sensor: connect, stream, record, and each view opened, with no
-// layout errors (a widget that overflows fails the test). With SHIMMER_CAPTURE_SHOTS set to a
+// The window against the recorded sensor: connect, stream, record, and each view opened (the event
+// markers turned on, listed and turned off in theirs), with no layout errors (a widget that
+// overflows fails the test). With SHIMMER_CAPTURE_SHOTS set to a
 // folder, a screenshot of each step is saved there, in real fonts, for looking at.
 
 import 'dart:io';
@@ -10,6 +11,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shimmer_capture/kit/capture_model.dart';
+import 'package:shimmer_capture/kit/figures.dart';
 import 'package:shimmer_capture/main.dart';
 
 Future<String> loadTraceFile(String name) => File('assets/traces/$name.trace').readAsString();
@@ -62,10 +64,16 @@ void main() {
     await shot(tester, '1-start');
 
     await tester.tap(find.widgetWithText(TextButton, 'Connect').first);
-    for (var i = 0; i < 40 && !(model.selected?.figures().ready ?? false); i++) {
+    // READY, and the two probes after it ended: the commands wait for them.
+    bool connected() {
+      final DeviceFigures? f = model.selected?.figures();
+      return f != null && f.ready && f.probes > 0;
+    }
+
+    for (var i = 0; i < 40 && !connected(); i++) {
       await wait(tester, 100);
     }
-    expect(model.selected?.figures().ready, isTrue);
+    expect(connected(), isTrue);
     await shot(tester, '2-ready');
 
     await tester.tap(find.widgetWithText(FilledButton, 'Start'));
@@ -96,6 +104,7 @@ void main() {
       ('Names...', '8-names'),
       ('SD card...', '9-sd-card'),
       ('Bluetooth module update...', '10-module'),
+      ('Event markers and audio...', '11-markers'),
     ]) {
       await tester.tap(find.widgetWithText(OutlinedButton, button));
       await tester.pumpAndSettle();
@@ -107,7 +116,25 @@ void main() {
         await tester.tap(find.widgetWithText(FilledButton, 'Read the card'));
         await wait(tester, 600);
       }
+      if (name == '11-markers') {
+        // The inputs' state at once, then the recorded press and its release, 1.5 s on.
+        await tester.tap(find.widgetWithText(FilledButton, 'Markers on'));
+        for (var i = 0; i < 40 && model.selected!.markers.records.length < 3; i++) {
+          await wait(tester, 100);
+        }
+        expect(model.selected!.markers.records.length, 3);
+        await tester.tap(find.widgetWithText(OutlinedButton, 'Read event status'));
+        await wait(tester, 300);
+        await tester.tap(find.widgetWithText(OutlinedButton, 'Read audio status'));
+        await wait(tester, 300);
+        expect(find.textContaining('Event channel: inputs 0x'), findsOneWidget);
+        expect(find.textContaining('Audio recorder: mode '), findsOneWidget);
+      }
       await shot(tester, name);
+      if (name == '11-markers') {
+        await tester.tap(find.widgetWithText(OutlinedButton, 'Markers off'));
+        await wait(tester, 300);
+      }
       await tester.tap(find.byType(CloseButton));
       await tester.pumpAndSettle();
     }

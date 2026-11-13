@@ -1,13 +1,15 @@
 /**
  * The recorded sensor (bindings/CAPTURE.md): a device that answers from the conformance traces, for
  * trying the app with nothing on the desk. The traces the web's Capture page answers from, in its
- * order: the first that recorded a write answers it. And the same sensor on USB, answering the dock
- * protocol from what each app does over USB.
+ * order: the first that recorded a write answers it. The first is the event markers and audio
+ * view's, whose handshake makes the sensor a Shimmer3R on LogAndStream v1.01.026. And the same
+ * sensor on USB, answering the dock protocol from what each app does over USB.
  */
 
 import { TraceSensor } from '@shimmerresearch/logandstream';
 
 export const RECORDED_TRACES = [
+  'events_and_audio_view',
   'if820_shimmer3r_v1_01_022',
   'shimmer3r_session',
   'status_read_on_demand_while_ready',
