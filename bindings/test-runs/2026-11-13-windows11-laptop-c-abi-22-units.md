@@ -43,15 +43,36 @@ On 2F31 over BLE:
 
 Nothing was written to the unit's configuration.
 
+## Button presses recorded live (`button_live.py`, Capture's own `DeviceSession`, a scratch script)
+
+On 2F31 over BLE, off USB, with someone at the unit. The script reads the configuration, sets Button
+Mode to 5 (every press recorded, logging untouched) through the app's Write, turns the markers on,
+reads the event status, listens while the button is pressed, reads the status again, turns the
+markers off, and writes the original configuration back, checking it reads back the same.
+
+1. **Docked, legacy Button Mode:** only the inputs' state record. Expected: Button Mode 0 records no
+   presses.
+2. **Undocked, first try:** the write refused (NACK), the unit logging: unplugging USB-C had started
+   logging, as Button Mode 0 with the user button's start disabled does. The presses then started
+   and stopped logging, as Button Mode 0 makes them. The original configuration was unchanged.
+3. **Undocked, logging stopped:** Button Mode 5 written and read back (byte 232 = 0x05, the
+   firmware's checks changing nothing). No presses fell inside the listening window.
+4. **Undocked, the status read either side:**
+   - Button Mode 5 written and read back.
+   - The event status before the presses: inputs 0x01, streaming, next seq 1.
+   - Two presses: records 1 to 4, "Button pressed" and "Button released" in turn, 0 lost.
+   - The event status after: next seq 5, nothing dropped or lost on the link.
+   - The original configuration written back and read back the same (byte 230 aside).
+
 ## Not run, and why
 
 | What | Why |
 |---|---|
 | A unit on older firmware: did it still connect with the probe sent at READY? | the two Shimmer3s on the bench (BE69 on COM25, 3E36 on COM43) did not open: "the semaphore timeout period has expired", the unit off or out of range |
-| A button press or a TTL edge recorded | needs Button Mode set to record presses (a configuration write) and a person at the unit, or a TTL source |
-| The configuration write of byte 232's and 233's settings, and an audio recording | writes the unit's configuration; left out of a no-write run |
+| A TTL edge recorded | no TTL source wired |
+| Byte 233's settings written, and an audio recording | needs a logging session with the microphone on; left for a run of its own |
 | The other bindings' apps on these units | this run is Python's Capture only |
 
 ## Findings
 
-Nothing failed but the SD card, which the units being on USB explains.
+Nothing failed but the SD card, which the units being on USB explains. Button presses reach an opted-in host with Button Mode 5, as the firmware's event channel specification says.
