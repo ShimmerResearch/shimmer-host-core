@@ -150,6 +150,39 @@ why). `SdDataFile` and `SdSession` have `buttonLogMode` and `audioMode`, configu
 233 as the firmware acted on them for the file (nil until the header is read, and `audioMode` for a
 Shimmer3).
 
+C ABI 23's Verisense operations, button mode in two parts and host utilities. From READY a
+`VerisenseSession` runs one operation at a time: `readCalibration()`, `writeCalibration(_:)`,
+`max86xxxLedTest(_:)`, `debugCommand(_:arg0:arg1:)` (a `VerisenseDebugCommand`, with its library
+`name`) and `runFactoryTestReport(hardwareMajor:hardwareMinor:hardwareInternal:suite:quietMs:)`
+(given up after `VerisenseSession.reportQuietMs` of quiet by default). Each ends with one
+`.verisenseOperationResult` (`Event.verisenseOperationResult`: a `VerisenseOperation`, the
+`VerisenseDebugCommand` where it is one, `complete`, `message`); before it come
+`.verisenseCalibration` (`Event.verisenseCalibration`: the block count, nil where the bytes do not
+read as a blob, and the bytes), `.verisensePpgLedTestFailed` (`Event.ppgLedTestFailed`: a
+`VerisensePpgLedTestFailure` and whether the board has a MAX86xxx, nil where it is not known; a
+`.ppgComms` failure is a PPG that did not answer, not LEDs that are dead), `.verisenseDebugReply`
+(`Event.verisenseDebugReply`), `.verisensePayloadCrcErrors` (`Event.payloadCrcErrors`, at most
+`VerisenseSession.payloadCrcCheckMost`), `.verisenseFactoryTestReportText` (its `message`) and
+`.verisenseFactoryTestReport` (`Event.verisenseFactoryTestReport`: a `FactoryTestOutcome` and the
+report, for `FactoryTestReport.parseVerisense(_:)`).
+
+`Configuration.splitButtonMode(_:)` reads a value of byte 232's `button_mode` as its two settings, a
+`ButtonModeParts` (`recordsPresses`, and `logging`, a `ButtonLogging`), and
+`joinButtonMode(recordsPresses:logging:)` gives the `ButtonMode` to set, nil where the firmware has
+none for them together (`canRecordPressesWith(_:)`); `withPressRecording(_:userButtonEnable:)` turns
+recording on in a value, and `buttonLoggingOptions()` lists the choices with their labels. A value
+that is not a byte throws `LogAndStreamError.invalidArgument`.
+
+`VerisenseUtilities` is what a host does around a Verisense: `pairingPin(_:)`,
+`defaultPasskeyForId(_:)`, `parseAdvertisedName(_:)` (a `VerisenseAdvertisedName`),
+`buildAdvertisedName(prefix:passkeyId:uniqueId:)`, `macIdFromName(_:)`, `deviceFileTag(_:)`;
+`uploadBinaryFileName`, `calibrationFileName`, `parsedCsvFileName`, `sensorFolderSegments` (with the
+folders `binaryFiles`, `calibrationParameters` and `sensorCalibration` under the sensor's),
+`applyDuplicateSuffix(_:duplicateIndex:)` and `nextAvailableDuplicateFileName(_:existing:)`; and
+`chargerStatusText` and `firmwareVersionText`. Where the library refuses, they throw
+`LogAndStreamError.refused` with its reason; a number out of its field's range throws
+`LogAndStreamError.invalidArgument`.
+
 Calls throw `LogAndStreamError`: a configuration change refused (with the core's reason), an
 argument it cannot pass on, or the core failing internally. A protocol failure (a timeout, an
 unsupported device) is not thrown: it is an ERROR event and the FAILED state, as in every binding.
@@ -209,6 +242,8 @@ view yet.
 
 `Tests/ShimmerLogAndStreamTests/TraceReplayTests.swift` replays every conformance trace
 (`conformance/`) through the binding, each a case of its own, the file records traces through
-`FileRecords`, and must reproduce every line;
+`FileRecords` and the button mode trace through `Configuration`'s button mode calls, and must
+reproduce every line; `VerisenseVectorTests.swift` does the same for every Verisense vector file,
+the host utilities' through `VerisenseUtilities`;
 `APITests.swift` checks what the traces do not, as the Python binding's tests do. CI runs them on
 macOS, and compiles the package for iOS and its tests for the iOS Simulator, linked against the core.

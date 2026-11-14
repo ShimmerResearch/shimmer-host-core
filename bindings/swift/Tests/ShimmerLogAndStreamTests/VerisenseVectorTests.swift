@@ -1,7 +1,8 @@
 // Every Verisense vector file (conformance/verisense; see conformance/README.md) replayed through the
 // Swift binding: each call made through VerisenseMessages, VerisenseOperationalConfig,
-// VerisenseDataStream, VerisenseDataFile, VerisenseDfu or VerisenseCalibration, and what it gave written back in the vectors' form, must
-// be the file's lines exactly. Numbers are compared as their IEEE bits.
+// VerisenseDataStream, VerisenseDataFile, VerisenseDfu, VerisenseCalibration or
+// VerisenseUtilities, and what it gave written back in the vectors' form, must be the file's lines
+// exactly. Numbers are compared as their IEEE bits.
 
 import Foundation
 import ShimmerLogAndStream
@@ -228,6 +229,7 @@ final class VerisenseReplay {
             }
         default:
             if let lines = try runAbi19(self, call) { return lines }
+            if let lines = try runUtilities(call) { return lines }
             Issue.record("unknown call \(call[1])")
             return []
         }
@@ -235,7 +237,7 @@ final class VerisenseReplay {
 }
 
 @Test func thereAreVerisenseVectors() {
-    #expect(vectorNames().count == 8)
+    #expect(vectorNames().count == 9)
 }
 
 @Test(arguments: vectorNames())
@@ -315,6 +317,81 @@ func runAbi19(_ replay: VerisenseReplay, _ call: [String]) throws -> [String]? {
     case "filescalibration":
         replay.filesCalibration = call[2] == "1" ? replay.calibration : nil
         return []
+    default:
+        return nil
+    }
+}
+
+// MARK: - A host's utilities (ABI 23)
+
+/// The ABI 23 calls of the vectors, a host's utilities through VerisenseUtilities, each one line;
+/// nil for another.
+func runUtilities(_ call: [String]) throws -> [String]? {
+    let n = { (k: Int) -> Int in Int(call[k])! }
+    let ms = { (k: Int) -> Int64 in Int64(call[k])! }
+    // The text a call gave, or why the library refused it.
+    func given(_ what: String, _ f: () throws -> String) throws -> String {
+        do {
+            let text = try f()
+            return what + "\t" + text
+        } catch {
+            return try refusedLine(error)
+        }
+    }
+    // The text a call gave, or none.
+    func maybe(_ what: String, _ text: String?) -> String {
+        what + "\t" + (text ?? "none")
+    }
+    switch call[1] {
+    case "pairingpin":
+        return try [given("pin") { try VerisenseUtilities.pairingPin(call[2]) }]
+    case "defaultpasskey":
+        return [maybe("passkey", VerisenseUtilities.defaultPasskeyForId(call[2]))]
+    case "parsename":
+        guard let name = VerisenseUtilities.parseAdvertisedName(call[2]) else { return ["name\tnone"] }
+        return ["name\t" + [name.prefix, name.passkeyId, name.uniqueId].joined(separator: "\t")]
+    case "buildname":
+        let name = VerisenseUtilities.buildAdvertisedName(prefix: call[2], passkeyId: call[3], uniqueId: call[4])
+        return [maybe("name", name)]
+    case "macid":
+        return [maybe("macid", VerisenseUtilities.macIdFromName(call[2]))]
+    case "filetag":
+        return ["filetag\t" + VerisenseUtilities.deviceFileTag(call[2])]
+    case "binaryfilename":
+        return try [given("filename") {
+            try VerisenseUtilities.uploadBinaryFileName(uploadTimeMs: ms(2), firstPayloadIndex: n(3))
+        }]
+    case "calibrationfilename":
+        return try [given("filename") {
+            try VerisenseUtilities.calibrationFileName(readTimeMs: ms(2), calibrationCrc: n(3))
+        }]
+    case "csvfilename":
+        return try [given("filename") {
+            try VerisenseUtilities.parsedCsvFileName(startTimeMs: ms(2), dataSource: call[3], firstPayloadIndex: n(4))
+        }]
+    case "folders":
+        let folders = [
+            VerisenseUtilities.binaryFiles, VerisenseUtilities.calibrationParameters,
+            VerisenseUtilities.sensorCalibration,
+        ]
+        return ["folders\t" + folders.joined(separator: "\t")]
+    case "sensorfolders":
+        return try [given("segments") {
+            try VerisenseUtilities.sensorFolderSegments(trialId: call[2], participantId: call[3], sensorUniqueId: call[4])
+                .joined(separator: "\t")
+        }]
+    case "duplicate":
+        return try [given("filename") { try VerisenseUtilities.applyDuplicateSuffix(call[2], duplicateIndex: n(3)) }]
+    case "nextavailable":
+        // The names already there, each a field of its own after the file's name.
+        let existing = Array(call[3...])
+        return try [given("filename") { try VerisenseUtilities.nextAvailableDuplicateFileName(call[2], existing: existing) }]
+    case "chargerstatus":
+        let text = try VerisenseUtilities.chargerStatusText(
+            hardwareMajor: n(2), hardwareMinor: n(3), hardwareInternal: n(4), statusValue: n(5))
+        return ["charger\t" + text]
+    case "firmwaretext":
+        return try [given("firmware") { try VerisenseUtilities.firmwareVersionText(major: n(2), minor: n(3), internal: n(4)) }]
     default:
         return nil
     }

@@ -73,6 +73,198 @@ extension Event {
     }
 }
 
+// MARK: - The session's operations (C ABI 23)
+
+/// An operation a `VerisenseSession` runs from READY, in a VERISENSE_OPERATION_RESULT
+/// (SHIMMER_VERISENSE_OPERATION_*).
+public enum VerisenseOperation: Int32, CaseIterable, Sendable {
+    case readCalibration = 0
+    case writeCalibration = 1
+    /// The MAX86xxx PPG LED test started: its LEDs lit.
+    case startPpgLedTest = 2
+    /// The MAX86xxx PPG LED test stopped: its LEDs off.
+    case stopPpgLedTest = 3
+    /// A debug command: the result's `command` says which.
+    case debugCommand = 4
+    case factoryTestReport = 5
+
+    /// The library's name for it: `read_calibration`, ...
+    public var name: String {
+        switch self {
+        case .readCalibration: "read_calibration"
+        case .writeCalibration: "write_calibration"
+        case .startPpgLedTest: "start_ppg_led_test"
+        case .stopPpgLedTest: "stop_ppg_led_test"
+        case .debugCommand: "debug_command"
+        case .factoryTestReport: "factory_test_report"
+        }
+    }
+}
+
+/// A debug command `VerisenseSession.debugCommand` sends (SHIMMER_VERISENSE_DEBUG_*): its code is
+/// the firmware's own debug mode, which the request carries after its header and length.
+public enum VerisenseDebugCommand: Int32, CaseIterable, Sendable {
+    /// The flash lookup table's erase: refused by the firmware, whose handler is disabled.
+    case eraseFlashLookupTable = 0x02
+    /// Refused by the firmware, whose handler is disabled: `VerisenseRequest.writeEraseLoggedData`
+    /// is the erase it runs.
+    case eraseLongTermFlash = 0x04
+    /// Refused by the firmware, which has no handler for it.
+    case eraseShortTermFlash1 = 0x05
+    /// Refused by the firmware, which has no handler for it.
+    case eraseShortTermFlash2 = 0x06
+    /// Erases all the logged data, and is answered with the test lookup table; only firmware built
+    /// with the table runs it.
+    case loadTestLookupTable = 0x0C
+    /// The status LED at `arg0` lit, the others off; 0xFF all off.
+    case ledTest = 0x0D
+    /// Answered with the bank indexes whose payload fails its CRC (`Event.payloadCrcErrors`).
+    case checkPayloadCrcErrors = 0x0F
+    /// Runs once the link closes.
+    case powerProfiler = 0x11
+    /// ACKed at once; the device resets when the link next closes.
+    case systemReset = 0x13
+    /// `arg0` loops of its stages, each `arg1` ms long.
+    case icPowerConsumptionTest = 0x14
+    /// Every BLE bond deleted: every bonded host must pair again.
+    case deleteAllBonds = 0x15
+
+    /// The library's name for it: `led_test`, ...
+    public var name: String {
+        switch self {
+        case .eraseFlashLookupTable: "erase_flash_lookup_table"
+        case .eraseLongTermFlash: "erase_long_term_flash"
+        case .eraseShortTermFlash1: "erase_short_term_flash_1"
+        case .eraseShortTermFlash2: "erase_short_term_flash_2"
+        case .loadTestLookupTable: "load_test_lookup_table"
+        case .ledTest: "led_test"
+        case .checkPayloadCrcErrors: "check_payload_crc_errors"
+        case .powerProfiler: "power_profiler"
+        case .systemReset: "system_reset"
+        case .icPowerConsumptionTest: "ic_power_consumption_test"
+        case .deleteAllBonds: "delete_all_bonds"
+        }
+    }
+}
+
+/// Why the MAX86xxx PPG LED test did not pass (SHIMMER_VERISENSE_PPG_LED_TEST_*). The firmware
+/// NACKs the test alike when the MAX86xxx does not answer, on a board without one, and when it
+/// does not know the test, so the board decides which this is. Show an operator the failure, not
+/// "LEDs dead".
+public enum VerisensePpgLedTestFailure: Int32, CaseIterable, Sendable {
+    /// Refused on a board with a MAX86xxx: the PPG did not answer, a PPG bus fault. Its LEDs are
+    /// not known to be dead.
+    case ppgComms = 0
+    /// Refused on a board without a MAX86xxx: the test never ran. Not a fault.
+    case notSupported = 1
+    /// No reply in 3 s: the link's problem, no verdict on the PPG.
+    case noResponse = 2
+    /// Refused on a board not known, or the link lost: no verdict on the PPG.
+    case unknown = 3
+
+    /// The library's name for it: `ppg-comms`, ...
+    public var name: String {
+        switch self {
+        case .ppgComms: "ppg-comms"
+        case .notSupported: "not-supported"
+        case .noResponse: "no-response"
+        case .unknown: "unknown"
+        }
+    }
+}
+
+/// The calibration blob `VerisenseSession.readCalibration` read: VERISENSE_CALIBRATION's.
+public struct VerisenseCalibrationRead: Equatable, Sendable {
+    /// The blob's blocks; nil where the bytes do not read as a blob (the result says why).
+    public var blocks: Int?
+    /// The blob as the device sent it, to read with `VerisenseCalibration(_:)`.
+    public var bytes: Data
+}
+
+/// Why the PPG LED test did not pass: VERISENSE_PPG_LED_TEST_FAILED's.
+public struct VerisensePpgLedTestFailed: Equatable, Sendable {
+    public var failure: VerisensePpgLedTestFailure
+    /// Whether the board has a MAX86xxx; nil where the board is not known.
+    public var hasMax86xxx: Bool?
+}
+
+/// An answered debug command's reply: VERISENSE_DEBUG_REPLY's.
+public struct VerisenseDebugReply: Equatable, Sendable {
+    public var command: VerisenseDebugCommand
+    /// The reply's payload, as the device sent it: the test lookup table, or the payload CRC
+    /// check's.
+    public var bytes: Data
+}
+
+/// How the factory test report's run ended: VERISENSE_FACTORY_TEST_REPORT's.
+public struct VerisenseFactoryTestReportResult: Equatable, Sendable {
+    /// How it ended; `.incomplete` where it was given up after a quiet period, the device told to
+    /// stop.
+    public var outcome: FactoryTestOutcome
+    /// The report as far as it came, every `.verisenseFactoryTestReportText` joined, to read with
+    /// `FactoryTestReport.parseVerisense(_:)`.
+    public var report: String
+}
+
+/// How a `VerisenseSession` operation ended: VERISENSE_OPERATION_RESULT's.
+public struct VerisenseOperationResult: Equatable, Sendable {
+    public var operation: VerisenseOperation
+    /// The debug command, where the operation is one; nil for the others.
+    public var command: VerisenseDebugCommand?
+    public var complete: Bool
+    /// What happened, or why not.
+    public var message: String
+}
+
+extension Event {
+    /// VERISENSE_CALIBRATION's.
+    public var verisenseCalibration: VerisenseCalibrationRead? {
+        guard type == .verisenseCalibration, let blocks = values.first else { return nil }
+        return VerisenseCalibrationRead(blocks: blocks < 0 ? nil : Int(blocks), bytes: packet ?? Data())
+    }
+
+    /// VERISENSE_PPG_LED_TEST_FAILED's.
+    public var ppgLedTestFailed: VerisensePpgLedTestFailed? {
+        guard type == .verisensePpgLedTestFailed, values.count >= 2,
+            let failure = VerisensePpgLedTestFailure(rawValue: Int32(values[0]))
+        else { return nil }
+        return VerisensePpgLedTestFailed(failure: failure, hasMax86xxx: values[1] < 0 ? nil : values[1] == 1)
+    }
+
+    /// VERISENSE_DEBUG_REPLY's.
+    public var verisenseDebugReply: VerisenseDebugReply? {
+        guard type == .verisenseDebugReply, let code = values.first,
+            let command = VerisenseDebugCommand(rawValue: Int32(code))
+        else { return nil }
+        return VerisenseDebugReply(command: command, bytes: packet ?? Data())
+    }
+
+    /// VERISENSE_PAYLOAD_CRC_ERRORS's: the bank indexes whose payload fails its CRC, none if every
+    /// one passes; at most `VerisenseSession.payloadCrcCheckMost`, the firmware's limit, so a full
+    /// list may leave some out.
+    public var payloadCrcErrors: [Int]? {
+        type == .verisensePayloadCrcErrors ? values.map { Int($0) } : nil
+    }
+
+    /// VERISENSE_FACTORY_TEST_REPORT's.
+    public var verisenseFactoryTestReport: VerisenseFactoryTestReportResult? {
+        guard type == .verisenseFactoryTestReport, let code = values.first,
+            let outcome = FactoryTestOutcome(rawValue: Int(code))
+        else { return nil }
+        return VerisenseFactoryTestReportResult(outcome: outcome, report: message ?? "")
+    }
+
+    /// VERISENSE_OPERATION_RESULT's.
+    public var verisenseOperationResult: VerisenseOperationResult? {
+        guard type == .verisenseOperationResult, values.count >= 3,
+            let operation = VerisenseOperation(rawValue: Int32(values[0]))
+        else { return nil }
+        let command = values[2] < 0 ? nil : VerisenseDebugCommand(rawValue: Int32(values[2]))
+        return VerisenseOperationResult(
+            operation: operation, command: command, complete: values[1] == 1, message: message ?? "")
+    }
+}
+
 /// A Verisense on one link (its BLE link, or a USB serial port), as the shimmer-logandstream library
 /// every platform uses runs it, here through its C ABI: its bootstrap, streaming, the operational
 /// configuration's write and the logged data's transfer. Fed and drained as a
@@ -86,6 +278,15 @@ extension Event {
 /// `operational` give what the bootstrap read), `.verisenseResult`, `.verisenseStream` (a stream
 /// payload, `packet`, to decode with a `VerisenseDataStream`), `.verisenseSyncData` (a data
 /// response taken, `packet`) and `.verisenseSyncResult`.
+///
+/// From READY, beside streaming and the transfer, it runs one operation at a time (C ABI 23):
+/// `readCalibration`, `writeCalibration`, `max86xxxLedTest`, `debugCommand` and
+/// `runFactoryTestReport`. Each ends with one `.verisenseOperationResult`, the state left as it
+/// was; its other events (`.verisenseCalibration`, `.verisensePpgLedTestFailed`,
+/// `.verisenseDebugReply`, `.verisensePayloadCrcErrors`, `.verisenseFactoryTestReportText` and
+/// `.verisenseFactoryTestReport`) come before it, after the session's own events of the same call.
+/// Another call while one runs, or one out of READY, fails the session, as any call out of place
+/// does.
 ///
 /// Not thread-safe: one thread (or one actor) at a time.
 public final class VerisenseSession {
@@ -156,6 +357,82 @@ public final class VerisenseSession {
         try call(monotonicMs) { shimmer_logandstream_verisense_session_sync($0, $1) }
     }
 
+    // MARK: The session's operations (C ABI 23)
+
+    /// The most bank indexes the payload CRC check's reply holds, the firmware's limit.
+    public static let payloadCrcCheckMost = Int(SHIMMER_VERISENSE_PAYLOAD_CRC_CHECK_MOST)
+    /// The quiet period a factory test report run is given up after, unless the host has another.
+    public static let reportQuietMs = UInt64(SHIMMER_VERISENSE_REPORT_QUIET_MS)
+    /// The shortest quiet period a run takes: a shorter one is this.
+    public static let reportQuietMinMs = UInt64(SHIMMER_VERISENSE_REPORT_QUIET_MIN_MS)
+
+    /// Reads the calibration blob (firmware v2.00.004 on; earlier firmware NACKs it), the whole
+    /// blob waited for 8 s however many notifications carry it: a `.verisenseCalibration`, then
+    /// the result.
+    public func readCalibration(monotonicMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs) { shimmer_logandstream_verisense_session_read_calibration($0, $1) }
+    }
+
+    /// Writes a calibration blob (`VerisenseCalibration.bytes`, or a `.verisenseCalibration`'s), in
+    /// chunks of 128 bytes, each once the device has ACKed the one before, each waited for 3 s. A
+    /// NACK or a chunk unanswered ends it, the device then holding a part-written blob until it is
+    /// written again or restarts. Not sent, the result saying why: unless the device reports
+    /// v2.00.006 or later (before it, a chunk overran the firmware's receive buffer and corrupted
+    /// the blob); a blob that does not read as one, one in a format other than version 2, and one
+    /// over the firmware's 1280 bytes.
+    public func writeCalibration(_ blob: Data, monotonicMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs) { s, m in
+            withBytes(blob) { shimmer_logandstream_verisense_session_write_calibration(s, $0, $1, m) }
+        }
+    }
+
+    /// Lights the MAX86xxx PPG's LEDs (`start`) or turns them off, complete on the device's ACK.
+    /// Otherwise a `.verisensePpgLedTestFailed` comes first, the board deciding what a NACK means:
+    /// a PPG that does not answer is not LEDs that are dead.
+    public func max86xxxLedTest(_ start: Bool, monotonicMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs) { shimmer_logandstream_verisense_session_max86xxx_led_test($0, start ? 1 : 0, $1) }
+    }
+
+    /// Sends a debug command, waited for 3 s: complete on its ACK, or for the two the device
+    /// answers, on its reply, a `.verisenseDebugReply` first (and for the payload CRC check a
+    /// `.verisensePayloadCrcErrors`). `arg0` is the LED test's index (0 to 255) or the
+    /// power-consumption test's loops (0 to 65535), `arg1` that test's stage interval in ms (0 to
+    /// 65535); the others take none and ignore them. A NACK ends it, saying why the firmware
+    /// refuses it. Throws `LogAndStreamError.invalidArgument` for an argument out of its range.
+    public func debugCommand(
+        _ command: VerisenseDebugCommand, arg0: Int = 0, arg1: Int = 0, monotonicMs: UInt64? = nil
+    ) throws -> Output {
+        let outOfRange = "\(command.name)'s arguments \(arg0) and \(arg1) are out of their range"
+        let (a0, a1) = (UInt32(exactly: arg0) ?? .max, UInt32(exactly: arg1) ?? .max)
+        return try call(monotonicMs, argumentError: outOfRange) { s, m in
+            shimmer_logandstream_verisense_session_debug_command(s, UInt32(command.rawValue), a0, a1, m)
+        }
+    }
+
+    /// Runs the factory test report (test mode 0xFE) with the board's hardware version, the
+    /// device's own as its production configuration reports it (the firmware takes the board from
+    /// the request: major and minor 0 to 255, internal 0 to 65535), and the suite (0 everything, 1
+    /// the LEDs, 2 the chips, 3 the LED states; another, up to 255, is not sent, the result saying
+    /// why). After its ACK the report's text comes as `.verisenseFactoryTestReportText`, then
+    /// `.verisenseFactoryTestReport` (its outcome, and the report as far as it came) and the
+    /// result. It is given up once the link has been quiet for `quietMs` (at least
+    /// `reportQuietMinMs`), counted from the last bytes received, so a long report that keeps
+    /// printing runs to its end; the device is then told to stop. Throws
+    /// `LogAndStreamError.invalidArgument` for a number out of its range.
+    public func runFactoryTestReport(
+        hardwareMajor: Int, hardwareMinor: Int, hardwareInternal: Int, suite: Int,
+        quietMs: UInt64 = VerisenseSession.reportQuietMs, monotonicMs: UInt64? = nil
+    ) throws -> Output {
+        let outOfRange =
+            "a factory test report's hardware \(hardwareMajor).\(hardwareMinor).\(hardwareInternal) or suite \(suite) is out of its range"
+        let (major, minor) = (UInt32(exactly: hardwareMajor) ?? .max, UInt32(exactly: hardwareMinor) ?? .max)
+        let (internalVersion, suiteCode) = (UInt32(exactly: hardwareInternal) ?? .max, UInt32(exactly: suite) ?? .max)
+        return try call(monotonicMs, argumentError: outOfRange) { s, m in
+            shimmer_logandstream_verisense_session_run_factory_test_report(
+                s, major, minor, internalVersion, suiteCode, quietMs, m)
+        }
+    }
+
     public var state: State {
         get throws {
             let code = shimmer_logandstream_verisense_session_state(s)
@@ -189,8 +466,16 @@ public final class VerisenseSession {
         return data(bytes, count)
     }
 
-    private func call(_ monotonic: UInt64?, _ f: (OpaquePointer, UInt64) -> Int32) throws -> Output {
-        try check(f(s, monotonic ?? monotonicMs()))
+    /// A call's writes and events. The library's argument error is thrown as this binding's, saying
+    /// `argumentError`, where the call takes numbers it can refuse.
+    private func call(
+        _ monotonic: UInt64?, argumentError: String? = nil, _ f: (OpaquePointer, UInt64) -> Int32
+    ) throws -> Output {
+        let code = f(s, monotonic ?? monotonicMs())
+        if code == SHIMMER_ERROR_ARGUMENT, let argumentError {
+            throw LogAndStreamError.invalidArgument(argumentError)
+        }
+        try check(code)
         var count: UInt32 = 0
         var writes: [VerisenseWrite] = []
         while let write = shimmer_logandstream_verisense_session_next_write(s, &count) {

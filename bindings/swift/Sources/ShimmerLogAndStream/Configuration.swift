@@ -221,6 +221,71 @@ public final class Configuration {
         shimmer_logandstream_audio_mode_records_speech(UInt32(clamping: value)) == 1
     }
 
+    // MARK: The button mode in two parts (C ABI 23)
+    //
+    // Byte 232's button_mode (bits 0-2) holds two settings a host can show apart: whether every
+    // press and release is recorded, which can be offered as an enable of its own beside the
+    // sensors, and what a press does to logging, a setting with its choices. The firmware has a
+    // mode for only some of them together: presses are recorded only with no press or a double
+    // press.
+
+    /// A value of byte 232, or of its button_mode setting, as its two settings, read as the
+    /// firmware reads the byte (corrected first: a reserved mode, or a byte with bit 7 set, is as
+    /// before). Throws `LogAndStreamError.invalidArgument` for a value that is not a byte.
+    public static func splitButtonMode(_ raw: Int) throws -> ButtonModeParts {
+        let value = UInt32(exactly: raw) ?? .max
+        let records = try buttonModeAnswer(shimmer_logandstream_button_mode_records_presses(value), raw)
+        let code = try buttonModeAnswer(shimmer_logandstream_button_mode_logging(value), raw)
+        guard let logging = ButtonLogging(rawValue: code) else { throw LogAndStreamError.refusedCall(code) }
+        return ButtonModeParts(recordsPresses: records == 1, logging: logging)
+    }
+
+    /// The button mode to set (`set("button_mode", to:)`) for the two settings together; nil where
+    /// the firmware has no mode for them (`canRecordPressesWith(_:)` is false).
+    public static func joinButtonMode(recordsPresses: Bool, logging: ButtonLogging) -> ButtonMode? {
+        let mode = shimmer_logandstream_join_button_mode(recordsPresses ? 1 : 0, logging.rawValue)
+        return ButtonMode(rawValue: Int(mode))
+    }
+
+    /// Whether presses can be recorded while a press does this to logging: for none and for a
+    /// double press only, which are the firmware's modes with recording.
+    public static func canRecordPressesWith(_ logging: ButtonLogging) -> Bool {
+        shimmer_logandstream_can_record_presses_with(logging.rawValue) == 1
+    }
+
+    /// A value of byte 232, corrected, with press recording turned on: what a press does to
+    /// logging moved to the nearest choice that goes with recording, a single press to a double
+    /// press, and as before to what Start Logging On Button Press (byte 217 bit 5,
+    /// `userButtonEnable`) made of it. Throws `LogAndStreamError.invalidArgument` for a value that
+    /// is not a byte.
+    public static func withPressRecording(_ raw: Int, userButtonEnable: Bool) throws -> Int {
+        let value = UInt32(exactly: raw) ?? .max
+        let byte = shimmer_logandstream_with_press_recording(value, userButtonEnable ? 1 : 0)
+        return try Int(buttonModeAnswer(byte, raw))
+    }
+
+    /// The choices of what a press does to logging, with their labels, as a setting offers them:
+    /// as before first.
+    public static func buttonLoggingOptions() -> [ButtonLoggingOption] {
+        (0..<shimmer_logandstream_button_logging_option_count()).compactMap { i -> ButtonLoggingOption? in
+            guard let logging = ButtonLogging(rawValue: shimmer_logandstream_button_logging_option_value(i)) else {
+                return nil
+            }
+            let label = string(shimmer_logandstream_button_logging_option_label(i)) ?? ""
+            return ButtonLoggingOption(logging: logging, label: label)
+        }
+    }
+
+    /// A button mode call's answer: the library's argument error, a value that is not a byte,
+    /// thrown as this binding's.
+    private static func buttonModeAnswer(_ code: Int32, _ raw: Int) throws -> Int32 {
+        if code == SHIMMER_ERROR_ARGUMENT {
+            throw LogAndStreamError.invalidArgument("\(raw) is not a byte, as a value of configuration byte 232 is")
+        }
+        try ShimmerLogAndStream.check(code)
+        return code
+    }
+
     // MARK: Internals
 
     /// A change's outcome: a refusal throws with the core's reason, read at once.
@@ -230,4 +295,53 @@ public final class Configuration {
         }
         try ShimmerLogAndStream.check(code)
     }
+}
+
+/// What a press of the button does to logging (SHIMMER_BUTTON_LOGGING_*, C ABI 23): one of the
+/// two settings configuration byte 232's button_mode holds (`Configuration.splitButtonMode(_:)`).
+public enum ButtonLogging: Int32, CaseIterable, Sendable {
+    /// Start Logging On Button Press (byte 217 bit 5) decides, as before the event channel: mode 0.
+    case asBefore = 0
+    /// A press never starts or stops logging: modes 1 and 5.
+    case none = 1
+    /// A press starts and stops logging: mode 2.
+    case singlePress = 2
+    /// A double press starts and stops logging: modes 3 and 4.
+    case doublePress = 3
+}
+
+/// Configuration byte 232's button_mode, bits 0-2 (SHIMMER_BUTTON_MODE_*, C ABI 23): the value
+/// `Configuration.set("button_mode", to:)` takes.
+public enum ButtonMode: Int, CaseIterable, Sendable {
+    /// As before: Start Logging On Button Press decides.
+    case legacy = 0
+    case disabled = 1
+    /// A press starts and stops logging.
+    case singlePress = 2
+    /// A double press starts and stops logging.
+    case doublePress = 3
+    /// A double press starts and stops logging, and every press and release is recorded.
+    case doubleRecorded = 4
+    /// Every press and release is recorded, logging untouched.
+    case recorded = 5
+}
+
+/// A button mode's two settings (`Configuration.splitButtonMode(_:)`), which
+/// `Configuration.joinButtonMode(recordsPresses:logging:)` joins again.
+public struct ButtonModeParts: Equatable, Sendable {
+    /// Whether every press and release is recorded.
+    public var recordsPresses: Bool
+    /// What a press does to logging.
+    public var logging: ButtonLogging
+
+    public init(recordsPresses: Bool, logging: ButtonLogging) {
+        self.recordsPresses = recordsPresses
+        self.logging = logging
+    }
+}
+
+/// One choice of what a press does to logging, with its label (`Configuration.buttonLoggingOptions()`).
+public struct ButtonLoggingOption: Equatable, Sendable {
+    public var logging: ButtonLogging
+    public var label: String
 }

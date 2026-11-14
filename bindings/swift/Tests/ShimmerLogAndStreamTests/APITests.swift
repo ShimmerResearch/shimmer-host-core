@@ -48,7 +48,7 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
     @Test func theLibraryIsTheVersionThisBindingWasBuiltFor() {
         #expect(libraryVersion() == "0.1.0")
         // The ABI this binding covers: a new one needs the binding brought up to it.
-        #expect(libraryAbiVersion() == 22)
+        #expect(libraryAbiVersion() == 23)
     }
 
     @Test func aNewProtocolIsDisconnectedWithNothingPending() throws {
@@ -558,6 +558,32 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
     }
 }
 
+/// The button mode in two parts (C ABI 23): what the button mode trace replays as codes, read here
+/// into the binding's own types; and a value that is not a byte, which no trace holds.
+@Suite struct ButtonModeTests {
+    @Test func aModeSplitsIntoItsPartsAndJoinsWhereTheFirmwareHasAModeForThem() throws {
+        #expect(try Configuration.splitButtonMode(4) == ButtonModeParts(recordsPresses: true, logging: .doublePress))
+        #expect(try Configuration.splitButtonMode(0x86) == ButtonModeParts(recordsPresses: false, logging: .asBefore))
+        #expect(Configuration.joinButtonMode(recordsPresses: true, logging: .doublePress) == .doubleRecorded)
+        #expect(Configuration.joinButtonMode(recordsPresses: true, logging: .singlePress) == nil)
+        #expect(ButtonLogging.allCases.filter { Configuration.canRecordPressesWith($0) } == [ButtonLogging.none, .doublePress])
+        // A single press moves to a double press, to record presses with.
+        #expect(try Configuration.withPressRecording(2, userButtonEnable: false) == 4)
+        let options = Configuration.buttonLoggingOptions()
+        #expect(options.map(\.logging) == ButtonLogging.allCases)
+        #expect(options.map(\.label) == ["As before (Start Logging On Button Press decides)", "No", "Single press", "Double press"])
+    }
+
+    @Test func aValueThatIsNotAByteIsAnArgumentError() {
+        #expect(throws: LogAndStreamError.invalidArgument("256 is not a byte, as a value of configuration byte 232 is")) {
+            _ = try Configuration.splitButtonMode(256)
+        }
+        #expect(throws: LogAndStreamError.invalidArgument("-1 is not a byte, as a value of configuration byte 232 is")) {
+            _ = try Configuration.withPressRecording(-1, userButtonEnable: true)
+        }
+    }
+}
+
 /// SdDataFile as a host uses it: a whole recording read from a file, and a file it does not read.
 /// The values themselves are the core's, checked against Consensys by its own tests and replayed
 /// here by the traces.
@@ -739,6 +765,42 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
         try r.cancel()
         #expect(try r.failed(.linkLost) == .cancelled)
     }
+
+    @Test func anOperationsNumbersOutOfRangeAreArgumentErrorsThatLeaveTheSessionAsItWas() throws {
+        let s = VerisenseSession()
+        #expect(throws: LogAndStreamError.invalidArgument("led_test's arguments 256 and 0 are out of their range")) {
+            _ = try s.debugCommand(.ledTest, arg0: 256)
+        }
+        for (arg0, arg1) in [(65536, 0), (0, 65536), (-1, 0)] {
+            #expect(throws: LogAndStreamError.self) {
+                _ = try s.debugCommand(.icPowerConsumptionTest, arg0: arg0, arg1: arg1)
+            }
+        }
+        for (major, minor, version, suite) in [(256, 9, 0, 0), (68, 256, 0, 0), (68, 9, 65536, 0), (68, 9, 0, 256)] {
+            #expect(throws: LogAndStreamError.self) {
+                _ = try s.runFactoryTestReport(
+                    hardwareMajor: major, hardwareMinor: minor, hardwareInternal: version, suite: suite)
+            }
+        }
+        #expect(try s.state == .disconnected)
+        #expect(s.nextDeadline == nil)
+        // Before the bootstrap an operation is out of place: the session fails, as for any call.
+        let out = try s.readCalibration(monotonicMs: 1000)
+        #expect(out.events.first { $0.type == .error }?.verisenseCause == .refused)
+        #expect(try s.state == .failed)
+    }
+
+    @Test func theConstantsAreTheFirmwaresAndTheLibrarys() {
+        #expect(VerisenseSession.payloadCrcCheckMost == 4)
+        #expect(VerisenseSession.reportQuietMs == 120_000)
+        #expect(VerisenseSession.reportQuietMinMs == 1000)
+        #expect(VerisenseDebugCommand.ledTest.name == "led_test" && VerisenseDebugCommand.ledTest.rawValue == 0x0D)
+        #expect(VerisensePpgLedTestFailure.ppgComms.name == "ppg-comms")
+        #expect(VerisenseOperation.allCases.map(\.name) == [
+            "read_calibration", "write_calibration", "start_ppg_led_test", "stop_ppg_led_test", "debug_command",
+            "factory_test_report",
+        ])
+    }
 }
 
 @Suite struct VerisenseDfuTests {
@@ -805,5 +867,54 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
         #expect(VerisenseCalibration.firmwareHasBlob(major: 2, minor: 0, internal: 4))
         #expect(!VerisenseCalibration.firmwareHasBlob(major: 2, minor: 0, internal: 3))
         #expect(VerisenseCalibration.crc(Data("123456789".utf8)) == 0x29B1)
+    }
+}
+
+/// A host's Verisense utilities (C ABI 23): what the vectors do not cover, a refusal's message the
+/// library's and a number out of its field's range the binding's argument error.
+@Suite struct VerisenseUtilitiesTests {
+    @Test func aRefusalSaysTheLibrarysReason() {
+        #expect(throws: LogAndStreamError.refused("the ID \"2107150\" is not a Verisense ID: at least 8 hex digits")) {
+            _ = try VerisenseUtilities.pairingPin("2107150")
+        }
+        #expect(throws: LogAndStreamError.refused("a duplicate's index is 2 or more, not 1")) {
+            _ = try VerisenseUtilities.applyDuplicateSuffix("a.csv", duplicateIndex: 1)
+        }
+    }
+
+    @Test func aNumberOutOfItsFieldsRangeIsAnArgumentError() {
+        #expect(throws: LogAndStreamError.invalidArgument("a first payload index is 0 to 65535, not 65536")) {
+            _ = try VerisenseUtilities.uploadBinaryFileName(uploadTimeMs: 0, firstPayloadIndex: 65536)
+        }
+        #expect(throws: LogAndStreamError.invalidArgument("a calibration's CRC is 0 to 65535, not -1")) {
+            _ = try VerisenseUtilities.calibrationFileName(readTimeMs: 0, calibrationCrc: -1)
+        }
+        #expect(throws: LogAndStreamError.self) { _ = try VerisenseUtilities.firmwareVersionText(major: 256, minor: 0, internal: 0) }
+        #expect(throws: LogAndStreamError.self) { _ = try VerisenseUtilities.firmwareVersionText(major: 0, minor: 0, internal: 65536) }
+        #expect(throws: LogAndStreamError.self) {
+            _ = try VerisenseUtilities.chargerStatusText(hardwareMajor: 68, hardwareMinor: 9, hardwareInternal: 0, statusValue: 256)
+        }
+        #expect(throws: LogAndStreamError.self) {
+            _ = try VerisenseUtilities.chargerStatusText(hardwareMajor: 68, hardwareMinor: 9, hardwareInternal: 65536, statusValue: 2)
+        }
+        #expect(throws: LogAndStreamError.self) { _ = try VerisenseUtilities.applyDuplicateSuffix("a.csv", duplicateIndex: -2) }
+    }
+
+    @Test func theNamesAlreadyThereAreEachTheirOwn() throws {
+        #expect(try VerisenseUtilities.nextAvailableDuplicateFileName("a.csv", existing: ["a.csv"]) == "a (2).csv")
+        #expect(try VerisenseUtilities.nextAvailableDuplicateFileName("a.csv", existing: []) == "a.csv")
+        #expect(throws: LogAndStreamError.invalidArgument("\"a.csv\0b\" holds a NUL, which no file name does")) {
+            _ = try VerisenseUtilities.nextAvailableDuplicateFileName("a.csv", existing: ["a.csv\0b"])
+        }
+    }
+
+    @Test func anAdvertisedNameSplitsAndIsBuiltAgain() {
+        let name = VerisenseUtilities.parseAdvertisedName("My-Trial-00-21071503ABCD")
+        #expect(name == VerisenseAdvertisedName(prefix: "My-Trial", passkeyId: "00", uniqueId: "21071503ABCD"))
+        #expect(VerisenseUtilities.parseAdvertisedName("Verisense-2107150342A9") == nil)
+        #expect(VerisenseUtilities.buildAdvertisedName(prefix: "My-Trial", passkeyId: "00", uniqueId: "21071503ABCD")
+            == "My-Trial-00-21071503ABCD")
+        #expect(VerisenseUtilities.defaultPasskeyForId("01") == "123456")
+        #expect(VerisenseUtilities.defaultPasskeyForId("00") == nil)
     }
 }

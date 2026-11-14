@@ -128,6 +128,26 @@ public enum EventType: Int32, Sendable {
     /// The audio recorder's status, from the reply to `LogAndStreamProtocol.readAudioStatus`; see
     /// `Event.audioStatus`, and `Event.message` for its summary.
     case audioStatus = 34
+    /// The calibration blob `VerisenseSession.readCalibration` read (C ABI 23), before the read's
+    /// result; see `Event.verisenseCalibration`.
+    case verisenseCalibration = 35
+    /// The MAX86xxx PPG LED test did not pass (C ABI 23), before the test's result; see
+    /// `Event.ppgLedTestFailed`.
+    case verisensePpgLedTestFailed = 36
+    /// An answered debug command's reply (C ABI 23), before its result; see
+    /// `Event.verisenseDebugReply`.
+    case verisenseDebugReply = 37
+    /// The bank indexes whose payload fails its CRC, after the payload CRC check's reply (C ABI
+    /// 23); see `Event.payloadCrcErrors`.
+    case verisensePayloadCrcErrors = 38
+    /// The factory test report's text as it came, the next part of it (C ABI 23): `Event.message`.
+    case verisenseFactoryTestReportText = 39
+    /// The factory test report's end (C ABI 23), before the run's result; see
+    /// `Event.verisenseFactoryTestReport`.
+    case verisenseFactoryTestReport = 40
+    /// How a `VerisenseSession` operation ended (C ABI 23); each ends with exactly one, the state
+    /// left as it was. See `Event.verisenseOperationResult`.
+    case verisenseOperationResult = 41
 }
 
 /// How a factory test ended: FACTORY_TEST_RESULT's second value.
@@ -521,15 +541,17 @@ public struct Event: Equatable, Sendable {
     public var state: State?
     /// The text of INITIALISED, ERROR, DISCARDED, LINK_LOST, DATA_RATE_RESULT,
     /// CONFIGURATION_RESULT, LOGGING_RESULT and COMMAND_RESULT, BATTERY's and STATUS's summary,
-    /// FACTORY_TEST_RESULT's report, and the text of EVENT_STREAM_RESULT, EVENT_RECORD,
-    /// EVENT_CHANNEL_STATUS, AUDIO_SUPPORT and AUDIO_STATUS.
+    /// FACTORY_TEST_RESULT's report, the text of EVENT_STREAM_RESULT, EVENT_RECORD,
+    /// EVENT_CHANNEL_STATUS, AUDIO_SUPPORT and AUDIO_STATUS, and a Verisense's factory test report
+    /// and its operations' results (C ABI 23).
     public var message: String?
     /// A SAMPLE's values, one per channel, in the order of `LogAndStreamProtocol.channels` or
     /// `SdDataFile.channels`; the other events' values as the C ABI gives them (see `dataRate`,
     /// `battery`, `status` and `realTimeClockMs`). Empty for an event that has none.
     public var values: [Double]
     /// A SAMPLE's data packet as received, without its header and checksum, or its record as the
-    /// SD data file holds it; an SD_DATA's and an EXPANSION_BOARD_MEMORY's bytes.
+    /// SD data file holds it; an SD_DATA's and an EXPANSION_BOARD_MEMORY's bytes; a Verisense's
+    /// stream payload, data response, calibration blob or debug command's reply.
     public var packet: Data?
     /// An SD_RESULT's entries: a listing's, or a file's details' one.
     public var sdEntries: [SdEntry]
