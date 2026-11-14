@@ -202,10 +202,12 @@ without response but where it says with response (a stream's stop); `tick` at it
 `VerisenseConnectRetry` says whether to make another.
 
 The calibration blob read and written over the link, the MAX86xxx PPG LED test and the debug
-commands are the session's operations in the library (`read_calibration`, `write_calibration`,
-`max86xxx_led_test`, `debug_command`), C ABI in the next C ABI version. A host gets each one's
-events from its output's `operations`: the blob read, the LED test's failure with its reason, a
-debug command's reply and the payload CRC check's failing banks, and one result per operation. The
+commands are the session's operations (`read_calibration`, `write_calibration`,
+`max86xxx_led_test`, `debug_command`; C ABI 23, in every binding). A host gets each one's events
+among the session's, after its own events of the same call: the blob read, the LED test's failure
+with its reason, a debug command's reply and the payload CRC check's failing banks, and one
+operation result per operation, which leaves the session's state as it was. One runs at a time,
+from READY. The
 system reset is complete on its ACK; the device resets when the host closes the link. The LED test's
 reason is the one to show an operator: `ppg-comms` means the PPG did not answer, not that its LEDs
 are dead, and `unknown` gives no verdict. A calibration write is refused unless the device reports
@@ -229,8 +231,8 @@ each reported with `written`. `VerisenseDfuAttempts` says whether to connect aga
 attempt, and when.
 
 What a host does around the link is named by the library too, so that every host does it the same
-(the library only, not yet in the C ABI, so not yet in any binding: `verisense::identity` and
-`verisense::file_names`). Finding a unit by its advertised name, `<prefix>-<passkey ID>-<ID>`: the
+(`verisense::identity` and `verisense::file_names`; C ABI 23, in every binding as
+`VerisenseUtilities`). Finding a unit by its advertised name, `<prefix>-<passkey ID>-<ID>`: the
 name split into its parts and built back, and the MAC ID at its end. Pairing: the PIN a unit with no
 passkey set pairs with, from its ID, and the fixed passkey of passkey ID `01`. Writing what it
 syncs, which stays the host's: the names of a synced binary file, a calibration blob and a parsed
@@ -238,8 +240,8 @@ CSV file, by the time the host passes (the device's clock, to name them by local
 trial, participant and sensor folders they go in, which refuse a path separator, and a duplicate's
 ` (n)` suffix.
 
-Its factory test report is run by the session (`run_factory_test_report`; the library only, not yet
-in the C ABI, so not yet in any binding). A host gives it the device's own hardware version, as the
+Its factory test report is run by the session (`run_factory_test_report`; C ABI 23, in every
+binding). A host gives it the device's own hardware version, as the
 production configuration reports it, since the firmware takes the board from the request, and the
 quiet period, 120 s unless it has a reason for another. The quiet period is counted from the last
 bytes received, so a host sets no limit of its own on the whole report: a long one that keeps
