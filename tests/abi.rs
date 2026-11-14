@@ -11,8 +11,8 @@ use std::ffi::{CStr, CString};
 use std::fs;
 
 use common::{
-    bits, hex, DOCK_TRACE_HEADER, FACTORY_REPORT_TRACE_HEADER, FILE_RECORDS_TRACE_HEADER,
-    IF820_TRACE_HEADER, SD_SESSION_TRACE_HEADER, SD_TRACE_HEADER, SMART_DOCK_TRACE_HEADER,
+    bits, hex, BUTTON_MODE_TRACE_HEADER, DOCK_TRACE_HEADER, FACTORY_REPORT_TRACE_HEADER,
+    FILE_RECORDS_TRACE_HEADER, IF820_TRACE_HEADER, SD_SESSION_TRACE_HEADER, SD_TRACE_HEADER, SMART_DOCK_TRACE_HEADER,
     TRACE_HEADER, VERISENSE_DFU_TRACE_HEADER, VERISENSE_SESSION_TRACE_HEADER,
 };
 use shimmer_logandstream::configure::Configuration;
@@ -775,6 +775,7 @@ fn every_trace_replays_identically_through_the_c_abi() {
     let (mut sessions, mut reports) = (0, 0);
     let (mut verisense_sessions, mut dfus) = (0, 0);
     let (mut files, mut events, mut audio) = (0, 0, 0);
+    let mut button_modes = 0;
     for entry in fs::read_dir(&dir).unwrap() {
         let path = entry.unwrap().path();
         if path.extension().is_some_and(|e| e == "trace") {
@@ -807,6 +808,9 @@ fn every_trace_replays_identically_through_the_c_abi() {
             } else if trace.starts_with(FILE_RECORDS_TRACE_HEADER) {
                 file_records_replay(name, &trace);
                 files += 1;
+            } else if trace.starts_with(BUTTON_MODE_TRACE_HEADER) {
+                button_mode_replay(name, &trace);
+                button_modes += 1;
             } else {
                 replay(name, &trace);
                 protocol += 1;
@@ -822,16 +826,17 @@ fn every_trace_replays_identically_through_the_c_abi() {
     assert!(bases >= 20, "only {} smart dock traces", bases);
     assert!(sessions >= 3, "only {} SD session traces", sessions);
     assert!(reports >= 11, "only {} factory report traces", reports);
-    assert!(verisense_sessions >= 8, "only {} Verisense session traces", verisense_sessions);
+    assert!(verisense_sessions >= 19, "only {} Verisense session traces", verisense_sessions);
     assert!(dfus >= 6, "only {} Verisense DFU traces", dfus);
     assert!(files >= 3, "only {} file records traces", files);
+    assert_eq!(button_modes, 1, "button mode traces");
     assert!(events >= 12, "only {} event channel traces", events);
     assert!(audio >= 9, "only {} audio traces", audio);
 }
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_logandstream_abi_version(), 22);
+    assert_eq!(shimmer_logandstream_abi_version(), 23);
     assert_eq!(
         text(shimmer_logandstream_version()),
         env!("CARGO_PKG_VERSION")
@@ -3080,9 +3085,365 @@ unsafe fn verisense_call(
                 lines.extend(file_lines(*f, i));
             }
         }
-        other => panic!("unknown call {}", other),
+        _ => lines = verisense_utility_call(m, call),
     }
     lines
+}
+
+/// A host's utilities (ABI 23): the one line each call gives, its text, `none` or `refused` and
+/// why.
+unsafe fn verisense_utility_call(m: *mut ShimmerVerisenseMessages, call: &[&str]) -> Vec<String> {
+    let c = |i: usize| CString::new(call[i]).unwrap();
+    let n = |i: usize| call[i].parse::<u32>().unwrap();
+    let ms = |i: usize| call[i].parse::<i64>().unwrap();
+    // The text a call gave, or why it was refused.
+    let given = |what: &str, ptr: *const std::ffi::c_char| {
+        if ptr.is_null() {
+            format!(
+                "refused\t{}",
+                text(shimmer_logandstream_verisense_refusal(m))
+            )
+        } else {
+            assert_eq!(text(shimmer_logandstream_verisense_refusal(m)), "");
+            format!("{}\t{}", what, text(ptr))
+        }
+    };
+    // The text a call gave, or `none`.
+    let maybe = |what: &str, ptr: *const std::ffi::c_char| {
+        if ptr.is_null() {
+            format!("{}\tnone", what)
+        } else {
+            format!("{}\t{}", what, text(ptr))
+        }
+    };
+    let line = match call[1] {
+        "pairingpin" => given(
+            "pin",
+            shimmer_logandstream_verisense_pairing_pin(m, c(2).as_ptr()),
+        ),
+        "defaultpasskey" => maybe(
+            "passkey",
+            shimmer_logandstream_verisense_default_passkey(c(2).as_ptr()),
+        ),
+        "parsename" => {
+            let name = c(2);
+            let parts: Vec<String> = (0..3)
+                .map_while(|part| {
+                    let p = shimmer_logandstream_verisense_advertised_name_part(
+                        m,
+                        name.as_ptr(),
+                        part,
+                    );
+                    (!p.is_null()).then(|| text(p))
+                })
+                .collect();
+            assert!(shimmer_logandstream_verisense_advertised_name_part(m, name.as_ptr(), 3)
+                .is_null());
+            if parts.is_empty() {
+                "name\tnone".to_string()
+            } else {
+                format!("name\t{}", parts.join("\t"))
+            }
+        }
+        "buildname" => maybe(
+            "name",
+            shimmer_logandstream_verisense_build_advertised_name(
+                m,
+                c(2).as_ptr(),
+                c(3).as_ptr(),
+                c(4).as_ptr(),
+            ),
+        ),
+        "macid" => maybe(
+            "macid",
+            shimmer_logandstream_verisense_mac_id_from_name(m, c(2).as_ptr()),
+        ),
+        "filetag" => given(
+            "filetag",
+            shimmer_logandstream_verisense_device_file_tag(m, c(2).as_ptr()),
+        ),
+        "binaryfilename" => given(
+            "filename",
+            shimmer_logandstream_verisense_binary_file_name(m, ms(2), n(3)),
+        ),
+        "calibrationfilename" => given(
+            "filename",
+            shimmer_logandstream_verisense_calibration_file_name(m, ms(2), n(3)),
+        ),
+        "csvfilename" => given(
+            "filename",
+            shimmer_logandstream_verisense_parsed_csv_file_name(m, ms(2), c(3).as_ptr(), n(4)),
+        ),
+        "folders" => format!(
+            "folders\t{}\t{}\t{}",
+            SHIMMER_VERISENSE_BINARY_FILES_FOLDER,
+            SHIMMER_VERISENSE_CALIBRATION_PARAMETERS_FOLDER,
+            SHIMMER_VERISENSE_SENSOR_CALIBRATION_FOLDER
+        ),
+        "sensorfolders" => {
+            let ids = (c(2), c(3), c(4));
+            let folder = |i| {
+                shimmer_logandstream_verisense_sensor_folder(
+                    m,
+                    ids.0.as_ptr(),
+                    ids.1.as_ptr(),
+                    ids.2.as_ptr(),
+                    i,
+                )
+            };
+            assert!(folder(3).is_null());
+            let first = folder(0);
+            if first.is_null() {
+                given("segments", first)
+            } else {
+                let segments: Vec<String> = (0..3).map(|i| text(folder(i))).collect();
+                format!("segments\t{}", segments.join("\t"))
+            }
+        }
+        "duplicate" => given(
+            "filename",
+            shimmer_logandstream_verisense_duplicate_file_name(m, c(2).as_ptr(), n(3)),
+        ),
+        "nextavailable" => {
+            let mut existing = Vec::new();
+            for name in &call[3..] {
+                existing.extend_from_slice(name.as_bytes());
+                existing.push(0);
+            }
+            given(
+                "filename",
+                shimmer_logandstream_verisense_next_available_file_name(
+                    m,
+                    c(2).as_ptr(),
+                    existing.as_ptr(),
+                    existing.len() as u32,
+                ),
+            )
+        }
+        "chargerstatus" => maybe(
+            "charger",
+            shimmer_logandstream_verisense_charger_status_text(n(2), n(3), n(4), n(5)),
+        ),
+        "firmwaretext" => given(
+            "firmware",
+            shimmer_logandstream_verisense_firmware_version_text(m, n(2), n(3), n(4)),
+        ),
+        other => panic!("unknown call {}", other),
+    };
+    vec![line]
+}
+
+/// The Verisense utilities refuse what they cannot take: null strings and handles, and numbers
+/// out of their fields' range, give null with nothing refused; names that are not UTF-8 or not
+/// ended, null.
+#[test]
+fn a_hosts_verisense_utilities_refuse_what_they_cannot_take() {
+    let m = shimmer_logandstream_verisense_new();
+    let null = std::ptr::null();
+    let id = CString::new("2107150342A9").unwrap();
+    unsafe {
+        let refusal = || text(shimmer_logandstream_verisense_refusal(m));
+        assert!(shimmer_logandstream_verisense_pairing_pin(m, null).is_null());
+        assert_eq!(refusal(), "");
+        assert!(
+            shimmer_logandstream_verisense_pairing_pin(std::ptr::null_mut(), id.as_ptr())
+                .is_null()
+        );
+        assert!(shimmer_logandstream_verisense_default_passkey(null).is_null());
+        assert!(shimmer_logandstream_verisense_binary_file_name(m, 0, 65536).is_null());
+        assert!(shimmer_logandstream_verisense_calibration_file_name(m, 0, 65536).is_null());
+        assert!(shimmer_logandstream_verisense_firmware_version_text(m, 256, 0, 0).is_null());
+        assert!(shimmer_logandstream_verisense_firmware_version_text(m, 0, 0, 65536).is_null());
+        assert!(shimmer_logandstream_verisense_charger_status_text(68, 9, 0, 256).is_null());
+        assert!(shimmer_logandstream_verisense_charger_status_text(68, 9, 65536, 2).is_null());
+        assert_eq!(refusal(), "");
+        // A refusal is kept until the next call, which clears it.
+        let empty = CString::new("").unwrap();
+        assert!(shimmer_logandstream_verisense_pairing_pin(m, empty.as_ptr()).is_null());
+        assert!(refusal().contains("not a Verisense ID"));
+        assert!(!shimmer_logandstream_verisense_pairing_pin(m, id.as_ptr()).is_null());
+        assert_eq!(refusal(), "");
+        // The names already there: each ended by a NUL, and UTF-8.
+        let name = CString::new("a.csv").unwrap();
+        let next = |existing: &[u8]| {
+            shimmer_logandstream_verisense_next_available_file_name(
+                m,
+                name.as_ptr(),
+                existing.as_ptr(),
+                existing.len() as u32,
+            )
+        };
+        assert_eq!(text(next(b"a.csv\0")), "a (2).csv");
+        assert!(next(b"a.csv").is_null());
+        assert!(next(b"\xFF\0").is_null());
+        assert_eq!(
+            text(shimmer_logandstream_verisense_next_available_file_name(
+                m,
+                name.as_ptr(),
+                null.cast(),
+                0
+            )),
+            "a.csv"
+        );
+        assert!(shimmer_logandstream_verisense_next_available_file_name(
+            m,
+            name.as_ptr(),
+            null.cast(),
+            1
+        )
+        .is_null());
+        shimmer_logandstream_verisense_free(m);
+    }
+}
+
+// --- The button mode in two parts (ABI 23) ---------------------------------------------------------
+
+/// Replays one button mode trace: each pure call, and what it gave.
+fn button_mode_replay(name: &str, trace: &str) {
+    let lines: Vec<&str> = trace.lines().collect();
+    assert_eq!(lines[0], BUTTON_MODE_TRACE_HEADER, "{}", name);
+    let mut i = 1;
+    while i < lines.len() {
+        let call: Vec<&str> = lines[i].split('\t').collect();
+        assert_eq!(call[0], "call", "{} line {}", name, i + 1);
+        let n = |i: usize| call[i].parse::<u32>().unwrap();
+        let got = match call[1] {
+            "split" => vec![format!(
+                "split\t{}\t{}",
+                shimmer_logandstream_button_mode_records_presses(n(2)),
+                shimmer_logandstream_button_mode_logging(n(2))
+            )],
+            "join" => vec![
+                match shimmer_logandstream_join_button_mode(n(2), n(3) as i32) {
+                    SHIMMER_ERROR_REFUSED => "join\tnone".to_string(),
+                    mode => format!("join\t{}", mode),
+                },
+            ],
+            "canrecord" => vec![format!(
+                "canrecord\t{}",
+                shimmer_logandstream_can_record_presses_with(n(2) as i32)
+            )],
+            "withrecording" => vec![format!(
+                "withrecording\t{}",
+                shimmer_logandstream_with_press_recording(n(2), n(3))
+            )],
+            "options" => (0..shimmer_logandstream_button_logging_option_count())
+                .map(|i| {
+                    format!(
+                        "option\t{}\t{}",
+                        shimmer_logandstream_button_logging_option_value(i),
+                        text(shimmer_logandstream_button_logging_option_label(i))
+                    )
+                })
+                .collect(),
+            other => panic!("{} line {}: unknown call {}", name, i + 1, other),
+        };
+        let end = (i + 1..lines.len())
+            .find(|&j| lines[j].starts_with("call\t"))
+            .unwrap_or(lines.len());
+        assert_eq!(
+            got,
+            lines[i + 1..end],
+            "{}: the output of the call on line {}",
+            name,
+            i + 1
+        );
+        i = end;
+    }
+}
+
+/// The button mode's calls refuse a value that is not a byte, and a logging choice that is not
+/// one; the options end where the choices do.
+#[test]
+fn the_button_mode_calls_refuse_what_they_cannot_take() {
+    assert_eq!(
+        shimmer_logandstream_button_mode_records_presses(256),
+        SHIMMER_ERROR_ARGUMENT
+    );
+    assert_eq!(
+        shimmer_logandstream_button_mode_logging(256),
+        SHIMMER_ERROR_ARGUMENT
+    );
+    assert_eq!(
+        shimmer_logandstream_with_press_recording(256, 0),
+        SHIMMER_ERROR_ARGUMENT
+    );
+    for logging in [-1, 4] {
+        assert_eq!(
+            shimmer_logandstream_join_button_mode(0, logging),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_logandstream_can_record_presses_with(logging),
+            SHIMMER_ERROR_ARGUMENT
+        );
+    }
+    assert_eq!(shimmer_logandstream_button_logging_option_count(), 4);
+    assert_eq!(shimmer_logandstream_button_logging_option_value(4), -1);
+    assert!(shimmer_logandstream_button_logging_option_label(4).is_null());
+}
+
+/// A session's operations refuse a null handle and a null pointer with a length, a debug command
+/// that is not one or an argument out of its range, and a hardware version or suite out of
+/// theirs; each leaves the session as it was. Out of place, they fail it.
+#[test]
+fn a_verisense_sessions_operations_refuse_what_they_cannot_take() {
+    let null = std::ptr::null_mut();
+    unsafe {
+        assert_eq!(
+            shimmer_logandstream_verisense_session_read_calibration(null, 0),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_logandstream_verisense_session_max86xxx_led_test(null, 1, 0),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        let s = shimmer_logandstream_verisense_session_new();
+        assert_eq!(
+            shimmer_logandstream_verisense_session_write_calibration(s, std::ptr::null(), 1, 0),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        for (command, arg0, arg1) in [
+            (SHIMMER_VERISENSE_DEBUG_LED_TEST as u32, 256, 0),
+            (SHIMMER_VERISENSE_DEBUG_IC_POWER_CONSUMPTION_TEST as u32, 65536, 0),
+            (SHIMMER_VERISENSE_DEBUG_IC_POWER_CONSUMPTION_TEST as u32, 0, 65536),
+            // The PPG LED test is a call of its own; the transfer loop, a request alone.
+            (0x0E, 1, 0),
+            (0x0B, 0, 0),
+            (0x100 | SHIMMER_VERISENSE_DEBUG_SYSTEM_RESET as u32, 0, 0),
+        ] {
+            assert_eq!(
+                shimmer_logandstream_verisense_session_debug_command(s, command, arg0, arg1, 0),
+                SHIMMER_ERROR_ARGUMENT,
+                "0x{:X}",
+                command
+            );
+        }
+        for (major, minor, internal, suite) in
+            [(256, 9, 0, 0), (68, 256, 0, 0), (68, 9, 65536, 0), (68, 9, 0, 256)]
+        {
+            assert_eq!(
+                shimmer_logandstream_verisense_session_run_factory_test_report(
+                    s, major, minor, internal, suite, 120_000, 0
+                ),
+                SHIMMER_ERROR_ARGUMENT
+            );
+        }
+        // Nothing happened: the session is as it was made.
+        assert_eq!(verisense_session_drain(s), ["deadline\tnone"]);
+        assert_eq!(shimmer_logandstream_verisense_session_state(s), 0);
+        // Before the bootstrap, an operation is out of place: the session fails.
+        assert_eq!(
+            shimmer_logandstream_verisense_session_read_calibration(s, 0),
+            SHIMMER_OK
+        );
+        assert_eq!(
+            shimmer_logandstream_verisense_session_state(s),
+            6,
+            "FAILED"
+        );
+        shimmer_logandstream_verisense_session_free(s);
+    }
 }
 
 /// Every Verisense vector, replayed through the C ABI: one messages handle per file, and an
@@ -3136,7 +3497,7 @@ fn every_verisense_vector_replays_identically_through_the_c_abi() {
         }
         files += 1;
     }
-    assert_eq!(files, 8);
+    assert_eq!(files, 9);
 }
 
 // --- The dock protocol (ABI 17) ------------------------------------------------------------------
@@ -4297,6 +4658,51 @@ const VERISENSE_SESSION_REQUESTS: [&str; 3] = [
     "stop_streaming",
     "write_operational_config",
 ];
+/// A VERISENSE_OPERATION_RESULT's operation by its code, as the traces name it (ABI 23): a debug
+/// command by its own name instead.
+const VERISENSE_OPERATIONS: [&str; 6] = [
+    "read_calibration",
+    "write_calibration",
+    "start_ppg_led_test",
+    "stop_ppg_led_test",
+    "debug_command",
+    "factory_test_report",
+];
+/// Why the PPG LED test did not pass, by its code, as the traces name it.
+const PPG_LED_TEST_FAILURES: [&str; 4] = ["ppg-comms", "not-supported", "no-response", "unknown"];
+
+/// A debug command's name, as the traces give it, by its `SHIMMER_VERISENSE_DEBUG_*`.
+fn debug_command_name(code: i32) -> &'static str {
+    match code {
+        SHIMMER_VERISENSE_DEBUG_ERASE_FLASH_LOOKUP_TABLE => "erase_flash_lookup_table",
+        SHIMMER_VERISENSE_DEBUG_ERASE_LONG_TERM_FLASH => "erase_long_term_flash",
+        SHIMMER_VERISENSE_DEBUG_ERASE_SHORT_TERM_FLASH_1 => "erase_short_term_flash_1",
+        SHIMMER_VERISENSE_DEBUG_ERASE_SHORT_TERM_FLASH_2 => "erase_short_term_flash_2",
+        SHIMMER_VERISENSE_DEBUG_LOAD_TEST_LOOKUP_TABLE => "load_test_lookup_table",
+        SHIMMER_VERISENSE_DEBUG_LED_TEST => "led_test",
+        SHIMMER_VERISENSE_DEBUG_CHECK_PAYLOAD_CRC_ERRORS => "check_payload_crc_errors",
+        SHIMMER_VERISENSE_DEBUG_POWER_PROFILER => "power_profiler",
+        SHIMMER_VERISENSE_DEBUG_SYSTEM_RESET => "system_reset",
+        SHIMMER_VERISENSE_DEBUG_IC_POWER_CONSUMPTION_TEST => "ic_power_consumption_test",
+        SHIMMER_VERISENSE_DEBUG_DELETE_ALL_BONDS => "delete_all_bonds",
+        other => panic!("no debug command {}", other),
+    }
+}
+
+/// A trace's `debugcommand` request bytes as the call's arguments: the debug mode after the
+/// header and the length, then the first argument (one byte, or two LSB first) and the second
+/// (two, LSB first).
+fn debug_command_arguments(request: &[u8]) -> (u32, u32, u32) {
+    let le = |bytes: &[u8]| {
+        bytes
+            .iter()
+            .rev()
+            .fold(0u32, |n, &b| (n << 8) | u32::from(b))
+    };
+    let args = &request[4..];
+    let (arg0, arg1) = args.split_at(args.len().min(2));
+    (u32::from(request[3]), le(arg0), le(arg1))
+}
 
 /// The bytes a buffer call gives, `len` of them; empty for null.
 unsafe fn buffer(ptr: *const u8, len: u32) -> Vec<u8> {
@@ -4404,6 +4810,64 @@ unsafe fn verisense_session_drain(s: *mut ShimmerVerisenseSession) -> Vec<String
                 VERISENSE_CAUSES[values[0] as usize],
                 event_text()
             )),
+            SHIMMER_EVENT_VERISENSE_CALIBRATION => {
+                let blocks = if values[0] < 0.0 {
+                    "none".to_string()
+                } else {
+                    values[0].to_string()
+                };
+                lines.push(format!("event\tcalibration\t{}\t{}", blocks, hex(&bytes)))
+            }
+            SHIMMER_EVENT_VERISENSE_PPG_LED_TEST_FAILED => {
+                let support = match values[1] {
+                    v if v < 0.0 => "unknown".to_string(),
+                    v => v.to_string(),
+                };
+                lines.push(format!(
+                    "event\tppgledtestfailed\t{}\t{}",
+                    PPG_LED_TEST_FAILURES[values[0] as usize],
+                    support
+                ))
+            }
+            SHIMMER_EVENT_VERISENSE_DEBUG_REPLY => lines.push(format!(
+                "event\tdebugreply\t{}\t{}",
+                debug_command_name(values[0] as i32),
+                hex(&bytes)
+            )),
+            SHIMMER_EVENT_VERISENSE_PAYLOAD_CRC_ERRORS => {
+                let banks: Vec<String> = values.iter().map(f64::to_string).collect();
+                lines.push(format!(
+                    "event\tpayloadcrcerrors\t{}\t{}",
+                    banks.len(),
+                    banks.join(",")
+                ))
+            }
+            SHIMMER_EVENT_VERISENSE_FACTORY_TEST_REPORT_TEXT => lines.push(format!(
+                "event\tfactorytestreporttext\t{}",
+                hex(event_text().as_bytes())
+            )),
+            SHIMMER_EVENT_VERISENSE_FACTORY_TEST_REPORT => lines.push(format!(
+                "event\tfactorytestreport\t{}\t{}",
+                values[0],
+                hex(event_text().as_bytes())
+            )),
+            SHIMMER_EVENT_VERISENSE_OPERATION_RESULT => {
+                let operation = match values[0] as i32 {
+                    SHIMMER_VERISENSE_OPERATION_DEBUG_COMMAND => {
+                        debug_command_name(values[2] as i32)
+                    }
+                    other => {
+                        assert_eq!(values[2], -1.0);
+                        VERISENSE_OPERATIONS[other as usize]
+                    }
+                };
+                lines.push(format!(
+                    "event\toperation\t{}\t{}\t{}",
+                    operation,
+                    values[1],
+                    event_text()
+                ))
+            }
             other => panic!("unknown event {}", other),
         }
     }
@@ -4466,6 +4930,45 @@ fn verisense_session_replay(name: &str, trace: &str) {
                     )
                 }
                 "sync" => input(shimmer_logandstream_verisense_session_sync(s, t())),
+                "readcalibration" => input(
+                    shimmer_logandstream_verisense_session_read_calibration(s, t()),
+                ),
+                "writecalibration" => {
+                    let data = unhex(call[3]);
+                    input(shimmer_logandstream_verisense_session_write_calibration(
+                        s,
+                        data.as_ptr(),
+                        data.len() as u32,
+                        t(),
+                    ))
+                }
+                "ppgledtest" => input(
+                    shimmer_logandstream_verisense_session_max86xxx_led_test(
+                        s,
+                        call[3].parse().unwrap(),
+                        t(),
+                    ),
+                ),
+                "debugcommand" => {
+                    let (command, arg0, arg1) = debug_command_arguments(&unhex(call[3]));
+                    input(shimmer_logandstream_verisense_session_debug_command(
+                        s, command, arg0, arg1, t(),
+                    ))
+                }
+                "factorytestreport" => {
+                    let n = |i: usize| call[i].parse::<u32>().unwrap();
+                    input(
+                        shimmer_logandstream_verisense_session_run_factory_test_report(
+                            s,
+                            n(3),
+                            n(4),
+                            n(5),
+                            n(6),
+                            call[7].parse().unwrap(),
+                            t(),
+                        ),
+                    )
+                }
                 "new" => {
                     shimmer_logandstream_verisense_session_free(s);
                     s = shimmer_logandstream_verisense_session_new();
@@ -5910,4 +6413,182 @@ fn the_event_channel_and_audio_calls_refuse_a_null_handle() {
     assert_eq!(shimmer_logandstream_probe_audio(p, 1, 2), SHIMMER_OK);
     assert_eq!(shimmer_logandstream_state(p), 6, "FAILED");
     unsafe { shimmer_logandstream_free(p) };
+}
+
+/// Every code the header gives the ABI 23 calls is the library's, and so are the folders' names.
+#[test]
+fn the_header_gives_the_abi_23_codes_the_library_uses() {
+    let header = fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("include/shimmer_logandstream.h"),
+    )
+    .unwrap();
+    let defined = |name: &str| -> String {
+        let line = header
+            .lines()
+            .find(|l| l.split_whitespace().nth(1) == Some(name) && l.starts_with("#define"))
+            .unwrap_or_else(|| panic!("the header does not define {}", name));
+        line.split_whitespace().nth(2).unwrap().to_string()
+    };
+    let number = |name: &str| -> i64 {
+        let value = defined(name);
+        let value = value.trim_matches(|c| c == '(' || c == ')');
+        match value.strip_prefix("0x") {
+            Some(hex) => i64::from_str_radix(hex, 16).unwrap(),
+            None => value.trim_end_matches('u').parse().unwrap(),
+        }
+    };
+    let codes: [(&str, i64); 40] = [
+        ("SHIMMER_EVENT_VERISENSE_CALIBRATION", SHIMMER_EVENT_VERISENSE_CALIBRATION.into()),
+        (
+            "SHIMMER_EVENT_VERISENSE_PPG_LED_TEST_FAILED",
+            SHIMMER_EVENT_VERISENSE_PPG_LED_TEST_FAILED.into(),
+        ),
+        ("SHIMMER_EVENT_VERISENSE_DEBUG_REPLY", SHIMMER_EVENT_VERISENSE_DEBUG_REPLY.into()),
+        (
+            "SHIMMER_EVENT_VERISENSE_PAYLOAD_CRC_ERRORS",
+            SHIMMER_EVENT_VERISENSE_PAYLOAD_CRC_ERRORS.into(),
+        ),
+        (
+            "SHIMMER_EVENT_VERISENSE_FACTORY_TEST_REPORT_TEXT",
+            SHIMMER_EVENT_VERISENSE_FACTORY_TEST_REPORT_TEXT.into(),
+        ),
+        (
+            "SHIMMER_EVENT_VERISENSE_FACTORY_TEST_REPORT",
+            SHIMMER_EVENT_VERISENSE_FACTORY_TEST_REPORT.into(),
+        ),
+        (
+            "SHIMMER_EVENT_VERISENSE_OPERATION_RESULT",
+            SHIMMER_EVENT_VERISENSE_OPERATION_RESULT.into(),
+        ),
+        (
+            "SHIMMER_VERISENSE_OPERATION_READ_CALIBRATION",
+            SHIMMER_VERISENSE_OPERATION_READ_CALIBRATION.into(),
+        ),
+        (
+            "SHIMMER_VERISENSE_OPERATION_WRITE_CALIBRATION",
+            SHIMMER_VERISENSE_OPERATION_WRITE_CALIBRATION.into(),
+        ),
+        (
+            "SHIMMER_VERISENSE_OPERATION_START_PPG_LED_TEST",
+            SHIMMER_VERISENSE_OPERATION_START_PPG_LED_TEST.into(),
+        ),
+        (
+            "SHIMMER_VERISENSE_OPERATION_STOP_PPG_LED_TEST",
+            SHIMMER_VERISENSE_OPERATION_STOP_PPG_LED_TEST.into(),
+        ),
+        (
+            "SHIMMER_VERISENSE_OPERATION_DEBUG_COMMAND",
+            SHIMMER_VERISENSE_OPERATION_DEBUG_COMMAND.into(),
+        ),
+        (
+            "SHIMMER_VERISENSE_OPERATION_FACTORY_TEST_REPORT",
+            SHIMMER_VERISENSE_OPERATION_FACTORY_TEST_REPORT.into(),
+        ),
+        (
+            "SHIMMER_VERISENSE_PPG_LED_TEST_PPG_COMMS",
+            SHIMMER_VERISENSE_PPG_LED_TEST_PPG_COMMS.into(),
+        ),
+        (
+            "SHIMMER_VERISENSE_PPG_LED_TEST_NOT_SUPPORTED",
+            SHIMMER_VERISENSE_PPG_LED_TEST_NOT_SUPPORTED.into(),
+        ),
+        (
+            "SHIMMER_VERISENSE_PPG_LED_TEST_NO_RESPONSE",
+            SHIMMER_VERISENSE_PPG_LED_TEST_NO_RESPONSE.into(),
+        ),
+        (
+            "SHIMMER_VERISENSE_PPG_LED_TEST_UNKNOWN",
+            SHIMMER_VERISENSE_PPG_LED_TEST_UNKNOWN.into(),
+        ),
+        (
+            "SHIMMER_VERISENSE_DEBUG_ERASE_FLASH_LOOKUP_TABLE",
+            SHIMMER_VERISENSE_DEBUG_ERASE_FLASH_LOOKUP_TABLE.into(),
+        ),
+        (
+            "SHIMMER_VERISENSE_DEBUG_ERASE_LONG_TERM_FLASH",
+            SHIMMER_VERISENSE_DEBUG_ERASE_LONG_TERM_FLASH.into(),
+        ),
+        (
+            "SHIMMER_VERISENSE_DEBUG_ERASE_SHORT_TERM_FLASH_1",
+            SHIMMER_VERISENSE_DEBUG_ERASE_SHORT_TERM_FLASH_1.into(),
+        ),
+        (
+            "SHIMMER_VERISENSE_DEBUG_ERASE_SHORT_TERM_FLASH_2",
+            SHIMMER_VERISENSE_DEBUG_ERASE_SHORT_TERM_FLASH_2.into(),
+        ),
+        (
+            "SHIMMER_VERISENSE_DEBUG_LOAD_TEST_LOOKUP_TABLE",
+            SHIMMER_VERISENSE_DEBUG_LOAD_TEST_LOOKUP_TABLE.into(),
+        ),
+        ("SHIMMER_VERISENSE_DEBUG_LED_TEST", SHIMMER_VERISENSE_DEBUG_LED_TEST.into()),
+        (
+            "SHIMMER_VERISENSE_DEBUG_CHECK_PAYLOAD_CRC_ERRORS",
+            SHIMMER_VERISENSE_DEBUG_CHECK_PAYLOAD_CRC_ERRORS.into(),
+        ),
+        (
+            "SHIMMER_VERISENSE_DEBUG_POWER_PROFILER",
+            SHIMMER_VERISENSE_DEBUG_POWER_PROFILER.into(),
+        ),
+        (
+            "SHIMMER_VERISENSE_DEBUG_SYSTEM_RESET",
+            SHIMMER_VERISENSE_DEBUG_SYSTEM_RESET.into(),
+        ),
+        (
+            "SHIMMER_VERISENSE_DEBUG_IC_POWER_CONSUMPTION_TEST",
+            SHIMMER_VERISENSE_DEBUG_IC_POWER_CONSUMPTION_TEST.into(),
+        ),
+        (
+            "SHIMMER_VERISENSE_DEBUG_DELETE_ALL_BONDS",
+            SHIMMER_VERISENSE_DEBUG_DELETE_ALL_BONDS.into(),
+        ),
+        (
+            "SHIMMER_VERISENSE_PAYLOAD_CRC_CHECK_MOST",
+            SHIMMER_VERISENSE_PAYLOAD_CRC_CHECK_MOST.into(),
+        ),
+        (
+            "SHIMMER_VERISENSE_REPORT_QUIET_MS",
+            SHIMMER_VERISENSE_REPORT_QUIET_MS as i64,
+        ),
+        (
+            "SHIMMER_VERISENSE_REPORT_QUIET_MIN_MS",
+            SHIMMER_VERISENSE_REPORT_QUIET_MIN_MS as i64,
+        ),
+        (
+            "SHIMMER_BUTTON_LOGGING_AS_BEFORE",
+            SHIMMER_BUTTON_LOGGING_AS_BEFORE.into(),
+        ),
+        ("SHIMMER_BUTTON_LOGGING_NONE", SHIMMER_BUTTON_LOGGING_NONE.into()),
+        (
+            "SHIMMER_BUTTON_LOGGING_SINGLE_PRESS",
+            SHIMMER_BUTTON_LOGGING_SINGLE_PRESS.into(),
+        ),
+        (
+            "SHIMMER_BUTTON_LOGGING_DOUBLE_PRESS",
+            SHIMMER_BUTTON_LOGGING_DOUBLE_PRESS.into(),
+        ),
+        ("SHIMMER_BUTTON_MODE_LEGACY", 0),
+        ("SHIMMER_BUTTON_MODE_DOUBLE_RECORDED", 4),
+        ("SHIMMER_BUTTON_MODE_RECORDED", 5),
+        ("SHIMMER_FACTORY_TEST_LINK_LOST", 4),
+        ("SHIMMER_LOGANDSTREAM_ABI_VERSION", ABI_VERSION.into()),
+    ];
+    for (name, code) in codes {
+        assert_eq!(number(name), code, "{}", name);
+    }
+    for (name, folder) in [
+        (
+            "SHIMMER_VERISENSE_BINARY_FILES_FOLDER",
+            SHIMMER_VERISENSE_BINARY_FILES_FOLDER,
+        ),
+        (
+            "SHIMMER_VERISENSE_CALIBRATION_PARAMETERS_FOLDER",
+            SHIMMER_VERISENSE_CALIBRATION_PARAMETERS_FOLDER,
+        ),
+        (
+            "SHIMMER_VERISENSE_SENSOR_CALIBRATION_FOLDER",
+            SHIMMER_VERISENSE_SENSOR_CALIBRATION_FOLDER,
+        ),
+    ] {
+        assert_eq!(defined(name), format!("\"{}\"", folder), "{}", name);
+    }
 }

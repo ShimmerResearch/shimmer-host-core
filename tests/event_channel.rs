@@ -14,7 +14,8 @@
 //!   has no event channel, and answers GET_EVENT_CHANNEL_STATUS.
 //!
 //! The protocol's runs are conformance traces, `event_channel_*`, and the event files read are a
-//! file records trace, `file_records_event_files`, which the C ABI (22) and every binding replay.
+//! file records trace, `file_records_event_files`, which the C ABI (22) and every binding replay;
+//! the button mode in two parts is a button mode trace, `button_mode_parts` (C ABI 23).
 //! `events_and_audio_view` is what the Capture apps do in their event markers and audio view, which
 //! their recorded sensor answers.
 //!
@@ -232,6 +233,35 @@ fn presses_are_recorded_only_where_a_single_press_does_not_start_or_stop_logging
             ButtonLogging::DoublePress
         ]
     );
+}
+
+/// The button mode in two parts as a host reaches it through the C ABI (23): every byte split, every
+/// pair joined, which choices can go with recording, recording turned on in every byte with byte
+/// 217 bit 5 off and on, and the choices offered. A button mode trace (`button_mode_parts`).
+#[test]
+fn the_button_mode_in_two_parts_is_traced() {
+    let mut t = TracedButtonMode::new("button_mode_parts");
+    for raw in ALL {
+        t.split(raw);
+    }
+    let choices = BUTTON_LOGGING_OPTIONS.iter().map(|o| o.0);
+    for records_presses in [false, true] {
+        for logging in choices.clone() {
+            t.join(ButtonModeParts {
+                records_presses,
+                logging,
+            });
+        }
+    }
+    for logging in choices {
+        t.can_record(logging);
+    }
+    for raw in ALL {
+        for user_button_enable in [false, true] {
+            t.with_recording(raw, user_button_enable);
+        }
+    }
+    t.options();
 }
 
 /// Byte 232 for a button mode, log triggers and the TTL input.

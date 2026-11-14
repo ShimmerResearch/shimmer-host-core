@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use shimmer_logandstream::audio::{AudioFingerprintFile, AudioWavHeader};
 use shimmer_logandstream::calibration::{CalibrationView, Matrix};
 use shimmer_logandstream::dock::{DockEvent, DockOutput, DockProtocol};
-use shimmer_logandstream::event_channel::EventFile;
+use shimmer_logandstream::event_channel::{self, ButtonLogging, ButtonModeParts, EventFile};
 use shimmer_logandstream::factory_test_report::FactoryTestReport;
 use shimmer_logandstream::if820_update::{Characteristic, If820Update, Service, Step as UpdateStep};
 use shimmer_logandstream::model::{Channel, Format, SHIMMER_3, SHIMMER_3R};
@@ -34,6 +34,7 @@ use shimmer_logandstream::verisense::session::{
     OperationEvent as VOperationEvent, Output as VOutput, Request as VRequest, Retry as VRetry,
     State as VState, VerisenseSession,
 };
+use shimmer_logandstream::verisense::HardwareVersion;
 
 pub const TRACE_HEADER: &str = "shimmer-logandstream-trace\t1";
 pub const SD_TRACE_HEADER: &str = "shimmer-logandstream-sd-trace\t1";
@@ -42,6 +43,7 @@ pub const DOCK_TRACE_HEADER: &str = "shimmer-logandstream-dock-trace\t1";
 pub const SD_SESSION_TRACE_HEADER: &str = "shimmer-logandstream-sd-session-trace\t1";
 pub const FACTORY_REPORT_TRACE_HEADER: &str = "shimmer-logandstream-factory-report-trace\t1";
 pub const FILE_RECORDS_TRACE_HEADER: &str = "shimmer-logandstream-file-records-trace\t1";
+pub const BUTTON_MODE_TRACE_HEADER: &str = "shimmer-logandstream-button-mode-trace\t1";
 pub const VERISENSE_SESSION_TRACE_HEADER: &str = "shimmer-logandstream-verisense-session-trace\t1";
 pub const VERISENSE_DFU_TRACE_HEADER: &str = "shimmer-logandstream-verisense-dfu-trace\t1";
 pub const SMART_DOCK_TRACE_HEADER: &str = "shimmer-logandstream-smart-dock-trace\t1";
@@ -280,15 +282,9 @@ fn event_lines(events: &[Event], channels: &[Channel], lines: &mut Vec<String>) 
 }
 
 pub fn trace_path(name: &str) -> PathBuf {
-    trace_path_in("traces", name)
-}
-
-/// A trace in a directory of `conformance/`: `traces` for those every binding replays,
-/// `library-traces` for the library's calls the C ABI does not carry yet.
-pub fn trace_path_in(dir: &str, name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("conformance")
-        .join(dir)
+        .join("traces")
         .join(format!("{}.trace", name))
 }
 
@@ -1207,6 +1203,101 @@ impl Drop for TracedFileRecords {
     }
 }
 
+/// What a press does to logging, as a button mode trace gives it: its `SHIMMER_BUTTON_LOGGING_*`,
+/// in the order `BUTTON_LOGGING_OPTIONS` offers them.
+pub fn button_logging_code(logging: ButtonLogging) -> u8 {
+    match logging {
+        ButtonLogging::AsBefore => 0,
+        ButtonLogging::None => 1,
+        ButtonLogging::SinglePress => 2,
+        ButtonLogging::DoublePress => 3,
+    }
+}
+
+/// The button mode in two parts (`event_channel::split_button_mode` and its kin), recording each
+/// call and what it gave; checks the trace when dropped (unless the test already failed).
+pub struct TracedButtonMode {
+    name: String,
+    lines: Vec<String>,
+}
+
+impl TracedButtonMode {
+    pub fn new(name: &str) -> Self {
+        TracedButtonMode {
+            name: name.to_string(),
+            lines: Vec::new(),
+        }
+    }
+
+    /// `split_button_mode`, as `button_mode_records_presses` and `button_mode_logging` give it.
+    pub fn split(&mut self, raw: u8) -> ButtonModeParts {
+        let parts = event_channel::split_button_mode(raw);
+        self.lines.push(format!("call\tsplit\t{}", raw));
+        self.lines.push(format!(
+            "split\t{}\t{}",
+            u8::from(parts.records_presses),
+            button_logging_code(parts.logging)
+        ));
+        parts
+    }
+
+    /// `join_button_mode`: the mode, or `none` where the firmware has none for the two.
+    pub fn join(&mut self, parts: ButtonModeParts) -> Option<u8> {
+        let mode = event_channel::join_button_mode(parts);
+        self.lines.push(format!(
+            "call\tjoin\t{}\t{}",
+            u8::from(parts.records_presses),
+            button_logging_code(parts.logging)
+        ));
+        self.lines.push(match mode {
+            Some(mode) => format!("join\t{}", mode),
+            None => "join\tnone".to_string(),
+        });
+        mode
+    }
+
+    /// `can_record_presses_with`.
+    pub fn can_record(&mut self, logging: ButtonLogging) -> bool {
+        let can = event_channel::can_record_presses_with(logging);
+        self.lines
+            .push(format!("call\tcanrecord\t{}", button_logging_code(logging)));
+        self.lines.push(format!("canrecord\t{}", u8::from(can)));
+        can
+    }
+
+    /// `with_press_recording`, with byte 217 bit 5.
+    pub fn with_recording(&mut self, raw: u8, user_button_enable: bool) -> u8 {
+        let byte = event_channel::with_press_recording(raw, user_button_enable);
+        self.lines.push(format!(
+            "call\twithrecording\t{}\t{}",
+            raw,
+            u8::from(user_button_enable)
+        ));
+        self.lines.push(format!("withrecording\t{}", byte));
+        byte
+    }
+
+    /// `BUTTON_LOGGING_OPTIONS`, each choice's code and label.
+    pub fn options(&mut self) {
+        self.lines.push("call\toptions".to_string());
+        for (logging, label) in event_channel::BUTTON_LOGGING_OPTIONS {
+            self.lines.push(format!(
+                "option\t{}\t{}",
+                button_logging_code(*logging),
+                label
+            ));
+        }
+    }
+}
+
+impl Drop for TracedButtonMode {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            check_trace_with_header(BUTTON_MODE_TRACE_HEADER, &self.name, &self.lines);
+        }
+    }
+}
+
 /// The Bluetooth module's update, recording every call and the steps it produced, then its
 /// deadline; checks the trace when dropped (unless the test already failed). Untraced if `name` is
 /// empty. Times are monotonic milliseconds.
@@ -2072,7 +2163,6 @@ pub struct TracedVerisenseSession {
     session: VerisenseSession,
     retry: Option<ConnectRetry>,
     name: String,
-    dir: &'static str,
     lines: Vec<String>,
 }
 
@@ -2082,17 +2172,8 @@ impl TracedVerisenseSession {
             session: VerisenseSession::new(),
             retry: None,
             name: name.to_string(),
-            dir: "traces",
             lines: Vec::new(),
         }
-    }
-
-    /// A trace of calls the C ABI does not carry yet, in `conformance/library-traces/`, which no
-    /// binding replays.
-    pub fn library_only(name: &str) -> Self {
-        let mut s = Self::new(name);
-        s.dir = "library-traces";
-        s
     }
 
     fn record(&mut self, call: String, out: VOutput) -> VOutput {
@@ -2164,6 +2245,26 @@ impl TracedVerisenseSession {
         self.record(format!("call\tppgledtest\t{}\t{}", now, u8::from(start)), out)
     }
 
+    /// `run_factory_test_report`: `call factorytestreport` with the board's hardware version
+    /// (major, minor, internal), the suite and the quiet period.
+    pub fn run_factory_test_report(
+        &mut self,
+        hardware: HardwareVersion,
+        hardware_internal: u16,
+        suite: u8,
+        quiet_ms: u64,
+        now: u64,
+    ) -> VOutput {
+        let out = self
+            .session
+            .run_factory_test_report(hardware, hardware_internal, suite, quiet_ms, now);
+        let call = format!(
+            "call\tfactorytestreport\t{}\t{}\t{}\t{}\t{}\t{}",
+            now, hardware.major, hardware.minor, hardware_internal, suite, quiet_ms
+        );
+        self.record(call, out)
+    }
+
     /// A session of its own for the next attempt, the last one's dropped: `call new`.
     pub fn new_session(&mut self) {
         self.session = VerisenseSession::new();
@@ -2213,7 +2314,7 @@ impl Deref for TracedVerisenseSession {
 impl Drop for TracedVerisenseSession {
     fn drop(&mut self) {
         if !self.name.is_empty() && !std::thread::panicking() {
-            let path = trace_path_in(self.dir, &self.name);
+            let path = trace_path(&self.name);
             check_file(&path, VERISENSE_SESSION_TRACE_HEADER, &self.lines);
         }
     }

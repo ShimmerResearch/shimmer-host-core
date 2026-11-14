@@ -1472,3 +1472,206 @@ fn calibration_blobs_and_samples_decoded_with_them_are_written_as_vectors() {
     v.push("call\tfilescalibration\t0".to_string());
     v.read(&mut files, &file);
 }
+
+// --- A host's utilities (ABI 23) -------------------------------------------------------------------
+
+impl Vectors {
+    /// A call and the one line it gave: the text, or `refused` and why.
+    fn text(&mut self, call: String, what: &str, text: Result<String, String>) {
+        self.push(call);
+        self.push(match text {
+            Ok(text) => format!("{}\t{}", what, text),
+            Err(why) => format!("refused\t{}", why),
+        });
+    }
+
+    /// A call and the one line it gave: the text, or `none`.
+    fn maybe(&mut self, call: String, what: &str, text: Option<String>) {
+        self.push(call);
+        self.push(format!("{}\t{}", what, text.as_deref().unwrap_or("none")));
+    }
+}
+
+/// What a host does around the link (`verisense::identity`, `verisense::file_names`,
+/// `payloads::charger_status_text`, `FirmwareVersion`'s text), with the cases of
+/// `tests/verisense_utilities.rs`.
+#[test]
+fn a_hosts_utilities_are_written_as_vectors() {
+    use shimmer_logandstream::verisense::file_names::*;
+    use shimmer_logandstream::verisense::identity::*;
+    use shimmer_logandstream::verisense::payloads::{charger_chip, charger_status_text};
+
+    let mut v = Vectors::new("utilities");
+    for id in [
+        "2107150342A9",
+        "21071503420C",
+        "2209060241F3",
+        " Verisense-2107150342A9 ",
+        "verisense-2107150342a9",
+        "21071503",
+        "1B0D2F0342FF",
+        "2107150",
+        "2107150342AZ",
+        "",
+    ] {
+        v.text(format!("call\tpairingpin\t{}", id), "pin", pairing_pin(id));
+    }
+    for id in ["01", " 01 ", "00", ""] {
+        let passkey = default_passkey_for_id(id).map(str::to_string);
+        v.maybe(format!("call\tdefaultpasskey\t{}", id), "passkey", passkey);
+    }
+    for name in [
+        "Verisense-01-2107150342A9",
+        "My-Trial-00-21071503ABCD",
+        "Trial--01-2107150342A9",
+        "no-tokens",
+        "",
+        "Verisense-2107150342A9",
+        "Verisense--2107150342A9",
+        "-01-2107150342A9",
+    ] {
+        let parts = AdvertisedName::parse(name)
+            .map(|n| format!("{}\t{}\t{}", n.prefix, n.passkey_id, n.unique_id));
+        v.maybe(format!("call\tparsename\t{}", name), "name", parts);
+    }
+    for (prefix, passkey_id, unique_id) in [
+        ("Verisense", "01", "2107150342A9"),
+        (" Verisense ", " 01", "2107150342A9 "),
+        ("Verisense", "01", ""),
+        ("", "", ""),
+        ("Verisense", "  ", "2107150342A9"),
+    ] {
+        let name = AdvertisedName {
+            prefix: prefix.to_string(),
+            passkey_id: passkey_id.to_string(),
+            unique_id: unique_id.to_string(),
+        };
+        let call = format!("call\tbuildname\t{}\t{}\t{}", prefix, passkey_id, unique_id);
+        v.maybe(call, "name", name.build());
+    }
+    for name in [
+        "Verisense-01-2107150342A9",
+        "Verisense-01-2107150342a9",
+        "Verisense-01-XYZ",
+        "ABCD-01-XYZ",
+        "",
+        "42A9",
+        "Verisense-DFU-42A9",
+    ] {
+        v.maybe(format!("call\tmacid\t{}", name), "macid", mac_id_from_name(name));
+    }
+    for id in [
+        "2107150342A9",
+        "Verisense-01-2107150342a9",
+        "-",
+        "",
+        "A-B-C",
+        "A-B-C-D",
+    ] {
+        let tag = device_file_tag(id);
+        v.push(format!("call\tfiletag\t{}", id));
+        v.push(format!("filetag\t{}", tag));
+    }
+
+    // 2018-06-25 23:45:16, 2019-07-18 15:34:55 and 2018-06-27 00:01:10, UTC; a leap day, 1970's
+    // second before, and a year past 2099.
+    let (t1, t2, t3) = (1_529_970_316_000, 1_563_464_095_000, 1_530_057_670_000);
+    for (time_ms, index) in [
+        (t1, 1),
+        (t1 + 999, 65535),
+        (951_825_600_000, 0),
+        (-1, 0),
+        (4_107_542_400_000, 0),
+    ] {
+        let name = upload_binary_file_name(time_ms, index);
+        v.text(
+            format!("call\tbinaryfilename\t{}\t{}", time_ms, index),
+            "filename",
+            Ok(name),
+        );
+    }
+    for crc in [0x1A2B, 0, 0xABCD] {
+        let name = calibration_file_name(t3, crc);
+        v.text(
+            format!("call\tcalibrationfilename\t{}\t{}", t3, crc),
+            "filename",
+            Ok(name),
+        );
+    }
+    for (source, index) in [("Payload_Metadata", 0), (" Accel ", 42), ("", 0), ("  ", 0)] {
+        let name = parsed_csv_file_name(t2, source, index);
+        v.text(
+            format!("call\tcsvfilename\t{}\t{}\t{}", t2, source, index),
+            "filename",
+            name,
+        );
+    }
+    v.push("call\tfolders".to_string());
+    v.push(format!(
+        "folders\t{}\t{}\t{}",
+        BINARY_FILES, CALIBRATION_PARAMETERS, SENSOR_CALIBRATION
+    ));
+    for (trial, participant, sensor) in [
+        ("TRIAL1", "P001", "2107150342A9"),
+        (" TRIAL1 ", "P001", "2107150342A9"),
+        ("", "P001", "S"),
+        ("T", " ", "S"),
+        ("T", "P", ""),
+        ("T", "a/b", "S"),
+        ("T", "P", "a\\b"),
+        ("..", "P", "S"),
+        ("T", ".", "S"),
+    ] {
+        let segments = sensor_folder_segments(trial, participant, sensor).map(|s| s.join("\t"));
+        v.text(
+            format!("call\tsensorfolders\t{}\t{}\t{}", trial, participant, sensor),
+            "segments",
+            segments,
+        );
+    }
+    for (name, n) in [
+        ("a.csv", 2),
+        ("a.b.csv", 3),
+        ("a", 2),
+        (".hidden", 2),
+        ("a.csv", 1),
+        ("a.csv", 0),
+    ] {
+        let named = apply_duplicate_suffix(name, n);
+        v.text(format!("call\tduplicate\t{}\t{}", name, n), "filename", named);
+    }
+    for (name, existing) in [
+        ("a.csv", &["a.csv", "a (2).csv", "a (3).csv"][..]),
+        ("b.csv", &["a.csv", "a (2).csv", "a (3).csv"][..]),
+        ("a.csv", &[][..]),
+        ("a.csv", &["a.csv", "a (3).csv"][..]),
+    ] {
+        let mut call = format!("call\tnextavailable\t{}", name);
+        for e in existing {
+            call.push('\t');
+            call.push_str(e);
+        }
+        let next = next_available_duplicate_file_name(name, existing);
+        v.text(call, "filename", Ok(next));
+    }
+
+    // Each board's charger (the XC6803, the LTC4123, the LM3658D, and none), every status value.
+    for (major, minor, internal) in [(68, 9, 0), (68, 7, 1), (62, 0, 0), (63, 0, 0)] {
+        let chip = charger_chip(hw(major, minor), internal);
+        for value in 0..=7 {
+            v.push(format!(
+                "call\tchargerstatus\t{}\t{}\t{}\t{}",
+                major, minor, internal, value
+            ));
+            v.push(format!("charger\t{}", charger_status_text(chip, value)));
+        }
+    }
+    for (major, minor, internal) in [(2, 1, 3), (1, 2, 102), (255, 255, 65535)] {
+        let text = fw(major, minor, internal).to_string();
+        v.text(
+            format!("call\tfirmwaretext\t{}\t{}\t{}", major, minor, internal),
+            "firmware",
+            Ok(text),
+        );
+    }
+}

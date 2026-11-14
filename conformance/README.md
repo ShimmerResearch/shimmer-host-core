@@ -14,13 +14,16 @@ SD session's reader: the files chosen, each file started and its bytes passed in
 each produced; a factory report trace, of the factory test report readers: each report's text,
 and every record and failed test read from it; a file records trace, of the readers of the files
 written beside a data file (an event file, an audio WAV's header, an audio fingerprint file): each
-file's bytes, and every record read from it, or why it does not read; a Verisense session trace, of a Verisense on one
+file's bytes, and every record read from it, or why it does not read; a button mode trace, of the
+calls that show configuration byte 232's button mode as two settings: each call and what it gave;
+a Verisense session trace, of a Verisense on one
 link: every call into it and into its connection's retries, and everything each produced; a
 Verisense DFU trace, of a Verisense's firmware update: every call into an attempt, a buttonless
 entry or the attempts, and the steps each produced. The Verisense vectors (`verisense/`, below) do
 the same for a Verisense's own protocol: each request built, notifications joined, each payload
 read, each operational configuration edited, each streamed data payload decoded, each logged file
-read and each calibration blob read, with what each gave. A binding passes when replaying each trace
+read and each calibration blob read, and a host's utilities (its names, PINs and file names),
+with what each gave. A binding passes when replaying each trace
 and each vector file through its own API reproduces every line exactly. The traces are the specification of the interface's behaviour; the C header
 (`include/shimmer_logandstream.h`) is the specification of its form.
 
@@ -34,7 +37,8 @@ The traces in `traces/` are written by the core's Rust tests (`tests/protocol.rs
 `tests/factory_test_report.rs`, `tests/verisense_session.rs`, `tests/verisense_dfu.rs`,
 `tests/verisense_factory_test_report.rs`, `tests/crc_mode.rs`, `tests/memory_by_address.rs`,
 `tests/older_firmware_configuration.rs`, `tests/event_channel.rs`, `tests/audio.rs`,
-`tests/sound_level.rs`),
+`tests/sound_level.rs`, `tests/verisense_session_operations.rs`,
+`tests/verisense_factory_test_run.rs`),
 which also check the core
 against the Java driver's own output (see `tests/data/README.md`). They are regenerated, when the core's behaviour changes on purpose, with
 `SHIMMER_UPDATE_TRACES=1 cargo test`; otherwise those tests fail if a trace differs.
@@ -78,7 +82,9 @@ against the Java driver's own output (see `tests/data/README.md`). They are rege
 | `factory_report_verisense_*` | A Verisense's factory test reports, read through `verisense_factory_test_report_parse` into the same handle (`tests/verisense_factory_test_report.rs`): the firmware docs' SR68-9-0 report, failing on its battery and its pulse oximeter, and SR61-5-0 report, passing with the tests its board lacks not applicable, and a capture whose WARNING ran into the next line; a report in the numbering of firmware before v2.00.012; and reports cut short, after the model test, inside a test line before its words, and text that is no report |
 | `verisense_session_*` | A Verisense on one link, as Verisense session traces (below; `tests/verisense_session.rs`), against a sensor scripted after the firmware's handlers: the bootstrap; a unit never provisioned, and an operational configuration not valid on one provisioned; a connection retried after a timeout and a lost link, a third attempt cancelled by the host's disconnect, and a fresh round's refusal, other failure and unexpected reply; streaming in 20-byte notifications and its stop, its tail and late ACK discarded, and a start unanswered; the operational configuration written as given, with both channels off (the comms interlock), with Bluetooth off on v2.01.002 (the guard), refused, and too short to send; the version read before a write that turns Bluetooth off; the logged data transferred with a payload refused for its CRC and one sent again after its ACK was lost; five refusals in a row, and a transfer that goes quiet; the link lost mid-transfer, while streaming and during the bootstrap; and a call out of place |
 | `verisense_dfu_*` | A Verisense's firmware update, as Verisense DFU traces (below; `tests/verisense_dfu.rs`), against a bootloader played after nrf_dfu_req_handler: a whole image over USB and over BLE; a resume at the object reached, an init packet held already; an object whose CRC fails sent again, and one that fails every time; the bootloader's refusal of EXECUTE and a request unanswered; packages with a SoftDevice and a bootloader, or a bootloader, refused at the start; the link lost in the second object over BLE, the attempts giving another and the transfer resuming; a write failed and made again, a cancel; the buttonless entry done on Success and when the unit drops the link, refused, its write failed twice, and given up after 30 s; and the attempts at entering DFU mode |
-| `library-traces/verisense_session_*` | The Verisense session's operations, in the library and not yet in the C ABI, so in a directory of their own that no binding replays (`tests/verisense_session_operations.rs`), in the Verisense session trace format with three more calls (`readcalibration`, `writecalibration` and its blob, `ppgledtest` and 1 or 0) and three more events (`calibration` with its block count, or `none`, and its bytes; `ppgledtestfailed` with its reason and whether the board has a MAX86xxx, 1, 0 or `unknown`; `operation` with its name, whether complete, and its message): the calibration read whole, in 244-byte notifications, refused and unanswered; written in chunks and read back, a chunk refused, and a blob not sent; the PPG LED test started and stopped, refused with its MAX86xxx not answering, unanswered, refused on a board without one and on a unit never provisioned; and the link lost mid-read, mid-write and mid-test. `verisense_session_debug_commands` adds the call `debugcommand` with the command's request bytes, and the events `debugreply` (the command and its reply's bytes) and `payloadcrcerrors` (the count and the bank indexes): each command the device ACKs, the payload CRC check with two failing banks, the test lookup table, a flash erase and the LEDs refused, one unanswered, and the system reset with the link closed after it. They move to `traces/` with the C ABI that carries the calls |
+| `verisense_session_calibration_*`, `verisense_session_ppg_led_test*`, `verisense_session_debug_commands`, `verisense_session_operations_link_lost` | The Verisense session's operations (`tests/verisense_session_operations.rs`, C ABI 23; in the library and in `library-traces/` before it), as Verisense session traces (below) with their calls (`readcalibration`, `writecalibration` and its blob, `ppgledtest` and 1 or 0, `debugcommand` and the command's request bytes) and events (`calibration` with its block count, or `none`, and its bytes; `ppgledtestfailed` with its reason and whether the board has a MAX86xxx, 1, 0 or `unknown`; `debugreply`, the command and its reply's bytes; `payloadcrcerrors`, the count and the bank indexes; `operation` with its name, whether complete, and its message): the calibration read whole, in 244-byte notifications, refused and unanswered; written in chunks and read back, a chunk refused, and a blob not sent; the PPG LED test started and stopped, refused with its MAX86xxx not answering, unanswered, refused on a board without one and on a unit never provisioned; the link lost mid-read, mid-write and mid-test; and each debug command the device ACKs, the payload CRC check with two failing banks, the test lookup table, a flash erase and the LEDs refused, one unanswered, and the system reset with the link closed after it |
+| `verisense_session_factory_test_report*` | The Verisense factory test report run by the session (`tests/verisense_factory_test_run.rs`, C ABI 23), against a sensor scripted after the firmware (SR68-9, internal 0x0102), with the call `factorytestreport` and the events `factorytestreporttext`, `factorytestreport` and `operation`: a report of the chips, its ACK and banner in one read and the rest in 40-byte reads, its degree sign the byte 0xB0, a message after its last line discarded; a suite the firmware has none of, not sent; a report refused (NACK). `_given_up`: a report given up after a quiet period of 5 s counted from its last bytes, the device told to stop and its closing lines swallowed until its `TEST END` line, a message after it discarded; a start never ACKed, stopped all the same; and a quiet period of 10 ms taken as a second. `_link_lost`: control bytes left out of the text, then the link lost with the report under way, which ends it with what came and no stop |
+| `button_mode_parts` | The button mode in two parts (`tests/event_channel.rs`, C ABI 23), a button mode trace (below): all 256 values of byte 232 split; both press-recording settings joined with each of the four logging choices, two of them with no mode; which choices can go with recording; recording turned on in all 256 values, with Start Logging On Button Press off and on; and the choices offered, with their labels |
 | `sd_a_file_logged_with_sd_sync_is_refused`, `sd_shimmer3_firmware_older_than_v0_1_0_is_refused`, `sd_a_file_cut_inside_its_header` | Files the library does not read: one ERROR, then nothing |
 
 ## Replaying
@@ -92,20 +98,23 @@ against the Java driver's own output (see `tests/data/README.md`). They are rege
 | TypeScript (over the WebAssembly, in Node) | `bindings/typescript/test/traces.test.ts` | `bindings/typescript/test/verisenseVectors.test.ts` |
 | Android (the Java binding, on an emulator or device) | `bindings/android/src/androidTest/java/com/shimmerresearch/logandstream/AndroidTraceReplayTest.java`, through the Java's replay | `AndroidVerisenseVectorsTest.java`, beside it, through the Java's replay |
 | Swift (over the XCFramework) | `bindings/swift/Tests/ShimmerLogAndStreamTests/TraceReplayTests.swift` | `VerisenseVectorTests.swift`, beside it |
-| C# (P/Invoke) | `bindings/csharp/tests/ShimmerResearch.LogAndStream.Tests/TraceReplayTests.cs` | Not yet: the binding has no Verisense messages, configuration, stream or files classes |
+| C# (P/Invoke) | `bindings/csharp/tests/ShimmerResearch.LogAndStream.Tests/TraceReplayTests.cs` | `utilities` only, through `VerisenseUtilities` (C ABI 23): the binding has no Verisense messages, configuration, stream or files classes yet |
 | Dart (`dart:ffi`, for Dart and Flutter) | `bindings/dart/test/traces_test.dart`: the dock's through `DockProtocol`, the bases' through `SmartDockProtocol`, the SD sessions' through `SdSession`, the factory reports' through `FactoryTestReport` (a Verisense's with `parseVerisense`), the Verisense sessions' through `VerisenseSession` and `VerisenseConnectRetry`, and the DFUs' through `VerisenseDfu` and `VerisenseDfuAttempts` | `verisense_vectors_test.dart`, beside it |
 
 The traces C ABI 22 added (`event_channel_*`, `events_and_audio_view`, `audio_*` and `file_records_*`), and the eleven
 values of every trace's status lines, are replayed by every binding above, each at C ABI 22. The
-Swift and Dart replays were written without their toolchains and are still to be run
-(`bindings/TESTED.md`).
+traces C ABI 23 added (the Verisense session's operations, moved from `library-traces/`, its
+factory test report run, and `button_mode_parts`) and the `utilities` vectors are replayed by every
+binding above at C ABI 23. The Swift and Dart replays were written without their toolchains and
+are still to be run (`bindings/TESTED.md`).
 
 For each `call` line: make that call, then collect what it produced in the trace's form, and
 compare it with the lines up to the next `call` line. One protocol object serves the whole trace;
 for an SD trace (its first line says so, below), one SD data file reader; for a module update
 trace, one update; for a dock trace, one dock; for a smart dock trace, one base, and a dock for
 its Shimmer's UART at each `uartconnect`; for an SD session trace, one session's reader; for a
-factory report trace, a report for each call; for a file records trace, a handle for each call; for a Verisense session trace, a session (made afresh
+factory report trace, a report for each call; for a file records trace, a handle for each call;
+for a button mode trace, no handle (its calls are pure); for a Verisense session trace, a session (made afresh
 at each `new`) and a connection's retries; for a Verisense DFU trace, an attempt or buttonless entry
 (each made afresh at its call) and a run of attempts.
 
@@ -433,6 +442,11 @@ A Verisense on one link (ABI 20). The first line is
 | `call  retry  <retries>` | `verisense_connect_retry_new` | Nothing |
 | `call  retrybegin`, `call  retrycancel` | `verisense_connect_retry_begin`, `_cancel` | Nothing |
 | `call  retryfailed  <cause>` | `verisense_connect_retry_failed`, the cause `timeout`, `linklost`, `unexpectedreply`, `refused` (`SHIMMER_VERISENSE_CAUSE_*`) or `other` (-1) | `again  <retry>  <reason>` (`_again`, `_reason`), `cancelled` or `giveup` |
+| `call  readcalibration  <t>` | `verisense_session_read_calibration` (ABI 23) | As `connect` |
+| `call  writecalibration  <t>  <blob>` | `verisense_session_write_calibration` (ABI 23) | As `connect` |
+| `call  ppgledtest  <t>  <1 or 0>` | `verisense_session_max86xxx_led_test` (ABI 23) | As `connect` |
+| `call  debugcommand  <t>  <request>` | `verisense_session_debug_command` (ABI 23): the command's request bytes, `[header][length, 2 bytes][mode][arguments]`, stand for it; the command is the mode (`SHIMMER_VERISENSE_DEBUG_*`), `arg0` the little-endian value of the one or two bytes after it, `arg1` that of the two after those, 0 where there are none | As `connect` |
+| `call  factorytestreport  <t>  <hardware major>  <hardware minor>  <hardware internal>  <suite>  <quiet ms>` | `verisense_session_run_factory_test_report` (ABI 23) | As `connect` |
 
 **The events:** `event  state  <STATE>` (a protocol trace's names); `event  ready`, then
 `production  <fields>` and each of the production configuration's fields, `number  <key>  <bits>` or
@@ -440,7 +454,38 @@ A Verisense on one link (ABI 20). The first line is
 `operational  none` (`verisense_session_operational`); `event  result  <request>  <complete>  <text>`,
 the request `start_streaming`, `stop_streaming` or `write_operational_config`; `event  stream
 <bytes>`; `event  syncdata  <index>  <bytes>`; `event  syncresult  <complete>  <payloads>  <text>`;
-`event  discarded  <text>`; `event  error  <cause>  <text>`. Numbers are decimal.
+`event  discarded  <text>`; `event  error  <cause>  <text>`. And the operations' (ABI 23), each
+after the session's own events of the same call: `event  calibration  <blocks or none>  <bytes>`
+(VERISENSE_CALIBRATION, -1 blocks written `none`); `event  ppgledtestfailed  <reason>  <1, 0 or
+unknown>` (VERISENSE_PPG_LED_TEST_FAILED, the reason by its code `ppg-comms`, `not-supported`,
+`no-response` or `unknown`, and -1 written `unknown`); `event  debugreply  <command>  <bytes>`
+(VERISENSE_DEBUG_REPLY); `event  payloadcrcerrors  <count>  <bank indexes, joined by commas>`
+(VERISENSE_PAYLOAD_CRC_ERRORS, its values); `event  factorytestreporttext  <text>` and `event
+factorytestreport  <outcome>  <text>` (VERISENSE_FACTORY_TEST_REPORT_TEXT and _REPORT, the text as
+the hex of its UTF-8, since it holds tabs and line ends; the outcome a `SHIMMER_FACTORY_TEST_*`);
+and `event  operation  <name>  <complete>  <text>` (VERISENSE_OPERATION_RESULT, the operation by its
+code `read_calibration`, `write_calibration`, `start_ppg_led_test`, `stop_ppg_led_test` or
+`factory_test_report`, and a debug command by its own name, from the third value). A debug
+command's name, by its code: 0x02 `erase_flash_lookup_table`, 0x04 `erase_long_term_flash`, 0x05
+`erase_short_term_flash_1`, 0x06 `erase_short_term_flash_2`, 0x0C `load_test_lookup_table`, 0x0D
+`led_test`, 0x0F `check_payload_crc_errors`, 0x11 `power_profiler`, 0x13 `system_reset`, 0x14
+`ic_power_consumption_test`, 0x15 `delete_all_bonds`. Numbers are decimal.
+
+## Button mode traces, version 1
+
+The button mode in two parts (ABI 23): configuration byte 232's button mode shown as whether every
+press is recorded and what a press does to logging. The first line is
+`shimmer-logandstream-button-mode-trace<TAB>1`, and the file name starts with `button_mode_`. Its
+calls are pure, with no handle. A logging choice is its `SHIMMER_BUTTON_LOGGING_*` code: 0 as
+before, 1 none, 2 a single press, 3 a double press. Numbers are decimal.
+
+| Call | The call | What it gave |
+|---|---|---|
+| `call  split  <value>` | `button_mode_records_presses` and `button_mode_logging` of a value of byte 232 | `split  <1 or 0>  <logging>` |
+| `call  join  <1 or 0>  <logging>` | `join_button_mode` | `join  <mode>`, or `join  none` for SHIMMER_ERROR_REFUSED |
+| `call  canrecord  <logging>` | `can_record_presses_with` | `canrecord  <1 or 0>` |
+| `call  withrecording  <value>  <1 or 0>` | `with_press_recording`, with Start Logging On Button Press (byte 217 bit 5) | `withrecording  <value>` |
+| `call  options` | `button_logging_option_count`, then each `_value` and `_label` | `option  <logging>  <label>`, each |
 
 ## Verisense DFU traces, version 1
 
@@ -485,6 +530,7 @@ regenerated, like the traces, with `SHIMMER_UPDATE_TRACES=1 cargo test`.
 | `data_blocks` | Streamed data payloads decoded, a stream per case of the reference, its payloads in turn: the LIS2DW12 and the LSM6DS3; the GSR on each front end, with the battery and the GSR+'s charge carried from block to block; the battery behind the second generation's divider; the charging voltage; the MAX86916 with all four channels and on the dev board; the second generation's PPG through the algorithm hub; the LSM6DSV with its accel, gyro and mag on both second-generation boards; the ambient light, with and without its dark channel; the skin temperature. The payloads the core refuses: sensor IDs without a decoder, the second generation's on a first-generation board, a sensor off, a rate off, samples not whole, an LSM6DSV entry count past its bytes, a PPG on a board without one, and the reference's payloads cut too short for a block or for a PPG's LED currents; two it decodes, half a FIFO and none. And ten blocks whose ticks wrap twice, the minutes counted across them |
 | `firmware_update` | The DFU-mode request (ABI 20), and which replies to it over USB say the unit cannot take its update there: NACKs of DFU_MODE, generic and of its property, and not a NACK of its command, its ACK, its response or a NACK of another property |
 | `calibration` | Calibration blobs (ABI 20, `tests/verisense_calibration.rs`): one read back as written, its own block dated and of good quality beside a default, and each block's calibration at its range or none; the blobs the core refuses; each seed, on a first-generation board and both second-generation ones; CRCs, each board's calibration sensors, and the firmware with the blob. A streamed LIS2DW12 block decoded with a device's blob at its range, with one lacking its range (the default kept) and with none; a logged file of the second generation's LSM6DSV read with a blob given a bias, and without |
+| `utilities` | A host's utilities (ABI 23, `tests/verisense_utilities.rs`'s cases): the pairing PIN from IDs, trimmed and with a leading `Verisense-` in either case, and IDs refused; a passkey ID's passkey; advertised names split, their prefix keeping its dashes, and names that are none; names built, trimmed, and none with a part empty; the MAC ID and the file tag; a synced binary file's, a calibration blob's and a parsed CSV file's names, on a leap day, 1970's second before and a year past 2099, and an empty source refused; the folders under a sensor's; the trial, participant and sensor folders, trimmed, and each refused empty or with a path separator; a duplicate's suffix, refused under 2, and the next name free among those already there, a gap filled; each board's charger status text for every value; and firmware versions as text |
 | `data_files` | Logged files read, from ASM_PC's reference: a GSR+'s three payloads of LIS2DW12, GSR and battery; the first generation's PPG; the second generation's LSM6DSV, ambient light and skin temperature, and its PPG through the hub; payload designs v8 and v11. Each restart (a configuration change, a reset, midday between payloads), a run started at midday between blocks, a block split at midnight. Each problem: a payload whose CRC fails, the run after it a gap; a file cut short; an erased bank; a payload before design v8; one whose blocks cannot be walked; a block with no decoder; the ambient light's rate field reserved. Then RTC recovery over a boot's files, another boot's file left on its own clock, and within one file |
 
 The format is the traces': UTF-8 text, LF line endings, fields separated by tabs, bytes as
@@ -521,6 +567,21 @@ below, and compare it with the lines up to the next `call` line.
 | `call  hasblob  <firmware major>  <firmware minor>  <firmware internal>` | `verisense_calibration_firmware_has_blob` | `hasblob  <1 or 0>` |
 | `call  streamcalibration  <1 or 0>` | `verisense_stream_set_calibration` on the stream, with the calibration (1) or null (0) | Nothing |
 | `call  filescalibration  <1 or 0>` | `verisense_files_set_calibration` on the files, likewise | Nothing |
+| `call  pairingpin  <ID>` | `verisense_pairing_pin` (ABI 23) | `pin  <PIN>`, or `refused  <why>` (`verisense_refusal`) |
+| `call  defaultpasskey  <passkey ID>` | `verisense_default_passkey` | `passkey  <passkey>`, or `passkey  none` |
+| `call  parsename  <name>` | `verisense_advertised_name_part`, parts 0, 1 and 2 | `name  <prefix>  <passkey ID>  <ID>`, or `name  none` |
+| `call  buildname  <prefix>  <passkey ID>  <ID>` | `verisense_build_advertised_name` | `name  <name>`, or `name  none` |
+| `call  macid  <name>` | `verisense_mac_id_from_name` | `macid  <MAC ID>`, or `macid  none` |
+| `call  filetag  <ID or name>` | `verisense_device_file_tag` | `filetag  <tag>`, the tag possibly empty |
+| `call  binaryfilename  <time_ms>  <first payload index>` | `verisense_binary_file_name` | `filename  <name>` |
+| `call  calibrationfilename  <time_ms>  <CRC>` | `verisense_calibration_file_name` | `filename  <name>` |
+| `call  csvfilename  <time_ms>  <source>  <first payload index>` | `verisense_parsed_csv_file_name` | `filename  <name>`, or `refused  <why>` |
+| `call  folders` | The folders under a sensor's, `SHIMMER_VERISENSE_BINARY_FILES_FOLDER`, `_CALIBRATION_PARAMETERS_FOLDER` and `_SENSOR_CALIBRATION_FOLDER` | `folders  <each>` |
+| `call  sensorfolders  <trial ID>  <participant ID>  <sensor ID>` | `verisense_sensor_folder`, folders 0, 1 and 2 | `segments  <each>`, or `refused  <why>` |
+| `call  duplicate  <file name>  <n>` | `verisense_duplicate_file_name` | `filename  <name>`, or `refused  <why>` |
+| `call  nextavailable  <file name>  [<a name already there>  ...]` | `verisense_next_available_file_name`, the names already there each ended by a NUL | `filename  <name>` |
+| `call  chargerstatus  <hardware major>  <hardware minor>  <hardware internal>  <value>` | `verisense_charger_status_text` | `charger  <text>` |
+| `call  firmwaretext  <major>  <minor>  <internal>` | `verisense_firmware_version_text` | `firmware  <text>` |
 
 A block is written as its fields, as a payload's record's are (`number  <key>  <bits>` or
 `text  <key>  <text>`, `verisense_block_field_`); then each of its channels,
@@ -534,4 +595,5 @@ block; then each problem, `problem  <k>` and its fields. A calibration blob is `
 block, `block  <i>  <values>  <data>` (`_block_values`, `_block_data`).
 
 Text is the C ABI's, in English, and compared exactly; a NUL in it is a space, as in every string
-the C ABI returns (a passkey the firmware masks reads as six).
+the C ABI returns (a passkey the firmware masks reads as six). A text input (an ID, a name, a
+source) is the field as it stands, its spaces and emptiness included.

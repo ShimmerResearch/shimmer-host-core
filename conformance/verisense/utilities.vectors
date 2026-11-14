@@ -1,0 +1,215 @@
+shimmer-logandstream-verisense-vectors	1
+call	pairingpin	2107150342A9
+pin	175169
+call	pairingpin	21071503420C
+pin	175012
+call	pairingpin	2209060241F3
+pin	296243
+call	pairingpin	 Verisense-2107150342A9 
+pin	175169
+call	pairingpin	verisense-2107150342a9
+pin	175169
+call	pairingpin	21071503
+pin	175003
+call	pairingpin	1B0D2F0342FF
+pin	135255
+call	pairingpin	2107150
+refused	the ID "2107150" is not a Verisense ID: at least 8 hex digits
+call	pairingpin	2107150342AZ
+refused	the ID "2107150342AZ" is not a Verisense ID: at least 8 hex digits
+call	pairingpin	
+refused	the ID "" is not a Verisense ID: at least 8 hex digits
+call	defaultpasskey	01
+passkey	123456
+call	defaultpasskey	 01 
+passkey	123456
+call	defaultpasskey	00
+passkey	none
+call	defaultpasskey	
+passkey	none
+call	parsename	Verisense-01-2107150342A9
+name	Verisense	01	2107150342A9
+call	parsename	My-Trial-00-21071503ABCD
+name	My-Trial	00	21071503ABCD
+call	parsename	Trial--01-2107150342A9
+name	Trial-	01	2107150342A9
+call	parsename	no-tokens
+name	none
+call	parsename	
+name	none
+call	parsename	Verisense-2107150342A9
+name	none
+call	parsename	Verisense--2107150342A9
+name	none
+call	parsename	-01-2107150342A9
+name	none
+call	buildname	Verisense	01	2107150342A9
+name	Verisense-01-2107150342A9
+call	buildname	 Verisense 	 01	2107150342A9 
+name	Verisense-01-2107150342A9
+call	buildname	Verisense	01	
+name	none
+call	buildname			
+name	none
+call	buildname	Verisense	  	2107150342A9
+name	none
+call	macid	Verisense-01-2107150342A9
+macid	42A9
+call	macid	Verisense-01-2107150342a9
+macid	42A9
+call	macid	Verisense-01-XYZ
+macid	none
+call	macid	ABCD-01-XYZ
+macid	none
+call	macid	
+macid	none
+call	macid	42A9
+macid	42A9
+call	macid	Verisense-DFU-42A9
+macid	42A9
+call	filetag	2107150342A9
+filetag	42A9
+call	filetag	Verisense-01-2107150342a9
+filetag	42A9
+call	filetag	-
+filetag	
+call	filetag	
+filetag	
+call	filetag	A-B-C
+filetag	
+call	filetag	A-B-C-D
+filetag	ABCD
+call	binaryfilename	1529970316000	1
+filename	180625_234516_00001.bin
+call	binaryfilename	1529970316999	65535
+filename	180625_234516_65535.bin
+call	binaryfilename	951825600000	0
+filename	000229_120000_00000.bin
+call	binaryfilename	-1	0
+filename	691231_235959_00000.bin
+call	binaryfilename	4107542400000	0
+filename	000301_000000_00000.bin
+call	calibrationfilename	1530057670000	6699
+filename	180627_000110_1A2B.calib
+call	calibrationfilename	1530057670000	0
+filename	180627_000110_0000.calib
+call	calibrationfilename	1530057670000	43981
+filename	180627_000110_ABCD.calib
+call	csvfilename	1563464095000	Payload_Metadata	0
+filename	190718_153455_Payload_Metadata_00000.csv
+call	csvfilename	1563464095000	 Accel 	42
+filename	190718_153455_Accel_00042.csv
+call	csvfilename	1563464095000		0
+refused	a parsed file's data source must not be empty
+call	csvfilename	1563464095000	  	0
+refused	a parsed file's data source must not be empty
+call	folders
+folders	BinaryFiles	CalibrationParameters	SensorCalibration
+call	sensorfolders	TRIAL1	P001	2107150342A9
+segments	TRIAL1	P001	2107150342A9
+call	sensorfolders	 TRIAL1 	P001	2107150342A9
+segments	TRIAL1	P001	2107150342A9
+call	sensorfolders		P001	S
+refused	the trial ID must not be empty
+call	sensorfolders	T	 	S
+refused	the participant ID must not be empty
+call	sensorfolders	T	P	
+refused	the sensor ID must not be empty
+call	sensorfolders	T	a/b	S
+refused	the participant ID must not hold a path separator
+call	sensorfolders	T	P	a\b
+refused	the sensor ID must not hold a path separator
+call	sensorfolders	..	P	S
+refused	the trial ID must not hold a path separator
+call	sensorfolders	T	.	S
+refused	the participant ID must not hold a path separator
+call	duplicate	a.csv	2
+filename	a (2).csv
+call	duplicate	a.b.csv	3
+filename	a.b (3).csv
+call	duplicate	a	2
+filename	a (2)
+call	duplicate	.hidden	2
+filename	.hidden (2)
+call	duplicate	a.csv	1
+refused	a duplicate's index is 2 or more, not 1
+call	duplicate	a.csv	0
+refused	a duplicate's index is 2 or more, not 0
+call	nextavailable	a.csv	a.csv	a (2).csv	a (3).csv
+filename	a (4).csv
+call	nextavailable	b.csv	a.csv	a (2).csv	a (3).csv
+filename	b.csv
+call	nextavailable	a.csv
+filename	a.csv
+call	nextavailable	a.csv	a.csv	a (3).csv
+filename	a (2).csv
+call	chargerstatus	68	9	0	0
+charger	Fault (overvoltage, overcurrent, shorted battery, etc.)
+call	chargerstatus	68	9	0	1
+charger	Pre-qualification, CC/CV charging, or top-off mode
+call	chargerstatus	68	9	0	2
+charger	Charge completed
+call	chargerstatus	68	9	0	3
+charger	Power-down, charging suspended or interrupted
+call	chargerstatus	68	9	0	4
+charger	Trickle charging
+call	chargerstatus	68	9	0	5
+charger	Unknown
+call	chargerstatus	68	9	0	6
+charger	Unknown
+call	chargerstatus	68	9	0	7
+charger	Not read yet
+call	chargerstatus	68	7	1	0
+charger	Zinc-air/reverse polarity/temp out-of-range/UVCL at start of charge cycle
+call	chargerstatus	68	7	1	1
+charger	Powered on/charging
+call	chargerstatus	68	7	1	2
+charger	Charge completed
+call	chargerstatus	68	7	1	3
+charger	No power/not charging
+call	chargerstatus	68	7	1	4
+charger	Unknown
+call	chargerstatus	68	7	1	5
+charger	Unknown
+call	chargerstatus	68	7	1	6
+charger	Unknown
+call	chargerstatus	68	7	1	7
+charger	Not read yet
+call	chargerstatus	62	0	0	0
+charger	Power-down, charging suspended or interrupted
+call	chargerstatus	62	0	0	1
+charger	Pre-qualification, CC/CV charging, or top-off mode
+call	chargerstatus	62	0	0	2
+charger	Charge completed
+call	chargerstatus	62	0	0	3
+charger	Power-down, charging suspended or interrupted
+call	chargerstatus	62	0	0	4
+charger	Unknown
+call	chargerstatus	62	0	0	5
+charger	Unknown
+call	chargerstatus	62	0	0	6
+charger	Unknown
+call	chargerstatus	62	0	0	7
+charger	Not read yet
+call	chargerstatus	63	0	0	0
+charger	Unknown
+call	chargerstatus	63	0	0	1
+charger	Unknown
+call	chargerstatus	63	0	0	2
+charger	Unknown
+call	chargerstatus	63	0	0	3
+charger	Unknown
+call	chargerstatus	63	0	0	4
+charger	Unknown
+call	chargerstatus	63	0	0	5
+charger	Unknown
+call	chargerstatus	63	0	0	6
+charger	Unknown
+call	chargerstatus	63	0	0	7
+charger	Not read yet
+call	firmwaretext	2	1	3
+firmware	2.1.3
+call	firmwaretext	1	2	102
+firmware	1.2.102
+call	firmwaretext	255	255	65535
+firmware	255.255.65535

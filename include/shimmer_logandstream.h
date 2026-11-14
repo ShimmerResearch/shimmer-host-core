@@ -890,6 +890,88 @@
  * mask's bits, each named by the test the report printed with its number, or by the report's
  * numbering where it printed none.
  *
+ * A Verisense session's operations (ABI 23). From READY, beside streaming and the transfer, a host
+ * asks a session for one operation at a time; each ends with one VERISENSE_OPERATION_RESULT
+ * [operation, complete, command] and its text, the operation a SHIMMER_VERISENSE_OPERATION_* (and
+ * for a debug command its SHIMMER_VERISENSE_DEBUG_*, -1 for the others), the state left as it was.
+ * Its other events come before the result, after the session's own events of the same call:
+ *   verisense_session_read_calibration reads the calibration blob (READ of CMD_AR_CFG_CALIB,
+ *     firmware v2.00.004 on; earlier firmware NACKs it), the whole blob waited for 8 s however
+ *     many notifications carry it: a VERISENSE_CALIBRATION [blocks] (-1 where the bytes do not
+ *     read as a blob, the result saying why) and its bytes (verisense_session_event_bytes), to read
+ *     with verisense_calibration_parse.
+ *   verisense_session_write_calibration writes one in chunks of 128 bytes, each once the device has
+ *     ACKed the one before, each waited for 3 s; a NACK or a chunk unanswered ends it, the device
+ *     then holding a part-written blob until it is written again or restarts. Refused unsent, the
+ *     result saying why: unless the device reports v2.00.006 or later (before it, a chunk overran
+ *     the firmware's receive buffer and corrupted the blob); a blob that does not read as one, one
+ *     in a format other than version 2, and one over the firmware's 1280 bytes.
+ *   verisense_session_max86xxx_led_test lights the MAX86xxx PPG's LEDs (start non-zero) or turns
+ *     them off, complete on the device's ACK. Otherwise a VERISENSE_PPG_LED_TEST_FAILED [failure,
+ *     support] comes first: the failure a SHIMMER_VERISENSE_PPG_LED_TEST_*, support whether the
+ *     board has a MAX86xxx (1, 0, -1 not known). The firmware NACKs the test alike when the
+ *     MAX86xxx does not answer, on a board without one and when it does not know the test, so the
+ *     board decides: PPG_COMMS on a board with one (a PPG bus fault; its LEDs are not known to be
+ *     dead), NOT_SUPPORTED on one without, UNKNOWN on a board not known and for the link lost,
+ *     NO_RESPONSE after 3 s. Show an operator the failure, not "LEDs dead".
+ *   verisense_session_debug_command sends a debug command (FW_DEBUG), its code the firmware's
+ *     debug mode, SHIMMER_VERISENSE_DEBUG_*, waited for 3 s: complete on its ACK, or for the two
+ *     the device answers, on its reply, a VERISENSE_DEBUG_REPLY [command] and the reply's bytes
+ *     first. The payload CRC check's reply is followed by a VERISENSE_PAYLOAD_CRC_ERRORS whose
+ *     values are the bank indexes that fail (at most SHIMMER_VERISENSE_PAYLOAD_CRC_CHECK_MOST, the
+ *     firmware's limit, so a full list may leave some out). The test lookup table erases the
+ *     logged data, and only firmware built with it runs it. The system reset is complete on its
+ *     ACK: the device resets when the link next closes. The flash erases are refused by the
+ *     firmware, there for completeness. A NACK ends one, saying why the firmware refuses it.
+ *   verisense_session_run_factory_test_report runs the factory test report (test mode 0xFE) with
+ *     the board's hardware version, the device's own as its production configuration reports it
+ *     (the firmware takes the board from the request), and the suite (0 everything, 1 the LEDs, 2
+ *     the chips, 3 the LED states; another is not sent, the result saying why). After its ACK,
+ *     waited for 3 s, every byte the link carries is the report's text until the end of its
+ *     TEST END line: VERISENSE_FACTORY_TEST_REPORT_TEXT and its text as it comes (each byte a
+ *     character, the firmware's degree sign 0xB0 included, control bytes but TAB, CR and LF
+ *     left out), then VERISENSE_FACTORY_TEST_REPORT [outcome] (a SHIMMER_FACTORY_TEST_* outcome)
+ *     and the report as far as it came, to read with verisense_factory_test_report_parse, then the
+ *     result. It is given up once the link has been quiet for quiet_ms
+ *     (SHIMMER_VERISENSE_REPORT_QUIET_MS unless the host has another; at least
+ *     SHIMMER_VERISENSE_REPORT_QUIET_MIN_MS), counted from the last bytes received, never from the
+ *     start, so a long report that keeps printing runs to its end: the device is then told to stop
+ *     (test mode 0x00), and what it still sends is swallowed until its TEST END line or 3 s of
+ *     quiet before the result, INCOMPLETE. A NACK ends it REFUSED (the firmware runs no test while
+ *     a sensor records or streams); a start never ACKed is stopped all the same, UNANSWERED; the
+ *     link lost ends it LINK_LOST with what came, and no stop.
+ * Another call while one runs, or one out of READY, fails the session, as any call out of place
+ * does.
+ *
+ * The button mode in two parts (ABI 23). Configuration byte 232's button_mode (bits 0-2) holds two
+ * settings a host can show apart: whether every press and release is recorded, and what a press
+ * does to logging (SHIMMER_BUTTON_LOGGING_*: as before, where Start Logging On Button Press
+ * decides; none; a single press; a double press). button_mode_records_presses and
+ * button_mode_logging split a value of the byte, read as the firmware reads it (corrected first);
+ * join_button_mode joins the two into the mode to set (SHIMMER_BUTTON_MODE_*), refused where the
+ * firmware has no mode for them together: presses are recorded only with no press or a double
+ * press (can_record_presses_with). with_press_recording turns recording on in a value of the byte,
+ * a single press moving to a double press, and as before to what Start Logging On Button Press
+ * (byte 217 bit 5) made of it. button_logging_option_count, _value and _label list the choices of
+ * what a press does, as a setting offers them.
+ *
+ * A Verisense host's utilities (ABI 23). What a host does around a Verisense, named by the library
+ * so that every host does it the same. Finding a unit by its advertised name,
+ * <prefix>-<passkey ID>-<ID>: verisense_advertised_name_part splits it, the prefix keeping its
+ * dashes; verisense_build_advertised_name builds it; verisense_mac_id_from_name gives the MAC ID at
+ * its end. Pairing: verisense_pairing_pin, the PIN a unit with no passkey set pairs with, from its
+ * ID; verisense_default_passkey, the fixed passkey of passkey ID 01. Naming what it syncs, which
+ * stays the host's to write: verisense_binary_file_name, verisense_calibration_file_name and
+ * verisense_parsed_csv_file_name by the time the host passes (ms since 1970, written as UTC: pass
+ * the device's clock to name them by local time); verisense_sensor_folder, the trial, participant
+ * and sensor folders, each refused where it is empty or holds a path separator, with the
+ * SHIMMER_VERISENSE_*_FOLDER folders under the sensor's; verisense_duplicate_file_name and
+ * verisense_next_available_file_name, a duplicate's " (n)"; and verisense_device_file_tag, the tag
+ * a host puts in a device's file names. verisense_charger_status_text says what a charger status
+ * means on a board's charger, and verisense_firmware_version_text writes a firmware version. Each
+ * that gives text of its own keeps it on a messages handle (verisense_new), NULL where there is
+ * none, and where the library refused, verisense_refusal says why (empty after every other).
+ *
  * Memory. A handle owns everything it returns. A returned pointer stays valid until the next
  * call that replaces it (next_write for a write; next_event for an event's text, values and
  * packet; configuration for the configuration; for a configuration handle, the next edit for its
@@ -905,7 +987,8 @@
  * refusal; for a factory test report or a file's records, everything it holds, which never changes;
  * for sd_companion_path and sd_data_path_for_companion, the next call of each; for a Verisense
  * session, as for a protocol, its production fields and operational configuration until the next
- * input call; for a DFU, as for the module update; for a connection's retries or the DFU attempts,
+ * input call; from ABI 23, a messages handle's utilities' text until its next utility call; for a
+ * DFU, as for the module update; for a connection's retries or the DFU attempts,
  * the next failed call; for a calibration, the next parse or seed for its bytes and refusal, the
  * next of the value calls for their values) or until the handle is freed; a configuration handle's setting and sensor names, labels and option labels last
  * as long as the handle. Copy what you keep.
@@ -931,7 +1014,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_LOGANDSTREAM_ABI_VERSION 22
+#define SHIMMER_LOGANDSTREAM_ABI_VERSION 23
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -1923,7 +2006,8 @@ const char *shimmer_logandstream_verisense_session_event_text(ShimmerVerisenseSe
 /* NULL: no values */
 const double *shimmer_logandstream_verisense_session_event_values(ShimmerVerisenseSession *session,
                                                                   uint32_t *count);
-/* NULL: not VERISENSE_STREAM or VERISENSE_SYNC_DATA */
+/* NULL: not VERISENSE_STREAM, VERISENSE_SYNC_DATA, or from ABI 23 VERISENSE_CALIBRATION or
+   VERISENSE_DEBUG_REPLY */
 const uint8_t *shimmer_logandstream_verisense_session_event_bytes(ShimmerVerisenseSession *session,
                                                                   uint32_t *len);
 
@@ -2184,6 +2268,169 @@ int32_t shimmer_logandstream_sd_data_file_audio_mode(ShimmerSdDataFile *file);
 /* ABI 22: the same of the session's last file whose header was accepted */
 int32_t shimmer_logandstream_sd_session_button_log_mode(ShimmerSdSession *session);
 int32_t shimmer_logandstream_sd_session_audio_mode(ShimmerSdSession *session);
+
+/* A Verisense session's operations (ABI 23, above) */
+#define SHIMMER_EVENT_VERISENSE_CALIBRATION 35 /* event_values [blocks, or -1], verisense_session_event_bytes */
+#define SHIMMER_EVENT_VERISENSE_PPG_LED_TEST_FAILED 36 /* event_values [failure, support 1, 0 or -1] */
+#define SHIMMER_EVENT_VERISENSE_DEBUG_REPLY 37 /* event_values [command], verisense_session_event_bytes */
+#define SHIMMER_EVENT_VERISENSE_PAYLOAD_CRC_ERRORS 38 /* event_values: the bank indexes that fail */
+#define SHIMMER_EVENT_VERISENSE_FACTORY_TEST_REPORT_TEXT 39 /* event_text: the report's next part */
+#define SHIMMER_EVENT_VERISENSE_FACTORY_TEST_REPORT 40 /* event_values [outcome], event_text: the report */
+#define SHIMMER_EVENT_VERISENSE_OPERATION_RESULT 41 /* event_values [operation, complete, command or -1], event_text */
+
+/* A VERISENSE_OPERATION_RESULT's operation, its first value */
+#define SHIMMER_VERISENSE_OPERATION_READ_CALIBRATION 0
+#define SHIMMER_VERISENSE_OPERATION_WRITE_CALIBRATION 1
+#define SHIMMER_VERISENSE_OPERATION_START_PPG_LED_TEST 2
+#define SHIMMER_VERISENSE_OPERATION_STOP_PPG_LED_TEST 3
+#define SHIMMER_VERISENSE_OPERATION_DEBUG_COMMAND 4 /* its third value the command */
+#define SHIMMER_VERISENSE_OPERATION_FACTORY_TEST_REPORT 5
+/* Why the PPG LED test did not pass, a VERISENSE_PPG_LED_TEST_FAILED's first value */
+#define SHIMMER_VERISENSE_PPG_LED_TEST_PPG_COMMS 0     /* refused on a board with a MAX86xxx */
+#define SHIMMER_VERISENSE_PPG_LED_TEST_NOT_SUPPORTED 1 /* refused on a board without one: not a fault */
+#define SHIMMER_VERISENSE_PPG_LED_TEST_NO_RESPONSE 2   /* no reply in 3 s: no verdict */
+#define SHIMMER_VERISENSE_PPG_LED_TEST_UNKNOWN 3       /* refused on a board not known, or the link lost */
+/* The debug commands, each the firmware's debug mode */
+#define SHIMMER_VERISENSE_DEBUG_ERASE_FLASH_LOOKUP_TABLE 0x02 /* refused by the firmware */
+#define SHIMMER_VERISENSE_DEBUG_ERASE_LONG_TERM_FLASH 0x04    /* refused by the firmware */
+#define SHIMMER_VERISENSE_DEBUG_ERASE_SHORT_TERM_FLASH_1 0x05 /* refused by the firmware */
+#define SHIMMER_VERISENSE_DEBUG_ERASE_SHORT_TERM_FLASH_2 0x06 /* refused by the firmware */
+#define SHIMMER_VERISENSE_DEBUG_LOAD_TEST_LOOKUP_TABLE 0x0C   /* erases the logged data; answered */
+#define SHIMMER_VERISENSE_DEBUG_LED_TEST 0x0D                 /* arg0: the status LED, 0xFF all off */
+#define SHIMMER_VERISENSE_DEBUG_CHECK_PAYLOAD_CRC_ERRORS 0x0F /* answered */
+#define SHIMMER_VERISENSE_DEBUG_POWER_PROFILER 0x11           /* run once the link closes */
+#define SHIMMER_VERISENSE_DEBUG_SYSTEM_RESET 0x13             /* made when the link next closes */
+#define SHIMMER_VERISENSE_DEBUG_IC_POWER_CONSUMPTION_TEST 0x14 /* arg0: loops; arg1: stage interval, ms */
+#define SHIMMER_VERISENSE_DEBUG_DELETE_ALL_BONDS 0x15         /* every bonded host must pair again */
+#define SHIMMER_VERISENSE_PAYLOAD_CRC_CHECK_MOST 4 /* the most bank indexes the check's reply holds */
+#define SHIMMER_VERISENSE_REPORT_QUIET_MS 120000   /* the factory test report's quiet period by default */
+#define SHIMMER_VERISENSE_REPORT_QUIET_MIN_MS 1000 /* and the shortest it takes */
+
+/* ABI 23: each from READY, ending with one VERISENSE_OPERATION_RESULT */
+int32_t shimmer_logandstream_verisense_session_read_calibration(ShimmerVerisenseSession *session,
+                                                                uint64_t monotonic_ms);
+/* ABI 23: a blob's bytes, as verisense_calibration_bytes or a VERISENSE_CALIBRATION gives them */
+int32_t shimmer_logandstream_verisense_session_write_calibration(ShimmerVerisenseSession *session,
+                                                                 const uint8_t *data, uint32_t len,
+                                                                 uint64_t monotonic_ms);
+/* ABI 23. start: non-zero to light the LEDs, 0 to turn them off */
+int32_t shimmer_logandstream_verisense_session_max86xxx_led_test(ShimmerVerisenseSession *session,
+                                                                 uint32_t start,
+                                                                 uint64_t monotonic_ms);
+/* ABI 23. command: a SHIMMER_VERISENSE_DEBUG_*; arg0 and arg1 as it says (0 to 255 for the LED,
+   0 to 65535 each for the power-consumption test), else ignored. SHIMMER_ERROR_ARGUMENT for
+   another code or an argument out of range */
+int32_t shimmer_logandstream_verisense_session_debug_command(ShimmerVerisenseSession *session,
+                                                             uint32_t command, uint32_t arg0,
+                                                             uint32_t arg1, uint64_t monotonic_ms);
+/* ABI 23. The board's hardware major and minor (0 to 255) and internal version (0 to 65535), the
+   suite (0 to 3; another, up to 255, ends with the result unsent), and the quiet period.
+   SHIMMER_ERROR_ARGUMENT for a number out of range */
+int32_t shimmer_logandstream_verisense_session_run_factory_test_report(
+    ShimmerVerisenseSession *session, uint32_t hardware_major, uint32_t hardware_minor,
+    uint32_t hardware_internal, uint32_t suite, uint64_t quiet_ms, uint64_t monotonic_ms);
+
+/* The button mode in two parts (ABI 23, above) */
+#define SHIMMER_BUTTON_MODE_LEGACY 0          /* as before: Start Logging On Button Press decides */
+#define SHIMMER_BUTTON_MODE_DISABLED 1
+#define SHIMMER_BUTTON_MODE_SINGLE_PRESS 2    /* a press starts and stops logging */
+#define SHIMMER_BUTTON_MODE_DOUBLE_PRESS 3    /* a double press starts and stops logging */
+#define SHIMMER_BUTTON_MODE_DOUBLE_RECORDED 4 /* a double press, and every press recorded */
+#define SHIMMER_BUTTON_MODE_RECORDED 5        /* every press recorded, logging untouched */
+/* What a press does to logging */
+#define SHIMMER_BUTTON_LOGGING_AS_BEFORE 0   /* Start Logging On Button Press decides (mode 0) */
+#define SHIMMER_BUTTON_LOGGING_NONE 1        /* modes 1 and 5 */
+#define SHIMMER_BUTTON_LOGGING_SINGLE_PRESS 2 /* mode 2 */
+#define SHIMMER_BUTTON_LOGGING_DOUBLE_PRESS 3 /* modes 3 and 4 */
+
+/* ABI 23: 1 or 0, as the firmware reads the value (corrected first); SHIMMER_ERROR_ARGUMENT for a
+   value that is not a byte */
+int32_t shimmer_logandstream_button_mode_records_presses(uint32_t raw);
+/* ABI 23: a SHIMMER_BUTTON_LOGGING_*; SHIMMER_ERROR_ARGUMENT for a value that is not a byte */
+int32_t shimmer_logandstream_button_mode_logging(uint32_t raw);
+/* ABI 23: a SHIMMER_BUTTON_MODE_*; SHIMMER_ERROR_REFUSED where the firmware has no mode for the
+   two together, SHIMMER_ERROR_ARGUMENT for a logging that is not a SHIMMER_BUTTON_LOGGING_* */
+int32_t shimmer_logandstream_join_button_mode(uint32_t records_presses, int32_t logging);
+/* ABI 23: 1 or 0; SHIMMER_ERROR_ARGUMENT for a logging that is not a SHIMMER_BUTTON_LOGGING_* */
+int32_t shimmer_logandstream_can_record_presses_with(int32_t logging);
+/* ABI 23: the byte, corrected, with press recording on. user_button_enable: byte 217 bit 5,
+   non-zero for on. SHIMMER_ERROR_ARGUMENT for a value that is not a byte */
+int32_t shimmer_logandstream_with_press_recording(uint32_t raw, uint32_t user_button_enable);
+/* ABI 23: the choices of what a press does, as before first: each one's SHIMMER_BUTTON_LOGGING_*
+   (-1 out of range) and label (NULL out of range; it lasts as long as the library) */
+uint32_t shimmer_logandstream_button_logging_option_count(void);
+int32_t shimmer_logandstream_button_logging_option_value(uint32_t i);
+const char *shimmer_logandstream_button_logging_option_label(uint32_t i);
+
+/* A Verisense host's utilities (ABI 23, above) */
+#define SHIMMER_VERISENSE_BINARY_FILES_FOLDER "BinaryFiles"
+#define SHIMMER_VERISENSE_CALIBRATION_PARAMETERS_FOLDER "CalibrationParameters"
+#define SHIMMER_VERISENSE_SENSOR_CALIBRATION_FOLDER "SensorCalibration"
+
+/* ABI 23. Each that takes a messages handle gives text valid until its next such call: NULL where
+   it has none, for a NULL handle or string, and for a number out of its field's range;
+   verisense_refusal says why where the library refused, and is empty otherwise */
+/* The six-digit PIN from a unit's ID (trimmed, a leading "Verisense-" dropped); refused unless at
+   least 8 hex digits are left */
+const char *shimmer_logandstream_verisense_pairing_pin(ShimmerVerisenseMessages *messages,
+                                                       const char *unique_id);
+/* "123456" for passkey ID "01"; NULL for any other. It lasts as long as the library */
+const char *shimmer_logandstream_verisense_default_passkey(const char *passkey_id);
+/* part: 0 the prefix, 1 the passkey ID, 2 the ID. NULL for a name that is not one (fewer than
+   three parts, or one empty) */
+const char *shimmer_logandstream_verisense_advertised_name_part(ShimmerVerisenseMessages *messages,
+                                                                const char *name, uint32_t part);
+/* NULL where a part, trimmed, is empty */
+const char *shimmer_logandstream_verisense_build_advertised_name(ShimmerVerisenseMessages *messages,
+                                                                 const char *prefix,
+                                                                 const char *passkey_id,
+                                                                 const char *unique_id);
+/* The last four hex digits of the name's last part, upper case; NULL where it has fewer */
+const char *shimmer_logandstream_verisense_mac_id_from_name(ShimmerVerisenseMessages *messages,
+                                                            const char *name);
+/* The last four hex digits anywhere in an ID or a name, upper case; empty where it has fewer */
+const char *shimmer_logandstream_verisense_device_file_tag(ShimmerVerisenseMessages *messages,
+                                                           const char *id_or_name);
+/* yyMMdd_HHmmss_00000.bin. first_payload_index: 0 to 65535 */
+const char *shimmer_logandstream_verisense_binary_file_name(ShimmerVerisenseMessages *messages,
+                                                            int64_t upload_time_ms,
+                                                            uint32_t first_payload_index);
+/* yyMMdd_HHmmss_XXXX.calib. calibration_crc: 0 to 65535 (verisense_calibration_crc) */
+const char *shimmer_logandstream_verisense_calibration_file_name(ShimmerVerisenseMessages *messages,
+                                                                 int64_t read_time_ms,
+                                                                 uint32_t calibration_crc);
+/* yyMMdd_HHmmss_<source>_00000.csv; refused for a source empty once trimmed */
+const char *shimmer_logandstream_verisense_parsed_csv_file_name(ShimmerVerisenseMessages *messages,
+                                                                int64_t start_time_ms,
+                                                                const char *data_source,
+                                                                uint32_t first_payload_index);
+/* i: 0 the trial's folder, 1 the participant's, 2 the sensor's, each trimmed; refused where any is
+   empty, "." or "..", or holds a slash or a backslash */
+const char *shimmer_logandstream_verisense_sensor_folder(ShimmerVerisenseMessages *messages,
+                                                         const char *trial_id,
+                                                         const char *participant_id,
+                                                         const char *sensor_unique_id, uint32_t i);
+/* The name with " (n)" before its extension; refused for n under 2 */
+const char *shimmer_logandstream_verisense_duplicate_file_name(ShimmerVerisenseMessages *messages,
+                                                               const char *file_name,
+                                                               uint32_t duplicate_index);
+/* The first of file_name and its duplicates from " (2)" up that is none of existing: the names
+   already there, each UTF-8 and ended by a NUL, one after another, len bytes in all (NULL for
+   none). NULL where they are not UTF-8 or the last is not ended */
+const char *shimmer_logandstream_verisense_next_available_file_name(
+    ShimmerVerisenseMessages *messages, const char *file_name, const uint8_t *existing,
+    uint32_t len);
+/* What a charger status value (0 to 7) means on the charger of the board of this hardware version
+   and internal version: "Not read yet" for 7, "Unknown" for a value its chip does not give or a
+   board whose chip is not known. NULL for a number out of range. It lasts as long as the library */
+const char *shimmer_logandstream_verisense_charger_status_text(uint32_t hardware_major,
+                                                               uint32_t hardware_minor,
+                                                               uint32_t hardware_internal,
+                                                               uint32_t status_value);
+/* major.minor.internal, each unpadded ("2.1.3") */
+const char *shimmer_logandstream_verisense_firmware_version_text(ShimmerVerisenseMessages *messages,
+                                                                 uint32_t major, uint32_t minor,
+                                                                 uint32_t internal);
 
 #ifdef __cplusplus
 }

@@ -1,0 +1,71 @@
+shimmer-logandstream-verisense-session-trace	1
+call	connect	0
+write	0	130000
+event	state	CONNECTING
+deadline	3000
+call	receive	10	3338005a312f674523e1440902000c000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01
+write	0	140000
+deadline	3010
+call	receive	20	3448005a0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+event	state	READY
+event	ready
+production	14
+text	verisense_id	E12345672F31
+text	manufacturing_order_number	E1234567
+text	mac_id_short	2F31
+number	hardware_major	4051000000000000
+number	hardware_minor	4022000000000000
+number	firmware_major	4000000000000000
+number	firmware_minor	0000000000000000
+number	firmware_internal	4028000000000000
+number	hardware_internal	0000000000000000
+number	dfu_enabled	3ff0000000000000
+text	advertised_name	Verisense-E12345672F31
+text	clinical_trial_passkey	135049
+text	charger_chip	XC6803
+number	lipo_present	3ff0000000000000
+operational	5a0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+deadline	none
+call	factorytestreport	10000	68	9	258	0	5000
+write	0	280600fe4409020100
+deadline	13000
+call	receive	10000	480000
+deadline	15000
+call	receive	10100	2f2f2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2054455354205354415254202a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2f2f0d0a
+event	factorytestreporttext	2f2f2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2054455354205354415254202a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2f2f0d0a
+deadline	15100
+call	receive	10200	4d43553a0d0a
+event	factorytestreporttext	4d43553a0d0a
+deadline	15200
+call	tick	15200
+write	0	2805000044090201
+deadline	18200
+call	receive	15300	0d0a4f766572616c6c20526573756c74203d204641494c202830783030303030303430290d0a
+deadline	18300
+call	receive	15400	2f2f2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a205445535420454e44202a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2f2f0d0a450000
+event	discarded	a message not asked for (header 0x45)
+event	factorytestreport	3	2f2f2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2054455354205354415254202a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2f2f0d0a4d43553a0d0a
+event	operation	factory_test_report	0	not finished: no report data for 5000 ms; the device was told to stop
+deadline	none
+call	factorytestreport	20000	68	9	258	0	120000
+write	0	280600fe4409020100
+deadline	23000
+call	tick	23000
+write	0	2805000044090201
+deadline	26000
+call	tick	26000
+event	factorytestreport	2	
+event	operation	factory_test_report	0	no ACK to the factory test report's start within 3000 ms; the device was told to stop
+deadline	none
+call	factorytestreport	30000	68	9	258	0	10
+write	0	280600fe4409020100
+deadline	33000
+call	receive	30000	480000
+deadline	31000
+call	tick	31000
+write	0	2805000044090201
+deadline	34000
+call	tick	34000
+event	factorytestreport	3	
+event	operation	factory_test_report	0	not finished: no report data for 1000 ms; the device was told to stop
+deadline	none

@@ -1,0 +1,1566 @@
+shimmer-logandstream-button-mode-trace	1
+call	split	0
+split	0	0
+call	split	1
+split	0	1
+call	split	2
+split	0	2
+call	split	3
+split	0	3
+call	split	4
+split	1	3
+call	split	5
+split	1	1
+call	split	6
+split	0	0
+call	split	7
+split	0	0
+call	split	8
+split	0	0
+call	split	9
+split	0	1
+call	split	10
+split	0	2
+call	split	11
+split	0	3
+call	split	12
+split	1	3
+call	split	13
+split	1	1
+call	split	14
+split	0	0
+call	split	15
+split	0	0
+call	split	16
+split	0	0
+call	split	17
+split	0	1
+call	split	18
+split	0	2
+call	split	19
+split	0	3
+call	split	20
+split	1	3
+call	split	21
+split	1	1
+call	split	22
+split	0	0
+call	split	23
+split	0	0
+call	split	24
+split	0	0
+call	split	25
+split	0	0
+call	split	26
+split	0	0
+call	split	27
+split	0	0
+call	split	28
+split	0	0
+call	split	29
+split	0	0
+call	split	30
+split	0	0
+call	split	31
+split	0	0
+call	split	32
+split	0	0
+call	split	33
+split	0	1
+call	split	34
+split	0	2
+call	split	35
+split	0	3
+call	split	36
+split	1	3
+call	split	37
+split	1	1
+call	split	38
+split	0	0
+call	split	39
+split	0	0
+call	split	40
+split	0	0
+call	split	41
+split	0	1
+call	split	42
+split	0	2
+call	split	43
+split	0	3
+call	split	44
+split	1	3
+call	split	45
+split	1	1
+call	split	46
+split	0	0
+call	split	47
+split	0	0
+call	split	48
+split	0	0
+call	split	49
+split	0	1
+call	split	50
+split	0	2
+call	split	51
+split	0	3
+call	split	52
+split	1	3
+call	split	53
+split	1	1
+call	split	54
+split	0	0
+call	split	55
+split	0	0
+call	split	56
+split	0	0
+call	split	57
+split	0	0
+call	split	58
+split	0	0
+call	split	59
+split	0	0
+call	split	60
+split	0	0
+call	split	61
+split	0	0
+call	split	62
+split	0	0
+call	split	63
+split	0	0
+call	split	64
+split	0	0
+call	split	65
+split	0	1
+call	split	66
+split	0	2
+call	split	67
+split	0	3
+call	split	68
+split	1	3
+call	split	69
+split	1	1
+call	split	70
+split	0	0
+call	split	71
+split	0	0
+call	split	72
+split	0	0
+call	split	73
+split	0	1
+call	split	74
+split	0	2
+call	split	75
+split	0	3
+call	split	76
+split	1	3
+call	split	77
+split	1	1
+call	split	78
+split	0	0
+call	split	79
+split	0	0
+call	split	80
+split	0	0
+call	split	81
+split	0	1
+call	split	82
+split	0	2
+call	split	83
+split	0	3
+call	split	84
+split	1	3
+call	split	85
+split	1	1
+call	split	86
+split	0	0
+call	split	87
+split	0	0
+call	split	88
+split	0	0
+call	split	89
+split	0	0
+call	split	90
+split	0	0
+call	split	91
+split	0	0
+call	split	92
+split	0	0
+call	split	93
+split	0	0
+call	split	94
+split	0	0
+call	split	95
+split	0	0
+call	split	96
+split	0	0
+call	split	97
+split	0	1
+call	split	98
+split	0	2
+call	split	99
+split	0	3
+call	split	100
+split	1	3
+call	split	101
+split	1	1
+call	split	102
+split	0	0
+call	split	103
+split	0	0
+call	split	104
+split	0	0
+call	split	105
+split	0	1
+call	split	106
+split	0	2
+call	split	107
+split	0	3
+call	split	108
+split	1	3
+call	split	109
+split	1	1
+call	split	110
+split	0	0
+call	split	111
+split	0	0
+call	split	112
+split	0	0
+call	split	113
+split	0	1
+call	split	114
+split	0	2
+call	split	115
+split	0	3
+call	split	116
+split	1	3
+call	split	117
+split	1	1
+call	split	118
+split	0	0
+call	split	119
+split	0	0
+call	split	120
+split	0	0
+call	split	121
+split	0	0
+call	split	122
+split	0	0
+call	split	123
+split	0	0
+call	split	124
+split	0	0
+call	split	125
+split	0	0
+call	split	126
+split	0	0
+call	split	127
+split	0	0
+call	split	128
+split	0	0
+call	split	129
+split	0	0
+call	split	130
+split	0	0
+call	split	131
+split	0	0
+call	split	132
+split	0	0
+call	split	133
+split	0	0
+call	split	134
+split	0	0
+call	split	135
+split	0	0
+call	split	136
+split	0	0
+call	split	137
+split	0	0
+call	split	138
+split	0	0
+call	split	139
+split	0	0
+call	split	140
+split	0	0
+call	split	141
+split	0	0
+call	split	142
+split	0	0
+call	split	143
+split	0	0
+call	split	144
+split	0	0
+call	split	145
+split	0	0
+call	split	146
+split	0	0
+call	split	147
+split	0	0
+call	split	148
+split	0	0
+call	split	149
+split	0	0
+call	split	150
+split	0	0
+call	split	151
+split	0	0
+call	split	152
+split	0	0
+call	split	153
+split	0	0
+call	split	154
+split	0	0
+call	split	155
+split	0	0
+call	split	156
+split	0	0
+call	split	157
+split	0	0
+call	split	158
+split	0	0
+call	split	159
+split	0	0
+call	split	160
+split	0	0
+call	split	161
+split	0	0
+call	split	162
+split	0	0
+call	split	163
+split	0	0
+call	split	164
+split	0	0
+call	split	165
+split	0	0
+call	split	166
+split	0	0
+call	split	167
+split	0	0
+call	split	168
+split	0	0
+call	split	169
+split	0	0
+call	split	170
+split	0	0
+call	split	171
+split	0	0
+call	split	172
+split	0	0
+call	split	173
+split	0	0
+call	split	174
+split	0	0
+call	split	175
+split	0	0
+call	split	176
+split	0	0
+call	split	177
+split	0	0
+call	split	178
+split	0	0
+call	split	179
+split	0	0
+call	split	180
+split	0	0
+call	split	181
+split	0	0
+call	split	182
+split	0	0
+call	split	183
+split	0	0
+call	split	184
+split	0	0
+call	split	185
+split	0	0
+call	split	186
+split	0	0
+call	split	187
+split	0	0
+call	split	188
+split	0	0
+call	split	189
+split	0	0
+call	split	190
+split	0	0
+call	split	191
+split	0	0
+call	split	192
+split	0	0
+call	split	193
+split	0	0
+call	split	194
+split	0	0
+call	split	195
+split	0	0
+call	split	196
+split	0	0
+call	split	197
+split	0	0
+call	split	198
+split	0	0
+call	split	199
+split	0	0
+call	split	200
+split	0	0
+call	split	201
+split	0	0
+call	split	202
+split	0	0
+call	split	203
+split	0	0
+call	split	204
+split	0	0
+call	split	205
+split	0	0
+call	split	206
+split	0	0
+call	split	207
+split	0	0
+call	split	208
+split	0	0
+call	split	209
+split	0	0
+call	split	210
+split	0	0
+call	split	211
+split	0	0
+call	split	212
+split	0	0
+call	split	213
+split	0	0
+call	split	214
+split	0	0
+call	split	215
+split	0	0
+call	split	216
+split	0	0
+call	split	217
+split	0	0
+call	split	218
+split	0	0
+call	split	219
+split	0	0
+call	split	220
+split	0	0
+call	split	221
+split	0	0
+call	split	222
+split	0	0
+call	split	223
+split	0	0
+call	split	224
+split	0	0
+call	split	225
+split	0	0
+call	split	226
+split	0	0
+call	split	227
+split	0	0
+call	split	228
+split	0	0
+call	split	229
+split	0	0
+call	split	230
+split	0	0
+call	split	231
+split	0	0
+call	split	232
+split	0	0
+call	split	233
+split	0	0
+call	split	234
+split	0	0
+call	split	235
+split	0	0
+call	split	236
+split	0	0
+call	split	237
+split	0	0
+call	split	238
+split	0	0
+call	split	239
+split	0	0
+call	split	240
+split	0	0
+call	split	241
+split	0	0
+call	split	242
+split	0	0
+call	split	243
+split	0	0
+call	split	244
+split	0	0
+call	split	245
+split	0	0
+call	split	246
+split	0	0
+call	split	247
+split	0	0
+call	split	248
+split	0	0
+call	split	249
+split	0	0
+call	split	250
+split	0	0
+call	split	251
+split	0	0
+call	split	252
+split	0	0
+call	split	253
+split	0	0
+call	split	254
+split	0	0
+call	split	255
+split	0	0
+call	join	0	0
+join	0
+call	join	0	1
+join	1
+call	join	0	2
+join	2
+call	join	0	3
+join	3
+call	join	1	0
+join	none
+call	join	1	1
+join	5
+call	join	1	2
+join	none
+call	join	1	3
+join	4
+call	canrecord	0
+canrecord	0
+call	canrecord	1
+canrecord	1
+call	canrecord	2
+canrecord	0
+call	canrecord	3
+canrecord	1
+call	withrecording	0	0
+withrecording	13
+call	withrecording	0	1
+withrecording	4
+call	withrecording	1	0
+withrecording	5
+call	withrecording	1	1
+withrecording	5
+call	withrecording	2	0
+withrecording	4
+call	withrecording	2	1
+withrecording	4
+call	withrecording	3	0
+withrecording	4
+call	withrecording	3	1
+withrecording	4
+call	withrecording	4	0
+withrecording	4
+call	withrecording	4	1
+withrecording	4
+call	withrecording	5	0
+withrecording	5
+call	withrecording	5	1
+withrecording	5
+call	withrecording	6	0
+withrecording	13
+call	withrecording	6	1
+withrecording	4
+call	withrecording	7	0
+withrecording	13
+call	withrecording	7	1
+withrecording	4
+call	withrecording	8	0
+withrecording	13
+call	withrecording	8	1
+withrecording	4
+call	withrecording	9	0
+withrecording	13
+call	withrecording	9	1
+withrecording	13
+call	withrecording	10	0
+withrecording	12
+call	withrecording	10	1
+withrecording	12
+call	withrecording	11	0
+withrecording	12
+call	withrecording	11	1
+withrecording	12
+call	withrecording	12	0
+withrecording	12
+call	withrecording	12	1
+withrecording	12
+call	withrecording	13	0
+withrecording	13
+call	withrecording	13	1
+withrecording	13
+call	withrecording	14	0
+withrecording	13
+call	withrecording	14	1
+withrecording	4
+call	withrecording	15	0
+withrecording	13
+call	withrecording	15	1
+withrecording	4
+call	withrecording	16	0
+withrecording	13
+call	withrecording	16	1
+withrecording	4
+call	withrecording	17	0
+withrecording	21
+call	withrecording	17	1
+withrecording	21
+call	withrecording	18	0
+withrecording	20
+call	withrecording	18	1
+withrecording	20
+call	withrecording	19	0
+withrecording	20
+call	withrecording	19	1
+withrecording	20
+call	withrecording	20	0
+withrecording	20
+call	withrecording	20	1
+withrecording	20
+call	withrecording	21	0
+withrecording	21
+call	withrecording	21	1
+withrecording	21
+call	withrecording	22	0
+withrecording	13
+call	withrecording	22	1
+withrecording	4
+call	withrecording	23	0
+withrecording	13
+call	withrecording	23	1
+withrecording	4
+call	withrecording	24	0
+withrecording	13
+call	withrecording	24	1
+withrecording	4
+call	withrecording	25	0
+withrecording	13
+call	withrecording	25	1
+withrecording	4
+call	withrecording	26	0
+withrecording	13
+call	withrecording	26	1
+withrecording	4
+call	withrecording	27	0
+withrecording	13
+call	withrecording	27	1
+withrecording	4
+call	withrecording	28	0
+withrecording	13
+call	withrecording	28	1
+withrecording	4
+call	withrecording	29	0
+withrecording	13
+call	withrecording	29	1
+withrecording	4
+call	withrecording	30	0
+withrecording	13
+call	withrecording	30	1
+withrecording	4
+call	withrecording	31	0
+withrecording	13
+call	withrecording	31	1
+withrecording	4
+call	withrecording	32	0
+withrecording	45
+call	withrecording	32	1
+withrecording	36
+call	withrecording	33	0
+withrecording	37
+call	withrecording	33	1
+withrecording	37
+call	withrecording	34	0
+withrecording	36
+call	withrecording	34	1
+withrecording	36
+call	withrecording	35	0
+withrecording	36
+call	withrecording	35	1
+withrecording	36
+call	withrecording	36	0
+withrecording	36
+call	withrecording	36	1
+withrecording	36
+call	withrecording	37	0
+withrecording	37
+call	withrecording	37	1
+withrecording	37
+call	withrecording	38	0
+withrecording	45
+call	withrecording	38	1
+withrecording	36
+call	withrecording	39	0
+withrecording	45
+call	withrecording	39	1
+withrecording	36
+call	withrecording	40	0
+withrecording	45
+call	withrecording	40	1
+withrecording	36
+call	withrecording	41	0
+withrecording	45
+call	withrecording	41	1
+withrecording	45
+call	withrecording	42	0
+withrecording	44
+call	withrecording	42	1
+withrecording	44
+call	withrecording	43	0
+withrecording	44
+call	withrecording	43	1
+withrecording	44
+call	withrecording	44	0
+withrecording	44
+call	withrecording	44	1
+withrecording	44
+call	withrecording	45	0
+withrecording	45
+call	withrecording	45	1
+withrecording	45
+call	withrecording	46	0
+withrecording	45
+call	withrecording	46	1
+withrecording	36
+call	withrecording	47	0
+withrecording	45
+call	withrecording	47	1
+withrecording	36
+call	withrecording	48	0
+withrecording	45
+call	withrecording	48	1
+withrecording	36
+call	withrecording	49	0
+withrecording	53
+call	withrecording	49	1
+withrecording	53
+call	withrecording	50	0
+withrecording	52
+call	withrecording	50	1
+withrecording	52
+call	withrecording	51	0
+withrecording	52
+call	withrecording	51	1
+withrecording	52
+call	withrecording	52	0
+withrecording	52
+call	withrecording	52	1
+withrecording	52
+call	withrecording	53	0
+withrecording	53
+call	withrecording	53	1
+withrecording	53
+call	withrecording	54	0
+withrecording	45
+call	withrecording	54	1
+withrecording	36
+call	withrecording	55	0
+withrecording	45
+call	withrecording	55	1
+withrecording	36
+call	withrecording	56	0
+withrecording	45
+call	withrecording	56	1
+withrecording	36
+call	withrecording	57	0
+withrecording	45
+call	withrecording	57	1
+withrecording	36
+call	withrecording	58	0
+withrecording	45
+call	withrecording	58	1
+withrecording	36
+call	withrecording	59	0
+withrecording	45
+call	withrecording	59	1
+withrecording	36
+call	withrecording	60	0
+withrecording	45
+call	withrecording	60	1
+withrecording	36
+call	withrecording	61	0
+withrecording	45
+call	withrecording	61	1
+withrecording	36
+call	withrecording	62	0
+withrecording	45
+call	withrecording	62	1
+withrecording	36
+call	withrecording	63	0
+withrecording	45
+call	withrecording	63	1
+withrecording	36
+call	withrecording	64	0
+withrecording	13
+call	withrecording	64	1
+withrecording	4
+call	withrecording	65	0
+withrecording	5
+call	withrecording	65	1
+withrecording	5
+call	withrecording	66	0
+withrecording	4
+call	withrecording	66	1
+withrecording	4
+call	withrecording	67	0
+withrecording	4
+call	withrecording	67	1
+withrecording	4
+call	withrecording	68	0
+withrecording	4
+call	withrecording	68	1
+withrecording	4
+call	withrecording	69	0
+withrecording	5
+call	withrecording	69	1
+withrecording	5
+call	withrecording	70	0
+withrecording	13
+call	withrecording	70	1
+withrecording	4
+call	withrecording	71	0
+withrecording	13
+call	withrecording	71	1
+withrecording	4
+call	withrecording	72	0
+withrecording	13
+call	withrecording	72	1
+withrecording	4
+call	withrecording	73	0
+withrecording	13
+call	withrecording	73	1
+withrecording	13
+call	withrecording	74	0
+withrecording	12
+call	withrecording	74	1
+withrecording	12
+call	withrecording	75	0
+withrecording	12
+call	withrecording	75	1
+withrecording	12
+call	withrecording	76	0
+withrecording	12
+call	withrecording	76	1
+withrecording	12
+call	withrecording	77	0
+withrecording	13
+call	withrecording	77	1
+withrecording	13
+call	withrecording	78	0
+withrecording	13
+call	withrecording	78	1
+withrecording	4
+call	withrecording	79	0
+withrecording	13
+call	withrecording	79	1
+withrecording	4
+call	withrecording	80	0
+withrecording	13
+call	withrecording	80	1
+withrecording	4
+call	withrecording	81	0
+withrecording	21
+call	withrecording	81	1
+withrecording	21
+call	withrecording	82	0
+withrecording	20
+call	withrecording	82	1
+withrecording	20
+call	withrecording	83	0
+withrecording	20
+call	withrecording	83	1
+withrecording	20
+call	withrecording	84	0
+withrecording	20
+call	withrecording	84	1
+withrecording	20
+call	withrecording	85	0
+withrecording	21
+call	withrecording	85	1
+withrecording	21
+call	withrecording	86	0
+withrecording	13
+call	withrecording	86	1
+withrecording	4
+call	withrecording	87	0
+withrecording	13
+call	withrecording	87	1
+withrecording	4
+call	withrecording	88	0
+withrecording	13
+call	withrecording	88	1
+withrecording	4
+call	withrecording	89	0
+withrecording	13
+call	withrecording	89	1
+withrecording	4
+call	withrecording	90	0
+withrecording	13
+call	withrecording	90	1
+withrecording	4
+call	withrecording	91	0
+withrecording	13
+call	withrecording	91	1
+withrecording	4
+call	withrecording	92	0
+withrecording	13
+call	withrecording	92	1
+withrecording	4
+call	withrecording	93	0
+withrecording	13
+call	withrecording	93	1
+withrecording	4
+call	withrecording	94	0
+withrecording	13
+call	withrecording	94	1
+withrecording	4
+call	withrecording	95	0
+withrecording	13
+call	withrecording	95	1
+withrecording	4
+call	withrecording	96	0
+withrecording	45
+call	withrecording	96	1
+withrecording	36
+call	withrecording	97	0
+withrecording	37
+call	withrecording	97	1
+withrecording	37
+call	withrecording	98	0
+withrecording	36
+call	withrecording	98	1
+withrecording	36
+call	withrecording	99	0
+withrecording	36
+call	withrecording	99	1
+withrecording	36
+call	withrecording	100	0
+withrecording	36
+call	withrecording	100	1
+withrecording	36
+call	withrecording	101	0
+withrecording	37
+call	withrecording	101	1
+withrecording	37
+call	withrecording	102	0
+withrecording	45
+call	withrecording	102	1
+withrecording	36
+call	withrecording	103	0
+withrecording	45
+call	withrecording	103	1
+withrecording	36
+call	withrecording	104	0
+withrecording	45
+call	withrecording	104	1
+withrecording	36
+call	withrecording	105	0
+withrecording	45
+call	withrecording	105	1
+withrecording	45
+call	withrecording	106	0
+withrecording	44
+call	withrecording	106	1
+withrecording	44
+call	withrecording	107	0
+withrecording	44
+call	withrecording	107	1
+withrecording	44
+call	withrecording	108	0
+withrecording	44
+call	withrecording	108	1
+withrecording	44
+call	withrecording	109	0
+withrecording	45
+call	withrecording	109	1
+withrecording	45
+call	withrecording	110	0
+withrecording	45
+call	withrecording	110	1
+withrecording	36
+call	withrecording	111	0
+withrecording	45
+call	withrecording	111	1
+withrecording	36
+call	withrecording	112	0
+withrecording	45
+call	withrecording	112	1
+withrecording	36
+call	withrecording	113	0
+withrecording	53
+call	withrecording	113	1
+withrecording	53
+call	withrecording	114	0
+withrecording	52
+call	withrecording	114	1
+withrecording	52
+call	withrecording	115	0
+withrecording	52
+call	withrecording	115	1
+withrecording	52
+call	withrecording	116	0
+withrecording	52
+call	withrecording	116	1
+withrecording	52
+call	withrecording	117	0
+withrecording	53
+call	withrecording	117	1
+withrecording	53
+call	withrecording	118	0
+withrecording	45
+call	withrecording	118	1
+withrecording	36
+call	withrecording	119	0
+withrecording	45
+call	withrecording	119	1
+withrecording	36
+call	withrecording	120	0
+withrecording	45
+call	withrecording	120	1
+withrecording	36
+call	withrecording	121	0
+withrecording	45
+call	withrecording	121	1
+withrecording	36
+call	withrecording	122	0
+withrecording	45
+call	withrecording	122	1
+withrecording	36
+call	withrecording	123	0
+withrecording	45
+call	withrecording	123	1
+withrecording	36
+call	withrecording	124	0
+withrecording	45
+call	withrecording	124	1
+withrecording	36
+call	withrecording	125	0
+withrecording	45
+call	withrecording	125	1
+withrecording	36
+call	withrecording	126	0
+withrecording	45
+call	withrecording	126	1
+withrecording	36
+call	withrecording	127	0
+withrecording	45
+call	withrecording	127	1
+withrecording	36
+call	withrecording	128	0
+withrecording	13
+call	withrecording	128	1
+withrecording	4
+call	withrecording	129	0
+withrecording	13
+call	withrecording	129	1
+withrecording	4
+call	withrecording	130	0
+withrecording	13
+call	withrecording	130	1
+withrecording	4
+call	withrecording	131	0
+withrecording	13
+call	withrecording	131	1
+withrecording	4
+call	withrecording	132	0
+withrecording	13
+call	withrecording	132	1
+withrecording	4
+call	withrecording	133	0
+withrecording	13
+call	withrecording	133	1
+withrecording	4
+call	withrecording	134	0
+withrecording	13
+call	withrecording	134	1
+withrecording	4
+call	withrecording	135	0
+withrecording	13
+call	withrecording	135	1
+withrecording	4
+call	withrecording	136	0
+withrecording	13
+call	withrecording	136	1
+withrecording	4
+call	withrecording	137	0
+withrecording	13
+call	withrecording	137	1
+withrecording	4
+call	withrecording	138	0
+withrecording	13
+call	withrecording	138	1
+withrecording	4
+call	withrecording	139	0
+withrecording	13
+call	withrecording	139	1
+withrecording	4
+call	withrecording	140	0
+withrecording	13
+call	withrecording	140	1
+withrecording	4
+call	withrecording	141	0
+withrecording	13
+call	withrecording	141	1
+withrecording	4
+call	withrecording	142	0
+withrecording	13
+call	withrecording	142	1
+withrecording	4
+call	withrecording	143	0
+withrecording	13
+call	withrecording	143	1
+withrecording	4
+call	withrecording	144	0
+withrecording	13
+call	withrecording	144	1
+withrecording	4
+call	withrecording	145	0
+withrecording	13
+call	withrecording	145	1
+withrecording	4
+call	withrecording	146	0
+withrecording	13
+call	withrecording	146	1
+withrecording	4
+call	withrecording	147	0
+withrecording	13
+call	withrecording	147	1
+withrecording	4
+call	withrecording	148	0
+withrecording	13
+call	withrecording	148	1
+withrecording	4
+call	withrecording	149	0
+withrecording	13
+call	withrecording	149	1
+withrecording	4
+call	withrecording	150	0
+withrecording	13
+call	withrecording	150	1
+withrecording	4
+call	withrecording	151	0
+withrecording	13
+call	withrecording	151	1
+withrecording	4
+call	withrecording	152	0
+withrecording	13
+call	withrecording	152	1
+withrecording	4
+call	withrecording	153	0
+withrecording	13
+call	withrecording	153	1
+withrecording	4
+call	withrecording	154	0
+withrecording	13
+call	withrecording	154	1
+withrecording	4
+call	withrecording	155	0
+withrecording	13
+call	withrecording	155	1
+withrecording	4
+call	withrecording	156	0
+withrecording	13
+call	withrecording	156	1
+withrecording	4
+call	withrecording	157	0
+withrecording	13
+call	withrecording	157	1
+withrecording	4
+call	withrecording	158	0
+withrecording	13
+call	withrecording	158	1
+withrecording	4
+call	withrecording	159	0
+withrecording	13
+call	withrecording	159	1
+withrecording	4
+call	withrecording	160	0
+withrecording	13
+call	withrecording	160	1
+withrecording	4
+call	withrecording	161	0
+withrecording	13
+call	withrecording	161	1
+withrecording	4
+call	withrecording	162	0
+withrecording	13
+call	withrecording	162	1
+withrecording	4
+call	withrecording	163	0
+withrecording	13
+call	withrecording	163	1
+withrecording	4
+call	withrecording	164	0
+withrecording	13
+call	withrecording	164	1
+withrecording	4
+call	withrecording	165	0
+withrecording	13
+call	withrecording	165	1
+withrecording	4
+call	withrecording	166	0
+withrecording	13
+call	withrecording	166	1
+withrecording	4
+call	withrecording	167	0
+withrecording	13
+call	withrecording	167	1
+withrecording	4
+call	withrecording	168	0
+withrecording	13
+call	withrecording	168	1
+withrecording	4
+call	withrecording	169	0
+withrecording	13
+call	withrecording	169	1
+withrecording	4
+call	withrecording	170	0
+withrecording	13
+call	withrecording	170	1
+withrecording	4
+call	withrecording	171	0
+withrecording	13
+call	withrecording	171	1
+withrecording	4
+call	withrecording	172	0
+withrecording	13
+call	withrecording	172	1
+withrecording	4
+call	withrecording	173	0
+withrecording	13
+call	withrecording	173	1
+withrecording	4
+call	withrecording	174	0
+withrecording	13
+call	withrecording	174	1
+withrecording	4
+call	withrecording	175	0
+withrecording	13
+call	withrecording	175	1
+withrecording	4
+call	withrecording	176	0
+withrecording	13
+call	withrecording	176	1
+withrecording	4
+call	withrecording	177	0
+withrecording	13
+call	withrecording	177	1
+withrecording	4
+call	withrecording	178	0
+withrecording	13
+call	withrecording	178	1
+withrecording	4
+call	withrecording	179	0
+withrecording	13
+call	withrecording	179	1
+withrecording	4
+call	withrecording	180	0
+withrecording	13
+call	withrecording	180	1
+withrecording	4
+call	withrecording	181	0
+withrecording	13
+call	withrecording	181	1
+withrecording	4
+call	withrecording	182	0
+withrecording	13
+call	withrecording	182	1
+withrecording	4
+call	withrecording	183	0
+withrecording	13
+call	withrecording	183	1
+withrecording	4
+call	withrecording	184	0
+withrecording	13
+call	withrecording	184	1
+withrecording	4
+call	withrecording	185	0
+withrecording	13
+call	withrecording	185	1
+withrecording	4
+call	withrecording	186	0
+withrecording	13
+call	withrecording	186	1
+withrecording	4
+call	withrecording	187	0
+withrecording	13
+call	withrecording	187	1
+withrecording	4
+call	withrecording	188	0
+withrecording	13
+call	withrecording	188	1
+withrecording	4
+call	withrecording	189	0
+withrecording	13
+call	withrecording	189	1
+withrecording	4
+call	withrecording	190	0
+withrecording	13
+call	withrecording	190	1
+withrecording	4
+call	withrecording	191	0
+withrecording	13
+call	withrecording	191	1
+withrecording	4
+call	withrecording	192	0
+withrecording	13
+call	withrecording	192	1
+withrecording	4
+call	withrecording	193	0
+withrecording	13
+call	withrecording	193	1
+withrecording	4
+call	withrecording	194	0
+withrecording	13
+call	withrecording	194	1
+withrecording	4
+call	withrecording	195	0
+withrecording	13
+call	withrecording	195	1
+withrecording	4
+call	withrecording	196	0
+withrecording	13
+call	withrecording	196	1
+withrecording	4
+call	withrecording	197	0
+withrecording	13
+call	withrecording	197	1
+withrecording	4
+call	withrecording	198	0
+withrecording	13
+call	withrecording	198	1
+withrecording	4
+call	withrecording	199	0
+withrecording	13
+call	withrecording	199	1
+withrecording	4
+call	withrecording	200	0
+withrecording	13
+call	withrecording	200	1
+withrecording	4
+call	withrecording	201	0
+withrecording	13
+call	withrecording	201	1
+withrecording	4
+call	withrecording	202	0
+withrecording	13
+call	withrecording	202	1
+withrecording	4
+call	withrecording	203	0
+withrecording	13
+call	withrecording	203	1
+withrecording	4
+call	withrecording	204	0
+withrecording	13
+call	withrecording	204	1
+withrecording	4
+call	withrecording	205	0
+withrecording	13
+call	withrecording	205	1
+withrecording	4
+call	withrecording	206	0
+withrecording	13
+call	withrecording	206	1
+withrecording	4
+call	withrecording	207	0
+withrecording	13
+call	withrecording	207	1
+withrecording	4
+call	withrecording	208	0
+withrecording	13
+call	withrecording	208	1
+withrecording	4
+call	withrecording	209	0
+withrecording	13
+call	withrecording	209	1
+withrecording	4
+call	withrecording	210	0
+withrecording	13
+call	withrecording	210	1
+withrecording	4
+call	withrecording	211	0
+withrecording	13
+call	withrecording	211	1
+withrecording	4
+call	withrecording	212	0
+withrecording	13
+call	withrecording	212	1
+withrecording	4
+call	withrecording	213	0
+withrecording	13
+call	withrecording	213	1
+withrecording	4
+call	withrecording	214	0
+withrecording	13
+call	withrecording	214	1
+withrecording	4
+call	withrecording	215	0
+withrecording	13
+call	withrecording	215	1
+withrecording	4
+call	withrecording	216	0
+withrecording	13
+call	withrecording	216	1
+withrecording	4
+call	withrecording	217	0
+withrecording	13
+call	withrecording	217	1
+withrecording	4
+call	withrecording	218	0
+withrecording	13
+call	withrecording	218	1
+withrecording	4
+call	withrecording	219	0
+withrecording	13
+call	withrecording	219	1
+withrecording	4
+call	withrecording	220	0
+withrecording	13
+call	withrecording	220	1
+withrecording	4
+call	withrecording	221	0
+withrecording	13
+call	withrecording	221	1
+withrecording	4
+call	withrecording	222	0
+withrecording	13
+call	withrecording	222	1
+withrecording	4
+call	withrecording	223	0
+withrecording	13
+call	withrecording	223	1
+withrecording	4
+call	withrecording	224	0
+withrecording	13
+call	withrecording	224	1
+withrecording	4
+call	withrecording	225	0
+withrecording	13
+call	withrecording	225	1
+withrecording	4
+call	withrecording	226	0
+withrecording	13
+call	withrecording	226	1
+withrecording	4
+call	withrecording	227	0
+withrecording	13
+call	withrecording	227	1
+withrecording	4
+call	withrecording	228	0
+withrecording	13
+call	withrecording	228	1
+withrecording	4
+call	withrecording	229	0
+withrecording	13
+call	withrecording	229	1
+withrecording	4
+call	withrecording	230	0
+withrecording	13
+call	withrecording	230	1
+withrecording	4
+call	withrecording	231	0
+withrecording	13
+call	withrecording	231	1
+withrecording	4
+call	withrecording	232	0
+withrecording	13
+call	withrecording	232	1
+withrecording	4
+call	withrecording	233	0
+withrecording	13
+call	withrecording	233	1
+withrecording	4
+call	withrecording	234	0
+withrecording	13
+call	withrecording	234	1
+withrecording	4
+call	withrecording	235	0
+withrecording	13
+call	withrecording	235	1
+withrecording	4
+call	withrecording	236	0
+withrecording	13
+call	withrecording	236	1
+withrecording	4
+call	withrecording	237	0
+withrecording	13
+call	withrecording	237	1
+withrecording	4
+call	withrecording	238	0
+withrecording	13
+call	withrecording	238	1
+withrecording	4
+call	withrecording	239	0
+withrecording	13
+call	withrecording	239	1
+withrecording	4
+call	withrecording	240	0
+withrecording	13
+call	withrecording	240	1
+withrecording	4
+call	withrecording	241	0
+withrecording	13
+call	withrecording	241	1
+withrecording	4
+call	withrecording	242	0
+withrecording	13
+call	withrecording	242	1
+withrecording	4
+call	withrecording	243	0
+withrecording	13
+call	withrecording	243	1
+withrecording	4
+call	withrecording	244	0
+withrecording	13
+call	withrecording	244	1
+withrecording	4
+call	withrecording	245	0
+withrecording	13
+call	withrecording	245	1
+withrecording	4
+call	withrecording	246	0
+withrecording	13
+call	withrecording	246	1
+withrecording	4
+call	withrecording	247	0
+withrecording	13
+call	withrecording	247	1
+withrecording	4
+call	withrecording	248	0
+withrecording	13
+call	withrecording	248	1
+withrecording	4
+call	withrecording	249	0
+withrecording	13
+call	withrecording	249	1
+withrecording	4
+call	withrecording	250	0
+withrecording	13
+call	withrecording	250	1
+withrecording	4
+call	withrecording	251	0
+withrecording	13
+call	withrecording	251	1
+withrecording	4
+call	withrecording	252	0
+withrecording	13
+call	withrecording	252	1
+withrecording	4
+call	withrecording	253	0
+withrecording	13
+call	withrecording	253	1
+withrecording	4
+call	withrecording	254	0
+withrecording	13
+call	withrecording	254	1
+withrecording	4
+call	withrecording	255	0
+withrecording	13
+call	withrecording	255	1
+withrecording	4
+call	options
+option	0	As before (Start Logging On Button Press decides)
+option	1	No
+option	2	Single press
+option	3	Double press
