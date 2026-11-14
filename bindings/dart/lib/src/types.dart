@@ -6,7 +6,20 @@ import 'dart:typed_data';
 import 'dock.dart' show DockResult;
 import 'smart_dock.dart' show ActiveSlot, BaseResult, SlotAccess;
 import 'verisense_session.dart'
-    show VerisenseCause, VerisenseSession, VerisenseSessionRequest, VerisenseSessionResult, VerisenseSyncResult;
+    show
+        VerisenseCalibrationRead,
+        VerisenseCause,
+        VerisenseDebugCommand,
+        VerisenseDebugReply,
+        VerisenseFactoryTestReport,
+        VerisenseOperation,
+        VerisenseOperationResult,
+        VerisensePpgLedTestFailed,
+        VerisensePpgLedTestFailure,
+        VerisenseSession,
+        VerisenseSessionRequest,
+        VerisenseSessionResult,
+        VerisenseSyncResult;
 
 enum State {
   disconnected(0),
@@ -143,7 +156,28 @@ enum EventType {
   audioSupport(33),
 
   /// The audio recorder's status; see [Event.audioStatus].
-  audioStatus(34);
+  audioStatus(34),
+
+  /// The calibration blob a [VerisenseSession] read (C ABI 23); see [Event.verisenseCalibration].
+  verisenseCalibration(35),
+
+  /// The PPG LED test did not pass, and why; see [Event.verisensePpgLedTestFailed].
+  verisensePpgLedTestFailed(36),
+
+  /// An answered debug command's reply; see [Event.verisenseDebugReply].
+  verisenseDebugReply(37),
+
+  /// The payload CRC check's bank indexes that fail; see [Event.verisensePayloadCrcErrors].
+  verisensePayloadCrcErrors(38),
+
+  /// The factory test report's next part, as it came; see [Event.verisenseFactoryTestReportText].
+  verisenseFactoryTestReportText(39),
+
+  /// The factory test report's end, the whole report; see [Event.verisenseFactoryTestReport].
+  verisenseFactoryTestReport(40),
+
+  /// How a [VerisenseSession] operation ended; see [Event.verisenseOperationResult].
+  verisenseOperationResult(41);
 
   const EventType(this.code);
   final int code;
@@ -422,6 +456,75 @@ final class AudioStatus {
 
   /// The status in the library's words.
   final String message;
+}
+
+/// Configuration byte 232's button modes, its bits 0-2, as its `button_mode` setting takes them
+/// (C ABI 23, SHIMMER_BUTTON_MODE_*). `Configuration.splitButtonMode` reads one as its two settings,
+/// and `Configuration.joinButtonMode` makes one from them.
+abstract final class ButtonMode {
+  /// As before: Start Logging On Button Press (byte 217 bit 5) decides.
+  static const legacy = 0;
+  static const disabled = 1;
+
+  /// A press starts and stops logging.
+  static const singlePress = 2;
+
+  /// A double press starts and stops logging.
+  static const doublePress = 3;
+
+  /// A double press starts and stops logging, and every press and release is recorded.
+  static const doubleRecorded = 4;
+
+  /// Every press and release is recorded, logging untouched.
+  static const recorded = 5;
+}
+
+/// What a press of the button does to logging, the second of the button mode's two settings (C ABI
+/// 23, SHIMMER_BUTTON_LOGGING_*).
+enum ButtonLogging {
+  /// Start Logging On Button Press (byte 217 bit 5) decides: mode 0.
+  asBefore(0),
+
+  /// A press never starts or stops logging: modes 1 and 5.
+  none(1),
+
+  /// A press starts and stops logging: mode 2.
+  singlePress(2),
+
+  /// A double press starts and stops logging: modes 3 and 4.
+  doublePress(3);
+
+  const ButtonLogging(this.code);
+  final int code;
+
+  static ButtonLogging? fromCode(int code) => values.where((l) => l.code == code).firstOrNull;
+}
+
+/// The button mode as the two settings it holds (C ABI 23), which a host can show apart: whether
+/// every press and release is recorded (an enable of its own, beside the sensors), and what a press
+/// does to logging. Presses are recorded only with no press or a double press.
+final class ButtonModeParts {
+  const ButtonModeParts(this.recordsPresses, this.logging);
+  final bool recordsPresses;
+  final ButtonLogging logging;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ButtonModeParts && other.recordsPresses == recordsPresses && other.logging == logging;
+
+  @override
+  int get hashCode => Object.hash(recordsPresses, logging);
+
+  @override
+  String toString() => 'ButtonModeParts(recordsPresses: $recordsPresses, logging: ${logging.name})';
+}
+
+/// A choice of what a press does to logging, as a setting offers it
+/// (`Configuration.buttonLoggingOptions`).
+final class ButtonLoggingOption {
+  const ButtonLoggingOption(this.logging, this.label);
+  final ButtonLogging logging;
+  final String label;
 }
 
 /// What the handshake read of the device: its hardware, firmware and expansion board.
@@ -764,6 +867,54 @@ final class Event {
   /// VERISENSE_SYNC_DATA's: the data response's index (its payload is [packet]).
   int? get verisenseSyncIndex =>
       type == EventType.verisenseSyncData && values.isNotEmpty ? _integer(values.first) : null;
+
+  /// VERISENSE_CALIBRATION's (C ABI 23): the blob's blocks and bytes.
+  VerisenseCalibrationRead? get verisenseCalibration => type == EventType.verisenseCalibration && values.isNotEmpty
+      ? VerisenseCalibrationRead(values[0] < 0 ? null : _integer(values[0]), packet ?? Uint8List(0))
+      : null;
+
+  /// VERISENSE_PPG_LED_TEST_FAILED's (C ABI 23).
+  VerisensePpgLedTestFailed? get verisensePpgLedTestFailed {
+    if (type != EventType.verisensePpgLedTestFailed || values.length < 2) return null;
+    final failure = VerisensePpgLedTestFailure.fromCode(values[0].toInt());
+    return failure == null ? null : VerisensePpgLedTestFailed(failure, values[1] < 0 ? null : values[1] != 0);
+  }
+
+  /// VERISENSE_DEBUG_REPLY's (C ABI 23): the command and its reply's payload.
+  VerisenseDebugReply? get verisenseDebugReply {
+    if (type != EventType.verisenseDebugReply || values.isEmpty) return null;
+    final command = VerisenseDebugCommand.fromCode(values[0].toInt());
+    return command == null ? null : VerisenseDebugReply(command, packet ?? Uint8List(0));
+  }
+
+  /// VERISENSE_PAYLOAD_CRC_ERRORS's (C ABI 23): the bank indexes whose payload fails its CRC, none if
+  /// every one passes; at most `VerisenseSession.payloadCrcCheckMost`, so a full list may leave some
+  /// out.
+  List<int>? get verisensePayloadCrcErrors =>
+      type == EventType.verisensePayloadCrcErrors ? [for (final v in values) _integer(v)] : null;
+
+  /// VERISENSE_FACTORY_TEST_REPORT_TEXT's (C ABI 23): the report's next part, each byte the device
+  /// sent a character (its degree sign 0xB0 included), control bytes but TAB, CR and LF left out.
+  String? get verisenseFactoryTestReportText =>
+      type == EventType.verisenseFactoryTestReportText ? message ?? '' : null;
+
+  /// VERISENSE_FACTORY_TEST_REPORT's (C ABI 23): the outcome and the whole report.
+  VerisenseFactoryTestReport? get verisenseFactoryTestReport =>
+      type == EventType.verisenseFactoryTestReport && values.isNotEmpty
+      ? VerisenseFactoryTestReport(
+          FactoryTestOutcome.values.elementAtOrNull(_integer(values[0])) ?? FactoryTestOutcome.incomplete,
+          message ?? '',
+        )
+      : null;
+
+  /// VERISENSE_OPERATION_RESULT's (C ABI 23).
+  VerisenseOperationResult? get verisenseOperationResult {
+    if (type != EventType.verisenseOperationResult || values.length < 3) return null;
+    final operation = VerisenseOperation.fromCode(values[0].toInt());
+    if (operation == null) return null;
+    final command = values[2] < 0 ? null : VerisenseDebugCommand.fromCode(values[2].toInt());
+    return VerisenseOperationResult(operation, command, values[1] == 1, message ?? '');
+  }
 
   /// A [VerisenseSession]'s ERROR's cause.
   VerisenseCause? get verisenseCause =>

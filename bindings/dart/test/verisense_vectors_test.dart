@@ -1,7 +1,8 @@
 // Every Verisense vector file (conformance/verisense; see conformance/README.md) replayed through
 // the Dart binding: each call made through VerisenseMessages, VerisenseOperationalConfig,
-// VerisenseDataStream or VerisenseDataFile, and what it gave written back in the vectors' form,
-// must be the file's lines exactly. Numbers are compared as their IEEE bits.
+// VerisenseDataStream, VerisenseDataFile, VerisenseCalibration or VerisenseUtilities, and what it
+// gave written back in the vectors' form, must be the file's lines exactly. Numbers are compared as
+// their IEEE bits.
 
 import 'dart:io';
 import 'dart:typed_data';
@@ -18,7 +19,7 @@ void main() {
   final names = vectors.listSync().map((f) => f.uri.pathSegments.last).where((n) => n.endsWith('.vectors')).toList()
     ..sort();
 
-  test('there are Verisense vectors', () => expect(names.length, 8));
+  test('there are Verisense vectors', () => expect(names.length, 9));
 
   for (final name in names) {
     test(name, () {
@@ -197,7 +198,7 @@ final class VerisenseReplay {
             ...fileLines(i, f),
         ];
       default:
-        return runAbi20(call) ?? fail('unknown call ${call[1]}');
+        return runAbi20(call) ?? runAbi23(call) ?? fail('unknown call ${call[1]}');
     }
   }
 
@@ -243,6 +244,63 @@ final class VerisenseReplay {
       default:
         return null;
     }
+  }
+
+  /// The C ABI 23 calls: a host's utilities, through VerisenseUtilities, each giving one line. Null
+  /// for another.
+  List<String>? runAbi23(List<String> call) {
+    int n(int k) => int.parse(call[k]);
+    // The text a call gave, or why the library refused it.
+    String given(String what, String Function() text) {
+      try {
+        return '$what\t${text()}';
+      } on Refused catch (e) {
+        return 'refused\t${e.reason}';
+      }
+    }
+
+    final String line;
+    switch (call[1]) {
+      case 'pairingpin':
+        line = given('pin', () => VerisenseUtilities.pairingPin(call[2]));
+      case 'defaultpasskey':
+        line = 'passkey\t${VerisenseUtilities.defaultPasskeyForId(call[2]) ?? 'none'}';
+      case 'parsename':
+        final name = VerisenseUtilities.parseAdvertisedName(call[2]);
+        line = name == null ? 'name\tnone' : 'name\t${name.prefix}\t${name.passkeyId}\t${name.uniqueId}';
+      case 'buildname':
+        line = 'name\t${VerisenseUtilities.buildAdvertisedName(call[2], call[3], call[4]) ?? 'none'}';
+      case 'macid':
+        line = 'macid\t${VerisenseUtilities.macIdFromName(call[2]) ?? 'none'}';
+      case 'filetag':
+        line = given('filetag', () => VerisenseUtilities.deviceFileTag(call[2]));
+      case 'binaryfilename':
+        line = given('filename', () => VerisenseUtilities.uploadBinaryFileName(n(2), n(3)));
+      case 'calibrationfilename':
+        line = given('filename', () => VerisenseUtilities.calibrationFileName(n(2), n(3)));
+      case 'csvfilename':
+        line = given('filename', () => VerisenseUtilities.parsedCsvFileName(n(2), call[3], n(4)));
+      case 'folders':
+        line = [
+          'folders',
+          VerisenseUtilities.binaryFiles,
+          VerisenseUtilities.calibrationParameters,
+          VerisenseUtilities.sensorCalibration,
+        ].join('\t');
+      case 'sensorfolders':
+        line = given('segments', () => VerisenseUtilities.sensorFolderSegments(call[2], call[3], call[4]).join('\t'));
+      case 'duplicate':
+        line = given('filename', () => VerisenseUtilities.applyDuplicateSuffix(call[2], n(3)));
+      case 'nextavailable':
+        line = given('filename', () => VerisenseUtilities.nextAvailableDuplicateFileName(call[2], call.sublist(3)));
+      case 'chargerstatus':
+        line = 'charger\t${VerisenseUtilities.chargerStatusText(n(2), n(3), n(4), n(5))}';
+      case 'firmwaretext':
+        line = given('firmware', () => VerisenseUtilities.firmwareVersionText(n(2), n(3), n(4)));
+      default:
+        return null;
+    }
+    return [line];
   }
 }
 

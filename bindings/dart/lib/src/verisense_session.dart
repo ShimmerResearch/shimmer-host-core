@@ -1,6 +1,8 @@
 // A Verisense on one link, and its firmware update (C ABI 20): the session the core runs (its
-// bootstrap, streaming, the operational configuration's write and the logged data's transfer), the
-// retries of a connection, Nordic's Secure DFU against its bootloader, and the attempts at it.
+// bootstrap, streaming, the operational configuration's write and the logged data's transfer, and
+// from C ABI 23 its operations: the calibration blob, the PPG LED test, the debug commands and the
+// factory test report), the retries of a connection, Nordic's Secure DFU against its bootloader,
+// and the attempts at it.
 
 import 'dart:ffi';
 import 'dart:typed_data';
@@ -44,6 +46,95 @@ enum VerisenseCause {
   static VerisenseCause? fromCode(int code) => values.where((c) => c.code == code).firstOrNull;
 }
 
+/// A [VerisenseSession] operation (C ABI 23), in a VERISENSE_OPERATION_RESULT
+/// (SHIMMER_VERISENSE_OPERATION_*), with its name in the library's words.
+enum VerisenseOperation {
+  readCalibration(SHIMMER_VERISENSE_OPERATION_READ_CALIBRATION, 'read_calibration'),
+  writeCalibration(SHIMMER_VERISENSE_OPERATION_WRITE_CALIBRATION, 'write_calibration'),
+  startPpgLedTest(SHIMMER_VERISENSE_OPERATION_START_PPG_LED_TEST, 'start_ppg_led_test'),
+  stopPpgLedTest(SHIMMER_VERISENSE_OPERATION_STOP_PPG_LED_TEST, 'stop_ppg_led_test'),
+
+  /// Which one, [VerisenseOperationResult.command].
+  debugCommand(SHIMMER_VERISENSE_OPERATION_DEBUG_COMMAND, 'debug_command'),
+  factoryTestReport(SHIMMER_VERISENSE_OPERATION_FACTORY_TEST_REPORT, 'factory_test_report');
+
+  const VerisenseOperation(this.code, this.libraryName);
+  final int code;
+  final String libraryName;
+
+  static VerisenseOperation? fromCode(int code) => values.where((o) => o.code == code).firstOrNull;
+}
+
+/// A debug command [VerisenseSession.debugCommand] sends (C ABI 23): its code, the firmware's own
+/// debug mode (SHIMMER_VERISENSE_DEBUG_*), and its name in the library's words.
+enum VerisenseDebugCommand {
+  /// Refused by the firmware, whose handler is disabled: there for completeness.
+  eraseFlashLookupTable(SHIMMER_VERISENSE_DEBUG_ERASE_FLASH_LOOKUP_TABLE, 'erase_flash_lookup_table'),
+
+  /// Refused by the firmware, whose handler is disabled: WRITE_ERASE_LOGGED_DATA is the erase it
+  /// runs.
+  eraseLongTermFlash(SHIMMER_VERISENSE_DEBUG_ERASE_LONG_TERM_FLASH, 'erase_long_term_flash'),
+
+  /// Refused by the firmware, which has no handler for it.
+  eraseShortTermFlash1(SHIMMER_VERISENSE_DEBUG_ERASE_SHORT_TERM_FLASH_1, 'erase_short_term_flash_1'),
+
+  /// Refused by the firmware, which has no handler for it.
+  eraseShortTermFlash2(SHIMMER_VERISENSE_DEBUG_ERASE_SHORT_TERM_FLASH_2, 'erase_short_term_flash_2'),
+
+  /// Erases all the logged data, and is answered with the test lookup table; only firmware built
+  /// with the table runs it.
+  loadTestLookupTable(SHIMMER_VERISENSE_DEBUG_LOAD_TEST_LOOKUP_TABLE, 'load_test_lookup_table'),
+
+  /// The status LED at `arg0` lit and the others off; 0xFF all off.
+  ledTest(SHIMMER_VERISENSE_DEBUG_LED_TEST, 'led_test'),
+
+  /// Answered with the bank indexes whose payload fails its CRC ([Event.verisensePayloadCrcErrors]).
+  checkPayloadCrcErrors(SHIMMER_VERISENSE_DEBUG_CHECK_PAYLOAD_CRC_ERRORS, 'check_payload_crc_errors'),
+
+  /// Run once the link closes.
+  powerProfiler(SHIMMER_VERISENSE_DEBUG_POWER_PROFILER, 'power_profiler'),
+
+  /// Complete on its ACK: the device resets when the link next closes.
+  systemReset(SHIMMER_VERISENSE_DEBUG_SYSTEM_RESET, 'system_reset'),
+
+  /// `arg0` loops of its stages, each `arg1` ms long (0 to 65535 each).
+  icPowerConsumptionTest(SHIMMER_VERISENSE_DEBUG_IC_POWER_CONSUMPTION_TEST, 'ic_power_consumption_test'),
+
+  /// Every BLE bond deleted: every bonded host must pair again.
+  deleteAllBonds(SHIMMER_VERISENSE_DEBUG_DELETE_ALL_BONDS, 'delete_all_bonds');
+
+  const VerisenseDebugCommand(this.code, this.libraryName);
+  final int code;
+  final String libraryName;
+
+  static VerisenseDebugCommand? fromCode(int code) => values.where((c) => c.code == code).firstOrNull;
+}
+
+/// Why the MAX86xxx PPG LED test did not pass (C ABI 23; SHIMMER_VERISENSE_PPG_LED_TEST_*), with its
+/// name in the library's words. The firmware NACKs the test alike when the MAX86xxx does not answer,
+/// on a board without one, and when it does not know the test, so the board decides which: show an
+/// operator the failure, not "LEDs dead".
+enum VerisensePpgLedTestFailure {
+  /// Refused on a board with a MAX86xxx: the PPG did not answer, a bus fault. Its LEDs are not known
+  /// to be dead.
+  ppgComms(SHIMMER_VERISENSE_PPG_LED_TEST_PPG_COMMS, 'ppg-comms'),
+
+  /// Refused on a board without a MAX86xxx: the test never ran. Not a fault.
+  notSupported(SHIMMER_VERISENSE_PPG_LED_TEST_NOT_SUPPORTED, 'not-supported'),
+
+  /// No reply in 3 s: the link's problem, no verdict on the PPG.
+  noResponse(SHIMMER_VERISENSE_PPG_LED_TEST_NO_RESPONSE, 'no-response'),
+
+  /// Refused on a board not known, or the link lost: no verdict on the PPG.
+  unknown(SHIMMER_VERISENSE_PPG_LED_TEST_UNKNOWN, 'unknown');
+
+  const VerisensePpgLedTestFailure(this.code, this.libraryName);
+  final int code;
+  final String libraryName;
+
+  static VerisensePpgLedTestFailure? fromCode(int code) => values.where((f) => f.code == code).firstOrNull;
+}
+
 /// A write a [VerisenseSession] asks for: with response (a stream's stop, acknowledged at the ATT
 /// layer) or without.
 final class VerisenseWrite {
@@ -67,6 +158,68 @@ final class VerisenseSyncResult {
 
   /// The data responses handed over.
   final int payloads;
+  final String message;
+}
+
+/// The calibration blob [VerisenseSession.readCalibration] read: VERISENSE_CALIBRATION's
+/// ([Event.verisenseCalibration], C ABI 23).
+final class VerisenseCalibrationRead {
+  const VerisenseCalibrationRead(this.blocks, this.bytes);
+
+  /// The blob's blocks; null where the bytes do not read as a blob (the result says why).
+  final int? blocks;
+
+  /// The blob as the device sent it, to read with `VerisenseCalibration`.
+  final Uint8List bytes;
+}
+
+/// The PPG LED test did not pass: VERISENSE_PPG_LED_TEST_FAILED's ([Event.verisensePpgLedTestFailed],
+/// C ABI 23), before the test's result.
+final class VerisensePpgLedTestFailed {
+  const VerisensePpgLedTestFailed(this.failure, this.hasMax86xxx);
+  final VerisensePpgLedTestFailure failure;
+
+  /// Whether the board has a MAX86xxx; null where the board is not known.
+  final bool? hasMax86xxx;
+}
+
+/// An answered debug command's reply: VERISENSE_DEBUG_REPLY's ([Event.verisenseDebugReply], C ABI
+/// 23), before its result.
+final class VerisenseDebugReply {
+  const VerisenseDebugReply(this.command, this.bytes);
+  final VerisenseDebugCommand command;
+
+  /// The reply's payload.
+  final Uint8List bytes;
+}
+
+/// The factory test report's end: VERISENSE_FACTORY_TEST_REPORT's
+/// ([Event.verisenseFactoryTestReport], C ABI 23), before the run's result.
+final class VerisenseFactoryTestReport {
+  const VerisenseFactoryTestReport(this.outcome, this.text);
+
+  /// COMPLETE once its TEST END line came; REFUSED for a NACK (the firmware runs no test while a
+  /// sensor records or streams); UNANSWERED for a start never ACKed; INCOMPLETE once given up after
+  /// the quiet period; LINK_LOST with what came.
+  final FactoryTestOutcome outcome;
+
+  /// The report as far as it came, every FACTORY_TEST_REPORT_TEXT joined, to read with
+  /// `FactoryTestReport.parseVerisense`.
+  final String text;
+}
+
+/// How a [VerisenseSession] operation ended: VERISENSE_OPERATION_RESULT's
+/// ([Event.verisenseOperationResult], C ABI 23). Every operation ends with exactly one, the state
+/// left as it was.
+final class VerisenseOperationResult {
+  const VerisenseOperationResult(this.operation, this.command, this.complete, this.message);
+  final VerisenseOperation operation;
+
+  /// For a debug command, which one; null for the other operations.
+  final VerisenseDebugCommand? command;
+  final bool complete;
+
+  /// What happened, or why not.
   final String message;
 }
 
@@ -98,6 +251,13 @@ final _sessionFinalizer = NativeFinalizer(
 /// [operational] give what the bootstrap read), VERISENSE_RESULT, VERISENSE_STREAM (a stream
 /// payload, [Event.packet], to decode with a `VerisenseDataStream`), VERISENSE_SYNC_DATA (a data
 /// response taken, [Event.packet]) and VERISENSE_SYNC_RESULT.
+///
+/// From READY, beside streaming and the transfer, it runs one operation at a time (C ABI 23):
+/// [readCalibration], [writeCalibration], [max86xxxLedTest], [debugCommand] and
+/// [runFactoryTestReport]. Each ends with one VERISENSE_OPERATION_RESULT
+/// ([Event.verisenseOperationResult]), the state left as it was; its other events come before the
+/// result, after the session's own events of the same call. Another call while one runs, or one out
+/// of READY, fails the session, as any call out of place does.
 ///
 /// One object serves one link, from one isolate. Its native memory is freed by [dispose], or when
 /// it is garbage collected.
@@ -160,6 +320,103 @@ final class VerisenseSession implements Finalizable {
   VerisenseOutput sync({int? monotonicMs}) =>
       _call(monotonicMs, (s, m) => shimmer_logandstream_verisense_session_sync(s, m));
 
+  /// The most bank indexes a payload CRC check's reply holds, the firmware's limit: a full list
+  /// ([Event.verisensePayloadCrcErrors]) may leave some out.
+  static const payloadCrcCheckMost = SHIMMER_VERISENSE_PAYLOAD_CRC_CHECK_MOST;
+
+  /// The quiet period [runFactoryTestReport] is given unless the host has another, and the shortest
+  /// it takes.
+  static const reportQuietMs = SHIMMER_VERISENSE_REPORT_QUIET_MS;
+  static const reportQuietMinMs = SHIMMER_VERISENSE_REPORT_QUIET_MIN_MS;
+
+  /// Reads the calibration blob, from READY (C ABI 23; firmware v2.00.004 on, as earlier firmware
+  /// NACKs it), waiting 8 s for the whole blob however many notifications carry it: a
+  /// VERISENSE_CALIBRATION ([Event.verisenseCalibration]) with the blob as the device sent it, to
+  /// read with `VerisenseCalibration`, then the result.
+  VerisenseOutput readCalibration({int? monotonicMs}) =>
+      _call(monotonicMs, (s, m) => shimmer_logandstream_verisense_session_read_calibration(s, m));
+
+  /// Writes a calibration blob (`VerisenseCalibration.bytes`, or a VERISENSE_CALIBRATION's), from
+  /// READY (C ABI 23): in chunks of 128 bytes, each once the device has ACKed the one before, each
+  /// waited for 3 s. A NACK or a chunk unanswered ends it, the device then holding a part-written
+  /// blob until it is written again or restarts. Not sent, the result saying why, unless the device
+  /// reports firmware v2.00.006 or later (before it a chunk overran the firmware's receive buffer and
+  /// corrupted the blob), nor for bytes that do not read as a blob, a format other than version 2,
+  /// or a blob over the firmware's 1280 bytes.
+  VerisenseOutput writeCalibration(List<int> blob, {int? monotonicMs}) => _call(
+    monotonicMs,
+    (s, m) => using(
+      (a) => shimmer_logandstream_verisense_session_write_calibration(s, bytesIn(a, blob), blob.length, m),
+    ),
+  );
+
+  /// Lights the MAX86xxx PPG's LEDs ([start] true) or turns them off, from READY (C ABI 23):
+  /// complete on the device's ACK. Otherwise a VERISENSE_PPG_LED_TEST_FAILED
+  /// ([Event.verisensePpgLedTestFailed]) comes first, saying why: a NACK on a board with a MAX86xxx
+  /// is a PPG bus fault, not dead LEDs.
+  VerisenseOutput max86xxxLedTest(bool start, {int? monotonicMs}) =>
+      _call(monotonicMs, (s, m) => shimmer_logandstream_verisense_session_max86xxx_led_test(s, start ? 1 : 0, m));
+
+  /// Sends a debug command (FW_DEBUG), from READY (C ABI 23), waited for 3 s: complete on its ACK,
+  /// or for the two the device answers, on its reply, a VERISENSE_DEBUG_REPLY
+  /// ([Event.verisenseDebugReply]) first; the payload CRC check's then a VERISENSE_PAYLOAD_CRC_ERRORS
+  /// ([Event.verisensePayloadCrcErrors]). [arg0] is the LED test's LED (0 to 255) or the power
+  /// consumption test's loops (0 to 65535), [arg1] that test's stage interval in ms (0 to 65535); the
+  /// others take none and ignore them. A NACK ends it, saying why the firmware refuses it. Throws
+  /// [InvalidArgument] for an argument out of its range.
+  VerisenseOutput debugCommand(VerisenseDebugCommand command, {int arg0 = 0, int arg1 = 0, int? monotonicMs}) {
+    final what = "${command.libraryName}'s arguments out of their range: $arg0 and $arg1";
+    _fits([arg0, arg1], what);
+    return _call(
+      monotonicMs,
+      (s, m) => shimmer_logandstream_verisense_session_debug_command(s, command.code, arg0, arg1, m),
+      argument: what,
+    );
+  }
+
+  /// Runs the factory test report (test mode 0xFE), from READY (C ABI 23), with the board's hardware
+  /// version, the device's own as its production configuration reports it (the firmware takes the
+  /// board from the request), and the [suite]: 0 everything, 1 the LEDs, 2 the chips, 3 the LED
+  /// states; another, up to 255, is not sent, the result saying why. Its text comes as it is printed
+  /// (VERISENSE_FACTORY_TEST_REPORT_TEXT, [Event.verisenseFactoryTestReportText]), then the whole
+  /// report (VERISENSE_FACTORY_TEST_REPORT, [Event.verisenseFactoryTestReport]), then the result.
+  /// It is given up once the link has been quiet for [quietMs] (at least [reportQuietMinMs]),
+  /// counted from the last bytes received, so a long report that keeps printing runs to its end: the
+  /// device is then told to stop, and the outcome is INCOMPLETE. Throws [InvalidArgument] for a
+  /// hardware major or minor over 255, an internal version over 65535, or a suite over 255.
+  VerisenseOutput runFactoryTestReport(
+    int hardwareMajor,
+    int hardwareMinor,
+    int hardwareInternal,
+    int suite, {
+    int quietMs = reportQuietMs,
+    int? monotonicMs,
+  }) {
+    final what =
+        'a hardware version of 0 to 255, 0 to 255 and 0 to 65535, a suite of 0 to 255 and a quiet '
+        'period of 0 or more; not $hardwareMajor, $hardwareMinor, $hardwareInternal, $suite and $quietMs';
+    _fits([hardwareMajor, hardwareMinor, hardwareInternal, suite], what);
+    if (quietMs < 0) throw InvalidArgument(what);
+    return _call(
+      monotonicMs,
+      (s, m) => shimmer_logandstream_verisense_session_run_factory_test_report(
+        s,
+        hardwareMajor,
+        hardwareMinor,
+        hardwareInternal,
+        suite,
+        quietMs,
+        m,
+      ),
+      argument: what,
+    );
+  }
+
+  /// Throws [InvalidArgument] for a number the C ABI's 32-bit field would not carry as it is.
+  static void _fits(List<int> numbers, String what) {
+    if (numbers.any((n) => n < 0 || n > 0xFFFFFFFF)) throw InvalidArgument(what);
+  }
+
   State get state {
     final code = shimmer_logandstream_verisense_session_state(_handle);
     check(code);
@@ -193,9 +450,13 @@ final class VerisenseSession implements Finalizable {
     return bytes == nullptr ? null : bytesOf(bytes, count.value);
   });
 
-  VerisenseOutput _call(int? monotonic, int Function(Pointer<ShimmerVerisenseSession>, int) f) {
+  /// Makes an input call and drains it. [argument] says what the call cannot take, for the core's
+  /// SHIMMER_ERROR_ARGUMENT.
+  VerisenseOutput _call(int? monotonic, int Function(Pointer<ShimmerVerisenseSession>, int) f, {String? argument}) {
     final s = _handle;
-    check(f(s, monotonic ?? monotonicMs()));
+    final code = f(s, monotonic ?? monotonicMs());
+    if (code == SHIMMER_ERROR_ARGUMENT && argument != null) throw InvalidArgument(argument);
+    check(code);
     return using((a) {
       final count = a<Uint32>();
       final writes = <VerisenseWrite>[];

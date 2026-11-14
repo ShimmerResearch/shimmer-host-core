@@ -242,6 +242,77 @@ final class Configuration implements Finalizable {
     return answer == 1;
   }
 
+  // The button mode in two parts (C ABI 23): configuration byte 232's `button_mode` (bits 0-2) holds
+  // whether every press and release is recorded and what a press does to logging, which a host can
+  // offer apart and join into the mode it sets.
+
+  /// A value of configuration byte 232, or of its `button_mode` setting, as its two settings, read as
+  /// the firmware reads the byte (corrected first: a reserved mode, or a byte with bit 7 set, is as
+  /// before). Throws [InvalidArgument] for a value that is not a byte.
+  static ButtonModeParts splitButtonMode(int raw) {
+    core.checkAbi();
+    _byte(raw);
+    final records = shimmer_logandstream_button_mode_records_presses(raw);
+    core.check(records);
+    return ButtonModeParts(records == 1, _logging(shimmer_logandstream_button_mode_logging(raw)));
+  }
+
+  /// The button mode ([ButtonMode]) for the two settings, to set as `button_mode`; null where the
+  /// firmware has no mode for them together: presses are recorded only with no press or a double
+  /// press ([canRecordPressesWith]).
+  static int? joinButtonMode(bool recordsPresses, ButtonLogging logging) {
+    core.checkAbi();
+    final mode = shimmer_logandstream_join_button_mode(recordsPresses ? 1 : 0, logging.code);
+    if (mode == SHIMMER_ERROR_REFUSED) return null;
+    core.check(mode);
+    return mode;
+  }
+
+  /// Whether presses can be recorded while a press does [logging]: with no press or a double press
+  /// only.
+  static bool canRecordPressesWith(ButtonLogging logging) {
+    core.checkAbi();
+    final answer = shimmer_logandstream_can_record_presses_with(logging.code);
+    core.check(answer);
+    return answer == 1;
+  }
+
+  /// A value of configuration byte 232, corrected, with press recording turned on: a single press
+  /// becomes a double press, and as before becomes what Start Logging On Button Press
+  /// ([userButtonEnable], byte 217 bit 5) made of it: on, a recorded double press; off, recording
+  /// alone. The log triggers of a byte that was not as before, and the TTL input, stand. Throws
+  /// [InvalidArgument] for a value that is not a byte.
+  static int withPressRecording(int raw, bool userButtonEnable) {
+    core.checkAbi();
+    _byte(raw);
+    final byte = shimmer_logandstream_with_press_recording(raw, userButtonEnable ? 1 : 0);
+    core.check(byte);
+    return byte;
+  }
+
+  /// The choices of what a press does to logging, with their labels, as before first, as a setting
+  /// offers them.
+  static List<ButtonLoggingOption> buttonLoggingOptions() {
+    core.checkAbi();
+    return List.generate(
+      shimmer_logandstream_button_logging_option_count(),
+      (i) => ButtonLoggingOption(
+        _logging(shimmer_logandstream_button_logging_option_value(i)),
+        string(shimmer_logandstream_button_logging_option_label(i)) ?? '',
+      ),
+    );
+  }
+
+  static void _byte(int raw) {
+    if (raw < 0 || raw > 255) throw InvalidArgument('a button mode is a byte, not $raw');
+  }
+
+  /// A SHIMMER_BUTTON_LOGGING_* the core returned.
+  static ButtonLogging _logging(int code) {
+    core.check(code);
+    return ButtonLogging.fromCode(code) ?? (throw LogAndStreamException.refusedCall(code));
+  }
+
   /// A change's outcome: a refusal throws with the core's reason, read at once.
   void _check(int code) {
     if (code == SHIMMER_ERROR_REFUSED) {
