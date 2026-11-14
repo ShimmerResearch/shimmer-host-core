@@ -747,6 +747,93 @@ namespace ShimmerResearch.LogAndStream.Tests
         }
 
         [Fact]
+        public void TheButtonModeCallsRefuseWhatTheyCannotTake()
+        {
+            foreach (var raw in new long[] { 256, -1 })
+            {
+                Assert.Throws<ShimmerLibraryException>(() => Configuration.SplitButtonMode(raw));
+                Assert.Throws<ShimmerLibraryException>(() => Configuration.WithPressRecording(raw, false));
+            }
+            foreach (var logging in new[] { (ButtonLogging)(-1), (ButtonLogging)4 })
+            {
+                Assert.Throws<ShimmerLibraryException>(() => Configuration.JoinButtonMode(false, logging));
+                Assert.Throws<ShimmerLibraryException>(() => Configuration.CanRecordPressesWith(logging));
+            }
+            // Presses are recorded only with no press or a double press: a single press has no mode for it.
+            Assert.Null(Configuration.JoinButtonMode(true, ButtonLogging.SinglePress));
+            Assert.Equal(ButtonMode.DoubleRecorded, Configuration.JoinButtonMode(true, ButtonLogging.DoublePress));
+            Assert.Equal(new ButtonModeParts(true, ButtonLogging.DoublePress), Configuration.SplitButtonMode((long)ButtonMode.DoubleRecorded));
+            Assert.Equal(
+                new[] { ButtonLogging.AsBefore, ButtonLogging.None, ButtonLogging.SinglePress, ButtonLogging.DoublePress },
+                Configuration.ButtonLoggingOptions().Select(o => o.Logging));
+        }
+
+        [Fact]
+        public void AVerisenseSessionsOperationsRefuseWhatTheyCannotTakeAndFailItOutOfPlace()
+        {
+            using var s = new VerisenseSession();
+            Assert.Throws<ArgumentNullException>(() => s.WriteCalibration(null!, 0));
+            foreach (var (command, arg0, arg1) in new[]
+            {
+                (VerisenseDebugCommand.LedTest, 256, 0),
+                (VerisenseDebugCommand.LedTest, -1, 0),
+                (VerisenseDebugCommand.IcPowerConsumptionTest, 65536, 0),
+                (VerisenseDebugCommand.IcPowerConsumptionTest, 0, 65536),
+                // The PPG LED test is a call of its own; the transfer loop, a request alone.
+                ((VerisenseDebugCommand)0x0E, 1, 0),
+                ((VerisenseDebugCommand)0x0B, 0, 0),
+                ((VerisenseDebugCommand)(0x100 | (int)VerisenseDebugCommand.SystemReset), 0, 0),
+            })
+                Assert.Throws<ShimmerLibraryException>(() => s.DebugCommand(command, arg0, arg1, 0));
+            foreach (var (major, minor, hardwareInternal, suite) in new[] { (256, 9, 0, 0), (68, 256, 0, 0), (68, 9, 65536, 0), (68, 9, 0, 256), (-1, 9, 0, 0) })
+                Assert.Throws<ShimmerLibraryException>(() => s.RunFactoryTestReport(major, minor, hardwareInternal, suite, 0));
+            Assert.Throws<ArgumentOutOfRangeException>(() => s.RunFactoryTestReport(68, 9, 0, 0, -1, 0));
+            // Nothing happened: the session is as it was made.
+            Assert.Equal(State.Disconnected, s.State);
+            Assert.Null(s.NextDeadline);
+            // Before the bootstrap, an operation is out of place: the session fails.
+            var output = s.ReadCalibration(0);
+            Assert.Equal(VerisenseEventKind.Error, output.Events[0].Kind);
+            Assert.Equal(VerisenseCause.Refused, output.Events[0].Cause);
+            Assert.Equal(State.Failed, s.State);
+            Assert.Equal(4, VerisenseSession.PayloadCrcCheckMost);
+            Assert.Equal(120000L, VerisenseSession.ReportQuietMs);
+            Assert.Equal(1000L, VerisenseSession.ReportQuietMinMs);
+            Assert.Equal("led_test", VerisenseDebugCommand.LedTest.Name());
+            Assert.Equal("ppg-comms", PpgLedTestFailure.PpgComms.Name());
+        }
+
+        [Fact]
+        public void AHostsVerisenseUtilitiesRefuseWhatTheyCannotTake()
+        {
+            // A null string is the binding's to refuse; a number out of its field's range, the library's.
+            Assert.Throws<ArgumentNullException>(() => VerisenseUtilities.PairingPin(null!));
+            Assert.Throws<ArgumentNullException>(() => VerisenseUtilities.DefaultPasskeyForId(null!));
+            Assert.Throws<ArgumentNullException>(() => VerisenseUtilities.NextAvailableDuplicateFileName("a.csv", null!));
+            Assert.Throws<ShimmerLibraryException>(() => VerisenseUtilities.UploadBinaryFileName(0, 65536));
+            Assert.Throws<ShimmerLibraryException>(() => VerisenseUtilities.UploadBinaryFileName(0, -1));
+            Assert.Throws<ShimmerLibraryException>(() => VerisenseUtilities.CalibrationFileName(0, 65536));
+            Assert.Throws<ShimmerLibraryException>(() => VerisenseUtilities.FirmwareVersionText(256, 0, 0));
+            Assert.Throws<ShimmerLibraryException>(() => VerisenseUtilities.FirmwareVersionText(0, 0, 65536));
+            Assert.Throws<ShimmerLibraryException>(() => VerisenseUtilities.ChargerStatusText(68, 9, 0, 256));
+            Assert.Throws<ShimmerLibraryException>(() => VerisenseUtilities.ChargerStatusText(68, 9, 65536, 2));
+            // Neither is a refusal: a refusal is the library's reason.
+            Assert.IsNotType<ShimmerRefusedException>(Record.Exception(() => VerisenseUtilities.FirmwareVersionText(256, 0, 0)));
+            var refused = Assert.Throws<ShimmerRefusedException>(() => VerisenseUtilities.PairingPin(""));
+            Assert.Contains("not a Verisense ID", refused.Message);
+            Assert.Equal("175169", VerisenseUtilities.PairingPin("2107150342A9"));
+            // The names already there: none, and one that holds a NUL.
+            Assert.Equal("a.csv", VerisenseUtilities.NextAvailableDuplicateFileName("a.csv", Array.Empty<string>()));
+            Assert.Equal("a (2).csv", VerisenseUtilities.NextAvailableDuplicateFileName("a.csv", new[] { "a.csv" }));
+            Assert.Throws<ArgumentException>(() => VerisenseUtilities.NextAvailableDuplicateFileName("a.csv", new[] { "a\0.csv" }));
+            Assert.Equal(
+                new[] { "TRIAL1", "P001", "2107150342A9", VerisenseUtilities.BinaryFiles },
+                VerisenseUtilities.SensorFolderSegments(" TRIAL1 ", "P001", "2107150342A9").Append(VerisenseUtilities.BinaryFiles));
+            Assert.Null(VerisenseUtilities.ParseAdvertisedName("no-tokens"));
+            Assert.Equal(new VerisenseAdvertisedName("My-Trial", "00", "21071503ABCD"), VerisenseUtilities.ParseAdvertisedName("My-Trial-00-21071503ABCD"));
+        }
+
+        [Fact]
         public void AHostPairsTheFilesWrittenBesideADataFile()
         {
             Assert.Equal(

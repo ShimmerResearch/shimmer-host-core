@@ -14,7 +14,7 @@ namespace ShimmerResearch.LogAndStream.Interop
     public static class Abi
     {
         /// <summary>The ABI version this binding declares (SHIMMER_LOGANDSTREAM_ABI_VERSION).</summary>
-        public const uint Version = 22;
+        public const uint Version = 23;
 
         public const int Ok = 0;
         public const int ErrorArgument = -1;
@@ -162,6 +162,60 @@ namespace ShimmerResearch.LogAndStream.Interop
 
         /// <summary>sd_companion_path's extension for none: a folder, or a kind whose files have none.</summary>
         public const int SdCompanionNoExtension = -1;
+
+        public const int EventVerisenseCalibration = 35;
+        public const int EventVerisensePpgLedTestFailed = 36;
+        public const int EventVerisenseDebugReply = 37;
+        public const int EventVerisensePayloadCrcErrors = 38;
+        public const int EventVerisenseFactoryTestReportText = 39;
+        public const int EventVerisenseFactoryTestReport = 40;
+        public const int EventVerisenseOperationResult = 41;
+
+        public const int VerisenseOperationReadCalibration = 0;
+        public const int VerisenseOperationWriteCalibration = 1;
+        public const int VerisenseOperationStartPpgLedTest = 2;
+        public const int VerisenseOperationStopPpgLedTest = 3;
+        public const int VerisenseOperationDebugCommand = 4;
+        public const int VerisenseOperationFactoryTestReport = 5;
+
+        public const int VerisensePpgLedTestPpgComms = 0;
+        public const int VerisensePpgLedTestNotSupported = 1;
+        public const int VerisensePpgLedTestNoResponse = 2;
+        public const int VerisensePpgLedTestUnknown = 3;
+
+        public const int VerisenseDebugEraseFlashLookupTable = 0x02;
+        public const int VerisenseDebugEraseLongTermFlash = 0x04;
+        public const int VerisenseDebugEraseShortTermFlash1 = 0x05;
+        public const int VerisenseDebugEraseShortTermFlash2 = 0x06;
+        public const int VerisenseDebugLoadTestLookupTable = 0x0C;
+        public const int VerisenseDebugLedTest = 0x0D;
+        public const int VerisenseDebugCheckPayloadCrcErrors = 0x0F;
+        public const int VerisenseDebugPowerProfiler = 0x11;
+        public const int VerisenseDebugSystemReset = 0x13;
+        public const int VerisenseDebugIcPowerConsumptionTest = 0x14;
+        public const int VerisenseDebugDeleteAllBonds = 0x15;
+
+        /// <summary>The most bank indexes a payload CRC check's reply holds: the firmware's limit.</summary>
+        public const int VerisensePayloadCrcCheckMost = 4;
+        /// <summary>The factory test report's quiet period by default, and the shortest it takes.</summary>
+        public const long VerisenseReportQuietMs = 120000;
+        public const long VerisenseReportQuietMinMs = 1000;
+
+        public const int ButtonModeLegacy = 0;
+        public const int ButtonModeDisabled = 1;
+        public const int ButtonModeSinglePress = 2;
+        public const int ButtonModeDoublePress = 3;
+        public const int ButtonModeDoubleRecorded = 4;
+        public const int ButtonModeRecorded = 5;
+
+        public const int ButtonLoggingAsBefore = 0;
+        public const int ButtonLoggingNone = 1;
+        public const int ButtonLoggingSinglePress = 2;
+        public const int ButtonLoggingDoublePress = 3;
+
+        public const string VerisenseBinaryFilesFolder = "BinaryFiles";
+        public const string VerisenseCalibrationParametersFolder = "CalibrationParameters";
+        public const string VerisenseSensorCalibrationFolder = "SensorCalibration";
     }
 
     /// <summary>A protocol (ShimmerLogAndStream *), freed with shimmer_logandstream_free.</summary>
@@ -765,5 +819,38 @@ namespace ShimmerResearch.LogAndStream.Interop
         [DllImport(Lib)] public static extern int shimmer_logandstream_sd_data_file_audio_mode(SdDataFileHandle f);
         [DllImport(Lib)] public static extern int shimmer_logandstream_sd_session_button_log_mode(SdSessionHandle s);
         [DllImport(Lib)] public static extern int shimmer_logandstream_sd_session_audio_mode(SdSessionHandle s);
+
+        // A Verisense session's operations (ABI 23)
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_session_read_calibration(VerisenseSessionHandle s, ulong monotonicMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_session_write_calibration(VerisenseSessionHandle s, byte[] data, uint len, ulong monotonicMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_session_max86xxx_led_test(VerisenseSessionHandle s, uint start, ulong monotonicMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_session_debug_command(VerisenseSessionHandle s, uint command, uint arg0, uint arg1, ulong monotonicMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_session_run_factory_test_report(VerisenseSessionHandle s, uint hardwareMajor, uint hardwareMinor, uint hardwareInternal, uint suite, ulong quietMs, ulong monotonicMs);
+
+        // The button mode in two parts (ABI 23)
+        [DllImport(Lib)] public static extern int shimmer_logandstream_button_mode_records_presses(uint raw);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_button_mode_logging(uint raw);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_join_button_mode(uint recordsPresses, int logging);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_can_record_presses_with(int logging);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_with_press_recording(uint raw, uint userButtonEnable);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_button_logging_option_count();
+        [DllImport(Lib)] public static extern int shimmer_logandstream_button_logging_option_value(uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_button_logging_option_label(uint i);
+
+        // A Verisense host's utilities (ABI 23), each text valid until the handle's next utility call
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_pairing_pin(VerisenseMessagesHandle m, byte[] uniqueId);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_default_passkey(byte[] passkeyId);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_advertised_name_part(VerisenseMessagesHandle m, byte[] name, uint part);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_build_advertised_name(VerisenseMessagesHandle m, byte[] prefix, byte[] passkeyId, byte[] uniqueId);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_mac_id_from_name(VerisenseMessagesHandle m, byte[] name);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_device_file_tag(VerisenseMessagesHandle m, byte[] idOrName);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_binary_file_name(VerisenseMessagesHandle m, long uploadTimeMs, uint firstPayloadIndex);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_calibration_file_name(VerisenseMessagesHandle m, long readTimeMs, uint calibrationCrc);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_parsed_csv_file_name(VerisenseMessagesHandle m, long startTimeMs, byte[] dataSource, uint firstPayloadIndex);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_sensor_folder(VerisenseMessagesHandle m, byte[] trialId, byte[] participantId, byte[] sensorUniqueId, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_duplicate_file_name(VerisenseMessagesHandle m, byte[] fileName, uint duplicateIndex);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_next_available_file_name(VerisenseMessagesHandle m, byte[] fileName, byte[] existing, uint len);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_charger_status_text(uint hardwareMajor, uint hardwareMinor, uint hardwareInternal, uint statusValue);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_firmware_version_text(VerisenseMessagesHandle m, uint major, uint minor, uint internalVersion);
     }
 }

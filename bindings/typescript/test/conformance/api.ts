@@ -5,18 +5,32 @@
  * session's files chosen and its rate, the factory test's report read, streaming and logging
  * together out of place; the event channel's and audio recording's calls out of place, their
  * settings in a configuration and the firmware's checks on one, the modes that record speech, the
- * files written beside a data file paired and read, and an SD header's two bytes; and a Verisense's session, connection retries, firmware update, attempts,
- * calibration blob and factory test report where the traces and vectors do not reach. Shared: test/api.test.ts runs these on the
+ * files written beside a data file paired and read, and an SD header's two bytes; the button mode's
+ * calls given what they cannot take; and a Verisense's session (its operations given numbers out
+ * of range), connection retries, firmware update, attempts, calibration blob, factory test report
+ * and a host's utilities where the traces and vectors do not reach. Shared: test/api.test.ts runs these on the
  * WebAssembly core, and the React Native example app on the native one.
  */
 
 import {
+  ButtonLogging,
+  ButtonMode,
   EventType,
   Format,
   State,
+  VERISENSE_PAYLOAD_CRC_CHECK_MOST,
+  VERISENSE_REPORT_QUIET_MIN_MS,
+  VERISENSE_REPORT_QUIET_MS,
   VerisenseCalibrationSensor,
   VerisenseCause,
+  VerisenseDebugCommand,
+  VerisenseOperation,
+  VerisensePpgLedTestFailure,
   VerisenseRequest,
+  VerisenseUtilities,
+  verisenseDebugCommandName,
+  verisenseOperationName,
+  verisensePpgLedTestFailureName,
   type LogAndStream,
 } from "../../src/index.ts";
 import { handshakeUntilWrite, unhex, utf8, type Assert, type SharedTest, type Traces } from "./common.ts";
@@ -378,6 +392,102 @@ export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): Sha
         assert.equal(r.fields["started"], 0);
         assert.equal(r.fields["unread"], "hello");
         assert.deepEqual([r.tests, r.failed], [[], []]);
+      },
+    ],
+    [
+      "a Verisense session's operations refuse a number out of its range, leaving the session as it was; out of place, they fail it",
+      () => {
+        const range = (e: unknown): boolean => e instanceof RangeError;
+        const s = lib.verisenseSession();
+        const debug: [number, number, number][] = [
+          [VerisenseDebugCommand.LED_TEST, 256, 0],
+          [VerisenseDebugCommand.IC_POWER_CONSUMPTION_TEST, 65536, 0],
+          [VerisenseDebugCommand.IC_POWER_CONSUMPTION_TEST, 0, 65536],
+          // The PPG LED test is a call of its own; the transfer loop, a request alone.
+          [0x0e, 1, 0],
+          [0x0b, 0, 0],
+          [0x100 | VerisenseDebugCommand.SYSTEM_RESET, 0, 0],
+        ];
+        for (const [command, arg0, arg1] of debug) {
+          assert.throws(() => s.debugCommand(command as VerisenseDebugCommand, arg0, arg1, 0), range, `0x${command.toString(16)}`);
+        }
+        for (const [major, minor, internal, suite] of [
+          [256, 9, 0, 0],
+          [68, 256, 0, 0],
+          [68, 9, 65536, 0],
+          [68, 9, 0, 256],
+        ] as const) {
+          assert.throws(() => s.runFactoryTestReport(major, minor, internal, suite, VERISENSE_REPORT_QUIET_MS, 0), range);
+        }
+        // Nothing happened: the session is as it was made.
+        assert.deepEqual([s.state, s.nextDeadline], [State.DISCONNECTED, null]);
+        // Before the bootstrap, an operation is out of place: the session fails.
+        assert.deepEqual(s.readCalibration(0).events, [
+          { type: "error", cause: VerisenseCause.REFUSED, message: "read_calibration() called in state Disconnected" },
+          { type: "state", state: State.FAILED },
+        ]);
+        s.close();
+        assert.throws(() => s.max86xxxLedTest(true, 0), /closed/);
+        // The names the library gives each, as the traces write them.
+        assert.equal(verisenseDebugCommandName(VerisenseDebugCommand.LED_TEST), "led_test");
+        assert.equal(verisenseDebugCommandName(VerisenseDebugCommand.ERASE_SHORT_TERM_FLASH_1), "erase_short_term_flash_1");
+        assert.equal(verisenseOperationName(VerisenseOperation.FACTORY_TEST_REPORT), "factory_test_report");
+        assert.equal(verisensePpgLedTestFailureName(VerisensePpgLedTestFailure.PPG_COMMS), "ppg-comms");
+        assert.deepEqual(
+          [VERISENSE_PAYLOAD_CRC_CHECK_MOST, VERISENSE_REPORT_QUIET_MS, VERISENSE_REPORT_QUIET_MIN_MS],
+          [4, 120000, 1000],
+        );
+      },
+    ],
+    [
+      "the button mode's calls refuse a value that is not a byte and a logging that is not one, and offer the four choices",
+      () => {
+        const range = (e: unknown): boolean => e instanceof RangeError;
+        assert.throws(() => lib.splitButtonMode(256), range);
+        assert.throws(() => lib.withPressRecording(256, false), range);
+        for (const logging of [-1, 4]) {
+          assert.throws(() => lib.joinButtonMode(false, logging as ButtonLogging), range);
+          assert.throws(() => lib.canRecordPressesWith(logging as ButtonLogging), range);
+        }
+        assert.deepEqual(
+          lib.buttonLoggingOptions().map((o) => o.value),
+          [ButtonLogging.AS_BEFORE, ButtonLogging.NONE, ButtonLogging.SINGLE_PRESS, ButtonLogging.DOUBLE_PRESS],
+        );
+        // Presses recorded with a double press, and not with a single press, which has no mode.
+        assert.equal(lib.joinButtonMode(true, ButtonLogging.DOUBLE_PRESS), ButtonMode.DOUBLE_RECORDED);
+        assert.equal(lib.joinButtonMode(true, ButtonLogging.SINGLE_PRESS), null);
+        assert.deepEqual(lib.splitButtonMode(ButtonMode.RECORDED), { recordsPresses: true, logging: ButtonLogging.NONE });
+      },
+    ],
+    [
+      "a host's Verisense utilities throw the library's words where it refused, and a number out of its range is refused here",
+      () => {
+        const u = lib.verisenseUtilities;
+        for (const call of [
+          () => u.uploadBinaryFileName(0, 65536),
+          () => u.calibrationFileName(0, 65536),
+          () => u.firmwareVersionText(256, 0, 0),
+          () => u.firmwareVersionText(0, 0, 65536),
+          () => u.chargerStatusText(68, 9, 0, 256),
+          () => u.chargerStatusText(68, 9, 65536, 2),
+        ]) {
+          assert.throws(call, /RangeError: .* out of range/);
+        }
+        assert.throws(() => u.pairingPin(""), /^RangeError: the ID "" is not a Verisense ID: at least 8 hex digits$/);
+        // Each call stands alone: the refusal before is not this one's.
+        assert.equal(u.pairingPin("2107150342A9"), "175169");
+        assert.equal(u.nextAvailableDuplicateFileName("a.csv", ["a.csv"]), "a (2).csv");
+        assert.equal(u.nextAvailableDuplicateFileName("a.csv", []), "a.csv");
+        assert.throws(() => u.nextAvailableDuplicateFileName("a.csv", ["a\0b"]), (e: unknown) => e instanceof RangeError);
+        assert.deepEqual(u.parseAdvertisedName("Verisense-01-2107150342A9"), {
+          prefix: "Verisense",
+          passkeyId: "01",
+          uniqueId: "2107150342A9",
+        });
+        assert.deepEqual(
+          [VerisenseUtilities.BINARY_FILES, VerisenseUtilities.CALIBRATION_PARAMETERS, VerisenseUtilities.SENSOR_CALIBRATION],
+          ["BinaryFiles", "CalibrationParameters", "SensorCalibration"],
+        );
       },
     ],
     [

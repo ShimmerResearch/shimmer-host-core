@@ -21,7 +21,8 @@ import org.junit.runners.Parameterized.Parameters;
 /**
  * Every Verisense vector file (conformance/verisense, see conformance/README.md) replayed through the
  * Java binding: each call made through {@link VerisenseMessages}, {@link VerisenseOperationalConfig},
- * {@link VerisenseDataStream}, {@link VerisenseDataFile} or {@link VerisenseCalibration}, and what it gave written back in the
+ * {@link VerisenseDataStream}, {@link VerisenseDataFile}, {@link VerisenseCalibration} or
+ * {@link VerisenseUtilities}, and what it gave written back in the
  * vectors' form, must be the file's lines exactly. Numbers are compared as their IEEE bits.
  */
 @RunWith(Parameterized.class)
@@ -270,9 +271,68 @@ public class VerisenseVectorsTest {
 			data.filesCalibration = call[2].equals("1") ? data.calibration : null;
 			break;
 		default:
-			throw new AssertionError("unknown call " + call[1]);
+			lines.add(utility(call));
+			break;
 		}
 		return lines;
+	}
+
+	/**
+	 * A host's utility (C ABI 23) through {@link VerisenseUtilities}, in the vectors' form: the one line
+	 * it gives, its text, none, or refused and the library's reason.
+	 */
+	private static String utility(String[] call) {
+		try {
+			switch (call[1]) {
+			case "pairingpin":
+				return "pin\t" + VerisenseUtilities.pairingPin(call[2]);
+			case "defaultpasskey":
+				return "passkey\t" + orNone(VerisenseUtilities.defaultPasskeyForId(call[2]));
+			case "parsename": {
+				VerisenseUtilities.AdvertisedName name = VerisenseUtilities.parseAdvertisedName(call[2]);
+				return name == null ? "name\tnone" : "name\t" + name.prefix + "\t" + name.passkeyId + "\t" + name.uniqueId;
+			}
+			case "buildname":
+				return "name\t" + orNone(VerisenseUtilities.buildAdvertisedName(call[2], call[3], call[4]));
+			case "macid":
+				return "macid\t" + orNone(VerisenseUtilities.macIdFromName(call[2]));
+			case "filetag":
+				return "filetag\t" + VerisenseUtilities.deviceFileTag(call[2]);
+			case "binaryfilename":
+				return "filename\t"
+						+ VerisenseUtilities.uploadBinaryFileName(Long.parseLong(call[2]), Integer.parseInt(call[3]));
+			case "calibrationfilename":
+				return "filename\t"
+						+ VerisenseUtilities.calibrationFileName(Long.parseLong(call[2]), Integer.parseInt(call[3]));
+			case "csvfilename":
+				return "filename\t" + VerisenseUtilities.parsedCsvFileName(Long.parseLong(call[2]), call[3],
+						Integer.parseInt(call[4]));
+			case "folders":
+				return "folders\t" + VerisenseUtilities.BINARY_FILES + "\t" + VerisenseUtilities.CALIBRATION_PARAMETERS
+						+ "\t" + VerisenseUtilities.SENSOR_CALIBRATION;
+			case "sensorfolders":
+				return "segments\t" + String.join("\t", VerisenseUtilities.sensorFolderSegments(call[2], call[3], call[4]));
+			case "duplicate":
+				return "filename\t" + VerisenseUtilities.applyDuplicateSuffix(call[2], Integer.parseInt(call[3]));
+			case "nextavailable":
+				return "filename\t" + VerisenseUtilities.nextAvailableDuplicateFileName(call[2],
+						Arrays.asList(call).subList(3, call.length));
+			case "chargerstatus":
+				return "charger\t" + VerisenseUtilities.chargerStatusText(Integer.parseInt(call[2]),
+						Integer.parseInt(call[3]), Integer.parseInt(call[4]), Integer.parseInt(call[5]));
+			case "firmwaretext":
+				return "firmware\t" + VerisenseUtilities.firmwareVersionText(Integer.parseInt(call[2]),
+						Integer.parseInt(call[3]), Integer.parseInt(call[4]));
+			default:
+				throw new AssertionError("unknown call " + call[1]);
+			}
+		} catch (IllegalArgumentException e) {
+			return "refused\t" + e.getMessage();
+		}
+	}
+
+	private static String orNone(String text) {
+		return text == null ? "none" : text;
 	}
 
 	/** A calibration blob in the vectors' form: its bytes, its header's values, each block's values and data. */

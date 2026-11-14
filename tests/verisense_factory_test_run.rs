@@ -8,6 +8,13 @@
 //! Test/hal_factoryTest.c, ShimFactoryTest_sendReportImpl): the test mode's write ACKed, or NACKed
 //! while a sensor runs; then the report as plain text, from its `TEST START` banner to its
 //! `TEST END` banner; TEST_EXIT answered by nothing.
+//!
+//! The last tests write the run's traces (conformance/README.md), which every binding replays
+//! through the C ABI (from ABI 23).
+
+mod common;
+
+use common::trace::TracedVerisenseSession;
 
 use shimmer_logandstream::factory_test::{
     FactoryTestOutcome, FactoryTestVerdict, FACTORY_TEST_ICS, FACTORY_TEST_MAIN,
@@ -490,4 +497,100 @@ fn a_report_runs_from_ready_with_nothing_else_beside_it() {
     let (outcome, text, _, _) = end_of(&out).expect("the second report's end");
     assert_eq!(outcome, FactoryTestOutcome::Complete);
     assert_eq!(text, report_text());
+}
+
+// --- The traces -------------------------------------------------------------------------------------
+
+/// A traced session past its bootstrap, as `ready` makes one.
+fn traced_ready(name: &str) -> TracedVerisenseSession {
+    let firmware = FirmwareVersion {
+        major: 2,
+        minor: 0,
+        internal: 12,
+    };
+    let production = ProductionConfig::new("2F31", "E1234567", BOARD, firmware)
+        .bytes()
+        .unwrap();
+    let mut operational = vec![0u8; 72];
+    operational[0] = 0x5A;
+    let mut s = TracedVerisenseSession::new(name);
+    s.connect(0);
+    s.receive(
+        &message(Command::Response, Property::ConfigProd, &production),
+        10,
+    );
+    s.receive(
+        &message(Command::Response, Property::ConfigOper, &operational),
+        20,
+    );
+    assert_eq!(s.state(), State::Ready);
+    s
+}
+
+/// A report run whole: its ACK and banner in one read, the rest in 40-byte reads with a message
+/// after its last line; a suite the firmware has none of, not sent; and a report refused.
+#[test]
+fn the_factory_test_report_is_traced() {
+    let mut s = traced_ready("verisense_session_factory_test_report");
+    s.run_factory_test_report(BOARD, INTERNAL, FACTORY_TEST_ICS, REPORT_QUIET_MS, T0);
+    let mut stream = ack();
+    stream.extend(report_bytes());
+    stream.extend(message(Command::Ack, Property::Time, &[]));
+    let mut t = T0 + 10;
+    for piece in stream.chunks(40) {
+        s.receive(piece, t);
+        t += 10;
+    }
+    assert_eq!(s.next_deadline(), None);
+    s.run_factory_test_report(BOARD, INTERNAL, 4, REPORT_QUIET_MS, t);
+    s.run_factory_test_report(BOARD, INTERNAL, FACTORY_TEST_MAIN, REPORT_QUIET_MS, t + 10);
+    let out = s.receive(&nack(), t + 35);
+    let (outcome, _, _, _) = end_of(&out).expect("the refusal's end");
+    assert_eq!(outcome, FactoryTestOutcome::Refused);
+}
+
+/// A report given up after a quiet period of 5 s, with what the device still sends swallowed
+/// until its last line; a start never ACKed, stopped all the same; and a quiet period shorter
+/// than a second taken as a second.
+#[test]
+fn the_factory_test_report_given_up_is_traced() {
+    let mut s = traced_ready("verisense_session_factory_test_report_given_up");
+    s.run_factory_test_report(BOARD, INTERNAL, FACTORY_TEST_MAIN, 5000, T0);
+    s.receive(&ack(), T0);
+    s.receive(START.as_bytes(), T0 + 100);
+    s.receive(b"MCU:\r\n", T0 + 200);
+    s.tick(T0 + 5200);
+    s.receive(b"\r\nOverall Result = FAIL (0x00000040)\r\n", T0 + 5300);
+    let mut last = END.as_bytes().to_vec();
+    last.extend(message(Command::Ack, Property::Time, &[]));
+    let out = s.receive(&last, T0 + 5400);
+    let (outcome, _, _, _) = end_of(&out).expect("the report's end");
+    assert_eq!(outcome, FactoryTestOutcome::Incomplete);
+
+    let t = T0 + 10_000;
+    s.run_factory_test_report(BOARD, INTERNAL, FACTORY_TEST_MAIN, REPORT_QUIET_MS, t);
+    s.tick(t + REQUEST_TIMEOUT_MS);
+    let out = s.tick(t + REQUEST_TIMEOUT_MS + REPORT_DRAIN_MS);
+    let (outcome, _, _, _) = end_of(&out).expect("the unanswered start's end");
+    assert_eq!(outcome, FactoryTestOutcome::Unanswered);
+
+    let t = t + 10_000;
+    s.run_factory_test_report(BOARD, INTERNAL, FACTORY_TEST_MAIN, 10, t);
+    s.receive(&ack(), t);
+    assert_eq!(s.next_deadline(), Some(t + REPORT_QUIET_MIN_MS));
+    s.tick(t + REPORT_QUIET_MIN_MS);
+    s.tick(t + REPORT_QUIET_MIN_MS + REPORT_DRAIN_MS);
+}
+
+/// The link lost with a report under way: it ends with what came, and no stop.
+#[test]
+fn the_factory_test_report_cut_by_the_link_is_traced() {
+    let mut s = traced_ready("verisense_session_factory_test_report_link_lost");
+    s.run_factory_test_report(BOARD, INTERNAL, FACTORY_TEST_MAIN, REPORT_QUIET_MS, T0);
+    s.receive(&ack(), T0);
+    s.receive(b"\x00\x01", T0 + 50);
+    s.receive(START.as_bytes(), T0 + 100);
+    let out = s.link_lost(T0 + 900);
+    let (outcome, _, _, _) = end_of(&out).expect("the report's end");
+    assert_eq!(outcome, FactoryTestOutcome::LinkLost);
 }

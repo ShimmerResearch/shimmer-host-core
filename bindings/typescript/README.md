@@ -280,6 +280,48 @@ path; `lib.parseEventFile(bytes)`, `lib.parseAudioWavHeader(bytes, fileLength)` 
 `buttonLogMode` and `audioMode`, the header's bytes 225 and 226 (null until read, and `audioMode`
 for a Shimmer3).
 
+**C ABI 23: a Verisense session's operations, the button mode in two parts, a host's Verisense
+utilities.** A `VerisenseSession` runs one operation at a time from READY, each ending with an
+"operationResult" event (`operation`, a `VerisenseOperation`; `command`, the `VerisenseDebugCommand`
+where it is one; `complete` and `message`), the state left as it was: `readCalibration()` (a
+"calibration" event first: `blocks`, null where the bytes are not a blob, and `bytes`, for
+`lib.parseVerisenseCalibration`), `writeCalibration(blob)` (from firmware v2.00.006),
+`max86xxxLedTest(start)` (where it does not pass, a "ppgLedTestFailed" first: `failure`, a
+`VerisensePpgLedTestFailure`, and `hasMax86xxx`, true, false or null; PPG_COMMS is a PPG bus fault on
+a board with one, not dead LEDs), `debugCommand(command, arg0, arg1)` (the two the device answers
+with a "debugReply", `command` and `bytes`; the payload CRC check then with "payloadCrcErrors",
+`bankIndexes`, at most `VERISENSE_PAYLOAD_CRC_CHECK_MOST`) and `runFactoryTestReport(hardwareMajor,
+hardwareMinor, hardwareInternal, suite, quietMs)` ("factoryTestReportText" events as the text comes,
+then "factoryTestReport": a `FactoryTestOutcome` and the whole report, for
+`lib.parseVerisenseFactoryTestReport`; given up after `VERISENSE_REPORT_QUIET_MS` of quiet by
+default). A number out of its range throws a `RangeError`, nothing sent. `verisenseOperationName`,
+`verisenseDebugCommandName` and `verisensePpgLedTestFailureName` give the library's names
+("led_test", "ppg-comms").
+
+Configuration byte 232's `button_mode` holds two settings a host can show apart:
+`lib.splitButtonMode(raw)` gives its `recordsPresses` and `logging` (a `ButtonLogging`: AS_BEFORE,
+NONE, SINGLE_PRESS, DOUBLE_PRESS), as the firmware reads the byte; `lib.joinButtonMode(recordsPresses,
+logging)` the `ButtonMode` to set, null where the firmware has none for the two
+(`lib.canRecordPressesWith(logging)`); `lib.withPressRecording(raw, userButtonEnable)` turns
+recording on in a value; `lib.buttonLoggingOptions()` lists the choices with their labels.
+
+`lib.verisenseUtilities` is a `VerisenseUtilities`, what a host does around a Verisense, named by
+the library so that every host does it the same: `parseAdvertisedName(name)` (prefix, passkeyId,
+uniqueId; null for a name that is not one), `buildAdvertisedName`, `macIdFromName`, `pairingPin(id)`,
+`defaultPasskeyForId`, `deviceFileTag`, `uploadBinaryFileName`, `calibrationFileName`,
+`parsedCsvFileName`, `sensorFolderSegments` (under the last, `VerisenseUtilities.BINARY_FILES`,
+`CALIBRATION_PARAMETERS` and `SENSOR_CALIBRATION`), `applyDuplicateSuffix`,
+`nextAvailableDuplicateFileName(name, existing)`, `chargerStatusText` and `firmwareVersionText`.
+Where the library refuses, a `RangeError` says why in its words.
+
+```ts
+const u = lib.verisenseUtilities;
+const name = u.parseAdvertisedName("Verisense-01-2107150342A9"); // prefix, passkeyId, uniqueId
+const pin = u.pairingPin(name!.uniqueId);                         // "175169"
+s.runFactoryTestReport(68, 9, 258, 0);   // the device's own hardware version; then receive() and
+                                         // tick() until its "operationResult"
+```
+
 **The dock protocol** (C ABI 17): `lib.dock()` is a `DockProtocol`, what a Shimmer3R speaks over its
 USB-C port and a docked Shimmer3 over its dock's UART, driven as `LogAndStreamProtocol` is. Each
 request ends with a DOCK_RESULT event (`dock`: a `DockRequest` and a `DockOutcome`), the battery, the

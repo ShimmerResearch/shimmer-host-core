@@ -319,7 +319,7 @@ one session), and holds the codec to known answers (the firmware's CRC vectors, 
 listing, its dates, the layout); 24 traces carry it to every binding.
 Not yet run on a device.
 
-**The event channel** (DEV-971; `src/event_channel.rs`; C ABI 22, in no binding yet):
+**The event channel** (DEV-971; `src/event_channel.rs`; C ABI 22, in every binding):
 the user button's and the TTL input's edges, each with its own RTC time, which LogAndStream firmware
 with the event channel writes to an event file beside each SD data file and sends to a Bluetooth host
 that opts in; and configuration byte 232, which sets what the button does, what else may start SD
@@ -340,7 +340,11 @@ the Java driver has none of it: `docs/SHIMMER3_EVENT_CHANNEL.md`,
   `can_record_presses_with` for the pairs the firmware has a mode for (recording goes with no
   press or a double press only). `with_press_recording` turns recording on in a byte, moving a
   single press to a double press and "as before" to what Start Logging On Button Press made of
-  it, as `without_press_recording` takes it out.
+  it, as `without_press_recording` takes it out. Through C ABI 23, in every binding: the first
+  four, and `BUTTON_LOGGING_OPTIONS` as choices a host can list (`button_mode_records_presses`,
+  `button_mode_logging`, `join_button_mode`, `can_record_presses_with`, `with_press_recording`,
+  `button_logging_option_*`); `without_press_recording` stays in the library, since splitting a
+  byte and joining it with recording off gives the same byte.
 - **The records**: an event file (`EventFile`, the 64-byte `SEVT` header and 16-byte records, its
   own lengths honoured), the frame (`[0x8A][0xBB][length][record][CRC-16]`, no ACK, its own CRC
   whatever the link's mode), the status, and an SD header's byte 225 (`sd_button_log_mode`).
@@ -388,10 +392,11 @@ a device scripted after the recorded Shimmer3R. Its protocol runs are 14 conform
 in their event markers and audio view for their recorded sensor to answer (the handshake on
 v1.01.026, both probes, bytes 232 and 233 edited and written, the opt-in and three records, both
 statuses, the opt-out), and its event files a file records trace (`file_records_event_files`), which
-`tests/abi.rs` and the WebAssembly interpreter replay through the C ABI, as every binding will.
-Nothing has been run against a device.
+`tests/abi.rs`, the WebAssembly interpreter and every binding replay through the C ABI. The button
+mode in two parts is a button mode trace of its own (`button_mode_parts`, C ABI 23). Nothing has
+been run against a device.
 
-**Audio recording** (DEV-99; `src/audio.rs`; C ABI 22, in no binding yet): a Shimmer3R
+**Audio recording** (DEV-99; `src/audio.rs`; C ABI 22, in every binding): a Shimmer3R
 whose firmware records from its microphone while it logs to SD, into a WAV of the raw 16 kHz audio
 and a file of its fingerprint beside each data file; and configuration byte 233, which says which it
 keeps. From log-and-stream-common's documents and source, as the Java driver has none of it:
@@ -444,8 +449,8 @@ as the firmware packs them with its host test's values, and drives the probe and
 device scripted after the recorded Shimmer3R, one that answers and one that does not. Its protocol
 runs are 9 conformance traces (`audio_*`, a tenth from `tests/sound_level.rs`) and its files two
 file records traces (`file_records_audio_wav_headers`, `file_records_audio_fingerprint_files`),
-which `tests/abi.rs` and the WebAssembly interpreter replay through the C ABI, as every binding
-will. Nothing has been run against a device.
+which `tests/abi.rs`, the WebAssembly interpreter and every binding replay through the C ABI.
+Nothing has been run against a device.
 
 **The sound level** (DEV-1413; `src/audio.rs` and the device model): a Shimmer3R channel, ID 0x38,
 the A-weighted level, LAeq over the most recent completed 128 ms block of microphone audio, as a
@@ -709,12 +714,12 @@ checksum must check out or, with checksums off, the bytes after it must start a 
 packet; before, such a push was dropped as noise, and with checksums off cost the packet before it
 too, or came through as part of a sample.
 
-Bindings, each replaying every trace identically, and the eight Verisense vector files (below).
-At C ABI 22 there are 319 traces (210 of the protocol, 11 of SD data files, 3 of SD sessions, 14 of
+Bindings, each replaying every trace identically, and the nine Verisense vector files (below).
+At C ABI 23 there are 329 traces (210 of the protocol, 11 of SD data files, 3 of SD sessions, 14 of
 the Bluetooth module's update, 26 of the dock, 21 of the multi-slot docks, 14 of factory test
-reports, 10 of Verisense sessions, 7 of Verisense firmware updates and 3 of file records), which
-the C ABI's own replay (`tests/abi.rs`) and the WebAssembly interpreter replay; each binding
-below replays them once it is brought from C ABI 21 to 22:
+reports, 19 of Verisense sessions, 7 of Verisense firmware updates, 3 of file records and 1 of the
+button mode), which the C ABI's own replay (`tests/abi.rs`), the WebAssembly interpreter and each
+binding below replay, each at C ABI 23:
 
 | Binding | Where it runs in CI |
 |---|---|
@@ -725,7 +730,7 @@ below replays them once it is brought from C ABI 21 to 22:
 | TypeScript, over the WebAssembly, in Node (`bindings/typescript`) | Linux |
 | Android: the Java binding in the AAR, on an emulator (`bindings/android`) | Linux (Android 14, x86_64) |
 | Swift, over the XCFramework (`bindings/swift`) | macOS |
-| C# (P/Invoke), on .NET 8 (`bindings/csharp`): the traces, not yet the Verisense vectors | Windows, macOS, Linux |
+| C# (P/Invoke), on .NET 8 (`bindings/csharp`): the traces and the `utilities` vectors, not yet the other Verisense vectors | Windows, macOS, Linux |
 | Dart, over the shared library its build hook builds (`bindings/dart`) | Windows, macOS, Linux |
 
 The Swift binding is also compiled for iOS, and its tests for the iOS Simulator, linked against the
@@ -927,7 +932,7 @@ on one link, as `LogAndStreamProtocol` is a Shimmer3: calls in with the time, wr
   - nothing for 5 s asks again;
   - five refusals in a row end it.
 - **The factory test report run** (`run_factory_test_report`, with `verisense::factory_test_run`;
-  in the library, the C ABI to follow): from READY, test mode 0xFE written with the board's
+  C ABI 23, in every binding): from READY, test mode 0xFE written with the board's
   hardware version and the suite (0 everything, 1 the LEDs, 2 the chips, 3 the LED states), the
   firmware the reference (`asm_payload_parse.c`'s CMD_AR_TEST_MODE, `Test/shimmer_test.c`,
   `Test/hal_factoryTest.c`, and VERISENSE_COMMUNICATION_PROTOCOL.md 7.9).
@@ -952,12 +957,14 @@ on one link, as `LogAndStreamProtocol` is a Shimmer3: calls in with the time, wr
     none of is not sent.
 
   `tests/verisense_factory_test_run.rs` drives it against the firmware's replies and reports cut
-  at every byte. Not yet run on a device.
+  at every byte, and writes three session traces (`verisense_session_factory_test_report*`) every
+  binding replays. Through the C ABI, `verisense_session_run_factory_test_report` and three events,
+  the text as it comes, the report whole with its outcome, and the result. Not yet run on a device.
 
 `tests/verisense_session.rs` drives it against a Verisense scripted after the firmware's handlers,
 and writes the session traces every binding replays. Not yet run on a device.
 
-**The session's operations** (in the library, C ABI in the next C ABI version): three
+**The session's operations** (C ABI 23, in every binding): three
 operations a host asks for from READY, each ending with one result in `Output::operations`, the
 state left as it was.
 - **The calibration blob over the link** (`read_calibration`, `write_calibration`; the read from
@@ -993,9 +1000,14 @@ state left as it was.
   - A NACK says why the firmware refuses each. The data transfer loop (0x0B) is a request builder
     only, with no measurement.
 
+Through the C ABI: `verisense_session_read_calibration`, `_write_calibration`,
+`_max86xxx_led_test` and `_debug_command` (the command by the firmware's debug mode,
+`SHIMMER_VERISENSE_DEBUG_*`), their events in the session's queue after its own (the blob read, the
+LED test's failure, a debug command's reply, the failing banks, and one result per operation).
 `tests/verisense_session_operations.rs` drives them against a Verisense scripted after the
-firmware's handlers, and writes their traces to `conformance/library-traces/`, which no binding
-replays until the C ABI carries the calls. Not yet run on a device.
+firmware's handlers, and writes their traces (`verisense_session_calibration_*`,
+`verisense_session_ppg_led_test*`, `verisense_session_debug_commands`,
+`verisense_session_operations_link_lost`), which every binding replays. Not yet run on a device.
 
 **The firmware update** (`verisense::dfu`; C ABI 20, in every binding, as `VerisenseDfu`,
 its secure attempt and its buttonless entry, and `VerisenseDfuAttempts`): Nordic's Secure DFU as the
@@ -1042,8 +1054,8 @@ the doc's layout, its seed (each value, and the whole by its CRC), its math, and
 seed against the defaults.
 
 **A host's utilities** (`verisense::identity` and `verisense::file_names`, with
-`payloads::charger_status_text` and `FirmwareVersion`'s text; the library only, not yet in the C
-ABI): the pairing PIN from a device's ID, as the firmware derives its clinical trials passkey (each
+`payloads::charger_status_text` and `FirmwareVersion`'s text; C ABI 23, in every binding, as
+`VerisenseUtilities`): the pairing PIN from a device's ID, as the firmware derives its clinical trials passkey (each
 of three digits modulo 10, so A to F give 0 to 5), and `ProductionConfig::clinical_trial_passkey`
 for a 12-digit ID; the fixed passkey of passkey ID `01`; the advertised name
 `<prefix>-<passkey ID>-<ID>` split into its parts, the prefix keeping its dashes, and built back
@@ -1053,11 +1065,14 @@ first payload's index), a calibration blob (`yyMMdd_HHmmss_XXXX.calib`, by its C
 file (`yyMMdd_HHmmss_<source>_00000.csv`), the trial, participant and sensor folders and the
 `BinaryFiles`, `CalibrationParameters` and `SensorCalibration` folders under a sensor's, and a
 duplicate's ` (n)` suffix. The charger's status as text for its chip, and a firmware version as
-`major.minor.internal`. `tests/verisense_utilities.rs` holds them.
+`major.minor.internal`. `tests/verisense_utilities.rs` holds them, and its cases are the
+`utilities` vectors every binding replays. Through the C ABI each that gives text keeps it on a
+messages handle, with the library's refusal in `verisense_refusal`.
 
-Not yet: through the session, the other reads (status, time, pending events); the calibration blob,
-the PPG LED test and the factory test report's run through the C ABI (in the library; C ABI in the
-next C ABI version), and a host's own stop of a report under way; the algorithm hub's
+Not yet: through the session, the other reads (status, time, pending events), and a host's own
+stop of a report under way; the debug commands' request builders, the PPG LED test's and the
+calibration blob's requests, and the operational configuration's interlock and guard as functions
+of the bytes, through the C ABI (the session sends them); the algorithm hub's
 blocks, the MAX86150, payload designs before v8, a file's header configuration as settings, and a
 logged file decoded with the calibration its payloads' tag names.
 
@@ -1103,22 +1118,17 @@ When the core's behaviour changes on purpose, regenerate the traces with
    publishing the packages (the jar, the wheels, the AAR, the npm package, the XCFramework, the NuGet
    package).
 4. Verisense (DEV-1381): a BLE link for a Verisense in each binding, as `bindings/HOST.md` has one
-   for LogAndStream, driving `VerisenseSession` and `VerisenseDfu`; the session reading the
-   calibration blob over the link, and a file decoded with the blob its payloads' CRC names; and
-   C#'s Verisense messages, configuration, stream and files classes, and its replay of the vectors.
+   for LogAndStream, driving `VerisenseSession` and `VerisenseDfu`; a file decoded with the blob
+   its payloads' CRC names; and C#'s Verisense messages, configuration, stream and files classes,
+   and its replay of the other vectors.
 5. Dart: done to C ABI 21 (2026-11-11), with `lib/src/native.dart` regenerated by
-   `tool/ffigen.dart` and every trace and Verisense vector file replayed. Still to come: a USB
-   link and a dock session for Dart.
+   `tool/ffigen.dart` and every trace and Verisense vector file replayed; C ABI 22 and 23 written
+   on Windows, `native.dart` by hand as `tool/ffigen.dart` would write it, and still to be run.
+   Still to come: a USB link and a dock session for Dart.
 6. The Capture apps: a session's files read as one, and the factory test's report shown test by
    test, through `SdSession` and `FactoryTestReport`.
-7. The event channel (DEV-971): in the library, the C ABI (22) and its traces. Still to come: every
-   binding brought to C ABI 22 (the three calls and the query, the three events, byte 232's
-   settings and `config_apply_firmware_rules`, the event file's records, the companion paths, and
-   the replay of the `event_channel_*` and `file_records_*` traces); the Capture apps
-   (`bindings/CAPTURE.md`); and a run against a unit, once a firmware release has it.
-8. Audio recording (DEV-99): in the library, the C ABI (22) and its traces. Still to come: every
-   binding brought to C ABI 22 (the two calls and the query, the two events, the status's two audio
-   values, byte 233's settings (the mode and the sound level, DEV-1413) with the question a host
-   asks before it writes a mode that records speech, the WAV header's and the fingerprint file's
-   records, and the replay of the `audio_*` and `file_records_*` traces); the Capture apps; and a
-   run against a unit, once a firmware release has it.
+7. The event channel (DEV-971): in the library, the C ABI (22, and the button mode in two parts in
+   23), its traces, every binding and the Capture apps. Still to come: a run against a unit, once
+   a firmware release has it.
+8. Audio recording (DEV-99): in the library, the C ABI (22), its traces, every binding and the
+   Capture apps. Still to come: a run against a unit, once a firmware release has it.

@@ -3,9 +3,10 @@
 // SdDataFile, a module update's through If820Update, a dock's through DockProtocol, a base's
 // through SmartDockProtocol (and a DockProtocol on its Shimmer's UART), an SD session's through
 // SdSession, a factory report's through FactoryTestReport, a file records trace's through
-// FileRecords, a Verisense session's through VerisenseSession and a Verisense DFU's through
-// VerisenseDfu, and what it produced written back in the trace's form, must be the trace's lines
-// exactly. Values are compared as their IEEE bits.
+// FileRecords, a Verisense session's through VerisenseSession, a Verisense DFU's through
+// VerisenseDfu and a button mode trace's through Configuration's button mode calls, and what it
+// produced written back in the trace's form, must be the trace's lines exactly. Values are compared
+// as their IEEE bits.
 
 import Foundation
 import ShimmerLogAndStream
@@ -26,6 +27,7 @@ let factoryReportHeader = "shimmer-logandstream-factory-report-trace\t1"
 let fileRecordsHeader = "shimmer-logandstream-file-records-trace\t1"
 let verisenseSessionHeader = "shimmer-logandstream-verisense-session-trace\t1"
 let verisenseDfuHeader = "shimmer-logandstream-verisense-dfu-trace\t1"
+let buttonModeHeader = "shimmer-logandstream-button-mode-trace\t1"
 
 func traceNames() -> [String] {
     let names = (try? FileManager.default.contentsOfDirectory(atPath: traces.path)) ?? []
@@ -75,6 +77,10 @@ func replaysIdentically(_ trace: String) throws {
     }
     if lines[0] == verisenseDfuHeader {
         try replayVerisenseDfu(lines)
+        return
+    }
+    if lines[0] == buttonModeHeader {
+        try replayButtonMode(lines)
         return
     }
     try #require(lines[0] == header)
@@ -162,8 +168,9 @@ func replaysIdentically(_ trace: String) throws {
     #expect(names.filter { $0.hasPrefix("event_channel_") }.count >= 14)
     #expect(names.filter { $0.hasPrefix("audio_") }.count >= 10)
     #expect(names.filter { $0.hasPrefix("file_records_") }.count >= 3)
-    #expect(names.filter { $0.hasPrefix("verisense_session_") }.count >= 8)
+    #expect(names.filter { $0.hasPrefix("verisense_session_") }.count >= 19)
     #expect(names.filter { $0.hasPrefix("verisense_dfu_") }.count >= 6)
+    #expect(names.filter { $0.hasPrefix("button_mode_") }.count >= 1)
 }
 
 func call(_ p: LogAndStreamProtocol, _ op: String, _ m: UInt64, _ w: UInt64, _ args: [String]) throws -> Output {
@@ -637,7 +644,9 @@ func eventLines(_ events: [Event], _ channels: [Channel]) -> [String] {
         case .error: lines.append("event\terror\t\(message)")
         case .discarded: lines.append("event\tdiscarded\t\(message)")
         case .linkLost: lines.append("event\tlinklost\t\(message)")
-        case .verisenseReady, .verisenseResult, .verisenseStream, .verisenseSyncData, .verisenseSyncResult:
+        case .verisenseReady, .verisenseResult, .verisenseStream, .verisenseSyncData, .verisenseSyncResult,
+            .verisenseCalibration, .verisensePpgLedTestFailed, .verisenseDebugReply, .verisensePayloadCrcErrors,
+            .verisenseFactoryTestReportText, .verisenseFactoryTestReport, .verisenseOperationResult:
             // A Verisense session's own, which a protocol, a reader and a dock never make.
             lines += verisenseEventLines(e, nil)
         }
@@ -725,8 +734,45 @@ func verisenseEventLines(_ e: Event, _ s: VerisenseSession?) -> [String] {
     case .stateChanged: return ["event\tstate\t\(stateName(e.state!))"]
     case .discarded: return ["event\tdiscarded\t\(message)"]
     case .error: return ["event\terror\t\(verisenseCauses[e.verisenseCause!]!)\t\(message)"]
+    // An operation's (ABI 23), from the typed fields, so that their reading of the values and the
+    // names of the binding's own types are checked too.
+    case .verisenseCalibration:
+        let c = e.verisenseCalibration!
+        return ["event\tcalibration\t\(c.blocks.map { String($0) } ?? "none")\t\(hex(c.bytes))"]
+    case .verisensePpgLedTestFailed:
+        let f = e.ppgLedTestFailed!
+        let support = f.hasMax86xxx.map { $0 ? "1" : "0" } ?? "unknown"
+        return ["event\tppgledtestfailed\t\(f.failure.name)\t\(support)"]
+    case .verisenseDebugReply:
+        let r = e.verisenseDebugReply!
+        return ["event\tdebugreply\t\(r.command.name)\t\(hex(r.bytes))"]
+    case .verisensePayloadCrcErrors:
+        let banks = e.payloadCrcErrors!
+        return ["event\tpayloadcrcerrors\t\(banks.count)\t\(banks.map { String($0) }.joined(separator: ","))"]
+    case .verisenseFactoryTestReportText: return ["event\tfactorytestreporttext\t\(hex(Data(message.utf8)))"]
+    case .verisenseFactoryTestReport:
+        let r = e.verisenseFactoryTestReport!
+        return ["event\tfactorytestreport\t\(r.outcome.rawValue)\t\(hex(Data(r.report.utf8)))"]
+    case .verisenseOperationResult:
+        let r = e.verisenseOperationResult!
+        // A debug command by its own name; the other operations carry no command.
+        let name = r.operation == .debugCommand ? r.command!.name : r.operation.name
+        #expect(r.operation == .debugCommand || r.command == nil)
+        return ["event\toperation\t\(name)\t\(r.complete ? 1 : 0)\t\(r.message)"]
     default: return ["event\t\(e.type)\t\(message)"]
     }
+}
+
+/// A trace's `debugcommand` request bytes as the call's arguments: the debug mode after the
+/// header and the length, as the binding's command, then the first argument (one byte, or two LSB
+/// first) and the second (two, LSB first), 0 where there is none.
+func debugCommandArguments(_ request: Data) throws -> (VerisenseDebugCommand, Int, Int) {
+    let r = [UInt8](request)
+    let command = try #require(VerisenseDebugCommand(rawValue: Int32(r[3])), "debug mode \(r[3])")
+    let args = Array(r[4...])
+    let split = min(args.count, 2)
+    let littleEndian = { (bytes: ArraySlice<UInt8>) -> Int in bytes.reversed().reduce(0) { ($0 << 8) | Int($1) } }
+    return (command, littleEndian(args[0..<split]), littleEndian(args[split...]))
 }
 
 /// A Verisense session trace through VerisenseSession, made afresh at each `new`, and a
@@ -750,6 +796,18 @@ func replayVerisenseSession(_ lines: [String]) throws {
         case "stop": out = try s.stopStreaming(monotonicMs: t())
         case "writeconfig": out = try s.writeOperationalConfig(bytes(hex: f[3]), monotonicMs: t())
         case "sync": out = try s.sync(monotonicMs: t())
+        case "readcalibration": out = try s.readCalibration(monotonicMs: t())
+        case "writecalibration": out = try s.writeCalibration(bytes(hex: f[3]), monotonicMs: t())
+        case "ppgledtest": out = try s.max86xxxLedTest(UInt32(f[3])! != 0, monotonicMs: t())
+        case "debugcommand":
+            let (command, arg0, arg1) = try debugCommandArguments(bytes(hex: f[3]))
+            out = try s.debugCommand(command, arg0: arg0, arg1: arg1, monotonicMs: t())
+        case "factorytestreport":
+            // The board's hardware major, minor and internal version, the suite, the quiet period.
+            let n = { (k: Int) -> Int in Int(f[k])! }
+            out = try s.runFactoryTestReport(
+                hardwareMajor: n(3), hardwareMinor: n(4), hardwareInternal: n(5), suite: n(6),
+                quietMs: UInt64(f[7])!, monotonicMs: t())
         case "new": s = VerisenseSession()
         case "retry": retry = VerisenseConnectRetry(retries: UInt32(f[2])!)
         case "retrybegin": try retry!.begin()
@@ -836,6 +894,47 @@ func replayVerisenseDfu(_ lines: [String]) throws {
         }
         if let steps {
             got = dfuStepLines(steps) + [d!.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone"]
+        }
+        let end = nextCall(lines, after: i)
+        try #require(got == Array(lines[i + 1..<end]), "the output of the call on line \(i + 1)")
+        i = end
+    }
+}
+
+// MARK: - The button mode in two parts (ABI 23)
+
+/// What a press does to logging, by the code a trace writes (SHIMMER_BUTTON_LOGGING_*), and the
+/// button modes by theirs (SHIMMER_BUTTON_MODE_*): the test's own tables, so that a case of the
+/// binding's with the wrong code fails the replay.
+let buttonLoggings: [ButtonLogging] = [.asBefore, .none, .singlePress, .doublePress]
+let buttonModes: [ButtonMode] = [.legacy, .disabled, .singlePress, .doublePress, .doubleRecorded, .recorded]
+
+/// A button mode trace through Configuration's button mode calls, each code turned into the
+/// binding's types and back.
+func replayButtonMode(_ lines: [String]) throws {
+    var i = 1
+    while i < lines.count {
+        let f = lines[i].split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+        try #require(f[0] == "call", "line \(i + 1)")
+        let n = { (k: Int) -> Int in Int(f[k])! }
+        let code = { (logging: ButtonLogging) -> Int in buttonLoggings.firstIndex(of: logging)! }
+        let got: [String]
+        switch f[1] {
+        case "split":
+            let parts = try Configuration.splitButtonMode(n(2))
+            got = ["split\t\(parts.recordsPresses ? 1 : 0)\t\(code(parts.logging))"]
+        case "join":
+            let mode = Configuration.joinButtonMode(recordsPresses: n(2) != 0, logging: buttonLoggings[n(3)])
+            got = ["join\t" + (mode.map { String(buttonModes.firstIndex(of: $0)!) } ?? "none")]
+        case "canrecord":
+            got = ["canrecord\t\(Configuration.canRecordPressesWith(buttonLoggings[n(2)]) ? 1 : 0)"]
+        case "withrecording":
+            let byte = try Configuration.withPressRecording(n(2), userButtonEnable: n(3) != 0)
+            got = ["withrecording\t\(byte)"]
+        case "options":
+            got = Configuration.buttonLoggingOptions().map { "option\t\(code($0.logging))\t\($0.label)" }
+        default:
+            throw TraceError.unknownCall(f[1])
         }
         let end = nextCall(lines, after: i)
         try #require(got == Array(lines[i + 1..<end]), "the output of the call on line \(i + 1)")

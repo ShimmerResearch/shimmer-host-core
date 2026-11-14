@@ -1,6 +1,7 @@
 """A Verisense on one link, and its connection's retries, run by the shimmer-logandstream library
 through its C ABI (C ABI 20): its bootstrap, streaming, the operational configuration's write and
-the logged data's transfer."""
+the logged data's transfer; and from C ABI 23 its operations: the calibration blob read and
+written, the MAX86xxx PPG LED test, the debug commands and the factory test report's run."""
 
 from __future__ import annotations
 
@@ -10,7 +11,7 @@ from dataclasses import dataclass, field
 from typing import Optional, Union
 
 from . import _native
-from .protocol import State
+from .protocol import FactoryTestOutcome, State
 from .protocol import monotonic_ms as _now
 
 
@@ -33,6 +34,29 @@ class VerisenseEventType(enum.Enum):
     """Something dropped or ignored, for information; see ``message``."""
     ERROR = _native.EVENT_ERROR
     """The session cannot go on (it is FAILED): see ``cause`` and ``message``."""
+    CALIBRATION = _native.EVENT_VERISENSE_CALIBRATION
+    """The calibration read: the blob as the device sent it (``payload``), to read with
+    ``VerisenseCalibration.parse``, and its ``blocks``, None where the bytes do not read as a blob
+    (the result says why)."""
+    PPG_LED_TEST_FAILED = _native.EVENT_VERISENSE_PPG_LED_TEST_FAILED
+    """The PPG LED test did not pass: ``failure`` says why, which the board decides
+    (``has_max86xxx``, None where it is not known), as the firmware refuses the test alike
+    for a PPG that does not answer, a board without one and firmware without the test. Show an
+    operator the failure, not "LEDs dead"."""
+    DEBUG_REPLY = _native.EVENT_VERISENSE_DEBUG_REPLY
+    """An answered debug command's reply: its ``debug_command`` and the reply's ``payload``."""
+    PAYLOAD_CRC_ERRORS = _native.EVENT_VERISENSE_PAYLOAD_CRC_ERRORS
+    """The payload CRC check's ``bank_indexes``, those whose payload fails its CRC (empty if every
+    one passes; at most ``VerisenseSession.PAYLOAD_CRC_CHECK_MOST``, the firmware's limit, so a full
+    list may leave some out)."""
+    FACTORY_TEST_REPORT_TEXT = _native.EVENT_VERISENSE_FACTORY_TEST_REPORT_TEXT
+    """The factory test report's next part, as it came (``text``)."""
+    FACTORY_TEST_REPORT = _native.EVENT_VERISENSE_FACTORY_TEST_REPORT
+    """The factory test report's end: its ``outcome`` and the whole ``text`` as far as it came, to
+    read with ``FactoryTestReport.parse_verisense``."""
+    OPERATION_RESULT = _native.EVENT_VERISENSE_OPERATION_RESULT
+    """An operation's end, after its other events: the ``operation`` (and for a debug command its
+    ``debug_command``), ``complete`` and ``message``, what happened or why not."""
 
 
 class VerisenseSessionRequest(enum.IntEnum):
@@ -41,6 +65,78 @@ class VerisenseSessionRequest(enum.IntEnum):
     START_STREAMING = _native.VERISENSE_SESSION_START_STREAMING
     STOP_STREAMING = _native.VERISENSE_SESSION_STOP_STREAMING
     WRITE_OPERATIONAL_CONFIG = _native.VERISENSE_SESSION_WRITE_OPERATIONAL_CONFIG
+
+
+class VerisenseOperation(enum.IntEnum):
+    """What an OPERATION_RESULT ends: one of a session's operations from READY (C ABI 23)."""
+
+    READ_CALIBRATION = _native.VERISENSE_OPERATION_READ_CALIBRATION
+    WRITE_CALIBRATION = _native.VERISENSE_OPERATION_WRITE_CALIBRATION
+    START_PPG_LED_TEST = _native.VERISENSE_OPERATION_START_PPG_LED_TEST
+    STOP_PPG_LED_TEST = _native.VERISENSE_OPERATION_STOP_PPG_LED_TEST
+    DEBUG_COMMAND = _native.VERISENSE_OPERATION_DEBUG_COMMAND
+    """The result's ``debug_command`` says which."""
+    FACTORY_TEST_REPORT = _native.VERISENSE_OPERATION_FACTORY_TEST_REPORT
+
+    @property
+    def library_name(self) -> str:
+        """The library's name for it ("read_calibration"), the same in every binding."""
+        return self.name.lower()
+
+
+class VerisenseDebugCommand(enum.IntEnum):
+    """A debug command ``VerisenseSession.debug_command`` sends, its value the firmware's own debug
+    mode (C ABI 23)."""
+
+    ERASE_FLASH_LOOKUP_TABLE = _native.VERISENSE_DEBUG_ERASE_FLASH_LOOKUP_TABLE
+    """Refused by the firmware (its handler is disabled): there for completeness."""
+    ERASE_LONG_TERM_FLASH = _native.VERISENSE_DEBUG_ERASE_LONG_TERM_FLASH
+    """Refused by the firmware: ``VerisenseRequest.WRITE_ERASE_LOGGED_DATA`` is the erase it runs."""
+    ERASE_SHORT_TERM_FLASH_1 = _native.VERISENSE_DEBUG_ERASE_SHORT_TERM_FLASH_1
+    """Refused by the firmware: it has no handler."""
+    ERASE_SHORT_TERM_FLASH_2 = _native.VERISENSE_DEBUG_ERASE_SHORT_TERM_FLASH_2
+    """Refused by the firmware: it has no handler."""
+    LOAD_TEST_LOOKUP_TABLE = _native.VERISENSE_DEBUG_LOAD_TEST_LOOKUP_TABLE
+    """Erases all the logged data, and is answered with the test lookup table; only firmware built
+    with the table runs it."""
+    LED_TEST = _native.VERISENSE_DEBUG_LED_TEST
+    """The status LED at ``arg0`` lit, the others off; 0xFF all off."""
+    CHECK_PAYLOAD_CRC_ERRORS = _native.VERISENSE_DEBUG_CHECK_PAYLOAD_CRC_ERRORS
+    """Answered with the bank indexes whose payload fails its CRC (a PAYLOAD_CRC_ERRORS)."""
+    POWER_PROFILER = _native.VERISENSE_DEBUG_POWER_PROFILER
+    """Run once the link closes."""
+    SYSTEM_RESET = _native.VERISENSE_DEBUG_SYSTEM_RESET
+    """ACKed at once; the device resets when the link next closes."""
+    IC_POWER_CONSUMPTION_TEST = _native.VERISENSE_DEBUG_IC_POWER_CONSUMPTION_TEST
+    """``arg0`` loops of its stages, each ``arg1`` ms long."""
+    DELETE_ALL_BONDS = _native.VERISENSE_DEBUG_DELETE_ALL_BONDS
+    """Every BLE bond deleted: every bonded host must pair again."""
+
+    @property
+    def library_name(self) -> str:
+        """The library's name for it ("led_test"), the same in every binding."""
+        return self.name.lower()
+
+
+class VerisensePpgLedTestFailure(enum.IntEnum):
+    """Why the MAX86xxx PPG LED test did not pass (C ABI 23). The firmware refuses the test alike
+    when the PPG does not answer, on a board without one and when it does not know the test, so
+    the board decides which it is."""
+
+    PPG_COMMS = _native.VERISENSE_PPG_LED_TEST_PPG_COMMS
+    """Refused on a board with a MAX86xxx: the PPG did not answer (a PPG bus fault). Its LEDs are
+    not known to be dead."""
+    NOT_SUPPORTED = _native.VERISENSE_PPG_LED_TEST_NOT_SUPPORTED
+    """Refused on a board without a MAX86xxx: the test never ran. Not a fault."""
+    NO_RESPONSE = _native.VERISENSE_PPG_LED_TEST_NO_RESPONSE
+    """No reply in 3 s: the link's problem, no verdict on the PPG."""
+    UNKNOWN = _native.VERISENSE_PPG_LED_TEST_UNKNOWN
+    """Refused on a board not known, or the link lost: no verdict on the PPG."""
+
+    @property
+    def library_name(self) -> str:
+        """The library's name for it ("ppg-comms"), the same in every binding."""
+        return self.name.lower().replace("_", "-")
 
 
 class VerisenseCause(enum.IntEnum):
@@ -75,11 +171,28 @@ class VerisenseSessionEvent:
     cause: Optional[VerisenseCause] = None
     index: Optional[int] = None
     payload: Optional[bytes] = None
+    """STREAM's and SYNC_DATA's payload; CALIBRATION's blob; DEBUG_REPLY's reply."""
     payloads: Optional[int] = None
     production: Optional[dict[str, Union[float, str]]] = None
     """READY's production configuration, its fields as ``VerisenseMessages.parse_payload`` reads one."""
     operational: Optional[bytes] = None
     """READY's operational configuration."""
+    operation: Optional[VerisenseOperation] = None
+    """OPERATION_RESULT's operation."""
+    debug_command: Optional[VerisenseDebugCommand] = None
+    """DEBUG_REPLY's command, and OPERATION_RESULT's where the operation is a debug command."""
+    blocks: Optional[int] = None
+    """CALIBRATION's block count; None where the bytes do not read as a blob."""
+    failure: Optional[VerisensePpgLedTestFailure] = None
+    """PPG_LED_TEST_FAILED's failure."""
+    has_max86xxx: Optional[bool] = None
+    """PPG_LED_TEST_FAILED's: whether the board has a MAX86xxx; None where it is not known."""
+    bank_indexes: Optional[tuple[int, ...]] = None
+    """PAYLOAD_CRC_ERRORS' bank indexes."""
+    text: Optional[str] = None
+    """FACTORY_TEST_REPORT_TEXT's next part of the report; FACTORY_TEST_REPORT's whole report."""
+    outcome: Optional[FactoryTestOutcome] = None
+    """FACTORY_TEST_REPORT's outcome."""
 
 
 @dataclass
@@ -107,8 +220,20 @@ class VerisenseSession:
     acknowledged, one that fails refused, five refusals in a row ending it). A call out of place
     fails the session. The monotonic clock defaults to now.
 
+    Also from READY, one at a time, its operations (C ABI 23): ``read_calibration``,
+    ``write_calibration``, ``max86xxx_led_test``, ``debug_command`` and ``run_factory_test_report``.
+    Each ends with one OPERATION_RESULT, the state left as it was; its other events come before it.
+    Another call while one runs fails the session, as any call out of place does.
+
     Not thread-safe: one thread at a time. One object serves one link; close it when done (or use
     it as a context manager)."""
+
+    PAYLOAD_CRC_CHECK_MOST = _native.VERISENSE_PAYLOAD_CRC_CHECK_MOST
+    """The most bank indexes a payload CRC check's reply holds: the firmware's limit."""
+    REPORT_QUIET_MS = _native.VERISENSE_REPORT_QUIET_MS
+    """The quiet period after which the factory test report is given up, by default."""
+    REPORT_QUIET_MIN_MS = _native.VERISENSE_REPORT_QUIET_MIN_MS
+    """The shortest quiet period the report's run takes."""
 
     def __init__(self) -> None:
         self._lib = _native.lib()
@@ -153,6 +278,79 @@ class VerisenseSession:
     def sync(self, monotonic_ms: Optional[int] = None) -> VerisenseSessionOutput:
         """Transfers the logged data."""
         return self._call(self._lib.shimmer_logandstream_verisense_session_sync, monotonic_ms)
+
+    def read_calibration(self, monotonic_ms: Optional[int] = None) -> VerisenseSessionOutput:
+        """Reads the calibration blob (firmware v2.00.004 on; earlier firmware refuses it), the whole
+        blob waited for 8 s however many notifications carry it: a CALIBRATION, then the result."""
+        return self._call(self._lib.shimmer_logandstream_verisense_session_read_calibration, monotonic_ms)
+
+    def write_calibration(self, blob: bytes, monotonic_ms: Optional[int] = None) -> VerisenseSessionOutput:
+        """Writes a calibration blob (``VerisenseCalibration.bytes``, or a CALIBRATION's ``payload``)
+        in chunks of 128 bytes, each once the device has ACKed the one before, each waited for 3 s.
+        A NACK or a chunk unanswered ends it, the device then holding a part-written blob until it
+        is written again or restarts. Not sent, the result saying why, unless the device reports
+        v2.00.006 or later (before it a chunk overran the firmware's buffer and corrupted the blob),
+        and for a blob that does not read as one, is not format version 2, or is over the
+        firmware's 1280 bytes."""
+        blob = bytes(blob)
+        return self._call(
+            lambda s, m: self._lib.shimmer_logandstream_verisense_session_write_calibration(s, blob, len(blob), m),
+            monotonic_ms,
+        )
+
+    def max86xxx_led_test(self, start: bool, monotonic_ms: Optional[int] = None) -> VerisenseSessionOutput:
+        """Lights the MAX86xxx PPG's LEDs (``start``) or turns them off: complete on the device's
+        ACK, else a PPG_LED_TEST_FAILED first, saying why."""
+        return self._call(
+            lambda s, m: self._lib.shimmer_logandstream_verisense_session_max86xxx_led_test(s, 1 if start else 0, m),
+            monotonic_ms,
+        )
+
+    def debug_command(
+        self,
+        command: VerisenseDebugCommand,
+        arg0: int = 0,
+        arg1: int = 0,
+        monotonic_ms: Optional[int] = None,
+    ) -> VerisenseSessionOutput:
+        """Sends a debug command, waited for 3 s: ``arg0`` the LED test's LED (0 to 255) or the
+        power-consumption test's loops (0 to 65535), ``arg1`` that test's stage interval in ms (0 to
+        65535); the others take none and ignore them. Complete on its ACK, or for the two the
+        device answers, on its reply, a DEBUG_REPLY first (and for the payload CRC check a
+        PAYLOAD_CRC_ERRORS). A NACK ends one, saying why the firmware refuses it. Raises ValueError
+        for a code that is not a command, or an argument out of its range."""
+        code, a0, a1 = (_native.unsigned(n) for n in (command, arg0, arg1))
+        return self._call(
+            lambda s, m: self._lib.shimmer_logandstream_verisense_session_debug_command(s, code, a0, a1, m),
+            monotonic_ms,
+        )
+
+    def run_factory_test_report(
+        self,
+        hardware_major: int,
+        hardware_minor: int,
+        hardware_internal: int,
+        suite: int,
+        quiet_ms: int = REPORT_QUIET_MS,
+        monotonic_ms: Optional[int] = None,
+    ) -> VerisenseSessionOutput:
+        """Runs the factory test report with the board's hardware version (the device's own, as its
+        production configuration reports it: the firmware takes the board from the request) and
+        the suite (0 everything, 1 the LEDs, 2 the chips, 3 the LED states; another is not sent,
+        the result saying why). After its ACK the text comes as FACTORY_TEST_REPORT_TEXT; a
+        FACTORY_TEST_REPORT, then the result, end it. It is given up once the link has been quiet
+        for ``quiet_ms`` (at least ``REPORT_QUIET_MIN_MS``), counted from the last bytes received,
+        so a long report that keeps printing runs to its end; the device is then told to stop, and
+        the outcome is INCOMPLETE. Raises ValueError for a hardware major or minor over 255, an
+        internal version over 65535 or a suite over 255."""
+        numbers = [_native.unsigned(n) for n in (hardware_major, hardware_minor, hardware_internal, suite)]
+        quiet = _native.unsigned(quiet_ms, 64)
+        return self._call(
+            lambda s, m: self._lib.shimmer_logandstream_verisense_session_run_factory_test_report(
+                s, *numbers, quiet, m
+            ),
+            monotonic_ms,
+        )
 
     @property
     def state(self) -> State:
@@ -259,6 +457,26 @@ class VerisenseSession:
             return VerisenseSessionEvent(t, message=message, complete=v[0] == 1, payloads=int(v[1]))
         if t is VerisenseEventType.ERROR:
             return VerisenseSessionEvent(t, message=message, cause=VerisenseCause(int(v[0])))
+        if t is VerisenseEventType.CALIBRATION:
+            return VerisenseSessionEvent(t, payload=payload or b"", blocks=None if v[0] < 0 else int(v[0]))
+        if t is VerisenseEventType.PPG_LED_TEST_FAILED:
+            return VerisenseSessionEvent(
+                t, failure=VerisensePpgLedTestFailure(int(v[0])), has_max86xxx=None if v[1] < 0 else v[1] == 1
+            )
+        if t is VerisenseEventType.DEBUG_REPLY:
+            return VerisenseSessionEvent(t, debug_command=VerisenseDebugCommand(int(v[0])), payload=payload or b"")
+        if t is VerisenseEventType.PAYLOAD_CRC_ERRORS:
+            return VerisenseSessionEvent(t, bank_indexes=tuple(int(i) for i in v))
+        if t is VerisenseEventType.FACTORY_TEST_REPORT_TEXT:
+            return VerisenseSessionEvent(t, text=message)
+        if t is VerisenseEventType.FACTORY_TEST_REPORT:
+            return VerisenseSessionEvent(t, outcome=FactoryTestOutcome(int(v[0])), text=message)
+        if t is VerisenseEventType.OPERATION_RESULT:
+            operation = VerisenseOperation(int(v[0]))
+            command = VerisenseDebugCommand(int(v[2])) if operation is VerisenseOperation.DEBUG_COMMAND else None
+            return VerisenseSessionEvent(
+                t, operation=operation, debug_command=command, complete=v[1] == 1, message=message
+            )
         return VerisenseSessionEvent(t, message=message)
 
 

@@ -10,9 +10,8 @@
 //! the firmware's debug dispatch takes them by their length, each ACKed, answered or NACKed as it
 //! does.
 //!
-//! The last tests write the operations' traces (conformance/README.md), to
-//! `conformance/library-traces/`: the C ABI does not carry these calls yet, so no binding replays
-//! them.
+//! The last tests write the operations' traces (conformance/README.md), which every binding
+//! replays through the C ABI (from ABI 23).
 
 mod common;
 
@@ -978,7 +977,7 @@ fn the_calibration_operations_end_when_the_link_is_lost() {
 // --- The traces -------------------------------------------------------------------------------------
 
 fn traced_ready(name: &str, sensor: &mut Sensor) -> (TracedVerisenseSession, u64) {
-    let mut s = TracedVerisenseSession::library_only(name);
+    let mut s = TracedVerisenseSession::new(name);
     let out = s.connect(START);
     let t = ready_on(&mut s, sensor, out);
     (s, t)

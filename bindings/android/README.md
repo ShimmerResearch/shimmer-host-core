@@ -99,6 +99,34 @@ input's edges, each with its own time) and a Shimmer3R's audio recording:
 
 The instrumented tests replay their traces, the file records traces among them, with the rest.
 
+And C ABI 23's, shared with the Java binding:
+
+- **A Verisense session's operations:** from READY, one at a time, `VerisenseSession.readCalibration`,
+  `writeCalibration`, `max86xxxLedTest`, `debugCommand` (a `VerisenseSession.DebugCommand`, with its
+  arguments for the LED test and the power-consumption test) and `runFactoryTestReport` (the board's
+  hardware version and the suite, given up after `REPORT_QUIET_MS` of quiet unless the host has
+  another). Each ends with an `OPERATION_RESULT` (`operation`, an `Operation`, and `debugCommand`
+  for a debug command); before it come `CALIBRATION` (`calibrationBlocks` and the blob's `bytes`),
+  `PPG_LED_TEST_FAILED` (`ppgLedTestFailure` and `hasMax86xxx`: a `PPG_COMMS` failure is a PPG bus
+  fault, not dead LEDs), `DEBUG_REPLY`, `PAYLOAD_CRC_ERRORS` (`bankIndexes`, at most
+  `PAYLOAD_CRC_CHECK_MOST`), and `FACTORY_TEST_REPORT_TEXT` as the report comes, then
+  `FACTORY_TEST_REPORT` (`factoryTestOutcome` and the whole report).
+- **The button mode in two parts:** `Configuration.splitButtonMode` gives a value of byte 232 as
+  whether presses are recorded and what a press does to logging (a `ButtonLogging`);
+  `joinButtonMode` joins them into the mode to set (`BUTTON_MODE_LEGACY` to `BUTTON_MODE_RECORDED`),
+  null where the firmware has none; `canRecordPressesWith`, `withPressRecording` and
+  `buttonLoggingOptions` (the choices, with labels) are there for a settings screen.
+- **A Verisense host's utilities:** `VerisenseUtilities`, for finding a unit by its advertised name
+  (`parseAdvertisedName`, `buildAdvertisedName`, `macIdFromName`), pairing (`pairingPin`,
+  `defaultPasskeyForId`), naming what it syncs (`uploadBinaryFileName`, `calibrationFileName`,
+  `parsedCsvFileName`, `sensorFolderSegments` with `BINARY_FILES`, `CALIBRATION_PARAMETERS` and
+  `SENSOR_CALIBRATION`, `applyDuplicateSuffix`, `nextAvailableDuplicateFileName`, `deviceFileTag`),
+  `chargerStatusText` and `firmwareVersionText`. A refusal throws IllegalArgumentException with the
+  library's reason.
+
+The instrumented tests replay the operations' traces, the button mode trace and the utilities'
+vectors with the rest.
+
 ## LogAndStream Capture, the example app
 
 `capture/` is an app over this library, doing what `bindings/CAPTURE.md` has every Capture app do,

@@ -1,8 +1,8 @@
 /**
  * Every Verisense vector file (conformance/verisense; see conformance/README.md) replayed through
  * the TypeScript binding, on whatever engine `lib` has: each call made through VerisenseMessages,
- * VerisenseOperationalConfig, VerisenseDataStream, VerisenseCalibration or the library's file
- * reading, and what it gave
+ * VerisenseOperationalConfig, VerisenseDataStream, VerisenseCalibration, the library's file
+ * reading or a host's VerisenseUtilities, and what it gave
  * written back in the vectors' form, must be the file's lines exactly. Numbers are compared as their
  * IEEE bits. The Node tests (test/verisenseVectors.test.ts) run it on the WebAssembly core, and the
  * React Native example app on the native one.
@@ -12,6 +12,7 @@ import {
   type LogAndStream,
   VerisensePayloadKind,
   VerisenseRequest,
+  VerisenseUtilities,
   type VerisenseCalibration,
   type VerisenseDataBlock,
   type VerisenseDataFile,
@@ -298,6 +299,58 @@ class Replay {
         this.filesCalibration =
           a === "1" && this.calibration ? this.lib.parseVerisenseCalibration(this.calibration.bytes) : null;
         return [];
+      default:
+        return this.utility(call);
+    }
+  }
+
+  /** A host's utilities (C ABI 23), each one line: what it gave, or why the library refused. */
+  utility(call: string[]): string[] {
+    const u = this.lib.verisenseUtilities;
+    const [, op, a = "", b = "", c3 = ""] = call;
+    const n = (k: number): number => Number(call[k]);
+    const given = (what: string, f: () => string): string => {
+      try {
+        return `${what}\t${f()}`;
+      } catch (e) {
+        return refused(e);
+      }
+    };
+    switch (op) {
+      case "pairingpin":
+        return [given("pin", () => u.pairingPin(a))];
+      case "defaultpasskey":
+        return [`passkey\t${u.defaultPasskeyForId(a) ?? "none"}`];
+      case "parsename": {
+        const name = u.parseAdvertisedName(a);
+        return [name ? `name\t${name.prefix}\t${name.passkeyId}\t${name.uniqueId}` : "name\tnone"];
+      }
+      case "buildname":
+        return [`name\t${u.buildAdvertisedName(a, b, c3) ?? "none"}`];
+      case "macid":
+        return [`macid\t${u.macIdFromName(a) ?? "none"}`];
+      case "filetag":
+        return [`filetag\t${u.deviceFileTag(a)}`];
+      case "binaryfilename":
+        return [given("filename", () => u.uploadBinaryFileName(n(2), n(3)))];
+      case "calibrationfilename":
+        return [given("filename", () => u.calibrationFileName(n(2), n(3)))];
+      case "csvfilename":
+        return [given("filename", () => u.parsedCsvFileName(n(2), b, n(4)))];
+      case "folders":
+        return [
+          `folders\t${VerisenseUtilities.BINARY_FILES}\t${VerisenseUtilities.CALIBRATION_PARAMETERS}\t${VerisenseUtilities.SENSOR_CALIBRATION}`,
+        ];
+      case "sensorfolders":
+        return [given("segments", () => u.sensorFolderSegments(a, b, c3).join("\t"))];
+      case "duplicate":
+        return [given("filename", () => u.applyDuplicateSuffix(a, n(3)))];
+      case "nextavailable":
+        return [given("filename", () => u.nextAvailableDuplicateFileName(a, call.slice(3)))];
+      case "chargerstatus":
+        return [`charger\t${u.chargerStatusText(n(2), n(3), n(4), n(5))}`];
+      case "firmwaretext":
+        return [given("firmware", () => u.firmwareVersionText(n(2), n(3), n(4)))];
       default:
         throw new Error(`unknown call ${op}`);
     }

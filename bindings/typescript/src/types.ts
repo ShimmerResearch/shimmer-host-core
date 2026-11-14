@@ -646,6 +646,53 @@ export interface SdCompanionKind {
   readonly extensions: readonly string[];
 }
 
+/** Configuration byte 232's button mode (bits 0-2), as the firmware acts on it
+ * (SHIMMER_BUTTON_MODE_): what a press does to logging, and whether every press and release is
+ * recorded. `LogAndStream.joinButtonMode` makes one from its two parts (C ABI 23). */
+export const ButtonMode = {
+  /** As before: Start Logging On Button Press (byte 217 bit 5) decides. */
+  LEGACY: 0,
+  DISABLED: 1,
+  /** A press starts and stops logging. */
+  SINGLE_PRESS: 2,
+  /** A double press starts and stops logging. */
+  DOUBLE_PRESS: 3,
+  /** A double press, and every press recorded. */
+  DOUBLE_RECORDED: 4,
+  /** Every press recorded, logging untouched. */
+  RECORDED: 5,
+} as const;
+export type ButtonMode = (typeof ButtonMode)[keyof typeof ButtonMode];
+
+/** What a press does to logging, the button mode's second part (SHIMMER_BUTTON_LOGGING_, C ABI 23). */
+export const ButtonLogging = {
+  /** Start Logging On Button Press decides (mode 0). */
+  AS_BEFORE: 0,
+  /** Nothing (modes 1 and 5). */
+  NONE: 1,
+  /** A press starts and stops logging (mode 2). */
+  SINGLE_PRESS: 2,
+  /** A double press does (modes 3 and 4). */
+  DOUBLE_PRESS: 3,
+} as const;
+export type ButtonLogging = (typeof ButtonLogging)[keyof typeof ButtonLogging];
+
+/** A value of the button mode in its two parts, as a host shows them apart (C ABI 23):
+ * `LogAndStream.splitButtonMode`. */
+export interface ButtonModeParts {
+  /** Every press and release is recorded. */
+  readonly recordsPresses: boolean;
+  /** What a press does to logging. */
+  readonly logging: ButtonLogging;
+}
+
+/** One choice of what a press does, as a setting offers it (C ABI 23):
+ * `LogAndStream.buttonLoggingOptions`. */
+export interface ButtonLoggingOption {
+  readonly value: ButtonLogging;
+  readonly label: string;
+}
+
 /** One event, by its `type`. */
 export type Event =
   | { readonly type: typeof EventType.STATE_CHANGED; readonly state: State }

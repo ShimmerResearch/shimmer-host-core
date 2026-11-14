@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ctypes
+import enum
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Optional
 
@@ -21,6 +22,124 @@ def audio_mode_records_speech(value: int) -> bool:
     if keeps < 0:
         raise ValueError(f"an audio mode is a byte, not {value}")
     return keeps == 1
+
+
+class ButtonMode(enum.IntEnum):
+    """Configuration byte 232's button mode (bits 0-2, its ``button_mode`` setting): what a press
+    does to logging, and whether every press and release is recorded."""
+
+    LEGACY = _native.BUTTON_MODE_LEGACY
+    """As before: Start Logging On Button Press (byte 217 bit 5) decides."""
+    DISABLED = _native.BUTTON_MODE_DISABLED
+    SINGLE_PRESS = _native.BUTTON_MODE_SINGLE_PRESS
+    """A press starts and stops logging."""
+    DOUBLE_PRESS = _native.BUTTON_MODE_DOUBLE_PRESS
+    """A double press starts and stops logging."""
+    DOUBLE_RECORDED = _native.BUTTON_MODE_DOUBLE_RECORDED
+    """A double press starts and stops logging, and every press is recorded."""
+    RECORDED = _native.BUTTON_MODE_RECORDED
+    """Every press recorded, logging untouched."""
+
+
+class ButtonLogging(enum.IntEnum):
+    """What a press does to logging: one of the two settings byte 232's button mode holds."""
+
+    AS_BEFORE = _native.BUTTON_LOGGING_AS_BEFORE
+    """Start Logging On Button Press (byte 217 bit 5) decides (mode 0)."""
+    NONE = _native.BUTTON_LOGGING_NONE
+    """A press never starts or stops logging (modes 1 and 5)."""
+    SINGLE_PRESS = _native.BUTTON_LOGGING_SINGLE_PRESS
+    """A press starts and stops logging (mode 2)."""
+    DOUBLE_PRESS = _native.BUTTON_LOGGING_DOUBLE_PRESS
+    """A double press starts and stops logging (modes 3 and 4)."""
+
+
+@dataclass(frozen=True)
+class ButtonModeParts:
+    """Byte 232's button mode as the two settings it holds, which a host can show apart: press
+    recording as an enable of its own, and what a press does as a choice."""
+
+    records_presses: bool
+    """Whether every press and release is recorded."""
+    logging: ButtonLogging
+    """What a press does to logging."""
+
+
+@dataclass(frozen=True)
+class ButtonLoggingOption:
+    """One choice of what a press does to logging, with its label (``button_logging_options``)."""
+
+    logging: ButtonLogging
+    label: str
+
+
+def _button_mode_byte(value: int) -> int:
+    """A value of byte 232, as the C ABI takes it; ValueError for one that is not a byte."""
+    if not 0 <= value <= 0xFFFFFFFF:
+        raise ValueError(f"a button mode is a byte, not {value}")
+    return value
+
+
+def _button_checked(value: int, result: int) -> int:
+    """A button mode call's answer; ValueError where the library said the value is not a byte."""
+    if result == _native.ERROR_ARGUMENT:
+        raise ValueError(f"a button mode is a byte, not {value}")
+    return result
+
+
+def split_button_mode(value: int) -> ButtonModeParts:
+    """A value of byte 232 (or of its ``button_mode`` setting) as its two parts, read as the
+    firmware reads it, corrected first: a reserved mode, or a byte with bit 7 set, is as before.
+    Raises ValueError for a value that is not a byte."""
+    lib, raw = _native.lib(), _button_mode_byte(value)
+    records = _button_checked(value, lib.shimmer_logandstream_button_mode_records_presses(raw))
+    logging = _button_checked(value, lib.shimmer_logandstream_button_mode_logging(raw))
+    return ButtonModeParts(records == 1, ButtonLogging(logging))
+
+
+def join_button_mode(records_presses: bool, logging: ButtonLogging) -> Optional[ButtonMode]:
+    """The button mode to set for the two parts; None where the firmware has no mode for them
+    together: presses are recorded only with no press or a double press
+    (``can_record_presses_with``). Raises ValueError for a ``logging`` that is not one."""
+    mode = _native.lib().shimmer_logandstream_join_button_mode(1 if records_presses else 0, int(logging))
+    if mode == _native.ERROR_REFUSED:
+        return None
+    if mode < 0:
+        raise ValueError(f"what a press does to logging is a ButtonLogging, not {logging}")
+    return ButtonMode(mode)
+
+
+def can_record_presses_with(logging: ButtonLogging) -> bool:
+    """Whether presses can be recorded while a press does ``logging``: for none and for a double
+    press. Raises ValueError for a ``logging`` that is not one."""
+    can = _native.lib().shimmer_logandstream_can_record_presses_with(int(logging))
+    if can < 0:
+        raise ValueError(f"what a press does to logging is a ButtonLogging, not {logging}")
+    return can == 1
+
+
+def with_press_recording(value: int, user_button_enable: bool) -> int:
+    """A value of byte 232, corrected, with press recording turned on: what a press does moved to
+    the nearest choice that goes with recording (a single press to a double press), and as before
+    to what Start Logging On Button Press (``user_button_enable``, byte 217 bit 5) made of it.
+    Raises ValueError for a value that is not a byte."""
+    raw = _button_mode_byte(value)
+    return _button_checked(
+        value, _native.lib().shimmer_logandstream_with_press_recording(raw, 1 if user_button_enable else 0)
+    )
+
+
+def button_logging_options() -> tuple[ButtonLoggingOption, ...]:
+    """The choices of what a press does to logging, as before first, with their labels, as a
+    setting offers them."""
+    lib = _native.lib()
+    return tuple(
+        ButtonLoggingOption(
+            ButtonLogging(lib.shimmer_logandstream_button_logging_option_value(i)),
+            lib.shimmer_logandstream_button_logging_option_label(i).decode("utf-8"),
+        )
+        for i in range(lib.shimmer_logandstream_button_logging_option_count())
+    )
 
 
 @dataclass(frozen=True)

@@ -2,7 +2,7 @@
  * Verisense's messages, operational configuration or data stream, and reads a Verisense's files. */
 
 import { Configuration } from "./configuration.ts";
-import { ABI_VERSION, type Core } from "./core.ts";
+import { ABI_VERSION, ERROR_REFUSED, type Core } from "./core.ts";
 import { DockProtocol } from "./dock.ts";
 import { SmartDockProtocol } from "./smartDock.ts";
 import { LogAndStreamProtocol } from "./protocol.ts";
@@ -18,7 +18,15 @@ import {
 } from "./verisenseCalibration.ts";
 import { VerisenseDfu, VerisenseDfuAttempts, type VerisenseDfuOptions } from "./verisenseDfu.ts";
 import { VERISENSE_CONNECT_RETRIES, VerisenseConnectRetry, VerisenseSession } from "./verisenseSession.ts";
-import type { DeviceIdentity, SdCompanionKind } from "./types.ts";
+import type {
+  ButtonLogging,
+  ButtonLoggingOption,
+  ButtonMode,
+  ButtonModeParts,
+  DeviceIdentity,
+  SdCompanionKind,
+} from "./types.ts";
+import { VerisenseUtilities } from "./verisenseUtilities.ts";
 import {
   VerisenseDataStream,
   VerisenseMessages,
@@ -46,11 +54,16 @@ export class LogAndStream {
   /** The engine, for the classes in this package. */
   readonly core: Core;
 
+  /** What a host does around a Verisense (C ABI 23): its advertised name, its pairing PIN and
+   * passkey, the names of the files it syncs, its charger status and firmware version as text. */
+  readonly verisenseUtilities: VerisenseUtilities;
+
   /** The library over `core`; throws unless it has the ABI version this binding is written for. */
   constructor(core: Core) {
     const abi = core.abiVersion();
     if (abi !== ABI_VERSION) throw new Error(`the core has ABI version ${abi}; this binding needs ${ABI_VERSION}`);
     this.core = core;
+    this.verisenseUtilities = new VerisenseUtilities(core);
   }
 
   /** The ABI version of the core loaded. */
@@ -193,6 +206,54 @@ export class LogAndStream {
     return records === 1;
   }
 
+  /** A value of configuration byte 232, or of its "button_mode" setting, in the two parts a host
+   * shows apart (C ABI 23), read as the firmware reads it (corrected first): whether every press
+   * and release is recorded, and what a press does to logging. Throws a RangeError for a value that
+   * is not a byte. */
+  splitButtonMode(raw: number): ButtonModeParts {
+    const records = this.core.buttonModeRecordsPresses(raw);
+    const logging = this.core.buttonModeLogging(raw);
+    if (records < 0 || logging < 0) throw new RangeError(`a button mode is a byte, not ${raw}`);
+    return { recordsPresses: records === 1, logging: logging as ButtonLogging };
+  }
+
+  /** The button mode to set for the two parts (C ABI 23); null where the firmware has no mode for
+   * them together: presses are recorded only with no press or a double press
+   * (`canRecordPressesWith`). Throws a RangeError for a logging that is not a `ButtonLogging`. */
+  joinButtonMode(recordsPresses: boolean, logging: ButtonLogging): ButtonMode | null {
+    const mode = this.core.joinButtonMode(recordsPresses, logging);
+    if (mode === ERROR_REFUSED) return null;
+    if (mode < 0) throw new RangeError(`${logging} is not a ButtonLogging`);
+    return mode as ButtonMode;
+  }
+
+  /** Whether presses can be recorded with this choice of what a press does (C ABI 23): with none
+   * or a double press, not as before or a single press. Throws a RangeError for a logging that is
+   * not a `ButtonLogging`. */
+  canRecordPressesWith(logging: ButtonLogging): boolean {
+    const can = this.core.canRecordPressesWith(logging);
+    if (can < 0) throw new RangeError(`${logging} is not a ButtonLogging`);
+    return can === 1;
+  }
+
+  /** A value of configuration byte 232, corrected, with press recording turned on (C ABI 23): a
+   * single press moves to a double press, and as before to what Start Logging On Button Press made
+   * of it (`userButtonEnable`, byte 217 bit 5). Throws a RangeError for a value that is not a byte. */
+  withPressRecording(raw: number, userButtonEnable: boolean): number {
+    const value = this.core.withPressRecording(raw, userButtonEnable);
+    if (value < 0) throw new RangeError(`a button mode is a byte, not ${raw}`);
+    return value;
+  }
+
+  /** The choices of what a press does, as a setting offers them, as before first (C ABI 23). */
+  buttonLoggingOptions(): ButtonLoggingOption[] {
+    const core = this.core;
+    return Array.from({ length: core.buttonLoggingOptionCount() }, (_, i) => ({
+      value: core.buttonLoggingOptionValue(i) as ButtonLogging,
+      label: core.buttonLoggingOptionLabel(i) ?? "",
+    }));
+  }
+
   /**
    * Configuration bytes read some other way (a docked device's, a file's), to edit: from a
    * LogAndStream device with this hardware version, firmware version and expansion board (a
@@ -266,8 +327,9 @@ export class LogAndStream {
     return readVerisenseFiles(this.core, files, true, calibration);
   }
 
-  /** A Verisense on one link: its bootstrap, streaming, the operational configuration's write and
-   * the logged data's transfer. Close it when done. */
+  /** A Verisense on one link: its bootstrap, streaming, the operational configuration's write, the
+   * logged data's transfer and, from C ABI 23, its operations (the calibration read and written,
+   * the PPG LED test, the debug commands and the factory test report). Close it when done. */
   verisenseSession(): VerisenseSession {
     return new VerisenseSession(this.core);
   }

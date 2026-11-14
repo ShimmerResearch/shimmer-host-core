@@ -20,3 +20,4 @@ export 'src/trace_sensor.dart';
 export 'src/types.dart';
 export 'src/verisense.dart' hide verisenseRecordOf;
 export 'src/verisense_session.dart';
+export 'src/verisense_utilities.dart';
