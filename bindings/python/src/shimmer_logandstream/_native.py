@@ -13,7 +13,7 @@ import sys
 from ctypes import POINTER, c_char_p, c_double, c_int32, c_int64, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 
-ABI_VERSION = 22
+ABI_VERSION = 23
 
 OK = 0
 ERROR_ARGUMENT = -1
@@ -55,6 +55,13 @@ EVENT_EVENT_RECORD = 31
 EVENT_EVENT_CHANNEL_STATUS = 32
 EVENT_AUDIO_SUPPORT = 33
 EVENT_AUDIO_STATUS = 34
+EVENT_VERISENSE_CALIBRATION = 35  # a Verisense session's operations' (ABI 23)
+EVENT_VERISENSE_PPG_LED_TEST_FAILED = 36
+EVENT_VERISENSE_DEBUG_REPLY = 37
+EVENT_VERISENSE_PAYLOAD_CRC_ERRORS = 38
+EVENT_VERISENSE_FACTORY_TEST_REPORT_TEXT = 39
+EVENT_VERISENSE_FACTORY_TEST_REPORT = 40
+EVENT_VERISENSE_OPERATION_RESULT = 41
 
 # What shimmer_logandstream_device returns (ABI 6).
 DEVICE_HARDWARE_VERSION = 1
@@ -83,6 +90,51 @@ VERISENSE_RETRY_GIVE_UP = 0
 VERISENSE_RETRY_AGAIN = 1
 VERISENSE_RETRY_CANCELLED = 2
 VERISENSE_CONNECT_RETRIES = 2
+
+# A Verisense session's operations (ABI 23): a VERISENSE_OPERATION_RESULT's operation, why the PPG
+# LED test did not pass, the debug commands (each the firmware's debug mode), and the limits.
+VERISENSE_OPERATION_READ_CALIBRATION = 0
+VERISENSE_OPERATION_WRITE_CALIBRATION = 1
+VERISENSE_OPERATION_START_PPG_LED_TEST = 2
+VERISENSE_OPERATION_STOP_PPG_LED_TEST = 3
+VERISENSE_OPERATION_DEBUG_COMMAND = 4
+VERISENSE_OPERATION_FACTORY_TEST_REPORT = 5
+VERISENSE_PPG_LED_TEST_PPG_COMMS = 0
+VERISENSE_PPG_LED_TEST_NOT_SUPPORTED = 1
+VERISENSE_PPG_LED_TEST_NO_RESPONSE = 2
+VERISENSE_PPG_LED_TEST_UNKNOWN = 3
+VERISENSE_DEBUG_ERASE_FLASH_LOOKUP_TABLE = 0x02
+VERISENSE_DEBUG_ERASE_LONG_TERM_FLASH = 0x04
+VERISENSE_DEBUG_ERASE_SHORT_TERM_FLASH_1 = 0x05
+VERISENSE_DEBUG_ERASE_SHORT_TERM_FLASH_2 = 0x06
+VERISENSE_DEBUG_LOAD_TEST_LOOKUP_TABLE = 0x0C
+VERISENSE_DEBUG_LED_TEST = 0x0D
+VERISENSE_DEBUG_CHECK_PAYLOAD_CRC_ERRORS = 0x0F
+VERISENSE_DEBUG_POWER_PROFILER = 0x11
+VERISENSE_DEBUG_SYSTEM_RESET = 0x13
+VERISENSE_DEBUG_IC_POWER_CONSUMPTION_TEST = 0x14
+VERISENSE_DEBUG_DELETE_ALL_BONDS = 0x15
+VERISENSE_PAYLOAD_CRC_CHECK_MOST = 4
+VERISENSE_REPORT_QUIET_MS = 120000
+VERISENSE_REPORT_QUIET_MIN_MS = 1000
+
+# The button mode in two parts (ABI 23): configuration byte 232's modes, and what a press does to
+# logging.
+BUTTON_MODE_LEGACY = 0
+BUTTON_MODE_DISABLED = 1
+BUTTON_MODE_SINGLE_PRESS = 2
+BUTTON_MODE_DOUBLE_PRESS = 3
+BUTTON_MODE_DOUBLE_RECORDED = 4
+BUTTON_MODE_RECORDED = 5
+BUTTON_LOGGING_AS_BEFORE = 0
+BUTTON_LOGGING_NONE = 1
+BUTTON_LOGGING_SINGLE_PRESS = 2
+BUTTON_LOGGING_DOUBLE_PRESS = 3
+
+# A Verisense host's utilities (ABI 23): the folders under a sensor's.
+VERISENSE_BINARY_FILES_FOLDER = "BinaryFiles"
+VERISENSE_CALIBRATION_PARAMETERS_FOLDER = "CalibrationParameters"
+VERISENSE_SENSOR_CALIBRATION_FOLDER = "SensorCalibration"
 
 # A Verisense's firmware update (ABI 20).
 VERISENSE_DFU_STEP_NONE = 0
@@ -281,6 +333,15 @@ _SIGNATURES = {
     "shimmer_logandstream_config_set_audio": (c_int32, [_CONFIG, c_uint32]),
     "shimmer_logandstream_config_apply_firmware_rules": (c_int32, [_PROTOCOL, _CONFIG]),
     "shimmer_logandstream_audio_mode_records_speech": (c_int32, [c_uint32]),
+    # The button mode in two parts (ABI 23)
+    "shimmer_logandstream_button_mode_records_presses": (c_int32, [c_uint32]),
+    "shimmer_logandstream_button_mode_logging": (c_int32, [c_uint32]),
+    "shimmer_logandstream_join_button_mode": (c_int32, [c_uint32, c_int32]),
+    "shimmer_logandstream_can_record_presses_with": (c_int32, [c_int32]),
+    "shimmer_logandstream_with_press_recording": (c_int32, [c_uint32, c_uint32]),
+    "shimmer_logandstream_button_logging_option_count": (c_uint32, []),
+    "shimmer_logandstream_button_logging_option_value": (c_int32, [c_uint32]),
+    "shimmer_logandstream_button_logging_option_label": (c_char_p, [c_uint32]),
     # A Verisense's messages (ABI 11)
     "shimmer_logandstream_verisense_new": (_VERISENSE, []),
     "shimmer_logandstream_verisense_free": (None, [_VERISENSE]),
@@ -447,6 +508,18 @@ _SIGNATURES = {
     "shimmer_logandstream_verisense_session_event_text": (c_char_p, [_VSESSION]),
     "shimmer_logandstream_verisense_session_event_values": (POINTER(c_double), [_VSESSION, POINTER(c_uint32)]),
     "shimmer_logandstream_verisense_session_event_bytes": (c_void_p, [_VSESSION, POINTER(c_uint32)]),
+    # A Verisense session's operations (ABI 23)
+    "shimmer_logandstream_verisense_session_read_calibration": (c_int32, [_VSESSION, c_uint64]),
+    "shimmer_logandstream_verisense_session_write_calibration": (c_int32, [_VSESSION, c_char_p, c_uint32, c_uint64]),
+    "shimmer_logandstream_verisense_session_max86xxx_led_test": (c_int32, [_VSESSION, c_uint32, c_uint64]),
+    "shimmer_logandstream_verisense_session_debug_command": (
+        c_int32,
+        [_VSESSION, c_uint32, c_uint32, c_uint32, c_uint64],
+    ),
+    "shimmer_logandstream_verisense_session_run_factory_test_report": (
+        c_int32,
+        [_VSESSION, c_uint32, c_uint32, c_uint32, c_uint32, c_uint64, c_uint64],
+    ),
     "shimmer_logandstream_verisense_connect_retry_new": (_VRETRY, [c_uint32]),
     "shimmer_logandstream_verisense_connect_retry_free": (None, [_VRETRY]),
     "shimmer_logandstream_verisense_connect_retry_begin": (c_int32, [_VRETRY]),
@@ -594,6 +667,27 @@ _SIGNATURES = {
     "shimmer_logandstream_smart_dock_event_state": (c_int32, [_SMART_DOCK]),
     "shimmer_logandstream_smart_dock_event_text": (c_char_p, [_SMART_DOCK]),
     "shimmer_logandstream_smart_dock_event_values": (POINTER(c_double), [_SMART_DOCK, POINTER(c_uint32)]),
+    # A Verisense host's utilities (ABI 23), their text kept on a messages handle
+    "shimmer_logandstream_verisense_pairing_pin": (c_char_p, [_VERISENSE, c_char_p]),
+    "shimmer_logandstream_verisense_default_passkey": (c_char_p, [c_char_p]),
+    "shimmer_logandstream_verisense_advertised_name_part": (c_char_p, [_VERISENSE, c_char_p, c_uint32]),
+    "shimmer_logandstream_verisense_build_advertised_name": (c_char_p, [_VERISENSE, c_char_p, c_char_p, c_char_p]),
+    "shimmer_logandstream_verisense_mac_id_from_name": (c_char_p, [_VERISENSE, c_char_p]),
+    "shimmer_logandstream_verisense_device_file_tag": (c_char_p, [_VERISENSE, c_char_p]),
+    "shimmer_logandstream_verisense_binary_file_name": (c_char_p, [_VERISENSE, c_int64, c_uint32]),
+    "shimmer_logandstream_verisense_calibration_file_name": (c_char_p, [_VERISENSE, c_int64, c_uint32]),
+    "shimmer_logandstream_verisense_parsed_csv_file_name": (c_char_p, [_VERISENSE, c_int64, c_char_p, c_uint32]),
+    "shimmer_logandstream_verisense_sensor_folder": (
+        c_char_p,
+        [_VERISENSE, c_char_p, c_char_p, c_char_p, c_uint32],
+    ),
+    "shimmer_logandstream_verisense_duplicate_file_name": (c_char_p, [_VERISENSE, c_char_p, c_uint32]),
+    "shimmer_logandstream_verisense_next_available_file_name": (
+        c_char_p,
+        [_VERISENSE, c_char_p, c_char_p, c_uint32],
+    ),
+    "shimmer_logandstream_verisense_charger_status_text": (c_char_p, [c_uint32, c_uint32, c_uint32, c_uint32]),
+    "shimmer_logandstream_verisense_firmware_version_text": (c_char_p, [_VERISENSE, c_uint32, c_uint32, c_uint32]),
 }
 
 
@@ -632,6 +726,16 @@ def load() -> ctypes.CDLL:
         f.argtypes = argtypes
     lib.path = path
     return lib
+
+
+def unsigned(value: int, bits: int = 32) -> int:
+    """``value`` for an unsigned parameter ``bits`` wide: ctypes would wrap a negative number or
+    one past the width into another, which the library would then take. ValueError instead, as for
+    a number the library refuses."""
+    value = int(value)
+    if not 0 <= value < 1 << bits:
+        raise ValueError(f"{value} is out of range for a {bits}-bit unsigned number")
+    return value
 
 
 _lib: ctypes.CDLL | None = None

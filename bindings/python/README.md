@@ -211,6 +211,48 @@ result (a status that is not sent raises `SessionError`), `event_channel`, `audi
 `apply_firmware_rules(c)`. LogAndStream Capture's Events and audio tab and its editor's Write use
 them (below).
 
+**A Verisense session's operations, the button mode in two parts, and a host's Verisense
+utilities** (C ABI 23). From READY a `VerisenseSession` runs one operation at a time, each ending
+with an OPERATION_RESULT (`operation`, a `VerisenseOperation`, and for a debug command its
+`debug_command`; `complete`, `message`), the state left as it was: `read_calibration()` (a
+CALIBRATION first: the blob as `payload`, its `blocks`, None where it does not read as one, to read
+with `VerisenseCalibration.parse`); `write_calibration(blob)` (in chunks of 128 bytes, refused
+unsent before firmware v2.00.006 and for a blob that is not a version 2 one of at most 1280 bytes);
+`max86xxx_led_test(True or False)` (a PPG_LED_TEST_FAILED first where it did not pass: a
+`VerisensePpgLedTestFailure`, which the board decides, and `has_max86xxx`; PPG_COMMS is a PPG
+that did not answer, not dead LEDs); `debug_command(VerisenseDebugCommand.LED_TEST, arg0, arg1)`
+(a DEBUG_REPLY first for the two the device answers, and for the payload CRC check a
+PAYLOAD_CRC_ERRORS of `bank_indexes`, at most `VerisenseSession.PAYLOAD_CRC_CHECK_MOST`); and
+`run_factory_test_report(hardware_major, hardware_minor, hardware_internal, suite, quiet_ms)` (the
+text as FACTORY_TEST_REPORT_TEXT events as it comes, then a FACTORY_TEST_REPORT with its
+`FactoryTestOutcome` and the whole `text`, given up after `quiet_ms` of quiet,
+`VerisenseSession.REPORT_QUIET_MS` by default). A number out of its range raises `ValueError`.
+
+```python
+out = s.debug_command(VerisenseDebugCommand.CHECK_PAYLOAD_CRC_ERRORS)
+# ... the reply received: a DEBUG_REPLY, a PAYLOAD_CRC_ERRORS (e.bank_indexes), the OPERATION_RESULT
+out = s.run_factory_test_report(68, 9, 258, 0)   # the board's own hardware version, every test
+# ... FACTORY_TEST_REPORT: FactoryTestReport.parse_verisense(e.text)
+```
+
+Configuration byte 232's button mode holds two settings a host can show apart:
+`split_button_mode(value)` gives its `ButtonModeParts` (`records_presses`, and `logging`, a
+`ButtonLogging`: AS_BEFORE, NONE, SINGLE_PRESS, DOUBLE_PRESS), read as the firmware reads the byte;
+`join_button_mode(records_presses, logging)` gives the `ButtonMode` to set, None where the firmware
+has none for the two together (`can_record_presses_with(logging)`); `with_press_recording(value,
+user_button_enable)` turns recording on in a value; and `button_logging_options()` lists the
+choices with their labels. A value that is not a byte raises `ValueError`.
+
+The module `verisense_utilities` does what a host does around a Verisense as every host does it:
+`parse_advertised_name(name)` (a `VerisenseAdvertisedName` of `prefix`, `passkey_id` and
+`unique_id`, None where it is not one), `build_advertised_name`, `mac_id_from_name`,
+`pairing_pin(unique_id)`, `default_passkey_for_id`, `device_file_tag`, the file names
+`upload_binary_file_name`, `calibration_file_name` and `parsed_csv_file_name` (by a time in ms since
+1970, written as UTC), `sensor_folder_segments` and the folders under a sensor's (`BINARY_FILES`,
+`CALIBRATION_PARAMETERS`, `SENSOR_CALIBRATION`), `apply_duplicate_suffix` and
+`next_available_duplicate_file_name(name, existing)`, `charger_status_text` and
+`firmware_version_text`. Where the library refuses, they raise `ValueError` with its reason.
+
 The transport is the host's. Over BLE, the package has one: `BleLink`, through bleak (`pip install
 shimmer-logandstream[ble]`; Windows, macOS, Linux). And `Session` runs the whole host on a link, for
 code that is not asyncio, such as a test station's script:

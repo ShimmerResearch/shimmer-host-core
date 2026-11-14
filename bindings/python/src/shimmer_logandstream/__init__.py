@@ -36,11 +36,17 @@ A Verisense on one link is driven by ``VerisenseSession`` (its bootstrap, stream
 configuration's write and the logged data's transfer), its connection retried by
 ``VerisenseConnectRetry``; its firmware updated by ``VerisenseDfu`` (and its bootloader entered by
 ``VerisenseDfu.buttonless``), the attempts weighed by ``VerisenseDfuAttempts``; and its calibration
-blob read by ``VerisenseCalibration``, which a stream and a file's reader then calibrate with.
+blob read by ``VerisenseCalibration``, which a stream and a file's reader then calibrate with. From
+READY a session also reads and writes the calibration blob, runs the MAX86xxx PPG LED test, sends
+the debug commands (``VerisenseDebugCommand``) and runs the factory test report, each ending with
+an OPERATION_RESULT. What a host does around a Verisense (its advertised name, its pairing PIN, the
+names of the files it syncs) is in ``verisense_utilities``.
 
 A device's configuration is edited with ``Configuration``, as the Java driver changes it: a
 connected device's from ``LogAndStreamProtocol.edit_configuration()``, then written with
-``write_configuration``.
+``write_configuration``. Configuration byte 232's button mode is split into its two settings (press
+recording, and what a press does to logging) by ``split_button_mode`` and joined by
+``join_button_mode``.
 
 A Shimmer3R's USB-C port, and a Shimmer3 in its dock, speak the dock protocol: ``DockProtocol``
 drives it over a serial port the host opens, as ``LogAndStreamProtocol`` drives a Bluetooth link.
@@ -55,7 +61,21 @@ the files ``VerisenseDataFile`` reads.
 """
 
 from .ble import SHIMMER3_GATT, SHIMMER3R_GATT, SHIMMER_NAME_PREFIXES, BleLink, GattProfile, is_shimmer, matches_name, shown_name
-from .configuration import Configuration, Setting, SettingOption, audio_mode_records_speech
+from .configuration import (
+    ButtonLogging,
+    ButtonLoggingOption,
+    ButtonMode,
+    ButtonModeParts,
+    Configuration,
+    Setting,
+    SettingOption,
+    audio_mode_records_speech,
+    button_logging_options,
+    can_record_presses_with,
+    join_button_mode,
+    split_button_mode,
+    with_press_recording,
+)
 from .protocol import (
     ActiveSlot,
     AudioStatus,
@@ -143,7 +163,10 @@ from .verisense_dfu import (
 from .verisense_session import (
     VerisenseCause,
     VerisenseConnectRetry,
+    VerisenseDebugCommand,
     VerisenseEventType,
+    VerisenseOperation,
+    VerisensePpgLedTestFailure,
     VerisenseRetry,
     VerisenseSession,
     VerisenseSessionEvent,
@@ -151,6 +174,8 @@ from .verisense_session import (
     VerisenseSessionRequest,
     VerisenseWrite,
 )
+from . import verisense_utilities
+from .verisense_utilities import VerisenseAdvertisedName
 
 __all__ = [
     "ActiveSlot",
@@ -160,6 +185,10 @@ __all__ = [
     "BaseRequest",
     "BaseResult",
     "BaseVersion",
+    "ButtonLogging",
+    "ButtonLoggingOption",
+    "ButtonMode",
+    "ButtonModeParts",
     "SHIMMER3R_GATT",
     "SHIMMER3_GATT",
     "SHIMMER_NAME_PREFIXES",
@@ -222,6 +251,7 @@ __all__ = [
     "State",
     "TestResult",
     "UpdateStep",
+    "VerisenseAdvertisedName",
     "VerisenseCalibration",
     "VerisenseCalibrationBlock",
     "VerisenseCause",
@@ -231,6 +261,7 @@ __all__ = [
     "VerisenseDataChannel",
     "VerisenseDataFile",
     "VerisenseDataStream",
+    "VerisenseDebugCommand",
     "VerisenseDfu",
     "VerisenseDfuAttempts",
     "VerisenseDfuOutcome",
@@ -239,9 +270,11 @@ __all__ = [
     "VerisenseEventType",
     "VerisenseFilePayload",
     "VerisenseMessages",
+    "VerisenseOperation",
     "VerisenseOperationalConfig",
     "VerisensePayload",
     "VerisensePayloadKind",
+    "VerisensePpgLedTestFailure",
     "VerisenseReceived",
     "VerisenseRequest",
     "VerisenseRetry",
@@ -251,9 +284,15 @@ __all__ = [
     "VerisenseSessionRequest",
     "VerisenseWrite",
     "audio_mode_records_speech",
+    "button_logging_options",
+    "can_record_presses_with",
+    "join_button_mode",
     "library_version",
     "monotonic_ms",
     "sd_companion_kinds",
+    "split_button_mode",
+    "verisense_utilities",
+    "with_press_recording",
     "wall_ms",
     "update_available",
 ]
