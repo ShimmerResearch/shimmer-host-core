@@ -6,13 +6,15 @@
  */
 
 /** The ABI version this binding is written for: SHIMMER_LOGANDSTREAM_ABI_VERSION. */
-export const ABI_VERSION = 22;
+export const ABI_VERSION = 23;
 
 /** What `device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL,
  * 1 to 8 in this order. */
 export const DEVICE_ITEMS = 8;
 
 export const OK = 0;
+/** A null handle or pointer, or from ABI 23 a number out of its range: nothing was done. */
+export const ERROR_ARGUMENT = -1;
 /** A bug in the core: the handle can no longer be used. */
 export const ERROR_INTERNAL = -2;
 /** A configuration change refused: `configMessage` says why. Also a Verisense request or payload
@@ -233,6 +235,19 @@ export interface Core {
   configApplyFirmwareRules(p: Handle, c: Handle): number;
   /** 1 if the value of byte 233 keeps raw audio, else 0. */
   audioModeRecordsSpeech(value: number): number;
+  /** ABI 23: byte 232's button mode in two parts, whether presses are recorded (1 or 0) and what a
+   * press does to logging (SHIMMER_BUTTON_LOGGING_*), and joined (SHIMMER_BUTTON_MODE_*, or
+   * ERROR_REFUSED where the firmware has no mode for the two). ERROR_ARGUMENT for a value that is
+   * not a byte, or a logging that is not one. */
+  buttonModeRecordsPresses(raw: number): number;
+  buttonModeLogging(raw: number): number;
+  joinButtonMode(recordsPresses: boolean, logging: number): number;
+  canRecordPressesWith(logging: number): number;
+  withPressRecording(raw: number, userButtonEnable: boolean): number;
+  /** The choices of what a press does: -1 and null out of range. */
+  buttonLoggingOptionCount(): number;
+  buttonLoggingOptionValue(i: number): number;
+  buttonLoggingOptionLabel(i: number): string | null;
 
   verisenseNew(): Handle;
   verisenseFree(m: Handle): void;
@@ -505,6 +520,21 @@ export interface Core {
   verisenseSessionEventText(s: Handle): string | null;
   verisenseSessionEventValues(s: Handle): Float64Array;
   verisenseSessionEventBytes(s: Handle): Uint8Array<ArrayBuffer> | null;
+  /** ABI 23: the session's operations, each from READY and ending with one
+   * VERISENSE_OPERATION_RESULT; ERROR_ARGUMENT for a number out of its range, nothing done. */
+  verisenseSessionReadCalibration(s: Handle, monotonicMs: number): number;
+  verisenseSessionWriteCalibration(s: Handle, data: Uint8Array, monotonicMs: number): number;
+  verisenseSessionMax86xxxLedTest(s: Handle, start: boolean, monotonicMs: number): number;
+  verisenseSessionDebugCommand(s: Handle, command: number, arg0: number, arg1: number, monotonicMs: number): number;
+  verisenseSessionRunFactoryTestReport(
+    s: Handle,
+    hardwareMajor: number,
+    hardwareMinor: number,
+    hardwareInternal: number,
+    suite: number,
+    quietMs: number,
+    monotonicMs: number,
+  ): number;
 
   /** Whether a host tries a Verisense connection again (ABI 20), across its sessions. */
   verisenseConnectRetryNew(retries: number): Handle;
@@ -595,6 +625,32 @@ export interface Core {
   fileRecordsFieldKey(r: Handle, record: number, i: number): string | null;
   fileRecordsFieldNumber(r: Handle, record: number, i: number): number;
   fileRecordsFieldText(r: Handle, record: number, i: number): string | null;
+
+  /** A Verisense host's utilities (ABI 23): each that takes a Verisense's messages gives its text,
+   * or null where it has none, the messages' `verisenseRefusal` then saying why where the library
+   * refused (empty otherwise). Times are whole milliseconds since 1970, which may be negative. */
+  verisensePairingPin(m: Handle, uniqueId: string): string | null;
+  verisenseDefaultPasskey(passkeyId: string): string | null;
+  /** `part`: 0 the prefix, 1 the passkey ID, 2 the ID. */
+  verisenseAdvertisedNamePart(m: Handle, name: string, part: number): string | null;
+  verisenseBuildAdvertisedName(m: Handle, prefix: string, passkeyId: string, uniqueId: string): string | null;
+  verisenseMacIdFromName(m: Handle, name: string): string | null;
+  verisenseDeviceFileTag(m: Handle, idOrName: string): string | null;
+  verisenseBinaryFileName(m: Handle, uploadTimeMs: number, firstPayloadIndex: number): string | null;
+  verisenseCalibrationFileName(m: Handle, readTimeMs: number, calibrationCrc: number): string | null;
+  verisenseParsedCsvFileName(m: Handle, startTimeMs: number, dataSource: string, firstPayloadIndex: number): string | null;
+  /** `i`: 0 the trial's folder, 1 the participant's, 2 the sensor's. */
+  verisenseSensorFolder(m: Handle, trialId: string, participantId: string, sensorUniqueId: string, i: number): string | null;
+  verisenseDuplicateFileName(m: Handle, fileName: string, duplicateIndex: number): string | null;
+  /** `existing`: the names already there, each UTF-8 and ended by a NUL, one after another. */
+  verisenseNextAvailableFileName(m: Handle, fileName: string, existing: Uint8Array): string | null;
+  verisenseChargerStatusText(
+    hardwareMajor: number,
+    hardwareMinor: number,
+    hardwareInternal: number,
+    statusValue: number,
+  ): string | null;
+  verisenseFirmwareVersionText(m: Handle, major: number, minor: number, internal: number): string | null;
 }
 
 /** Throws for a negative return code. */

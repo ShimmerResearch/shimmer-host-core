@@ -6,7 +6,8 @@
  * UART), for an SD session's through SdSession, for a factory report's through
  * `LogAndStream.parseFactoryTestReport`, for a file records trace's through
  * `LogAndStream.parseEventFile`, `parseAudioWavHeader` and `parseAudioFingerprintFile`, for a
- * Verisense session's through VerisenseSession, or for a
+ * button mode trace's through `LogAndStream.splitButtonMode` and the rest of the button mode's
+ * calls, for a Verisense session's through VerisenseSession (its operations among them), or for a
  * Verisense DFU's through VerisenseDfu, and what it produced written back in the trace's form, must be the trace's
  * lines exactly. Values are compared
  * as their IEEE bits. The Node tests (test/traces.test.ts) run it on the WebAssembly core, and the
@@ -14,6 +15,8 @@
  */
 
 import {
+  ButtonLogging,
+  ButtonMode,
   EventType,
   Format,
   SdDataFile,
@@ -37,7 +40,11 @@ import {
   type VerisenseDfuAttempts,
   type VerisenseDfuStep,
   type VerisenseSession,
+  type VerisenseDebugCommand,
   type VerisenseSessionOutput,
+  verisenseDebugCommandName,
+  verisenseOperationName,
+  verisensePpgLedTestFailureName,
 } from "../../src/index.ts";
 import { bits, expectedAfter, fileLines, hex, unhex, utf8, type Equal } from "./common.ts";
 
@@ -49,6 +56,7 @@ const SMART_DOCK_HEADER = "shimmer-logandstream-smart-dock-trace\t1";
 const SD_SESSION_HEADER = "shimmer-logandstream-sd-session-trace\t1";
 const FACTORY_REPORT_HEADER = "shimmer-logandstream-factory-report-trace\t1";
 const FILE_RECORDS_HEADER = "shimmer-logandstream-file-records-trace\t1";
+const BUTTON_MODE_HEADER = "shimmer-logandstream-button-mode-trace\t1";
 const VERISENSE_SESSION_HEADER = "shimmer-logandstream-verisense-session-trace\t1";
 const VERISENSE_DFU_HEADER = "shimmer-logandstream-verisense-dfu-trace\t1";
 
@@ -715,11 +723,55 @@ function replayFileRecords(lib: LogAndStream, lines: string[], equal: Equal): vo
   }
 }
 
+/** The C ABI's codes, which the trace writes, by the binding's names (SHIMMER_BUTTON_LOGGING_*,
+ * SHIMMER_BUTTON_MODE_*): each converted to and from the binding's own, so that a wrong one fails. */
+const BUTTON_LOGGING_CODES = ["AS_BEFORE", "NONE", "SINGLE_PRESS", "DOUBLE_PRESS"] as const;
+const BUTTON_MODE_CODES = ["LEGACY", "DISABLED", "SINGLE_PRESS", "DOUBLE_PRESS", "DOUBLE_RECORDED", "RECORDED"] as const;
+const toLogging = (code: number): ButtonLogging => ButtonLogging[BUTTON_LOGGING_CODES[code]!];
+const loggingCode = (logging: ButtonLogging): number =>
+  BUTTON_LOGGING_CODES.indexOf(nameOf(ButtonLogging, logging) as (typeof BUTTON_LOGGING_CODES)[number]);
+const modeCode = (mode: ButtonMode): number =>
+  BUTTON_MODE_CODES.indexOf(nameOf(ButtonMode, mode) as (typeof BUTTON_MODE_CODES)[number]);
+
+/** A button mode trace: each call through the library's button mode calls. */
+function replayButtonMode(lib: LogAndStream, lines: string[], equal: Equal): void {
+  for (let i = 1; i < lines.length; ) {
+    const [kind, op, ...args] = lines[i]!.split("\t");
+    equal([kind!], ["call"], `line ${i + 1}`);
+    const n = (k: number): number => Number(args[k]);
+    let got: string[];
+    if (op === "split") {
+      const parts = lib.splitButtonMode(n(0));
+      got = [`split\t${parts.recordsPresses ? 1 : 0}\t${loggingCode(parts.logging)}`];
+    } else if (op === "join") {
+      const mode = lib.joinButtonMode(n(0) === 1, toLogging(n(1)));
+      got = [`join\t${mode === null ? "none" : modeCode(mode)}`];
+    } else if (op === "canrecord") got = [`canrecord\t${lib.canRecordPressesWith(toLogging(n(0))) ? 1 : 0}`];
+    else if (op === "withrecording") got = [`withrecording\t${lib.withPressRecording(n(0), n(1) === 1)}`];
+    else if (op === "options") got = lib.buttonLoggingOptions().map((o) => `option\t${loggingCode(o.value)}\t${o.label}`);
+    else unknownCall(i, op);
+    const [expected, end] = expectedAfter(lines, i);
+    equal(got, expected, `the output of the call on line ${i + 1}`);
+    i = end;
+  }
+}
+
 const CAUSES = ["timeout", "linklost", "unexpectedreply", "refused"];
 const SESSION_REQUESTS = ["start_streaming", "stop_streaming", "write_operational_config"];
 
-/** A Verisense session's output in the trace's form: writes, events, then the deadline. */
+/** A trace's debug command request bytes as the call's arguments: the debug mode after the header
+ * and the length, then the first argument (one byte, or two LSB first) and the second (two). */
+function debugCommandArguments(request: Uint8Array): [VerisenseDebugCommand, number, number] {
+  const le = (bytes: Uint8Array): number => bytes.reduceRight((n, b) => n * 256 + b, 0);
+  const args = request.subarray(4);
+  const first = Math.min(2, args.length);
+  return [request[3]! as VerisenseDebugCommand, le(args.subarray(0, first)), le(args.subarray(first))];
+}
+
+/** A Verisense session's output in the trace's form: writes, events, then the deadline. A report's
+ * text as the hex of its UTF-8. */
 function verisenseSessionLines(out: VerisenseSessionOutput, s: VerisenseSession): string[] {
+  const encoder = new TextEncoder();
   const lines = out.writes.map((w) => `write\t${w.withResponse ? 1 : 0}\t${hex(w.bytes)}`);
   for (const e of out.events) {
     switch (e.type) {
@@ -753,6 +805,32 @@ function verisenseSessionLines(out: VerisenseSessionOutput, s: VerisenseSession)
       case "error":
         lines.push(`event\terror\t${CAUSES[e.cause]}\t${e.message}`);
         break;
+      case "calibration":
+        lines.push(`event\tcalibration\t${e.blocks ?? "none"}\t${hex(e.bytes)}`);
+        break;
+      case "ppgLedTestFailed": {
+        const support = e.hasMax86xxx === null ? "unknown" : e.hasMax86xxx ? 1 : 0;
+        lines.push(`event\tppgledtestfailed\t${verisensePpgLedTestFailureName(e.failure)}\t${support}`);
+        break;
+      }
+      case "debugReply":
+        lines.push(`event\tdebugreply\t${verisenseDebugCommandName(e.command)}\t${hex(e.bytes)}`);
+        break;
+      case "payloadCrcErrors":
+        lines.push(`event\tpayloadcrcerrors\t${e.bankIndexes.length}\t${e.bankIndexes.join(",")}`);
+        break;
+      case "factoryTestReportText":
+        lines.push(`event\tfactorytestreporttext\t${hex(encoder.encode(e.text))}`);
+        break;
+      case "factoryTestReport":
+        lines.push(`event\tfactorytestreport\t${e.outcome}\t${hex(encoder.encode(e.report))}`);
+        break;
+      case "operationResult": {
+        // A debug command by its own name.
+        const name = e.command === null ? verisenseOperationName(e.operation) : verisenseDebugCommandName(e.command);
+        lines.push(`event\toperation\t${name}\t${e.complete ? 1 : 0}\t${e.message}`);
+        break;
+      }
     }
   }
   lines.push(`deadline\t${s.nextDeadline ?? "none"}`);
@@ -765,9 +843,11 @@ function replayVerisenseSession(lib: LogAndStream, lines: string[], equal: Equal
   let r: VerisenseConnectRetry | null = null;
   try {
     for (let i = 1; i < lines.length; ) {
-      const [kind, op, t = "", arg = ""] = lines[i]!.split("\t");
+      const fields = lines[i]!.split("\t");
+      const [kind, op, t = "", arg = ""] = fields;
       equal([kind!], ["call"], `line ${i + 1}`);
       const ms = Number(t);
+      const n = (k: number): number => Number(fields[k]);
       const output = (out: VerisenseSessionOutput): string[] => verisenseSessionLines(out, s);
       let got: string[] = [];
       if (op === "connect") got = output(s.connect(ms));
@@ -778,6 +858,13 @@ function replayVerisenseSession(lib: LogAndStream, lines: string[], equal: Equal
       else if (op === "stop") got = output(s.stopStreaming(ms));
       else if (op === "writeconfig") got = output(s.writeOperationalConfig(unhex(arg), ms));
       else if (op === "sync") got = output(s.sync(ms));
+      else if (op === "readcalibration") got = output(s.readCalibration(ms));
+      else if (op === "writecalibration") got = output(s.writeCalibration(unhex(arg), ms));
+      else if (op === "ppgledtest") got = output(s.max86xxxLedTest(arg === "1", ms));
+      else if (op === "debugcommand") {
+        const [command, arg0, arg1] = debugCommandArguments(unhex(arg));
+        got = output(s.debugCommand(command, arg0, arg1, ms));
+      } else if (op === "factorytestreport") got = output(s.runFactoryTestReport(n(3), n(4), n(5), n(6), n(7), ms));
       else if (op === "new") {
         s.close();
         s = lib.verisenseSession();
@@ -887,6 +974,7 @@ export function replayTrace(lib: LogAndStream, text: string, equal: Equal): void
   if (lines[0] === SD_SESSION_HEADER) return replaySdSession(lib, lines, equal);
   if (lines[0] === FACTORY_REPORT_HEADER) return replayFactoryReports(lib, lines, equal);
   if (lines[0] === FILE_RECORDS_HEADER) return replayFileRecords(lib, lines, equal);
+  if (lines[0] === BUTTON_MODE_HEADER) return replayButtonMode(lib, lines, equal);
   if (lines[0] === VERISENSE_SESSION_HEADER) return replayVerisenseSession(lib, lines, equal);
   if (lines[0] === VERISENSE_DFU_HEADER) return replayVerisenseDfu(lib, lines, equal);
   // One protocol serves the whole trace; for an SD trace, one reader.

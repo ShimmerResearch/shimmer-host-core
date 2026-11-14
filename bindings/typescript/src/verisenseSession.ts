@@ -1,8 +1,8 @@
 /** A Verisense on one link, and whether a host tries its connection again, by the
  * shimmer-logandstream library through its C ABI. */
 
-import { check, type Core, type Handle } from "./core.ts";
-import { monotonicMs, type State } from "./types.ts";
+import { ERROR_ARGUMENT, check, type Core, type Handle } from "./core.ts";
+import { monotonicMs, nameOf, type FactoryTestOutcome, type State } from "./types.ts";
 import type { VerisenseFields } from "./verisense.ts";
 
 /** The retries a host makes after a connection's first attempt, by default. */
@@ -28,6 +28,87 @@ export const VerisenseCause = {
   REFUSED: 3,
 } as const;
 export type VerisenseCause = (typeof VerisenseCause)[keyof typeof VerisenseCause];
+
+/** An operation a session runs from READY (C ABI 23), as its "operationResult" event names it
+ * (SHIMMER_VERISENSE_OPERATION_). */
+export const VerisenseOperation = {
+  READ_CALIBRATION: 0,
+  WRITE_CALIBRATION: 1,
+  START_PPG_LED_TEST: 2,
+  STOP_PPG_LED_TEST: 3,
+  /** The result's `command` says which. */
+  DEBUG_COMMAND: 4,
+  FACTORY_TEST_REPORT: 5,
+} as const;
+export type VerisenseOperation = (typeof VerisenseOperation)[keyof typeof VerisenseOperation];
+
+/** An operation's name in the library: "read_calibration", "debug_command". */
+export function verisenseOperationName(operation: VerisenseOperation): string {
+  return nameOf(VerisenseOperation, operation).toLowerCase();
+}
+
+/** A debug command, its code the firmware's debug mode (SHIMMER_VERISENSE_DEBUG_, C ABI 23):
+ * `VerisenseSession.debugCommand`. */
+export const VerisenseDebugCommand = {
+  /** Refused by the firmware: here for completeness. */
+  ERASE_FLASH_LOOKUP_TABLE: 0x02,
+  /** Refused by the firmware. */
+  ERASE_LONG_TERM_FLASH: 0x04,
+  /** Refused by the firmware. */
+  ERASE_SHORT_TERM_FLASH_1: 0x05,
+  /** Refused by the firmware. */
+  ERASE_SHORT_TERM_FLASH_2: 0x06,
+  /** Erases the logged data, and only firmware built with the test table runs it; answered with a
+   * "debugReply". */
+  LOAD_TEST_LOOKUP_TABLE: 0x0c,
+  /** Lights a status LED, `arg0` its index (0 to 255), 0xFF all off. */
+  LED_TEST: 0x0d,
+  /** Answered with a "debugReply", then the banks that fail ("payloadCrcErrors"). */
+  CHECK_PAYLOAD_CRC_ERRORS: 0x0f,
+  /** Run once the link closes. */
+  POWER_PROFILER: 0x11,
+  /** Complete on its ACK: the device resets when the link next closes. */
+  SYSTEM_RESET: 0x13,
+  /** `arg0` the loops and `arg1` the stage interval in ms, 0 to 65535 each. */
+  IC_POWER_CONSUMPTION_TEST: 0x14,
+  /** Every bonded host must pair again. */
+  DELETE_ALL_BONDS: 0x15,
+} as const;
+export type VerisenseDebugCommand = (typeof VerisenseDebugCommand)[keyof typeof VerisenseDebugCommand];
+
+/** A debug command's name in the library: "led_test". */
+export function verisenseDebugCommandName(command: VerisenseDebugCommand): string {
+  return nameOf(VerisenseDebugCommand, command).toLowerCase();
+}
+
+/** Why the PPG LED test did not pass (SHIMMER_VERISENSE_PPG_LED_TEST_, C ABI 23). The firmware
+ * NACKs the test alike when the MAX86xxx does not answer, on a board without one and when it does
+ * not know the test, so the board decides which: show an operator this, not "LEDs dead". */
+export const VerisensePpgLedTestFailure = {
+  /** Refused on a board with a MAX86xxx: a PPG bus fault; its LEDs are not known to be dead. */
+  PPG_COMMS: 0,
+  /** Refused on a board without one: not a fault of the unit. */
+  NOT_SUPPORTED: 1,
+  /** No reply in 3 s: no verdict. */
+  NO_RESPONSE: 2,
+  /** Refused on a board not known, or the link lost. */
+  UNKNOWN: 3,
+} as const;
+export type VerisensePpgLedTestFailure = (typeof VerisensePpgLedTestFailure)[keyof typeof VerisensePpgLedTestFailure];
+
+/** A PPG LED test failure's name in the library: "ppg-comms". */
+export function verisensePpgLedTestFailureName(failure: VerisensePpgLedTestFailure): string {
+  return nameOf(VerisensePpgLedTestFailure, failure).toLowerCase().replaceAll("_", "-");
+}
+
+/** The most bank indexes the payload CRC check's reply holds, the firmware's limit: a full list may
+ * leave some out (SHIMMER_VERISENSE_PAYLOAD_CRC_CHECK_MOST). */
+export const VERISENSE_PAYLOAD_CRC_CHECK_MOST = 4;
+/** The factory test report's quiet period by default, after which it is given up
+ * (SHIMMER_VERISENSE_REPORT_QUIET_MS). */
+export const VERISENSE_REPORT_QUIET_MS = 120_000;
+/** The shortest quiet period it takes (SHIMMER_VERISENSE_REPORT_QUIET_MIN_MS). */
+export const VERISENSE_REPORT_QUIET_MIN_MS = 1000;
 
 /** A write to make, with response (a stream's stop: acknowledged at the ATT layer) or without. */
 export interface VerisenseWrite {
@@ -63,7 +144,36 @@ export type VerisenseSessionEvent =
   | { readonly type: "syncResult"; readonly complete: boolean; readonly payloads: number; readonly message: string }
   | { readonly type: "discarded"; readonly message: string }
   /** The session cannot go on: FAILED follows. */
-  | { readonly type: "error"; readonly cause: VerisenseCause; readonly message: string };
+  | { readonly type: "error"; readonly cause: VerisenseCause; readonly message: string }
+  /** The calibration blob read (C ABI 23): its block count, null where the bytes do not read as a
+   * blob (the result says why), and its bytes, to read with `LogAndStream.parseVerisenseCalibration`. */
+  | { readonly type: "calibration"; readonly blocks: number | null; readonly bytes: Uint8Array<ArrayBuffer> }
+  /** The PPG LED test did not pass, and why; whether the board has a MAX86xxx, null where it is not
+   * known. Its "operationResult" follows. */
+  | {
+      readonly type: "ppgLedTestFailed";
+      readonly failure: VerisensePpgLedTestFailure;
+      readonly hasMax86xxx: boolean | null;
+    }
+  /** A debug command's reply, for the two the device answers: its bytes. */
+  | { readonly type: "debugReply"; readonly command: VerisenseDebugCommand; readonly bytes: Uint8Array<ArrayBuffer> }
+  /** The payload CRC check's banks that fail, after its "debugReply": at most
+   * VERISENSE_PAYLOAD_CRC_CHECK_MOST, so a full list may leave some out. */
+  | { readonly type: "payloadCrcErrors"; readonly bankIndexes: readonly number[] }
+  /** The factory test report's next part, as it comes. */
+  | { readonly type: "factoryTestReportText"; readonly text: string }
+  /** The factory test report's end: how it ended, and the report as far as it came, to read with
+   * `LogAndStream.parseVerisenseFactoryTestReport`. */
+  | { readonly type: "factoryTestReport"; readonly outcome: FactoryTestOutcome; readonly report: string }
+  /** An operation's end, its last event: the debug command where it is one (null for the others),
+   * whether it completed, and what happened. The state is left as it was. */
+  | {
+      readonly type: "operationResult";
+      readonly operation: VerisenseOperation;
+      readonly command: VerisenseDebugCommand | null;
+      readonly complete: boolean;
+      readonly message: string;
+    };
 
 /** What one call produced: the writes to make, in order, then the events. */
 export interface VerisenseSessionOutput {
@@ -79,13 +189,22 @@ const EVENT_RESULT = 26;
 const EVENT_STREAM = 27;
 const EVENT_SYNC_DATA = 28;
 const EVENT_SYNC_RESULT = 29;
+const EVENT_CALIBRATION = 35;
+const EVENT_PPG_LED_TEST_FAILED = 36;
+const EVENT_DEBUG_REPLY = 37;
+const EVENT_PAYLOAD_CRC_ERRORS = 38;
+const EVENT_FACTORY_TEST_REPORT_TEXT = 39;
+const EVENT_FACTORY_TEST_REPORT = 40;
+const EVENT_OPERATION_RESULT = 41;
 
 /**
  * A Verisense on one BLE link (or a USB serial port), as the library runs it: its bootstrap (the
  * production configuration read, then the operational one), streaming, the operational
- * configuration's write (with the firmware's comms interlock and the Bluetooth-off guard), and the
- * logged data's transfer, each data response checked by its CRC. Made by
- * `LogAndStream.verisenseSession()`.
+ * configuration's write (with the firmware's comms interlock and the Bluetooth-off guard), the
+ * logged data's transfer, each data response checked by its CRC, and its operations (C ABI 23):
+ * the calibration read and written, the PPG LED test, the debug commands and the factory test
+ * report, one at a time from READY, each ending with an "operationResult" event, the state left as
+ * it was. Made by `LogAndStream.verisenseSession()`.
  *
  * Driven as `LogAndStreamProtocol` is, on the monotonic clock alone: the host calls `connect()` once
  * the link is open, passes every notification to `receive()`, calls `tick()` when `nextDeadline` is
@@ -146,6 +265,69 @@ export class VerisenseSession {
     return this.call(this.core.verisenseSessionSync(this.handle(), t));
   }
 
+  /** Reads the calibration blob (firmware v2.00.004 on; earlier firmware NACKs it), the whole blob
+   * waited for 8 s: a "calibration" event, then the result. */
+  readCalibration(t = monotonicMs()): VerisenseSessionOutput {
+    return this.operation(this.core.verisenseSessionReadCalibration(this.handle(), t), "readCalibration");
+  }
+
+  /** Writes a calibration blob (`VerisenseCalibration.bytes`, or a "calibration" event's) in chunks
+   * of 128 bytes, each once the device has ACKed the one before. Refused unsent, the result saying
+   * why, before firmware v2.00.006 (a chunk overran its receive buffer and corrupted the blob), and
+   * for bytes that are not a version 2 blob of at most 1280 bytes. A NACK or a chunk unanswered
+   * leaves the device holding a part-written blob until it is written again or restarts. */
+  writeCalibration(blob: Uint8Array, t = monotonicMs()): VerisenseSessionOutput {
+    return this.operation(this.core.verisenseSessionWriteCalibration(this.handle(), blob, t), "writeCalibration");
+  }
+
+  /** Lights the MAX86xxx PPG's LEDs (`start`) or turns them off, complete on the device's ACK;
+   * otherwise a "ppgLedTestFailed" first, which says why. */
+  max86xxxLedTest(start: boolean, t = monotonicMs()): VerisenseSessionOutput {
+    return this.operation(this.core.verisenseSessionMax86xxxLedTest(this.handle(), start, t), "max86xxxLedTest");
+  }
+
+  /** Sends a debug command, with its arguments where it takes them (`LED_TEST`'s LED, 0 to 255;
+   * `IC_POWER_CONSUMPTION_TEST`'s loops and stage interval, 0 to 65535 each), waited for 3 s:
+   * complete on its ACK, or for the two the device answers, on its "debugReply". A NACK ends it,
+   * saying why the firmware refuses it. Throws a RangeError for a code that is not a debug command
+   * or an argument out of its range. */
+  debugCommand(command: VerisenseDebugCommand, arg0 = 0, arg1 = 0, t = monotonicMs()): VerisenseSessionOutput {
+    return this.operation(
+      this.core.verisenseSessionDebugCommand(this.handle(), command, arg0, arg1, t),
+      `debugCommand(${command}, ${arg0}, ${arg1})`,
+    );
+  }
+
+  /** Runs the factory test report (test mode 0xFE) with the board's hardware version, the device's
+   * own as its production configuration reports it (0 to 255, 0 to 255, 0 to 65535), and the suite
+   * (0 everything, 1 the LEDs, 2 the chips, 3 the LED states; another, up to 255, is not sent, the
+   * result saying why). The report comes as "factoryTestReportText" events, then a
+   * "factoryTestReport" with how it ended and the whole text. It is given up once the link has been
+   * quiet for `quietMs` (at least VERISENSE_REPORT_QUIET_MIN_MS), counted from the last bytes
+   * received, so a long report that keeps printing runs to its end; the device is then told to
+   * stop. Throws a RangeError for a number out of its range. */
+  runFactoryTestReport(
+    hardwareMajor: number,
+    hardwareMinor: number,
+    hardwareInternal: number,
+    suite: number,
+    quietMs = VERISENSE_REPORT_QUIET_MS,
+    t = monotonicMs(),
+  ): VerisenseSessionOutput {
+    return this.operation(
+      this.core.verisenseSessionRunFactoryTestReport(
+        this.handle(),
+        hardwareMajor,
+        hardwareMinor,
+        hardwareInternal,
+        suite,
+        quietMs,
+        t,
+      ),
+      `runFactoryTestReport(${hardwareMajor}, ${hardwareMinor}, ${hardwareInternal}, ${suite})`,
+    );
+  }
+
   get state(): State {
     const code = this.core.verisenseSessionState(this.handle());
     check(code, "VerisenseSession");
@@ -195,6 +377,12 @@ export class VerisenseSession {
     return this.s;
   }
 
+  /** An operation's output; a RangeError where the library took none of its numbers, nothing done. */
+  private operation(code: number, what: string): VerisenseSessionOutput {
+    if (code === ERROR_ARGUMENT) throw new RangeError(`${what}: a number out of its range`);
+    return this.call(code);
+  }
+
   private call(code: number): VerisenseSessionOutput {
     check(code, "VerisenseSession");
     const core = this.core;
@@ -226,7 +414,29 @@ export class VerisenseSession {
         events.push({ type: "syncResult", complete: v(0) === 1, payloads: v(1), message: message() });
       } else if (kind === EVENT_DISCARDED) events.push({ type: "discarded", message: message() });
       else if (kind === EVENT_ERROR) events.push({ type: "error", cause: v(0) as VerisenseCause, message: message() });
-      else throw new Error(`unknown Verisense session event ${kind} from the shimmer-logandstream library`);
+      else if (kind === EVENT_CALIBRATION) {
+        events.push({ type: "calibration", blocks: v(0) < 0 ? null : v(0), bytes: bytes() });
+      } else if (kind === EVENT_PPG_LED_TEST_FAILED) {
+        events.push({
+          type: "ppgLedTestFailed",
+          failure: v(0) as VerisensePpgLedTestFailure,
+          hasMax86xxx: v(1) < 0 ? null : v(1) === 1,
+        });
+      } else if (kind === EVENT_DEBUG_REPLY) {
+        events.push({ type: "debugReply", command: v(0) as VerisenseDebugCommand, bytes: bytes() });
+      } else if (kind === EVENT_PAYLOAD_CRC_ERRORS) events.push({ type: "payloadCrcErrors", bankIndexes: Array.from(values) });
+      else if (kind === EVENT_FACTORY_TEST_REPORT_TEXT) events.push({ type: "factoryTestReportText", text: message() });
+      else if (kind === EVENT_FACTORY_TEST_REPORT) {
+        events.push({ type: "factoryTestReport", outcome: v(0) as FactoryTestOutcome, report: message() });
+      } else if (kind === EVENT_OPERATION_RESULT) {
+        events.push({
+          type: "operationResult",
+          operation: v(0) as VerisenseOperation,
+          command: v(0) === VerisenseOperation.DEBUG_COMMAND ? (v(2) as VerisenseDebugCommand) : null,
+          complete: v(1) === 1,
+          message: message(),
+        });
+      } else throw new Error(`unknown Verisense session event ${kind} from the shimmer-logandstream library`);
     }
     return { writes, events };
   }
