@@ -3,8 +3,9 @@
 The Shimmer LogAndStream protocol and device model, the dock protocol, a multi-slot dock's own
 protocol, SD data files and sessions, the files written beside a data file (the event file and the
 audio files), the factory test's report and the Shimmer3R's Bluetooth
-module update, and a Verisense's session, firmware update, calibration blob and factory test report,
-from the shimmer-logandstream core through its C ABI (`include/shimmer_logandstream.h`, ABI 22), by
+module update, and a Verisense's session, firmware update, calibration blob, factory test report and
+a host's utilities around it, from the shimmer-logandstream core through its C ABI
+(`include/shimmer_logandstream.h`, ABI 23), by
 P/Invoke. It is the way for .NET hosts, such as Consensys's C# tooling,
 `Shimmer-C-API`'s users, and the LabVIEW wrapper that is moving onto the C# API, to move off
 `Shimmer-C-API`'s own parser and onto the one core every binding shares.
@@ -13,7 +14,7 @@ P/Invoke. It is the way for .NET hosts, such as Consensys's C# tooling,
 |---|---|
 | Package | `ShimmerResearch.LogAndStream` (`src/`), namespace `ShimmerResearch.LogAndStream` |
 | Targets | `netstandard2.0` (.NET Framework 4.6.1 on, Xamarin, Unity) and `net8.0` |
-| Tests | `tests/`, xUnit on .NET 8 or later: every conformance trace, and the API |
+| Tests | `tests/`, xUnit on .NET 8 or later: every conformance trace, the Verisense utilities' vectors, and the API |
 
 ## What it has
 
@@ -22,12 +23,13 @@ P/Invoke. It is the way for .NET hosts, such as Consensys's C# tooling,
 | `LogAndStreamProtocol` | The protocol: every input call, the queries (state, deadline, channels, configuration bytes, identity, MAC, calibrations, names, the module's update support, whether the firmware has the event channel and records audio), each call's writes and events as an `Output` |
 | `DockProtocol` | The dock protocol, over a Shimmer3R's USB-C port or a Shimmer3's dock: identity, configuration (to edit with `Configuration`), battery, clock, the expansion board's memory and the names in it, the Bluetooth module's version, the factory self-test; each request's `DockResult` as an event |
 | `SmartDockProtocol` | A multi-slot dock's own protocol, over a Base6's or a Base15's command port: the base's version and slots, which slots hold a Shimmer, the slot routed to the Shimmer's UART, a slot selected with or without its SD card, and every slot released; each request's `BaseResult` as an event |
-| `Configuration` | A configuration under edit: settings by name with their options, sensors with the driver's rules, problems, the connected device's firmware's own checks; a refusal is a `ShimmerRefusedException` with the core's reason |
+| `Configuration` | A configuration under edit: settings by name with their options, sensors with the driver's rules, problems, the connected device's firmware's own checks, the button mode in its two parts; a refusal is a `ShimmerRefusedException` with the core's reason |
 | `SdDataFile` | A file logged to the SD card, read as Consensys imports it; a file it does not read is an `SdDataFileException` |
 | `SdSession` | A logging session's files (000, 001, ...) read as one recording: `ChooseFiles` puts its folder's names in order, and a file refused is an `Error` event, the session going on |
 | `FileRecords`, `SdCompanionKind` | A file written beside a data file, read from its bytes as records of named fields: an event file (`ParseEventFile`), an audio WAV's header (`ParseAudioWavHeader`) and an audio fingerprint file (`ParseAudioFingerprintFile`); one that does not read is a `ShimmerRefusedException` saying why. And the kinds of such files, with their roots on the card and their extensions |
 | `FactoryTestReport` | The factory test's report read test by test (`Parse`, and a Verisense's with `ParseVerisense`): the report's fields, each test's number, test, verdict, detail and values, and the tests the firmware meant to fail |
-| `VerisenseSession`, `VerisenseConnectRetry` | A Verisense on one link: its bootstrap, streaming, the operational configuration's write and the logged data's transfer, each write marked with or without response; and whether to try a connection again |
+| `VerisenseSession`, `VerisenseConnectRetry` | A Verisense on one link: its bootstrap, streaming, the operational configuration's write, the logged data's transfer and its operations (the calibration blob read and written, the PPG LED test, the debug commands, the factory test report's run), each write marked with or without response; and whether to try a connection again |
+| `VerisenseUtilities` | What a host does around a Verisense: its advertised name split and built, its MAC ID, its pairing PIN and default passkey, the names of the files it syncs and their folders, a duplicate's name, and the words for its charger status and firmware version |
 | `VerisenseDfu`, `VerisenseDfuAttempts` | A Verisense's firmware update (Secure DFU over USB or BLE, application-only packages only) and the buttonless entry into its bootloader, as steps for the link to take; and whether to make another attempt |
 | `VerisenseCalibration` | A Verisense's calibration blob, read or seeded as the firmware seeds it: its header, blocks, each sensor's calibration at a range, its bytes and CRC |
 | `If820Update` | A Shimmer3R's IF820 update over BLE, as steps for the link to take |
@@ -37,7 +39,7 @@ P/Invoke. It is the way for .NET hosts, such as Consensys's C# tooling,
 | `BleLink`, `BleUpdateChannel` (`ShimmerResearch.LogAndStream.Ble`) | BLE: the device's serial service found among those it offers (the Shimmer3R's CYSPP, the Shimmer3's RN4678 UART), writes cut to the MTU, and the Shimmer3R's module update channel; over any GATT (`IBleCentral`) |
 | `WinRtBle` (the same package, built for `net8.0-windows10.0.22621.0`) | Windows' own Bluetooth stack (Windows 10 2004 on): a scan for the Shimmers advertising, and connections, asking Windows 11 for a short connection interval |
 | `RecordedSensor` | The recorded sensor: answers from the conformance traces, with a healthy IF820's update channel; `ForCapture` gives Shimmer Capture's (`bindings/CAPTURE.md`) |
-| `Interop.Native` | Every function of ABI 22 declared, Verisense's included, for anything the classes do not cover yet |
+| `Interop.Native` | Every function of ABI 23 declared, Verisense's included, for anything the classes do not cover yet |
 
 Shimmer Capture, the app every binding ships (`bindings/CAPTURE.md`), is in `examples/Capture`, on
 Avalonia: see its README.
@@ -46,7 +48,7 @@ BLE is on Windows only: macOS and Linux would each need their own `IBleCentral` 
 
 Not yet: the Verisense classes
 (messages, operational configuration, stream and files; the functions are declared in `Native`) and
-their vectors.
+their vectors, but for `utilities.vectors`, which `VerisenseUtilities` replays.
 
 ## Use
 
@@ -110,6 +112,35 @@ C ABI 22 adds the event channel and audio recording:
   its result; `EventChannel` and `Audio`; `EventRecordReceived`, raised for each record;
   `ApplyFirmwareRules(configuration)`; `SdCompanionPath` and `SdDataPathForCompanion`. A status
   read the library does not send fails with the library's reason.
+
+C ABI 23 adds a Verisense session's operations, the button mode in two parts, and a host's Verisense
+utilities:
+
+- **The session's operations** (`VerisenseSession`), each from READY, one at a time:
+  `ReadCalibration`, `WriteCalibration(blob)`, `Max86xxxLedTest(start)`,
+  `DebugCommand(command)` and `DebugCommand(command, arg0, arg1)` (a `VerisenseDebugCommand`), and
+  `RunFactoryTestReport(hardwareMajor, hardwareMinor, hardwareInternal, suite)`, with a quiet period
+  of its own or `ReportQuietMs` (at least `ReportQuietMinMs`). Each ends with an `OperationResult`
+  (`VerisenseEvent.Operation`, `DebugCommand` for a debug command, `Complete` and the text), the
+  state left as it was. Before it: `Calibration` (`Blocks`, null where the bytes do not read as a
+  blob, and the bytes), `PpgLedTestFailed` (`PpgLedTestFailure` and `HasMax86xxx`: a
+  `PpgComms` failure is a PPG bus fault, not dead LEDs), `DebugReply` (the command and its bytes),
+  `PayloadCrcErrors` (`BankIndexes`, at most `PayloadCrcCheckMost`), `FactoryTestReportText` (the
+  report as it comes) and `FactoryTestReport` (`Outcome`, a `FactoryTestOutcome`, and the whole
+  report). `Name()` gives the library's name of an operation, a debug command or a failure
+  (`led_test`, `ppg-comms`).
+- **The button mode in two parts** (`Configuration`): `SplitButtonMode(raw)` gives
+  `ButtonModeParts` (whether presses are recorded, and a `ButtonLogging`); `JoinButtonMode` gives
+  the `ButtonMode` to set, or null where the firmware has none for the two together;
+  `CanRecordPressesWith`, `WithPressRecording(raw, userButtonEnable)` and `ButtonLoggingOptions()`,
+  the choices with their labels. A value that is not a byte throws `ShimmerLibraryException`.
+- **A host's Verisense utilities** (`VerisenseUtilities`): `ParseAdvertisedName`,
+  `BuildAdvertisedName` and `MacIdFromName`; `PairingPin` and `DefaultPasskeyForId`;
+  `UploadBinaryFileName`, `CalibrationFileName`, `ParsedCsvFileName` and `DeviceFileTag`;
+  `SensorFolderSegments`, with `BinaryFiles`, `CalibrationParameters` and `SensorCalibration` under
+  the sensor's folder; `ApplyDuplicateSuffix` and `NextAvailableDuplicateFileName`; and
+  `ChargerStatusText` and `FirmwareVersionText`. A refusal is a `ShimmerRefusedException` with the
+  library's reason; a number out of its range, a `ShimmerLibraryException`.
 
 ### The protocol on its own
 
@@ -175,7 +206,7 @@ with `cargo build --release` at the repository's root. The binding looks for it:
    is how the tests find it.
 
 The first and third need .NET (Core) 3.0 or later; on .NET Framework, put the library beside the
-application. On first use it checks that the library has ABI version 22.
+application. On first use it checks that the library has ABI version 23.
 
 ## Build and test
 

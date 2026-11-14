@@ -26,6 +26,132 @@ namespace ShimmerResearch.LogAndStream
         SyncData = Abi.EventVerisenseSyncData,
         /// <summary>The transfer's end: <see cref="VerisenseEvent.Complete"/>, <see cref="VerisenseEvent.Payloads"/> and the text.</summary>
         SyncResult = Abi.EventVerisenseSyncResult,
+        /// <summary>
+        /// The calibration blob read (C ABI 23): <see cref="VerisenseEvent.Blocks"/> and the blob as the
+        /// device sent it, <see cref="VerisenseEvent.Data"/>, to read with <see cref="VerisenseCalibration"/>.
+        /// </summary>
+        Calibration = Abi.EventVerisenseCalibration,
+        /// <summary>
+        /// The PPG LED test did not pass (C ABI 23): <see cref="VerisenseEvent.PpgLedTestFailure"/> and
+        /// <see cref="VerisenseEvent.HasMax86xxx"/>. Show an operator the failure, not "LEDs dead".
+        /// </summary>
+        PpgLedTestFailed = Abi.EventVerisensePpgLedTestFailed,
+        /// <summary>An answered debug command's reply (C ABI 23): <see cref="VerisenseEvent.DebugCommand"/> and its payload, <see cref="VerisenseEvent.Data"/>.</summary>
+        DebugReply = Abi.EventVerisenseDebugReply,
+        /// <summary>The payload CRC check's banks that fail (C ABI 23): <see cref="VerisenseEvent.BankIndexes"/>, after its <see cref="DebugReply"/>.</summary>
+        PayloadCrcErrors = Abi.EventVerisensePayloadCrcErrors,
+        /// <summary>The factory test report's next part, as it came (C ABI 23): the text.</summary>
+        FactoryTestReportText = Abi.EventVerisenseFactoryTestReportText,
+        /// <summary>
+        /// The factory test report's end (C ABI 23): <see cref="VerisenseEvent.Outcome"/> and the report as
+        /// far as it came, the text, to read with <see cref="FactoryTestReport.ParseVerisense"/>.
+        /// </summary>
+        FactoryTestReport = Abi.EventVerisenseFactoryTestReport,
+        /// <summary>
+        /// An operation's end (C ABI 23): <see cref="VerisenseEvent.Operation"/> (and for a debug command
+        /// <see cref="VerisenseEvent.DebugCommand"/>), <see cref="VerisenseEvent.Complete"/>, and the text:
+        /// what happened, or why not. Its other events come before it.
+        /// </summary>
+        OperationResult = Abi.EventVerisenseOperationResult,
+    }
+
+    /// <summary>A Verisense session's operation (C ABI 23), as its <see cref="VerisenseEventKind.OperationResult"/> names it.</summary>
+    public enum VerisenseOperation
+    {
+        ReadCalibration = Abi.VerisenseOperationReadCalibration,
+        WriteCalibration = Abi.VerisenseOperationWriteCalibration,
+        StartPpgLedTest = Abi.VerisenseOperationStartPpgLedTest,
+        StopPpgLedTest = Abi.VerisenseOperationStopPpgLedTest,
+        /// <summary>A debug command: <see cref="VerisenseEvent.DebugCommand"/> says which.</summary>
+        DebugCommand = Abi.VerisenseOperationDebugCommand,
+        FactoryTestReport = Abi.VerisenseOperationFactoryTestReport,
+    }
+
+    /// <summary>
+    /// Why the MAX86xxx PPG LED test did not pass (C ABI 23). The firmware NACKs the test alike when
+    /// the MAX86xxx does not answer, on a board without one and when it does not know the test, so the
+    /// board decides which this is.
+    /// </summary>
+    public enum PpgLedTestFailure
+    {
+        /// <summary>Refused on a board with a MAX86xxx: a PPG bus fault. Its LEDs are not known to be dead.</summary>
+        PpgComms = Abi.VerisensePpgLedTestPpgComms,
+        /// <summary>Refused on a board without a MAX86xxx: the test never ran. Not a fault.</summary>
+        NotSupported = Abi.VerisensePpgLedTestNotSupported,
+        /// <summary>No reply in 3 s: the link's problem, no verdict on the PPG.</summary>
+        NoResponse = Abi.VerisensePpgLedTestNoResponse,
+        /// <summary>Refused on a board not known, or the link lost: no verdict on the PPG.</summary>
+        Unknown = Abi.VerisensePpgLedTestUnknown,
+    }
+
+    /// <summary>A Verisense's debug commands (C ABI 23), each the firmware's own debug mode.</summary>
+    public enum VerisenseDebugCommand
+    {
+        /// <summary>Refused by the firmware: its handler is disabled.</summary>
+        EraseFlashLookupTable = Abi.VerisenseDebugEraseFlashLookupTable,
+        /// <summary>Refused by the firmware: its handler is disabled.</summary>
+        EraseLongTermFlash = Abi.VerisenseDebugEraseLongTermFlash,
+        /// <summary>Refused by the firmware: it has no handler.</summary>
+        EraseShortTermFlash1 = Abi.VerisenseDebugEraseShortTermFlash1,
+        /// <summary>Refused by the firmware: it has no handler.</summary>
+        EraseShortTermFlash2 = Abi.VerisenseDebugEraseShortTermFlash2,
+        /// <summary>Erases all the logged data, answered with the test lookup table; only firmware built with the table runs it.</summary>
+        LoadTestLookupTable = Abi.VerisenseDebugLoadTestLookupTable,
+        /// <summary>The status LED at arg0 lit, the others off; 0xFF all off.</summary>
+        LedTest = Abi.VerisenseDebugLedTest,
+        /// <summary>Answered with the bank indexes whose payload fails its CRC (<see cref="VerisenseEventKind.PayloadCrcErrors"/>).</summary>
+        CheckPayloadCrcErrors = Abi.VerisenseDebugCheckPayloadCrcErrors,
+        /// <summary>Run once the link closes.</summary>
+        PowerProfiler = Abi.VerisenseDebugPowerProfiler,
+        /// <summary>ACKed at once; the device resets when the link next closes.</summary>
+        SystemReset = Abi.VerisenseDebugSystemReset,
+        /// <summary>arg0 loops of its stages, each arg1 ms long.</summary>
+        IcPowerConsumptionTest = Abi.VerisenseDebugIcPowerConsumptionTest,
+        /// <summary>Every BLE bond deleted: every bonded host must pair again.</summary>
+        DeleteAllBonds = Abi.VerisenseDebugDeleteAllBonds,
+    }
+
+    /// <summary>The library's names of a Verisense session's operations, debug commands and PPG LED test failures (C ABI 23), the same in every binding.</summary>
+    public static class VerisenseOperationNames
+    {
+        /// <summary>The operation's name: "read_calibration", ..., "factory_test_report"; "debug_command" for any debug command.</summary>
+        public static string Name(this VerisenseOperation operation) => operation switch
+        {
+            VerisenseOperation.ReadCalibration => "read_calibration",
+            VerisenseOperation.WriteCalibration => "write_calibration",
+            VerisenseOperation.StartPpgLedTest => "start_ppg_led_test",
+            VerisenseOperation.StopPpgLedTest => "stop_ppg_led_test",
+            VerisenseOperation.DebugCommand => "debug_command",
+            VerisenseOperation.FactoryTestReport => "factory_test_report",
+            _ => throw new ArgumentOutOfRangeException(nameof(operation)),
+        };
+
+        /// <summary>The debug command's name: "led_test", "check_payload_crc_errors", ...</summary>
+        public static string Name(this VerisenseDebugCommand command) => command switch
+        {
+            VerisenseDebugCommand.EraseFlashLookupTable => "erase_flash_lookup_table",
+            VerisenseDebugCommand.EraseLongTermFlash => "erase_long_term_flash",
+            VerisenseDebugCommand.EraseShortTermFlash1 => "erase_short_term_flash_1",
+            VerisenseDebugCommand.EraseShortTermFlash2 => "erase_short_term_flash_2",
+            VerisenseDebugCommand.LoadTestLookupTable => "load_test_lookup_table",
+            VerisenseDebugCommand.LedTest => "led_test",
+            VerisenseDebugCommand.CheckPayloadCrcErrors => "check_payload_crc_errors",
+            VerisenseDebugCommand.PowerProfiler => "power_profiler",
+            VerisenseDebugCommand.SystemReset => "system_reset",
+            VerisenseDebugCommand.IcPowerConsumptionTest => "ic_power_consumption_test",
+            VerisenseDebugCommand.DeleteAllBonds => "delete_all_bonds",
+            _ => throw new ArgumentOutOfRangeException(nameof(command)),
+        };
+
+        /// <summary>The failure's name: "ppg-comms", "not-supported", "no-response" or "unknown".</summary>
+        public static string Name(this PpgLedTestFailure failure) => failure switch
+        {
+            PpgLedTestFailure.PpgComms => "ppg-comms",
+            PpgLedTestFailure.NotSupported => "not-supported",
+            PpgLedTestFailure.NoResponse => "no-response",
+            PpgLedTestFailure.Unknown => "unknown",
+            _ => throw new ArgumentOutOfRangeException(nameof(failure)),
+        };
     }
 
     /// <summary>The request a Verisense session's <see cref="VerisenseEventKind.Result"/> ends.</summary>
@@ -59,6 +185,23 @@ namespace ShimmerResearch.LogAndStream
         public int Payloads { get; init; }
         public byte[] Data { get; init; } = Array.Empty<byte>();
         public string Text { get; init; } = "";
+        /// <summary>A calibration read's block count; null where the bytes do not read as a blob (the result says why).</summary>
+        public int? Blocks { get; init; }
+        /// <summary>Why the PPG LED test did not pass.</summary>
+        public PpgLedTestFailure? PpgLedTestFailure { get; init; }
+        /// <summary>With a PPG LED test failure, whether the board has a MAX86xxx; null where the board is not known.</summary>
+        public bool? HasMax86xxx { get; init; }
+        /// <summary>The debug command a reply answers, or an operation's result ends.</summary>
+        public VerisenseDebugCommand? DebugCommand { get; init; }
+        /// <summary>
+        /// The banks whose payload fails its CRC, none if every one passes; at most
+        /// <see cref="VerisenseSession.PayloadCrcCheckMost"/>, the firmware's limit, so a full list may leave some out.
+        /// </summary>
+        public IReadOnlyList<int> BankIndexes { get; init; } = Array.Empty<int>();
+        /// <summary>How the factory test report's run ended.</summary>
+        public FactoryTestOutcome? Outcome { get; init; }
+        /// <summary>The operation an operation result ends.</summary>
+        public VerisenseOperation? Operation { get; init; }
     }
 
     /// <summary>What a Verisense session call produced: the writes to make, in order, then the events.</summary>
@@ -68,7 +211,8 @@ namespace ShimmerResearch.LogAndStream
     /// A Verisense over one link (its BLE link, or a USB serial port), as the library runs it: the
     /// bootstrap (the production configuration read, then the operational one), streaming, the
     /// operational configuration's write (with the firmware's comms interlock and the Bluetooth-off
-    /// guard), and the logged data's transfer.
+    /// guard), the logged data's transfer, and the operations (C ABI 23): the calibration blob read and
+    /// written, the MAX86xxx PPG LED test, the debug commands and the factory test report's run.
     /// </summary>
     /// <remarks>
     /// No I/O and no timers of its own: each call takes the monotonic time and returns the writes to
@@ -114,6 +258,92 @@ namespace ShimmerResearch.LogAndStream
 
         /// <summary>Transfers the logged data, from READY: each data response handed over as it passes its CRC.</summary>
         public VerisenseOutput Sync(long monotonicMs) => Drain(Native.shimmer_logandstream_verisense_session_sync(Handle, (ulong)monotonicMs));
+
+        // C ABI 23: the operations. Each from READY, one at a time, ending with one OperationResult, the
+        // state left as it was; another call while one runs, or one out of READY, fails the session.
+
+        /// <summary>The most bank indexes a payload CRC check's reply holds: the firmware's limit.</summary>
+        public const int PayloadCrcCheckMost = Abi.VerisensePayloadCrcCheckMost;
+
+        /// <summary>The factory test report's quiet period by default, in ms.</summary>
+        public const long ReportQuietMs = Abi.VerisenseReportQuietMs;
+
+        /// <summary>The shortest quiet period the factory test report takes, in ms: a shorter one is taken as this.</summary>
+        public const long ReportQuietMinMs = Abi.VerisenseReportQuietMinMs;
+
+        /// <summary>
+        /// Reads the calibration blob (firmware v2.00.004 on; earlier firmware NACKs it), the whole blob
+        /// waited for 8 s: a <see cref="VerisenseEventKind.Calibration"/>, then the result.
+        /// </summary>
+        public VerisenseOutput ReadCalibration(long monotonicMs) =>
+            Drain(Native.shimmer_logandstream_verisense_session_read_calibration(Handle, (ulong)monotonicMs));
+
+        /// <summary>
+        /// Writes a calibration blob, its bytes as <see cref="VerisenseCalibration.Bytes"/> or a
+        /// <see cref="VerisenseEventKind.Calibration"/> gives them, in chunks of 128 bytes, each once the
+        /// device has ACKed the one before. A NACK or a chunk unanswered ends it, the device then holding a
+        /// part-written blob until it is written again or restarts. Not sent, the result saying why, unless
+        /// the device reports v2.00.006 or later (before it, a chunk overran the firmware's buffer and
+        /// corrupted the blob), and for a blob that does not read as one, is not version 2, or is over the
+        /// firmware's 1280 bytes.
+        /// </summary>
+        public VerisenseOutput WriteCalibration(byte[] blob, long monotonicMs)
+        {
+            if (blob == null) throw new ArgumentNullException(nameof(blob));
+            return Drain(Native.shimmer_logandstream_verisense_session_write_calibration(Handle, blob, (uint)blob.Length, (ulong)monotonicMs));
+        }
+
+        /// <summary>
+        /// Lights the MAX86xxx PPG's LEDs (<paramref name="start"/>) or turns them off, complete on the
+        /// device's ACK; otherwise a <see cref="VerisenseEventKind.PpgLedTestFailed"/> comes first, saying
+        /// what the board makes of it.
+        /// </summary>
+        public VerisenseOutput Max86xxxLedTest(bool start, long monotonicMs) =>
+            Drain(Native.shimmer_logandstream_verisense_session_max86xxx_led_test(Handle, start ? 1u : 0u, (ulong)monotonicMs));
+
+        /// <summary>
+        /// Sends a debug command that takes no arguments, waited for 3 s: complete on its ACK, or for the
+        /// two the device answers, on its reply, a <see cref="VerisenseEventKind.DebugReply"/> first. A NACK
+        /// ends it, saying why the firmware refuses it.
+        /// </summary>
+        public VerisenseOutput DebugCommand(VerisenseDebugCommand command, long monotonicMs) => DebugCommand(command, 0, 0, monotonicMs);
+
+        /// <summary>
+        /// Sends a debug command with its arguments: for <see cref="VerisenseDebugCommand.LedTest"/>
+        /// <paramref name="arg0"/> the LED (0 to 255, 0xFF all off); for
+        /// <see cref="VerisenseDebugCommand.IcPowerConsumptionTest"/> the loops and the stage interval in ms
+        /// (0 to 65535 each). The others ignore them.
+        /// </summary>
+        /// <exception cref="ShimmerLibraryException">A command that is not one, or an argument out of its range.</exception>
+        public VerisenseOutput DebugCommand(VerisenseDebugCommand command, int arg0, int arg1, long monotonicMs) =>
+            Drain(Native.shimmer_logandstream_verisense_session_debug_command(Handle, (uint)(int)command, Unsigned(arg0), Unsigned(arg1), (ulong)monotonicMs));
+
+        /// <summary>
+        /// Runs the factory test report with the default quiet period, <see cref="ReportQuietMs"/>.
+        /// </summary>
+        public VerisenseOutput RunFactoryTestReport(int hardwareMajor, int hardwareMinor, int hardwareInternal, int suite, long monotonicMs) =>
+            RunFactoryTestReport(hardwareMajor, hardwareMinor, hardwareInternal, suite, ReportQuietMs, monotonicMs);
+
+        /// <summary>
+        /// Runs the factory test report (test mode 0xFE) with the board's hardware version, the device's
+        /// own as its production configuration reports it (the firmware takes the board from the request),
+        /// and the suite (0 everything, 1 the LEDs, 2 the chips, 3 the LED states; another is not sent, the
+        /// result saying why). The text comes as <see cref="VerisenseEventKind.FactoryTestReportText"/>;
+        /// <see cref="VerisenseEventKind.FactoryTestReport"/>, then the result, end it. It is given up once
+        /// the link has been quiet for <paramref name="quietMs"/> (at least <see cref="ReportQuietMinMs"/>),
+        /// counted from the last bytes received, so a long report that keeps printing runs to its end; the
+        /// device is then told to stop.
+        /// </summary>
+        /// <exception cref="ShimmerLibraryException">A hardware major or minor over 255, an internal version over 65535, or a suite over 255.</exception>
+        public VerisenseOutput RunFactoryTestReport(int hardwareMajor, int hardwareMinor, int hardwareInternal, int suite, long quietMs, long monotonicMs)
+        {
+            if (quietMs < 0) throw new ArgumentOutOfRangeException(nameof(quietMs));
+            return Drain(Native.shimmer_logandstream_verisense_session_run_factory_test_report(Handle, Unsigned(hardwareMajor), Unsigned(hardwareMinor),
+                Unsigned(hardwareInternal), Unsigned(suite), (ulong)quietMs, (ulong)monotonicMs));
+        }
+
+        /// <summary>A number for the library to range-check: a negative one is out of every range.</summary>
+        private static uint Unsigned(int value) => value < 0 ? uint.MaxValue : (uint)value;
 
         public State State
         {
@@ -217,6 +447,38 @@ namespace ShimmerResearch.LogAndStream
                     {
                         Complete = v[0] == 1,
                         Payloads = (int)v[1],
+                        Text = text,
+                    },
+                    Abi.EventVerisenseCalibration => new VerisenseEvent(VerisenseEventKind.Calibration)
+                    {
+                        Blocks = v[0] < 0 ? (int?)null : (int)v[0],
+                        Data = bytes,
+                    },
+                    Abi.EventVerisensePpgLedTestFailed => new VerisenseEvent(VerisenseEventKind.PpgLedTestFailed)
+                    {
+                        PpgLedTestFailure = (PpgLedTestFailure)(int)v[0],
+                        HasMax86xxx = v[1] < 0 ? (bool?)null : v[1] == 1,
+                    },
+                    Abi.EventVerisenseDebugReply => new VerisenseEvent(VerisenseEventKind.DebugReply)
+                    {
+                        DebugCommand = (VerisenseDebugCommand)(int)v[0],
+                        Data = bytes,
+                    },
+                    Abi.EventVerisensePayloadCrcErrors => new VerisenseEvent(VerisenseEventKind.PayloadCrcErrors)
+                    {
+                        BankIndexes = Array.ConvertAll(v, bank => (int)bank),
+                    },
+                    Abi.EventVerisenseFactoryTestReportText => new VerisenseEvent(VerisenseEventKind.FactoryTestReportText) { Text = text },
+                    Abi.EventVerisenseFactoryTestReport => new VerisenseEvent(VerisenseEventKind.FactoryTestReport)
+                    {
+                        Outcome = (FactoryTestOutcome)(int)v[0],
+                        Text = text,
+                    },
+                    Abi.EventVerisenseOperationResult => new VerisenseEvent(VerisenseEventKind.OperationResult)
+                    {
+                        Operation = (VerisenseOperation)(int)v[0],
+                        Complete = v[1] == 1,
+                        DebugCommand = v[2] < 0 ? (VerisenseDebugCommand?)null : (VerisenseDebugCommand)(int)v[2],
                         Text = text,
                     },
                     _ => throw new ShimmerLibraryException($"unknown Verisense event {kind} from the shimmer-logandstream library"),

@@ -3,10 +3,11 @@
 // a module update trace through If820Update, for a dock trace through DockProtocol, for a smart
 // dock trace through SmartDockProtocol (and a DockProtocol for its Shimmer's UART), for an SD
 // session trace through SdSession, for a factory report trace through FactoryTestReport, for a file
-// records trace through FileRecords, for a Verisense session trace through VerisenseSession and
-// VerisenseConnectRetry, or for a Verisense DFU trace through VerisenseDfu and VerisenseDfuAttempts,
-// and what it produced written back in the trace's form, must be the trace's lines exactly. Values
-// are compared as their IEEE bits.
+// records trace through FileRecords, for a button mode trace through Configuration's button mode
+// calls, for a Verisense session trace through VerisenseSession and VerisenseConnectRetry, or for a
+// Verisense DFU trace through VerisenseDfu and VerisenseDfuAttempts, and what it produced written
+// back in the trace's form, must be the trace's lines exactly. Values are compared as their IEEE
+// bits.
 
 using System;
 using System.Collections.Generic;
@@ -28,6 +29,7 @@ namespace ShimmerResearch.LogAndStream.Tests
         private const string SdSessionHeader = "shimmer-logandstream-sd-session-trace\t1";
         private const string FactoryReportHeader = "shimmer-logandstream-factory-report-trace\t1";
         private const string FileRecordsHeader = "shimmer-logandstream-file-records-trace\t1";
+        private const string ButtonModeHeader = "shimmer-logandstream-button-mode-trace\t1";
         private const string VerisenseSessionHeader = "shimmer-logandstream-verisense-session-trace\t1";
         private const string VerisenseDfuHeader = "shimmer-logandstream-verisense-dfu-trace\t1";
 
@@ -57,11 +59,12 @@ namespace ShimmerResearch.LogAndStream.Tests
             Assert.True(names.Count(n => n.StartsWith("smart_dock_", StringComparison.Ordinal)) >= 20);
             Assert.True(names.Count(n => n.StartsWith("sd_session_", StringComparison.Ordinal)) >= 3);
             Assert.True(names.Count(n => n.StartsWith("factory_report_", StringComparison.Ordinal)) >= 11);
-            Assert.True(names.Count(n => n.StartsWith("verisense_session_", StringComparison.Ordinal)) >= 8);
+            Assert.True(names.Count(n => n.StartsWith("verisense_session_", StringComparison.Ordinal)) >= 19);
             Assert.True(names.Count(n => n.StartsWith("verisense_dfu_", StringComparison.Ordinal)) >= 6);
             Assert.True(names.Count(n => n.StartsWith("event_channel_", StringComparison.Ordinal)) >= 14);
             Assert.True(names.Count(n => n.StartsWith("audio_", StringComparison.Ordinal)) >= 10);
             Assert.True(names.Count(n => n.StartsWith("file_records_", StringComparison.Ordinal)) >= 3);
+            Assert.True(names.Count(n => n.StartsWith("button_mode_", StringComparison.Ordinal)) >= 1);
         }
 
         [Theory]
@@ -80,6 +83,7 @@ namespace ShimmerResearch.LogAndStream.Tests
                 case SdSessionHeader: ReplaySdSession(lines); return;
                 case FactoryReportHeader: ReplayFactoryReport(lines); return;
                 case FileRecordsHeader: ReplayFileRecords(lines); return;
+                case ButtonModeHeader: ReplayButtonMode(lines); return;
                 case VerisenseSessionHeader: ReplayVerisenseSession(lines); return;
                 case VerisenseDfuHeader: ReplayVerisenseDfu(lines); return;
                 default: Assert.Equal(Header, lines[0]); ReplayProtocol(lines); return;
@@ -553,6 +557,56 @@ namespace ShimmerResearch.LogAndStream.Tests
             }
         }
 
+        // --- Button mode traces --------------------------------------------------------------------
+
+        // The C ABI's codes, each the binding's value by name, so that a value mapped wrong fails.
+        private static readonly ButtonLogging[] ButtonLoggings =
+            { ButtonLogging.AsBefore, ButtonLogging.None, ButtonLogging.SinglePress, ButtonLogging.DoublePress };
+
+        private static readonly ButtonMode[] ButtonModes =
+        {
+            ButtonMode.Legacy, ButtonMode.Disabled, ButtonMode.SinglePress, ButtonMode.DoublePress, ButtonMode.DoubleRecorded, ButtonMode.Recorded,
+        };
+
+        private static void ReplayButtonMode(string[] lines)
+        {
+            var i = 1;
+            while (i < lines.Length)
+            {
+                var f = lines[i].Split('\t');
+                Assert.True(f[0] == "call", $"line {i + 1}: {lines[i]}");
+                var got = new List<string>();
+                switch (f[1])
+                {
+                    case "split":
+                    {
+                        var parts = Configuration.SplitButtonMode(long.Parse(f[2]));
+                        got.Add($"split\t{(parts.RecordsPresses ? 1 : 0)}\t{Array.IndexOf(ButtonLoggings, parts.Logging)}");
+                        break;
+                    }
+                    case "join":
+                    {
+                        var mode = Configuration.JoinButtonMode(f[2] == "1", ButtonLoggings[int.Parse(f[3])]);
+                        got.Add(mode == null ? "join\tnone" : $"join\t{Array.IndexOf(ButtonModes, mode.Value)}");
+                        break;
+                    }
+                    case "canrecord":
+                        got.Add($"canrecord\t{(Configuration.CanRecordPressesWith(ButtonLoggings[int.Parse(f[2])]) ? 1 : 0)}");
+                        break;
+                    case "withrecording":
+                        got.Add($"withrecording\t{Configuration.WithPressRecording(long.Parse(f[2]), f[3] == "1")}");
+                        break;
+                    case "options":
+                        got.AddRange(Configuration.ButtonLoggingOptions().Select(o => $"option\t{Array.IndexOf(ButtonLoggings, o.Logging)}\t{o.Label}"));
+                        break;
+                    default: throw new InvalidOperationException($"line {i + 1}: unknown call {f[1]}");
+                }
+                var expected = Expected(lines, i, out var end);
+                Assert.True(expected.SequenceEqual(got), Difference($"the output of the call on line {i + 1}", expected, got));
+                i = end;
+            }
+        }
+
         // --- Module update traces ----------------------------------------------------------------
 
         private static List<string> StepLines(IEnumerable<UpdateStep> steps)
@@ -858,6 +912,21 @@ namespace ShimmerResearch.LogAndStream.Tests
 
         private static string Number(double v) => v.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
+        /// <summary>
+        /// A trace's debug command request, [header][length, 2 bytes][mode][arguments], as the command
+        /// and its arguments: the first one byte, or two LSB first; the second two, LSB first; 0 where absent.
+        /// </summary>
+        private static (VerisenseDebugCommand Command, int Arg0, int Arg1) DebugCommandArguments(byte[] request)
+        {
+            static int LittleEndian(byte[] bytes, int from, int to)
+            {
+                var n = 0;
+                for (var k = Math.Min(to, bytes.Length) - 1; k >= from; k--) n = (n << 8) | bytes[k];
+                return n;
+            }
+            return ((VerisenseDebugCommand)request[3], LittleEndian(request, 4, 6), LittleEndian(request, 6, 8));
+        }
+
         private static List<string> VerisenseLines(VerisenseSession s, VerisenseOutput output)
         {
             var lines = output.Writes.Select(w => $"write\t{(w.WithResponse ? 1 : 0)}\t{Hex(w.Data)}").ToList();
@@ -894,6 +963,36 @@ namespace ShimmerResearch.LogAndStream.Tests
                     case VerisenseEventKind.SyncResult: lines.Add($"event\tsyncresult\t{(e.Complete ? 1 : 0)}\t{e.Payloads}\t{e.Text}"); break;
                     case VerisenseEventKind.Discarded: lines.Add($"event\tdiscarded\t{e.Text}"); break;
                     case VerisenseEventKind.Error: lines.Add($"event\terror\t{VerisenseCauses[(int)e.Cause!.Value]}\t{e.Text}"); break;
+                    // The seven of C ABI 23, each from its typed properties and the binding's own names.
+                    case VerisenseEventKind.Calibration:
+                        lines.Add($"event\tcalibration\t{(e.Blocks == null ? "none" : e.Blocks.Value.ToString())}\t{Hex(e.Data)}");
+                        break;
+                    case VerisenseEventKind.PpgLedTestFailed:
+                    {
+                        var support = e.HasMax86xxx == null ? "unknown" : e.HasMax86xxx.Value ? "1" : "0";
+                        lines.Add($"event\tppgledtestfailed\t{e.PpgLedTestFailure!.Value.Name()}\t{support}");
+                        break;
+                    }
+                    case VerisenseEventKind.DebugReply: lines.Add($"event\tdebugreply\t{e.DebugCommand!.Value.Name()}\t{Hex(e.Data)}"); break;
+                    case VerisenseEventKind.PayloadCrcErrors:
+                        lines.Add($"event\tpayloadcrcerrors\t{e.BankIndexes.Count}\t{string.Join(",", e.BankIndexes)}");
+                        break;
+                    case VerisenseEventKind.FactoryTestReportText:
+                        lines.Add($"event\tfactorytestreporttext\t{Hex(Encoding.UTF8.GetBytes(e.Text))}");
+                        break;
+                    case VerisenseEventKind.FactoryTestReport:
+                        lines.Add($"event\tfactorytestreport\t{(int)e.Outcome!.Value}\t{Hex(Encoding.UTF8.GetBytes(e.Text))}");
+                        break;
+                    case VerisenseEventKind.OperationResult:
+                    {
+                        // A debug command by its own name; the others by the operation's, with no command.
+                        var operation = e.Operation!.Value;
+                        Assert.Equal(operation == VerisenseOperation.DebugCommand, e.DebugCommand != null);
+                        var name = operation == VerisenseOperation.DebugCommand ? e.DebugCommand!.Value.Name() : operation.Name();
+                        lines.Add($"event\toperation\t{name}\t{(e.Complete ? 1 : 0)}\t{e.Text}");
+                        break;
+                    }
+                    default: throw new InvalidOperationException($"no trace line for {e.Kind}");
                 }
             }
             var deadline = s.NextDeadline;
@@ -924,6 +1023,25 @@ namespace ShimmerResearch.LogAndStream.Tests
                         case "stop": got = VerisenseLines(s, s.StopStreaming(T())); break;
                         case "writeconfig": got = VerisenseLines(s, s.WriteOperationalConfig(FromHex(f[3]), T())); break;
                         case "sync": got = VerisenseLines(s, s.Sync(T())); break;
+                        case "readcalibration": got = VerisenseLines(s, s.ReadCalibration(T())); break;
+                        case "writecalibration": got = VerisenseLines(s, s.WriteCalibration(FromHex(f[3]), T())); break;
+                        case "ppgledtest": got = VerisenseLines(s, s.Max86xxxLedTest(f[3] == "1", T())); break;
+                        case "debugcommand":
+                        {
+                            var request = FromHex(f[3]);
+                            var (command, arg0, arg1) = DebugCommandArguments(request);
+                            got = VerisenseLines(s, request.Length > 4 ? s.DebugCommand(command, arg0, arg1, T()) : s.DebugCommand(command, T()));
+                            break;
+                        }
+                        case "factorytestreport":
+                        {
+                            int N(int k) => int.Parse(f[k]);
+                            var quietMs = long.Parse(f[7]);
+                            got = VerisenseLines(s, quietMs == VerisenseSession.ReportQuietMs
+                                ? s.RunFactoryTestReport(N(3), N(4), N(5), N(6), T())
+                                : s.RunFactoryTestReport(N(3), N(4), N(5), N(6), quietMs, T()));
+                            break;
+                        }
                         case "new": s.Dispose(); s = new VerisenseSession(); break;
                         case "retry": retry?.Dispose(); retry = new VerisenseConnectRetry(int.Parse(f[2])); break;
                         case "retrybegin": retry!.Begin(); break;
