@@ -7,7 +7,9 @@
  */
 
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 
 // @ts-expect-error: a plain JavaScript module, with no declarations
@@ -61,4 +63,13 @@ test("each C function but WebAssembly's buffers is one of them, named as Core na
     .filter((n) => !/_buffer_(alloc|free)$/.test(n))
     .map((n) => jsName(n) as string);
   assert.deepEqual(names.sort(), [...generatedFunctions().keys()].sort());
+});
+
+test("the script run from the command line checks the file, on Windows as elsewhere", () => {
+  // It once compared its own URL with `file://` and the script's path, which never matches a
+  // Windows path, so run there it did nothing and said nothing, and `--check` passed whatever the
+  // file held.
+  const script = fileURLToPath(new URL("../scripts/generate-core.mjs", import.meta.url));
+  const run = spawnSync(process.execPath, [script, "--check"], { encoding: "utf8" });
+  assert.match(run.stdout + run.stderr, /cpp\/NativeCoreFunctions\.cpp is (not )?what the header makes/);
 });

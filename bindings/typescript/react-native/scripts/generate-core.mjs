@@ -9,6 +9,7 @@
 // Run it whenever the header changes; test/core.test.ts holds the file to the header and to `Core`.
 
 import { readFileSync, writeFileSync } from "node:fs";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const PREFIX = "shimmer_logandstream_";
 /** WebAssembly's alone: memory for its arguments. */
@@ -227,7 +228,9 @@ export function generate(header) {
 export const HEADER_PATH = new URL("../../../../include/shimmer_logandstream.h", import.meta.url);
 export const OUTPUT_PATH = new URL("../cpp/NativeCoreFunctions.cpp", import.meta.url);
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Run as a script, not imported by the tests. The script's path as a URL, so that it matches on
+// Windows too, where `file://` and the path ("C:\...") is not a URL.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const text = generate(readFileSync(HEADER_PATH, "utf8"));
   if (process.argv.includes("--check")) {
     let current = "";
@@ -238,8 +241,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       console.error("cpp/NativeCoreFunctions.cpp is not what the header makes: run npm run generate");
       process.exit(1);
     }
+    console.log("cpp/NativeCoreFunctions.cpp is what the header makes");
   } else {
     writeFileSync(OUTPUT_PATH, text);
-    console.log(`wrote ${OUTPUT_PATH.pathname}`);
+    console.log(`wrote ${fileURLToPath(OUTPUT_PATH)}`);
   }
 }
