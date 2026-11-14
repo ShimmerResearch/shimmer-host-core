@@ -17,7 +17,7 @@ import com.sun.jna.ptr.LongByReference;
  * uint64_t and int64_t are long; a protocol, an SD data file's reader, a configuration under edit, a
  * Verisense's messages, a Verisense's operational configuration, its data stream, its files, a
  * data block of either, a module update, a dock, a base, an SD session's reader, a factory test report and a file's records are each an opaque Pointer. Strings from the core are read as UTF-8 from
- * the returned pointers; the strings passed in (link_lost's reason, a configuration's keys and text, an SD path, an SD session's file names, a factory test report) are encoded as UTF-8 by JNA.
+ * the returned pointers; the strings passed in (link_lost's reason, a configuration's keys and text, an SD path, an SD session's file names, a factory test report, a Verisense's IDs, names and folders) are encoded as UTF-8 by JNA.
  */
 interface NativeLibrary extends Library {
 
@@ -903,7 +903,76 @@ interface NativeLibrary extends Library {
 
 	int shimmer_logandstream_sd_session_audio_mode(Pointer session);
 
-	int ABI_VERSION = 22;
+	// A Verisense session's operations (ABI 23)
+
+	int shimmer_logandstream_verisense_session_read_calibration(Pointer session, long monotonicMs);
+
+	int shimmer_logandstream_verisense_session_write_calibration(Pointer session, byte[] data, int len,
+			long monotonicMs);
+
+	int shimmer_logandstream_verisense_session_max86xxx_led_test(Pointer session, int start, long monotonicMs);
+
+	int shimmer_logandstream_verisense_session_debug_command(Pointer session, int command, int arg0, int arg1,
+			long monotonicMs);
+
+	int shimmer_logandstream_verisense_session_run_factory_test_report(Pointer session, int hardwareMajor,
+			int hardwareMinor, int hardwareInternal, int suite, long quietMs, long monotonicMs);
+
+	// The button mode in two parts (ABI 23)
+
+	int shimmer_logandstream_button_mode_records_presses(int raw);
+
+	int shimmer_logandstream_button_mode_logging(int raw);
+
+	int shimmer_logandstream_join_button_mode(int recordsPresses, int logging);
+
+	int shimmer_logandstream_can_record_presses_with(int logging);
+
+	int shimmer_logandstream_with_press_recording(int raw, int userButtonEnable);
+
+	int shimmer_logandstream_button_logging_option_count();
+
+	int shimmer_logandstream_button_logging_option_value(int i);
+
+	Pointer shimmer_logandstream_button_logging_option_label(int i);
+
+	// A Verisense host's utilities (ABI 23): those that take a Verisense's messages keep their text
+	// there, and verisense_refusal says why where the library refused.
+
+	Pointer shimmer_logandstream_verisense_pairing_pin(Pointer messages, String uniqueId);
+
+	Pointer shimmer_logandstream_verisense_default_passkey(String passkeyId);
+
+	Pointer shimmer_logandstream_verisense_advertised_name_part(Pointer messages, String name, int part);
+
+	Pointer shimmer_logandstream_verisense_build_advertised_name(Pointer messages, String prefix, String passkeyId,
+			String uniqueId);
+
+	Pointer shimmer_logandstream_verisense_mac_id_from_name(Pointer messages, String name);
+
+	Pointer shimmer_logandstream_verisense_device_file_tag(Pointer messages, String idOrName);
+
+	Pointer shimmer_logandstream_verisense_binary_file_name(Pointer messages, long uploadTimeMs, int firstPayloadIndex);
+
+	Pointer shimmer_logandstream_verisense_calibration_file_name(Pointer messages, long readTimeMs, int calibrationCrc);
+
+	Pointer shimmer_logandstream_verisense_parsed_csv_file_name(Pointer messages, long startTimeMs, String dataSource,
+			int firstPayloadIndex);
+
+	Pointer shimmer_logandstream_verisense_sensor_folder(Pointer messages, String trialId, String participantId,
+			String sensorUniqueId, int i);
+
+	Pointer shimmer_logandstream_verisense_duplicate_file_name(Pointer messages, String fileName, int duplicateIndex);
+
+	Pointer shimmer_logandstream_verisense_next_available_file_name(Pointer messages, String fileName, byte[] existing,
+			int len);
+
+	Pointer shimmer_logandstream_verisense_charger_status_text(int hardwareMajor, int hardwareMinor,
+			int hardwareInternal, int statusValue);
+
+	Pointer shimmer_logandstream_verisense_firmware_version_text(Pointer messages, int major, int minor, int internal);
+
+	int ABI_VERSION = 23;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;
@@ -912,7 +981,8 @@ interface NativeLibrary extends Library {
 	 * A configuration change refused; config_message says why. Also a Verisense request, payload or
 	 * operational configuration change; verisense_refusal or verisense_config_refusal says why. And a
 	 * Verisense's streamed data payload; verisense_stream_refusal says why. And a Verisense calibration
-	 * blob; verisense_calibration_refusal says why.
+	 * blob; verisense_calibration_refusal says why. And join_button_mode, where the firmware has no
+	 * mode for the two parts together.
 	 */
 	int ERROR_REFUSED = -3;
 
@@ -951,6 +1021,13 @@ interface NativeLibrary extends Library {
 	int EVENT_EVENT_CHANNEL_STATUS = 32;
 	int EVENT_AUDIO_SUPPORT = 33;
 	int EVENT_AUDIO_STATUS = 34;
+	int EVENT_VERISENSE_CALIBRATION = 35;
+	int EVENT_VERISENSE_PPG_LED_TEST_FAILED = 36;
+	int EVENT_VERISENSE_DEBUG_REPLY = 37;
+	int EVENT_VERISENSE_PAYLOAD_CRC_ERRORS = 38;
+	int EVENT_VERISENSE_FACTORY_TEST_REPORT_TEXT = 39;
+	int EVENT_VERISENSE_FACTORY_TEST_REPORT = 40;
+	int EVENT_VERISENSE_OPERATION_RESULT = 41;
 
 	int DEVICE_HARDWARE_VERSION = 1;
 	int DEVICE_FIRMWARE_IDENTIFIER = 2;

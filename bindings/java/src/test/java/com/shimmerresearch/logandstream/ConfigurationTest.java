@@ -169,6 +169,53 @@ public class ConfigurationTest {
 		}
 	}
 
+	/**
+	 * Byte 232's button mode as its two parts (C ABI 23): a recorded double press splits and joins
+	 * back, recording goes with no press or a double press only, and a value that is not a byte is an
+	 * argument error, as audioModeRecordsSpeech's is.
+	 */
+	@Test
+	public void theButtonModeSplitsIntoItsTwoParts() {
+		Configuration.ButtonModeParts parts = Configuration.splitButtonMode(Configuration.BUTTON_MODE_DOUBLE_RECORDED);
+		assertTrue(parts.recordsPresses);
+		assertEquals(Configuration.ButtonLogging.DOUBLE_PRESS, parts.logging);
+		assertEquals(Integer.valueOf(Configuration.BUTTON_MODE_DOUBLE_RECORDED),
+				Configuration.joinButtonMode(true, Configuration.ButtonLogging.DOUBLE_PRESS));
+		assertEquals(Integer.valueOf(Configuration.BUTTON_MODE_RECORDED),
+				Configuration.joinButtonMode(true, Configuration.ButtonLogging.NONE));
+		// No mode records presses with a single press, nor as before.
+		assertNull(Configuration.joinButtonMode(true, Configuration.ButtonLogging.SINGLE_PRESS));
+		assertFalse(Configuration.canRecordPressesWith(Configuration.ButtonLogging.AS_BEFORE));
+		// Recording turned on moves a single press to a double press.
+		assertEquals(Configuration.BUTTON_MODE_DOUBLE_RECORDED,
+				Configuration.withPressRecording(Configuration.BUTTON_MODE_SINGLE_PRESS, false));
+		List<Configuration.ButtonLoggingOption> options = Configuration.buttonLoggingOptions();
+		assertEquals(4, options.size());
+		assertEquals(Configuration.ButtonLogging.AS_BEFORE, options.get(0).logging);
+		assertEquals("Double press", options.get(3).label);
+		assertRefused("a button mode is a byte, not 256", () -> Configuration.splitButtonMode(256));
+		assertRefused("a button mode is a byte, not -1", () -> Configuration.splitButtonMode(-1));
+		assertRefused("a button mode is a byte, not 256", () -> Configuration.withPressRecording(256, true));
+	}
+
+	/** The button mode's codes are the header's (C ABI 23). */
+	@Test
+	public void theButtonModeCodesAreTheHeaders() throws IOException {
+		String header = new String(Files.readAllBytes(new File("../../include/shimmer_logandstream.h").toPath()),
+				StandardCharsets.UTF_8);
+		for (Configuration.ButtonLogging logging : Configuration.ButtonLogging.values()) {
+			assertTrue(logging.name(),
+					header.contains("#define SHIMMER_BUTTON_LOGGING_" + logging.name() + " " + logging.code + " "));
+		}
+		String[] modes = { "LEGACY", "DISABLED", "SINGLE_PRESS", "DOUBLE_PRESS", "DOUBLE_RECORDED", "RECORDED" };
+		int[] values = { Configuration.BUTTON_MODE_LEGACY, Configuration.BUTTON_MODE_DISABLED,
+				Configuration.BUTTON_MODE_SINGLE_PRESS, Configuration.BUTTON_MODE_DOUBLE_PRESS,
+				Configuration.BUTTON_MODE_DOUBLE_RECORDED, Configuration.BUTTON_MODE_RECORDED };
+		for (int i = 0; i < modes.length; i++) {
+			assertTrue(modes[i], header.contains("#define SHIMMER_BUTTON_MODE_" + modes[i] + " " + values[i]));
+		}
+	}
+
 	private static void assertRefused(String why, Runnable change) {
 		try {
 			change.run();

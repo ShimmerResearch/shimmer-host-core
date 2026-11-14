@@ -38,6 +38,13 @@ import com.sun.jna.ptr.LongByReference;
  * makes the checks the connected device's firmware will make, so that what is written is what reads
  * back.
  * <p>
+ * Byte 232's button_mode holds two settings a host can show apart (C ABI 23): whether every press and
+ * release is recorded, and what a press does to logging ({@link ButtonLogging}).
+ * {@link #splitButtonMode} splits a value as the firmware reads it, {@link #joinButtonMode} joins the
+ * two into the mode to set (none where the firmware has no mode for them together),
+ * {@link #withPressRecording} turns recording on in a value, and {@link #buttonLoggingOptions} lists
+ * what a press can do, with labels.
+ * <p>
  * Not thread-safe: one thread at a time. {@link #close()} it when done.
  */
 public final class Configuration implements AutoCloseable {
@@ -82,6 +89,83 @@ public final class Configuration implements AutoCloseable {
 		@Override
 		public String toString() {
 			return value + " " + label;
+		}
+	}
+
+	// Configuration byte 232's button modes (bits 0-2), as joinButtonMode gives them (C ABI 23).
+
+	/** As before: Start Logging On Button Press (byte 217 bit 5) decides. */
+	public static final int BUTTON_MODE_LEGACY = 0;
+	public static final int BUTTON_MODE_DISABLED = 1;
+	/** A press starts and stops logging. */
+	public static final int BUTTON_MODE_SINGLE_PRESS = 2;
+	/** A double press starts and stops logging. */
+	public static final int BUTTON_MODE_DOUBLE_PRESS = 3;
+	/** A double press starts and stops logging, and every press and release is recorded. */
+	public static final int BUTTON_MODE_DOUBLE_RECORDED = 4;
+	/** Every press and release recorded, logging untouched. */
+	public static final int BUTTON_MODE_RECORDED = 5;
+
+	/** What a press of the user button does to logging, each with its C ABI code (SHIMMER_BUTTON_LOGGING_; C ABI 23). */
+	public enum ButtonLogging {
+		/** Start Logging On Button Press (byte 217 bit 5) decides, as before (mode 0). */
+		AS_BEFORE(0),
+		/** A press never starts or stops logging (modes 1 and 5). */
+		NONE(1),
+		/** A press starts and stops logging (mode 2). */
+		SINGLE_PRESS(2),
+		/** A double press starts and stops logging (modes 3 and 4). */
+		DOUBLE_PRESS(3);
+
+		final int code;
+
+		ButtonLogging(int code) {
+			this.code = code;
+		}
+
+		/** The choice of a code the library gave. */
+		static ButtonLogging of(int code) {
+			for (ButtonLogging logging : values()) {
+				if (logging.code == code) {
+					return logging;
+				}
+			}
+			throw new IllegalStateException("unknown button logging " + code + " from the shimmer-logandstream library");
+		}
+	}
+
+	/**
+	 * The two settings byte 232's button mode holds (C ABI 23), which a host can show apart: whether
+	 * every press and release is recorded, and what a press does to logging.
+	 */
+	public static final class ButtonModeParts {
+		public final boolean recordsPresses;
+		public final ButtonLogging logging;
+
+		ButtonModeParts(boolean recordsPresses, ButtonLogging logging) {
+			this.recordsPresses = recordsPresses;
+			this.logging = logging;
+		}
+
+		@Override
+		public String toString() {
+			return (recordsPresses ? "presses recorded, " : "") + logging;
+		}
+	}
+
+	/** One choice of what a press does to logging, with its label, as a setting offers it (C ABI 23). */
+	public static final class ButtonLoggingOption {
+		public final ButtonLogging logging;
+		public final String label;
+
+		ButtonLoggingOption(ButtonLogging logging, String label) {
+			this.logging = logging;
+			this.label = label;
+		}
+
+		@Override
+		public String toString() {
+			return label;
 		}
 	}
 
@@ -297,6 +381,78 @@ public final class Configuration implements AutoCloseable {
 			throw new IllegalArgumentException("an audio mode is a byte, not " + value);
 		}
 		return records == 1;
+	}
+
+	/**
+	 * A value of configuration byte 232, or of its button_mode setting, as its two parts (C ABI 23):
+	 * whether every press is recorded, and what a press does to logging, as the firmware reads the value
+	 * (corrected first: a reserved mode, or a byte with bit 7 set, is as before).
+	 *
+	 * @throws IllegalArgumentException for a value that is not a byte
+	 */
+	public static ButtonModeParts splitButtonMode(int raw) {
+		NativeLibrary lib = NativeLibrary.Holder.LIB;
+		int records = lib.shimmer_logandstream_button_mode_records_presses(raw);
+		int logging = lib.shimmer_logandstream_button_mode_logging(raw);
+		if (records < 0 || logging < 0) {
+			throw new IllegalArgumentException("a button mode is a byte, not " + raw);
+		}
+		return new ButtonModeParts(records == 1, ButtonLogging.of(logging));
+	}
+
+	/**
+	 * The button mode to set ({@link #BUTTON_MODE_LEGACY} and the others) for the two parts (C ABI 23);
+	 * null where the firmware has no mode for them together: presses are recorded only with no press or
+	 * a double press ({@link #canRecordPressesWith}).
+	 */
+	public static Integer joinButtonMode(boolean recordsPresses, ButtonLogging logging) {
+		int mode = NativeLibrary.Holder.LIB.shimmer_logandstream_join_button_mode(recordsPresses ? 1 : 0, logging.code);
+		if (mode == NativeLibrary.ERROR_REFUSED) {
+			return null;
+		}
+		if (mode < 0) {
+			throw new IllegalArgumentException("the shimmer-logandstream library refused the call (" + mode + ")");
+		}
+		return mode;
+	}
+
+	/**
+	 * Whether every press can be recorded while a press does {@code logging} to logging (C ABI 23): for
+	 * none and for a double press, which the firmware has a mode for with recording.
+	 */
+	public static boolean canRecordPressesWith(ButtonLogging logging) {
+		int can = NativeLibrary.Holder.LIB.shimmer_logandstream_can_record_presses_with(logging.code);
+		if (can < 0) {
+			throw new IllegalArgumentException("the shimmer-logandstream library refused the call (" + can + ")");
+		}
+		return can == 1;
+	}
+
+	/**
+	 * A value of configuration byte 232, corrected, with press recording turned on (C ABI 23): a single
+	 * press moves to a double press, and as before to what Start Logging On Button Press
+	 * ({@code userButtonEnable}, byte 217 bit 5) made of it.
+	 *
+	 * @throws IllegalArgumentException for a value that is not a byte
+	 */
+	public static int withPressRecording(int raw, boolean userButtonEnable) {
+		int value = NativeLibrary.Holder.LIB.shimmer_logandstream_with_press_recording(raw, userButtonEnable ? 1 : 0);
+		if (value < 0) {
+			throw new IllegalArgumentException("a button mode is a byte, not " + raw);
+		}
+		return value;
+	}
+
+	/** The choices of what a press does to logging, as before first, with their labels (C ABI 23). */
+	public static List<ButtonLoggingOption> buttonLoggingOptions() {
+		NativeLibrary lib = NativeLibrary.Holder.LIB;
+		int count = lib.shimmer_logandstream_button_logging_option_count();
+		List<ButtonLoggingOption> options = new ArrayList<ButtonLoggingOption>(count);
+		for (int i = 0; i < count; i++) {
+			options.add(new ButtonLoggingOption(ButtonLogging.of(lib.shimmer_logandstream_button_logging_option_value(i)),
+					lib.shimmer_logandstream_button_logging_option_label(i).getString(0, "UTF-8")));
+		}
+		return Collections.unmodifiableList(options);
 	}
 
 	/** Frees the core's configuration. Further calls throw IllegalStateException; closing again does nothing. */

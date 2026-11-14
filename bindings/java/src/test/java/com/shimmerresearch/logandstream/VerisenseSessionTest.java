@@ -7,16 +7,100 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.junit.Test;
 
 /**
- * A Verisense's session, its connection's retries, its firmware update and its attempts, and its
- * calibration blob, as a host uses them; every trace and vector of each is replayed by
- * {@link TraceReplayTest} and {@link VerisenseVectorsTest}.
+ * A Verisense's session and its operations, its connection's retries, its firmware update and its
+ * attempts, and its calibration blob, as a host uses them; every trace and vector of each is replayed
+ * by {@link TraceReplayTest} and {@link VerisenseVectorsTest}.
  */
 public class VerisenseSessionTest {
+
+	/**
+	 * The operations refuse what they cannot take (C ABI 23): a debug command's argument out of its
+	 * range and a hardware version or suite out of theirs, each an argument error that leaves the
+	 * session as it was. Out of place, an operation fails the session.
+	 */
+	@Test
+	public void theOperationsRefuseWhatTheyCannotTake() {
+		try (VerisenseSession s = new VerisenseSession()) {
+			assertRefused(() -> s.debugCommand(VerisenseSession.DebugCommand.LED_TEST, 256, 0, 0));
+			assertRefused(() -> s.debugCommand(VerisenseSession.DebugCommand.LED_TEST, -1, 0, 0));
+			assertRefused(() -> s.debugCommand(VerisenseSession.DebugCommand.IC_POWER_CONSUMPTION_TEST, 65536, 0, 0));
+			assertRefused(() -> s.debugCommand(VerisenseSession.DebugCommand.IC_POWER_CONSUMPTION_TEST, 0, 65536, 0));
+			assertRefused(() -> s.runFactoryTestReport(256, 9, 0, 0, 0));
+			assertRefused(() -> s.runFactoryTestReport(68, 256, 0, 0, 0));
+			assertRefused(() -> s.runFactoryTestReport(68, 9, 65536, 0, 0));
+			assertRefused(() -> s.runFactoryTestReport(68, 9, 0, 256, VerisenseSession.REPORT_QUIET_MS, 0));
+			// Nothing happened: the session is as it was made.
+			assertEquals(LogAndStreamProtocol.State.DISCONNECTED, s.getState());
+			assertEquals(-1, s.getNextDeadline());
+			// Before the bootstrap, an operation is out of place: the session fails.
+			VerisenseSession.Output out = s.readCalibration(0);
+			assertTrue(out.writes.isEmpty());
+			assertEquals(VerisenseSession.Cause.REFUSED, out.events.get(0).cause);
+			assertEquals(LogAndStreamProtocol.State.FAILED, s.getState());
+		}
+	}
+
+	/**
+	 * The operations' events, operations, PPG LED test failures and debug commands, and the
+	 * operations' constants, are the header's (C ABI 23).
+	 */
+	@Test
+	public void theOperationsCodesAreTheHeaders() throws IOException {
+		String header = new String(Files.readAllBytes(new File("../../include/shimmer_logandstream.h").toPath()),
+				StandardCharsets.UTF_8);
+		VerisenseSession.Event.Kind[] kinds = { VerisenseSession.Event.Kind.CALIBRATION,
+				VerisenseSession.Event.Kind.PPG_LED_TEST_FAILED, VerisenseSession.Event.Kind.DEBUG_REPLY,
+				VerisenseSession.Event.Kind.PAYLOAD_CRC_ERRORS, VerisenseSession.Event.Kind.FACTORY_TEST_REPORT_TEXT,
+				VerisenseSession.Event.Kind.FACTORY_TEST_REPORT, VerisenseSession.Event.Kind.OPERATION_RESULT };
+		int[] codes = { NativeLibrary.EVENT_VERISENSE_CALIBRATION, NativeLibrary.EVENT_VERISENSE_PPG_LED_TEST_FAILED,
+				NativeLibrary.EVENT_VERISENSE_DEBUG_REPLY, NativeLibrary.EVENT_VERISENSE_PAYLOAD_CRC_ERRORS,
+				NativeLibrary.EVENT_VERISENSE_FACTORY_TEST_REPORT_TEXT, NativeLibrary.EVENT_VERISENSE_FACTORY_TEST_REPORT,
+				NativeLibrary.EVENT_VERISENSE_OPERATION_RESULT };
+		for (int i = 0; i < kinds.length; i++) {
+			assertEquals(kinds[i].name(), codes[i], defined(header, "SHIMMER_EVENT_VERISENSE_" + kinds[i].name()));
+		}
+		for (VerisenseSession.Operation o : VerisenseSession.Operation.values()) {
+			assertEquals(o.name(), o.ordinal(), defined(header, "SHIMMER_VERISENSE_OPERATION_" + o.name()));
+		}
+		for (VerisenseSession.PpgLedTestFailure f : VerisenseSession.PpgLedTestFailure.values()) {
+			assertEquals(f.name(), f.ordinal(), defined(header, "SHIMMER_VERISENSE_PPG_LED_TEST_" + f.name()));
+		}
+		for (VerisenseSession.DebugCommand c : VerisenseSession.DebugCommand.values()) {
+			assertEquals(c.name(), c.code, defined(header, "SHIMMER_VERISENSE_DEBUG_" + c.name()));
+			assertEquals(c, VerisenseSession.DebugCommand.of(c.code));
+		}
+		assertNull(VerisenseSession.DebugCommand.of(0x0E));
+		assertEquals(VerisenseSession.PAYLOAD_CRC_CHECK_MOST, defined(header, "SHIMMER_VERISENSE_PAYLOAD_CRC_CHECK_MOST"));
+		assertEquals(VerisenseSession.REPORT_QUIET_MS, defined(header, "SHIMMER_VERISENSE_REPORT_QUIET_MS"));
+		assertEquals(VerisenseSession.REPORT_QUIET_MIN_MS, defined(header, "SHIMMER_VERISENSE_REPORT_QUIET_MIN_MS"));
+	}
+
+	/** A number the header defines, decimal or hex. */
+	static int defined(String header, String name) {
+		Matcher m = Pattern.compile("#define " + name + "\\s+(\\S+)").matcher(header);
+		assertTrue(name, m.find());
+		return Integer.decode(m.group(1));
+	}
+
+	private static void assertRefused(Runnable call) {
+		try {
+			call.run();
+			fail("not refused");
+		} catch (IllegalArgumentException expected) {
+			// An argument error.
+		}
+	}
 
 	@Test
 	public void theBootstrapReadsTheProductionConfigurationFirst() {
