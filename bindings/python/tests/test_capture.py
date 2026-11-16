@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 from trace_link import TRACES, TraceLink
 
-from shimmer_logandstream import DeviceStatus
+from shimmer_logandstream import DeviceStatus, EventRecord, State
 
 CAPTURE = Path(__file__).resolve().parents[1] / "examples" / "capture"
 sys.path.insert(0, str(CAPTURE))
@@ -21,10 +21,12 @@ import check  # noqa: E402
 from configure import SPEECH_QUESTION, write_edit  # noqa: E402
 from device import (NOT_OVER_USB, DeviceSession, DockDeviceSession, csv_cell, csv_number,  # noqa: E402
                     make_session, recording_name)
-from events import MARKERS_KEPT, EventMarkers, asked, audio_flags, view_lines  # noqa: E402
+from events import (CSV_NAMES, EVENT_FILE, FINGERPRINT_FILE, MARKERS_KEPT, PLOT_MARKERS_KEPT, WAV,  # noqa: E402
+                    EventMarkers, Marker, PlotMarker, PlotMarkers, asked, audio_flags, drawn, file_kind, labelled,
+                    markers_csv_name, markers_csv_row, open_bytes, open_path, placed_at, save_markers_csv, view_lines)
 from links import RECORDED, RECORDED_TARGET, RECORDED_TRACES, RECORDED_USB_TARGET  # noqa: E402
 from panels import plot_panel  # noqa: E402
-from sdcard import SdCard, child, resume_offset  # noqa: E402
+from sdcard import SdCard, child, companion_file, resume_offset, unverified  # noqa: E402
 
 
 def test_every_command_works_against_the_recorded_sensor(tmp_path: Path) -> None:
@@ -61,6 +63,13 @@ def test_every_command_works_against_the_recorded_sensor(tmp_path: Path) -> None
     # The SD card's files, in the app's folder under Consensys' backup layout: <stamp>/<MAC>/<card path>.
     downloaded = sorted(tmp_path.glob("SD card/*/e747aa7d2f31/data/DefaultTrial_1790927000/Shimmer_2F31-000/*"))
     assert [(f.name, f.stat().st_size) for f in downloaded] == [("000", 3000), ("001", 2500)]
+    # And without the layout, the second session's files with those written beside them, at their paths.
+    downloaded = sorted(tmp_path.glob("SD card/*/Trial_00/Shimmer_2F31-000/*"))
+    assert sorted((f"{f.parents[2].name}/{f.name}", f.stat().st_size) for f in downloaded) == [
+        ("audio/000.AFP", 556), ("audio/000.WAV", 712), ("audio/001.AFP", 556), ("audio/001.WAV", 812),
+        ("data/000", 3000), ("data/001", 2500), ("events/000", 336), ("events/001", 336)]
+    steps = [line[5:] for line in lines if line.startswith("ok   ")]
+    assert "the SD card, Consensys backup layout off: down to data/Trial_00/Shimmer_2F31-000: ['000', '001']" in steps
 
 
 def test_every_usb_command_works_against_the_recorded_sensor_on_usb(tmp_path: Path) -> None:
@@ -375,6 +384,257 @@ def test_what_a_probe_said_and_the_status_s_audio_flags() -> None:
     assert audio_flags(recording, False) is None and audio_flags(recording, None) is None
     assert audio_flags(None, True) is None
     assert audio_flags(DeviceStatus.from_values((0, 0, 1, 0, 0, 1, 0, 0, -1, -1, -1)), True) is None
+
+
+@pytest.mark.parametrize("ticks, timestamp, at", [
+    (1000000, 967232, 13.5),
+    (83616, 100000, 12.0),
+    (16777472, 16776960, 12.515625),  # the timestamp wrapped since
+    (16776960, 256, 12.484375),  # before the wrap
+    (1250999896491, 6782174, 12.600006103515625),  # 0x0123456789AB
+    (8388608, 0, -243.5),  # half the 24 bits away
+])
+def test_a_record_is_drawn_by_its_distance_from_the_latest_sample(ticks: int, timestamp: int, at: float) -> None:
+    # bindings/CAPTURE.md's cases: that sample at 12.5 s on the plot's time axis.
+    assert placed_at(ticks, timestamp, 12.5) == at
+
+
+@pytest.mark.parametrize("ticks, offset, source, unix_ms, time_utc", [
+    (58812707639296, 0, "live", "1794821400125.000", "2026-11-16T09:30:00.125Z"),
+    (58812707639297, 0, "live", "1794821400125.031", "2026-11-16T09:30:00.125Z"),
+    (58812707639296, -117964800, "file", "1794817800125.000", "2026-11-16T08:30:00.125Z"),
+])
+def test_a_record_s_time_since_the_unix_epoch_and_in_utc(ticks: int, offset: int, source: str, unix_ms: str,
+                                                         time_utc: str) -> None:
+    # bindings/CAPTURE.md's cases: a live record's offset is 0; a file's, its rtc_offset_ticks.
+    row = markers_csv_row(Marker(0, ticks, "Button pressed", offset=offset), source)
+    assert row[CSV_NAMES.index("unix_ms")] == unix_ms and row[CSV_NAMES.index("time_utc")] == time_utc
+
+
+def test_only_edges_and_edges_lost_are_drawn_and_a_label_on_the_one_before_it_is_left_out() -> None:
+    assert [drawn(kind) for kind in (1, 2, 3, 4)] == [True, False, False, True]
+    # Closer than 40 pixels to the label before it: left out, and the next measured from the last shown.
+    assert labelled([0, 39.9, 40, 70, 80.5, 200]) == [True, False, True, False, True, True]
+    assert labelled([]) == []
+    # At most the last 500, in time order, the oldest dropped first; Clear empties them.
+    plot = PlotMarkers()
+    for k in range(PLOT_MARKERS_KEPT + 20):
+        plot.add(PlotMarker(float(k), f"record {k}", 0))
+    plot.add(PlotMarker(100.5, "came late", 1))  # a record that arrives after later samples
+    assert len(plot.markers) == PLOT_MARKERS_KEPT
+    assert [m.at_ms for m in plot.markers] == sorted(m.at_ms for m in plot.markers)
+    assert plot.markers[0].at_ms == 21.0 and any(m.text == "came late" for m in plot.markers)
+    plot.clear()
+    assert plot.markers == ()
+
+
+def test_a_record_is_drawn_while_the_device_streams_once_its_first_sample_has_come() -> None:
+    s = DeviceSession(RECORDED_TARGET, lambda _session, _message: None)
+    s._ticks_index, s._index = 0, {"System_Timestamp_Plot": 1}
+
+    def record(kind: int, ticks: int = 1000000, channel: int = 0) -> EventRecord:
+        return EventRecord(kind, 0, 0, ticks, channel, 1, 0, "Button pressed")
+
+    s.protocol_state = State.STREAMING
+    s.plot_marker(record(1), "Button pressed")  # before the stream's first sample: listed, not drawn
+    assert s.plot_markers.markers == ()
+    s._on_sample([900000.0, 2000.0])
+    s._on_sample([967232.0, 12500.0])  # the latest sample: its raw Timestamp, and at 12.5 s on the plot
+    for kind in (1, 2, 3, 4):
+        s.plot_marker(record(kind), f"kind {kind}")
+    assert s.plot_markers.markers == (PlotMarker(13500.0, "kind 1", 0), PlotMarker(13500.0, "kind 4", 0))
+    s.protocol_state = State.READY  # not streaming: listed, not drawn
+    s.plot_marker(record(1), "Button pressed")
+    assert len(s.plot_markers.markers) == 2
+
+
+def test_the_list_is_saved_as_csv_every_record_since_it_was_cleared_the_oldest_first(tmp_path: Path) -> None:
+    markers = EventMarkers()
+    markers.add(0, 58812707639296, "Initial state", kind=2, state=2)
+    markers.add(1, 58812707639297, "Button pressed", kind=1, flags=0x81, channel=0, state=3, dropped=4)
+    markers.add(2, 58812707639300, "TTL low, late", kind=1, channel=1, state=1)
+    saved_at = 1794821400.125
+    assert markers_csv_name("live", saved_at) == "events_live_2026-11-16T09-30-00-125Z.csv"
+    path = save_markers_csv(markers, tmp_path, saved_at)
+    assert path == tmp_path / "events_live_2026-11-16T09-30-00-125Z.csv"
+    text = path.read_bytes().decode("utf-8")
+    assert text.endswith("\r\n") and text.count("\n") == text.count("\r\n") == 4
+    rows = text.split("\r\n")
+    assert rows[0] == "source,seq,type,event,channel,button,ttl,flags,ticks,unix_ms,time_utc,dropped"
+    assert rows[1] == "live,0,2,Initial state,,0,1,0x00,58812707639296,1794821400125.000,2026-11-16T09:30:00.125Z,0"
+    assert rows[2] == "live,1,1,Button pressed,0,1,1,0x81,58812707639297,1794821400125.031,2026-11-16T09:30:00.125Z,4"
+    assert rows[3].startswith('live,2,1,"TTL low, late",1,1,0,0x00,58812707639300,')  # cells as a recording's
+    # Every record since it was cleared, not just the 200 listed.
+    for seq in range(3, 3 + MARKERS_KEPT + 50):
+        markers.add(seq, 0, "more")
+    assert len(markers.records) == MARKERS_KEPT and len(markers.every) == MARKERS_KEPT + 53
+    assert save_markers_csv(markers, tmp_path / "more", saved_at).read_bytes().count(b"\r\n") == 1 + MARKERS_KEPT + 53
+    # From an event file: its source, and its offset to real-world time.
+    markers.take(open_bytes("000", file_records_bytes("file_records_event_files")[0]))
+    first = markers_csv_row(markers.every[0], markers.source)
+    assert markers_csv_name(markers.source, saved_at) == "events_file_2026-11-16T09-30-00-125Z.csv"
+    assert first == ["file", "0", "1", "Button pressed", "0", "1", "0", "0x00", "58764666458276", "1793355299630.005",
+                     "2026-10-30T10:14:59.630Z", "0"]
+    markers.clear()
+    with pytest.raises(ValueError):
+        save_markers_csv(markers, tmp_path)
+
+
+def file_records_bytes(trace: str) -> list:
+    """Each file a file records trace reads, as bytes: decoded from its hex as the conformance
+    replay decodes it (a WAV's call has its file's length first)."""
+    lines = (TRACES / f"{trace}.trace").read_text(encoding="utf-8").splitlines()
+    return [bytes.fromhex(line.split("\t")[-1]) for line in lines if line.startswith("call\t")]
+
+
+def test_what_a_file_opened_is_goes_by_its_extension_in_any_case() -> None:
+    assert [file_kind(name) for name in ("000.WAV", "000.wav", "000.AFP", "x.Afp", "000", "notes.txt")] == [
+        WAV, WAV, FINGERPRINT_FILE, FINGERPRINT_FILE, EVENT_FILE, EVENT_FILE]
+
+
+def test_an_event_file_a_wav_and_a_fingerprint_file_opened_show_what_the_library_read(tmp_path: Path) -> None:
+    event = open_bytes("000", file_records_bytes("file_records_event_files")[0])
+    assert not event.refused and event.lines[0] == "000 (event file)"
+    assert event.lines[1:5] == ("version: 1", "header_length: 64", "record_length: 16", "hardware_version: 10")
+    assert "file_open_ticks: 58764666478592" in event.lines and "complete: 1" in event.lines
+    assert len(event.records) == 17 and event.records[0].text == "Button pressed"
+    # A WAV by its header, with the file's length: one closed, and one cut short whose length gives its samples.
+    wavs = file_records_bytes("file_records_audio_wav_headers")
+    closed = open_bytes("000.WAV", wavs[0])
+    assert closed.lines[0] == "000.WAV (WAV)" and "mac: CF9B9E3615BC" in closed.lines  # text as it is
+    assert "samples: 57600000" in closed.lines and closed.records is None
+    cut = tmp_path / "001.wav"
+    cut.write_bytes(wavs[1] + bytes(2513 - len(wavs[1])))
+    assert "samples: 1000" in open_path(cut).lines and "closed: 0" in open_path(cut).lines
+    # A fingerprint file: its header, then the count of its CHUNK and LANDMARK records.
+    fingerprint = open_bytes("000.afp", file_records_bytes("file_records_audio_fingerprint_files")[0])
+    assert fingerprint.lines[0] == "000.afp (fingerprint file)" and "chunks: 2" in fingerprint.lines
+    assert fingerprint.lines[-2:] == ("CHUNK records: 2", "LANDMARK records: 3") and fingerprint.records is None
+
+
+def test_a_file_the_library_does_not_read_shows_its_refusal_and_leaves_the_list_unchanged() -> None:
+    markers = EventMarkers()
+    markers.add(0, 32768, "Initial state", kind=2)
+    changes = markers.changes
+    refused = open_bytes("000", file_records_bytes("file_records_event_files")[6])  # format version 2
+    assert refused.refused and refused.records is None
+    assert refused.lines == ("000 (event file)", "not read: event file format version 2 is not supported")
+    wav = open_bytes("000.WAV", bytes(100))
+    assert wav.lines[1] == "not read: an audio WAV's header is 512 bytes; got 100"
+    for f in (refused, wav):
+        markers.take(f)
+    assert markers.changes == changes and [m.text for m in markers.records] == ["Initial state"]
+    assert markers.source == "live" and markers.file is None
+
+
+def test_an_event_file_s_records_replace_the_list_and_a_live_record_clears_them() -> None:
+    markers = EventMarkers()
+    for seq in (0, 1, 3):
+        markers.add(seq, 32768 * seq, f"record {seq}")
+    assert markers.lost == 1
+    markers.take(open_bytes("000", file_records_bytes("file_records_event_files")[0]))
+    assert (markers.source, markers.file, markers.lost) == ("file", "000", 0)
+    assert len(markers.every) == len(markers.records) == 17
+    assert markers.records[-1].text == "Button pressed" and markers.records[0].text == "End of file"  # newest first
+    assert markers.summary.startswith("17 record(s) from the event file 000")
+    # A live record afterwards clears the list and starts it afresh; the link's numbers carry on from 3.
+    markers.add(5, 32768 * 5, "record 5")
+    assert (markers.source, markers.file) == ("live", None)
+    assert [m.seq for m in markers.every] == [5] and markers.lost == 1
+
+
+def test_a_file_written_beside_a_data_file_is_verified_by_its_kind_s_parser(tmp_path: Path) -> None:
+    assert [companion_file(path) for path in ("events/T/S/000", "audio/T/S/000.WAV", "audio/T/S/000.AFP",
+                                              "data/T/S/000", "audio/T/S/000")] == [
+        EVENT_FILE, WAV, FINGERPRINT_FILE, None, None]
+    event = tmp_path / "000"
+    event.write_bytes(file_records_bytes("file_records_event_files")[0])
+    assert unverified(event, 336, "events/T/S/000") is None
+    # Read by SdDataFile, as a data file, it is not one.
+    assert unverified(event, 336, "data/T/S/000") is not None
+    wav = tmp_path / "000.WAV"
+    wav.write_bytes(bytes(600))
+    assert unverified(wav, 600, "audio/T/S/000.WAV") == "not read as a WAV: not a WAV: no RIFF/WAVE header"
+
+
+def card_down_to(s: DeviceSession, *folders: str):
+    """The recorded sensor's card read, and the view gone down through these folders."""
+    async def run():
+        card = SdCard(s)
+        assert await card.open() is None
+        for path in folders:
+            assert await card.open_folder(path) is None
+        return card
+
+    return run()
+
+
+def card_path(write: bytes) -> str:
+    """The path on the card an SD call written names: its tail, from its root."""
+    return write[min(i for i in (write.find(b"data/"), write.find(b"events/"), write.find(b"audio/")) if i >= 0):].decode()
+
+
+def test_with_consensys_backup_layout_on_the_files_beside_them_are_listed_first_and_left_on_the_card(
+        tmp_path: Path) -> None:
+    async def run():
+        s = session_on(*RECORDED_TRACES)
+        assert await s.connect()
+        assert (s.event_channel, s.audio) == (True, True)  # the probes: both kinds
+        card = await card_down_to(s, "data", check.SD_TRIAL, check.SD_SESSION)
+        before = len(s.link.writes)
+        problem = await card.download(tmp_path, [child(check.SD_SESSION, name) for name in check.SD_FILES])
+        downloaded = [w for w in s.link.writes[before:] if w[0] in (0xCC, 0xC4)]
+        deleted = await card.delete_verified()
+        await s.disconnect()
+        return problem, card, downloaded, deleted
+
+    problem, card, downloaded, deleted = asyncio.run(run())
+    assert problem is None and deleted is None
+    # The session's folders under events/ and audio/ listed (its two event files; no audio: not found), then
+    # the two data files downloaded, and nothing else.
+    session = "Shimmer_2F31-000"
+    assert [w[0] for w in downloaded] == [0xCC, 0xCC, 0xC4, 0xC4]
+    assert downloaded[0].endswith(f"events/DefaultTrial_1790927000/{session}".encode())
+    assert downloaded[1].endswith(f"audio/DefaultTrial_1790927000/{session}".encode())
+    r = card.run
+    assert [f.path for f in r.files] == [child(check.SD_SESSION, name) for name in check.SD_FILES]
+    assert r.companions_left == check.SD_LEFT and r.refused == ()
+    assert "; it left 2 file(s) written beside them (events/, audio/) on the card" in r.summary
+    # The deletes are as before: the files, the session's folder and the trial's; data shows 18.
+    assert card.deleted == (*(child(check.SD_SESSION, name) for name in check.SD_FILES), check.SD_SESSION,
+                            check.SD_TRIAL)
+    assert card.at == "data" and len(card.entries) == 18
+
+
+def test_with_the_layout_off_each_data_file_brings_its_event_file_wav_and_fingerprint_file(tmp_path: Path) -> None:
+    async def run():
+        s = session_on(*RECORDED_TRACES)
+        assert await s.connect()
+        card = await card_down_to(s, "data", check.SD_TRIAL_OFF, check.SD_SESSION_OFF)
+        before = len(s.link.writes)
+        problem = await card.download(tmp_path, [child(check.SD_SESSION_OFF, name) for name in ("000", "001")],
+                                      consensys=False)
+        downloads = [w for w in s.link.writes[before:] if w[0] in (0xCC, 0xC4)]
+        wrong = check.sd_companions_problem(card, tmp_path)  # each verified, and what the library reads in it
+        deleted = await card.delete_verified()
+        deletes = [w for w in s.link.writes[before:] if w[0] == 0xCA]
+        await s.disconnect()
+        return problem, card, downloads, wrong, deleted, deletes
+
+    problem, card, downloads, wrong, deleted, deletes = asyncio.run(run())
+    assert problem is None and wrong is None and deleted is None
+    # Listed first, events/ then audio/ (its listing in the card's order, not the download's); then the eight.
+    order = [path for path, _, _ in check.SD_COMPANIONS]
+    assert [w[0] for w in downloads] == [0xCC, 0xCC] + [0xC4] * 8
+    assert downloads[0].endswith(b"events/Trial_00/Shimmer_2F31-000")
+    assert downloads[1].endswith(b"audio/Trial_00/Shimmer_2F31-000")
+    assert [card_path(w) for w in downloads[2:]] == order
+    assert card.run.companions_left == 0 and "left" not in card.run.summary
+    # Deleted: the eight in that order, then the folders, a session's under data/ before its companions'.
+    assert card.deleted == (*order, *check.SD_FOLDERS_OFF)
+    assert [card_path(w) for w in deletes] == [*order, *check.SD_FOLDERS_OFF]
+    # data's 19 less Trial_00 (the check, after the first session's, leaves 17).
+    assert card.at == "data" and len(card.entries) == 18 and "Trial_00" not in [e.name for e in card.entries]
 
 
 def test_values_are_written_as_javascript_writes_them() -> None:

@@ -255,7 +255,9 @@ class UsbSerialLink(SerialLink):
 RECORDED = "Recorded"
 # The recorded sensor's answers (bindings/CAPTURE.md): the first trace that recorded a write answers it.
 # The factory test's are one suite each; the LED operating states are answered by the first, the LEDs'.
-# The SD card view's come from sd_card_browsed: a card down to a session of two logged files.
+# The SD card view's come from sd_card_browsed: a card down to a session of two logged files; and,
+# right after it, sd_card_companions: the files written beside them, and a second session with an
+# event file, a WAV and a fingerprint file beside each of its two data files.
 # events_and_audio_view is first: its handshake makes the recorded sensor a Shimmer3R on LogAndStream
 # v1.01.026, and it answers the event markers and audio view. Its configuration is read twice there,
 # before and after that view's write: so the recorded sensor reads back the view's settings after
@@ -264,7 +266,7 @@ RECORDED_TRACES = ("events_and_audio_view", "shimmer3r_session", "status_read_on
                    "config_sampling_rate_written",
                    "data_rate_test", "factory_test_leds", "factory_test_chips_pass", "factory_test_everything_fail",
                    "clock_read_and_set", "bt_version_read", "red_led_toggled", "logging_started", "logging_stopped",
-                   "sd_log_config_updated", "calibration_written", "sd_card_browsed")
+                   "sd_log_config_updated", "calibration_written", "sd_card_browsed", "sd_card_companions")
 RECORDED_TARGET = Target("Shimmer3R (recorded)", RECORDED, "conformance traces", "no hardware")
 RECORDED_USB = "Recorded USB"
 # The recorded sensor on USB (bindings/CAPTURE.md): what every app does over the dock protocol.
@@ -287,8 +289,13 @@ def recorded_link_class():
         recorded and a calibration write the calibrations recorded, a stream runs for the 12 s or
         so that were recorded, its clock reads the recorded time every time, its red LED stays off
         and its status never says it logs. Its SD card answers what every app does with it: read,
-        down to data/DefaultTrial_1790927000/Shimmer_2F31-000, its two files downloaded, then
-        deleted with their folders. Its event markers and audio view answers as events_and_audio_view
+        down to data/DefaultTrial_1790927000/Shimmer_2F31-000, its two files downloaded (the
+        session's two event files listed and left on the card, and its audio folder not found), then
+        deleted with their folders; then, with Consensys' backup layout off,
+        data/Trial_00/Shimmer_2F31-000's two files downloaded, each followed by its event file, WAV
+        and fingerprint file, and the eight deleted with their session's folders under data/,
+        events/ and audio/ and their trial's under data/. Its root lists no events/ or audio/, as
+        sd_card_browsed recorded it. Its event markers and audio view answers as events_and_audio_view
         recorded it: both probes yes; the inputs' state, a press and a release once the markers are
         on; both statuses; and every configuration read back after its first configuration write
         with that view's settings in (Button Mode recording every press, Record TTL Input on, Audio

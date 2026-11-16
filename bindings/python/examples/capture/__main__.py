@@ -14,9 +14,11 @@ Device tab has the chosen device's clock and its drift, the red LED, the Bluetoo
 logging and the factory self-test; the Configure tab edits its configuration, and the Calibration
 tab its calibrations. The Events and audio tab says whether the firmware has the event markers and
 records audio (asked once, as the device connects), turns the event markers on and off, lists each
-record as it arrives, and reads the event channel's and the audio recorder's status (events.py).
-The SD card tab reads a Shimmer3R's card over Bluetooth, downloads the files
-ticked into the SD card folder in the working folder (sdcard.py), and deletes the verified.
+record as it arrives and draws it on the plot while the device streams, reads the event channel's
+and the audio recorder's status, saves the list as CSV, and opens an event file, a WAV or a
+fingerprint file from disk (events.py). The SD card tab reads a Shimmer3R's card over Bluetooth,
+downloads the files ticked into the SD card folder in the working folder, with the files written
+beside each data file where Consensys' backup layout is off (sdcard.py), and deletes the verified.
 
 A USB serial port (a Shimmer3R's USB-C port, or a Shimmer3's dock) speaks the dock protocol, which
 has no streaming: the app reads its battery, clock, configuration, factory test and Bluetooth
@@ -211,6 +213,8 @@ def drive_window(window, folder: Path) -> list:
         wait("Event markers on", lambda: s.event_streaming and "event stream on" in window.lbl_ev_result.text(), 5)
         wait("the three records listed, the newest first", lambda: listed() == check.EVENTS_RECORDS[::-1], 10)
         wait("none lost", lambda: "; 0 lost" in window.lbl_ev_count.text(), 2)
+        press(window.btn_ev_save)
+        wait("Save as CSV", lambda: len(list(folder.glob("events_live_*.csv"))) == 1)
         press(window.btn_ev_status)
         wait("Read event status", lambda: s.event_status is not None and s.event_status in window.lbl_ev_status.text())
         press(window.btn_audio_status)
@@ -220,6 +224,20 @@ def drive_window(window, folder: Path) -> list:
         wait("Event markers off", lambda: not s.event_streaming and "event stream off" in window.lbl_ev_result.text())
         press(window.btn_ev_clear)
         wait("Clear", lambda: window.ev_table.rowCount() == 0 and not s.markers.records)
+        # Open a file: the conformance traces' event file, its header shown and its records in place of
+        # the list; then cleared again.
+        from trace_link import TRACES
+
+        trace = (TRACES / "file_records_event_files.trace").read_text(encoding="utf-8").splitlines()
+        event_file = folder / "000"
+        event_file.write_bytes(bytes.fromhex(next(line for line in trace if line.startswith("call\t")).split("\t")[2]))
+        window._ask_file = lambda: str(event_file)
+        press(window.btn_ev_open)
+        wait("Open a file: an event file's header shown, its 17 records listed", lambda: window.ev_file_view
+             .toPlainText().startswith("000 (event file)\nversion: 1") and window.ev_table.rowCount() == 17
+             and "from the event file 000" in window.lbl_ev_count.text() and window.btn_ev_save.isEnabled())
+        press(window.btn_ev_clear)
+        wait("Clear", lambda: window.ev_table.rowCount() == 0 and not s.markers.every)
 
         window.combo_rate.setCurrentIndex(4)  # 256 Hz
         results = s.events["CONFIGURATION_RESULT"]
@@ -320,6 +338,8 @@ def drive_window(window, folder: Path) -> list:
         window._tick()
         wait("each shown verified", lambda: [window.sd_table.item(row, 4).text()
                                              for row in range(window.sd_table.rowCount())] == ["verified"] * 2)
+        wait("the view saying it left the session's 2 event files on the card", lambda: "it left 2 file(s) written "
+             "beside them" in window.lbl_sd_progress.text())
         window._confirm = lambda question: True  # the delete's confirmation, accepted
         press(window.btn_sd_delete)
         wait("Delete verified from the card, then their folders", lambda: not card.busy and card.deleted == (
@@ -327,6 +347,35 @@ def drive_window(window, folder: Path) -> list:
         window._tick()
         wait("data shown again, the trial gone", lambda: card.at == "data" and window.sd_table.rowCount() == 18
              and check.SD_TRIAL not in window.sd_open)
+
+        # Consensys backup layout off: the second session's two files ticked and downloaded, each followed
+        # by its event file, WAV and fingerprint file at its path on the card; the eight deleted with the
+        # session's folders under data/, events/ and audio/ and the trial's under data/; the layout on again.
+        window.chk_sd_consensys.click()
+        wait("Consensys backup layout off", lambda: not window.chk_sd_consensys.isChecked(), 2)
+        for path in (check.SD_TRIAL_OFF, check.SD_SESSION_OFF):
+            wait(f"{path} offered", lambda: path in window.sd_open and window.sd_open[path].isEnabled(), 5)
+            if path in window.sd_open:
+                window.sd_open[path].click()
+            wait(f"{path} opened and shown", lambda: card.at == path and not card.busy
+                 and window._sd_shown == (id(card), card.changes), 10)
+        for name in ("000", "001"):
+            box = window.sd_boxes.get(child(check.SD_SESSION_OFF, name))
+            if box is not None:
+                box.click()
+        press(window.btn_sd_download)
+        wait("Download selected: eight verified", lambda: card.run is not None and len(card.run.verified) == 8
+             and not card.busy, 20)
+        wrong = check.sd_companions_problem(card, folder / SD_FOLDER)
+        wait(f"each data file followed by its event file, WAV and fingerprint file{f': {wrong}' if wrong else ''}",
+             lambda: wrong is None, 1)
+        press(window.btn_sd_delete)
+        wait("Delete verified from the card: the eight, then their folders", lambda: not card.busy and card.deleted == (
+            *(path for path, _, _ in check.SD_COMPANIONS), *check.SD_FOLDERS_OFF), 10)
+        window._tick()
+        wait("data shown again, 17 entries", lambda: card.at == "data" and window.sd_table.rowCount() == 17)
+        window.chk_sd_consensys.click()
+        wait("Consensys backup layout on again", window.chk_sd_consensys.isChecked, 2)
 
         tests = s.events["DATA_RATE_RESULT"]
         press(window.btn_rate)
