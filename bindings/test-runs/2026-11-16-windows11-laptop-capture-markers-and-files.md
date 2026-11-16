@@ -38,6 +38,21 @@ restored: the placement's sign or its 24-bit wrap, two CSV columns swapped, and 
 files are downloaded in. The recorded sensor answers a download in any order, so that order is held
 by each app's own assertion on what it sent.
 
+## Again after merging main
+
+Main gained the Sound level panel (a panel of its own for a Shimmer3R's `Sound_Level` in every
+Capture app). With it merged, at `666725c`, the same suites ran again on the same build of the
+library, which the merge did not change:
+
+| Suite | Result |
+|---|---|
+| Java | 431 passed; the HIL runners' 28; Java Shimmer Capture's 59, the panel's new test among them |
+| Android, LogAndStream Capture | 97 passed, the panel's case among them; the app compiles with the panel |
+| Python | 523 passed on 3.14.5, and 523 on 3.10.5, the panel's new test among them; the app's check PASS on both |
+| C# | 409, Capture's 27 and its UI's 4 passed, in three of four runs of the solution and five of five of the UI tests alone. In the first run, `TheWindowConnectsStreamsPlotsAndOpensEveryView` failed (`ObjectDisposedException` on `LogAndStreamProtocol`, when the calibration view was opened after the factory test): the device had been closed by then, and the run ended early, 24 s against the usual 38 s. That run followed the build with the Java and Android builds just finished; the step is not one this branch changed, and why the device closed was not found |
+| TypeScript | typecheck and build clean; 456 passed |
+| React Native, the package | 39 of 39 |
+
 ## Not run here, and why
 
 | What | Why |
