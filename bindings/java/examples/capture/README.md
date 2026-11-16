@@ -11,9 +11,11 @@ clock and measures its drift, toggles the red LED, reads the Bluetooth module's 
 stops SD logging and updates the SD configuration file, edits and writes the whole configuration,
 shows and writes each sensor's calibration, reads and writes the device's names and arms its reboot
 on disconnect, asks whether the firmware has the event markers and audio recording, turns the event
-markers on and lists them, reads the event channel's and the audio recorder's status, and browses a
-Shimmer3R's SD card, downloads its files (verified, in the layout Consensys imports) and deletes
-what was verified. The protocol, the decoding and the calibration are the library's.
+markers on and lists them, draws them on the plot and saves them as CSV, reads the event channel's
+and the audio recorder's status, opens an event file, a WAV or a fingerprint file from disk, and
+browses a Shimmer3R's SD card, downloads its files (verified, in the layout Consensys imports, or
+as the card lays them out with the event and audio files written beside each) and deletes what was
+verified. The protocol, the decoding and the calibration are the library's.
 
 It needs nothing beyond the JDK, the binding and jSerialComm. It is compiled for Java 8, as the
 binding is, and has been built and run on Java 11 and 17.
@@ -33,6 +35,10 @@ operating system lists (Refresh lists them again), each marked `Classic` or `USB
 port has a USB vendor. Connect, then the tabs:
 
 - **Stream:** Start, Stop, Record to CSV, and the plot (5, 10 or 30 s, calibrated or raw, Clear).
+  While the device streams, each button or TTL edge and each loss of edges it sends is drawn on
+  every panel as a dashed line in a colour for its input, with the library's words for it (a label
+  closer than 40 pixels to the one before is left out); the last 500 are kept, and Clear empties
+  them with the samples.
 - **Device:** the commands, the chosen device's details (its battery, the nine status flags and,
   where the firmware records audio, Recording audio and Audio fault, MAC, Bluetooth module, whether
   the firmware has the event markers and audio recording, clock, drift and last factory test) and
@@ -49,7 +55,15 @@ port has a USB vendor. Connect, then the tabs:
   arrives, the newest first, the last 200, with its sequence number, its time on the device's
   clock in seconds and what it is; how many records the link lost; Clear, which empties the list
   and that count; Read event status and Read audio status. Each command from READY, and only where
-  its probe said yes.
+  its probe said yes. Save as CSV writes every record since the list was cleared, not just the 200
+  listed, as `events_<live or file>_<UTC time>.csv` where a recording is saved. Open a file reads an
+  event file (no extension), a WAV (`.WAV`) or a fingerprint file (`.AFP`), by its extension in any
+  case, and shows its name and its header's fields (and a fingerprint file's CHUNK and LANDMARK
+  counts), or the library's refusal; an event file's records then replace the list until a live
+  record arrives.
+- **SD card:** with Consensys backup layout off, each data file downloaded brings the event file,
+  WAV and fingerprint file written beside it, where the device said it has them; with the layout
+  on they stay on the card, and the view says how many.
 
 The figures (`CAPTURE.md`'s table, Data rate included) are on the left, and the log at the bottom.
 Every command waits for the device's answer, one at a time; what the device cannot do (over USB:
@@ -75,14 +89,20 @@ disconnect, the event markers and audio) is greyed out, its tooltip saying why.
   twice, as the handshake read it and as that view's write left it, and a write made more than
   once is answered in turn. So from the first configuration write of any kind, it reads back
   Button Mode recording presses only, Record TTL Input on and Audio Recording the fingerprint.
+  Its card has a session with two event files and no audio beside its data files
+  (`DefaultTrial_1790927000`), and one with an event file, a WAV and a fingerprint file beside each
+  (`Trial_00`), from `sd_card_companions`.
 
-Recordings, reports, clock drifts and SD card downloads go to `Shimmer Capture` in Documents.
+Recordings, reports, clock drifts, the event markers' CSV and SD card downloads go to
+`Shimmer Capture` in Documents.
 
 ## The check
 
 The check `CAPTURE.md` asks for ("Checked with no hardware") drives every command and fails on any
-error: 43 steps over Bluetooth against the recorded sensor, then 19 over USB against the recorded
-sensor on USB.
+error: 46 steps over Bluetooth against the recorded sensor, then 19 over USB against the recorded
+sensor on USB. On the SD card it downloads a session in Consensys' layout, the two event files
+beside it left and counted, then, the layout off, a session with its eight files (each data file,
+its event file, WAV and fingerprint file), each verified and deleted with their folders.
 
 ```
 cd bindings/java
@@ -107,7 +127,12 @@ against the recorded sensor; the configuration edited and written (the ExG regis
 they changed); the calibration, names and SD card views; the event markers and audio view (the
 probes, the three settings written as the recorded view writes them, the records listed and those
 lost counted from a gap, both statuses, and the raw-audio question: a no writes nothing, and a mode
-that keeps no raw audio is not asked about); and the check.
+that keeps no raw audio is not asked about); the records on the plot, held to `CAPTURE.md`'s two
+tables of cases (where each is drawn, and its `unix_ms` and `time_utc`); the CSV's name, names and
+rows; an event file, a WAV and a fingerprint file opened, each from the library's conformance
+traces, and a refusal that leaves the list as it was; the SD card's files written beside a data
+file, left and counted in Consensys' layout and downloaded, verified and deleted without it; and
+the check.
 
 ## What is where
 
@@ -118,7 +143,8 @@ that keeps no raw audio is not asked about); and the check.
 | `Device`, `Figures` | One device: its commands, and what it shows; no Swing |
 | `Session` | A protocol on a link (LogAndStream or the dock's): bytes, ticks, and each command waiting for the event that ends it |
 | `Link`, `SerialPortLink`, `RecordedSensor` | The links: a serial port (over the shared `SerialLink` in `src/serial`), and the recorded sensor |
-| `NamesCard`, `SdCard`, `Markers` | The names and SD card views' state, and the event markers listed; no Swing |
+| `NamesCard`, `SdCard`, `Markers` | The names and SD card views' state, and the event markers listed, placed and saved as CSV; no Swing |
+| `OpenedFile` | An event file, a WAV or a fingerprint file opened from disk, as the library read it |
 | `Configure`, `Text`, `ClockDrift`, `ReceptionStats`, `Recording` | Words, numbers, the drift's fit, the figures' arithmetic, the CSV |
 | `Panels`, `PlotView`, `PlotBuffer` | The plot |
 | `CaptureCheck` | The check |
