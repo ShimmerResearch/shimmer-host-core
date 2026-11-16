@@ -1413,7 +1413,7 @@ $("btnSdDownload").addEventListener("click", async () => {
     // The folders of the files written beside the data files, listed before any is downloaded, with
     // the layout on or off: each kept as a folder listed is, to delete from.
     const kinds = sdCompanionKindsOf(lib, s);
-    const listings = await sdListCompanions(s, ticked, kinds);
+    const listings = await sdListCompanions(s, ticked, kinds, sdCard.folders);
     for (const l of listings) {
       if (l.refusal !== null) log.warn(`${l.path}: ${l.refusal}; none of its files go with this download`);
       if (l.entries) sdCard.folders.set(l.path, [...l.entries]);

@@ -191,7 +191,7 @@ export class SdCard {
       }
       if (!files.length) return 'nothing ticked to download';
       kinds = sdCompanionKindsOf(this.lib, s);
-      const listings = await sdListCompanions(s, files, kinds);
+      const listings = await sdListCompanions(s, files, kinds, this.folders);
       for (const l of listings) {
         if (l.refusal !== null) this.device.say(LogLevel.WARNING, `${l.path}: ${l.refusal}; none of its files go with this download`);
         if (l.entries) this.folders.set(l.path, [...l.entries]);

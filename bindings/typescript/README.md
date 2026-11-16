@@ -99,10 +99,10 @@ Bluetooth MAC, from its configuration; and `calibrations` its calibrations, each
 with the calibration in force and the defaults.
 A Shimmer3R's SD card (LogAndStream v1.01.011 or later) is read over Bluetooth: `sdFreeSpace`,
 `sdListDirectory` (16 entries at a time; the session's `sdListAll` asks until none follow),
-`sdFileInfo`, `sdDelete` (inside `data/`) and `sdDownload` from an offset (TRANSFERRING, each
-verified run of bytes an SD_DATA, then the SD_RESULT; `sdAbort` stops it), each ending with one
-SD_RESULT (`sd`: complete, the status, the figures, the entries); `sdBackupPath` is where a file goes
-for Consensys to import it.
+`sdFileInfo`, `sdDelete` (inside `data/`, or `events/` and `audio/` where the firmware writes them)
+and `sdDownload` from an offset (TRANSFERRING, each verified run of bytes an SD_DATA, then the
+SD_RESULT; `sdAbort` stops it), each ending with one SD_RESULT (`sd`: complete, the status, the
+figures, the entries); `sdBackupPath` is where a file goes for Consensys to import it.
 The device's names (Shimmer3R LogAndStream v1.01.009 or later, Shimmer3 v1.01.004 or later) are read
 (`readNames`) and written and read back (`writeNames`, `restoreStockNames`), each ending with one
 NAMES_RESULT, the record then `names`; `setRebootOnDisconnect` has the device take them when the

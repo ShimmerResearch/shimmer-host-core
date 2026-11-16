@@ -257,7 +257,8 @@ on USB.
   - **Listed first,** with the layout on or off: once the ticked entries are walked, and before
     any file is downloaded, the folder of each session a file under `data/` is taken from is
     listed under each kind's root the device has (`sd_companion_path` of the session's folder),
-    as a folder is, 16 at a time: the sessions in the order their first files come, and for each,
+    as a folder is, 16 at a time, and as a folder is, not again where the view already holds it
+    (Read the card lists afresh): the sessions in the order their first files come, and for each,
     `events/` then `audio/`, the library's order of kinds. A listing the card refuses as not found
     (FR_NO_FILE or FR_NO_PATH, statuses 4 and 5) means that session has none of that kind, and is
     not a failure; any other refusal is shown, and that session has none of that kind in this
@@ -375,9 +376,10 @@ level as a channel in the data. Over Bluetooth only: the dock protocol has none 
   sample is on the plot's time axis. The records and the packets' timestamps are the one clock, so
   this holds on whatever axis the plot has, and for a record that arrives after packets sampled
   later than its edge. A record that comes before the stream's first sample, or while the device
-  is not streaming, is listed and not drawn. At most the last 500 are kept, the oldest dropped
-  first; Clear empties them with the samples. A label that would sit on the one before it (closer
-  than 40 pixels, or the platform's nearest measure) is left out; its line is drawn.
+  is not streaming, is listed and not drawn. At most 500 are kept, in their order on the time
+  axis, the earliest dropped first; Clear empties them with the samples. A label that would sit on
+  the one before it (closer than 40 pixels, or the platform's nearest measure; one exactly 40 away
+  is drawn) is left out; its line is drawn.
 - **Save as CSV** writes every record in the list since it was last cleared, the oldest first, not
   just the 200 shown, as shimmer-capture-web writes it:
   - **named** `events_<source>_<time>.csv`: the source `live` or `file` (below), and the time it
@@ -388,7 +390,8 @@ level as a channel in the data. Over Bluetooth only: the dock protocol has none 
     the TTL input high, 1 or 0; the flags as `0x` and two lower-case hex digits; the ticks, a whole
     number; the record's time in milliseconds since the Unix epoch, `(ticks + offset) / 32.768`
     with three decimals, the offset the event file's `rtc_offset_ticks` and 0 for a live record;
-    that time in UTC as ISO 8601 with milliseconds (`2026-11-16T09:30:00.125Z`); and the edges
+    that time in UTC as ISO 8601 with milliseconds, any fraction of a millisecond cut, not rounded
+    (`2026-11-16T09:30:00.125Z`); and the edges
     dropped;
   - **cells** as the recording's, and **lines** ending CRLF.
 
@@ -404,7 +407,8 @@ level as a channel in the data. Over Bluetooth only: the dock protocol has none 
   Which it is goes by the name's extension, in any case: `.WAV`, `.AFP`, and anything else an event
   file. What the library read is shown: the file's name, then each field of its first record (the
   header) as the library names it, `key: value`, a number as the recording writes one and text as
-  it is; for a fingerprint file, then the count of its CHUNK records and of its LANDMARK records.
+  it is; for a fingerprint file, then the count of its CHUNK records and of its LANDMARK records,
+  as `CHUNK records: 2` and `LANDMARK records: 3`.
   A file the library does not read shows its refusal, and the list is unchanged. Nothing plays the
   audio or draws the landmarks, and a file's records are not drawn on the plot.
 

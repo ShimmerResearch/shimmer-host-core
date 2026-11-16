@@ -575,3 +575,24 @@ test("the SD card's companion files against the recorded sensor: left on the car
     await s.close();
   }
 });
+
+test("a companion folder the view already holds is not listed again before a download; one it does not hold is", async () => {
+  const asked: string[] = [];
+  const session = {
+    protocol: { sdCompanionPath: (folder: string, kind: number) => folder.replace(/^data/, kind === 0 ? "events" : "audio") },
+    sdListDirectory: async (path: string) => {
+      asked.push(path);
+      return { complete: true, status: 0, figures: [1, 0], entries: [], message: "" } as never;
+    },
+  };
+  const held = new Map([["events/T/S-000", [{ name: "000", size: 336, directory: false } as never]]]);
+  const listings = await sdListCompanions(session, [{ path: "data/T/S-000/000", size: 3000 }], [0, 1], held);
+  assert.deepEqual(asked, ["audio/T/S-000"]);
+  assert.deepEqual(
+    listings.map((l) => [l.path, l.entries?.length ?? null]),
+    [
+      ["events/T/S-000", 1],
+      ["audio/T/S-000", 0],
+    ],
+  );
+});

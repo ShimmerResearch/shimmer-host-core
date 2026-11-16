@@ -791,12 +791,15 @@ export const SD_NOT_FOUND: readonly number[] = [4, 5];
  * once the ticked entries are walked and before any file is downloaded, with Consensys backup layout
  * on or off: the folder of each session a file under `data/` is taken from, under each kind's root
  * the device has (`kinds`, from `sdCompanionKindsOf`), as a folder is, 16 at a time; the sessions in
- * the order their first files come, and for each, the kinds in the library's order.
+ * the order their first files come, and for each, the kinds in the library's order. A folder the view
+ * already holds (`held`, by path) is not listed again, as a folder opened again is not; Read the card
+ * lists afresh.
  */
 export async function sdListCompanions(
   session: Pick<ShimmerSession, "sdListDirectory"> & { readonly protocol: Pick<LogAndStreamProtocol, "sdCompanionPath"> },
   files: readonly SdFile[],
   kinds: readonly number[],
+  held: ReadonlyMap<string, readonly SdEntry[]> = new Map(),
 ): Promise<SdCompanionListing[]> {
   const sessions: string[] = [];
   for (const f of files) {
@@ -808,6 +811,11 @@ export async function sdListCompanions(
     for (const kind of kinds) {
       const path = session.protocol.sdCompanionPath(folder, kind);
       if (path === null) continue;
+      const known = held.get(path);
+      if (known !== undefined) {
+        listings.push({ session: folder, kind, path, entries: [...known], refusal: null });
+        continue;
+      }
       let entries: SdEntry[] | null = [];
       let refusal: string | null = null;
       for (;;) {

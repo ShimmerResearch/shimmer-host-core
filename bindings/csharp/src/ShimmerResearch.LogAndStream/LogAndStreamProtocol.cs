@@ -356,7 +356,7 @@ namespace ShimmerResearch.LogAndStream
             return Call((p, m, w) => Native.shimmer_logandstream_sd_file_info(p, z, m, w), monotonicMs, wallMs);
         }
 
-        /// <summary>Deletes a file or an empty directory inside data/; the device refuses anything else.</summary>
+        /// <summary>Deletes a file or an empty directory inside data/, or events/ and audio/ on firmware that writes them; the device refuses anything else.</summary>
         public Output SdDelete(string path, long? monotonicMs = null, long? wallMs = null)
         {
             var z = Utf8.Z(path);

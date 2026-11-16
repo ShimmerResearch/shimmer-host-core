@@ -297,7 +297,8 @@ class Session:
         return self._sd_call(lambda: self._p.sd_file_info(path), STEP_S, f"the SD file {path}")
 
     def sd_delete(self, path: str) -> SdResult:
-        """Deletes a file or an empty directory inside data/ (``LogAndStreamProtocol.sd_delete``)."""
+        """Deletes a file or an empty directory inside data/, or events/ and audio/ on firmware that
+        writes them (``LogAndStreamProtocol.sd_delete``)."""
         return self._sd_call(lambda: self._p.sd_delete(path), STEP_S, f"the SD delete of {path}")
 
     def sd_download(
