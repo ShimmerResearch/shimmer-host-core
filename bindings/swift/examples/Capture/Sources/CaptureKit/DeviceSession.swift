@@ -46,6 +46,13 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
     private var eventWaiter: (match: (Event) -> Bool, c: CheckedContinuation<Event?, Never>)?
     /// The event markers the device sent on this connection, the newest first.
     private var markers = EventMarkerList()
+    /// The event markers on the plot, on the ring's time axis.
+    private var plotMarkers = PlotMarkerList()
+    /// Where the raw Timestamp is in a sample's values.
+    private var rawTimestamp: Int?
+    /// The latest sample of the stream under way: its raw Timestamp and its time on the ring's axis;
+    /// nil before the stream's first sample and while the device is not streaming.
+    private var latestSample: (ticks: Int, time: Double)?
     private let epoch: Double
 
     public init(target: Target, epoch: Double = monotonicSeconds()) {
@@ -232,6 +239,11 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
         queue.sync { markers.clear() }
     }
 
+    /// Shows an event file's records in the list in place of the live ones (`EventMarkerList.showFile`).
+    public func showEventFile(_ name: String, records: [EventRecord], offsetTicks: Int) {
+        queue.sync { markers.showFile(name, records: records, offsetTicks: offsetTicks) }
+    }
+
     public func startDataRateTest(seconds: Int) {
         queue.async {
             self.f.dataRate = "starting"
@@ -327,6 +339,12 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
     /// Where a file from the card goes for Consensys to import it (`sdBackupPath`).
     public func sdBackupPath(_ cardPath: String, importStamp: String) -> String {
         queue.sync { p?.sdBackupPath(cardPath, importStamp: importStamp) ?? "" }
+    }
+
+    /// A data path's companion of a kind (`sdCompanionPath`): a folder's folder, or a file's file
+    /// with one of the kind's extensions; nil where there is none, or no session.
+    public func sdCompanionPath(_ dataPath: String, kind: Int, fileExtension: Int? = nil) -> String? {
+        queue.sync { p?.sdCompanionPath(dataPath, kind: kind, fileExtension: fileExtension) }
     }
 
     /// Reads the device's clock (`ClockReading`, in the figures).
@@ -599,22 +617,33 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
         }
     }
 
-    /// The plot's panels over the last `seconds`, calibrated or raw values.
+    /// The plot's panels over the last `seconds`, calibrated or raw values, each with the event
+    /// markers in the window.
     public func plot(seconds: Double, raw: Bool, pointsPerLine: Int = 1500) -> [PanelData] {
         queue.sync {
             let samples = ring.recent(seconds: seconds, limit: pointsPerLine)
             guard let first = samples.first else { return [] }
+            let shown = plotMarkers.markers.compactMap { m -> PlotMarker? in
+                let x = m.x - first.time
+                return x >= 0 && x <= seconds ? PlotMarker(x: x, label: m.label, input: m.input) : nil
+            }
             var panels: [PlotPanel: PanelData] = [:]
             for (i, c) in channels.enumerated() where (c.format == .raw) == raw {
                 guard let panel = plotPanel(for: c.name) else { continue }
                 let points = samples.map { (x: $0.time - first.time, y: $0.values[i]) }
-                panels[panel, default: PanelData(panel: panel, lines: [])].lines.append((c.name, c.units, points))
+                panels[panel, default: PanelData(panel: panel, lines: [], markers: shown)].lines.append((c.name, c.units, points))
             }
             return PlotPanel.allCases.compactMap { panels[$0] }
         }
     }
 
-    public func clearPlot() { queue.async { self.ring.clear() } }
+    /// Empties the plot: its samples and its event markers.
+    public func clearPlot() {
+        queue.async {
+            self.ring.clear()
+            self.plotMarkers.clear()
+        }
+    }
 
     /// Waits until `condition` holds of the figures, or `seconds` pass; whether it held.
     public func wait(seconds: Double, until condition: @escaping (DeviceFigures) -> Bool) async -> Bool {
@@ -726,6 +755,8 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
             let was = f.state
             f.state = e.state
             if was == .streaming, e.state != .streaming { closeRecording("the stream stopped") }
+            // A stream's markers are placed by its own samples: none before its first.
+            if was != e.state, was == .streaming || e.state == .streaming { latestSample = nil }
         case .initialised:
             f.hardware = e.message
             f.rateHz = p.samplingRate
@@ -733,6 +764,7 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
             let calibrated = { (name: String) in p.channelIndex(name, format: .calibrated) }
             index = (calibrated("Timestamp"), calibrated("System_Timestamp"),
                      calibrated("Packet_Reception_Rate_Trial"), calibrated("Batt_Percentage"))
+            rawTimestamp = p.channelIndex("Timestamp", format: .raw)
             ring = SampleRing(capacity: min(65536, Int((p.samplingRate.isNaN ? 128 : p.samplingRate) * 31)))
             f.macAddress = p.macAddress
             say(.info, e.message ?? "")
@@ -743,7 +775,9 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
             if let i = index.prr { f.prr = v[i] }
             if let i = index.battery { f.battery = v[i] }
             recording?.append(v, hostMs: wallMs())
-            ring.append(time: value(index.arrival).isNaN ? now() : value(index.arrival) / 1000, values: v)
+            let time = value(index.arrival).isNaN ? now() : value(index.arrival) / 1000
+            ring.append(time: time, values: v)
+            if let i = rawTimestamp, v[i].isFinite { latestSample = (Int(v[i]), time) }
         case .error:
             f.errors += 1
             f.lastError = e.message
@@ -862,6 +896,12 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
         case .eventRecord:
             guard let r = e.eventRecord else { break }
             markers.add(r)
+            // Drawn while the device streams, from the stream's first sample on.
+            if f.streaming, let latest = latestSample,
+                let marker = plotMarker(r, latestTimestamp: latest.ticks, latestX: latest.time)
+            {
+                plotMarkers.add(marker)
+            }
             say(.info, "event marker \(r.seq) at \(eventSeconds(r.ticks)) s: \(r.message)")
         case .eventChannelStatus:
             say(.info, "event status: \(e.message ?? "")")
