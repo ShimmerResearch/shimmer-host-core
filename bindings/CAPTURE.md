@@ -56,7 +56,8 @@ own.
   `status_read_on_demand_while_ready`, `config_sampling_rate_written`, `data_rate_test`,
   `factory_test_leds`, `factory_test_chips_pass`, `factory_test_everything_fail`,
   `clock_read_and_set`, `bt_version_read`, `red_led_toggled`, `logging_started`, `logging_stopped`,
-  `sd_log_config_updated`, `calibration_written`, `sd_card_browsed` and `names_view`, the first
+  `sd_log_config_updated`, `calibration_written`, `sd_card_browsed`, `sd_card_companions` and
+  `names_view`, the first
   that recorded a write answering it, and a write made more than once answered as that trace
   answered it each time, in turn, the last answer again after that: a real Shimmer3R's side of a session (GSR+, recorded on LogAndStream v1.01.016 and answering as v1.01.026, 51.2 Hz), with
   about 12 s of stream after a start, cut to whole packets so that a Stop after it is acknowledged.
@@ -253,28 +254,50 @@ on USB.
   where the device has them: an event file where it said it has the event channel, a WAV and a
   fingerprint file where it said it records audio (the probes, in the event markers and audio
   view; not asked, none). Pairing them is the library's (`sd_companion_path`).
+  - **Listed first,** with the layout on or off: once the ticked entries are walked, and before
+    any file is downloaded, the folder of each session a file under `data/` is taken from is
+    listed under each kind's root the device has (`sd_companion_path` of the session's folder),
+    as a folder is, 16 at a time: the sessions in the order their first files come, and for each,
+    `events/` then `audio/`, the library's order of kinds. A listing the card refuses as not found
+    (FR_NO_FILE or FR_NO_PATH, statuses 4 and 5) means that session has none of that kind, and is
+    not a failure; any other refusal is shown, and that session has none of that kind in this
+    download.
   - **With Consensys backup layout off,** each file under `data/` that a download takes brings its
-    companions: for each kind the device has, in the library's order of kinds and extensions, the
-    file `sd_companion_path` names, where the card has it. The first time a session's companions
-    are wanted, its folder under each kind's root is listed (as a folder is, 16 at a time); a
-    listing the card answers with "not found" means that session has none of that kind, and is
-    not a failure. Each data file is downloaded, then its companions, each to its path on the
-    card. A companion is verified as a data file is, but read by the library's parser for its kind
-    (the WAV by its header, with its length) instead of `SdDataFile`.
+    companions: for each kind the device has, in the library's order of kinds and extensions (the
+    event file; the WAV, then the fingerprint file), the file `sd_companion_path` names, where its
+    session's listing has it. Each data file is downloaded, then its companions, each to its path
+    on the card; the progress counts them among the files and the bytes. A companion is verified
+    as a data file is, but read by the library's parser for its kind (the WAV by its header, with
+    its length) instead of `SdDataFile`.
   - **With Consensys backup layout on,** they stay on the card: Consensys' importer reads the first
-    folder under a device folder as data, whatever it is called. The view says how many it left.
-- **Delete verified from the card**, after a confirmation: `sd_delete` of each verified file, then of
-  each folder that leaves empty, deepest first, inside `data/` and, where the device has them,
-  `events/` and `audio/` (the firmware deletes nothing else), as far as what was listed shows it
-  empty; the card refuses a folder that is not. The view
-  goes up to the nearest folder still there. A result that is not complete is shown, and the rest
-  carries on.
+    folder under a device folder as data, whatever it is called. The view says how many it left:
+    the companions those listings have of the data files it took.
+- **Delete verified from the card**, after a confirmation: `sd_delete` of each verified file, in the
+  order they were downloaded, then of each folder that leaves empty, deepest first, inside `data/`
+  and, where the device has them, `events/` and `audio/` (the firmware deletes nothing else), as
+  far as what was listed shows it empty; at one depth, in the order their files were downloaded,
+  a folder under `data/` before its companions' under `events/` and `audio/`. A download lists no
+  trial's folder under `events/` or `audio/`, so unless the view listed it, it stays. The card
+  refuses a folder that is not empty. The view goes up to the nearest folder still there. A result that is not complete is
+  shown, and the rest carries on.
 
 **The recorded sensor** answers this view from `sd_card_browsed`, which holds what each app does with
 it, in this order: read the card; open `data` (its 19 folders in two listings), its
 `DefaultTrial_1790927000`, and that trial's `Shimmer_2F31-000`; tick both files there (`000` and
 `001`, two real logged files) and download them; delete them, then the session's folder and the
 trial's. The app lists nothing twice in that order, so that each listing is answered as recorded.
+
+The files written beside them it answers from `sd_card_companions`, after `sd_card_browsed` in its
+list: the same card with the `events/` and `audio/` trees the firmware writes, on a device that
+has said yes to both probes (the event markers and audio view, which the app runs first). In the
+download above, with Consensys backup layout on, before the two files: the session's folder
+listed under `events/` (its two event files) and under `audio/` (not found: none); the view says
+it left 2. Then, with the layout off, from `data`: open `Trial_00` and its `Shimmer_2F31-000`; tick
+both files there (`000` and `001`) and download them: the session's folders under `events/` and
+`audio/` listed first, then each data file followed by its event file, its WAV and its fingerprint
+file, eight files, each verified; delete the eight in that order, then the session's folder under
+`data/`, `events/` and `audio/`, and the trial's under `data/`. The card's root is still listed as
+`sd_card_browsed` recorded it, without `events` and `audio`.
 
 ## The names
 
@@ -558,8 +581,14 @@ the sampling rate, edit the configuration (a sensor turned on, the gyro's range 
 it, read the calibrations and write one (the gyro's, its offset changed), start logging and stop it,
 update the SD configuration file, read the names, type the Acme names (each previewed with the
 recorded unit's `2F31`) and write them, arm the reboot on disconnect, restore the stock names, read
-the SD card, go down to `data/DefaultTrial_1790927000/Shimmer_2F31-000`, download both its files (verified, under `<stamp>/e747aa7d2f31/`), delete them and their folders, run the data-rate test, run the
-factory test's chips suite and save its report,
+the SD card, go down to `data/DefaultTrial_1790927000/Shimmer_2F31-000`, download both its files
+(verified, under `<stamp>/e747aa7d2f31/`; the view saying it left the session's 2 event files on
+the card, and it has no audio), delete them and their folders, turn Consensys backup layout off,
+open `data/Trial_00/Shimmer_2F31-000`, download both its files with their event files, WAVs and
+fingerprint files (eight, in that order, each verified, at its path on the card), delete the eight,
+the session's folders under `data/`, `events/` and `audio/`, and the trial's under `data/`, and
+turn the layout on again, run the data-rate test, run the factory test's chips suite and save its
+report,
 read the Bluetooth module's version and the MAC address, read the clock, set it, toggle the red LED
 twice, measure the clock drift over 3 samples and save it, update the Bluetooth module with an image
 of 1300 bytes (taken in 512-byte writes; the session ends as the module restarts) and connect again,

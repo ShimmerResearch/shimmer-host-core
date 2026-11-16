@@ -7,8 +7,9 @@
 //! - status byte 1's audio bits and GET_AUDIO_STATUS (docs/SHIMMER3R_AUDIO.md §5), against a device
 //!   scripted after the recorded Shimmer3R: one that answers, one that drops the command as
 //!   firmware without audio does, and one whose version rules it out;
-//! - the WAV and the fingerprint file, packed here as `Audio/shimmer_audio_file.c` packs them with
-//!   the values its host test `Test/host/test_audio_file.c` uses (docs/SHIMMER3R_AUDIO.md §3);
+//! - the WAV and the fingerprint file, packed as `Audio/shimmer_audio_file.c` packs them with the
+//!   values its host test `Test/host/test_audio_file.c` uses (docs/SHIMMER3R_AUDIO.md §3), by
+//!   `common::companion_files`, which the SD card's tests put on a card too;
 //! - the `audio/` companion files and an SD header's byte 226.
 //!
 //! The protocol's runs are conformance traces, `audio_*`, and the files read are file records
@@ -18,6 +19,7 @@
 
 mod common;
 
+use common::companion_files::*;
 use common::*;
 use shimmer_logandstream::audio::*;
 use shimmer_logandstream::configure::Configuration;
@@ -667,156 +669,6 @@ fn the_calls_are_taken_only_from_ready() {
 }
 
 // --- The files -----------------------------------------------------------------------------------
-
-/// `ShimAudioFileInfo`, with the values of the firmware host test's `sample()`.
-#[derive(Clone)]
-struct Info {
-    hw_id: u8,
-    mode: u8,
-    open_reason: u8,
-    file_index: u16,
-    data_file_ts: u64,
-    config_time: u32,
-    fw_id: u16,
-    fw_major: u16,
-    fw_minor: u8,
-    fw_internal: u8,
-    mac: [u8; 6],
-    first_sample_ticks: u64,
-    decimation: u32,
-    gain: i32,
-    closed: u8,
-    fault: u8,
-    samples: u32,
-    last_sample_ticks: u64,
-    silence_samples: u32,
-    escape_drains: u16,
-    write_errors: u16,
-    adf_error_events: u32,
-    adf_saturation: u32,
-    adf_overflow: u32,
-}
-
-fn sample() -> Info {
-    Info {
-        hw_id: 10,
-        mode: 3,
-        open_reason: 1,
-        file_index: 0x0102,
-        data_file_ts: 0x0123_4567_89AB_CDEF,
-        config_time: 0x1122_3344,
-        fw_id: 3,
-        fw_major: 1,
-        fw_minor: 1,
-        fw_internal: 26,
-        mac: [0xCF, 0x9B, 0x9E, 0x36, 0x15, 0xBC],
-        first_sample_ticks: 0x0000_3569_D5D3_0000,
-        decimation: 24,
-        gain: -8,
-        closed: 1,
-        fault: 4,
-        samples: 57_600_000, // an hour
-        last_sample_ticks: 0x0000_3569_E1D3_0000,
-        silence_samples: 2048,
-        escape_drains: 3,
-        write_errors: 5,
-        adf_error_events: 700,
-        adf_saturation: 650,
-        adf_overflow: 1,
-    }
-}
-
-fn put(out: &mut [u8], at: usize, bytes: &[u8]) {
-    out[at..at + bytes.len()].copy_from_slice(bytes);
-}
-
-/// `packIdentity` and `packSessionSummary`.
-fn pack_identity(out: &mut [u8], i: &Info) {
-    put(out, 44, b"SAUD");
-    out[48] = 1;
-    out[49] = i.hw_id;
-    out[50] = i.mode;
-    out[51] = i.open_reason;
-    put(out, 52, &i.file_index.to_le_bytes());
-    put(out, 56, &i.data_file_ts.to_le_bytes());
-    put(out, 64, &i.config_time.to_le_bytes());
-    put(out, 68, &i.fw_id.to_le_bytes());
-    put(out, 70, &i.fw_major.to_le_bytes());
-    out[72] = i.fw_minor;
-    out[73] = i.fw_internal;
-    put(out, 74, &i.mac);
-    put(out, 80, &i.first_sample_ticks.to_le_bytes());
-    put(out, 88, &i.decimation.to_le_bytes());
-    put(out, 92, &i.gain.to_le_bytes());
-    out[96] = i.closed;
-    out[97] = i.fault;
-    put(out, 116, &i.escape_drains.to_le_bytes());
-    put(out, 118, &i.write_errors.to_le_bytes());
-    put(out, 120, &i.adf_error_events.to_le_bytes());
-    put(out, 124, &i.adf_saturation.to_le_bytes());
-    put(out, 128, &i.adf_overflow.to_le_bytes());
-}
-
-/// `ShimAudioFile_packHeader`.
-fn wav_header(i: &Info) -> Vec<u8> {
-    let mut out = vec![0u8; 512];
-    let data_bytes = i.samples.wrapping_mul(2);
-    put(&mut out, 0, b"RIFF");
-    put(&mut out, 4, &(512 - 8 + data_bytes).to_le_bytes());
-    put(&mut out, 8, b"WAVE");
-    put(&mut out, 12, b"fmt ");
-    put(&mut out, 16, &16u32.to_le_bytes());
-    put(&mut out, 20, &1u16.to_le_bytes());
-    put(&mut out, 22, &1u16.to_le_bytes());
-    put(&mut out, 24, &16000u32.to_le_bytes());
-    put(&mut out, 28, &32000u32.to_le_bytes());
-    put(&mut out, 32, &2u16.to_le_bytes());
-    put(&mut out, 34, &16u16.to_le_bytes());
-    put(&mut out, 36, b"shim");
-    put(&mut out, 40, &(504u32 - 36 - 8).to_le_bytes());
-    pack_identity(&mut out, i);
-    put(&mut out, 100, &i.samples.to_le_bytes());
-    put(&mut out, 104, &i.last_sample_ticks.to_le_bytes());
-    put(&mut out, 112, &i.silence_samples.to_le_bytes());
-    put(&mut out, 504, b"data");
-    put(&mut out, 508, &data_bytes.to_le_bytes());
-    out
-}
-
-/// `ShimAudioFile_packFpHeader`: chunks, last chunk's ticks, records, chunks skipped.
-fn fp_header(i: &Info, chunks: u32, last_chunk_ticks: u64, records: u32, skipped: u32) -> Vec<u8> {
-    let mut out = vec![0u8; 512];
-    put(&mut out, 0, b"SAFP");
-    for (at, v) in [(4, 1u16), (6, 512), (8, 16000), (10, 256), (12, 16), (14, 4)] {
-        put(&mut out, at, &v.to_le_bytes());
-    }
-    put(&mut out, 16, &80000u32.to_le_bytes());
-    put(&mut out, 20, &64000u32.to_le_bytes());
-    pack_identity(&mut out, i);
-    put(&mut out, 100, &chunks.to_le_bytes());
-    put(&mut out, 104, &last_chunk_ticks.to_le_bytes());
-    put(&mut out, 112, &records.to_le_bytes());
-    put(&mut out, 132, &skipped.to_le_bytes());
-    out
-}
-
-/// `ShimAudioFile_packFpChunkHeader`.
-fn chunk_header(chunk: u32, start_ticks: u64, records: u16) -> Vec<u8> {
-    let mut out = 0x4843u16.to_le_bytes().to_vec();
-    out.extend(records.to_le_bytes());
-    out.extend(chunk.to_le_bytes());
-    out.extend(start_ticks.to_le_bytes());
-    out
-}
-
-/// `ShimAudioFile_packFpRecord`.
-fn record(t1: u16, f1: u8, f2: u8, dt: u8) -> Vec<u8> {
-    assert!(t1 <= 0x1FF && dt <= 0x3F);
-    let df = (i32::from(f2) - i32::from(f1)) as u32 & 0x3F;
-    (u32::from(t1) | u32::from(dt) << 9 | df << 15 | u32::from(f1 & 0x7F) << 21)
-        .to_le_bytes()
-        .to_vec()
-}
 
 /// audfprint's hash, as `audio_fingerprint.h` `af_hash` builds it.
 fn audfprint_hash(f1: u8, f2: u8, dt: u8) -> u32 {
