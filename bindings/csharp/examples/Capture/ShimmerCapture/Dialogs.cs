@@ -364,6 +364,7 @@ namespace ShimmerCapture
 
     internal sealed class MarkersWindow : DeviceWindow
     {
+        private readonly CaptureModel _model;
         private readonly TextBlock _has = Ui.Label("", 13, wrap: true);
         private readonly TextBlock _stream = Ui.Label("", 12, wrap: true);
         private readonly TextBlock _count = Ui.Label("", 12, brush: Ui.Muted);
@@ -374,14 +375,29 @@ namespace ShimmerCapture
         private readonly Button _off;
         private readonly Button _readEvents;
         private readonly Button _readAudio;
+        private readonly Button _save;
+        private readonly TextBlock _opened = Ui.Label("No file opened.", 11, brush: Ui.Muted, wrap: true);
         private string _shown = "";
 
-        public MarkersWindow(Device device) : base(device, "Event markers and audio", 660, 760)
+        public MarkersWindow(CaptureModel model, Device device) : base(device, "Event markers and audio", 660, 900)
         {
+            _model = model;
+            _opened.FontFamily = Ui.Mono;
             _on = Ui.Button("Event markers on", () => _ = Device.SetEventStreamAsync(true));
             _off = Ui.Button("Event markers off", () => _ = Device.SetEventStreamAsync(false));
             _readEvents = Ui.Button("Read event status", () => _ = Device.ReadEventStatusAsync());
             _readAudio = Ui.Button("Read audio status", () => _ = Device.ReadAudioStatusAsync());
+            // Every record since the list was last emptied, where a recording is saved.
+            _save = Ui.Button("Save as CSV", async () =>
+            {
+                try { Device.SaveMarkers(_model.RecordingFolder); }
+                catch (Exception e) { await Ui.Ask(this, "Event markers", e.Message); }
+            });
+            var open = Ui.Button("Open a file...", async () =>
+            {
+                var path = await Ui.PickFile(this, "An event file, a WAV or a fingerprint file (.AFP)");
+                if (path != null) Device.OpenFile(path);
+            });
             // The list's columns, over it: as a marker's line is laid out.
             var columns = Ui.Label($"{"seq",5}  {"seconds",14}    what", 11, brush: Ui.Muted);
             columns.FontFamily = Ui.Mono;
@@ -390,12 +406,15 @@ namespace ShimmerCapture
                     "and its microphone, beside its data while it logs to its SD card. Their settings are in Configure..., where the device has them: " +
                     "Button Mode, What Else Starts Logging and Record TTL Input; Audio Recording and Sound Level.", 11, brush: Ui.Muted, wrap: true),
                 Ui.Section("Event markers", Ui.Wrap(_on, _off), _stream,
-                    Ui.Row(_count, Ui.Button("Clear", Device.ClearMarkers)),
+                    Ui.Row(_count, Ui.Button("Clear", Device.ClearMarkers), _save),
                     columns, _list,
                     Ui.Label("On, the device sends every button and TTL record on this connection, in any state, until they are turned off or the link drops: " +
                         "the inputs' state first. The time is the device's clock's. A gap in the sequence numbers is records the link lost.", 11, brush: Ui.Muted, wrap: true)),
                 Ui.Section("Event status", Ui.Wrap(_readEvents), _eventStatus),
-                Ui.Section("Audio status", Ui.Wrap(_readAudio), _audioStatus));
+                Ui.Section("Audio status", Ui.Wrap(_readAudio), _audioStatus),
+                Ui.Section("A file from this computer", Ui.Wrap(open), _opened,
+                    Ui.Label("One copied off the card or downloaded with its session: an event file (events/<trial>/<session>/<NNN>), whose records replace the list " +
+                        "until a live record arrives; a WAV (.WAV) or a fingerprint file (.AFP), whose header is shown. Each is read by the library.", 11, brush: Ui.Muted, wrap: true)));
             Frame(body, Ui.Button("Close", Close));
         }
 
@@ -410,11 +429,15 @@ namespace ShimmerCapture
             _has.Text = $"The firmware has the event markers: {Text.Asked(f.EventChannel)}. It records audio: {Text.Asked(f.Audio)}.";
             _stream.Text = (f.EventStream == null ? "Not turned on." : f.EventStream.Value ? "On." : "Off.") +
                 (f.EventStreamResult == null ? "" : $" {f.EventStreamResult}");
-            _count.Text = $"{f.Markers} listed, the newest first; {f.MarkersLost} lost on the link";
+            var file = Device.MarkersFile();
+            _count.Text = file == null ? $"{f.Markers} listed, the newest first; {f.MarkersLost} lost on the link" : $"{f.Markers} listed from the event file {file}, the newest first";
+            _save.IsEnabled = f.Markers > 0;
+            var opened = Device.Opened();
+            if (opened != null) _opened.Text = string.Join("\n", opened.Summary());
             _eventStatus.Text = f.EventStatus ?? (f.EventChannel == true ? "Not read." : "The firmware has not said it has the event markers.");
             _audioStatus.Text = f.AudioStatus ?? (f.Audio == true ? "Not read." : "The firmware has not said it records audio.");
             var markers = Device.Markers();
-            var shown = markers.Count == 0 ? "" : $"{markers.Count}:{markers[0].Sequence}:{markers[0].Seconds}";
+            var shown = file + "|" + (markers.Count == 0 ? "" : $"{markers.Count}:{markers[0].Sequence}:{markers[0].Seconds}");
             if (shown == _shown) return;
             _shown = shown;
             _list.ItemsSource = markers.Select(m => m.Line).ToList();
@@ -453,7 +476,8 @@ namespace ShimmerCapture
                 Ui.Row(Do("Read the card", () => !_card.Busy && Device.Ready, _card.OpenAsync), _free),
                 _path, new Border { Child = _entries, MinHeight = 200 }, _progress,
                 Ui.Label($"Downloads go to {Folder}. LogAndStream v1.01.011 or later on a Shimmer3R, and not while streaming, logging or docked; " +
-                    "a file is verified once it is whole and the library reads it as a logged file.", 11, brush: Ui.Muted, wrap: true));
+                    "a file is verified once it is whole and the library reads it as a logged file. The files written beside a data file (events/, audio/) go with it " +
+                    "without Consensys backup layout, each verified by its kind's reader; with it, they stay on the card.", 11, brush: Ui.Muted, wrap: true));
             Frame(body,
                 Enabled(_consensys, () => !_card.Busy),
                 Do("Download selected", () => !_card.Busy && _card.Selected.Count > 0, () => _card.DownloadAsync(Folder)),
@@ -487,7 +511,7 @@ namespace ShimmerCapture
             _progress.Text = p != null
                 ? $"File {p.Index + 1} of {p.Count}: {p.Path}, {Text.Bytes(p.Done)} of {Text.Bytes(p.Total)}, {Text.Bytes((long)p.BytesPerSecond)}/s" +
                   (double.IsNaN(p.SecondsLeft) ? "" : $", {p.SecondsLeft:0} s left")
-                : r == null ? "" : $"Last download: {r.Done.Count} of {r.Files.Count} file(s) done, {r.Verified.Count} verified and not yet deleted.";
+                : r == null ? "" : r.Summary;
             var shown = _card.At + "|" + string.Join(",", _card.Entries.Select(e => e.Name)) + "|" + string.Join(",", _card.Selected) + "|" + string.Join(",", r?.Verified ?? new List<string>()) + _card.Busy;
             if (shown == _shown) return;
             _shown = shown;

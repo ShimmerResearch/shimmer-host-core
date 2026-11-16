@@ -30,6 +30,16 @@ namespace ShimmerCapture.UiTests
     {
         private static readonly string Pictures = Path.Combine(AppContext.BaseDirectory, "Views");
 
+        private static string Repository
+        {
+            get
+            {
+                var dir = AppContext.BaseDirectory;
+                while (dir != null && !File.Exists(Path.Combine(dir, "Cargo.toml"))) dir = Path.GetDirectoryName(dir);
+                return dir ?? throw new DirectoryNotFoundException("the repository's root");
+            }
+        }
+
         /// <summary>Lets the window run for a while: the dispatcher's timers, the device's replies.</summary>
         private static async Task Run(double seconds)
         {
@@ -102,7 +112,7 @@ namespace ShimmerCapture.UiTests
                 ("10-sd-card", new SdCardWindow(model, device)),
                 ("11-module", new ModuleWindow(device)),
                 ("12-report", new ReportWindow(device)),
-                ("13-event-markers-and-audio", new MarkersWindow(device)),
+                ("13-event-markers-and-audio", new MarkersWindow(model, device)),
             };
             foreach (var (name, view) in views)
             {
@@ -110,9 +120,17 @@ namespace ShimmerCapture.UiTests
                 await Run(name == "9-names" ? 2 : 0.6);
                 if (view is SdCardWindow)
                 {
+                    // Down to the recorded session and its two files downloaded, with Consensys backup
+                    // layout: the view says the session's two event files stay on the card.
                     var card = model.SdCardFor(device);
                     Assert.Null(await card.OpenAsync());
+                    const string session = "data/DefaultTrial_1790927000/Shimmer_2F31-000";
+                    foreach (var path in new[] { "data", "data/DefaultTrial_1790927000", session }) Assert.Null(await card.OpenFolderAsync(path));
+                    foreach (var e in card.Entries) card.Selected.Add(session + "/" + e.Name);
+                    Assert.Null(await card.DownloadAsync(Path.Combine(folder, "SD card")));
                     await Run(0.6);
+                    Assert.Contains(view.GetVisualDescendants().OfType<TextBlock>(),
+                        t => (t.Text ?? "").EndsWith("2 file(s) written beside them left on the card (Consensys backup layout).", StringComparison.Ordinal));
                 }
                 if (view is MarkersWindow)
                 {
@@ -131,7 +149,25 @@ namespace ShimmerCapture.UiTests
                     Assert.Contains(texts, t => t.StartsWith("inputs 0x03, streaming", StringComparison.Ordinal));
                     Assert.Contains(texts, t => t.StartsWith("mode ", StringComparison.Ordinal));
                     Assert.True(await device.SetEventStreamAsync(false));
+                    var save = view.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "Save as CSV");
+                    Assert.True(save.IsEnabled, "Save as CSV, with records listed");
+                    Assert.Single(view.GetVisualDescendants().OfType<Button>(), b => b.Content as string == "Open a file...");
+
+                    // An event file opened: its header shown, its records in place of the list.
+                    var bytes = Convert.FromHexString(File.ReadLines(Path.Combine(Repository, "conformance", "traces", "file_records_event_files.trace"))
+                        .First(l => l.StartsWith("call\t", StringComparison.Ordinal)).Split('\t')[2]);
+                    var file = Path.Combine(folder, "000");
+                    Directory.CreateDirectory(folder);
+                    File.WriteAllBytes(file, bytes);
+                    device.OpenFile(file);
+                    await Run(0.6);
+                    texts = view.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text ?? "").ToList();
+                    Assert.Contains("17 listed from the event file 000, the newest first", texts);
+                    Assert.Contains(texts, t => t.StartsWith("000\nversion: 1\n", StringComparison.Ordinal));
+                    Assert.Equal(17, list.ItemCount);
+                    save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     await Run(0.4);
+                    Assert.Single(Directory.GetFiles(folder, "events_file_*.csv"));
                 }
                 Save(view, name);
                 view.Close();
@@ -140,6 +176,27 @@ namespace ShimmerCapture.UiTests
             Assert.True(f.Errors == 0, f.LastError);
             await device.DisconnectAsync();
             window.Close();
+        }
+
+        [AvaloniaFact]
+        public async Task ThePlotDrawsTheEventMarkers()
+        {
+            // A panel over 10 s, with a press, its release 0.25 s later (too close for its label), and a
+            // TTL edge: dashed lines in their inputs' colours.
+            var plot = new PlotControl
+            {
+                WindowSeconds = 10,
+                Panels = new[] { new PanelData(PlotPanel.Gyro, new[] { new PlotLine("Gyro_X", "deg/s", Enumerable.Range(0, 100).Select(i => (i / 10.0, Math.Sin(i / 5.0))).ToList()) }) },
+                Markers = new[]
+                {
+                    new PlotMarker(2, "Button pressed", 0), new PlotMarker(2.25, "Button released", 0), new PlotMarker(7, "TTL input high", 1),
+                },
+            };
+            var w = new Window { Width = 900, Height = 300, Content = plot };
+            w.Show();
+            await Run(0.3);
+            Save(w, "15-plot-markers");
+            w.Close();
         }
 
         [AvaloniaFact]

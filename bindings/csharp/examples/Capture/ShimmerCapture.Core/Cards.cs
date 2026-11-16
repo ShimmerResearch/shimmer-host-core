@@ -1,10 +1,12 @@
 // The SD card and the names in Shimmer Capture (bindings/CAPTURE.md). The SD card: its folders and
 // free space; the files ticked downloaded into a folder, under Consensys' backup layout or as the
-// card lays them out, with progress, abort and resume; each verified, and the verified deleted from
-// the card with the folders they leave empty. The names: the record read, the four names edited
-// (each previewed as the device will show it), written and read back, the stock names restored, the
-// reboot on disconnect armed. The event markers: each record the device sends listed, the newest
-// first, and the records the link lost counted. The library does the work; these hold the views' state.
+// card lays them out, with progress, abort and resume, the files written beside a data file going
+// with it where the layout allows; each verified, and the verified deleted from the card with the
+// folders they leave empty. The names: the record read, the four names edited (each previewed as the
+// device will show it), written and read back, the stock names restored, the reboot on disconnect
+// armed. The event markers: each record the device sends listed, the newest first, and the records
+// the link lost counted, or an event file's records; saved as CSV; and a file opened from this host.
+// The library does the work; these hold the views' state.
 
 using System;
 using System.Collections.Generic;
@@ -36,6 +38,13 @@ namespace ShimmerCapture
         public HashSet<string> Done { get; } = new HashSet<string>();
         public List<string> Verified { get; } = new List<string>();
         public bool Finished => Done.Count == Files.Count;
+        /// <summary>With Consensys' backup layout, the files written beside the data files it took, which stay on the card.</summary>
+        public int CompanionsLeft { get; set; }
+
+        /// <summary>What the SD card view says of it once it is not under way.</summary>
+        public string Summary =>
+            $"Last download: {Done.Count} of {Files.Count} file(s) done, {Verified.Count} verified and not yet deleted." +
+            (CompanionsLeft > 0 ? $" {CompanionsLeft} file(s) written beside them left on the card (Consensys backup layout)." : "");
     }
 
     /// <summary>The download under way, for the progress bar.</summary>
@@ -151,6 +160,7 @@ namespace ShimmerCapture
         public async Task<string?> DownloadAsync(string folder)
         {
             var files = new List<SdFile>();
+            var left = 0;
             var problem = await Working(async () =>
             {
                 foreach (var e in Entries.Where(e => Selected.Contains(Child(At, e.Name)) && !e.NameTruncated).ToList())
@@ -166,12 +176,103 @@ namespace ShimmerCapture
                         files.Add(new SdFile(path, e.Size));
                     }
                 }
-                return files.Count == 0 ? "nothing ticked to download" : null;
+                if (files.Count == 0) return "nothing ticked to download";
+                (files, left) = await WithCompanions(files).ConfigureAwait(false);
+                return files.Count == 0 ? "with Consensys backup layout, the files written beside a data file stay on the card" : null;
             }).ConfigureAwait(false);
             if (problem != null) return problem;
-            Run = new SdRun(Device.Figures().MacAddress, folder, ImportStamp(), Consensys, files);
-            Device.Note(LogLevel.Info, $"downloading {files.Count} file(s), {Text.Bytes(files.Sum(f => f.Size))}");
+            Run = new SdRun(Device.Figures().MacAddress, folder, ImportStamp(), Consensys, files) { CompanionsLeft = left };
+            Device.Note(LogLevel.Info, $"downloading {files.Count} file(s), {Text.Bytes(files.Sum(f => f.Size))}" +
+                (Consensys && left > 0 ? $"; {left} file(s) written beside them stay on the card (Consensys backup layout)" : ""));
             return await ResumeAsync().ConfigureAwait(false);
+        }
+
+        /// <summary>The kinds of file written beside a data file that the device has, by its probes: the event file where it has the event markers, the audio files where it records audio.</summary>
+        private IReadOnlyList<SdCompanionKind> CompanionKinds()
+        {
+            var s = S;
+            if (s == null) return Array.Empty<SdCompanionKind>();
+            return SdCompanionKind.All.Where(k => k.Name == "events" ? s.EventChannel == true : k.Name == "audio" && s.Audio == true).ToList();
+        }
+
+        /// <summary>
+        /// The files to download with the files written beside them (bindings/CAPTURE.md). First, each
+        /// session a file under data/ is taken from has its folder listed under each kind's root the
+        /// device has, the sessions in the order their first files come and the kinds in the library's
+        /// order: a listing refused as not found (FR_NO_FILE, FR_NO_PATH) is none of that kind, and any
+        /// other refusal is logged and none in this download. Without Consensys' backup layout, each data
+        /// file is followed by its companions that those listings have, in the library's order of kinds
+        /// and extensions; with it they stay on the card, and are counted.
+        /// </summary>
+        private async Task<(List<SdFile> Files, int Left)> WithCompanions(List<SdFile> files)
+        {
+            var s = S;
+            var kinds = CompanionKinds();
+            if (s == null || kinds.Count == 0) return (files, 0);
+            var listed = new Dictionary<string, IReadOnlyList<SdEntry>>();
+            foreach (var session in files.Where(f => f.Path.StartsWith("data/", StringComparison.Ordinal)).Select(f => Parent(f.Path)).Distinct().ToList())
+            {
+                foreach (var kind in kinds)
+                {
+                    var companions = s.SdCompanionPath(session, kind.Index);
+                    if (companions == null) continue;
+                    var entries = await ListCompanions(companions).ConfigureAwait(false);
+                    if (entries != null) listed[companions] = entries;
+                }
+            }
+            var taken = new List<SdFile>();
+            var seen = new HashSet<string>();
+            var left = 0;
+            foreach (var f in files)
+            {
+                if (s.SdDataPathForCompanion(f.Path) != null)
+                {
+                    // A companion ticked itself: at its path without the layout; with it, it stays.
+                    if (!Consensys && seen.Add(f.Path)) taken.Add(f);
+                    continue;
+                }
+                if (seen.Add(f.Path)) taken.Add(f);
+                if (!f.Path.StartsWith("data/", StringComparison.Ordinal)) continue;
+                foreach (var kind in kinds)
+                {
+                    var extensions = kind.Extensions.Count == 0 ? new int?[] { null } : Enumerable.Range(0, kind.Extensions.Count).Select(i => (int?)i).ToArray();
+                    foreach (var extension in extensions)
+                    {
+                        var path = s.SdCompanionPath(f.Path, kind.Index, extension);
+                        if (path == null || !listed.TryGetValue(Parent(path), out var entries)) continue;
+                        var name = path.Substring(path.LastIndexOf('/') + 1);
+                        var entry = entries.FirstOrDefault(e => !e.Directory && e.Name == name);
+                        if (entry == null) continue;
+                        if (Consensys) left++;
+                        else if (seen.Add(path)) taken.Add(new SdFile(path, entry.Size));
+                    }
+                }
+            }
+            return (taken, left);
+        }
+
+        /// <summary>A session's folder under a kind's root, listed as a folder is; null where the card has none, or refused it.</summary>
+        private async Task<IReadOnlyList<SdEntry>?> ListCompanions(string path)
+        {
+            if (_folders.TryGetValue(path, out var held)) return held;
+            var s = S;
+            if (s == null) return null;
+            var entries = new List<SdEntry>();
+            while (true)
+            {
+                var r = await Sd(() => s.SdListDirectoryAsync(path, (uint)entries.Count)).ConfigureAwait(false);
+                if (!r.Complete)
+                {
+                    // FR_NO_FILE or FR_NO_PATH: that session has none of this kind.
+                    if (r.Status == 4 || r.Status == 5) Device.Note(LogLevel.Info, $"{path}: none on the card");
+                    else Device.Note(LogLevel.Warning, $"{path}: {r.Message}; none of these files in this download");
+                    return null;
+                }
+                entries.AddRange(r.Entries);
+                if (r.Figures.Count < 2 || r.Figures[1] != 1 || r.Entries.Count == 0) break;
+            }
+            _folders[path] = entries;
+            return entries;
         }
 
         private async Task<string?> Walk(string dir, List<SdFile> files)
@@ -254,7 +355,7 @@ namespace ShimmerCapture
                             Device.Note(LogLevel.Info, $"{f.Path}: already whole in the folder");
                         }
                         r.Done.Add(f.Path);
-                        var why = Unverified(file, f.Size);
+                        var why = Unverified(file, f.Size, s.SdDataPathForCompanion(f.Path) == null ? (CompanionFile?)null : OpenedFile.KindOf(f.Path));
                         if (why != null) Device.Note(LogLevel.Warning, $"{f.Path}: not verified, so not to be deleted ({why})");
                         else
                         {
@@ -281,12 +382,23 @@ namespace ShimmerCapture
             S?.SdAbort();
         }
 
-        /// <summary>A file downloaded whole and read by the library as a logged file: its header parses, its records decode. Why not, or null if it is.</summary>
-        public static string? Unverified(string file, long size)
+        /// <summary>
+        /// A file downloaded whole and read by the library: a logged file by <see cref="SdDataFile"/>, its
+        /// header parsing and at least one record decoding; a file written beside one by the library's
+        /// parser for its <paramref name="companion"/> kind (a WAV by its header, with its length). Why
+        /// not, or null if it is.
+        /// </summary>
+        public static string? Unverified(string file, long size, CompanionFile? companion = null)
         {
             byte[] data;
             try { data = File.ReadAllBytes(file); } catch { return "it cannot be read back"; }
             if (data.Length != size) return $"{data.Length} bytes where the card has {size}";
+            if (companion != null)
+            {
+                try { OpenedFile.Parse(companion.Value, data); }
+                catch (ShimmerRefusedException e) { return e.Message; }
+                return null;
+            }
             using var reader = new SdDataFile();
             try
             {
@@ -303,9 +415,11 @@ namespace ShimmerCapture
         // --- Deleting --------------------------------------------------------------------------------
 
         /// <summary>
-        /// Deletes the verified files from the card, then the folders they leave empty, deepest first,
-        /// inside data/ only (the firmware deletes nothing else); a folder not listed here is left alone,
-        /// and the card refuses one that is not empty. What failed, or null.
+        /// Deletes the verified files from the card, in the order they were downloaded, then the folders
+        /// they leave empty, deepest first, inside data/ and, where the device has them, events/ and
+        /// audio/ (the firmware deletes nothing else); at one depth, in the order their files were
+        /// downloaded, so a folder under data/ before its companions'. A folder not listed here is left
+        /// alone, and the card refuses one that is not empty. What failed, or null.
         /// </summary>
         public Task<string?> DeleteVerifiedAsync()
         {
@@ -316,6 +430,7 @@ namespace ShimmerCapture
                 var s = S;
                 if (s == null) return "not connected";
                 string? problem = null;
+                var roots = new[] { "data" }.Concat(CompanionKinds().Select(k => k.Name)).Select(root => root + "/").ToList();
                 var emptied = new List<string>();
                 foreach (var path in r.Verified.ToList())
                 {
@@ -330,7 +445,7 @@ namespace ShimmerCapture
                 {
                     var dir = emptied.OrderByDescending(d => d.Split('/').Length).First();
                     emptied.Remove(dir);
-                    if (!dir.StartsWith("data/", StringComparison.Ordinal) || !_folders.TryGetValue(dir, out var left) || left.Count > 0) continue;
+                    if (!roots.Any(root => dir.StartsWith(root, StringComparison.Ordinal)) || !_folders.TryGetValue(dir, out var left) || left.Count > 0) continue;
                     var result = await Sd(() => s.SdDeleteAsync(dir)).ConfigureAwait(false);
                     if (!result.Complete) { problem ??= result.Message; continue; }
                     _folders.Remove(dir);
@@ -372,8 +487,9 @@ namespace ShimmerCapture
     }
 
     /// <summary>
-    /// The event markers a device has sent on this connection (bindings/CAPTURE.md): the newest first,
-    /// at most the last <see cref="Limit"/>; and the records the link lost, which are the gaps in their
+    /// The event markers a device has sent on this connection, or an event file's records
+    /// (bindings/CAPTURE.md): the newest first, at most the last <see cref="Limit"/>, and every one since
+    /// the list was last emptied for its CSV; and the records the link lost, which are the gaps in their
     /// sequence numbers. Not thread-safe: the device keeps it behind its lock.
     /// </summary>
     public sealed class EventMarkers
@@ -383,6 +499,7 @@ namespace ShimmerCapture
         private const int Sequences = 65536;
 
         private readonly List<Marker> _newestFirst = new List<Marker>();
+        private readonly List<EventRecord> _all = new List<EventRecord>();
         private int? _next;
 
         public int Count => _newestFirst.Count;
@@ -390,27 +507,153 @@ namespace ShimmerCapture
         /// <summary>The records the link lost, since the list was last emptied.</summary>
         public int Lost { get; private set; }
 
+        /// <summary>The event file the list shows, by its name; null for the live records.</summary>
+        public string? File { get; private set; }
+
+        /// <summary>That file's rtc_offset_ticks, added to a record's ticks for its time; 0 for the live records.</summary>
+        public long OffsetTicks { get; private set; }
+
+        /// <summary>Where the records came from, as the CSV names it: <c>live</c> or <c>file</c>.</summary>
+        public string Source => File == null ? "live" : "file";
+
+        /// <summary>Every record since the list was last emptied, the oldest first: what Save as CSV writes.</summary>
+        public IReadOnlyList<EventRecord> All => _all;
+
         public IReadOnlyList<Marker> NewestFirst() => _newestFirst.ToList();
 
         /// <summary>The event markers were turned on: the link's sequence numbers start again at 0.</summary>
         public void Opened() => _next = 0;
 
-        /// <summary>One record, as it arrives.</summary>
+        /// <summary>One record, as it arrives. One after an event file's records empties the list and starts it afresh.</summary>
         public void Add(EventRecord record)
         {
+            if (File != null) Clear();
             if (_next != null) Lost += ((record.Sequence - _next.Value) % Sequences + Sequences) % Sequences;
             _next = (record.Sequence + 1) % Sequences;
-            _newestFirst.Insert(0, new Marker(record.Sequence, record.Ticks / (double)EventRecord.TicksPerSecond, record.Description));
-            if (_newestFirst.Count > Limit) _newestFirst.RemoveRange(Limit, _newestFirst.Count - Limit);
+            List(record);
         }
 
-        /// <summary>Empties the list and the count of records lost.</summary>
+        /// <summary>An event file's records in place of the list, in the file's order: <paramref name="name"/> is the file's.</summary>
+        public void Load(string name, FileRecords file)
+        {
+            Clear();
+            File = name;
+            OffsetTicks = (long)file.Header.Number("rtc_offset_ticks");
+            foreach (var r in file.Records)
+            {
+                List(new EventRecord((int)r.Number("kind"), (int)r.Number("flags"), (int)r.Number("seq"), (long)r.Number("ticks"),
+                    (int)r.Number("channel"), (int)r.Number("state"), (int)r.Number("dropped"), r.Text("describe")));
+            }
+        }
+
+        /// <summary>The list as CSV: a row of names, then a row per record, the oldest first; CRLF.</summary>
+        public string Csv()
+        {
+            var lines = new[] { Files.EventsCsvHeader }.Concat(_all.Select(r => Files.EventsCsvRow(Source, r, OffsetTicks)));
+            return string.Join("\r\n", lines) + "\r\n";
+        }
+
+        /// <summary>Empties the list and the count of records lost; the live records are shown again.</summary>
         public void Clear()
         {
             _newestFirst.Clear();
+            _all.Clear();
             Lost = 0;
+            File = null;
+            OffsetTicks = 0;
+        }
+
+        private void List(EventRecord record)
+        {
+            _all.Add(record);
+            _newestFirst.Insert(0, new Marker(record.Sequence, record.Ticks / (double)EventRecord.TicksPerSecond, record.Description));
+            if (_newestFirst.Count > Limit) _newestFirst.RemoveRange(Limit, _newestFirst.Count - Limit);
         }
     }
+
+    /// <summary>
+    /// A file opened from this host in the event markers and audio view (bindings/CAPTURE.md), each read
+    /// whole by the library: an event file, a WAV by its header with its length, or a fingerprint file,
+    /// which it is by the name's extension in any case. What it read, or its refusal.
+    /// </summary>
+    public sealed class OpenedFile
+    {
+        private OpenedFile(string name, CompanionFile kind, FileRecords? records, string? refusal)
+        {
+            Name = name; Kind = kind; Records = records; Refusal = refusal;
+        }
+
+        public string Name { get; }
+        public CompanionFile Kind { get; }
+        /// <summary>What the library read; null where it refused the file.</summary>
+        public FileRecords? Records { get; }
+        /// <summary>Why the library did not read it, in its words; null where it did.</summary>
+        public string? Refusal { get; }
+
+        /// <summary>The kind of a file by its name: <c>.WAV</c>, <c>.AFP</c>, in any case, and anything else an event file.</summary>
+        public static CompanionFile KindOf(string name)
+        {
+            var extension = Path.GetExtension(name);
+            if (extension.Equals(".WAV", StringComparison.OrdinalIgnoreCase)) return CompanionFile.Wav;
+            if (extension.Equals(".AFP", StringComparison.OrdinalIgnoreCase)) return CompanionFile.Fingerprint;
+            return CompanionFile.Events;
+        }
+
+        /// <summary>Reads the file at <paramref name="path"/> by the library's parser for its kind.</summary>
+        public static OpenedFile Read(string path)
+        {
+            var name = Path.GetFileName(path);
+            var kind = KindOf(name);
+            try
+            {
+                return new OpenedFile(name, kind, Parse(kind, File.ReadAllBytes(path)), null);
+            }
+            catch (ShimmerRefusedException e)
+            {
+                return new OpenedFile(name, kind, null, e.Message);
+            }
+            catch (IOException e)
+            {
+                return new OpenedFile(name, kind, null, e.Message);
+            }
+        }
+
+        /// <summary>A file's bytes read by the library's parser for its kind: a WAV by its header, with its length.</summary>
+        /// <exception cref="ShimmerRefusedException">Bytes the library does not read as that kind; the message says why.</exception>
+        public static FileRecords Parse(CompanionFile kind, byte[] data) => kind switch
+        {
+            CompanionFile.Wav => FileRecords.ParseAudioWavHeader(data, data.Length),
+            CompanionFile.Fingerprint => FileRecords.ParseAudioFingerprintFile(data),
+            _ => FileRecords.ParseEventFile(data),
+        };
+
+        /// <summary>
+        /// What the view shows of it: the file's name, then each field of its header as the library names
+        /// it, <c>key: value</c>, a number as the recording writes one and text as it is; for a
+        /// fingerprint file, then the count of its CHUNK and of its LANDMARK records. A refusal after the name.
+        /// </summary>
+        public IReadOnlyList<string> Summary()
+        {
+            var lines = new List<string> { Name };
+            if (Records == null)
+            {
+                lines.Add($"not read: {Refusal}");
+                return lines;
+            }
+            foreach (var field in Records.Header)
+                lines.Add($"{field.Key}: {(field.Value is double d ? Files.CsvNumber(d) : field.Value)}");
+            if (Kind == CompanionFile.Fingerprint)
+            {
+                int Of(string kind) => Records.Records.Count(r => r.TryGetValue("kind", out var k) && k as string == kind);
+                lines.Add($"CHUNK records: {Of("CHUNK")}");
+                lines.Add($"LANDMARK records: {Of("LANDMARK")}");
+            }
+            return lines;
+        }
+    }
+
+    /// <summary>A file the firmware writes beside a data file: an event file, an audio WAV, or an audio fingerprint file.</summary>
+    public enum CompanionFile { Events, Wav, Fingerprint }
 
     public sealed class NamesCard
     {
