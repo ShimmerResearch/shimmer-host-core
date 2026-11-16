@@ -207,11 +207,16 @@ class SdCard:
         files = plan(files, consensys, self.session.sd_data_path_for_companion)
         if not files:
             return "with Consensys' backup layout, the files written beside a data file stay on the card"
-        taken = {f.path for f in files}
-        companions = {f.path: [c for c in self._companions(f.path, listed) if c.path not in taken] for f in files}
+        companions = {f.path: self._companions(f.path, listed) for f in files}
         left = sum(len(c) for c in companions.values()) if consensys else 0
         if not consensys:
-            files = [g for f in files for g in (f, *companions[f.path])]
+            # Each data file, then its companions, each file once: one ticked as well as its data file
+            # comes straight after the data file, as if not ticked.
+            taken: dict[str, SdFile] = {}
+            for f in files:
+                for g in (f, *companions[f.path]):
+                    taken.setdefault(g.path, g)
+            files = list(taken.values())
         self.run = SdRun(self.session.mac_address, into, import_stamp(), consensys, tuple(files),
                          companions_left=left, refused=tuple(refused))
         self.session.log(f"SD card: downloading {len(files)} file(s), {byte_count(sum(f.size for f in files))}"

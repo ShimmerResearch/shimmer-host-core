@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 from trace_link import TRACES, TraceLink
 
-from shimmer_logandstream import DeviceStatus, EventRecord, State
+from shimmer_logandstream import DeviceStatus, EventRecord, SdEntry, State
 
 CAPTURE = Path(__file__).resolve().parents[1] / "examples" / "capture"
 sys.path.insert(0, str(CAPTURE))
@@ -681,3 +681,35 @@ def test_a_companion_ticked_itself_is_taken_once_and_stays_with_consensys_layout
     assert plan([event, data, event], False, beside) == [event, data]
     assert plan([event, data], True, beside) == [data]
     assert plan([event], True, beside) == []
+
+
+def test_a_companion_ticked_with_its_data_file_comes_straight_after_it(tmp_path: Path) -> None:
+    """bindings/CAPTURE.md: with the layout off, each data file is followed by its event file, WAV and
+    fingerprint file. Ticking data/ and events/ at the card's root takes the data file first; its event
+    file, ticked too, still comes straight after it, and once."""
+    def folder(*entries):
+        return tuple(SdEntry(name, size is None, False, size or 0, 0) for name, size in entries)
+
+    async def run():
+        s = session_on(*RECORDED_TRACES)
+        assert await s.connect()
+        card = SdCard(s)
+        card.folders = {
+            "/": folder(("data", None), ("events", None)),
+            "data": folder(("T", None)), "data/T": folder(("S-000", None)), "data/T/S-000": folder(("000", 10)),
+            "events": folder(("T", None)), "events/T": folder(("S-000", None)),
+            "events/T/S-000": folder(("000", 4)), "audio/T/S-000": folder(("000.WAV", 6), ("000.AFP", 8)),
+        }
+
+        async def held() -> None:  # the plan only: nothing downloaded
+            return None
+
+        card.resume = held
+        problem = await card.download(tmp_path, ["data", "events"], consensys=False)
+        await s.disconnect()
+        return problem, card
+
+    problem, card = asyncio.run(run())
+    assert problem is None
+    assert [f.path for f in card.run.files] == [
+        "data/T/S-000/000", "events/T/S-000/000", "audio/T/S-000/000.WAV", "audio/T/S-000/000.AFP"]

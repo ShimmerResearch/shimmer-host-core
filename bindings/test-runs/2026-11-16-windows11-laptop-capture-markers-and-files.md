@@ -75,6 +75,18 @@ Not run: Rust, WebAssembly's traces, the Java binding's and the HIL runners' tes
 and the UI tests, and Python on 3.10.5, none of which the fixes touch; Swift and Flutter, as below,
 whose fixes and two new tests each are again written on Windows and not compiled.
 
+## Python's download order
+
+A further review found the Python app took a file written beside a data file, ticked as well as
+its data file, after the data file's other companions instead of straight after the data file
+(ticking `data/` and `events/` at the card's root took the data file, its WAV, its fingerprint file,
+then its event file). A new test, which drives the download against the recorded sensor, failed on
+`a2415b6` as it stood, then passed with the fix. Only the Python suites ran; the library was not changed.
+
+| Suite | Result |
+|---|---|
+| Python | 525 passed on 3.14.5, and 525 on 3.10.5, the new test among them; the app's check PASS on both |
+
 ## Not run here, and why
 
 | What | Why |
