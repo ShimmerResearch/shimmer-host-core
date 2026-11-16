@@ -407,7 +407,7 @@ def test_a_recording_is_named_for_its_platform_mac_and_local_start() -> None:
     ("Skin_Temperature", "Temperature"), ("Int_Exp_A12", "ADC"), ("Ext_Exp_A7", "ADC"),
     ("ExG1_CH1_24BIT", "ExG"), ("ECG_LL-RA_24BIT", "ExG"), ("ExG1_Status2", "Other"),
     ("GSR_Skin_Conductance", "GSR"), ("PPG_A13", "PPG"), ("PPG1_A13", "PPG"), ("Batt_Percentage", "Other"),
-    ("Timestamp", None), ("System_Timestamp_Plot", None), ("Packet_Reception_Rate_Trial", None),
+    ("Sound_Level", "Sound level"), ("Timestamp", None), ("System_Timestamp_Plot", None), ("Packet_Reception_Rate_Trial", None),
 ])
 def test_channels_go_to_the_panels_the_spec_names(name: str, panel) -> None:
     assert plot_panel(name) == panel
