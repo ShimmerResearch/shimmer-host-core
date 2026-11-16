@@ -146,6 +146,7 @@ void main() {
 
     test('a label closer than 40 pixels to the last one drawn is left out', () {
       expect(markerLabelled([0, 30, 41, 80, 81.5, 200]), [true, false, true, false, true, true]);
+      expect(markerLabelled([0, 40, 79.5, 80]), [true, true, false, true], reason: 'one exactly 40 away is drawn');
     });
 
     test('at most the last 500 are kept, in time order, the earliest dropped first; Clear empties them', () {
@@ -243,7 +244,7 @@ void main() {
       // A file the library does not read: its refusal, and the list as it was.
       final OpenedFile refused = d.openFile('001', [0, 1, 2, 3, 4, 5, 6, 7]);
       expect(refused.refused, isTrue);
-      expect(refused.lines, [r'001: not an event file: it starts "\0\u{1}\u{2}\u{3}", not "SEVT"']);
+      expect(refused.lines, ['001', r'not an event file: it starts "\0\u{1}\u{2}\u{3}", not "SEVT"']);
       expect((d.markers.file, d.markers.all.length), ('000', 17));
     });
 

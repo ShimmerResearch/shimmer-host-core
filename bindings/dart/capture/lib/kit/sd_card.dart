@@ -213,9 +213,11 @@ final class SdCard {
         }
       }
       if (files.isEmpty) return 'nothing ticked to download';
+      final ticked = sdTicked(files, consensys: layout, companion: (p) => s.protocol.sdDataPathForCompanion(p) != null);
+      if (ticked.isEmpty) return 'with Consensys backup layout, the files written beside a data file stay on the card';
       final kinds = _companionKinds();
-      unlisted = await _listCompanions(s, files, kinds);
-      for (final f in files) {
+      unlisted = await _listCompanions(s, ticked, kinds);
+      for (final f in ticked) {
         if (taken.any((t) => t.path == f.path)) continue;
         taken.add(f);
         final companions = _companions(s, f, kinds);
@@ -483,4 +485,21 @@ final class SdCard {
       return problem;
     });
   }
+}
+
+/// The files ticked that a download takes, before the data files' companions join them
+/// (bindings/CAPTURE.md): each once; a file written beside a data file that is ticked itself
+/// ([companion] says so of its path) as a companion, read by its kind's parser; with Consensys
+/// backup layout, without those, which stay on the card.
+List<SdFile> sdTicked(List<SdFile> files, {required bool consensys, required bool Function(String path) companion}) {
+  final out = <SdFile>[];
+  for (final f in files) {
+    if (out.any((t) => t.path == f.path)) continue;
+    if (!companion(f.path)) {
+      out.add(f);
+    } else if (!consensys) {
+      out.add(SdFile(f.path, f.size, companion: true));
+    }
+  }
+  return out;
 }

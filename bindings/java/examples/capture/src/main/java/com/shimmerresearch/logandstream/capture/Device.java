@@ -996,6 +996,12 @@ final class Device {
 		return b == null ? null : b.read(p -> p.sdCompanionPath(dataPath, kind, extension), null);
 	}
 
+	/** The data file a file written beside one goes with, from the library; null for any other path, or without a session. */
+	String sdDataPathForCompanion(String path) {
+		Session<LogAndStreamProtocol> b = bluetooth;
+		return b == null ? null : b.read(p -> p.sdDataPathForCompanion(path), null);
+	}
+
 	/** Logs a line as this device's: for what a view does with it. */
 	/** Whether a write's result says something went to the device (not "nothing written"). */
 	private static boolean wroteSomething(String message) {

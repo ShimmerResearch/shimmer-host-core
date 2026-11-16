@@ -204,6 +204,9 @@ class SdCard:
         problem = await self._working(collect())
         if problem is not None:
             return problem
+        files = plan(files, consensys, self.session.sd_data_path_for_companion)
+        if not files:
+            return "with Consensys' backup layout, the files written beside a data file stay on the card"
         taken = {f.path for f in files}
         companions = {f.path: [c for c in self._companions(f.path, listed) if c.path not in taken] for f in files}
         left = sum(len(c) for c in companions.values()) if consensys else 0
@@ -458,6 +461,15 @@ def resume_offset(held: Optional[int], size: int) -> int:
     start; part of it, from its size; all of it, at its end (nothing left to read); more than the
     card has, which is another file, from the start."""
     return held if held is not None and held <= size else 0
+
+
+def plan(files: list, consensys: bool, data_path_for_companion) -> list:
+    """The files ticked that a download takes, before the data files' companions join them
+    (bindings/CAPTURE.md): each once; and with Consensys' backup layout, without the files written
+    beside a data file that were ticked themselves (``data_path_for_companion`` knows their paths),
+    which stay on the card."""
+    once = list({f.path: f for f in files}.values())
+    return [f for f in once if data_path_for_companion(f.path) is None] if consensys else once
 
 
 def companion_file(card_path: str) -> Optional[str]:

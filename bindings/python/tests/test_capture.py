@@ -26,7 +26,7 @@ from events import (CSV_NAMES, EVENT_FILE, FINGERPRINT_FILE, MARKERS_KEPT, PLOT_
                     markers_csv_name, markers_csv_row, open_bytes, open_path, placed_at, save_markers_csv, view_lines)
 from links import RECORDED, RECORDED_TARGET, RECORDED_TRACES, RECORDED_USB_TARGET  # noqa: E402
 from panels import plot_panel  # noqa: E402
-from sdcard import SdCard, child, companion_file, resume_offset, unverified  # noqa: E402
+from sdcard import SdCard, SdFile, child, companion_file, plan, resume_offset, unverified  # noqa: E402
 
 
 def test_every_command_works_against_the_recorded_sensor(tmp_path: Path) -> None:
@@ -494,21 +494,21 @@ def test_what_a_file_opened_is_goes_by_its_extension_in_any_case() -> None:
 
 def test_an_event_file_a_wav_and_a_fingerprint_file_opened_show_what_the_library_read(tmp_path: Path) -> None:
     event = open_bytes("000", file_records_bytes("file_records_event_files")[0])
-    assert not event.refused and event.lines[0] == "000 (event file)"
+    assert not event.refused and event.lines[0] == "000"
     assert event.lines[1:5] == ("version: 1", "header_length: 64", "record_length: 16", "hardware_version: 10")
     assert "file_open_ticks: 58764666478592" in event.lines and "complete: 1" in event.lines
     assert len(event.records) == 17 and event.records[0].text == "Button pressed"
     # A WAV by its header, with the file's length: one closed, and one cut short whose length gives its samples.
     wavs = file_records_bytes("file_records_audio_wav_headers")
     closed = open_bytes("000.WAV", wavs[0])
-    assert closed.lines[0] == "000.WAV (WAV)" and "mac: CF9B9E3615BC" in closed.lines  # text as it is
+    assert closed.lines[0] == "000.WAV" and "mac: CF9B9E3615BC" in closed.lines  # text as it is
     assert "samples: 57600000" in closed.lines and closed.records is None
     cut = tmp_path / "001.wav"
     cut.write_bytes(wavs[1] + bytes(2513 - len(wavs[1])))
     assert "samples: 1000" in open_path(cut).lines and "closed: 0" in open_path(cut).lines
     # A fingerprint file: its header, then the count of its CHUNK and LANDMARK records.
     fingerprint = open_bytes("000.afp", file_records_bytes("file_records_audio_fingerprint_files")[0])
-    assert fingerprint.lines[0] == "000.afp (fingerprint file)" and "chunks: 2" in fingerprint.lines
+    assert fingerprint.lines[0] == "000.afp" and "chunks: 2" in fingerprint.lines
     assert fingerprint.lines[-2:] == ("CHUNK records: 2", "LANDMARK records: 3") and fingerprint.records is None
 
 
@@ -518,9 +518,9 @@ def test_a_file_the_library_does_not_read_shows_its_refusal_and_leaves_the_list_
     changes = markers.changes
     refused = open_bytes("000", file_records_bytes("file_records_event_files")[6])  # format version 2
     assert refused.refused and refused.records is None
-    assert refused.lines == ("000 (event file)", "not read: event file format version 2 is not supported")
+    assert refused.lines == ("000", "event file format version 2 is not supported")
     wav = open_bytes("000.WAV", bytes(100))
-    assert wav.lines[1] == "not read: an audio WAV's header is 512 bytes; got 100"
+    assert wav.lines[1] == "an audio WAV's header is 512 bytes; got 100"
     for f in (refused, wav):
         markers.take(f)
     assert markers.changes == changes and [m.text for m in markers.records] == ["Initial state"]
@@ -671,3 +671,13 @@ def test_a_recording_is_named_for_its_platform_mac_and_local_start() -> None:
 ])
 def test_channels_go_to_the_panels_the_spec_names(name: str, panel) -> None:
     assert plot_panel(name) == panel
+
+
+def test_a_companion_ticked_itself_is_taken_once_and_stays_with_consensys_layout():
+    """bindings/CAPTURE.md: a file written beside a data file that is ticked itself goes as one; with
+    Consensys' backup layout it stays on the card; no file is taken twice."""
+    data, event = SdFile("data/T/S-000/000", 10), SdFile("events/T/S-000/000", 4)
+    beside = lambda path: None if path.startswith("data/") else "data/T/S-000/000"  # noqa: E731
+    assert plan([event, data, event], False, beside) == [event, data]
+    assert plan([event, data], True, beside) == [data]
+    assert plan([event], True, beside) == []

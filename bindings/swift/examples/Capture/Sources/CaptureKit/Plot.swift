@@ -92,11 +92,12 @@ public func plotMarker(_ record: EventRecord, latestTimestamp: Int, latestX: Dou
 }
 
 /// Which of the markers at these positions (in points, in order) have their label drawn: one that
-/// would sit on the last one labelled, closer than `gap`, is left out; its line is drawn.
+/// would sit on the last one labelled, closer than `gap`, is left out; its line is drawn. One exactly
+/// `gap` away is drawn.
 public func markerLabelled(_ positions: [Double], gap: Double = 40) -> [Bool] {
     var last = -Double.infinity
     return positions.map { px in
-        guard px - last > gap else { return false }
+        guard px - last >= gap else { return false }
         last = px
         return true
     }

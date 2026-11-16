@@ -129,11 +129,12 @@ PlotMarker? plotMarker(Marker m, int latestTimestamp, double latestX) {
 
 /// Which of the markers at these positions (in logical pixels, in order) have their label drawn:
 /// one that would sit on the last one labelled, closer than [gap], is left out; its line is drawn.
+/// One exactly [gap] away is drawn.
 List<bool> markerLabelled(List<double> positions, {double gap = 40}) {
   var last = double.negativeInfinity;
   final labelled = <bool>[];
   for (final double px in positions) {
-    final bool drawn = px - last > gap;
+    final bool drawn = px - last >= gap;
     if (drawn) last = px;
     labelled.add(drawn);
   }

@@ -717,6 +717,11 @@ class DeviceSession:
         ended, and for a path not under data/."""
         return self._protocol.sd_companion_path(data_path, kind, extension) if self._protocol is not None else None
 
+    def sd_data_path_for_companion(self, path: str) -> Optional[str]:
+        """The data file a file written beside one goes with (the library's
+        ``sd_data_path_for_companion``); None for any other path, or once the session has closed."""
+        return self._protocol.sd_data_path_for_companion(path) if self._protocol is not None else None
+
     def start_factory_test(self, suite: int) -> None:
         """Runs the firmware's factory self-test with one of its suites (FACTORY_SUITES). The device
         answers nothing else until its report ends, and the test cannot be stopped."""

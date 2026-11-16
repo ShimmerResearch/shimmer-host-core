@@ -503,7 +503,7 @@ namespace ShimmerCapture.Tests
             var refused = device.OpenFile(Write(folder, "001", TraceBytes("file_records_event_files", 5)));
             Assert.Null(refused.Records);
             Assert.StartsWith("not an event file", refused.Refusal);
-            Assert.Equal(new[] { "001", "not read: " + refused.Refusal }, refused.Summary());
+            Assert.Equal(new[] { "001", refused.Refusal }, refused.Summary());
             Assert.Equal((17, "000"), (device.Markers().Count, device.MarkersFile()));
 
             // A WAV header too short, and a fingerprint file that is a WAV.

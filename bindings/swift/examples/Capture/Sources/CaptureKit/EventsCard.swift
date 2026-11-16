@@ -347,10 +347,10 @@ public final class EventsCard: ObservableObject {
         do {
             file = try kind.read(data)
         } catch LogAndStreamError.refused(let why) {
-            opened = (["\(name): \(why)"], true)
+            opened = ([name, why], true)
             return "\(name): \(why)"
         } catch {
-            opened = (["\(name): \(error)"], true)
+            opened = ([name, "\(error)"], true)
             return "\(name): \(error)"
         }
         opened = (fileSummary(name: name, kind: kind, file), false)

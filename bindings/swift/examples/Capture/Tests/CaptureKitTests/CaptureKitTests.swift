@@ -238,7 +238,8 @@ func sdPaths(_ writes: [Data], opcode: UInt8) -> [String] {
         // A file the library does not read: its refusal, and the list as it was.
         let refusal = events.open(name: "001", data: Data([0, 1, 2, 3, 4, 5, 6, 7]))
         #expect(refusal == #"001: not an event file: it starts "\0\u{1}\u{2}\u{3}", not "SEVT""#)
-        #expect(events.opened?.refused == true && events.opened?.lines == [refusal ?? "-"])
+        #expect(events.opened?.refused == true)
+        #expect(events.opened?.lines == ["001", #"not an event file: it starts "\0\u{1}\u{2}\u{3}", not "SEVT""#])
         #expect(events.markers.file == "000" && events.markers.all.count == 17)
 
         // A record arriving live clears it, and the list starts afresh.
@@ -556,6 +557,7 @@ final class Received: @unchecked Sendable {
 
         // A label closer than 40 points to the last one drawn is left out.
         #expect(markerLabelled([0, 30, 41, 80, 81.5, 200]) == [true, false, true, false, true, true])
+        #expect(markerLabelled([0, 40, 79.5, 80]) == [true, true, false, true]) // one exactly 40 away is drawn
 
         // At most the last 500, kept in time order, the earliest dropped first; Clear empties them.
         var list = PlotMarkerList()
@@ -617,6 +619,16 @@ final class Received: @unchecked Sendable {
         var quoted = live
         quoted.message = "a, b"
         #expect(eventCsvRow(quoted, source: "live", offsetTicks: 0).contains(",\"a, b\","))
+    }
+
+    @Test func aCompanionTickedItselfIsTakenOnceAndStaysWithConsensysLayout() {
+        let data = SdFile(path: "data/T/S-000/000", size: 10)
+        let event = SdFile(path: "events/T/S-000/000", size: 4)
+        let companion = { (path: String) in !path.hasPrefix("data/") }
+        let off = sdTicked([event, data, event], consensys: false, companion: companion)
+        #expect(off.map(\.path) == [event.path, data.path] && off.map(\.companion) == [true, false])
+        #expect(sdTicked([event, data], consensys: true, companion: companion).map(\.path) == [data.path])
+        #expect(sdTicked([event], consensys: true, companion: companion).isEmpty)
     }
 
     @Test func aFilesKindIsItsExtensionInAnyCase() {

@@ -53,6 +53,28 @@ library, which the merge did not change:
 | TypeScript | typecheck and build clean; 456 passed |
 | React Native, the package | 39 of 39 |
 
+## Again after the review's fixes
+
+Four points a review of the branch found, fixed on `8ea4ac1` and not yet committed when these ran:
+a marker's label exactly 40 pixels from the last is drawn (Flutter and Swift left it out); a file
+written beside a data file that is ticked itself is taken once, read by its kind's parser, and stays
+on the card with Consensys backup layout (`bindings/CAPTURE.md` now says so); and a file the library
+does not read shows its name, then the refusal as the library words it, in every app. Only the
+suites the fixes touch ran; the library was not changed.
+
+| Suite | Result |
+|---|---|
+| TypeScript | typecheck clean; 456 passed. With the fix to `src/capture.ts` taken out, `test/capture.test.ts` fails on the new case (a companion ticked with its data file) |
+| React Native, the package | 39 of 39 |
+| Python | 524 passed on 3.14.5, the new test among them; the app's check PASS |
+| Java Shimmer Capture | 60 passed (`captureTest`), the new test among them |
+| Android, LogAndStream Capture | 98 passed (`:capture:testDebugUnitTest`), the new test among them |
+| C#, Shimmer Capture's tests | 27 passed |
+
+Not run: Rust, WebAssembly's traces, the Java binding's and the HIL runners' tests, the C# binding's
+and the UI tests, and Python on 3.10.5, none of which the fixes touch; Swift and Flutter, as below,
+whose fixes and two new tests each are again written on Windows and not compiled.
+
 ## Not run here, and why
 
 | What | Why |

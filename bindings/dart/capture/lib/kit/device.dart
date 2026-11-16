@@ -508,7 +508,7 @@ final class Device {
       file = kind.read(data);
     } on Refused catch (e) {
       say(LogLevel.warning, '$name: ${e.reason}');
-      return OpenedFile(['$name: ${e.reason}'], refused: true);
+      return OpenedFile([name, e.reason], refused: true);
     }
     if (kind == CompanionFile.events) {
       markers.showFile(name, eventFileMarkers(file), offsetTicks: (file.header.number('rtc_offset_ticks') ?? 0).toInt());

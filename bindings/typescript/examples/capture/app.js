@@ -1420,6 +1420,7 @@ $("btnSdDownload").addEventListener("click", async () => {
     }
     const consensys = $("chkSdConsensys").checked;
     const { files, left } = sdDownloadPlan(lib, s.protocol, ticked, listings, consensys);
+    if (!files.length) throw new Error("with Consensys backup layout, the files written beside a data file stay on the card");
     sdRun = {
       mac: s.macAddress,
       root,

@@ -233,4 +233,30 @@ public class CardsTest {
 		assertNotNull(SdCard.unverified(empty, 0));
 		assertEquals("it cannot be read back", SdCard.unverified(new File(folder.getRoot(), "missing"), 0));
 	}
+
+	/** A companion ticked with its data file is taken once, as a companion; ticked itself, by its kind; in Consensys' layout it stays. */
+	@Test
+	public void aCompanionTickedItselfIsTakenOnceAndStaysInConsensysLayout() {
+		SdCard.SdFile data = new SdCard.SdFile("data/T/S-000/000", 10);
+		SdCard.SdFile event = new SdCard.SdFile("events/T/S-000/000", 4);
+		SdCard.SdFile wav = new SdCard.SdFile("audio/T/S-000/000.WAV", 6);
+		java.util.function.Predicate<String> companion = path -> !path.startsWith("data/");
+		java.util.function.Function<String, List<SdCard.SdFile>> of = path -> path.equals(data.path)
+				? Arrays.asList(new SdCard.SdFile(event.path, 4, OpenedFile.Kind.EVENT_FILE), new SdCard.SdFile(wav.path, 6, OpenedFile.Kind.WAV))
+				: Collections.<SdCard.SdFile>emptyList();
+
+		SdCard.Plan off = SdCard.plan(Arrays.asList(event, data, wav), false, companion, of);
+		List<String> taken = new ArrayList<String>();
+		for (SdCard.SdFile f : off.files) {
+			taken.add(f.path + " " + f.companion);
+		}
+		assertEquals(Arrays.asList("events/T/S-000/000 EVENT_FILE", "data/T/S-000/000 null", "audio/T/S-000/000.WAV WAV"), taken);
+		assertEquals(0, off.left);
+
+		SdCard.Plan on = SdCard.plan(Arrays.asList(event, data, wav), true, companion, of);
+		assertEquals(1, on.files.size());
+		assertEquals(data.path, on.files.get(0).path);
+		assertEquals(2, on.left);
+		assertTrue(SdCard.plan(Arrays.asList(event), true, companion, of).files.isEmpty());
+	}
 }

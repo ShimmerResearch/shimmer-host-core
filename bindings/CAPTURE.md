@@ -270,6 +270,11 @@ on USB.
     on the card; the progress counts them among the files and the bytes. A companion is verified
     as a data file is, but read by the library's parser for its kind (the WAV by its header, with
     its length) instead of `SdDataFile`.
+  - **A companion ticked itself** (a file under `events/` or `audio/` that `sd_data_path_for_companion`
+    knows) goes as one: with the layout off, at its path on the card, verified by its kind's
+    parser; with the layout on, it stays on the card, and a download of nothing else says so. No
+    file is taken twice: one ticked and also its data file's companion is downloaded, and deleted,
+    once.
   - **With Consensys backup layout on,** they stay on the card: Consensys' importer reads the first
     folder under a device folder as data, whatever it is called. The view says how many it left:
     the companions those listings have of the data files it took.
@@ -409,7 +414,8 @@ level as a channel in the data. Over Bluetooth only: the dock protocol has none 
   header) as the library names it, `key: value`, a number as the recording writes one and text as
   it is; for a fingerprint file, then the count of its CHUNK records and of its LANDMARK records,
   as `CHUNK records: 2` and `LANDMARK records: 3`.
-  A file the library does not read shows its refusal, and the list is unchanged. Nothing plays the
+  A file the library does not read shows its name, then the refusal as the library words it, and
+  the list is unchanged. Nothing plays the
   audio or draws the landmarks, and a file's records are not drawn on the plot.
 
 **The recorded sensor** answers this view from `events_and_audio_view`, which holds what each app

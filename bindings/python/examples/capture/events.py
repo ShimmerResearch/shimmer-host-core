@@ -331,8 +331,8 @@ def opened(name: str, read: Callable[[str], FileRecords]) -> OpenedFile:
     try:
         r = read(kind)
     except (ValueError, OSError) as e:
-        return OpenedFile(name, (f"{name} ({kind})", f"not read: {e}"), refused=True)
-    lines = [f"{name} ({kind})"]
+        return OpenedFile(name, (name, str(e)), refused=True)
+    lines = [name]
     lines += [f"{key}: {value if isinstance(value, str) else csv_number(value)}" for key, value in r.header.items()]
     if kind == FINGERPRINT_FILE:
         for record in ("CHUNK", "LANDMARK"):

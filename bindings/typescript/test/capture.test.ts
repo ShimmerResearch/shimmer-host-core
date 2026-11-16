@@ -542,6 +542,15 @@ test("the SD card's companion files against the recorded sensor: left on the car
       ],
       "each data file, then its event file, its WAV and its fingerprint file",
     );
+    // A companion ticked itself goes as one, and no file twice; with the layout on, it stays.
+    const eventFile = { path: "events/Trial_00/Shimmer_2F31-000/000", size: off.files[1]!.size };
+    assert.deepEqual(
+      sdDownloadPlan(lib, s.protocol, [eventFile, ...ticked2], listings2, false).files.map((f) => [f.path, f.companion ?? null]),
+      [[eventFile.path, "events"], ...off.files.filter((f) => f.path !== eventFile.path).map((f) => [f.path, f.companion ?? null])],
+      "ticked with its data file: once, as a companion",
+    );
+    assert.deepEqual(sdDownloadPlan(lib, s.protocol, [eventFile], listings2, false).files, [{ ...eventFile, companion: "events" }]);
+    assert.deepEqual(sdDownloadPlan(lib, s.protocol, [eventFile, ...ticked2], listings2, true), { files: ticked2, left: 6 });
     for (const l of listings2) if (l.entries) folders.set(l.path, [...l.entries]);
     const bytes = await download(s, off.files);
     assert.deepEqual(

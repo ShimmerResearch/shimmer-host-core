@@ -637,7 +637,7 @@ namespace ShimmerCapture
             var lines = new List<string> { Name };
             if (Records == null)
             {
-                lines.Add($"not read: {Refusal}");
+                lines.Add(Refusal ?? "");
                 return lines;
             }
             foreach (var field in Records.Header)

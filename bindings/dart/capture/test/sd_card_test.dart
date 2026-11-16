@@ -41,6 +41,16 @@ List<String> sdPaths(TraceSensor sensor, int opcode) {
 }
 
 void main() {
+  test('a companion ticked itself is taken once, as a companion, and stays with Consensys backup layout', () {
+    const data = SdFile('data/T/S-000/000', 10);
+    const event = SdFile('events/T/S-000/000', 4);
+    bool companion(String path) => !path.startsWith('data/');
+    final off = sdTicked([event, data, event], consensys: false, companion: companion);
+    expect(off.map((f) => (f.path, f.companion)), [(event.path, true), (data.path, false)]);
+    expect(sdTicked([event, data], consensys: true, companion: companion).map((f) => f.path), [data.path]);
+    expect(sdTicked([event], consensys: true, companion: companion), isEmpty);
+  });
+
   test('with Consensys backup layout on, the session\'s companion files are listed and left on the card', () async {
     final (Device d, TraceSensor sensor) = await connectRecorded();
     final Directory into = Directory.systemTemp.createTempSync('shimmer-capture-sd');

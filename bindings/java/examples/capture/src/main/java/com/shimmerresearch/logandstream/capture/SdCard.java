@@ -268,17 +268,12 @@ final class SdCard {
 		// The files written beside them: their sessions' folders listed first, then, as the card lays
 		// them out, each after its data file; in Consensys' layout they stay, and are counted.
 		Map<String, List<SdEntry>> companions = listCompanions(files);
-		List<SdFile> taken = new ArrayList<SdFile>();
-		int left = 0;
-		for (SdFile f : files) {
-			taken.add(f);
-			for (SdFile c : companionsOf(f.path, companions)) {
-				if (consensys) {
-					left++;
-				} else {
-					taken.add(c);
-				}
-			}
+		Plan plan = plan(files, consensys, path -> device.sdDataPathForCompanion(path) != null,
+				path -> companionsOf(path, companions));
+		List<SdFile> taken = plan.files;
+		int left = plan.left;
+		if (taken.isEmpty()) {
+			return "in Consensys' layout, the files written beside a data file stay on the card";
 		}
 		long total = 0;
 		for (SdFile f : taken) {
@@ -289,6 +284,45 @@ final class SdCard {
 		device.note("downloading " + taken.size() + " file(s), " + Text.bytes(total)
 				+ (left > 0 ? "; " + left + " file(s) written beside them left on the card, which Consensys does not read" : ""));
 		return resume();
+	}
+
+
+	/** What a download takes, and how many files written beside its data files stay on the card. */
+	static final class Plan {
+		final List<SdFile> files = new ArrayList<SdFile>();
+		int left;
+	}
+
+	/**
+	 * What a download takes of the files ticked (bindings/CAPTURE.md): each data file followed by its
+	 * companions ({@code companionsOf} its path), or, in Consensys' layout, the data files alone with
+	 * the companions counted as left. A companion ticked itself ({@code companion} says so of its
+	 * path) goes as one: at its path, read by its kind's reader; in Consensys' layout it stays on the
+	 * card. No file is taken twice.
+	 */
+	static Plan plan(List<SdFile> files, boolean consensys, java.util.function.Predicate<String> companion,
+			java.util.function.Function<String, List<SdFile>> companionsOf) {
+		Plan plan = new Plan();
+		Set<String> seen = new java.util.HashSet<String>();
+		for (SdFile f : files) {
+			if (companion.test(f.path)) {
+				if (!consensys && seen.add(f.path)) {
+					plan.files.add(new SdFile(f.path, f.size, OpenedFile.kindOf(f.path)));
+				}
+				continue;
+			}
+			if (seen.add(f.path)) {
+				plan.files.add(f);
+			}
+			for (SdFile c : companionsOf.apply(f.path)) {
+				if (consensys) {
+					plan.left++;
+				} else if (seen.add(c.path)) {
+					plan.files.add(c);
+				}
+			}
+		}
+		return plan;
 	}
 
 	/** The kinds of file written beside a data file that the device has, in the library's order: where its probes said yes. */

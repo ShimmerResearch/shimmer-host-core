@@ -181,11 +181,15 @@ public final class SdCard: ObservableObject {
                 }
             }
             if files.isEmpty { return .failure(SdProblem("nothing ticked to download")) }
+            let ticked = sdTicked(files, consensys: layout) { self.session.sdDataPathForCompanion($0) != nil }
+            if ticked.isEmpty {
+                return .failure(SdProblem("with Consensys backup layout, the files written beside a data file stay on the card"))
+            }
             let kinds = companionKinds()
-            let unlisted = await listCompanions(of: files, kinds: kinds)
+            let unlisted = await listCompanions(of: ticked, kinds: kinds)
             var taken: [SdFile] = []
             var left = 0
-            for f in files where !taken.contains(where: { $0.path == f.path }) {
+            for f in ticked where !taken.contains(where: { $0.path == f.path }) {
                 taken.append(f)
                 let companions = self.companions(of: f, kinds: kinds)
                 if layout {
@@ -460,4 +464,20 @@ public func byteCount(_ n: UInt64) -> String {
     if d < 1024 * 1024 { return String(format: "%.1f KB", d / 1024) }
     if d < 1024 * 1024 * 1024 { return String(format: "%.1f MB", d / 1024 / 1024) }
     return String(format: "%.2f GB", d / 1024 / 1024 / 1024)
+}
+
+/// The files ticked that a download takes, before the data files' companions join them
+/// (bindings/CAPTURE.md): each once; a file written beside a data file that is ticked itself
+/// (`companion` says so of its path) as a companion, read by its kind's parser; with Consensys
+/// backup layout, without those, which stay on the card.
+public func sdTicked(_ files: [SdFile], consensys: Bool, companion: (String) -> Bool) -> [SdFile] {
+    var out: [SdFile] = []
+    for f in files where !out.contains(where: { $0.path == f.path }) {
+        if !companion(f.path) {
+            out.append(f)
+        } else if !consensys {
+            out.append(SdFile(path: f.path, size: f.size, companion: true))
+        }
+    }
+    return out
 }

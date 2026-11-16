@@ -347,6 +347,12 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
         queue.sync { p?.sdCompanionPath(dataPath, kind: kind, fileExtension: fileExtension) }
     }
 
+    /// The data file a file written beside one goes with (`sdDataPathForCompanion`); nil for any
+    /// other path, or no session.
+    public func sdDataPathForCompanion(_ path: String) -> String? {
+        queue.sync { p?.sdDataPathForCompanion(path) }
+    }
+
     /// Reads the device's clock (`ClockReading`, in the figures).
     public func readClock() { queue.async { self.askClock(forDrift: false) } }
 

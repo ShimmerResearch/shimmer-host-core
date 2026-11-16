@@ -310,17 +310,12 @@ final class SdCard {
 		} finally {
 			busy = false;
 		}
-		List<SdFile> taken = new ArrayList<SdFile>();
-		int left = 0;
-		for (SdFile f : files) {
-			taken.add(f);
-			for (SdFile c : companionsOf(f.path, companions)) {
-				if (consensys) {
-					left++;
-				} else {
-					taken.add(c);
-				}
-			}
+		Plan plan = plan(files, consensys, path -> mDevice.query(proto -> proto.sdDataPathForCompanion(path)) != null,
+				path -> companionsOf(path, companions));
+		List<SdFile> taken = plan.files;
+		int left = plan.left;
+		if (taken.isEmpty()) {
+			return "in Consensys' layout, the files written beside a data file stay on the card";
 		}
 		long total = 0;
 		for (SdFile f : taken) {
@@ -345,6 +340,45 @@ final class SdCard {
 			}
 		}
 		return kinds;
+	}
+
+
+	/** What a download takes, and how many files written beside its data files stay on the card. */
+	static final class Plan {
+		final List<SdFile> files = new ArrayList<SdFile>();
+		int left;
+	}
+
+	/**
+	 * What a download takes of the files ticked (bindings/CAPTURE.md): each data file followed by its
+	 * companions ({@code companionsOf} its path), or, in Consensys' layout, the data files alone with
+	 * the companions counted as left. A companion ticked itself ({@code companion} says so of its
+	 * path) goes as one: at its path, read by its kind's reader; in Consensys' layout it stays on the
+	 * card. No file is taken twice.
+	 */
+	static Plan plan(List<SdFile> files, boolean consensys, java.util.function.Predicate<String> companion,
+			java.util.function.Function<String, List<SdFile>> companionsOf) {
+		Plan plan = new Plan();
+		Set<String> seen = new java.util.HashSet<String>();
+		for (SdFile f : files) {
+			if (companion.test(f.path)) {
+				if (!consensys && seen.add(f.path)) {
+					plan.files.add(new SdFile(f.path, f.size, OpenedFile.kindOf(f.path)));
+				}
+				continue;
+			}
+			if (seen.add(f.path)) {
+				plan.files.add(f);
+			}
+			for (SdFile c : companionsOf.apply(f.path)) {
+				if (consensys) {
+					plan.left++;
+				} else if (seen.add(c.path)) {
+					plan.files.add(c);
+				}
+			}
+		}
+		return plan;
 	}
 
 	/** A data path's companion of a kind, from the library: the file (an extension's index, or none) or the folder. */

@@ -841,20 +841,33 @@ export async function sdListCompanions(
  * each kind listed, in the library's order of kinds and extensions (the event file; the WAV, then
  * the fingerprint file), the file `sdCompanionPath` names, where its session's listing has it. With
  * the layout on, the files as they are (Consensys' importer reads the first folder under a device's
- * as data), and `left` counts the companions those listings have of the data files taken.
+ * as data), and `left` counts the companions those listings have of the data files taken. A
+ * companion ticked itself (`sdDataPathForCompanion` knows its path) goes as one: with the layout off
+ * at its path, read by its kind's parser; with it on, it stays on the card. No file is taken twice.
  */
 export function sdDownloadPlan(
   lib: LogAndStream,
-  protocol: Pick<LogAndStreamProtocol, "sdCompanionPath">,
+  protocol: Pick<LogAndStreamProtocol, "sdCompanionPath" | "sdDataPathForCompanion">,
   files: readonly SdFile[],
   listings: readonly SdCompanionListing[],
   consensys: boolean,
 ): { files: SdFile[]; left: number } {
   const kinds = lib.sdCompanionKinds;
   const out: SdFile[] = [];
+  const seen = new Set<string>();
+  const take = (f: SdFile): void => {
+    if (seen.has(f.path)) return;
+    seen.add(f.path);
+    out.push(f);
+  };
   let left = 0;
   for (const f of files) {
-    out.push(f);
+    if (protocol.sdDataPathForCompanion(f.path) !== null) {
+      // A companion ticked itself: its kind's name is its tree's root.
+      if (!consensys) take({ path: f.path, size: f.size, companion: f.path.split("/")[0]! });
+      continue;
+    }
+    take(f);
     if (!f.path.startsWith("data/")) continue;
     for (const listing of listings.filter((l) => l.session === sdParent(f.path))) {
       const kind = kinds[listing.kind]!;
@@ -864,7 +877,7 @@ export function sdDownloadPlan(
         const entry = listing.entries?.find((e) => !e.directory && sdChild(listing.path, e.name) === path);
         if (!path || !entry) continue;
         if (consensys) left++;
-        else out.push({ path, size: entry.size, companion: kind.name });
+        else take({ path, size: entry.size, companion: kind.name });
       }
     }
   }

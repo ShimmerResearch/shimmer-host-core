@@ -197,7 +197,7 @@ export class SdCard {
         if (l.entries) this.folders.set(l.path, [...l.entries]);
       }
       plan = sdDownloadPlan(this.lib, s.protocol, files, listings, this.consensys);
-      return null;
+      return plan.files.length ? null : 'with Consensys backup layout, the files written beside a data file stay on the card';
     });
     if (picked !== null) return picked;
     this.run = {

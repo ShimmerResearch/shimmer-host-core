@@ -234,7 +234,7 @@ def drive_window(window, folder: Path) -> list:
         window._ask_file = lambda: str(event_file)
         press(window.btn_ev_open)
         wait("Open a file: an event file's header shown, its 17 records listed", lambda: window.ev_file_view
-             .toPlainText().startswith("000 (event file)\nversion: 1") and window.ev_table.rowCount() == 17
+             .toPlainText().startswith("000\nversion: 1") and window.ev_table.rowCount() == 17
              and "from the event file 000" in window.lbl_ev_count.text() and window.btn_ev_save.isEnabled())
         press(window.btn_ev_clear)
         wait("Clear", lambda: window.ev_table.rowCount() == 0 and not s.markers.every)
