@@ -19,7 +19,9 @@ The package has three entry points, so that an app carries only what its platfor
 - `@shimmerresearch/logandstream/capture`: what Shimmer Capture computes and writes, apart from how
   it shows it (`src/capture.ts`): a stream's figures, the recording's name, columns and rows, the
   data-rate test's steady rate, the factory test's verdict, the clock-drift fit, the SD download's
-  check. The web's Capture page uses it, and React Native's is to.
+  check and the files written beside a data file that go with it, and the event markers and audio
+  view (the list, the markers on the plot, the CSV, the files opened). The web's Capture page and
+  React Native's use it.
 - `@shimmerresearch/logandstream/web`: the browser's links, `BleLink` with `requestShimmer` (Web
   Bluetooth) and `SerialLink` with `requestSerialPort` (Web Serial).
 

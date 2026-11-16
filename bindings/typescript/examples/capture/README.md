@@ -8,10 +8,12 @@ the whole configuration (every sensor and setting the library lists, with its ru
 writes each sensor's calibration at each range, reads and sets the device's clock, toggles the red
 LED, reads the Bluetooth module's version, reads and writes the device's names (each previewed as
 the device will show it) and arms its reboot on disconnect, says whether the firmware has the event
-markers and records audio, turns the event markers on and lists them as they arrive, reads the event
-channel's and the audio recorder's status, browses a Shimmer3R's SD card and
+markers and records audio, turns the event markers on and lists them as they arrive and draws them
+on the plot, saves them as CSV, opens an event file, a WAV or a fingerprint file from disk, reads the
+event channel's and the audio recorder's status, browses a Shimmer3R's SD card and
 downloads its files
-(verified, in the layout Consensys imports, then deleted from the card if asked), and runs the
+(verified, in the layout Consensys imports, or as the card lays them out with the event files, WAVs
+and fingerprint files written beside them, then deleted from the card if asked), and runs the
 data-rate (throughput) test, the factory self-test and a clock-drift measurement. The protocol, the decoding and the calibration are the
 library's, built as WebAssembly, behind the TypeScript binding's host (`ShimmerSession` in
 `src/session.ts`, with `BleLink` in `src/ble.ts` and `SerialLink` in `src/serial.ts`; over USB,
@@ -61,7 +63,9 @@ Open http://localhost:8129/ in Chrome or Edge, and connect a sensor:
 answering as v1.01.026, which has the event markers and audio recording, and on which the Bluetooth
 module's update is offered; 51.2 Hz),
 for trying the page with no hardware. Its first trace is `events_and_audio_view`, what the event
-markers and audio view does. It answers what was recorded, nothing more. A
+markers and audio view does; its SD card answers from `sd_card_browsed`, then
+`sd_card_companions`, which adds the event files, WAVs and fingerprint files the firmware writes
+beside the data. It answers what was recorded, nothing more. A
 sampling-rate write therefore completes but reads back the recording's 51.2 Hz, every
 configuration read back after the first write holds that view's settings (every press recorded,
 the TTL input recorded, the audio fingerprint), and a stream
@@ -95,8 +99,6 @@ driver's (`Accel_LN_X`), and the CSV keeps those names with their formats and un
 - **What shimmer-capture-web does besides:** see "Toward retiring shimmer-capture-web" in
   `bindings/CAPTURE.md`.
 - **Device names.**
-- **The event markers** on the plot, or saved as CSV; and the event and audio files a sensor writes
-  beside its data, opened from disk or downloaded with their session. The library reads all three.
 - **The SD card's files.** The library reads them (`SdDataFile`), but the page has no import yet.
 - **A Shimmer3R's high-g accelerometer and second magnetometer**, which the library does not
   decode yet. Its ExG channels land on the plot's "other" panel.
@@ -109,13 +111,20 @@ driver's (`Accel_LN_X`), and the CSV keeps those names with their formats and un
   and plot, record a CSV and check its rows, stop, the event markers and audio view (Button Mode,
   Record TTL Input and Audio Recording set, the firmware's checks changing nothing, written and read
   back; a write that keeps raw audio asked about and declined, nothing written; the markers on, the
-  inputs' state and a press and its release listed, none lost; both statuses read; the markers off),
+  inputs' state and a press and its release listed, none lost, and not drawn on the plot, which is
+  not streaming; both statuses read; the markers off; the list saved as CSV; a file the library
+  refuses, a WAV, a fingerprint file and an event file opened, the event file's records saved as
+  CSV),
   write the rate, run the data-rate test, run the factory
   test (the chips pass, everything fails), configure (turn a sensor on, change a range, write,
   revert), show and write a calibration, start and stop SD logging and update the card's
   configuration file, read the names, write them (each previewed) and restore the stock ones, arm
   the reboot on disconnect, read the SD card down to a session, download its two files (verified, into the
-  browser's own storage: `?sdFolder=private`) and delete them, read and set the clock, toggle the red LED, read the
+  browser's own storage: `?sdFolder=private`; the view saying it left the session's 2 event files on
+  the card) and delete them, then with Consensys backup layout off download another session's two
+  files each with its event file, WAV and fingerprint file (eight, in that order, each verified, at
+  its path on the card) and delete the eight and their folders under `data/`, `events/` and
+  `audio/`, read and set the clock, toggle the red LED, read the
   Bluetooth module, measure and save the clock drift, then disconnect and connect again. Over the
   recorded base: its version and slots, slot 1 selected and its Shimmer docked (what the dock
   protocol cannot do greyed out, its battery read), slot 2 selected with its SD card once slot 1's

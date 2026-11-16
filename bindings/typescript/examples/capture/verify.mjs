@@ -194,7 +194,7 @@ const checks = [
     },
   ],
   [
-    "event markers and audio: the three settings checked and written, a raw-audio write declined, the markers on and listed, both statuses read, the markers off",
+    "event markers and audio: the three settings checked and written, a raw-audio write declined, the markers on and listed, both statuses read, the markers off; the list saved as CSV, and files opened",
     async () => {
       // Before any other configuration write: the recorded sensor answers every read-back after the
       // first write with the view's settings in, and its Write would then find nothing to write.
@@ -252,8 +252,54 @@ const checks = [
       await click("btnMarkersOff");
       await waitFor(`capture.markers.streaming === false && !capture.busy`, 5000, "the markers off");
       check(/^event stream off: acknowledged/.test(await text("markersResult")), `the result: ${await text("markersResult")}`);
+      // The sensor was not streaming: listed, and not drawn on the plot.
+      check((await evaluate(`capture.markers.plotted.length`)) === 0, "a record drawn while not streaming");
+
+      // Save as CSV: every record since the list was cleared, the oldest first, saved where a
+      // recording is (here a download, kept: the picker went with the recording's check).
+      await evaluate(`(() => { globalThis.savedNames = []; savedBlobs.length = 0; HTMLAnchorElement.prototype.click = function () { savedNames.push(this.download); }; })()`);
+      const saveCsv = async (n) => {
+        await click("btnMarkersCsv");
+        const csv = await waitFor(`savedBlobs[${n}]?.text()`, 5000, "the CSV saved");
+        return { name: await evaluate(`savedNames[${n}]`), csv };
+      };
+      const live = await saveCsv(0);
+      check(/^events_live_\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z\.csv$/.test(live.name), `the CSV's name: ${live.name}`);
+      check(live.csv.endsWith("\r\n") && !/[^\r]\n/.test(live.csv), "the CSV's lines end CRLF");
+      const liveRows = live.csv.trimEnd().split("\r\n");
+      check(liveRows[0] === "source,seq,type,event,channel,button,ttl,flags,ticks,unix_ms,time_utc,dropped", `the CSV's names: ${liveRows[0]}`);
+      check(
+        liveRows.length === 4 && /^live,0,2,Initial state,/.test(liveRows[1]) && /^live,1,1,Button pressed,0,1,0,0x0\d,\d+,\d+\.\d{3},\d{4}-\d\d-\d\dT[\d:.]+Z,0$/.test(liveRows[2]),
+        `the CSV's rows: ${JSON.stringify(liveRows.slice(1))}`,
+      );
+
+      // Files opened from this computer, as the library's file-record traces hold them; each read
+      // whole by the library and shown.
+      await evaluate(`globalThis.firstFile = async (trace) => {
+        const call = (await (await fetch("traces/" + trace + ".trace")).text()).split("\\n").find((l) => l.startsWith("call\\t"));
+        const hex = call.trimEnd().split("\\t").at(-1);
+        return Array.from({ length: hex.length / 2 }, (_, i) => parseInt(hex.slice(2 * i, 2 * i + 2), 16));
+      }`);
+      const refusal = await evaluate(`capture.openMarkersFile([0, 1, 2, 3, 4, 5, 6, 7], "not-an-event-file")`);
+      check(/^not an event file/.test(refusal ?? "") && /not an event file/.test(await text("markersFile")), `a file the library refuses: ${refusal}`);
+      check((await evaluate(`capture.markers.list.length`)) === 3, "a file refused leaves the list as it was");
+      await evaluate(`(async () => capture.openMarkersFile(await firstFile("file_records_audio_wav_headers"), "000.WAV"))()`);
+      let opened = await evaluate(`capture.markers.opened`);
+      check(opened.kind === "WAV" && opened.refusal === null && opened.lines.includes("mode: 3") && /^000\.WAVformat_version: 1/.test(await text("markersFile")), `the WAV: ${JSON.stringify(opened)}`);
+      await evaluate(`(async () => capture.openMarkersFile(await firstFile("file_records_audio_fingerprint_files"), "000.afp"))()`);
+      opened = await evaluate(`capture.markers.opened`);
+      check(opened.kind === "fingerprint file" && opened.lines.slice(-2).join() === "CHUNK records: 2,LANDMARK records: 3", `the fingerprint file: ${opened.lines.slice(-2)}`);
+      check((await evaluate(`capture.markers.source`)) === "live", "a WAV or a fingerprint file leaves the list as it was");
+      await evaluate(`(async () => capture.openMarkersFile(await firstFile("file_records_event_files"), "000"))()`);
+      const fromFile = await evaluate(`capture.markers`);
+      check(fromFile.source === "file" && fromFile.file === "000" && fromFile.list.length === 17 && fromFile.records === 17, `the event file's records: ${fromFile.list.length}`);
+      check(/^17 record\(s\) from the file 000/.test(await text("markersCount")), `the list says it shows a file: ${await text("markersCount")}`);
+      const filed = await saveCsv(1);
+      const fileRows = filed.csv.trimEnd().split("\r\n");
+      check(/^events_file_/.test(filed.name) && fileRows.length === 18 && fileRows[1].startsWith("file,0,1,Button pressed,0,1,0,0x00,58764666458276,"), `the file's CSV: ${filed.name}, ${fileRows[1]}`);
       await click("btnMarkersClear");
       check((await evaluate(`capture.markers.list.length + capture.markers.lost`)) === 0, "Clear empties the list and the count");
+      check((await evaluate(`capture.markers.source`)) === "live" && (await evaluate(`document.getElementById("btnMarkersCsv").disabled`)), "Clear leaves nothing to save");
       await waitFor(idle("READY"), 5000, "READY");
     },
   ],
@@ -330,7 +376,7 @@ const checks = [
     },
   ],
   [
-    "SD card: down to a session, its files downloaded and verified, then deleted with their folders",
+    "SD card: down to a session, its files downloaded and verified (the files written beside them left on the card), then deleted with their folders",
     async () => {
       const trial = "data/DefaultTrial_1790927000";
       const sessionDir = `${trial}/Shimmer_2F31-000`;
@@ -350,6 +396,10 @@ const checks = [
       await evaluate(`document.querySelectorAll("#sdTree input[type=checkbox]").forEach((b) => { b.checked = true; b.dispatchEvent(new Event("change")); })`);
       await click("btnSdDownload");
       await waitFor(`capture.sd.run?.verified.length === 2 && !capture.busy`, 20000, "both files downloaded and verified");
+      // With the backup layout on, the session's two event files stay on the card (it has no audio).
+      const firstRun = await evaluate(`capture.sd.run`);
+      check(firstRun.consensys && firstRun.files.length === 2 && firstRun.left === 2, `the files written beside them: ${JSON.stringify(firstRun)}`);
+      check(/2 file\(s\) written beside them left on the card/.test(await text("sdProgressText")), `the view: ${await text("sdProgressText")}`);
       const sizes = await evaluate(`(async () => {
         let dir = await navigator.storage.getDirectory();
         for (const p of [capture.sd.run.stamp, "e747aa7d2f31", ...${JSON.stringify(sessionDir)}.split("/")]) dir = await dir.getDirectoryHandle(p);
@@ -362,6 +412,56 @@ const checks = [
       await waitFor(`capture.sd.at === "data" && !capture.busy`, 10000, "back in data, the session's folders gone");
       const left = await evaluate(`capture.sd.entries`);
       check(left.length === 18 && !left.includes("DefaultTrial_1790927000"), `data after the delete: ${left.length}`);
+      await waitFor(idle("READY"), 5000, "READY");
+    },
+  ],
+  [
+    "SD card without the backup layout: a session's files downloaded each with its event file, WAV and fingerprint file, all verified, then deleted with their folders under data/, events/ and audio/",
+    async () => {
+      const sessionDir = "data/Trial_00/Shimmer_2F31-000";
+      const open = (name) =>
+        evaluate(`[...document.querySelectorAll("#sdTree .sd-open")].find((b) => b.textContent === ${JSON.stringify(name + "/")}).click()`);
+      await click("chkSdConsensys");
+      check((await evaluate(`document.getElementById("chkSdConsensys").checked`)) === false, "the layout off");
+      check((await evaluate(`capture.sd.at`)) === "data", "from data");
+      await open("Trial_00");
+      await waitFor(`capture.sd.at === "data/Trial_00" && !capture.busy`, 10000, "the trial listed");
+      await open("Shimmer_2F31-000");
+      await waitFor(`capture.sd.at === ${JSON.stringify(sessionDir)} && !capture.busy`, 10000, "the session listed");
+      check((await evaluate(`capture.sd.entries.join()`)) === "000,001", "the session's two files");
+      await evaluate(`document.querySelectorAll("#sdTree input[type=checkbox]").forEach((b) => { b.checked = true; b.dispatchEvent(new Event("change")); })`);
+      await click("btnSdDownload");
+      await waitFor(`capture.sd.run?.done.length === 8 && !capture.busy`, 30000, "the eight files downloaded");
+      const run = await evaluate(`capture.sd.run`);
+      const beside = (n) => [`${sessionDir}/${n}`, `events/Trial_00/Shimmer_2F31-000/${n}`, `audio/Trial_00/Shimmer_2F31-000/${n}.WAV`, `audio/Trial_00/Shimmer_2F31-000/${n}.AFP`];
+      const order = [...beside("000"), ...beside("001")];
+      check(run.files.join() === order.join(), `each data file, then its event file, WAV and fingerprint file: ${run.files.join(", ")}`);
+      check(run.verified.join() === order.join() && run.left === 0, `verified: ${run.verified.join(", ")}`);
+      // Each at its path on the card, in the browser's own storage.
+      const sizes = await evaluate(`(async () => {
+        const sizes = [];
+        for (const path of ${JSON.stringify(order)}) {
+          let dir = await navigator.storage.getDirectory();
+          const parts = path.split("/");
+          for (const p of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(p);
+          sizes.push((await (await dir.getFileHandle(parts.at(-1))).getFile()).size);
+        }
+        return sizes;
+      })()`);
+      check(sizes.join() === "3000,336,712,556,2500,336,812,556", `at their paths on the card: ${sizes}`);
+      await evaluate(`globalThis.confirm = () => true`);
+      const logged = await evaluate(`document.getElementById("log").textContent.length`);
+      await click("btnSdDelete");
+      await waitFor(`capture.sd.at === "data" && capture.sd.run.verified.length === 0 && !capture.busy`, 20000, "back in data, everything deleted");
+      await waitFor(`document.getElementById("log").textContent.includes("SD delete of data/Trial_00: deleted")`, 5000, "the log");
+      const deletes = await evaluate(`document.getElementById("log").textContent.slice(${logged})`);
+      const deleted = [...deletes.matchAll(/SD delete of (\S+): deleted/g)].map((m) => m[1]);
+      const folders = [sessionDir, "events/Trial_00/Shimmer_2F31-000", "audio/Trial_00/Shimmer_2F31-000", "data/Trial_00"];
+      check(deleted.join() === [...order, ...folders].join(), `the deletes, in order: ${deleted.join(", ")}`);
+      const left = await evaluate(`capture.sd.entries`);
+      check(left.length === 17 && !left.includes("Trial_00"), `data after the delete: ${left.length}`);
+      await click("chkSdConsensys");
+      check((await evaluate(`document.getElementById("chkSdConsensys").checked`)) === true, "the layout on again");
       await waitFor(idle("READY"), 5000, "READY");
     },
   ],
