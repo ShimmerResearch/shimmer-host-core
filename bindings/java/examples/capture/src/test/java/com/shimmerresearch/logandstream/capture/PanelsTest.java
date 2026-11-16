@@ -38,8 +38,13 @@ public class PanelsTest {
 		assertEquals("Other", Panels.of("Accel_HighG_X"));
 		assertEquals("Other", Panels.of("Int_Exp_A12_Extra"));
 		assertEquals("Other", Panels.of("Event_Marker"));
-		// The sound level, where a Shimmer3R samples it.
-		assertEquals("Other", Panels.of("Sound_Level"));
+	}
+
+	@Test
+	public void theSoundLevelHasAPanelOfItsOwn() {
+		// A Shimmer3R's, alone: a few dB of change would be lost on an axis shared with the battery's percentage
+		assertEquals("Sound level", Panels.of("Sound_Level"));
+		assertEquals("Sound level", Panels.ALL.get(Panels.ALL.size() - 2));
 	}
 
 	@Test

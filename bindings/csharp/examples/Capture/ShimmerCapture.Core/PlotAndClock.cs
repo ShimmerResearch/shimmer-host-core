@@ -13,7 +13,7 @@ namespace ShimmerCapture
 {
     public enum PlotPanel
     {
-        LowNoiseAccel, WideRangeAccel, Gyro, Mag, Battery, Pressure, Temperature, Adc, Exg, Gsr, Ppg, Other,
+        LowNoiseAccel, WideRangeAccel, Gyro, Mag, Battery, Pressure, Temperature, Adc, Exg, Gsr, Ppg, SoundLevel, Other,
     }
 
     public static class Plot
@@ -26,6 +26,7 @@ namespace ShimmerCapture
             PlotPanel.Exg => "ExG",
             PlotPanel.Gsr => "GSR",
             PlotPanel.Ppg => "PPG",
+            PlotPanel.SoundLevel => "Sound level",
             _ => p.ToString(),
         };
 
@@ -45,6 +46,8 @@ namespace ShimmerCapture
             if (Regex.IsMatch(name, @"^(ExG[12]_CH|Test_CHIP[12]_CH|ECG_|EMG_)") && !Regex.IsMatch(name, @"_Status\d$")) return PlotPanel.Exg;
             if (name.StartsWith("GSR_", StringComparison.Ordinal)) return PlotPanel.Gsr;
             if (Regex.IsMatch(name, @"^PPG\d?_A\d+$")) return PlotPanel.Ppg;
+            // A panel of its own: a few dB of change would be lost on an axis shared with the battery's percentage.
+            if (name == "Sound_Level") return PlotPanel.SoundLevel;
             return PlotPanel.Other;
         }
 

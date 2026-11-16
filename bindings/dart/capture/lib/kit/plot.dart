@@ -16,6 +16,7 @@ enum PlotPanel {
   exg('ExG'),
   gsr('GSR'),
   ppg('PPG'),
+  soundLevel('Sound level'),
   other('Other');
 
   const PlotPanel(this.title);
@@ -40,6 +41,8 @@ PlotPanel? plotPanel(String name) {
   }
   if (name.startsWith('GSR_')) return PlotPanel.gsr;
   if (RegExp(r'^PPG\d?_A\d+$').hasMatch(name)) return PlotPanel.ppg;
+  // A panel of its own: a few dB of change would be lost on an axis shared with the battery's percentage.
+  if (name == 'Sound_Level') return PlotPanel.soundLevel;
   return PlotPanel.other;
 }
 

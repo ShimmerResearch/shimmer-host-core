@@ -7,7 +7,7 @@ import re
 from typing import Optional
 
 PANELS = ("Low-noise accel", "Wide-range accel", "Gyro", "Mag", "Battery", "Pressure", "Temperature", "ADC", "ExG",
-          "GSR", "PPG", "Other")
+          "GSR", "PPG", "Sound level", "Other")
 
 
 def plot_panel(name: str) -> Optional[str]:
@@ -38,4 +38,7 @@ def plot_panel(name: str) -> Optional[str]:
         return "GSR"
     if re.fullmatch(r"PPG\d?_A\d+", name):
         return "PPG"
+    # A panel of its own: a few dB of change would be lost on an axis shared with the battery's percentage.
+    if name == "Sound_Level":
+        return "Sound level"
     return "Other"

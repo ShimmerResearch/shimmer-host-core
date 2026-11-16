@@ -739,7 +739,7 @@ namespace ShimmerCapture.Tests
                 ("Battery", PlotPanel.Battery), ("Pressure_BMP390", PlotPanel.Pressure), ("Temperature_BMP390", PlotPanel.Temperature),
                 ("Skin_Temperature", PlotPanel.Temperature), ("Int_Exp_A12", PlotPanel.Adc), ("Ext_Exp_A7", PlotPanel.Adc),
                 ("ExG1_CH1_24BIT", PlotPanel.Exg), ("ECG_LL-RA_24BIT", PlotPanel.Exg), ("ExG1_Status2", PlotPanel.Other), ("GSR_Skin_Conductance", PlotPanel.Gsr),
-                ("PPG_A13", PlotPanel.Ppg), ("PPG1_A13", PlotPanel.Ppg), ("Batt_Percentage", PlotPanel.Other), ("Timestamp", null),
+                ("PPG_A13", PlotPanel.Ppg), ("PPG1_A13", PlotPanel.Ppg), ("Batt_Percentage", PlotPanel.Other), ("Sound_Level", PlotPanel.SoundLevel), ("Timestamp", null),
                 ("System_Timestamp_Plot", null), ("Packet_Reception_Rate_Trial", null),
             };
             foreach (var (name, panel) in cases) Assert.True(Plot.PanelFor(name) == panel, name);

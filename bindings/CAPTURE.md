@@ -349,8 +349,8 @@ level as a channel in the data. Over Bluetooth only: the dock protocol has none 
 
   Nothing is hidden or greyed by the app: a combination the firmware does not keep is corrected by
   the checks Write makes.
-- **The sound level** is the `Sound_Level` channel, in nominal dB(A): in the plot's Other panel and
-  a column of the recording, NaN where the device has no level yet. No command says whether a
+- **The sound level** is the `Sound_Level` channel, in nominal dB(A): in the plot's Sound level
+  panel and a column of the recording, NaN where the device has no level yet. No command says whether a
   device has the channel: firmware without it clears the setting, so the configuration read back
   after Write answers.
 - **Event markers on, off** (`set_event_stream`), from READY and only where the probe said yes:
@@ -525,7 +525,8 @@ driver's):
 | ExG | `ExG1_CH*`, `ExG2_CH*`, `Test_CHIP*_CH*`, `ECG_*`, `EMG_*`, but not `*_Status<n>` |
 | GSR | `GSR_*` |
 | PPG | `PPG_A<n>`, `PPG<n>_A<n>` |
-| Other | The rest, but the timestamps and the reception figures: a Shimmer3R's `Sound_Level` (nominal dB(A), NaN where there is no level) among them |
+| Sound level | A Shimmer3R's `Sound_Level` (nominal dB(A), NaN where there is no level), alone: a few dB of change would be lost on an axis shared with the battery's percentage |
+| Other | The rest, but the timestamps and the reception figures |
 
 A window of 5, 10 or 30 s; calibrated or raw values; Clear. With several devices streaming, the plot
 shows the chosen device.

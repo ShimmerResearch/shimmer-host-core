@@ -18,7 +18,7 @@ public class PanelsTest {
 				{ "ExG2_CH2_16BIT", "ExG" }, { "Test_CHIP1_CH1_24BIT", "ExG" }, { "ECG_LL-RA_24BIT", "ExG" },
 				{ "EMG_CH1_24BIT", "ExG" }, { "GSR_Skin_Resistance", "GSR" }, { "PPG_A13", "PPG" },
 				{ "PPG1_A12", "PPG" }, { "Batt_Percentage", "Other" }, { "Ext_Exp_A", "Other" },
-				{ "Sound_Level", "Other" } };
+				{ "Sound_Level", "Sound level" } };
 		for (String[] c : cases) {
 			assertEquals(c[0], c[1], Panels.of(c[0]));
 		}
@@ -41,7 +41,7 @@ public class PanelsTest {
 
 	@Test
 	public void everyPanelIsListedOnce() {
-		assertEquals(12, Panels.ALL.length);
+		assertEquals(13, Panels.ALL.length);
 		assertEquals("Other", Panels.ALL[Panels.ALL.length - 1]);
 	}
 }
