@@ -19,6 +19,7 @@ import java.util.function.Consumer;
 
 import com.shimmerresearch.logandstream.Event;
 import com.shimmerresearch.logandstream.LogAndStreamSession;
+import com.shimmerresearch.logandstream.SdCompanionKind;
 import com.shimmerresearch.logandstream.SdDataFile;
 import com.shimmerresearch.logandstream.SdDataFileException;
 import com.shimmerresearch.logandstream.SdEntry;
@@ -28,8 +29,11 @@ import com.shimmerresearch.logandstream.SdResult;
  * The SD card view's state (bindings/CAPTURE.md, The SD card): a Shimmer3R's card over Bluetooth,
  * its folders and free space; the files ticked downloaded into a folder, under Consensys' backup
  * layout or as the card lays them out, with progress, abort and resume; each verified, and the
- * verified deleted from the card with the folders they leave empty. The library does the work; its
- * calls block: off the main thread.
+ * verified deleted from the card with the folders they leave empty. The files the firmware writes
+ * beside a data file (events/ and audio/), where the device has them, go with their session: listed
+ * before anything is downloaded, then, as the card lays them out, each downloaded after its data file
+ * and verified by the library's reader for its kind; in Consensys' layout they stay on the card, and
+ * the view says how many. The library does the work; its calls block: off the main thread.
  */
 final class SdCard {
 
@@ -37,12 +41,23 @@ final class SdCard {
 	static final class SdFile {
 		final String path;
 		final long size;
+		/** Null for a data file; for a file written beside one, the reader for its kind. */
+		final OpenedFile.Kind companion;
 
 		SdFile(String path, long size) {
+			this(path, size, null);
+		}
+
+		SdFile(String path, long size, OpenedFile.Kind companion) {
 			this.path = path;
 			this.size = size;
+			this.companion = companion;
 		}
 	}
+
+	/** The FatFs results of a listing refused as not found, FR_NO_FILE and FR_NO_PATH: that session has none of that kind. */
+	static final int FR_NO_FILE = 4;
+	static final int FR_NO_PATH = 5;
 
 	/** A download: the device's MAC, where it goes, its files, those done and those verified. Kept after it ends, to resume and to delete from. */
 	static final class Run {
@@ -54,6 +69,8 @@ final class SdCard {
 		final List<SdFile> files;
 		final Set<String> done = Collections.synchronizedSet(new HashSet<String>());
 		final List<String> verified = Collections.synchronizedList(new ArrayList<String>());
+		/** In Consensys' layout, the files written beside the data files taken that stay on the card; 0 otherwise. */
+		volatile int companionsLeft;
 
 		Run(String mac, File folder, String stamp, boolean consensys, List<SdFile> files) {
 			this.mac = mac;
@@ -213,15 +230,37 @@ final class SdCard {
 		}
 	}
 
-	/** Every entry of a folder, 16 at a time, asking again from the next while more follow. */
+	/** Every entry of a folder, 16 at a time, asking again from the next while more follow. What failed, or null. */
 	private String list(String path) {
+		Refusal refused = listing(path);
+		return refused == null ? null : refused.why;
+	}
+
+	/** A listing the card or the session did not finish: the card's result (null if none came), and why. */
+	private static final class Refusal {
+		final SdResult result;
+		final String why;
+
+		Refusal(SdResult result, String why) {
+			this.result = result;
+			this.why = why;
+		}
+
+		/** The card found no such folder: FR_NO_FILE or FR_NO_PATH. */
+		boolean notFound() {
+			return result != null && result.status != null && (result.status == FR_NO_FILE || result.status == FR_NO_PATH);
+		}
+	}
+
+	/** {@link #list}, its refusal whole; null if listed. */
+	private Refusal listing(String path) {
 		List<SdEntry> entries = new ArrayList<SdEntry>();
 		while (true) {
 			int start = entries.size();
 			SdResult r = sd("the SD listing of " + path, SdResult.LIST_DIRECTORY, Device.STEP_MS,
 					s -> s.sdListDirectory(path, start));
 			if (r == null || !r.complete) {
-				return why(r, "the SD listing of " + path);
+				return new Refusal(r, why(r, "the SD listing of " + path));
 			}
 			entries.addAll(r.entries);
 			if (r.figures.length < 2 || r.figures[1] != 1 || r.entries.isEmpty()) {
@@ -262,13 +301,124 @@ final class SdCard {
 		if (files.isEmpty()) {
 			return "nothing ticked to download";
 		}
-		long total = 0;
+		// The files written beside them: their sessions' folders listed first, then, as the card lays
+		// them out, each after its data file; in Consensys' layout they stay, and are counted.
+		Map<String, List<SdEntry>> companions;
+		busy = true;
+		try {
+			companions = listCompanions(files);
+		} finally {
+			busy = false;
+		}
+		List<SdFile> taken = new ArrayList<SdFile>();
+		int left = 0;
 		for (SdFile f : files) {
+			taken.add(f);
+			for (SdFile c : companionsOf(f.path, companions)) {
+				if (consensys) {
+					left++;
+				} else {
+					taken.add(c);
+				}
+			}
+		}
+		long total = 0;
+		for (SdFile f : taken) {
 			total += f.size;
 		}
-		run = new Run(mDevice.figures().macAddress, folder, importStamp(System.currentTimeMillis()), consensys, files);
-		mDevice.note(LogEntry.Level.INFO, "downloading " + files.size() + " file(s), " + Text.bytes(total));
+		Run r = new Run(mDevice.figures().macAddress, folder, importStamp(System.currentTimeMillis()), consensys, taken);
+		r.companionsLeft = left;
+		run = r;
+		mDevice.note(LogEntry.Level.INFO, "downloading " + taken.size() + " file(s), " + Text.bytes(total)
+				+ (left > 0 ? "; " + left + " file(s) written beside them left on the card, which Consensys does not read" : ""));
 		return resume();
+	}
+
+	/** The kinds of file written beside a data file that the device has, in the library's order: where it said yes when asked. */
+	private List<SdCompanionKind> kindsHad() {
+		DeviceFigures f = mDevice.figures();
+		List<SdCompanionKind> kinds = new ArrayList<SdCompanionKind>();
+		for (SdCompanionKind kind : SdCompanionKind.all()) {
+			if (kind.name.equals("events") ? Boolean.TRUE.equals(f.eventChannel)
+					: kind.name.equals("audio") && Boolean.TRUE.equals(f.audio)) {
+				kinds.add(kind);
+			}
+		}
+		return kinds;
+	}
+
+	/** A data path's companion of a kind, from the library: the file (an extension's index, or none) or the folder. */
+	private String companionPath(String dataPath, int kind, int extension) {
+		return mDevice.query(proto -> proto.sdCompanionPath(dataPath, kind, extension));
+	}
+
+	/**
+	 * Lists, before anything is downloaded, the folder of each session a file under data/ is taken
+	 * from, under each kind's root the device has: the sessions in the order their first files come,
+	 * and for each the kinds in the library's order. Listed as a folder is, and kept. A listing
+	 * refused as not found means that session has none of that kind; any other refusal is shown, and
+	 * that session has none of that kind in this download. Each listing by its folder's path.
+	 */
+	private Map<String, List<SdEntry>> listCompanions(List<SdFile> files) {
+		Map<String, List<SdEntry>> listed = new HashMap<String, List<SdEntry>>();
+		List<SdCompanionKind> kinds = kindsHad();
+		if (kinds.isEmpty()) {
+			return listed;
+		}
+		Set<String> sessions = new LinkedHashSet<String>();
+		for (SdFile f : files) {
+			if (f.path.startsWith("data/")) {
+				sessions.add(parent(f.path));
+			}
+		}
+		for (String session : sessions) {
+			for (SdCompanionKind kind : kinds) {
+				String dir = companionPath(session, kind.index, SdCompanionKind.NO_EXTENSION);
+				if (dir == null || listed.containsKey(dir)) {
+					continue;
+				}
+				boolean known;
+				synchronized (mFolders) {
+					known = mFolders.containsKey(dir);
+				}
+				Refusal refused = known ? null : listing(dir);
+				if (refused == null) {
+					synchronized (mFolders) {
+						listed.put(dir, new ArrayList<SdEntry>(mFolders.get(dir)));
+					}
+				} else if (!refused.notFound()) {
+					mDevice.note(LogEntry.Level.WARNING, refused.why + ": none of " + dir + " in this download");
+				}
+			}
+		}
+		return listed;
+	}
+
+	/**
+	 * The files written beside a data file that its session's listings have, in the library's order of
+	 * kinds and extensions: the event file; the WAV, then the fingerprint file.
+	 */
+	private List<SdFile> companionsOf(String dataPath, Map<String, List<SdEntry>> listed) {
+		List<SdFile> out = new ArrayList<SdFile>();
+		if (!dataPath.startsWith("data/")) {
+			return out;
+		}
+		for (SdCompanionKind kind : kindsHad()) {
+			int extensions = Math.max(1, kind.extensions.size());
+			for (int e = 0; e < extensions; e++) {
+				String path = companionPath(dataPath, kind.index, kind.extensions.isEmpty() ? SdCompanionKind.NO_EXTENSION : e);
+				List<SdEntry> entries = path == null ? null : listed.get(parent(path));
+				if (entries == null) {
+					continue;
+				}
+				for (SdEntry entry : entries) {
+					if (!entry.directory && !entry.nameTruncated && child(parent(path), entry.name).equals(path)) {
+						out.add(new SdFile(path, entry.size, OpenedFile.kindOf(path)));
+					}
+				}
+			}
+		}
+		return out;
 	}
 
 	private String walk(String dir, List<SdFile> files) {
@@ -352,7 +502,7 @@ final class SdCard {
 					mDevice.note(LogEntry.Level.INFO, f.path + ": already whole in the folder");
 				}
 				r.done.add(f.path);
-				String why = unverified(file, f.size);
+				String why = f.companion == null ? unverified(file, f.size) : unverified(file, f.size, f.companion);
 				if (why != null) {
 					mDevice.note(LogEntry.Level.WARNING, f.path + ": not verified, so not to be deleted (" + why + ")");
 				} else {
@@ -446,11 +596,31 @@ final class SdCard {
 		}
 	}
 
+	/**
+	 * A file written beside a data file, downloaded whole and read by the library's reader for its
+	 * kind (the WAV by its header, with its length) as a data file is by SdDataFile: its size the size
+	 * the card listed, and read without a refusal. Why not, or null if it is.
+	 */
+	static String unverified(File file, long size, OpenedFile.Kind kind) {
+		byte[] data;
+		try {
+			data = CsvFiles.readAll(file);
+		} catch (IOException e) {
+			return "it cannot be read back";
+		}
+		if (data.length != size) {
+			return data.length + " bytes where the card has " + size;
+		}
+		return OpenedFile.read(file.getName(), data, kind).refusal;
+	}
+
 	// --- Deleting --------------------------------------------------------------------------------
 
 	/**
-	 * Deletes the verified files from the card, then the folders they leave empty, deepest first,
-	 * inside data/ only (the firmware deletes nothing else); a folder not listed here is left alone,
+	 * Deletes the verified files from the card, in the order they were downloaded, then the folders
+	 * they leave empty, deepest first, inside data/ and, where the device has them, events/ and audio/
+	 * (the firmware deletes nothing else); at one depth, in the order their files were downloaded,
+	 * which puts a folder under data/ before its companions'. A folder not listed here is left alone,
 	 * and the card refuses one that is not empty. What failed, or null.
 	 */
 	String deleteVerified() {
@@ -461,6 +631,11 @@ final class SdCard {
 		busy = true;
 		try {
 			String problem = null;
+			List<String> roots = new ArrayList<String>();
+			roots.add("data/");
+			for (SdCompanionKind kind : kindsHad()) {
+				roots.add(kind.name + "/");
+			}
 			List<String> emptied = new ArrayList<String>();
 			for (String path : new ArrayList<String>(r.verified)) {
 				SdResult result = sd("the SD delete of " + path, SdResult.DELETE, Device.STEP_MS, s -> s.sdDelete(path));
@@ -490,7 +665,7 @@ final class SdCard {
 					List<SdEntry> left = mFolders.get(dir);
 					empty = left != null && left.isEmpty();
 				}
-				if (!dir.startsWith("data/") || !empty) {
+				if (!under(dir, roots) || !empty) {
 					continue;
 				}
 				final String folder = dir;
@@ -520,6 +695,15 @@ final class SdCard {
 		} finally {
 			busy = false;
 		}
+	}
+
+	private static boolean under(String path, List<String> roots) {
+		for (String root : roots) {
+			if (path.startsWith(root)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private void removeListed(String dir, String path) {

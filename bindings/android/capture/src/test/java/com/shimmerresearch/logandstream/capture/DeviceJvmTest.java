@@ -1,13 +1,16 @@
 package com.shimmerresearch.logandstream.capture;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeTrue;
 
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
@@ -24,8 +27,9 @@ import com.shimmerresearch.logandstream.SdEntry;
 
 /**
  * The app's {@link Device} against the recorded sensor on the JVM, with a desktop build of the
- * library: what the configuration editor and the other views do. Runs only when given one
- * ({@code -PnativeDir}).
+ * library: what the configuration editor and the other views do, and an event file, a WAV and a
+ * fingerprint file opened, each the bytes of the library's conformance traces. Runs only when given
+ * one ({@code -PnativeDir}).
  */
 public class DeviceJvmTest {
 
@@ -293,7 +297,15 @@ public class DeviceJvmTest {
 
 	@Test
 	public void theSdCardsSessionIsDownloadedVerifiedAndDeletedWithItsFolders() {
-		SdCard card = new SdCard(mDevice);
+		consensysLayout(new SdCard(mDevice));
+	}
+
+	/**
+	 * The first part of the recorded card: down to its session, both files downloaded in Consensys'
+	 * layout, the session's two event files left on the card (its audio folder not found: none), the
+	 * two deleted and their folders.
+	 */
+	private void consensysLayout(SdCard card) {
 		assertEquals(null, card.open());
 		String session = "data/DefaultTrial_1790927000/Shimmer_2F31-000";
 		for (String path : new String[] { "data", "data/DefaultTrial_1790927000", session }) {
@@ -309,9 +321,183 @@ public class DeviceJvmTest {
 		File first = new File(mFolder.getRoot(), card.run.stamp + "/e747aa7d2f31/" + session + "/000");
 		assertEquals(3000, first.length());
 		assertEquals(2, card.run.verified.size());
+		assertEquals(2, card.run.files.size());
+		assertEquals("the session's two event files, which Consensys does not read", 2, card.run.companionsLeft);
 		assertEquals(null, card.deleteVerified());
 		assertEquals("data", card.at);
 		assertEquals(18, card.entries().size());
+	}
+
+	/**
+	 * Then, with Consensys' layout off, another session's files with those written beside them: each
+	 * data file followed by its event file, its WAV and its fingerprint file, at its path on the card,
+	 * each verified by the library's reader for its kind; the eight deleted in that order, then the
+	 * session's folders under data/, events/ and audio/, and the trial's under data/.
+	 */
+	@Test
+	public void withTheLayoutOffTheFilesWrittenBesideEachDataFileAreDownloadedVerifiedAndDeletedWithIt() throws Exception {
+		SdCard card = new SdCard(mDevice);
+		consensysLayout(card);
+		card.consensys = false;
+		assertNull(card.openFolder("data/Trial_00"));
+		assertNull(card.openFolder(CaptureCheck.COMPANIONS_SESSION));
+		for (SdEntry e : card.entries()) {
+			card.selected.add(SdCard.child(CaptureCheck.COMPANIONS_SESSION, e.name));
+		}
+		assertEquals(2, card.selected.size());
+		File into = mFolder.newFolder("SD card");
+		assertNull(card.download(into));
+		List<String> taken = new ArrayList<String>();
+		for (SdCard.SdFile f : card.run.files) {
+			taken.add(f.path);
+		}
+		assertEquals(CaptureCheck.COMPANIONS_DOWNLOADED, taken);
+		assertEquals("all eight verified", CaptureCheck.COMPANIONS_DOWNLOADED, card.run.verified);
+		assertEquals(0, card.run.companionsLeft);
+
+		// Each at its path on the card, and each what its kind's reader says it is.
+		for (String n : Arrays.asList("000", "001")) {
+			File data = new File(into, "data/Trial_00/Shimmer_2F31-000/" + n);
+			assertNull(SdCard.unverified(data, data.length()));
+			File events = new File(into, "events/Trial_00/Shimmer_2F31-000/" + n);
+			assertEquals(336, events.length());
+			OpenedFile read = OpenedFile.read(n, CsvFiles.readAll(events));
+			assertNull(read.refusal);
+			assertEquals("the header and 17 records", 17, read.records.size());
+			File afp = new File(into, "audio/Trial_00/Shimmer_2F31-000/" + n + ".AFP");
+			assertEquals(556, afp.length());
+			read = OpenedFile.read(afp.getName(), CsvFiles.readAll(afp));
+			assertEquals(2, read.chunks);
+			assertEquals(3, read.landmarks);
+		}
+		File wav = new File(into, "audio/Trial_00/Shimmer_2F31-000/000.WAV");
+		assertEquals(712, wav.length());
+		assertTrue(OpenedFile.read(wav.getName(), CsvFiles.readAll(wav)).summary.contains("samples: 100"));
+		wav = new File(into, "audio/Trial_00/Shimmer_2F31-000/001.WAV");
+		assertEquals(812, wav.length());
+		assertTrue(OpenedFile.read(wav.getName(), CsvFiles.readAll(wav)).summary.contains("samples: 150"));
+
+		int writes = mSensor.writes().size();
+		assertNull(card.deleteVerified());
+		List<String> deleted = new ArrayList<String>();
+		for (byte[] write : mSensor.writes().subList(writes, mSensor.writes().size())) {
+			if ((write[0] & 0xFF) == 0xCA) {
+				deleted.add(new String(write, 2, write[1] & 0xFF, StandardCharsets.US_ASCII));
+			}
+		}
+		List<String> expected = new ArrayList<String>(CaptureCheck.COMPANIONS_DOWNLOADED);
+		expected.addAll(Arrays.asList("data/Trial_00/Shimmer_2F31-000", "events/Trial_00/Shimmer_2F31-000",
+				"audio/Trial_00/Shimmer_2F31-000", "data/Trial_00"));
+		assertEquals("the eight in the order downloaded, then the folders, data/'s before its companions'", expected, deleted);
+		assertEquals("data", card.at);
+		List<String> left = new ArrayList<String>();
+		for (SdEntry e : card.entries()) {
+			left.add(e.name);
+		}
+		assertEquals(17, left.size());
+		assertFalse(left.contains("Trial_00"));
+	}
+
+	// --- Open a file --------------------------------------------------------------------------------
+
+	/** The bytes of each call of one of the library's file-records traces, in order. */
+	private static List<byte[]> traceFiles(String trace) throws Exception {
+		List<byte[]> files = new ArrayList<byte[]>();
+		File traces = new File(System.getProperty("shimmer.traces"));
+		String text = new String(CsvFiles.readAll(new File(traces, trace + ".trace")), StandardCharsets.UTF_8);
+		for (String line : text.split("\n")) {
+			String[] call = line.split("\t", -1);
+			if (call[0].equals("call")) {
+				// A WAV's call gives the file's length first.
+				files.add(RecordedSensor.unhex(call[call.length - 1].trim()));
+			}
+		}
+		return files;
+	}
+
+	@Test
+	public void aFileIsReadByItsExtensionInAnyCase() {
+		assertEquals(OpenedFile.Kind.WAV, OpenedFile.kindOf("000.WAV"));
+		assertEquals(OpenedFile.Kind.WAV, OpenedFile.kindOf("000.wav"));
+		assertEquals(OpenedFile.Kind.FINGERPRINT, OpenedFile.kindOf("001.Afp"));
+		assertEquals(OpenedFile.Kind.EVENT_FILE, OpenedFile.kindOf("000"));
+		assertEquals(OpenedFile.Kind.EVENT_FILE, OpenedFile.kindOf("events.csv"));
+	}
+
+	@Test
+	public void anEventFilesHeaderIsShownAndItsRecordsReplaceTheListUntilALiveRecordClearsIt() throws Exception {
+		byte[] bytes = traceFiles("file_records_event_files").get(0);
+		assertEquals(336, bytes.length);
+		OpenedFile read = OpenedFile.read("000", bytes);
+		assertNull(read.refusal);
+		assertEquals(OpenedFile.Kind.EVENT_FILE, read.kind);
+		assertEquals("000", read.summary.get(0));
+		assertEquals("version: 1", read.summary.get(1));
+		assertTrue(read.summary.toString(), read.summary.contains("hardware_version: 10"));
+		assertTrue(read.summary.toString(), read.summary.contains("rtc_offset_ticks: 0"));
+		assertEquals("the header's 16 fields", 17, read.summary.size());
+		assertEquals(17, read.records.size());
+		assertEquals("Button pressed", read.records.get(0).text);
+		assertEquals(com.shimmerresearch.logandstream.EventRecord.EDGE, read.records.get(0).kind);
+
+		EventMarkers markers = new EventMarkers();
+		markers.turnedOn();
+		markers.add(0, 0, "Initial state");
+		assertTrue(read.showIn(markers));
+		assertEquals("000", markers.file());
+		assertEquals(17, markers.count());
+		assertEquals("the newest first", read.records.get(16).seq, markers.listed().get(0).seq);
+		File saved = markers.saveCsv(mFolder.getRoot(), 1794821400125L);
+		assertTrue(saved.getName(), saved.getName().startsWith("events_file_"));
+		assertEquals(1 + 17, new String(CsvFiles.readAll(saved), StandardCharsets.UTF_8).split("\r\n").length);
+
+		// A live record clears the file's and starts the list afresh.
+		markers.add(1, 32768, "Button released");
+		assertNull(markers.file());
+		assertEquals(1, markers.count());
+	}
+
+	@Test
+	public void aWavAndAFingerprintFileAreSummarisedAndLeaveTheListAsItWas() throws Exception {
+		EventMarkers markers = new EventMarkers();
+		markers.add(0, 0, "Initial state");
+		int changes = markers.changes();
+		OpenedFile read = OpenedFile.read("000.WAV", traceFiles("file_records_audio_wav_headers").get(0));
+		assertNull(read.refusal);
+		assertEquals("000.WAV", read.summary.get(0));
+		assertEquals("format_version: 1", read.summary.get(1));
+		assertTrue(read.summary.toString(), read.summary.contains("hardware_version: 10"));
+		assertTrue(read.showIn(markers));
+
+		read = OpenedFile.read("000.afp", traceFiles("file_records_audio_fingerprint_files").get(0));
+		assertNull(read.refusal);
+		assertEquals(OpenedFile.Kind.FINGERPRINT, read.kind);
+		assertEquals(2, read.chunks);
+		assertEquals(3, read.landmarks);
+		assertEquals("CHUNK records: 2", read.summary.get(read.summary.size() - 2));
+		assertEquals("LANDMARK records: 3", read.summary.get(read.summary.size() - 1));
+		assertTrue(read.showIn(markers));
+		assertEquals(changes, markers.changes());
+		assertNull(markers.file());
+	}
+
+	@Test
+	public void aFileTheLibraryRefusesShowsItsRefusalAndTheListIsUnchanged() throws Exception {
+		EventMarkers markers = new EventMarkers();
+		markers.add(0, 0, "Initial state");
+		int changes = markers.changes();
+		// A WAV opened as a fingerprint file; and an empty event file.
+		byte[] wav = traceFiles("file_records_audio_wav_headers").get(0);
+		for (OpenedFile read : Arrays.asList(OpenedFile.read("000.AFP", wav), OpenedFile.read("000", new byte[0]))) {
+			assertTrue(read.summary.toString(), read.refusal != null && !read.refusal.isEmpty());
+			assertEquals(Arrays.asList(read.name, read.refusal), read.summary);
+			assertFalse(read.showIn(markers));
+			assertEquals(changes, markers.changes());
+			assertEquals(1, markers.count());
+			assertNull(markers.file());
+		}
+		assertEquals("not a fingerprint file: it starts \"RIFF\", not \"SAFP\"", OpenedFile.read("000.AFP", wav).refusal);
+		assertEquals("too short to be an event file", OpenedFile.read("000", new byte[0]).refusal);
 	}
 
 	@Test

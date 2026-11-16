@@ -60,6 +60,19 @@ public class CaptureCheckJvmTest {
 			at = next;
 		}
 		assertTrue(String.join("\n", steps), at < rate);
+		// The SD card's two downloads: the files written beside the first session's left and counted,
+		// then, the layout off, the second's taken with them, and all deleted with their folders.
+		String[] card = { "SD card: downloaded under <stamp>/<MAC>/, 2 verified, 2 file(s) written beside them left on the card",
+				"SD card: the verified deleted, and their folders",
+				"SD card, Consensys backup layout off: down to data/Trial_00/Shimmer_2F31-000, [000, 001]",
+				"SD card: downloaded with the files written beside them, 8 at their paths on the card, 8 verified",
+				"SD card: the eight deleted, and their folders under data/, events/ and audio/" };
+		at = first(steps, "SD card: down to the session");
+		for (String step : card) {
+			int next = first(steps, step);
+			assertTrue(step + " after " + steps.get(at), next > at);
+			at = next;
+		}
 	}
 
 	private static int first(List<String> steps, String start) {
