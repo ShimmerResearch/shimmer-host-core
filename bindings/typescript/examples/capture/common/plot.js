@@ -54,6 +54,8 @@ export const PLOT_GROUPS = Object.freeze([
   { id: "PRESSURE", label: "Pressure" },
   { id: "TEMPERATURE", label: "Temperature" },
   { id: "ADC", label: "ADC (expansion connector)" },
+  /* Alone: a few dB of change would be lost on an axis shared with anything else. */
+  { id: "SOUND_LEVEL", label: "Sound level" },
   { id: "OTHER", label: "Other channels" },
 ]);
 
@@ -130,6 +132,7 @@ export function groupForField(name) {
   if (/^(ExG[12]_CH|Test_CHIP[12]_CH|ECG_|EMG_)/.test(n) && !/_Status\d$/.test(n)) return "EXG";
   if (n.startsWith("GSR_")) return "GSR";
   if (/^PPG\d?_A\d+$/.test(n)) return "PPG";
+  if (n === "Sound_Level") return "SOUND_LEVEL";
   return "OTHER";
 }
 

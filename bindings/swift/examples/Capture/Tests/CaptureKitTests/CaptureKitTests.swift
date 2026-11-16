@@ -397,7 +397,7 @@ final class Received: @unchecked Sendable {
             ("Battery", .battery), ("Pressure_BMP390", .pressure), ("Temperature_BMP390", .temperature),
             ("Skin_Temperature", .temperature), ("Int_Exp_A12", .adc), ("Ext_Exp_A7", .adc),
             ("ExG1_CH1_24BIT", .exg), ("ECG_LL-RA_24BIT", .exg), ("ExG1_Status2", .other), ("GSR_Skin_Conductance", .gsr),
-            ("PPG_A13", .ppg), ("PPG1_A13", .ppg), ("Batt_Percentage", .other), ("Timestamp", nil),
+            ("PPG_A13", .ppg), ("PPG1_A13", .ppg), ("Batt_Percentage", .other), ("Sound_Level", .soundLevel), ("Timestamp", nil),
             ("System_Timestamp_Plot", nil), ("Packet_Reception_Rate_Trial", nil),
         ]
         for (name, panel) in cases {
