@@ -11,7 +11,8 @@
 //! configuration, calibration, decoding) for Shimmer3 and Shimmer3R; `event_channel` is their
 //! button and TTL records and configuration byte 232; `audio` is a Shimmer3R's audio recording and
 //! configuration byte 233; `if820_update` updates a Shimmer3R's
-//! Bluetooth module over BLE; `verisense` is the Verisense's own protocol and device.
+//! Bluetooth module over BLE; `reconnect` says when to reconnect after a lost link and what to
+//! send once back; `verisense` is the Verisense's own protocol and device.
 //! The Java driver is the reference: the tests require identical results.
 
 pub mod audio;
@@ -29,6 +30,7 @@ pub mod if820_update;
 pub mod model;
 pub mod names;
 pub mod protocol;
+pub mod reconnect;
 pub mod sd_data_file;
 pub mod sd_session;
 pub mod sd_transfer;

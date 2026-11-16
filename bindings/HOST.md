@@ -322,6 +322,26 @@ bytes the device holds, the device's identity (hardware, firmware, expansion boa
 its calibrations (each sensor and range: the calibration in force and the defaults), and a
 configuration to edit (`Configuration`).
 
+### Reconnecting after a lost link (no session does it yet)
+
+A link is not reopened, so a session that ends because its link was lost stays ended. Reconnecting
+means a new link to the same device, and a new session on it. The core says when and what
+(`src/reconnect.rs`, DEV-1484). It is not yet in the C ABI, so no binding offers it. When a
+session does, it does this:
+
+- **It is optional, and off unless asked for.** Only a loss counts, never `close()`: the device out
+  of range, switched off, the port gone. A host that needs the device to drop the link (a reboot,
+  the Bluetooth module's update) leaves it off for that loss.
+- **A new link to the same device, with no picker:** over BLE the platform's id for it, over
+  Classic the same serial port, reopened.
+- **The tries follow the core's `Reconnector`:** the first 1 s after the loss, then 2, 4, 8 and at
+  most 15 s apart, each allowed 30 s, until one opens or the application cancels. A try that
+  overruns is abandoned and its link closed, and so is one that opens after being abandoned.
+- **Once open, the session puts back what was running,** as `plan_stream_resume` says. The firmware
+  stops the stream on a lost link and leaves an SD log running, so the session reads the status
+  and starts the stream, and starts the log too only if the status says it ended.
+- **Samples the device sent while the link was down are lost;** only an SD log has them.
+
 ## Where each binding stands
 
 | Binding | Link | Session |
