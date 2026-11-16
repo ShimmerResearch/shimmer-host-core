@@ -76,6 +76,7 @@ the C ABI. Each takes and returns what `WasmCore` does, so the classes see the s
 | `scripts/` | The generator, and the core's build |
 | `test/core.test.ts` | The generated functions held to the header and to `Core` |
 | `test/blePlx.test.ts` | The BLE link held to `bindings/HOST.md`'s rules, against a stand-in for a ble-plx device |
+| `test/capture.*`, `test/stubs/` | The example app's Shimmer Capture model and its check on the recorded sensor, its files in memory |
 | `example/` | The example app: for now, its test mode (below); Shimmer Capture is to come here |
 
 ## How it is checked
@@ -84,7 +85,10 @@ the C ABI. Each takes and returns what `WasmCore` does, so the classes see the s
   `Core`'s methods, by the same name, taking as many arguments. And the BLE link, against a stand-in
   for a ble-plx device of a Shimmer3R or a Shimmer3: the rules the web's `BleLink` is held to, and
   what is ble-plx's own (base64, the MTU and the writes cut to it, the RX flow, a connection already
-  there, the scan), with the update run through `ShimmerSession` on the recorded Shimmer3R.
+  there, the scan), with the update run through `ShimmerSession` on the recorded Shimmer3R. And the
+  example app's Shimmer Capture model (`example/src/capture`) on the recorded sensor, its file module
+  and React Native's few calls stood in for (`test/stubs/`): the event markers on the plot, as CSV
+  and from a file, the SD card's files written beside a data file, and the app's check whole.
 - **On a device** (`example/`, `npm run replay:android`): the example app, built for release (its
   JavaScript compiled to Hermes bytecode, as an app ships), runs at start what the Node tests run on
   the WebAssembly core, from the same source (`bindings/typescript/test/conformance`): every

@@ -21,7 +21,15 @@ import {
   type Link,
   type ModuleUpdateResult,
 } from '@shimmerresearch/logandstream';
-import { factoryVerdict, FACTORY_SUITES, MarkersView, probeMarkersAndAudio, writeChecked } from '@shimmerresearch/logandstream/capture';
+import {
+  factoryVerdict,
+  FACTORY_SUITES,
+  MarkersView,
+  probeMarkersAndAudio,
+  rawTimestampAt,
+  writeChecked,
+  type OpenedFile,
+} from '@shimmerresearch/logandstream/capture';
 
 import { ClockDrift, clockDifference, clockReading } from './clock';
 import { deviceFileName, join, writeText } from './files';
@@ -87,6 +95,8 @@ export class Device {
   private clockBusy = false;
   private steadyFrom: DataRate | null = null;
   private index = { timestamp: -1, arrival: -1, prr: -1, battery: -1 };
+  /** The stream's raw Timestamp, from which the event markers are placed on the plot; -1 for none. */
+  private rawAt = -1;
   private cancelUpdate: AbortController | null = null;
   /** The session ended while the module's update ran: said once it has ended. */
   private endDuringUpdate: string | null = null;
@@ -201,6 +211,7 @@ export class Device {
           this.stats = new ReceptionStats(s.samplingRate, appSeconds());
           this.lastWindow = null;
           this.ring = new SampleRing((Number.isFinite(s.samplingRate) ? s.samplingRate : 51.2) * RING_SECONDS);
+          this.rawAt = s instanceof ShimmerSession ? rawTimestampAt(s.channels) : -1;
         }
         if (e.state === State.READY && this.recording) void this.closeRecording('the stream stopped');
         break;
@@ -299,6 +310,8 @@ export class Device {
     const battery = at(this.index.battery);
     if (!Number.isNaN(battery)) this.f.battery = battery;
     this.ring.append(now, values);
+    // The latest sample on the plot's time axis, from which each event record is placed.
+    if (this.rawAt >= 0) this.markers.plot.sample(values[this.rawAt]!, now);
     const r = this.recording;
     if (r) {
       r.append(values, Date.now());
@@ -527,6 +540,35 @@ export class Device {
   clearMarkers(): void {
     this.markers.markers.clear();
     this.onChange();
+  }
+
+  /** Empties the plot: its samples, and the event markers on it. */
+  clearPlot(): void {
+    this.ring.clear();
+    this.markers.plot.clear();
+    this.onChange();
+  }
+
+  /** Saves every event record listed since the list was cleared as CSV in the app's folder, where a
+   * recording is saved; its path. */
+  async saveMarkersCsv(): Promise<string> {
+    const m = this.markers.markers;
+    if (m.records.length === 0) throw new Error('no event records to save');
+    const { name, text } = m.csv(Date.now());
+    const path = join(this.folder(), name);
+    await writeText(path, text);
+    this.say(LogLevel.INFO, `saved ${m.records.length} event record(s) to ${name}`);
+    return path;
+  }
+
+  /** Opens a file from this host in the event markers and audio view: an event file, a WAV or a
+   * fingerprint file, read whole by the library; an event file's records in place of the list. */
+  openMarkersFile(name: string, bytes: Uint8Array): OpenedFile {
+    const f = this.markers.openFile(this.lib, name, bytes);
+    if (f.refusal !== null) this.say(LogLevel.WARNING, `${name} not read: ${f.refusal}`);
+    else this.say(LogLevel.INFO, `opened ${name}: ${f.kind === 'event file' ? `an event file, ${f.records.length - 1} record(s)` : `a ${f.kind}`}`);
+    this.onChange();
+    return f;
   }
 
   /** Writes one sensor's calibration at one range, as the Java driver writes one; read back. */

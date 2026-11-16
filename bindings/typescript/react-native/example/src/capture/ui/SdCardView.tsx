@@ -1,7 +1,9 @@
 /**
  * The SD card view (bindings/CAPTURE.md): a Shimmer3R's card over Bluetooth, its folders, a
  * download of the files ticked (into the app's `SD card/` folder, under Consensys' backup layout
- * unless turned off), progress, abort and resume, and the verified deleted after a confirmation.
+ * unless turned off; without it, with the event files, WAVs and fingerprint files written beside
+ * them, and with it, how many of those it left on the card), progress, abort and resume, and the
+ * verified deleted after a confirmation.
  */
 
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -37,7 +39,7 @@ export function SdCardView(props: { device: Device | null; card: SdCard | null }
     if (!run) return;
     Alert.alert(
       'Delete from the sensor’s card?',
-      `The ${run.verified.length} verified file(s) are in the app's folder (${run.consensys ? `${run.stamp}/…` : 'as the card lays them out'}). Folders they leave empty inside data/ go too.`,
+      `The ${run.verified.length} verified file(s) are in the app's folder (${run.consensys ? `${run.stamp}/…` : 'as the card lays them out'}). Folders they leave empty inside data/, events/ and audio/ go too.`,
       [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Delete', style: 'destructive', onPress: () => void card.deleteVerified() },
@@ -68,6 +70,7 @@ export function SdCardView(props: { device: Device | null; card: SdCard | null }
           <Muted>
             Last download: {run.done.size} of {run.files.length} file(s) done, {run.verified.length} verified and not yet deleted, into the app's folder: SD card/
             {run.consensys ? run.stamp : ''}.
+            {run.consensys && run.left !== null ? ` ${run.left} file(s) written beside them left on the card.` : ''}
           </Muted>
         ) : null}
       </Section>

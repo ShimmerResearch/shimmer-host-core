@@ -1,25 +1,39 @@
 /**
  * A Shimmer3R's SD card over Bluetooth (bindings/CAPTURE.md): the card's folders and free space; the
  * files ticked downloaded into the app's folder (`SD card/`), under Consensys' backup layout or as
- * the card lays them out, with progress, abort and resume; each verified, and the verified deleted
- * from the card with the folders they leave empty. The library does the transfer; this does the
- * folders and the files.
+ * the card lays them out, with the event files, WAVs and fingerprint files written beside each data
+ * file where the device has them (left on the card with the layout on), with progress, abort and
+ * resume; each verified, and the verified deleted from the card with the folders they leave empty.
+ * The library does the transfer, and the binding's `/capture` which files go and in what order;
+ * this does the folders and the files.
  */
 
 import { ShimmerSession, type LogAndStream, type SdEntry } from '@shimmerresearch/logandstream';
-import { fmtBytes, importStamp, sdChild, sdParent, sdUnverified } from '@shimmerresearch/logandstream/capture';
+import {
+  fmtBytes,
+  importStamp,
+  sdChild,
+  sdCompanionKindsOf,
+  sdCompanionUnverified,
+  sdDeletableRoots,
+  sdDeleteVerified,
+  sdDownloadPlan,
+  sdListCompanions,
+  sdParent,
+  sdUnverified,
+  type SdFile,
+} from '@shimmerresearch/logandstream/capture';
 
 import { NOT_OVER_USB, type Device } from './device';
 import { ByteFile, join, readBytes, sizeOf } from './files';
 import { LogLevel } from './log';
 
-export interface SdFile {
-  readonly path: string;
-  readonly size: number;
-}
+export type { SdFile };
 
-/** A download: the device's MAC, where it goes, its files, those done and those verified. Kept
- * after it ends, to resume and to delete from. */
+/** A download: the device's MAC, where it goes, its files (with the layout off, the files written
+ * beside each data file after it), those done and those verified; how many files written beside
+ * them it left on the card, where the device has any; and the roots a delete may take an emptied
+ * folder from. Kept after it ends, to resume and to delete from. */
 export interface SdRun {
   readonly mac: string | null;
   readonly folder: string;
@@ -29,6 +43,10 @@ export interface SdRun {
   readonly files: readonly SdFile[];
   readonly done: Set<string>;
   readonly verified: string[];
+  /** The files written beside the data files taken that stay on the card (the layout on); null
+   * where the device has none of them. */
+  readonly left: number | null;
+  readonly roots: readonly string[];
 }
 
 /** The download under way, for the progress bar. */
@@ -151,9 +169,13 @@ export class SdCard {
     }
   }
 
-  /** The files ticked, folders walked (listing what has not been listed), downloaded. */
+  /** The files ticked, folders walked (listing what has not been listed), downloaded. The folders of
+   * the files written beside them are listed first, with the layout on or off, each kept as a
+   * folder listed is. */
   async download(): Promise<string | null> {
     const files: SdFile[] = [];
+    let plan: { files: SdFile[]; left: number } = { files, left: 0 };
+    let kinds: number[] = [];
     const picked = await this.working('collecting the files ticked', async (s) => {
       for (const e of this.entries) {
         const path = sdChild(this.at, e.name);
@@ -167,7 +189,15 @@ export class SdCard {
           if (problem) return problem;
         } else files.push({ path, size: e.size });
       }
-      return files.length ? null : 'nothing ticked to download';
+      if (!files.length) return 'nothing ticked to download';
+      kinds = sdCompanionKindsOf(this.lib, s);
+      const listings = await sdListCompanions(s, files, kinds);
+      for (const l of listings) {
+        if (l.refusal !== null) this.device.say(LogLevel.WARNING, `${l.path}: ${l.refusal}; none of its files go with this download`);
+        if (l.entries) this.folders.set(l.path, [...l.entries]);
+      }
+      plan = sdDownloadPlan(this.lib, s.protocol, files, listings, this.consensys);
+      return null;
     });
     if (picked !== null) return picked;
     this.run = {
@@ -175,11 +205,16 @@ export class SdCard {
       folder: join(this.folder(), 'SD card'),
       stamp: importStamp(),
       consensys: this.consensys,
-      files,
+      files: plan.files,
       done: new Set(),
       verified: [],
+      left: kinds.length ? plan.left : null,
+      roots: sdDeletableRoots(this.lib, kinds),
     };
-    this.device.say(LogLevel.INFO, `downloading ${files.length} file(s), ${fmtBytes(files.reduce((n, f) => n + f.size, 0))}`);
+    this.device.say(LogLevel.INFO, `downloading ${plan.files.length} file(s), ${fmtBytes(plan.files.reduce((n, f) => n + f.size, 0))}`);
+    if (this.consensys && kinds.length) {
+      this.device.say(LogLevel.INFO, `${plan.left} file(s) written beside them left on the card: Consensys imports the data alone`);
+    }
     return this.resume();
   }
 
@@ -249,7 +284,7 @@ export class SdCard {
             if (failed) return `${target}: a write to the file failed (${failed})`;
           } else this.device.say(LogLevel.INFO, `${f.path}: already whole in the folder`);
           r.done.add(f.path);
-          const why = await this.unverified(target, f.size);
+          const why = await this.unverified(f, target);
           if (why === null) {
             r.verified.push(f.path);
             this.device.say(LogLevel.INFO, `${f.path}: verified, ${fmtBytes(f.size)}`);
@@ -274,58 +309,32 @@ export class SdCard {
     if (s instanceof ShimmerSession) s.sdAbort();
   }
 
-  /** A file downloaded whole, and read by the library as a logged file: why not, or null if it is. */
-  private async unverified(path: string, size: number): Promise<string | null> {
+  /** A file downloaded whole, and read by the library: a data file as a logged file, a file written
+   * beside one by its kind's parser. Why not, or null if it is. */
+  private async unverified(f: SdFile, path: string): Promise<string | null> {
     let bytes: Uint8Array;
     try {
       bytes = await readBytes(path);
     } catch {
       return 'it cannot be read back';
     }
-    return sdUnverified(this.lib, bytes, size);
+    return f.companion ? sdCompanionUnverified(this.lib, f.path, bytes, f.size) : sdUnverified(this.lib, bytes, f.size);
   }
 
-  /** Deletes the verified files from the card, then the folders they leave empty, deepest first,
-   * inside data/ only (the firmware deletes nothing else); a folder not listed here is left alone,
-   * and the card refuses one that is not empty. */
+  /** Deletes the verified files from the card, in the order they were downloaded, then the folders
+   * they leave empty, deepest first, inside data/ and the roots of the files written beside them
+   * (the firmware deletes nothing else); a folder not listed here is left alone, and the card
+   * refuses one that is not empty. */
   deleteVerified(): Promise<string | null> {
     const r = this.run;
     if (!r || r.verified.length === 0) return Promise.resolve('nothing verified to delete');
     return this.working('deleting from the SD card', async (s) => {
       let problem: string | null = null;
-      const emptied: string[] = [];
-      for (const path of [...r.verified]) {
-        const result = await s.sdDelete(path);
-        if (!result.complete) {
-          this.device.say(LogLevel.WARNING, result.message);
-          problem ??= result.message;
-          continue;
-        }
-        this.device.say(LogLevel.INFO, result.message);
-        r.verified.splice(r.verified.indexOf(path), 1);
-        const dir = sdParent(path);
-        const left = this.folders.get(dir);
-        if (left) this.folders.set(dir, left.filter((e) => sdChild(dir, e.name) !== path));
-        if (!emptied.includes(dir)) emptied.push(dir);
-      }
-      const depth = (p: string): number => p.split('/').length;
-      while (emptied.length) {
-        emptied.sort((a, b) => depth(b) - depth(a));
-        const dir = emptied.shift()!;
-        if (!dir.startsWith('data/') || this.folders.get(dir)?.length !== 0) continue;
-        const result = await s.sdDelete(dir);
-        if (!result.complete) {
-          this.device.say(LogLevel.WARNING, result.message);
-          problem ??= result.message;
-          continue;
-        }
-        this.device.say(LogLevel.INFO, result.message);
-        this.folders.delete(dir);
-        const up = sdParent(dir);
-        const siblings = this.folders.get(up);
-        if (siblings) this.folders.set(up, siblings.filter((e) => sdChild(up, e.name) !== dir));
-        if (!emptied.includes(up)) emptied.push(up);
-      }
+      const deleted = await sdDeleteVerified(s, [...r.verified], this.folders, r.roots, (result) => {
+        this.device.say(result.complete ? LogLevel.INFO : LogLevel.WARNING, result.message);
+        if (!result.complete) problem ??= result.message;
+      });
+      for (const path of deleted) if (r.verified.includes(path)) r.verified.splice(r.verified.indexOf(path), 1);
       while (this.at !== '/' && !this.folders.has(this.at)) this.at = sdParent(this.at);
       this.selected = new Set();
       return problem;
